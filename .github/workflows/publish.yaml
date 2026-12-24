@@ -92,6 +92,7 @@ jobs:
           ref: refs/heads/${{ github.event.repository.default_branch || 'main' }}
           # Enough history to prove the verified commit stands on this exact policy revision.
           fetch-depth: 0
+          persist-credentials: false
       # For `node`, below, to be the version this repository is written for rather than whichever
       # one the runner image happens to carry.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -605,6 +606,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.verify.outputs.commit }}
+          persist-credentials: false
       - name: The checkout is the verified release commit
         env:
           VERIFIED_COMMIT: ${{ needs.verify.outputs.commit }}
@@ -674,6 +676,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.verify.outputs.commit }}
+          persist-credentials: false
       - name: The checkout is the verified release commit
         env:
           VERIFIED_COMMIT: ${{ needs.verify.outputs.commit }}

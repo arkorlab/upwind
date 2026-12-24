@@ -36,11 +36,16 @@ function stepsOf(job: string): string[] {
   return job.split(/^(?= {6}- )/mu).slice(1);
 }
 
-/** The script of a step, as its shell reads it. */
-function scriptOf(step: string): string {
-  const [, script = ''] = step.split('        run: |\n', 2);
-  return script.replaceAll(/^ {10}/gmu, '');
+/** What a step runs, as its workflow writes it. */
+function runOf(step: string): string {
+  const [, rest = ''] = step.split(/^(?: {6}- | {8})run: /mu, 2);
+  return rest.split(/^ {8}\S/mu, 1)[0] ?? '';
 }
+
+/** Each job of every workflow. */
+const jobs = [...workflows.keys()].flatMap((file) =>
+  [...jobsOf(file)].map(([name, text]) => ({ name: `${file}: ${name}`, text })),
+);
 
 describe('every workflow', () => {
   /** A group that a pull request's runs share, and each other run has to itself. */
@@ -62,16 +67,57 @@ describe('every workflow', () => {
     expect(started.length).toBeGreaterThan(5);
     expect(dropping.map(([file]) => file)).toStrictEqual([]);
   });
+
+  it('starts from a token that reads at most, and lets write only the jobs that have to', () => {
+    const more = [...workflows].filter(
+      ([, text]) => !['contents: read', '{}'].includes(under('permissions', text).trim()),
+    );
+    const writing = jobs.filter(({ text }) => /^ {6}[a-z-]+: write$/mu.test(text));
+
+    expect(more.map(([file]) => file)).toStrictEqual([]);
+    expect(writing.map(({ name }) => name)).toStrictEqual([
+      'benchmark-publish.yaml: publish',
+      'publish.yaml: unreleased',
+      'publish.yaml: publish',
+      'publish.yaml: draft',
+      // For the three before it, which are given no more than the job that calls them.
+      'release.yaml: release',
+    ]);
+  });
+
+  it('leaves its token in a checkout only for a job that pushes', () => {
+    const keeping = jobs.filter(({ text }) => {
+      const checkouts = stepsOf(text).filter((step) => step.includes('uses: actions/checkout@'));
+      return checkouts.some((step) => !step.includes('persist-credentials: false'));
+    });
+
+    expect(keeping.map(({ name }) => name)).toStrictEqual(['benchmark-publish.yaml: publish']);
+    expect(keeping.every(({ text }) => text.includes(' push origin HEAD:'))).toBe(true);
+  });
+
+  it('hands a script what it is to know in its environment, and never as part of its text', () => {
+    const running = jobs.filter(({ text }) => stepsOf(text).some((step) => runOf(step) !== ''));
+    const written = running.filter(({ text }) => {
+      const scripts = stepsOf(text).map((step) => runOf(step));
+      return scripts.some((script) => script.includes('${{'));
+    });
+
+    expect(running.length).toBeGreaterThan(30);
+    expect(written.map(({ name }) => name)).toStrictEqual([]);
+  });
 });
 
 describe('the deployment to a Cloudflare account', () => {
-  const jobs = jobsOf('deploy-cloudflare.yaml');
+  const deployment = jobsOf('deploy-cloudflare.yaml');
 
   /** The first job's question, where the environment has the secrets it is told of. */
   function ask(token: boolean, account: boolean) {
-    const [step = ''] = stepsOf(jobs.get('credentials') ?? '');
+    const [step = ''] = stepsOf(deployment.get('credentials') ?? '');
+    const script = runOf(step)
+      .replace('|\n', '')
+      .replaceAll(/^ {10}/gmu, '');
     // eslint-disable-next-line sonarjs/no-os-command-from-path -- Bash runs only the workflow's own script, on two flags.
-    return spawnSync('bash', ['-c', scriptOf(step)], {
+    return spawnSync('bash', ['-c', script], {
       encoding: 'utf8',
       env: {
         PATH: process.env['PATH'],
@@ -102,14 +148,14 @@ describe('the deployment to a Cloudflare account', () => {
   });
 
   it('asks before it builds, and gives the credentials to the one step that deploys', () => {
-    const given = [...jobs].flatMap(([name, job]) => {
+    const given = [...deployment].flatMap(([name, job]) => {
       return stepsOf(job)
         .filter((step) => /\$\{\{ secrets\.\w+ \}\}/u.test(step))
         .map((step) => `${name}: ${step.trim().split(' --', 1)[0] ?? ''}`);
     });
 
-    expect(jobs.get('build')).toMatch(/^ {4}needs: credentials$/mu);
-    expect(jobs.get('deploy')).toMatch(/^ {4}needs: build$/mu);
+    expect(deployment.get('build')).toMatch(/^ {4}needs: credentials$/mu);
+    expect(deployment.get('deploy')).toMatch(/^ {4}needs: build$/mu);
     expect(given).toStrictEqual(['deploy: - run: pnpm check:deploy-cloudflare run']);
   });
 });
