@@ -145,3 +145,31 @@ describe('a refusal of the deploy agent', () => {
     expect(agent.asked()).toBe(1);
   });
 });
+
+describe('a 404 where the deploy agent should be', () => {
+  it('has a write made again until the agent takes it', async () => {
+    const agent = answering([404, 404, 204]);
+    const waits: number[] = [];
+    const answer = await clientOf(agent, waits).call('PUT', AGENT_PATHS.blob, { body: 'hi' });
+
+    expect(answer?.status).toBe(204);
+    expect(agent.asked()).toBe(3);
+    expect(waits).toStrictEqual([KEY_POLL_MS, KEY_POLL_MS]);
+  });
+
+  it('fails a write that nothing ever takes, rather than passing it for one made', async () => {
+    const waits: number[] = [];
+
+    await expect(
+      clientOf(answering([404]), waits).call('PUT', AGENT_PATHS.blob, { body: 'hi' }),
+    ).rejects.toThrow(/the deploy agent answered 404 to PUT/u);
+    expect(waits).toHaveLength(KEY_WAIT_MS / KEY_POLL_MS);
+  });
+
+  it('is nothing there to a read, asked once', async () => {
+    const agent = answering([404]);
+
+    await expect(clientOf(agent, []).call('GET', AGENT_PATHS.blob)).resolves.toBeUndefined();
+    expect(agent.asked()).toBe(1);
+  });
+});

@@ -15,11 +15,15 @@ import { AGENT_PATHS } from './workers/protocol.ts';
  * running the version before it refuses that key with a 401 of its own — with only one run going.
  * Where the deployment has moved on, a 401 means another run has set a key of its own since this
  * one began, and the right thing for this run to do is stop.
+ *
+ * A 404 is nothing there only to a read. The agent answers no write with one, so a write's is from a
+ * place its `workers.dev` name has not reached yet, where nothing was written: it is made again for
+ * as long, and fails the call after, since taken for an answer it would leave out what it sent.
  */
 
 const MAX_ATTEMPTS = 4;
 const FIRST_WAIT_MS = 500;
-/** How long a new key may take to be taken everywhere on `workers.dev`. */
+/** How long an agent just uploaded, or its new key, may take to reach everywhere on `workers.dev`. */
 export const KEY_WAIT_MS = 120_000;
 /** How often the agent is asked again meanwhile. */
 export const KEY_POLL_MS = 2000;
@@ -31,7 +35,7 @@ const NOT_FOUND = 404;
 
 export interface AgentClient {
   readonly url: URL;
-  /** The answer to a request, made again while it may be; nothing for a 404. */
+  /** The answer to a request, made again while it may be; nothing for a read's 404. */
   call(
     method: string,
     path: string,
@@ -118,6 +122,11 @@ async function settled(response: Response, what: string): Promise<Response | und
   return response;
 }
 
+/** Whether the answer is that of a place the agent's upload, or its name, has not reached yet. */
+function notReached(method: string, response: Response): boolean {
+  return response.status === UNAUTHORIZED || (method !== 'GET' && response.status === NOT_FOUND);
+}
+
 function askedAgain(response: Response | undefined): boolean {
   return (
     response === undefined ||
@@ -147,27 +156,44 @@ export function agentClient(options: AgentClientOptions): AgentClient {
       return { response: undefined, error };
     }
   };
+  /**
+   * Wait before a call is made again to a place the upload has not reached, or throw where it is not
+   * to be: `since` holds when the call first met each status, which is waited out for so long.
+   */
+  const waitToReach = async (
+    response: Response,
+    what: string,
+    since: Map<number, number>,
+  ): Promise<void> => {
+    const first = since.get(response.status) ?? now();
+    since.set(response.status, first);
+    if (response.status === UNAUTHORIZED) {
+      await response.body?.cancel();
+      const stopped = await afterRefusal(options.replaced, what, () => now() - first);
+      if (stopped !== undefined) {
+        throw stopped;
+      }
+    } else if (now() - first >= KEY_WAIT_MS) {
+      throw await refusedBy(response, what);
+    } else {
+      await response.body?.cancel();
+    }
+    await sleep(KEY_POLL_MS);
+  };
   return {
     url: options.url,
     async call(method, path, init = {}) {
       const what = `${method} ${path}`;
       // Counted apart: a place the upload has not reached yet is not a call that failed.
       let failures = 0;
-      let refusedSince: number | undefined;
+      const since = new Map<number, number>();
       for (;;) {
         const { response, error } = await attempt(method, path, init);
         if (error instanceof ProjectWriteUncertainError) {
           throw error;
         }
-        if (response?.status === UNAUTHORIZED) {
-          await response.body?.cancel();
-          refusedSince ??= now();
-          const since = refusedSince;
-          const stopped = await afterRefusal(options.replaced, what, () => now() - since);
-          if (stopped !== undefined) {
-            throw stopped;
-          }
-          await sleep(KEY_POLL_MS);
+        if (response !== undefined && notReached(method, response)) {
+          await waitToReach(response, what, since);
           continue;
         }
         failures += 1;
