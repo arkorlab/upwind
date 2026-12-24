@@ -363,6 +363,21 @@ describe('native Node bridge', () => {
     await response.arrayBuffer();
   });
 
+  it("carries every header of an answer, past the 16 KiB Node.js's client takes", async () => {
+    const bridge = fixture();
+    const cookies = Array.from({ length: 5 }, (_none, at) => `c${at}=${'v'.repeat(4000)}`);
+    const response = await bridge.invokeNodeHandler(
+      input(async (_req, res) => {
+        res.setHeader('set-cookie', cookies);
+        res.setHeader('x-long', 'x'.repeat(200_000));
+        res.end('whole');
+      }),
+    );
+    assert.deepEqual(response.headers.getSetCookie(), cookies);
+    assert.equal(response.headers.get('x-long')?.length, 200_000);
+    assert.equal(await response.text(), 'whole');
+  });
+
   it('preserves compressed bytes without automatic decoding', async () => {
     const bridge = fixture();
     const compressed = gzipSync('compressed application response');

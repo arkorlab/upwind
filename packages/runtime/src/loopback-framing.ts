@@ -2,6 +2,13 @@ import type { OutgoingHttpHeaders, ServerResponse } from 'node:http';
 
 const CONTENT_LENGTH = 'content-length';
 
+/**
+ * How much of a message's headers a loopback connection takes: all of them. Node's client fails a
+ * call whose answer has more than 16 KiB, five cookies of the longest a browser keeps, though its
+ * server sends any amount. Both ends are this process's, which holds the headers in memory already.
+ */
+export const LOOPBACK_HEADER_BYTES = Number.MAX_SAFE_INTEGER;
+
 function isLength(name: unknown): boolean {
   return typeof name === 'string' && name.toLowerCase() === CONTENT_LENGTH;
 }

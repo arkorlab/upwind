@@ -79,6 +79,12 @@ export interface ReadOptions {
   readonly decode?: boolean | ((headers: http.IncomingHttpHeaders) => boolean) | undefined;
 }
 
+/**
+ * How long an answer's headers may be. Cloudflare sends a visitor 128 KB of them, and `node:http`
+ * fails an answer past 16 KiB: five cookies of the longest a browser keeps.
+ */
+export const ANSWER_HEADER_BYTES = 262_144;
+
 /** Enough for a document's closing tags and the whitespace that may follow them. */
 const TAIL_BYTES = 1024;
 const EMPTY: Buffer = Buffer.alloc(0);
@@ -246,7 +252,8 @@ export function read(url: URL, options: ReadOptions): Promise<Reading> {
     const signal = AbortSignal.timeout(options.deadlineMs);
     const { headers, method = 'GET', via } = options;
     const target = requestTarget(url, via);
-    const request = http.request(target, { method, headers, signal }, (response) => {
+    const asked = { method, headers, signal, maxHeaderSize: ANSWER_HEADER_BYTES };
+    const request = http.request(target, asked, (response) => {
       const kept = new Kept(options);
       // Once: a response let go of past its bound may still say it ended, and its digest is taken
       // only the once it can be.

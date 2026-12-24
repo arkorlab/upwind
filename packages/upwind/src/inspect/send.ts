@@ -2,7 +2,7 @@ import http from 'node:http';
 
 import { NULL_BODY_STATUSES } from '@stayingupwind/core/request';
 import { isHtmlContentType } from '@stayingupwind/core/util';
-import { decodedBody } from '@stayingupwind/local';
+import { ANSWER_HEADER_BYTES, decodedBody } from '@stayingupwind/local';
 
 import { type DocumentReading, readDocument } from './document.ts';
 
@@ -62,8 +62,9 @@ export function send(
     const deadline = AbortSignal.timeout(deadlineMs);
     // A connection of its own: each answer is timed from the same start, and nothing is left open
     // once it has ended.
+    const asked = { method: 'GET', headers, agent: false, maxHeaderSize: ANSWER_HEADER_BYTES };
     let answered = false;
-    const request = http.request(url, { method: 'GET', headers, agent: false }, (response) => {
+    const request = http.request(url, asked, (response) => {
       answered = true;
       const headersMs = performance.now() - started;
       let said: Headers;

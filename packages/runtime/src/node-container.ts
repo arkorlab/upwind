@@ -17,6 +17,11 @@ const CONTROL_HEADER = 'x-upwind-control-token';
 const URL_HEADER = 'x-upwind-request-url';
 const CONTAINER_PORT = 8080;
 const DRAIN_MS = 30_000;
+/**
+ * Cloudflare passes on up to 128 KB of a visitor's headers, and the control headers come on top.
+ * Node's server refuses a request past 16 KiB, which the same route's Function would have answered.
+ */
+const REQUEST_HEADER_BYTES = 262_144;
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_FORBIDDEN = 403;
@@ -155,7 +160,7 @@ export async function startNodeContainer(
   // Consume private bootstrap environment before a Function or its hooks can evaluate.
   const entry = 'loadEntry' in options ? await options.loadEntry() : options.entry;
   const lifetime = new NodeLifetime();
-  const server = createServer((request, response) => {
+  const server = createServer({ maxHeaderSize: REQUEST_HEADER_BYTES }, (request, response) => {
     if (!authorized(request.headers[CONTROL_HEADER], config.controlToken)) {
       response.writeHead(HTTP_FORBIDDEN).end();
       return;

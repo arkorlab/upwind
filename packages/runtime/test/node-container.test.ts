@@ -1,4 +1,5 @@
-import type { ServerResponse } from 'node:http';
+import { once } from 'node:events';
+import { type IncomingMessage, request as httpRequest, type ServerResponse } from 'node:http';
 import { gzipSync } from 'node:zlib';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -335,6 +336,35 @@ describe('node container HTTP service', () => {
         length: response.headers.get('content-length'),
         bytes: (await response.arrayBuffer()).byteLength,
       }).toStrictEqual({ length: String(file.byteLength), bytes: file.byteLength });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('takes the headers Cloudflare passes on, and sends a handler’s own, past 16 KiB', async () => {
+    const cookies = Array.from({ length: 5 }, (_none, at) => `c${at}=${'v'.repeat(4000)}`);
+    let received: string | undefined;
+    const server = await nodeHandlerContainer((output) => {
+      received = output.req.headers.cookie;
+      output.setHeader('set-cookie', cookies);
+      output.end('whole');
+    });
+    try {
+      const sent = `visitor=${'c'.repeat(120_000)}`;
+      const asked = httpRequest(`http://127.0.0.1:${server.port}/`, {
+        headers: {
+          'x-upwind-control-token': TOKEN,
+          'x-upwind-request-url': 'https://example.test/cookies',
+          cookie: sent,
+        },
+        maxHeaderSize: 65_536,
+      }).end();
+      const [response] = (await once(asked, 'response')) as [IncomingMessage];
+      response.resume();
+
+      expect(response.statusCode).toBe(200);
+      expect(received).toBe(sent);
+      expect(response.headers['set-cookie']).toStrictEqual(cookies);
     } finally {
       await server.close();
     }

@@ -34,6 +34,8 @@ export {
   type StackScripts,
   startStack,
 } from './stack.ts';
+/** How long an answer's headers may be, for a command that reads one with `node:http` as well. */
+export { ANSWER_HEADER_BYTES } from './reading.ts';
 export { agentTarget } from './target.ts';
 export { type CheckShard } from './sharding.ts';
 /**

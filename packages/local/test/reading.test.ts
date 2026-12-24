@@ -27,6 +27,8 @@ const DOCUMENT = PIECES.join('');
 /** A body longer than a copy's way holds at once, which the copy has to wait to drain for. */
 const LONG_PIECE = 'y'.repeat(64 * 1024);
 const LONG_PIECES = 32;
+/** 80 KB of them, of the 128 Cloudflare sends a visitor in an answer's headers. */
+const COOKIES = Array.from({ length: 20 }, (_none, at) => `c${at}=${'v'.repeat(4000)}`);
 const TRANSPORT_COOKIE = 'session=loopback-only';
 const TRANSPORT_AUTHORIZATION = 'Bearer loopback-only';
 const TRANSPORT_HOST = 'logical.example:443';
@@ -101,6 +103,11 @@ function headerFixture(request: IncomingMessage, response: ServerResponse): bool
       response.end(DOCUMENT);
     };
     response.flushHeaders();
+    return true;
+  }
+  if (request.url === '/cookies') {
+    response.setHeader('set-cookie', COOKIES);
+    response.end('signed in');
     return true;
   }
   return false;
@@ -477,6 +484,14 @@ describe('an answer read as it streams', () => {
     expect(reading).toHaveLength(Buffer.byteLength(DOCUMENT));
     expect(reading.sha256).toBe(createHash('sha256').update(DOCUMENT).digest('hex'));
     expect(reading.marked).toBe(true);
+  });
+
+  it('takes as many headers as Cloudflare sends a visitor', async () => {
+    const reading = await read(new URL('/cookies', state.url), { headers: {}, deadlineMs: 5000 });
+
+    expect(reading.status).toBe(200);
+    expect(reading.headers['set-cookie']).toStrictEqual(COOKIES);
+    expect(reading).toHaveLength('signed in'.length);
   });
 
   it('finds no marker where there is none, and keeps no head it was not asked for', async () => {

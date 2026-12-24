@@ -12,7 +12,7 @@ import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 
 import { NULL_BODY_STATUSES } from '@stayingupwind/core/request';
 
-import { ownFraming } from './loopback-framing.ts';
+import { LOOPBACK_HEADER_BYTES, ownFraming } from './loopback-framing.ts';
 import type { InvokeInput, Run } from './node-bridge.ts';
 import { messageHeaders } from './node-http.ts';
 
@@ -166,7 +166,7 @@ class NodeBridge {
 
   #listen(): Promise<number> {
     this.#port ??= new Promise((resolve, reject) => {
-      const server = createServer(this.#receive);
+      const server = createServer({ maxHeaderSize: LOOPBACK_HEADER_BYTES }, this.#receive);
       this.#server = server;
       server.once('error', reject);
       server.listen(0, '127.0.0.1', () => {
@@ -202,6 +202,7 @@ class NodeBridge {
           path: '/',
           method: input.request.method,
           headers,
+          maxHeaderSize: LOOPBACK_HEADER_BYTES,
           ...(!changesSomething(input.request.method) && { signal: input.request.signal }),
         });
         outgoing.once('error', reject);
