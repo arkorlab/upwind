@@ -12,6 +12,7 @@ import {
   filterShellResponseHeaders,
   manifestIdPrefix,
   NO_STORE_CACHE_CONTROL,
+  type PassthroughResponseContext,
   removeSharedCacheOverrides,
   varyOn,
 } from '@stayingupwind/core/request';
@@ -19,6 +20,7 @@ import { replaceLegacyRecoverySource, type WireEncoding } from '@stayingupwind/h
 
 import { serverTiming, type ServerTimingEntry } from '../observability/server-timing.ts';
 import type { EdgeContext } from '../strategies/context.ts';
+import { DOCUMENT_ENTITY_HEADERS, layStoredConfiguredOver } from './configured-headers.ts';
 import { acceptsNonce, applyNonceToHeaders, cspMarkers, mintCspNonce } from './csp-nonce.ts';
 import { applyCspReporting } from './csp-reporting-headers.ts';
 import type { DocumentInput } from './document.ts';
@@ -352,18 +354,23 @@ export function foldedAsSet(manifest: ProjectManifest): ProjectManifest {
  * The application's headers before middleware, from those recorded with what is served — the
  * route's, or the generation's the runtime cache answered with; reused after checking its final
  * recovery policy.
+ *
+ * What was recorded is held to the names a shell is replayed with (`filterShellResponseHeaders`): it
+ * goes out ahead of a resume that may say otherwise. The rules judged now are not. They are what the
+ * application's router sets on whatever answers the path, a resume is answered without them, and no
+ * later part of the document says anything of them: held to the same names, a `Document-Policy`, an
+ * `Access-Control-Allow-Origin` or a header of the application's own went out to a client the
+ * Function answered, and was missing where a browser opened the page. So they are laid as on a file,
+ * in their own order over what was folded in at deployment: the later of two rules naming one
+ * header wins, as in the application's own router.
  */
 export function replayedDocumentHeaders(
   recorded: Readonly<Record<string, string>>,
   rules: ConfiguredHeaders,
+  scope: PassthroughResponseContext,
 ): Headers {
   const headers = new Headers(filterShellResponseHeaders(Object.entries(recorded)));
-  // The rules judged now, in their own order, over what was folded in at deployment: the later
-  // of two rules naming one header wins, as in the application's own router.
-  const configured = filterShellResponseHeaders(Object.entries(rules.headers));
-  for (const [name, value] of Object.entries(configured)) {
-    headers.set(name, value);
-  }
+  layStoredConfiguredOver(headers, rules, scope, DOCUMENT_ENTITY_HEADERS);
   return headers;
 }
 

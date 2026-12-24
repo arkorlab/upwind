@@ -607,7 +607,7 @@ async function deliverDocument(input: DocumentInput, complete: boolean): Promise
   const rules = documentRules(input);
   let headers: Headers;
   try {
-    headers = replayedDocumentHeaders(recorded, rules);
+    headers = replayedDocumentHeaders(recorded, rules, input.edge.forwarding);
   } catch {
     return delegateCorruptDocument(input, shellLookup);
   }

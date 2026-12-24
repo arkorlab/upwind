@@ -1,6 +1,7 @@
 import { deriveEntry } from '@stayingupwind/core/cache';
 import {
   completedPathname,
+  type ConfiguredHeaders,
   documentHeaderRulesFor,
   foldedHeadersFor,
   headerRulesFor,
@@ -16,6 +17,10 @@ import {
   removeSharedCacheOverrides,
 } from '@stayingupwind/core/request';
 import { mergeScopedMiddlewareHeaders } from '@stayingupwind/edge/handlers/responses';
+import {
+  DOCUMENT_ENTITY_HEADERS,
+  layStoredConfiguredOver,
+} from '@stayingupwind/edge/internal/handlers/configured-headers.ts';
 import { documentLinkLaying } from '@stayingupwind/edge/internal/handlers/document-link.ts';
 import { runtimeCacheOf } from '@stayingupwind/host/delivery';
 
@@ -121,10 +126,11 @@ export interface Application {
   /** Whether `header` remains application-controlled on this response. */
   sets(header: string, recorded: Readonly<Record<string, string>>): boolean;
   /**
-   * Every header it set, as the edge lays them on a document it composes: what was recorded and
-   * the rules, of what a shell goes out with (`replayedDocumentHeaders`), then the middleware's as
-   * the edge merges them (`mergeScopedMiddlewareHeaders`) — each cookie scoped as the edge scopes
-   * it (`cookieScopeOf`), and none of the edge's own headers.
+   * Every header it set, as the edge lays them on a document it composes: what was recorded, of
+   * what a shell goes out with, and the rules over it (`replayedDocumentHeaders`), then the
+   * middleware's as the edge merges them (`mergeScopedMiddlewareHeaders`) — each cookie scoped as
+   * the edge scopes it (`cookieScopeOf`), and none of the edge's own headers, nor a lifetime for
+   * shared caches, which the edge takes off a document whoever rendered it.
    */
   laid(recorded: Readonly<Record<string, string>>): Headers;
 }
@@ -146,8 +152,7 @@ export function applicationOf(
   const rulesFor = served === 'resumed' ? documentHeaderRulesFor : headerRulesFor;
   const rules = rulesFor(stack.manifest, url, routedReads(url, asked.headers)).headers;
   const ruled = Object.keys(rules);
-  // Of what a shell goes out with, as the edge lays a rule's on a document.
-  const configured = Object.entries(filterShellResponseHeaders(Object.entries(rules)));
+  const configured: ConfiguredHeaders = { headers: rules, conditioned: false };
   const scope = cookieScopeOf(stack);
   return {
     sets: (header, recorded) => {
@@ -162,9 +167,7 @@ export function applicationOf(
     },
     laid: (recorded) => {
       const headers = new Headers(filterShellResponseHeaders(Object.entries(recorded)));
-      for (const [name, value] of configured) {
-        headers.set(name, value);
-      }
+      layStoredConfiguredOver(headers, configured, scope, DOCUMENT_ENTITY_HEADERS);
       if (decided?.kind === 'continue') {
         const added = decided.responseHeaders;
         // Its `Link` ahead of the page's, or in place of a rule's, as the edge lays it on a document
@@ -172,9 +175,7 @@ export function applicationOf(
         const laying = documentLinkLaying(stack.manifest, rules, decided);
         mergeScopedMiddlewareHeaders(headers, added, scope, laying);
       }
-      if (served !== 'handed-on') {
-        removeSharedCacheOverrides(headers);
-      }
+      removeSharedCacheOverrides(headers);
       return headers;
     },
   };

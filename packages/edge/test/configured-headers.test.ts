@@ -374,6 +374,7 @@ describe('captured policies at the composed document boundary', () => {
     const headers = replayedDocumentHeaders(
       { 'content-security-policy': "script-src 'self'" },
       judged.document,
+      SCOPE,
     );
 
     expect(headers.get('content-security-policy')).toBe(`${policy} ${source}`);
@@ -389,6 +390,7 @@ describe('captured policies at the composed document boundary', () => {
     const headers = replayedDocumentHeaders(
       { 'content-security-policy': "script-src 'self'" },
       judged.document,
+      SCOPE,
     );
 
     expect(headers.get('content-security-policy-report-only')).toBe(policy);
