@@ -245,6 +245,21 @@ describe('a static site', () => {
         await expect(ask(name)).resolves.toMatchObject({ status: 404, body: 'file /404' });
       }
     });
+
+    /** Cloudflare finds a file by its name decoded, and sends such a request on to the name. */
+    it('is not read by another spelling of those names', async () => {
+      const name = kept.find((file) => file.startsWith('/__upwind_static/')) ?? '';
+
+      for (const spelling of [
+        name.replace('static', 'stati%63'),
+        name.replace('/__', '/%5F_'),
+        name.replace('static/', 'static%2F'),
+      ]) {
+        const { body, location, status } = await ask(spelling);
+
+        expect({ body, location, status }).toStrictEqual({ body: '', location: name, status: 307 });
+      }
+    });
   });
 
   describe('a path with nothing at it', () => {
