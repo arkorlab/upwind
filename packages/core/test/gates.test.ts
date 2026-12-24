@@ -750,7 +750,7 @@ describe('the gates a build’s rewrites may reach', () => {
     const several = String.raw`(?:[^\/]+?)(?:\/(?:[^\/]+?))*`;
     const rule = {
       source: '/old/:a*/then/:b*',
-      sourceRegex: String.raw`^(?:(?=\/old\/then(?:\/)?$)(?=(?<withSlashRoot>\/))|)\/old(?<withSlasha>\/(${several}))?\/then(?<withSlashb>\/(${several}))?(?:\/)?$`,
+      sourceRegex: String.raw`^(?=(?:(?=\/old\/then(?:\/)?$)(?<withSlashRoot>\/))?)\/old(?<withSlasha>\/(${several}))?\/then(?<withSlashb>\/(${several}))?(?:\/)?$`,
       destination: '$withSlashRoot$withSlasha$withSlashb',
     };
     const said = 'the rewrite of /old/:a*/then/:b* to /$1/$2 may send a request to';

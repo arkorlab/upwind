@@ -81,7 +81,13 @@ interface Slashed {
 
 const AS_BUILT: Slashed = { parameters: [], names: new Map(), alone: false };
 
-/** What captures a slash where the request leaves out each parameter of `names` (`ROOT_GROUP`). */
+/**
+ * What captures a slash where the request leaves out each parameter of `names` (`ROOT_GROUP`).
+ *
+ * A lookahead that always holds, whose group is optional: it is matched one way and no other, so the
+ * rest of the pattern is tried once. As an alternative beside nothing it would be tried twice, and
+ * the edge would pass a long path on for what the test may cost (`patternCost`).
+ */
 function rootOf(tokens: readonly Token[], names: ReadonlyMap<Token, string>): string {
   const left = tokens
     .filter((token) => !names.has(token))
@@ -90,7 +96,7 @@ function rootOf(tokens: readonly Token[], names: ReadonlyMap<Token, string>): st
         ? escaped(token)
         : writtenParameter(token, { outer: '(?:', own: '(?:' });
     });
-  return String.raw`(?:(?=${left.join('')}(?:\/)?$)(?=(?<${ROOT_GROUP}>\/))|)`;
+  return String.raw`(?=(?:(?=${left.join('')}(?:\/)?$)(?<${ROOT_GROUP}>\/))?)`;
 }
 
 /** The pattern of a rule of these tokens, as `next build` hands it to an adapter, and as `slashed`. */
@@ -184,7 +190,9 @@ function slashedIn(target: string, parameters: readonly Parameter[]): Slashed | 
   ) {
     return undefined;
   }
-  const names = [...absent].map((parameter, index): [Token, string] => [parameter, `${SLASHED_GROUP}${ALPHABET.charAt(index)}`]);
+  const names = [...absent].map((parameter, index): [Token, string] => {
+    return [parameter, `${SLASHED_GROUP}${ALPHABET.charAt(index)}`];
+  });
   return { parameters, names: new Map(names), alone };
 }
 
@@ -208,7 +216,9 @@ function withSlashes(route: Route, parse: () => Parse): Route {
   if (slashed === undefined || patternOf(tokens, AS_BUILT) !== route.sourceRegex) {
     return route;
   }
-  const headers = Object.entries(route.headers ?? {}).map(([name, value]): [string, string] => [name, referring(value, slashed)]);
+  const headers = Object.entries(route.headers ?? {}).map(([name, value]): [string, string] => {
+    return [name, referring(value, slashed)];
+  });
   return {
     ...route,
     sourceRegex: patternOf(tokens, slashed),

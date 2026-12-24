@@ -1,3 +1,4 @@
+import { longestAffordable, patternCost } from '@stayingupwind/core/request';
 import { describe, expect, it } from 'vitest';
 
 import { handed, routed, sentByNext, tablesOf, type Written } from './next-rules.ts';
@@ -95,6 +96,26 @@ describe('a parameter a request may leave out', () => {
     const { resolvedHeaders } = await routed({ redirects: [rule] }, { path: '/opt/a/b/7' });
 
     expect(resolvedHeaders?.get('location')).toBe('/page/a/b?id=7&all=a/b');
+  });
+
+  /**
+   * The edge tests a rule's pattern within a budget, and passes a request on where its path is too
+   * long for one: a page it holds would then be answered by the application's Function.
+   */
+  it.each([
+    ['/opt/:path*', '/v1/:path*'],
+    ['/any/:a*/then/:b*', '/v1/:a*/:b*'],
+    ['/any/:a*/then/:b*', '/:a*/:b*'],
+    ['/at/:id/:a*/then/:b*', '/:b*/:a*'],
+  ])('is tested at the edge up to the length it was (%s to %s)', async (source, destination) => {
+    const rule: Written = { source, destination };
+    const { beforeFiles } = await tablesOf({ rewrites: [rule] });
+    const longest = [handed('rewrites', rule), ...beforeFiles].map(({ sourceRegex }) =>
+      longestAffordable(patternCost(sourceRegex, 'i', true)),
+    );
+
+    expect(longest[0]).toBeGreaterThan(0);
+    expect(longest[1]).toBe(longest[0]);
   });
 
   it('leaves a rule with none as it came, and one its path does not take', async () => {
