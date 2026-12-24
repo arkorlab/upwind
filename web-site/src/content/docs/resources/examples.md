@@ -216,6 +216,7 @@ They are still the most direct place to see the smallest app that uses a feature
 | `next-external-output`               | A `distDir` outside the project, in an npm workspace                                                                |
 | `next-large-prerender-bodies`        | 60 pages of 1 MiB each, kept out of the Function so it stays under the size limit                                   |
 | `next-use-cache-concurrency`         | Two requests reading one `"use cache"` entry at once, in one isolate                                                |
+| `next-prerender-on-demand`           | A page and Route Handlers with Cache Components, prerendered by the first request for a new parameter               |
 | `next-local`                         | An app served on a local stack as it is deployed, and probed                                                        |
 | `next-workflow`                      | The Workflow SDK: a workflow with steps and a sleep, started from a Route Handler                                   |
 | `durable-objects`                    | A Durable Object class with SQLite storage and RPC, which `pnpm check:durable-objects` runs without a Next.js build |

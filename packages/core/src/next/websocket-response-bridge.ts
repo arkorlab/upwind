@@ -3,11 +3,18 @@ export const WEBSOCKET_RESPONSE_SYMBOL = 'upwind.websocket-response@1';
 
 const COOKIE_MARK = 'No response is returned from route handler';
 const SEND_MARKS = ['x-middleware-set-cookie', 'proxy-authenticate', 'originalResponse'];
+/** Where the serializer copies the status over, the text straight off the response. */
 const STATUS =
   /(?<![\w$.])(?<node>[\w$]+)\.statusCode\s*=\s*(?<response>[\w$]+)\.status\s*[,;]\s*\k<node>\.statusMessage\s*=\s*\k<response>\.statusText/gu;
+/** The same, the text read into a variable first, as the 16.6 canaries write it. */
+const STATUS_TEXT_READ =
+  /(?<![\w$.])(?<node>[\w$]+)\.statusCode\s*=\s*(?<response>[\w$]+)\.status\s*;\s*(?:const|let)\s+[\w$]+\s*=\s*\k<response>\.statusText\s*;/gu;
 
+/** The declaration alone, or the first of several a minifier joined into one. */
 const ORIGINAL =
-  /(?:const|let)\s*\{\s*originalResponse(?:\s*:\s*[\w$]+)?\s*\}\s*=\s*(?<node>[\w$]+)\s*;/gu;
+  /(?:const|let)\s*\{\s*originalResponse(?:\s*:\s*[\w$]+)?\s*\}\s*=\s*(?<node>[\w$]+)\s*[,;]/gu;
+/** What the body is read into or tested by, right after that: a variable of its own, or an `if`. */
+const BODY_READ = /^(?:if\s*\(\s*|(?:(?:const|let)\s+)?[\w$]+\s*=\s*)/u;
 const COOKIE_RESPONSE =
   /new Response\((?<response>[\w$]+)\.body,\s*\{\s*status:\s*\k<response>\.status,\s*statusText:\s*\k<response>\.statusText,\s*headers(?:\s*:\s*[\w$]+)?\s*\}\)/gu;
 
@@ -27,7 +34,7 @@ function sendsBodyAfter(source: string, declaration: RegExpExecArray, response: 
     if (end === -1) return false;
     next = next.slice(end + 1).trimStart();
   }
-  return next.replace(/^if\s*\(\s*/u, '').startsWith(`${response}.body`);
+  return next.replace(BODY_READ, '').startsWith(`${response}.body`);
 }
 
 export function isWebSocketResponseBridgeSource(source: string): boolean {
@@ -48,7 +55,10 @@ export function webSocketResponseBridge(source: string): {
   if (hasSend(source)) {
     const declarations = [...source.matchAll(ORIGINAL)];
     const insertions: { readonly index: number; readonly text: string }[] = [];
-    for (const status of source.matchAll(STATUS)) {
+    const statuses = [...source.matchAll(STATUS), ...source.matchAll(STATUS_TEXT_READ)].toSorted(
+      (a, b) => a.index - b.index,
+    );
+    for (const status of statuses) {
       const node = status.groups?.['node'];
       const response = status.groups?.['response'];
       const declaration = declarations.find(

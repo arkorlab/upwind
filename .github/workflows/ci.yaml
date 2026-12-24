@@ -248,6 +248,10 @@ jobs:
           matrix_next_version="$(node -p 'require("./packages/adapter/node_modules/next/package.json").version')"
           pnpm check:matrix --fixture next-external-output --versions "$matrix_next_version"
           pnpm check:matrix --fixture next-webpack --versions "$matrix_next_version"
+      - name: Prerenders a request asks for, under Cache Components
+        run: |
+          matrix_next_version="$(node -p 'require("./packages/adapter/node_modules/next/package.json").version')"
+          pnpm check:matrix --fixture next-prerender-on-demand --versions "16.2.0,$matrix_next_version"
       - name: WebSocket Worker and development integration
         run: |
           matrix_next_version="$(node -p 'require("./packages/adapter/node_modules/next/package.json").version')"
