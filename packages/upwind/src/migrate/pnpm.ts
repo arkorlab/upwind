@@ -2,8 +2,8 @@ import path from 'node:path';
 
 import { parse } from 'yaml';
 
-import { readProjectFile } from './files.ts';
-import { isRecord, manifestOf, type ProjectFacts } from './project.ts';
+import { isRecord, readProjectFile } from './files.ts';
+import { manifestOf, type ProjectFacts } from './project.ts';
 
 /**
  * The build scripts an app installed with pnpm has to answer once it depends on upwind. pnpm runs no
@@ -24,7 +24,7 @@ const FILE = 'pnpm-workspace.yaml';
 /** From this pnpm on, `allowBuilds` alone answers: the lists pnpm 10 read are not read any more. */
 const ALLOW_BUILDS_ALONE = 11;
 
-type Settings = Readonly<Record<string, unknown>>;
+export type Settings = Readonly<Record<string, unknown>>;
 
 /**
  * The settings the file holds, read as pnpm reads them — pnpm 11 with this very library, where only
@@ -32,7 +32,7 @@ type Settings = Readonly<Record<string, unknown>>;
  * `unreadable` that is not one of the project's own (`readProjectFile`), or that pnpm stops at as
  * well: a syntax error, a key said twice, a second document, anything but a mapping at the top.
  */
-async function settingsIn(file: string): Promise<Settings | 'absent' | 'unreadable'> {
+export async function settingsIn(file: string): Promise<Settings | 'absent' | 'unreadable'> {
   try {
     const text = await readProjectFile(file);
     const value: unknown = parse(text, { merge: true, schema: 'core', logLevel: 'error' }) ?? {};

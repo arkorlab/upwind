@@ -244,10 +244,23 @@ describe('the scan against the analysis it stands in front of', () => {
     // eslint-disable-next-line no-template-curly-in-string -- the source under test is a template.
     ['an enum and a template', 'tsx', 'enum E { B = "no", A = `./addon.${B}de` }'],
   ])('sees a native file that lowering spells: %s', async (_name, extension, declared) => {
-    const source = `${declared}\nexport const addon = require(E.A);\nprocess.env.MODE;`;
+    const source = `${declared}\nexport const addon = require(E.A);`;
 
     await expect(built(source, false, extension)).resolves.toBe('rewritten');
     await expect(built(source, true, extension)).resolves.toBe('rewritten');
+  });
+
+  it('sees a native file spelled with an escape, where nothing else in the module is native', async () => {
+    const source = String.raw`module.exports = require('./addon.n\x6fde');`;
+
+    await expect(built(source, false)).resolves.toBe('rewritten');
+    await expect(built(source, true)).resolves.toBe('rewritten');
+  });
+
+  it('refuses a marker the application spelled, where nothing else in the module is native', async () => {
+    await expect(built('module.exports = __UPWIND_NATIVE_CAPABILITY__("0");', false)).resolves.toBe(
+      'refused',
+    );
   });
 
   it('is not vacuous: the analysis does act on sources the scan hands it', async () => {

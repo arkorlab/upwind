@@ -1,0 +1,116 @@
+import type { EditPlan } from './edits.ts';
+import type { Manager } from './manager.ts';
+import type { ProjectFacts } from './project.ts';
+import { goInto } from './shell.ts';
+import type { WranglerItem, WranglerReport } from './wrangler.ts';
+
+/**
+ * What a migration leaves once its edits are made: the steps that are the person's own, the checks
+ * that say it is done, and — apart from them, as it is no part of trying an app out — the plan of a
+ * first deploy.
+ */
+
+/** How a package manager runs a package's binary, as a project installed with it does. */
+function exec(manager: Manager, command: string): string {
+  switch (manager) {
+    case 'npm': {
+      return `npx ${command}`;
+    }
+    case 'bun': {
+      return `bunx ${command}`;
+    }
+    case 'pnpm':
+    case 'yarn': {
+      return `${manager} ${command}`;
+    }
+  }
+}
+
+/** The checks, in order and in one shell, from where the person is: none of them reaches an account. */
+export function checks(manager: Manager, projectDir: string): string[] {
+  const going = goInto(projectDir);
+  return [
+    ...(going === undefined ? [] : [going]),
+    `${manager} install`,
+    exec(manager, 'upwind build'),
+    exec(manager, 'upwind preview --check'),
+  ];
+}
+
+/** The plan of a first deploy, which reads a Cloudflare login where there is one. */
+export function planning(manager: Manager): { readonly command: string; readonly note: string } {
+  return {
+    command: exec(manager, 'upwind deploy --dry-run'),
+    note: 'it builds and says what a deploy would make, and makes nothing; it reads the Cloudflare token or Wrangler login this machine has, where it has one',
+  };
+}
+
+/** The `deploy.bindings` entries the ready items would be, as they are written in upwind.config.ts. */
+function bindingsSnippet(items: readonly WranglerItem[]): string[] {
+  const ready = items.filter((item) => item.readiness === 'ready' && item.binding !== undefined);
+  if (ready.length === 0) {
+    return [];
+  }
+  return [
+    'add to upwind.config.ts, with each id from where it says:',
+    '  export default {',
+    '    deploy: {',
+    '      bindings: {',
+    ...ready.map((item) => `        ${item.name ?? 'BINDING'}: ${JSON.stringify(item.binding)},`),
+    '      },',
+    '    },',
+    '  };',
+  ];
+}
+
+/**
+ * What takes the place of OpenNext's `getCloudflareContext()`. `cloudflare:workers` is imported where
+ * the code runs, and past Turbopack: `next build` loads each page's module on Node.js, which has no
+ * such module, so an `import` at its top fails the build.
+ */
+function contextStep(facts: ProjectFacts, version: string): string {
+  const { installed, manager, openNext } = facts;
+  const add = `${manager.name} add @stayingupwind/sdk@${version}`;
+  return [
+    `replace OpenNext's getCloudflareContext() in ${openNext.contextCalls.join(', ')}, which finds no context on upwind:`,
+    "a KV namespace, R2 bucket or D1 database with the default import of '@stayingupwind/sdk/kv', '/blob' or '/db', which finds the only one of its kind in `upwind dev` and once deployed, and deploy.storage to make it — new and empty;",
+    ...(installed.sdk === undefined
+      ? [`the SDK is not in this app yet: \`${add}\`, in the app's directory, adds it;`]
+      : []),
+    "several of a kind by name, with `kv('NAME')`, `blob('NAME')` or `d1('NAME')`: `upwind dev` and `upwind build` have only UPWIND_KV, UPWIND_R2 and UPWIND_D1, and any other name is undefined there;",
+    "a binding of deploy.bindings with `const { env } = await import(/* turbopackIgnore: true */ 'cloudflare:workers')` inside the handler, which works once deployed, not in `upwind dev` or a preview;",
+    'a variable with process.env',
+  ].join('\n     ');
+}
+
+/** What is left once the edits are made: the person's own steps. */
+export function remaining(
+  facts: ProjectFacts,
+  plan: EditPlan,
+  wrangler: WranglerReport | undefined,
+  version: string,
+): string[] {
+  const steps = [...plan.manual];
+  const items = wrangler?.items ?? [];
+  const snippet = bindingsSnippet(items);
+  if (snippet.length > 0) {
+    steps.push(snippet.join('\n     '));
+  }
+  const file = wrangler?.file ?? '';
+  for (const item of items) {
+    if (item.readiness === 'manual' || item.readiness === 'unsupported') {
+      const named = item.name === undefined ? item.at : `${item.at} ${item.name}`;
+      steps.push(`${file} ${named}: ${item.note}`);
+    }
+  }
+  const { contextCalls, devInit } = facts.openNext;
+  if (contextCalls.length > 0) {
+    steps.push(contextStep(facts, version));
+  }
+  if (devInit) {
+    steps.push(
+      `${facts.nextConfig?.file ?? 'next.config'} calls initOpenNextCloudflareForDev(), which starts Wrangler's bindings for \`next dev\` with OpenNext: take the call and its import out once the app is no longer developed with OpenNext`,
+    );
+  }
+  return steps;
+}
