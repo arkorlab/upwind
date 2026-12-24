@@ -127,7 +127,8 @@ describe('`upwind migrate` in a directory that is no app', () => {
       'pnpm-workspace.yaml': "packages:\n  - 'apps/*'\n",
       'node_modules/next/package.json': json({ name: 'next', version: '16.5.3' }),
       'apps/web/package.json': json({ name: 'web', scripts: { build: 'next build "."' } }),
-      'apps/web/app/page.tsx': '',
+      'apps/web/app/package.json': json({ type: 'module' }),
+      'apps/web/app/(shop)/page.tsx': '',
       'packages/ui/package.json': json({ name: 'ui', scripts: { build: 'tsc' } }),
       'packages/ui/src/app/index.ts': '',
     });
@@ -146,6 +147,7 @@ describe('`upwind migrate` in a directory that is no app', () => {
         devDependencies: { next: '16.5.3' },
       }),
       'pnpm-workspace.yaml': "packages:\n  - 'apps/*'\n  - 'tools/*'\n",
+      'src/app/index.ts': '',
       'node_modules/next/package.json': json({ name: 'next', version: '16.5.3' }),
       'apps/store/package.json': app('store', '16.5.3'),
       'apps/admin/package.json': json({ name: 'admin', scripts: { build: 'next build' } }),

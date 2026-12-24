@@ -50,19 +50,39 @@ export const NEXT_CONFIGS = [
   'next.config.cjs',
 ];
 
-/** Where Next.js looks for an app's routes: it builds nothing that has none of them. */
-const ROUTES = ['app', 'pages', 'src/app', 'src/pages'];
-
 async function hasConfig(dir: string): Promise<boolean> {
   const found = await Promise.all(NEXT_CONFIGS.map((name) => exists(path.join(dir, name))));
   return found.includes(true);
 }
 
-/** Whether a directory has an app's routes. An `app` with a manifest of its own is a package. */
+/**
+ * Where Next.js looks for an app's routes, and what one is called there: it builds nothing that has
+ * none of them. In `app` a route is a file named for it, `page.tsx` or `route.page.ts`; in `pages`
+ * any source file is one.
+ */
+const ROUTES: readonly (readonly [string, RegExp])[] = [
+  ['app', /^(?:page|route)\./u],
+  ['src/app', /^(?:page|route)\./u],
+  ['pages', /\.(?:[cm]?[jt]sx?|mdx?)$/u],
+  ['src/pages', /\.(?:[cm]?[jt]sx?|mdx?)$/u],
+];
+
+/**
+ * Whether a directory has a route of an app. One that is a package has its own, but a
+ * `package.json` that only says how its modules are read does not make it one.
+ */
 async function hasRoutes(dir: string): Promise<boolean> {
-  for (const name of ROUTES) {
+  for (const [name, route] of ROUTES) {
     const at = path.join(dir, name);
-    if ((await exists(at)) && !(await exists(path.join(at, 'package.json')))) {
+    const own = recordIn(await readText(path.join(at, 'package.json')));
+    const isPackage = own?.['name'] !== undefined || own?.['dependencies'] !== undefined;
+    let entries: Dirent[] = [];
+    try {
+      entries = isPackage ? [] : await readdir(at, { recursive: true, withFileTypes: true });
+    } catch {
+      // Not there, or not to be read: no route is seen in it.
+    }
+    if (entries.some((entry) => entry.isFile() && route.test(entry.name))) {
       return true;
     }
   }
