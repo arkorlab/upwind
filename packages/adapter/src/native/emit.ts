@@ -25,7 +25,6 @@ import { edgeProcessPlugin } from '../edge-process.ts';
 import type { EdgeEntry } from '../edge.ts';
 import { ensureStaticRoutes } from '../ensure-static.ts';
 import { exists } from '../fs.ts';
-import { declaredGates } from '../gates.ts';
 import type { AdapterOptions } from '../index.ts';
 import { readKeptMaps } from '../kept-maps.ts';
 import { collectPageBodies } from '../page-body-layout.ts';
@@ -47,6 +46,7 @@ import { copyNativeFiles, nativeAssetSources, nativeTraceFiles } from './files.t
 import { nativeEdgeGraphPlugin } from './graph.ts';
 import { imageCacheField } from './image-cache-field.ts';
 import type { NativeDeploymentManifest } from './manifest.ts';
+import { assertNativeOptions, assertNativeProject } from './refusals.ts';
 import { NATIVE_RUNTIME_FIELDS } from './runtime-fields.ts';
 
 const MIDDLEWARE_ID = '/_middleware';
@@ -355,31 +355,6 @@ async function emitNativeHost(outDir: string, plugin: Plugin): Promise<void> {
   await bundleNativeModule(worker, path.join(outDir, CACHE_WORKER_FILE));
 }
 
-function assertNativeOptions(options: AdapterOptions): void {
-  if ((options.durableObjects?.length ?? 0) > 0 || (options.cloudflareWorkflows?.length ?? 0) > 0) {
-    throw new Error(
-      '@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows',
-    );
-  }
-  if (
-    (options.instrumentationModules?.length ?? 0) > 0 ||
-    (options.edgeInstrumentationModules?.length ?? 0) > 0 ||
-    options.workflowWorldModule !== undefined
-  ) {
-    throw new Error(
-      '@stayingupwind/adapter: native Node deployments do not support host instrumentation or a host Workflow World; project instrumentation remains supported',
-    );
-  }
-  if (
-    options.unshippedOutputs === 'prefetch-segments' ||
-    options.unshippedPrerenderBodies !== undefined
-  ) {
-    throw new Error(
-      '@stayingupwind/adapter: native Node deployments carry every prerender output; unshipped outputs are not supported',
-    );
-  }
-}
-
 /**
  * Produce a standalone Node artifact while sharing the Workers runtime's routing and cache semantics.
  * `botPrerenders` is what the adapter held the build to of what it declared (`declaredCapabilities`).
@@ -399,16 +374,7 @@ export async function emitNativeDeployment(
   const staging = path.join(ctx.projectDir, '.arkor');
   if (!exported) assertBuildPaths(ctx.projectDir, ctx.distDir, staging);
   const project = await readProjectConfig(ctx.projectDir, options.hostConfigFiles);
-  if (
-    project.crons.length > 0 ||
-    declaredGates() !== undefined ||
-    Object.keys(project.deploy?.storage ?? {}).length > 0 ||
-    project.deploy?.cspNonce !== undefined
-  ) {
-    throw new Error(
-      '@stayingupwind/adapter: native Node deployments do not provide host cron jobs, route gates, Cloudflare storage bindings, or edge CSP nonces',
-    );
-  }
+  assertNativeProject(project);
   await rm(staging, { recursive: true, force: true });
   const outDir = path.join(staging, 'node');
   await mkdir(outDir, { recursive: true });

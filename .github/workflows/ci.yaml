@@ -548,6 +548,48 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
 
+  # What `deploy-tests-account.yaml` does with a Cloudflare account, without one
+  # (`tools/deploy-tests/src/check-account.ts`): `fixtures/next-minimal` built and deployed by each
+  # adapter's own command, through the relay, to an account held in memory, and taken down again —
+  # the relay and the hooks each as the user a job runs them as, once what the hooks' user can reach
+  # has been tried.
+  deploy-tests-account:
+    name: deploy-tests on an account (${{ matrix.adapter }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        adapter: [upwind, opennext, vinext]
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      ACCOUNT_JOB: ${{ github.workspace }}/tools/deploy-tests/scripts/account-job.sh
+      ADAPTER_TEST_ADAPTER: ${{ matrix.adapter }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The Node.js and the Corepack of the suite's own jobs.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.24.0
+      - run: npm install --global corepack@0.36.0 && corepack enable
+      - name: Give this checkout to the suite's user
+        run: |
+          set -euo pipefail
+          "$ACCOUNT_JOB" setup
+          "$ACCOUNT_JOB" give . adapter
+      - run: pnpm install --frozen-lockfile
+      - name: Install it as the suite's user
+        run: >-
+          "$ACCOUNT_JOB" suite adapter
+          /srv/deploy-tests/adapter/tools/deploy-tests/scripts/account-suite.sh adapter
+      - run: >-
+          pnpm check:deploy-tests-account --isolated
+          --adapter "$ADAPTER_TEST_ADAPTER" --upwind /srv/deploy-tests/upwind
+
   website:
     runs-on: ubuntu-latest
     timeout-minutes: 15

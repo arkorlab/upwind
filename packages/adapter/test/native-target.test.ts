@@ -1,5 +1,9 @@
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
 import type { NextAdapter } from 'next';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import type { BuildContext } from '../src/collect.ts';
 import { environmentOptions } from '../src/environment-options.ts';
@@ -42,6 +46,34 @@ describe('native target selection', () => {
     await expect(emitNativeDeployment(ctx, {})).rejects.toThrow(
       'Go Proxy requires the cloudflare target',
     );
+  });
+
+  it.each([
+    [{ storage: { DB: 'd1' } }, 'Cloudflare storage bindings'],
+    [
+      { bindings: { DB: { type: 'hyperdrive', id: '0123456789abcdef0123456789abcdef' } } },
+      'the Cloudflare resources named in deploy.bindings (DB)',
+    ],
+  ])('refuses %j, which no Node server binds, and keeps the last build', async (deploy, said) => {
+    const projectDir = mkdtempSync(path.join(tmpdir(), 'upwind-native-refused-'));
+    onTestFinished(() => {
+      rmSync(projectDir, { recursive: true, force: true });
+    });
+    const distDir = path.join(projectDir, '.next');
+    const built = path.join(projectDir, '.arkor', 'node', 'server.mjs');
+    mkdirSync(distDir);
+    mkdirSync(path.dirname(built), { recursive: true });
+    writeFileSync(built, '');
+    writeFileSync(path.join(projectDir, 'upwind.json'), JSON.stringify({ deploy }));
+    const ctx = {
+      config: {},
+      projectDir,
+      distDir,
+      outputs: { middleware: undefined, appRoutes: [] },
+    } as unknown as BuildContext;
+
+    await expect(emitNativeDeployment(ctx, {})).rejects.toThrow(said);
+    expect(existsSync(built)).toBe(true);
   });
 
   it('refuses an unknown target before building anything', () => {
