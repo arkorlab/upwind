@@ -3,14 +3,11 @@ import { note } from '@stayingupwind/telemetry';
 import { recordStage } from '../diagnostics.ts';
 import { type JsonValue, setJson, toJson } from '../output.ts';
 import { noteBundle } from '../telemetry.ts';
-import { type AccountView, readAccount, resolveAccount } from './account.ts';
+import { type AccountView, readAccount } from './account.ts';
 import type { DeployOptions } from './args.ts';
 import { buildForDeploy, readBuildNote } from './build.ts';
-import { createCloudflareClient } from './cloudflare/client.ts';
-import { staticSiteOwner, uploadStaticAssets } from './cloudflare/static-assets.ts';
-import { accountSubdomain, type AccountScope, setScriptSubdomain } from './cloudflare/workers.ts';
 import { type DeploySettings, readDeploySettings } from './config.ts';
-import { type CloudflareCredentials, credentialsName } from './credentials.ts';
+import type { CloudflareCredentials } from './credentials.ts';
 import { type DeployOutcome, deployToAccount, took } from './deploy-run.ts';
 import { readSecrets, reservedNames } from './env.ts';
 import { type BindingCheck, bindingProblems, checkBindings } from './existing-bindings.ts';
@@ -27,8 +24,8 @@ import {
   unusableBinding,
   unusableSecrets,
 } from './readiness.ts';
-import { prepareStaticAssets } from './static-assets-package.ts';
-import { buildStaticAssetsPlan } from './static-assets-plan.ts';
+import { type DeployIo, messageOf, reportProblems, scopeOf, stageIs } from './run.ts';
+import { runStaticAssetsDeploy } from './static-assets-run.ts';
 
 /**
  * `upwind deploy`: check what can be checked before building, build for a deploy, check the build
@@ -40,21 +37,6 @@ import { buildStaticAssetsPlan } from './static-assets-plan.ts';
  * out of the environment (`cli.ts`). What can be refused without a build is refused before one
  * (`readiness.ts`): a build takes minutes, and a missing token was found only after it.
  */
-
-/** Where the run has got to: for telemetry, as it was, and for a failure's summary. */
-function stageIs(stage: string): void {
-  note({ stage });
-  recordStage(stage);
-  setJson({ stage });
-}
-
-function reportProblems(problems: readonly string[]): void {
-  const things = problems.length === 1 ? 'one thing stops' : `${problems.length} things stop`;
-  console.error(`upwind: ${things} this deployment:`);
-  for (const problem of problems) {
-    console.error(`  - ${problem}`);
-  }
-}
 
 /**
  * The build to deploy: one made now, or the one `--prebuilt` names, which has to be one a deploy
@@ -99,23 +81,10 @@ async function isNotedBuild(options: DeployOptions, plan: Preflight): Promise<bo
   return false;
 }
 
-/** What a run reaches Cloudflare with, and waits with; a test gives it fakes. */
-export interface DeployIo {
-  readonly fetch?: typeof fetch | undefined;
-  readonly sleep?: ((ms: number) => Promise<void>) | undefined;
-  readonly now?: (() => number) | undefined;
-  /** Told what a deploy that reached the account came to (`DeployOutcome`). */
-  readonly observe?: ((outcome: DeployOutcome) => void) | undefined;
-}
-
 /** What a run has once nothing stops it before the build: its settings and secrets. */
 interface Ready {
   readonly settings: DeploySettings;
   readonly secrets: ReadonlyMap<string, string>;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /**
@@ -195,20 +164,6 @@ function noteFinished(exitCode: number, startedAt: number): void {
   });
 }
 
-async function scopeOf(
-  credentials: CloudflareCredentials | undefined,
-  io: DeployIo,
-): Promise<AccountScope | undefined> {
-  if (credentials === undefined) {
-    return undefined;
-  }
-  const client = createCloudflareClient({ apiToken: credentials.apiToken, fetch: io.fetch });
-  return {
-    client,
-    accountId: await resolveAccount(client, credentials.accountId, credentialsName(credentials)),
-  };
-}
-
 /** How a deploy's configuration is shaped, by counts and switches rather than by any of its names. */
 function noteSettings(settings: DeploySettings): void {
   const storage: Record<string, number> = {};
@@ -284,102 +239,6 @@ function preflightForDeploy(
     secrets,
     ...(options.dryRun && { ownedObjectPreview: true as const }),
   });
-}
-
-function assertStaticSettings(settings: DeploySettings): void {
-  if (
-    !settings.workersDev ||
-    settings.hostnames.length > 0 ||
-    settings.storage.length > 0 ||
-    settings.bindings.length > 0 ||
-    settings.secrets.length > 0 ||
-    settings.cspNonce !== undefined ||
-    settings.images ||
-    settings.checks.some((check) => check !== '/')
-  ) {
-    throw new Error(
-      'Static Assets supports workers.dev without custom domains, bindings, secrets, or other runtime settings',
-    );
-  }
-}
-
-async function runStaticAssetsDeploy(
-  options: DeployOptions,
-  credentials: CloudflareCredentials | undefined,
-  io: DeployIo,
-): Promise<number> {
-  const conflicts = [
-    options.prebuilt && '--prebuilt',
-    options.buildOnly && '--build-only',
-    options.resetCacheKey && '--reset-cache-key',
-    options.keep !== undefined && '--keep',
-    options.envFiles.length > 0 && '--env-file',
-    options.message !== undefined && '--message',
-  ].filter(Boolean);
-  let stage = 'refused-before-build';
-  try {
-    if (conflicts.length > 0)
-      throw new Error(`--static-assets cannot be used with ${conflicts.join(', ')}`);
-    if (credentials === undefined && !options.dryRun) {
-      stage = 'no-credentials';
-      throw new Error('CLOUDFLARE_API_TOKEN is not set');
-    }
-    const settings = await readDeploySettings(options.projectDir);
-    assertStaticSettings(settings);
-    stage = 'refused-locally';
-    const { problems, bundle, bundleDir, notFoundHtml } = await buildStaticAssetsPlan(
-      options.projectDir,
-    );
-    if (problems.length > 0) throw new Error(problems.join('; '));
-    const prepared = await prepareStaticAssets(bundle, bundleDir, notFoundHtml);
-    const workerName = projectNames(settings.project).staticSite;
-    const planned = { resources: { workers: 1, kv: 0, r2: 0 }, workerName };
-    setJson({ plan: { ...planned, accountRead: false } });
-    console.log('Static Assets plan: one routing Worker, no KV or R2');
-    if (options.dryRun) {
-      stageIs('dry-run');
-      return 0;
-    }
-
-    stage = 'refused-by-account';
-    const scope = await scopeOf(credentials, io);
-    if (scope === undefined) throw new Error('no Cloudflare account was selected');
-    const subdomain = await accountSubdomain(scope);
-    setJson({ plan: { ...planned, accountRead: true } });
-    if (subdomain === undefined) throw new Error('the account has no workers.dev subdomain');
-    if ((await staticSiteOwner(scope, workerName)) === 'other') {
-      throw new Error(`will not replace ${workerName}: it is not an Upwind Static Assets Worker`);
-    }
-    stage = 'deploying';
-    stageIs(stage);
-    await uploadStaticAssets({
-      scope,
-      name: workerName,
-      files: prepared.uploadFiles,
-      worker: prepared.worker,
-      uploadClient: (apiToken) => createCloudflareClient({ apiToken, fetch: io.fetch }),
-    });
-    stage = 'activation-failed';
-    try {
-      await setScriptSubdomain(scope, workerName, { enabled: true, previews_enabled: false });
-    } catch (error) {
-      throw new Error(
-        `${workerName} was uploaded and may already be live. Check its workers.dev settings: ${messageOf(error)}`,
-        { cause: error },
-      );
-    }
-    const url = `https://${workerName}.${subdomain}.workers.dev`;
-    setJson({ url });
-    console.log(url);
-    stageIs('deployed');
-    return 0;
-  } catch (error) {
-    stageIs(stage);
-    const problems = [messageOf(error)];
-    setJson({ problems });
-    reportProblems(problems);
-    return 1;
-  }
 }
 
 /** What `upwind deploy` exits with. */

@@ -72,12 +72,20 @@ export async function createWorker(
   });
 }
 
-/** Upload a version and deploy it at once; creates the Worker where there is none. */
-export async function putScript(scope: AccountScope, name: string, form: FormData): Promise<void> {
+/**
+ * Upload a version and deploy it at once; creates the Worker where there is none. Made again where
+ * it got no answer, unless the caller has to say what became of the one upload it made.
+ */
+export async function putScript(
+  scope: AccountScope,
+  name: string,
+  form: FormData,
+  options: { readonly repeatable?: boolean } = {},
+): Promise<void> {
   await scope.client.request('PUT', script(scope, name), {
     body: form,
     timeoutMs: UPLOAD_TIMEOUT_MS,
-    repeatable: true,
+    repeatable: options.repeatable ?? true,
   });
 }
 

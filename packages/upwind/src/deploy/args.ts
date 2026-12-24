@@ -31,6 +31,7 @@ export interface DeployOptions {
   readonly message: string | undefined;
   /** Say what would be done, and change nothing. */
   readonly dryRun: boolean;
+  /** Deploy the prerendered pages as files alone, as a site of its own (`static-assets-run.ts`). */
   readonly staticAssets?: true | undefined;
   /**
    * Give the runtime cache a new key where its two Workers hold different ones and a deployment is

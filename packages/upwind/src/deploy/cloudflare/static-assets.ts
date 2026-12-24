@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises';
 
 import { sha256Hex } from '@stayingupwind/core/artifact';
 
+import { COMPATIBILITY_DATE, MAIN_MODULE } from '../uploads.ts';
+import { HIDDEN_FILES, TABLE_MODULE, type StaticTable } from '../workers/static-table.ts';
 import {
   CloudflareApiError,
   createCloudflareClient,
@@ -9,7 +11,13 @@ import {
   UPLOAD_TIMEOUT_MS,
 } from './client.ts';
 import { type WorkerMetadata, workerForm } from './form.ts';
-import { type AccountScope, putScript } from './workers.ts';
+import type { AccountScope } from './workers.ts';
+
+/**
+ * How a static site is put on an account: Cloudflare is told every file by its path and hash, asks
+ * for the ones it has not, and gives a token for the set, which the upload of the Worker names. That
+ * upload is what publishes: until it is made, nothing a visitor reaches has changed.
+ */
 
 /** What the Worker of a static site is tagged with, and nothing else on an account is. */
 export const STATIC_ASSETS_TAG = 'upwind-static-assets';
@@ -66,11 +74,10 @@ interface Completion {
   readonly jwt?: string;
 }
 
-interface UploadInput {
+export interface StaticFilesUpload {
   readonly scope: AccountScope;
   readonly name: string;
   readonly files: readonly CloudflareAsset[];
-  readonly worker: Uint8Array;
   readonly uploadClient?: ((token: string) => CloudflareClient) | undefined;
 }
 
@@ -103,8 +110,9 @@ async function assetForm(
   return form;
 }
 
-export async function uploadStaticAssets(input: UploadInput): Promise<void> {
-  const { scope, name, files, worker, uploadClient } = input;
+/** Send the files Cloudflare has not, and return its token for the whole set. */
+export async function uploadStaticFiles(input: StaticFilesUpload): Promise<string> {
+  const { scope, name, files, uploadClient } = input;
   const account = `/accounts/${encodeURIComponent(scope.accountId)}/workers`;
   const known = new Map(files.map((file) => [file.hash, file]));
   const manifest = Object.fromEntries(
@@ -127,30 +135,49 @@ export async function uploadStaticAssets(input: UploadInput): Promise<void> {
       query: { base64: true },
       body: await assetForm(bucket, known),
       timeoutMs: UPLOAD_TIMEOUT_MS,
+      // A file is named by what is in it, so one sent twice is the same file.
+      repeatable: true,
     });
     completion = result.jwt ?? completion;
   }
   if (completion === undefined || completion === '') {
     throw new Error('Cloudflare did not complete the Static Assets upload');
   }
+  return completion;
+}
 
+/** The table as the module the Worker imports: parsed, which is quicker than evaluating a literal. */
+export function tableModule(table: StaticTable): string {
+  return `export const table = JSON.parse(${JSON.stringify(JSON.stringify(table))});\n`;
+}
+
+/** The upload that publishes a site: its Worker, the Worker's table, and the token of its files. */
+export function staticSiteForm(input: {
+  readonly script: string;
+  readonly table: StaticTable;
+  readonly headers: string;
+  readonly completion: string;
+}): FormData {
   const metadata: WorkerMetadata & { readonly assets: unknown } = {
-    main_module: 'worker.mjs',
-    compatibility_date: '2026-12-20',
+    main_module: MAIN_MODULE,
+    compatibility_date: COMPATIBILITY_DATE,
     tags: [STATIC_ASSETS_TAG],
     bindings: [{ name: 'ASSETS', type: 'assets' }],
     assets: {
-      jwt: completion,
+      jwt: input.completion,
       config: {
+        // Both are the Worker's to answer: Next.js's redirects and `not-found` are not Cloudflare's.
         html_handling: 'none',
-        not_found_handling: '404-page',
-        run_worker_first: ['/*', '!/_next/static/*'],
+        not_found_handling: 'none',
+        // A file is Cloudflare's to answer, without the Worker; a hidden one is no visitor's to ask for.
+        run_worker_first: [`${HIDDEN_FILES}*`],
+        _headers: input.headers,
       },
     },
   };
-  await putScript(
-    scope,
-    name,
-    workerForm(metadata, [{ name: 'worker.mjs', type: 'esm', bytes: worker }]),
-  );
+  const encoder = new TextEncoder();
+  return workerForm(metadata, [
+    { name: MAIN_MODULE, type: 'esm', bytes: encoder.encode(input.script) },
+    { name: TABLE_MODULE, type: 'esm', bytes: encoder.encode(tableModule(input.table)) },
+  ]);
 }

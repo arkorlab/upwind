@@ -1,240 +1,232 @@
-import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-
-import type { Prerender } from '@stayingupwind/core/bundle';
-import { imagesConfigFromNextManifest } from '@stayingupwind/core/images';
-import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
+import type { DeploymentBundle, Prerender, Route } from '@stayingupwind/core/bundle';
 import { describe, expect, it } from 'vitest';
 
-import { prepareStaticAssets } from '../../src/deploy/static-assets-package.ts';
-import { staticAssetsPlan } from '../../src/deploy/static-assets-plan.ts';
-import { bundleOf, deployableFunction, moduleOf, projectDir } from './bundle.ts';
+import { serverReferences, staticAssetsPlan } from '../../src/deploy/static-assets-plan.ts';
+import { deployableFunction, functionOf, moduleOf, projectDir } from './bundle.ts';
+import { blobOf, bundleDirOf, pageOutputs, SLASH_REDIRECT, staticBundle } from './static-site.ts';
 
-const placeholder = { sha256: 'a'.repeat(64), byteLength: 12 };
+const NO_ACTIONS = [{ node: {}, edge: {} }];
+const BYPASS_TOKEN = 'b'.repeat(32);
+const BLOG = '/blog/[slug]';
+const STATE = blobOf(projectDir(), 'state', 'text/plain');
 
-function page(pathname: string, contentType: string, blob = placeholder): Prerender {
+/** A site of `/about`, with whatever the test changes. */
+function siteWith(extra: Partial<DeploymentBundle> = {}): DeploymentBundle {
+  return staticBundle(projectDir(), extra);
+}
+
+/** The rule Next.js keeps for a route whose parameters the build closed: for Draft Mode alone. */
+const DRAFT_MODE_RULE: Route = {
+  source: BLOG,
+  sourceRegex: '^/blog/([^/]+?)$',
+  destination: BLOG,
+  has: [{ type: 'cookie', key: '__prerender_bypass', value: BYPASS_TOKEN }],
+};
+
+/** What keeps a build from being a static site, where it has no Server Action. */
+function problemsOf(bundle: DeploymentBundle): readonly string[] {
+  return staticAssetsPlan(bundle, NO_ACTIONS);
+}
+
+/** A rule of `next.config`, for one path. */
+function ruleFor(source: string, extra: Partial<Route>): Route {
+  return { source, sourceRegex: `^${source}$`, ...extra };
+}
+
+/** The site with a dynamic route of one finished page, and the rules of the classes it has. */
+function withBlog(dynamicRoutes: readonly Route[]): DeploymentBundle {
+  const site = siteWith();
   return {
-    id: pathname,
-    pathname,
-    route: '/about',
-    parentOutputId: 'about',
-    groupId: 0,
-    body: { ...blob, contentType },
-    routeType: 'page',
-    response: 'complete',
-    compute: 'static',
-    initialRevalidate: false,
+    ...site,
+    bypassToken: BYPASS_TOKEN,
+    entrypoints: [...site.entrypoints, { id: 'blog', kind: 'app-page', pathname: BLOG }],
+    prerenders: [
+      ...site.prerenders,
+      ...pageOutputs(projectDir(), '/blog/hello', { route: BLOG, group: 7 }),
+    ],
+    routing: { ...site.routing, dynamicRoutes: [...dynamicRoutes] },
   };
 }
 
-function fixture() {
-  return bundleOf(deployableFunction(projectDir()), {
-    entrypoints: [{ id: 'about', kind: 'app-page', pathname: '/about' }],
-    prerenders: [page('/about', 'text/html'), page('/about.rsc', 'text/x-component')],
-  });
+/** The site, with its page's document changed. */
+function changed(change: Partial<Prerender>): DeploymentBundle {
+  const bundle = siteWith();
+  const [document, ...rest] = bundle.prerenders;
+  if (document === undefined) {
+    throw new Error('the bundle has no page to change');
+  }
+  return { ...bundle, prerenders: [{ ...document, ...change }, ...rest] };
 }
 
-const NO_ACTIONS = { node: {}, edge: {} };
-
-describe('static assets plan', () => {
-  it('accepts a complete page with its client payload', () => {
-    expect(staticAssetsPlan(fixture(), NO_ACTIONS)).toStrictEqual([]);
+describe('what a static site can be made of', () => {
+  it('is an application of finished pages', () => {
+    expect(problemsOf(siteWith())).toStrictEqual([]);
   });
 
-  it('refuses a page with no client payload', () => {
-    const bundle = { ...fixture(), prerenders: [page('/about', 'text/html')] };
+  it('is judged with the trailing slash redirect every build has, which the site makes', () => {
+    const site = siteWith();
+    const routing = { ...site.routing, beforeMiddleware: [SLASH_REDIRECT] };
 
-    expect(staticAssetsPlan(bundle, NO_ACTIONS)).toContain(
+    expect(problemsOf({ ...site, routing })).toStrictEqual([]);
+  });
+
+  it('is nothing with a page the router has no payload of', () => {
+    const site = siteWith();
+    const bundle = {
+      ...site,
+      prerenders: site.prerenders.filter((output) => !output.pathname.endsWith('.rsc')),
+    };
+
+    expect(problemsOf(bundle)).toContain(
       'no complete static page and client payload found for /about',
     );
   });
 
-  it('refuses ISR', () => {
-    const bundle = fixture();
-    bundle.prerenders[0] = { ...page('/about', 'text/html'), initialRevalidate: 60 };
-
-    expect(staticAssetsPlan(bundle, NO_ACTIONS)).toContain('ISR requires a runtime for /about');
-  });
-
-  it('refuses Server Actions and unknown action metadata', () => {
-    expect(staticAssetsPlan(fixture(), { node: { action: {} }, edge: {} })).toContain(
-      'Next.js Server Actions require a runtime',
-    );
-    expect(staticAssetsPlan(fixture(), {})).toContain(
-      'cannot verify the absence of Next.js Server Actions',
+  it.each<[string, Partial<Prerender>]>([
+    ['has a postponed part', { postponed: STATE }],
+    ['is a shell', { response: 'initial' }],
+    ['varies by a query', { allowQuery: ['page'] }],
+  ])('is nothing with a page that %s', (_what, change) => {
+    expect(problemsOf(changed(change))).toContain(
+      'no complete static page and client payload found for /about',
     );
   });
 
-  it('accepts only complete build-time paths of a route without runtime fallback', () => {
-    const bundle = fixture();
-    const route = '/blog/[slug]';
-    const pathname = '/blog/hello';
-    bundle.entrypoints.push({ id: 'blog', kind: 'app-page', pathname: route });
-    bundle.prerenders.push(
-      { ...page(pathname, 'text/html'), route, parentOutputId: 'blog', parentFallbackMode: false },
-      {
-        ...page(`${pathname}.rsc`, 'text/x-component'),
-        route,
-        parentOutputId: 'blog',
-        parentFallbackMode: false,
-      },
+  it('is nothing with a page that is rendered again', () => {
+    expect(problemsOf(changed({ initialRevalidate: 60 }))).toContain(
+      'ISR requires a runtime for /about',
     );
-    const manifest = {
-      dynamicRoutes: { [route]: { fallback: false } },
-      routes: { [pathname]: { srcRoute: route } },
-    };
-
-    expect(staticAssetsPlan(bundle, NO_ACTIONS, manifest)).toStrictEqual([]);
-
-    const error = `no complete static page and client payload found for ${route}`;
-
-    expect(
-      staticAssetsPlan(bundle, NO_ACTIONS, {
-        ...manifest,
-        dynamicRoutes: { [route]: { fallback: null } },
-      }),
-    ).toContain(error);
-    expect(
-      staticAssetsPlan(bundle, NO_ACTIONS, {
-        ...manifest,
-        routes: { ...manifest.routes, '/blog/missing': { srcRoute: route } },
-      }),
-    ).toContain(error);
   });
 
-  it('refuses a route that needs on-demand rendering', () => {
-    const bundle = fixture();
-    bundle.entrypoints.push({ id: 'blog', kind: 'app-page', pathname: '/blog/[slug]' });
+  it('is nothing without the page a miss is answered with', () => {
+    expect(problemsOf(siteWith({ staticFiles: [] }))).toStrictEqual([
+      expect.stringContaining('the build has no finished not-found page'),
+    ]);
+  });
 
-    expect(staticAssetsPlan(bundle, NO_ACTIONS)).toContain(
-      'no complete static page and client payload found for /blog/[slug]',
-    );
+  it.each([
+    ['basePath', { basePath: '/docs' }],
+    ['trailingSlash', { trailingSlash: true }],
+    ['skipTrailingSlashRedirect', { skipTrailingSlashRedirect: true }],
+    ['assetPrefix', { assetPrefix: 'https://files.example' }],
+  ])('is nothing under another %s', (name, config) => {
+    const site = siteWith();
+    const bundle = { ...site, config: { ...site.config, ...config } };
+
+    expect(problemsOf(bundle)).toStrictEqual([
+      `Static Assets supports the default URL settings only, and next.config sets ${name}`,
+    ]);
   });
 });
 
-function prepare(html: string, pathname = '/about', files: string[] = []) {
-  const dir = projectDir();
-  const bundle = fixture();
-  const staticFiles = files.map((name) => {
-    return {
-      pathname: name,
-      blob: moduleOf(dir, name, 'esm', name).blob,
-      immutable: false,
+describe('a dynamic route', () => {
+  it('is served where the build closed it to every other parameter', () => {
+    expect(problemsOf(withBlog([DRAFT_MODE_RULE]))).toStrictEqual([]);
+  });
+
+  it('is refused where a parameter the build did not list is rendered when it is asked for', () => {
+    const open = { source: BLOG, sourceRegex: '^/blog/([^/]+?)$', destination: BLOG };
+
+    expect(problemsOf(withBlog([open]))).toStrictEqual([
+      expect.stringContaining(`rendered on demand for parameters the build did not list: ${BLOG}`),
+    ]);
+  });
+
+  it('is refused where it is closed as a whole and open for some of its parameters', () => {
+    const narrower = '/blog/team/[item]';
+    const open = { source: narrower, sourceRegex: '^/blog/team/([^/]+?)$', destination: narrower };
+
+    expect(problemsOf(withBlog([DRAFT_MODE_RULE, open]))).toStrictEqual([
+      expect.stringContaining(
+        `rendered on demand for parameters the build did not list: ${narrower}`,
+      ),
+    ]);
+  });
+
+  it('is refused where its rule only looks like the one Draft Mode has', () => {
+    const rule = {
+      ...DRAFT_MODE_RULE,
+      has: [{ type: 'cookie' as const, key: '__prerender_bypass', value: 'another' }],
     };
-  });
-  const body = moduleOf(dir, 'page', 'esm', html).blob;
-  const images = imagesConfigFromNextManifest(
-    {
-      version: 1,
-      images: {
-        loader: 'default',
-        path: '/optimize',
-        deviceSizes: [640],
-        imageSizes: [],
-        formats: [],
-        minimumCacheTTL: 60,
-        remotePatterns: [],
-        dangerouslyAllowSVG: false,
-        contentSecurityPolicy: '',
-        contentDispositionType: 'attachment',
-      },
-    },
-    '',
-  );
-  const prerenders = [
-    page(pathname, 'text/html', body),
-    page(`${pathname}.rsc`, 'text/x-component', body),
-  ];
-  return prepareStaticAssets(
-    { ...bundle, config: { ...bundle.config, images }, prerenders, staticFiles },
-    path.join(dir, '.arkor'),
-    import.meta.filename,
-  );
-}
 
-describe('static page packaging', () => {
-  it('preserves page and error statuses with the real Assets binding', async () => {
-    const statuses = new Map([
-      ['/404', 404],
-      ['/500', 500],
-      ['/_next/static/app.css', 200],
-      ['/_next/static/app.js', 200],
-      ['/sample.txt', 200],
+    expect(problemsOf(withBlog([rule]))).toHaveLength(1);
+  });
+});
+
+describe('what needs something to run it', () => {
+  it.each([
+    [
+      'a route handler',
+      'app-route',
+      '/api/ping',
+      'route handlers and generated metadata images are not supported: /api/ping. Keep a finished file in public/ instead',
+    ],
+    ['a Pages Router page', 'page', '/old', 'only App Router pages are supported: /old'],
+    ['an API route', 'api-route', '/api/old', 'only App Router pages are supported: /api/old'],
+  ] as const)('refuses %s by its name', (_what, kind, pathname, problem) => {
+    const site = siteWith();
+    const entrypoints = [...site.entrypoints, { id: pathname, kind, pathname }];
+
+    expect(problemsOf({ ...site, entrypoints } as DeploymentBundle)).toContain(problem);
+  });
+
+  it('refuses the rules of next.config', () => {
+    const site = siteWith();
+    const routing = {
+      ...site.routing,
+      beforeMiddleware: [
+        SLASH_REDIRECT,
+        ruleFor('/old', { status: 307, headers: { Location: '/about' } }),
+      ],
+      afterFiles: [ruleFor('/alias', { destination: '/about' })],
+      onMatch: [
+        {
+          sourceRegex: '/_next/static/(.+)$',
+          headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+        },
+        ruleFor('/about', { headers: { 'x-frame-options': 'DENY' } }),
+      ],
+    };
+
+    expect(problemsOf({ ...site, routing })).toStrictEqual([
+      expect.stringMatching(
+        /^Static Assets applies no redirect, rewrite or header rule.*: \/old, \/alias, \/about$/u,
+      ),
     ]);
-    const { worker, uploadFiles } = await prepare('generated', '/posts/a%2Fb%5Cc', [
-      ...statuses.keys(),
+  });
+
+  it('refuses a Server Action, and not a function `use cache` made', () => {
+    const action = { node: { [`40${'a'.repeat(40)}`]: {} }, edge: {} };
+    const cached = { node: { [`80${'a'.repeat(40)}`]: {}, [`c0${'b'.repeat(40)}`]: {} }, edge: {} };
+
+    expect(staticAssetsPlan(siteWith(), [action])).toStrictEqual([
+      'Next.js Server Actions require a runtime',
     ]);
-    const directory = await mkdtemp(path.join(tmpdir(), 'upwind-assets-'));
-    try {
-      for (const asset of uploadFiles) {
-        const file = path.join(directory, asset.pathname);
-        await mkdir(path.dirname(file), { recursive: true });
-        await copyFile(asset.file, file);
-      }
-      const mf = new Miniflare(
-        convertV4MiniflareOptions({
-          modules: true,
-          script: new TextDecoder().decode(worker),
-          compatibilityDate: '2026-12-20',
-          assets: {
-            directory,
-            binding: 'ASSETS',
-            routerConfig: { has_user_worker: true },
-            run_worker_first: ['/*', '!/_next/static/*'],
-            assetConfig: { html_handling: 'none', not_found_handling: '404-page' },
-          },
-        }),
-      );
-      try {
-        const get = (pathname: string, headers: Record<string, string> = {}) =>
-          mf.dispatchFetch(`https://test.invalid${pathname}`, { redirect: 'manual', headers });
-        for (const [pathname, status] of statuses) {
-          const response = await get(pathname);
-
-          expect(response.status).toBe(status);
-          await expect(response.text()).resolves.toBe(pathname);
-        }
-        const head = await mf.dispatchFetch('https://test.invalid/500', { method: 'HEAD' });
-
-        expect(head.status).toBe(500);
-        await expect(head.text()).resolves.toBe('');
-
-        for (const pathname of ['/posts%2Fhello', '/posts%5Chello', '/missing', '/404.html']) {
-          const response = await get(pathname);
-
-          expect([response.status, response.headers.get('location')]).toStrictEqual([404, null]);
-        }
-        const pageResponse = await get('/posts/a%2fb%5cc');
-        const rsc = await get('/posts/a%2fb%5cc', { RSC: '1' });
-
-        expect(rsc.headers.get('content-type')).toBe('text/x-component');
-
-        for (const response of [pageResponse, rsc]) {
-          expect(response.status).toBe(200);
-          await expect(response.text()).resolves.toBe('generated');
-        }
-      } finally {
-        await mf.dispose();
-      }
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
+    expect(staticAssetsPlan(siteWith(), [cached])).toStrictEqual([]);
   });
 
-  it('refuses pages under the private asset prefix', async () => {
-    await expect(prepare('page', '/__upwind_static/about')).rejects.toThrow(
-      /reserved Static Assets path/u,
-    );
+  it.each([
+    ['no manifest', []],
+    ['one it cannot read', [{}]],
+  ])('refuses a build whose Server Actions it cannot rule out: %s', (_what, references) => {
+    expect(staticAssetsPlan(siteWith(), references)).toStrictEqual([
+      'cannot verify the absence of Next.js Server Actions',
+    ]);
   });
+});
 
-  it.each(['/_next/image', '/optimize'])('rejects optimizer URLs at %s', async (optimizer) => {
-    await expect(
-      prepare(`<img src="${optimizer}?url=%2Fa.png&amp;w=640&amp;q=75"/>`),
-    ).rejects.toThrow(/unoptimized/u);
-  });
+describe('the manifest of what a client may call', () => {
+  it('is read from the build’s Functions, wherever the build put it', async () => {
+    const dir = projectDir();
+    const manifest = JSON.stringify({ node: {}, edge: {} });
+    const app = functionOf([
+      ...deployableFunction(dir).modules,
+      moduleOf(dir, 'build/out/server/server-reference-manifest.json', 'json', manifest),
+    ]);
+    const bundle = { ...staticBundle(dir), functions: { app } };
 
-  it('allows unoptimized images and text mentioning the optimizer', async () => {
-    await expect(prepare('<img src="/a.png"/><p>/_next/image?url=test</p>')).resolves.toBeDefined();
+    await expect(serverReferences(bundle, bundleDirOf(dir))).resolves.toStrictEqual([
+      { node: {}, edge: {} },
+    ]);
   });
 });

@@ -68,7 +68,11 @@ describe('`upwind deploy --json`', () => {
     expect(result.status).toBe(1);
     expect(JSON.parse(result.stdout)).toMatchObject({
       stage: 'refused-before-build',
-      problems: [expect.stringContaining('--keep')],
+      // Everything there is to put right, not the first of it.
+      problems: [
+        expect.stringContaining('--keep'),
+        expect.stringContaining('CLOUDFLARE_API_TOKEN'),
+      ],
     });
   });
 
