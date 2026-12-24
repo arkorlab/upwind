@@ -3,7 +3,8 @@ import path from 'node:path';
 
 import type { Node } from '@oxc-project/types';
 
-import { AuditError } from './dependencies.ts';
+import { AuditError, describeLoad } from './dependencies.ts';
+import { describeDynamicLoad } from './load-visits.ts';
 import type { NativeAddonEntryTrace } from './native-addons.ts';
 import { identifier, nativePath, type NativeBindings, required, stringOf } from './native-ast.ts';
 import { nativeLoaderBinary, UnreviewedNativeLoaderError } from './native-loaders.ts';
@@ -14,7 +15,10 @@ import { mayUseProcessLoader, processDlopen } from './native-process.ts';
 type Call = Extract<Node, { type: 'CallExpression' }>;
 const DLOPEN_ARGUMENTS = 2;
 export interface NativeOperationContext {
+  readonly projectDir: string;
   readonly importer: string;
+  /** The module's code as it was parsed, which a node's range is in. */
+  readonly code: string;
   readonly traces: readonly NativeAddonEntryTrace[];
   readonly bindings: NativeBindings;
   readonly guards: ReadonlyMap<number, 'plain' | 'ambiguous'>;
@@ -219,6 +223,24 @@ async function operationSource(
   return load === undefined ? undefined : context.mark(load);
 }
 
+const ADAPTER = '@stayingupwind/adapter: ';
+
+/**
+ * A refusal with the load it is of. Most are of a package's own loader, somewhere among what the
+ * application installs, and the reason alone does not say which package that is.
+ */
+function refusedLoad(node: Node, context: NativeOperationContext, error: Error): AuditError {
+  const use = { node, text: node, guarded: false };
+  const load = describeDynamicLoad(context.importer, context.code, use);
+  const reason = error.message.startsWith(ADAPTER)
+    ? error.message.slice(ADAPTER.length)
+    : error.message;
+  return new AuditError(
+    `${ADAPTER}a native addon is loaded in a way this build cannot follow, at ${describeLoad(context.projectDir, load)}: ${reason}`,
+    { cause: error },
+  );
+}
+
 /** Refusals are deferred until their operation survives tree shaking, as the proof requires. */
 export async function nativeOperationEdit(
   node: Node,
@@ -231,7 +253,8 @@ export async function nativeOperationEdit(
   } catch (error) {
     if (error instanceof UnreviewedNativeLoaderError) return undefined;
     if (!(error instanceof Error)) throw error;
-    const text = context.mark(error) + (node.type === 'ImportDeclaration' ? ';' : '');
+    const refused = context.mark(refusedLoad(node, context, error));
+    const text = refused + (node.type === 'ImportDeclaration' ? ';' : '');
     return { start: node.start, end: node.end, text };
   }
 }

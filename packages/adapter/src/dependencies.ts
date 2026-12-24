@@ -289,7 +289,7 @@ export function bundleDependencies(
 }
 
 /** A load as the record names it: the file that makes it, the line, and the call. */
-function describeLoad(projectDir: string, load: DynamicLoad): string {
+export function describeLoad(projectDir: string, load: DynamicLoad): string {
   return `${displayPath(projectDir, load.file)}:${load.line}: ${load.text}`;
 }
 

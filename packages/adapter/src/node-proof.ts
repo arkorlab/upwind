@@ -309,7 +309,8 @@ async function originalNodeGraph(input: NodeProofInput) {
   if (input.patch.cacheHandlers !== undefined)
     throw new AuditError('Native Node proof does not support custom cache handler closures');
   const entryFile = await proofEntry(input);
-  const native = nativeLoadsPlugin(input.entryTraces ?? [], { nodeTarget: true });
+  const options = { projectDir: input.projectDir, nodeTarget: true };
+  const native = nativeLoadsPlugin(input.entryTraces ?? [], options);
   const graph: OriginalNodeGraph = {
     sources: new Map(),
     importers: new Map(),

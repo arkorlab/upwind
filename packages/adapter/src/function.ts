@@ -223,6 +223,7 @@ async function bundleApp(
   );
   // The middleware's Function, with the page runtime as React alone where that is enough.
   const native = nativeLoadsPlugin(input.entryTraces ?? [], {
+    projectDir: input.projectDir,
     placementProbe: input.kind === 'app',
   });
   const { chunk, sinks } =

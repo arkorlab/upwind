@@ -8,7 +8,8 @@ existing edge delivery paths; only work that needs the Function reaches its comp
 
 Classification requires both a retained load and its owned binary. Direct CommonJS `.node`
 loads, default `process.dlopen` calls with a statically known file, and reviewed `bindings` and
-`node-gyp-build` loader shapes are recognized. Unknown dynamic loads are refused before publication.
+`node-gyp-build` loader shapes are recognized. Unknown dynamic loads are refused before publication,
+by a message that names the module, the line and the call.
 A package name or a `.node` trace alone is insufficient. Unmodified ES-module imports of `.node`
 files are refused because Node.js itself does not support them; use the package's Node-compatible
 entrypoint. No native exports are fabricated.
