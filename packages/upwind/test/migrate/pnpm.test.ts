@@ -152,9 +152,9 @@ describe('the build scripts migrate tells a pnpm app to answer', () => {
   it.each([
     [{ name: 'pnpm', version: '^11.0.0' }, 'pnpm@10.28.0', true],
     [[{ name: 'npm' }, { name: 'pnpm', version: '>=12' }], undefined, true],
-    [{ name: 'pnpm', version: '>=10' }, undefined, true],
-    [{ name: 'pnpm', version: '>10' }, undefined, true],
-    [{ name: 'pnpm', version: '10 || 11' }, undefined, true],
+    [{ name: 'pnpm', version: '>=10.28.0 <11' }, undefined, false],
+    // Either may run, and an app pnpm 11 installs would have answered under `allowBuilds` already.
+    [{ name: 'pnpm', version: '>=10' }, undefined, false],
     [{ name: 'pnpm', version: '^10.28.0' }, undefined, false],
     [{ name: 'pnpm', version: '10.x', onFail: 'warn' }, undefined, false],
     [{ name: 'pnpm' }, 'pnpm@11.0.0', true],
@@ -171,6 +171,25 @@ describe('the build scripts migrate tells a pnpm app to answer', () => {
       expect(step?.includes(ASKS_BOTH) ?? false).toBe(asks);
     },
   );
+
+  it('asks nothing beside the neverBuiltDependencies pnpm 10 refuses an allowBuilds with', async () => {
+    const never = 'packages: []\nneverBuiltDependencies: []\n';
+    const step = async (packageManager: string) =>
+      await stepFor({ ...withFields(PLAIN, { packageManager }), [SETTINGS]: never });
+
+    await expect(step('pnpm@10.28.0')).resolves.toBeUndefined();
+    await expect(step('pnpm@11.0.0')).resolves.toContain(ASKS_BOTH);
+  });
+
+  it("counts the lists of the workspace root's manifest, and none of the app's own", async () => {
+    const pnpm = { onlyBuiltDependencies: ['esbuild', 'workerd'] };
+    const app = 'apps/web';
+
+    await expect(stepFor(withFields(MONOREPO, { pnpm }), app)).resolves.toBeUndefined();
+    await expect(
+      stepFor(withFields(MONOREPO, { pnpm }, `${app}/package.json`), app),
+    ).resolves.toContain('`esbuild: true` and `workerd: false`');
+  });
 
   it("goes by the workspace root's pin before the app's own", async () => {
     const app = 'apps/web';

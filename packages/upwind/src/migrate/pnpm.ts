@@ -23,16 +23,14 @@ const ANSWERS: readonly (readonly [string, boolean])[] = [
 const FILE = 'pnpm-workspace.yaml';
 /** From this pnpm on, `allowBuilds` alone answers: the lists pnpm 10 read are not read any more. */
 const ALLOW_BUILDS_ALONE = 11;
-/** A version, or a range that holds no other major than the one it names (`^10.28.0`, `10.x`). */
-const ONE_MAJOR = /^[~^]?(\d+)(?:\.[\dx*]+)*(?:[-+].*)?$/u;
 
 type Settings = Readonly<Record<string, unknown>>;
 
 /**
- * The settings the file holds, read as pnpm reads them — pnpm 11 with this very library, where
- * only `true` and `false` are booleans, in a file that says it is YAML 1.1 as well. A file is `unreadable` that is not one of the project's own (`readProjectFile`), or that
- * pnpm stops at as well: a syntax error, a key said twice, a second document, anything but a mapping
- * at the top.
+ * The settings the file holds, read as pnpm reads them — pnpm 11 with this very library, where only
+ * `true` and `false` are booleans, in a file that says it is YAML 1.1 as well. A file is
+ * `unreadable` that is not one of the project's own (`readProjectFile`), or that pnpm stops at as
+ * well: a syntax error, a key said twice, a second document, anything but a mapping at the top.
  */
 async function settingsIn(file: string): Promise<Settings | 'absent' | 'unreadable'> {
   try {
@@ -46,11 +44,16 @@ async function settingsIn(file: string): Promise<Settings | 'absent' | 'unreadab
   }
 }
 
-/** The packages answered in the lists pnpm 10 read: `onlyBuiltDependencies` and its kin. */
-function listedIn(settings: unknown): unknown[] {
-  return Object.entries(isRecord(settings) ? settings : {}).flatMap(([key, value]) =>
-    key.endsWith('BuiltDependencies') && Array.isArray(value) ? (value as unknown[]) : [],
-  );
+/**
+ * The builds of `names` the lists pnpm 10 read answer: those `onlyBuiltDependencies` or
+ * `ignoredBuiltDependencies` names, and every one where there is a `neverBuiltDependencies`, beside
+ * which pnpm 10 runs each build it does not name — and refuses an `allowBuilds`.
+ */
+function listedIn(settings: Settings, names: readonly string[]): unknown[] {
+  if (Array.isArray(settings['neverBuiltDependencies'])) {
+    return [...names];
+  }
+  return ['onlyBuiltDependencies', 'ignoredBuiltDependencies'].flatMap((key) => settings[key]);
 }
 
 /**
@@ -77,17 +80,14 @@ function pinnedPnpm({ devEngines, packageManager }: Settings): unknown {
 }
 
 /**
- * Whether the pnpm a manifest pins reads the lists; `undefined` for one that pins none. A range that
- * may take a pnpm that reads none of them (`>=10`) is no pin to one that does: an answer asked for
- * twice costs a line, and one left out stops the install.
+ * Whether the pnpm a manifest pins reads the lists; `undefined` for one that pins none. A range goes
+ * by the first version it names: one that may take either (`>=10`) is pnpm 10's in an app that has
+ * the lists, as pnpm 11 would have stopped at the builds they alone answer.
  */
 function readsLists(manifest: Settings | undefined): boolean | undefined {
   const pinned = manifest === undefined ? undefined : pinnedPnpm(manifest);
-  if (typeof pinned !== 'string') {
-    return undefined;
-  }
-  const major = ONE_MAJOR.exec(pinned)?.[1];
-  return major !== undefined && Number(major) < ALLOW_BUILDS_ALONE;
+  const major = typeof pinned === 'string' ? /\d+/u.exec(pinned)?.[0] : undefined;
+  return major === undefined ? undefined : Number(major) < ALLOW_BUILDS_ALONE;
 }
 
 /** `answers` as they are written in the file. */
@@ -118,13 +118,15 @@ export async function pnpmBuildsStep(
   if (held['dangerouslyAllowAllBuilds'] === true) {
     return undefined;
   }
-  const manifest = facts.packageJson?.value;
-  const root = await manifestOf(path.join(projectDir, workspace));
+  const root = (await manifestOf(path.join(projectDir, workspace)))?.value;
   // With no pnpm pinned the lists count: an app that has them runs one that reads them.
-  const lists = readsLists(root?.value) ?? readsLists(manifest) ?? true;
-  const listed = lists ? [held, manifest?.['pnpm']].flatMap((from) => listedIn(from)) : [];
+  const reads = readsLists(root) ?? readsLists(facts.packageJson?.value) ?? true;
+  // pnpm 10 read them from the settings and from the root manifest's own `pnpm` alike.
+  const lists = reads ? [held, root?.['pnpm']].filter((from) => isRecord(from)) : [];
+  const names = ANSWERS.map(([name]) => name);
   const allowed = allowedIn(held);
-  const missing = ANSWERS.filter(([name]) => !allowed.includes(name) && !listed.includes(name));
+  const listed = new Set(lists.flatMap((from) => listedIn(from, names)));
+  const missing = ANSWERS.filter(([name]) => !allowed.includes(name) && !listed.has(name));
   if (missing.length === 0) {
     return undefined;
   }
