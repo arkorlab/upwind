@@ -4,7 +4,25 @@ sidebar: コーディングエージェント
 description: プロジェクトからエージェントに必要な情報を伝える方法、開発サーバーの起動待ちと状態確認、Markdown 版、`llms.ja.txt`、作業別のプロンプトの使い方を説明します。
 ---
 
-Claude Code、Codex、Cursor などのコーディングエージェントは、プロジェクトで使うものより古い Next.js で学習しており、情報を与えなければ Upwind についても知りません。ここでは情報を伝える 3 つの手段、プロジェクトの `AGENTS.md`、エージェントが起動を待って状態を読み取れる開発サーバーの `/__upwind` エンドポイント、プレーンな Markdown で読めるこのドキュメントを紹介します。最後に、Upwind アプリで作業するエージェント向けのプロンプトを掲載します。
+Claude Code、Codex、Cursor などのコーディングエージェントは、プロジェクトで使うものより古い Next.js で学習しており、情報を与えなければ Upwind についても知りません。ここでは情報を伝える 4 つの手段、既存のアプリで Upwind を試すための Agent Skill、プロジェクトの `AGENTS.md`、エージェントが起動を待って状態を読み取れる開発サーバーの `/__upwind` エンドポイント、プレーンな Markdown で読めるこのドキュメントを紹介します。最後に、Upwind アプリで作業するエージェント向けのプロンプトを掲載します。
+
+## Agent Skill
+
+既存のアプリで Upwind を試すには、エージェントに次のように頼みます。
+
+```text
+https://www.stayingupwind.com/SKILL.md をセットアップして、このプロジェクトで Upwind を試して。
+```
+
+[`SKILL.md`](https://www.stayingupwind.com/SKILL.md)（英語）は短い [Agent Skill](https://agentskills.io) です。何もインストールしなくても、URL を渡すだけで使えます。エージェントはまず、何も書き込まない `upwind migrate --dry-run --json` を実行し、アプリが条件に合わなければそこで止まります。合う場合は、最後のコミットの使い捨てコピーをビルドし、ローカルの Workers ランタイムで実際のページを確認して、動いたものと未検証のものを報告します。プロジェクト、Vercel の設定、DNS は変わりません。デプロイは依頼したときだけ行います。
+
+最初に試した後もプロジェクトで使い続けるには、次のコマンドで追加します。
+
+```sh
+npx skills add arkorlab/upwind
+```
+
+内容は npm で公開中のリリースに合わせています。次のリリースからは、`upwind` パッケージにも同じバージョンの Skill が `node_modules/upwind/dist/skills/upwind/SKILL.md` として入ります。`npx skills sync` はプロジェクトの直接の依存関係にある Skill をリンクするので、Upwind を更新すると Skill も変わります。
 
 ## プロジェクトの `AGENTS.md`
 
@@ -195,7 +213,7 @@ Markdown 版は `text/markdown` で配信され、ページの内容を省かず
 
 ### `/llms.ja.txt` と `/llms-full.ja.txt`
 
-- **[`/llms.ja.txt`](https://www.stayingupwind.com/llms.ja.txt)** は [llmstxt.org](https://llmstxt.org) 形式のドキュメント索引です。Upwind の概要と 3 つの注意事項に続き、サイドバーのグループごとに各ページの Markdown 版へのリンクと 1 行の説明を載せています。npm リリースにまだ含まれない機能のページには「次のリリース」が付きます。最後の `## Optional` セクションに全文ファイルへのリンクがあります。読み込める量が限られている場合、クライアントはこのセクションを省略できます。
+- **[`/llms.ja.txt`](https://www.stayingupwind.com/llms.ja.txt)** は [llmstxt.org](https://llmstxt.org) 形式のドキュメント索引です。Upwind の概要と 4 つの注意事項に続き、サイドバーのグループごとに各ページの Markdown 版へのリンクと 1 行の説明を載せています。npm リリースにまだ含まれない機能のページには「次のリリース」が付きます。最後の `## Optional` セクションに全文ファイルへのリンクがあります。読み込める量が限られている場合、クライアントはこのセクションを省略できます。
 - **[`/llms-full.ja.txt`](https://www.stayingupwind.com/llms-full.ja.txt)** は全ページの Markdown をサイドバー順に 1 ファイルにまとめたものです。各ページは `---` の行と、Markdown 版のアドレスを示す HTML コメント `<!-- https://www.stayingupwind.com/docs/<slug>.ja.md -->` で始まります。
 
 必要なページをエージェント自身に探させるときは `/llms.ja.txt`、すべて一度に読ませるときは `/llms-full.ja.txt` を渡してください。英語版の索引と全文はそれぞれ `/llms.txt` と `/llms-full.txt` です。

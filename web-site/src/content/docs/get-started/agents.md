@@ -4,7 +4,25 @@ sidebar: Coding agents
 description: How an Upwind project tells a coding agent what it needs to know, how an agent can wait on and inspect the dev server, and how this documentation serves agents — Markdown pages, `llms.txt`, and a prompt for every task.
 ---
 
-Coding agents — Claude Code, Codex, Cursor and the rest — are trained on an older Next.js than the one your project runs, and know nothing of Upwind unless something tells them. This page covers the three things that do: the `AGENTS.md` file in your project, the dev server's `/__upwind` endpoints an agent can wait on and read, and this documentation, which every agent can read as plain Markdown. It ends with prompts to hand an agent working on an Upwind app.
+Coding agents — Claude Code, Codex, Cursor and the rest — are trained on an older Next.js than the one your project runs, and know nothing of Upwind unless something tells them. This page covers the four things that do: an Agent Skill for trying Upwind on an app you have, the `AGENTS.md` file in your project, the dev server's `/__upwind` endpoints an agent can wait on and read, and this documentation, which every agent can read as plain Markdown. It ends with prompts to hand an agent working on an Upwind app.
+
+## The Agent Skill
+
+To have an agent try Upwind on an existing app, tell it:
+
+```text
+Set up https://www.stayingupwind.com/SKILL.md and try Upwind on this project.
+```
+
+[`SKILL.md`](https://www.stayingupwind.com/SKILL.md) is a short [Agent Skill](https://agentskills.io) that works from its address, with nothing installed. It has the agent run `upwind migrate --dry-run --json`, which writes nothing, and stop where the app does not fit. It then builds a disposable copy of your last commit, checks real pages in the local Workers runtime, and reports what worked and what is untested. Your project, its Vercel settings and its DNS stay as they are, and it deploys only when you ask.
+
+To keep it in a project, for work after the first try:
+
+```sh
+npx skills add arkorlab/upwind
+```
+
+It is written for the release on npm. From the next release, the `upwind` package also carries the Skill of its own version, in `node_modules/upwind/dist/skills/upwind/SKILL.md`; `npx skills sync` links the Skills of a project's direct dependencies, so that one changes when you upgrade.
 
 ## `AGENTS.md` in your project
 
@@ -195,7 +213,7 @@ Japanese pages under `/ja/docs/` have their own Markdown at `/docs/<slug>.ja.md`
 
 ### `/llms.txt` and `/llms-full.txt`
 
-- **[`/llms.txt`](https://www.stayingupwind.com/llms.txt)** is the index of the documentation in the [llmstxt.org](https://llmstxt.org) format: a summary of Upwind, three notes, then one section per sidebar group with a link to each page's Markdown and its one-line description. A page about a feature that is not in the npm release yet is marked `(next release)`. Its last section, "Optional", links the full file.
+- **[`/llms.txt`](https://www.stayingupwind.com/llms.txt)** is the index of the documentation in the [llmstxt.org](https://llmstxt.org) format: a summary of Upwind, four notes, then one section per sidebar group with a link to each page's Markdown and its one-line description. A page about a feature that is not in the npm release yet is marked `(next release)`. Its last section, "Optional", links the full file.
 - **[`/llms-full.txt`](https://www.stayingupwind.com/llms-full.txt)** is every page's Markdown in one file, in sidebar order. Each page starts with a `---` line and an HTML comment naming its Markdown address, `<!-- https://www.stayingupwind.com/docs/<slug>.md -->`.
 
 Point an agent at `/llms.txt` when it should find its own way to the page it needs, and at `/llms-full.txt` when it should read everything at once.
