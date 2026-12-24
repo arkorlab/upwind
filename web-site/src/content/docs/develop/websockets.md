@@ -44,20 +44,33 @@ export async function GET(request: Request, { params }: { params: Promise<{ room
     return new Response('Upgrade required', { status: 426 });
   }
   const { room } = await params;
-  const [client, server] = Object.values(new WebSocketPair());
+  const { 0: client, 1: server } = new WebSocketPair();
   server.accept();
   server.addEventListener('message', (event) => {
     server.send(typeof event.data === 'string' ? `${room}:${event.data}` : event.data);
   });
-  return new Response(null, {
-    status: 101,
-    webSocket: client,
-    headers: { 'sec-websocket-protocol': 'chat' },
-  });
+  return new Response(null, { status: 101, webSocket: client });
 }
 ```
 
-- **Headers and cookies on the `101` are kept.** A `sec-websocket-protocol` you choose, a `set-cookie`, and cookies you set with `cookies()` from `next/headers` reach the client with the handshake, merged by Next.js as for any response.
+TypeScript in a Next.js app knows neither `WebSocketPair` nor the `webSocket` option of a `Response`. Declare both with Cloudflare's types:
+
+::pm{type="install" pkg="@cloudflare/workers-types" dev}
+
+```ts title="workers-websocket.d.ts"
+import type { WebSocket as WorkersWebSocket } from '@cloudflare/workers-types';
+
+declare global {
+  const WebSocketPair: new () => { 0: WorkersWebSocket; 1: WorkersWebSocket };
+
+  interface ResponseInit {
+    webSocket?: WorkersWebSocket | null;
+  }
+}
+```
+
+- **Headers and cookies on the `101` are kept.** A `set-cookie`, and cookies you set with `cookies()` from `next/headers`, reach the client with the handshake, merged by Next.js as for any response.
+- **Name a subprotocol only when the client offers it.** The request's `sec-websocket-protocol` header lists what it offers; answer with one of them in the same header of the `101`. A browser closes a connection whose answer names one it did not offer.
 - **The socket lives in this isolate.** It is held only as long as this Function instance holds it. Coordinating many connections — a chat room, broadcasts — needs a Durable Object.
 
 ### With a Durable Object
@@ -107,9 +120,11 @@ The class is registered with the host, and locally through `UPWIND_DURABLE_OBJEC
 
 ### With an existing `ws` server
 
-For code written against Node.js's `upgrade` event, `@stayingupwind/sdk/websocket` bridges a Node-style upgrade callback to a native socket. Install the optional peer:
+For code written against Node.js's `upgrade` event, `@stayingupwind/sdk/websocket` bridges a Node-style upgrade callback to a native socket. Install the optional peer, and its types:
 
 ::pm{type="install" pkg="ws"}
+
+::pm{type="install" pkg="@types/ws" dev}
 
 ```ts title="app/api/socket/route.ts"
 import { handleNodeWebSocket } from '@stayingupwind/sdk/websocket';
@@ -152,7 +167,9 @@ If the build reports `a load the bundler could not follow` inside `ws`, list `ws
 
 ### With Socket.IO
 
-Socket.IO binds to an Engine.IO server you construct, with no HTTP server of its own. Install `socket.io` and `engine.io`:
+Socket.IO binds to an Engine.IO server you construct, with no HTTP server of its own. Install both beside `ws`, and the client:
+
+::pm{type="install" pkg="ws socket.io engine.io socket.io-client"}
 
 ```ts title="app/api/socketio/route.ts"
 import { handleNodeWebSocket } from '@stayingupwind/sdk/websocket';
@@ -177,13 +194,33 @@ export function GET(request: Request) {
 }
 ```
 
-The client must select the WebSocket transport too:
+The client must select the WebSocket transport too, and ask for the route's path as it is. By default it adds a slash to the path, which Next.js answers with a redirect, and a WebSocket handshake follows none:
 
-```ts title="app/chat/client.tsx"
+```tsx title="app/chat/client.tsx"
+'use client';
+
+import { useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
 
-const socket = io({ path: '/api/socketio', transports: ['websocket'] });
+export function Echo() {
+  const [last, setLast] = useState('');
+  useEffect(() => {
+    const socket = io({
+      path: '/api/socketio',
+      addTrailingSlash: false,
+      transports: ['websocket'],
+    });
+    socket.on('connect', () => socket.emit('echo', 'hello'));
+    socket.on('echo', setLast);
+    return () => {
+      socket.disconnect();
+    };
+  }, []);
+  return <p>{last}</p>;
+}
 ```
+
+With `trailingSlash: true` in `next.config`, leave `addTrailingSlash` out.
 
 Engine.IO's own heartbeat packets work. HTTP long-polling and polling upgrades do not.
 
@@ -254,6 +291,10 @@ And for every WebSocket route:
 - **No Node.js `upgrade` event.** There is no HTTP server to attach a listener to, and no listening port. The route is the only entry point.
 
 ## Troubleshooting
+
+:::details[Socket.IO reports `websocket error`, and the server answered `308`]
+The client asked for the path with a slash at its end, as it does by default. Set `addTrailingSlash: false`, as [above](#with-socketio).
+:::
 
 :::details[The client gets `426` or a normal page instead of a connection]
 The request reached the route without `upgrade: websocket`, or the route is not the one answering. Check that the client connects with `ws://` or `wss://`, and that `proxy.ts` does not answer the path itself.

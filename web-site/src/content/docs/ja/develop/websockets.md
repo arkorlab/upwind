@@ -44,20 +44,33 @@ export async function GET(request: Request, { params }: { params: Promise<{ room
     return new Response('Upgrade required', { status: 426 });
   }
   const { room } = await params;
-  const [client, server] = Object.values(new WebSocketPair());
+  const { 0: client, 1: server } = new WebSocketPair();
   server.accept();
   server.addEventListener('message', (event) => {
     server.send(typeof event.data === 'string' ? `${room}:${event.data}` : event.data);
   });
-  return new Response(null, {
-    status: 101,
-    webSocket: client,
-    headers: { 'sec-websocket-protocol': 'chat' },
-  });
+  return new Response(null, { status: 101, webSocket: client });
 }
 ```
 
-- **`101` のヘッダーと Cookie は維持されます。** 自分で選んだ `sec-websocket-protocol`、`set-cookie`、`next/headers` の `cookies()` で設定した Cookie は、ほかのレスポンスと同様に Next.js がマージし、ハンドシェイクとともにクライアントに届きます。
+Next.js アプリの TypeScript は、`WebSocketPair` も `Response` の `webSocket` オプションも認識しません。どちらも Cloudflare の型を使って宣言します。
+
+::pm{type="install" pkg="@cloudflare/workers-types" dev}
+
+```ts title="workers-websocket.d.ts"
+import type { WebSocket as WorkersWebSocket } from '@cloudflare/workers-types';
+
+declare global {
+  const WebSocketPair: new () => { 0: WorkersWebSocket; 1: WorkersWebSocket };
+
+  interface ResponseInit {
+    webSocket?: WorkersWebSocket | null;
+  }
+}
+```
+
+- **`101` のヘッダーと Cookie は維持されます。** `set-cookie` と、`next/headers` の `cookies()` で設定した Cookie は、ほかのレスポンスと同様に Next.js がマージし、ハンドシェイクとともにクライアントに届きます。
+- **サブプロトコルは、クライアントが提示したものだけを返せます。** リクエストの `sec-websocket-protocol` ヘッダーに候補が並ぶので、その 1 つを `101` の同じ名前のヘッダーで返します。提示していないものが返ると、ブラウザーは接続を閉じます。
 - **ソケットはこの isolate 内にあります。** この Function のインスタンスが保持している間だけ存在します。チャットルームやブロードキャストなど、多数の接続を連携させるには Durable Object が必要です。
 
 ### Durable Object を使う
@@ -107,9 +120,11 @@ export class Chat extends DurableObject {
 
 ### 既存の `ws` サーバーを使う
 
-Node.js の `upgrade` イベント向けに書いたコードでは、`@stayingupwind/sdk/websocket` が Node.js 形式のアップグレード用コールバックをネイティブソケットにつなぎます。オプションのピア依存関係をインストールします。
+Node.js の `upgrade` イベント向けに書いたコードでは、`@stayingupwind/sdk/websocket` が Node.js 形式のアップグレード用コールバックをネイティブソケットにつなぎます。オプションのピア依存関係と、その型をインストールします。
 
 ::pm{type="install" pkg="ws"}
+
+::pm{type="install" pkg="@types/ws" dev}
 
 ```ts title="app/api/socket/route.ts"
 import { handleNodeWebSocket } from '@stayingupwind/sdk/websocket';
@@ -152,7 +167,9 @@ function handleNodeWebSocket(
 
 ### Socket.IO を使う
 
-Socket.IO は自分で作成した Engine.IO サーバーにバインドし、専用の HTTP サーバーは持ちません。`socket.io` と `engine.io` をインストールします。
+Socket.IO は自分で作成した Engine.IO サーバーにバインドし、専用の HTTP サーバーは持ちません。この 2 つを、`ws` とクライアントとともにインストールします。
+
+::pm{type="install" pkg="ws socket.io engine.io socket.io-client"}
 
 ```ts title="app/api/socketio/route.ts"
 import { handleNodeWebSocket } from '@stayingupwind/sdk/websocket';
@@ -177,13 +194,33 @@ export function GET(request: Request) {
 }
 ```
 
-クライアントもトランスポートに WebSocket を選ぶ必要があります。
+クライアントもトランスポートに WebSocket を選び、ルートのパスにそのまま接続する必要があります。既定ではパスの末尾にスラッシュを付けるため、Next.js がリダイレクトを返しますが、WebSocket のハンドシェイクはリダイレクトをたどりません。
 
-```ts title="app/chat/client.tsx"
+```tsx title="app/chat/client.tsx"
+'use client';
+
+import { useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
 
-const socket = io({ path: '/api/socketio', transports: ['websocket'] });
+export function Echo() {
+  const [last, setLast] = useState('');
+  useEffect(() => {
+    const socket = io({
+      path: '/api/socketio',
+      addTrailingSlash: false,
+      transports: ['websocket'],
+    });
+    socket.on('connect', () => socket.emit('echo', 'hello'));
+    socket.on('echo', setLast);
+    return () => {
+      socket.disconnect();
+    };
+  }, []);
+  return <p>{last}</p>;
+}
 ```
+
+`next.config` で `trailingSlash: true` を設定している場合は、`addTrailingSlash` を外してください。
 
 Engine.IO 自身のハートビートパケットは使えます。HTTP ロングポーリングとポーリングからのアップグレードには対応しません。
 
@@ -254,6 +291,10 @@ NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--import upwind/websocket-dev" pnpm
 - **Node.js の `upgrade` イベントはありません。** リスナーを登録する HTTP サーバーも待ち受けポートもなく、ルートが唯一のエントリーポイントです。
 
 ## トラブルシューティング
+
+:::details[Socket.IO が `websocket error` を報告し、サーバーは `308` を返している]
+クライアントが、既定の動作でパスの末尾にスラッシュを付けて接続しています。[上の例](#with-socketio)のように `addTrailingSlash: false` を設定してください。
+:::
 
 :::details[接続できず、クライアントに `426` や通常のページが返る]
 `upgrade: websocket` のないリクエストがルートに届いたか、ルート以外の処理が応答しています。クライアントが `ws://` または `wss://` で接続していることと、`proxy.ts` 自身がそのパスに応答していないことを確認してください。

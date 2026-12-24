@@ -79,6 +79,8 @@ export class Counter extends DurableObject<Env> {
 
 :::note[Type-checking the class]
 `next build` type-checks your app, and the class is part of that check as soon as a route imports its type: an `exclude` in `tsconfig.json` does not keep out a file that an included one imports. `cloudflare:workers`, `DurableObjectState` and `SqlStorage` are not types a Next.js project knows; Cloudflare's [`@cloudflare/workers-types`](https://www.npmjs.com/package/@cloudflare/workers-types) declares them. Install it as a dev dependency, and start each class file with `/// <reference types="@cloudflare/workers-types" />`, as above. That adds Cloudflare's globals to the app's check beside the DOM's; where the two conflict is inside declaration files, which `skipLibCheck: true` (in a Next.js project's `tsconfig.json`) leaves unchecked.
+
+One difference reaches your own code: everywhere in the app, `await response.json()` becomes `unknown` instead of `any`, and a line that reads a field of it fails the check. Name its type: `(await response.json()) as Order`.
 :::
 
 ## Register it

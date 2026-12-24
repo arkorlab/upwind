@@ -79,6 +79,8 @@ export class Counter extends DurableObject<Env> {
 
 :::note[クラスの型チェック]
 `next build` はアプリの型をチェックします。ルートがクラスの型をインポートすると、そのクラスもチェック対象になります。`tsconfig.json` の `exclude` では、対象ファイルがインポートするファイルを除外できないためです。Next.js プロジェクトには `cloudflare:workers`、`DurableObjectState`、`SqlStorage` の型がありません。これらを宣言する Cloudflare の [`@cloudflare/workers-types`](https://www.npmjs.com/package/@cloudflare/workers-types) を開発用の依存関係に追加し、上記のように各クラスファイルの冒頭に `/// <reference types="@cloudflare/workers-types" />` を置いてください。これで DOM に加えて Cloudflare のグローバル型もチェック対象になります。両者が競合するのは型宣言ファイル内ですが、Next.js プロジェクトでは `tsconfig.json` の `skipLibCheck: true` によってその部分のチェックが省略されます。
+
+自分のコードに影響する違いが 1 つあります。アプリ全体で `await response.json()` の型が `any` から `unknown` に変わり、そのフィールドを読む行が型チェックに通らなくなります。`(await response.json()) as Order` のように型を付けてください。
 :::
 
 ## 登録する

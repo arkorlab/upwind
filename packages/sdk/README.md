@@ -146,8 +146,8 @@ Workers-native Route Handlers can return `new Response(null, { status: 101, webS
 from a `WebSocketPair`, or forward the upgrade response returned by a Durable Object's `fetch()`.
 Use Cloudflare's native API directly for those endpoints.
 
-For an existing Node WebSocket implementation, install the optional `ws >=8.22.0 <9` peer and import
-the separate `@stayingupwind/sdk/websocket` entry point:
+For an existing Node WebSocket implementation, install the optional `ws >=8.22.0 <9` peer (and
+`@types/ws`, for TypeScript) and import the separate `@stayingupwind/sdk/websocket` entry point:
 
 ```ts
 // app/api/socket/route.ts
@@ -202,8 +202,9 @@ export function GET(request: Request) {
 }
 ```
 
-The Socket.IO client must also select `transports: ['websocket']`. Application-level Engine.IO
-heartbeat packets are supported. HTTP polling, polling upgrades, raw TCP operations, WebSocket
+The Socket.IO client must also select `transports: ['websocket']`, and set `addTrailingSlash: false`:
+by default it adds a slash to the path, which Next.js answers with a redirect that a WebSocket
+handshake does not follow. Application-level Engine.IO heartbeat packets are supported. HTTP polling, polling upgrades, raw TCP operations, WebSocket
 compression/extensions, and Node protocol `ping()`/`pong()` frames are outside this bridge's
 contract. Negotiated extensions fail before returning an upgrade; sending a protocol ping or pong
 fails the connection explicitly. No pong or client-liveness result is fabricated. Incoming native
