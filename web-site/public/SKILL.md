@@ -95,10 +95,11 @@ It prints the copy's path at the end. If it does not, stop there: do not go on i
 5. Look at real pages. Start the preview in the background, on a port the system picks, and keep its process ID:
 
    ```sh
-   ./node_modules/.bin/upwind preview --port 0 >"$log" 2>&1 & echo $!
+   log="$(mktemp)"
+   ./node_modules/.bin/upwind preview --port 0 >"$log" 2>&1 & echo "$! $log"
    ```
 
-   `$log` is a file outside the copy. Wait for the `serving` line in it, which has the address. In a workspace, the command can be in the `node_modules/.bin` of the root instead. If your Node.js is too old, put the directory of the one that `npx --yes -p node@24 -- which node` prints first in `PATH`.
+   It prints the process ID and the log's path. Wait for the `serving` line in the log, which has the address. In a workspace, the command can be in the `node_modules/.bin` of the root instead. If your Node.js is too old, do not put `npx --yes -p node@24 --` before this one: run `npx --yes -p node@24 -- which node`, and put the directory of the path it prints first in `PATH`.
 
    Request a few pages that matter, a dynamic one among them. For each, check the status, that the body arrived whole (`curl` exits 0), and that text you expect from the source is in it. Then `kill` that process ID and check that the address no longer answers. Do not start this one through `npx` or `pnpm exec`: ending those leaves the server running. If you had to, end only the process that listens on that port. Stop nothing that you did not start.
 
