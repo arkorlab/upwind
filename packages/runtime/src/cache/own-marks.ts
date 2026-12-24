@@ -1,7 +1,7 @@
 import type { RequestContext } from './context.ts';
 
 /**
- * The moments a request puts its own invalidations in force at (`invalidate`, in `handlers.ts`), and
+ * The moments a request puts its own invalidations in force at (`invalidate`, in `invalidate.ts`), and
  * the moments of what it computes after them: one order for the request, which its clock alone does
  * not give.
  *

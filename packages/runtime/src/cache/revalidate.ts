@@ -31,7 +31,7 @@ import {
 } from '../store.ts';
 import { requestContext } from './context.ts';
 import { generationClassShell } from './generation-tags.ts';
-import { invalidateNow } from './handlers.ts';
+import { invalidateNow } from './invalidate.ts';
 import { regenerate } from './regenerate.ts';
 import type { CacheRuntime } from './runtime.ts';
 

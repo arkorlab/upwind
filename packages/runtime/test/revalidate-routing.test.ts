@@ -9,7 +9,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { InvalidatedTags, RequestWrites, withRequestContext } from '../src/cache/context.ts';
-import { invalidateNow } from '../src/cache/handlers.ts';
+import { invalidateNow } from '../src/cache/invalidate.ts';
 import {
   type PublishOutcome,
   type RegenerationOutcome,
@@ -25,7 +25,7 @@ import { getStore, routerPathnames, type Store } from '../src/store.ts';
 
 vi.mock(import('../src/entries.ts'), () => ({ nodeHandlerOf: vi.fn() }));
 vi.mock(import('../src/cache/regenerate.ts'), () => ({ regenerate: vi.fn() }));
-vi.mock(import('../src/cache/handlers.ts'), async (importOriginal) => {
+vi.mock(import('../src/cache/invalidate.ts'), async (importOriginal) => {
   const original = await importOriginal();
   return { ...original, invalidateNow: vi.fn() };
 });

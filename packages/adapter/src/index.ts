@@ -25,6 +25,7 @@ import {
   configureBunWorkers,
   refusePublicBuild,
   renderInOneProcessForStorage,
+  writeCacheLife,
 } from './build-config.ts';
 import { assertBuildPaths } from './build-paths.ts';
 import { bundleConfig } from './bundle-config.ts';
@@ -782,6 +783,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         // assets are recognized from the build's own `onMatch` rule instead (see
         // `immutableByBuild`).
         config.supportsImmutableAssets = true;
+        writeCacheLife(config);
         await aliasBrowserPolyfills(config, projectDir, OUT_DIR_NAME);
         if (target === 'cloudflare') {
           checkCustomWebpackChunks(config);

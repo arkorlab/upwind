@@ -145,6 +145,7 @@ export {
   durationFromRevalidate,
   finiteSeconds,
   NEVER_DEADLINE,
+  NEXT_INFINITE_SECONDS,
   NEXT_ONE_YEAR_SECONDS,
   policyFromBuild,
   policyFromCacheControl,
@@ -157,6 +158,7 @@ export {
   UNBOUNDED_DURATION,
   UNKNOWN_DEADLINE,
   UNKNOWN_DURATION,
+  writtenSeconds,
 } from './timing.ts';
 
 export {

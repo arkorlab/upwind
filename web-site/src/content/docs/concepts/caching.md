@@ -122,6 +122,8 @@ Next.js derives an App Router page's implicit tags from its route: `_N_T_/layout
 | `revalidateTag(tag, profile)`        | Marks the entries stale at once, and lets them be served stale until the profile's `expire` passes, regenerating behind |
 | `revalidatePath(path)`               | Invalidates the implicit tag Next.js derives for that path (`_N_T_<path>`)                                              |
 
+A profile with no `expire` sets no such limit: its entries are served stale until they have been regenerated. :badge[Next release]{tone="next"} In 0.8.0 and earlier, such a profile expires them at once.
+
 An invalidation is in force in the isolate that made it before the host has even answered, so the request that invalidated never reads what it invalidated. Other isolates learn of it through their reads of the tags. A Function whose view of the tags is behind an invalidation made in the last ten minutes catches up before it judges a request, waiting at most one second; past that, it judges with what it has, and the catch-up continues behind.
 
 The edge checks for new invalidations behind a request, not before its first byte, and what a check learns applies once it lands, which may be after the request that began it has been answered. So an isolate may answer with the page as it was until it has learned of an invalidation. Busy isolates learn of one within a few seconds; one that has had no requests since learns of it only from its next request, which may itself get the old page, even minutes later. Waiting before the next request does not rule that out. A client that needs its own write back at once should take it from the response of the Server Action that made it, which is never answered from before it.

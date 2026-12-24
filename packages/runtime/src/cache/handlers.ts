@@ -1,4 +1,4 @@
-import { NEXT_ONE_YEAR_SECONDS, type Validity } from '@stayingupwind/core/cache';
+import { NEXT_ONE_YEAR_SECONDS, type Validity, writtenSeconds } from '@stayingupwind/core/cache';
 import {
   DEFAULT_D1_CACHE_TAG,
   type FunctionEnv,
@@ -28,7 +28,8 @@ import {
   tableOf,
   writesIn,
 } from './held-writes.ts';
-import type { DataEntryMetadata, InvalidateOutcome, InvalidateRequest } from './host.ts';
+import type { DataEntryMetadata } from './host.ts';
+import { type Durations, invalidate, windowOf } from './invalidate.ts';
 import * as ownMarks from './own-marks.ts';
 import {
   fetchedAgainBehind,
@@ -63,7 +64,6 @@ const MIB = KIB * KIB;
 const MAX_VALUE_MIB = 25;
 /** A `use cache` value is read whole before it is stored; past this it is not stored at all. */
 const MAX_VALUE_BYTES = MAX_VALUE_MIB * MIB;
-const MS_PER_SECOND = 1000;
 /** Next.js's own signal to its `use cache` wrapper that an entry must be revalidated now. */
 const REVALIDATE_NOW = -1;
 
@@ -91,71 +91,6 @@ export function configureCacheHandlers(runtime: CacheRuntime | undefined): void 
 
 function detail(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-/**
- * Invalidate `tags` — at once, as `updateTag` and `revalidateTag` without a window do, or within the
- * window `durations` names — in force in this isolate before the host is asked
- * (`TagState.applyLocal`), at the moment the request puts it in force at (`own-marks.ts`), which the
- * host is told (`InvalidateRequest.inForceAt`). What the host answers stands for the mark here once
- * it comes; a call it fails leaves the mark in force all the same, and fails.
- */
-async function invalidate(
-  runtime: CacheRuntime,
-  tags: readonly string[],
-  durations: { expire?: number } | undefined,
-): Promise<void> {
-  if (tags.length === 0) {
-    return;
-  }
-  const now = nowMs();
-  // `updateTag`, and `revalidateTag` without a window, take effect at once.
-  const expire = durations?.expire ?? 0;
-  // The moment the request puts it in force at: no earlier than what it stamped before, and before
-  // what it computes from here on (`own-marks.ts`).
-  const at = ownMarks.markIn(requestContext(), now);
-  // In force here before the host has answered: a read in this isolate while the call is out must
-  // not be answered with what is being invalidated. What the host answers stands for it below. At
-  // once means by the clock, which the moment can be ahead of.
-  const call = runtime.tags.applyLocal(tags, {
-    staleAt: at,
-    hardExpireAt: expire > 0 ? at + expire * MS_PER_SECOND : now,
-  });
-  const asked: InvalidateRequest = {
-    tags,
-    ...(expire > 0 && { expire }),
-    api: durations === undefined ? 'updateTag' : 'revalidateTag',
-    // When it was put in force here: a host may record it then rather than once it has the call.
-    inForceAt: at,
-  };
-  let outcome: InvalidateOutcome;
-  try {
-    outcome = await ownMarks.onceClockPasses(at, now, () => runtime.host.invalidate(asked));
-  } catch (error) {
-    // In force here all the same, and known at no revision: the host may never have recorded it.
-    runtime.tags.settleLocal(call);
-    throw error;
-  }
-  // And on the response, to the edge: the next request may be one it answers from what it holds.
-  // Kept apart by kind, as the edge is told them (`withInvalidatedTags`). What an at-once
-  // invalidation reached is rendered again before it is served; what a window reached is served
-  // stale while it is regenerated behind — and an edge that held it, told nothing, served it as the
-  // fresh record it had read and asked for no regeneration, until it heard of the window from the
-  // host a couple of seconds on.
-  const invalidated = requestContext()?.invalidated;
-  if (expire > 0) {
-    invalidated?.windowed.add(tags, outcome.revision);
-  } else {
-    invalidated?.add(tags, outcome.revision);
-  }
-  // In force here at once: the request that invalidated must not read what it invalidated, nor
-  // may the next one in this isolate, before the delta says so.
-  runtime.tags.answerLocal(call, outcome, now);
-}
-
-/** Invalidate `tags` at once, as `updateTag` does: in force for the next read anywhere, and here. */
-export function invalidateNow(runtime: CacheRuntime, tags: readonly string[]): Promise<void> {
-  return invalidate(runtime, tags, undefined);
 }
 
 /**
@@ -218,7 +153,7 @@ const invalidationsAsked = new WeakMap<RequestContext, Map<string, Promise<void>
 function invalidateOnce(
   runtime: CacheRuntime,
   tags: readonly string[],
-  durations: { expire?: number } | undefined,
+  durations: Durations | undefined,
 ): Promise<void> {
   const context = requestContext();
   const effectiveTags =
@@ -233,7 +168,7 @@ function invalidateOnce(
   // were named in.
   const asked = JSON.stringify([
     durations === undefined,
-    durations?.expire ?? 0,
+    windowOf(durations),
     [...new Set(effectiveTags)].toSorted((a, b) => a.localeCompare(b)),
   ]);
   const turn = invalidationsAsked.get(context) ?? new Map<string, Promise<void>>();
@@ -275,7 +210,7 @@ function answeredFor(context: RequestContext, call: Promise<void>): Promise<void
 async function invalidateLogged(
   runtime: CacheRuntime,
   named: readonly string[],
-  durations: { expire?: number } | undefined,
+  durations: Durations | undefined,
 ): Promise<void> {
   const tags = carriedTags(runtime, named);
   try {
@@ -509,6 +444,7 @@ export class PlatformFetchCache {
       return Promise.resolve();
     }
     try {
+      const revalidate = writtenSeconds(data.revalidate);
       const entry: DataEntryMetadata = {
         kind: DATA_FETCH,
         tags: mergeTags(data.tags, ctx.tags),
@@ -517,9 +453,9 @@ export class PlatformFetchCache {
         // The host fences a write against its current tag marks by this timestamp.
         timestamp: context.fetchStarts.get(cacheKey) ?? context.startedAt,
         expire: NEXT_ONE_YEAR_SECONDS,
-        revalidate: data.revalidate,
+        revalidate,
       };
-      const bytes = new TextEncoder().encode(JSON.stringify(data));
+      const bytes = new TextEncoder().encode(JSON.stringify({ ...data, revalidate }));
       const write = keepWrite(current.runtime, fetchWrites(current.runtime), {
         key: cacheKey,
         entry,
@@ -540,7 +476,7 @@ export class PlatformFetchCache {
     }
   }
 
-  async revalidateTag(tags: string | string[], durations?: { expire?: number }): Promise<void> {
+  async revalidateTag(tags: string | string[], durations?: Durations): Promise<void> {
     const current = state.current;
     if (current === undefined) {
       return;
@@ -570,7 +506,7 @@ export interface UseCacheHandler {
   set(cacheKey: string, pendingEntry: Promise<UseCacheEntry>): Promise<void>;
   refreshTags(): Promise<void>;
   getExpiration(tags: string[]): Promise<number>;
-  updateTags(tags: string[], durations?: { expire?: number }): Promise<void>;
+  updateTags(tags: string[], durations?: Durations): Promise<void>;
 }
 
 /**
@@ -711,12 +647,12 @@ async function setUseCache(
       kind: USE_CACHE,
       handler: kind,
       tags: [...entry.tags],
-      stale: entry.stale,
+      stale: writtenSeconds(entry.stale),
       // Floor Next's fractional milliseconds before applying the request's own marks: the wire
       // keeps integer milliseconds, and a value must never appear newer than a later invalidation.
       timestamp: ownMarks.useCacheStamp(context, kind, cacheKey, Math.floor(entry.timestamp)),
-      expire: entry.expire,
-      revalidate: entry.revalidate,
+      expire: writtenSeconds(entry.expire),
+      revalidate: writtenSeconds(entry.revalidate),
     };
     if (behind === undefined) {
       await writeData(runtime, { key: cacheKey, entry: metadata, bytes }, callsWaitedOn());
