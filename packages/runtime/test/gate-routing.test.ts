@@ -1,4 +1,4 @@
-import { namesSpelledBy } from '@stayingupwind/core/bundle';
+import { namesSpelledBy, unescapedFilesOf } from '@stayingupwind/core/bundle';
 import { LOG_CORRELATION_HEADER } from '@stayingupwind/core/paas';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -86,7 +86,10 @@ function deployment(options: Deployment = {}): Store {
         groupId: 1,
       };
     }),
-    staticFiles: (options.files ?? []).map((pathname) => ({ pathname })),
+    staticFiles: (options.files ?? []).map((pathname) => {
+      const blob = { contentType: 'text/plain', byteLength: 1 };
+      return { pathname, blob };
+    }),
   };
   return {
     manifest,
@@ -264,7 +267,7 @@ describe('where the router lands a request a gate is asked of', () => {
     const store = deployment({
       trailingSlash: true,
       pages: ['/café', '/sticks & stones', "/rock'n"],
-      files: ['/files/read%20me.txt', '/files/menü.txt'],
+      files: ['/files/read%20me.txt', '/files/menü.txt', '/icon%402x.png'],
       prerenders: [
         { pathname: '/posts/記事', route: POST, parentFallbackMode: false },
         { pathname: '/posts/a%2Fb', route: POST, parentFallbackMode: false },
@@ -272,6 +275,7 @@ describe('where the router lands a request a gate is asked of', () => {
       afterFiles: [{ sourceRegex: '^/alias$', destination: '/caf%c3%A9' }],
     });
     const named = new Set(store.pathnames);
+    const spelled = { names: named, unescapedFiles: unescapedFilesOf(store.manifest, store) };
     const handed = [
       '/door',
       '/caf%c3%a9',
@@ -285,7 +289,8 @@ describe('where the router lands a request a gate is asked of', () => {
     const beyond = handed.filter((name) => !named.has(name));
 
     expect(beyond).toContain('/caf%c3%A9');
-    expect(beyond.filter((name) => namesSpelledBy(name, named).length === 0)).toStrictEqual([]);
+    expect(beyond).toContain('/icon@2x.png');
+    expect(beyond.filter((name) => namesSpelledBy(name, spelled).length === 0)).toStrictEqual([]);
   });
 
   it('routes a path in Next.js’s namespace that names nothing to the class it matches', async () => {

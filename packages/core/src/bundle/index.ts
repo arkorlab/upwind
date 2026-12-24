@@ -110,6 +110,7 @@ export {
   type RouterNamed,
   type RouterNames,
   routerPathnames,
+  unescapedFilesOf,
 } from './router-names.ts';
 export {
   type PrefetchSegment,

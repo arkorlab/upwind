@@ -135,6 +135,8 @@ function deployment(pathname: string, configured = false): Store {
       deploymentId: SCOPE,
       config: { basePath: '', i18n: null },
       entrypoints: [{ id: ROUTE, pathname: ROUTE, kind: 'app-page' }],
+      prerenders: [shell],
+      staticFiles: [],
       routing: {
         beforeMiddleware: [],
         middlewareMatchers: [],

@@ -1,6 +1,6 @@
 import { imageOptimizerNames } from '../images/optimizer-path.ts';
-import { builtNameOf } from '../manifest/built-names.ts';
-import { decodedPath } from '../manifest/pages-data-prefix.ts';
+import { builtNameOf, encodedNameOf, isPageFile } from '../manifest/built-names.ts';
+import { decodedPath, requestSpelling } from '../manifest/pages-data-prefix.ts';
 import { type DocumentCandidate, documentPrerenders } from './documents.ts';
 import { resolvedByName } from './spelling.ts';
 
@@ -16,6 +16,12 @@ import { resolvedByName } from './spelling.ts';
  */
 type NamedPrerender = DocumentCandidate & Parameters<typeof resolvedByName>[0];
 
+/** A file of the build, as far as its name, whether it is a page, and whether a Function carries it. */
+interface NamedFile {
+  readonly pathname: string;
+  readonly blob: { readonly contentType: string; readonly byteLength: number };
+}
+
 /** What of a build names what its router resolves exactly. */
 export interface RouterNamed<P extends NamedPrerender = NamedPrerender> {
   readonly config: {
@@ -27,7 +33,7 @@ export interface RouterNamed<P extends NamedPrerender = NamedPrerender> {
   };
   readonly entrypoints: readonly { readonly pathname: string; readonly kind: string }[];
   readonly prerenders: readonly P[];
-  readonly staticFiles: readonly { readonly pathname: string }[];
+  readonly staticFiles: readonly NamedFile[];
 }
 
 /** What the router is handed to resolve exactly, and which of it is a name spelled with a slash. */
@@ -82,6 +88,46 @@ function slashSpellingsOf(
 }
 
 /**
+ * The files of `public/` a path finds by their names unescaped, by those names: `/icon@2x.png` for
+ * the file `/icon%402x.png`. The adapter files such a file under its name escaped, a URL keeps some
+ * of what it escapes, and Next.js's filesystem check escapes a path last to find one
+ * (`encodedNameOf`). Only a name a URL keeps every character of is one a path can write. A page is
+ * none of these, a prerender or one written as a file (`isPageFile`): Next.js answers its name
+ * unescaped 404. Nor is one another name is spelled as, which the path is.
+ */
+export function unescapedFilesOf(
+  build: RouterNamed,
+  { pathnames, slashSpellings }: RouterNames,
+): Map<string, string> {
+  const unescaped = new Map<string, string>();
+  const escaped = pathnames.filter((name) => name.includes('%'));
+  if (escaped.length === 0) {
+    return unescaped;
+  }
+  const { basePath } = build.config;
+  const names = new Set(pathnames);
+  const pages = new Set([...build.entrypoints, ...build.prerenders].map((page) => page.pathname));
+  const files = new Map(build.staticFiles.map((file) => [file.pathname, file]));
+  for (const name of escaped) {
+    const pathname = slashSpellings.get(name) ?? name;
+    const file = pages.has(pathname) ? undefined : files.get(pathname);
+    if (file === undefined || isPageFile(pathname, file.blob.contentType)) {
+      continue;
+    }
+    const base = name.startsWith(`${basePath}/`) ? basePath : '';
+    const path = `${base}${decodedPath(name.slice(base.length)) ?? ''}`;
+    if (
+      !names.has(path) &&
+      requestSpelling(path) === path &&
+      encodedNameOf(path, basePath) === name
+    ) {
+      unescaped.set(path, name);
+    }
+  }
+  return unescaped;
+}
+
+/**
  * What the router resolves exactly: the pages, the Pages Router's data routes (which its dynamic
  * routes rewrite to), the shipped files, the spellings of those with a trailing slash that are the
  * page without it (`slashSpellingsOf`), and the optimizer's paths (`imageOptimizerNames`), which
@@ -113,6 +159,12 @@ export function routerPathnames<P extends NamedPrerender>(
   };
 }
 
+/** The names a path may spell: the router's own (`routerPathnames`), and files' by theirs unescaped. */
+export interface SpelledNames {
+  readonly names: ReadonlySet<string>;
+  readonly unescapedFiles: ReadonlyMap<string, string>;
+}
+
 /** A path without the one slash it may end in, the root's aside. */
 function withoutTrailingSlash(path: string): string {
   return path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
@@ -127,15 +179,16 @@ function withoutTrailingSlash(path: string): string {
  * spells may be, whether or not the path is a name itself. Each such spelling holds an escape, and
  * is read back decoded whole or by the name Next.js builds a member under (`builtNameOf`), with or
  * without a trailing slash: so is a path here, and every name it may be read as is said — whether
- * the router is handed it depends on the request, and on which of them it finds first. None for a
- * path with no escape, which the router resolves only as it is.
+ * the router is handed it depends on the request, and on which of them it finds first. A file of
+ * `public/`'s name written unescaped is one more, read back as the file (`unescapedFilesOf`): the one
+ * a path with no escape may be.
  */
-export function namesSpelledBy(path: string, names: ReadonlySet<string>): string[] {
-  if (!path.includes('%')) {
-    return [];
-  }
-  const readings = [path, decodedPath(path), builtNameOf(path)].flatMap((reading) =>
+export function namesSpelledBy(path: string, { names, unescapedFiles }: SpelledNames): string[] {
+  const decoded = path.includes('%') ? [path, decodedPath(path), builtNameOf(path)] : [];
+  const readings = decoded.flatMap((reading) =>
     reading === undefined ? [] : [reading, withoutTrailingSlash(reading)],
   );
-  return [...new Set(readings)].filter((reading) => reading !== path && names.has(reading));
+  const file = unescapedFiles.get(path);
+  const spelled = new Set(file === undefined ? readings : [...readings, file]);
+  return [...spelled].filter((reading) => reading !== path && names.has(reading));
 }

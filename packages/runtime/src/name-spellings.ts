@@ -1,12 +1,6 @@
-import { spelledPrefixOf, standsForClass } from '@stayingupwind/core/bundle';
+import { spelledPrefixOf, standsForClass, unescapedFilesOf } from '@stayingupwind/core/bundle';
 import { isImageOptimizerName } from '@stayingupwind/core/images';
-import {
-  builtNameOf,
-  encodedNameOf,
-  isPageFile,
-  type SpelledPrefix,
-  spellsPrefixOf,
-} from '@stayingupwind/core/manifest';
+import { builtNameOf, type SpelledPrefix, spellsPrefixOf } from '@stayingupwind/core/manifest';
 
 import { redirects } from './rewritten-path.ts';
 import { type Store, unlocalizedRouteOf } from './store.ts';
@@ -162,39 +156,27 @@ function decodedPrerenderName(store: Store, pathname: string): string {
  * base path and the locale in front of the name as the router reads them, as written
  * (`routerPrefix`): Next.js finds no base path in front of `/b%61se/about`, and answers it 404.
  * `undefined` where the spelling names itself, or nothing. A path that writes a file's name
- * unescaped spells the file as well, once nothing is found by decoding it (`unescapedFileOf`).
+ * unescaped spells the file as well (`/icon@2x.png` for `/icon%402x.png`), as Next.js's filesystem
+ * check finds one last: once nothing is found by decoding it (`unescapedFilesOf`, in core).
  */
 export function escapedNameOf(store: Store, pathname: string): string | undefined {
   const name = pathname.includes('%') ? decodedNameOf(store, pathname) : undefined;
   if (name === undefined) {
-    return unescapedFileOf(store, pathname);
+    return unescapedFiles(store).get(pathname);
   }
   return spellsPrefixOf(routerPrefix(store), pathname, name) ? name : undefined;
 }
 
-/**
- * The file of `public/` whose name a pathname writes unescaped (`encodedNameOf`), as Next.js's
- * filesystem check finds one last: `/icon@2x.png` for the file `/icon%402x.png`. `undefined` where
- * the pathname is a name itself.
- */
-function unescapedFileOf(store: Store, pathname: string): string | undefined {
-  const prefix = routerPrefix(store);
-  const name = encodedNameOf(pathname, prefix?.basePath);
-  return name !== undefined &&
-    spellsPrefixOf(prefix, pathname, name) &&
-    store.pathnames.includes(name) &&
-    !store.pathnames.includes(pathname) &&
-    isPublicFile(store, name)
-    ? name
-    : undefined;
-}
+const unescapedByStore = new WeakMap<Store, ReadonlyMap<string, string>>();
 
-/** Whether a name is a file of the build that is no page: no prerender, and none written as a file. */
-function isPublicFile(store: Store, name: string): boolean {
-  const file = store.staticFiles.get(store.slashSpellings.get(name) ?? name);
-  return (
-    file !== undefined && isFile(store, name) && !isPageFile(file.pathname, file.blob.contentType)
-  );
+/** The store's files of `public/` by their names unescaped (`unescapedFilesOf`), read once. */
+function unescapedFiles(store: Store): ReadonlyMap<string, string> {
+  let files = unescapedByStore.get(store);
+  if (files === undefined) {
+    files = unescapedFilesOf(store.manifest, store);
+    unescapedByStore.set(store, files);
+  }
+  return files;
 }
 
 /** The name `escapedNameOf` finds a pathname with an escape in it under, its prefix unasked. */
@@ -219,35 +201,6 @@ interface Named {
   readonly files: ReadonlyMap<string, unknown>;
 }
 
-/**
- * The names of `public/`'s files written unescaped, those a path can write so — where a URL keeps
- * every character of one (`/icon@2x.png` for `/icon%402x.png`) — and `unescapedFileOf` takes back.
- */
-function unescapedFileNames(store: Store, entrypoints: ReadonlySet<string>): string[] {
-  const basePath = routerPrefix(store)?.basePath ?? '';
-  const names: string[] = [];
-  for (const name of store.pathnames) {
-    const base = name.startsWith(`${basePath}/`) ? basePath : '';
-    const decoded = name.includes('%') ? decodedOnce(name.slice(base.length)) : undefined;
-    if (decoded === undefined) {
-      continue;
-    }
-    const unescaped = `${base}${decoded}`;
-    // Set as a path and not parsed as an address, which may name a host (`/\[1].png`).
-    const url = new URL(SPELLING_BASE);
-    url.pathname = unescaped;
-    if (
-      url.pathname === unescaped &&
-      encodedNameOf(unescaped, basePath) === name &&
-      !entrypoints.has(withoutTrailingSlash(name)) &&
-      isPublicFile(store, name)
-    ) {
-      names.push(unescaped);
-    }
-  }
-  return names;
-}
-
 /** The router's names for each store, with their escaped spellings (`namesWithSpellings`). */
 const spelledNames = new WeakMap<Store, string[]>();
 
@@ -259,7 +212,9 @@ const spelledNames = new WeakMap<Store, string[]>();
  * written (`writtenDestinations`). A request that spells a name escaped brings its own spelling
  * (`pathnamesFor`); a rewrite rewrites to one, and the router took it for no name: the member a
  * rewrite named answered 404 where the same path asked for directly was served
- * (`param-matching-routing`). The store's own array where no name has another spelling.
+ * (`param-matching-routing`). A file of `public/` is offered by its name unescaped as well, where a
+ * path can write it so (`unescapedFilesOf`, in core), which a rewrite's destination may name it by.
+ * The store's own array where no name has another spelling.
  */
 export function namesWithSpellings(store: Store): string[] {
   const known = spelledNames.get(store);
@@ -309,7 +264,7 @@ export function namesWithSpellings(store: Store): string[] {
       offered.add(spelling);
     }
   }
-  for (const name of unescapedFileNames(store, entrypoints)) {
+  for (const name of unescapedFiles(store).keys()) {
     offered.add(name);
   }
   // A rewrite's path written out in full is a spelling as it is written, whatever case its escapes

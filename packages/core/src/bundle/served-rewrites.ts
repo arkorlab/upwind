@@ -51,24 +51,30 @@ function escapedNameOf(pathname: string, prefix: SpelledPrefix | undefined): str
 
 /**
  * The file a destination names, in the order Next.js's filesystem check looks for one: as written,
- * decoded whole, and then escaped (`escapedNameOf`), as `keyOf` finds a request's. The first found
- * is the only one, whether or not the edge may serve it. A page found by anything but its own name
- * is answered 404, and is no file here. A destination a URL writes otherwise is found as written or
- * not at all: the router looks up what the URL makes of it (`/i.png` for `/dir@/%2e%2e/i.png`).
+ * as the router sets it on the URL (`asked`), decoded whole, and then escaped (`escapedNameOf`), as
+ * `keyOf` finds a request's. The first found is the only one, whether or not the edge may serve it.
+ * A page found by anything but its own name is answered 404, and is no file here.
  */
 function destinationFile(
   files: ReadonlyMap<string, StaticFile>,
   destination: string,
+  asked: string,
   prefix: SpelledPrefix | undefined,
 ): StaticFile | undefined {
-  const written = files.get(destination);
-  if (written !== undefined || requestSpelling(destination) !== destination) {
-    return written;
+  const named = files.get(destination) ?? files.get(asked);
+  if (named !== undefined) {
+    return named;
   }
-  const file = [decodedNameOf(destination, prefix), escapedNameOf(destination, prefix)]
+  const file = [decodedNameOf(asked, prefix), escapedNameOf(asked, prefix)]
     .map((name) => (name === undefined ? undefined : files.get(name)))
     .find((found) => found !== undefined);
   return file === undefined || isPageFile(file.pathname, file.blob.contentType) ? undefined : file;
+}
+
+/** A rewrite the edge may serve, and the path it sends a request on to, as the router reads it. */
+interface Candidate {
+  readonly served: ServedRewrite;
+  readonly asked: string;
 }
 
 /** The literal file a rule can name, before routing precedence is considered. */
@@ -77,7 +83,7 @@ function rewriteCandidate(
   files: ReadonlyMap<string, StaticFile>,
   basePath: string,
   prefix: SpelledPrefix | undefined,
-): ServedRewrite | undefined {
+): Candidate | undefined {
   const { source, destination } = rule;
   if (
     source === undefined ||
@@ -89,10 +95,12 @@ function rewriteCandidate(
   ) {
     return undefined;
   }
-  const file = destinationFile(files, destination, prefix);
+  // `/i.png` for `/dir/../i.png`, and `/%E5%86%99.png` for `/写.png`.
+  const asked = requestSpelling(destination);
+  const file = destinationFile(files, destination, asked, prefix);
   return file === undefined || travelsWithFunction(file, basePath)
     ? undefined
-    : { rule, pathname: source, file };
+    : { served: { rule, pathname: source, file }, asked };
 }
 
 /**
@@ -149,12 +157,12 @@ export function edgeServedRewrites(
       const candidate = rewriteCandidate(rule, files, basePath, prefix);
       const prior =
         candidate !== undefined &&
-        earlier.some((route) => mayRoutePath(route, candidate.pathname, patterns));
+        earlier.some((route) => mayRoutePath(route, candidate.served.pathname, patterns));
       earlier.push(rule);
       if (
         candidate === undefined ||
         prior ||
-        (!phase.beforeFiles && isClaimed(candidate.pathname))
+        (!phase.beforeFiles && isClaimed(candidate.served.pathname))
       ) {
         continue;
       }
@@ -162,15 +170,11 @@ export function edgeServedRewrites(
       // rule can replace this destination, even though the build already contains a file there.
       if (
         phase.beforeFiles &&
-        phase.rules
-          .slice(index + 1)
-          .some((route) =>
-            mayRoutePath(route, rule.destination ?? candidate.file.pathname, patterns),
-          )
+        phase.rules.slice(index + 1).some((route) => mayRoutePath(route, candidate.asked, patterns))
       ) {
         continue;
       }
-      served.push(candidate);
+      served.push(candidate.served);
     }
   }
   return served;

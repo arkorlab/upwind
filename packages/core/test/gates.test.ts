@@ -658,6 +658,33 @@ describe('the gates a build’s rewrites may reach', () => {
   });
 
   /**
+   * A file of `public/` a destination names is served ahead of the class that also holds of its path,
+   * by its name or by its name unescaped, as the router finds one — where the Function carries it. One
+   * too large to is no name of its router's, which lands the path on the class.
+   */
+  it.each([
+    ['its name', '/posts/icon%402x.png', 1, false],
+    ['its name unescaped', '/posts/icon@2x.png', 1, false],
+    ['its name, one the edge alone holds', '/posts/icon%402x.png', 300_000, true],
+    ['its name unescaped, one the edge alone holds', '/posts/icon@2x.png', 300_000, true],
+    ['the name of none', '/posts/icon@3x.png', 1, true],
+  ])(
+    'reads a rewrite to a file by %s as the router does',
+    (_, destination, byteLength, reaches) => {
+      const file = {
+        pathname: '/posts/icon%402x.png',
+        blob: { ...FILE, byteLength },
+        immutable: false,
+      };
+      const bundle = rerouted(bundleOf({ gates: GATES, staticFiles: [file] }), 'fallback', [
+        latest(destination),
+      ]);
+
+      expect(refusals(bundle).length > 0).toBe(reaches);
+    },
+  );
+
+  /**
    * A value a rewrite puts in the path may climb out of what it writes ahead of it: one a `has`
    * condition captured — from the query, a header, a cookie — may hold `/` and `..`, and reach any
    * route; part of a segment may be `..`, and climb a level; and so does a `..` written after it.

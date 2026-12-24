@@ -72,6 +72,7 @@ function deployment(): Store {
       entrypoints: [{ pathname: ROUTE, kind: 'pages' }],
       config: { basePath: '', i18n: null },
     },
+    pathnames: [ROUTE],
     prerendersByPathname: new Map<string, Prerender>(),
     shellsByRoute: new Map([
       [ROUTE, { pages: new Map(), patterns: [{ pattern: /^\/posts\/[^/]+$/u, prerender }] }],

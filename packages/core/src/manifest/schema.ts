@@ -392,7 +392,10 @@ export const staticFileEntrySchema = staticFileBytesSchema
     /**
      * The status the file is answered with, when it is not 200: an error document's, which the
      * host reads off the file's name under the build's `basePath` — a name the edge, which does not
-     * know the `basePath`, cannot tell from a `public/` file's.
+     * know the `basePath`, cannot tell from a `public/` file's. The entry a rewrite's source is
+     * filed under always says one, 200 included (`staticFilesWithoutHeadersOf`): the edge tells it
+     * from a file of `public/` by that, and finds no rewrite's source by a path escaped
+     * (`isFoundEscaped`).
      */
     status: z.number().int().positive().optional(),
     /** The deployment that built the file, when it is not the manifest's own. */

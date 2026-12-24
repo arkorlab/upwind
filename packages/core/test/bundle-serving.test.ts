@@ -2176,11 +2176,7 @@ const KIB = 1024;
 const MAX_WORKER_FILE_BYTES = 256 * KIB;
 
 function ships(pathname: string, byteLength: number, basePath = '', exported = false): boolean {
-  return travelsWithFunction(
-    { pathname, blob: { sha256: 'x', byteLength, contentType: 'text/plain' }, immutable: false },
-    basePath,
-    exported,
-  );
+  return travelsWithFunction({ pathname, blob: { byteLength } }, basePath, exported);
 }
 
 describe('travelsWithFunction', () => {

@@ -4,7 +4,14 @@ import { decodedPath, requestSpelling } from '../manifest/pages-data-prefix.ts';
 import { compiledRules, type CompiledRule, patternOf } from '../request/compiled-patterns.ts';
 import { pageOfDataPathname, pagesDataPathnameUnder } from './pages-data.ts';
 import { type CaptureKind, referencesOf } from './rewrite-captures.ts';
-import { namesSpelledBy, type RouterNamed, routerPathnames } from './router-names.ts';
+import {
+  namesSpelledBy,
+  type RouterNamed,
+  routerPathnames,
+  type SpelledNames,
+  unescapedFilesOf,
+} from './router-names.ts';
+import { travelsWithFunction } from './static-files.ts';
 
 /**
  * Which route of a build a pathname is of, and where a rule of `next.config` may send a request:
@@ -123,18 +130,18 @@ export function routeOfPathname(build: BuildNames): (pathname: string) => string
 }
 
 /** What a build's router resolves by name, and the route it serves each name as. */
-interface RouterReading {
-  /** The names it is handed as they are (`routerPathnames`), as the runtime hands them. */
-  readonly names: ReadonlySet<string>;
+interface RouterReading extends SpelledNames {
   /** The route a name is of, a spelling behind a trailing slash read as the page without it. */
   readonly routeOfName: (name: string) => string;
 }
 
 function routerReadingOf(build: BuildNames): RouterReading {
   const routeOf = routeOfPathname(build);
-  const { pathnames, slashSpellings } = routerPathnames(build);
+  const named = routerPathnames(build);
+  const { pathnames, slashSpellings } = named;
   return {
     names: new Set(pathnames),
+    unescapedFiles: unescapedFilesOf(build, named),
     routeOfName: (name) => {
       const page = slashSpellings.get(name) ?? name;
       return routeOf(page) ?? page;
@@ -148,7 +155,7 @@ function routerReadingOf(build: BuildNames): RouterReading {
  * by what the request spells, and serves the path as where it reads it back so.
  */
 function namesReadOf(reading: RouterReading, path: string): string[] {
-  const spelled = namesSpelledBy(path, reading.names);
+  const spelled = namesSpelledBy(path, reading);
   return reading.names.has(path) ? [path, ...spelled] : spelled;
 }
 
@@ -243,7 +250,7 @@ export function servedRoutesOf(build: BuildLandings): (prerender: NamedPrerender
   const landingsOf = dynamicLandings(build);
   return (prerender) => {
     const { pathname } = prerender;
-    const read = namesSpelledBy(pathname, reading.names).map((name) => reading.routeOfName(name));
+    const read = namesSpelledBy(pathname, reading).map((name) => reading.routeOfName(name));
     const landed = reading.names.has(pathname) ? [] : landingsOf(pathname);
     return [...new Set([prerender.route, ...read, ...landed])];
   };
@@ -320,6 +327,8 @@ interface Reader {
    * route that also matches it (`landedRoute`, in the runtime).
    */
   readonly servesItself: (name: string) => boolean;
+  /** The file of `public/` a path is by its name unescaped (`unescapedFilesOf`). */
+  readonly fileSpelledBy: (path: string) => string | undefined;
   /** The routes the router may land a path on through its dynamic routes (`dynamicLandings`). */
   readonly landingsOf: (pathname: string) => string[];
   /**
@@ -514,9 +523,9 @@ interface GatedName {
  * Whether a request a rewrite sends to `destination` may be served as a gated route, whose name a
  * request asks for it by is `named` — the page's own, or the name of its data: read once for the
  * destination, and asked of each gated route. A path the rewrite writes whole is read as the router
- * reads it (`readingsOf`): it reaches the route where any reading is a page of the route; and
- * otherwise none where a reading is a page of its own or a file, which the router serves in place
- * of any dynamic route; and otherwise where a dynamic route the router may land the path on, the
+ * reads it (`readingsOf`, `fileSpelledBy`): it reaches the route where any reading is a page of the
+ * route; and otherwise none where a reading is a page of its own or a file the router has, which it
+ * serves in place of any dynamic route; and otherwise where a dynamic route the router may land the path on, the
  * first that holds of it, lands on the route (`dynamicLandings`) — a member of another route the
  * build prerendered is no name the router serves by — or, where none holds of it, where it may be
  * one of `named`'s, as it is or as the data of any page it may be (`dataPagesOf`), and compared
@@ -540,9 +549,10 @@ function reachOf(
   if (destination.references.length > 0) {
     return (route) => mayReachCaptured(destination, route.named, foldFor(route.named));
   }
-  const readings = readingsOf(path);
-  const routes = new Set(readings.map((reading) => reader.routeOf(reading)));
   const asSet = requestSpelling(path);
+  const file = reader.fileSpelledBy(asSet);
+  const readings = [...readingsOf(path), ...(file === undefined ? [] : [file])];
+  const routes = new Set(readings.map((reading) => reader.routeOf(reading)));
   const optimized = namesFirst && reader.optimizers.includes(asSet);
   if (optimized || readings.some((reading) => reader.servesItself(reading))) {
     return (route) => routes.has(route.route);
@@ -579,18 +589,28 @@ function namesOf(build: BuildNames, route: string): string[] {
     : [route];
 }
 
-/** What the router serves by its own name ahead of any dynamic route: a page of its own, a file. */
+/**
+ * What the router serves by its own name ahead of any dynamic route: a page of its own, a file. A
+ * file the edge alone holds (`travelsWithFunction`) is no name of the router's, which runs in the
+ * Function: a path a rewrite sends it is one its dynamic routes may land.
+ */
 function readerOf(build: BuildLandings): Reader {
-  const own = new Set(build.staticFiles.map((file) => file.pathname));
+  const own = new Set(
+    build.staticFiles
+      .filter((file) => travelsWithFunction(file, build.config.basePath))
+      .map((file) => file.pathname),
+  );
   for (const { pathname } of build.entrypoints) {
     // A route's own name in brackets is a class, which a dynamic route finds the members of.
     if (!pathname.includes('[')) {
       own.add(pathname);
     }
   }
+  const unescapedFiles = unescapedFilesOf(build, routerPathnames(build));
   return {
     routeOf: routeOfPathname(build),
     servesItself: (name) => own.has(name),
+    fileSpelledBy: (path) => unescapedFiles.get(path),
     landingsOf: dynamicLandings(build),
     optimizers: imageOptimizerNames(build.config),
   };

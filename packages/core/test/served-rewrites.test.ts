@@ -160,7 +160,30 @@ describe('the rewrites the edge serves as files', () => {
     ]);
   });
 
-  it('leaves a destination a URL resolves a segment out of to the router', () => {
+  it.each([
+    ['past ASCII', '/写真.png', '/%E5%86%99%E7%9C%9F.png'],
+    ['past ASCII, and escaped', '/%E5%86%99%E7%9C%9F.png', '/%E5%86%99%E7%9C%9F.png'],
+    ['with a character a URL escapes', '/a^b.png', '/a%5Eb.png'],
+    ['behind segments a URL resolves', '/dir/%2e%2e/a%5Eb.png', '/a%5Eb.png'],
+    ['unescaped, behind segments a URL resolves', '/dir@/../icon@2x.png', '/icon%402x.png'],
+  ])('finds the file its destination names %s, as the router sets it on the URL', (_, to, name) => {
+    const bundle = bundleOf([rule('/to', to)]);
+    const file = firstOf(bundle.staticFiles);
+    bundle.staticFiles = [{ ...file, pathname: name }];
+
+    expect(edgeServedRewrites(bundle).map((served) => served.file.pathname)).toStrictEqual([name]);
+  });
+
+  it('asks a later beforeFiles rule of the path its destination is set as', () => {
+    const bundle = bundleOf([]);
+    const file = firstOf(bundle.staticFiles);
+    bundle.staticFiles = [{ ...file, pathname: '/%E5%86%99.png' }];
+    bundle.routing.beforeFiles = [rule('/to', '/写.png'), rule('/%E5%86%99.png', '/elsewhere')];
+
+    expect(edgeServedRewrites(bundle)).toStrictEqual([]);
+  });
+
+  it('finds no file by a segment of its destination a URL resolves away', () => {
     const bundle = bundleOf([rule('/dots', '/dir@/%2e%2e/icon.png')]);
     const file = firstOf(bundle.staticFiles);
     bundle.staticFiles = [{ ...file, pathname: '/dir%40/%252e%252e/icon.png' }];

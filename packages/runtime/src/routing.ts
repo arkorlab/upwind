@@ -516,12 +516,12 @@ function withoutTrailingSlash(pathname: string): string {
 
 /**
  * The pathnames the router resolves by name for a request: the store's, each with its escaped
- * spellings (`namesWithSpellings`), and the request's own spelling of one of them escaped
- * (`escapedNameOf`); a spelling resolves to the name it spells (`resolvedOf`). Next.js's
- * filesystem check looks a path up as it came and then decoded (`getItem`); `@next/routing`
- * matches the names it is handed as they are, so a member of a route built with
- * `dynamicParams = false`, which resolves by its own name alone, asked for escaped —
- * `/sticks%20%26%20stones`, `/%E8%A8%98%E4%BA%8B` — answered 404 (`prerender-encoding`).
+ * spellings and a file of `public/`'s name unescaped (`namesWithSpellings`), and the request's own
+ * spelling of one of them (`escapedNameOf`); a spelling resolves to the name it spells
+ * (`resolvedOf`). Next.js's filesystem check looks a path up as it came, then decoded, and then
+ * escaped (`getItem`); `@next/routing` matches the names it is handed as they are, so a member of
+ * a route built with `dynamicParams = false`, which resolves by its own name alone, asked for
+ * escaped — `/sticks%20%26%20stones`, `/%E8%A8%98%E4%BA%8B` — answered 404 (`prerender-encoding`).
  */
 export function pathnamesFor(store: Store, url: URL): string[] {
   const names = namesWithSpellings(store);

@@ -591,8 +591,8 @@ export function namesNoFile(pathname: string): boolean {
 }
 
 /**
- * The file a pathname names as spelled or decoded (`keyOf`), or by the slash (`slashedFileKey`):
- * decoded, where it writes `prefix` as the router reads it.
+ * The file a pathname names as spelled, decoded or escaped (`keyOf`), or by the slash
+ * (`slashedFileKey`): decoded, where it writes `prefix` as the router reads it.
  */
 function namedFileKey(
   manifest: FileLookup,

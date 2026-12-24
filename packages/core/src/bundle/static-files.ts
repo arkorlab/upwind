@@ -1,5 +1,5 @@
 import type { StaticFileAssetPrefix, StaticFileLocales } from '../manifest/schema.ts';
-import type { DeploymentBundle, Route, StaticFile } from './schema.ts';
+import type { DeploymentBundle, Route } from './schema.ts';
 
 /**
  * A shipped file of the build: where the edge finds it besides its own name, and whether the
@@ -81,7 +81,11 @@ export function staticFileAssetPrefixOf(
  * anything small outside `_next/static`, which a rewrite may name. Everything else stays with the
  * edge alone: a Function has a size limit, and a public asset need not count against it.
  */
-export function travelsWithFunction(file: StaticFile, basePath: string, exported = false): boolean {
+export function travelsWithFunction(
+  file: { readonly pathname: string; readonly blob: { readonly byteLength: number } },
+  basePath: string,
+  exported = false,
+): boolean {
   if (ERROR_DOCUMENTS.some((document) => file.pathname === `${basePath}${document}`)) {
     return true;
   }
