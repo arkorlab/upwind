@@ -378,6 +378,23 @@ describe('native Node bridge', () => {
     assert.equal(await response.text(), 'whole');
   });
 
+  it.each<[string, (res: ServerResponse) => void]>([
+    ['a string', (res) => res.end('report')],
+    ['bytes', (res) => res.end(Buffer.from('report'))],
+    ['a chunk', (res) => res.write('report') && res.end()],
+  ])('names a download as its handler did, given its body as %s', async (_what, answer) => {
+    const bridge = fixture();
+    const disposition = 'attachment; filename="café.txt"';
+    const response = await bridge.invokeNodeHandler(
+      input(async (_req, res) => {
+        res.setHeader('content-disposition', disposition);
+        answer(res);
+      }),
+    );
+    assert.equal(response.headers.get('content-disposition'), disposition);
+    assert.equal(await response.text(), 'report');
+  });
+
   it('preserves compressed bytes without automatic decoding', async () => {
     const bridge = fixture();
     const compressed = gzipSync('compressed application response');

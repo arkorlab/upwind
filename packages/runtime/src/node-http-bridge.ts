@@ -12,7 +12,7 @@ import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 
 import { NULL_BODY_STATUSES } from '@stayingupwind/core/request';
 
-import { LOOPBACK_HEADER_BYTES, ownFraming } from './loopback-framing.ts';
+import { dispositionAsGiven, LOOPBACK_HEADER_BYTES, ownFraming } from './loopback-framing.ts';
 import type { InvokeInput, Run } from './node-bridge.ts';
 import { messageHeaders } from './node-http.ts';
 
@@ -156,6 +156,7 @@ class NodeBridge {
     request.url = dispatch.url;
     singleRedirectLocation(response);
     ownFraming(request.method, response);
+    dispositionAsGiven(response);
     const handled = invoke(dispatch.input, request, response);
     retainHandler(dispatch.input, response, handled);
     // eslint-disable-next-line unicorn/prefer-await -- The handler owns the streaming response independently.

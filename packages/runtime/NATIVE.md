@@ -38,7 +38,9 @@ that restores its async context. A one-use token associates each exchange with t
 
 The handler sees the public Host, input headers and rewritten URL. Redirects remain redirects,
 compressed bytes retain their representation headers, and separate Set-Cookie fields survive.
-Response headers of any length are carried, past the 16 KiB a Node client takes by default.
+Response headers of any length are carried, past the 16 KiB a Node client takes by default. A value
+outside ASCII is returned as a Node client reads it, a character for each of its bytes; the host
+writes it with `HeaderBytes`, which does not encode it a second time.
 HEAD, 204, 205 and 304 responses expose no body. Connection-scoped response fields are removed.
 A failure before headers invokes the supplied error page or answers a private, non-cacheable 500;
 failed representation metadata is cleared first. A failure after headers breaks the stream.

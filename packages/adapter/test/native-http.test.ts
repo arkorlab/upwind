@@ -300,6 +300,31 @@ describe('native public boundary', () => {
     }
   });
 
+  /** `café` as an Edge route or a `headers()` rule names it, and as the loopback client reads it. */
+  it.each([
+    ['text', 'café'],
+    ['the bytes a handler’s own server sent', Buffer.from('café').toString('latin1')],
+  ])('sends a header value that is %s in UTF-8, encoded once', async (_what, value) => {
+    const server = createServer((req, res) => {
+      const headers = new Headers({ 'content-disposition': `attachment; filename="${value}.txt"` });
+      headers.append('set-cookie', `name=${value}`);
+      const answer = new Response('body', { headers });
+      void writeNativeResponse(req, res, answer, { compress: true }).catch(() => res.destroy());
+    });
+    const { port } = new URL(await listening(server));
+    try {
+      const client = connect(Number(port), '127.0.0.1');
+      client.write('GET / HTTP/1.1\r\nHost: app.test\r\nConnection: close\r\n\r\n');
+      const answer = Buffer.concat(await client.toArray()).toString('utf8');
+
+      expect(answer).toContain('content-disposition: attachment; filename="café.txt"\r\n');
+      expect(answer).toContain('set-cookie: name=café\r\n');
+      expect(answer).toContain('body');
+    } finally {
+      await close(server);
+    }
+  });
+
   it('returns the representation bytes without automatic decompression', async () => {
     const bytes = Uint8Array.from([0x1f, 0x8b, 0x08, 0]);
     const server = createServer((req, res) => {

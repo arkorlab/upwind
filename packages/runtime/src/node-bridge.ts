@@ -5,6 +5,7 @@ import { isWebSocketUpgrade } from '@stayingupwind/core/request';
 import { handleAsNodeRequest } from 'cloudflare:node';
 
 import { changesSomething, type InvokeInput, type Run } from './invocation.ts';
+import { dispositionAsGiven } from './loopback-framing.ts';
 import { sentAsEncoded, withHeadersChanged } from './reframe.ts';
 import { runWithTaskScheduler } from './tasks.ts';
 
@@ -253,6 +254,7 @@ function onRequest(req: IncomingMessage, res: ServerResponse): void {
   restoreHost(req, dispatch.input.request.url);
   settableSocket(req);
   singleRedirectLocation(res);
+  dispositionAsGiven(res);
   if (dispatch.upgrade !== undefined) {
     const upgrade = dispatch.upgrade;
     Reflect.set(res, Symbol.for(WEBSOCKET_RESPONSE_SYMBOL), (response: Response): void => {

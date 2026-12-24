@@ -3,6 +3,8 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 
+import { HeaderBytes } from './header-bytes.ts';
+
 /** Hop-by-hop headers belong to each HTTP connection, never to its forwarded message. */
 const HOP_HEADERS = new Set([
   'connection',
@@ -74,13 +76,14 @@ export function messageRequest(
  * Next.js's sandbox does for every Edge function's result.
  */
 export async function sendWebResponse(response: Response, output: ServerResponse): Promise<void> {
+  const bytes = new HeaderBytes();
   output.statusCode = response.status;
   for (const [name, value] of response.headers) {
-    if (name !== 'set-cookie' && !HOP_HEADERS.has(name)) output.setHeader(name, value);
+    if (name !== 'set-cookie' && !HOP_HEADERS.has(name)) output.setHeader(name, bytes.of(value));
   }
-  const cookies = response.headers.getSetCookie();
+  const cookies = response.headers.getSetCookie().map((cookie) => bytes.of(cookie));
   if (cookies.length > 0) output.setHeader('set-cookie', cookies);
-  output.flushHeaders();
+  bytes.flush(output);
   if (response.body === null) {
     output.end();
     return;

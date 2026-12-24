@@ -6,6 +6,7 @@ import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import { PLATFORM_REQUEST_HEADERS } from '@stayingupwind/core/paas';
 import { handedOnAsSent, PLATFORM_HEADER_PREFIX } from '@stayingupwind/core/request';
 import { releaseStream } from '@stayingupwind/core/util';
+import { HeaderBytes } from '@stayingupwind/runtime/native';
 
 import { compressAnswer, compressor } from './compression.ts';
 import { nativeBody } from './request-body.ts';
@@ -126,13 +127,14 @@ export async function writeNativeResponse(
   const nominated = new Set(
     (response.headers.get('connection') ?? '').split(',').map((name) => name.trim().toLowerCase()),
   );
+  const bytes = new HeaderBytes();
   res.statusCode = response.status;
   for (const [name, value] of response.headers) {
     if (name === 'x-next-cache-tags' || name.startsWith(PLATFORM_HEADER_PREFIX)) continue;
     if (name !== 'set-cookie' && !HOP_HEADERS.has(name) && !nominated.has(name))
-      res.setHeader(name, value);
+      res.setHeader(name, bytes.of(value));
   }
-  const cookies = response.headers.getSetCookie();
+  const cookies = response.headers.getSetCookie().map((cookie) => bytes.of(cookie));
   if (cookies.length > 0) res.setHeader('set-cookie', cookies);
   const bodiless = req.method === 'HEAD' || BODYLESS.has(response.status) || response.body === null;
   const coding = options.compress === true ? compressAnswer(req, res, !bodiless) : undefined;
@@ -143,7 +145,7 @@ export async function writeNativeResponse(
     res.end();
     return;
   }
-  res.flushHeaders();
+  bytes.flush(res);
   const body = Readable.fromWeb(response.body as NodeReadableStream<Uint8Array>);
   await (coding === undefined ? pipeline(body, res) : pipeline(body, compressor(coding), res));
 }

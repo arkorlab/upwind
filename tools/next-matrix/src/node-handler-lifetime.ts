@@ -116,6 +116,7 @@ async function responseOutcome(
 interface BridgeModules {
   readonly tasks: string;
   readonly invocation: string;
+  readonly loopbackFraming: string;
   readonly reframe: string;
   readonly websocketResponse: string;
   readonly websocketUpgrade: string;
@@ -124,7 +125,14 @@ interface BridgeModules {
 /** Run the actual bridge in workerd; the observer is an in-process service, never the network. */
 async function exercise(
   bridge: string,
-  { tasks, invocation, reframe, websocketResponse, websocketUpgrade }: BridgeModules,
+  {
+    tasks,
+    invocation,
+    loopbackFraming,
+    reframe,
+    websocketResponse,
+    websocketUpgrade,
+  }: BridgeModules,
   lane: Lane,
 ): Promise<void> {
   const release = Promise.withResolvers<undefined>();
@@ -141,6 +149,7 @@ async function exercise(
         { type: 'ESModule', path: '/lifetime/node-bridge.mjs', contents: bridge },
         { type: 'ESModule', path: '/lifetime/tasks.mjs', contents: tasks },
         { type: 'ESModule', path: '/lifetime/invocation.ts', contents: invocation },
+        { type: 'ESModule', path: '/lifetime/loopback-framing.ts', contents: loopbackFraming },
         { type: 'ESModule', path: '/lifetime/reframe.ts', contents: reframe },
         {
           type: 'ESModule',
@@ -258,6 +267,9 @@ const tasks = compiled(await readFile(path.join(ROOT, 'packages/runtime/src/task
 const invocation = compiled(
   await readFile(path.join(ROOT, 'packages/runtime/src/invocation.ts'), 'utf8'),
 );
+const loopbackFraming = compiled(
+  await readFile(path.join(ROOT, 'packages/runtime/src/loopback-framing.ts'), 'utf8'),
+);
 const reframe = compiled(
   await readFile(path.join(ROOT, 'packages/runtime/src/reframe.ts'), 'utf8'),
 );
@@ -290,7 +302,7 @@ async function collect(bridge: string, lane: Lane): Promise<void> {
   try {
     await exercise(
       bridge,
-      { tasks, invocation, reframe, websocketResponse, websocketUpgrade },
+      { tasks, invocation, loopbackFraming, reframe, websocketResponse, websocketUpgrade },
       lane,
     );
   } catch (error) {

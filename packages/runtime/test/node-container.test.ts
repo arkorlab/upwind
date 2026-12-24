@@ -1,5 +1,6 @@
 import { once } from 'node:events';
 import { type IncomingMessage, request as httpRequest, type ServerResponse } from 'node:http';
+import { connect } from 'node:net';
 import { gzipSync } from 'node:zlib';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -365,6 +366,37 @@ describe('node container HTTP service', () => {
       expect(response.statusCode).toBe(200);
       expect(received).toBe(sent);
       expect(response.headers['set-cookie']).toStrictEqual(cookies);
+    } finally {
+      await server.close();
+    }
+  });
+
+  /** `café` in a header, in UTF-8: the visitor's to the handler, and the handler's to the visitor. */
+  it.each([
+    ['its headers sent ahead, as Next.js sends them', 'report', true],
+    ['a string', 'report', false],
+    ['bytes', Buffer.from('report'), false],
+  ])('passes a header outside ASCII on as it is: %s', async (_what, body, ahead) => {
+    let received: string | undefined;
+    const server = await nodeHandlerContainer((output) => {
+      received = output.req.headers['x-name'] as string;
+      output.setHeader('content-disposition', 'attachment; filename="café.txt"');
+      output.setHeader('x-name', 'café');
+      if (ahead) output.flushHeaders();
+      output.end(body);
+    });
+    try {
+      const client = connect(server.port, '127.0.0.1');
+      client.write(
+        `GET / HTTP/1.1\r\nHost: container\r\nConnection: close\r\nx-upwind-control-token: ${TOKEN}\r\n` +
+          'x-upwind-request-url: https://example.test/report\r\nx-name: café\r\n\r\n',
+      );
+      const text = Buffer.concat(await client.toArray()).toString('utf8');
+
+      expect(received).toBe(Buffer.from('café').toString('latin1'));
+      expect(text).toContain('content-disposition: attachment; filename="café.txt"\r\n');
+      expect(text).toContain('x-name: café\r\n');
+      expect(text).toContain('report');
     } finally {
       await server.close();
     }

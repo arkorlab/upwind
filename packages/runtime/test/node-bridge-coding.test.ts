@@ -38,6 +38,12 @@ const handlers = {
     res.end(gzipSync(${JSON.stringify(TEXT)}));
     return Promise.resolve();
   },
+  // A download named outside ASCII, its body given whole, as \`res.send\` of an API route gives it.
+  '/download': (_req, res) => {
+    res.setHeader('content-disposition', 'attachment; filename="café.txt"');
+    res.end('report');
+    return Promise.resolve();
+  },
   // One that names no status, so the reason is the one its response starts at.
   '/plain': (_req, res) => {
     res.end('plain');
@@ -135,6 +141,16 @@ describe('a Node.js answer as workerd sends it', () => {
       await expect(decodedOnce(path)).resolves.toStrictEqual({ coding: 'gzip', text: TEXT });
     },
   );
+
+  it('names a download outside ASCII as its handler did', async () => {
+    const response = await fetch(new URL('/download', origin), {
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    const sent = Buffer.from(response.headers.get('content-disposition') ?? '', 'latin1');
+
+    expect(sent.toString('utf8')).toBe('attachment; filename="café.txt"');
+    await expect(response.text()).resolves.toBe('report');
+  });
 
   it.each(['/plain', '/plain?changed'])(
     'names the status’s own reason where the handler named none (%s)',
