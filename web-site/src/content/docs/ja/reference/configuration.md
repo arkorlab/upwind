@@ -139,21 +139,23 @@ export default async () => ({
 
 ## functions.split
 
-大規模なアプリのルートを複数のアプリ用 Function に分けるかどうかを制御します。**分割はホストが `createAdapter({ functions: { split } })` で要求した場合に限ります。** プロジェクト側では、分割の無効化やホストの上限を引き下げることはできますが、引き上げることはできません。[大規模なアプリ](/docs/develop/large-apps)を参照してください。
+大規模なアプリのルートを複数のアプリ用 Function に分けるかどうかを制御します。**サイズによる分割には、ホストが `createAdapter({ functions: { split } })` で上限を設定している必要があります。** プロジェクト側では、分割の無効化やホストの上限を引き下げることはできますが、引き上げることはできません。[大規模なアプリ](/docs/develop/large-apps)を参照してください。
 
-| 値                         | 効果                                                                                           |
-| -------------------------- | ---------------------------------------------------------------------------------------------- |
-| 省略                       | ホストが決定。ホストが `projects: 'opted-in'` を指定している場合、このプロジェクトは分割しない |
-| `false`                    | 分割しない。Rust と Go のルートもメインのアプリ用 Function に残す                              |
-| `true`                     | ホストの上限で分割。ホストが `projects: 'opted-in'` を使う場合に必要                           |
-| `{ maxMiB?, maxCodeMiB? }` | プロジェクトとホストのうち小さい方の上限で分割                                                 |
+| 値                         | 効果                                                                              |
+| -------------------------- | --------------------------------------------------------------------------------- |
+| 省略                       | `'all'` ではホストの上限を使用。`'opted-in'` ではサイズによる分割を行わない       |
+| `false`                    | サイズによる分割を無効にし、Rust と Go のルートもメインのアプリ用 Function に残す |
+| `true`                     | ホストの上限で分割を有効にする                                                    |
+| `{ maxMiB?, maxCodeMiB? }` | 分割を有効にし、上限ごとに小さい方の値を適用                                      |
 
 | 項目         | 型     | 制限           | 説明                                                                     |
 | ------------ | ------ | -------------- | ------------------------------------------------------------------------ |
 | `maxMiB`     | number | 0 より大きい値 | Function の最大サイズ（MiB）                                             |
 | `maxCodeMiB` | number | 0 より大きい値 | Function に含めるコード（起動時にコンパイルする部分）の最大サイズ（MiB） |
 
-このオブジェクトでは他のキーはエラーになります。`vercel.json` から `functions.split` を読み取ることはありません。ホストが分割の上限を設定していないのに分割を指定すると、`@stayingupwind/adapter: upwind.json asks for functions.split, but this host has no size-based split budgets` という警告が出ます。Upwind CLI は分割の上限を設定しません。
+アダプターは、このオブジェクトの未知のキーをエラーにし、`vercel.json` の `functions.split` は無視します。
+
+次の例には[サイズの上限を設定するホスト](/docs/develop/large-apps#what-the-host-sets)が必要です。`upwind build` と `upwind deploy` が使うデフォルトのアダプターは上限を設定しないため、この例では `@stayingupwind/adapter: upwind.json asks for functions.split, but this host has no size-based split budgets` という警告が出ます。
 
 ```json title="upwind.json"
 { "functions": { "split": { "maxCodeMiB": 8 } } }
