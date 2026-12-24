@@ -11,6 +11,10 @@ npx upwind@latest migrate --dry-run   # says whether it fits and what would chan
 npx upwind@latest migrate             # shows the changes, and asks before it writes them
 ```
 
+npx downloads from the registry that the directory's `.npmrc` names. For a checkout you do not trust yet,
+run it from an empty directory and pass the app's path:
+`npx upwind@latest migrate /path/to/app --dry-run`.
+
 Then install, and run `upwind build` and `upwind preview --check`, which checks the build in the local
 Workers runtime. None of this needs a Cloudflare account. **For a new app**, `pnpm create upwind`.
 

@@ -48,6 +48,8 @@ npx upwind@latest migrate --dry-run
 
 `npx` は Node.js に付属しており、アプリがどのパッケージマネージャーを使っていても実行できます。`pnpm dlx` と `bunx` でも実行できます。`yarn dlx` は使わないでください。デフォルトの Plug'n'Play では、`migrate` がアプリの `package.json` を読み取れません。
 
+npx は、実行したディレクトリーの `.npmrc` が指定するレジストリーからダウンロードします。まだ信頼できないチェックアウトを調べるときは、空のディレクトリーからアプリのパスを渡して実行してください（`npx upwind@latest migrate /path/to/app --dry-run`）。
+
 報告する内容は、アプリが求める Node.js と Next.js、インストールに使われているパッケージマネージャー、ワークスペース内のアプリかワークスペースのルートか、`dev` と `build` のスクリプト、Vercel、OpenNext、Wrangler から引き継ぐものです。`wrangler.json`、`wrangler.jsonc`、`wrangler.toml` の各部分には、**ready**（`deploy.bindings` でそのままバインドできる）、**manual**（自分で行う手順がある）、**not supported**（`upwind deploy` がまだ対応していない）、**not needed**（Upwind では不要）のいずれかが付きます。各項目にはバインディングの名前と種類が示されます。値、ID、接続文字列は表示せず、プロジェクトから読み取って表示する内容の制御文字はエスケープします。最後に、各ファイルへの変更を差分で示します。
 
 `--dry-run` は何も書き込まず、何もインストールせず、アプリのコードを一切実行せず、アカウントにも接続しません。フラグを付けない場合、ターミナルでは `Apply these changes to N files? [y/N]` と尋ね、`y` と答えたときだけ書き込みます。ターミナル以外や CI では何も書き込みません。`--apply` は確認せずに書き込み、`--json` はレポートを 1 つの JSON オブジェクトとして出力します。

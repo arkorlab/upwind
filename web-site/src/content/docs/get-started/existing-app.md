@@ -48,6 +48,8 @@ npx upwind@latest migrate --dry-run
 
 `npx` comes with Node.js and works in an app that uses any package manager. `pnpm dlx` and `bunx` run it too. Do not use `yarn dlx`: under Plug'n'Play, its default, `migrate` cannot read the app's `package.json`.
 
+npx downloads from the registry that the directory's `.npmrc` names. For a checkout you do not trust yet, run it from an empty directory and pass the app's path: `npx upwind@latest migrate /path/to/app --dry-run`.
+
 It reports the Node.js and Next.js the app asks for, the package manager it is installed with, whether it is an app inside a workspace or the workspace's root, its `dev` and `build` scripts, and what it brings from Vercel, OpenNext and Wrangler. Each part of a `wrangler.json`, `wrangler.jsonc` or `wrangler.toml` is marked **ready** (`deploy.bindings` binds it as it is), **manual** (a step for you), **not supported** by `upwind deploy` yet, or **not needed** with Upwind. Each entry names the binding and its kind. Values, ids and connection strings are not printed, and control characters in what it prints from the project are shown escaped. Then it shows the change to each file as a diff.
 
 `--dry-run` writes nothing, installs nothing, runs none of the app's code and reaches no account. Without a flag, it asks `Apply these changes to N files? [y/N]` on a terminal, and writes only after `y`. Outside a terminal, or in CI, it writes nothing. `--apply` writes without asking, and `--json` prints the report as one JSON object.
