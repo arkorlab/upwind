@@ -348,7 +348,7 @@ export default {
 :::
 ::::
 
-- **`name` のデフォルト値**はパッケージ名からスコープを除き、小文字にし、英数字以外の連続した文字を 1 つのハイフンに置き換え、最初の英字から 24 文字までを取り、末尾のハイフンを除いたものです。`@acme/Shop_Web` は `shop-web` になります。有効な名前にならなければ ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.jsonc — 2 to 24 lowercase letters, digits and single hyphens, from a letter`` でデプロイが止まります。
+- **`name` のデフォルト値**はパッケージ名からスコープを除き、小文字にし、英数字以外の連続した文字を 1 つのハイフンに置き換え、最初の英字から 24 文字までを取り、末尾のハイフンを除いたものです。`@acme/Shop_Web` は `shop-web` になります。スコープを除くので、`@acme/web` と `@other/web` は同じ名前になります。名前が重なるパッケージには、それぞれ `name` を設定してください（[プロジェクト名](/docs/reference/configuration#the-project-name)）。有効な名前にならなければ ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.jsonc — 2 to 24 lowercase letters, digits and single hyphens, from a letter`` でデプロイが止まります。
 - **ストレージは名前で明示します。** `storage` に列挙したバインディングはアカウント上に作成され、すべての Function にバインドされます。コードで参照していても、ここにないものは作成されません。
 - **`upwind deploy` はプロジェクト自身のアダプターを通してファイルを読みます。** アダプターと `upwind` のバージョンが異なると `@stayingupwind/adapter 0.4.0 is installed in <dir>, and this is upwind <version> — install the same version of both` と表示されます。
 

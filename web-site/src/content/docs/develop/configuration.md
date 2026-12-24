@@ -348,7 +348,7 @@ export default {
 :::
 ::::
 
-- **The default `name`** is the package name with its scope dropped, lowercased, every run of other characters made one hyphen, started at its first letter, cut to 24 characters, and stripped of trailing hyphens: `@acme/Shop_Web` becomes `shop-web`. When that cannot be a name, the deploy stops with ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.jsonc — 2 to 24 lowercase letters, digits and single hyphens, from a letter``.
+- **The default `name`** is the package name with its scope dropped, lowercased, every run of other characters made one hyphen, started at its first letter, cut to 24 characters, and stripped of trailing hyphens: `@acme/Shop_Web` becomes `shop-web`. With the scope gone, `@acme/web` and `@other/web` come to one name: set `name` in every package that would share one ([the project name](/docs/reference/configuration#the-project-name)). When the result cannot be a name, the deploy stops with ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.jsonc — 2 to 24 lowercase letters, digits and single hyphens, from a letter``.
 - **Storage is named, never guessed.** A binding listed under `storage` is created on the account and bound to every Function. One that is not listed is not there, whatever the code reads.
 - **`upwind deploy` reads the file through the project's own adapter,** which must be the same version as `upwind`: `@stayingupwind/adapter 0.4.0 is installed in <dir>, and this is upwind <version> — install the same version of both`.
 
