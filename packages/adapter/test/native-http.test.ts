@@ -1,11 +1,14 @@
 import { once } from 'node:events';
 import { createServer, get, type Server } from 'node:http';
-import { setImmediate as tick } from 'node:timers/promises';
+import { setImmediate as tick, setTimeout as sleep } from 'node:timers/promises';
 
 import { MIDDLEWARE_DONE_HEADER, RESUME_PRERENDER_HEADER } from '@stayingupwind/core/paas';
 import { describe, expect, it } from 'vitest';
 
 import { nativeOrigin, nativeRequest, writeNativeResponse } from '../src/native/http.ts';
+
+/** Long enough for a body that is to fail to have failed. */
+const FAILS_WITHIN_MS = 50;
 
 async function listening(server: Server): Promise<string> {
   server.listen(0, '127.0.0.1');
@@ -23,6 +26,50 @@ async function close(server: Server): Promise<void> {
       else reject(error);
     });
   });
+}
+
+/**
+ * Write the answer `made` to a client that left before it was ready: the exceptions nobody caught
+ * meanwhile.
+ */
+async function writtenLate(
+  made: () => Response | Promise<Response>,
+  compress: boolean,
+): Promise<readonly unknown[]> {
+  const asked = Promise.withResolvers<undefined>();
+  const written = Promise.withResolvers<undefined>();
+  const server = createServer((req, res) => {
+    const answer = async (): Promise<void> => {
+      const closed = once(res, 'close');
+      asked.resolve(undefined);
+      await closed;
+      await writeNativeResponse(req, res, await made(), { compress });
+      written.resolve(undefined);
+    };
+    void answer().catch((error: unknown) => {
+      written.reject(error);
+    });
+  });
+  const uncaught: unknown[] = [];
+  const note = (error: unknown): void => {
+    uncaught.push(error);
+  };
+  const url = await listening(server);
+  process.on('uncaughtException', note);
+  try {
+    const client = get(url, { headers: { 'accept-encoding': 'gzip' } });
+    client.once('error', () => {
+      // The connection closed below.
+    });
+    await asked.promise;
+    client.destroy();
+    await written.promise;
+    await sleep(FAILS_WITHIN_MS);
+    return uncaught;
+  } finally {
+    process.off('uncaughtException', note);
+    await close(server);
+  }
 }
 
 describe('native public boundary', () => {
@@ -274,6 +321,44 @@ describe('native public boundary', () => {
     } finally {
       await close(server);
     }
+  });
+
+  /**
+   * `pipeline` refuses a destination already closed before it listens to the body it was to read, and
+   * a body that then fails is an `error` nobody hears, which ends the process.
+   */
+  describe('an answer whose client left before it was ready', () => {
+    it.each([false, true])('lets go of its body (compressed: %s)', async (compress) => {
+      const reasons: unknown[] = [];
+      const made = (): Response => {
+        const body = new ReadableStream<Uint8Array>({
+          cancel(reason) {
+            reasons.push(reason);
+          },
+        });
+        return new Response(body, { headers: { 'content-type': 'text/plain' } });
+      };
+
+      await expect(writtenLate(made, compress)).resolves.toStrictEqual([]);
+      expect(reasons).toStrictEqual(['client disconnected']);
+    });
+
+    // An answer that is another origin's, as an external rewrite's is and a middleware's may be.
+    it.each([false, true])(
+      'outlives a body that Fetch fails to decode (compressed: %s)',
+      async (compress) => {
+        const origin = createServer((_req, res) => {
+          res.writeHead(200, { 'content-type': 'text/plain', 'content-encoding': 'gzip' });
+          res.end('not what the header says');
+        });
+        const url = await listening(origin);
+        try {
+          await expect(writtenLate(() => fetch(url), compress)).resolves.toStrictEqual([]);
+        } finally {
+          await close(origin);
+        }
+      },
+    );
   });
 
   it('returns the representation bytes without automatic decompression', async () => {
