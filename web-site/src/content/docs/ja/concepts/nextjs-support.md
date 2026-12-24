@@ -141,6 +141,7 @@ next 15.5.0 is outside the versions deployed (>=16.2.0 <17.0.0)
 | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | App Router の Server Components、ストリーミング、Server Actions                    | app Function で処理                                                                                                                          |
 | Partial Prerendering、Cache Components                                             | シェルはストレージから、残りは Function から配信                                                                                             |
+| Partial Prefetching（`partialPrefetching`）、Next.js 16.3 以降                     | ビルドがパラメーターを未確定のまま残したシェルを、応答の裏で要求されたパラメーター用に完成させ、保存                                         |
 | `"use cache"`、ISR、`revalidateTag`／`updateTag`、キャッシュ対象の `fetch`         | ビルド時に指定したホストのキャッシュモジュールで保持。`upwind build` では Upwind のものを指定。[キャッシュ](/docs/concepts/caching)を参照    |
 | 独自の `cacheHandler`／`cacheHandlers`                                             | Function に同梱。静的エクスポートでは同梱先の Function がない                                                                                |
 | Pages Router の `getStaticProps`、`getServerSideProps`、API ルート                 | クライアントルーターが要求する `_next/data` 出力も含む                                                                                       |
@@ -171,7 +172,7 @@ next 15.5.0 is outside the versions deployed (>=16.2.0 <17.0.0)
 | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | エッジランタイムのルートの再検証                                  | ビルド時の出力を配信するか、リクエストごとに全体をレンダリング。再生成は行わない                                                                                                                       |
 | `experimental.optimizeCss`                                        | ディスク上のスタイルシートから重要な CSS をインライン化する機能だが、Function にはディスクがない。必要になった最初のレンダリングが `experimental.optimizeCss is not supported on this platform` で失敗 |
-| `partialFallback`                                                 | バンドルに記録するだけ。ただし `cacheComponents` と `partialPrefetching` が有効な場合は、要求されたパラメーターに対して部分的なフォールバックシェルをバックグラウンドで完成させる                      |
+| キャッチオールルート（`[...slug]`）の `partialFallback`           | ビルド時にプリレンダリングしていないパスには、常にビルド時のシェルで応答し、残りを Function がレンダリングする。`next start` は、最初のリクエストの後にシェルを完成させる                              |
 | `experimental.runtimeServerDeploymentId`                          | マニフェストは評価できるが、リクエスト時に Function が `NEXT_DEPLOYMENT_ID` を `process.env` 内に必要とする                                                                                            |
 | 実行時に `node:fs` 経由でファイルを読むキャッシュハンドラー       | インポートしたものは同梱されるが、実行時に読むファイルは同梱されない                                                                                                                                   |
 | トップレベルに `await` がある ES モジュールのキャッシュハンドラー | Function のバンドルは CommonJS のため、バンドラーが拒否                                                                                                                                                |

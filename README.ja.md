@@ -378,7 +378,7 @@ Upwind がポートで待ち受け、Next.js は同じプロセス内で、公�
 
 - **edge ランタイムのルートの再検証。** ビルド済みの出力をそのまま配信するか、リクエストごとに全体をレンダリングします。
 - **`experimental.optimizeCss`。** ビルド済みのスタイルシートを、Function では利用できないディスクから読み込もうとするため、読み込みが必要な最初のレンダリングでエラーになり、理由が表示されます。
-- **`partialFallback`。** バンドルには記録しますが、実行時の処理には使いません。
+- **catch-all ルート（`[...slug]`）の `partialFallback`。** ビルド時にプリレンダーしていないパスには、常にビルド時のシェルで応答します。ほかのルートでは、応答の裏でシェルを要求されたパラメーター用に完成させ、保存します。
 - **`experimental.runtimeServerDeploymentId`。**
 
 アダプターの README（英語）には、[Next.js から読み込むフィールドと、バンドル内での対応関係](packages/adapter/README.md)が記載されています。Next.js の出力に当てるパッチの一覧は [`packages/adapter/src/patches/index.ts`](packages/adapter/src/patches/index.ts) を参照してください。

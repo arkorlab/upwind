@@ -378,7 +378,7 @@ A request for `/__upwind/…` can also reach Next.js's router from inside — a 
 
 - **Revalidating a route on the edge runtime.** Its outputs are served as built, or rendered in full on each request.
 - **`experimental.optimizeCss`.** It reads built stylesheets off a disk a Function does not have; the first render that needs it fails, and says why.
-- **`partialFallback`.** Recorded in the bundle, not acted on.
+- **`partialFallback` on a catch-all route (`[...slug]`).** A path the build did not prerender is always answered with the build's shell. On other routes, that shell is completed for the parameters asked for, behind the response, and kept.
 - **`experimental.runtimeServerDeploymentId`.**
 
 The adapter's README lists [every field it reads from Next.js](packages/adapter/README.md) and what that field becomes in the bundle. The patches it applies to Next.js's output are listed in [`packages/adapter/src/patches/index.ts`](packages/adapter/src/patches/index.ts).
