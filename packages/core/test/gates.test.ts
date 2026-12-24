@@ -684,6 +684,42 @@ describe('the gates a build’s rewrites may reach', () => {
     },
   );
 
+  /**
+   * A file of `_next/static` is no name of the Function's router but where a rewrite may land on it:
+   * the adapter lists that one for it, which reads it from the host. As the source of an image a
+   * rewrite writes it is listed for nothing, and the router lands it on the class.
+   */
+  it('reads a rewrite to a file of `_next/static` as the router does', () => {
+    const chunk = { pathname: '/_next/static/chunks/a.js', blob: FILE, immutable: true };
+    const all = bundleOf({
+      gates: { [ALL]: 'checker' },
+      config: { ...bundleOf().config, images: IMAGES },
+      entrypoints: [{ id: ALL, kind: 'app-page', pathname: ALL }],
+      prerenders: [],
+      staticFiles: [chunk],
+      routing: {
+        ...bundleOf().routing,
+        dynamicRoutes: [
+          {
+            source: ALL,
+            sourceRegex: '^/(?<nxtPall>.+?)(?:/)?$',
+            destination: '/[...all]?nxtPall=$nxtPall',
+          },
+        ],
+      },
+    });
+    const conditional = {
+      ...latest(chunk.pathname),
+      has: [{ type: 'header' as const, key: 'x-variant' }],
+    };
+    const refusedOf = (rule: Route) => refusals(rerouted(all, 'beforeFiles', [rule]));
+    const optimized = `/_next/image?url=${chunk.pathname}&w=64&q=75`;
+
+    expect(refusedOf(conditional)).toStrictEqual([]);
+    expect(refusedOf(latest('/_next/static/none.js'))).toHaveLength(1);
+    expect(refusedOf(latest(optimized))).toHaveLength(1);
+  });
+
   it('reads a rewrite to a file by its name unescaped, behind the slash its pages are kept', () => {
     const file = { pathname: '/posts/notes%40v1', blob: FILE, immutable: false };
     const bundle = bundleOf({ gates: GATES, staticFiles: [file] });
@@ -1300,20 +1336,31 @@ describe('the gate a request is asked of', () => {
   });
 
   /**
-   * The router finds a file the build ships by its name, ahead of every dynamic route that matches
-   * it too. A file kept from the deployment before is no name of this deployment's router, which
-   * routes the path as any other.
+   * A read of a file the edge answers itself is answered before a gate is looked for. What is left
+   * at its path is the Function's, whose router lands it on the gated class where the Function was
+   * built without the file, or before it knew the spelling the path writes.
    */
-  it('is none for a file the build ships where a gated class’s pattern matches it as well', () => {
+  it('is a gated class’s at the path of a file the build ships that its pattern matches', () => {
     const file = { ...FILE, immutable: false };
-    const bundle = bundleOf({ gates: GATES });
-    const shipped = manifestOf(bundle, { staticFiles: { '/posts/logo.png': file } });
-    const kept = manifestOf(bundle, {
-      staticFiles: { '/posts/logo.png': { ...file, deploymentId: 'dpl_before', dplOnly: true } },
+    const shipping = manifestOf(bundleOf({ gates: GATES }), {
+      staticFiles: {
+        '/posts/icon%402x.png': file,
+        '/posts/large.png': { ...file, byteLength: 300_000 },
+        '/posts/kept.png': { ...file, deploymentId: 'dpl_before', dplOnly: true },
+        '/robots.txt': file,
+      },
     });
+    const asked = (paths: readonly string[]) => paths.map((path) => gateOf(shipping, path));
 
-    expect(gateOf(shipped, '/posts/logo.png')).toBeUndefined();
-    expect(gateOf(kept, '/posts/logo.png')).toStrictEqual(POST_GATE);
+    expect(
+      asked([
+        '/posts/icon%402x.png',
+        '/posts/icon@2x.png',
+        '/posts/large.png',
+        '/posts/kept.png',
+        '/robots.txt',
+      ]),
+    ).toStrictEqual([POST_GATE, POST_GATE, POST_GATE, POST_GATE, undefined]);
   });
 
   /**

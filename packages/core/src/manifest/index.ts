@@ -31,6 +31,7 @@ export {
   MAX_MANIFEST_BYTES,
   staticFileBuildWithoutDpl,
   staticFileKey,
+  withoutDefaultLocale,
   staticFileStatus,
   parseProjectManifest,
   routeRequestPathOf,

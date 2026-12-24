@@ -4,6 +4,7 @@ import { decodedPath, requestSpelling } from '../manifest/pages-data-prefix.ts';
 import { compiledRules, type CompiledRule, patternOf } from '../request/compiled-patterns.ts';
 import { pageOfDataPathname, pagesDataPathnameUnder } from './pages-data.ts';
 import { type CaptureKind, referencesOf } from './rewrite-captures.ts';
+import { rewriteTargetFiles } from './rewrite-targets.ts';
 import {
   namesSpelledBy,
   type RouterNamed,
@@ -590,16 +591,24 @@ function namesOf(build: BuildNames, route: string): string[] {
 }
 
 /**
- * What the router serves by its own name ahead of any dynamic route: a page of its own, a file. A
- * file the edge alone holds (`travelsWithFunction`) is no name of the router's, which runs in the
- * Function: a path a rewrite sends it is one its dynamic routes may land.
+ * The files the Function's router finds by name, as the adapter lists them for it: those it carries
+ * (`travelsWithFunction`), and those of `_next/static` a rewrite may land on, which it reads from
+ * the host (`rewriteTargetFiles`). Any other is the edge's alone, and no name of the router's.
  */
-function readerOf(build: BuildLandings): Reader {
-  const own = new Set(
-    build.staticFiles
-      .filter((file) => travelsWithFunction(file, build.config.basePath))
-      .map((file) => file.pathname),
-  );
+function functionFilesOf(build: BuildRerouting): string[] {
+  const { basePath } = build.config;
+  const carried = build.staticFiles.filter((file) => travelsWithFunction(file, basePath));
+  const targets = rewriteTargetFiles(build.staticFiles, build.routing, basePath);
+  return [...carried, ...targets].map((file) => file.pathname);
+}
+
+/**
+ * What the router serves by its own name ahead of any dynamic route: a page of its own, a file the
+ * Function answers (`functionFilesOf`). A path a rewrite sends to any other file is one its dynamic
+ * routes may land.
+ */
+function readerOf(build: BuildRerouting): Reader {
+  const own = new Set(functionFilesOf(build));
   for (const { pathname } of build.entrypoints) {
     // A route's own name in brackets is a class, which a dynamic route finds the members of.
     if (!pathname.includes('[')) {

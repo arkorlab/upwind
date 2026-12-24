@@ -6,7 +6,7 @@ import {
   pathIsReserved,
   routedDynamicRouteFor,
 } from './dynamic.ts';
-import { findRouteEntry, findStaticFile } from './manifest.ts';
+import { findRouteEntry } from './manifest.ts';
 import { pageKeyOf } from './page-keys.ts';
 import { findRouteBody } from './route-bodies.ts';
 import type { ProjectManifest, ReservedRoute } from './schema.ts';
@@ -22,11 +22,11 @@ const PAGES_FALLBACK_PRIVACY = 3;
  * router routes the request on: a redirect or a rewrite of `next.config` ahead of the filesystem,
  * which takes the request elsewhere; then a page's props the edge holds; then the page Next.js
  * resolves exactly, a shell's route ahead of a page with none, whichever route either is of
- * (`gatedPathnames`), or a file the build ships; then, unless a rule claims the request ahead of
- * them, the dynamic routes in their own order, matched without regard to case as the router matches
- * them, each that lands on a gated route naming it (`DynamicRoute.gated`). No router of a build that
- * declares a gate reads a Pages Router data URL as the page it names: Next.js has one do so only
- * for a build with a middleware (`shouldNormalizeNextData`), which declares none (`gateIssues`).
+ * (`gatedPathnames`); then, unless a rule claims the request ahead of them, the dynamic routes in
+ * their own order, matched without regard to case as the router matches them, each that lands on a
+ * gated route naming it (`DynamicRoute.gated`). No router of a build that declares a gate reads a
+ * Pages Router data URL as the page it names: Next.js has one do so only for a build with a
+ * middleware (`shouldNormalizeNextData`), which declares none (`gateIssues`).
  *
  * The image optimizer's paths are no exception. What the edge answers there itself is answered
  * before a gate is looked for (`hostedFirst`, by `classifyImageRequest`), so a request that gets
@@ -34,6 +34,13 @@ const PAGES_FALLBACK_PRIVACY = 3;
  * Function's router resolves as the optimizer's is the Function's own build's to say, and one built
  * before it knew a spelling finds a route for it. So the gate is the route's, as at any other path;
  * a Function that does know the spelling refuses the request itself, once the gate has passed it.
+ *
+ * Nor is the path of a file the build ships. A read of one the edge answers itself is answered
+ * before a gate is looked for (`hostedFirst`), so a request that gets here — a `POST`, a read under
+ * the `dpl` of a deployment the manifest holds no build of the file for — is the Function's to
+ * answer, whose router finds by name the few files it was built with (`travelsWithFunction`), by
+ * the spellings its own build knew, and lands any other on a dynamic route. The gate is that
+ * route's; a Function that has the file answers with it once the gate has passed the request.
  *
  * `undefined` for a request a route with no gate serves, and for one nothing the manifest names
  * serves. Nothing the edge holds of a gated route answers either: the routes the edge serves from
@@ -84,27 +91,10 @@ function exactKeyOf(manifest: ProjectManifest, pathname: string): string | undef
   return exact === undefined ? undefined : pageKeyOf(exact, pathname, manifest);
 }
 
-/**
- * Whether a pathname names a file of the deployment's own build, as the edge finds one
- * (`findStaticFile`): the router finds it by name ahead of every dynamic route, whose gate is not
- * asked. A file kept from the deployment before is no name of this deployment's router, which
- * routes the path as any other.
- */
-function namesOwnFile(manifest: ProjectManifest, pathname: string): boolean {
-  const file = findStaticFile(manifest, pathname);
-  return (
-    file !== undefined &&
-    (file.deploymentId === undefined || file.deploymentId === manifest.deployment.dplId)
-  );
-}
-
-/** What a pathname is answered as by name: a page, of whichever route, or a file. */
+/** The page a pathname is answered as by name, of whichever route. */
 function namedOf(manifest: ProjectManifest, pathname: string): Named | undefined {
   const key = exactKeyOf(manifest, pathname);
-  if (key !== undefined) {
-    return { gated: gatedOf(manifest, key) };
-  }
-  return namesOwnFile(manifest, pathname) ? { gated: undefined } : undefined;
+  return key === undefined ? undefined : { gated: gatedOf(manifest, key) };
 }
 
 /**

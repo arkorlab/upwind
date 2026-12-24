@@ -94,6 +94,8 @@ The edge finds the route a request lands on, as the router does, and if that rou
 
 The visitor's body is never read, copied or held for the gate. When the gate passes a probe, the original request goes to the Function as it came, body and all.
 
+:badge[Next release]{tone="next"} A file the build ships at a path a gated route also matches — `public/docs/logo.png` beside `/docs/[...slug]` — is read with no gate asked, as the edge answers a `GET` or a `HEAD` of it from storage. Any other method at that path is asked of the route's gate: the Function carries only some of the files, and lands a request for the rest on the route.
+
 A gate with no reason to tell methods apart can answer a probe as it answers a `GET` of the route; that admits no one a read would not.
 
 **CORS preflights are asked too.** An `OPTIONS` reaches the route (a route handler's own `OPTIONS`, or the page), so it cannot go unasked — and nothing tells a browser's preflight from one a client made up. A preflight carries no cookies or credentials, so a gate that admits by session refuses it, and the cross-origin request it was for is never sent. To admit those, pass a probe whose `x-upwind-gate-method` is `OPTIONS` and that carries `access-control-request-method`, judging it by its `origin`. Same-origin requests are never preflighted.

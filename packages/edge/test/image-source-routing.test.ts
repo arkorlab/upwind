@@ -73,11 +73,17 @@ interface Case {
     readonly source: string;
     readonly target: string;
   }) => readonly ReservedRoute[];
+  /** How the source's name ends, as its file is filed and as the optimizer is asked for it. */
+  readonly ending?: { readonly filed: string; readonly asked: string };
 }
+
+const PNG = { filed: '.png', asked: '.png' };
 
 /** An optimizer request for a shipped source its middleware covers, and what was asked of whom. */
 async function optimized(example: Case) {
-  const source = `/gated/${crypto.randomUUID()}.png`;
+  const { filed, asked: named } = example.ending ?? PNG;
+  const name = `/gated/${crypto.randomUUID()}`;
+  const source = `${name}${filed}`;
   const target = `/gated/${crypto.randomUUID()}.png`;
   const paths = { source, target };
   const stored = { source: png(`stored at ${source}`), target: png(`stored at ${target}`) };
@@ -115,7 +121,7 @@ async function optimized(example: Case) {
       };
     },
   });
-  const query = new URLSearchParams({ url: source, w: '64', q: '75', dpl: DPL });
+  const query = new URLSearchParams({ url: `${name}${named}`, w: '64', q: '75', dpl: DPL });
   const request = new Request<unknown, IncomingRequestCfProperties>(
     `https://${HOST}/_next/image?${query.toString()}`,
     { headers: { accept: 'image/webp', 'sec-fetch-dest': 'image' } },
@@ -208,6 +214,18 @@ describe('a shipped image source the middleware changed', () => {
 
     expect(result.response.status).toBe(200);
     expect(result.body).toStrictEqual(result.stored.target);
+    expect(result.worker).toStrictEqual([]);
+  });
+
+  it('reads a file whose name the source writes unescaped', async () => {
+    const result = await optimized({
+      middleware: variant('a'),
+      reserved: () => [],
+      ending: { filed: '%402x.png', asked: '@2x.png' },
+    });
+
+    expect(result.response.status).toBe(200);
+    expect(result.body).toStrictEqual(result.stored.source);
     expect(result.worker).toStrictEqual([]);
   });
 

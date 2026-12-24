@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import type { Route, Routing, StaticFile } from '@stayingupwind/core/bundle';
+import type { Route } from '@stayingupwind/core/bundle';
 import type { AdapterOutput } from 'next';
 import type { RenderingMode } from 'next/dist/build/rendering-mode.js';
 import { AdapterOutputType } from 'next/dist/shared/lib/constants.js';
@@ -26,7 +26,7 @@ import {
 import { ensureStaticRoutes } from '../src/ensure-static.ts';
 import { nftAssets, nftChunks, nftWasm } from '../src/nft.ts';
 import { staticFileContentType } from '../src/static-content-type.ts';
-import { collectStaticFiles, rewriteTargetFiles } from '../src/static-files.ts';
+import { collectStaticFiles } from '../src/static-files.ts';
 import { tracedFiles } from '../src/traced-files.ts';
 
 /**
@@ -1785,57 +1785,6 @@ describe('imagesConfig', () => {
     await writeFile(path.join(distDir, 'images-manifest.json'), manifest({ unoptimized: true }));
 
     await expect(imagesConfig(context())).resolves.toBeUndefined();
-  });
-});
-
-describe('rewriteTargetFiles', () => {
-  const built = [
-    '/_next/static/chunks/a.js',
-    '/_next/static/media/logo.png',
-    '/_next/static/BUILD/_buildManifest.js',
-    '/favicon.ico',
-  ].map((pathname): StaticFile => {
-    return {
-      pathname,
-      blob: { sha256: 'a'.repeat(64), byteLength: 1, contentType: 'text/plain' },
-      immutable: true,
-    };
-  });
-
-  /** Rewrites as `next build` hands them over: the source as written, the destination converted. */
-  function listed(afterFiles: readonly Omit<Route, 'sourceRegex'>[]): string[] {
-    const routing = {
-      beforeFiles: [],
-      afterFiles: afterFiles.map((rewrite) => ({ sourceRegex: '^/x$', ...rewrite })),
-      fallback: [],
-    } as unknown as Routing;
-    return rewriteTargetFiles(built, routing, '').map((file) => file.pathname);
-  }
-
-  it('lists what a catch-all mounting the application elsewhere can land on', () => {
-    expect(listed([{ source: '/docs/:path*', destination: '/$1' }])).toStrictEqual([
-      '/_next/static/chunks/a.js',
-      '/_next/static/media/logo.png',
-      '/_next/static/BUILD/_buildManifest.js',
-    ]);
-    expect(listed([{ source: '/assets/:path*', destination: '/_next/$1' }])).toHaveLength(3);
-  });
-
-  it('lists only what a destination can produce', () => {
-    expect(listed([{ source: '/img/:file', destination: '/_next/static/media/$1' }])).toStrictEqual(
-      ['/_next/static/media/logo.png'],
-    );
-    // One segment at a time, where every file of the build is three deep or more.
-    expect(listed([{ source: '/:slug', destination: '/$1' }])).toStrictEqual([]);
-    expect(listed([{ source: '/:locale/old', destination: '/$1/new' }])).toStrictEqual([]);
-  });
-
-  it('lists none for a redirect, another origin, or a build with no such rewrite', () => {
-    expect(listed([{ source: '/docs/:path*', destination: '/$1', status: 308 }])).toStrictEqual([]);
-    expect(
-      listed([{ source: '/docs/:path*', destination: 'https://example.com/$1' }]),
-    ).toStrictEqual([]);
-    expect(listed([])).toStrictEqual([]);
   });
 });
 

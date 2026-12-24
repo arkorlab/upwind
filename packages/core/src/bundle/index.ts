@@ -135,6 +135,7 @@ export {
   type ServedRewrite,
   type ServingBundle,
 } from './serving.ts';
+export { rewriteTargetFiles } from './rewrite-targets.ts';
 export { spelledPrefixOf } from './spelled-prefix.ts';
 export { type ShippedFileHeaders, shippedFileHeadersOf } from './file-headers.ts';
 export {

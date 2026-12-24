@@ -369,6 +369,19 @@ describe('a file of public/ asked for by its name unescaped', () => {
     expect(storedAsAsked(file, manifest, '/assets/_next/static/media/logo@2x.png')).toBe(asked);
   });
 
+  /** What the prefix is written with is no part of a file's name, behind a default locale either. */
+  it('reads the name of a file behind a default locale and the asset prefix', () => {
+    const manifest = {
+      staticFileAssetPrefix: { basePath: '', assetPrefix: '/@assets' },
+      staticFileLocales: { basePath: '', locales: ['en'] },
+    };
+    const file = { headers: { 'x-canonical': 'yes' }, unescaped: { headers: asked } };
+
+    expect(storedAsAsked(file, manifest, `/en/@assets${media}`)).toBe(file.headers);
+    expect(storedAsAsked(file, manifest, '/en/@assets/_next/static/media/logo@2x.png')).toBe(asked);
+    expect(storedAsAsked(file, manifest, '/en/_next/static/media/logo@2x.png')).toBe(asked);
+  });
+
   it('answers both names of a file that stores one set with it', async () => {
     const pointer = await unescapedSite();
 

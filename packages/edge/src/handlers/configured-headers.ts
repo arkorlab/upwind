@@ -3,6 +3,7 @@ import {
   encodedNameOf,
   type ProjectManifest,
   type StaticFileEntry,
+  withoutDefaultLocale,
 } from '@stayingupwind/core/manifest';
 import {
   HEADER_RULES_AFTER_COOKIE_COUNT_HEADER,
@@ -94,27 +95,40 @@ export function withStoredFileHeaders(
  * And both of them those of the file's name unescaped (`unescaped`), for a request that writes it so
  * and an entry that stores them. Such an entry is filed under its name escaped, so a path that holds
  * behind the prefix or the base path what the escaping writes otherwise (`encodedNameOf`) found it
- * by its name unescaped.
+ * by its name unescaped. A default locale ahead of the prefix is taken off for it, as `staticFileKey`
+ * takes one off to find the file: what the prefix itself is written with is no part of a name.
  */
 export function storedAsAsked(
   file: Pick<StaticFileEntry, 'assetPrefixHeaders' | 'headers' | 'unescaped'>,
-  manifest: Pick<ProjectManifest, 'spelledPrefix' | 'staticFileAssetPrefix'>,
+  manifest: Pick<ProjectManifest, 'spelledPrefix' | 'staticFileAssetPrefix' | 'staticFileLocales'>,
   pathname: string,
 ): Readonly<Record<string, string>> | undefined {
   if (file.assetPrefixHeaders === undefined && file.unescaped === undefined) {
     return file.headers;
   }
+  const { staticFileLocales } = manifest;
   const assetPrefix = manifest.staticFileAssetPrefix?.assetPrefix;
-  const prefixed =
+  const prefixed = isUnderAssetPrefix(assetPrefix, pathname);
+  const unlocalized =
+    prefixed || staticFileLocales === undefined
+      ? undefined
+      : withoutDefaultLocale(staticFileLocales, pathname);
+  const path = unlocalized ?? pathname;
+  const base = isUnderAssetPrefix(assetPrefix, path)
+    ? assetPrefix
+    : manifest.spelledPrefix?.basePath;
+  const { headers, assetPrefixHeaders = headers } =
+    file.unescaped === undefined || encodedNameOf(path, base) === undefined ? file : file.unescaped;
+  return prefixed ? assetPrefixHeaders : headers;
+}
+
+/** Whether a path begins with the asset prefix's `_next`. */
+function isUnderAssetPrefix(assetPrefix: string | undefined, pathname: string): boolean {
+  return (
     assetPrefix !== undefined &&
     pathname.startsWith(assetPrefix) &&
-    pathname.startsWith(NEXT_DIR, assetPrefix.length);
-  const base = prefixed ? assetPrefix : manifest.spelledPrefix?.basePath;
-  const { headers, assetPrefixHeaders = headers } =
-    file.unescaped === undefined || encodedNameOf(pathname, base) === undefined
-      ? file
-      : file.unescaped;
-  return prefixed ? assetPrefixHeaders : headers;
+    pathname.startsWith(NEXT_DIR, assetPrefix.length)
+  );
 }
 
 /** Coding, framing and entity tags describe the optimizer's bytes; it does not offer ranges. */

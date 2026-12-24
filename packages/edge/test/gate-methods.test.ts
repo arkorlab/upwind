@@ -299,6 +299,43 @@ describe('a request of a gated route by another method', () => {
     },
   );
 
+  /**
+   * The Function carries few of the files the build ships, and lands a request for any other on the
+   * dynamic route that matches its path: a `POST` at the path of one is asked of that route's gate,
+   * by each spelling the edge finds the file by, where a read of the file is the edge's to answer.
+   */
+  it.each([
+    ['its name', '/posts/icon%402x.png'],
+    ['its name unescaped', '/posts/icon@2x.png'],
+    ['the name of one of the build’s own', '/_next/static/chunks/a.js'],
+  ])(
+    'asks the gate of a POST at the path of a shipped file by %s, and of no read',
+    async (_, path) => {
+      const site = {
+        ...GATED,
+        files: { '/posts/icon%402x.png': 'icon', '/_next/static/chunks/a.js': 'chunk' },
+        dynamicRoutes: [
+          { sourceRegex: '^/(?:posts|_next)/(?<slug>.+?)(?:/)?$', route: POST, gated: POST },
+        ],
+      };
+      const { gates, asked } = gatesAnswering(() => new Response('revoked', { status: 403 }));
+
+      const read = await routed(navigation(path), hostWith(gates), { site });
+      const posted = await routed(
+        navigation(path, { method: 'POST', body: 'x' }),
+        hostWith(gates),
+        {
+          site,
+        },
+      );
+
+      expect(read.response.status).toBe(200);
+      expect(posted.response.status).toBe(403);
+      expect(asked.map(({ headers }) => headers.get(GATE_METHOD_HEADER))).toStrictEqual(['POST']);
+      expect([...read.dispatched, ...posted.dispatched]).toStrictEqual([]);
+    },
+  );
+
   /** A capture is of a render a `GET` makes: asked beside a pass of a probe, it is the pass alone. */
   it('hands on a POST whose gate asks a capture beside its pass as it hands on any it passes', async () => {
     const { gates } = gatesAnswering(() => passing({ [GATE_CAPTURE_HEADER]: GATE_CAPTURE }));

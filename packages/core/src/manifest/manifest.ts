@@ -387,7 +387,10 @@ export function staticFileStatus(pathname: string, basePath = ''): number {
  * visiting static assets under default locale but no other locale", `getItem`,
  * `server/lib/router-utils/filesystem.ts`); `undefined` when no default locale is there.
  */
-function withoutDefaultLocale(locales: StaticFileLocales, pathname: string): string | undefined {
+export function withoutDefaultLocale(
+  locales: StaticFileLocales,
+  pathname: string,
+): string | undefined {
   const { basePath } = locales;
   if (basePath !== '' && !pathname.startsWith(`${basePath}/`)) {
     return undefined;

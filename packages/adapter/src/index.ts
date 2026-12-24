@@ -11,6 +11,7 @@ import {
   isNodeContainerFunction,
   GO_PROXY_BUNDLE_VERSION,
   ONE_PASS_BUNDLE_VERSION,
+  rewriteTargetFiles,
   travelsWithFunction,
 } from '@stayingupwind/core/bundle';
 import { STATIC_PAGES_FALLBACK_PRIVACY } from '@stayingupwind/core/cache';
@@ -83,7 +84,7 @@ import {
   isolateWasmRoutes,
 } from './split.ts';
 import { staticBlobsOf } from './static-blobs.ts';
-import { collectStaticFiles, rewriteTargetFiles } from './static-files.ts';
+import { collectStaticFiles } from './static-files.ts';
 import { staticPagesRuntimeFields } from './static-pages.ts';
 import { type TracedFile, tracedFiles } from './traced-files.ts';
 import { checkCustomWebpackChunks } from './webpack-chunk-layout.ts';
