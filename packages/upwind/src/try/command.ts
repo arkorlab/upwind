@@ -21,7 +21,7 @@ import { askPage, errorIn, resultIn } from './pages.ts';
 import { type Ended, run } from './programs.ts';
 import { type Report, sayReport, setReport, type Step, type Stop } from './report.ts';
 import { keepScratch, makeScratch, removeScratch, type Scratch } from './scratch.ts';
-import { copySource, fingerprint, type Source } from './source.ts';
+import { type Chosen, copySource, fingerprint, type Source } from './source.ts';
 
 /**
  * `upwind try`: whether an app works with upwind, found out on a copy of it. The copy is of the
@@ -144,10 +144,12 @@ function blocked(trial: Trial, blockers: readonly Blocker[], of: string): Stoppe
   });
 }
 
-/** The app: the directory given, or the one app below it where there is one alone. */
-async function chosenApp(trial: Trial): Promise<{ dir: string; facts: ProjectFacts }> {
-  const asking = { command: 'try', version: trial.version };
-  let dir = trial.options.projectDir;
+/** The app at `given`, or the one app below it where there is one alone, and what says it is none. */
+async function appAt(
+  trial: Trial,
+  given: string,
+): Promise<{ dir: string; facts: ProjectFacts; blockers: readonly Blocker[] }> {
+  let dir = given;
   let facts = await readProject(dir);
   const [only, ...others] = facts.workspaceApps;
   if (only !== undefined && others.length === 0) {
@@ -156,28 +158,48 @@ async function chosenApp(trial: Trial): Promise<{ dir: string; facts: ProjectFac
   }
   // Only whether it is an app: what is installed here may be of another commit than the one tried,
   // and what can be migrated is read of the copy.
-  const { blockers: found } = await readPlan(dir, facts, asking);
-  const blockers = found.filter(({ code }) => code === 'not-an-app');
-  if (blockers.length > 0) {
-    throw blocked(trial, blockers, '');
+  const { blockers } = await readPlan(dir, facts, { command: 'try', version: trial.version });
+  return { dir, facts, blockers: blockers.filter(({ code }) => code === 'not-an-app') };
+}
+
+/**
+ * The app to copy. Where the files do not have one alone, the commit may, without what was added
+ * since: `appIn` finds it there, and stops the run where the commit has none either.
+ */
+async function chosenApp(trial: Trial): Promise<Chosen> {
+  const { projectDir } = trial.options;
+  const { dir, facts, blockers } = await appAt(trial, projectDir);
+  const name = (app: string): void => {
+    trial.report.app = path.relative(process.cwd(), app) || '.';
+  };
+  const chosen = { dir, workspace: path.resolve(dir, facts.workspaceRoot ?? '.') };
+  if (blockers.length === 0) {
+    name(dir);
+    return chosen;
   }
-  trial.report.app = path.relative(process.cwd(), dir) || '.';
-  return { dir, facts };
+  const appIn = async (copy: string | undefined): Promise<string> => {
+    const found = copy === undefined ? undefined : await appAt(trial, copy);
+    if (copy === undefined || found === undefined || found.blockers.length > 0) {
+      throw blocked(trial, blockers, '');
+    }
+    name(path.join(projectDir, path.relative(copy, found.dir)));
+    return found.dir;
+  };
+  return { ...chosen, dir: projectDir, appIn };
 }
 
 /** The copy, with the changes `upwind migrate` would make in it. */
 async function copied(trial: Trial, scratch: Scratch): Promise<Copied> {
   const { report, env, signal, progress } = trial;
   progress.phase('reading the project');
-  const { dir, facts } = await chosenApp(trial);
+  const chosen = await chosenApp(trial);
   progress.phase('copying the project');
-  const workspace = path.resolve(dir, facts.workspaceRoot ?? '.');
   const to = {
     copy: scratch.copy,
     index: path.join(scratch.root, 'index'),
     repository: path.join(scratch.root, 'repository'),
   };
-  const source = await copySource(dir, workspace, to, { env, signal });
+  const source = await copySource(chosen, to, { env, signal });
   report.source = source;
   const app = path.join(scratch.copy, source.within);
   // Read again of the copy: what the commit has is what is tried, whatever the files say by now.

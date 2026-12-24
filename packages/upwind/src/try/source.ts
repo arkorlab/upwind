@@ -72,6 +72,16 @@ function isEnvFile(file: string): boolean {
   return ENV_FILE.test(name) && !ENV_TEMPLATE.test(name);
 }
 
+/** What is to be copied. */
+export interface Chosen {
+  /** The app, or, with `appIn`, the directory it is looked for in. */
+  readonly dir: string;
+  /** Where a project in no commit is copied from: its workspace's root, or itself. */
+  readonly workspace: string;
+  /** The app in the commit's copy of `dir`; it is given none where no commit has `dir`. */
+  readonly appIn?: (copy: string | undefined) => Promise<string>;
+}
+
 export interface Asking {
   readonly env: Environment;
   readonly signal: AbortSignal;
@@ -243,9 +253,13 @@ async function checkOut(
   }
 }
 
-/** The repository the project is in, and the commit it is at, where the commit has the project. */
+/**
+ * The repository the project is in, and the commit it is at, where the commit has the project: its
+ * manifest, or, where the app is still to be found in it, the directory.
+ */
 async function committed(
   projectDir: string,
+  isApp: boolean,
   asking: Asking,
 ): Promise<{ root: string; commit: string; within: string } | undefined> {
   const said = await git(projectDir, ['rev-parse', '--show-cdup', 'HEAD'], asking);
@@ -255,21 +269,20 @@ async function committed(
   }
   const root = path.resolve(projectDir, up);
   const within = path.relative(root, projectDir);
-  const has = await git(root, ['cat-file', '-e', `${commit}:${manifestIn(within)}`], asking);
+  const wanted = isApp ? manifestIn(within) : within.replaceAll('\\', '/');
+  const has = await git(root, ['cat-file', '-e', `${commit}:${wanted}`], asking);
   return has === undefined ? undefined : { root, commit, within };
 }
 
 /** Copy the project, and say what of it was copied. */
 export async function copySource(
-  asked: string,
-  /** Where a project in no commit is copied from: its workspace's root, or itself. */
-  askedWorkspace: string,
+  { dir, workspace: askedWorkspace, appIn }: Chosen,
   to: { readonly copy: string; readonly index: string; readonly repository: string },
   asking: Asking,
 ): Promise<Source> {
   // Git answers from where a directory really is: a link to it has other directories above it.
-  const [projectDir, workspace] = [await realpath(asked), await realpath(askedWorkspace)];
-  const at = await committed(projectDir, asking);
+  const [projectDir, workspace] = [await realpath(dir), await realpath(askedWorkspace)];
+  const at = await committed(projectDir, appIn === undefined, asking);
   asking.signal.throwIfAborted();
   if (at !== undefined) {
     await checkOut(at.root, at.commit, to, asking);
@@ -283,13 +296,16 @@ export async function copySource(
     const { files, links, submodules } = heldBy(tree);
     const tracked = files.filter((file) => isEnvFile(file));
     await withoutEnvFiles(to.copy, tracked);
-    const envFiles = await envFilesOf(at.root, at.within, tracked);
+    const app = await appIn?.(path.join(to.copy, at.within));
+    const within = app === undefined ? at.within : path.relative(to.copy, app);
+    const envFiles = await envFilesOf(at.root, within, tracked);
     const out = await withoutLinksOut(
       to.copy,
       links.filter((file) => !isEnvFile(file)),
     );
-    return { ...at, from: 'commit', uncommitted, envFiles, submodules, links: out };
+    return { ...at, within, from: 'commit', uncommitted, envFiles, submodules, links: out };
   }
+  await appIn?.(undefined);
   // In a repository with no commit of it yet, what Git would take.
   const within = path.relative(workspace, projectDir);
   const manifest = manifestIn(within);

@@ -367,6 +367,25 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
     expect(none.started()).toStrictEqual([]);
   });
 
+  it('takes the one app of the commit, whatever was added beside it since', async () => {
+    const dir = repository({
+      'package.json': json({ name: 'acme' }),
+      'pnpm-workspace.yaml': "packages:\n  - 'apps/*'\n",
+      ...asStore(COMMITTED),
+    });
+    mkdirSync(path.join(dir, 'apps/admin'));
+    writeFileSync(path.join(dir, 'apps/admin/package.json'), appOf('admin'));
+    writeFileSync(path.join(dir, 'apps/store/.env'), 'A=1\n');
+    const stand = standIn({});
+    const report = await tried(dir, stand);
+
+    expect(report).toMatchObject({ verdict: 'works', source: { from: 'commit' } });
+    expect(report).not.toHaveProperty('blockers');
+    expect(report.app).toMatch(/apps\/store$/u);
+    expect(JSON.stringify(report)).toContain('apps/store/.env');
+    expect(stand.started()[1]?.cwd).toMatch(/copy\/apps\/store$/u);
+  });
+
   it('finds the repository of an app it is given a link to', async () => {
     const dir = repository({ 'README.md': '', ...asStore(COMMITTED) });
     const link = path.join(scratch, 'store');
