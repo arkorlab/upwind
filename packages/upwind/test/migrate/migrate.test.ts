@@ -248,6 +248,30 @@ describe('`upwind migrate`', () => {
     expect(out).toContain('npx upwind preview --check');
   });
 
+  it('leaves the secret of the cron routes to the person, unless the project names it already', async () => {
+    const guarded: Fixture = {
+      ...VERCEL,
+      'app/api/nightly/route.ts': 'if (secret !== process.env.CRON_SECRET) return refused;',
+    };
+    const step = "give the cron jobs' CRON_SECRET, which app/api/nightly/route.ts reads";
+
+    await runMigrate(options(written(guarded), { dryRun: true }));
+
+    expect(said.join('\n')).toContain(step);
+    expect(said.join('\n')).toContain('copy `crons` into it');
+
+    said.length = 0;
+    const named = { ...guarded, 'upwind.jsonc': '{ "deploy": { "secrets": ["CRON_SECRET"] } }' };
+    await runMigrate(options(written(named), { dryRun: true }));
+
+    expect(said.join('\n')).not.toContain(step);
+
+    said.length = 0;
+    await runMigrate(options(written(VERCEL), { dryRun: true }));
+
+    expect(said.join('\n')).not.toContain('CRON_SECRET');
+  });
+
   it('sorts an OpenNext app’s Wrangler configuration by what upwind deploy can bind, and shows no value', async () => {
     const dir = written(OPEN_NEXT);
 

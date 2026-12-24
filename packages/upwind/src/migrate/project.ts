@@ -1,10 +1,12 @@
 import path from 'node:path';
 
+import { CRON_SECRET } from '../deploy/workers/protocol.ts';
 import { appsBelow, declaredAbove, holdsApp, isWorkspaceRoot, NEXT_CONFIGS } from './apps.ts';
 import { exists, installedVersion, isRecord, readText, recordIn, stringsOf } from './files.ts';
 import { catalogRange, type Locked, lockedVersion } from './locked.ts';
 import { type Manager, managerOf } from './manager.ts';
 import { openNextOf } from './open-next.ts';
+import { sourceFilesWith } from './source-files.ts';
 import { nextFacts, nodeFacts } from './support.ts';
 
 /**
@@ -64,7 +66,15 @@ export interface ProjectFacts {
     readonly adapter: string | undefined;
     readonly sdk: string | undefined;
   };
-  readonly vercel: { readonly config: boolean; readonly crons: number; readonly linked: boolean };
+  readonly vercel: {
+    readonly config: boolean;
+    readonly crons: number;
+    /** Where there are cron jobs: the files that read `CRON_SECRET`, relative to the project. */
+    readonly cronSecretIn: readonly string[];
+    readonly linked: boolean;
+  };
+  /** Upwind's own configuration file, where the project has one already. */
+  readonly upwindConfig: ReadFile | undefined;
   readonly openNext: {
     readonly dependency: boolean;
     readonly config: string | undefined;
@@ -78,6 +88,8 @@ export interface ProjectFacts {
 }
 
 const MANIFEST = 'package.json';
+/** Upwind's configuration files, in the adapter's order: the first that is there is the one read. */
+const UPWIND_CONFIGS = ['upwind.config.ts', 'upwind.jsonc', 'upwind.json'];
 
 /** A dependency's range as the manifest declares it, in either list. */
 function declared(manifest: Readonly<Record<string, unknown>>, name: string): string | undefined {
@@ -151,6 +163,7 @@ async function vercelOf(projectDir: string): Promise<ProjectFacts['vercel']> {
   return {
     config: text !== undefined,
     crons,
+    cronSecretIn: crons > 0 ? await sourceFilesWith(projectDir, CRON_SECRET) : [],
     linked: await exists(path.join(projectDir, '.vercel')),
   };
 }
@@ -238,6 +251,7 @@ export async function readProject(projectDir: string): Promise<ProjectFacts> {
       sdk: value === undefined ? undefined : declared(value, '@stayingupwind/sdk'),
     },
     vercel: await vercelOf(projectDir),
+    upwindConfig: await firstOf(projectDir, UPWIND_CONFIGS),
     openNext: await openNextOf(projectDir, {
       dependency: value !== undefined && declared(value, '@opennextjs/cloudflare') !== undefined,
       nextConfig: nextConfig?.text,
