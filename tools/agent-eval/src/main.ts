@@ -1,8 +1,8 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 
 import { CASES, caseOf, writeCase } from './cases.ts';
-import { differenceOf, type Snapshot, snapshotOf } from './snapshot.ts';
+import { differenceOf, type Snapshot, snapshotOf, writeSnapshot } from './snapshot.ts';
 
 const USAGE = `agent-eval list
 agent-eval setup <case> <directory> [--no-install]
@@ -21,7 +21,7 @@ async function main(): Promise<void> {
   } else if (command === 'setup' && first !== undefined && second !== undefined) {
     await writeCase(caseOf(first), second, { install: values.install });
   } else if (command === 'snapshot' && first !== undefined && second !== undefined) {
-    await writeFile(second, `${JSON.stringify(await snapshotOf(first), undefined, 2)}\n`);
+    await writeSnapshot(first, second);
   } else if (command === 'compare' && first !== undefined && second !== undefined) {
     const before = JSON.parse(await readFile(second, 'utf8')) as Snapshot;
     const difference = differenceOf(before, await snapshotOf(first));

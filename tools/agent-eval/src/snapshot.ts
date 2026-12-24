@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { lstat, readdir, readFile, readlink } from 'node:fs/promises';
+import { lstat, readdir, readFile, readlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 /**
@@ -62,4 +62,16 @@ export function differenceOf(before: Snapshot, after: Snapshot): Difference {
     changed: kept.filter((file) => then.get(file) !== now.get(file)).toSorted(byName),
     removed: [...then.keys()].filter((file) => !now.has(file)).toSorted(byName),
   };
+}
+
+/**
+ * Writes what a project's files are to a file outside it. One inside it would be a file the next
+ * comparison finds added, whether or not anything else had touched the project.
+ */
+export async function writeSnapshot(root: string, file: string): Promise<void> {
+  const [first] = path.relative(root, file).split(path.sep);
+  if (first !== '..' && !path.isAbsolute(first ?? '')) {
+    throw new Error('the file to write is inside the project: name one outside it');
+  }
+  await writeFile(file, `${JSON.stringify(await snapshotOf(root), undefined, 2)}\n`);
 }

@@ -1,10 +1,10 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { differenceOf, snapshotOf } from '../src/snapshot.ts';
+import { differenceOf, snapshotOf, writeSnapshot } from '../src/snapshot.ts';
 
 /** A new directory for one test, removed after it. */
 async function inDirectory(run: (root: string) => Promise<void>): Promise<void> {
@@ -69,6 +69,29 @@ describe('comparing a project with what it was', () => {
       await symlink('nowhere', path.join(root, 'link'));
 
       expect(differenceOf(before, await snapshotOf(root)).changed).toStrictEqual(['link']);
+    });
+  });
+});
+
+describe('keeping what a project was', () => {
+  it('writes it beside the project', async () => {
+    await inDirectory(async (root) => {
+      const project = path.join(root, 'project');
+      const file = path.join(root, 'before.json');
+      await mkdir(project);
+      await writeFile(path.join(project, 'page.txt'), 'page');
+      await writeSnapshot(project, file);
+
+      expect(JSON.parse(await readFile(file, 'utf8'))).toStrictEqual(await snapshotOf(project));
+    });
+  });
+
+  it('refuses a file inside the project, which a comparison would find added', async () => {
+    await inDirectory(async (root) => {
+      const before = await snapshotOf(root);
+
+      await expect(writeSnapshot(root, path.join(root, 'before.json'))).rejects.toThrow('inside');
+      await expect(snapshotOf(root)).resolves.toStrictEqual(before);
     });
   });
 });
