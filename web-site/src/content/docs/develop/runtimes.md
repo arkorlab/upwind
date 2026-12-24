@@ -41,6 +41,7 @@ The flag applies to the whole zone: every `fetch()` to any hostname on your zone
 - **`process.env`**, filled from the Function's text and secret bindings. See [Environment variables](/docs/develop/environment-variables#at-request-time-on-cloudflare).
 - **`globalThis.AsyncLocalStorage`**, set from `node:async_hooks` before any Next.js module runs, because Next.js reads it from the global and `workerd` keeps it only in the module.
 - **A file system at `/bundle`**, which is also `process.cwd()`. It holds the files your server code reads through `node:fs`, as `next build` traced them (below), and nothing else. It is read-only data, not a disk.
+- **Strict code where a module says so.** :badge[Next release]{tone="next"} A CommonJS module that opens with `"use strict"` runs as strict code, as under `next start`. In 0.8.0, Next.js's own modules and the packages the build leaves out of the server chunks run as sloppy code: a write to a frozen object is ignored, and an assignment to an undeclared name makes a global. An ES module bundled with them still does.
 
 ### What it does not provide
 

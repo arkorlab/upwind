@@ -508,6 +508,17 @@ runtime with any of that code. The runtime is renamed whole, the host's cache mo
 489,274. A Pages Router fixture's pages render with the application's own `react-dom`, and its app
 Function's `app.cjs` went from 2,447,874 to 2,163,473, 221,203 bytes of that `react-dom`'s.
 
+A CommonJS module in `app.cjs` or `edge.cjs` is as strict as it says it is. Rolldown drops the
+directives of the modules it bundles, and its `output.strict` is one answer for all of them: under
+the default every one ran as sloppy code, and `true` would break a package that relies on being
+sloppy. So a module that opens with `"use strict"` is given it back in the function it is wrapped in
+(`strict-modules.ts`), at 13 bytes a module: Next.js's own, a package's, and under webpack the
+application's, whose chunks open with it. Without it a write `next start` refuses was ignored in the
+Function, and an assignment to an undeclared name made a global that later requests read. An ES
+module in these bundles, which is strict without saying so, still runs as sloppy code: Rolldown takes
+its functions out of their module's, where no directive reaches all of them. The linked ES modules
+are the other way round: everything in one is strict, a CommonJS module that says nothing included.
+
 Two things the build wrote are rewritten on their way into the app module, as the patches rewrite
 Next.js's files. With `experimental.turbopackModuleFragments` (Next.js 16.4) Turbopack registers
 every export of a module with a setter, a `const` export's among them — `e.s(["k",()=>b,e=>b=e])`,

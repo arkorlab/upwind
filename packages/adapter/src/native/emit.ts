@@ -33,6 +33,7 @@ import { readProjectConfig } from '../project-config.ts';
 import { wasmRouteDefines } from '../rust-routes/status-files.ts';
 import { carriesMaps } from '../source-maps.ts';
 import { collectStaticFiles } from '../static-files.ts';
+import { strictModulesPlugin } from '../strict-modules.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from '../throwing-globals.ts';
 import { adapterRoot } from './adapter-root.ts';
 import { compressField } from './compress-field.ts';
@@ -298,10 +299,12 @@ async function emitNativeEdge(
           return null;
         },
       },
-      // Last: it reprints a chunk it rewrites, which the plugins above match by the text they find.
+      // These two last: the first reprints a chunk it rewrites, which the plugins above match by the
+      // text they find, and the second takes the directive out of it (`strict-modules.ts`).
       edgeProcessPlugin(
         entries.flatMap((edge) => edge.files.map((file) => path.join(outDir, pathOf(file)))),
       ),
+      strictModulesPlugin(),
     ],
     transform: {
       target: 'es2023',

@@ -41,6 +41,7 @@ Cloudflare にデプロイすると、アプリのサーバーコードは Node.
 - **`process.env`**。Function のテキストとシークレットのバインディングから設定します。[環境変数](/docs/develop/environment-variables#at-request-time-on-cloudflare)をご覧ください。
 - **`globalThis.AsyncLocalStorage`**。Next.js の各モジュールの実行前に `node:async_hooks` から設定します。Next.js はグローバルからこの値を読みますが、`workerd` ではモジュール内にしかないためです。
 - **`/bundle` のファイルシステム**。ここは `process.cwd()` でもあります。サーバーコードが `node:fs` で読み込むファイルのうち、`next build` がトレースしたものだけを保持します（後述）。読み取り専用のデータで、書き込めるディスクはありません。
+- **モジュールの宣言どおりの strict モード**。:badge[次のリリース]{tone="next"} `"use strict"` で始まる CommonJS モジュールは、`next start` と同じく strict モードで動きます。0.8.0 では、Next.js 自身のモジュールと、ビルドがサーバーチャンクに含めないパッケージが非 strict モードで動きます。凍結したオブジェクトへの書き込みは無視され、宣言のない名前への代入はグローバル変数を作ります。これらと一緒にバンドルされる ES モジュールは、引き続き非 strict モードで動きます。
 
 ### ランタイムが提供しないもの
 
