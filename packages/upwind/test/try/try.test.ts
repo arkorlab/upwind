@@ -386,6 +386,40 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
     expect(stand.started()[1]?.cwd).toMatch(/copy\/apps\/store$/u);
   });
 
+  it('takes the commit’s app where the project no longer has its directory', async () => {
+    const dir = repository({
+      'package.json': json({ name: 'acme' }),
+      'pnpm-workspace.yaml': "packages:\n  - 'apps/*'\n",
+      ...asStore(COMMITTED),
+    });
+    rmSync(path.join(dir, 'apps/store'), { recursive: true });
+
+    await expect(tried(dir, standIn({}))).resolves.toMatchObject({ verdict: 'works' });
+  });
+
+  it('builds and asks the directory the build script names', async () => {
+    const manifest = JSON.parse(COMMITTED['package.json'] ?? '') as Record<string, unknown>;
+    const files = {
+      ...COMMITTED,
+      'package.json': json({ ...manifest, scripts: { build: 'next build site' } }),
+      'site/app/page.tsx': '',
+    };
+    const stand = standIn({});
+    const report = await tried(repository(files), stand);
+    const [, build, check, page] = stand.started();
+
+    expect(report.verdict).toBe('works');
+    expect(build?.args[1]).toMatch(/copy\/site$/u);
+    expect(check?.args[1]).toBe(build?.args[1]);
+    expect(page?.args[2]).toBe(build?.args[1]);
+    expect(JSON.stringify(report)).toContain('upwind build site');
+
+    const out = json({ ...manifest, scripts: { build: 'next build ../site' } });
+    const outside = await tried(repository({ ...files, 'package.json': out }), standIn({}));
+
+    expect(outside).toMatchObject({ verdict: 'stopped', stage: 'copy-failed' });
+  });
+
   it('finds the repository of an app it is given a link to', async () => {
     const dir = repository({ 'README.md': '', ...asStore(COMMITTED) });
     const link = path.join(scratch, 'store');

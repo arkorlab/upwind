@@ -125,7 +125,8 @@ export async function run(program: Program): Promise<Ended> {
   }
   if (!windows) {
     // What it left running ends with it: a helper of a build would outlive the copy, and one that
-    // holds the program's output would keep it from closing.
+    // holds the program's output would keep it from closing. Windows has no such group, and the tree
+    // of a program that has ended is no longer known there: what one leaves running is left.
     child.once('exit', () => {
       stopGroup(child.pid, 'SIGKILL');
     });

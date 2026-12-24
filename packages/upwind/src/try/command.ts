@@ -6,6 +6,7 @@ import { ciOf, note } from '@stayingupwind/telemetry';
 import { recordStage } from '../diagnostics.ts';
 import { ownVersion } from '../manifest.ts';
 import type { Blocker } from '../migrate/blockers.ts';
+import { buildDirectory } from '../migrate/edits.ts';
 import { replaceWhole } from '../migrate/files.ts';
 import { changesOf, type MigrationPlan, readPlan } from '../migrate/plan.ts';
 import { type ProjectFacts, readProject } from '../migrate/project.ts';
@@ -21,7 +22,7 @@ import { askPage, errorIn, resultIn } from './pages.ts';
 import { type Ended, run } from './programs.ts';
 import { type Report, sayReport, setReport, type Step, type Stop } from './report.ts';
 import { keepScratch, makeScratch, removeScratch, type Scratch } from './scratch.ts';
-import { type Chosen, copySource, fingerprint, type Source } from './source.ts';
+import { type Chosen, copySource, fingerprint, isInside, type Source } from './source.ts';
 
 /**
  * `upwind try`: whether an app works with upwind, found out on a copy of it. The copy is of the
@@ -65,6 +66,8 @@ interface Copied {
   readonly scratch: Scratch;
   readonly source: Source;
   readonly app: string;
+  /** What is built: the app, or the directory in it that its build script names. */
+  readonly built: string;
   readonly facts: ProjectFacts;
 }
 
@@ -217,7 +220,11 @@ async function copied(trial: Trial, scratch: Scratch): Promise<Copied> {
   }
   report.changes = changesOf(planned.plan);
   report.manual = [...planned.left, ...besideBuild(inCopy)];
-  return { scratch, source, app, facts: inCopy };
+  const site = path.resolve(app, buildDirectory(inCopy.scripts['build'] ?? '') ?? '.');
+  if (!isInside(path.relative(scratch.copy, site))) {
+    throw new Error(`the build script, \`${inCopy.scripts['build'] ?? ''}\`, builds outside it`);
+  }
+  return { scratch, source, app, built: site, facts: inCopy };
 }
 
 /** A build script that does more than `next build`, whose other parts the run leaves alone. */
@@ -285,14 +292,19 @@ async function installed(trial: Trial, copy: Copied): Promise<void> {
   }
 }
 
+/** A command of the app's, with the directory it is of where that is not the app's own. */
+function ofBuilt({ app, built: dir }: Copied, command: string): string {
+  return dir === app ? command : `${command} ${shellPath(path.relative(app, dir))}`;
+}
+
 async function built(trial: Trial, copy: Copied): Promise<void> {
   const [command, ...before] = trial.cli;
-  const [, shown] = checksInApp(copy.facts.manager.name);
+  const shown = ofBuilt(copy, checksInApp(copy.facts.manager.name)[1]);
   const ended = await step(trial, copy, {
     name: 'build',
     shown,
     command,
-    args: [...before, 'build', copy.app],
+    args: [...before, 'build', copy.built],
     cwd: copy.app,
     env: { ...trial.variables, ...trial.env },
     timeoutMs: BUILD_MINUTES * MINUTE,
@@ -338,12 +350,12 @@ interface CheckJson {
 
 async function checked(trial: Trial, copy: Copied): Promise<void> {
   const [command, ...before] = trial.cli;
-  const shown = checksInApp(copy.facts.manager.name)[2];
+  const shown = ofBuilt(copy, checksInApp(copy.facts.manager.name)[2]);
   const ended = await step(trial, copy, {
     name: 'check',
     shown,
     command,
-    args: [...before, 'preview', copy.app, '--check', '--json', ...envFileArgs(trial)],
+    args: [...before, 'preview', copy.built, '--check', '--json', ...envFileArgs(trial)],
     cwd: copy.app,
     env: trial.env,
     timeoutMs: CHECK_MINUTES * MINUTE,
@@ -386,7 +398,7 @@ async function pagesAsked(trial: Trial, copy: Copied): Promise<void> {
       path: asked,
       asked: trial.options.paths.includes(asked),
       cli: trial.cli,
-      app: copy.app,
+      app: copy.built,
       envFiles: envFileArgs(trial),
       env: trial.env,
       signal: trial.signal,

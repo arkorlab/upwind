@@ -154,7 +154,7 @@ function heldBy(tree: string): {
   };
 }
 
-function isInside(relative: string): boolean {
+export function isInside(relative: string): boolean {
   return !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`);
 }
 
@@ -345,7 +345,9 @@ async function envFilesOf(
   const found = new Set(tracked);
   const dirs = new Set(['', within]);
   for (const dir of dirs) {
-    const names = await readdir(path.join(root, dir));
+    const at = path.join(root, dir);
+    // An app of the commit may be gone from the project since.
+    const names = (await exists(at)) ? await readdir(at) : [];
     for (const name of names) {
       if (isEnvFile(name)) {
         found.add(path.join(dir, name));
