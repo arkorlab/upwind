@@ -7,13 +7,13 @@ import { describe, expect, it } from 'vitest';
 
 import { createCloudflareClient } from '../../src/deploy/cloudflare/client.ts';
 import {
-  staticSiteForm,
+  staticSiteVersion,
   tableModule,
   uploadStaticFiles,
 } from '../../src/deploy/cloudflare/static-assets.ts';
 import { COMPATIBILITY_DATE } from '../../src/deploy/uploads.ts';
 import type { StaticTable } from '../../src/deploy/workers/static-table.ts';
-import { metadataOf, textPart } from './workers/static-site.ts';
+import { moduleText } from './workers/static-site.ts';
 
 const reply = (result: unknown) => Response.json({ success: true, result });
 
@@ -113,7 +113,7 @@ describe('the files of a static site', () => {
   });
 });
 
-describe('the upload that publishes a static site', () => {
+describe('the version that publishes a static site', () => {
   const table: StaticTable = {
     answers: [{ status: 200, headers: { 'content-type': 'text/html' } }],
     files: {},
@@ -125,24 +125,17 @@ describe('the upload that publishes a static site', () => {
     notFound: [0, 'f'],
   };
 
-  /** The upload of a site: the first of its Worker, or a later one. */
-  function formOf(first: boolean): FormData {
-    return staticSiteForm({
-      script: 'export default {};',
-      table,
-      headers: '/_next/static/*\n  Cache-Control: immutable\n',
-      completion: 'completion',
-      first,
-    });
-  }
+  it('is the Worker, its table and its files, with the settings of every other Worker', () => {
+    const headers = '/_next/static/*\n  Cache-Control: immutable\n';
+    // Two bytes a letter, and three: what a module says is UTF-8 before it is base64.
+    const script = 'export default { é: "写真" };';
+    const version = staticSiteVersion({ script, table, headers, completion: 'completion' });
+    const { modules, ...settings } = version;
 
-  it('is the Worker, its table and its files, with the settings of every other Worker', async () => {
-    const form = formOf(true);
-
-    await expect(metadataOf(form)).resolves.toStrictEqual({
+    expect(settings).toStrictEqual({
+      annotations: { 'workers/message': 'upwind deploy --static-assets' },
       main_module: 'index.mjs',
       compatibility_date: COMPATIBILITY_DATE,
-      tags: ['upwind-static-assets'],
       bindings: [{ name: 'ASSETS', type: 'assets' }],
       assets: {
         jwt: 'completion',
@@ -150,17 +143,17 @@ describe('the upload that publishes a static site', () => {
           html_handling: 'none',
           not_found_handling: 'none',
           run_worker_first: ['/__upwind_static/*'],
-          _headers: '/_next/static/*\n  Cache-Control: immutable\n',
         },
       },
     });
-    await expect(textPart(form, 'index.mjs')).resolves.toBe('export default {};');
-    await expect(textPart(form, 'static-table.mjs')).resolves.toBe(tableModule(table));
-  });
-
-  it('is tagged where it is the first of the Worker, whose tag every later version leaves', async () => {
-    await expect(metadataOf(formOf(true))).resolves.toHaveProperty('tags');
-    await expect(metadataOf(formOf(false))).resolves.not.toHaveProperty('tags');
+    expect(modules.map((module) => [module.name, module.content_type])).toStrictEqual([
+      ['index.mjs', 'application/javascript+module'],
+      ['static-table.mjs', 'application/javascript+module'],
+      ['_headers', 'text/plain'],
+    ]);
+    expect(moduleText(version, 'index.mjs')).toBe(script);
+    expect(moduleText(version, 'static-table.mjs')).toBe(tableModule(table));
+    expect(moduleText(version, '_headers')).toBe(headers);
   });
 
   it('holds a table that reads back as it was written', async () => {

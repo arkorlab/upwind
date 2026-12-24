@@ -8,20 +8,30 @@ import {
   CloudflareApiError,
   createCloudflareClient,
   type CloudflareClient,
+  unlessMissing,
   UPLOAD_TIMEOUT_MS,
 } from './client.ts';
-import { type WorkerMetadata, workerForm } from './form.ts';
+import { MODULE_CONTENT_TYPES, type WorkerBinding } from './form.ts';
 import type { AccountScope } from './workers.ts';
 
 /**
- * How a static site is put on an account: Cloudflare is told every file by its path and hash, asks
- * for the ones it has not, and gives a token for the set, which the upload of the Worker names.
- * Until that upload is made, and its version deployed, nothing a visitor reaches has changed.
+ * How a static site is put on an account, and taken off it. Cloudflare is told every file by its
+ * path and hash, asks for the ones it has not, and gives a token for the set, which the version that
+ * publishes them names: until that is uploaded, nothing a visitor reaches has changed.
+ *
+ * The site's Worker is read by its name, once, and written to by its ID alone. The name may be
+ * somebody else's by the time of a write, where the Worker was deleted meanwhile; the ID is never
+ * another's, so a write to one that is gone is refused, and changes nothing.
  */
 
 /** What the Worker of a static site is tagged with, and nothing else on an account is. */
 export const STATIC_ASSETS_TAG = 'upwind-static-assets';
 const WORKER_NOT_FOUND = 10_007;
+
+/** A Worker's own path, by its name or by its ID: Cloudflare takes either. */
+function workerPath(scope: AccountScope, nameOrId: string): string {
+  return `/accounts/${encodeURIComponent(scope.accountId)}/workers/workers/${encodeURIComponent(nameOrId)}`;
+}
 
 /** The Worker of a static site's name, as the account has it. */
 export interface StaticSiteWorker {
@@ -44,10 +54,12 @@ export async function readStaticSite(
   scope: AccountScope,
   name: string,
 ): Promise<StaticSiteWorker | undefined> {
-  const path = `/accounts/${encodeURIComponent(scope.accountId)}/workers/workers/${encodeURIComponent(name)}`;
   let worker: { readonly id?: unknown; readonly tags?: unknown } | null;
   try {
-    ({ result: worker } = await scope.client.request<typeof worker>('GET', path));
+    ({ result: worker } = await scope.client.request<typeof worker>(
+      'GET',
+      workerPath(scope, name),
+    ));
   } catch (error) {
     if (noSuchWorker(error)) {
       return undefined;
@@ -169,19 +181,56 @@ export function noSuchWorker(error: unknown): boolean {
   );
 }
 
-/** The upload of a site: its Worker, the Worker's table, and the token of its files. */
-export function staticSiteForm(input: {
+/** What a version of a site is said to be from, where Cloudflare lists it. */
+const MESSAGE = 'upwind deploy --static-assets';
+
+/** One module of a version, as an upload in JSON gives it. */
+interface VersionModule {
+  readonly name: string;
+  readonly content_type: string;
+  readonly content_base64: string;
+}
+
+/** A version of a site, as an upload to a Worker's ID takes one: all of it JSON, where a script's is a form. */
+export interface StaticSiteVersion {
+  readonly annotations: Readonly<Record<string, string>>;
+  readonly main_module: string;
+  readonly compatibility_date: string;
+  readonly bindings: readonly WorkerBinding[];
+  readonly assets: {
+    readonly jwt: string;
+    readonly config: {
+      readonly html_handling: 'none';
+      readonly not_found_handling: 'none';
+      readonly run_worker_first: readonly string[];
+    };
+  };
+  readonly modules: readonly VersionModule[];
+}
+
+function versionModule(
+  name: string,
+  type: keyof typeof MODULE_CONTENT_TYPES,
+  text: string,
+): VersionModule {
+  return {
+    name,
+    content_type: MODULE_CONTENT_TYPES[type],
+    content_base64: Buffer.from(text).toString('base64'),
+  };
+}
+
+/** A version of a site: its Worker, the Worker's table, and the token of its files. */
+export function staticSiteVersion(input: {
   readonly script: string;
   readonly table: StaticTable;
   readonly headers: string;
   readonly completion: string;
-  /** Whether it is the Worker's first, which names its tag too: a tag is the Worker's, and no version's. */
-  readonly first: boolean;
-}): FormData {
-  const metadata: WorkerMetadata & { readonly assets: unknown } = {
+}): StaticSiteVersion {
+  return {
+    annotations: { 'workers/message': MESSAGE },
     main_module: MAIN_MODULE,
     compatibility_date: COMPATIBILITY_DATE,
-    ...(input.first && { tags: [STATIC_ASSETS_TAG] }),
     bindings: [{ name: 'ASSETS', type: 'assets' }],
     assets: {
       jwt: input.completion,
@@ -191,13 +240,48 @@ export function staticSiteForm(input: {
         not_found_handling: 'none',
         // A file is Cloudflare's to answer, without the Worker; a hidden one is no visitor's to ask for.
         run_worker_first: [`${HIDDEN_FILES}*`],
-        _headers: input.headers,
       },
     },
+    modules: [
+      versionModule(MAIN_MODULE, 'esm', input.script),
+      versionModule(TABLE_MODULE, 'esm', tableModule(input.table)),
+      // The rules for the files, which Cloudflare takes as a module of this name.
+      versionModule('_headers', 'text', input.headers),
+    ],
   };
-  const encoder = new TextEncoder();
-  return workerForm(metadata, [
-    { name: MAIN_MODULE, type: 'esm', bytes: encoder.encode(input.script) },
-    { name: TABLE_MODULE, type: 'esm', bytes: encoder.encode(tableModule(input.table)) },
-  ]);
+}
+
+/**
+ * Upload a version to the Worker of this ID and give it all the traffic, in the one request. Asked
+ * once: asked again after a wait, it would take the traffic back from whatever was deployed
+ * meanwhile.
+ */
+export async function publishStaticSite(
+  scope: AccountScope,
+  id: string,
+  version: StaticSiteVersion,
+): Promise<void> {
+  await scope.client.request('POST', `${workerPath(scope, id)}/versions`, {
+    query: { deploy: true },
+    body: version,
+    timeoutMs: UPLOAD_TIMEOUT_MS,
+  });
+}
+
+/** Have the Worker of this ID answer on `workers.dev`, and none of its versions at a URL of its own. */
+export async function serveStaticSite(scope: AccountScope, id: string): Promise<void> {
+  await scope.client.request('PATCH', workerPath(scope, id), {
+    body: { subdomain: { enabled: true, previews_enabled: false } },
+    repeatable: true,
+  });
+}
+
+/** Delete the Worker of this ID, whether or not another binds it. Nothing to do for one that is gone. */
+export async function deleteStaticSite(scope: AccountScope, id: string): Promise<void> {
+  await unlessMissing(
+    scope.client.request('DELETE', workerPath(scope, id), {
+      query: { force: true },
+      repeatable: true,
+    }),
+  );
 }

@@ -32,7 +32,7 @@ interface Share {
 
 export interface FakeScript {
   readonly name: string;
-  /** Cloudflare's own ID for the Worker; none for one a test put there itself. */
+  /** Cloudflare's own ID for the Worker, where it was made before anything was uploaded to it. */
   id?: string;
   readonly versions: FakeVersion[];
   readonly deployments: {
@@ -43,7 +43,7 @@ export interface FakeScript {
   }[];
   subdomain: { enabled: boolean; previews_enabled: boolean };
   migrationTag: string | undefined;
-  /** The Worker's own tags, which a version has none of: as the upload that last named some left them. */
+  /** The tags it was made with, which are the Worker's and no version's. */
   tags?: readonly string[];
   readonly secrets: Map<string, string>;
   /** The Worker's Cron Triggers, as they were last set; none where they never were. */
@@ -311,12 +311,22 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
     return missing?.name;
   }
 
+  /** The version an upload to a script is, which is a form. */
   async function versionOf(target: FakeScript, request: Request): Promise<FakeVersion | Response> {
     const form = await request.formData();
     const metadata = JSON.parse(await (form.get('metadata') as Blob).text()) as Record<
       string,
       unknown
     >;
+    const modules = [...form.keys()].filter((key) => key !== 'metadata');
+    return addVersion(target, metadata, modules);
+  }
+
+  function addVersion(
+    target: FakeScript,
+    metadata: Record<string, unknown>,
+    modules: readonly string[],
+  ): FakeVersion | Response {
     const binding = state.checkBindings ? unheld(metadata) : undefined;
     if (binding !== undefined) {
       return refusal(400, 10_041, `the binding ${binding} names nothing the account holds`);
@@ -325,7 +335,7 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
       id: nextId('version'),
       number: target.versions.length + 1,
       metadata,
-      modules: [...form.keys()].filter((key) => key !== 'metadata'),
+      modules,
       annotations: (metadata['annotations'] as Record<string, string> | undefined) ?? {},
       createdOn: uploadedOn(),
     };
@@ -340,6 +350,16 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
   /** The script a route names, or the 404 Cloudflare answers for one that is not there. */
   function scriptOr(match: RegExpExecArray): FakeScript | Response {
     return scripts.get(match[1] ?? '') ?? notFound('script');
+  }
+
+  /** The Worker a route names, by its ID or by its name. */
+  function workerOr(match: RegExpExecArray): FakeScript | Response {
+    for (const script of scripts.values()) {
+      if (script.id === match[1]) {
+        return script;
+      }
+    }
+    return scriptOr(match);
   }
 
   const workerRoutes: readonly Route[] = [
@@ -392,11 +412,67 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
       method: 'GET',
       path: /^\/workers\/workers\/([^/]+)$/u,
       answer: (_, match) => {
-        const target = scriptOr(match);
+        const target = workerOr(match);
         return target instanceof Response
           ? target
           : envelope({ id: target.id ?? target.name, name: target.name, tags: target.tags ?? [] });
       },
+    },
+    {
+      method: 'PATCH',
+      path: /^\/workers\/workers\/([^/]+)$/u,
+      answer: async (request, match) => {
+        const target = workerOr(match);
+        if (target instanceof Response) {
+          return target;
+        }
+        const { subdomain } = (await request.json()) as Partial<Pick<FakeScript, 'subdomain'>>;
+        target.subdomain = subdomain ?? target.subdomain;
+        return envelope({ id: target.id ?? target.name, name: target.name });
+      },
+    },
+    {
+      method: 'DELETE',
+      path: /^\/workers\/workers\/([^/]+)$/u,
+      answer: (_, match) => {
+        const target = workerOr(match);
+        if (target instanceof Response) {
+          return target;
+        }
+        scripts.delete(target.name);
+        return envelope(null);
+      },
+    },
+    {
+      method: 'POST',
+      path: /^\/workers\/workers\/([^/]+)\/versions$/u,
+      answer: async (request, match, url) => {
+        const target = workerOr(match);
+        if (target instanceof Response) {
+          return target;
+        }
+        const { modules, ...metadata } = (await request.json()) as {
+          readonly modules: readonly { readonly name: string }[];
+        };
+        const names = modules.map((module) => module.name);
+        const version = addVersion(target, metadata, names);
+        if (version instanceof Response) {
+          return version;
+        }
+        if (url.searchParams.get('deploy') === 'true') {
+          target.deployments.unshift({
+            id: nextId('deployment'),
+            versions: [{ version_id: version.id, percentage: 100 }],
+          });
+        }
+        return envelope({ id: version.id, number: version.number });
+      },
+    },
+    {
+      // An account that has every file already: no upload of one is asked for.
+      method: 'POST',
+      path: /^\/workers\/scripts\/([^/]+)\/assets-upload-session$/u,
+      answer: () => envelope({ jwt: 'assets', buckets: [] }),
     },
     {
       method: 'PUT',
@@ -409,9 +485,6 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
           return version;
         }
         scripts.set(name, target);
-        target.id ??= nextId('worker');
-        target.tags =
-          (version.metadata['tags'] as readonly string[] | undefined) ?? target.tags ?? [];
         // The secrets the upload names, and those it keeps (`keep_bindings`) of the version before.
         const keep = version.metadata['keep_bindings'] as readonly string[] | undefined;
         if (keep?.includes('secret_text') !== true) {

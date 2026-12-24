@@ -77,20 +77,12 @@ export async function createWorker(
   return answer.result.id;
 }
 
-/**
- * Upload a version and deploy it at once; creates the Worker where there is none. Made again where
- * it got no answer, unless the caller has to say what became of the one upload it made.
- */
-export async function putScript(
-  scope: AccountScope,
-  name: string,
-  form: FormData,
-  options: { readonly repeatable?: boolean } = {},
-): Promise<void> {
+/** Upload a version and deploy it at once; creates the Worker where there is none. */
+export async function putScript(scope: AccountScope, name: string, form: FormData): Promise<void> {
   await scope.client.request('PUT', script(scope, name), {
     body: form,
     timeoutMs: UPLOAD_TIMEOUT_MS,
-    repeatable: options.repeatable ?? true,
+    repeatable: true,
   });
 }
 
@@ -219,9 +211,8 @@ export async function listDeployments(
 }
 
 /**
- * Give a Worker's traffic to these versions, in these shares. Asked once: asked again after a wait,
- * it would take the traffic back from whatever was deployed meanwhile. The message is given whole:
- * what a deploy takes of one (`args.ts`) is well inside what Cloudflare keeps.
+ * Give a Worker's traffic to these versions, in these shares. The message is given whole: what a
+ * deploy takes of one (`args.ts`) is well inside what Cloudflare keeps.
  */
 export async function createDeployment(
   scope: AccountScope,
@@ -238,6 +229,8 @@ export async function createDeployment(
         versions,
         annotations: { 'workers/message': message },
       },
+      // The same shares asked for twice are the same deployment.
+      repeatable: true,
     },
   );
   return answer.result;
@@ -323,19 +316,16 @@ export async function migrationTag(scope: AccountScope, name: string): Promise<s
   return tag === undefined || tag === '' ? undefined : tag;
 }
 
-/**
- * Delete a Worker; `force` deletes one still bound by others. Nothing to do for one that is gone.
- * Made again where it got no answer, unless the name may be another Worker's by then.
- */
+/** Delete a Worker; `force` deletes one still bound by others. Nothing to do for one that is gone. */
 export async function deleteScript(
   scope: AccountScope,
   name: string,
-  options: { readonly force: boolean; readonly repeatable?: boolean },
+  options: { readonly force: boolean },
 ): Promise<void> {
   await unlessMissing(
     scope.client.request('DELETE', script(scope, name), {
       query: { force: options.force ? true : undefined },
-      repeatable: options.repeatable ?? true,
+      repeatable: true,
     }),
   );
 }

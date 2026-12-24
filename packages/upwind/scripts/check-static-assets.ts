@@ -5,14 +5,10 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { parseDeployRequest } from '../src/deploy/args.ts';
+import type { StaticSiteVersion } from '../src/deploy/cloudflare/static-assets.ts';
 import { runDeploy } from '../src/deploy/command.ts';
 import { COMPATIBILITY_DATE, MAIN_MODULE } from '../src/deploy/uploads.ts';
-import {
-  metadataOf,
-  type RunningSite,
-  runStaticSite,
-  textPart,
-} from '../test/deploy/workers/static-site.ts';
+import { moduleText, type RunningSite, runStaticSite } from '../test/deploy/workers/static-site.ts';
 import { cliOf, copySources, packAll, succeed } from './check-deploy-build.ts';
 
 /**
@@ -105,7 +101,7 @@ function planOf(dir: string): void {
 /** What a deploy put on the account. */
 interface Uploaded {
   readonly files: ReadonlyMap<string, Uint8Array>;
-  readonly form: FormData;
+  readonly version: StaticSiteVersion;
 }
 
 const reply = (result: unknown, status = OK): Response =>
@@ -130,9 +126,9 @@ async function deployed(dir: string): Promise<Uploaded> {
   const requests: string[] = [];
   const manifest = new Map<string, string>();
   const contents = new Map<string, Uint8Array>();
-  const published: { form?: FormData } = {};
+  const published: { version?: StaticSiteVersion } = {};
   /** The Worker, as the deploy made it before it had anything to publish. */
-  const made = {};
+  const made: { subdomain?: unknown } = {};
   /** Everything a first deploy asks of the account, in the order it has to ask. */
   const steps: readonly (readonly [string, (request: Request) => Promise<Response> | Response])[] =
     [
@@ -148,6 +144,8 @@ async function deployed(dir: string): Promise<Uploaded> {
         'POST /workers/workers',
         async (request) => {
           Object.assign(made, await request.json(), { id: 'worker-1' });
+          // Reachable nowhere until it is published.
+          assert.deepEqual(made.subdomain, { enabled: false, previews_enabled: false });
           return reply(made);
         },
       ],
@@ -164,7 +162,7 @@ async function deployed(dir: string): Promise<Uploaded> {
         },
       ],
       [
-        'POST /workers/assets/upload',
+        'POST /workers/assets/upload?base64=true',
         async (request) => {
           const sent = await filesSent(request);
           for (const [hash, bytes] of sent) {
@@ -173,15 +171,20 @@ async function deployed(dir: string): Promise<Uploaded> {
           return reply({ jwt: 'mock-complete' }, CREATED);
         },
       ],
-      [`GET /workers/workers/${SITE}`, () => reply(made)],
       [
-        `PUT /workers/scripts/${SITE}`,
+        'POST /workers/workers/worker-1/versions?deploy=true',
         async (request) => {
-          published.form = await request.formData();
-          return reply({});
+          published.version = (await request.json()) as StaticSiteVersion;
+          return reply({ id: 'version-1' });
         },
       ],
-      [`POST /workers/scripts/${SITE}/subdomain`, () => reply({})],
+      [
+        'PATCH /workers/workers/worker-1',
+        async (request) => {
+          Object.assign(made, await request.json());
+          return reply(made);
+        },
+      ],
     ];
   const code = await runDeploy(
     command.options,
@@ -189,8 +192,8 @@ async function deployed(dir: string): Promise<Uploaded> {
     {
       fetch: async (input, init) => {
         const request = new Request(input, init);
-        const { pathname } = new URL(request.url);
-        const asked = `${request.method} ${pathname.replace(/^.*\/accounts\/test/u, '')}`;
+        const { pathname, search } = new URL(request.url);
+        const asked = `${request.method} ${pathname.replace(/^.*\/accounts\/test/u, '')}${search}`;
         // Anything else would be something of an account a static site has no use for.
         const [step, answer] = steps[requests.length] ?? [];
         requests.push(asked);
@@ -204,27 +207,25 @@ async function deployed(dir: string): Promise<Uploaded> {
   assert.deepEqual(made, {
     id: 'worker-1',
     name: SITE,
-    subdomain: { enabled: false, previews_enabled: false },
+    subdomain: { enabled: true, previews_enabled: false },
     tags: ['upwind-static-assets'],
   });
-  assert.ok(published.form !== undefined);
+  assert.ok(published.version !== undefined);
   const files = [...manifest].map(([name, hash]) => {
     const bytes = contents.get(hash);
     assert.ok(bytes !== undefined, `${name} was not sent`);
     return [name, bytes] as const;
   });
-  return { files: new Map(files), form: published.form };
+  return { files: new Map(files), version: published.version };
 }
 
 /** The Worker that was uploaded: the one the installed command ships, with the shared settings. */
-async function checkUpload(dir: string, form: FormData): Promise<void> {
-  const metadata = await metadataOf(form);
-  assert.equal(metadata.main_module, MAIN_MODULE);
-  assert.equal(metadata.compatibility_date, COMPATIBILITY_DATE);
-  assert.deepEqual(metadata.tags, ['upwind-static-assets']);
-  assert.equal(metadata.assets.jwt, 'mock-complete');
+async function checkUpload(dir: string, version: StaticSiteVersion): Promise<void> {
+  assert.equal(version.main_module, MAIN_MODULE);
+  assert.equal(version.compatibility_date, COMPATIBILITY_DATE);
+  assert.equal(version.assets.jwt, 'mock-complete');
   const shipped = path.join(path.dirname(cliOf(dir)), 'shipped', 'static-site.mjs');
-  assert.equal(await textPart(form, MAIN_MODULE), await readFile(shipped, 'utf8'));
+  assert.equal(moduleText(version, MAIN_MODULE), await readFile(shipped, 'utf8'));
 }
 
 /** Ask for a page as a browser does, as a router does, and as a router prefetching it does. */
@@ -308,9 +309,9 @@ async function main(): Promise<void> {
   planOf(dir);
   say('deploying to an account that is not there');
   const uploaded = await deployed(dir);
-  await checkUpload(dir, uploaded.form);
+  await checkUpload(dir, uploaded.version);
   say(`asking the site it uploaded, of ${String(uploaded.files.size)} files`);
-  const site = await runStaticSite(uploaded.form, uploaded.files);
+  const site = await runStaticSite(uploaded.version, uploaded.files);
   try {
     await checkPages(site);
     await checkHashedFiles(site);

@@ -1,5 +1,3 @@
-import path from 'node:path';
-
 import type { DeploymentBundle } from '@stayingupwind/core/bundle';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -9,6 +7,7 @@ import { runDeploy } from '../../src/deploy/command.ts';
 import { ownVersion } from '../../src/manifest.ts';
 import * as output from '../../src/output.ts';
 import { projectDir, writeBundle } from './bundle.ts';
+import { fakeCloudflare } from './fake-cloudflare.ts';
 import { projectWith } from './project.ts';
 import { fileOf, staticBundle } from './static-site.ts';
 
@@ -38,60 +37,55 @@ const refusedConnection = (): Response => {
   throw new TypeError('fetch failed');
 };
 
-/** An answer, by what the account was asked before. */
-type Answer = (asked: readonly string[]) => Response;
+type Answer = () => Response;
 
 /** What the account answers each step with; what a test does not name goes well. */
 interface Account {
   readonly subdomain?: Answer;
   readonly worker?: Answer;
-  readonly deployments?: Answer;
   readonly creation?: Answer;
   readonly session?: Answer;
   readonly upload?: Answer;
-  readonly version?: Answer;
-  readonly deployment?: Answer;
   readonly activation?: Answer;
 }
 
 interface Run {
   readonly code: number;
-  /** What was asked of the account, each as its method and the last of its path. */
+  /** What was asked of the account's Workers, each as its method and the rest of its path. */
   readonly requests: readonly string[];
   readonly fields: Readonly<Record<string, unknown>>;
 }
 
+const READ = `GET workers/${SITE}`;
+const MAKE = 'POST workers';
+const SEND = `POST scripts/${SITE}/assets-upload-session`;
+/** What publishes the site and what gives it its address: each names the Worker by its ID. */
+const PUBLISH = 'POST workers/worker-1/versions?deploy=true';
+const ACTIVATE = 'PATCH workers/worker-1';
+
 /** Everything a deploy asks of the account: what of it a test may answer, and what it says else. */
 const ASKED: Readonly<Record<string, readonly [step: keyof Account, usual: Answer]>> = {
   'GET subdomain': ['subdomain', () => ok({ subdomain: 'team' })],
-  [`GET ${SITE}`]: ['worker', (asked) => (asked.includes('POST workers') ? ours() : none())],
-  'GET deployments': ['deployments', () => ok({ deployments: [{ id: 'one', versions: [] }] })],
-  'POST workers': ['creation', () => ok({ id: 'worker-1' })],
-  'POST assets-upload-session': ['session', () => ok({ jwt: 'done', buckets: [] })],
-  [`PUT ${SITE}`]: ['upload', () => ok({})],
-  'POST versions': ['version', () => ok({ id: 'version-2' })],
-  'POST deployments': ['deployment', () => ok({ id: 'deployment-2' })],
-  'POST subdomain': ['activation', () => ok({})],
+  [READ]: ['worker', none],
+  [MAKE]: ['creation', () => ok({ id: 'worker-1' })],
+  [SEND]: ['session', () => ok({ jwt: 'done', buckets: [] })],
+  [PUBLISH]: ['upload', () => ok({ id: 'version-2' })],
+  [ACTIVATE]: ['activation', () => ok({ id: 'worker-1' })],
 };
 
 /** What the account answers a request with. */
-function answerOf(account: Account, asked: string, before: readonly string[]): Response {
+function answerOf(account: Account, asked: string): Response {
   const step = ASKED[asked];
   if (step === undefined) {
     throw new Error(`the deploy asked for ${asked}`);
   }
   const [name, usual] = step;
-  return (account[name] ?? usual)(before);
+  return (account[name] ?? usual)();
 }
 
-/** The Worker of a site a deploy made, until its files are sent; then what becomes of it. */
-function untilSent(then: () => Response): Answer {
-  return (asked) => (asked.includes('POST assets-upload-session') ? then() : ours());
-}
-
-/** A deploy of the site, against the account. */
+/** A deploy of the site, against the account: one that answers as said, or one that answers itself. */
 async function deploy(
-  account: Account = {},
+  account: Account | typeof fetch = {},
   options: {
     readonly args?: readonly string[];
     readonly config?: unknown;
@@ -130,10 +124,10 @@ async function deploy(
       fetch: async (input, init) => {
         await Promise.resolve();
         const request = new Request(input, init);
-        const asked = `${request.method} ${path.posix.basename(new URL(request.url).pathname)}`;
-        const before = [...requests];
+        const { pathname, search } = new URL(request.url);
+        const asked = `${request.method} ${pathname.replace(/^.*\/test\/workers\//u, '')}${search}`;
         requests.push(asked);
-        return answerOf(account, asked, before);
+        return typeof account === 'function' ? account(request) : answerOf(account, asked);
       },
     },
   );
@@ -160,15 +154,7 @@ describe('`upwind deploy --static-assets`', () => {
   it('puts one Worker on the account, and says where it is', async () => {
     await expect(deploy()).resolves.toMatchObject({
       code: 0,
-      requests: [
-        'GET subdomain',
-        `GET ${SITE}`,
-        'POST workers',
-        'POST assets-upload-session',
-        `GET ${SITE}`,
-        `PUT ${SITE}`,
-        'POST subdomain',
-      ],
+      requests: ['GET subdomain', READ, MAKE, SEND, PUBLISH, ACTIVATE],
       fields: {
         stage: 'deployed',
         project: 'my-shop',
@@ -188,32 +174,15 @@ describe('`upwind deploy --static-assets`', () => {
     );
   });
 
-  it('gives the site a deploy made before a new version, and that its traffic', async () => {
+  /** Published before, or left with nothing in it by a deploy that stopped: it is asked the same. */
+  it('gives the Worker a deploy made before a new version', async () => {
     await expect(deploy({ worker: ours })).resolves.toMatchObject({
       code: 0,
-      requests: [
-        'GET subdomain',
-        `GET ${SITE}`,
-        'GET deployments',
-        'POST assets-upload-session',
-        `GET ${SITE}`,
-        'POST versions',
-        'POST deployments',
-        'POST subdomain',
-      ],
+      requests: ['GET subdomain', READ, SEND, PUBLISH, ACTIVATE],
       fields: { stage: 'deployed' },
     });
   });
 
-  it('fills the Worker of a deploy that stopped before it published', async () => {
-    const run = await deploy({ worker: ours, deployments: () => ok({ deployments: [] }) });
-
-    expect(run).toMatchObject({ code: 0, fields: { stage: 'deployed' } });
-    expect(run.requests).not.toContain('POST workers');
-    expect(run.requests).toContain(`PUT ${SITE}`);
-  });
-
-  /** An upload would replace it: only the making of a Worker is refused where the name is taken. */
   it('replaces no Worker that took the name since it was read', async () => {
     const run = await deploy({ creation: () => failure(409, 10_021) });
 
@@ -224,33 +193,14 @@ describe('`upwind deploy --static-assets`', () => {
         problems: [expect.stringContaining(`nothing was published: ${SITE} could not be made: `)],
       },
     });
-    expect(run.requests.at(-1)).toBe('POST workers');
+    expect(run.requests.at(-1)).toBe(MAKE);
   });
 
+  /** `upwind destroy` takes no part in a static deploy, whose upload does not make the site again. */
   it.each([
-    ['somebody else’s', () => ok({ id: 'worker-1', tags: ['other'] })],
-    ['another deploy’s', () => ok({ id: 'worker-2', tags: [TAG] })],
-  ])('leaves %s that has the name once the files are sent', async (_whose, then) => {
-    const run = await deploy({ worker: untilSent(then) });
-
-    expect(run).toMatchObject({
-      code: 1,
-      fields: {
-        stage: 'deploying',
-        problems: [
-          `nothing was published: ${SITE} was deleted while this deploy ran, and another Worker has its name now`,
-        ],
-      },
-    });
-    expect(run.requests.at(-1)).toBe(`GET ${SITE}`);
-  });
-
-  /** `upwind destroy` takes no part in a static deploy, and an upload would make the site again. */
-  it.each([
-    ['a first deploy’s, while its files were sent', { worker: none }],
-    ['while its files were sent', { worker: untilSent(none) }],
-    ['before its version was sent', { worker: ours, version: none }],
-    ['before its version was live', { worker: ours, deployment: none }],
+    ['a first deploy’s, while its files were sent', { upload: none }],
+    ['one published before, while its files were sent', { worker: ours, upload: none }],
+    ['before its files were sent', { worker: ours, session: none }],
   ])('leaves a site destroyed that was destroyed: %s', async (_when, account) => {
     const run = await deploy(account);
 
@@ -263,8 +213,35 @@ describe('`upwind deploy --static-assets`', () => {
         ],
       },
     });
-    expect(run.requests).not.toContain(`PUT ${SITE}`);
-    expect(run.requests).not.toContain('POST subdomain');
+    expect(run.requests).not.toContain(ACTIVATE);
+  });
+
+  /** The files take minutes to send, and nothing keeps the name for this deploy meanwhile. */
+  it.each([
+    ['published', 3, 'deploying'],
+    ['given its address', 4, 'activation-failed'],
+  ])('leaves another Worker that has the name by the time the site is %s', async (_, at, stage) => {
+    const fake = fakeCloudflare({ accountId: 'test' });
+    const closed = { enabled: false, previews_enabled: false };
+    const theirs = { name: SITE, id: 'theirs', migrationTag: undefined, secrets: new Map() };
+    let writes = 0;
+    const run = await deploy((input, init) => {
+      const request = new Request(input, init);
+      writes += request.method === 'GET' ? 0 : 1;
+      if (writes === at) {
+        fake.scripts.set(SITE, { ...theirs, versions: [], deployments: [], subdomain: closed });
+      }
+      return fake.fetch(request);
+    });
+
+    expect(writes).toBe(at);
+    expect(fake.scripts.get(SITE)).toStrictEqual({
+      ...theirs,
+      versions: [],
+      deployments: [],
+      subdomain: { enabled: false, previews_enabled: false },
+    });
+    expect(run).toMatchObject({ code: 1, fields: { stage } });
   });
 
   it.each([
@@ -281,7 +258,7 @@ describe('`upwind deploy --static-assets`', () => {
   ])('writes nothing where the name may be somebody else’s: %s', async (_what, worker) => {
     await expect(deploy({ worker })).resolves.toMatchObject({
       code: 1,
-      requests: ['GET subdomain', `GET ${SITE}`],
+      requests: ['GET subdomain', READ],
       fields: { stage: 'refused-by-account', plan: { accountRead: false } },
     });
   });
@@ -391,9 +368,8 @@ describe('`upwind deploy --static-assets`', () => {
   describe('that fails on the account', () => {
     it.each([
       ['the files are refused', { worker: ours, session: () => failure(403, 999) }],
-      ['a version is refused', { worker: ours, version: () => failure(400, 999) }],
-      ['a version has no answer', { worker: ours, version: refusedConnection }],
-      ['its traffic is refused', { worker: ours, deployment: () => failure(400, 999) }],
+      ['the upload is refused', { worker: ours, upload: () => failure(400, 999) }],
+      ['Cloudflare is asked too much', { worker: ours, upload: () => failure(429, 999) }],
     ])('says that nothing was published where %s', async (_what, account) => {
       const run = await deploy(account);
 
@@ -417,46 +393,21 @@ describe('`upwind deploy --static-assets`', () => {
       ]);
     });
 
+    /** Asked for again, the traffic would be taken back from a deploy that went live meanwhile. */
     it.each([
-      ['the connection was lost', refusedConnection],
-      ['Cloudflare failed', () => failure(502, 999)],
-    ])('says the site may be live where %s after the upload was sent', async (_what, upload) => {
-      const run = await deploy({ upload });
+      ['the connection was lost', { upload: refusedConnection }],
+      ['Cloudflare failed', { upload: () => failure(502, 999) }],
+      ['Cloudflare failed, of a site there was', { worker: ours, upload: () => failure(500, 999) }],
+    ])('asks once, and says the site may be live, where %s', async (_what, account) => {
+      const run = await deploy(account);
 
       expect(run).toMatchObject({ code: 1, fields: { stage: 'unconfirmed' } });
-      expect(run.requests.filter((asked) => asked.startsWith('PUT'))).toHaveLength(1);
+      expect(run.requests.filter((asked) => asked === PUBLISH)).toHaveLength(1);
+      expect(run.requests.at(-1)).toBe(PUBLISH);
       expect(run.fields['problems']).toStrictEqual([
         expect.stringContaining(`${SITE} may already be live as this build`),
       ]);
       expect(run.fields).not.toHaveProperty('url');
-    });
-
-    /** Asked for again, the traffic would be taken back from a deploy that went live meanwhile. */
-    it.each([
-      ['the connection was lost', refusedConnection, 'unconfirmed'],
-      ['Cloudflare failed', () => failure(502, 999), 'unconfirmed'],
-      ['Cloudflare is asked too much', () => failure(429, 999), 'deploying'],
-    ])('asks once for the traffic of a new version: %s', async (_what, deployment, stage) => {
-      const run = await deploy({ worker: ours, deployment });
-
-      expect(run).toMatchObject({ code: 1, fields: { stage } });
-      expect(run.requests.slice(-2)).toStrictEqual(['POST versions', 'POST deployments']);
-      expect(run.fields).not.toHaveProperty('url');
-    });
-
-    it('makes no Worker where Cloudflare does not name the version it took', async () => {
-      const run = await deploy({ worker: ours, version: () => ok({}) });
-
-      expect(run).toMatchObject({
-        code: 1,
-        fields: {
-          stage: 'deploying',
-          problems: [
-            `nothing was published, and ${SITE} is as it was: Cloudflare took the new version, and did not name it`,
-          ],
-        },
-      });
-      expect(run.requests.at(-1)).toBe('POST versions');
     });
 
     it('says the site is uploaded where only its address was refused', async () => {

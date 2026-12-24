@@ -10,7 +10,7 @@ import type { AgentClient } from './agent-client.ts';
 import { openAgent } from './agent-session.ts';
 import type { DestroyOptions } from './args.ts';
 import { CloudflareApiError, createCloudflareClient } from './cloudflare/client.ts';
-import { readStaticSite, STATIC_ASSETS_TAG } from './cloudflare/static-assets.ts';
+import { deleteStaticSite, readStaticSite, STATIC_ASSETS_TAG } from './cloudflare/static-assets.ts';
 import {
   deleteBucket,
   deleteD1Database,
@@ -262,7 +262,7 @@ async function destroyStaticSite(scope: AccountScope, names: ProjectNames): Prom
   if (site?.ours !== true) {
     return false;
   }
-  await deleteScript(scope, names.staticSite, { force: true, repeatable: false });
+  await deleteStaticSite(scope, site.id);
   say(`deleted ${names.staticSite}, the static site`);
   return true;
 }

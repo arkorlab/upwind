@@ -2,14 +2,14 @@ import { readFile } from 'node:fs/promises';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { staticSiteForm } from '../../../src/deploy/cloudflare/static-assets.ts';
+import { staticSiteVersion } from '../../../src/deploy/cloudflare/static-assets.ts';
 import { shippedStaticSite } from '../../../src/deploy/shipped.ts';
 import { projectDir } from '../bundle.ts';
 import { fileOf, packagedFrom, pageOutputs } from '../static-site.ts';
 import { type RunningSite, runStaticSite } from './static-site.ts';
 
 /**
- * A static site as a visitor reaches it: packaged from a build, uploaded as a form, and run with
+ * A static site as a visitor reaches it: packaged from a build, uploaded as a version, and run with
  * Cloudflare's own asset serving in front of its Worker. What each answer has to be is what `next
  * start` gives of the same build, but for how long a browser may keep a page, which is what the edge
  * says of one.
@@ -65,17 +65,16 @@ describe('a static site', () => {
       ],
     });
     kept = files.map((file) => file.pathname);
-    const form = staticSiteForm({
+    const version = staticSiteVersion({
       script: await shippedStaticSite(),
       table,
       headers,
       completion: 'jwt',
-      first: true,
     });
     const contents = await Promise.all(
       files.map(async (file) => [file.pathname, await readFile(file.file)] as const),
     );
-    site = await runStaticSite(form, new Map(contents));
+    site = await runStaticSite(version, new Map(contents));
   }, 60_000);
 
   afterAll(async () => {

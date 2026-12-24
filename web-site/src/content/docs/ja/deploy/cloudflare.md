@@ -584,10 +584,10 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 
 ### 静的サイトを前のバージョンに戻す、削除する
 
-- **前のバージョンには Cloudflare で戻します。** デプロイするたびに Worker `<name>-static` の新しいバージョンができます。Cloudflare のダッシュボードでこの Worker の **Deployments** を開き、以前のものに[ロールバック](https://developers.cloudflare.com/workers/configuration/versions-and-deployments/rollbacks/)してください。`upwind deployments` と `upwind rollback` は静的サイトを扱わず、`deploy.keep` と `deploy.logs` も静的サイトには効きません。
+- **前のバージョンには Cloudflare で戻します。** デプロイするたびに Worker `<name>-static` の新しいバージョンができます。Cloudflare のダッシュボードでこの Worker の **Deployments** を開き、以前のものに[ロールバック](https://developers.cloudflare.com/workers/configuration/versions-and-deployments/rollbacks/)してください。実行中のデプロイがあれば、先に終わるのを待ちます。デプロイは終わった時点で公開されるため、戻したバージョンが置き換わってしまいます。`upwind deployments` と `upwind rollback` は静的サイトを扱わず、`deploy.keep` と `deploy.logs` も静的サイトには効きません。
 - **デプロイ前から開いているタブでは、ファイルが見つからないことがあります。** デプロイはすべてのファイルを置き換えます。そのため、以前に開いたページが前のビルドのスクリプトを求めて 404 になることがあります。ページを読み込み直せば直ります。
-- **応答のなかったアップロードは、公開済みかもしれません。** サイトの公開中に接続が切れると、デプロイは `<name>-static may already be live as this build: …` と表示して失敗します。サイトを確認するか、もう一度デプロイしてください。Cloudflare がファイルやアップロードを拒否した場合、メッセージは `nothing was published, and <name>-static is as it was` で始まります。
-- **削除したサイトがデプロイで復活することはありません。** デプロイの途中で `<name>-static` が削除されると、デプロイは `nothing was published: <name>-static was deleted while this deploy ran. …` と表示して失敗します。Worker を新しく作るのは、開始時に同名の Worker がなかったデプロイだけです。
+- **応答のなかったアップロードは、公開済みかもしれません。** サイトの公開中に接続が切れると、デプロイは `<name>-static may already be live as this build: …` と表示して失敗します。サイトを確認するか、もう一度デプロイしてください。Cloudflare がファイルやアップロードを拒否した場合、メッセージは `nothing was published` で始まります。
+- **削除したサイトがデプロイで復活することはありません。** デプロイの途中で `<name>-static` が削除されると、デプロイは `nothing was published: <name>-static was deleted while this deploy ran. …` と表示して失敗します。Worker を新しく作るのは、開始時に同名の Worker がなかったデプロイだけです。その間に別の Worker が同じ名前で作られていても、手を加えません。
 - **`upwind destroy --yes` で削除されます。** プロジェクトのほかのものと一緒に削除します。静的サイトしかないプロジェクトも削除できます。
 
 ## 上限

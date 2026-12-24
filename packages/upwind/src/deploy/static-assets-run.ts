@@ -4,21 +4,15 @@ import { buildForDeploy } from './build.ts';
 import { createCloudflareClient } from './cloudflare/client.ts';
 import {
   noSuchWorker,
+  publishStaticSite,
   readStaticSite,
+  serveStaticSite,
   STATIC_ASSETS_TAG,
-  staticSiteForm,
+  type StaticSiteVersion,
+  staticSiteVersion,
   uploadStaticFiles,
 } from './cloudflare/static-assets.ts';
-import {
-  type AccountScope,
-  accountSubdomain,
-  createDeployment,
-  createWorker,
-  listDeployments,
-  putScript,
-  setScriptSubdomain,
-  uploadVersion,
-} from './cloudflare/workers.ts';
+import { type AccountScope, accountSubdomain, createWorker } from './cloudflare/workers.ts';
 import { type DeploySettings, readDeploySettings } from './config.ts';
 import type { CloudflareCredentials } from './credentials.ts';
 import { projectNames } from './names.ts';
@@ -45,8 +39,6 @@ import { UNREACHED } from './uploads.ts';
 
 /** The stage of what is refused of the settings, before a build. */
 const BEFORE_BUILD = 'refused-before-build';
-/** What a deployment of the site's Worker is said to be from, where Cloudflare lists it. */
-const MESSAGE = 'upwind deploy --static-assets';
 
 /** A run that goes no further: how far it got, what stops it, and what the command exits with. */
 class StoppedError extends Error {
@@ -184,9 +176,7 @@ async function accountFor(
       `will not replace ${workerName}: it is not an Upwind Static Assets Worker. Choose another deploy.name`,
     );
   }
-  const deployments = site && (await listDeployments(scope, workerName));
-  const live = deployments !== undefined && deployments.length > 0;
-  return { scope, subdomain, worker: { name: workerName, id: site?.id, live } };
+  return { scope, subdomain, worker: { name: workerName, id: site?.id } };
 }
 
 /** The site's Worker on the account, as it is before this deploy. */
@@ -194,8 +184,6 @@ interface SiteWorker {
   readonly name: string;
   /** Cloudflare's ID for it; none where no deploy has made it yet. */
   readonly id: string | undefined;
-  /** Whether it was ever published: a deploy that stopped before that leaves it with nothing in it. */
-  readonly live: boolean;
 }
 
 /**
@@ -211,96 +199,65 @@ async function claim(scope: AccountScope, name: string): Promise<string> {
   }
 }
 
-/** Held to once the files are sent, which may take minutes: that the name is still that Worker's. */
-async function stillThere(scope: AccountScope, name: string, id: string): Promise<void> {
-  const now = await readStaticSite(scope, name);
-  if (now === undefined) {
-    throw new StoppedError('deploying', [deletedMeanwhile(name)]);
-  }
-  if (!now.ours || now.id !== id) {
-    throw new StoppedError('deploying', [
-      `nothing was published: ${name} was deleted while this deploy ran, and another Worker has its name now`,
-    ]);
-  }
-}
-
-/** What is said of a site `upwind destroy`, or anybody, deleted while its deploy ran. */
-function deletedMeanwhile(name: string): string {
-  return `nothing was published: ${name} was deleted while this deploy ran. Deploy again to make it anew`;
-}
-
-/** The files and the Worker sent, up to what publishes them, which is given back to be asked for. */
-async function send(
+/** The files sent, and the version made that publishes them. */
+async function prepared(
   scope: AccountScope,
-  worker: SiteWorker,
+  name: string,
   site: PreparedStaticSite,
   io: DeployIo,
-): Promise<() => Promise<unknown>> {
-  const id = worker.id ?? (await claim(scope, worker.name));
+): Promise<StaticSiteVersion> {
+  const { files, headers, table } = site;
   const completion = await uploadStaticFiles({
     scope,
-    name: worker.name,
-    files: site.files,
+    name,
+    files,
     uploadClient: (apiToken) =>
       createCloudflareClient({ apiToken, fetch: io.fetch, sleep: io.sleep }),
   });
-  const script = await shippedStaticSite();
-  const { table, headers } = site;
-  const form = staticSiteForm({ script, table, headers, completion, first: !worker.live });
-  await stillThere(scope, worker.name, id);
-  if (!worker.live) {
-    return () => putScript(scope, worker.name, form, { repeatable: false });
-  }
-  const version = await uploadVersion(scope, worker.name, form);
-  if (typeof version.id !== 'string' || version.id === '') {
-    throw new Error('Cloudflare took the new version, and did not name it');
-  }
-  const shares = [{ version_id: version.id, percentage: 100 }];
-  return () => createDeployment(scope, worker.name, shares, MESSAGE);
+  return staticSiteVersion({ script: await shippedStaticSite(), table, headers, completion });
 }
 
 /**
- * The site published. No lock is held, so what else is done to its Worker meanwhile is met where it
- * matters. A first deploy makes the Worker before it sends a file (`claim`), where its upload would
- * have replaced one made since by anybody. And once the files are sent, the Worker is read again
- * (`stillThere`): one `upwind destroy` deleted stays deleted, and another of its name is left. An
- * upload names its Worker by that name and takes no condition, so the moment between the two is all
- * that is left open.
+ * The site published; the ID of the Worker it is on.
  *
- * A Worker that has been live is given a version, and then its traffic; the first upload of one that
- * has not is live at once.
+ * No lock is held, so its Worker may be deleted while the files are sent, which may take minutes, and
+ * another made under the name. So the version is uploaded to the Worker's ID, not to its name, and a
+ * first deploy makes the Worker, to have one, before it sends a file (`claim`): a site `upwind
+ * destroy` deleted stays deleted, and another Worker of its name is left as it is. The files alone
+ * are sent for the name, and are no Worker's until a version names them.
  *
- * The last step is asked for once: again, it could take the site back from a deploy made since, and
- * its answer would say nothing of the first. So an answer that never came to it, or that says only
- * that Cloudflare failed, leaves the site as it was or as this run made it, and no one here can tell
- * which.
+ * That upload is the last step, and is asked for once: again, it could take the site back from a
+ * deploy made since, and its answer would say nothing of the first. So an answer that never came to
+ * it, or that says only that Cloudflare failed, leaves the site as it was or as this run made it, and
+ * no one here can tell which.
  */
 async function publish(
   scope: AccountScope,
   worker: SiteWorker,
   site: PreparedStaticSite,
   io: DeployIo,
-): Promise<void> {
+): Promise<string> {
   const { name } = worker;
   const unpublished = (error: unknown): StoppedError => {
-    if (error instanceof StoppedError) {
-      return error;
-    }
     const why = messageOf(error);
-    const asItWas = worker.live
-      ? `nothing was published, and ${name} is as it was: ${why}`
-      : `nothing was published: ${why}. ${name} is on the account with nothing in it, for the next deploy to fill or \`upwind destroy\` to delete`;
-    const problem = noSuchWorker(error) ? deletedMeanwhile(name) : asItWas;
+    const asItWas =
+      worker.id === undefined
+        ? `nothing was published: ${why}. ${name} is on the account with nothing in it, for the next deploy to fill or \`upwind destroy\` to delete`
+        : `nothing was published, and ${name} is as it was: ${why}`;
+    const problem = noSuchWorker(error)
+      ? `nothing was published: ${name} was deleted while this deploy ran. Deploy again to make it anew`
+      : asItWas;
     return new StoppedError('deploying', [problem], { cause: error });
   };
-  let goLive: () => Promise<unknown>;
+  const id = worker.id ?? (await claim(scope, name));
+  let version: StaticSiteVersion;
   try {
-    goLive = await send(scope, worker, site, io);
+    version = await prepared(scope, name, site, io);
   } catch (error) {
     throw unpublished(error);
   }
   try {
-    await goLive();
+    await publishStaticSite(scope, id, version);
   } catch (error) {
     throw unknownOutcome(error)
       ? new StoppedError(
@@ -312,6 +269,7 @@ async function publish(
         )
       : unpublished(error);
   }
+  return id;
 }
 
 /** Build, check and publish; what the site's address is, or nothing for a run that only says. */
@@ -344,10 +302,10 @@ async function deploySite(
   );
   setJson({ plan: { ...plan, accountRead: true } });
   stageIs('deploying');
-  await publish(scope, worker, site, io);
+  const id = await publish(scope, worker, site, io);
   await at('activation-failed', async () => {
     try {
-      await setScriptSubdomain(scope, workerName, { enabled: true, previews_enabled: false });
+      await serveStaticSite(scope, id);
     } catch (error) {
       throw new Error(
         `${workerName} was uploaded and may already be live. Check its workers.dev settings: ${messageOf(error)}`,
