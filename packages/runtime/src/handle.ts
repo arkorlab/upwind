@@ -46,14 +46,7 @@ import {
   type Routed,
 } from './handoff.ts';
 import { openImageCache } from './image-cache.ts';
-import {
-  applicationHosts,
-  fetchRemoteSource,
-  imageCacheInputOf,
-  imageFallback,
-  sourceRequest,
-  sourceResponse,
-} from './image-fallback.ts';
+import { imageCacheInputOf, imageFallback, imageSource, sourceResponse } from './image-fallback.ts';
 import {
   edgeJudgesHeaderRules,
   edgeRewriteStatusOf,
@@ -237,29 +230,17 @@ async function serveImageSource(
   const opening = openImageCache(imageCacheInputOf(input, store.manifest, params, images));
   const slot = opening === undefined ? undefined : await opening;
   if (slot?.hit !== undefined) return slot.hit;
-  const keep = slot?.keep;
-  if (fallback.kind === 'remote') {
-    const remote = await fetchRemoteSource({
-      href: params.href,
-      images,
-      ownHosts: applicationHosts(request),
-    });
-    return remote.kind === 'refused'
-      ? remote.response
-      : sourceResponse({ source: remote.response, params, images, internal: false, request, keep });
-  }
-  const source = sourceRequest(request, params.href);
-  // Routed already, by the Function that handed the image here: answered from there.
-  if (routed.source !== undefined) {
-    source.headers.set(ROUTED_HEADER, routed.source);
-  }
-  const answered = await handleFull(sourceInput(input, source), store);
-  // A source another app Function holds is that Function's to fetch: the request for the image goes
-  // there whole, and its source is local when it arrives (`answerResolved`).
-  if (misdirectedTo(answered) !== undefined) {
-    return answered;
-  }
-  return sourceResponse({ source: answered, params, images, internal: true, request, keep });
+  const source = await imageSource({
+    request,
+    params,
+    images,
+    routed: routed.source,
+    route: (asked) => handleFull(sourceInput(input, asked), store),
+    isElsewhere: (answer) => misdirectedTo(answer) !== undefined,
+  });
+  if (source.kind === 'refused') return source.response;
+  const { response, internal } = source;
+  return sourceResponse({ source: response, params, images, internal, request, keep: slot?.keep });
 }
 
 /**

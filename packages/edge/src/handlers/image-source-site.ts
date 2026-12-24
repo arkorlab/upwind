@@ -1,4 +1,4 @@
-import type { ImageRequestParams } from '@stayingupwind/core/images';
+import type { ImageRequestParams, ImageSourceAddress } from '@stayingupwind/core/images';
 import { dnsSpelling } from '@stayingupwind/host/domains';
 
 import type { EdgeHost } from '../edge-host.ts';
@@ -29,10 +29,10 @@ export function siteHostnameOf(host: EdgeHost, url: URL, asked: URL): string | u
   return [asked.hostname, ...(host.siteHostnames ?? [])].find((own) => dnsSpelling(own) === named);
 }
 
-/** What a source is asked for with: the edge at the hostname it is asked at, and its parameters. */
-export interface SiteSource {
+/** What a source is asked for with: the edge at the hostname it is asked at, and what names it. */
+export interface SiteSource<Named extends ImageSourceAddress = ImageRequestParams> {
   readonly sourceEdge: EdgeContext;
-  readonly params: ImageRequestParams;
+  readonly params: Named;
 }
 
 /**
@@ -40,7 +40,11 @@ export interface SiteSource {
  * hostname the URL names, since a middleware or a rule may tell the site's hostnames apart, and the
  * answer is kept under the one it was given at (`imageSourceId`). Any other as it was named.
  */
-export function atSite(edge: EdgeContext, params: ImageRequestParams, asked: URL): SiteSource {
+export function atSite<Named extends ImageSourceAddress>(
+  edge: EdgeContext,
+  params: Named,
+  asked: URL,
+): SiteSource<Named> {
   if (!params.isAbsolute) {
     return { sourceEdge: edge, params };
   }

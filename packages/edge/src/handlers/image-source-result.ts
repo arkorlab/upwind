@@ -23,11 +23,20 @@ export type SourceResult =
   | { readonly kind: 'ok'; readonly source: SourceBody }
   | { readonly kind: 'error'; readonly error: SourceError };
 
+/** An answer that says the source is elsewhere: its `Location`, as it came. */
+export interface SourceRedirect {
+  readonly kind: 'redirect';
+  readonly location: string;
+  readonly requests: number;
+}
+
 const HTTP_BAD_REQUEST = 400;
 const HTTP_PAYLOAD_TOO_LARGE = 413;
 const HTTP_INTERNAL_ERROR = 500;
 const HTTP_BAD_GATEWAY = 502;
 const HTTP_GATEWAY_TIMEOUT = 504;
+/** A source that leads on further than the configuration lets one, as Next.js's optimizer has it. */
+export const HTTP_LOOP_DETECTED = 508;
 /** Next.js's own budget for a source; a slower one is answered 504 rather than waited for. */
 export const SOURCE_FETCH_BUDGET_MS = 7000;
 
@@ -37,6 +46,7 @@ const TIMED_OUT = '"url" parameter is valid but upstream response timed out';
 const ABANDONED = 'image request abandoned';
 /** Why a body nobody will read was let go of, and what a wait for a source is called. */
 export const SOURCE_REFUSED = 'image source refused';
+export const SOURCE_REDIRECTED = 'image source redirected';
 export const SOURCE_READ = 'image source';
 
 /** A refusal in the status Next.js's `ImageError` would carry: an error status, or 500 for another. */

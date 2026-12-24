@@ -212,12 +212,20 @@ function isRecursive(config: ImagesConfig, url: URL): boolean {
 /** Whether a URL is the application's own: at a host it answers on, whoever asks. */
 export type IsOwnUrl = (url: URL) => boolean;
 
-type Source =
-  | Invalid
-  | { readonly kind: 'ok'; readonly href: string; readonly isAbsolute: boolean };
+/** Where a source is: a path of the application, or an absolute URL. */
+export type ImageSourceAddress = Pick<ImageRequestParams, 'href' | 'isAbsolute'>;
+
+type Source = Invalid | (ImageSourceAddress & { readonly kind: 'ok' });
+
+/** What an address is judged by, besides how it is spelled. */
+interface Judgment {
+  readonly isOwn: IsOwnUrl | undefined;
+  /** Whether the configuration's patterns are asked: of a source a request names, not of a redirect. */
+  readonly patterns: boolean;
+}
 
 /** A path of the application, as a source. */
-function pathSource(config: ImagesConfig, path: string): Source {
+function pathSource(config: ImagesConfig, path: string, patterns: boolean): Source {
   // Parsed once, as both checks below read it and the source is fetched by it. A path the parser
   // cannot read — `/\ [`, which it takes for a host after two slashes — is refused, as an absolute
   // URL that does not parse is (Sentry), where Next.js's own check would throw and answer 500.
@@ -230,14 +238,14 @@ function pathSource(config: ImagesConfig, path: string): Source {
   if (isRecursive(config, local)) {
     return invalid(RECURSIVE);
   }
-  if (!localAllowed(config, local)) {
+  if (patterns && !localAllowed(config, local)) {
     return invalid(NOT_ALLOWED);
   }
   return { kind: 'ok', href: path, isAbsolute: false };
 }
 
 /** An absolute URL, as a source. */
-function urlSource(config: ImagesConfig, url: string, isOwn: IsOwnUrl | undefined): Source {
+function urlSource(config: ImagesConfig, url: string, { isOwn, patterns }: Judgment): Source {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -247,29 +255,47 @@ function urlSource(config: ImagesConfig, url: string, isOwn: IsOwnUrl | undefine
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     return invalid(INVALID_URL);
   }
-  // A local address is refused as the optimizer refuses one it resolved, in the same words.
+  const own = isOwn?.(parsed) === true;
+  // A local address is refused as the optimizer refuses one it resolved, in the same words. Not
+  // where the application redirects to itself by the address it is reached at, which may be one
+  // behind a proxy: that is a path of its own by another name, asked of it and not of the network.
   const local = !config.dangerouslyAllowLocalIP && isLocalAddress(parsed.hostname);
-  if (local || !remoteAllowed(config, parsed)) {
+  if (patterns ? local || !remoteAllowed(config, parsed) : local && !own) {
     return invalid(NOT_ALLOWED);
   }
   // Next.js has no recursion check for an absolute URL (`server/image-optimizer.js` tests the path
   // of a relative one only), and a path alone is the wrong thing to judge one by: an external image
   // service is free to answer at `/_next/image`. On a host of the application's own that path is
   // this optimizer, which would ask itself, once per level the URL nests.
-  if (isOwn?.(parsed) === true && isRecursive(config, parsed)) {
+  if (own && isRecursive(config, parsed)) {
     return invalid(RECURSIVE);
   }
   return { kind: 'ok', href: parsed.href, isAbsolute: true };
 }
 
-function sourceOf(config: ImagesConfig, url: string, isOwn: IsOwnUrl | undefined): Source {
+function sourceOf(config: ImagesConfig, url: string, judgment: Judgment): Source {
   if (url.length > MAX_URL_LENGTH) {
     return invalid('"url" parameter is too long');
   }
   if (url.startsWith('//')) {
     return invalid('"url" parameter cannot be a protocol-relative URL (//)');
   }
-  return url.startsWith('/') ? pathSource(config, url) : urlSource(config, url, isOwn);
+  return url.startsWith('/')
+    ? pathSource(config, url, judgment.patterns)
+    : urlSource(config, url, judgment);
+}
+
+/**
+ * Where a redirect of a source of the application's own leads, or the message Next.js answers 400
+ * with: its `Location` is judged as the parameter is, but by the patterns, which it need not satisfy
+ * (`validateUrlParam`, as `fetchInternalImage` calls it).
+ */
+export function parseImageRedirect(
+  location: string,
+  config: ImagesConfig,
+  isOwn?: IsOwnUrl,
+): Source {
+  return sourceOf(config, location, { isOwn, patterns: false });
 }
 
 function isStaticSource(config: ImagesConfig, url: string): boolean {
@@ -333,7 +359,7 @@ export function parseImageRequest(
   if (urls.length > 1) {
     return invalid('"url" parameter cannot be an array');
   }
-  const source = sourceOf(config, url, isOwn);
+  const source = sourceOf(config, url, { isOwn, patterns: true });
   if (source.kind === 'invalid') {
     return source;
   }

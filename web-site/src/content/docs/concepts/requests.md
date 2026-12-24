@@ -155,6 +155,8 @@ An absolute URL at one of the site's own hostnames is a local source too, where 
 
 A remote source is asked for with the headers `next start` sends, `User-Agent: node` among them, and with nothing of the visitor's. :badge[Next release]{tone="next"}
 
+A source may answer with a redirect, a local one as well as a remote one. As in Next.js, up to `images.maximumRedirects` of them are followed, to a path of the application or to another host, and neither `localPatterns` nor `remotePatterns` is asked again. A source that answers with an error is refused with the same status. :badge[Next release]{tone="next"}
+
 - **Under `upwind deploy`**, the edge transforms images with Cloudflare Images when `deploy.images` is `true`. Without it, each image is answered as its source is. A TIFF is answered as its source is either way, as in Next.js 16.5.2.
 - **Under `upwind preview`**, `deploy.images` uses Miniflare's Images binding: the same widths and formats, encoded by Miniflare.
 - **Under `upwind dev`**, Next.js's own dev server optimizes images, as `next dev` does.

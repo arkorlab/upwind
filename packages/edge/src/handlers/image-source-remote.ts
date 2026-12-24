@@ -2,8 +2,8 @@ import {
   allowedImageDestination,
   IMAGE_SOURCE_HEADERS,
   type ImagesConfig,
+  redirectedSource,
 } from '@stayingupwind/core/images';
-import { REDIRECT_STATUSES } from '@stayingupwind/core/request';
 import { isDeadlineError, releaseStream } from '@stayingupwind/core/util';
 import { dnsSpelling, isUnderAnyDomain } from '@stayingupwind/host/domains';
 
@@ -11,9 +11,10 @@ import type { EdgeContext } from '../strategies/context.ts';
 import {
   abandoned,
   accepted,
+  HTTP_LOOP_DETECTED,
   refused,
-  SOURCE_FETCH_BUDGET_MS,
   SOURCE_READ,
+  SOURCE_REDIRECTED,
   SOURCE_REFUSED,
   sourceLimit,
   type SourceResult,
@@ -25,7 +26,6 @@ import { imageWithin, releaseLateSource } from './image-stream.ts';
 /** An image's source on the internet, fetched from another host than the site's. */
 
 const HTTP_BAD_REQUEST = 400;
-const HTTP_LOOP_DETECTED = 508;
 
 /** What a source of the internet is fetched with. */
 interface RemoteContext {
@@ -33,6 +33,16 @@ interface RemoteContext {
   readonly config: ImagesConfig;
   /** The optimizer's caller: no source remains wanted after it leaves. */
   readonly signal: AbortSignal;
+  /** When the source's budget is spent, every redirect's included. */
+  readonly deadline: number;
+}
+
+/** What came before a source's URL was asked for. */
+export interface Followed {
+  /** How many redirects it may still lead through. */
+  readonly hops: number;
+  /** The requests made for the source already, which its result counts. */
+  readonly earlier: number;
 }
 
 /**
@@ -62,9 +72,8 @@ function destinationRefused(target: URL, edge: EdgeContext, config: ImagesConfig
  * hops used up is a refusal before the request goes out, not a request sent and abandoned.
  */
 async function fetchHop(
-  { edge, signal }: RemoteContext,
+  { edge, signal, deadline }: RemoteContext,
   url: URL,
-  deadline: number,
   requests: number,
 ): Promise<Response | SourceResult> {
   if (signal.aborted) {
@@ -97,54 +106,48 @@ async function fetchHop(
   }
 }
 
-/** Where a redirect points, when it is one the optimizer follows. */
-function redirectTarget(response: Response, from: URL): URL | undefined {
-  const location = response.headers.get('location');
-  if (location === null || !REDIRECT_STATUSES.has(response.status)) {
-    return undefined;
-  }
-  return URL.canParse(location, from.href) ? new URL(location, from) : undefined;
-}
-
 /**
  * A URL of the internet, its redirects followed as Next.js follows them: up to the configured
  * count, and without checking each hop against the patterns again — but never off the web, and
  * never back into this edge.
  */
-export async function fetchRemote(remote: RemoteContext, href: string): Promise<SourceResult> {
+export async function fetchRemote(
+  remote: RemoteContext,
+  href: string,
+  followed: Followed,
+): Promise<SourceResult> {
   const { edge, config } = remote;
-  const deadline = edge.runtime.now() + SOURCE_FETCH_BUDGET_MS;
+  let requests = followed.earlier;
   let url = new URL(href);
   // The same judgment a redirect gets, on the destination the caller named. The patterns say which
   // hosts an application meant to allow; they say nothing about where those hosts point, and what
   // is kept of a URL is kept for every project that names it, which no site's own answer may be. A
   // source at the site's own host is no URL of the internet by now (`atSite`).
   if (destinationRefused(url, edge, config)) {
-    return refused(HTTP_BAD_REQUEST, UPSTREAM_INVALID, 0);
+    return refused(HTTP_BAD_REQUEST, UPSTREAM_INVALID, requests);
   }
-  let requests = 0;
-  for (let hops = config.maximumRedirects; ; hops -= 1) {
+  for (let { hops } = followed; ; hops -= 1) {
     // `fetchHop` is given the count so far, and counts its own request once it has made it.
-    const hop = await fetchHop(remote, url, deadline, requests);
+    const hop = await fetchHop(remote, url, requests);
     if (!(hop instanceof Response)) {
       return hop;
     }
     requests += 1;
-    const target = redirectTarget(hop, url);
-    if (target === undefined) {
+    const location = redirectedSource(hop, url.href);
+    if (location === undefined) {
       if (!hop.ok) {
         releaseStream(hop.body, SOURCE_REFUSED);
         return refused(hop.status, UPSTREAM_INVALID, requests);
       }
       return accepted(hop, sourceLimit(config), UPSTREAM_INVALID, requests);
     }
-    releaseStream(hop.body, 'image source redirected');
+    releaseStream(hop.body, SOURCE_REDIRECTED);
     if (hops === 0) {
       return refused(HTTP_LOOP_DETECTED, UPSTREAM_INVALID, requests);
     }
-    if (destinationRefused(target, edge, config)) {
+    url = new URL(location, url);
+    if (destinationRefused(url, edge, config)) {
       return refused(HTTP_BAD_REQUEST, UPSTREAM_INVALID, requests);
     }
-    url = target;
   }
 }

@@ -187,9 +187,15 @@ async function serving(
 }
 
 describe('an optimized image source identity', () => {
-  it.each([204, 205, 302, 404, 500])(
-    'rejects a shipped source with status %s even beside an existing healthy image cache entry',
-    async (fileStatus) => {
+  it.each([
+    [204, 400],
+    [205, 400],
+    [302, 500],
+    [404, 404],
+    [500, 500],
+  ])(
+    'rejects a shipped source with status %s, by %s, even beside an existing healthy image cache entry',
+    async (fileStatus, status) => {
       const served = await serving([]);
       const first = await served.get(CURRENT);
       const get = vi.spyOn(env.ARTIFACTS, 'get');
@@ -198,7 +204,7 @@ describe('an optimized image source identity', () => {
         const healthy = await served.get(CURRENT);
 
         expect(first.response.status).toBe(200);
-        expect(refused.response.status).toBe(400);
+        expect(refused.response.status).toBe(status);
         expect(new TextDecoder().decode(refused.body)).toContain('internal response is invalid');
         expect(healthy.response.headers.get('x-nextjs-cache')).toBe('HIT');
         expect(served.transform).toHaveBeenCalledTimes(1);
@@ -211,7 +217,7 @@ describe('an optimized image source identity', () => {
   );
 
   it.each([404, 500])(
-    'rejects a middleware-selected shipped source with status %s',
+    'rejects a middleware-selected shipped source with status %s, by that status',
     async (targetStatus) => {
       const served = await serving();
       served.middleware.mockResolvedValueOnce(
@@ -223,7 +229,7 @@ describe('an optimized image source identity', () => {
       try {
         const refused = await served.get(CURRENT, undefined, { targetStatus });
 
-        expect(refused.response.status).toBe(400);
+        expect(refused.response.status).toBe(targetStatus);
         expect(served.transform).not.toHaveBeenCalled();
         expect(served.middleware).toHaveBeenCalledTimes(1);
         expect(get).not.toHaveBeenCalled();

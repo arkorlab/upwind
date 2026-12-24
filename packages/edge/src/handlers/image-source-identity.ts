@@ -6,19 +6,23 @@ import type { ImageSource } from './image-source.ts';
 /** The statuses Fetch calls ok: the only ones Next.js's optimizer takes a source of its own under. */
 const FIRST_OK_STATUS = 200;
 const LAST_OK_STATUS = 299;
+const HTTP_BAD_REQUEST = 400;
 
 /**
- * Whether a shipped file is a source under the status the middleware gave the rewrite that led to
- * it (`rewriteStatus`). The file answers under that status, as a request for it is answered
- * (`underRewriteStatus`, in `hosted-static-file.ts`), and Next.js's optimizer takes a source only
- * from an answer that is ok and carries a body (`fetchInternalImage`), as `fetchLocal` takes the
- * Worker's.
+ * The status a shipped file is refused as a source for, under its own or the one the middleware gave
+ * the rewrite that led to it (`rewriteStatus`); `undefined` where it is one. The file answers under
+ * that status, as a request for it is answered (`underRewriteStatus`, in `hosted-static-file.ts`),
+ * and Next.js's optimizer takes a source only from an answer that is ok and carries a body
+ * (`fetchInternalImage`), as the Worker's is taken (`answered`, in `image-source.ts`).
  */
-export function sourceUnder(status: number | undefined): boolean {
-  return (
-    status === undefined ||
-    (status >= FIRST_OK_STATUS && status <= LAST_OK_STATUS && !NULL_BODY_STATUSES.has(status))
-  );
+export function sourceRefusedUnder(status: number | undefined): number | undefined {
+  if (status === undefined) {
+    return undefined;
+  }
+  if (status < FIRST_OK_STATUS || status > LAST_OK_STATUS) {
+    return status;
+  }
+  return NULL_BODY_STATUSES.has(status) ? HTTP_BAD_REQUEST : undefined;
 }
 
 /** The usual identifiers keep their bytes; URL syntax cannot consume a component of the key. */
@@ -54,9 +58,10 @@ export async function imageSourceId(source: ImageSource, identity: ImageIdentity
     `local:${imagePathPart(projectId)}:${imagePathPart(app?.deploymentId ?? '')}:${imagePathPart(forwarding.previewHost)}:${await sha256HexOfText(href)}`;
   switch (source.kind) {
     case 'blob': {
-      const blob = sourceUnder(source.file.status)
-        ? source.file.sha256
-        : `refused:${source.file.status}:${source.file.sha256}`;
+      const blob =
+        sourceRefusedUnder(source.file.status) === undefined
+          ? source.file.sha256
+          : `refused:${source.file.status}:${source.file.sha256}`;
       return source.gate === 'none' ? `blob:${blob}` : answered(`blob:${blob}:${source.href}`);
     }
     case 'local': {

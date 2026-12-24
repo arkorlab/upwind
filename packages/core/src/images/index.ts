@@ -42,7 +42,9 @@ export {
 export {
   type ImageRequestParams,
   type ImageRequestResult,
+  type ImageSourceAddress,
   type IsOwnUrl,
+  parseImageRedirect,
   parseImageRequest,
 } from './params.ts';
-export { IMAGE_SOURCE_HEADERS } from './source.ts';
+export { IMAGE_SOURCE_HEADERS, redirectedSource } from './source.ts';

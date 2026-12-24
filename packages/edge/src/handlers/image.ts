@@ -269,6 +269,8 @@ async function fetchJudged(input: ImageInput, imageSource: ImageSource): Promise
   const fetched = await fetchImageSource(sourceEdge, config, imageSource, {
     manifest: input.manifest,
     signal: input.request.signal,
+    url: input.request.url,
+    dpl: input.dpl,
   });
   if (fetched.kind === 'error') {
     return fetched;

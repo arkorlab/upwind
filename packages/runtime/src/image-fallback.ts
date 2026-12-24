@@ -8,12 +8,14 @@ import {
   imageResponseHeaders,
   type ImagesConfig,
   normalizeImageHostname,
+  parseImageRedirect,
   parseImageRequest,
+  redirectedSource,
   sourceSizeLimit,
   SVG,
   upstreamMaxAge,
 } from '@stayingupwind/core/images';
-import { REDIRECT_STATUSES } from '@stayingupwind/core/request';
+import { ROUTED_HEADER } from '@stayingupwind/core/paas';
 import {
   isBodyLimitError,
   limitBody,
@@ -53,6 +55,7 @@ const HTTP_LOOP_DETECTED = 508;
 const SOURCE_BUDGET_MS = 7000;
 const UPSTREAM_INVALID = '"url" parameter is valid but upstream response is invalid';
 const INTERNAL_INVALID = '"url" parameter is valid but internal response is invalid';
+const SOURCE_REDIRECTED = 'image source redirected';
 const READ_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD']);
 const FORWARDED_HOST_HEADER = 'x-forwarded-host';
 /** What the edge says of itself on a request it forwards; the one part of it a source's request keeps. */
@@ -142,6 +145,11 @@ export function sourceRequest(client: Request, href: string): Request {
 const PORT_SUFFIX = /^:\d*$/u;
 const INVALID_HOST_CHARACTER = /[\s#%/?@[\\\]^|]/u;
 const NON_ASCII = /\P{ASCII}/u;
+/**
+ * The names of the machine itself. Next.js tells a handler its request came to `localhost`, whichever
+ * of them it came to (`NextURL`), so a URL built on that is one of this server too.
+ */
+const LOOPBACK = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/u;
 
 function canonicalHostLiteral(authority: string): string | undefined {
   const probe = `http://${authority}`;
@@ -199,35 +207,46 @@ export function applicationHosts(request: Request): ReadonlySet<string> {
 function isApplicationUrl(request: Request, url: URL): boolean {
   const { port } = url;
   const forwarded = request.headers.get(FORWARDED_HOST_HEADER)?.split(',') ?? [];
+  if (
+    port !== '' &&
+    port !== new URL(request.url).port &&
+    forwarded.every((host) => !host.trim().endsWith(`:${port}`))
+  ) {
+    return false;
+  }
+  const hostname = normalizeImageHostname(url.hostname);
+  const own = applicationHosts(request);
   return (
-    (port === '' ||
-      port === new URL(request.url).port ||
-      forwarded.some((host) => host.trim().endsWith(`:${port}`))) &&
-    applicationHosts(request).has(normalizeImageHostname(url.hostname))
+    own.has(hostname) || (LOOPBACK.test(hostname) && [...own].some((host) => LOOPBACK.test(host)))
   );
 }
 
-/** A URL of the internet, fetched: its bytes, or the refusal it amounted to. */
-type RemoteSource =
-  | { readonly kind: 'ok'; readonly response: Response }
+/**
+ * A source fetched: its answer, and whether it is the application's own or a URL's of the internet;
+ * or the answer to the request for the image that asking for it came to instead.
+ */
+type FetchedSource =
+  | { readonly kind: 'ok'; readonly response: Response; readonly internal: boolean }
   | { readonly kind: 'refused'; readonly response: Response };
 
-/** Where a redirect points, when it is one the optimizer follows. */
-function redirectTarget(response: Response, from: URL): URL | undefined {
-  const location = response.headers.get('location');
-  if (location === null || !REDIRECT_STATUSES.has(response.status)) {
-    return undefined;
-  }
-  return URL.canParse(location, from.href) ? new URL(location, from) : undefined;
+function refused(status: number, message: string): FetchedSource {
+  return { kind: 'refused', response: refusal(status, message) };
+}
+
+function isOwnHost(url: URL, ownHosts: ReadonlySet<string>): boolean {
+  const hostname = normalizeImageHostname(url.hostname);
+  return [...ownHosts].some((own) => normalizeImageHostname(own) === hostname);
 }
 
 /**
  * A redirect the optimizer will not follow: off the web, to a local address the configuration
  * does not allow (as Next.js judges each hop), or back to this application, which would have it
- * ask itself.
+ * ask itself. A URL of this application that redirects within it is one the request named, and may:
+ * anywhere but to the optimizer.
  */
 function redirectRefused(
   target: URL,
+  from: URL,
   ownHosts: ReadonlySet<string>,
   images: ImagesConfig,
 ): boolean {
@@ -237,13 +256,11 @@ function redirectRefused(
   if (!allowedImageDestination(images, target)) {
     return true;
   }
-  const targetHost = normalizeImageHostname(target.hostname);
-  for (const ownHost of ownHosts) {
-    if (normalizeImageHostname(ownHost) === targetHost) {
-      return true;
-    }
-  }
-  return false;
+  return (
+    isOwnHost(target, ownHosts) &&
+    (!isOwnHost(from, ownHosts) ||
+      parseImageRedirect(target.href, images, () => true).kind === 'invalid')
+  );
 }
 
 async function fetchHop(
@@ -251,39 +268,35 @@ async function fetchHop(
   url: URL,
   deadline: number,
   dangerouslyAllowLocalIP: boolean,
-): Promise<RemoteSource> {
+): Promise<FetchedSource> {
   const remaining = Math.max(1, deadline - Date.now());
   try {
     const signal = AbortSignal.timeout(remaining);
     const response = await (fetchImpl === undefined
       ? fetchImageSource(url, signal, dangerouslyAllowLocalIP)
       : fetchImpl(url.href, { redirect: 'manual', signal }));
-    return { kind: 'ok', response };
+    return { kind: 'ok', response, internal: false };
   } catch (error) {
     if (error instanceof Error && error.name === 'TimeoutError') {
-      return {
-        kind: 'refused',
-        response: refusal(
-          HTTP_GATEWAY_TIMEOUT,
-          '"url" parameter is valid but upstream response timed out',
-        ),
-      };
+      return refused(
+        HTTP_GATEWAY_TIMEOUT,
+        '"url" parameter is valid but upstream response timed out',
+      );
     }
-    return {
-      kind: 'refused',
-      response: refusal(
-        error instanceof ImageDestinationError ? HTTP_BAD_REQUEST : HTTP_INTERNAL_ERROR,
-        UPSTREAM_INVALID,
-      ),
-    };
+    return refused(
+      error instanceof ImageDestinationError ? HTTP_BAD_REQUEST : HTTP_INTERNAL_ERROR,
+      UPSTREAM_INVALID,
+    );
   }
 }
 
 export interface RemoteSourceInput {
   readonly href: string;
   readonly images: ImagesConfig;
-  /** The names this application answers at; a redirect to one is refused. */
+  /** The names this application answers at; a redirect to one from another host is refused. */
   readonly ownHosts: ReadonlySet<string>;
+  /** How many redirects it may lead through: the configured count, unless some were followed already. */
+  readonly redirects?: number;
   /** How to reach the internet; the platform's `fetch` unless a test says otherwise. */
   readonly fetchImpl?: typeof fetch;
 }
@@ -294,41 +307,103 @@ export interface RemoteSourceInput {
  * patterns again — but never off the web, and never back to this application, which would have
  * it ask itself.
  */
-export async function fetchRemoteSource(input: RemoteSourceInput): Promise<RemoteSource> {
+export async function fetchRemoteSource(input: RemoteSourceInput): Promise<FetchedSource> {
   const { images, ownHosts, fetchImpl } = input;
   const deadline = Date.now() + SOURCE_BUDGET_MS;
   let url = new URL(input.href);
   // The patterns name the hosts an application meant to allow, not where they point. Checked on
   // the first destination as well as on every hop; see `allowedImageDestination`.
   if (!allowedImageDestination(images, url)) {
-    return { kind: 'refused', response: refusal(HTTP_BAD_REQUEST, UPSTREAM_INVALID) };
+    return refused(HTTP_BAD_REQUEST, UPSTREAM_INVALID);
   }
-  for (let hops = images.maximumRedirects; ; hops -= 1) {
+  for (let hops = input.redirects ?? images.maximumRedirects; ; hops -= 1) {
     const hop = await fetchHop(fetchImpl, url, deadline, images.dangerouslyAllowLocalIP);
     if (hop.kind === 'refused') {
       return hop;
     }
-    const target = redirectTarget(hop.response, url);
-    if (target === undefined) {
+    const location = redirectedSource(hop.response, url.href);
+    if (location === undefined) {
       return hop;
     }
-    releaseStream(hop.response.body, 'image source redirected');
+    releaseStream(hop.response.body, SOURCE_REDIRECTED);
     if (hops === 0) {
-      return { kind: 'refused', response: refusal(HTTP_LOOP_DETECTED, UPSTREAM_INVALID) };
+      return refused(HTTP_LOOP_DETECTED, UPSTREAM_INVALID);
     }
-    if (redirectRefused(target, ownHosts, images)) {
-      return { kind: 'refused', response: refusal(HTTP_BAD_REQUEST, UPSTREAM_INVALID) };
+    const target = new URL(location, url);
+    if (redirectRefused(target, url, ownHosts, images)) {
+      return refused(HTTP_BAD_REQUEST, UPSTREAM_INVALID);
     }
     url = target;
   }
 }
 
+export interface ImageSourceInput {
+  /** The client's request for the image. */
+  readonly request: Request;
+  readonly params: ImageRequestParams;
+  readonly images: ImagesConfig;
+  /** The routing the source came to in the app Function that handed the image here, if one did. */
+  readonly routed: string | undefined;
+  /** The application's answer for a request of its own, routed whole. */
+  readonly route: (source: Request) => Promise<Response>;
+  /** Whether that answer says another app Function holds what was asked for (`misdirectedTo`). */
+  readonly isElsewhere: (answer: Response) => boolean;
+}
+
 /**
- * The status the optimizer refuses a source with: 400 for a path of the application whatever it
- * answered, and for a URL its own status when that is an error, else 500 (`ImageError`).
+ * The source a request for an image names. One of the application's own is asked of its router, and
+ * its redirects followed as Next.js's optimizer follows them (`fetchInternalImage`): up to the
+ * configured count, within the application — by its own URL too, which is asked for here and not
+ * over the network, where it may be an address only this server knows — and out to the internet.
  */
-function refusalStatus(source: Response, internal: boolean): number {
-  if (internal || source.ok) {
+export async function imageSource(input: ImageSourceInput): Promise<FetchedSource> {
+  const { request, params, images, route, isElsewhere } = input;
+  const ownHosts = applicationHosts(request);
+  if (params.isAbsolute) {
+    return fetchRemoteSource({ href: params.href, images, ownHosts });
+  }
+  const named = sourceRequest(request, params.href);
+  // Routed already, by the Function that handed the image here: answered from there.
+  if (input.routed !== undefined) {
+    named.headers.set(ROUTED_HEADER, input.routed);
+  }
+  let response = await route(named);
+  // A source another app Function holds is that Function's to fetch: the request for the image goes
+  // there whole, and its source is local when it arrives (`answerResolved`).
+  if (isElsewhere(response)) {
+    return { kind: 'refused', response };
+  }
+  const isOwn = (url: URL): boolean => isApplicationUrl(request, url);
+  for (let hops = images.maximumRedirects; ; hops -= 1) {
+    const location = redirectedSource(response, request.url);
+    if (location === undefined) {
+      return { kind: 'ok', response, internal: true };
+    }
+    releaseStream(response.body, SOURCE_REDIRECTED);
+    if (hops === 0) {
+      return refused(HTTP_LOOP_DETECTED, INTERNAL_INVALID);
+    }
+    const target = parseImageRedirect(location, images, isOwn);
+    if (target.kind === 'invalid') {
+      return refused(HTTP_BAD_REQUEST, target.errorMessage);
+    }
+    if (target.isAbsolute && !isOwn(new URL(target.href))) {
+      return fetchRemoteSource({ href: target.href, images, ownHosts, redirects: hops - 1 });
+    }
+    response = await route(sourceRequest(request, target.href));
+    // The image is this Function's by now: handed on whole, it would begin at its first source again.
+    if (isElsewhere(response)) {
+      return refused(HTTP_BAD_REQUEST, INTERNAL_INVALID);
+    }
+  }
+}
+
+/**
+ * The status the optimizer refuses a source with: the source's own when that is an error, else 500
+ * (`ImageError`), and 400 for one that is ok and carries nothing.
+ */
+function refusalStatus(source: Response): number {
+  if (source.ok) {
     return HTTP_BAD_REQUEST;
   }
   return source.status >= HTTP_BAD_REQUEST ? source.status : HTTP_INTERNAL_ERROR;
@@ -389,16 +464,16 @@ async function readSource(
 
 /**
  * The source's answer as the optimizer would pass it on: looked at, and under the optimizer's
- * headers. What the source answered with anything but its bytes — a redirect its middleware sent,
- * a 404 — is not an image, and refused as the optimizer refuses it; one larger than a source may
- * be is refused, whether it said so or ran past the limit while it was read.
+ * headers. What the source answered with anything but its bytes — a 404, a redirect to nowhere — is
+ * not an image, and refused as the optimizer refuses it; one larger than a source may be is refused,
+ * whether it said so or ran past the limit while it was read.
  */
 export async function sourceResponse(input: SourceResponseInput): Promise<Response> {
   const { source, params, images, internal } = input;
   const invalid = internal ? INTERNAL_INVALID : UPSTREAM_INVALID;
   if (!source.ok || source.body === null) {
     releaseStream(source.body, 'image source refused');
-    return refusal(refusalStatus(source, internal), invalid);
+    return refusal(refusalStatus(source), invalid);
   }
   const limit = sourceSizeLimit(images);
   const declared = source.headers.get('content-length');
