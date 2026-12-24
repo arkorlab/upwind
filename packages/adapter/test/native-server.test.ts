@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -24,6 +24,7 @@ export default {
     const { pathname } = new URL(request.url);
     writeSync(1, 'asked ' + pathname + '\\n');
     if (pathname === '/ttl') return new Response(process.env.NEXT_PRIVATE_RESPONSE_CACHE_TTL);
+    if (pathname === '/id') return new Response(process.env.NEXT_DEPLOYMENT_ID);
     if (pathname === '/slow') await sleep(400);
     if (pathname === '/never') await new Promise(() => {});
     return new Response('answered ' + request.url);
@@ -31,6 +32,7 @@ export default {
 };
 export const closeNodeBridge = () => Promise.resolve(true);
 export const configureImageCache = () => {};
+export const configureImageEncoder = () => {};
 export const ownRequestHost = () => undefined;
 `;
 const MANIFEST = {
@@ -38,13 +40,15 @@ const MANIFEST = {
   v: 1,
   projectDir: 'files/project',
   distDir: 'files/project/.next',
-  deploymentId: 'dpl_4Fixture2Minima1AppXy',
+  // What the project calls every build of its own.
+  deploymentId: 'my-v1',
   buildId: 'build',
   nextVersion: '16.5.3',
   generatedAt: '2026-01-01T00:00:00.000Z',
 };
 /** What the server reads of a build without a route. */
 const RUNTIME = {
+  deploymentId: 'dpl_4Fixture2Minima1AppXy',
   config: { basePath: '' },
   entrypoints: [],
   staticFiles: [],
@@ -143,6 +147,15 @@ describe('the native server as a process', () => {
     const { origin } = await started(artifact, { NEXT_PRIVATE_RESPONSE_CACHE_TTL: given });
 
     await expect(answerTo(`${origin}/ttl`)).resolves.toBe(kept);
+  });
+
+  /** A project that names its `deploymentId` gives it to one build after another. */
+  it('keeps the cache of this build alone, under the id the project did not choose', async () => {
+    const caches = path.join(artifact, 'caches');
+    const { origin } = await started(artifact, { UPWIND_NODE_CACHE_DIR: caches });
+
+    await expect(answerTo(`${origin}/id`)).resolves.toBe(MANIFEST.deploymentId);
+    await expect(readdir(caches)).resolves.toStrictEqual([RUNTIME.deploymentId]);
   });
 
   it.each(['SIGINT', 'SIGTERM'] as const)(

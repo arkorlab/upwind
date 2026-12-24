@@ -83,7 +83,7 @@ What `upwind build` adds to the `next build` child:
 Two variables change what the build does:
 
 - **`VERCEL`.** When it is set and `NEXT_ADAPTER_PATH` is not, `upwind build` names no adapter and publishes no storage, and says so: ``upwind: VERCEL is set, so this command names no adapter and publishes no storage — what runs is the project’s own `next build`. …`` The build there is Vercel's. See [Deploy on Vercel](/docs/deploy/vercel).
-- **`NEXT_DEPLOYMENT_ID`.** The deployment's id, written into the bundle. It must look like `dpl_…`, or the build fails with `@stayingupwind/adapter: NEXT_DEPLOYMENT_ID must be a deployment id (dpl_…), got <value>`. When it is unset the adapter makes one up and warns: `@stayingupwind/adapter: NEXT_DEPLOYMENT_ID is not set; using dpl_…. Assets will not carry a deployment id.`
+- **`NEXT_DEPLOYMENT_ID`.** The deployment's id, written into the bundle. It must look like `dpl_…`, or the build fails with `@stayingupwind/adapter: NEXT_DEPLOYMENT_ID must be a deployment id (dpl_…), got <value>`. When it is unset the adapter makes one up and warns: `@stayingupwind/adapter: NEXT_DEPLOYMENT_ID is not set; using dpl_…. Assets will not carry a deployment id.` :badge[Next release]{tone="next"} A `deploymentId` in `next.config` no longer has to be a `dpl_…`. A build for Cloudflare uses an id of its own in place of any other, and says so. A [Node.js build](/docs/deploy/node) keeps your id, from `next.config` or from this variable, in any form Next.js accepts. In 0.8.0 and earlier, a `deploymentId` of another form fails the build with the first message above: remove it.
 
 ## At request time on Cloudflare
 

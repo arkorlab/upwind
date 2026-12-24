@@ -15,7 +15,6 @@ import {
   bundleRouting,
   bypassTokenOf,
   collectEntrypoints,
-  deploymentId,
   edgeEntryOf,
   imagesConfig,
   isStaticExport,
@@ -23,6 +22,7 @@ import {
   middlewareOutput,
 } from '../collect.ts';
 import { warnOfCronsNotRead } from '../crons-not-read.ts';
+import { nativeDeploymentIds } from '../deployment-id.ts';
 import { edgeProcessPlugin } from '../edge-process.ts';
 import type { EdgeEntry } from '../edge.ts';
 import { ensureStaticRoutes } from '../ensure-static.ts';
@@ -425,7 +425,7 @@ export async function emitNativeDeployment(
     carriesMaps(options.sourceMaps),
     maps,
   );
-  const id = deploymentId();
+  const ids = nativeDeploymentIds();
   const generatedAt = new Date().toISOString();
   const bypassToken = bypassTokenOf(ctx.outputs);
   const images = await imagesConfig(ctx);
@@ -436,7 +436,7 @@ export async function emitNativeDeployment(
     routerReferences: 'one-pass' as const,
     ...routesAsWritten(exported),
     resourceChanges: 1 as const,
-    deploymentId: id,
+    deploymentId: ids.build,
     buildId: ctx.buildId,
     nextVersion: ctx.nextVersion,
     generatedAt,
@@ -466,7 +466,7 @@ export async function emitNativeDeployment(
   const manifest: NativeDeploymentManifest = {
     format: 'upwind-node',
     v: 1,
-    deploymentId: id,
+    deploymentId: ids.application,
     buildId: ctx.buildId,
     nextVersion: ctx.nextVersion,
     generatedAt,

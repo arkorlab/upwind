@@ -83,7 +83,7 @@ Upwind 自身が読み取る変数の一覧は[環境変数リファレンス](/
 次の 2 つの変数はビルドの動作を変えます。
 
 - **`VERCEL`。** これが設定済みで `NEXT_ADAPTER_PATH` が未設定なら、`upwind build` はアダプターを指定せず、ストレージも提供しません。次のメッセージが出ます。``upwind: VERCEL is set, so this command names no adapter and publishes no storage — what runs is the project’s own `next build`. …`` この場合は Vercel のビルドになります。[Vercel へのデプロイ](/docs/deploy/vercel)を参照してください。
-- **`NEXT_DEPLOYMENT_ID`。** バンドルに書き込まれるデプロイ ID です。`dpl_…` の形式でないと `@stayingupwind/adapter: NEXT_DEPLOYMENT_ID must be a deployment id (dpl_…), got <value>` でビルドが失敗します。未設定ならアダプターが生成し、次の警告を出します。`@stayingupwind/adapter: NEXT_DEPLOYMENT_ID is not set; using dpl_…. Assets will not carry a deployment id.`
+- **`NEXT_DEPLOYMENT_ID`。** バンドルに書き込まれるデプロイ ID です。`dpl_…` の形式でないと `@stayingupwind/adapter: NEXT_DEPLOYMENT_ID must be a deployment id (dpl_…), got <value>` でビルドが失敗します。未設定ならアダプターが生成し、次の警告を出します。`@stayingupwind/adapter: NEXT_DEPLOYMENT_ID is not set; using dpl_…. Assets will not carry a deployment id.` :badge[次のリリース]{tone="next"} `next.config` の `deploymentId` は `dpl_…` 形式でなくてもかまいません。Cloudflare 向けのビルドは、別の形式の ID の代わりにビルド固有の ID を使い、そのことを表示します。[Node.js 向けのビルド](/docs/deploy/node)は、`next.config` とこの変数のどちらで設定した ID も、Next.js が受け付ける形式ならそのまま使います。0.8.0 以前では、別の形式の `deploymentId` があると、上の 1 つ目のメッセージでビルドが失敗します。その場合は `deploymentId` を削除してください。
 
 ## Cloudflare でのリクエスト時
 

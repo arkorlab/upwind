@@ -41,6 +41,8 @@ const MAX_PORT = 65_535;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_INTERNAL_ERROR = 500;
 const ROOT = import.meta.dirname;
+/** An id that names a directory. */
+const IDENTITY = /^[\w~-]+$/u;
 
 interface NativeManifest {
   readonly format: 'upwind-node';
@@ -77,7 +79,7 @@ function manifestOf(fields: unknown): NativeManifest {
     if (typeof fields[field] !== 'string' || fields[field] === '')
       throw new Error(`invalid native manifest ${field}`);
   }
-  if (!/^[\w~-]+$/u.test(String(fields['deploymentId'])))
+  if (!IDENTITY.test(String(fields['deploymentId'])))
     throw new Error('invalid native deployment identity');
   const imageCacheBytes = fields['imageCacheBytes'];
   if (
@@ -140,7 +142,11 @@ async function main(): Promise<void> {
     generatedAt: manifest.generatedAt,
     prerenders: unpackPrerenders<Prerender>(raw.prerenders),
   };
-  const scopeId = manifest.deploymentId;
+  // The build's own id and not the application's, which a project that writes it down gives to one
+  // build after another: a cache belongs to a single build (`createNativeCache`).
+  const scopeId = bundle.deploymentId;
+  if (typeof scopeId !== 'string' || !IDENTITY.test(scopeId))
+    throw new Error('invalid native build identity');
   // Resolve the writable directory before adopting the copied project's working directory.
   const defaultCache = path.resolve('.upwind/node-cache');
   const outsideArtifact = defaultCache.startsWith(`${ROOT}${path.sep}`)
@@ -168,7 +174,7 @@ async function main(): Promise<void> {
     directory: path.join(cacheRoot, scopeId),
     scopeId,
     buildId: manifest.buildId,
-    deploymentId: manifest.deploymentId,
+    deploymentId: scopeId,
     // eslint-disable-next-line unicorn/no-missing-local-resource -- emitted beside this executable
     workerUrl: new URL('cache-worker.mjs', import.meta.url),
     seed: { entries: seeds, blobsDirectory: path.join(ROOT, 'blobs') },

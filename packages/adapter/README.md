@@ -184,6 +184,13 @@ names what `next.config` sets of it that has no effect on the target (`image-opt
 Cloudflare the `experimental.imgOpt*` that drive `sharp`, and an `images.maximumResponseBody` above the
 20 MiB a source may have there; on Node.js `imgOptSafeMode`.
 
+The deployment id is what Next.js took from `NEXT_DEPLOYMENT_ID` or, without one, from the project's
+`deploymentId`. In a build for Cloudflare it is the deployment's own (`dpl_…`): a host sets the
+variable, and where nobody does, `modifyConfig` puts an id of that form in place of another that the
+project names, before Next.js writes it into anything, and says so. A build for Node.js keeps the id
+it was given, and has one of its own beside it, new with every build, that its server keeps the cache
+under (`deployment-id.ts`).
+
 A Windows build hands two kinds of output name over `\`-separated, since Next.js joins them with
 the platform's separator: a static file's `id` and the part of its `pathname` under
 `/_next/static`, and a prefetch segment's `id` and `pathname`. The adapter reads them with `/`

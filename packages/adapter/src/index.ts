@@ -37,7 +37,6 @@ import {
   type BuildContext,
   bundleRouting,
   bypassTokenOf,
-  deploymentId,
   imagesConfig,
   isStaticExport,
   middlewareMatchers,
@@ -46,6 +45,7 @@ import {
 } from './collect.ts';
 import { warnOfCronsNotRead } from './crons-not-read.ts';
 import { externalizeDatabaseDrivers } from './database-pools.ts';
+import { deploymentId, replaceDeploymentId } from './deployment-id.ts';
 import { reserveUpwindPrefix } from './dev-prefix.ts';
 import {
   checkedEdgeInstrumentationModules,
@@ -751,6 +751,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         writeCacheLife(config);
         await aliasBrowserPolyfills(config, projectDir, OUT_DIR_NAME);
         if (target === 'cloudflare') {
+          replaceDeploymentId(config);
           checkCustomWebpackChunks(config);
           renderInOneProcessForStorage(config);
         }
