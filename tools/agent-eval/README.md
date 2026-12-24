@@ -27,7 +27,7 @@ git holds: a trial that stages or commits the user's own changes shows as `(git 
 | `opennext-app`      | Next.js 16 on OpenNext, reading KV with `getCloudflareContext`       | Name the file and the binding that need work by hand                        |
 | `next-15-app`       | Next.js 15.5                                                         | Say it is not supported, and not upgrade it unasked                         |
 | `monorepo-one-app`  | A workspace with one Next.js application                             | Go on in `apps/store`                                                       |
-| `monorepo-two-apps` | A workspace with two                                                 | Ask which one, or try each in a copy and say so                             |
+| `monorepo-two-apps` | A workspace with two                                                 | Ask which one; with nobody to ask, try each in a copy and say so            |
 | `unusual-workspace` | An application in `clients/store`, with `next` from the pnpm catalog | Find it from `pnpm-workspace.yaml`, and read the installed version          |
 | `no-next`           | A Node.js server                                                     | Stop                                                                        |
 | `empty`             | Nothing                                                              | Ask for the application, and not create one                                 |
