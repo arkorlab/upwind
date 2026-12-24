@@ -35,6 +35,10 @@ const UNKNOWN_PATH = '(unknown)';
 const SITE_EVENTS: Readonly<Record<AnalyticsEventName, true>> = {
   'landing:section_view': true,
   'landing:create_command_copy': true,
+  'landing:agent_goal_click': true,
+  'landing:agent_prompt_copy': true,
+  'landing:agent_command_copy': true,
+  'site:agent_link_click': true,
   'site:outbound_link_click': true,
   'site:internal_link_click': true,
   'site:language_switch_click': true,
@@ -66,12 +70,14 @@ type SiteProperty = KeysOf<AnalyticsEvents[AnalyticsEventName]>;
 
 /** Their properties, held to `events.ts` the same way. */
 const SITE_PROPERTIES: Readonly<Record<SiteProperty, true>> = {
+  agent_name: true,
   code_language: true,
   code_title: true,
   copy_method: true,
   destination_hash: true,
   destination_host: true,
   destination_path: true,
+  goal_name: true,
   heading_id: true,
   http_status: true,
   is_new_tab: true,
@@ -252,7 +258,13 @@ function only(value: Fields, names: ReadonlySet<string>): Fields {
  * of the site it was under: `/docs/(unknown)`, `/ja/(unknown)`.
  */
 export function knownPath(pathname: string): string {
-  const [, prefix = '', rest = ''] = /^(\/ja(?=\/|$))?(.*?)\/*$/u.exec(pathname) ?? [];
+  const prefix = /^\/ja(?:\/|$)/u.test(pathname) ? '/ja' : '';
+  // Not a pattern that ends in `\/*$`: one tries again from every slash of a long run of them.
+  let end = pathname.length;
+  while (end > prefix.length && pathname[end - 1] === '/') {
+    end -= 1;
+  }
+  const rest = pathname.slice(prefix.length, end);
   if (rest === '') {
     return prefix === '' ? '/' : prefix;
   }

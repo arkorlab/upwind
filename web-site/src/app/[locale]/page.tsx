@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 
 import { LandingSectionViews } from '@/components/analytics/landing-section-views.tsx';
 import { JsonLd } from '@/components/json-ld.tsx';
+import { AgentHandoff } from '@/components/landing/agent-handoff.tsx';
 import { Prose } from '@/components/prose.tsx';
 import { SiteFooter } from '@/components/site-footer.tsx';
 import { SiteHeader } from '@/components/site-header.tsx';
@@ -10,6 +11,7 @@ import type { Copy, Term } from '@/content/copy.ts';
 import { dictionary } from '@/content/dictionary.ts';
 import { frameLocale, resolveLocale } from '@/i18n/resolve-locale.ts';
 import { buildPageMetadata } from '@/lib/metadata.ts';
+import { localePath } from '@/lib/routes.ts';
 import {
   CONTRIBUTING_URL,
   CREATE_COMMAND,
@@ -296,6 +298,7 @@ export default async function Home(props: {
       */}
       <main id="content" tabIndex={-1} className="mx-auto w-full max-w-3xl px-6 pb-24">
         <Hero copy={copy} />
+        <AgentHandoff copy={copy.agent} docsPath={localePath(locale, '/docs/get-started/agents')} />
         <Bundle copy={copy} />
         <Development copy={copy} />
         <Serves copy={copy} />

@@ -26,9 +26,30 @@
 
 import type { Locale } from '@/i18n/locales.ts';
 
+import type { Agent } from '../agent-links.ts';
+
 /** The landing page's sections, top to bottom: the order a reader meets them in. */
-export const LANDING_SECTIONS = ['hero', 'bundle', 'dev', 'serves', 'packages', 'status'] as const;
+export const LANDING_SECTIONS = [
+  'hero',
+  'agent',
+  'bundle',
+  'dev',
+  'serves',
+  'packages',
+  'status',
+] as const;
 export type LandingSection = (typeof LANDING_SECTIONS)[number];
+
+/** What a reader of the landing page hands an agent, in the order they are offered. */
+export const AGENT_GOALS = [
+  'check_app',
+  'keep_vercel',
+  'opennext',
+  'cache_components',
+  'debug',
+  'new_app',
+] as const;
+export type AgentGoal = (typeof AGENT_GOALS)[number];
 
 /** Which part of the page a link was in, read from the nearest `data-track-placement`. */
 export type LinkPlacement =
@@ -67,7 +88,7 @@ export interface AnalyticsEvents {
   /**
    * A landing-page section was reached: it, or a section below it, crossed the middle of the
    * window or was half on screen. Once per section per page view, always top to bottom, so a funnel
-   * of the six in order shows where readers stop.
+   * of them in order shows where readers stop.
    */
   'landing:section_view': {
     readonly section_name: LandingSection;
@@ -77,6 +98,33 @@ export interface AnalyticsEvents {
   };
   /** The `pnpm create upwind` command was copied: the landing page's activation step. */
   'landing:create_command_copy': Readonly<Record<string, never>>;
+  /** A goal was chosen for the prompt. The one that is chosen as the page opens sends nothing. */
+  'landing:agent_goal_click': {
+    readonly goal_name: AgentGoal;
+  };
+  /** The prompt for a goal was copied, by its button. Never the prompt, nor the repository in it. */
+  'landing:agent_prompt_copy': {
+    readonly goal_name: AgentGoal;
+    readonly is_success: boolean;
+  };
+  /** The command that checks an app without an agent was copied, by its button. */
+  'landing:agent_command_copy': {
+    readonly goal_name: AgentGoal;
+    readonly is_success: boolean;
+  };
+  /**
+   * A link that opens an agent with a prompt filled in was followed. That it was followed and no
+   * more: nothing tells this site whether an app opened, or whether the prompt was sent. The link
+   * itself holds the prompt, and is not sent; `site:outbound_link_click` leaves these links alone.
+   */
+  'site:agent_link_click': {
+    readonly agent_name: Agent;
+    readonly link_placement: LinkPlacement;
+    /** On the landing page. */
+    readonly goal_name?: AgentGoal;
+    /** On a documentation page: the prompt card's title. */
+    readonly prompt_title?: string;
+  };
   /**
    * A link that leaves this site was followed — to GitHub, to npm, to an assistant. The site's
    * conversion goal: what a reader does once the page has done its work.

@@ -153,6 +153,8 @@ Each failure is printed with its path and reason, then the summary. If the stack
 
 **When it ends**, it prints the summary line and then the build's requests judged, passed and failed, the ones not judged, and each of `deploy.checks` with its status and what was expected. It asks what the build lists — its routes, files and Functions, and some routes again as a browser would ask them — and leaves out a route the application answers itself, which is counted as not judged. It does not crawl the site or follow links.
 
+**How it asks.** :badge[Next release]{tone="next"} It asks as one visitor, up to eight pages or files at a time. Each page is asked for again as a browser asks for it, and for the parts the client router fetches; each file, for a range of it and on its entity tag. In 0.7.0 and earlier it repeats this as every browser it knows and from many pages, one request at a time, so a project with middleware or many slow pages can take minutes to hours, with the count at `0 judged` for much of it.
+
 **`--json`**, with `--check`, prints one JSON object on stdout: `command`, `ok`, `exitCode`, `deploymentId`, `elapsedMs`, `build` (`judged`, `passed`, `failed`, `notJudged`), `failures`, `notJudged` and `deployChecks` (`path`, `expect`, `status`, `ok`, and the `reason` where one failed). A failed check adds `diagnostics`. The progress and every other line go to stderr.
 
 :::tip

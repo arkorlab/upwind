@@ -1,5 +1,22 @@
 import type { Copy } from './copy.ts';
 
+const DOCS = 'https://www.stayingupwind.com/docs';
+
+/*
+ * The prompts for a coding agent. Each is read by an agent that sees nothing else of this page, and
+ * by the reader first: it says what to run, what not to touch and what to report. All of them but
+ * the last two begin with the same check, which writes nothing.
+ */
+const CHECK = `Work on my own app, not on a clone of Upwind's repository. If this workspace has more than one Next.js app, ask me which one.
+
+1. Read ${DOCS}/get-started/existing-app.md.
+2. In the app's directory, with Node.js 24.10 or later, run \`npx --yes upwind@latest migrate --dry-run --json\`. It writes nothing to the app, installs nothing into it and runs none of its code.
+3. From that output, not from memory, tell me: the Next.js and Node.js versions it found and whether Upwind supports them, what it would change in each file, and every step it leaves to me.`;
+
+const LIMITS = `Do not edit a file, upgrade Next.js, sign in anywhere or deploy. Say what you could not check, and do not call the app ready because one command succeeded.
+
+Then offer to try it in a disposable copy of the app: apply the changes there, install, build, run \`upwind preview --check\`, and open a real page. Wait for my answer before you do.`;
+
 /**
  * The site in English, served on the bare path.
  *
@@ -32,6 +49,98 @@ export const en = {
       'Writes a Next.js 16 application with Tailwind 4, wired to Upwind, and installs it.',
     primary: 'Read it on GitHub',
     secondary: 'Packages on npm',
+  },
+  agent: {
+    title: 'Can your Next.js app run on Cloudflare Workers?',
+    body: 'Keep your app and its own `next build`. Ask your coding agent what would change before it touches a file.',
+    goalsLabel: 'What do you want to do?',
+    goals: {
+      check_app: {
+        label: 'Check my existing app',
+        prompt: `Check whether my existing Next.js app can run on Cloudflare Workers with Upwind, a Next.js deployment adapter (https://github.com/arkorlab/upwind).
+
+${CHECK}
+4. Tell me what in the app may not work on Workers. ${DOCS}/concepts/nextjs-support.md lists what Upwind serves and what it does not.
+
+${LIMITS}`,
+      },
+      keep_vercel: {
+        label: 'Try it and keep Vercel',
+        prompt: `My Next.js app is deployed on Vercel and must keep deploying there. Check what it would take to also build it for Cloudflare Workers with Upwind, a Next.js deployment adapter (https://github.com/arkorlab/upwind).
+
+${CHECK}
+4. Read ${DOCS}/deploy/vercel.md and show me the \`next.config\` change that names Upwind's adapter everywhere but on Vercel.
+5. List the Vercel features the app uses, such as storage, cron jobs or \`vercel.json\` settings, and what each would need on Cloudflare.
+
+Leave \`vercel.json\`, \`.vercel/\` and the Vercel project's settings as they are. ${LIMITS}`,
+      },
+      opennext: {
+        label: 'Move from OpenNext',
+        prompt: `My Next.js app runs on Cloudflare with OpenNext. Check whether it can move to Upwind, a Next.js deployment adapter (https://github.com/arkorlab/upwind).
+
+${CHECK}
+4. List every call of \`getCloudflareContext\` in the app and what replaces it, and every binding of the Wrangler configuration with how the output marks it: ready, manual, not supported or not needed.
+5. Tell me which parts of the OpenNext setup would become unused. Do not remove them.
+
+Leave the deployment that runs now as it is. ${LIMITS}`,
+      },
+      cache_components: {
+        label: 'Use Cache Components',
+        prompt: `I want to use Next.js Cache Components in my app and run it on Cloudflare Workers with Upwind, a Next.js deployment adapter (https://github.com/arkorlab/upwind).
+
+${CHECK}
+4. Read ${DOCS}/concepts/caching.md. Tell me whether \`cacheComponents\` is on in the app's \`next.config\`, where the app uses \`"use cache"\`, \`cacheLife\` and \`cacheTag\`, and what invalidates each entry.
+5. Say how you would test an invalidation: a page that answers 200 does not show that it changes after \`revalidateTag\` or \`updateTag\`.
+
+${LIMITS}`,
+      },
+      debug: {
+        label: 'Look into an error',
+        prompt: `Something fails in my Next.js app that uses Upwind, a Next.js deployment adapter (https://github.com/arkorlab/upwind). Find the cause. If I have not told you which command or page fails, and how, ask me first.
+
+1. Work on my own app, not on a clone of Upwind's repository. Reproduce the failure once and keep the whole output.
+2. Look for the message in ${DOCS}/resources/troubleshooting.md.
+3. Check the installed versions of Node.js, \`next\`, \`upwind\` and \`@stayingupwind/adapter\`. The last two must be the same.
+4. Tell me the cause and what shows it, then the smallest fix. If you are not sure, say so and say what would settle it.
+
+Do not run the same command again without a reason to expect another result. Do not edit a file, upgrade a package, sign in anywhere or deploy before I agree. Leave secrets out of anything you show me.`,
+      },
+      new_app: {
+        label: 'Create a new app',
+        prompt: `Create a new Next.js app with Upwind, a Next.js deployment adapter (https://github.com/arkorlab/upwind). Ask me for its name first.
+
+1. Read ${DOCS}/get-started/quick-start.md. Node.js must be 24.10 or later; if it is not, stop and tell me.
+2. Run \`npm create upwind@latest <name>\`, or the same with the package manager I use. Do not create it inside an existing app, or over a directory that has files in it.
+3. Start its \`dev\` script, wait until \`/__upwind/health\` on that port answers 200, open the page, and stop the server.
+4. Run its \`build\` script, then \`upwind preview --check\`.
+5. Tell me what was created, the versions installed, and what each step printed that I should know.
+
+Do not sign in anywhere or deploy.`,
+      },
+    },
+    repositoryLabel: 'Your app’s GitHub repository (optional)',
+    repositoryHint:
+      'Not Upwind’s. It is added to the prompt below and to the links that open an agent. This page fetches nothing from it and sends it nowhere else.',
+    repositoryInvalid:
+      'Write it as `owner/name`, or paste its GitHub address. The prompt leaves it out until then.',
+    repositoryUpwind:
+      'That is Upwind’s own repository. Name your app’s, or leave this empty. The prompt leaves it out.',
+    repositoryLine:
+      'My app is the GitHub repository {repository}. If the code in this workspace is not that repository, tell me before you do anything else.',
+    promptLabel: 'The prompt',
+    copyPrompt: 'Copy prompt',
+    copied: 'Copied',
+    copyFailed: 'Not copied: copy the selected text',
+    openIn: 'Open in',
+    openInNote:
+      'A link opens the agent’s site or app with this prompt filled in, and nothing runs until you send it. Codex needs its desktop app. If nothing opens, copy the prompt.',
+    commandLabel: 'Or run it yourself',
+    commandNote:
+      'In your app’s directory, with Node.js 24.10 or later. It prints what would change and writes nothing. It sends anonymous usage data unless `UPWIND_TELEMETRY_DISABLED=1` is set.',
+    newAppCommandNote:
+      'With Node.js 24.10 or later. It sends anonymous usage data unless `UPWIND_TELEMETRY_DISABLED=1` is set.',
+    copyCommand: 'Copy command',
+    more: 'Use Upwind with coding agents',
   },
   bundle: {
     title: 'What a build writes',

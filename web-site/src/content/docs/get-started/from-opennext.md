@@ -87,7 +87,7 @@ It writes nothing. It lists the files that call `getCloudflareContext`, marks ea
  }
 ```
 
-We ran exactly this change on 2026-12-24, from `@opennextjs/cloudflare` 1.21.2 to Upwind 0.7.0 on Next.js 16.5.3. The route counted up under `upwind preview` and answered under `upwind dev`. We tested KV only, and nothing was deployed.
+We ran exactly this change on 2026-12-24, from `@opennextjs/cloudflare` 1.21.2 to Upwind 0.7.0 on Next.js 16.5.3. The route counted up under `upwind preview` and answered under `upwind dev`. With 0.8.0 we ran it under `upwind preview` again, with the same result. We tested KV only, and nothing was deployed.
 
 | With OpenNext                       | With Upwind                                                                                                                    |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -97,7 +97,7 @@ We ran exactly this change on 2026-12-24, from `@opennextjs/cloudflare` 1.21.2 t
 | `env.API_KEY`, a variable or secret | `process.env.API_KEY`, with a secret's name in `deploy.secrets` ([Environment variables](/docs/develop/environment-variables)) |
 | `ctx.waitUntil(work)`               | Next.js's own `after(() => work)` from `next/server`                                                                           |
 
-With more than one store of a kind, name the one you want: `import { kv } from '@stayingupwind/sdk/kv'`, then `kv('HITS')`. **That works once deployed, not on your machine:** `upwind dev` and `upwind build` give an app one store of each kind, under a fixed name, so `kv('HITS')` is `undefined` there. If your app has two KV namespaces, two databases or two buckets, read [Two databases in one project](/docs/storage/overview#two-databases-in-one-project) before you move it.
+With more than one store of a kind, name the one you want: `import { kv } from '@stayingupwind/sdk/kv'`, then `kv('HITS')`. **That works once deployed and in `upwind preview`, but not in development:** `upwind dev` and `upwind build` give an app one store of each kind, under a fixed name, so `kv('HITS')` is `undefined` there. If your app has two KV namespaces, two databases or two buckets, read [Two databases in one project](/docs/storage/overview#two-databases-in-one-project) before you move it.
 
 ## Test before you switch
 

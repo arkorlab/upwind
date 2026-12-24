@@ -41,9 +41,9 @@ Other isolates learn of an invalidation through their reads of the tags. Busy is
 
 ## Does it work on Windows?
 
-Not in the npm release: a Windows build with Upwind 0.7.0 is refused with "a use of node:vm survived bundling", because the rewrites of Next.js's own files match no Windows path (issue [#784](https://github.com/arkorlab/upwind/issues/784)). Upwind 0.6.0 stopped earlier, with "noncanonical logical path" (issue [#686](https://github.com/arkorlab/upwind/issues/686)), which 0.7.0 fixed.
+Not with Upwind 0.7.0 or older. 0.8.0 fixes the faults reported on Windows so far: a build refused with "a use of node:vm survived bundling" (issue [#784](https://github.com/arkorlab/upwind/issues/784)), and one that then stopped at `pathname: Invalid string: must start with "/"` (PR [#796](https://github.com/arkorlab/upwind/pull/796)).
 
-:badge[Next release]{tone="next"} On `main`, the faults reported on Windows so far are fixed: the refused Function (PR [#785](https://github.com/arkorlab/upwind/pull/785)), and a build that then stopped at `pathname: Invalid string: must start with "/"`, because Next.js separates the names of static files and prefetch segments with `\` there (PR [#796](https://github.com/arkorlab/upwind/pull/796)). The repository's checks do not build an app on Windows yet, so a build there has been tried on fewer apps than one on macOS or Linux. If yours fails, [open an issue](https://github.com/arkorlab/upwind/issues/new).
+The repository's checks do not build an app on Windows yet, so a build there has been tried on fewer apps than one on macOS or Linux. If yours fails, [open an issue](https://github.com/arkorlab/upwind/issues/new).
 
 ## Does it work with Bun?
 

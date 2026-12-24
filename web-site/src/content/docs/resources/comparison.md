@@ -14,22 +14,22 @@ We make Upwind, so read this page with that in mind. Facts about the other proje
 
 ## Which one to choose
 
-| Your situation                                                                                   | Start with                                                                                                  |
-| ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| You want what Cloudflare recommends for a new app, and Vite suits you                            | [vinext](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/)                       |
-| You are on Next.js 15, or need the longer track record on Workers                                | [OpenNext](https://opennext.js.org/cloudflare)                                                              |
-| Your app uses KV, R2 or D1 resources that already exist on your Cloudflare account               | OpenNext or vinext. `upwind deploy` creates new, empty stores and does not adopt existing ones              |
-| You need a promise of stability                                                                  | Not Upwind yet. It is before 1.0, and its bundle format can change between minor versions                   |
-| You build on Windows                                                                             | Not Upwind 0.7.0, whose build [stops there](/docs/resources/common-questions#does-it-work-on-windows)       |
-| You are on Vercel and happy there                                                                | Vercel. Upwind adds nothing to a deployment there                                                           |
-| One Node.js server is enough                                                                     | [`next start`](https://nextjs.org/docs/app/getting-started/deploying), which supports every Next.js feature |
-| You are on Next.js 16.2 or later, want to keep `next build`, and use Cache Components on Workers | Upwind                                                                                                      |
+| Your situation                                                                                   | Start with                                                                                                                                      |
+| ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| You want what Cloudflare recommends for a new app, and Vite suits you                            | [vinext](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/)                                                           |
+| You are on Next.js 15, or need the longer track record on Workers                                | [OpenNext](https://opennext.js.org/cloudflare)                                                                                                  |
+| Your app uses KV, R2 or D1 resources that already exist on your Cloudflare account               | OpenNext or vinext. `upwind deploy` creates new, empty stores and does not adopt existing ones                                                  |
+| You need a promise of stability                                                                  | Not Upwind yet. It is before 1.0, and its bundle format can change between minor versions                                                       |
+| You build on Windows                                                                             | Try your app on each. Upwind [needs 0.8.0 or later, and has had little testing there](/docs/resources/common-questions#does-it-work-on-windows) |
+| You are on Vercel and happy there                                                                | Vercel. Upwind adds nothing to a deployment there                                                                                               |
+| One Node.js server is enough                                                                     | [`next start`](https://nextjs.org/docs/app/getting-started/deploying), which supports every Next.js feature                                     |
+| You are on Next.js 16.2 or later, want to keep `next build`, and use Cache Components on Workers | Upwind                                                                                                                                          |
 
 Whichever you pick, try it on your own app before you decide. You can do that with any of them on a branch, while your current hosting stays as it is.
 
 ## Side by side
 
-|                            | Upwind 0.7.0                                                    | OpenNext (`@opennextjs/cloudflare` 1.21.2)                                                                                         | vinext 1.4.9                                                            |
+|                            | Upwind 0.8.0                                                    | OpenNext (`@opennextjs/cloudflare` 1.21.2)                                                                                         | vinext 1.4.9                                                            |
 | -------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | **Build**                  | Your `next build`                                               | Your `next build`, then a conversion step                                                                                          | Vite. `next` need not be installed                                      |
 | **Connects to Next.js by** | The Adapter API                                                 | The standalone output                                                                                                              | Its own implementation of the API                                       |
@@ -47,7 +47,7 @@ Whichever you pick, try it on your own app before you decide. You can do that wi
 
 ## What we measured
 
-We built two small apps with each tool on one Linux machine on 2026-12-23, and served every build locally. The tools were Upwind 0.7.0, `@opennextjs/cloudflare` 1.21.2 and vinext 1.4.9. [The full report](https://github.com/arkorlab/upwind/blob/main/benchmarks/build-comparison/REPORT.md) has the method and a long list of what the numbers do not support.
+We built two small apps with each tool on one Linux machine on 2026-12-23, and served every build locally. The tools were Upwind 0.7.0, `@opennextjs/cloudflare` 1.21.2 and vinext 1.4.9; we have not timed 0.8.0. [The full report](https://github.com/arkorlab/upwind/blob/main/benchmarks/build-comparison/REPORT.md) has the method and a long list of what the numbers do not support.
 
 **Features.** All three passed every check on an app with a static page, a cookie-dependent page and an Open Graph image. On an app with Cache Components:
 

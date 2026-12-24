@@ -41,9 +41,9 @@ Upwind はビルド中にこうした問題を調べ、見つかった場合は�
 
 ## Windows で動きますか？
 
-npm のリリースではまだ動きません。Upwind 0.7.0 での Windows のビルドは、Next.js 自身のファイルへの書き換えが Windows のパスに一致しないため、「a use of node:vm survived bundling」で拒否されます（Issue [#784](https://github.com/arkorlab/upwind/issues/784)）。Upwind 0.6.0 では、その前に「noncanonical logical path」で止まっていました（Issue [#686](https://github.com/arkorlab/upwind/issues/686)）。こちらは 0.7.0 で修正済みです。
+Upwind 0.7.0 以前では動きません。0.8.0 では、Windows でこれまでに報告された不具合を修正しています。「a use of node:vm survived bundling」でビルドが拒否される不具合（Issue [#784](https://github.com/arkorlab/upwind/issues/784)）と、その後にビルドが `pathname: Invalid string: must start with "/"` で止まる不具合（プルリクエスト [#796](https://github.com/arkorlab/upwind/pull/796)）です。
 
-:badge[次のリリース]{tone="next"} `main` では、Windows でこれまでに報告された不具合を修正しています。上記の Function が拒否される不具合（プルリクエスト [#785](https://github.com/arkorlab/upwind/pull/785)）と、その後に Next.js が Windows では静的ファイルとプリフェッチ用セグメントの名前を `\` で区切るため、ビルドが `pathname: Invalid string: must start with "/"` で止まる不具合（プルリクエスト [#796](https://github.com/arkorlab/upwind/pull/796)）です。リポジトリーのチェックはまだ Windows でアプリをビルドしていないため、Windows のビルドは macOS や Linux ほど多くのアプリでは試されていません。失敗した場合は [Issue を作成してください](https://github.com/arkorlab/upwind/issues/new)。
+リポジトリーのチェックはまだ Windows でアプリをビルドしていないため、Windows のビルドは macOS や Linux ほど多くのアプリでは試されていません。失敗した場合は [Issue を作成してください](https://github.com/arkorlab/upwind/issues/new)。
 
 ## Bun で動きますか？
 

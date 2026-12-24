@@ -14,22 +14,22 @@ sidebar: OpenNext・vinext との比較
 
 ## どれを選ぶか
 
-| 状況                                                                                    | 最初の候補                                                                                                      |
-| --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| 新しいアプリで Cloudflare の推奨に沿いたい。Vite でも問題ない                           | [vinext](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/)                           |
-| Next.js 15 を使っている、または Workers での長い実績が必要                              | [OpenNext](https://opennext.js.org/cloudflare)                                                                  |
-| Cloudflare アカウントにある既存の KV、R2、D1 を使う                                     | OpenNext または vinext。`upwind deploy` は空のストアを新しく作り、既存のものは引き継ぎません                    |
-| 安定性の保証が必要                                                                      | Upwind はまだ適しません。1.0 より前で、マイナーバージョン間でもバンドルの形式が変わり得ます                     |
-| Windows でビルドする                                                                    | Upwind 0.7.0 は適しません。[ビルドが途中で止まります](/docs/resources/common-questions#does-it-work-on-windows) |
-| Vercel を使っていて不満がない                                                           | Vercel。Vercel へのデプロイに Upwind を加える利点はありません                                                   |
-| Node.js サーバー 1 台で足りる                                                           | [`next start`](https://nextjs.org/docs/app/getting-started/deploying)。Next.js の全機能に対応します             |
-| Next.js 16.2 以降で、`next build` を維持したまま Workers で Cache Components を使いたい | Upwind                                                                                                          |
+| 状況                                                                                    | 最初の候補                                                                                                                                                   |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 新しいアプリで Cloudflare の推奨に沿いたい。Vite でも問題ない                           | [vinext](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/)                                                                        |
+| Next.js 15 を使っている、または Workers での長い実績が必要                              | [OpenNext](https://opennext.js.org/cloudflare)                                                                                                               |
+| Cloudflare アカウントにある既存の KV、R2、D1 を使う                                     | OpenNext または vinext。`upwind deploy` は空のストアを新しく作り、既存のものは引き継ぎません                                                                 |
+| 安定性の保証が必要                                                                      | Upwind はまだ適しません。1.0 より前で、マイナーバージョン間でもバンドルの形式が変わり得ます                                                                  |
+| Windows でビルドする                                                                    | それぞれで自分のアプリを試してください。Upwind は [0.8.0 以降が必要で、まだ十分に試されていません](/docs/resources/common-questions#does-it-work-on-windows) |
+| Vercel を使っていて不満がない                                                           | Vercel。Vercel へのデプロイに Upwind を加える利点はありません                                                                                                |
+| Node.js サーバー 1 台で足りる                                                           | [`next start`](https://nextjs.org/docs/app/getting-started/deploying)。Next.js の全機能に対応します                                                          |
+| Next.js 16.2 以降で、`next build` を維持したまま Workers で Cache Components を使いたい | Upwind                                                                                                                                                       |
 
 どれを選ぶ場合も、決める前にご自身のアプリで試してください。いずれも、現在のホスティングをそのままにしてブランチで試せます。
 
 ## 項目ごとの比較
 
-|                              | Upwind 0.7.0                                                      | OpenNext（`@opennextjs/cloudflare` 1.21.2）                                                                                              | vinext 1.4.9                                                                     |
+|                              | Upwind 0.8.0                                                      | OpenNext（`@opennextjs/cloudflare` 1.21.2）                                                                                              | vinext 1.4.9                                                                     |
 | ---------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | **ビルド**                   | アプリの `next build`                                             | アプリの `next build` と、その後の変換                                                                                                   | Vite。`next` のインストールは必須ではありません                                  |
 | **Next.js との接続**         | Adapter API                                                       | standalone 出力                                                                                                                          | API を独自に実装                                                                 |
@@ -47,7 +47,7 @@ sidebar: OpenNext・vinext との比較
 
 ## 測定結果
 
-2026-12-23 に 1 台の Linux マシンで、2 つの小さなアプリを各ツールでビルドし、すべてローカルで配信しました。使ったのは Upwind 0.7.0、`@opennextjs/cloudflare` 1.21.2、vinext 1.4.9 です。方法と、この数値からは言えないことの一覧は[レポート全文](https://github.com/arkorlab/upwind/blob/main/benchmarks/build-comparison/REPORT.ja.md)にあります。
+2026-12-23 に 1 台の Linux マシンで、2 つの小さなアプリを各ツールでビルドし、すべてローカルで配信しました。使ったのは Upwind 0.7.0、`@opennextjs/cloudflare` 1.21.2、vinext 1.4.9 です。Upwind 0.8.0 では計測していません。方法と、この数値からは言えないことの一覧は[レポート全文](https://github.com/arkorlab/upwind/blob/main/benchmarks/build-comparison/REPORT.ja.md)にあります。
 
 **機能。** 静的ページ、Cookie に依存するページ、Open Graph 画像を持つアプリでは、3 つともすべての確認項目を通過しました。Cache Components を使うアプリの結果は次のとおりです。
 
