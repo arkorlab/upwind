@@ -131,6 +131,8 @@ describe('`upwind migrate` in a directory that is no app', () => {
       'apps/web/app/(shop)/page.tsx': '',
       'apps/map/package.json': json({ name: 'map', scripts: { build: 'next build' } }),
       'apps/map/app/sitemap.ts': '',
+      'apps/status/package.json': json({ name: 'status', scripts: { build: 'next build' } }),
+      'apps/status/pages/api/unit.test.ts': '',
       'packages/ui/package.json': json({ name: 'ui', scripts: { build: 'tsc' } }),
       'packages/ui/src/app/index.ts': '',
     });
@@ -140,6 +142,7 @@ describe('`upwind migrate` in a directory that is no app', () => {
     ]);
     expect(migrated(path.join(dir, 'apps/web')).status).toBe(0);
     expect(migrated(path.join(dir, 'apps/map')).status).toBe(0);
+    expect(migrated(path.join(dir, 'apps/status')).status).toBe(0);
   });
 
   it('finds the apps of a workspace that have Next.js from its root, and is none of them itself', () => {

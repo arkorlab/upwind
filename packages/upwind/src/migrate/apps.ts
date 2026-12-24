@@ -55,6 +55,9 @@ async function hasConfig(dir: string): Promise<boolean> {
   return found.includes(true);
 }
 
+/** A route's file in `app`, and not the test beside one, `sitemap.test.ts`. */
+const APP_ROUTE = /^(?:page|route|robots|sitemap)\.(?!(?:test|spec|stories)\.)/u;
+
 /**
  * Where Next.js looks for an app's routes, and what one is called there: it builds nothing that has
  * none of them. In `app` a route is a file named for it, `page.tsx`, `route.page.ts` or `sitemap.ts`;
@@ -62,14 +65,11 @@ async function hasConfig(dir: string): Promise<boolean> {
  * are called `app` have them too.
  */
 const ROUTES: readonly (readonly [string, RegExp])[] = [
-  ['app', /^(?:page|route|robots|sitemap)\./u],
-  ['src/app', /^(?:page|route|robots|sitemap)\./u],
+  ['app', APP_ROUTE],
+  ['src/app', APP_ROUTE],
   ['pages', /\.(?:[cm]?[jt]sx?|mdx?)$/u],
   ['src/pages', /\.(?:[cm]?[jt]sx?|mdx?)$/u],
 ];
-
-/** A file named for the one it tests or shows, `sitemap.test.ts`: no proof of a route. */
-const BESIDE_ROUTES = /\.(?:test|spec|stories)\.[^.]+$/u;
 
 /**
  * Whether a route is in a folder or below it. A package there has routes of its own, not its
@@ -86,8 +86,7 @@ async function holdsRoute(at: string, route: RegExp): Promise<boolean> {
   } catch {
     return false;
   }
-  const isRoute = ({ name }: Dirent): boolean => route.test(name) && !BESIDE_ROUTES.test(name);
-  if (entries.some((entry) => entry.isFile() && isRoute(entry))) {
+  if (entries.some((entry) => entry.isFile() && route.test(entry.name))) {
     return true;
   }
   for (const entry of entries) {
