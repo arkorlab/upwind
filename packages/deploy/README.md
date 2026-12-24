@@ -46,8 +46,8 @@ pointer together use fewer bytes than the normal document and its pointer. The e
 these documents per response. The view keeps HTML preloads and document rewrites, and uses
 the same document slot on the pointer.
 
-The published package is TypeScript sources: `exports` names `.ts` files, and there is no build
-step. It runs as a Worker or under Node.
+Not on npm: `upwind` bundles it into the `dist` it ships. The package is TypeScript sources:
+`exports` names `.ts` files, and there is no build step. It runs as a Worker or under Node.
 
 ## Entry points
 

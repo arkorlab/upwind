@@ -21,8 +21,9 @@ the other entry points are its parts, for a host that composes its own.
 preset installs it beside the cache, as it installs Next.js. Nothing else in the package imports it,
 so a host that runs only the standalone Worker, the gateways or the authority leaves it out.
 
-The published package is TypeScript sources: `exports` names `.ts` files, and there is no build
-step. Its suites run inside workerd (`@cloudflare/vitest-plugin`).
+Not on npm: `upwind` bundles it into the `dist` it ships. The package is TypeScript sources:
+`exports` names `.ts` files, and there is no build step. Its suites run inside workerd
+(`@cloudflare/vitest-plugin`).
 
 `./native` provides the same runtime `CacheHost` contract for a single Node.js server. It keeps
 the authority's SQLite database in a dedicated worker thread and its bodies in asynchronous local

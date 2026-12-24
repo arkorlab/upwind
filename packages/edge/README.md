@@ -48,8 +48,9 @@ imports `node:zlib` as it loads, whether or not a request needs compressing, so 
 does not load. Set the `nodejs_compat` flag, or a compatibility date of 2026-08-04 or later, from
 which it is the default.
 
-The published package is TypeScript sources: `exports` names `.ts` files, and there is no build
-step. Its suites run inside workerd (`@cloudflare/vitest-plugin`).
+Not on npm: `upwind` bundles it into the `dist` it ships. The package is TypeScript sources:
+`exports` names `.ts` files, and there is no build step. Its suites run inside workerd
+(`@cloudflare/vitest-plugin`).
 
 ## Entry points
 
