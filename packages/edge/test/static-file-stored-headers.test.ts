@@ -1,4 +1,4 @@
-import type { FileLookup, HeaderRule } from '@stayingupwind/core/manifest';
+import type { HeaderRule } from '@stayingupwind/core/manifest';
 import { REVALIDATE_CACHE_CONTROL } from '@stayingupwind/core/request';
 import { DEFAULT_DELIVERY_POLICY, type EdgePointer } from '@stayingupwind/host/delivery';
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
@@ -304,26 +304,20 @@ describe('a file of the build asked for under the asset prefix', () => {
 
 /**
  * A file of `public/` is asked for by its name escaped or not, and the rules are judged on the name
- * asked: an entry stores the unescaped name's sets apart where the two differ (`unescaped`).
+ * asked: an entry stores the unescaped name's set apart where the two differ (`unescapedHeaders`).
  */
 describe('a file of public/ asked for by its name unescaped', () => {
   const report = '/report%402026.html';
   const icon = '/icon%402x.png';
-  const media = '/_next/static/media/logo%402x.png';
   const asked = { 'x-frame-options': 'DENY' };
 
   async function unescapedSite(): Promise<EdgePointer> {
     const { pointer } = await seedSite({
       document: pprDocument(),
-      files: { [report]: 'report', [icon]: 'icon', [media]: 'media' },
+      files: { [report]: 'report', [icon]: 'icon' },
       fileHeaders: { [icon]: { 'x-canonical': 'yes' } },
-      fileUnescapedHeaders: {
-        [report]: { headers: asked },
-        [media]: { headers: { 'x-canonical': 'yes' }, assetPrefixHeaders: asked },
-      },
+      fileUnescapedHeaders: { [report]: asked },
       foldedHeaderRules: [FOLDED],
-      // Written with a character the escaping writes otherwise, which is no part of a file's name.
-      staticFileAssetPrefix: { basePath: '', assetPrefix: '/@assets' },
     });
     return pointer;
   }
@@ -339,79 +333,28 @@ describe('a file of public/ asked for by its name unescaped', () => {
     expect(escaped.response.headers.get('x-frame-options')).toBeNull();
   });
 
-  it('answers each name under the asset prefix with the set stored for it', async () => {
-    const pointer = await unescapedSite();
-    const names = ['x-canonical', 'x-frame-options'];
-    const under = '/_next/static/media/logo@2x.png';
-
-    const unescaped = await serve(pointer, under);
-    const prefixed = await serve(pointer, `/@assets${under}`);
-    const escaped = await serve(pointer, `/@assets${media}`);
-
-    expect(picked(unescaped.response, names)).toStrictEqual({
-      'x-canonical': 'yes',
-      'x-frame-options': null,
-    });
-    expect(picked(prefixed.response, names)).toStrictEqual({ 'x-canonical': null, ...asked });
-    expect(escaped.body).toBe('media');
-    expect(picked(escaped.response, names)).toStrictEqual({
-      'x-canonical': null,
-      'x-frame-options': null,
-    });
-  });
-
-  /** What `path` is answered with of the entry filed under `key`, the only file of `manifest`. */
-  function storedAt(manifest: Omit<FileLookup, 'staticFiles'>, key: string, path: string) {
-    const file = { ...BYTES, headers: OWN, unescaped: { headers: asked } };
-    const found = { staticFiles: { [key]: file }, staticFileUnescapedNames: true as const };
-    return storedAsAsked(file, { ...manifest, ...found }, path);
-  }
-
-  /** Where the prefix is over the base path, each name under it is an entry storing one set a name. */
-  it('reads the set of a name under the prefix off an entry filed under the prefix', () => {
-    const basePath = '/assets/_next/site';
-    const manifest = {
-      schemaVersion: 7 as const,
-      staticFileRequestKeys: true as const,
-      spelledPrefix: { basePath },
-      staticFileAssetPrefix: { basePath, assetPrefix: '/assets' },
-    };
-    const key = `/assets${media}`;
-
-    expect(storedAt(manifest, key, key)).toBe(OWN);
-    expect(storedAt(manifest, key, '/assets/_next/static/media/logo@2x.png')).toBe(asked);
-  });
-
-  /**
-   * What the prefix is written with is no part of the name of a file found behind it, a default
-   * locale ahead of it or none — and is of one found by a directory of that name.
-   */
+  /** A default locale ahead of the name, or a slash behind it, is no part of the name. */
   it.each([
-    ['escaped behind the locale and the prefix', media, `/en/@assets${media}`, OWN],
-    ['unescaped behind them', media, '/en/@assets/_next/static/media/logo@2x.png', asked],
-    ['unescaped behind the locale', media, '/en/_next/static/media/logo@2x.png', asked],
+    ['escaped behind the locale', icon, '/en/icon%402x.png', OWN],
+    ['unescaped behind the locale', icon, '/en/icon@2x.png', asked],
     ['escaped, a slash behind it', '/notes%40v1', '/notes%40v1/', OWN],
     ['unescaped, a slash behind it', '/notes%40v1', '/notes@v1/', asked],
-    [
-      'unescaped in directories named as them',
-      '/en/%40assets/_next/logo.png',
-      '/en/@assets/_next/logo.png',
-      asked,
-    ],
-    [
-      'escaped in directories named as them',
-      '/en/%40assets/_next/logo.png',
-      '/en/%40assets/_next/logo.png',
-      OWN,
-    ],
+    ['escaped in a directory named as the locale', '/en/a%40b.png', '/en/a%40b.png', OWN],
+    ['unescaped in a directory named as the locale', '/en/a%40b.png', '/en/a@b.png', asked],
   ])('takes the set of the name a path writes %s', (_, key, path, stored) => {
+    const file = {
+      ...BYTES,
+      headers: OWN,
+      unescapedHeaders: asked,
+      foundUnescaped: true as const,
+    };
     const manifest = {
-      staticFileAssetPrefix: { basePath: '', assetPrefix: '/@assets' },
+      staticFiles: { [key]: file },
       staticFileLocales: { basePath: '', locales: ['en'] },
       staticFileTrailingSlash: true as const,
     };
 
-    expect(storedAt(manifest, key, path)).toBe(stored);
+    expect(storedAsAsked(file, manifest, path)).toBe(stored);
   });
 
   it('answers both names of a file that stores one set with it', async () => {

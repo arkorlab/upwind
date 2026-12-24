@@ -1,4 +1,4 @@
-export { builtNameOf, escapedPathOf, requestPathOf } from './built-names.ts';
+export { builtNameOf, escapedPathOf, requestPathOf, unescapedNameOf } from './built-names.ts';
 export { unescapedKeyOf } from './file-keys.ts';
 export { completedPathname, keyedParameters, memberEntryPathname } from './completion.ts';
 export {

@@ -1,4 +1,4 @@
-import { encodedNameOf, isPageFile, unescapedNameOf } from './built-names.ts';
+import { encodedNameOf, unescapedNameOf } from './built-names.ts';
 import {
   type ProjectManifest,
   REQUEST_FILE_KEYS_SCHEMA_VERSION,
@@ -15,7 +15,6 @@ export type FileLookup = Pick<
   | 'staticFileAssetPrefix'
   | 'staticFileRequestKeys'
   | 'staticFileTrailingSlash'
-  | 'staticFileUnescapedNames'
   | 'spelledPrefix'
 > & { readonly schemaVersion?: ProjectManifest['schemaVersion'] };
 
@@ -23,11 +22,10 @@ export type FileLookup = Pick<
  * The key a record of files holds a pathname under: as the request spelled it, then decoded whole
  * (`decodedKeyOf`), and then with each segment escaped (`encodedNameOf`), the three ways Next.js's
  * filesystem check looks a file up (`getItem`, `server/lib/router-utils/filesystem.ts`) — the last
- * only where the manifest says a file is found so (`staticFileUnescapedNames`). A pathname with
- * nothing to decode costs the one lookup it always did where none is. A page Next.js built is
- * looked up as Next.js finds it (`pageKeyOf`). `prefix` is what the path is still to be read by,
- * and absent for one made of the request's; the base path in front of the file is the manifest's
- * either way.
+ * only for a file the manifest says is found so (`StaticFileEntry.foundUnescaped`). A page Next.js
+ * built is looked up as Next.js finds it (`pageKeyOf`). `prefix` is what the path is still to be
+ * read by, and absent for one made of the request's; the base path in front of the file is the
+ * manifest's either way.
  */
 export function keyOf(
   record: Readonly<Record<string, StaticFileEntry>>,
@@ -42,50 +40,26 @@ export function keyOf(
   if (decoded !== undefined) {
     return decoded;
   }
-  if (manifest.staticFileUnescapedNames !== true) {
-    return undefined;
-  }
   const encoded = encodedNameOf(pathname, manifest.spelledPrefix?.basePath);
   return encoded !== undefined &&
     Object.hasOwn(record, encoded) &&
-    isFoundEscaped(encoded, record[encoded]) &&
+    record[encoded]?.foundUnescaped === true &&
     writesPrefixOf(pathname, encoded, prefix, manifest)
     ? encoded
     : undefined;
 }
 
 /**
- * Whether the entry under `key` is a file a path finds by escaping it: no page of the build, and no
- * rewrite's source, which only the paths its rule matches ask for (`/download%40latest`, never
- * `/download@latest`). The entry of a rewrite always says its status, 200 included
- * (`staticFilesWithoutHeadersOf`), and a file's says one only for an error document, a page.
- */
-function isFoundEscaped(key: string, entry: StaticFileEntry | undefined): boolean {
-  return entry !== undefined && entry.status === undefined && !isPageFile(key, entry.contentType);
-}
-
-/**
  * The path that finds the file under `key` by its name unescaped, as `keyOf` finds it last: none for
- * an entry escaping a path does not find, nor for a path that is a file's own name.
+ * an entry that is not found so, nor for a path that is a file's own name.
  */
 export function unescapedKeyOf(
   record: Readonly<Record<string, StaticFileEntry>>,
   key: string,
   basePath: string,
 ): string | undefined {
-  const path = isFoundEscaped(key, record[key]) ? unescapedNameOf(key, basePath) : undefined;
+  const path = record[key]?.foundUnescaped === true ? unescapedNameOf(key, basePath) : undefined;
   return path === undefined || Object.hasOwn(record, path) ? undefined : path;
-}
-
-/** Whether any file is found by its name unescaped (`ProjectManifest.staticFileUnescapedNames`). */
-export function unescapedNamesFlag(
-  files: ProjectManifest['staticFiles'] = {},
-  basePath = '',
-): Pick<ProjectManifest, 'staticFileUnescapedNames'> {
-  const found = Object.keys(files).some(
-    (key) => unescapedKeyOf(files, key, basePath) !== undefined,
-  );
-  return found ? { staticFileUnescapedNames: true } : {};
 }
 
 /**

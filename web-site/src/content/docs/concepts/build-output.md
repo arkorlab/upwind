@@ -162,11 +162,12 @@ A shell's `body` and `postponed` come from the same build, which is what makes s
 
 Every file the edge serves as it is: `/_next/static/…`, everything in `public/`, and the small files Next.js emits (such as the error documents, and `favicon.ico` when the app has one).
 
-| Field       | What it is                                                                                                    |
-| ----------- | ------------------------------------------------------------------------------------------------------------- |
-| `pathname`  | The URL, URL-encoded, under the `basePath`                                                                    |
-| `blob`      | The bytes, as a blob reference                                                                                |
-| `immutable` | `true` when Next.js named the file by its content, so it can be cached forever and shared between deployments |
+| Field       | What it is                                                                                                                                                                                                      |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pathname`  | The URL, URL-encoded, under the `basePath`                                                                                                                                                                      |
+| `blob`      | The bytes, as a blob reference                                                                                                                                                                                  |
+| `immutable` | `true` when Next.js named the file by its content, so it can be cached forever and shared between deployments                                                                                                   |
+| `public`    | :badge[Next release]{tone="next"} `true` for a file of `public/`, which a request may also name without the encoding (`/icon@2x.png` for `/icon%402x.png`). Absent for every other file, and in a static export |
 
 The output named `/index` (the Pages Router's home page) is offered under `/` as well. The edge serves every static file from storage. The `app` Function also carries `/404` and `/500`, to answer its own misses, and any other file outside `/_next/` of at most 256 KiB, because a middleware rewrite can land on one.
 

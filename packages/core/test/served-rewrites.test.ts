@@ -17,12 +17,13 @@ function firstOf<T>(outputs: readonly T[]): T {
 
 function bundleOf(rules: DeploymentBundle['routing']['afterFiles']): DeploymentBundle {
   const bundle = fixtureBundle();
-  const file = firstOf(bundle.staticFiles);
-  const blob = { ...file.blob, byteLength: LARGE };
-  bundle.staticFiles = [
-    { ...file, pathname: '/icon%402x.png', blob },
-    { ...file, pathname: '/taken%402x.png', blob },
-  ];
+  const blob = { ...firstOf(bundle.staticFiles).blob, byteLength: LARGE };
+  bundle.staticFiles = ['/icon%402x.png', '/taken%402x.png'].map((pathname) => ({
+    pathname,
+    blob,
+    immutable: false,
+    public: true,
+  }));
   bundle.routing.beforeMiddleware = [];
   bundle.routing.beforeFiles = [];
   bundle.routing.afterFiles = rules;
@@ -84,12 +85,34 @@ describe('the rewrites the edge serves as files', () => {
       rule('/own', '/about%40us'),
       rule('/unescaped', '/about@us'),
       rule('/escaped', '/about%2540us'),
+      rule('/html', '/about@us.html'),
+      rule('/decoded', '/ab%6Fut.html'),
     ]);
-    const file = firstOf(bundle.staticFiles);
-    const blob = { ...file.blob, contentType: 'text/html; charset=utf-8' };
-    bundle.staticFiles = [{ ...file, pathname: '/about%40us', blob }];
+    const { blob } = firstOf(bundle.staticFiles);
+    // Pages, where nothing but where they are from says so.
+    bundle.staticFiles = ['/about%40us', '/about%40us.html', '/about.html'].map((pathname) => ({
+      pathname,
+      blob,
+      immutable: false,
+    }));
 
     expect(edgeServedRewrites(bundle).map(({ pathname }) => pathname)).toStrictEqual(['/own']);
+  });
+
+  it('finds what the build put under `_next` by its name decoded, and by no name unescaped', () => {
+    const bundle = bundleOf([
+      rule('/chunk', '/base/_next/static/%5Bslug%5D.js'),
+      rule('/escape', '/base/_next/static/a@b.js'),
+    ]);
+    const { blob } = firstOf(bundle.staticFiles);
+    bundle.config.basePath = '/base';
+    bundle.staticFiles = ['[slug].js', 'a%40b.js'].map((name) => ({
+      pathname: `/base/_next/static/${name}`,
+      blob,
+      immutable: true,
+    }));
+
+    expect(edgeServedRewrites(bundle).map(({ pathname }) => pathname)).toStrictEqual(['/chunk']);
   });
 
   it('finds the file its destination names decoded ahead of the one it names escaped', () => {

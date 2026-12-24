@@ -67,34 +67,17 @@ export function encodedNameOf(path: string, basePath = ''): string | undefined {
 /**
  * The path that writes `name`, a file's name escaped, unescaped: what `encodedNameOf` reads the name
  * off, `/icon@2x.png` for `/icon%402x.png`. `undefined` where no path does, a URL keeping not every
- * character the name escapes: none holds the space of `/a%20b.txt`, nor a backslash as it is. Only
- * what stands behind `basePath` is asked of a URL: a path made of a request's by taking the asset
- * prefix off holds the base path as it is configured, whatever a URL would write of it (`/文書`).
+ * character the name escapes: none holds the space of `/a%20b.txt`, nor a backslash as it is.
  */
 export function unescapedNameOf(name: string, basePath = ''): string | undefined {
   if (!name.includes('%')) {
     return undefined;
   }
   const base = name.startsWith(`${basePath}/`) ? basePath : '';
-  const rest = decodedPath(name.slice(base.length)) ?? '';
-  const path = `${base}${rest}`;
-  return requestSpelling(rest) === rest && encodedNameOf(path, basePath) === name
+  const path = `${base}${decodedPath(name.slice(base.length)) ?? ''}`;
+  return requestSpelling(path) === path && encodedNameOf(path, basePath) === name
     ? path
     : undefined;
-}
-
-/** The one extension the adapter types a file of `public/` as HTML by (`contentTypeFor`). */
-const HTML_EXTENSION = /\.html$/iu;
-
-/**
- * Whether a file of the build is a page Next.js wrote as one (`/about`, `/about.v1`), and no file of
- * `public/`: HTML under a name without the extension the adapter types a file of `public/` as HTML
- * by. Next.js renders such a page by its own name alone, and answers its name unescaped 404. A page
- * named with that extension (`pages/about.html.tsx`) reads as a file of `public/`: the bundle files
- * the two alike.
- */
-export function isPageFile(name: string, contentType: string): boolean {
-  return contentType.startsWith('text/html') && !HTML_EXTENSION.test(name);
 }
 
 /** The base an escape writes a byte in. */

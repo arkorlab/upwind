@@ -583,21 +583,17 @@ describe('the header sets stored on files', () => {
     expect(manifestCharge(withPrefixed, JSON_BYTES) - plain).toBe(2 * ENTRY_BYTES);
   });
 
-  /** Those of a file's name unescaped (`unescaped`) are held by an object of each file's own. */
-  it('charges the sets an unescaped name is given apart once, and what holds them for each', () => {
+  /** So is the set a file's name unescaped is given apart from its own (`unescapedHeaders`). */
+  it('charges a set an unescaped name is given apart, each distinct one once', () => {
     const base = listing(() => POLICY_SET);
-    const unescaped = {
-      headers: { 'x-unescaped': 'yes' },
-      assetPrefixHeaders: { 'x-prefixed': 'yes' },
-    };
-    const files = Object.entries(base.staticFiles ?? {}).map(([pathname, file]) => {
-      const unescapedFile = { ...file, unescaped };
-      return [pathname, unescapedFile] as const;
-    });
+    const unescapedHeaders = { 'x-unescaped': 'yes' };
+    const files = Object.entries(base.staticFiles ?? {}).map(
+      ([pathname, file]) => [pathname, { ...file, unescapedHeaders }] as const,
+    );
     const withUnescaped = { ...base, staticFiles: Object.fromEntries(files) };
 
     expect(manifestCharge(withUnescaped, JSON_BYTES) - manifestCharge(base, JSON_BYTES)).toBe(
-      (files.length + 2) * ENTRY_BYTES,
+      ENTRY_BYTES,
     );
   });
 

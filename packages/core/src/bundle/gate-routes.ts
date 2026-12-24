@@ -526,12 +526,12 @@ interface GatedName {
  * destination, and asked of each gated route. A path the rewrite writes whole is read as the router
  * reads it (`readingsOf`, `fileSpelledBy`): it reaches the route where any reading is a page of the
  * route; and otherwise none where a reading is a page of its own or a file the router has, which it
- * serves in place of any dynamic route; and otherwise where a dynamic route the router may land the path on, the
- * first that holds of it, lands on the route (`dynamicLandings`) — a member of another route the
- * build prerendered is no name the router serves by — or, where none holds of it, where it may be
- * one of `named`'s, as it is or as the data of any page it may be (`dataPagesOf`), and compared
- * without regard to case where a dynamic route finds `named`'s requests. One the rewrite puts a
- * capture in is read by what each capture may hold (`mayReachCaptured`).
+ * serves in place of any dynamic route; and otherwise where a dynamic route the router may land the
+ * path on, the first that holds of it, lands on the route (`dynamicLandings`) — a member of another
+ * route the build prerendered is no name the router serves by — or, where none holds of it, where
+ * it may be one of `named`'s, as it is or as the data of any page it may be (`dataPagesOf`), and
+ * compared without regard to case where a dynamic route finds `named`'s requests. One the rewrite
+ * puts a capture in is read by what each capture may hold (`mayReachCaptured`).
  *
  * The image optimizer's own path is the optimizer's where the router resolves the names it is
  * handed before its dynamic routes (`namesFirst`): a request as it comes, and one a rule ahead of

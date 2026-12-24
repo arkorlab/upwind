@@ -17,7 +17,7 @@ import {
   requestPathOf,
   spellingReaching,
 } from './built-names.ts';
-import { type FileLookup, keyOf, unescapedNamesFlag } from './file-keys.ts';
+import { type FileLookup, keyOf } from './file-keys.ts';
 import { pageKeyOf } from './page-keys.ts';
 import { decodedPath } from './pages-data-prefix.ts';
 import { pagesDataFields, unaddressedProps } from './pages-data.ts';
@@ -160,11 +160,9 @@ function staticFileFields(
   | 'staticFileAssetPrefix'
   | 'staticFileRequestKeys'
   | 'staticFileTrailingSlash'
-  | 'staticFileUnescapedNames'
 > {
   return {
     ...headersFlag(input.staticFiles),
-    ...unescapedNamesFlag(input.staticFiles, input.spelledPrefix?.basePath),
     ...(input.staticFileLocales !== undefined && { staticFileLocales: input.staticFileLocales }),
     ...(input.staticFileAssetPrefix !== undefined && {
       staticFileAssetPrefix: input.staticFileAssetPrefix,
@@ -476,8 +474,7 @@ export function staticFileKey(manifest: FileLookup, pathname: string): string | 
 /**
  * Whether a request finds a file by the file's name unescaped, the last of the ways `keyOf` looks a
  * path up: its path then ends neither as the file's key does behind the base path, nor so once it is
- * decoded. Whatever else a file is found behind — a default locale, the asset prefix — stands ahead
- * of its name, and no spelling of that is a spelling of the file's.
+ * decoded. A default locale a file is found behind stands ahead of its name, and is no part of it.
  */
 export function asksUnescaped(manifest: FileLookup, pathname: string): boolean {
   const key = staticFileKey(manifest, pathname);

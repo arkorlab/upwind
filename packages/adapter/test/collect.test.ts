@@ -958,7 +958,7 @@ describe('collectStaticFiles', () => {
     expect(byPathname).toStrictEqual(contentTypes);
   });
 
-  it('takes the build output as named, and public/ files by their URL-encoded path', async () => {
+  it('takes the build output as named, and public/ files by their URL-encoded path, said to be', async () => {
     const chunk = path.join(dir, 'chunk.js');
     await writeFile(chunk, 'x');
     await mkdir(path.join(dir, 'public', 'a b'), { recursive: true });
@@ -989,9 +989,9 @@ describe('collectStaticFiles', () => {
     const { files } = await collect('');
     const { files: underBasePath } = await collect('/docs');
 
-    expect(files.map((file) => [file.pathname, file.immutable])).toStrictEqual([
-      ['/_next/static/immutable/chunks/c.js', true],
-      ['/a%20b/%C3%BC.txt', false],
+    expect(files.map((file) => [file.pathname, file.immutable, file.public])).toStrictEqual([
+      ['/_next/static/immutable/chunks/c.js', true, undefined],
+      ['/a%20b/%C3%BC.txt', false, true],
     ]);
     // A public file is requested under the basePath, as everything of the app is.
     expect(underBasePath.map((file) => file.pathname)).toStrictEqual([
@@ -1195,7 +1195,9 @@ describe('collectStaticFiles', () => {
       blobs,
     );
 
-    expect(files.map((file) => file.pathname)).toStrictEqual(['/robots.txt']);
+    expect(files.map((file) => [file.pathname, file.public])).toStrictEqual([
+      ['/robots.txt', undefined],
+    ]);
   });
 
   /**

@@ -27,7 +27,13 @@ function manifestOf(
   };
 }
 
-const FILE = { sha256: 'a'.repeat(64), byteLength: 1, contentType: 'text/html', immutable: false };
+const FILE = {
+  sha256: 'a'.repeat(64),
+  byteLength: 1,
+  contentType: 'text/html',
+  immutable: false,
+  foundUnescaped: true as const,
+};
 
 /** A manifest shipping files named `names`, with what the router reads as written. */
 function shipping(
@@ -36,7 +42,6 @@ function shipping(
 ) {
   return {
     staticFiles: Object.fromEntries(names.map((name) => [name, FILE])),
-    staticFileUnescapedNames: true as const,
     ...(spelledPrefix !== undefined && { spelledPrefix }),
   };
 }

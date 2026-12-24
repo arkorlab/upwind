@@ -436,7 +436,7 @@ function staticFileBuild(
       ...(file.assetPrefixHeaders !== undefined && {
         assetPrefixHeaders: file.assetPrefixHeaders,
       }),
-      ...(file.unescaped !== undefined && { unescaped: file.unescaped }),
+      ...(file.unescapedHeaders !== undefined && { unescapedHeaders: file.unescapedHeaders }),
     };
   }
   return undefined;

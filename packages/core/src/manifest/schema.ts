@@ -378,12 +378,6 @@ const staticFileBytesSchema = z.object({
   contentType: z.string().min(1),
 });
 
-/** What the rules set on a file's name unescaped (`StaticFileEntry.unescaped`). */
-const unescapedNameHeadersSchema = z.object({
-  headers: z.record(z.string(), z.string()).optional(),
-  assetPrefixHeaders: z.record(z.string(), z.string()).optional(),
-});
-
 /**
  * A file the edge serves from storage without asking anyone: `_next/static`, `public/`, 404 pages.
  *
@@ -403,10 +397,7 @@ export const staticFileEntrySchema = staticFileBytesSchema
     /**
      * The status the file is answered with, when it is not 200: an error document's, which the
      * host reads off the file's name under the build's `basePath` — a name the edge, which does not
-     * know the `basePath`, cannot tell from a `public/` file's. The entry a rewrite's source is
-     * filed under always says one, 200 included (`staticFilesWithoutHeadersOf`): the edge tells it
-     * from a file of `public/` by that, and finds no rewrite's source by a path escaped
-     * (`isFoundEscaped`).
+     * know the `basePath`, cannot tell from a `public/` file's.
      */
     status: z.number().int().positive().optional(),
     /** The deployment that built the file, when it is not the manifest's own. */
@@ -452,12 +443,21 @@ export const staticFileEntrySchema = staticFileBytesSchema
      */
     assetPrefixHeaders: z.record(z.string(), z.string()).optional(),
     /**
-     * What the two above are for the file asked for by its name unescaped (`encodedNameOf`):
-     * `/report@2026.html` for the file `/report%402026.html`, where a rule may be written for either
-     * name alone. Present only where the rules set the two names different headers, and then it is
-     * all they set on this one: `headers` absent is nothing.
+     * The same, for a file asked for by its name unescaped (`foundUnescaped`): `/report@2026.html`
+     * for the file `/report%402026.html`, where a rule may be written for either name alone. Present
+     * only where the two are set different headers, as the one above is. No file has both: `next
+     * build` takes no `_next` in `public/`, and the asset prefix finds nothing else.
      */
-    unescaped: unescapedNameHeadersSchema.optional(),
+    unescapedHeaders: z.record(z.string(), z.string()).optional(),
+    /**
+     * A file of `public/` whose name was escaped (`StaticFile.public`), found by that name as it is
+     * as well: `/icon@2x.png` for the file `/icon%402x.png` (`unescapedKeyOf`). Absent where no path
+     * writes such a name, for a page the build wrote as a file and for a rewrite's source, which
+     * their own names alone find, and on a manifest from before the edge looked a file up so. Its
+     * reader leaves that name to the Function: what the manifest stores of the rules (`headers`) was
+     * judged on the escaped name alone, and a rule for the other would be missing from the answer.
+     */
+    foundUnescaped: z.literal(true).optional(),
   })
   .superRefine((entry, ctx) => {
     // On the manifest's own build, `dplOnly` would name no deployment to answer, and a reader that
@@ -752,17 +752,8 @@ const projectFields = {
    */
   staticFileTrailingSlash: z.literal(true).optional(),
   /**
-   * Some shipped file is found by its name unescaped as well (`/icon@2x.png` for the file
-   * `/icon%402x.png`, `unescapedKeyOf`). Written from the files by whatever builds the manifest
-   * (`buildProjectManifest`), so no path is escaped to look for one in a build without any. Absent
-   * on a manifest from before the edge looked a file up so, whose reader leaves that name to the
-   * Function: what such a manifest stores of the rules (`StaticFileEntry.headers`) was judged on the
-   * escaped name alone, and a rule written for the other would be missing from the file served.
-   */
-  staticFileUnescapedNames: z.literal(true).optional(),
-  /**
    * Some file stores the headers the rules set on it (`StaticFileEntry.headers`, and those of its
-   * other spellings, `assetPrefixHeaders` and `unescaped`), and a stored manifest names them
+   * other spellings, `assetPrefixHeaders` and `unescapedHeaders`), and a stored manifest names them
    * by their place in its `tables`: what a reader asks before it looks at any file, so that a
    * manifest whose files store none — every one but a build with `i18n`'s, and every one from before
    * the field — costs its reading and its charge nothing more than it did (`fromStoredManifest`,

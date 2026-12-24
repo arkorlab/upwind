@@ -1,4 +1,4 @@
-import { encodedNameOf, isPageFile } from '../manifest/built-names.ts';
+import { encodedNameOf } from '../manifest/built-names.ts';
 import { decodedPath, requestSpelling } from '../manifest/pages-data-prefix.ts';
 import type { SpelledPrefix } from '../manifest/schema.ts';
 import { spellsPrefixOf } from '../manifest/spelled-prefix.ts';
@@ -53,7 +53,9 @@ function escapedNameOf(pathname: string, prefix: SpelledPrefix | undefined): str
  * The file a destination names, in the order Next.js's filesystem check looks for one: as written,
  * as the router sets it on the URL (`asked`), decoded whole, and then escaped (`escapedNameOf`), as
  * `keyOf` finds a request's. The first found is the only one, whether or not the edge may serve it.
- * A page found by anything but its own name is answered 404, and is no file here.
+ * A page found by anything but its own name is answered 404, and is no file here: by its name
+ * decoded, what the build put under `_next` and what `public/` holds are found, and by its name
+ * escaped a file of `public/` alone, the only one filed so (`StaticFile.public`).
  */
 function destinationFile(
   files: ReadonlyMap<string, StaticFile>,
@@ -65,10 +67,13 @@ function destinationFile(
   if (named !== undefined) {
     return named;
   }
-  const file = [decodedNameOf(asked, prefix), escapedNameOf(asked, prefix)]
-    .map((name) => (name === undefined ? undefined : files.get(name)))
-    .find((found) => found !== undefined);
-  return file === undefined || isPageFile(file.pathname, file.blob.contentType) ? undefined : file;
+  const decoded = files.get(decodedNameOf(asked, prefix) ?? asked);
+  if (decoded !== undefined) {
+    const built = `${prefix?.basePath ?? ''}/_next/`;
+    return decoded.public === true || decoded.pathname.startsWith(built) ? decoded : undefined;
+  }
+  const escaped = files.get(escapedNameOf(asked, prefix) ?? asked);
+  return escaped?.public === true ? escaped : undefined;
 }
 
 /** A rewrite the edge may serve, and the path it sends a request on to, as the router reads it. */

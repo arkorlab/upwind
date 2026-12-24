@@ -675,6 +675,7 @@ describe('the gates a build’s rewrites may reach', () => {
         pathname: '/posts/icon%402x.png',
         blob: { ...FILE, byteLength },
         immutable: false,
+        public: true as const,
       };
       const bundle = rerouted(bundleOf({ gates: GATES, staticFiles: [file] }), 'fallback', [
         latest(destination),
@@ -721,7 +722,8 @@ describe('the gates a build’s rewrites may reach', () => {
   });
 
   it('reads a rewrite to a file by its name unescaped, behind the slash its pages are kept', () => {
-    const file = { pathname: '/posts/notes%40v1', blob: FILE, immutable: false };
+    const notes = '/posts/notes%40v1';
+    const file = { pathname: notes, blob: FILE, immutable: false, public: true as const };
     const bundle = bundleOf({ gates: GATES, staticFiles: [file] });
     const slashed = { ...bundle, config: { ...bundle.config, trailingSlash: true } };
     const reached = rerouted(slashed, 'fallback', [latest('/posts/notes@v1/')]);

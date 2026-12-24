@@ -90,28 +90,27 @@ export function withStoredFileHeaders(
  * base path (`assetPrefixRewrite`), so a request under the prefix's `_next` found such an entry by
  * taking the prefix off (`withoutAssetPrefix`, in `staticFileKey`) and by nothing else: telling the
  * two apart is reading whether the path begins with the prefix, for an entry that has a second set
- * at all — and nothing for one that has none, which is every entry but those.
- *
- * And both of them those of the file's name unescaped (`unescaped`), for a request that finds the
- * file by it (`asksUnescaped`) and an entry that stores them: only of such an entry is the file
- * looked up again.
+ * at all — and nothing for one that has none, which is every entry but those. And for a file asked
+ * for by its name unescaped, the set stored for that name (`unescapedHeaders`): only for an entry
+ * that has one is the file looked up again, to tell which name found it (`asksUnescaped`).
  */
 export function storedAsAsked(
-  file: Pick<StaticFileEntry, 'assetPrefixHeaders' | 'headers' | 'unescaped'>,
+  file: Pick<StaticFileEntry, 'assetPrefixHeaders' | 'headers' | 'unescapedHeaders'>,
   manifest: FileLookup,
   pathname: string,
 ): Readonly<Record<string, string>> | undefined {
-  if (file.assetPrefixHeaders === undefined && file.unescaped === undefined) {
+  const { assetPrefixHeaders, unescapedHeaders } = file;
+  if (unescapedHeaders !== undefined) {
+    return asksUnescaped(manifest, pathname) ? unescapedHeaders : file.headers;
+  }
+  const prefix = manifest.staticFileAssetPrefix;
+  if (assetPrefixHeaders === undefined || prefix === undefined) {
     return file.headers;
   }
-  const assetPrefix = manifest.staticFileAssetPrefix?.assetPrefix;
+  const { assetPrefix } = prefix;
   const prefixed =
-    assetPrefix !== undefined &&
-    pathname.startsWith(assetPrefix) &&
-    pathname.startsWith(NEXT_DIR, assetPrefix.length);
-  const { headers, assetPrefixHeaders = headers } =
-    file.unescaped !== undefined && asksUnescaped(manifest, pathname) ? file.unescaped : file;
-  return prefixed ? assetPrefixHeaders : headers;
+    pathname.startsWith(assetPrefix) && pathname.startsWith(NEXT_DIR, assetPrefix.length);
+  return prefixed ? assetPrefixHeaders : file.headers;
 }
 
 /** Coding, framing and entity tags describe the optimizer's bytes; it does not offer ranges. */

@@ -12,6 +12,7 @@ import {
   type StaticFileEntry,
   staticFileStatus,
   unescapedKeyOf,
+  unescapedNameOf,
 } from '@stayingupwind/core/manifest';
 
 /**
@@ -32,13 +33,18 @@ function staticFileBytes(file: BundledStaticFile): StaticFileBytes {
   };
 }
 
-/** The entry for a file, with the status an error document is answered with. */
+/**
+ * The entry for a file, with the status an error document is answered with, and whether a path finds
+ * it by its name unescaped (`foundUnescaped`).
+ */
 function staticFileEntry(file: BundledStaticFile, basePath: string): StaticFileEntry {
   const status = staticFileStatus(file.pathname, basePath);
+  const unescaped = file.public === true ? unescapedNameOf(file.pathname, basePath) : undefined;
   return {
     ...staticFileBytes(file),
     immutable: file.immutable,
     ...(status !== HTTP_OK && { status }),
+    ...(unescaped !== undefined && { foundUnescaped: true }),
   };
 }
 
@@ -363,40 +369,36 @@ function assetPrefixSpelling(
 
 type HeaderSet = Readonly<Record<string, string>>;
 
-/** A set for the prefixed spelling that the rules set nothing on, where its own name is set some. */
+/** A set for a spelling that the rules set nothing on, where the file's own name is set some. */
 const NONE: HeaderSet = {};
 
-/** What the rules set on a file by one of its names, and on that name under the asset prefix. */
-interface NameSets {
+/** What the rules set on a file by its own name, and by each other spelling a request finds it by. */
+interface SpellingSets {
   readonly headers: HeaderSet | undefined;
+  /** Its own name's, where it has no such spelling. */
   readonly prefixed: HeaderSet | undefined;
+  readonly unescaped: HeaderSet | undefined;
 }
 
 /**
- * What is stored of a name's sets: its own, and the prefixed spelling's only where that is another
- * (`assetPrefixHeaders`). Sets are one object for equal headers (`shippedFileHeadersOf`), so telling
- * them apart is telling the objects apart.
+ * An entry with what is stored for each spelling it is asked for by: its own name's set, and
+ * another's only where that is another (`assetPrefixHeaders`, `unescapedHeaders`). Sets are one
+ * object for equal headers (`shippedFileHeadersOf`), so telling them apart is telling the objects
+ * apart.
  */
-function storedSets({
-  headers,
-  prefixed,
-}: NameSets): Pick<StaticFileEntry, 'assetPrefixHeaders' | 'headers'> {
-  return {
-    ...(headers !== undefined && { headers }),
-    ...(prefixed !== headers && { assetPrefixHeaders: prefixed ?? NONE }),
-  };
-}
-
-/**
- * An entry with what is stored for each spelling it is asked for by: its own name's sets, and those
- * of its name unescaped only where they are others (`unescaped`).
- */
-function withSets(entry: StaticFileEntry, own: NameSets, unescaped: NameSets): StaticFileEntry {
-  const apart = own.headers !== unescaped.headers || own.prefixed !== unescaped.prefixed;
-  if (!apart && own.headers === undefined && own.prefixed === undefined) {
+function withSets(
+  entry: StaticFileEntry,
+  { headers, prefixed, unescaped }: SpellingSets,
+): StaticFileEntry {
+  if (headers === undefined && prefixed === undefined && unescaped === undefined) {
     return entry;
   }
-  return { ...entry, ...storedSets(own), ...(apart && { unescaped: storedSets(unescaped) }) };
+  return {
+    ...entry,
+    ...(headers !== undefined && { headers }),
+    ...(prefixed !== headers && { assetPrefixHeaders: prefixed ?? NONE }),
+    ...(unescaped !== headers && { unescapedHeaders: unescaped ?? NONE }),
+  };
 }
 
 /**
@@ -407,11 +409,9 @@ function withSets(entry: StaticFileEntry, own: NameSets, unescaped: NameSets): S
  * for a file of the build's `_next`, under the asset prefix it is asked for by as well
  * (`assetPrefixSpelling`).
  *
- * A file whose name is escaped is asked for by that name unescaped as well (`/report@2026.html` for
- * the file `/report%402026.html`), and Next.js judges the rules on whichever is asked. It is read off
- * each name the manifest files something under (`unescapedKeyOf`), as the edge looks a path up: a
- * file kept from the deployment before has one, and so has each name one file is asked for by where
- * the prefix is over the base path (`staticFileRequestKeysOf`).
+ * A file of `public/` whose name is escaped is asked for by that name unescaped as well
+ * (`/report@2026.html` for the file `/report%402026.html`, `unescapedKeyOf`), and Next.js judges the
+ * rules on whichever is asked.
  *
  * Every rule against every file is matched within an allowance of its own (`headerPatterns`), and
  * past it no file stores any, as none did before the field: what the files lose is the improvement,
@@ -427,18 +427,18 @@ function withStoredHeaders(
   if (headersOf === undefined) {
     return { files, fileHeaders: { kind: 'not-applicable' } };
   }
-  const setsOf = (pathname: string): NameSets => {
-    const alias = judgement.prefixedSpelling?.(pathname);
-    const headers = headersOf(pathname);
-    return { headers, prefixed: alias === undefined ? headers : headersOf(alias) };
-  };
   const stored: Record<string, StaticFileEntry> = {};
   let storing = 0;
   try {
     for (const [pathname, entry] of Object.entries(files)) {
-      const own = setsOf(pathname);
+      const headers = headersOf(pathname);
+      const alias = judgement.prefixedSpelling?.(pathname);
       const asked = unescapedKeyOf(files, pathname, bundle.config.basePath);
-      const file = withSets(entry, own, asked === undefined ? own : setsOf(asked));
+      const file = withSets(entry, {
+        headers,
+        prefixed: alias === undefined ? headers : headersOf(alias),
+        unescaped: asked === undefined ? headers : headersOf(asked),
+      });
       stored[pathname] = file;
       storing += file === entry ? 0 : 1;
     }
@@ -464,13 +464,15 @@ export function staticFilesWithoutHeadersOf(
   const requestKeys = staticFileRequestKeysOf(bundle, previous);
   const files = requestKeys ? requestFiles(bundle, prefix) : ownFiles(bundle);
   // A rewrite to a file the Worker does not carry, served here under the path it is asked for.
-  for (const served of edgeServedRewrites(bundle, patterns)) {
-    const entry = staticFileEntry(served.file, bundle.config.basePath);
-    // Keep the destination's status explicit: the edge otherwise infers 404/500 from the alias, and
-    // tells a rewrite's source from a file's name by it (`isFoundEscaped`).
-    // And never immutable, whatever the file it names is: the name is the rewrite's, not a hash of
-    // the bytes, and a later deployment's rewrite may answer it with others.
-    files[served.pathname] = { ...entry, immutable: false, status: entry.status ?? HTTP_OK };
+  for (const { file, pathname } of edgeServedRewrites(bundle, patterns)) {
+    files[pathname] = {
+      ...staticFileBytes(file),
+      // Never immutable, whatever the file it names is: the name is the rewrite's, not a hash of the
+      // bytes, and a later deployment's rewrite may answer it with others.
+      immutable: false,
+      // The destination's, said whatever it is: the edge otherwise infers 404/500 from the alias.
+      status: staticFileStatus(file.pathname, bundle.config.basePath),
+    };
   }
   if (previous === undefined) {
     return files;

@@ -28,7 +28,8 @@ const UNSAFE_IN_SOURCE_PATTERN = /[<>\u{2028}\u{2029}]/gu;
  *
  * `unknown` would take `undefined`, a function or a symbol, and `JSON.stringify` answers each of
  * those with `undefined` rather than a string — which the escape below would then fail on, in the
- * middle of somebody's build and about a line of generated code rather than about the value.
+ * middle of somebody's build and about a line of generated code rather than about the value. A
+ * property may be one with nothing in it, an optional field left out: it is written as none.
  */
 type GeneratedValue =
   | string
@@ -36,7 +37,7 @@ type GeneratedValue =
   | boolean
   | null
   | readonly GeneratedValue[]
-  | { readonly [key: string]: GeneratedValue };
+  | { readonly [key: string]: GeneratedValue | undefined };
 
 /**
  * The one own key a generated object cannot carry.
@@ -55,7 +56,7 @@ const PROTOTYPE_KEY = '__proto__';
  * `next build` is where a name nobody can generate should be answered. The other way round is a
  * Function missing an environment variable it was configured with, saying nothing about why.
  */
-function assertNoPrototypeKey(value: GeneratedValue): void {
+function assertNoPrototypeKey(value: GeneratedValue | undefined): void {
   if (typeof value !== 'object' || value === null) {
     return;
   }

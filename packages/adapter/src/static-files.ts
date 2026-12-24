@@ -74,6 +74,7 @@ async function publicFiles(
       pathname: withBasePath(basePath, pathname),
       blob: await blobs.putFile(file, contentTypeFor(file)),
       immutable: false,
+      public: true,
     });
   }
   return collected;

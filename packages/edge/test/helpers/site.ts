@@ -90,9 +90,9 @@ export interface SiteOptions {
   readonly filePrefixedHeaders?:
     | Readonly<Record<string, Readonly<Record<string, string>>>>
     | undefined;
-  /** What it stores for a file's name unescaped (`unescaped`). */
+  /** What it stores for a file's name unescaped (`unescapedHeaders`). */
   readonly fileUnescapedHeaders?:
-    | Readonly<Record<string, NonNullable<StaticFileEntry['unescaped']>>>
+    | Readonly<Record<string, Readonly<Record<string, string>>>>
     | undefined;
   /** Where a file of the build's `_next` is found as well (`staticFileAssetPrefix`); none, absent. */
   readonly staticFileAssetPrefix?: StaticFileAssetPrefix | undefined;
@@ -123,10 +123,10 @@ interface FileFields {
   readonly unescaped?: SiteOptions['fileUnescapedHeaders'];
 }
 
-function storedFor<T>(
-  sets: Readonly<Record<string, T>> | undefined,
+function storedFor(
+  sets: FileFields['headers'],
   pathname: string,
-): T | undefined {
+): Readonly<Record<string, string>> | undefined {
   return sets !== undefined && Object.hasOwn(sets, pathname) ? sets[pathname] : undefined;
 }
 
@@ -150,7 +150,9 @@ async function fileEntries(
       ...(fields.kept === true && { deploymentId: KEPT_DEPLOYMENT }),
       ...(stored !== undefined && { headers: stored }),
       ...(prefixed !== undefined && { assetPrefixHeaders: prefixed }),
-      ...(unescaped !== undefined && { unescaped }),
+      ...(unescaped !== undefined && { unescapedHeaders: unescaped }),
+      // A file of `public/`, filed by its name escaped, as a deploy says of one a path finds so.
+      ...(pathname.includes('%') && { foundUnescaped: true }),
     };
   }
   return entries;

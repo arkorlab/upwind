@@ -322,6 +322,16 @@ export const staticFileSchema = z.object({
   blob: blobRefSchema,
   /** Content-addressed by Next.js itself: safe to cache forever and to share across deployments. */
   immutable: z.boolean(),
+  /**
+   * A file of `public/`, filed with each segment of its name escaped (`/icon%402x.png` for
+   * `icon@2x.png`), where anything Next.js built is filed by the name it built it under. Its
+   * filesystem check finds such a file by the name as it is too, and a page it wrote as a file by
+   * the page's own name alone (`/a%40b.html` for `pages/a%40b.html.tsx`), which nothing of the two
+   * tells apart but where they are from. Absent for any other file, for those of a static export,
+   * whose copy of `public/` Next.js lists with its own, and in a bundle from before the field, whose
+   * files are found by the names they are filed under.
+   */
+  public: z.literal(true).optional(),
 });
 export type StaticFile = z.infer<typeof staticFileSchema>;
 

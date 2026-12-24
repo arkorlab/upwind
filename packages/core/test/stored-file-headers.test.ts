@@ -77,20 +77,6 @@ interface Stored {
 
 const PLAIN = site({ '/a.txt': file('a'), '/d.txt': file('d') });
 
-describe('a manifest whose files are found by their names unescaped', () => {
-  /** Written from the files, so that a build with none of them is looked up as it always was. */
-  it.each([
-    ['says so for one', ['/robots.txt', '/icon%402x.png'], true],
-    ['says nothing where no path finds a file so', ['/robots.txt', '/a%20b.txt'], undefined],
-    ['says nothing where that name is another file’s', ['/a@b.txt', '/a%40b.txt'], undefined],
-  ])('%s', (_, names, said) => {
-    const manifest = site(Object.fromEntries(names.map((name) => [name, file('a')])));
-
-    expect(manifest.staticFileUnescapedNames).toBe(said);
-    expect(parseProjectManifest(serializeManifest(manifest))).toStrictEqual(manifest);
-  });
-});
-
 describe("a shipped file's stored headers", () => {
   it('read back as built, beside a file that has none', () => {
     expect(parseProjectManifest(serializeManifest(FILES))).toStrictEqual(FILES);
@@ -179,7 +165,7 @@ describe("a shipped file's stored headers", () => {
    * The set a file's spelling under the asset prefix is given where it differs from its own name's
    * (`assetPrefixHeaders`) is held in the same table, after the file's own, and read back as built —
    * and a manifest says its files store headers for a file that stores only that one. So is the set
-   * its name unescaped is given (`unescaped`).
+   * its name unescaped is given (`unescapedHeaders`).
    */
   it("hold a file's prefixed spelling's set in the same table", () => {
     const own = { 'x-canonical': 'yes' };
@@ -200,22 +186,19 @@ describe("a shipped file's stored headers", () => {
     expect(parseProjectManifest(serializeManifest(two))).toStrictEqual(two);
   });
 
-  it("hold an unescaped name's sets in the same table", () => {
+  it("hold an unescaped name's set in the same table", () => {
     const own = { 'x-canonical': 'yes' };
-    const unescaped = { headers: { 'x-unescaped': 'yes' }, assetPrefixHeaders: own };
+    const unescaped = { 'x-unescaped': 'yes' };
     const two = site({
-      '/_next/static/%40a.js': { ...file('a', own), unescaped },
-      '/icon%402x.png': { ...file('b'), unescaped: { headers: own } },
-      '/logo%402x.png': { ...file('c', own), unescaped: {} },
+      '/a%40b.txt': { ...file('a', own), unescapedHeaders: unescaped },
+      '/c%40d.txt': { ...file('b'), unescapedHeaders: own },
+      '/e%40f.txt': { ...file('c', own), unescapedHeaders: {} },
     });
     const stored = JSON.parse(serializeManifest(two)) as Stored;
 
     expect(two.staticFileHeaders).toBe(true);
-    expect(stored.tables.headers).toStrictEqual([ROUTE.headers, own, unescaped.headers]);
-    expect(stored.staticFiles['/_next/static/%40a.js']).toMatchObject({
-      headers: 1,
-      unescaped: { headers: 2, assetPrefixHeaders: 1 },
-    });
+    expect(stored.tables.headers).toStrictEqual([ROUTE.headers, own, unescaped, {}]);
+    expect(stored.staticFiles['/a%40b.txt']).toMatchObject({ headers: 1, unescapedHeaders: 2 });
     expect(parseProjectManifest(serializeManifest(two))).toStrictEqual(two);
   });
 
