@@ -36,8 +36,11 @@ const NAME = 'graph-manifests';
 const TARGET =
   // eslint-disable-next-line require-unicode-regexp -- a bundler filter: a Go regular expression
   /(?:\/next\/dist\/(?:compiled\/next-server\/[\w-]+\.runtime\.prod|(?:esm\/)?server\/app-render\/manifests-singleton)|\/server\/(?:chunks|app|pages)\/.+)\.js$/;
-/** What `next build` wrote, of what `TARGET` reaches. */
-const BUILD_OUTPUT = /\/server\/(?:chunks|app|pages)\/.+\.js$/u;
+/**
+ * What `next build` wrote, of what `TARGET` reaches. Tested against the file as `apply` is given
+ * it, with the platform's separators: `\` on Windows, where `TARGET` is matched with `/`.
+ */
+const BUILD_OUTPUT = /[/\\]server[/\\](?:chunks|app|pages)[/\\].+\.js$/u;
 const SHARED_KEY = /Symbol\.for\((["'])next\.server\.manifests\1\)/gu;
 const NODE_KEY = 'Symbol.for("arkor.next.server.manifests.node")';
 const LEFTOVERS = [/Symbol\.for\((["'])next\.server\.manifests\1\)/u];

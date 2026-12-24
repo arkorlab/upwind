@@ -16,7 +16,11 @@ import {
   workerdTarget,
 } from '../src/database-pools.ts';
 import { FUNCTION_COMPATIBILITY_DATE, FUNCTION_COMPATIBILITY_FLAGS } from '../src/function.ts';
-import { bundleLinkedExternals, linkedModuleBanner } from '../src/linked-externals.ts';
+import {
+  bundleLinkedExternals,
+  linkedModuleBanner,
+  linkedModuleName,
+} from '../src/linked-externals.ts';
 import { FUNCTION_BANNER } from '../src/patches/banner.ts';
 import { WasmCollector } from '../src/wasm.ts';
 import { type PostgresWire, startPostgresWire } from './postgres-wire.ts';
@@ -242,7 +246,7 @@ async function viaLinkedModules(
     codeSplitting: false,
     paths: (id) => {
       const linked = LINKED[id];
-      return linked === undefined ? id : `./${linked}`;
+      return linked === undefined ? id : `./${linkedModuleName(linked)}`;
     },
   });
   const modules = await Promise.all(

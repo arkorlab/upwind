@@ -18,6 +18,9 @@ import {
   npmUrl,
   NPM_URL,
   PACKAGES,
+  PRODUCT_HUNT_BADGE_ALT,
+  PRODUCT_HUNT_BADGE_URL,
+  PRODUCT_HUNT_URL,
   readmeUrl,
   REPOSITORY_URL,
   SUPPORTED_NEXT_RANGE,
@@ -76,6 +79,17 @@ function Terms({ items }: { readonly items: readonly Term[] }) {
 function Hero({ copy }: { readonly copy: Copy }): ReactNode {
   return (
     <section data-track-section="hero" className="pt-14 sm:pt-20">
+      <p className="mb-10">
+        <a
+          href={PRODUCT_HUNT_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-block"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element -- Product Hunt's own badge */}
+          <img alt={PRODUCT_HUNT_BADGE_ALT} width={250} height={54} src={PRODUCT_HUNT_BADGE_URL} />
+        </a>
+      </p>
       <h1 className="tracking-tight">
         <span className="block font-mono text-sm font-semibold">Upwind</span>
         <span className="mt-5 block text-3xl/[1.15] font-semibold text-balance sm:text-4xl/[1.1]">

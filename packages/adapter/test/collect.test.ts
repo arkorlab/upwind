@@ -920,6 +920,44 @@ describe('collectStaticFiles', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
+  it('collects public files with their media types and falls back for unknown extensions', async () => {
+    const publicDir = path.join(dir, 'public');
+    await mkdir(publicDir, { recursive: true });
+    const contentTypes = {
+      '/archive.zip': 'application/zip',
+      '/audio.flac': 'audio/flac',
+      '/clip.mkv': 'video/matroska',
+      '/contact.vcf': 'text/vcard',
+      '/data.unknown': 'application/octet-stream',
+      '/feed.rss': 'application/rss+xml',
+      '/model.glb': 'model/gltf-binary',
+      '/photo.tif': 'image/tiff',
+      '/readme.md': 'text/markdown; charset=utf-8',
+      '/settings.yml': 'application/yaml',
+      '/table.CSV': 'text/csv',
+      '/track.opus': 'audio/ogg',
+      '/video.ogv': 'video/ogg',
+    };
+    await Promise.all(
+      Object.keys(contentTypes).map((pathname) =>
+        writeFile(path.join(publicDir, path.basename(pathname)), pathname),
+      ),
+    );
+    const blobs = new BlobStore(dir);
+    await blobs.init();
+
+    const { files } = await collectStaticFiles(
+      { projectDir: dir, config: {}, outputs: outputs({}) } as unknown as BuildContext,
+      blobs,
+    );
+
+    const byPathname = Object.fromEntries(
+      files.map((file) => [file.pathname, file.blob.contentType]),
+    );
+
+    expect(byPathname).toStrictEqual(contentTypes);
+  });
+
   it('takes the build output as named, and public/ files by their URL-encoded path', async () => {
     const chunk = path.join(dir, 'chunk.js');
     await writeFile(chunk, 'x');
@@ -963,6 +1001,30 @@ describe('collectStaticFiles', () => {
     await expect(
       readFile(path.join(dir, 'blobs', files[1]?.blob.sha256 ?? ''), 'utf8'),
     ).resolves.toBe('hi');
+  });
+
+  it('types WebVTT caption files under public/ as text/vtt while keeping the unknown fallback', async () => {
+    await mkdir(path.join(dir, 'public'), { recursive: true });
+    await writeFile(path.join(dir, 'public', 'captions.vtt'), 'WEBVTT\n');
+    await writeFile(path.join(dir, 'public', 'uppercase.VTT'), 'WEBVTT\n');
+    await writeFile(path.join(dir, 'public', 'data.unknown'), 'raw');
+    const blobs = new BlobStore(dir);
+    await blobs.init();
+
+    const { files } = await collectStaticFiles(
+      {
+        projectDir: dir,
+        config: { basePath: '' },
+        outputs: outputs({ staticFiles: [] }),
+      } as unknown as BuildContext,
+      blobs,
+    );
+
+    const byPathname = new Map(files.map((file) => [file.pathname, file.blob.contentType]));
+
+    expect(byPathname.get('/captions.vtt')).toBe('text/vtt');
+    expect(byPathname.get('/uppercase.VTT')).toBe('text/vtt');
+    expect(byPathname.get('/data.unknown')).toBe('application/octet-stream');
   });
 
   /** What an earlier `distDir` left in `public/`, or a link there into this build. */

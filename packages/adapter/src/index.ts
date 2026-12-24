@@ -22,6 +22,7 @@ import { aliasBrowserPolyfills } from './browser-polyfills.ts';
 import {
   type BuildConfig,
   configureBuildSourceMaps,
+  configureBunWorkers,
   refusePublicBuild,
   renderInOneProcessForStorage,
 } from './build-config.ts';
@@ -64,6 +65,7 @@ import { readKeptMaps } from './kept-maps.ts';
 import { collectManifests } from './manifests.ts';
 import { externalizeMcpServer } from './mcp-server.ts';
 import { publishNativeBuildTarget, runtimeTargetOf, type RuntimeTarget } from './native/target.ts';
+import { posixOutputNames } from './output-names.ts';
 import { checkPageBodyHost, type UnshippedPrerenderBodies } from './page-bodies.ts';
 import { collectPageBodies } from './page-body-layout.ts';
 import { readProjectConfig } from './project-config.ts';
@@ -764,6 +766,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         // The CLI cannot inspect a custom adapter's target before loading next.config. Publish
         // the choice now so forked prerender workers skip any inherited Cloudflare preload.
         if (target === 'node') publishNativeBuildTarget();
+        configureBunWorkers(config, projectDir);
         // Content-addressed `/_next/static/immutable/*`: shared across deployments, cached
         // forever. Asked for unconditionally. Before 16.4 Next.js refuses it for a static export,
         // turning the option off in `finalizeConfig` after this hook has run; such a build's
@@ -794,8 +797,19 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
       }
       return config;
     },
-    async onBuildComplete(ctx) {
-      const botPrerenders = capabilities.botPrerendersOf(ctx);
+    async onBuildComplete(handed) {
+      // First, before anything that can throw: what was declared is this build's alone, and is
+      // forgotten here whatever becomes of the build. It reads no output name but in a warning.
+      const botPrerenders = capabilities.botPrerendersOf(handed);
+      // A Windows build hands some output names over `\`-separated; everything below reads `/`.
+      const ctx = {
+        ...handed,
+        outputs: await posixOutputNames(handed.outputs, {
+          distDir: handed.distDir,
+          basePath: handed.config.basePath,
+          supportsImmutableAssets: handed.config.supportsImmutableAssets,
+        }),
+      };
       if (target === 'node') {
         await refusePythonOnNode(ctx.projectDir);
         const { emitNativeDeployment } = await import('./native/emit.ts');

@@ -50,8 +50,7 @@ Next.js 16.4 より前は、`AGENTS.md` と、その隣に `@AGENTS.md` と書�
 
    ```text nocopy
    AGENTS.md holds create-upwind's own copy of Next.js's agent rules: this project's
-   Next.js could not be reached to write its own. The first `upwind dev` a coding agent runs
-   brings it up to date.
+   Next.js could not be reached to write its own. The first `upwind dev` brings it up to date.
    ```
 
    `--skip-install` の場合は問い合わせ先がなく、通知もありません。
@@ -84,7 +83,7 @@ Next.js 16.4 より前は、`AGENTS.md` と、その隣に `@AGENTS.md` と書�
 
 ### 自動生成を無効にする
 
-`--no-agents-md` が効くのはプロジェクト作成時だけです。`next dev` が書き込む環境では、エージェントが最初に `upwind dev` を実行したときに Next.js が不足するブロックを補います。継続して無効にするには `next.config` の Next.js 標準の設定を使います。`upwind dev` と `next dev` の両方に適用されます。
+`--no-agents-md` が効くのはプロジェクト作成時だけです。`next dev` が書き込む環境では、`upwind dev` を実行したときにも Next.js が不足するブロックを補います。Next.js 16.5 以降では誰が起動しても最初の実行で、16.5 より前ではエージェントによる最初の実行で書き込みます。継続して無効にするには `next.config` の Next.js 標準の設定を使います。`upwind dev` と `next dev` の両方に適用されます。
 
 | 設定                                    | 無効になるもの                                | 設定が有効なコマンド                  |
 | --------------------------------------- | --------------------------------------------- | ------------------------------------- |
@@ -140,15 +139,15 @@ until curl -sf http://localhost:3000/__upwind/health > /dev/null; do sleep 1; do
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.6.0",
+  "upwind": "0.7.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
   "prefix": "/__upwind",
   "projectDir": "/home/you/app",
   "adapter": "/home/you/app/node_modules/@stayingupwind/adapter/dist/index.js",
-  "startedAt": "2026-09-26T08:22:21.884Z",
-  "readyInMs": 1127,
+  "startedAt": "2026-12-23T14:59:30.959Z",
+  "readyInMs": 971,
   "endpoints": [
     "/__upwind",
     "/__upwind/health"
