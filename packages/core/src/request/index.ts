@@ -75,7 +75,6 @@ export {
   getCookieValue,
   parseCookieHeader,
   rewriteSetCookieForPreview,
-  serializeCookieHeader,
   stripCookies,
 } from './cookies.ts';
 export {
