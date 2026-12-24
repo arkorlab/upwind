@@ -8,7 +8,8 @@ import type { StackScripts } from '@stayingupwind/local';
 
 /**
  * The code a deploy carries with it: five Workers it puts on an account beside the build's
- * Functions, and the runtime cache's host, which a build bundles into every Function.
+ * Functions, the runtime cache's host, which a build bundles into every Function, and the one Worker
+ * of a site deployed with `--static-assets`.
  *
  * Shipped built. The packages they are made of — the edge, the cache, the deploy assembly — are
  * TypeScript sources that a registry does not carry, so the published command carries them bundled,
@@ -74,6 +75,8 @@ export interface ShippedManifest {
   readonly cacheHost: ShippedFile;
   /** Read as possibly absent: a manifest without it is of an install that is not whole. */
   readonly preview?: Readonly<Record<PreviewRole, ShippedFile>> | undefined;
+  /** The Worker of a site `--static-assets` makes; read as `preview` is. */
+  readonly staticSite?: ShippedFile | undefined;
 }
 
 export const SHIPPED_MANIFEST_FILE = 'manifest.json';
@@ -95,18 +98,24 @@ async function shippedManifest(dir: string): Promise<ShippedManifest> {
   ) as ShippedManifest;
 }
 
+/** A shipped Worker's script, refused where it is not the one the manifest names. */
+async function scriptShipped(dir: string, shipped: ShippedFile, what: string): Promise<string> {
+  const script = await readFile(path.join(dir, shipped.file), 'utf8');
+  if (sha256Of(script) !== shipped.sha256) {
+    throw new Error(
+      `the shipped ${what} Worker is not the one its manifest names; reinstall upwind`,
+    );
+  }
+  return script;
+}
+
 async function workersShipped(dir: string): Promise<Record<WorkerRole, WorkerScript>> {
   const manifest = await shippedManifest(dir);
   const entries = await Promise.all(
     WORKER_ROLES.map(async (role): Promise<readonly [WorkerRole, WorkerScript]> => {
-      const { file, sha256 } = manifest.workers[role];
-      const script = await readFile(path.join(dir, file), 'utf8');
-      if (sha256Of(script) !== sha256) {
-        throw new Error(
-          `the shipped ${role} Worker is not the one its manifest names; reinstall upwind`,
-        );
-      }
-      return [role, { role, script, sha256 }];
+      const shipped = manifest.workers[role];
+      const script = await scriptShipped(dir, shipped, role);
+      return [role, { role, script, sha256: shipped.sha256 }];
     }),
   );
   return Object.fromEntries(entries) as Record<WorkerRole, WorkerScript>;
@@ -190,6 +199,34 @@ export async function bundleWorkers(): Promise<Record<WorkerRole, WorkerScript>>
   return Object.fromEntries(bundled) as Record<WorkerRole, WorkerScript>;
 }
 
+/**
+ * Bundle the Worker of a site `--static-assets` makes from the sources, minified as the others are.
+ * It is none of the roles above: a standard deploy never uploads it, and everything that goes over
+ * those would. Its table (`workers/static-table.ts`) is left for the deploy to upload beside it.
+ */
+export async function bundleStaticSite(): Promise<string> {
+  const { bundleWorker } = await import('@stayingupwind/local');
+  const worker = await bundleWorker(fileURLToPath(new URL('workers/static.ts', import.meta.url)), {
+    minify: true,
+    external: [/^\.\/static-table\.mjs$/u],
+  });
+  assertUpwindOnly(worker.entry, worker.inputs, worker.root);
+  return worker.script;
+}
+
+/** The Worker of a site `--static-assets` makes: the one shipped, or the sources' own. */
+export async function shippedStaticSite(): Promise<string> {
+  const dir = shippedDir();
+  if (dir === undefined) {
+    return bundleStaticSite();
+  }
+  const { staticSite } = await shippedManifest(dir);
+  if (staticSite === undefined) {
+    throw new Error('the shipped manifest names no Worker of a static site; reinstall upwind');
+  }
+  return scriptShipped(dir, staticSite, 'static site');
+}
+
 /** The Workers this command deploys: the ones it ships, or the sources' own where it runs from them. */
 export async function shippedWorkers(): Promise<Record<WorkerRole, WorkerScript>> {
   const dir = shippedDir();
@@ -204,17 +241,6 @@ export async function shippedCacheHost(): Promise<CacheHostSource> {
   }
   const { cacheHost } = await shippedManifest(dir);
   return { kind: 'bundle', path: path.join(dir, cacheHost.file), sha256: cacheHost.sha256 };
-}
-
-/** A shipped Worker's script, refused where it is not the one the manifest names. */
-async function scriptShipped(dir: string, shipped: ShippedFile, what: string): Promise<string> {
-  const script = await readFile(path.join(dir, shipped.file), 'utf8');
-  if (sha256Of(script) !== shipped.sha256) {
-    throw new Error(
-      `the shipped ${what} Worker is not the one its manifest names; reinstall upwind`,
-    );
-  }
-  return script;
 }
 
 /**
