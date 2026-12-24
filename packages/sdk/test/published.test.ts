@@ -58,6 +58,20 @@ describe('reading published storage', () => {
     expect(Object.hasOwn(published()?.resources ?? {}, 'INHERITED')).toBe(false);
   });
 
+  it('accepts a resource record more than one prototype deep', () => {
+    const resources = Object.assign(
+      Object.create(Object.create({ kind: 'published' }) as Record<string, unknown>) as Record<
+        string,
+        unknown
+      >,
+      { db: { type: 'd1', binding: {} } },
+    );
+    put({ version: RESOURCES_API_VERSION, resources });
+
+    expect(read().state).toBe('present');
+    expect(Object.keys(published()?.resources ?? {})).toStrictEqual(['db']);
+  });
+
   it.each([
     ['array', []],
     ['date', Reflect.construct(Date, [0])],

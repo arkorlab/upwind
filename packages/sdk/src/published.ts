@@ -64,29 +64,20 @@ function publishedOf(held: unknown): Reading {
     return { state: 'unreadable', saw: `version ${String(version)}` };
   }
   // `null` is an object, and `Object.values(null)` throws — which a reader of a global anything at
-  // all may have written must not do. Records with a prototype are accepted because `byName` reads
-  // only own properties, while built-in containers such as Date and Map are not resource maps.
-  const prototype =
-    typeof resources === 'object' && resources !== null
-      ? Reflect.getPrototypeOf(resources)
-      : undefined;
-  const isRecord =
-    typeof resources === 'object' &&
-    resources !== null &&
-    !Array.isArray(resources) &&
-    Object.prototype.toString.call(resources) === '[object Object]' &&
-    (prototype === null ||
-      prototype === Object.prototype ||
-      (typeof prototype === 'object' &&
-        (Reflect.getPrototypeOf(prototype) === Object.prototype ||
-          Reflect.getPrototypeOf(prototype) === null)));
-  if (!isRecord) {
+  // all may have written must not do. An array, a `Map` or a `Date` is an object too, and of a `Map`,
+  // a `Date` or an empty array it reads no entries: a deployment with no storage, where what it has
+  // is something this cannot read. A record is any other object, whatever its prototype, since
+  // nothing here reads a name it does not own (`byName`).
+  if (
+    typeof resources !== 'object' ||
+    resources === null ||
+    Object.prototype.toString.call(resources) !== '[object Object]'
+  ) {
     return { state: 'unreadable', saw: 'a version 1 with no resources' };
   }
   // Every entry, checked. What is published is frozen and built by one function, so this is not
   // expected to fail — and a reader of a global has no business assuming that.
-  const valid = Object.values(resources).map((resource) => isResource(resource));
-  if (valid.includes(false)) {
+  if (Object.values(resources).some((resource) => !isResource(resource))) {
     return { state: 'unreadable', saw: 'a version 1 with an entry of another shape' };
   }
   return {
