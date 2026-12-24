@@ -172,6 +172,36 @@ export async function liveAccount(project: string): Promise<LiveAccount> {
   return account;
 }
 
+/**
+ * A Worker a person made, live on the account in place of any other of its name: with code, a
+ * secret and a message of theirs, and nothing a deploy leaves on a version.
+ */
+export function ownWorker(account: LiveAccount, name: string): FakeScript {
+  const script: FakeScript = {
+    name,
+    versions: [
+      {
+        id: `their-version-of-${name}`,
+        number: 1,
+        metadata: {},
+        modules: ['worker.js'],
+        annotations: { 'workers/message': 'my own' },
+      },
+    ],
+    deployments: [
+      {
+        id: `their-deployment-of-${name}`,
+        versions: [{ version_id: `their-version-of-${name}`, percentage: 100 }],
+      },
+    ],
+    subdomain: { enabled: true, previews_enabled: false },
+    migrationTag: undefined,
+    secrets: new Map([['THEIR_KEY', 'theirs']]),
+  };
+  account.fake.scripts.set(name, script);
+  return script;
+}
+
 /** A project with the adapter a deploy reads its settings with; its package has its name. */
 export async function deployableProject(
   project: string,

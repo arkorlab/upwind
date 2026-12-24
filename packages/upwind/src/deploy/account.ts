@@ -16,6 +16,7 @@ import {
 } from './cloudflare/workers.ts';
 import type { DeploySettings } from './config.ts';
 import { deploymentOfTag } from './edge-version.ts';
+import { foreignWorkers, workerRefusal } from './foreign-workers.ts';
 import { deploymentOfScript, type ProjectNames } from './names.ts';
 import { OWNER_KEY } from './workers/protocol.ts';
 
@@ -28,7 +29,8 @@ import { OWNER_KEY } from './workers/protocol.ts';
  * project's name, and another project, or another tool, may have used the same names first: a
  * bucket called `<project>-artifacts` that a deploy did not make is not one it may write into, let
  * alone empty. So the bucket holds a mark the deploy wrote when it made it (`OWNER_KEY`), naming the
- * project, and everything else is trusted only alongside that mark.
+ * project, and everything else is trusted only alongside that mark. A Worker is trusted by what was
+ * uploaded to it besides (`foreignWorkers`), since the mark can outlast the project's own.
  *
  * And the project may be another package's. A project no configuration names is named after its
  * package with the scope dropped, so `@acme/web` and `@other/web` are both `web`, and the second
@@ -290,14 +292,22 @@ export async function readAccount(
   const projectWorkers = scripts
     .map((script) => script.id)
     .filter((id) => own.has(id) || deploymentOfScript(names.project, id) !== undefined);
-  const owner =
+  const [mark, live, foreign] = await Promise.all([
+    bucket === undefined ? undefined : getObject(scope, names.artifactsBucket, OWNER_KEY),
+    projectWorkers.includes(names.edge) ? liveOf(scope, names.edge) : undefined,
+    // Without the bucket none of them is taken for the project's, whoever made it.
     bucket === undefined
-      ? undefined
-      : ownerOf(await getObject(scope, names.artifactsBucket, OWNER_KEY));
+      ? []
+      : foreignWorkers(
+          scope,
+          projectWorkers.filter((id) => own.has(id)),
+        ),
+  ]);
+  const owner = ownerOf(mark);
   const edgeState = namespaces.filter((namespace) => namespace.title === names.edgeStateTitle);
   const cacheState = namespaces.filter((namespace) => namespace.title === names.cacheStateTitle);
-  const live = projectWorkers.includes(names.edge) ? await liveOf(scope, names.edge) : undefined;
-  const { refusals, takenOver } = deployedByAnother(names, owner, by);
+  const { refusals: ofPackage, takenOver } = deployedByAnother(names, owner, by);
+  const refusals = [...ofPackage, ...foreign.map((worker) => workerRefusal(names, worker))];
   const problems: string[] = [...refusals];
   if (subdomain === undefined) {
     // Where a deploy reaches the Worker it stages a build through, whether or not the edge is

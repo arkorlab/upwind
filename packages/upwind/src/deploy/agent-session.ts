@@ -19,7 +19,7 @@ import {
 import type { ProjectNames } from './names.ts';
 import type { WorkerScript } from './shipped.ts';
 import type { ProjectStores } from './stores.ts';
-import { COMPATIBILITY_DATE, ensureWorker, holdReach, shippedForm } from './uploads.ts';
+import { COMPATIBILITY_DATE, ensureWorker, holdReach, OWN_TAG, shippedForm } from './uploads.ts';
 import { type DESTROY_MODE } from './workers/protocol.ts';
 
 /**
@@ -170,7 +170,7 @@ export async function openAgent(input: AgentInput): Promise<AgentSession> {
   const { scope, names } = input;
   const key = freshKey();
   // What tells this upload apart from any other on the account, where its key cannot be read.
-  const tag = `upwind:agent:${randomBytes(TAG_BYTES).toString('base64url')}`;
+  const tag = `${OWN_TAG}agent:${randomBytes(TAG_BYTES).toString('base64url')}`;
   await ensureWorker(scope, names.agent, AGENT_REACH, input.existing);
   await putScript(
     scope,

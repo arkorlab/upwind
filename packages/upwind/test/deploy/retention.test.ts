@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { createCloudflareClient } from '../../src/deploy/cloudflare/client.ts';
 import { functionScriptName } from '../../src/deploy/names.ts';
 import { retainDeployments } from '../../src/deploy/retention.ts';
-import { fakeEdge, NAMES, scriptOf } from './edge-history.ts';
+import { fakeEdge, LONG_AGO, NAMES, scriptOf, uploadVersion } from './edge-history.ts';
 import { fakeCloudflare } from './fake-cloudflare.ts';
 
 /** When retention runs, in the tests: a day after `LONG_AGO`. */
@@ -172,6 +172,37 @@ describe('keeping deployments to roll back to', () => {
     expect(retired).toStrictEqual([stopped]);
     expect(fake.scripts.has(stoppedScript)).toBe(false);
     expect(fake.scripts.has(runningScript)).toBe(true);
+  });
+
+  it('leaves a Worker named as a Function that no deploy uploaded', async () => {
+    const fake = fakeCloudflare();
+    const edge = fakeEdge(fake);
+    const live = edge.deploy();
+    edge.serve([{ versionId: live.versionId, percentage: 100 }]);
+    const stopped = createId('dpl');
+    const uploaded = functionScriptName(NAMES.project, stopped, 'app');
+    const theirs = functionScriptName(NAMES.project, stopped, 'mw');
+    uploadVersion(fake, uploaded, { tag: stopped, createdOn: LONG_AGO });
+    uploadVersion(fake, theirs, { tag: 'v1', createdOn: LONG_AGO });
+    for (const name of [uploaded, theirs]) {
+      const script = fake.scripts.get(name);
+      if (script !== undefined) {
+        script.createdOn = LONG_AGO;
+      }
+    }
+
+    const retention = await retainDeployments({
+      scope: scopeOf(fake),
+      names: NAMES,
+      keep: 5,
+      deploymentId: live.deploymentId,
+      cache: retiring().cache,
+      now: () => NOW,
+    });
+
+    expect(retention.orphans).toStrictEqual([uploaded]);
+    expect(fake.scripts.has(uploaded)).toBe(false);
+    expect(fake.scripts.has(theirs)).toBe(true);
   });
 
   it("stops where the edge's deployment moves while it cleans up", async () => {

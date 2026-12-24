@@ -200,7 +200,7 @@ upwind: the application's storage is left as it is, and shop-artifacts with the 
 | `deploy.storage` の R2 バケット                   | 保持                                                             | 空なら削除。オブジェクトが残っている場合は保持し、`which still holds objects: empty it, and run this again` と表示 |
 | `<name>-artifacts`                                | 残したストレージの記録だけを保持。残ったストレージがなければ削除 | ストレージが残った場合を除き削除                                                                                   |
 
-`deploy.bindings` に指定したリソースは、`--include-storage` の有無にかかわらず削除されません。`destroy` は Upwind が作成したもの以外には手を加えず、`<name>-artifacts was not made by upwind deploy for <name>, so nothing of it is destroyed` と表示します。プロジェクト名の付いた Worker があるのにバケットがない場合は `the account has Workers named for <name> and no <name>-artifacts saying they are its; delete them by hand if they are` と表示します。
+`deploy.bindings` に指定したリソースは、`--include-storage` の有無にかかわらず削除されません。`destroy` は Upwind が作成したもの以外には手を加えず、`<name>-artifacts was not made by upwind deploy for <name>, so nothing of it is destroyed` と表示します。プロジェクト名の付いた Worker があるのにバケットがない場合は `the account has Workers named for <name> and no <name>-artifacts saying they are its; delete them by hand if they are` と表示します。:badge[次のリリース]{tone="next"} プロジェクトの名前を持つ Worker に、デプロイでアップロードされたバージョンが 1 つもない場合も、`nothing is destroyed: the Worker <worker> is already on the account, and was not made by upwind deploy for <name>…` と表示して何も削除しません。その Worker の名前を変えるか削除してから、もう一度 `destroy` を実行してください。
 
 削除が途中で止まっても、再実行すると残りを検出します。デプロイと同様にプロジェクトのロックを取得します。
 

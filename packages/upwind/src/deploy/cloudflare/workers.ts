@@ -72,6 +72,20 @@ export async function createWorker(
   });
 }
 
+/**
+ * When a Worker was last deployed; nothing for one that never was, as one made with no code is until
+ * its first upload, and for one that is not there.
+ */
+export async function lastDeployed(scope: AccountScope, name: string): Promise<string | undefined> {
+  const answer = await unlessMissing(
+    scope.client.request<{ readonly deployed_on?: string | null }>(
+      'GET',
+      `${account(scope)}/workers/workers/${encodeURIComponent(name)}`,
+    ),
+  );
+  return answer?.result.deployed_on ?? undefined;
+}
+
 /** Upload a version and deploy it at once; creates the Worker where there is none. */
 export async function putScript(scope: AccountScope, name: string, form: FormData): Promise<void> {
   await scope.client.request('PUT', script(scope, name), {

@@ -8,6 +8,7 @@ import {
   type ScriptSummary,
   type WorkerDeployment,
 } from './cloudflare/workers.ts';
+import { foreignWorkers } from './foreign-workers.ts';
 import {
   type EdgeHistory,
   functionsRemain,
@@ -37,7 +38,8 @@ import type { ProjectNames } from './names.ts';
  *
  * Functions no edge version names — a run stopped after it uploaded them and before it uploaded the
  * edge's version — are deleted as well, once they are an hour old: a run that is still going has
- * its own, and they are younger than that.
+ * its own, and they are younger than that. Their names are all that says they are the project's, so
+ * each is asked whether a deploy uploaded it (`foreignWorkers`), and one that no deploy did stays.
  *
  * The deployments' files stay in the bucket, and their artifacts in the namespace. Neither is
  * deleted here: what one deployment's pages ask for may be another's too.
@@ -209,8 +211,15 @@ export async function retainDeployments(input: RetentionInput): Promise<Retentio
   const orphans: string[] = [];
   const stopped = orphansOf(history, (input.now ?? Date.now)());
   for (const [deploymentId, scripts] of stopped) {
-    await remove(input, began, deploymentId, scripts);
-    orphans.push(...scripts.map((script) => script.id));
+    const foreign = await foreignWorkers(
+      input.scope,
+      scripts.map((script) => script.id),
+    );
+    const own = scripts.filter((script) => !foreign.includes(script.id));
+    if (own.length > 0) {
+      await remove(input, began, deploymentId, own);
+      orphans.push(...own.map((script) => script.id));
+    }
   }
   return { kept, deleted: doomed, orphans };
 }

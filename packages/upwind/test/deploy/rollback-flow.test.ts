@@ -19,6 +19,7 @@ import {
   deployOptions,
   type LiveAccount,
   liveAccount,
+  ownWorker,
   scriptOn,
   servedBy,
 } from './live-account.ts';
@@ -207,6 +208,26 @@ describe('`upwind rollback` on an account', () => {
 
     await expect(roll(named)).resolves.toBe(0);
     expect(servedBy(account(), NAMES.edge)).toBe(first.deploymentId);
+  });
+
+  it("stops at a Worker of a person's own under one of the project's names", async () => {
+    const dir = await deployableProject(PROJECT);
+    const { second } = await twoDeployed(dir);
+    const live = liveVersion(account());
+    const theirs = ownWorker(account(), NAMES.agent);
+
+    await expect(
+      runRollback({ projectDir: dir, to: undefined }, account().credentials, account().io),
+    ).resolves.toBe(1);
+    expect(held.errors).toStrictEqual([
+      expect.stringContaining(
+        'nothing is rolled back: the Worker shop-agent is already on the account, and was not made by upwind deploy for shop',
+      ),
+    ]);
+    expect(account().fake.scripts.get(NAMES.agent)).toBe(theirs);
+    expect(theirs.versions).toHaveLength(1);
+    expect(liveVersion(account())).toBe(live);
+    expect(servedBy(account(), NAMES.edge)).toBe(second.deploymentId);
   });
 
   it("goes back with the deployment's cron jobs, and the secret the edge sent them with", async () => {

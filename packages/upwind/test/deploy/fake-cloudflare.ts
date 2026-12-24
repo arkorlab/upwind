@@ -382,6 +382,20 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
       },
     },
     {
+      method: 'GET',
+      path: /^\/workers\/workers\/([^/]+)$/u,
+      answer: (_, match) => {
+        const target = scriptOr(match);
+        if (target instanceof Response) {
+          return target;
+        }
+        // As Cloudflare dates a Worker's last deployment: null for one never deployed.
+        const deployedOn =
+          target.deployments.length > 0 ? new Date(UPLOADS_FROM).toISOString() : null;
+        return envelope({ id: target.name, name: target.name, deployed_on: deployedOn });
+      },
+    },
+    {
       method: 'PUT',
       path: /^\/workers\/scripts\/([^/]+)$/u,
       answer: async (request, match) => {

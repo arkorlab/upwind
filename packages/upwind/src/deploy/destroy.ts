@@ -18,6 +18,7 @@ import {
 import { type AccountScope, deleteScript } from './cloudflare/workers.ts';
 import { readDeploySettings } from './config.ts';
 import { type CloudflareCredentials, credentialsName, NO_CREDENTIALS } from './credentials.ts';
+import { foreignWorkers, workerRefusal } from './foreign-workers.ts';
 import { deploymentOfScript, type ProjectNames, projectNames } from './names.ts';
 import { withProjectLock } from './project-lock.ts';
 import { shippedWorkers } from './shipped.ts';
@@ -29,7 +30,9 @@ import { AGENT_PATHS, OWNER_KEY } from './workers/protocol.ts';
  * stops before anything behind it goes, then each deployment's Functions, every file of every
  * deployment, the Workers behind them, and the stores.
  *
- * Only what the owner mark says is the project's (`account.ts`), and only with `--yes`. The stores
+ * Only what the owner mark says is the project's (`account.ts`), and only with `--yes`: a Worker
+ * under one of its names that no deploy made stops the run before anything is deleted
+ * (`foreignWorkers`), since a deletion takes its Durable Objects and its secrets with it. The stores
  * the application asked for (`deploy.storage`) hold its data, not a deployment's, and are deleted
  * only with `--include-storage`; without it they are listed, and left — and so is the bucket, with
  * the owner mark and nothing else in it: the record of them, which a later deploy takes them up
@@ -82,12 +85,16 @@ async function purge(agent: AgentClient): Promise<number> {
   }
 }
 
-/** The project's Workers, the edge first and the agent, which empties the bucket, last. */
-function workersOf(names: ProjectNames, account: AccountView): readonly string[] {
-  const functions = account.projectWorkers.filter(
+/** Every deployment's Functions on the account, by their names. */
+function functionsOf(names: ProjectNames, account: AccountView): readonly string[] {
+  return account.projectWorkers.filter(
     (name) => deploymentOfScript(names.project, name) !== undefined,
   );
-  return [names.edge, ...functions, names.cacheRead, names.prefetch, names.cache];
+}
+
+/** The project's Workers, the edge first and the agent, which empties the bucket, last. */
+function workersOf(names: ProjectNames, account: AccountView): readonly string[] {
+  return [names.edge, ...functionsOf(names, account), names.cacheRead, names.prefetch, names.cache];
 }
 
 async function emptyBucket(
@@ -150,7 +157,11 @@ async function applicationStores(
 }
 
 /** Why nothing of the account may be destroyed; nothing where it may. */
-function refusalOf(names: ProjectNames, account: AccountView): string | undefined {
+async function refusalOf(
+  scope: AccountScope,
+  names: ProjectNames,
+  account: AccountView,
+): Promise<string | undefined> {
   const { bucket, subdomain } = account;
   if (bucket === undefined) {
     return account.projectWorkers.length > 0
@@ -160,8 +171,11 @@ function refusalOf(names: ProjectNames, account: AccountView): string | undefine
   if (account.owner?.project !== names.project) {
     return `${names.artifactsBucket} was not made by upwind deploy for ${names.project}, so nothing of it is destroyed`;
   }
-  if (account.refusals.length > 0) {
-    return `nothing is destroyed: ${account.refusals.join('; ')}`;
+  // The account's view asks whose the Workers a project keeps are, and not each deployment's.
+  const foreign = await foreignWorkers(scope, functionsOf(names, account));
+  const refusals = [...account.refusals, ...foreign.map((worker) => workerRefusal(names, worker))];
+  if (refusals.length > 0) {
+    return `nothing is destroyed: ${refusals.join('; ')}`;
   }
   return subdomain === undefined
     ? "the account has no workers.dev subdomain, where the agent that empties the bucket is reached; choose one in Cloudflare's settings for Workers"
@@ -275,7 +289,7 @@ export async function runDestroy(
       const { scope } = held;
       const lockedIo = { ...io, fetch: held.fetch };
       const account = await readAccount(scope, names, settings);
-      const refused = refusalOf(names, account);
+      const refused = await refusalOf(scope, names, account);
       if (refused !== undefined) {
         console.error(`upwind: ${refused}`);
         return 1;

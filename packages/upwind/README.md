@@ -509,6 +509,10 @@ For a project named `shop`, the account holds:
 | `upwind:shop:edge-state`, `upwind:shop:cache-state` | KV namespaces: what the edge serves by, and the runtime cache's state.                                                                                                                                                                     |
 | `shop-artifacts`                                    | The R2 bucket of every deployment's files, with a mark saying it is the project's. A deploy uses nothing of that name it did not make.                                                                                                     |
 
+A Worker is the project's only where a deploy uploaded one of its versions, each of which it tags.
+One under a name above that no deploy did, as a Worker of your own may be once a destroy has freed
+the name, stops a deploy, a rollback or a destroy before anything changes, and the run names it.
+
 The project is the one `deploy.name` names, or the package's name with its scope dropped. The mark
 says which package deployed it last, by its whole name, and another package whose name comes to the
 same project is refused, by a deploy, a rollback and a destroy alike, unless its configuration names

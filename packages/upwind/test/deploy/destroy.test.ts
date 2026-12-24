@@ -1,8 +1,9 @@
+import { createId } from '@stayingupwind/core/util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { runDeploy } from '../../src/deploy/command.ts';
 import { runDestroy } from '../../src/deploy/destroy.ts';
-import { projectNames } from '../../src/deploy/names.ts';
+import { functionScriptName, projectNames } from '../../src/deploy/names.ts';
 import { projectLockBucket } from '../../src/deploy/project-lock.ts';
 import { OWNER_KEY } from '../../src/deploy/workers/protocol.ts';
 import {
@@ -13,6 +14,7 @@ import {
   type LiveAccount,
   liveAccount,
   ownerMarkOf,
+  ownWorker,
   sorted,
 } from './live-account.ts';
 
@@ -218,6 +220,39 @@ describe('`upwind destroy`', () => {
     await expect(runDeploy(deployOptions(theirs), account.credentials, account.io)).resolves.toBe(
       1,
     );
+  });
+
+  it("deletes no Worker of a person's own under a name an earlier destroy freed", async () => {
+    const dir = await deployed({ storage: STORAGE });
+
+    await expect(destroy(dir)).resolves.toBe(0);
+
+    const theirs = [ownWorker(account, NAMES.cache), ownWorker(account, NAMES.agent)];
+    const before = await holdings();
+
+    await expect(destroy(dir, { includeStorage: true })).resolves.toBe(1);
+    expect(errors.join('\n')).toContain('upwind: nothing is destroyed: the Worker shop-');
+
+    for (const script of theirs) {
+      expect(errors.join('\n')).toContain(
+        `the Worker ${script.name} is already on the account, and was not made by upwind deploy for shop`,
+      );
+      expect(account.fake.scripts.get(script.name)).toBe(script);
+      expect(script.versions).toHaveLength(1);
+    }
+
+    await expect(holdings()).resolves.toStrictEqual(before);
+  });
+
+  it("deletes nothing where a Worker named as a Function is a person's own", async () => {
+    const dir = await deployed();
+    const name = functionScriptName(PROJECT, createId('dpl'), 'app');
+    ownWorker(account, name);
+    const before = await holdings();
+
+    await expect(destroy(dir)).resolves.toBe(1);
+    expect(errors.join('\n')).toContain(`nothing is destroyed: the Worker ${name} is already on`);
+    await expect(holdings()).resolves.toStrictEqual(before);
   });
 
   it('deletes nothing where the agent that empties the bucket cannot be reached', async () => {

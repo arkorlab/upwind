@@ -20,6 +20,7 @@ import {
   type LiveAccount,
   liveAccount,
   ownerMarkOf,
+  ownWorker,
   scriptOn,
   servedBy,
   sorted,
@@ -820,6 +821,77 @@ describe('`upwind deploy` stopped part way, and run again', () => {
   });
 });
 
+/** What a run asked the account to change since its request `from`, the project lock aside. */
+function changesFrom(account: LiveAccount, from: number): string[] {
+  return account.fake.requests
+    .slice(from)
+    .filter((request) => request.method !== 'GET' && !request.path.includes('deploy-lock'))
+    .map((request) => `${request.method} ${request.path}`)
+    .filter((change) => change !== 'POST /accounts/account-1/r2/buckets');
+}
+
+describe("a Worker of a person's own under one of the project's names", () => {
+  const { account, errors, setUp, tearDown } = liveSuite();
+
+  beforeEach(setUp, 60_000);
+
+  afterEach(tearDown);
+
+  it.each([NAMES.agent, NAMES.cache, NAMES.cacheRead, NAMES.edge, NAMES.prefetch])(
+    'stops a deploy before anything changes, as %s',
+    async (name) => {
+      const dir = await deployableProject(PROJECT);
+      buildIn(dir);
+
+      await expect(deploy(account(), dir)).resolves.toBe(0);
+
+      const theirs = ownWorker(account(), name);
+      buildIn(dir);
+      const from = account().fake.requests.length;
+
+      await expect(deploy(account(), dir)).resolves.toBe(1);
+      expect(errors().join('\n')).toContain(
+        `the Worker ${name} is already on the account, and was not made by upwind deploy for shop`,
+      );
+      expect(changesFrom(account(), from)).toStrictEqual([]);
+      expect(account().fake.scripts.get(name)).toBe(theirs);
+      expect(theirs.versions).toHaveLength(1);
+    },
+  );
+
+  it('is not one a run made and stopped before uploading to', async () => {
+    const dir = await deployableProject(PROJECT);
+    buildIn(dir);
+    // The first upload of all, refused rather than broken, which a deploy does not ask again.
+    account().fake.fail({ method: 'PUT', path: `/workers/scripts/${NAMES.cache}` }, 400);
+
+    await expect(deploy(account(), dir)).rejects.toThrow('injected');
+    expect(scriptOn(account(), NAMES.cache).versions).toStrictEqual([]);
+
+    await expect(deploy(account(), dir)).resolves.toBe(0);
+    expect(scriptOn(account(), NAMES.cache).versions).toHaveLength(1);
+  });
+
+  it('is not an agent an earlier release uploaded, which had no tag', async () => {
+    const dir = await deployableProject(PROJECT);
+    buildIn(dir);
+
+    await expect(deploy(account(), dir)).resolves.toBe(0);
+
+    const agent = scriptOn(account(), NAMES.agent);
+    for (const [index, version] of agent.versions.entries()) {
+      agent.versions[index] = {
+        ...version,
+        annotations: { 'workers/message': 'upwind deploy (deploy)' },
+      };
+    }
+    const { deploymentId } = buildIn(dir);
+
+    await expect(deploy(account(), dir)).resolves.toBe(0);
+    expect(servedBy(account(), NAMES.edge)).toBe(deploymentId);
+  });
+});
+
 describe('two packages whose names come to one project name', () => {
   const { account, errors, setUp, tearDown } = liveSuite();
   const OURS = '@acme/shop';
@@ -840,15 +912,6 @@ describe('two packages whose names come to one project name', () => {
     await expect(deploy(account(), dir)).resolves.toBe(0);
 
     return { dir, deploymentId };
-  }
-
-  /** What a run asks the account to change, the project lock's bucket aside. */
-  function changesFrom(from: number): string[] {
-    return account()
-      .fake.requests.slice(from)
-      .filter((request) => request.method !== 'GET' && !request.path.includes('deploy-lock'))
-      .map((request) => `${request.method} ${request.path}`)
-      .filter((change) => change !== 'POST /accounts/account-1/r2/buckets');
   }
 
   it('records the package that made the project, its scope with it', async () => {
@@ -872,7 +935,7 @@ describe('two packages whose names come to one project name', () => {
     const from = account().fake.requests.length;
 
     await expect(deploy(account(), dir)).resolves.toBe(1);
-    expect(changesFrom(from)).toStrictEqual([]);
+    expect(changesFrom(account(), from)).toStrictEqual([]);
     expect(servedBy(account(), NAMES.edge)).toBe(deploymentId);
     expect(errors().join('\n')).toContain(
       `was last deployed by the package ${OURS}, and this is the package ${THEIRS}`,
