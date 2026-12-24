@@ -111,6 +111,29 @@ describe('writing a case', () => {
     });
   });
 
+  it("commits the files the user's own ignore files name", async () => {
+    await inDirectory(async (root) => {
+      const dir = path.join(root, 'app');
+      const ignore = path.join(root, 'ignore');
+      await writeFile(ignore, '*.js\n');
+      await writeFile(path.join(root, '.gitconfig'), `[core]\n  excludesFile = ${ignore}\n`);
+      await mkdir(path.join(root, 'git'));
+      await writeFile(path.join(root, 'git', 'ignore'), '*.json\n');
+      vi.stubEnv('HOME', root);
+      vi.stubEnv('XDG_CONFIG_HOME', root);
+      try {
+        await writeCase(caseOf('no-next'), dir, { install: false });
+      } finally {
+        vi.unstubAllEnvs();
+      }
+
+      const committed = git(dir, 'ls-files').split('\n');
+
+      expect(committed).toContain('server.js');
+      expect(committed).toContain('package.json');
+    });
+  });
+
   it('names the cases there are when asked for one there is not', () => {
     expect(() => caseOf('nothing')).toThrow('vercel-app');
   });

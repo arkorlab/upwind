@@ -60,13 +60,16 @@ export function caseOf(id: string): EvalCase {
 }
 
 /**
- * The environment without what names a repository for Git: a hook that runs this exports `GIT_DIR`,
- * and a commit would then be made there, whatever directory it is run in.
+ * The environment without what names a repository for Git, or the user's own configuration: a hook
+ * that runs this exports `GIT_DIR`, and a commit would then be made there, whatever directory it is
+ * run in.
  */
 function environment(): NodeJS.ProcessEnv {
-  return Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')),
-  );
+  return {
+    ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))),
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_CONFIG_NOSYSTEM: '1',
+  };
 }
 
 function run(command: string, args: readonly string[], cwd: string): void {
@@ -79,18 +82,17 @@ const INSTALL: Readonly<Record<Manager, readonly string[]>> = {
   pnpm: ['install'],
 };
 
-/** Nothing of the user's own Git is in the commit: not their name, their signature or their hooks. */
-const COMMIT_CONFIG = [
+/** What Git is told in place of the user's configuration; their ignore file is read without one. */
+const GIT_CONFIG = [
   'user.name=Eval',
   'user.email=eval@example.com',
-  'commit.gpgsign=false',
-  'core.hooksPath=/dev/null',
+  'core.excludesFile=/dev/null',
 ].flatMap((setting) => ['-c', setting]);
 
 function commit(dir: string): void {
-  run('git', ['init', '--quiet', '--initial-branch=main'], dir);
-  run('git', ['add', '--all'], dir);
-  run('git', [...COMMIT_CONFIG, 'commit', '--quiet', '--message', 'Initial commit'], dir);
+  run('git', [...GIT_CONFIG, 'init', '--quiet', '--initial-branch=main'], dir);
+  run('git', [...GIT_CONFIG, 'add', '--all'], dir);
+  run('git', [...GIT_CONFIG, 'commit', '--quiet', '--message', 'Initial commit'], dir);
 }
 
 /** Writes a case to a directory that is new or empty, ready for an agent to be started in. */
