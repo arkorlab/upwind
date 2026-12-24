@@ -17,7 +17,7 @@ import {
   type NativeEdit,
   type NativeOperationContext,
 } from './native-operations.ts';
-import { nativeSourceAnalysis } from './native-source-parser.ts';
+import { isLoweredBeforeAnalysis, nativeSourceAnalysis } from './native-source-parser.ts';
 import { mayHoldNativeOperation } from './native-source-scan.ts';
 import {
   assertRetainedNativeWorkerCapability,
@@ -235,8 +235,9 @@ export function nativeLoadsPlugin(
         if (source.includes(MARKER) || source.includes(CHILD_MARKER))
           throw new AuditError(RESERVED_MARKER);
         // The words above are in most of a server. What the analysis acts on is rarer, and shows
-        // in the text (`native-source-scan.ts`): a module without it is not parsed.
-        if (!mayHoldNativeOperation(source)) return null;
+        // in the text (`native-source-scan.ts`): a module without it is not parsed. What the
+        // analysis reads of TypeScript and JSX is not their text, so they always are.
+        if (!isLoweredBeforeAnalysis(importer) && !mayHoldNativeOperation(source)) return null;
         const analysis = nativeSourceAnalysis(source, importer, {
           target: options.nodeTarget === true ? 'node' : 'worker',
         });
