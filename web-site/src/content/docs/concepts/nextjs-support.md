@@ -222,6 +222,8 @@ Where the warning appears:
   @stayingupwind/adapter: Next.js 16.5.1 is older than 16.5.2, the first release with the newest Next.js security fixes that this adapter knows of. What answers a request is the Next.js this project installed: where a Server Action's redirect takes the request's headers, and whether a HEAD request ends the stream a Route Handler began, travel into the Function, and which origin a link is prefetched from travels to the browser. Nothing here stands in for them. Upgrade and build again — https://nextjs.org/blog/december-2026-security-release
   ```
 
+  A Node build gets it too, with `.arkor/node` for the Function. :badge[Next release]{tone="next"}
+
   A static export carries no Next.js server code, but it gets a warning of its own, since one of 16.5.2's fixes is in the client code an export carries: a prefetch of a path that begins `//` left the site's origin ([GHSA-v7pf-f7p7-pj9g](https://github.com/vercel/next.js/security/advisories/GHSA-v7pf-f7p7-pj9g)).
 
 - **In `upwind dev`**, on the line after the banner's `✓ Next.js <version> ready` line. A development run optimizes `/_next/image` itself, where a deployment answers that path without Next.js, so it is exposed to one more class of advisory:

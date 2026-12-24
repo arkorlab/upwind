@@ -108,6 +108,8 @@ Next.js は `export const runtime = 'edge'` を指定したルートと、非推
 @stayingupwind/adapter: on the deprecated edge runtime: /api/og, /legacy. Their code travels in the Function's own edge bundle, and a page among them is answered in full — the edge serves no shell ahead of a route that cannot resume one.
 ```
 
+[Node ビルド](/docs/deploy/node)でも該当するルートを表示し、サーバー自身の `edge.cjs` で実行します。:badge[次のリリース]{tone="next"}
+
 Next.js のエッジ用テンプレートの仕様により、次の動作になります。
 
 - **Partial Prerendering のシェルはありません。** エッジのページはリクエストごとに全体をレンダリングします。ビルド時に完了したプリレンダリング結果は引き続きビルド成果物から配信されます。

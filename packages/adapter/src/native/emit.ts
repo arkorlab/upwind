@@ -8,6 +8,7 @@ import { type Plugin, type ResolveIdResult, rolldown } from 'rolldown';
 import { BlobStore } from '../blobs.ts';
 import { assertBuildPaths } from '../build-paths.ts';
 import { bundleConfig } from '../bundle-config.ts';
+import { warnOfNativeCacheHandlers } from '../cache-handlers.ts';
 import { jsLiteral } from '../codegen.ts';
 import {
   type BuildContext,
@@ -36,6 +37,7 @@ import { wasmRouteDefines } from '../rust-routes/status-files.ts';
 import { carriesMaps } from '../source-maps.ts';
 import { collectStaticFiles } from '../static-files.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from '../throwing-globals.ts';
+import { reportWhatTravels } from '../what-travels.ts';
 import { adapterRoot } from './adapter-root.ts';
 import { compressField } from './compress-field.ts';
 import { EDGE_ANSWER_SOURCE, EDGE_ANSWER_WRAPPER } from './edge-answer.ts';
@@ -379,6 +381,7 @@ export async function emitNativeDeployment(
   const project = await readProjectConfig(ctx.projectDir, options.hostConfigFiles);
   assertNativeProject(project);
   warnOfCronsNotRead(project, 'node');
+  await warnOfNativeCacheHandlers(ctx.distDir, exported);
   await rm(staging, { recursive: true, force: true });
   const outDir = path.join(staging, 'node');
   await mkdir(outDir, { recursive: true });
@@ -486,4 +489,11 @@ export async function emitNativeDeployment(
   console.log(
     `@stayingupwind/adapter: wrote .arkor/node (${prerenders.length} prerenders, ${staticFiles.length} static files, ${layout.count} native files)`,
   );
+  reportWhatTravels({
+    target: 'node',
+    nextVersion: ctx.nextVersion,
+    exported,
+    prerenders,
+    edgeEntries: collected.edgeEntries,
+  });
 }

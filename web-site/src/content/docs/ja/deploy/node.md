@@ -83,6 +83,7 @@ Upwind は Cloudflare のほか、通常の Node.js 向けにもアプリをビ�
 - **画像最適化**。`/_next/image` は `next start` と同じく `sharp` でサイズ変更と再エンコードを行います。ビルド時に、プロジェクトの `next` のオプション依存パッケージである `sharp` と、そのプラットフォーム用バインディング、`libvips` を同じ場所から成果物にコピーします。`sharp` がなければ画像を元のまま配信し、サーバーが一度だけその旨を表示します。`sharp` に渡す画像には、アプリの Next.js がサポート対象のどのリリースであっても Next.js 16.5.2 の制限を適用します。TIFF と、一辺が 65,535 ピクセルを超える PNG は元のまま配信します。画像データより前に 1,000 個を超えるチャンクがある PNG は `400` で拒否します。画像の EXIF からは向きだけを読み取ります。
 - **すべてのプリレンダリング結果を同梱**。Cloudflare へのデプロイと違い、後で取得するために成果物から除外するものはありません。
 - **Cloudflare 専用モジュールは使用不可**。サーバーコードでインポートすると `native output imports a Cloudflare-only module: <file>` でビルドが失敗します。
+- **ビルドの最後に警告を表示** :badge[次のリリース]{tone="next"} [最新のセキュリティー修正より古い](/docs/concepts/nextjs-support#security-releases) Next.js、[エッジランタイム](/docs/develop/runtimes#the-edge-runtime) のルート、プリレンダリング結果を分類しない Next.js 16.2、ページを渡されない[独自のキャッシュハンドラー](/docs/concepts/caching#your-own-cache-handlers)を知らせます。0.8.0 までの Node ビルドはどれも表示しません。
 
 ## `upwind start` のオプション
 
@@ -261,7 +262,7 @@ WantedBy=multi-user.target
 
 ルーティング、ミドルウェアと `proxy.ts`、ストリーミングと部分的プリレンダリング、Server Actions、React Server Components、ISR とタグの無効化、画像最適化、プロジェクト自身の `instrumentation.ts` には対応しています。
 
-手前に Cloudflare のエッジはなく、サーバー間の連携もありません。ロードバランサーの背後に複数のサーバーを置いても、各サーバーが独自にキャッシュを保持するため、1 台でタグを無効にしても他のサーバーには反映されません。
+手前に Cloudflare のエッジはなく、サーバー間の連携もありません。ロードバランサーの背後に複数のサーバーを置いても、各サーバーが独自にキャッシュを保持するため、1 台でタグを無効にしても他のサーバーには反映されません。[独自の `cacheHandler` や `cacheHandlers`](/docs/concepts/caching#your-own-cache-handlers) を使えばデータは全サーバーで共有できますが、ページは共有できません。
 
 Node 用の成果物は `upwind deploy` ではデプロイできず（``this is a native Node artifact; use `upwind start`, or rebuild for Cloudflare before deploying``）、`upwind deploy` が Node 用の成果物をビルドすることもありません（``a native Node artifact is started with `upwind start`, not uploaded as Workers``）。
 

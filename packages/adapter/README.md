@@ -24,7 +24,10 @@ served as its source is. Answers are compressed as `next start` compresses them 
 
 Native deployments use one process and a persistent local cache. Cloudflare Durable Objects,
 Containers, Workflows and storage bindings, host route gates, scheduled jobs and edge CSP nonces
-are not emulated. A build that requires those capabilities fails with a diagnostic. Host-added
+are not emulated. A build that requires those capabilities fails with a diagnostic, whether a host
+passed the classes or `UPWIND_DURABLE_OBJECTS` and `UPWIND_CLOUDFLARE_WORKFLOWS` name them. An
+application's own `cacheHandler` or `cacheHandlers` module is loaded from its file and handed the
+data cache or its kind of `"use cache"`, but no page, and the build says so. Host-added
 instrumentation and a host Workflow World are currently unsupported; the application's own
 Next.js instrumentation is preserved.
 `cacheHostModule` is rejected for the native target, whose persistent local cache is configured by
@@ -1228,12 +1231,12 @@ That floor is a question about shapes, not about advisories, so the range admits
 with known vulnerabilities in them — and this adapter says so rather than refusing them. A build
 against a Next.js older than `SECURITY_FLOOR` (`@stayingupwind/core/next`, the newest release
 carrying security fixes that this release of upwind knows of, and for a canary numbered past it
-`SECURITY_CANARY_FLOOR`, the first canary carrying the same fixes) ends with a warning naming it,
-and `upwind dev` says the same thing under its own version line. What answers a request is the
-Next.js the project installed, and the warning names three fixes of Next.js's own code that matter
-to a deployment. Two of them the runtime makes for itself, on every release in the range: the
-`fetch` Next.js makes for the page a Server Action redirects to is not followed off the
-application's origin with the request's headers
+`SECURITY_CANARY_FLOOR`, the first canary carrying the same fixes) ends with a warning naming it, on
+either target (`what-travels.ts`), and `upwind dev` says the same thing under its own version line.
+What answers a request is the Next.js the project installed, and the warning names three fixes of
+Next.js's own code that matter to a deployment. Two of them the runtime makes for itself, on every
+release in the range: the `fetch` Next.js makes for the page a Server Action redirects to is not
+followed off the application's origin with the request's headers
 ([GHSA-4f2j-f7g9-g3gf](https://github.com/vercel/next.js/security/advisories/GHSA-4f2j-f7g9-g3gf),
 `packages/runtime/src/action-redirects.ts`), and the body a Route Handler made for a `HEAD` is
 cancelled once that request is answered

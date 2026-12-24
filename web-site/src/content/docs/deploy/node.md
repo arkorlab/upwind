@@ -83,6 +83,7 @@ You can also select the target without the flag: set `UPWIND_BUILD_TARGET=node` 
 - **Image optimization.** `/_next/image` resizes and re-encodes with `sharp`, as `next start` does. The build copies `sharp`, its platform binding and `libvips` from beside your project's `next` (of which it is an optional dependency) into the artifact. Without `sharp`, images are served as their sources are, and the server says so once. What `sharp` is handed is held to the limits of Next.js 16.5.2, whichever supported release your app has: a TIFF, or a PNG more than 65,535 pixels on a side, is served as its source is; a PNG with more than 1,000 chunks ahead of its image data is refused with `400`; and of an image's EXIF only the orientation is read.
 - **Every prerender is included.** Unlike a Cloudflare deployment, nothing is left out of the artifact to be fetched later.
 - **Cloudflare-only modules are refused.** A build whose server code imports a Cloudflare-only module fails with `native output imports a Cloudflare-only module: <file>`.
+- **It ends with warnings of its own.** :badge[Next release]{tone="next"} It names a Next.js [older than the newest security fixes](/docs/concepts/nextjs-support#security-releases), the routes on the [edge runtime](/docs/develop/runtimes#the-edge-runtime), a Next.js 16.2, which classifies no prerender, and a [cache handler of yours](/docs/concepts/caching#your-own-cache-handlers), which is handed no page. Up to 0.8.0, a Node build says none of this.
 
 ## `upwind start` options
 
@@ -261,7 +262,7 @@ Upwind's storage — the databases, key-value stores and buckets in [Storage](/d
 
 What does work: routing, middleware and `proxy.ts`, streaming and Partial Prerendering, Server Actions, React Server Components, ISR and tag invalidation, image optimization, and your project's own `instrumentation.ts`.
 
-There is no Cloudflare edge in front and no coordination between servers. Several servers behind a load balancer each keep their own cache, and a tag invalidated on one is not invalidated on the others.
+There is no Cloudflare edge in front and no coordination between servers. Several servers behind a load balancer each keep their own cache, and a tag invalidated on one is not invalidated on the others. A [`cacheHandler` or `cacheHandlers` of your own](/docs/concepts/caching#your-own-cache-handlers) can keep data where they all read it, but not pages.
 
 A Node artifact cannot be deployed with `upwind deploy` (``this is a native Node artifact; use `upwind start`, or rebuild for Cloudflare before deploying``), and `upwind deploy` never builds one (``a native Node artifact is started with `upwind start`, not uploaded as Workers``).
 

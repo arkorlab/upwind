@@ -186,6 +186,7 @@ Next.js は書かれたままの文字数を数え、その後で ASCII 以外�
 - **トップレベルの `await` は使えません。** Function のバンドルは CommonJS なので、ES モジュールのトップレベルで非同期処理の完了を待つとビルドに失敗します。
 - **ファイルが必要です。** `required-server-files.json` に記録されたハンドラーのパスがディスク上に存在しない場合、ビルドは次のエラーで失敗します。`@stayingupwind/adapter: cacheHandler names <file>, which is not there to bundle into the Function`
 - **静的エクスポートではどのハンドラーもバンドルされません。** Function がアプリのコードを実行しないためです。
+- **[Node.js ターゲット](/docs/deploy/node)では**、`next start` と同じくサーバーがモジュールをファイルから読み込み、サーバーの単一プロセスで実行します。担当するのは表のとおりで、ページはサーバー自身のキャッシュに残ります。`next start` はページも `cacheHandler` に渡しますが、このターゲットでは渡さないため、保存先を共有するサーバー間でもページは共有されません。
 
 ## Upwind のランタイムキャッシュ
 

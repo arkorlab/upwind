@@ -50,7 +50,6 @@ import {
   checkedEdgeInstrumentationModules,
   edgeInstrumentationOf,
 } from './edge-instrumentation.ts';
-import type { EdgeEntry } from './edge.ts';
 import { ensureStaticRoutes } from './ensure-static.ts';
 import { environmentOptions } from './environment-options.ts';
 import { dependencyRecord } from './function-report.ts';
@@ -78,7 +77,6 @@ import { pythonBuildOf, refusePythonOnNode, withPythonRoutes } from './python-bu
 import { routesAsWritten, rulesAsRead, rulesWithCase } from './routing-rules.ts';
 import { configureRustRoutes } from './rust-routes/development.ts';
 import { rustStatusFilesOf } from './rust-routes/status-files.ts';
-import { securityNotice } from './security-notice.ts';
 import { serverBundler } from './server-bundler.ts';
 import { carriesMaps, type SourceMapsOption } from './source-maps.ts';
 import {
@@ -92,6 +90,7 @@ import { collectStaticFiles, rewriteTargetFiles } from './static-files.ts';
 import { staticPagesRuntimeFields } from './static-pages.ts';
 import { type TracedFile, tracedFiles } from './traced-files.ts';
 import { checkCustomWebpackChunks } from './webpack-chunk-layout.ts';
+import { reportWhatTravels } from './what-travels.ts';
 import { workerClassParts } from './worker-class-functions.ts';
 import {
   buildWorkflowFunction,
@@ -436,53 +435,16 @@ async function onBuildComplete(
   console.log(
     `@stayingupwind/adapter: wrote ${OUT_DIR_NAME}/${BUNDLE_FILE} (${bundle.prerenders.length} prerenders, ${bundle.staticFiles.length} static files, ${blobs.count} blobs)`,
   );
-  reportWhatTravels(bundle, edgeEntries, ctx.nextVersion, exported);
+  reportWhatTravels({
+    target: 'cloudflare',
+    nextVersion: ctx.nextVersion,
+    exported,
+    prerenders: bundle.prerenders,
+    edgeEntries,
+  });
   reportSplit(functions.built);
   warnOfNoWorld(workflow, options.workflowWorldModule);
   warnOfCronsNotRead(projectConfig, 'workers');
-}
-
-/**
- * What a reader of the build is told once it is written, rather than in the middle of it.
- *
- * A page on the edge runtime renders with no postponed state, so nothing of it can be served ahead
- * of its render the way a Node.js page's shell is.
- *
- * And a build before 16.3 classifies none of its prerenders, which is a thing worth saying once:
- * what the platform makes of such a bundle is read off the outputs themselves
- * (`@stayingupwind/core/bundle`, `documentPrerenders`), and while that answers the same as the
- * classification wherever there is one to compare it with, there is no classification here to
- * compare it with.
- *
- * And a Next.js older than the newest release that carried security fixes (`SECURITY_FLOOR`, or
- * `SECURITY_CANARY_FLOOR` for a canary numbered past it; `@stayingupwind/core/next`) is said here
- * rather than refused, because the range this adapter
- * supports is a claim about what its rewrites still find and not a judgement about advisories
- * (`securityNotice`).
- */
-function reportWhatTravels(
-  bundle: DeploymentBundle,
-  edgeEntries: readonly EdgeEntry[],
-  nextVersion: string,
-  exported: boolean,
-): void {
-  if (edgeEntries.length > 0) {
-    const ids = edgeEntries.map((entry) => entry.id).join(', ');
-    console.warn(
-      `@stayingupwind/adapter: on the deprecated edge runtime: ${ids}. Their code travels in the Function's own edge bundle, and a page among them is answered in full — the edge serves no shell ahead of a route that cannot resume one.`,
-    );
-  }
-  const unclassified =
-    bundle.prerenders.length > 0 && bundle.prerenders.every((one) => one.routeType === undefined);
-  if (unclassified) {
-    console.warn(
-      `@stayingupwind/adapter: Next.js ${nextVersion} does not classify its prerenders, which Next.js 16.3 is the first to do. This deployment's ${String(bundle.prerenders.length)} prerenders are read as their outputs describe them instead; \`/_next/static/immutable/*\` is off, since 16.2 does not offer it.`,
-    );
-  }
-  const notice = securityNotice(nextVersion, exported);
-  if (notice !== undefined) {
-    console.warn(notice);
-  }
 }
 
 /** What a host configures the adapter with; a build given none produces a bundle with no cache. */

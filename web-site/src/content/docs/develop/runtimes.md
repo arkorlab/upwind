@@ -108,6 +108,8 @@ The build names every such route:
 @stayingupwind/adapter: on the deprecated edge runtime: /api/og, /legacy. Their code travels in the Function's own edge bundle, and a page among them is answered in full — the edge serves no shell ahead of a route that cannot resume one.
 ```
 
+A [Node build](/docs/deploy/node) names them too, and runs them from the server's own `edge.cjs`. :badge[Next release]{tone="next"}
+
 What follows from Next.js's own edge templates:
 
 - **No Partial Prerendering shell.** An edge page renders in full on every request. A prerender that is complete at build time is still served from the build.

@@ -186,6 +186,7 @@ What to know before you rely on one:
 - **No top-level `await`.** The Function's bundle is CommonJS, so an ES module that awaits at its top level fails the build.
 - **The file must exist.** A handler path recorded in `required-server-files.json` that is not on disk fails the build: `@stayingupwind/adapter: cacheHandler names <file>, which is not there to bundle into the Function`.
 - **A static export bundles none**, since its Function runs none of your code.
+- **On the [Node.js target](/docs/deploy/node)**, the server loads the module from its file, as `next start` does, and it runs in the server's one process. It takes what the table says and no more: pages stay in the server's own cache, where `next start` hands them to a `cacheHandler` too, so servers that share a handler's store do not share pages.
 
 ## Upwind's runtime cache
 

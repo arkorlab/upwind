@@ -222,6 +222,8 @@ webpack ではネイティブ Function（`Webpack server builds with native Node
   @stayingupwind/adapter: Next.js 16.5.1 is older than 16.5.2, the first release with the newest Next.js security fixes that this adapter knows of. What answers a request is the Next.js this project installed: where a Server Action's redirect takes the request's headers, and whether a HEAD request ends the stream a Route Handler began, travel into the Function, and which origin a link is prefetched from travels to the browser. Nothing here stands in for them. Upgrade and build again — https://nextjs.org/blog/december-2026-security-release
   ```
 
+  Node ビルドでも、Function の代わりに `.arkor/node` と書いた同じ警告を表示します。:badge[次のリリース]{tone="next"}
+
   静的エクスポートは Next.js のサーバーコードを含みませんが、専用の文面で警告を出します。16.5.2 の修正の 1 つが、エクスポートに含まれるクライアントコードにあるためです。`//` で始まるパスをプリフェッチすると、サイトのオリジンの外にアクセスしていました（[GHSA-v7pf-f7p7-pj9g](https://github.com/vercel/next.js/security/advisories/GHSA-v7pf-f7p7-pj9g)）。
 
 - **`upwind dev` では**、バナーの `✓ Next.js <version> ready` の次の行に出ます。開発時は `/_next/image` の最適化を Next.js 自身が行います。デプロイ先では Next.js を介さずにこのパスに応答するため、開発時はその分だけ注意すべきアドバイザリーの種類が増えます。
