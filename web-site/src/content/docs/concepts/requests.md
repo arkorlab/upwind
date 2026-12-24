@@ -157,6 +157,8 @@ A remote source is asked for with the headers `next start` sends, `User-Agent: n
 
 A source may answer with a redirect, a local one as well as a remote one. As in Next.js, up to `images.maximumRedirects` of them are followed, to a path of the application or to another host, and neither `localPatterns` nor `remotePatterns` is asked again. A source that answers with an error is refused with the same status. :badge[Next release]{tone="next"}
 
+Apart from the files the build named by their hash, an image is kept for as long as its source's `s-maxage` says, or its `max-age` when there is none, and never for less than `minimumCacheTTL`, as in Next.js. :badge[Next release]{tone="next"}
+
 - **Under `upwind deploy`**, the edge transforms images with Cloudflare Images when `deploy.images` is `true`. Without it, each image is answered as its source is. A TIFF is answered as its source is either way, as in Next.js 16.5.2.
 - **Under `upwind preview`**, `deploy.images` uses Miniflare's Images binding: the same widths and formats, encoded by Miniflare.
 - **Under `upwind dev`**, Next.js's own dev server optimizes images, as `next dev` does.

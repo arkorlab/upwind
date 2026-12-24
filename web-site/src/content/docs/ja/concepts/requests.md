@@ -157,6 +157,8 @@ Pages Router のクライアントは `/_next/data/<buildId>/<page>.json` でペ
 
 画像の取得元がリダイレクトを返した場合は、リモートの画像だけでなくローカルの画像でも、リダイレクト先をたどります。Next.js と同じく、`images.maximumRedirects` の回数まで、アプリケーション内のパスにも別のホストにも進み、`localPatterns` と `remotePatterns` は改めて確認しません。取得元がエラーを返した場合は、同じステータスで応答します。:badge[次のリリース]{tone="next"}
 
+ビルド時にハッシュ付きの名前になったファイルを除き、画像のキャッシュ期間は、Next.js と同じく、取得元の `s-maxage`、なければ `max-age` に従い、`minimumCacheTTL` より短くなることはありません。:badge[次のリリース]{tone="next"}
+
 - **`upwind deploy` では**、`deploy.images` が `true` の場合、エッジが Cloudflare Images で画像を変換します。無効なら元の画像をそのまま返します。TIFF はどちらの場合も、Next.js 16.5.2 と同じく元の画像をそのまま返します。
 - **`upwind preview` では**、`deploy.images` は Miniflare の Images バインディングを使います。同じ幅と形式で Miniflare がエンコードします。
 - **`upwind dev` では**、Next.js の開発サーバーが `next dev` と同じように画像を最適化します。

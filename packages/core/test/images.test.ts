@@ -716,11 +716,25 @@ describe('imageResponseHeaders', () => {
     );
   });
 
-  it('reads the lifetime an upstream grants', () => {
-    expect(upstreamMaxAge('public, max-age=3600, immutable')).toBe(3600);
-    expect(upstreamMaxAge('max-age="600"')).toBe(600);
-    expect(upstreamMaxAge('no-cache')).toBe(0);
-    expect(upstreamMaxAge(null)).toBe(0);
+  /** As Next.js reads each (`getMaxAge`), whose -1 `minimumCacheTTL` outlasts as it does a 0. */
+  it.each([
+    [null, 0],
+    ['no-cache', 0],
+    ['public, max-age=3600, immutable', 3600],
+    ['max-age="600"', 600],
+    ['Max-Age=600', 600],
+    ['max-age=-1', 0],
+    ['max-age=soon', 0],
+    ['s-maxage=200, max-age=100', 200],
+    ['max-age=100, S-MaxAge=200', 200],
+    ['s-maxage="200"', 200],
+    // Named, so it is what is meant, whatever a browser is allowed.
+    ['s-maxage=0, max-age=100', 0],
+    ['s-maxage, max-age=100', 100],
+    ['max-age=100, max-age=300', 300],
+    ['max-age=99999999999', 2_147_483_648],
+  ])('reads the lifetime an upstream grants: %s', (cacheControl, seconds) => {
+    expect(upstreamMaxAge(cacheControl)).toBe(seconds);
   });
 });
 
