@@ -943,10 +943,12 @@ before. With one, the build (`python-build.ts`) adds:
     lockfiles, the local `.env.*.local` files, `distDir` and the adapter's output), with the
     adapter's server at `server` (`.upwind-python/server.py`) and its table of functions at
     `.upwind-python/entries.json`. A file that is executable in the project is executable (`0755`)
-    in the artifact, and every other is `0644`. A link in the project is left out. A function in a
-    directory left out, a dependency manifest that is a link, and files beyond what the archive
-    holds (100,000 files, or 1 GiB before compression) are build errors, the last before the files
-    are read.
+    in the artifact, and every other is `0644`. A file keeps its name, whatever its length and
+    characters: a path longer than a USTAR header holds (100 bytes, after a directory of 155) is in
+    a pax header before the file. A link in the project is left out. A function in a directory left
+    out, a dependency manifest that is a link, a file whose name is not UTF-8, and files beyond what
+    the archive holds (100,000 files, or 1 GiB before compression) are build errors, the last before
+    the files are read.
   - `version`: `3.12`, `3.13`, `3.14` or `3.15`, from the nearest `.python-version`, else the nearest
     `requires-python`, else the nearest `Pipfile.lock`'s locked version (raised to 3.12 if older),
     each looked for from the function's directory up on its own, as Vercel's Python builder chooses
@@ -957,7 +959,9 @@ before. With one, the build (`python-build.ts`) adds:
     (`pyproject.toml`, `Pipfile.lock`, `Pipfile`, `requirements.frozen.txt`,
     `requirements-frozen.txt`, `requirements.txt`, `requirements.in` or `requirements/prod.txt`, in
     that order); none without one.
-  - `entries`: each pathname, to the file that answers it.
+  - `entries`: each pathname, to the file that answers it. The bundle names this file and the
+    dependency manifest by portable paths: one of more than 240 characters, or with a colon, a
+    backslash or a control character, is a build error.
 
 Every function shares one container, so a build whose functions ask for different versions or
 manifests fails, naming two of them. A dynamic segment, `basePath` and a static export fail too, as
@@ -985,9 +989,10 @@ hands over any request it does not own.
 **What the host provides:**
 
 - **An image** for the artifact: CPython of `version` (the slim `python` images are enough, since
-  the server uses the standard library alone), the artifact's files unpacked with their modes, and the dependencies
-  installed from `dependencies`, where there is one, into the interpreter's environment. The build
-  imports nothing of the project's, and neither need the host.
+  the server uses the standard library alone), the artifact's files unpacked with their modes, by a
+  tar that reads pax headers (GNU tar, BusyBox, Docker's `ADD` and Python's `tarfile` do), and the
+  dependencies installed from `dependencies`, where there is one, into the interpreter's
+  environment. The build imports nothing of the project's, and neither need the host.
 - **A container** that runs `python .upwind-python/server.py` from the artifact's root with
   `UPWIND_CONTROL_TOKEN` set to a secret of at least 32 characters, which the server takes out of
   its environment before it imports anything, and with the project's environment variables. The

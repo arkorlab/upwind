@@ -51,7 +51,9 @@ chunks load: a missing package link shows when the route runs, not at build. A d
 moved away from the project is refused, because Turbopack's runtime finds the project from it.
 
 The Node artifact is a content-addressed tar.gz of regular physical files. It preserves Node's
-package layout and binary bytes. `upwind/links.json` describes bounded internal aliases for the host
+package layout and binary bytes. A path longer than a USTAR header holds, as a package manager's
+store makes them, is in a pax header before its file, which the host's tar has to read (GNU tar,
+BusyBox and Docker's `ADD` do). `upwind/links.json` describes bounded internal aliases for the host
 to restore during image preparation; the archive contains no symlink entries. `upwind/native.json`
 names only the proved, selected native modules and their hashes. The archive retains other regular
 owned trace files without rewriting their selection logic.

@@ -2,7 +2,11 @@ import type { Dirent } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
-import type { Entrypoint, PythonFunctionsSpec } from '@stayingupwind/core/bundle';
+import {
+  type Entrypoint,
+  nodeArtifactPathSchema,
+  type PythonFunctionsSpec,
+} from '@stayingupwind/core/bundle';
 import { pythonEntryId } from '@stayingupwind/core/paas/python';
 
 import type { BlobStore } from './blobs.ts';
@@ -20,6 +24,7 @@ import {
   findPythonFunctions,
   type PythonFunctionFile,
   pythonVersionFor,
+  readNamed,
 } from './python-functions.ts';
 
 /**
@@ -119,7 +124,7 @@ function archiveBudget(): (name: string, size: number) => void {
   let bytes = 0;
   return (name, size) => {
     files += 1;
-    bytes += archivedSize(size);
+    bytes += archivedSize(name, size);
     if (files > NODE_ARCHIVE_LIMITS.files || bytes > NODE_ARCHIVE_LIMITS.bytes) {
       fail(
         `the project's files, up to ${name}, are more than the Python Functions' artifact carries (${NODE_ARCHIVE_LIMITS.files} files, ${NODE_ARCHIVE_LIMITS.bytes} bytes before compression). Move what the functions do not read out of the project.`,
@@ -139,7 +144,7 @@ async function projectFiles(
   const count = archiveBudget();
   async function visit(relative: string): Promise<void> {
     const directory = path.join(projectDir, relative);
-    const entries = await readdir(directory, { withFileTypes: true });
+    const entries = await readNamed(relative, readdir(directory, { withFileTypes: true }));
     for (const entry of entries) {
       const name = relative === '' ? entry.name : `${relative}/${entry.name}`;
       const absolute = path.join(directory, entry.name);
@@ -150,7 +155,7 @@ async function projectFiles(
           skippedDirectories.has(absolute);
         if (!leftOut) await visit(name);
       } else if (carriedFile(entry)) {
-        const { mode, size } = await stat(absolute);
+        const { mode, size } = await readNamed(name, stat(absolute));
         count(name, size);
         // A script or a binary a function runs (`subprocess`) stays executable, as in the project.
         // eslint-disable-next-line no-bitwise -- POSIX execute permission bits are the file's mode.
@@ -163,6 +168,14 @@ async function projectFiles(
   return files;
 }
 
+/** Refuses a file the bundle has to name, a function's or its manifest, by a path it does not take. */
+function assertNamed(file: string): void {
+  if (nodeArtifactPathSchema.safeParse(file).success) return;
+  fail(
+    `${JSON.stringify(file)}: the path of a Python Function, or of its dependency manifest, has at most 240 characters, and no colon, backslash or control character. Rename it.`,
+  );
+}
+
 /** Python Functions refuse what they cannot answer yet, at the build, where the file is named. */
 function refuseUnsupported(functions: readonly PythonFunctionFile[], basePath: string): void {
   for (const { file } of functions) {
@@ -172,6 +185,7 @@ function refuseUnsupported(functions: readonly PythonFunctionFile[], basePath: s
         `${file}: a Python Function with a dynamic segment (${segment}) is not supported yet. Read the segment from the URL in a function of a fixed path instead.`,
       );
     }
+    assertNamed(file);
   }
   if (basePath !== '') {
     fail(
@@ -202,6 +216,7 @@ async function environmentOf(
     functions.map((each) => dependencyManifestFor(projectDir, each.file)),
   );
   const dependencies = agreed(functions, manifests, 'dependency manifests', shownManifest);
+  if (dependencies !== undefined) assertNamed(dependencies);
   return { version, ...(dependencies !== undefined && { dependencies }) };
 }
 

@@ -14,7 +14,6 @@ import {
 const MAX_TAR = 1_073_741_824;
 const MAX_FILES = 100_000;
 const BLOCK = 512;
-const MAX_NAME_CHARACTERS = 240;
 const OCTAL_BASE = 8;
 const FILE_MODE = 0o644;
 const EXECUTABLE_MODE = 0o755;
@@ -32,6 +31,9 @@ const MAGIC_SIZE = 6;
 const PREFIX_OFFSET = 345;
 const PREFIX_SIZE = 155;
 const CHECKSUM_SPACE = 0x20;
+const REGULAR = '0';
+const PAX_HEADER = 'x';
+const PAX_PATH = /^(?<length>\d+) path=(?<name>.*)\n$/su;
 
 function record(value: unknown): Record<string, unknown> {
   assert.ok(
@@ -41,12 +43,9 @@ function record(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+/** A path under the artifact's root, however long it is and whatever characters are in it. */
 function inside(name: unknown): string {
-  assert.ok(
-    typeof name === 'string' && name.length > 0 && name.length <= MAX_NAME_CHARACTERS,
-    'Invalid artifact name',
-  );
-  assert.ok(!name.startsWith('/') && !/[\\:\p{Cc}]/u.test(name), 'Invalid artifact path');
+  assert.ok(typeof name === 'string' && !name.includes('\0'), 'Invalid artifact path');
   assert.ok(
     name.split('/').every((part) => part !== '' && part !== '.' && part !== '..'),
     'Noncanonical artifact path',
@@ -58,6 +57,12 @@ interface Member {
   readonly name: string;
   readonly bytes: Buffer;
   readonly mode: number;
+}
+
+interface TarMember extends Member {
+  readonly type: string;
+  /** Where the next one begins. */
+  readonly end: number;
 }
 
 export interface NativeFixtureIdentity {
@@ -80,23 +85,58 @@ function octal(header: Buffer, offset: number, size: number): number {
   return Number.parseInt(text, OCTAL_BASE);
 }
 
+/** A member of the archive, as its own header has it. */
+function memberAt(tar: Buffer, offset: number): TarMember {
+  const header = tar.subarray(offset, offset + BLOCK);
+  assert.equal(
+    field(header, MAGIC_OFFSET, MAGIC_SIZE),
+    'ustar',
+    'Only canonical USTAR is accepted',
+  );
+  const checked = Buffer.from(header);
+  checked.fill(CHECKSUM_SPACE, CHECKSUM_OFFSET, CHECKSUM_OFFSET + CHECKSUM_SIZE);
+  assert.equal(
+    checked.reduce((sum, byte) => sum + byte, 0),
+    octal(header, CHECKSUM_OFFSET, CHECKSUM_SIZE),
+    'Tar checksum mismatch',
+  );
+  const mode = octal(header, MODE_OFFSET, MODE_SIZE);
+  assert.ok(mode === FILE_MODE || mode === EXECUTABLE_MODE, 'Unexpected artifact executable bits');
+  const size = octal(header, LENGTH_OFFSET, LENGTH_SIZE);
+  const start = offset + BLOCK;
+  assert.ok(Number.isSafeInteger(size) && start + size <= tar.length, 'Truncated tar member');
+  const prefix = field(header, PREFIX_OFFSET, PREFIX_SIZE);
+  const localName = field(header, NAME_OFFSET, NAME_SIZE);
+  return {
+    type: field(header, TYPE_OFFSET, 1),
+    name: prefix === '' ? localName : `${prefix}/${localName}`,
+    mode,
+    bytes: tar.subarray(start, start + size),
+    end: start + Math.ceil(size / BLOCK) * BLOCK,
+  };
+}
+
+/** The path a pax header gives the file after it: its one record, which begins with its length. */
+function paxPath(records: Buffer): string {
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(records);
+  const { length, name } = PAX_PATH.exec(text)?.groups ?? {};
+  assert.ok(name !== undefined, 'Only a path is accepted of a pax header');
+  assert.equal(Number(length), records.byteLength, 'Invalid pax record length');
+  return name;
+}
+
 function members(bytes: Buffer): Member[] {
   const tar = gunzipSync(bytes, { maxOutputLength: MAX_TAR });
   const found: Member[] = [];
   const names = new Set<string>();
   let offset = 0;
   while (offset + BLOCK <= tar.length) {
-    const header = tar.subarray(offset, offset + BLOCK);
-    if (header.every((byte) => byte === 0)) break;
-    assert.equal(
-      field(header, MAGIC_OFFSET, MAGIC_SIZE),
-      'ustar',
-      'Only canonical USTAR is accepted',
-    );
-    assert.equal(field(header, TYPE_OFFSET, 1), '0', 'Only regular tar files are accepted');
-    const prefix = field(header, PREFIX_OFFSET, PREFIX_SIZE);
-    const localName = field(header, NAME_OFFSET, NAME_SIZE);
-    const name = inside(prefix === '' ? localName : `${prefix}/${localName}`);
+    if (tar.subarray(offset, offset + BLOCK).every((byte) => byte === 0)) break;
+    const first = memberAt(tar, offset);
+    const long = first.type === PAX_HEADER ? paxPath(first.bytes) : undefined;
+    const member = long === undefined ? first : memberAt(tar, first.end);
+    assert.equal(member.type, REGULAR, 'Only regular tar files are accepted');
+    const name = inside(long ?? member.name);
     assert.ok(!names.has(name), 'Duplicate tar member');
     for (const old of names)
       assert.ok(
@@ -104,27 +144,9 @@ function members(bytes: Buffer): Member[] {
         'Tar file/directory conflict',
       );
     names.add(name);
-    const expected = octal(header, CHECKSUM_OFFSET, CHECKSUM_SIZE);
-    const checked = Buffer.from(header);
-    checked.fill(CHECKSUM_SPACE, CHECKSUM_OFFSET, CHECKSUM_OFFSET + CHECKSUM_SIZE);
-    assert.equal(
-      checked.reduce((sum, byte) => sum + byte, 0),
-      expected,
-      'Tar checksum mismatch',
-    );
-    const size = octal(header, LENGTH_OFFSET, LENGTH_SIZE);
-    const mode = octal(header, MODE_OFFSET, MODE_SIZE);
-    assert.ok(
-      mode === FILE_MODE || mode === EXECUTABLE_MODE,
-      'Unexpected artifact executable bits',
-    );
-    assert.ok(
-      Number.isSafeInteger(size) && offset + BLOCK + size <= tar.length,
-      'Truncated tar member',
-    );
-    found.push({ name, bytes: tar.subarray(offset + BLOCK, offset + BLOCK + size), mode });
+    found.push({ name, bytes: member.bytes, mode: member.mode });
     assert.ok(found.length <= MAX_FILES, 'Artifact contains too many files');
-    offset += BLOCK + Math.ceil(size / BLOCK) * BLOCK;
+    offset = member.end;
   }
   assert.equal(tar.length - offset, BLOCK * 2, 'Unexpected tar trailer');
   assert.ok(

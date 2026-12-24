@@ -327,6 +327,8 @@ gzip 圧縮後のサイズは `dependencies.json` に記録されますが、上
 | `entrypoint` | 成果物内での移植可能なパス                                                |
 | `abi`        | `{ nodeVersion, nodeAbi, platform: "linux", arch: "x64", libc: "glibc" }` |
 
+この成果物と Python Functions の成果物は、GNU tar、BusyBox、Docker の `ADD` のように pax ヘッダーを読める tar で展開してください。USTAR のヘッダーに収まらない長いパスは、pax ヘッダーに記録されます。:badge[次のリリース]{tone="next"}
+
 ネイティブ Function があるバンドルには、Durable Objects、Cloudflare Workflows、Workflow SDK を含められません。
 
 ## `dependencies.json`

@@ -327,6 +327,8 @@ Versions `11` and `12` allow a Function of another shape, run as a Node.js conta
 | `entrypoint` | A portable path inside the artifact                                       |
 | `abi`        | `{ nodeVersion, nodeAbi, platform: "linux", arch: "x64", libc: "glibc" }` |
 
+Unpack this artifact, and the one of Python Functions, with a tar that reads pax headers, as GNU tar, BusyBox and Docker's `ADD` do: a file whose path is too long for a USTAR header has it in one. :badge[Next release]{tone="next"}
+
 A bundle with native Functions cannot also carry Durable Objects, Cloudflare Workflows or the Workflow SDK.
 
 ## `dependencies.json`

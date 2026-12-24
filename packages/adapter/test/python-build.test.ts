@@ -33,6 +33,8 @@ const SIZE_OFFSET = 124;
 const SIZE_LENGTH = 12;
 const PREFIX_OFFSET = 345;
 const PREFIX_LENGTH = 155;
+const TYPE_OFFSET = 156;
+const PAX_PATH = /^\d+ path=(.*)\n$/su;
 const OCTAL = 8;
 
 /** The files of a tar.gz, by name: what each holds, and its mode. */
@@ -42,13 +44,20 @@ function untarredWithModes(archive: Uint8Array): Map<string, { content: string; 
   const text = (start: number, length: number): string =>
     new TextDecoder().decode(tar.subarray(start, start + length)).split('\0', 1)[0] ?? '';
   let offset = 0;
+  let long: string | undefined;
   while (offset + BLOCK <= tar.length && tar[offset] !== 0) {
     const prefix = text(offset + PREFIX_OFFSET, PREFIX_LENGTH);
     const name = text(offset, NAME_LENGTH);
     const size = Number.parseInt(text(offset + SIZE_OFFSET, SIZE_LENGTH).trim(), OCTAL);
     const mode = Number.parseInt(text(offset + MODE_OFFSET, MODE_LENGTH).trim(), OCTAL);
     const start = offset + BLOCK;
-    files.set(prefix === '' ? name : `${prefix}/${name}`, { content: text(start, size), mode });
+    const content = text(start, size);
+    if (text(offset + TYPE_OFFSET, 1) === 'x') {
+      long = PAX_PATH.exec(content)?.[1];
+    } else {
+      files.set(long ?? (prefix === '' ? name : `${prefix}/${name}`), { content, mode });
+      long = undefined;
+    }
     offset = start + Math.ceil(size / BLOCK) * BLOCK;
   }
   return files;
@@ -205,6 +214,33 @@ describe('a build with Python Functions', () => {
     ]);
   });
 
+  // Windows keeps no file under some of these names.
+  it.skipIf(process.platform === 'win32')(
+    'carries a file under the name it has, however long and whatever is in it',
+    async () => {
+      const deep = 'deeper-than-a-header-holds/'.repeat(12);
+      const names = [
+        'data/2026-12-24T10:00:00.json',
+        String.raw`data/back\slash.txt`,
+        'data/line\nbreak.txt',
+        `data/${'データ'.repeat(28)}`,
+        `data/${deep}model.bin`,
+      ];
+      await write({
+        'api/x.py': HANDLER,
+        ...Object.fromEntries(names.map((name) => [name, `the content of ${name}`])),
+      });
+      const python = await build();
+      const files = untarred(
+        await readFile(path.join(outDir, 'blobs', python?.spec.artifact.sha256 ?? '')),
+      );
+
+      expect(names.map((name) => files.get(name))).toStrictEqual(
+        names.map((name) => `the content of ${name}`),
+      );
+    },
+  );
+
   it('refuses a project too large for the artifact before it reads its files', async () => {
     await write({ 'api/x.py': HANDLER, 'data/huge.bin': '' });
     // Sparse: as large as the limit on disk's word, without the bytes.
@@ -294,6 +330,42 @@ describe('a build with Python Functions', () => {
     );
     await expect(refusePythonOnNode(project)).rejects.toThrow(
       'Python Functions (api/compute.py) require the cloudflare target',
+    );
+  });
+
+  it.each(['api/a:b.py', String.raw`api/a\b.py`, 'api/a\nb.py', `api/${'deep/'.repeat(47)}x.py`])(
+    'refuses the function %j, whose path the bundle does not take',
+    async (file) => {
+      await write({ [file]: HANDLER });
+
+      await expect(build()).rejects.toThrow(
+        `${JSON.stringify(file)}: the path of a Python Function, or of its dependency manifest, has at most 240 characters`,
+      );
+    },
+  );
+
+  it('refuses a dependency manifest whose path the bundle does not take', async () => {
+    const directory = `api/${'deep/'.repeat(45)}`;
+    await write({ [`${directory}x.py`]: HANDLER, [`${directory}requirements.txt`]: 'numpy\n' });
+
+    await expect(build()).rejects.toThrow(`"${directory}requirements.txt": the path of`);
+  });
+
+  // Elsewhere a file system may refuse such a name.
+  it.runIf(process.platform === 'linux').each([
+    ['data/caf', '.txt', ''],
+    ['data/caf', '/x.txt', ''],
+    ['api/caf', '.py', HANDLER],
+  ])('names the file %s�%s, whose name is not UTF-8', async (before, after, content) => {
+    await write({ 'api/compute.py': HANDLER, 'data/model.txt': '' });
+    // As a Latin-1 archive leaves the last letter of a "café".
+    const start = Buffer.from(path.join(project, before));
+    const name = Buffer.concat([start, Buffer.from([0xe9]), Buffer.from(after)]);
+    await mkdir(name.subarray(0, name.lastIndexOf('/')), { recursive: true });
+    await writeFile(name, content);
+
+    await expect(build()).rejects.toThrow(
+      /(?:api|data)\/caf\u{FFFD}\S*: a file or directory whose name is not UTF-8/u,
     );
   });
 
