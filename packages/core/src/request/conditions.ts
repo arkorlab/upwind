@@ -1,6 +1,6 @@
 import type { RouteHas } from '../bundle/carried.ts';
 import { ROUTER_REQUEST_HEADERS } from './constants.ts';
-import { assertAffordable } from './pattern-budget.ts';
+import { assertAffordable, execWithin } from './pattern-budget.ts';
 
 /**
  * The `has` / `missing` conditions Next.js attaches to a route or a middleware matcher, evaluated
@@ -317,6 +317,55 @@ export function matcherConditionsHold(rule: Conditioned, url: URL, headers: Head
     (condition) => !everyValueMatches(condition, url, headers),
   );
   return has && missing;
+}
+
+/** What the conditions of a rule matched, by the names its text refers to each by. */
+export type ConditionCaptures = ReadonlyMap<string, string>;
+
+/** What Next.js leaves out of a condition's key to name its value by (`getSafeParamName`). */
+const NOT_A_LETTER = /[^a-z]/giu;
+
+/** The groups a condition's pattern names in the value it holds for, those that took nothing aside. */
+function namedGroups(match: RegExpExecArray | null): [string, string][] | undefined {
+  // Optional named groups can be undefined even though RegExpExecArray types them as strings.
+  const groups: Record<string, string | undefined> | undefined = match?.groups;
+  return groups === undefined
+    ? undefined
+    : Object.entries(groups).filter((group): group is [string, string] => Boolean(group[1]));
+}
+
+/** What one of them matched in `held`, the value it holds for. */
+function capturesOf(condition: RouteHas, held = ''): [string, string][] {
+  const { key = '', type, value: pattern = '' } = condition;
+  const compiled = pattern === '' ? undefined : patternOf(condition, pattern, 'rule');
+  const match = compiled === undefined ? null : execWithin(compiled, held);
+  const groups = namedGroups(match);
+  const whole = match?.[0] ?? held;
+  if (type === 'host') {
+    return groups ?? [[type, whole]];
+  }
+  return [...(groups ?? []), [key.replaceAll(NOT_A_LETTER, ''), whole]];
+}
+
+/**
+ * What the `has` conditions of a rule that holds matched, for the headers it sets to be filled in
+ * with (`interpolateHeader`), by the names the Function's router knows each by (`checkHasConditions`,
+ * in `@next/routing`): each group a condition's pattern names, the value of a header, a cookie or a
+ * query key by the letters of its name, and the host as `host` where its pattern names no group.
+ *
+ * Tests the patterns again, so asked only of a rule whose headers refer to something (`refersToNames`,
+ * in `manifest/header-references.ts`).
+ */
+export function conditionCaptures(
+  rule: Conditioned,
+  url: URL,
+  headers: Headers,
+): ConditionCaptures {
+  return new Map(
+    (rule.has ?? []).flatMap((condition) =>
+      capturesOf(condition, conditionValue(condition, url, headers)),
+    ),
+  );
 }
 
 /** A condition only a request carrying one of the client router's own headers meets. */

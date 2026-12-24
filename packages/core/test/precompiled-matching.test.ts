@@ -6,10 +6,10 @@ import {
   documentHeaderRulesFor,
   foldedHeadersFor,
   headerRulesFor,
-  interpolateHeader,
   isReserved,
   matchDynamicRoute,
 } from '../src/manifest/dynamic.ts';
+import { interpolateHeader } from '../src/manifest/header-references.ts';
 import type {
   DynamicRoute,
   MiddlewareMatcher,
@@ -510,7 +510,7 @@ describe('patterns compiled once per list', () => {
       return REQUESTS.map((request) => {
         const url = new URL(`https://${request.host}${pathname}`);
         const headers = new Headers(request.headers);
-        return middlewareApplies(matchers, url, headers) ===
+        return middlewareApplies(matchers, 'i', url, headers) ===
           middlewareBefore(matchers, url, headers)
           ? ''
           : url.href;
@@ -522,7 +522,7 @@ describe('patterns compiled once per list', () => {
     expect(
       disagreements(({ url, headers }) => {
         return {
-          now: middlewareApplies(matchers, url, headers),
+          now: middlewareApplies(matchers, 'i', url, headers),
           before: middlewareBefore(matchers, url, headers),
         };
       }),

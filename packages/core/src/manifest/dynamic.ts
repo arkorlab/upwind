@@ -1,4 +1,3 @@
-import type { RouterReferences } from '../bundle/carried.ts';
 import {
   type CompiledRule,
   compiledRules,
@@ -6,7 +5,6 @@ import {
   patternOf,
 } from '../request/compiled-patterns.ts';
 import { conditionsHold } from '../request/conditions.ts';
-import { allowRecoveryScript } from '../request/csp.ts';
 import { execWithin, testWithin } from '../request/pattern-budget.ts';
 import { requiresLiteral } from '../request/required-literal.ts';
 import {
@@ -19,6 +17,7 @@ import {
 } from './configured-headers.ts';
 import { findRouteEntry, namesNoFile, withoutAssetPrefix } from './manifest.ts';
 import { pageKeyOf } from './page-keys.ts';
+import { applyHeaderSet, fillingOf, NO_CAPTURES } from './header-references.ts';
 import { pathIsReserved } from './reserved.ts';
 import type { DynamicRoute, MemberRoute, ProjectManifest, RouteEntry } from './schema.ts';
 
@@ -165,109 +164,6 @@ function routedPatterns(
     // A pattern that matches but whose conditions fail is passed over, as Next.js passes it over.
     ({ routed }) => patternMatches(routed, pathname) && conditionsHold(routed.rule, url, headers),
   );
-}
-
-/**
- * A compiled header key or value with its captures filled in as the deployment's router fills them
- * (`references`, as its manifest says; `routerReferencesSchema`).
- *
- * Next's adapter converts `source: '/docs/:slug', value: ':slug'` to a positional capture and
- * `$1`. A colon left in that compiled value can be an escaped literal, so it must not be mapped
- * back through the source. Keep the existing named-group form for older manifests as well.
- */
-export function interpolateHeader(
-  value: string,
-  match: RegExpExecArray,
-  references: RouterReferences | undefined,
-): string {
-  let out = value;
-  const groups = match.groups;
-  if (groups !== undefined && value.includes(':')) {
-    out = value.replaceAll(/:(\w+)/gu, (reference: string, name: string) =>
-      Object.hasOwn(groups, name) ? (groups[name] ?? reference) : reference,
-    );
-  }
-  if (!value.includes('$')) return out;
-  return references === 'one-pass' ? replaceReferences(out, match) : replaceInTurn(out, match);
-}
-
-/**
- * Every `$` reference in `template` filled in as `@next/routing` filled them before 16.4, which is
- * what a deployment whose Functions route with that router answers with: each positional capture in
- * order and then each named group, replaced over the whole value in turn and as a replacement
- * string. So `$1` takes the start of `$10` and `$01` stays literal, a name takes the start of a
- * longer one, and a capture's own `$&` or `$$` is read as well.
- *
- * String searches rather than a regular expression compiled for each capture, since this runs on
- * the request path.
- */
-function replaceInTurn(template: string, match: RegExpExecArray): string {
-  let out = template;
-  for (let index = 1; index < match.length; index += 1) {
-    // The router reads replacement tokens in a captured value; a callback would not.
-    // eslint-disable-next-line unicorn/no-unsafe-string-replacement
-    out = out.replaceAll(`$${index}`, match[index] ?? '');
-  }
-  // Optional named groups can be undefined even though RegExpExecArray types them as strings.
-  const groups: Record<string, string | undefined> | undefined = match.groups;
-  if (groups === undefined) return out;
-  for (const [name, captured = ''] of Object.entries(groups)) {
-    // eslint-disable-next-line unicorn/no-unsafe-string-replacement
-    out = out.replaceAll(`$${name}`, captured);
-  }
-  return out;
-}
-
-const POSITIONAL = /^\d+$/u;
-const DIGIT = /\d/u;
-
-/**
- * The name a `$` reference at `at` spells: the longest of `names` it begins with, where a
- * positional one may not be followed by a digit — `$1` is not the start of `$10`.
- */
-function referenceAt(template: string, at: number, names: readonly string[]): string | undefined {
-  return names.find((name) => {
-    if (!template.startsWith(name, at + 1)) {
-      return false;
-    }
-    return !POSITIONAL.test(name) || !DIGIT.test(template.charAt(at + 1 + name.length));
-  });
-}
-
-/**
- * Every `$` reference in `template` filled in, as `@next/routing` fills a destination and a header
- * from 16.4 (`replaceDestination`): in one pass, each reference read as the longest name it spells —
- * a positional capture or a named group — and what that names put in as it is, `$` and all. A
- * reference to nothing is left as it was written, so `$01`, and a `$10` past the last capture, stay
- * literal. What a deployment whose Functions route with that router answers with
- * (`routerReferences`); one whose Functions route with the router before is filled in turn
- * (`replaceInTurn`).
- *
- * No regular expression is compiled for it, because this runs on the request path: the names are a
- * handful, and asking each of them at each `$` is cheaper than building a pattern out of them.
- */
-function replaceReferences(template: string, match: RegExpExecArray): string {
-  // Optional named groups can be undefined even though RegExpExecArray types them as strings.
-  const groups: Record<string, string | undefined> | undefined = match.groups;
-  const names = [
-    ...Array.from({ length: match.length - 1 }, (_, at) => String(at + 1)),
-    ...(groups === undefined ? [] : Object.keys(groups)),
-  ].toSorted((a, b) => b.length - a.length);
-  let out = '';
-  let from = 0;
-  let at = template.indexOf('$');
-  while (at !== -1) {
-    const name = referenceAt(template, at, names);
-    if (name === undefined) {
-      at = template.indexOf('$', at + 1);
-    } else {
-      const captured = POSITIONAL.test(name) ? match[Number(name)] : groups?.[name];
-      out += `${template.slice(from, at)}${captured ?? ''}`;
-      from = at + 1 + name.length;
-      at = template.indexOf('$', from);
-    }
-  }
-  return `${out}${template.slice(from)}`;
 }
 
 /**
@@ -446,35 +342,6 @@ export function isExactPathname(manifest: ProjectManifest, pathname: string): bo
 export type { ConfiguredHeaders, RequestHeaderRules } from './configured-headers.ts';
 export { pathIsReserved } from './reserved.ts';
 
-// eslint-disable-next-line max-params -- optional mirroring and policy sources reuse the same interpolation loop
-function applyHeaderSet(
-  out: Record<string, string>,
-  set: Readonly<Record<string, string>>,
-  match: RegExpExecArray,
-  references: RouterReferences | undefined,
-  mirrored?: Record<string, string>,
-  recoverySources?: Readonly<Record<string, string>>,
-): void {
-  for (const [name, value] of Object.entries(set)) {
-    const key = interpolateHeader(name, match, references).toLowerCase();
-    const interpolated = interpolateHeader(value, match, references);
-    const source =
-      recoverySources === undefined || key !== 'content-security-policy'
-        ? undefined
-        : recoverySources[name];
-    const permitted =
-      source === undefined
-        ? interpolated
-        : (allowRecoveryScript({ [key]: interpolated }, source)[key] ?? interpolated);
-    if (mirrored === undefined) {
-      out[key] = permitted;
-    } else {
-      out[key] = interpolated;
-      mirrored[key] = permitted;
-    }
-  }
-}
-
 function configuredHeaders(
   manifest: Pick<ProjectManifest, 'headerRules' | 'routerReferences'>,
   url: URL,
@@ -496,14 +363,7 @@ function configuredHeaders(
     const forms = ahead !== undefined && rule.phase === 'beforeMiddleware' ? [all, ahead] : [all];
     for (const form of forms) {
       form.conditioned ||= conditioned;
-      applyHeaderSet(
-        form.headers,
-        set,
-        match,
-        manifest.routerReferences,
-        undefined,
-        recoverySources,
-      );
+      applyHeaderSet(form.headers, set, filling, undefined, recoverySources);
     }
   }
   return configuredOf(all, ahead);
@@ -513,6 +373,7 @@ function configuredHeaders(
  * The headers `next.config` sets on this request, in rule order, judged against the request as
  * the application's router would judge them — the later of two rules naming one header wins.
  * Nothing for a manifest that carries no rule.
+    const filling = fillingOf(rule, match, manifest.routerReferences, { url, headers });
  */
 export function headerRulesFor(
   manifest: Pick<ProjectManifest, 'headerRules' | 'routerReferences'>,
@@ -557,18 +418,17 @@ export function requestHeaderRulesFor(
         applyHeaderSet(
           form.response.headers,
           rule.headers,
-          match,
-          manifest.routerReferences,
+          filling,
           form.document.headers,
           rule.documentRecoverySources,
         );
       } else {
-        applyHeaderSet(form.response.headers, rule.headers, match, manifest.routerReferences);
+        applyHeaderSet(form.response.headers, rule.headers, filling);
         applyHeaderSet(
           form.document.headers,
+    const filling = fillingOf(rule, match, manifest.routerReferences, { url, headers });
           rule.documentHeaders,
-          match,
-          manifest.routerReferences,
+          filling,
           undefined,
           rule.documentRecoverySources,
         );
@@ -604,8 +464,7 @@ export function foldedHeadersFor(
     applyHeaderSet(
       out,
       set,
-      match,
-      manifest.routerReferences,
+      { match, references: manifest.routerReferences, captured: NO_CAPTURES },
       undefined,
       compiled.rule.documentRecoverySources,
     );
@@ -621,6 +480,7 @@ export function documentHeaderRulesFor(
   manifest: ProjectManifest,
   url: URL,
   headers: Headers,
+    // Folded into the page's route, so conditioned on nothing: there is no value of one to fill in.
 ): ConfiguredHeaders {
   return configuredHeaders(manifest, url, headers, true);
 }

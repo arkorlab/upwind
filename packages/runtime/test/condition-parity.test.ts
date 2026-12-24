@@ -121,10 +121,12 @@ const examples: Example[] = [
 /** Values that are no pattern, which Next.js's own server fails on, compared as they are written. */
 const MALFORMED: Example[] = ['[', 'public)|(?:private'].flatMap((value) => {
   const condition: RouteHas = { type: 'header', key: 'x-pattern', value };
-  return [value, 'public', '(?:private)'].map((sent) => ({
-    condition,
-    headers: { 'x-pattern': sent },
-  }));
+  return [value, 'public', '(?:private)'].map((sent) => {
+    return {
+      condition,
+      headers: { 'x-pattern': sent },
+    };
+  });
 });
 
 const HELD = 'x-rule-held';
@@ -201,7 +203,12 @@ describe('a condition is read as the server Next.js runs itself reads it', () =>
       'of a middleware, at the edge and in the Function: $condition with $query $headers $host',
       async (example) => {
         const matcher = conditioned({ sourceRegex: '^/page$' }, example, missing);
-        const applies = middlewareApplies([matcher], urlOf(example), new Headers(example.headers));
+        const applies = middlewareApplies(
+          [matcher],
+          '',
+          urlOf(example),
+          new Headers(example.headers),
+        );
 
         expect(applies).toBe(
           (await routed(example, { middlewareMatchers: matcherRoutes([matcher]) })).invoked,
@@ -250,11 +257,80 @@ describe('a condition is read as the server Next.js runs itself reads it', () =>
     )('of a middleware, by Next.js: $condition with $query $headers $host', (example) => {
       const matcher = conditioned({ sourceRegex: '^/page$' }, example, missing);
 
-      expect(middlewareApplies([matcher], urlOf(example), new Headers(example.headers))).toBe(
+      expect(middlewareApplies([matcher], '', urlOf(example), new Headers(example.headers))).toBe(
         heldByNext(example, missing, 'every-value'),
       );
     });
   });
+});
+
+/**
+ * A file, and any answer of a page behind a middleware, takes its rules' headers from the edge: a
+ * rule for `lang=(?<lang>.*)` that sets `x-lang: :lang` set the five characters `$lang` there.
+ */
+describe('what a condition of a header rule matched', () => {
+  const shop = String.raw`(?<shop>.*)\.example\.com`;
+
+  it.each<Example & { readonly value: string; readonly set: string }>([
+    {
+      condition: { type: 'cookie', key: 'lang', value: '(?<lang>.*)' },
+      headers: { cookie: 'a=1; lang=ja' },
+      value: 'is $lang, $lang',
+      set: 'is ja, ja',
+    },
+    {
+      condition: { type: 'cookie', key: 'session-id' },
+      headers: { cookie: 'session-id=a$1' },
+      value: '[$sessionid]',
+      set: '[a$1]',
+    },
+    {
+      condition: { type: 'header', key: 'x-user' },
+      headers: { 'x-user': 'me' },
+      value: '$xuser of $1',
+      set: 'me of page',
+    },
+    { condition: { type: 'query', key: 'q' }, query: '?q=%26a&q=b', value: '$q', set: '&a' },
+    {
+      condition: { type: 'host', value: shop },
+      host: 'one.example.com',
+      value: '$shop',
+      set: 'one',
+    },
+    // A host whose pattern names a group is known by it alone.
+    {
+      condition: { type: 'host', value: shop },
+      host: 'one.example.com',
+      value: '$host',
+      set: '$host',
+    },
+    {
+      condition: { type: 'host', value: 'one.example.com' },
+      host: 'one.example.com',
+      value: 'on $host',
+      set: 'on one.example.com',
+    },
+    // What refers to nothing is left as it is written.
+    { condition: { type: 'query', key: 'q' }, query: '?q=a', value: '$lang$', set: '$lang$' },
+  ])(
+    'is filled in at the edge as in the Function: $value to $set',
+    async ({ value, set, ...example }) => {
+      const rule = {
+        sourceRegex: '^/(page)$',
+        has: [example.condition],
+        headers: { [HELD]: value },
+      };
+      const judged = headerRulesFor(
+        { headerRules: [rule], routerReferences: 'one-pass' },
+        urlOf(example),
+        new Headers(example.headers),
+      );
+      const { headers } = await routed(example, { beforeMiddleware: routingRoutes([rule]) });
+
+      expect(judged.headers).toStrictEqual({ [HELD]: set });
+      expect(headers.get(HELD)).toBe(set);
+    },
+  );
 });
 
 /**
@@ -321,7 +397,12 @@ describe("a missing condition of a middleware's matcher, in the Function and at 
 
     expect(invoked).toBe(runs);
     expect(
-      middlewareApplies([matcher], new URL('https://app.example.test/page'), new Headers(headers)),
+      middlewareApplies(
+        [matcher],
+        '',
+        new URL('https://app.example.test/page'),
+        new Headers(headers),
+      ),
     ).toBe(runs);
   });
 
