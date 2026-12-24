@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
+
 import { ProjectWriteUncertainError } from './project-lock.ts';
-import { AGENT_PATHS } from './workers/protocol.ts';
+import { AGENT_CALL_HEADER, AGENT_HEADER, AGENT_PATHS } from './workers/protocol.ts';
 
 /**
  * The deploy agent, as a deploy calls it: over HTTPS, at its `workers.dev` name, with the key the
@@ -16,15 +18,24 @@ import { AGENT_PATHS } from './workers/protocol.ts';
  * Where the deployment has moved on, a 401 means another run has set a key of its own since this
  * one began, and the right thing for this run to do is stop.
  *
- * A 404 is nothing there only to a read. The agent answers no write with one, so a write's is from a
- * place its `workers.dev` name has not reached yet, where nothing was written: it is made again for
- * as long, and fails the call after, since taken for an answer it would leave out what it sent.
+ * The agent marks every answer of its own (`AGENT_HEADER`). A 404 or a 500 without the mark is from a
+ * place its `workers.dev` name has not reached yet: the call is made again for as long, and fails
+ * after. Taken for an answer, the 404 would pass for a write that was made, or for a read of
+ * something that is there and was said not to be. Cloudflare may answer with a 500 as well for an
+ * agent it stopped half way, so one that ends a write leaves its outcome unknown (`project-lock.ts`).
+ *
+ * The agent's own 404 is nothing there, to a read; it answers no write with one. Its own 500 says
+ * that a store or the cache failed it, as those made moments before it do until they too are
+ * everywhere. That is waited out for less long.
  */
 
 const MAX_ATTEMPTS = 4;
+const MAX_SAID = 500;
 const FIRST_WAIT_MS = 500;
 /** How long an agent just uploaded, or its new key, may take to reach everywhere on `workers.dev`. */
 export const KEY_WAIT_MS = 120_000;
+/** How long what the agent is bound to may fail it, made as late as the agent itself. */
+export const FAILED_WAIT_MS = 30_000;
 /** How often the agent is asked again meanwhile. */
 export const KEY_POLL_MS = 2000;
 const SECOND_MS = 1000;
@@ -35,7 +46,7 @@ const NOT_FOUND = 404;
 
 export interface AgentClient {
   readonly url: URL;
-  /** The answer to a request, made again while it may be; nothing for a read's 404. */
+  /** The answer to a request, made again while it may be; nothing for what a read finds absent. */
   call(
     method: string,
     path: string,
@@ -55,13 +66,17 @@ export interface AgentClientOptions {
    * too. Without it, every 401 is taken as another run's key.
    */
   readonly replaced?: (() => Promise<boolean>) | undefined;
+  /**
+   * Whether a call waits for what is not everywhere yet, as it does unless told not to: a caller
+   * that asks over and over, until a time of its own, has each call end with what it was answered.
+   */
+  readonly waits?: boolean | undefined;
 }
 
-/** What the agent said, for a message. */
+/** What was said in the agent's place, or by it, for a message: Cloudflare says it in a whole page. */
 async function refusedBy(response: Response, what: string): Promise<Error> {
-  return new Error(
-    `the deploy agent answered ${response.status} to ${what}: ${await response.text()}`,
-  );
+  const said = (await response.text()).trim().slice(0, MAX_SAID);
+  return new Error(`the deploy agent answered ${response.status} to ${what}: ${said}`);
 }
 
 function superseded(what: string): Error {
@@ -122,9 +137,21 @@ async function settled(response: Response, what: string): Promise<Response | und
   return response;
 }
 
-/** Whether the answer is that of a place the agent's upload, or its name, has not reached yet. */
-function notReached(method: string, response: Response): boolean {
-  return response.status === UNAUTHORIZED || (method !== 'GET' && response.status === NOT_FOUND);
+/**
+ * What an answer is waited out for, where it is: a place that does not have the run's key yet, one
+ * that does not have the agent yet, or an agent that was failed by what it is bound to.
+ */
+type Awaited = 'agent' | 'binding' | 'key';
+
+function awaitedOf(method: string, response: Response): Awaited | undefined {
+  if (response.status === UNAUTHORIZED) {
+    return 'key';
+  }
+  const own = response.headers.has(AGENT_HEADER);
+  if (response.status === SERVER_ERROR) {
+    return own ? 'binding' : 'agent';
+  }
+  return response.status === NOT_FOUND && !(own && method === 'GET') ? 'agent' : undefined;
 }
 
 function askedAgain(response: Response | undefined): boolean {
@@ -139,8 +166,9 @@ export function agentClient(options: AgentClientOptions): AgentClient {
   const send = options.fetch ?? fetch;
   const sleep = options.sleep ?? waitFor;
   const now = options.now ?? Date.now;
-  /** One attempt: what the agent answered, or nothing where it could not be reached. */
+  /** One attempt of a call: what the agent answered, or nothing where it could not be reached. */
   const attempt = async (
+    id: string,
     method: string,
     path: string,
     init: Parameters<AgentClient['call']>[2] = {},
@@ -148,7 +176,11 @@ export function agentClient(options: AgentClientOptions): AgentClient {
     try {
       const response = await send(new URL(path, options.url), {
         method,
-        headers: { ...init.headers, authorization: `Bearer ${options.key}` },
+        headers: {
+          ...init.headers,
+          authorization: `Bearer ${options.key}`,
+          [AGENT_CALL_HEADER]: id,
+        },
         body: init.body ?? null,
       });
       return { response, error: undefined };
@@ -157,23 +189,24 @@ export function agentClient(options: AgentClientOptions): AgentClient {
     }
   };
   /**
-   * Wait before a call is made again to a place the upload has not reached, or throw where it is not
-   * to be: `since` holds when the call first met each status, which is waited out for so long.
+   * Wait before a call is made again for something not everywhere yet, or throw where it is not to
+   * be: `since` holds when the call first met each, which is waited out for so long.
    */
-  const waitToReach = async (
+  const waitOut = async (
+    awaited: Awaited,
     response: Response,
     what: string,
-    since: Map<number, number>,
+    since: Map<Awaited, number>,
   ): Promise<void> => {
-    const first = since.get(response.status) ?? now();
-    since.set(response.status, first);
-    if (response.status === UNAUTHORIZED) {
+    const first = since.get(awaited) ?? now();
+    since.set(awaited, first);
+    if (awaited === 'key') {
       await response.body?.cancel();
       const stopped = await afterRefusal(options.replaced, what, () => now() - first);
       if (stopped !== undefined) {
         throw stopped;
       }
-    } else if (now() - first >= KEY_WAIT_MS) {
+    } else if (now() - first >= (awaited === 'binding' ? FAILED_WAIT_MS : KEY_WAIT_MS)) {
       throw await refusedBy(response, what);
     } else {
       await response.body?.cancel();
@@ -184,16 +217,21 @@ export function agentClient(options: AgentClientOptions): AgentClient {
     url: options.url,
     async call(method, path, init = {}) {
       const what = `${method} ${path}`;
-      // Counted apart: a place the upload has not reached yet is not a call that failed.
+      const id = randomUUID();
+      // Counted apart: what is not everywhere yet is not a call that failed.
       let failures = 0;
-      const since = new Map<number, number>();
+      const since = new Map<Awaited, number>();
       for (;;) {
-        const { response, error } = await attempt(method, path, init);
+        const { response, error } = await attempt(id, method, path, init);
         if (error instanceof ProjectWriteUncertainError) {
           throw error;
         }
-        if (response !== undefined && notReached(method, response)) {
-          await waitToReach(response, what, since);
+        const awaited =
+          response === undefined || options.waits === false
+            ? undefined
+            : awaitedOf(method, response);
+        if (response !== undefined && awaited !== undefined) {
+          await waitOut(awaited, response, what, since);
           continue;
         }
         failures += 1;
