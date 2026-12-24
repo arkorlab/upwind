@@ -48,6 +48,11 @@ imports `node:zlib` as it loads, whether or not a request needs compressing, so 
 does not load. Set the `nodejs_compat` flag, or a compatibility date of 2026-08-04 or later, from
 which it is the default.
 
+Set `global_fetch_strictly_public` as well, as the adapter does for every Function. The edge fetches
+two things itself: a remote image, and what a middleware rewrites to another origin. Without the
+flag, one of them on a hostname of the edge's own zone is asked of that hostname's origin, past the
+Workers and the security it has. What the edge asks of a binding is the same with it or without.
+
 The published package is TypeScript sources: `exports` names `.ts` files, and there is no build
 step. Its suites run inside workerd (`@cloudflare/vitest-plugin`).
 

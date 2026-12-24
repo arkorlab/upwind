@@ -231,6 +231,12 @@ The handler above sends the target none of the visitor's cookies and passes on n
 
 Up to 0.5.0, the runtime does the reverse on an external rewrite: your app's header replaces the target's.
 
+### Fetching from your own zone
+
+The `app` Function fetches the target of a rewrite you declare in `next.config`. The edge fetches the target of one your `proxy.ts` makes, and the remote images of `/_next/image`. Both run with the `global_fetch_strictly_public` flag. So when the target is another hostname on your own zone, the request goes out the front door as a visitor's does, through the zone's Workers and security, and never straight to that hostname's origin.
+
+:badge[Next release]{tone="next"} Up to 0.8.0, the edge does not have the flag. What it fetches from your own zone goes straight to the hostname's origin, and fails when a Worker on a route or on `workers.dev` is what answers there.
+
 ## `basePath`, `trailingSlash` and `i18n`
 
 These are in the bundle's `config` and routing, and both halves read them:

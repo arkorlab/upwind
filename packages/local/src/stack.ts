@@ -549,12 +549,17 @@ export async function startStack(options: StackOptions): Promise<ServedStack | L
     const workers: LocalWorker[] = [
       {
         ...scriptWorker(WORKERS.edge, edge),
-        // Live compression reads `node:zlib`, which the runtime has under this flag.
-        compatibilityFlags:
-          bundle.middleware?.runtime === 'go' ||
+        // Live compression reads `node:zlib`, which the runtime has under `nodejs_compat`. Where the
+        // edge's own `fetch()` goes is said as a deployed edge's is, though a workerd that serves no
+        // zone sends it to the same place either way.
+        compatibilityFlags: [
+          'nodejs_compat',
+          'global_fetch_strictly_public',
+          ...(bundle.middleware?.runtime === 'go' ||
           bundle.entrypoints.some((entry) => entry.runtime === 'go')
-            ? ['nodejs_compat', 'enable_request_signal', 'request_signal_passthrough']
-            : ['nodejs_compat'],
+            ? ['enable_request_signal', 'request_signal_passthrough']
+            : []),
+        ],
         // Each name the site is reached by, a check's among them, as a deployed edge lists its own.
         bindings: {
           HOSTNAMES: names.hostnames,

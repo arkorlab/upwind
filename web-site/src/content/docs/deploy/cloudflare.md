@@ -427,6 +427,8 @@ The edge answers on `workers.dev` by default. To serve the site on your own doma
 With `workersDev: false`, a hostname that is not attached yet means the checks cannot reach the new deployment: an established project keeps its live deployment (exit 1), and a first deployment ends unconfirmed (exit 3). Attach the domain before you turn `workers.dev` off.
 :::
 
+Any other hostname on the same zone is another site. What your app fetches from it, such as a rewrite's target or a remote image, goes through the zone's Workers and security as a visitor's request does. :badge[Next release]{tone="next"} That includes what the edge [fetches itself](/docs/concepts/requests#fetching-from-your-own-zone). So with a wildcard route to the edge, such as `*.example.com/*`, a rewrite to `legacy.example.com` comes back to the edge. Give that hostname a more specific route of its own; Cloudflare accepts [one without a Worker](https://developers.cloudflare.com/workers/configuration/routing/routes/), which sends the request to the hostname's origin.
+
 :::prompt{title="Serve the deployed app on a custom domain" description="Paste into a coding agent in your project after attaching the domain to the edge Worker in the Cloudflare dashboard."}
 I have attached `shop.example.com` (replace with my hostname) as a custom domain of this project's edge Worker, `<deploy.name>-edge`, in the Cloudflare dashboard.
 

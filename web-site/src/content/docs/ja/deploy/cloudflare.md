@@ -427,6 +427,8 @@ pnpm exec upwind deploy --env-file .env.production
 `workersDev: false` の状態でホスト名がまだ関連付けられていないと、チェック時に新しいデプロイにアクセスできません。既存のプロジェクトでは公開中のデプロイを維持し（終了コード 1）、初回は公開を確認できないまま終了します（終了コード 3）。`workers.dev` を無効にする前にドメインを関連付けてください。
 :::
 
+同じゾーンにあるほかのホスト名は、別のサイトとして扱われます。リライト先やリモート画像など、アプリがそこから取得するリクエストは、訪問者のリクエストと同じくゾーンの Workers とセキュリティー機能を通ります。:badge[次のリリース]{tone="next"} エッジが[自分で取得するもの](/docs/concepts/requests#fetching-from-your-own-zone)も同様です。そのため、`*.example.com/*` のようなワイルドカードのルートをエッジに割り当てていると、`legacy.example.com` へのリライトはエッジに戻ってきます。そのホスト名には、より具体的なルートを個別に設定してください。Cloudflare では [Worker を指定しないルート](https://developers.cloudflare.com/workers/configuration/routing/routes/)も設定でき、その場合リクエストはホスト名のオリジンに届きます。
+
 :::prompt{title="デプロイ済みのアプリをカスタムドメインで配信する" description="Cloudflare ダッシュボードでドメインをエッジ Worker に関連付けてから、プロジェクトで作業するコーディングエージェントに貼り付けてください。"}
 Cloudflare ダッシュボードでこのプロジェクトのエッジ Worker（`<deploy.name>-edge`）に `shop.example.com`（自分のホスト名に置き換える）をカスタムドメインとして関連付けました。
 
