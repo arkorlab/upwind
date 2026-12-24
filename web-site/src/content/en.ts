@@ -11,7 +11,7 @@ const SKILL = 'https://www.stayingupwind.com/SKILL.md';
  */
 const CHECK = `Work on my own app, not on a clone of Upwind's repository. If this workspace has more than one Next.js app, ask me which one.
 
-1. Read ${SKILL} and do its step 1, the read-only diagnosis (\`upwind migrate --dry-run --json\`), on the app. It writes nothing to the app, installs nothing into it and runs none of its code.
+1. Read ${SKILL} and do its step 1, the read-only diagnosis (\`upwind migrate --dry-run --json\`), on the app, with the command given there: it starts from an empty directory, not from the app's. It writes nothing to the app, installs nothing into it and runs none of its code.
 2. From that output, not from memory, tell me: the Next.js and Node.js versions it found and whether Upwind supports them, what it would change in each file, and every step it leaves to me.`;
 
 const LIMITS = `Do not edit a file, upgrade Next.js, sign in anywhere or deploy. Say what you could not check, and do not call the app ready because one command succeeded.
@@ -62,7 +62,7 @@ export const en = {
 
 Follow steps 1 to 4 of ${SKILL}. Work on my own app, not on a clone of Upwind's repository. If this workspace has more than one Next.js app, ask me which one.
 
-1. Diagnose the app first. The diagnosis (\`upwind migrate --dry-run --json\`) writes nothing to the app. If the app does not fit, stop and tell me why.
+1. Diagnose the app first, with the command given there, which starts from an empty directory. The diagnosis (\`upwind migrate --dry-run --json\`) writes nothing to the app. If the app does not fit, stop and tell me why.
 2. If it fits, build it and check it in a disposable copy, and open real pages there.
 3. Tell me which pages answered and what was in them, what failed, what is left to me, and what you did not test. Do not call the app ready because one command succeeded.
 
