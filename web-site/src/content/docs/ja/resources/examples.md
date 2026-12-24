@@ -231,6 +231,7 @@ pnpm dev
 | `next-external-output`               | npm ワークスペース内でプロジェクトの外に `distDir` を配置                                                            |
 | `next-large-prerender-bodies`        | 1 MiB のページ 60 個を Function の外に置き、サイズ制限内に収める                                                     |
 | `next-use-cache-concurrency`         | 1 つの isolate で 2 つのリクエストが同じ `"use cache"` エントリーを同時に読み取る                                    |
+| `next-prerender-on-demand`           | Cache Components を使うページと Route Handler を、新しいパラメーターへの最初のリクエストでプリレンダリング           |
 | `next-local`                         | デプロイ先と同じ構成でローカル配信し、動作を確認                                                                     |
 | `next-workflow`                      | Workflow SDK。ステップとスリープを含むワークフローを Route Handler から開始                                          |
 | `durable-objects`                    | SQLite ストレージと RPC を備えた Durable Object クラスを、`pnpm check:durable-objects` で Next.js のビルドなしに実行 |

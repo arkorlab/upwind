@@ -13,8 +13,8 @@ export function appEntrySource(
   const table = entries
     .map((entry) => {
       const key = jsLiteral(entry.id);
-      const file = jsLiteral(entry.filePath);
-      if (!paths.external) return `  ${key}: () => require(${file}),`;
+      const load = loadOf(entry, paths.runtimeDistDir);
+      if (!paths.external) return `  ${key}: () => ${load},`;
       return [
         `  ${key}: (() => {`,
         '    let entry;',
@@ -27,7 +27,7 @@ export function appEntrySource(
         '    };',
         '    return () => {',
         '      if (entry === undefined) {',
-        `        const loaded = require(${file});`,
+        `        const loaded = ${load};`,
         '        entry = typeof loaded?.then === "function"',
         '          ? Promise.resolve(loaded).then(normalize).catch((error) => {',
         '              entry = undefined;',
@@ -50,6 +50,17 @@ export function appEntrySource(
     '};',
     '',
   ].join('\n');
+}
+
+/**
+ * What loads an entrypoint: its module, once the instrumentation hook has registered where the module
+ * would not wait for that itself (`proxyRegistration`). The runtime awaits either.
+ */
+function loadOf(entry: EntryModule, distDir: string): string {
+  const load = `require(${jsLiteral(entry.filePath)})`;
+  return entry.registration === undefined
+    ? load
+    : `require(${jsLiteral(entry.registration)}).ensureInstrumentationRegistered(process.cwd(), ${jsLiteral(distDir)}).then(() => ${load})`;
 }
 
 /** Node-only: Pages API keeps its routeModule private and consumes the handler's requestMeta. */
