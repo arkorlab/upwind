@@ -39,6 +39,8 @@ vi.mock(import('../src/store.ts'), async (importOriginal) => {
 });
 
 const SCOPE = 'revalidate-routing';
+/** How long a host leaves a lease that nobody renews. */
+const LEASE_MS = 60_000;
 /** A path segment whose page's own tag is past what a tag may have. */
 const OVERSIZED = 'b'.repeat(MAX_TAG_LENGTH);
 const RENDER = {
@@ -355,6 +357,7 @@ const CLASS_OF_B = {
 
 describe('manual revalidation of a shared terminal shell', () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.clearAllMocks();
     vi.mocked(invalidateNow).mockReset();
   });
@@ -482,6 +485,29 @@ describe('manual revalidation of a shared terminal shell', () => {
 
     expect(invalidateNow).not.toHaveBeenCalled();
     expect(invalidated.tags.size).toBe(0);
+  });
+
+  it('waits as long as a lease stands for the attempt that holds it, and no longer', async () => {
+    vi.useFakeTimers();
+    const lease = { kind: 'busy', current: null, attemptId: 'another', leaseExpiresAt: 0 } as const;
+    const failed = vi.fn();
+    const outcome = { kind: 'busy', lease } as const;
+    const manual = revalidate(terminalDeployment(), '/prefix/b/foo', false, { outcome }).catch(
+      failed,
+    );
+    await vi.advanceTimersByTimeAsync(LEASE_MS);
+
+    expect(failed).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(LEASE_MS / 10);
+    await manual;
+
+    expect(failed).toHaveBeenCalledExactlyOnceWith(
+      new Error('revalidate: /prefix/b/foo was not regenerated (busy)'),
+    );
+    // Asked at ever longer intervals: each time costs the host a call.
+    expect(vi.mocked(regenerate).mock.calls.length).toBeLessThan(20);
+    expect(invalidateNow).not.toHaveBeenCalled();
   });
 
   it('keeps fresh visitors unmarked while the manual publication is pending', async () => {

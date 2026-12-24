@@ -230,6 +230,17 @@ export function supersededBy(
 }
 
 /**
+ * Whether the host holds a generation made since a `revalidate()` call asked for one: one numbered
+ * `since` or later, by what the call has learned of the entry while it waited (`cache/on-demand.ts`).
+ */
+export function madeSince(
+  target: { readonly since?: number | undefined },
+  current: CurrentSummary | null | undefined,
+): current is CurrentSummary {
+  return target.since !== undefined && (current?.seq ?? 0) >= target.since;
+}
+
+/**
  * Whether the host's word on an entry's current generation, where it gives one, names `generationId`
  * as one that may be served as it stands (`supersededBy`): neither another generation, nor none,
  * nor one an invalidation the host recorded reached. A host that says nothing of it says nothing

@@ -38,6 +38,7 @@ import {
   giveUp,
   heartbeat,
   type Leased,
+  madeSince,
   supersededBy,
   within,
 } from './lease.ts';
@@ -115,6 +116,8 @@ interface RegenerationTarget extends StaticRouteParameters {
   readonly replaces?: string | null | undefined;
   /** The group of the output the build left for the entry (`builtGroupOf`). */
   readonly builtGroup?: string | undefined;
+  /** Which generations are as good to the caller as one of its own (`madeSince`). */
+  readonly since?: number | undefined;
 }
 
 export interface RegenerationInput {
@@ -162,6 +165,8 @@ export type RegenerationOutcome =
        * with it as with any record read.
        */
       readonly current?: CurrentGeneration | undefined;
+      /** The host's answer, where it was asked: whose lease stands (`cache/on-demand.ts`). */
+      readonly lease?: Extract<AttemptOutcome, { readonly kind: 'busy' }> | undefined;
     }
   /**
    * The host holds a later generation than the one judged, which may be served (`supersededBy`);
@@ -496,6 +501,22 @@ async function publish(
 }
 
 /**
+ * What answers a `revalidate()` call that waited for its turn (`cache/on-demand.ts`) where another
+ * render has done what it asked for meanwhile (`madeSince`): that one, and no lease is kept.
+ */
+function madeByAnother(
+  input: RegenerationInput,
+  lease: AttemptOutcome,
+  entryId: string | undefined,
+): RegenerationOutcome | undefined {
+  const { current } = lease;
+  if (!madeSince(input.target, current)) return undefined;
+  if (lease.kind === 'leased') input.waitUntil(abandon(input, lease, 'skipped'));
+  if (entryId !== undefined) forgetRecordBefore(input.runtime, entryId, current.seq);
+  return { kind: 'superseded' };
+}
+
+/**
  * Take the lease and render the entry — or say why there is nothing to publish — and hand the
  * uploads and the commit to the runtime. Never throws. It answers once the render is made: what
  * follows is round trips to the host that change nothing the render says, and whoever answers from
@@ -546,8 +567,11 @@ export async function regenerate(input: RegenerationInput): Promise<Regeneration
     input.waitUntil(pulled);
     return pulled;
   };
+  const made = madeByAnother(input, lease, entryId);
+  if (made !== undefined) return made;
   if (lease.kind === 'busy') {
-    return turnedAway(runtime, target, lease, { entryId, pull: pullAfresh });
+    const busy = await turnedAway(runtime, target, lease, { entryId, pull: pullAfresh });
+    return { ...busy, lease };
   }
   // A render this isolate still keeps of the entry let go of its lease, as this one could not have
   // been taken otherwise: its commit is refused, or it has landed and its answer is on its way. It
