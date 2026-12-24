@@ -117,8 +117,8 @@ How it is wired:
 - **Nothing a visitor typed, pasted or was sent leaves the browser.** Every event passes
   `src/lib/analytics/sanitize.ts`, a list of what may be sent: an event or a property it does not
   name is dropped. An address keeps its path, only where that is a page of this site, and never its
-  query; a referrer keeps its origin; a campaign parameter keeps a value shaped like a campaign's
-  name; an error keeps its kind and its place in this site's scripts, not its message; a clicked
+  query; a referrer keeps its origin; a campaign's source, medium and name
+  are kept where they are shaped like names, its content and term never; an error keeps its kind and its place in this site's scripts, not its message; a clicked
   element keeps its tag and classes, not its words or attributes. Copied text, session recording,
   feature flags and remote settings are off, whatever the project's settings say.
   `scripts/check-analytics.mjs` runs the real SDK in a real browser, with a marked word everywhere a

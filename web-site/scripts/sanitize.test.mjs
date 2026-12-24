@@ -68,7 +68,9 @@ test('keeps a campaign by name and nothing else in its place', () => {
   const { properties } = sent('$pageview', {
     utm_source: 'newsletter',
     utm_medium: 'me@acme.example',
-    utm_term: 'https://acme.example',
+    utm_campaign: 'https://acme.example',
+    utm_content: 'acme-user',
+    utm_term: 'acme',
     $session_entry_utm_source: 'newsletter',
     gclid: 'acme',
   });

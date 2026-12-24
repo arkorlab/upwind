@@ -129,7 +129,7 @@ async function visit(origin) {
       Object.defineProperty(navigator, 'userAgentData', { get: () => undefined });
     });
     const page = await context.newPage();
-    const query = `?repo=${SECRET}/app&token=${SECRET}&utm_source=newsletter&utm_term=https://${SECRET}.example`;
+    const query = `?repo=${SECRET}/app&token=${SECRET}&utm_source=newsletter&utm_campaign=https://${SECRET}.example&utm_content=${SECRET}&utm_term=${SECRET}`;
     await page.goto(`${origin}/docs/get-started/existing-app${query}#${SECRET}`, {
       referer: `https://github.com/${SECRET}/app?q=${SECRET}`,
     });
@@ -260,7 +260,7 @@ const landed = all.find(({ event }) => event === '$pageview');
 assert.equal(landed.properties.$current_url, `${origin}/docs/get-started/existing-app`);
 assert.equal(landed.properties.$referrer, 'https://github.com/');
 assert.equal(landed.properties.utm_source, 'newsletter');
-assert.equal(landed.properties.utm_term, undefined);
+assert.equal(landed.properties.utm_campaign, undefined);
 assert.equal(landed.properties.docs_slug, 'get-started/existing-app');
 const missing = all.find(({ event }) => event === 'site:not_found_view');
 assert.equal(missing.properties.$pathname, '/docs/(unknown)');

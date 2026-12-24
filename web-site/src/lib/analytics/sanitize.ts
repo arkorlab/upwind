@@ -187,8 +187,12 @@ const PATH_PROPERTIES: ReadonlySet<string> = new Set([
   '$session_entry_pathname',
 ]);
 
-/** `utm_source` and its siblings, as the SDK reads them from this page's URL or the session's first. */
-const CAMPAIGN_PROPERTY = /^(?:\$session_entry_)?utm_(?:source|medium|campaign|content|term)$/u;
+/**
+ * Which campaign brought a visitor, as the SDK reads it from this page's URL or the session's first.
+ * Not `utm_content` or `utm_term`: they tell one link of a campaign from another, which is where a
+ * mailing puts who it was sent to, in a value no pattern tells from a campaign's name.
+ */
+const CAMPAIGN_PROPERTY = /^(?:\$session_entry_)?utm_(?:source|medium|campaign)$/u;
 /** A campaign's name, as a link's author writes one: not an address, a path or a sentence. */
 const CAMPAIGN_VALUE = /^[\w.-]{1,64}$/u;
 
