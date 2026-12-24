@@ -313,6 +313,31 @@ describe('uncertain writes keep project exclusion', () => {
       expect(warning).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['a purge', AGENT_PATHS.purge],
+      ["a scope's retirement", AGENT_PATHS.retireScope],
+    ])('is not made again for %s, whose outcome stays unknown', async (_, route) => {
+      const { fake, send, attempts } = answered([failed, taken]);
+      vi.spyOn(console, 'warn').mockImplementation(() => {
+        // Keep the expected warning out of the test output.
+      });
+
+      await expect(underLock(send, (agent) => agent.call('POST', route))).rejects.toBeInstanceOf(
+        ProjectWriteUncertainError,
+      );
+      expect(attempts()).toBe(1);
+      expect(fake.buckets.has(BUCKET)).toBe(true);
+    });
+
+    it('is made again for a seed of the cache', async () => {
+      const { fake, send, attempts } = answered([failed, taken]);
+
+      await underLock(send, (agent) => agent.call('POST', AGENT_PATHS.seedScope, { body: '{}' }));
+
+      expect(attempts()).toBe(2);
+      expect(fake.buckets.has(BUCKET)).toBe(false);
+    });
+
     it('retains the lock where Cloudflare never stops: it may answer for an agent that began', async () => {
       const { fake, send } = answered([absent]);
       vi.spyOn(console, 'warn').mockImplementation(() => {

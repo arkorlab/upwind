@@ -21,11 +21,12 @@ const SERVER_ERROR = 500;
  * server stopped writing. The guarded account client and agent fetch record these even where a
  * caller catches the failure (such as agent cleanup), and refuse subsequent writes and retries.
  *
- * A 500 to an agent write is an answer, so nothing of that request is waited for any more, and one a
- * first deploy meets: from Cloudflare, where the agent just uploaded is not there yet, or from the
- * agent, where what it is bound to is not. Every write the agent takes may be made twice
- * (`agent-client.ts`), so its call makes it again: the attempt that is taken finds, or leaves, what
- * the others may have written, and settles them. A call no attempt of settled keeps the lock.
+ * A 500 to what a deploy stages through the agent is one a first deploy meets: from Cloudflare, where
+ * the agent just uploaded is not there yet, or from the agent, where what it is bound to is not. Each
+ * of these writes leaves the same made twice as once (`staged`), so its call makes it again
+ * (`agent-client.ts`): the attempt that is taken finds, or leaves, what the others may have written,
+ * and settles them. A call no attempt of settled keeps the lock. What takes something away, a purge
+ * or a scope's retirement, is as uncertain after a 500 as any other write.
  *
  * There is no timeout or takeover. A lost create answer or a stopped process leaves the bucket for
  * an operator to remove, after every command using it has stopped. A read of its presence cannot
@@ -66,6 +67,14 @@ interface Unsettled {
 function writes(method: string): boolean {
   const normalized = method.toUpperCase();
   return normalized !== 'GET' && normalized !== 'HEAD' && normalized !== 'OPTIONS';
+}
+
+/** What a build's staging posts to the cache; the rest it puts, each name taking one set of bytes. */
+const SEEDS: ReadonlySet<string> = new Set([AGENT_PATHS.seedEntries, AGENT_PATHS.seedScope]);
+
+/** Whether an agent write is one of a build's staging, which made twice leaves what once does. */
+function staged(method: string, pathname: string): boolean {
+  return method === 'PUT' || SEEDS.has(pathname);
 }
 
 function unknownOutcome(error: unknown): boolean {
@@ -147,14 +156,14 @@ function guardedProject(
       uncertain.add(operation);
       throw new ProjectWriteUncertainError(`${operation} has an unknown outcome`, { cause: error });
     }
-    if (response.status === SERVER_ERROR) {
+    if (response.status === SERVER_ERROR && staged(request.method, url.pathname)) {
       failed.set(call, operation);
       return response;
     }
     if (response.ok) {
       failed.delete(call);
     }
-    if (response.status > SERVER_ERROR) {
+    if (response.status >= SERVER_ERROR) {
       uncertain.add(operation);
       try {
         await response.body?.cancel();
