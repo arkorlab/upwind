@@ -8,6 +8,7 @@ import { nativeOperationGuards } from './dynamic-loads.ts';
 import type { NativeAddonEntryTrace } from './native-addons.ts';
 import { nativeBindings } from './native-ast.ts';
 import { ownedNativeFiles } from './native-ownership.ts';
+import { textShowsNoNodeWorker } from './native-worker-inert.ts';
 import { renderedWorkerRequires } from './native-worker-requires.ts';
 import { mayUseNodeWorker, retainedWorkerCapabilityNodes } from './native-worker.ts';
 
@@ -35,14 +36,25 @@ async function retainedNativeSource(
   return false;
 }
 
+/** A chunk as the analysis reads it; made only where its text does not answer the question. */
+export interface ParsedChunk {
+  readonly program: Node;
+  readonly tree: readonly Node[];
+}
+
 /** A native asset alone is insufficient: an owning physical source must still be retained. */
 export async function assertRetainedNativeWorkerCapability(
   chunk: OutputChunk,
-  program: Node,
-  tree: readonly Node[],
+  parsed: () => ParsedChunk,
   options: { readonly traces: readonly NativeAddonEntryTrace[]; readonly nodeTarget: boolean },
 ): Promise<void> {
   if (!(await retainedNativeSource(chunk, options.traces))) return;
+  // A route's own entry owns every binary its trace lists, and Next.js lists `sharp`'s beside any
+  // route that draws an image with `next/og`, which loads none of it. Such a chunk gets here with
+  // nothing native in it and, usually, no Worker started in it either: its text says so, and where
+  // the text does not, the tree may (`mayUseNodeWorker`).
+  if (textShowsNoNodeWorker(chunk.code)) return;
+  const { program, tree } = parsed();
   if (program.type !== 'Program') throw new AuditError('Invalid retained native Worker program');
   if (!mayUseNodeWorker(tree)) return;
   const bindings = nativeBindings(program);

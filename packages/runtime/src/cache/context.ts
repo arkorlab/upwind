@@ -27,9 +27,10 @@ export interface RequestContext {
   readonly run: Run;
   /**
    * The tags the request invalidated at once — `updateTag`, `revalidateTag` with no window — told
-   * on its response to the edge, which may hold what carries them (`INVALIDATED_TAGS_HEADER`); and
-   * every invalidation it asked the host for, which its response is not answered before
-   * (`InvalidatedTags.recorded`).
+   * on its response to the edge, which may hold what carries them (`INVALIDATED_TAGS_HEADER`); the
+   * ones it invalidated with a window, told beside them under a header of their own
+   * (`InvalidatedTags.windowed`, `WINDOWED_TAGS_HEADER`); and every invalidation it asked the host
+   * for, which its response is not answered before (`InvalidatedTags.recorded`).
    */
   readonly invalidated: InvalidatedTags;
   /** The cache writes the request handed over behind its response, which its body ends after. */
@@ -182,11 +183,50 @@ export class RequestWrites {
 }
 
 /**
- * What a request invalidated at once: the tags, and the latest revision of the scope the host
- * recorded one of them at — below which a record was written before them all. One bound for all of
- * them rather than one each: a request's invalidations are made back to back, so nothing is written
- * between them that a single bound would wrong. No revision once one invalidation came without one:
- * from a host that keeps none, nothing bounds them.
+ * The tags a request invalidated one way — at once, or with a window — and the latest revision of
+ * the scope the host recorded one of them at, below which a record was written before them all. One
+ * bound for all of them rather than one each: a request's invalidations are made back to back, so
+ * nothing is written between them that a single bound would wrong. No revision once one
+ * invalidation came without one: from a host that keeps none, nothing bounds them.
+ */
+interface RecordedTags {
+  readonly tags: Set<string>;
+  /** The latest revision they were recorded at, where every one of them came with one. */
+  readonly revision: number | undefined;
+  /** Record `tags`, invalidated at `revision` where the host gave one. */
+  add(tags: readonly string[], revision: number | undefined): void;
+}
+
+/** No tag recorded yet (`RecordedTags`). */
+function recordedTags(): RecordedTags {
+  const tags = new Set<string>();
+  const bound: { latest: number | undefined; every: boolean } = { latest: undefined, every: true };
+  return {
+    tags,
+    get revision() {
+      return bound.every ? bound.latest : undefined;
+    },
+    add(added, revision) {
+      for (const tag of added) {
+        tags.add(tag);
+      }
+      if (revision === undefined) {
+        bound.every = false;
+      } else {
+        bound.latest = Math.max(bound.latest ?? revision, revision);
+      }
+    },
+  };
+}
+
+/**
+ * What a request invalidated at once: the tags, and the revision that bounds them (`RecordedTags`).
+ *
+ * And, kept apart from them, what it invalidated with a window (`windowed`): the edge is told both
+ * on the response, each under a header of its own, since the two ask different things of it. What
+ * an at-once invalidation reached is expired, and rendered again before it is served. What a window
+ * reached is stale, and served on while it is regenerated: an edge told of a window as of the first
+ * would hold the page for a render where Next.js answers with the one it has.
  *
  * And every invalidation the request asked the host for (`invalidateOnce`, in `handlers.ts`), held
  * against its response, which is not answered — not its first byte either — before the host has
@@ -198,26 +238,27 @@ export class RequestWrites {
  * what it fetched meanwhile was written as made before it.
  */
 export class InvalidatedTags {
-  #revision: number | undefined;
-  #bounded = true;
+  readonly #atOnce = recordedTags();
   readonly #calls = new HeldCalls();
-  readonly tags = new Set<string>();
+  /**
+   * The tags the request invalidated with a window, and the revision that bounds them: what the
+   * host recorded before the response's headers were written, as for the ones invalidated at once.
+   */
+  readonly windowed = recordedTags();
+
+  /** The tags the request invalidated at once. */
+  get tags(): Set<string> {
+    return this.#atOnce.tags;
+  }
 
   /** Record `tags`, invalidated at once at `revision` where the host gave one. */
   add(tags: readonly string[], revision: number | undefined): void {
-    for (const tag of tags) {
-      this.tags.add(tag);
-    }
-    if (revision === undefined) {
-      this.#bounded = false;
-    } else {
-      this.#revision = Math.max(this.#revision ?? revision, revision);
-    }
+    this.#atOnce.add(tags, revision);
   }
 
   /** The latest revision they were recorded at, where every one of them came with one. */
   get revision(): number | undefined {
-    return this.#bounded ? this.#revision : undefined;
+    return this.#atOnce.revision;
   }
 
   /**
