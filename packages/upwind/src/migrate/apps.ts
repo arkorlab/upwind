@@ -57,12 +57,13 @@ async function hasConfig(dir: string): Promise<boolean> {
 
 /**
  * Where Next.js looks for an app's routes, and what one is called there: it builds nothing that has
- * none of them. In `app` a route is a file named for it, `page.tsx` or `route.page.ts`; in `pages`
- * any source file is one.
+ * none of them. In `app` a route is a file named for it, `page.tsx`, `route.page.ts` or `sitemap.ts`;
+ * in `pages` any source file is one. An `icon` or a `manifest` there is no proof: other folders that
+ * are called `app` have them too.
  */
 const ROUTES: readonly (readonly [string, RegExp])[] = [
-  ['app', /^(?:page|route)\./u],
-  ['src/app', /^(?:page|route)\./u],
+  ['app', /^(?:page|route|robots|sitemap)\./u],
+  ['src/app', /^(?:page|route|robots|sitemap)\./u],
   ['pages', /\.(?:[cm]?[jt]sx?|mdx?)$/u],
   ['src/pages', /\.(?:[cm]?[jt]sx?|mdx?)$/u],
 ];
