@@ -90,8 +90,9 @@ export const MAX_TAG_CHARACTERS_PER_CALL = MAX_TAGS_PER_CALL * WRITTEN_TAG_LENGT
 export const MAX_TAGS_PER_FETCH = MAX_TAGS_PER_CALL + 1;
 /**
  * How many characters the tags of one data-cache value may come to together: the tags of one call,
- * each as long as Next.js makes one. An authority keeps them in one row of its database, and a
- * Durable Object's row may hold 2 MB: escaped by JSON at its longest, this many are 1.8 MB.
+ * each as long as Next.js makes one. An authority keeps them in one row of its database, beside the
+ * value's other fields: escaped by JSON at its longest, this many are 1.8 MB of the 8 MB that a
+ * Durable Object's row may hold.
  */
 export const MAX_TAG_CHARACTERS_PER_VALUE =
   MAX_TAGS_PER_FETCH * WRITTEN_TAG_LENGTH * ENCODED_UNIT_LENGTH;
