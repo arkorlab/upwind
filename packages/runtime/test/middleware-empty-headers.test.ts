@@ -19,9 +19,11 @@ vi.mock(import('../src/store.ts'), async (importOriginal) => {
 });
 
 // The render's own answer is the test's to choose.
-vi.mock(import('../src/node-bridge.ts'), () => ({
-  invokeNodeHandler: vi.fn(() => Promise.resolve(new Response('rendered'))),
-}));
+vi.mock(import('../src/node-bridge.ts'), () => {
+  return {
+    invokeNodeHandler: vi.fn(() => Promise.resolve(new Response('rendered'))),
+  };
+});
 
 const PAGE = '/news';
 const MIDDLEWARE = '/_middleware';

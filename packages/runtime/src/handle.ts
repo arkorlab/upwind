@@ -289,11 +289,13 @@ async function routeAndServe(
     request.headers.get(MIDDLEWARE_DONE_HEADER) === '1' || !hasEntry(input, MIDDLEWARE_ENTRY_ID);
   const trace = untraced();
   // Split only where a middleware may read it: with none to run the router hands no body to
-  // anything, and a side nobody reads would hold every byte the handler reads.
+  // anything, and a side nobody reads would hold every byte the handler reads. Nor for a GET or a
+  // HEAD, whose body no middleware is handed: workerd gives one that declares `Content-Length: 0` a
+  // body all the same, and a request made anew with it is refused.
   const { proxyClientMaxBodySize } = store.manifest.config;
   const bodies = splitBody(
     request.body,
-    skipMiddleware
+    skipMiddleware || !hasBody(request.method)
       ? undefined
       : { limit: proxyClientMaxBodySize ?? DEFAULT_PROXY_BODY_LIMIT, url: request.url },
   );

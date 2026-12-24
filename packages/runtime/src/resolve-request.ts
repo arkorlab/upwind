@@ -11,6 +11,7 @@ import { routingI18n } from './locale-paths.ts';
 import { answeredItself, middlewareInvoker, type MiddlewareTrace } from './middleware-invoke.ts';
 import { withLocationSettled } from './redirect-locations.ts';
 import { withExternalQueryPassed, withRequestQueryPassed } from './redirect-query.ts';
+import { endedBody } from './request-body.ts';
 import { askedOf } from './resolved.ts';
 import { queryAhead, settleRewrites } from './rewritten-path.ts';
 import { withRoutingHeaders, withRoutingHeadersOverProxied } from './routing-headers.ts';
@@ -88,7 +89,7 @@ export async function routingOf(
     url,
     buildId,
     basePath,
-    requestBody: asked.body ?? new ReadableStream(),
+    requestBody: asked.body ?? endedBody(),
     headers: asked.headers,
     pathnames: pathnamesFor(store, url),
     ...(routingI18nOf !== undefined && { i18n: routingI18nOf }),

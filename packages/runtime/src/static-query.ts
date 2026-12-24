@@ -4,6 +4,7 @@ import { builtNameOf } from '@stayingupwind/core/manifest';
 import { routingI18n } from './locale-paths.ts';
 import { escapedNameOf } from './name-spellings.ts';
 import { renderQuery } from './render-query.ts';
+import { endedBody } from './request-body.ts';
 import type { Store } from './store.ts';
 
 export type StaticQuery = (request: Request) => Promise<Record<string, string | string[]>>;
@@ -49,11 +50,7 @@ async function queryOf(
     basePath,
     ...(i18n !== undefined && i18n !== null && { i18n: routingI18n(i18n) }),
     headers: new Headers(request.headers),
-    requestBody: new ReadableStream({
-      start(controller) {
-        controller.close();
-      },
-    }),
+    requestBody: endedBody(),
     pathnames: pathnamesFor(store, url),
     routes: {
       ...routes,
