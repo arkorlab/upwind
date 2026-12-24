@@ -288,6 +288,12 @@ export function staticAssetsPlan(
   bundle: DeploymentBundle,
   references: readonly unknown[],
 ): readonly string[] {
+  // `output: 'export'` writes files and tells the adapter of no route: there is nothing to judge.
+  if (bundle.entrypoints.length === 0) {
+    return [
+      "the build has no routes, which is what output: 'export' leaves. Take it out of next.config: a static site serves the same finished pages, and what a router asks for beside them",
+    ];
+  }
   const pages = staticPages(bundle);
   return [
     ...configurationProblems(bundle),

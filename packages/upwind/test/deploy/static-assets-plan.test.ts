@@ -104,6 +104,12 @@ describe('what a static site can be made of', () => {
     ]);
   });
 
+  it('is not what `output: export` writes, which has no routes to serve', () => {
+    expect(problemsOf(siteWith({ entrypoints: [], prerenders: [] }))).toStrictEqual([
+      expect.stringContaining("output: 'export'"),
+    ]);
+  });
+
   it.each([
     ['basePath', { basePath: '/docs' }],
     ['trailingSlash', { trailingSlash: true }],
