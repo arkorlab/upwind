@@ -89,8 +89,9 @@ function pinnedPnpm({ devEngines, packageManager }: Settings): unknown {
  */
 function readsLists(manifest: Settings | undefined): boolean | undefined {
   const pinned = manifest === undefined ? undefined : pinnedPnpm(manifest);
-  const versions = typeof pinned === 'string' ? pinned.split(' ') : [];
-  const from = versions.find((version) => !version.startsWith('<'));
+  // `>= 11` and `< 11` are written with a space as well.
+  const range = typeof pinned === 'string' ? pinned.replaceAll(/([<=>])\s+/gu, '$1') : '';
+  const from = range.split(' ').find((version) => !version.startsWith('<'));
   const major = /\d+/u.exec(from ?? '')?.[0];
   return major === undefined ? undefined : Number(major) < ALLOW_BUILDS_ALONE;
 }
