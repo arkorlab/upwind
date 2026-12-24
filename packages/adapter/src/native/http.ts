@@ -39,6 +39,17 @@ export function nativeOrigin(value: string): URL {
   return origin;
 }
 
+/**
+ * The origin a request names with its `Host`. One that names none — which HTTP/1.0 allows, and which
+ * a load balancer's health check often leaves out — is for the server's own address, as `next start`
+ * takes it.
+ */
+function requestedOrigin(req: IncomingMessage): URL {
+  const { host } = req.headers;
+  if (host !== undefined && host !== '') return nativeOrigin(`http://${host}`);
+  return nativeOrigin(`http://localhost:${String(req.socket.localPort)}`);
+}
+
 /** Only this public boundary removes control headers; internal captures keep their protocol. */
 function publicHeaders(req: IncomingMessage, origin: URL): Headers {
   const headers = new Headers();
@@ -69,7 +80,7 @@ export function nativeRequest(
 ): Request {
   const target = req.url ?? '/';
   if (!target.startsWith('/')) throw new Error('an origin-form request target is required');
-  const origin = configuredOrigin ?? nativeOrigin(`http://${req.headers.host ?? ''}`);
+  const origin = configuredOrigin ?? requestedOrigin(req);
   const headers = publicHeaders(req, origin);
   const controller = new AbortController();
   const abort = (): void => {

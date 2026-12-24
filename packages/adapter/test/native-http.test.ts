@@ -1,5 +1,6 @@
 import { once } from 'node:events';
 import { createServer, get, type Server } from 'node:http';
+import { connect } from 'node:net';
 import { setImmediate as tick } from 'node:timers/promises';
 
 import { MIDDLEWARE_DONE_HEADER, RESUME_PRERENDER_HEADER } from '@stayingupwind/core/paas';
@@ -87,6 +88,29 @@ describe('native public boundary', () => {
         rsc: '1',
         'next-action': 'public-action',
       });
+    } finally {
+      await close(server);
+    }
+  });
+
+  /** HTTP/1.0 allows a request without a `Host`, which many a load balancer's health check is. */
+  it.each([
+    ['HTTP/1.0 request without one', 'GET /health HTTP/1.0'],
+    ['request with an empty one', 'GET /health HTTP/1.1\r\nConnection: close\r\nHost:'],
+  ])('takes a %s for its own address, as next start does', async (_which, head) => {
+    const server = createServer((req, res) => {
+      const { url, headers } = nativeRequest(req, res);
+      res.end(`${url} ${String(headers.get('host'))} ${String(headers.get('x-forwarded-host'))}`);
+    });
+    const { port } = new URL(await listening(server));
+    try {
+      const client = connect(Number(port), '127.0.0.1');
+      client.write(`${head}\r\n\r\n`);
+      const answer = Buffer.concat(await client.toArray()).toString();
+
+      expect(answer).toContain(
+        `http://localhost:${port}/health localhost:${port} localhost:${port}`,
+      );
     } finally {
       await close(server);
     }

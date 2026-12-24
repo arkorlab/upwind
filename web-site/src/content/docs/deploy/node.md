@@ -190,7 +190,7 @@ server {
 
 Like `next start`, the server gzip-compresses responses for clients that accept gzip; set `compress: false` in `next.config` to leave compression to your proxy. The build records the setting, so rebuild after changing it: a server started on an existing build keeps that build's choice.
 
-A malformed request gets `400` with a short plain-text reason; an unexpected failure gets `500 Internal Server Error`.
+A malformed request gets `400` with a short plain-text reason; an unexpected failure gets `500 Internal Server Error`. :badge[Next release]{tone="next"} A request without a `Host`, as the HTTP/1.0 health check of a load balancer can be, is taken to be for `http://localhost:<port>`, as `next start` takes it. Up to 0.8.0, it gets `400`.
 
 ## Shutting down
 
