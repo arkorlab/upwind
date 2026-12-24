@@ -245,6 +245,44 @@ export function buildIn(
   return built;
 }
 
+/**
+ * A build whose page loads a script of its own name, as each build's chunks are its own; and, where
+ * asked, a file of its `public/` beside it.
+ */
+export function buildWith(
+  dir: string,
+  chunk: string,
+  publicFile?: string,
+  extra: Pick<Partial<DeploymentBundle>, 'crons'> = {},
+): DeploymentBundle {
+  const bundle = bundleOf(deployableFunction(dir), extra);
+  const script = moduleOf(dir, `${chunk}.js`, 'text', `console.log(${JSON.stringify(chunk)});\n`);
+  const shipped = publicFile === undefined ? undefined : moduleOf(dir, publicFile, 'text', chunk);
+  const built = {
+    ...bundle,
+    staticFiles: [
+      {
+        pathname: `/_next/static/chunks/${chunk}.js`,
+        blob: { ...script.blob, contentType: 'text/javascript; charset=utf-8' },
+        immutable: true,
+      },
+      ...(shipped === undefined
+        ? []
+        : [
+            {
+              pathname: `/${publicFile ?? ''}`,
+              blob: { ...shipped.blob, contentType: 'text/plain; charset=utf-8' },
+              immutable: false,
+            },
+          ]),
+    ],
+  };
+  writeBundle(dir, built);
+  const note = { v: 1, deploymentId: built.deploymentId, upwind: '0.4.0', builtAt: 'now' };
+  writeFileSync(path.join(dir, '.arkor/upwind-deploy.json'), JSON.stringify(note));
+  return built;
+}
+
 /** A deploy of what the project's build left, all the way to the account. */
 export function deployOptions(dir: string, overrides: Partial<DeployOptions> = {}): DeployOptions {
   return {
@@ -279,6 +317,18 @@ export function servedBy(account: LiveAccount, edge: string): string | undefined
   const version =
     script === undefined ? undefined : selectedVersion(script, new Request('https://example.com/'));
   return version === undefined ? undefined : pointerOf(version).deploymentId;
+}
+
+/** The manifest an edge serves by now, as the stores hold it. */
+export async function servedManifest(
+  account: LiveAccount,
+  edge: string,
+): Promise<{ readonly staticFiles?: Record<string, unknown> }> {
+  const version = selectedVersion(scriptOn(account, edge), new Request('https://example.com/'));
+  const { manifestId } = version === undefined ? {} : pointerOf(version);
+  const state = await account.stack.mf.getKVNamespace('EDGE_STATE', 'agent');
+  const manifest = await state.get(`manifest:${String(manifestId)}`);
+  return JSON.parse(manifest ?? '{}') as { readonly staticFiles?: Record<string, unknown> };
 }
 
 /** The keys the project's bucket holds, as the agent and the API see them. */

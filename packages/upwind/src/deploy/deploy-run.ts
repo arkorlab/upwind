@@ -391,7 +391,7 @@ async function deployWhileLocked(run: DeployRun): Promise<number> {
       bundleDir,
       bundle,
       json: await readFile(path.join(bundleDir, 'bundle.json'), 'utf8'),
-      project: names.project,
+      names,
       owner: scope.accountId,
       originHost: settings.hostnames[0] ?? `${names.edge}.${subdomain}.workers.dev`,
       previous,

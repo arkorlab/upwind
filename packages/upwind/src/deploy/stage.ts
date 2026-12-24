@@ -1,11 +1,12 @@
-import { type DeploymentBundle, deploymentBundleSchema } from '@stayingupwind/core/bundle';
+import type { DeploymentBundle } from '@stayingupwind/core/bundle';
 import { createId } from '@stayingupwind/core/util';
 import { type StagedDeployment, stageDeployment } from '@stayingupwind/deploy/deploy';
 import { recoveryScriptCspSource } from '@stayingupwind/host/splice';
 import { bundleObjectKey } from '@stayingupwind/host/storage';
 
 import type { AgentClient } from './agent-client.ts';
-import { appRuntimeOf } from './names.ts';
+import { carriedOver } from './kept-bundle.ts';
+import { appRuntimeOf, type ProjectNames } from './names.ts';
 import { remoteTarget, uploadBuildBlobs } from './target.ts';
 
 /**
@@ -15,7 +16,10 @@ import { remoteTarget, uploadBuildBlobs } from './target.ts';
  * against and for a rollback to know what it rolls back to.
  *
  * The deployment live before this one is staged against (`previous`): its static files stay
- * served beside this one's, for the pages of it still open in a browser.
+ * served beside this one's, for the pages of it still open in a browser. Those that cannot be — its
+ * kept bundle one this version cannot read, or a file gone from the bucket — are left out, and said
+ * (`carriedOver`): what the live deployment left behind is nothing this build could change, and
+ * would stop every deploy after it as well.
  */
 
 export interface StageInput {
@@ -24,7 +28,7 @@ export interface StageInput {
   readonly bundle: DeploymentBundle;
   /** The bundle as the build wrote it, which the deployment's fingerprint is the digest of. */
   readonly json: string;
-  readonly project: string;
+  readonly names: ProjectNames;
   /** Whose the deployment is: the account's id. */
   readonly owner: string;
   readonly originHost: string;
@@ -33,25 +37,19 @@ export interface StageInput {
   readonly now?: (() => number) | undefined;
 }
 
-/** The bundle a deployment was staged from, as the bucket keeps it; nothing where it keeps none. */
-async function previousBundle(input: StageInput): Promise<DeploymentBundle | undefined> {
-  if (input.previous === undefined || input.previous === input.bundle.deploymentId) {
-    return undefined;
-  }
-  const target = remoteTarget(input.agent, input.bundleDir);
-  const bytes = await target.bucket.get(bundleObjectKey(input.project, input.previous));
-  if (bytes === undefined) {
-    return undefined;
-  }
-  return deploymentBundleSchema.parse(JSON.parse(new TextDecoder().decode(bytes)));
-}
-
 /** Stage the build, and keep its bundle beside what was staged. */
 export async function stageBuild(input: StageInput): Promise<StagedDeployment> {
-  const { agent, bundleDir, bundle, project } = input;
-  const previous = await previousBundle(input);
+  const { agent, bundleDir, bundle, names } = input;
+  const { project } = names;
   await uploadBuildBlobs(agent, bundleDir, bundle);
   const target = remoteTarget(agent, bundleDir);
+  // Asked once this build's own blobs are up: a file both builds have is there by then.
+  const previous = await carriedOver(
+    agent,
+    target,
+    names,
+    input.previous === bundle.deploymentId ? undefined : input.previous,
+  );
   const staged = await stageDeployment(target, {
     bundle,
     json: input.json,
