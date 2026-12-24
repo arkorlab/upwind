@@ -269,6 +269,7 @@ export default {
 | `upwind:shop:kv:<BINDING>`                          | KV 名前空間                  | `deploy.storage` で指定した `kv` ストア。                                                                                                                                                              |
 | `shop-d1-<binding>`、`shop-r2-<binding>`            | D1 データベース、R2 バケット | `deploy.storage` で指定した `d1` または `r2` ストア。バインディング名を小文字化し、英数字以外をハイフンに変換します。                                                                                  |
 | `upwind--shop--deploy-lock`                         | R2 バケット                  | プロジェクトのロック。デプロイ、ロールバック、削除の実行中だけ存在します。                                                                                                                             |
+| `shop-static`                                       | Worker                       | :badge[次のリリース]{tone="next"} `upwind deploy --static-assets` が作るサイト。このフラグでは、ほかには何も作りません。[静的サイトをデプロイする](#deploy-a-static-site) を参照してください。         |
 
 デプロイではデータベースのマイグレーションを実行しません。`d1` ストアは空の状態で作成され、次のデプロイではデータの入った同じデータベースを使います。
 
@@ -313,19 +314,20 @@ export default {
 
 `upwind deploy [directory]` はプロジェクトディレクトリー（既定はカレントディレクトリー）と以下のフラグを受け取ります。未知のフラグはエラーになります。
 
-| フラグ              | 既定値                        | 役割                                                                                                                                                                                                     |
-| ------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--dry-run`         | 無効                          | ビルド、チェック、アカウント情報の読み取りを行って実行計画を表示します。変更もロックの取得も行いません。トークンがなければアカウント情報は読みません。                                                   |
-| `--build-only`      | 無効                          | デプロイ用にビルドし、`built <deployment> for a deploy; the account was not read, and nothing on it was checked` と表示して終了します。認証情報は不要で、`deploy.secrets` の値も読み取りません。         |
-| `--prebuilt`        | 無効                          | `--build-only` または `--dry-run` のビルド結果を再ビルドせずにデプロイします。`.arkor/upwind-deploy.json` の記録が `.arkor/` のバンドルと一致しない場合は拒否します。`--build-only` とは併用できません。 |
-| `--env-file <file>` | なし                          | ファイル内の全変数を全 Function にシークレットとして渡します。複数回指定でき、後のファイルを優先します。[シークレット](#secrets) を参照してください。                                                    |
-| `--keep <n>`        | `deploy.keep`、未指定なら `5` | 今回、公開中より前のデプロイをいくつ保持するかを 0～50 の整数で指定します。                                                                                                                              |
-| `--message <text>`  | `upwind deploy <deployment>`  | エッジの新バージョンに付け、`upwind deployments` に表示するメモ。最大 200 文字です。                                                                                                                     |
-| `--reset-cache-key` | 無効                          | ランタイムキャッシュに新しい鍵を設定します。[キャッシュの鍵をリセットする](#resetting-the-cache-key) を参照してください。                                                                                |
-| `--json`            | 無効                          | 結果を 1 つの JSON として標準出力に出力し、それ以外はすべて標準エラー出力に送ります。[デプロイ時の表示](#what-a-deploy-prints) を参照してください。                                                      |
-| `-h`、`--help`      |                               | `upwind deploy` のヘルプを、よく使うフラグとともに表示します。                                                                                                                                           |
-| `--help-all`        |                               | すべてのフラグを含むヘルプを表示します。                                                                                                                                                                 |
-| `-v`、`--version`   |                               | Upwind のバージョンを表示します。                                                                                                                                                                        |
+| フラグ              | 既定値                        | 役割                                                                                                                                                                                                                |
+| ------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--dry-run`         | 無効                          | ビルド、チェック、アカウント情報の読み取りを行って実行計画を表示します。変更もロックの取得も行いません。トークンがなければアカウント情報は読みません。                                                              |
+| `--build-only`      | 無効                          | デプロイ用にビルドし、`built <deployment> for a deploy; the account was not read, and nothing on it was checked` と表示して終了します。認証情報は不要で、`deploy.secrets` の値も読み取りません。                    |
+| `--prebuilt`        | 無効                          | `--build-only` または `--dry-run` のビルド結果を再ビルドせずにデプロイします。`.arkor/upwind-deploy.json` の記録が `.arkor/` のバンドルと一致しない場合は拒否します。`--build-only` とは併用できません。            |
+| `--env-file <file>` | なし                          | ファイル内の全変数を全 Function にシークレットとして渡します。複数回指定でき、後のファイルを優先します。[シークレット](#secrets) を参照してください。                                                               |
+| `--keep <n>`        | `deploy.keep`、未指定なら `5` | 今回、公開中より前のデプロイをいくつ保持するかを 0～50 の整数で指定します。                                                                                                                                         |
+| `--message <text>`  | `upwind deploy <deployment>`  | エッジの新バージョンに付け、`upwind deployments` に表示するメモ。最大 200 文字です。                                                                                                                                |
+| `--reset-cache-key` | 無効                          | ランタイムキャッシュに新しい鍵を設定します。[キャッシュの鍵をリセットする](#resetting-the-cache-key) を参照してください。                                                                                           |
+| `--static-assets`   | 無効                          | :badge[次のリリース]{tone="next"} すべてのページがプリレンダリングされるアプリを、ファイルだけのサイト `<name>-static` としてデプロイします。[静的サイトをデプロイする](#deploy-a-static-site) を参照してください。 |
+| `--json`            | 無効                          | 結果を 1 つの JSON として標準出力に出力し、それ以外はすべて標準エラー出力に送ります。[デプロイ時の表示](#what-a-deploy-prints) を参照してください。                                                                 |
+| `-h`、`--help`      |                               | `upwind deploy` のヘルプを、よく使うフラグとともに表示します。                                                                                                                                                      |
+| `--help-all`        |                               | すべてのフラグを含むヘルプを表示します。                                                                                                                                                                            |
+| `-v`、`--version`   |                               | Upwind のバージョンを表示します。                                                                                                                                                                                   |
 
 `--dry-run` と `--prebuilt` を併用すると再ビルドせずにチェックできます。`--` 以降はすべてディレクトリーとして扱います。
 
@@ -531,6 +533,61 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 ```
 
 `--reset-cache-key` は必ず新しい鍵を作成します。それより前のデプロイはすべて `upwind deployments` で `key reset` と表示され、**ロールバック先にできなくなります**。各 Function が古い鍵のトークンを持っているためです。必要な場合にだけ使ってください。
+
+## 静的サイトをデプロイする :badge[次のリリース]{tone="next"}
+
+`upwind deploy --static-assets` は、すべてのページがビルド時に完成するアプリを、[Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/) のファイルとしてデプロイします。一緒に置くのは、同じ URL に対してページの HTML と Next.js のルーターが求めるデータのどちらを返すかを選ぶ、小さな Worker 1 つだけです。Function、KV 名前空間、R2 バケットは作らないため、[始める前に](#before-you-begin)のうち Workers Paid、KV、R2 は不要です。このフラグを付けなければ、通常のデプロイになります。
+
+::pm{type="exec" cmd="upwind deploy --static-assets --dry-run"}
+
+::pm{type="exec" cmd="upwind deploy --static-assets"}
+
+- **通常のサイトとは別の、2 つ目のサイトになります。** プロジェクト名が `shop` なら Worker は `shop-static`、URL は `https://shop-static.<subdomain>.workers.dev` です。どちらのデプロイも、もう一方のサイトを読んだり変更したりしません。ドメインの切り替えは自分で行います。
+- **公開先は `workers.dev` だけです。** アカウントに `workers.dev` サブドメインが必要です。トークンに必要な権限は **Workers Scripts: Edit** だけです。
+- **すぐに公開されます。** アップロードした時点で公開されます。`deploy.checks` は実行されず、切り替え前のバージョンもなく、終了コード `3` になることもありません。サイトを開いて自分で確認してください。
+- **Upwind が作っていない同名の Worker は置き換えません。** Upwind は自分が作った Worker に `upwind-static-assets` というタグを付けます。`<name>-static` がすでに使われている場合は、別の `deploy.name` を選んでください。
+
+`--dry-run`、`--json`、プロジェクトディレクトリーの指定は、通常のデプロイと同じように使えます。`--build-only`、`--prebuilt`、`--env-file`、`--keep`、`--message`、`--reset-cache-key` は `--static-assets` と併用できません。
+
+### 静的サイトで使えるもの
+
+- 全体がプリレンダリングされる App Router のページ（URL に関する設定は既定のまま）。クライアントコンポーネント、`<Link>` によるページ遷移とプリフェッチも使えます。
+- `generateStaticParams` がすべてのパラメーターを返し、`export const dynamicParams = false` を指定した動的ルート。
+- ビルド中に `notFound()` を呼んだページ（404 で返します）と `redirect()` を呼んだページ（リダイレクトを返します）。何もないパスには、アプリの `app/not-found` を返します。
+- `public/` のファイル（ファイル名は問いません）と、ビルド時にファイルとして完成するメタデータ。`robots`、`sitemap`、`manifest`、`favicon.ico`、アイコンと Open Graph の画像ファイルが該当します。
+- `unoptimized` を付けた `next/image`、または `next.config` で `images.unoptimized: true` を指定した場合の `next/image`。
+
+末尾のスラッシュは Next.js と同じようにリダイレクトします。`/_next/static/` のファイルは 1 年間キャッシュされます。ページはブラウザーが毎回問い合わせ、変更がなければ 304 を受け取ります。
+
+### 静的サイトで拒否するもの
+
+ビルド結果は、アカウントを読み取る前に確認します。次のものがあると、該当するものを示すメッセージを表示してデプロイを中止します。
+
+| プロジェクトにあるもの                                                                                               | 表示されるメッセージ                                                                                        |
+| -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| リクエスト時にレンダリングするページ                                                                                 | `no complete static page and client payload found for …`                                                    |
+| ビルドが列挙していないパラメーターを受け付ける動的ルート（一部だけの場合も含む）                                     | `rendered on demand for parameters the build did not list: …`                                               |
+| ISR（`revalidate` の時間指定）                                                                                       | `ISR requires a runtime for …`                                                                              |
+| Route Handler（`route.ts`）と、コードで生成する画像（`opengraph-image.tsx`）                                         | `route handlers and generated metadata images are not supported: …`                                         |
+| Pages Router のページと API ルート                                                                                   | `only App Router pages are supported: …`                                                                    |
+| Server Action                                                                                                        | `Next.js Server Actions require a runtime`                                                                  |
+| `next.config` の `redirects`、`rewrites`、`headers` と、インターセプトルート                                         | `Static Assets applies no redirect, rewrite or header rule, …`                                              |
+| `basePath`、`assetPrefix`、`trailingSlash`、`skipTrailingSlashRedirect`、`i18n`                                      | `Static Assets supports the default URL settings only, …`                                                   |
+| ミドルウェア（`proxy.ts`）、cron ジョブ、ワークフロー、Durable Objects、ルートゲート                                 | `the build has …, which need a runtime`                                                                     |
+| `output: 'export'`                                                                                                   | `the build has no routes, which is what output: 'export' leaves. …`                                         |
+| リクエスト時にレンダリングする `app/not-found`                                                                       | `the build has no finished not-found page to answer a path with nothing at it: …`                           |
+| 最適化が必要な画像                                                                                                   | `Static Assets cannot optimize next/image at …`                                                             |
+| `deploy.hostnames`、`storage`、`bindings`、`secrets`、`cspNonce`、`images`、`workersDev: false`、`/` 以外の `checks` | `Static Assets supports workers.dev without custom domains, bindings, secrets or other runtime settings, …` |
+| 25 MiB を超えるファイル、または 100,000 個を超えるファイル                                                           | `… bytes, and Cloudflare takes files of up to …` または `… files, and Cloudflare takes up to …`             |
+
+画像の確認ではビルドが書き出した HTML を読むため、ブラウザーでだけ表示される画像は見つけられません。Workers Free で Cloudflare が受け付けるファイルは 20,000 個までで、それを超えるとデプロイが警告します。`/__upwind_static/` 以下のパスはサイト自身が使います。
+
+### 静的サイトを前のバージョンに戻す、削除する
+
+- **前のバージョンには Cloudflare で戻します。** デプロイするたびに Worker `<name>-static` の新しいバージョンができます。Cloudflare のダッシュボードでこの Worker の **Deployments** を開き、以前のものに[ロールバック](https://developers.cloudflare.com/workers/configuration/versions-and-deployments/rollbacks/)してください。`upwind deployments` と `upwind rollback` は静的サイトを扱わず、`deploy.keep` と `deploy.logs` も静的サイトには効きません。
+- **デプロイ前から開いているタブでは、ファイルが見つからないことがあります。** デプロイはすべてのファイルを置き換えます。そのため、以前に開いたページが前のビルドのスクリプトを求めて 404 になることがあります。ページを読み込み直せば直ります。
+- **応答のなかったアップロードは、公開済みかもしれません。** サイトの公開中に接続が切れると、デプロイは `<name>-static may already be live as this build: …` と表示して失敗します。サイトを確認するか、もう一度デプロイしてください。Cloudflare がファイルやアップロードを拒否した場合、メッセージは `nothing was published, and <name>-static is as it was` で始まります。
+- **`upwind destroy --yes` で削除されます。** プロジェクトのほかのものと一緒に削除します。静的サイトしかないプロジェクトも削除できます。
 
 ## 上限
 

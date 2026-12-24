@@ -572,6 +572,26 @@ attached to `shop-edge` by hand, in Cloudflare, and named in `deploy.hostnames`.
 `upwind destroy --yes` deletes everything a deploy made for the project, its edge first. The storage
 `deploy.storage` names holds the application's data, and is deleted only with `--include-storage`.
 
+### A static site
+
+`upwind deploy --static-assets` deploys an application whose every page is finished when it is
+built as files on Cloudflare's Workers Static Assets, with one small Worker, `shop-static`, that
+answers each page's document, its payload and the parts a router prefetches at the one path they
+share. It makes no Function, KV namespace or R2 bucket, and its token needs **Workers Scripts:
+Edit** alone.
+
+- **It is a second site**, on `workers.dev`, beside the one a deploy without the flag makes. Neither
+  reads or changes the other, and a Worker of its name that no deploy made is never replaced.
+- **What a request would have to be rendered for is refused**, by name, before the account is read:
+  a page rendered on demand or again (ISR), a dynamic route open to parameters the build did not
+  list, route handlers, the Pages Router, Server Actions, a middleware, rules of `next.config`, URL
+  settings other than the defaults, and images for the optimizer. So are the settings of `deploy`
+  and the options that say something of a deployment.
+- **The upload publishes it.** `deploy.checks` do not run, and a tab opened before a deploy may ask
+  for a file only the last build had. A run whose upload got no answer says the site may be live.
+- **It is rolled back in Cloudflare**, in the version history of `shop-static`; `upwind deployments`
+  and `upwind rollback` do not cover it. `upwind destroy` deletes it, first.
+
 ### Cron jobs
 
 The cron jobs a project declares (`crons` in `upwind.config.ts`, or in `vercel.json`) run as on
@@ -708,6 +728,7 @@ and asks nothing.
 | `--remote-ai`                                                                         | `dev`                                                    |
 | `--check`, `--crons`                                                                  | `preview`                                                |
 | `--dry-run`, `--build-only`, `--prebuilt`, `--keep`, `--message`, `--reset-cache-key` | `deploy`                                                 |
+| `--static-assets`                                                                     | `deploy`                                                 |
 | `--json`                                                                              | `preview`, `inspect`, `deploy`, `deployments`, `migrate` |
 | `--env-file`                                                                          | `deploy`, `preview`, `inspect`, `start`, `rollback`      |
 | `--to`                                                                                | `rollback`                                               |
