@@ -305,7 +305,7 @@ Releases are made by maintainers, and every step is in the repository: [`CONTRIB
 2. **A maintainer pushes a signed tag** named `v` and the version, from `main`:
 
    ```sh
-   git tag -s v0.7.0 -m v0.7.0
+   git -c gpg.format=openpgp tag -s v0.7.0 -m v0.7.0
    git push origin v0.7.0
    ```
 

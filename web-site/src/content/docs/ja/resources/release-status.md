@@ -305,7 +305,7 @@ Upwind は 1.0 リリース前で、次の方針を明示しています。
 2. **メンテナーが署名付きタグをプッシュします。** `main` から `v` とバージョン番号を組み合わせたタグを作成します。
 
    ```sh
-   git tag -s v0.7.0 -m v0.7.0
+   git -c gpg.format=openpgp tag -s v0.7.0 -m v0.7.0
    git push origin v0.7.0
    ```
 

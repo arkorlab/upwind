@@ -212,14 +212,16 @@ bump lands there before anything is published.
 
 Sign the tag with an OpenPGP key in [`release-signers.asc`](.github/release-signers.asc). The
 verifier reads the list from `main`, and refuses an SSH signature. To add or rotate a signer, submit
-the public key for review and check its fingerprint with the maintainer.
+the public key for review and check its fingerprint with the maintainer. The command below asks for
+OpenPGP whatever Git is configured with; where `user.signingkey` is an SSH key, add
+`-u <OpenPGP key id>` to it.
 
 Once the bump and signer are on `main`:
 
 ```bash
 git switch main && git pull
 # The name is `v` and the version every package now says — nothing else is accepted.
-git tag -s v0.7.0 -m v0.7.0
+git -c gpg.format=openpgp tag -s v0.7.0 -m v0.7.0
 git push origin v0.7.0
 ```
 
