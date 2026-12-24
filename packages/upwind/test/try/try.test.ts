@@ -442,6 +442,14 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
     expect(report.writtenByInstall?.map(({ file }) => file)).toStrictEqual(['pnpm-workspace.yaml']);
     expect(report.writtenByInstall?.[0]?.what[0]).toContain('- upwind@0.8.0');
 
+    const failed = await tried(
+      repository(COMMITTED),
+      standIn({ install: { ...install, exit: 1 } }),
+    );
+
+    expect(failed).toMatchObject({ stage: 'install-failed', verified: [] });
+    expect(failed.writtenByInstall).toStrictEqual(report.writtenByInstall);
+
     const plain = await tried(repository(COMMITTED), standIn({}));
 
     expect(plain.verified?.[0]).toBe('`pnpm install` ends well');

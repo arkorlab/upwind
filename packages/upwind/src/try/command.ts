@@ -271,12 +271,13 @@ async function installed(trial: Trial, copy: Copied): Promise<void> {
     timeoutMs: INSTALL_MINUTES * MINUTE,
     launcher: true,
   });
+  // One that failed may have written them, too.
+  report.written = await writtenBy(shown, before, { root, app: copy.app });
   const failed = { stage: INSTALL_FAILED, command: shown, minutes: INSTALL_MINUTES };
   if (ended.exitCode !== 0) {
     throw failureOf(trial, scratch, failed, ended);
   }
   report.steps = report.steps.map((each) => asRun(each, ended.tail));
-  report.written = await writtenBy(shown, before, { root, app: copy.app });
   const without = await uninstalled(root, within);
   if (without !== undefined) {
     const { hint, ...rest } = without;
