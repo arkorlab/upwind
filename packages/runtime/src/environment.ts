@@ -1,4 +1,5 @@
 import { installActionRedirects } from './action-redirects.ts';
+import { installEmptyFileInputs } from './empty-file-inputs.ts';
 import { installFetchCacheModes } from './fetch-cache-mode.ts';
 import { installFetchCacheWrites } from './fetch-cache-writes.ts';
 import { installHeadersIterator } from './headers-iterator.ts';
@@ -19,7 +20,8 @@ import { installWorkflowSdk } from './workflow.ts';
  * reads its random values in, which a copy of it resolves at its first read
  * (`random-safe-context.ts`), and, in a deployment that carries the Workflow SDK, the engine its
  * workflows run on (`workflow.ts`). Native Headers also keep Web IDL's pair-iterator alias
- * (`headers-iterator.ts`). Imported first by `function.ts`, for its effect alone.
+ * (`headers-iterator.ts`), and a form's file input left empty is a `File` (`empty-file-inputs.ts`).
+ * Imported first by `function.ts`, for its effect alone.
  */
 
 installProductionMode();
@@ -30,6 +32,7 @@ installActionRedirects();
 installFetchCacheWrites();
 installResources();
 installRandomSafeContext();
+installEmptyFileInputs();
 // A build without the Workflow SDK is bundled with this `false`, and carries none of it.
 if (__ARKOR_WORKFLOW_SDK__) {
   installWorkflowSdk();

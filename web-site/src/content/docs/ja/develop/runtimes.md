@@ -32,12 +32,14 @@ Cloudflare にデプロイすると、アプリのサーバーコードは Node.
 | `nodejs_compat`                | 有効         | Node.js 組み込みモジュール（`node:buffer`、`node:crypto`、`node:stream`、`node:async_hooks` など）と `process` を提供                                                                                                                         |
 | `global_fetch_strictly_public` | 有効         | 自分のホスト名への `fetch()` が `next start` と同様にフロントドアを経由してアプリに届く。無効だと Next.js 自身へのリクエスト（ページに転送する Server Action、リダイレクト後の RSC ペイロード）がゾーンのオリジンに届き、`522` で失敗するため |
 | `fetch_redirect_error`         | 有効         | :badge[次のリリース]{tone="next"} `fetch(url, { redirect: 'error' })` が Node.js と同じく、サーバーがリダイレクトを返したときに失敗する。無効だと、この `fetch()` は何も送らずに必ず例外を投げるため                                          |
+| `enable_request_signal`        | 有効         | :badge[次のリリース]{tone="next"} 応答の前にクライアントが離れると、`next start` と同様に `request.signal` が中止される。0.8.0 では [Go](/docs/develop/go) を使う場合だけ有効                                                                 |
 
-`global_fetch_strictly_public` はゾーン全体に適用されます。ゾーン内のどのホスト名への `fetch()` も、必ずそのゾーンの Workers とセキュリティー機能を通り、オリジンには直接届きません。[Go ルートまたは Go プロキシー](/docs/develop/go)を提供する Function では `enable_request_signal` も、Go プロキシーではさらに `request_signal_passthrough` も有効になります。
+`global_fetch_strictly_public` はゾーン全体に適用されます。ゾーン内のどのホスト名への `fetch()` も、必ずそのゾーンの Workers とセキュリティー機能を通り、オリジンには直接届きません。[Go プロキシー](/docs/develop/go-proxy)があるビルドの Function では `request_signal_passthrough` も有効になります。
 
 ### ランタイムが提供するもの
 
 - **Web API**。`fetch`、`Request`、`Response`、`Headers`、`URL`、ストリーム、`crypto.subtle`、`TextEncoder`、`structuredClone`、`WebSocketPair`。
+- **Node.js と同じフォームの読み取り**。:badge[次のリリース]{tone="next"} 空のままのファイル入力は、`formData()` で空の `File` になります。0.8.0 では空文字列です。
 - **Node.js 組み込みモジュール**。`nodejs_compat` を有効にすると、すべての組み込みモジュールのインポートを解決できます。ただし `workerd` に未実装のものは使うと例外を投げるスタブです。そこで、ビルド時には動作確認済みのものだけを許可します（[提供が確認できないインポート](#unknown-imports)を参照）。
 - **`process.env`**。Function のテキストとシークレットのバインディングから設定します。[環境変数](/docs/develop/environment-variables#at-request-time-on-cloudflare)をご覧ください。
 - **`globalThis.AsyncLocalStorage`**。Next.js の各モジュールの実行前に `node:async_hooks` から設定します。Next.js はグローバルからこの値を読みますが、`workerd` ではモジュール内にしかないためです。

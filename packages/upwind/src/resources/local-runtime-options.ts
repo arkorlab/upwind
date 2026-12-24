@@ -24,7 +24,7 @@ const COMPATIBILITY_DATE = '2026-09-15';
  * And the flags it gives a Function (`FUNCTION_COMPATIBILITY_FLAGS`), which each class runs under
  * deployed, but `global_fetch_strictly_public`: that one is about the zone a Function serves.
  */
-const COMPATIBILITY_FLAGS = ['nodejs_compat', 'fetch_redirect_error'];
+const COMPATIBILITY_FLAGS = ['nodejs_compat', 'fetch_redirect_error', 'enable_request_signal'];
 
 /** Local storage and Workflow state live under this project-owned directory. */
 export const PERSIST_DIR = '.upwind';

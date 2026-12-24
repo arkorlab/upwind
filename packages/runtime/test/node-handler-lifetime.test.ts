@@ -68,6 +68,12 @@ vi.mock(import('cloudflare:node'), async () => {
           headers.set(name, value);
         }
 
+        writeHead(status: number): this {
+          this.statusCode = status;
+          this.#commit();
+          return this;
+        }
+
         write(chunk: string): boolean {
           this.#commit();
           this.#controller?.enqueue(new TextEncoder().encode(chunk));

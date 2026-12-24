@@ -164,7 +164,12 @@ async function exercise(
       ],
       // The Function pins these in packages/adapter/src/function.ts.
       compatibilityDate: '2026-09-15',
-      compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public', 'fetch_redirect_error'],
+      compatibilityFlags: [
+        'nodejs_compat',
+        'global_fetch_strictly_public',
+        'fetch_redirect_error',
+        'enable_request_signal',
+      ],
       cf: false,
       telemetry: { enabled: false },
       log: new Log(LogLevel.NONE),

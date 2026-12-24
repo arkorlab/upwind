@@ -135,7 +135,7 @@ Function の実体は Worker です。エントリーモジュールとそこか
 | `blobs/<sha256>`                 | `data`        | Function が直接返すプリレンダリング済みの本文                                                |
 | `wasm.mjs`、`wasm/<sha256>.wasm` | `esm`、`wasm` | アップロード時に 1 回だけコンパイルされる WebAssembly モジュール                             |
 
-どの Function も互換日付を `2026-09-15` に固定し、`nodejs_compat` と `global_fetch_strictly_public` を有効にしてビルドします。日付を固定するのはプラットフォーム側の既定値が変わってもデプロイの挙動を変えないためです。`global_fetch_strictly_public` により、自分のホスト名への `fetch()` も `next start` と同じようにフロントドアを経由します。これは Server Action でリダイレクトした後、Next.js が自分のページを取得する際に使われます。:badge[次のリリース]{tone="next"} 3 つ目のフラグ `fetch_redirect_error` により、`fetch(url, { redirect: 'error' })` は Node.js と同じく、サーバーがリダイレクトを返した場合にだけ失敗します。
+どの Function も互換日付を `2026-09-15` に固定し、`nodejs_compat` と `global_fetch_strictly_public` を有効にしてビルドします。日付を固定するのはプラットフォーム側の既定値が変わってもデプロイの挙動を変えないためです。`global_fetch_strictly_public` により、自分のホスト名への `fetch()` も `next start` と同じようにフロントドアを経由します。これは Server Action でリダイレクトした後、Next.js が自分のページを取得する際に使われます。:badge[次のリリース]{tone="next"} さらに 2 つのフラグで Node.js と挙動をそろえます。`fetch_redirect_error` により、`fetch(url, { redirect: 'error' })` はサーバーがリダイレクトを返した場合にだけ失敗します。`enable_request_signal` により、応答の前にクライアントが離れると `request.signal` が中止されます。
 
 ランタイムはビルド時に作ったルートテーブルを使い、Next.js の `@next/routing` で各リクエストをルーティングします。次に、ページのレンダリング、プリレンダリング済みシェルの再開、古くなったエントリーの再生成、ミドルウェアだけの実行のうち、どれで応答するかを決めます。[リクエストの処理](/docs/concepts/requests)ではこの流れを追います。
 
