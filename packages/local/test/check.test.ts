@@ -5082,13 +5082,13 @@ describe('what the check makes of the middleware', () => {
       const rules = [
         appScriptRule({ missing: [{ type: 'header', key: 'sec-fetch-dest' }] }),
         appScriptRule({ has: [{ type: 'header', key: 'service-worker' }] }),
-        // Every destination but a service worker's, which a value matches in part as well.
+        // Every destination but a service worker's.
         appScriptRule({
           has: [
             {
               type: 'header',
               key: 'sec-fetch-dest',
-              value: '(script|(?<!service)worker|empty|document|embed|object|iframe)',
+              value: '(script|worker|sharedworker|empty|document|embed|object|iframe)',
             },
           ],
         }),
@@ -9810,7 +9810,7 @@ describe('what the check makes of the middleware', () => {
       const claimsBrotli: ReservedRoute = {
         sourceRegex: '^/$',
         beforeFiles: true,
-        has: [{ type: 'header', key: 'accept-encoding', value: 'br' }],
+        has: [{ type: 'header', key: 'accept-encoding', value: '.*br.*' }],
       };
       const stack = withMiddleware(stackOf(routes, {}, { reservedRoutes: [claimsBrotli] }), [
         { sourceRegex: '^/$' },
@@ -9845,7 +9845,7 @@ describe('what the check makes of the middleware', () => {
       const claimsBrotli: ReservedRoute = {
         sourceRegex: '^/$',
         beforeFiles: true,
-        has: [{ type: 'header', key: 'accept-encoding', value: 'br' }],
+        has: [{ type: 'header', key: 'accept-encoding', value: '.*br.*' }],
       };
       const stack = stackOf(routes, {}, { reservedRoutes: [claimsBrotli] });
       // Handed on for want of a route in every coding, as the edge hands on a request a rule claims:
@@ -14840,7 +14840,7 @@ describe('what the check makes of the middleware', () => {
         sourceRegex: '^/$',
         has: [
           { type: 'header', key: 'rsc' },
-          { type: 'header', key: 'accept-encoding', value: 'br' },
+          { type: 'header', key: 'accept-encoding', value: '.*br.*' },
         ],
         headers: { 'x-coded': 'br' },
       };
