@@ -4,11 +4,11 @@ import path from 'node:path';
 
 import { compareCodeUnits } from '@stayingupwind/core/util';
 
-import { isRecord, readText, recordIn } from './files.ts';
+import { exists, installedVersion, readText, recordIn, stringsOf } from './files.ts';
 
 /**
  * The Next.js apps below a directory that is not one itself: a workspace's root, or a folder someone
- * opened above their app. Each directory whose `package.json` declares `next` is one, whatever the
+ * opened above their app. Each directory whose `package.json` says it is one is, whatever the
  * folders are called and whatever the workspace's own patterns say — read, and never run.
  */
 
@@ -42,11 +42,68 @@ async function foldersIn(dir: string): Promise<string[]> {
     .toSorted(compareCodeUnits);
 }
 
-/** Whether the directory's manifest declares Next.js, in either list. */
-async function declaresNext(dir: string): Promise<boolean> {
+export const NEXT_CONFIGS = [
+  'next.config.ts',
+  'next.config.mts',
+  'next.config.mjs',
+  'next.config.js',
+  'next.config.cjs',
+];
+
+/** Options that run a command in another directory or package than the script's own. */
+const ELSEWHERE = /^(?:-C|-F|-w|--cwd|--dir|--filter|--prefix|--workspace)(?:=|$)/u;
+/** Options of Next.js that take the next word as their value. */
+const VALUED = /^(?:-p|--port|-H|--hostname)$/u;
+
+/** Whether one command builds or serves the app of the directory it runs in. */
+function isNextHere(command: string): boolean {
+  const words = command.trim().split(/\s+/u);
+  const at = words.findIndex((word) => word === 'next' || word === 'upwind');
+  if (at === -1 || words.slice(0, at).some((word) => ELSEWHERE.test(word))) {
+    return false;
+  }
+  const [first = '', ...others] = words.slice(at + 1);
+  const named = first === 'build' || first === 'dev';
+  if (!named && (words[at] === 'upwind' || (first !== '' && !first.startsWith('-')))) {
+    return false;
+  }
+  const rest = named ? others : [first, ...others];
+  return rest.every(
+    (word, index) =>
+      ['', '.', './'].includes(word) || word.startsWith('-') || VALUED.test(rest[index - 1] ?? ''),
+  );
+}
+
+/**
+ * Whether a script of a manifest builds or serves the app beside it: `next build`, `next dev` or
+ * `next`, or upwind's. One that names or goes to another directory says nothing of this one.
+ */
+export function runsNextHere(scripts: Readonly<Record<string, string>>): boolean {
+  return Object.values(scripts).some((script) => {
+    const commands = script.split(/&&|\|\||[;|&]/u);
+    return (
+      !/(?:^|[\s&;|])(?:cd|pushd)\s/u.test(script) && commands.some((each) => isNextHere(each))
+    );
+  });
+}
+
+/**
+ * Whether a directory holds an app: it declares Next.js, or has it from above and a config for it or
+ * a script that runs it, as `blockersOf` takes one.
+ */
+async function holdsApp(dir: string): Promise<boolean> {
   const manifest = recordIn(await readText(path.join(dir, 'package.json')));
-  return [manifest?.['dependencies'], manifest?.['devDependencies']].some(
-    (list) => isRecord(list) && typeof list['next'] === 'string',
+  if (manifest === undefined) {
+    return false;
+  }
+  const lists = [manifest['dependencies'], manifest['devDependencies']];
+  if (lists.some((list) => stringsOf(list)['next'] !== undefined)) {
+    return true;
+  }
+  const configs = await Promise.all(NEXT_CONFIGS.map((file) => exists(path.join(dir, file))));
+  return (
+    (configs.includes(true) || runsNextHere(stringsOf(manifest['scripts']))) &&
+    (await installedVersion(dir, 'next')) !== undefined
   );
 }
 
@@ -69,7 +126,7 @@ export async function appsBelow(root: string): Promise<string[]> {
     left -= folders.length;
     level = [];
     for (const folder of folders) {
-      const isApp = await declaresNext(path.join(root, folder));
+      const isApp = await holdsApp(path.join(root, folder));
       (isApp ? apps : level).push(folder);
     }
   }

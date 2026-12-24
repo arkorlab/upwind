@@ -168,6 +168,7 @@ describe('a range that names a version', () => {
       ['16.5.3', '16.5.3'],
       ['>=16 <17', '16.6.0-canary.4'],
       ['15.x || 16.x', '16.2.0'],
+      ['16.6.0-canary.21', '16.6.0-canary.21'],
     ] as const) {
       expect(admitsVersion(range, version)).toBe(true);
     }
@@ -176,6 +177,7 @@ describe('a range that names a version', () => {
       ['~16.4.0', '16.5.3'],
       ['16.5.2', '16.5.3'],
       ['<16.5.3', '16.5.3'],
+      ['16.6.0-canary.20', '16.6.0-canary.21'],
     ] as const) {
       expect(admitsVersion(range, version)).toBe(false);
     }

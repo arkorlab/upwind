@@ -136,6 +136,31 @@ describe('`upwind migrate` in a directory that is no app', () => {
     expect(migrated(path.join(dir, 'apps/web')).status).toBe(0);
   });
 
+  it('finds the apps of a workspace that have Next.js from its root, and is none of them itself', () => {
+    const dir = written({
+      'package.json': json({
+        name: 'acme',
+        scripts: { build: 'turbo run build' },
+        devDependencies: { next: '16.5.3' },
+      }),
+      'pnpm-workspace.yaml': "packages:\n  - 'apps/*'\n  - 'tools/*'\n",
+      'node_modules/next/package.json': json({ name: 'next', version: '16.5.3' }),
+      'apps/store/package.json': app('store', '16.5.3'),
+      'apps/admin/package.json': json({ name: 'admin', scripts: { build: 'next build' } }),
+      'tools/build/package.json': json({
+        name: 'build',
+        scripts: { build: 'next build ../../apps/store', dev: 'cd ../../apps/store && next dev' },
+      }),
+    });
+
+    expect(migrated(dir).report.blockers).toMatchObject([
+      { code: 'not-an-app', apps: ['apps/admin', 'apps/store'], needsDecision: true },
+    ]);
+    expect(migrated(path.join(dir, 'tools/build')).report.blockers).toMatchObject([
+      { code: 'not-an-app' },
+    ]);
+  });
+
   it('names the one app of a workspace', () => {
     const dir = written({
       'package.json': ROOT,
@@ -252,6 +277,8 @@ describe('`upwind migrate` on a Next.js it cannot take', () => {
   it.each([
     ['a Next.js since upgraded', '^16.5.0', '15.5.2', undefined],
     ['a Next.js since put back', '^15.5.0', '16.5.3', ['next-unsupported']],
+    ['another canary since', '16.6.0-canary.21', '16.6.0-canary.20', undefined],
+    ['no difference in a canary', '16.6.0-canary.21', '16.6.0-canary.21', undefined],
   ])('goes by the range where the lockfile is older than it: %s', (_, range, version, codes) => {
     const { report } = migrated(
       written({
@@ -311,6 +338,18 @@ describe('`upwind migrate` on an app it can take', () => {
     });
 
     expect(migrated(path.join(dir, 'apps/store')).report.project.manager.name).toBe(manager);
+  });
+
+  it('goes by Yarn’s settings, and its catalog, before there is a lockfile', () => {
+    const { report } = migrated(
+      written({
+        'package.json': app('shop', 'catalog:'),
+        '.yarnrc.yml': 'yarnPath: .yarn/releases/yarn-4.9.0.cjs\ncatalog:\n  next: ^16.5.0\n',
+      }),
+    );
+
+    expect(report.project.manager.name).toBe('yarn');
+    expect(report.blockers).toBeUndefined();
   });
 
   it('says which lockfile is another manager’s', () => {

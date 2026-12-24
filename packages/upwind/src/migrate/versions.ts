@@ -167,13 +167,27 @@ export function admitsSupportedNode(range: string): boolean {
   return admitsWithin(range, MIN_NODE, undefined);
 }
 
-/** Whether a range of Next.js versions lets any version upwind builds through: 16.2 and later, before 17. */
+/** One version and no range: `16.5.3`, `=16.6.0-canary.21`. */
+const EXACT = /^=?\s*v?(\d{1,9}(?:\.\d{1,9}){2}(?:-[\w.-]{1,100})?)$/u;
+
+/**
+ * Whether a range of Next.js versions lets any version upwind builds through: 16.2 and later, before
+ * 17. A canary named by itself counts by its numbers, as it does once it is installed.
+ */
 export function admitsSupportedNext(range: string): boolean {
+  const exact = versionNumbers(EXACT.exec(range.trim())?.[1] ?? '');
+  if (exact !== undefined) {
+    return atLeast(exact, MIN_NEXT) && exact[0] <= MAX_NEXT_MAJOR;
+  }
   return admitsWithin(range, MIN_NEXT, [MAX_NEXT_MAJOR + 1, 0, 0]);
 }
 
 /** Whether a range lets this version through. */
 export function admitsVersion(range: string, version: string): boolean {
+  // A prerelease is let through by its own name, whatever its numbers come to.
+  if (range.split('||').some((alternative) => EXACT.exec(alternative.trim())?.[1] === version)) {
+    return true;
+  }
   const numbers = versionNumbers(version);
   if (numbers === undefined) {
     return false;

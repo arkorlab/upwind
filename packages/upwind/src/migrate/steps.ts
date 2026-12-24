@@ -1,7 +1,7 @@
 import type { EditPlan } from './edits.ts';
 import type { Manager } from './manager.ts';
 import type { ProjectFacts } from './project.ts';
-import { fromHere } from './shell.ts';
+import { goInto } from './shell.ts';
 import type { WranglerItem, WranglerReport } from './wrangler.ts';
 
 /**
@@ -28,9 +28,9 @@ function exec(manager: Manager, command: string): string {
 
 /** The checks, in order and in one shell, from where the person is: none of them reaches an account. */
 export function checks(manager: Manager, projectDir: string): string[] {
-  const at = fromHere(projectDir);
+  const going = goInto(projectDir);
   return [
-    ...(at === '.' ? [] : [`cd ${at}`]),
+    ...(going === undefined ? [] : [going]),
     `${manager} install`,
     exec(manager, 'upwind build'),
     exec(manager, 'upwind preview --check'),

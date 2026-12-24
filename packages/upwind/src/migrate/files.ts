@@ -1,5 +1,6 @@
 import { constants } from 'node:fs';
 import { type FileHandle, lstat, open, stat } from 'node:fs/promises';
+import path from 'node:path';
 
 /**
  * A file of the project as `upwind migrate` reads it: only a regular file of the checkout itself,
@@ -88,5 +89,36 @@ export function recordIn(text: string | undefined): Readonly<Record<string, unkn
     return isRecord(value) ? value : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/** The entries of a record that are strings: a manifest's scripts, or a list of dependencies. */
+export function stringsOf(value: unknown): Readonly<Record<string, string>> {
+  if (!isRecord(value)) {
+    return {};
+  }
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, string] => typeof entry[1] === 'string',
+    ),
+  );
+}
+
+/** The installed package's version, from the nearest `node_modules` up from the project. */
+export async function installedVersion(
+  projectDir: string,
+  name: string,
+): Promise<string | undefined> {
+  for (let at = projectDir; ;) {
+    const text = await readText(path.join(at, 'node_modules', name, 'package.json'));
+    if (text !== undefined) {
+      const version = recordIn(text)?.['version'];
+      return typeof version === 'string' ? version : undefined;
+    }
+    const up = path.dirname(at);
+    if (up === at) {
+      return undefined;
+    }
+    at = up;
   }
 }

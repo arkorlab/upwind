@@ -13,6 +13,12 @@ const LOCKFILES: readonly (readonly [string, Manager])[] = [
   ['yarn.lock', 'yarn'],
   ['package-lock.json', 'npm'],
 ];
+/** What says which manager a project with no lockfile yet is to be installed with. */
+const SETTINGS: readonly (readonly [string, Manager])[] = [
+  ['pnpm-workspace.yaml', 'pnpm'],
+  ['.yarnrc.yml', 'yarn'],
+  ['bunfig.toml', 'bun'],
+];
 const NAMED = /^(bun|npm|pnpm|yarn)(?:@|$)/u;
 
 /** The manager a manifest names: in `packageManager`, else in `devEngines.packageManager`. */
@@ -30,6 +36,20 @@ function namedIn(
     const name = typeof value === 'string' ? NAMED.exec(value)?.[1] : undefined;
     if (name !== undefined) {
       return { name: name as Manager, from };
+    }
+  }
+  return undefined;
+}
+
+/** The manager a workspace's settings file is of, where one is there. */
+async function configured(
+  projectDir: string,
+  workspaceRoot: string,
+): Promise<{ readonly name: Manager; readonly from: string } | undefined> {
+  for (const [file, name] of SETTINGS) {
+    const from = path.join(workspaceRoot, file);
+    if (await exists(path.join(projectDir, from))) {
+      return { name, from };
     }
   }
   return undefined;
@@ -64,13 +84,11 @@ export async function managerOf(
     workspaceRoot === '.'
       ? undefined
       : recordIn(await readText(path.join(projectDir, workspaceRoot, 'package.json')));
-  const workspace = path.join(workspaceRoot, 'pnpm-workspace.yaml');
-  const { name, from } =
-    namedIn(manifest) ??
+  const { name, from } = namedIn(manifest) ??
     namedIn(above) ??
-    (first === undefined && (await exists(path.join(projectDir, workspace)))
-      ? { name: 'pnpm' as const, from: workspace }
-      : { name: first?.name ?? 'npm', from: first?.file ?? 'no lockfile, so npm' });
+    (first === undefined
+      ? await configured(projectDir, workspaceRoot)
+      : { name: first.name, from: first.file }) ?? { name: 'npm', from: 'no lockfile, so npm' };
   const listed = (own: boolean): string[] =>
     found.filter((each) => (each.name === name) === own).map(({ file }) => file);
   return { manager: { name, from, otherLockfiles: listed(false) }, lockfiles: listed(true) };

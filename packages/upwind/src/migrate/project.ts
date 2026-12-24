@@ -1,7 +1,7 @@
 import path from 'node:path';
 
-import { appsBelow } from './apps.ts';
-import { exists, isRecord, readText, recordIn } from './files.ts';
+import { appsBelow, NEXT_CONFIGS, runsNextHere } from './apps.ts';
+import { exists, installedVersion, isRecord, readText, recordIn, stringsOf } from './files.ts';
 import { catalogRange, type Locked, lockedVersion } from './locked.ts';
 import { type Manager, managerOf } from './manager.ts';
 import { openNextOf } from './open-next.ts';
@@ -37,7 +37,7 @@ export interface ProjectFacts {
   };
   /** The workspace the project is in, by its root relative to the project; none where it is in none. */
   readonly workspaceRoot: string | undefined;
-  /** Where the project declares no Next.js of its own: the apps below it that do. */
+  /** Where the project is no app of its own: the apps below it. */
   readonly workspaceApps: readonly string[];
   readonly node: {
     readonly running: string;
@@ -77,43 +77,9 @@ export interface ProjectFacts {
 
 const MANIFEST = 'package.json';
 
-const NEXT_CONFIGS = [
-  'next.config.ts',
-  'next.config.mts',
-  'next.config.mjs',
-  'next.config.js',
-  'next.config.cjs',
-];
-function stringsOf(value: unknown): Readonly<Record<string, string>> {
-  if (!isRecord(value)) {
-    return {};
-  }
-  return Object.fromEntries(
-    Object.entries(value).filter(
-      (entry): entry is [string, string] => typeof entry[1] === 'string',
-    ),
-  );
-}
-
 /** A dependency's range as the manifest declares it, in either list. */
 function declared(manifest: Readonly<Record<string, unknown>>, name: string): string | undefined {
   return stringsOf(manifest['dependencies'])[name] ?? stringsOf(manifest['devDependencies'])[name];
-}
-
-/** The installed package's version, from the nearest `node_modules` up from the project. */
-async function installedVersion(projectDir: string, name: string): Promise<string | undefined> {
-  for (let at = projectDir; ;) {
-    const text = await readText(path.join(at, 'node_modules', name, MANIFEST));
-    if (text !== undefined) {
-      const version = recordIn(text)?.['version'];
-      return typeof version === 'string' ? version : undefined;
-    }
-    const up = path.dirname(at);
-    if (up === at) {
-      return undefined;
-    }
-    at = up;
-  }
 }
 
 /** The workspace's root up from the project, relative to it, where one encloses it. */
@@ -242,14 +208,19 @@ export async function readProject(projectDir: string): Promise<ProjectFacts> {
     lockfiles,
   });
   const nextConfig = await firstOf(projectDir, NEXT_CONFIGS);
+  const scripts = stringsOf(value?.['scripts']);
+  // A workspace's root may declare Next.js for the apps below it, and be none itself.
+  const maybeAbove =
+    next.declared === undefined ||
+    (workspaceRoot === '.' && nextConfig === undefined && !runsNextHere(scripts));
   return {
     packageJson: manifest === undefined ? undefined : { file: MANIFEST, ...manifest },
     manager,
     workspaceRoot,
-    workspaceApps: next.declared === undefined ? await appsBelow(projectDir) : [],
+    workspaceApps: maybeAbove ? await appsBelow(projectDir) : [],
     node: nodeFacts(await nodeAsked(projectDir, value)),
     next,
-    scripts: stringsOf(value?.['scripts']),
+    scripts,
     installed: {
       upwind: value === undefined ? undefined : declared(value, 'upwind'),
       adapter: value === undefined ? undefined : declared(value, '@stayingupwind/adapter'),

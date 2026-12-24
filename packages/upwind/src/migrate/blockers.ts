@@ -1,5 +1,6 @@
 import path from 'node:path';
 
+import { runsNextHere } from './apps.ts';
 import type { ProjectFacts } from './project.ts';
 import { fromHere } from './shell.ts';
 import { SUPPORTED_NEXT } from './support.ts';
@@ -49,7 +50,10 @@ function notAnApp(projectDir: string, facts: ProjectFacts, run: RunCommand): Blo
   if (facts.packageJson === undefined) {
     what = 'there is no package.json here that can be read';
   } else if (facts.workspaceRoot === '.') {
-    what = 'this is the root of a workspace, which declares no Next.js of its own';
+    what =
+      facts.next.declared === undefined
+        ? 'this is the root of a workspace, which declares no Next.js of its own'
+        : 'this is the root of a workspace, which has Next.js for the apps below it and is none itself';
   }
   const common = { code: 'not-an-app', found: undefined, apps } as const;
   const commands = apps.map((app) => `${run.command} ${fromHere(path.join(projectDir, app))}`);
@@ -81,19 +85,19 @@ function notAnApp(projectDir: string, facts: ProjectFacts, run: RunCommand): Blo
   };
 }
 
-/** A script that builds or serves an app: `next build`, `next dev`, `next` alone, or upwind's. */
-const RUNS_NEXT = /(?:^|[\s&;|])(?:next(?:\s+(?:build|dev|-)|\s*$)|upwind\s+(?:build|dev)\b)/u;
-
 /**
- * Whether the directory is an app: it declares Next.js, or has it from above and is more than a
- * package that finds it there — it has a config for it, or a script that runs it.
+ * Whether the directory is an app: it declares Next.js and is no workspace's root that does so for
+ * the apps below it, or it has Next.js from above and is more than a package that finds it there —
+ * it has a config for it, or a script that runs it.
  */
 function isApp(facts: ProjectFacts): boolean {
-  const { next, nextConfig, packageJson, scripts, workspaceRoot } = facts;
-  const runs =
-    nextConfig !== undefined || Object.values(scripts).some((script) => RUNS_NEXT.test(script));
-  const fromAbove = workspaceRoot !== '.' && next.installed !== undefined && runs;
-  return packageJson !== undefined && (next.declared !== undefined || fromAbove);
+  const { next, nextConfig, packageJson, scripts, workspaceApps, workspaceRoot } = facts;
+  const fromAbove =
+    workspaceRoot !== '.' &&
+    next.installed !== undefined &&
+    (nextConfig !== undefined || runsNextHere(scripts));
+  const own = next.declared !== undefined && workspaceApps.length === 0;
+  return packageJson !== undefined && (own || fromAbove);
 }
 
 /** Every reason `upwind <command>` stops at the directory; none where it is an app upwind can build. */

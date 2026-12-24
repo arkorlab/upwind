@@ -38,7 +38,7 @@ describe('a path in a printed command', () => {
       String.raw`"apps\my app & more"`,
     );
 
-    for (const at of ['web$(id)', '%PATH%', 'web`id`']) {
+    for (const at of ['web$(id)', '%PATH%', 'web`id`', 'web” ; id ; “']) {
       expect(shellPath(at, 'win32')).toBe('"<path to the app>"');
     }
   });
