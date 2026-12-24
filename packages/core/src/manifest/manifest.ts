@@ -30,7 +30,7 @@ import {
   MANIFEST_SCHEMA_VERSION,
   PAGES_FALLBACK_SCHEMA_VERSION,
   type ManifestCache,
-  type LocaleDomain,
+  type ManifestI18n,
   type MiddlewareMatcher,
   type ReservedRoute,
   type RouteBodyEntry,
@@ -76,17 +76,14 @@ export interface BuildProjectManifestInput {
   readonly assetPolicy?: Partial<AssetPolicy> | undefined;
   readonly app: AppRuntime;
   readonly staticFiles?: Record<string, StaticFileEntry> | undefined;
-  readonly middleware?:
-    | {
-        readonly matchers: readonly MiddlewareMatcher[];
-        readonly localeDomains?: readonly LocaleDomain[] | undefined;
-      }
-    | undefined;
+  readonly middleware?: { readonly matchers: readonly MiddlewareMatcher[] } | undefined;
   readonly rootRewriteHint?: string | undefined;
   readonly documentRewriteHint?: DocumentRewriteHint | undefined;
   readonly documentRewriteHints?: DocumentRewriteHint[] | undefined;
   readonly dynamicRoutes?: readonly DynamicRoute[] | undefined;
   readonly trailingSlash?: boolean | undefined;
+  /** The application's `i18n`, by which the edge reads the path its rules are tried on. */
+  readonly i18n?: ManifestI18n | undefined;
   readonly reservedRoutes?: readonly ReservedRoute[] | undefined;
   readonly exactPathnames?: readonly string[] | undefined;
   /** Exact pathnames an app Function other than the first answers, with its name. */
@@ -316,6 +313,7 @@ export function buildProjectManifest(input: BuildProjectManifestInput): ProjectM
     ...rewriteHintsOf(input),
     ...(input.dynamicRoutes !== undefined && { dynamicRoutes: input.dynamicRoutes }),
     ...(input.trailingSlash === true && { trailingSlash: true }),
+    ...(input.i18n !== undefined && { i18n: input.i18n }),
     ...(input.reservedRoutes !== undefined && { reservedRoutes: input.reservedRoutes }),
     ...pathnameFields(input),
     ...routeBodyFields(input, routes),

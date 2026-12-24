@@ -19,7 +19,8 @@ import {
 } from './configured-headers.ts';
 import { findRouteEntry, namesNoFile, withoutAssetPrefix } from './manifest.ts';
 import { pageKeyOf } from './page-keys.ts';
-import { pathIsReserved } from './reserved.ts';
+import { firstReservedRule } from './reserved.ts';
+import { pathForRule, type RoutedManifest, routedPathsOf } from './routed-paths.ts';
 import type { DynamicRoute, MemberRoute, ProjectManifest, RouteEntry } from './schema.ts';
 
 /**
@@ -410,9 +411,10 @@ export function nextNamespacePattern(basePath: string): string {
 }
 
 /**
- * The same question of a manifest's own rules; nothing is reserved by one that carries none. A
- * path under the asset prefix is claimed ahead of the filesystem by a rule that claims the path
- * its rewrite lands on as well (`assetPrefixLanding`).
+ * The same question of a manifest's own rules, on the path its application's router tries them on
+ * (`routedPathsOf`); nothing is reserved by one that carries none. A path under the asset prefix is
+ * claimed ahead of the filesystem by a rule that claims the path its rewrite lands on as well
+ * (`assetPrefixLanding`).
  */
 export function isReserved(
   manifest: ProjectManifest,
@@ -423,11 +425,17 @@ export function isReserved(
   if (manifest.reservedRoutes === undefined) {
     return false;
   }
-  if (pathIsReserved(manifest.reservedRoutes, url, headers, beforeFilesOnly)) {
+  const { reservedRoutes } = manifest;
+  const claims = (asked: URL): boolean => {
+    const paths = routedPathsOf(manifest, asked.pathname, asked.hostname);
+    const request = { url: asked, headers, paths };
+    return firstReservedRule(reservedRoutes, request, beforeFilesOnly) !== undefined;
+  };
+  if (claims(url)) {
     return true;
   }
   const landed = beforeFilesOnly ? assetPrefixLanding(manifest, url) : undefined;
-  return landed !== undefined && pathIsReserved(manifest.reservedRoutes, landed, headers, true);
+  return landed !== undefined && claims(landed);
 }
 
 /**
@@ -475,18 +483,22 @@ function applyHeaderSet(
   }
 }
 
+/** What of a manifest its header rules are judged by: the rules, and the path they are tried on. */
+type RuledManifest = Pick<ProjectManifest, 'headerRules' | 'routerReferences'> & RoutedManifest;
+
 function configuredHeaders(
-  manifest: Pick<ProjectManifest, 'headerRules' | 'routerReferences'>,
+  manifest: RuledManifest,
   url: URL,
   headers: Headers,
   forDocument: boolean,
 ): ConfiguredHeaders {
   const rules = manifest.headerRules ?? NO_HEADER_RULES;
+  const paths = routedPathsOf(manifest, url.pathname, url.hostname);
   const all = gathered();
   const ahead = everyRulePhased(rules) ? gathered() : undefined;
   for (const compiled of compiledRules(rules, 'i')) {
     const { rule } = compiled;
-    const match = patternMatch(compiled, url.pathname);
+    const match = patternMatch(compiled, pathForRule(rule, paths));
     if (match === null || !conditionsHold(rule, url, headers)) {
       continue;
     }
@@ -511,11 +523,11 @@ function configuredHeaders(
 
 /**
  * The headers `next.config` sets on this request, in rule order, judged against the request as
- * the application's router would judge them — the later of two rules naming one header wins.
- * Nothing for a manifest that carries no rule.
+ * the application's router would judge them, behind a default locale included (`routedPathsOf`) —
+ * the later of two rules naming one header wins. Nothing for a manifest that carries no rule.
  */
 export function headerRulesFor(
-  manifest: Pick<ProjectManifest, 'headerRules' | 'routerReferences'>,
+  manifest: RuledManifest,
   url: URL,
   headers: Headers,
 ): ConfiguredHeaders {
@@ -535,13 +547,14 @@ export function requestHeaderRulesFor(
   headers: Headers,
 ): RequestHeaderRules {
   const rules = manifest.headerRules ?? NO_HEADER_RULES;
+  const paths = routedPathsOf(manifest, url.pathname, url.hostname);
   const response = gathered();
   const document = gathered();
   const phased = everyRulePhased(rules);
   const ahead = phased ? { response: gathered(), document: gathered() } : undefined;
   for (const compiled of compiledRules(rules, 'i')) {
     const { rule } = compiled;
-    const match = patternMatch(compiled, url.pathname);
+    const match = patternMatch(compiled, pathForRule(rule, paths));
     if (match === null || !conditionsHold(rule, url, headers)) {
       continue;
     }
@@ -583,9 +596,10 @@ export function requestHeaderRulesFor(
 
 /**
  * The headers the folded rules give a route (`foldedHeaderRules`), judged against the route's own
- * pathname as the deployment judged them, for a document the edge composes: a rule's
- * `documentHeaders` where it has them, and the later of two rules naming one header wins.
- * `undefined` for a manifest that carries none.
+ * pathname as the deployment judged them — behind the application's default locale, where it names
+ * none (`routedPathsOf`) — for a document the edge composes: a rule's `documentHeaders` where it has
+ * them, and the later of two rules naming one header wins. `undefined` for a manifest that carries
+ * none.
  */
 export function foldedHeadersFor(
   manifest: ProjectManifest,
@@ -595,8 +609,9 @@ export function foldedHeadersFor(
     return undefined;
   }
   const out: Record<string, string> = {};
+  const paths = routedPathsOf(manifest, pathname);
   for (const compiled of compiledRules(manifest.foldedHeaderRules, 'i')) {
-    const match = patternMatch(compiled, pathname);
+    const match = patternMatch(compiled, pathForRule(compiled.rule, paths));
     if (match === null) {
       continue;
     }

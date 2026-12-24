@@ -1,5 +1,5 @@
 import type { RouteHas } from '@stayingupwind/core/bundle';
-import type { MiddlewareMatcher } from '@stayingupwind/core/manifest';
+import { type MiddlewareMatcher, pathForRule, routedPathsOf } from '@stayingupwind/core/manifest';
 import { matcherLocalesOf, matchersCover, middlewareApplies } from '@stayingupwind/core/paas';
 import {
   conditionsHold,
@@ -57,6 +57,7 @@ interface StateStack {
     | 'headerRules'
     | 'foldedHeaderRules'
     | 'dynamicRoutes'
+    | 'i18n'
     | 'middleware'
     | 'spelledPrefix'
     | 'staticFileAssetPrefix'
@@ -70,6 +71,7 @@ interface StateStack {
 
 interface StateRule {
   readonly sourceRegex: string;
+  readonly internal?: true | undefined;
   readonly has?: readonly RouteHas[] | undefined;
   readonly missing?: readonly RouteHas[] | undefined;
 }
@@ -101,11 +103,21 @@ function couldApply(rule: StateRule, judge: (known: MiddlewareMatcher) => boolea
   }
 }
 
-/** The shared matcher preserves Next.js's case-insensitive patterns and escaped-path fallback. */
-function ruleCouldApply(rule: StateRule, url: URL, headers: Headers): boolean {
+/**
+ * The shared matcher preserves Next.js's case-insensitive patterns and escaped-path fallback, on the
+ * path the application's router tries the rule on (`routedPathsOf`).
+ */
+function ruleCouldApply(
+  rule: StateRule,
+  manifest: StateStack['manifest'],
+  url: URL,
+  headers: Headers,
+): boolean {
+  const pathname = pathForRule(rule, routedPathsOf(manifest, url.pathname, url.hostname));
   return couldApply(
     rule,
-    (known) => matchersCover([known], url, undefined) && conditionsHold(known, url, headers),
+    (known) =>
+      matchersCover([known], { pathname }, undefined) && conditionsHold(known, url, headers),
   );
 }
 
@@ -173,11 +185,11 @@ export function stateTreeUnproved(
   // Headers are selected before middleware. Routing is judged again after it, against a URL and
   // request fields it can replace: browser-side path and companion conditions cannot exclude it.
   const ruled =
-    before.some((rule) => readsState(rule) && ruleCouldApply(rule, url, handed)) ||
+    before.some((rule) => readsState(rule) && ruleCouldApply(rule, manifest, url, handed)) ||
     matchers.some((rule) => readsState(rule) && matcherCouldApply(rule, manifest, url, handed)) ||
     after.some((rule) => {
       if (!readsState(rule)) return false;
-      return middleware || ruleCouldApply(rule, url, handed);
+      return middleware || ruleCouldApply(rule, manifest, url, handed);
     });
   if (ruled) {
     return `a rule of next.config asks of the router state it is asked from, ${UNPROVED_STATE}`;

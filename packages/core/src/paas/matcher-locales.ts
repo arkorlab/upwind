@@ -1,5 +1,5 @@
 import type { BundleConfig } from '../bundle/schema.ts';
-import type { LocaleDomain, ProjectManifest } from '../manifest/schema.ts';
+import type { LocaleDomain, ManifestI18n, ProjectManifest } from '../manifest/schema.ts';
 
 /**
  * The paths a middleware's matchers are tried on, which in an application with `i18n` are not the
@@ -192,12 +192,14 @@ export function matcherPaths(
   return { asWritten: [pathname, ...localized], anyLocale };
 }
 
-/** The domains of a build's `i18n`, each with its default locale; `undefined` where it has none. */
-export function localeDomainsOf(config: Pick<BundleConfig, 'i18n'>): LocaleDomain[] | undefined {
-  const domains = config.i18n?.domains ?? [];
-  return domains.length === 0
-    ? undefined
-    : domains.map(({ domain, defaultLocale }) => ({ domain, defaultLocale }));
+/** The locales the matchers of an application with `i18n` are tried by (`MatcherLocales`). */
+function localesOf(
+  i18n: Pick<ManifestI18n, 'basePath' | 'defaultLocale' | 'domains' | 'locales'>,
+  assetPrefix: string | undefined,
+): MatcherLocales {
+  const { basePath, defaultLocale, domains = [], locales } = i18n;
+  const defaults = new Set([defaultLocale, ...domains.map((domain) => domain.defaultLocale)]);
+  return { basePath, locales, defaults: [...defaults], domains, assetPrefix };
 }
 
 /** What a build's configuration says of its locales (`MatcherLocales`); `undefined` without `i18n`. */
@@ -205,34 +207,33 @@ export function matcherLocalesOfConfig(
   config: Pick<BundleConfig, 'assetPrefix' | 'basePath' | 'i18n'>,
 ): MatcherLocales | undefined {
   const { assetPrefix, basePath, i18n } = config;
-  if (i18n === null || i18n === undefined) {
-    return undefined;
-  }
-  const domains = localeDomainsOf(config) ?? [];
-  const defaults = new Set([i18n.defaultLocale, ...domains.map((domain) => domain.defaultLocale)]);
-  return { basePath, locales: i18n.locales, defaults: [...defaults], domains, assetPrefix };
+  return i18n === null || i18n === undefined
+    ? undefined
+    : localesOf({ ...i18n, basePath }, assetPrefix);
 }
 
 /**
  * What a manifest says of its application's locales (`MatcherLocales`); `undefined` without `i18n`.
- * Read off the fields a manifest has named them in since before its matchers were tried by them, so
- * that a deployment published then is judged as one published today.
+ * Where it says nothing of its `i18n`, read off the fields a manifest named the locales in before,
+ * so that a deployment published then has its matchers tried by them as one published today does.
  */
 export function matcherLocalesOf(
   manifest: Pick<
     ProjectManifest,
-    'middleware' | 'spelledPrefix' | 'staticFileAssetPrefix' | 'staticFileLocales'
+    'i18n' | 'spelledPrefix' | 'staticFileAssetPrefix' | 'staticFileLocales'
   >,
 ): MatcherLocales | undefined {
-  const { middleware, spelledPrefix, staticFileAssetPrefix, staticFileLocales } = manifest;
-  if (staticFileLocales === undefined) {
-    return undefined;
+  const { i18n, spelledPrefix, staticFileAssetPrefix, staticFileLocales } = manifest;
+  const assetPrefix = staticFileAssetPrefix?.assetPrefix;
+  if (i18n !== undefined) {
+    return localesOf(i18n, assetPrefix);
   }
-  return {
-    basePath: staticFileLocales.basePath,
-    locales: spelledPrefix?.locales,
-    defaults: staticFileLocales.locales,
-    domains: middleware?.localeDomains,
-    assetPrefix: staticFileAssetPrefix?.assetPrefix,
-  };
+  return staticFileLocales === undefined
+    ? undefined
+    : {
+        basePath: staticFileLocales.basePath,
+        locales: spelledPrefix?.locales,
+        defaults: staticFileLocales.locales,
+        assetPrefix,
+      };
 }

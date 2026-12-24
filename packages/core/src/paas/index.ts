@@ -20,7 +20,6 @@ export {
   UPWIND_LOCAL_RESOURCES_ENV,
 } from './dev.ts';
 export {
-  localeDomainsOf,
   type MatcherLocales,
   matcherLocalesOf,
   matcherLocalesOfConfig,

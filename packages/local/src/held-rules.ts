@@ -13,7 +13,6 @@ import {
 } from '@stayingupwind/core/bundle';
 import { KEY_SCHEMA_VERSION } from '@stayingupwind/core/cache';
 import type { HeaderRule, ProjectManifest } from '@stayingupwind/core/manifest';
-import { localeDomainsOf } from '@stayingupwind/core/paas';
 import { allowRecoveryScript } from '@stayingupwind/core/request';
 import { compareCodeUnits } from '@stayingupwind/core/util';
 import { nextSupportOf } from '@stayingupwind/host/next-support';
@@ -207,6 +206,7 @@ function routingFields(stack: CheckedStack): Held[] {
       built: routing.trailingSlash,
       ordered: true,
     },
+    { name: 'i18n', held: manifest.i18n, built: routing.i18n, ordered: true },
     {
       name: 'staticFileTrailingSlash',
       held: manifest.staticFileTrailingSlash,
@@ -216,10 +216,7 @@ function routingFields(stack: CheckedStack): Held[] {
   ];
 }
 
-/**
- * The middleware's matchers as a deploy carries them: their patterns and conditions alone, with the
- * locale each domain of the application is under, which some of them are tried by.
- */
+/** The middleware's matchers as a deploy carries them: their patterns and conditions alone. */
 function middlewareOf(bundle: DeploymentBundle): ProjectManifest['middleware'] {
   const matchers = bundle.middleware?.matchers.map((matcher) => {
     return {
@@ -228,17 +225,13 @@ function middlewareOf(bundle: DeploymentBundle): ProjectManifest['middleware'] {
       ...(matcher.missing !== undefined && { missing: matcher.missing }),
     };
   });
-  if (matchers === undefined) {
-    return undefined;
-  }
-  const localeDomains = localeDomainsOf(bundle.config);
-  return { matchers, ...(localeDomains !== undefined && { localeDomains }) };
+  return matchers === undefined ? undefined : { matchers };
 }
 
 /**
  * The header rules a deploy carries (`assembleManifest`): in their order, with what each lays on a
- * document; those folded into the routes of a build the edge does not route; and how a header's
- * `$` references are filled.
+ * document; those folded into the routes of a build with `i18n`; and how a header's `$` references
+ * are filled.
  */
 async function headerFields(stack: CheckedStack): Promise<Held[]> {
   const { bundle, manifest } = stack;

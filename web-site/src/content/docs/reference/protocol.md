@@ -257,7 +257,9 @@ The edge reads a project manifest per deployment, built from the bundle, and rea
 | 9       | Compact tables                           | when needed |
 | 10      | Exact routing                            | when needed |
 
-Fields the edge routes by include `middleware` (:badge[Next release]{tone="next"} its `localeDomains` name each `i18n` domain's default locale), `dynamicRoutes`, `trailingSlash`, `reservedRoutes`, `exactPathnames`, `exactFunctions`, `filesystemPages`, `headerRules`, `foldedHeaderRules`, `routerReferences`, `images`, `htmlLimitedBots`, `htmlLimitedBotPrerenders`, `crawlersStreamed`, the `staticFile*` settings, `spelledPrefix`, `pagesDataPrefix`, `pagesDataBasePath`, `rootRewriteHint`, `documentRewriteHint`, `documentRewriteHints`, `gates` and `gatedPathnames`. The schema is `@stayingupwind/core/manifest`.
+Fields the edge routes by include `middleware`, `dynamicRoutes`, `trailingSlash`, `i18n` :badge[Next release]{tone="next"}, `reservedRoutes`, `exactPathnames`, `exactFunctions`, `filesystemPages`, `headerRules`, `foldedHeaderRules`, `routerReferences`, `images`, `htmlLimitedBots`, `htmlLimitedBotPrerenders`, `crawlersStreamed`, the `staticFile*` settings, `spelledPrefix`, `pagesDataPrefix`, `pagesDataBasePath`, `rootRewriteHint`, `documentRewriteHint`, `documentRewriteHints`, `gates` and `gatedPathnames`. The schema is `@stayingupwind/core/manifest`.
+
+In an app with `i18n`, the rules in `reservedRoutes` and `headerRules` are not tried on the path a request asks for. Next.js's router puts the default locale, or the domain's own, in front of a path that names none, and a rule of `next.config` is tried on that. A rule marked `internal`, one `next build` wrote itself, is tried with that locale taken out again. The `i18n` field holds what this takes: the locales, their domains and the base path.
 
 ### Route gate headers
 

@@ -4,6 +4,7 @@ import {
   documentHeaderRulesFor,
   foldedHeadersFor,
   headerRulesFor,
+  judgesEveryHeaderRule,
   type ProjectManifest,
   type RouteEntry,
 } from '@stayingupwind/core/manifest';
@@ -281,10 +282,11 @@ function foldedAsSet(manifest: ProjectManifest): ProjectManifest {
  * The headers the edge sent a document of `route` with as its application recorded them
  * (`recordedHeaders` in the edge): the route's own as the manifest has them — or, where a
  * generation of its record served the document, the ones that generation was recorded with, which
- * a render since the build's may have set otherwise, with the rules of `next.config` folded over
- * them as the edge folds them: as the application set them over a generation served whole
- * (`foldedAsSet`). A failure where the stack's edge never read the generation it says it served.
- * `pathname` is where the middleware left the request: a member's own record is kept under it.
+ * a render since the build's may have set otherwise, with the rules of `next.config` the edge does
+ * not judge on the request (`judgesEveryHeaderRule`) folded over them as the edge folds them: as the
+ * application set them over a generation served whole (`foldedAsSet`). A failure where the stack's
+ * edge never read the generation it says it served. `pathname` is where the middleware left the
+ * request: a member's own record is kept under it.
  */
 export async function recordedOf(
   stack: CheckedStack,
@@ -326,15 +328,15 @@ export async function recordedOf(
   }
   const { partial } =
     (await recordedGenerationsOf(stack, { scopeId, entryId })).get(generation.seq) ?? {};
+  if (judgesEveryHeaderRule(manifest)) {
+    return { headers: own, partial };
+  }
   if (manifest.foldedHeaderRules !== undefined) {
     const judged = generation.whole ? foldedAsSet(manifest) : manifest;
     return { headers: { ...own, ...foldedHeadersFor(judged, route.pathname) }, partial };
   }
-  // A manifest that publishes no dynamic routes has its rules only in its routes' headers.
-  return {
-    headers: manifest.dynamicRoutes === undefined ? { ...route.headers, ...own } : own,
-    partial,
-  };
+  // One that has its rules only in its routes' headers.
+  return { headers: { ...route.headers, ...own }, partial };
 }
 
 /**

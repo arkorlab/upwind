@@ -38,7 +38,6 @@ import {
   spellsPrefixOf,
   type StaticFileEntry,
 } from '@stayingupwind/core/manifest';
-import { localeDomainsOf } from '@stayingupwind/core/paas';
 import { BuildTagBudget } from '@stayingupwind/host/bundle';
 import {
   nextSupportOf,
@@ -201,10 +200,10 @@ function withoutFileHeaders(manifest: ProjectManifest): ProjectManifest {
 
 /**
  * The manifest as it is published (`fitBuildTags`), with the headers its files store where they fit:
- * what those take — their sets once each, and a place on every file that names one — is an
- * improvement the edge serves without, as it served every file of such a build before them, so it
- * is never what refuses a deployment. One they would take past either budget is published as it
- * would have been without them, build tags and all, and says so (`leftOut`).
+ * what those take — their sets once each, and a place on every file that names one — is for an edge
+ * that does not judge the rules on each request, which served every file of such a build without
+ * them before, so it is never what refuses a deployment. One they would take past either budget is
+ * published as it would have been without them, build tags and all, and says so (`leftOut`).
  */
 export function fitFileHeaders(
   built: ProjectManifest,
@@ -477,18 +476,6 @@ export async function assembleManifest(input: AssembleManifestInput): Promise<As
   }
 }
 
-/** The middleware a manifest carries: its matchers, with what the edge reads some of them by. */
-function middlewareFieldsOf(
-  bundle: DeploymentBundle,
-  matchers: ReturnType<typeof middlewareMatchersOf>,
-): Pick<ProjectManifest, 'middleware'> {
-  if (matchers === undefined) {
-    return {};
-  }
-  const localeDomains = localeDomainsOf(bundle.config);
-  return { middleware: { matchers, ...(localeDomains !== undefined && { localeDomains }) } };
-}
-
 async function assembleWithin(
   input: AssembleManifestInput,
   patterns: BuildPatternBudget,
@@ -543,8 +530,8 @@ async function assembleWithin(
   // script, nor does a document the edge serves complete, and each keeps the policy the
   // application set.
   const headerRules = rules.map((rule) => documentHeaderRule(rule, context.recoverySource));
-  // A build the edge does not route folds its unconditional rules into its routes' headers; they
-  // travel apart as well, widened the same way, to be laid over a regenerated page's own headers.
+  // A build with `i18n` has its unconditional rules apart as well, widened the same way, for an edge
+  // that judges none of them on the request to lay over a regenerated page's own headers.
   const foldedHeaderRules = foldedHeaderRulesOf(bundle)?.map((rule) =>
     documentHeaderRule(rule, context.recoverySource),
   );
@@ -570,7 +557,7 @@ async function assembleWithin(
     pagesFallbacks,
     app: input.app,
     staticFiles,
-    ...middlewareFieldsOf(bundle, middlewareMatchers),
+    ...(middlewareMatchers !== undefined && { middleware: { matchers: middlewareMatchers } }),
     ...routing,
     ...rootRewriteFor(bundle.rootRewriteHint, routes, resumable),
     documentRewriteHint: bundle.documentRewriteHint,

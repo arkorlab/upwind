@@ -65,7 +65,7 @@ export function functionFor(
   const reserved =
     manifest.reservedRoutes === undefined
       ? undefined
-      : firstReservedRule(manifest.reservedRoutes, url, headers, false);
+      : firstReservedRule(manifest.reservedRoutes, { url, headers }, false);
   if (reserved !== undefined) {
     return method === 'GET' ? rewriteFunction(manifest, url, headers, reserved) : undefined;
   }

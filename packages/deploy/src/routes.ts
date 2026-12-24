@@ -9,16 +9,18 @@ import {
   type Prerender,
   prerenderResponseHeaders,
   PRIMARY_FUNCTION,
+  routedPathsIn,
   routePathnameOf,
   type ServableOptions,
   shellHeaders,
 } from '@stayingupwind/core/bundle';
-import type {
-  HeaderRule,
-  MiddlewareMatcher,
-  RouteCache,
-  RouteEntry,
-  RouteSegment,
+import {
+  type HeaderRule,
+  type MiddlewareMatcher,
+  pathForRule,
+  type RouteCache,
+  type RouteEntry,
+  type RouteSegment,
 } from '@stayingupwind/core/manifest';
 import { matcherLocalesOfConfig, matchersCover } from '@stayingupwind/core/paas';
 import {
@@ -86,18 +88,19 @@ function middlewareCovers(
  * any at all for a class shell, judged by the company it keeps as for a middleware's matchers.
  */
 function policyRulesCovering(
-  rules: readonly HeaderRule[],
+  { bundle, policyRules }: ManifestContext,
   pathname: string,
   patterns: BuildPatternMatcher,
 ): readonly HeaderRule[] {
   if (isTemplate(pathname)) {
-    return rules;
+    return policyRules;
   }
-  return rules.filter((rule) => {
+  const paths = routedPathsIn(bundle.config, pathname);
+  return policyRules.filter((rule) => {
     // A concrete page already folds unconditional rules in order, including later overrides.
     if (rule.has === undefined && rule.missing === undefined) return false;
     // As the edge judges them (`documentHeaderRulesFor`): case-insensitive, without the unicode flag.
-    return patterns.test(rule.sourceRegex, 'i', pathname);
+    return patterns.test(rule.sourceRegex, 'i', pathForRule(rule, paths));
   });
 }
 
@@ -179,7 +182,9 @@ function policyHeadersOf(
         ...bundle,
         routing: {
           ...bundle.routing,
-          beforeMiddleware: [{ sourceRegex: rule.sourceRegex, headers: rule.headers }],
+          beforeMiddleware: [
+            { sourceRegex: rule.sourceRegex, headers: rule.headers, priority: rule.internal },
+          ],
           afterFiles: [],
           onMatch: [],
         },
@@ -203,7 +208,7 @@ function withoutRuledOut(
 ): string[] {
   let kept = [...hints];
   const rules = policyRulesCovering(
-    context.policyRules,
+    context,
     routePathnameOf(context.bundle, prerender),
     context.patterns ?? new BuildPatternBudget(),
   );

@@ -23,11 +23,11 @@ import {
 } from '../src/static-files.ts';
 
 /**
- * What a deploy stores on each file of a build with `i18n`, whose rules of `next.config` the edge
- * does not judge on each request: the headers the unconditional ones set on the file as Next.js's
- * router matches it (`shippedFileHeadersOf`), which the edge lays on the file as it lays the rules
- * it judges itself. A build without `i18n` has its files' rules judged at the edge, and its entries
- * are what they were.
+ * What a deploy stores on each file of a build with `i18n`, for an edge that does not judge its rules
+ * of `next.config` on each request (`judgesEveryHeaderRule`): the headers the unconditional ones set
+ * on the file as Next.js's router matches it (`shippedFileHeadersOf`), which such an edge lays on
+ * the file as it lays the rules it judges itself. Every edge judges the rules of a build without
+ * `i18n`, whose entries store nothing.
  */
 
 const ANY_PATH = String.raw`(?:\/((?:[^\/]+?)(?:\/(?:[^\/]+?))*))?(?:\/)?$`;
@@ -138,7 +138,7 @@ describe("the files of a build's manifest, with the headers its rules set on the
     expect(files[STYLES]?.headers).toBe(files[CHUNK]?.headers);
   });
 
-  /** Byte for byte as before: the edge judges every rule of such a build itself. */
+  /** Every edge judges every rule of such a build itself. */
   it('are what they were for a build without i18n', () => {
     const files = entries({ headerRules: [EVERY_LOCALIZED_PATH, NEXT_STATIC] });
 
@@ -261,15 +261,20 @@ describe("the files of a build's manifest, with the headers its rules set on the
       'x-content-type-options': 'nosniff',
     });
     expect(read.staticFiles?.[CHUNK]?.headers).toStrictEqual({ 'cache-control': IMMUTABLE });
-    // The rules stay off the list the edge judges on each request, as they were.
-    expect(read.headerRules).toBeUndefined();
     expect(assembled.fileHeaders).toStrictEqual({ kind: 'stored', files: 3 });
+    // The rule itself is on the list an edge that reads `i18n` judges on each request.
+    expect(read.i18n).toStrictEqual({ basePath: '', locales: ['en', 'fr'], defaultLocale: 'en' });
+    expect(read.headerRules?.[0]).toMatchObject({
+      sourceRegex: EVERY_LOCALIZED_PATH.sourceRegex,
+      headers: EVERY_LOCALIZED_PATH.headers,
+    });
   });
 });
 
 /**
  * What the assembly says of the files' headers (`fileHeaders`): what a deployer is told, since a
- * deployment they were left out of is published all the same, its files answering without them.
+ * deployment they were left out of is published all the same, and an edge that does not judge the
+ * rules on each request answers its files without them.
  */
 describe('what the assembly says of its files headers', () => {
   it('says nothing applies to a build whose rules the edge judges itself', async () => {

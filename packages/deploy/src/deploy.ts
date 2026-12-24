@@ -175,7 +175,8 @@ export interface StagedDeployment {
   /**
    * Whether the manifest's files store the headers the rules of `next.config` set on them, and why
    * not where they were left out (`FileHeadersOutcome`, of the assembly): the deployment is staged
-   * all the same, and a deployer that tells its user one thing about it tells them this.
+   * all the same, and a deployer whose edge does not judge every rule on each request
+   * (`judgesEveryHeaderRule`) tells its user that its files answer without them.
    */
   readonly fileHeaders: FileHeadersOutcome;
 }

@@ -419,13 +419,14 @@ export const staticFileEntrySchema = staticFileBytesSchema
      */
     previous: staticFileBytesSchema.extend({ deploymentId: z.string().min(1) }).optional(),
     /**
-     * What the rules of `next.config` with no condition set on the file, for a build whose rules
-     * the edge does not judge on each request (one with `i18n`): judged against the path Next.js's
-     * router matches when the manifest was written (`shippedFileHeadersOf`), each name lowercased,
-     * and laid on the file's answer as a rule the edge judges itself is — over its own lifetime and
-     * its type, never over what describes its bytes on the wire (`SHIPPED_FILE_ENTITY_HEADERS`).
-     * Absent where the rules set nothing, and for every file of a build whose rules the edge judges
-     * itself; present on any file only beside `staticFileHeaders`.
+     * What the rules of `next.config` with no condition set on the file, for a build with `i18n`:
+     * judged against the path Next.js's router matches when the manifest was written
+     * (`shippedFileHeadersOf`), each name lowercased, and laid on the file's answer as a rule the
+     * edge judges itself is — over its own lifetime and its type, never over what describes its
+     * bytes on the wire (`SHIPPED_FILE_ENTITY_HEADERS`). For an edge that does not read the
+     * manifest's `i18n`: one that does judges every rule on each request (`judgesEveryHeaderRule`),
+     * and lays none of these. Absent where the rules set nothing, and for every file of a build
+     * without `i18n`; present on any file only beside `staticFileHeaders`.
      *
      * A reader that does not know the field drops it, and serves the file without them, as every
      * file of such a build was served before the field existed — which is why it is no schema
@@ -469,23 +470,7 @@ export const middlewareMatcherSchema = z.object({
 });
 export type MiddlewareMatcher = z.infer<typeof middlewareMatcherSchema>;
 
-const localeDomainSchema = z.object({
-  domain: z.string().min(1),
-  defaultLocale: z.string().min(1),
-});
-/** A domain of `i18n`, and the locale a path on it that names none is under. */
-export type LocaleDomain = z.infer<typeof localeDomainSchema>;
-
-const middlewareConfigSchema = z.object({
-  matchers: z.array(middlewareMatcherSchema),
-  /**
-   * The domains of an application's `i18n`, each with the locale a path on it that names none is
-   * under, which says what a matcher written with `locale: false` is tried on there
-   * (`matcherPaths`). Absent for an application with no such domain, and on a manifest from before
-   * it was published, whose matchers are tried under every default locale the application has.
-   */
-  localeDomains: z.array(localeDomainSchema).min(1).optional(),
-});
+const middlewareConfigSchema = z.object({ matchers: z.array(middlewareMatcherSchema) });
 const staticFilesSchema = z.record(z.string().startsWith('/'), staticFileEntrySchema);
 
 /**
@@ -541,12 +526,19 @@ export const dynamicRouteSchema = z.object({
 });
 export type DynamicRoute = z.infer<typeof dynamicRouteSchema>;
 /**
+ * Whether `next build` wrote the rule itself, in an application with `i18n`: the router tries such a
+ * rule on a path with its default locale taken out, and any other behind that locale
+ * (`routedPathsOf`). Absent on every other rule, and on each of an application without `i18n`.
+ */
+const internalRuleSchema = z.literal(true).optional();
+/**
  * A rule Next.js evaluates before its dynamic routes (a redirect, a rewrite); the edge stays out.
  * One evaluated before the filesystem as well — a redirect, a `beforeFiles` rewrite — claims a
  * shipped file's path too; an `afterFiles` rewrite does not.
  */
 const reservedRouteSchema = middlewareMatcherSchema.extend({
   beforeFiles: z.literal(true).optional(),
+  internal: internalRuleSchema,
   /** An internal afterFiles destination used only to select the first split Function to ask. */
   dispatchDestination: z.string().startsWith('/').optional(),
 });
@@ -575,8 +567,8 @@ const filesystemPagesSchema = z.record(z.string().startsWith('/'), z.literal(tru
 /**
  * A `next.config` header rule, as Next.js compiled it: judged on each request, in the order the
  * rules were declared, for a shell and for a shipped file alike. An unconditional rule is folded
- * into each route's headers at deployment as well, which is what an app the edge does not
- * reproduce the routing of is left with.
+ * into each route's headers at deployment as well, which is what a manifest is left with that
+ * publishes only the rules `next build` writes itself (`ProjectManifest.i18n`).
  */
 export const headerRuleSchema = z.object({
   sourceRegex: patternSchema,
@@ -604,8 +596,27 @@ export const headerRuleSchema = z.object({
    * told; a reader that does not know the field drops it, so no schema version turns on it.
    */
   phase: z.enum(['beforeMiddleware', 'afterFiles', 'onMatch']).optional(),
+  internal: internalRuleSchema,
 });
 export type HeaderRule = z.infer<typeof headerRuleSchema>;
+
+const localeDomainSchema = z.object({
+  domain: z.string().min(1),
+  defaultLocale: z.string().min(1),
+});
+/** A domain of `i18n`, and the locale a path on it that names none is under. */
+export type LocaleDomain = z.infer<typeof localeDomainSchema>;
+
+const i18nSchema = z.object({
+  basePath: z.string(),
+  locales: z.array(z.string().min(1)).min(1),
+  defaultLocale: z.string().min(1),
+  domains: z.array(localeDomainSchema).min(1).optional(),
+  /** Present where the router puts a path that ends in a slash behind the locale with one as well. */
+  trailingSlash: z.literal(true).optional(),
+});
+/** What a manifest says of its application's `i18n` (`ProjectManifest.i18n`). */
+export type ManifestI18n = z.infer<typeof i18nSchema>;
 
 const staticFileLocalesSchema = z.object({
   basePath: z.string(),
@@ -680,6 +691,19 @@ const projectFields = {
    * which leaves such a member to the Function as every one of its pages was left then.
    */
   trailingSlash: z.literal(true).optional(),
+  /**
+   * The application's `i18n`, which Next.js's router reads a request's path by: in front of one that
+   * names no locale it puts the default one, the domain's where the domain has one, before it tries
+   * a rule of `next.config` (`routedPathsOf`) or a matcher of the middleware (`matcherPaths`).
+   *
+   * Present on every manifest of such an application, which says as well that the edge judges its
+   * rules on each request as it judges any other's: `headerRules` holds every one of them, and
+   * `reservedRoutes` each that claims a path ahead of the filesystem. Absent for any other
+   * application, and on a manifest from before it was published, whose `headerRules` are the ones
+   * `next build` writes itself, whose `reservedRoutes` are none, and whose matchers are tried under
+   * every default locale the application has.
+   */
+  i18n: i18nSchema.optional(),
   reservedRoutes: z.array(reservedRouteSchema).optional(),
   exactPathnames: exactPathnamesSchema.optional(),
   exactFunctions: exactFunctionsSchema.optional(),
@@ -695,11 +719,12 @@ const projectFields = {
   routerReferences: routerReferencesSchema.optional(),
   /**
    * The unconditional header rules of a build whose routing the edge does not reproduce (one with
-   * `i18n`, and in a manifest from before the edge routed it, one with a `basePath`), which
-   * publishes no `headerRules` but the ones `next build` writes itself: judged against a route's
-   * own pathname, as the deployment judged them when it folded them into the route's headers, and
-   * laid over the headers of a generation the runtime cache answers with. Present, if empty, for
-   * every such build; absent for any other, and on a manifest from before it was published.
+   * `i18n`, and in a manifest from before the edge routed it, one with a `basePath`): judged
+   * against a route's own pathname, as the deployment judged them when it folded them into the
+   * route's headers, and laid over the headers of a generation the runtime cache answers with. All
+   * a reader has of them where a manifest says nothing of its `i18n`, whose `headerRules` are the
+   * ones `next build` writes itself. Present, if empty, for every such build; absent for any
+   * other, and on a manifest from before it was published.
    */
   foldedHeaderRules: z.array(headerRuleSchema).optional(),
   /** The application's `next/image` configuration: the edge answers `/_next/image` with it. */

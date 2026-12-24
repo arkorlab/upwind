@@ -298,6 +298,20 @@ describe('router-state rules that can affect the requested payload', () => {
     expect(reason).toContain('a rule of next.config asks');
   });
 
+  /** The router tries a rule of `next.config` behind the default locale, in an application with one. */
+  it.each(['reserved', 'headers'] as const)(
+    'judges a %s source on the path an application with i18n tries it on',
+    (kind) => {
+      const asksForLocale = { sourceRegex: String.raw`^(?:\/(en|fr))\/about(?:\/)?$`, has: [TREE] };
+      const plain = withRule(kind, asksForLocale);
+      const i18n = { basePath: '', locales: ['en', 'fr'], defaultLocale: 'en' };
+      const localized = { ...plain, manifest: { ...plain.manifest, i18n } };
+
+      expect(stateTreeUnproved(localized, PAGE, HEADERS)).toContain('a rule of next.config asks');
+      expect(stateTreeUnproved(plain, PAGE, HEADERS)).toBeUndefined();
+    },
+  );
+
   it('does not prove an invalid state-sensitive pattern irrelevant', () => {
     expect(reasonFor({ sourceRegex: '[', has: [TREE] })).toContain('a rule of next.config asks');
   });

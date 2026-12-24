@@ -6,6 +6,7 @@ import {
   computeManifestId,
   type DynamicRoute,
   type HeaderRule,
+  type ManifestI18n,
   type ProjectManifest,
   type ReservedRoute,
   type RouteEntry,
@@ -79,9 +80,11 @@ export interface SiteOptions {
   readonly segments?: Readonly<Record<string, string>> | undefined;
   /** The rules of `next.config` `headers()`, in Next.js's order; none, absent. */
   readonly headerRules?: readonly HeaderRule[] | undefined;
+  /** What the manifest says of the application's `i18n`; nothing, absent. */
+  readonly i18n?: ManifestI18n | undefined;
   /**
-   * The unconditional rules a build with `i18n` folds into its routes' headers rather than publish
-   * for the edge to judge (`foldedHeaderRules`); none, absent.
+   * The unconditional rules a build with `i18n` folds into its routes' headers, for an edge that does
+   * not judge them on the request (`foldedHeaderRules`); none, absent.
    */
   readonly foldedHeaderRules?: readonly HeaderRule[] | undefined;
   /** What such a build stores on a file of `files`, by its pathname (`StaticFileEntry.headers`). */
@@ -214,6 +217,7 @@ export async function seedSite(options: SiteOptions): Promise<Site> {
     }),
     images: options.images,
     ...(options.headerRules !== undefined && { headerRules: [...options.headerRules] }),
+    i18n: options.i18n,
     ...(options.foldedHeaderRules !== undefined && {
       foldedHeaderRules: [...options.foldedHeaderRules],
     }),

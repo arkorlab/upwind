@@ -223,6 +223,11 @@ function fileHeaderObjects(manifest: ProjectManifest): number {
   return objects;
 }
 
+/** What a manifest says of its application's `i18n`: the record, its lists, and what they hold. */
+function localeObjects({ i18n }: ProjectManifest): number {
+  return i18n === undefined ? 0 : 1 + listObjects(i18n.locales) + listObjects(i18n.domains);
+}
+
 /**
  * The files and pathnames a manifest lists, and the objects of its rules. A pathname found
  * to be of a gated route (`gatedPathnames`) is charged as an entry of its own: unlike one a split
@@ -265,7 +270,7 @@ function manifestObjects(manifest: ProjectManifest, exactPathCount: number): num
     ruleObjects(manifest.reservedRoutes) +
     ruleObjects(manifest.headerRules, manifest.foldedHeaderRules) +
     ruleObjects(manifest.middleware?.matchers) +
-    listObjects(manifest.middleware?.localeDomains)
+    localeObjects(manifest)
   );
 }
 

@@ -2,8 +2,8 @@ import {
   bodyHeaders,
   bodyTypeAllowed,
   edgeServableRouteBodies,
-  headerRulesOf,
   htmlType,
+  judgedHeaderRulesOf,
   narrowCacheControl,
   noTransform,
   pageDataArtifact,
@@ -138,7 +138,8 @@ const admissions = new WeakMap<Store['manifest'], Admitted>();
  * page's own path from (`reservedRoutes`, `serving.ts`), each with its conditions. A rewrite after
  * the filesystem never reaches a page the build wrote; one ahead of it may lead the request through
  * other names before it lands back, and routing lays on the rules of each, judged against names
- * the decision below never sees.
+ * the decision below never sees. Each is tried on the path as it was asked for: no output admitted
+ * below is of a build with `i18n` (`reproducesDynamicRouting`), whose router tries them on another.
  */
 function reservedOf(bundle: Store['manifest']): ReservedRoute[] {
   const { beforeMiddleware, beforeFiles } = bundle.routing;
@@ -183,7 +184,7 @@ function admittedOf(store: Store): Admitted {
     pages,
     fallbacks: new Set(staticFallbackPagesOf(bundle)),
     bodies,
-    rules: { headerRules: headerRulesOf(bundle), routerReferences: bundle.routerReferences },
+    rules: judgedHeaderRulesOf(bundle),
     reserved: reservedOf(bundle),
   };
   admissions.set(bundle, admitted);
