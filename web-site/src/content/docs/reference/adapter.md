@@ -41,10 +41,10 @@ export default createAdapter({
 
 ## Package
 
-| Entry point                             | What it is                                                                                                                                          | Types                                                               |
-| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `@stayingupwind/adapter`                | The adapter and its helpers (`./dist/index.js`)                                                                                                     | standalone `.d.ts` :badge[Next release]{tone="next"}; none in 0.7.0 |
-| `@stayingupwind/adapter/project-config` | `findProjectConfigFile`, `readProjectConfigFile`; see [Configuration reference](/docs/reference/configuration#reading-the-file-from-your-own-tools) | standalone `.d.ts`                                                  |
+| Entry point                             | What it is                                                                                                                                          | Types              |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| `@stayingupwind/adapter`                | The adapter and its helpers (`./dist/index.js`)                                                                                                     | standalone `.d.ts` |
+| `@stayingupwind/adapter/project-config` | `findProjectConfigFile`, `readProjectConfigFile`; see [Configuration reference](/docs/reference/configuration#reading-the-file-from-your-own-tools) | standalone `.d.ts` |
 
 | Field           | Value                                                                                                                                                              |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -52,8 +52,8 @@ export default createAdapter({
 | Node.js         | `>=24`                                                                                                                                                             |
 | Dependencies    | `@jridgewell/sourcemap-codec`, `@jridgewell/trace-mapping`, `@stayingupwind/core`, `@stayingupwind/runtime`, `jsonc-parser`, `oxc-parser`, `rolldown`, `smol-toml` |
 
-:::caution[No type declarations for the main entry in 0.7.0]
-In 0.7.0 the main entry ships JavaScript only. A TypeScript module that imports `createAdapter` gets no types for it (`TS7016`); a host's adapter module is usually plain `.mjs` for that reason. :badge[Next release]{tone="next"} The main entry ships standalone declarations beside `dist/index.js`, as `./project-config` does: `createAdapter`, `AdapterOptions`, `UpwindConfig`, `DeployConfig` and the rest of what it exports. Both entries are found through the `types` condition of `exports`, so `moduleResolution` `bundler`, `node16` and `nodenext` see the declarations and `node10` does not.
+:::note[Type declarations, from 0.8.0]
+The main entry ships standalone declarations beside `dist/index.js`, as `./project-config` does: `createAdapter`, `AdapterOptions`, `UpwindConfig`, `DeployConfig` and the rest of what it exports. Both entries are found through the `types` condition of `exports`, so `moduleResolution` `bundler`, `node16` and `nodenext` see the declarations and `node10` does not. In 0.7.0 and earlier the main entry has none, and importing it from TypeScript is `TS7016`.
 :::
 
 ## Exports
@@ -279,14 +279,14 @@ Beyond the API, the Function build depends on these parts of Next.js's output an
 
 Each Function is audited before the bundle is written. A failure ends the build.
 
-| Audit               | Fails on                                                                                                                                                                  | Message                                                                                                                                                           |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `auditFunction`     | A surviving `require("vm")` or `runInNewContext`, a `require-in-the-middle`/`import-in-the-middle` require, or a chunk loader that resolves paths                         | `@stayingupwind/adapter: the <kind> Function would not run:` and one line per problem, such as `a use of node:vm survived bundling (…)`                           |
-|                     | A built-in outside the list the runtime provides                                                                                                                          | `<name> is imported but not known to be provided by the deployment runtime`                                                                                       |
-|                     | A load the bundler could not follow, outside Next.js's own, that no `try` guards                                                                                          | `a load the bundler could not follow: <load>`                                                                                                                     |
-| `auditFunctionSize` | A server bundle over 64 MiB, uncompressed                                                                                                                                 | `@stayingupwind/adapter: the <kind> server bundle is <size>, over the 64 MiB limit; its largest modules are …` (the five heaviest)                                |
-| `auditModuleNames`  | :badge[Next release]{tone="next"} A module named as the directory of another: a package left out of the server chunks and imported as both `pkg/core` and `pkg/core/deep` | `@stayingupwind/adapter: the <kind> Function carries a module named <a> and another under it, <a>/<b>; workerd cannot mount a module as the directory of another` |
-| Name clash          | A file the app reads under a name the Function uses for its own module                                                                                                    | `@stayingupwind/adapter: the application reads <names>, which the <kind> Function carries a module of its own under; rename the file`                             |
+| Audit               | Fails on                                                                                                                                          | Message                                                                                                                                                           |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auditFunction`     | A surviving `require("vm")` or `runInNewContext`, a `require-in-the-middle`/`import-in-the-middle` require, or a chunk loader that resolves paths | `@stayingupwind/adapter: the <kind> Function would not run:` and one line per problem, such as `a use of node:vm survived bundling (…)`                           |
+|                     | A built-in outside the list the runtime provides                                                                                                  | `<name> is imported but not known to be provided by the deployment runtime`                                                                                       |
+|                     | A load the bundler could not follow, outside Next.js's own, that no `try` guards                                                                  | `a load the bundler could not follow: <load>`                                                                                                                     |
+| `auditFunctionSize` | A server bundle over 64 MiB, uncompressed                                                                                                         | `@stayingupwind/adapter: the <kind> server bundle is <size>, over the 64 MiB limit; its largest modules are …` (the five heaviest)                                |
+| `auditModuleNames`  | A module named as the directory of another: a package left out of the server chunks and imported as both `pkg/core` and `pkg/core/deep`           | `@stayingupwind/adapter: the <kind> Function carries a module named <a> and another under it, <a>/<b>; workerd cannot mount a module as the directory of another` |
+| Name clash          | A file the app reads under a name the Function uses for its own module                                                                            | `@stayingupwind/adapter: the application reads <names>, which the <kind> Function carries a module of its own under; rename the file`                             |
 
 **Their limits.**
 

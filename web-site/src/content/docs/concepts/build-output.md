@@ -225,7 +225,7 @@ The adapter takes the content type from the file name. A metadata file the build
 | `.pdf`, `.mp4`, `.webm`, `.mp3`                   | `application/pdf`, `video/mp4`, `video/webm`, `audio/mpeg`         |
 | anything else                                     | `application/octet-stream`                                         |
 
-:badge[Next release]{tone="next"} The next release also knows these extensions. Upwind 0.7.0 gives them `application/octet-stream`:
+These extensions are known too. Upwind 0.7.0 and earlier give them `application/octet-stream`:
 
 | Extension                        | `contentType`                                                |
 | -------------------------------- | ------------------------------------------------------------ |

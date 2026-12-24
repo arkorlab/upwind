@@ -57,13 +57,13 @@ upwind telemetry [status | enable | disable]
 | A malformed option              | `upwind: <message>` and where that command's help is, on stderr.                                                                                                                                                                                                                | `1`  |
 | Any other uncaught error        | `upwind: <message>` on stderr, then the summary below.                                                                                                                                                                                                                          | `1`  |
 
-On a Node.js older than 24.10, 0.7.0 fails with a syntax error that does not name the cause ([Troubleshooting](/docs/resources/troubleshooting#nodejs-is-too-old)). :badge[Next release]{tone="next"} Every command then stops before it reads the project, names the Node.js it needs, and gives the same run with a Node.js npx brings for it: exit `1`, stage `unsupported-node`, and the same in the one object of `--json`.
+On a Node.js older than 24.10, 0.8.0 and earlier fail with a syntax error that does not name the cause ([Troubleshooting](/docs/resources/troubleshooting#nodejs-is-too-old)). :badge[Next release]{tone="next"} Every command then stops before it reads the project, names the Node.js it needs, and gives the same run with a Node.js npx brings for it: exit `1`, stage `unsupported-node`, and the same in the one object of `--json`.
 
 **The summary of a failure.** `preview`, `inspect`, `migrate`, `deploy`, `deployments`, `rollback` and `destroy` end every run that failed with a summary you can paste into an issue. Every other command prints it after an uncaught error. It says which versions of upwind and Node.js ran, on which system, which command, how far it got, a code for the error, and what to run next. It leaves out the message itself. An unknown command, or arguments a command cannot use, get no summary.
 
 ```console nocopy
 upwind: summary of this failure, with no secrets, paths, account or log in it — yours to share if you choose:
-  upwind 0.7.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
+  upwind 0.8.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
   next: upwind deploy --dry-run
 ```
 
@@ -115,7 +115,7 @@ A value that is not all digits, or is above `65535`, is an error: ``a port has t
 ### What it prints
 
 ```console nocopy
-  upwind 0.7.0 dev
+  upwind 0.8.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -370,7 +370,7 @@ Argument errors:
 - `--message is N characters, over the 200 kept`
 - `--prebuilt deploys a build and --build-only stops before deploying; give one`
 
-**Credentials.** `deploy` reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, trimmed, and then deletes every Cloudflare credential variable from the environment before the project's code runs. These are `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_API_KEY`, `CLOUDFLARE_API_USER_SERVICE_KEY`, `CLOUDFLARE_EMAIL`, `CF_ACCOUNT_ID`, `CF_API_KEY`, `CF_API_TOKEN` and `CF_EMAIL`. Without an account ID, the token must reach exactly one account. Otherwise the deploy stops: `the API token reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`, or `the API token reaches no account; give it access to the one to deploy to`. The token needs **Workers Scripts Edit**, **Workers KV Storage Edit** and **Workers R2 Storage Edit**, plus **D1 Edit** when `deploy.storage` names a database. :badge[Next release]{tone="next"} Without `CLOUDFLARE_API_TOKEN`, `deploy` (but not `--build-only`), `deployments`, `rollback` and `destroy` use the login `cf auth login` left, or else the one `wrangler login` left, of the profile that CLI uses in the project's directory, and say `upwind: reaching the account with the cf login`; the account messages then name the login (`the cf login reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`). See [Use a cf or Wrangler login](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login).
+**Credentials.** `deploy` reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, trimmed, and then deletes every Cloudflare credential variable from the environment before the project's code runs. These are `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_API_KEY`, `CLOUDFLARE_API_USER_SERVICE_KEY`, `CLOUDFLARE_EMAIL`, `CF_ACCOUNT_ID`, `CF_API_KEY`, `CF_API_TOKEN` and `CF_EMAIL`. Without an account ID, the token must reach exactly one account. Otherwise the deploy stops: `the API token reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`, or `the API token reaches no account; give it access to the one to deploy to`. The token needs **Workers Scripts Edit**, **Workers KV Storage Edit** and **Workers R2 Storage Edit**, plus **D1 Edit** when `deploy.storage` names a database. Without `CLOUDFLARE_API_TOKEN`, `deploy` (but not `--build-only`), `deployments`, `rollback` and `destroy` use the login `cf auth login` left, or else the one `wrangler login` left, of the profile that CLI uses in the project's directory, and say `upwind: reaching the account with the cf login`; the account messages then name the login (`the cf login reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`). See [Use a cf or Wrangler login](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login).
 
 **Secrets.** Each name in `deploy.secrets` is read from this process's environment and wins over the env files. A name listed there but set nowhere stops the deploy. These secrets are refused:
 
@@ -412,7 +412,7 @@ upwind: 2 things stop this deployment:
 | `3`   | The edge was switched to the new deployment, and it was not confirmed in time.                                                                                                                        |
 | other | The exit code of a failed build.                                                                                                                                                                      |
 
-**Before the build.** A deploy stops before it builds when `CLOUDFLARE_API_TOKEN` is not set (except with `--dry-run` or `--build-only`), when the adapter is missing or of another version, and when the `deploy` settings or `deploy.secrets` cannot be used. `--build-only` reads no secret: they are read by the `--prebuilt` deploy that takes its build. It prints each problem with its `fix:`, then `then run:`, and exits `1`. :badge[Next release]{tone="next"} A usable `cf` or Wrangler login is enough where the token is not set.
+**Before the build.** A deploy stops before it builds when `CLOUDFLARE_API_TOKEN` is not set (except with `--dry-run` or `--build-only`), when the adapter is missing or of another version, and when the `deploy` settings or `deploy.secrets` cannot be used. `--build-only` reads no secret: they are read by the `--prebuilt` deploy that takes its build. It prints each problem with its `fix:`, then `then run:`, and exits `1`. A usable `cf` or Wrangler login is enough where the token is not set.
 
 **The result.** A successful run prints the URL first, then the time it took, each check's status and what the cleanup did. A failed run ends with [the summary of the failure](#global-behaviour). See [What a deploy prints](/docs/deploy/cloudflare#what-a-deploy-prints).
 
@@ -471,7 +471,7 @@ Lists the deployments `upwind deploy` made of the project, newest first.
 upwind deployments [directory] [--json]
 ```
 
-`--json` prints one JSON object on stdout with `project` and a `deployments` array (`deploymentId`, `status`, `versionId`, `number`, `message`). It takes no other option of its own. It needs `CLOUDFLARE_API_TOKEN`. Without it, it prints ``upwind: deployments reads the account with CLOUDFLARE_API_TOKEN, which is not set; set it in the environment, as for `upwind deploy` `` and exits `1`. :badge[Next release]{tone="next"} A `cf` or Wrangler login is enough where the token is not set. Each line shows the deployment ID, its status, its version ID, its number and its message:
+`--json` prints one JSON object on stdout with `project` and a `deployments` array (`deploymentId`, `status`, `versionId`, `number`, `message`). It takes no other option of its own. It needs `CLOUDFLARE_API_TOKEN` or a `cf` or Wrangler login. With neither, it prints ``upwind: deployments reads the account with CLOUDFLARE_API_TOKEN or a cf or wrangler login, and CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used; set the token in the environment or log in, as for `upwind deploy` `` and exits `1`. Each line shows the deployment ID, its status, its version ID, its number and its message:
 
 ```console nocopy
 upwind: shop, 3 deployments on shop-edge
@@ -493,7 +493,7 @@ upwind rollback [directory] [--to <deployment>] [--env-file <file>]...
 | `--to <deployment>` | deployment ID    | the one before the live one | The deployment to switch to: `dpl_` followed by 21 characters.   |
 | `--env-file <file>` | path, repeatable | none                        | Where `CRON_SECRET` comes from, if it is not in the environment. |
 
-A malformed `--to` is an error: `--to takes a deployment's id, dpl_ and 21 more, and was given X`. Without `CRON_SECRET` from either place, rollback warns: `upwind: warning: CRON_SECRET is in neither the environment nor an --env-file, so the cron jobs are sent with the one the edge's newest version holds, if it holds one`. It needs `CLOUDFLARE_API_TOKEN` (`upwind: rollback reaches the account with CLOUDFLARE_API_TOKEN, which is not set`) or, from the next release, a `cf` or Wrangler login. It exits as `deploy` does: `0` when the earlier deployment is live and confirmed, `3` when the edge was switched and it was not confirmed in time, and `1` otherwise.
+A malformed `--to` is an error: `--to takes a deployment's id, dpl_ and 21 more, and was given X`. Without `CRON_SECRET` from either place, rollback warns: `upwind: warning: CRON_SECRET is in neither the environment nor an --env-file, so the cron jobs are sent with the one the edge's newest version holds, if it holds one`. It needs `CLOUDFLARE_API_TOKEN` or a `cf` or Wrangler login, and with neither stops with `upwind: rollback reaches the account with CLOUDFLARE_API_TOKEN or a cf or wrangler login, and CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used`. It exits as `deploy` does: `0` when the earlier deployment is live and confirmed, `3` when the edge was switched and it was not confirmed in time, and `1` otherwise.
 
 ```sh
 upwind rollback
@@ -517,7 +517,7 @@ upwind destroy [directory] --yes [--include-storage]
 `upwind destroy --yes --include-storage` deletes your D1 databases, KV namespaces and R2 buckets along with their data. There is no undo.
 :::
 
-It needs `CLOUDFLARE_API_TOKEN` (`upwind: destroy reaches the account with CLOUDFLARE_API_TOKEN, which is not set`) or, from the next release, a `cf` or Wrangler login. It exits `0` or `1`.
+It needs `CLOUDFLARE_API_TOKEN` or a `cf` or Wrangler login, and with neither stops with `upwind: destroy reaches the account with CLOUDFLARE_API_TOKEN or a cf or wrangler login, and CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used`. It exits `0` or `1`.
 
 ## `upwind telemetry`
 

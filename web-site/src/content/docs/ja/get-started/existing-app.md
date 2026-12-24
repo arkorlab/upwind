@@ -21,7 +21,7 @@ description: CLI とアダプターをインストールし、スクリプト 2 
 App Router と Pages Router の両方に対応し、混在も可能です。`proxy.ts` と非推奨の `middleware.ts`、`"use cache"` と Partial Prerendering、Server Actions、`next/image`、`next/og`、エッジランタイムのルート、WebAssembly も使えます。全一覧と未対応の機能は [Upwind で配信できるもの](/docs/concepts/nextjs-support)をご覧ください。
 
 :::note[セキュリティー修正が含まれる Next.js のバージョン]
-Upwind はアプリにインストールされた Next.js をバージョンにかかわらず実行します。ただし、Upwind が把握しているセキュリティー修正を含む最新リリース（0.7.0 のパッケージでは 16.5.2）より古い場合は、`upwind dev` とアダプターがどちらもアドバイザリーへのリンク付きで警告します。警告が出たら Next.js を更新してください。
+Upwind はアプリにインストールされた Next.js をバージョンにかかわらず実行します。ただし、Upwind が把握しているセキュリティー修正を含む最新リリース（0.8.0 のパッケージでは 16.5.2）より古い場合は、`upwind dev` とアダプターがどちらもアドバイザリーへのリンク付きで警告します。警告が出たら Next.js を更新してください。
 :::
 
 :::prompt{title="この Next.js アプリに Upwind を追加する" description="アプリのディレクトリーで作業するコーディングエージェントに貼り付けてください。Upwind のインストール、スクリプトと next.config の設定、バンドル生成の確認を行います。"}
@@ -64,7 +64,7 @@ npx upwind@latest migrate --dry-run
 
 Next.js や Node.js は更新しません。Upwind が対応しないバージョンであればその旨を示し、何も変更しません。独自の Next.js を持たないワークスペースのルートで実行すると、実行すべきアプリを示します。確認を求めている間に変更されたファイルには書き込みません。書き込みが途中で失敗した場合は書き込み済みのファイルを示すので、もう一度実行して完了させてください。変更後のプロジェクトでもう一度実行しても、何も変更しません。
 
-最後に、自分で行う作業と、移行の完了を確かめるチェックを示します。インストールしてから、`upwind build`、`upwind preview --check`、`upwind deploy --dry-run` をそれぞれプロジェクトのパッケージマネージャーで実行します。ビルドが成功しただけでは移行は完了していません。pnpm を使っていて、`upwind` が持ち込むビルドスクリプトを実行するかどうかを `pnpm-workspace.yaml` がまだ指定していない場合、自分で行う最初の手順は `allowBuilds` に `esbuild: true` と `workerd: false` を追加することです。pnpm 11 以降は、これがないとインストールを中断します（[`ERR_PNPM_IGNORED_BUILDS`](/docs/resources/troubleshooting#pnpm-stops-at-err_pnpm_ignored_builds) を参照）。:badge[次のリリース]{tone="next"} このファイルを設定として読み取れない場合（構文エラー、キーの重複、最上位がマッピングでない場合など）は、そのことと、ファイルに必要な内容を示します。
+最後に、自分で行う作業と、移行の完了を確かめるチェックを示します。インストールしてから、`upwind build`、`upwind preview --check`、`upwind deploy --dry-run` をそれぞれプロジェクトのパッケージマネージャーで実行します。ビルドが成功しただけでは移行は完了していません。pnpm を使っていて、`upwind` が持ち込むビルドスクリプトを実行するかどうかを `pnpm-workspace.yaml` がまだ指定していない場合、自分で行う最初の手順は `allowBuilds` に `esbuild: true` と `workerd: false` を追加することです。pnpm 11 以降は、これがないとインストールを中断します（[`ERR_PNPM_IGNORED_BUILDS`](/docs/resources/troubleshooting#pnpm-stops-at-err_pnpm_ignored_builds) を参照）。このファイルを設定として読み取れない場合（構文エラー、キーの重複、最上位がマッピングでない場合など）は、そのことと、ファイルに必要な内容を示します。
 
 :::prompt{title="upwind migrate でこのアプリを移行する" description="アプリのディレクトリーで作業するコーディングエージェントに貼り付けてください。診断を実行して変更内容を示し、同意したときだけ書き込みます。"}
 この Next.js アプリで `npx upwind@latest migrate --dry-run` を実行してください（プロジェクトのパッケージマネージャーが何であっても、このコマンドを使ってください）。ファイルを自分で編集したり、まだ何かをインストールしたりしないでください。
@@ -175,7 +175,7 @@ Next.js や Node.js は更新しません。Upwind が対応しないバージ�
    ::pm{type="run" script="dev"}
 
    ```console nocopy
-     upwind 0.7.0 dev
+     upwind 0.8.0 dev
      - Local:     http://127.0.0.1:3000
      - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -208,7 +208,7 @@ until curl -sf http://localhost:3000/__upwind/health; do sleep 1; done
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.7.0",
+  "upwind": "0.8.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",

@@ -21,7 +21,7 @@ Check these first. Each one is a reason the steps below can fail.
 App Router and Pages Router are both served, in any mix. So are `proxy.ts` and the deprecated `middleware.ts`, `"use cache"` and Partial Prerendering, Server Actions, `next/image`, `next/og`, edge-runtime routes and WebAssembly. [What Upwind serves](/docs/concepts/nextjs-support) has the full list, and the short list of what it does not serve.
 
 :::note[Next.js versions with known security fixes]
-Upwind runs whatever Next.js your app installed, and refuses nothing. When that version is older than the newest release with security fixes Upwind knows of (16.5.2 for the 0.7.0 packages), `upwind dev` and the adapter both print a warning with a link to the advisory. Upgrade Next.js when you see it.
+Upwind runs whatever Next.js your app installed, and refuses nothing. When that version is older than the newest release with security fixes Upwind knows of (16.5.2 for the 0.8.0 packages), `upwind dev` and the adapter both print a warning with a link to the advisory. Upgrade Next.js when you see it.
 :::
 
 :::prompt{title="Add Upwind to this Next.js app" description="Paste into a coding agent working in the app's directory. It installs Upwind, wires the scripts and next.config, and checks that the bundle is written."}
@@ -64,7 +64,7 @@ It changes only these, and leaves everything else as it was, comments and format
 
 It does not upgrade Next.js or Node.js. On a version Upwind does not support, it says so and changes nothing. At a workspace's root with no Next.js of its own, it names the apps to run it in. A file that changed while it was asking is not written. A write that fails partway says which files were written; run it again to finish. A run on its own result changes nothing.
 
-It ends with what is left to you and the checks that show the migration is complete: install, then `upwind build`, `upwind preview --check` and `upwind deploy --dry-run`, each with your package manager. A successful build alone does not mean the migration is done. With pnpm, where `pnpm-workspace.yaml` does not already answer the build scripts `upwind` brings, the first step left to you is to add `esbuild: true` and `workerd: false` under `allowBuilds`: pnpm 11 and later stop the install otherwise (see [`ERR_PNPM_IGNORED_BUILDS`](/docs/resources/troubleshooting#pnpm-stops-at-err_pnpm_ignored_builds)). :badge[Next release]{tone="next"} Where that file cannot be read as settings — a syntax error, a key said twice, anything but a mapping at the top — the step says so, and what the file has to say.
+It ends with what is left to you and the checks that show the migration is complete: install, then `upwind build`, `upwind preview --check` and `upwind deploy --dry-run`, each with your package manager. A successful build alone does not mean the migration is done. With pnpm, where `pnpm-workspace.yaml` does not already answer the build scripts `upwind` brings, the first step left to you is to add `esbuild: true` and `workerd: false` under `allowBuilds`: pnpm 11 and later stop the install otherwise (see [`ERR_PNPM_IGNORED_BUILDS`](/docs/resources/troubleshooting#pnpm-stops-at-err_pnpm_ignored_builds)). Where that file cannot be read as settings — a syntax error, a key said twice, anything but a mapping at the top — the step says so, and what the file has to say.
 
 :::prompt{title="Migrate this app with upwind migrate" description="Paste into a coding agent working in the app's directory. It runs the diagnosis, shows you the changes and writes them only when you agree."}
 Run `npx upwind@latest migrate --dry-run` in this Next.js app, whichever package manager it uses. Do not edit any file yourself, and do not install anything yet.
@@ -175,7 +175,7 @@ Run `npx upwind@latest migrate --dry-run` in this Next.js app, whichever package
    ::pm{type="run" script="dev"}
 
    ```console nocopy
-     upwind 0.7.0 dev
+     upwind 0.8.0 dev
      - Local:     http://127.0.0.1:3000
      - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -208,7 +208,7 @@ until curl -sf http://localhost:3000/__upwind/health; do sleep 1; done
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.7.0",
+  "upwind": "0.8.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",

@@ -225,7 +225,7 @@ Next.js 16.4 以降ではテーブルをまとめることがあります（`exp
 | `.pdf`, `.mp4`, `.webm`, `.mp3`                   | `application/pdf`, `video/mp4`, `video/webm`, `audio/mpeg`         |
 | その他                                            | `application/octet-stream`                                         |
 
-:badge[次のリリース]{tone="next"} 次のリリースでは、以下の拡張子にも対応します。Upwind 0.7.0 では `application/octet-stream` になります。
+以下の拡張子にも対応しています。Upwind 0.7.0 以前では `application/octet-stream` になります。
 
 | 拡張子                           | `contentType`                                                |
 | -------------------------------- | ------------------------------------------------------------ |

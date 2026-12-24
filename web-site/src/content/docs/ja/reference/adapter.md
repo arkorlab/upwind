@@ -41,10 +41,10 @@ export default createAdapter({
 
 ## パッケージ
 
-| エントリーポイント                      | 概要                                                                                                                                           | 型                                                                     |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `@stayingupwind/adapter`                | アダプターとヘルパー（`./dist/index.js`）                                                                                                      | 独立した `.d.ts` :badge[次のリリース]{tone="next"}。0.7.0 では付属なし |
-| `@stayingupwind/adapter/project-config` | `findProjectConfigFile`、`readProjectConfigFile`。[設定リファレンス](/docs/reference/configuration#reading-the-file-from-your-own-tools)を参照 | 独立した `.d.ts`                                                       |
+| エントリーポイント                      | 概要                                                                                                                                           | 型               |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `@stayingupwind/adapter`                | アダプターとヘルパー（`./dist/index.js`）                                                                                                      | 独立した `.d.ts` |
+| `@stayingupwind/adapter/project-config` | `findProjectConfigFile`、`readProjectConfigFile`。[設定リファレンス](/docs/reference/configuration#reading-the-file-from-your-own-tools)を参照 | 独立した `.d.ts` |
 
 | 項目         | 値                                                                                                                                                                 |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -52,8 +52,8 @@ export default createAdapter({
 | Node.js      | `>=24`                                                                                                                                                             |
 | 依存関係     | `@jridgewell/sourcemap-codec`, `@jridgewell/trace-mapping`, `@stayingupwind/core`, `@stayingupwind/runtime`, `jsonc-parser`, `oxc-parser`, `rolldown`, `smol-toml` |
 
-:::caution[0.7.0 のメインエントリーには型宣言がありません]
-0.7.0 のメインエントリーには JavaScript だけが含まれます。TypeScript モジュールから `createAdapter` をインポートしても型情報は得られない（`TS7016`）ので、ホストのアダプターモジュールは一般に `.mjs` で書きます。:badge[次のリリース]{tone="next"} メインエントリーは、`./project-config` と同じく `dist/index.js` と並べて独立した型宣言を同梱します。`createAdapter`、`AdapterOptions`、`UpwindConfig`、`DeployConfig` など、エクスポートするものすべてが対象です。どちらのエントリーも `exports` の `types` 条件から見つかるため、`moduleResolution` が `bundler`、`node16`、`nodenext` なら宣言を参照でき、`node10` では参照できません。
+:::note[0.8.0 からは型宣言が付属します]
+メインエントリーは、`./project-config` と同じく `dist/index.js` と並べて独立した型宣言を同梱します。`createAdapter`、`AdapterOptions`、`UpwindConfig`、`DeployConfig` など、エクスポートするものすべてが対象です。どちらのエントリーも `exports` の `types` 条件から見つかるため、`moduleResolution` が `bundler`、`node16`、`nodenext` なら宣言を参照でき、`node10` では参照できません。0.7.0 以前のメインエントリーには型宣言がなく、TypeScript からインポートすると `TS7016` になります。
 :::
 
 ## エクスポート
@@ -279,14 +279,14 @@ Function のビルドでは、API 以外にも Next.js の出力とパッケー�
 
 バンドルを書き出す前に各 Function を検査します。検査に失敗するとビルドは終了します。
 
-| 検査                | 失敗する条件                                                                                                                                                                                  | メッセージ                                                                                                                                                        |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `auditFunction`     | `require("vm")` や `runInNewContext` が残っている、`require-in-the-middle` / `import-in-the-middle` の require がある、またはパスを解決するチャンクローダーがある                             | `@stayingupwind/adapter: the <kind> Function would not run:` に続けて問題ごとに 1 行ずつ表示（例 `a use of node:vm survived bundling (…)`）                       |
-|                     | ランタイムが提供する一覧にない組み込みモジュール                                                                                                                                              | `<name> is imported but not known to be provided by the deployment runtime`                                                                                       |
-|                     | Next.js 自身のものを除き、バンドラーが追跡できず `try` でも保護されない読み込み                                                                                                               | `a load the bundler could not follow: <load>`                                                                                                                     |
-| `auditFunctionSize` | 非圧縮で 64 MiB を超えるサーバーバンドル                                                                                                                                                      | `@stayingupwind/adapter: the <kind> server bundle is <size>, over the 64 MiB limit; its largest modules are …`（サイズの大きい上位 5 件）                         |
-| `auditModuleNames`  | :badge[次のリリース]{tone="next"} ほかのモジュールのディレクトリーと同じ名前のモジュール。サーバーチャンクに含めないパッケージを `pkg/core` と `pkg/core/deep` の両方でインポートした場合など | `@stayingupwind/adapter: the <kind> Function carries a module named <a> and another under it, <a>/<b>; workerd cannot mount a module as the directory of another` |
-| 名前の衝突          | Function が自身のモジュールに使う名前でアプリがファイルを読み取る                                                                                                                             | `@stayingupwind/adapter: the application reads <names>, which the <kind> Function carries a module of its own under; rename the file`                             |
+| 検査                | 失敗する条件                                                                                                                                                      | メッセージ                                                                                                                                                        |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auditFunction`     | `require("vm")` や `runInNewContext` が残っている、`require-in-the-middle` / `import-in-the-middle` の require がある、またはパスを解決するチャンクローダーがある | `@stayingupwind/adapter: the <kind> Function would not run:` に続けて問題ごとに 1 行ずつ表示（例 `a use of node:vm survived bundling (…)`）                       |
+|                     | ランタイムが提供する一覧にない組み込みモジュール                                                                                                                  | `<name> is imported but not known to be provided by the deployment runtime`                                                                                       |
+|                     | Next.js 自身のものを除き、バンドラーが追跡できず `try` でも保護されない読み込み                                                                                   | `a load the bundler could not follow: <load>`                                                                                                                     |
+| `auditFunctionSize` | 非圧縮で 64 MiB を超えるサーバーバンドル                                                                                                                          | `@stayingupwind/adapter: the <kind> server bundle is <size>, over the 64 MiB limit; its largest modules are …`（サイズの大きい上位 5 件）                         |
+| `auditModuleNames`  | ほかのモジュールのディレクトリーと同じ名前のモジュール。サーバーチャンクに含めないパッケージを `pkg/core` と `pkg/core/deep` の両方でインポートした場合など       | `@stayingupwind/adapter: the <kind> Function carries a module named <a> and another under it, <a>/<b>; workerd cannot mount a module as the directory of another` |
+| 名前の衝突          | Function が自身のモジュールに使う名前でアプリがファイルを読み取る                                                                                                 | `@stayingupwind/adapter: the application reads <names>, which the <kind> Function carries a module of its own under; rename the file`                             |
 
 **検査の限界**
 

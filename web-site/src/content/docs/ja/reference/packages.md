@@ -29,7 +29,7 @@ description: 'Upwind リポジトリー内の全パッケージについて、�
 
 ## バージョン
 
-すべてのパッケージのバージョンは **0.7.0** です。バージョンは一括で更新します。1 つのプルリクエストですべて同じバージョンに上げ、`main` に `v` とそのバージョン番号を組み合わせた署名付きタグを 1 つ付けると、一斉にリリースされます。公開には npm の Trusted Publishing を使い、来歴情報（provenance）を付けます。`upwind`、`@stayingupwind/adapter`、`@stayingupwind/sdk`、`@stayingupwind/auth` は同じリリースのものをインストールしてください。アダプターと `upwind` のバージョンが異なる場合、`upwind build` は警告を出し、ランタイムキャッシュのホストを含めずに Function をビルドします（[アダプターリファレンス](/docs/reference/adapter#the-default-export)を参照）。
+すべてのパッケージのバージョンは **0.8.0** です。バージョンは一括で更新します。1 つのプルリクエストですべて同じバージョンに上げ、`main` に `v` とそのバージョン番号を組み合わせた署名付きタグを 1 つ付けると、一斉にリリースされます。公開には npm の Trusted Publishing を使い、来歴情報（provenance）を付けます。`upwind`、`@stayingupwind/adapter`、`@stayingupwind/sdk`、`@stayingupwind/auth` は同じリリースのものをインストールしてください。アダプターと `upwind` のバージョンが異なる場合、`upwind build` は警告を出し、ランタイムキャッシュのホストを含めずに Function をビルドします（[アダプターリファレンス](/docs/reference/adapter#the-default-export)を参照）。
 
 非公開パッケージは初回公開の準備が整うまでリリース対象から外れます。
 
@@ -41,14 +41,14 @@ description: 'Upwind リポジトリー内の全パッケージについて、�
 
 CLI です。[CLI リファレンス](/docs/reference/cli)を参照してください。
 
-| 項目         | 値                                                                                                                                                                                                 |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 実行ファイル | `upwind` → `dist/cli.js`                                                                                                                                                                           |
-| エクスポート | `./websocket-dev`, `./package.json`                                                                                                                                                                |
-| コマンド     | `dev`, `build`, `start`, `preview`, `inspect`, `deploy`, `deployments`, `rollback`, `destroy`, `migrate`（`init` でも可）, `telemetry`                                                             |
-| 依存関係     | `@stayingupwind/core`, `jsonc-parser`, `miniflare`, `rolldown`, `smol-toml`, `tldts`, `wrangler`, `ws`。次のリリースでは `@cloudflare/workers-auth` と `yaml` も :badge[次のリリース]{tone="next"} |
-| ピア依存関係 | `next >=16.2.0 <17`                                                                                                                                                                                |
-| Node.js      | `>=24.10`                                                                                                                                                                                          |
+| 項目         | 値                                                                                                                                         |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| 実行ファイル | `upwind` → `dist/cli.js`                                                                                                                   |
+| エクスポート | `./websocket-dev`, `./package.json`                                                                                                        |
+| コマンド     | `dev`, `build`, `start`, `preview`, `inspect`, `deploy`, `deployments`, `rollback`, `destroy`, `migrate`（`init` でも可）, `telemetry`     |
+| 依存関係     | `@cloudflare/workers-auth`, `@stayingupwind/core`, `jsonc-parser`, `miniflare`, `rolldown`, `smol-toml`, `tldts`, `wrangler`, `ws`, `yaml` |
+| ピア依存関係 | `next >=16.2.0 <17`                                                                                                                        |
+| Node.js      | `>=24.10`                                                                                                                                  |
 
 `./websocket-dev` は通常の `next dev` で WebSocket Route Handler を使えるよう、開発時に事前読み込みするモジュールです。`upwind dev` では自動で有効になります。
 
@@ -58,7 +58,7 @@ CLI です。[CLI リファレンス](/docs/reference/cli)を参照してくだ�
 
 | 項目         | 値                                                                                                                                                                 |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| エクスポート | `.`（`dist/index.js`。型宣言は次のリリースで :badge[次のリリース]{tone="next"}、0.7.0 にはなし）、`./project-config`（型宣言あり）                                 |
+| エクスポート | `.`（`dist/index.js`。型宣言あり）、`./project-config`（型宣言あり）                                                                                               |
 | 依存関係     | `@jridgewell/sourcemap-codec`, `@jridgewell/trace-mapping`, `@stayingupwind/core`, `@stayingupwind/runtime`, `jsonc-parser`, `oxc-parser`, `rolldown`, `smol-toml` |
 | ピア依存関係 | `next >=16.2.0 <17`。ビルド対応は 16.2〜16.5                                                                                                                       |
 | Node.js      | `>=24`                                                                                                                                                             |

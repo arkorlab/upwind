@@ -63,7 +63,7 @@ Where should the application go? (my-upwind-app)
 
 An empty answer or Ctrl-D accepts `my-upwind-app`. If stdin is not a terminal (in CI, or when piped), it uses `my-upwind-app` without asking.
 
-:badge[Next release]{tone="next"} Ctrl-C cancels: it prints `create-upwind: Cancelled.`, writes nothing and exits `1`. 0.7.0 takes Ctrl-C as an empty answer, and creates the application in `my-upwind-app`.
+Ctrl-C cancels: it prints `create-upwind: Cancelled.`, writes nothing and exits `1`. 0.7.0 and earlier take Ctrl-C as an empty answer, and create the application in `my-upwind-app`.
 
 ## Name rules
 
@@ -166,14 +166,14 @@ The `.gitignore` covers `/node_modules`, Yarn and PnP files, `/.next/`, `/out/`,
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@stayingupwind/adapter": "^0.7.0",
+    "@stayingupwind/adapter": "^0.8.0",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/node": "^24.19.2",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^6.0.3",
-    "upwind": "^0.7.0"
+    "upwind": "^0.8.0"
   }
 }
 ```
@@ -255,10 +255,10 @@ upwind itself. `pnpm build` writes the deployment bundle under .arkor/.
 
 ## Exit codes and failures
 
-| Exit | When                                                                                                                                                                                         |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`  | The application was created, or `--help`, `--help-all` or `--version`.                                                                                                                       |
-| `1`  | An option was malformed (`create-upwind: <message>` and where the help is), or any later step failed (`create-upwind: <message>`). :badge[Next release]{tone="next"} Ctrl-C at the question. |
+| Exit | When                                                                                                                                                                      |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | The application was created, or `--help`, `--help-all` or `--version`.                                                                                                    |
+| `1`  | An option was malformed (`create-upwind: <message>` and where the help is), or any later step failed (`create-upwind: <message>`), or Ctrl-C was pressed at the question. |
 
 An install failure is not reported as success. The run prints, on stderr, that the application was written but the install did not finish, what became of the repository (started, with no commit yet), and the commands that finish it: `<pm> install`, then `git add -A && git commit -m "Initial commit from create-upwind"`, then the dev command. It then prints the error and exits `1`.
 

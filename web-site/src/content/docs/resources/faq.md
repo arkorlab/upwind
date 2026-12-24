@@ -3,7 +3,7 @@ title: FAQ
 description: Short answers to the questions people ask about Upwind first — accounts, `next dev` and `next build`, the missing start script, `/__upwind`, `AGENTS.md`, local data, versions, and what is released.
 ---
 
-Short answers, each with a link to the page that has the whole story. They describe the npm release, 0.7.0; [Release status](/docs/resources/release-status#what-changed-from-060) says what changed from 0.6.0.
+Short answers, each with a link to the page that has the whole story. They describe the npm release, 0.8.0; [Release status](/docs/resources/release-status#what-changed-from-070) says what changed from 0.7.0.
 
 For how Upwind differs from OpenNext and vinext, how to check an app after moving it, and whether invalidations reach other isolates, see [Common questions](/docs/resources/common-questions).
 
@@ -58,7 +58,7 @@ The peer range of `upwind`, `@stayingupwind/adapter` and `@stayingupwind/auth` i
 - **16.2 to 16.5 build.** A project made by `create-upwind` asks for `^16.5.3`. A project still on Upwind 0.4.0 cannot build 16.5 — see [Upgrading from 0.4.0](/docs/resources/release-status#upgrading-from-040).
 - **16.2** works, with one thing missing: it does not classify its prerenders, so the build turns `/_next/static/immutable/*` off and says so.
 - **16.3** is the first with agent rules in `AGENTS.md`, and with client instrumentation for hosts.
-- **Upwind warns** when your Next.js is older than the newest security release it knows of: 16.5.2 in 0.7.0. The warning does not stop anything.
+- **Upwind warns** when your Next.js is older than the newest security release it knows of: 16.5.2 in 0.8.0. The warning does not stop anything.
 
 Where the Adapter API is not enough, the adapter patches Next.js's output, and every patch is checked against each Next.js release in the range daily. See [Next.js support](/docs/concepts/nextjs-support).
 
@@ -145,7 +145,7 @@ Yes. Run `upwind dev` and `upwind build` from the app's directory, or pass it: `
 
 ## Does it work on Windows?
 
-Not for a build yet: a Windows build with Upwind 0.7.0 fails. :badge[Next release]{tone="next"} The faults reported so far are fixed on `main`. See [Common questions](/docs/resources/common-questions#does-it-work-on-windows).
+From 0.8.0, with little testing: it fixes the faults reported on Windows so far, and a build with 0.7.0 or earlier fails. See [Common questions](/docs/resources/common-questions#does-it-work-on-windows).
 
 `create-upwind` handles Windows: it starts package managers through the shell there, quotes paths for it, and prints PowerShell's `Set-Location -LiteralPath` in the next steps. The repository's checks run on Linux. Only the tests of the Node.js target's HTTP server also run on Windows, and none builds an app there.
 

@@ -10,7 +10,7 @@ sidebar: Cloudflare
 
 - **Workers Paid プランの Cloudflare アカウント**。デプロイでは Workers Paid の上限（アカウントあたり Worker 500 個、Worker あたり変数 128 個）を前提に制限を設けています。Next.js アプリにはこの枠が必要です。Workers Free では上限が低く、それを超えるとアップロード時に Cloudflare が拒否します。
 - **アカウントで設定した `workers.dev` サブドメイン**。ビルドを公開前に配置するための Worker には `workers.dev` 経由でアクセスするため、サブドメインが未設定なら変更を加える前にデプロイを中止します。Cloudflare ダッシュボードの Workers の設定で選んでください。
-- [API トークンを作成する](#create-an-api-token) に記載の権限を持つ **API トークン**。次のリリースからは、手元のマシンでの `cf` または Wrangler のログインでも代わりになります（[cf または Wrangler のログインを使う](#use-a-cf-or-wrangler-login)）。
+- [API トークンを作成する](#create-an-api-token) に記載の権限を持つ **API トークン**。手元のマシンでの `cf` または Wrangler のログインでも代わりになります（[cf または Wrangler のログインを使う](#use-a-cf-or-wrangler-login)）。
 - **Node.js 24.10 以降**と、`next.config` で `@stayingupwind/adapter` を指定しているプロジェクト（`create-upwind` で作成したアプリはすべて設定済みです）。`upwind` と `@stayingupwind/adapter` のバージョンはそろえてください。
 - **ビルドできるプロジェクト**。先に `upwind build` を一度実行してください。デプロイ時は同じビルドにいくつかの処理を追加して実行します。
 
@@ -31,7 +31,7 @@ Cloudflare ダッシュボードの **My Profile → API Tokens → Create Token
 トークンをプロジェクトにコミットするファイルに書いたり、フラグとして渡したりしないでください。`upwind deploy` にトークン用のフラグはありません。シェル、シークレットマネージャー、CI のシークレットから読み取ってください。
 :::
 
-### cf または Wrangler のログインを使う :badge[次のリリース]{tone="next"}
+### cf または Wrangler のログインを使う
 
 手元のマシンでは、トークンなしでもデプロイできます。`CLOUDFLARE_API_TOKEN` が未設定のとき、`upwind deploy`、`deployments`、`rollback`、`destroy` は `cf auth login` のログインを使い、それがなければ `wrangler login` のログインを使います。
 
@@ -148,17 +148,15 @@ upwind deploy
 
 ### デプロイ時の表示
 
-**ビルドの前**。ビルドしなくても見つけられる問題があれば、デプロイはビルドの前に停止します。アカウントにアクセスするデプロイなのに `CLOUDFLARE_API_TOKEN` がない、アダプターがないか CLI と同じバージョンでない、ホスト名なしで `deploy.workersDev: false` を指定している、使えないバインディング名がある、`deploy.secrets` の名前に値がどこにも設定されていない、といった場合です。何が問題か、何もビルドも変更もしていないこと、直し方、再実行するコマンドを表示します。トークンの入力を求めたり、トークンを表示したりすることはありません。`--dry-run` と `--build-only` はトークンなしでも実行でき、アカウントの情報を読み取らなかったことを表示します。
+**ビルドの前**。ビルドしなくても見つけられる問題があれば、デプロイはビルドの前に停止します。アカウントにアクセスするデプロイなのに `CLOUDFLARE_API_TOKEN` も使える `cf` または Wrangler のログインもない、アダプターがないか CLI と同じバージョンでない、ホスト名なしで `deploy.workersDev: false` を指定している、使えないバインディング名がある、`deploy.secrets` の名前に値がどこにも設定されていない、といった場合です。何が問題か、何もビルドも変更もしていないこと、直し方、再実行するコマンドを表示します。トークンの入力を求めたり、トークンを表示したりすることはありません。`--dry-run` と `--build-only` はトークンなしでも実行でき、アカウントの情報を読み取らなかったことを表示します。
 
 ```console nocopy
 upwind: the deploy stopped before building: nothing was built, nothing on the account changed, and whatever is live stays live.
-  - CLOUDFLARE_API_TOKEN is not set, and a deploy reaches your Cloudflare account with it
-    fix: make an API token (https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) with the permissions upwind deploy needs (https://www.stayingupwind.com/docs/deploy/cloudflare#create-an-api-token), and set CLOUDFLARE_API_TOKEN in this shell's environment or your CI's secrets — never in upwind.config.ts or the repository
+  - CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used, and a deploy reaches your Cloudflare account with one of them
+    fix: log in with `cf auth login` or `wrangler login`; or make an API token (https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) with the permissions upwind deploy needs (https://www.stayingupwind.com/docs/deploy/cloudflare#create-an-api-token), and set CLOUDFLARE_API_TOKEN in this shell's environment or your CI's secrets — never in upwind.config.ts or the repository
   then run: upwind deploy
   to see the plan without an account: upwind deploy --dry-run
 ```
-
-:badge[次のリリース]{tone="next"} 使える `cf` または Wrangler のログインがあれば、トークンがなくてもデプロイできます。どちらもない場合のメッセージは `CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used, and a deploy reaches your Cloudflare account with one of them` になり、直し方では最初に `cf auth login` と `wrangler login` を案内します。
 
 **実行計画**では、このデプロイの Function、全デプロイで共有する 5 個の Worker、このデプロイで作成するもの、ロールバック用に保持する以前のデプロイ、切り替え時にプロジェクトが保持する最大の Worker 数を分けて表示します。Function が 1 個のアプリを初めてデプロイする場合、作成する Worker は 12 個ではなく 6 個です。トークンがない場合、アカウントに依存する数は推定値として示します。
 
@@ -195,7 +193,7 @@ upwind: kept dpl_4fJq8ZrT2mKx9WbN3cYhV
 
 ```console nocopy
 upwind: summary of this failure, with no secrets, paths, account or log in it — yours to share if you choose:
-  upwind 0.7.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
+  upwind 0.8.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
   next: upwind deploy --dry-run
 ```
 
@@ -250,7 +248,7 @@ export default {
 設定ファイルが条件に合わないと `@stayingupwind/adapter: <file>: <where>: <what>` が表示され、処理が停止します。
 
 :::note[`UpwindConfig` 型について]
-アダプターはこのファイル用に `UpwindConfig` 型を宣言していますが、0.7.0 で参照できるのは Upwind ワークスペースのようにアダプターの参照先が TypeScript ソースになる環境だけです。0.7.0 のアダプターには型宣言がないため、ここでの例は通常のオブジェクトをエクスポートします。:badge[次のリリース]{tone="next"} 次のリリースは型宣言を同梱します。
+アダプターは 0.8.0 から、このファイル用の `UpwindConfig` 型を同梱しています。ここでの例は、型の要らない通常のオブジェクトをエクスポートします。型の付け方は[設定](/docs/develop/configuration#choose-a-format)を参照してください。
 :::
 
 ## デプロイで作成されるリソース
@@ -555,7 +553,7 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 
 次の機能があると、アカウントを変更する前に各メッセージを表示してデプロイを中止します。
 
-- **独自の Durable Objects** の場合は `the build has Durable Objects of its own (…), which a self-hosted deployment does not bind yet`。別の Worker が所有する名前空間は `deploy.bindings`（`type: 'durable-object'` と `scriptName`）でバインドできます。:badge[次のリリース]{tone="next"} `upwind deploy --dry-run` は、自分のクラスについて、それぞれを置く Worker と必要になる SQLite の初期化を案として表示します。これは事前確認だけのものです。名前空間の所有者やマイグレーションの状態は確認せず、実際のデプロイは引き続きこのビルドを拒否します。
+- **独自の Durable Objects** の場合は `the build has Durable Objects of its own (…), which a self-hosted deployment does not bind yet`。別の Worker が所有する名前空間は `deploy.bindings`（`type: 'durable-object'` と `scriptName`）でバインドできます。`upwind deploy --dry-run` は、自分のクラスについて、それぞれを置く Worker と必要になる SQLite の初期化を案として表示します。これは事前確認だけのものです。名前空間の所有者やマイグレーションの状態は確認せず、実際のデプロイは引き続きこのビルドを拒否します。
 - **Workflow SDK のワークフロー**の場合は `the build runs workflows, and a self-hosted deployment runs no workflow World yet`
 - **Cloudflare Workflows** の場合は `the build has Cloudflare Workflows, which require a host that provisions a scoped Workflow execution service`
 - **ルートゲート**の場合は ``the build declares route gates, which `upwind deploy` does not bind yet; deploy it with a host that binds those gates``
@@ -569,7 +567,7 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 | メッセージ                                                                                                                                                                                           | 対処法                                                                                                                                                                                                                                                                |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | ``unknown command `deploy`; the commands are `dev` and `build` ``                                                                                                                                    | インストール済みの `upwind` は `upwind deploy` の導入前のバージョンです。`upwind` と `@stayingupwind/adapter` を一緒に同じバージョンに更新してください。                                                                                                              |
-| `CLOUDFLARE_API_TOKEN is not set, and a deploy reaches your Cloudflare account with it`                                                                                                              | 実行環境に `CLOUDFLARE_API_TOKEN` を設定してください。次のリリースからは [`cf` または Wrangler のログイン](#use-a-cf-or-wrangler-login) でも構いません。                                                                                                              |
+| `CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used, and a deploy reaches your Cloudflare account with one of them`                                                           | 実行環境に `CLOUDFLARE_API_TOKEN` を設定してください。手元のマシンなら [`cf` または Wrangler のログイン](#use-a-cf-or-wrangler-login) でも構いません。                                                                                                                |
 | `the API token reaches no account; give it access to the one to deploy to`                                                                                                                           | Cloudflare でトークンのアカウントリソースを編集してください。                                                                                                                                                                                                         |
 | `the API token reaches N accounts; name one in CLOUDFLARE_ACCOUNT_ID`                                                                                                                                | `CLOUDFLARE_ACCOUNT_ID` を設定してください。                                                                                                                                                                                                                          |
 | ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in …``                                                                                                      | `deploy.name` を設定してください。                                                                                                                                                                                                                                    |

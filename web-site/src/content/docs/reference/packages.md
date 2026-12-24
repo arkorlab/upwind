@@ -29,7 +29,7 @@ A new app made with `create-upwind` already has `upwind` and `@stayingupwind/ada
 
 ## Versions
 
-Every package is at **0.7.0**. Versions move in lockstep: one pull request bumps every package to the same version, and one signed tag, `v` and that version, on `main` releases them all, published through npm's trusted publishing with provenance. Install `upwind`, `@stayingupwind/adapter`, `@stayingupwind/sdk` and `@stayingupwind/auth` from the same release. When the adapter installed is not `upwind`'s own version, `upwind build` warns and builds the Functions without the runtime cache's host (see [Adapter reference](/docs/reference/adapter#the-default-export)).
+Every package is at **0.8.0**. Versions move in lockstep: one pull request bumps every package to the same version, and one signed tag, `v` and that version, on `main` releases them all, published through npm's trusted publishing with provenance. Install `upwind`, `@stayingupwind/adapter`, `@stayingupwind/sdk` and `@stayingupwind/auth` from the same release. When the adapter installed is not `upwind`'s own version, `upwind build` warns and builds the Functions without the runtime cache's host (see [Adapter reference](/docs/reference/adapter#the-default-export)).
 
 A private package is left out of a release until it is ready to be published for the first time.
 
@@ -41,14 +41,14 @@ All packages are licensed MIT OR Apache-2.0.
 
 The CLI. See [CLI reference](/docs/reference/cli).
 
-| Field             | Value                                                                                                                                                                                               |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Binary            | `upwind` → `dist/cli.js`                                                                                                                                                                            |
-| Exports           | `./websocket-dev`, `./package.json`                                                                                                                                                                 |
-| Commands          | `dev`, `build`, `start`, `preview`, `inspect`, `deploy`, `deployments`, `rollback`, `destroy`, `migrate` (or `init`), `telemetry`                                                                   |
-| Dependencies      | `@stayingupwind/core`, `jsonc-parser`, `miniflare`, `rolldown`, `smol-toml`, `tldts`, `wrangler`, `ws`; `@cloudflare/workers-auth` and `yaml` in the next release :badge[Next release]{tone="next"} |
-| Peer dependencies | `next >=16.2.0 <17`                                                                                                                                                                                 |
-| Node.js           | `>=24.10`                                                                                                                                                                                           |
+| Field             | Value                                                                                                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Binary            | `upwind` → `dist/cli.js`                                                                                                                   |
+| Exports           | `./websocket-dev`, `./package.json`                                                                                                        |
+| Commands          | `dev`, `build`, `start`, `preview`, `inspect`, `deploy`, `deployments`, `rollback`, `destroy`, `migrate` (or `init`), `telemetry`          |
+| Dependencies      | `@cloudflare/workers-auth`, `@stayingupwind/core`, `jsonc-parser`, `miniflare`, `rolldown`, `smol-toml`, `tldts`, `wrangler`, `ws`, `yaml` |
+| Peer dependencies | `next >=16.2.0 <17`                                                                                                                        |
+| Node.js           | `>=24.10`                                                                                                                                  |
 
 `./websocket-dev` is the development preload that lets a plain `next dev` serve WebSocket Route Handlers; `upwind dev` does it by itself.
 
@@ -58,7 +58,7 @@ The [Next.js deployment adapter](/docs/reference/adapter). `upwind build` names 
 
 | Field             | Value                                                                                                                                                              |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Exports           | `.` (`dist/index.js`; declarations in the next release :badge[Next release]{tone="next"}, none in 0.7.0), `./project-config` (with declarations)                   |
+| Exports           | `.` (`dist/index.js`; with declarations), `./project-config` (with declarations)                                                                                   |
 | Dependencies      | `@jridgewell/sourcemap-codec`, `@jridgewell/trace-mapping`, `@stayingupwind/core`, `@stayingupwind/runtime`, `jsonc-parser`, `oxc-parser`, `rolldown`, `smol-toml` |
 | Peer dependencies | `next >=16.2.0 <17`; builds 16.2 to 16.5                                                                                                                           |
 | Node.js           | `>=24`                                                                                                                                                             |

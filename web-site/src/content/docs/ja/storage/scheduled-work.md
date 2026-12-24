@@ -71,7 +71,7 @@ export default {
 - **記述に誤りがあるとビルドが失敗し**、`@stayingupwind/adapter: upwind.config.ts: crons.1.schedule: invalid cron expression "*/15 * * * * *": expected 5 fields, found 6` のようにファイル名と該当箇所が表示されます。複数の誤りは `; ` で区切ってまとめて表示します。
 - **他のキーは無視されます。** `vercel.json` に Vercel 用の設定が多数あっても、読み取るのは `crons` だけです。
 
-0.7.0 のアダプターはメインエントリーポイントの型宣言を同梱していないため、リポジトリー外では `import type { UpwindConfig } from '@stayingupwind/adapter'` を解決できません。上の例のように型を付けずにオブジェクトを書いてください。:badge[次のリリース]{tone="next"} 次のリリースは型宣言を同梱します。
+0.8.0 からは、`import type { UpwindConfig } from '@stayingupwind/adapter'` でオブジェクトに型を付けられます。必要な条件は[設定](/docs/develop/configuration#choose-a-format)を参照してください。0.7.0 以前では、上の例のように型を付けずに書いてください。
 
 ## スケジュールの書式
 

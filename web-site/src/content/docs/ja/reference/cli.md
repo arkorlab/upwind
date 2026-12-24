@@ -57,13 +57,13 @@ upwind telemetry [status | enable | disable]
 | 不正なオプション                | 標準エラー出力に `upwind: <message>` と、そのコマンドのヘルプの参照方法を表示                                                                                                                                                                                                          | `1`        |
 | その他の未捕捉エラー            | 標準エラー出力に `upwind: <message>` と、次に説明する要約を表示                                                                                                                                                                                                                        | `1`        |
 
-24.10 より古い Node.js では、0.7.0 は原因を示さない構文エラーで失敗します（[トラブルシューティング](/docs/resources/troubleshooting#nodejs-is-too-old)）。:badge[次のリリース]{tone="next"} どのコマンドもプロジェクトを読む前に停止し、必要な Node.js と、npx がその実行用に用意する Node.js で同じコマンドを実行する方法を表示します。終了コードは `1`、stage は `unsupported-node` で、`--json` のオブジェクトにも同じ内容が入ります。
+24.10 より古い Node.js では、0.8.0 以前は原因を示さない構文エラーで失敗します（[トラブルシューティング](/docs/resources/troubleshooting#nodejs-is-too-old)）。:badge[次のリリース]{tone="next"} どのコマンドもプロジェクトを読む前に停止し、必要な Node.js と、npx がその実行用に用意する Node.js で同じコマンドを実行する方法を表示します。終了コードは `1`、stage は `unsupported-node` で、`--json` のオブジェクトにも同じ内容が入ります。
 
 **失敗時の要約。** `preview`、`inspect`、`migrate`、`deploy`、`deployments`、`rollback`、`destroy` は、失敗した実行の最後に、Issue にそのまま貼り付けられる要約を表示します。ほかのコマンドも、未捕捉のエラーの後に表示します。内容は、upwind と Node.js のバージョン、OS、コマンド、どの段階まで進んだか、エラーの識別子、次に実行するコマンドです。エラーメッセージ自体は含みません。未知のコマンドや、使えない引数のエラーでは表示しません。
 
 ```console nocopy
 upwind: summary of this failure, with no secrets, paths, account or log in it — yours to share if you choose:
-  upwind 0.7.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
+  upwind 0.8.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
   next: upwind deploy --dry-run
 ```
 
@@ -115,7 +115,7 @@ upwind dev [directory] [-p <port>] [-H <host>] [--remote-ai]
 ### 表示内容
 
 ```console nocopy
-  upwind 0.7.0 dev
+  upwind 0.8.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -370,7 +370,7 @@ upwind deploy [directory] [--dry-run] [--build-only | --prebuilt] [--env-file <f
 - `--message is N characters, over the 200 kept`
 - `--prebuilt deploys a build and --build-only stops before deploying; give one`
 
-**認証情報。** `deploy` は `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` の前後の空白を取り除いて読み込み、プロジェクトのコードを実行する前に Cloudflare の認証情報を含む環境変数をすべて削除します。対象は `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_API_KEY`、`CLOUDFLARE_API_USER_SERVICE_KEY`、`CLOUDFLARE_EMAIL`、`CF_ACCOUNT_ID`、`CF_API_KEY`、`CF_API_TOKEN`、`CF_EMAIL` です。アカウント ID を指定しない場合、トークンでアクセスできるアカウントは 1 つに限られている必要があります。それ以外では `the API token reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID` または `the API token reaches no account; give it access to the one to deploy to` と表示してデプロイを停止します。トークンには **Workers Scripts Edit**、**Workers KV Storage Edit**、**Workers R2 Storage Edit** が必要で、`deploy.storage` にデータベースを指定した場合は **D1 Edit** も必要です。:badge[次のリリース]{tone="next"} `CLOUDFLARE_API_TOKEN` がない場合、`deploy`（`--build-only` を除く）、`deployments`、`rollback`、`destroy` は、その CLI がプロジェクトのディレクトリーで使うプロファイルについて、`cf auth login` のログイン、なければ `wrangler login` のログインを使い、`upwind: reaching the account with the cf login` と表示します。このときアカウントに関するメッセージではログインを名指しします（`the cf login reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`）。[cf または Wrangler のログインを使う](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login) を参照してください。
+**認証情報。** `deploy` は `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` の前後の空白を取り除いて読み込み、プロジェクトのコードを実行する前に Cloudflare の認証情報を含む環境変数をすべて削除します。対象は `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_API_KEY`、`CLOUDFLARE_API_USER_SERVICE_KEY`、`CLOUDFLARE_EMAIL`、`CF_ACCOUNT_ID`、`CF_API_KEY`、`CF_API_TOKEN`、`CF_EMAIL` です。アカウント ID を指定しない場合、トークンでアクセスできるアカウントは 1 つに限られている必要があります。それ以外では `the API token reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID` または `the API token reaches no account; give it access to the one to deploy to` と表示してデプロイを停止します。トークンには **Workers Scripts Edit**、**Workers KV Storage Edit**、**Workers R2 Storage Edit** が必要で、`deploy.storage` にデータベースを指定した場合は **D1 Edit** も必要です。`CLOUDFLARE_API_TOKEN` がない場合、`deploy`（`--build-only` を除く）、`deployments`、`rollback`、`destroy` は、その CLI がプロジェクトのディレクトリーで使うプロファイルについて、`cf auth login` のログイン、なければ `wrangler login` のログインを使い、`upwind: reaching the account with the cf login` と表示します。このときアカウントに関するメッセージではログインを名指しします（`the cf login reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`）。[cf または Wrangler のログインを使う](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login) を参照してください。
 
 **シークレット。** `deploy.secrets` の各名前に対応する値をこのプロセスの環境から読み取ります。環境変数は env ファイルに優先します。記載した名前の値がどこにもなければデプロイを停止します。次のシークレットは拒否されます。
 
@@ -412,7 +412,7 @@ upwind: 2 things stop this deployment:
 | `3`        | エッジを新しいデプロイに切り替えたが、時間内に確認できなかった                                                                                                                                         |
 | その他     | 失敗したビルドの終了コード                                                                                                                                                                             |
 
-**ビルドの前。** 次の場合、デプロイはビルドの前に停止します。`CLOUDFLARE_API_TOKEN` が未設定の場合（`--dry-run` と `--build-only` を除く）、アダプターがないかバージョンが異なる場合、`deploy` の設定や `deploy.secrets` を使えない場合です。`--build-only` はシークレットを読み取りません。シークレットを読み取るのは、そのビルドを使う `--prebuilt` のデプロイです。問題ごとに `fix:` を付けて表示し、続けて `then run:` を表示して `1` で終了します。:badge[次のリリース]{tone="next"} トークンが未設定でも、使える `cf` または Wrangler のログインがあればデプロイできます。
+**ビルドの前。** 次の場合、デプロイはビルドの前に停止します。`CLOUDFLARE_API_TOKEN` が未設定の場合（`--dry-run` と `--build-only` を除く）、アダプターがないかバージョンが異なる場合、`deploy` の設定や `deploy.secrets` を使えない場合です。`--build-only` はシークレットを読み取りません。シークレットを読み取るのは、そのビルドを使う `--prebuilt` のデプロイです。問題ごとに `fix:` を付けて表示し、続けて `then run:` を表示して `1` で終了します。トークンが未設定でも、使える `cf` または Wrangler のログインがあればデプロイできます。
 
 **結果。** 成功した実行では、最初に URL を、続けてかかった時間、各チェックのステータス、整理の内容を表示します。失敗した実行は[失敗時の要約](#global-behaviour)で終わります。[デプロイ時の表示](/docs/deploy/cloudflare#what-a-deploy-prints)を参照してください。
 
@@ -471,7 +471,7 @@ upwind deploy --prebuilt
 upwind deployments [directory] [--json]
 ```
 
-`--json` を指定すると、`project` と `deployments` 配列（`deploymentId`、`status`、`versionId`、`number`、`message`）を含む JSON オブジェクトを 1 つ標準出力に出力します。このコマンド固有のオプションはほかにありません。`CLOUDFLARE_API_TOKEN` が必要で、なければ ``upwind: deployments reads the account with CLOUDFLARE_API_TOKEN, which is not set; set it in the environment, as for `upwind deploy` `` と表示して `1` で終了します。:badge[次のリリース]{tone="next"} トークンが未設定でも、`cf` または Wrangler のログインがあれば実行できます。各行にデプロイ ID、ステータス、バージョン ID、番号、メッセージを表示します。
+`--json` を指定すると、`project` と `deployments` 配列（`deploymentId`、`status`、`versionId`、`number`、`message`）を含む JSON オブジェクトを 1 つ標準出力に出力します。このコマンド固有のオプションはほかにありません。`CLOUDFLARE_API_TOKEN`、または `cf` か Wrangler のログインが必要です。どちらもなければ ``upwind: deployments reads the account with CLOUDFLARE_API_TOKEN or a cf or wrangler login, and CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used; set the token in the environment or log in, as for `upwind deploy` `` と表示して `1` で終了します。各行にデプロイ ID、ステータス、バージョン ID、番号、メッセージを表示します。
 
 ```console nocopy
 upwind: shop, 3 deployments on shop-edge
@@ -493,7 +493,7 @@ upwind rollback [directory] [--to <deployment>] [--env-file <file>]...
 | `--to <deployment>` | デプロイ ID      | 稼働中の 1 つ前 | 切り替え先のデプロイ。`dpl_` に続けて 21 文字を指定 |
 | `--env-file <file>` | パス、複数指定可 | なし            | 環境変数にない場合の `CRON_SECRET` の取得元         |
 
-`--to` の形式が不正だと `--to takes a deployment's id, dpl_ and 21 more, and was given X` というエラーになります。どちらにも `CRON_SECRET` がないとロールバック時に `upwind: warning: CRON_SECRET is in neither the environment nor an --env-file, so the cron jobs are sent with the one the edge's newest version holds, if it holds one` という警告を出します。`CLOUDFLARE_API_TOKEN`（次のリリースからは `cf` または Wrangler のログインでも可）が必要です（`upwind: rollback reaches the account with CLOUDFLARE_API_TOKEN, which is not set`）。終了コードは `deploy` と同じです。過去のデプロイが公開され確認できた場合は `0`、エッジを切り替えたものの時間内に確認できなかった場合は `3`、それ以外は `1` です。
+`--to` の形式が不正だと `--to takes a deployment's id, dpl_ and 21 more, and was given X` というエラーになります。どちらにも `CRON_SECRET` がないとロールバック時に `upwind: warning: CRON_SECRET is in neither the environment nor an --env-file, so the cron jobs are sent with the one the edge's newest version holds, if it holds one` という警告を出します。`CLOUDFLARE_API_TOKEN`、または `cf` か Wrangler のログインが必要です。どちらもなければ `upwind: rollback reaches the account with CLOUDFLARE_API_TOKEN or a cf or wrangler login, and CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used` と表示して止まります。終了コードは `deploy` と同じです。過去のデプロイが公開され確認できた場合は `0`、エッジを切り替えたものの時間内に確認できなかった場合は `3`、それ以外は `1` です。
 
 ```sh
 upwind rollback
@@ -517,7 +517,7 @@ upwind destroy [directory] --yes [--include-storage]
 `upwind destroy --yes --include-storage` は D1 データベース、KV 名前空間、R2 バケットをデータごと削除します。元に戻せません。
 :::
 
-`CLOUDFLARE_API_TOKEN`（次のリリースからは `cf` または Wrangler のログインでも可）が必要です（`upwind: destroy reaches the account with CLOUDFLARE_API_TOKEN, which is not set`）。終了コードは `0` または `1` です。
+`CLOUDFLARE_API_TOKEN`、または `cf` か Wrangler のログインが必要です。どちらもなければ `upwind: destroy reaches the account with CLOUDFLARE_API_TOKEN or a cf or wrangler login, and CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used` と表示して止まります。終了コードは `0` または `1` です。
 
 ## `upwind telemetry`
 

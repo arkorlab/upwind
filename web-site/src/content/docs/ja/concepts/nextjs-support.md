@@ -204,7 +204,7 @@ webpack ではネイティブ Function（`Webpack server builds with native Node
 
 対応範囲の下限は Adapter API の構造に基づくため、既知の脆弱性がある Next.js リリースも範囲内に含まれます。16.2 にとどまる必要があるプロジェクトでも、バージョンの問題を把握したうえでビルドしてデプロイできるように、Upwind は警告を出して続行します。
 
-警告には**セキュリティー修正の基準バージョン**を使います。これは使用中の Upwind が把握している、セキュリティー修正を含む最新の Next.js リリースです。Upwind 0.7.0 では **16.5.2**、canary では `16.6.0-canary.21` です。警告には[そのリリースのアドバイザリー](https://nextjs.org/blog/december-2026-security-release)へのリンクが付きます。
+警告には**セキュリティー修正の基準バージョン**を使います。これは使用中の Upwind が把握している、セキュリティー修正を含む最新の Next.js リリースです。Upwind 0.8.0 では **16.5.2**、canary では `16.6.0-canary.21` です。警告には[そのリリースのアドバイザリー](https://nextjs.org/blog/december-2026-security-release)へのリンクが付きます。
 
 バージョンの判定方法は次のとおりです。
 
@@ -345,7 +345,7 @@ $ jq -r '.app.patches[].patch' .arkor/dependencies.json | sort | uniq -c
 1. ロックファイル（pnpm-lock.yaml、package-lock.json、yarn.lock、bun.lock）からパッケージマネージャーを特定し、すべてのコマンドでそれを使ってください。
 2. 現在のバージョンを記録してください。パッケージマネージャー経由で `next --version` を実行し、package.json の `next` の指定も控えてください。
 3. `upwind` と `@stayingupwind/adapter` が devDependencies にあることを確認してください。対応範囲は `>=16.2.0 <17` です。Next.js 17 や canary はインストールしないでください。
-4. 最新の 16.x（`next@16`）をインストールしてください。ただし `@stayingupwind/adapter` が 0.4.0 の場合は作業を止め、先に Upwind を更新するよう伝えてください。0.4.0 では 16.5 をビルドできません。ビルドにネイティブ Function（Node.js のネイティブアドオンを読み込む Function）がある場合は、その対応バージョンだけをインストールしてください。0.5.0 では 16.4.3〜16.4.6 または 16.5.0、0.6.0 ではこれに加えて 16.5.1、0.7.0 ではさらに 16.5.2 と 16.5.3 です。プロジェクトに Go プロキシー（`proxy.go`）がある場合も、ビルドできるバージョンだけをインストールしてください。最新は 0.5.0 と 0.6.0 では 16.5.1、0.7.0 では 16.5.3 です。プロジェクトに `eslint-config-next` やほかの `@next/*` パッケージがあれば同じバージョンにそろえてください。Next.js の peer dependencies が新しい `react` と `react-dom` を要求する場合は、指定に合わせて更新してください。package.json では Next.js のバージョンを `^` や `~` なしで固定してください。
+4. 最新の 16.x（`next@16`）をインストールしてください。ただし `@stayingupwind/adapter` が 0.4.0 の場合は作業を止め、先に Upwind を更新するよう伝えてください。0.4.0 では 16.5 をビルドできません。ビルドにネイティブ Function（Node.js のネイティブアドオンを読み込む Function）がある場合は、その対応バージョンだけをインストールしてください。0.5.0 では 16.4.3〜16.4.6 または 16.5.0、0.6.0 ではこれに加えて 16.5.1、0.7.0 と 0.8.0 ではさらに 16.5.2 と 16.5.3 です。プロジェクトに Go プロキシー（`proxy.go`）がある場合も、ビルドできるバージョンだけをインストールしてください。最新は 0.5.0 と 0.6.0 では 16.5.1、0.7.0 と 0.8.0 では 16.5.3 です。プロジェクトに `eslint-config-next` やほかの `@next/*` パッケージがあれば同じバージョンにそろえてください。Next.js の peer dependencies が新しい `react` と `react-dom` を要求する場合は、指定に合わせて更新してください。package.json では Next.js のバージョンを `^` や `~` なしで固定してください。
 5. プロジェクトのビルドスクリプト（通常は `upwind build`）を実行し、エラーなく完了することを確認してください。
 6. ビルド出力の中から `@stayingupwind/adapter:` で始まる警告を探してください。セキュリティー修正の基準についての警告（「is older than … the first release with the newest Next.js security fixes」）と「does not classify its prerenders」という警告があれば報告してください。
 7. `jq -r .nextVersion .arkor/bundle.json` を実行し、新しいバージョンが表示されることを確認してください。
