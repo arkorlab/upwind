@@ -297,6 +297,48 @@ describe('a file of the build asked for under the asset prefix', () => {
   });
 });
 
+/**
+ * A file of `public/` is asked for by its name escaped or not, and the rules are judged on the name
+ * asked: an entry stores the unescaped name's set apart where the two differ (`unescapedHeaders`).
+ */
+describe('a file of public/ asked for by its name unescaped', () => {
+  const report = '/report%402026.html';
+  const icon = '/icon%402x.png';
+  const asked = { 'x-frame-options': 'DENY' };
+
+  async function unescapedSite(): Promise<EdgePointer> {
+    const { pointer } = await seedSite({
+      document: pprDocument(),
+      files: { [report]: 'report', [icon]: 'icon' },
+      fileHeaders: { [icon]: { 'x-canonical': 'yes' } },
+      fileUnescapedHeaders: { [report]: asked },
+      foldedHeaderRules: [FOLDED],
+    });
+    return pointer;
+  }
+
+  it('answers each name with the set stored for it', async () => {
+    const pointer = await unescapedSite();
+
+    const unescaped = await serve(pointer, '/report@2026.html');
+    const escaped = await serve(pointer, report);
+
+    expect([unescaped.body, escaped.body]).toStrictEqual(['report', 'report']);
+    expect(unescaped.response.headers.get('x-frame-options')).toBe('DENY');
+    expect(escaped.response.headers.get('x-frame-options')).toBeNull();
+  });
+
+  it('answers both names of a file that stores one set with it', async () => {
+    const pointer = await unescapedSite();
+
+    const unescaped = await serve(pointer, '/icon@2x.png');
+    const escaped = await serve(pointer, icon);
+
+    expect(unescaped.response.headers.get('x-canonical')).toBe('yes');
+    expect(escaped.response.headers.get('x-canonical')).toBe('yes');
+  });
+});
+
 /** A build whose rules the edge judges on each request stores nothing on its files. */
 describe('a shipped file of a build whose rules the edge judges', () => {
   it('is answered with the rules it judges, as before', async () => {

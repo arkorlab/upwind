@@ -362,26 +362,34 @@ function assetPrefixSpelling(
   };
 }
 
-/** A set for the prefixed spelling that the rules set nothing on, where its own name is set some. */
+/** A set for a spelling that the rules set nothing on, where the file's own name is set some. */
 const NONE: Readonly<Record<string, string>> = {};
+
+/** What the rules set on a file by each spelling it is asked for by; `undefined` for nothing. */
+interface SpellingSets {
+  readonly headers: Readonly<Record<string, string>> | undefined;
+  readonly prefixed: Readonly<Record<string, string>> | undefined;
+  readonly unescaped: Readonly<Record<string, string>> | undefined;
+}
 
 /**
  * An entry with what is stored for each spelling it is asked for by: its own name's set, and the
- * prefixed spelling's only where that is another (`assetPrefixHeaders`). Sets are one object for
- * equal headers (`shippedFileHeadersOf`), so telling them apart is telling the objects apart.
+ * prefixed spelling's and the unescaped name's only where those are others (`assetPrefixHeaders`,
+ * `unescapedHeaders`). Sets are one object for equal headers (`shippedFileHeadersOf`), so telling
+ * them apart is telling the objects apart.
  */
 function withSets(
   entry: StaticFileEntry,
-  headers: Readonly<Record<string, string>> | undefined,
-  prefixed: Readonly<Record<string, string>> | undefined,
+  { headers, prefixed, unescaped }: SpellingSets,
 ): StaticFileEntry {
-  if (headers === undefined && prefixed === undefined) {
+  if (headers === undefined && prefixed === undefined && unescaped === undefined) {
     return entry;
   }
   return {
     ...entry,
     ...(headers !== undefined && { headers }),
     ...(prefixed !== headers && { assetPrefixHeaders: prefixed ?? NONE }),
+    ...(unescaped !== headers && { unescapedHeaders: unescaped ?? NONE }),
   };
 }
 
@@ -395,7 +403,6 @@ function withSets(
  *
  * A file of `public/` is asked for by its name unescaped as well (`/report@2026.html` for the file
  * `/report%402026.html`, `unescapedFilesOf`), and Next.js judges the rules on whichever is asked.
- * Where they set that name something else, it is an entry of its own, found as spelled.
  *
  * Every rule against every file is matched within an allowance of its own (`headerPatterns`), and
  * past it no file stores any, as none did before the field: what the files lose is the improvement,
@@ -420,14 +427,14 @@ function withStoredHeaders(
     for (const [pathname, entry] of Object.entries(files)) {
       const headers = headersOf(pathname);
       const alias = judgement.prefixedSpelling?.(pathname);
-      const file = withSets(entry, headers, alias === undefined ? headers : headersOf(alias));
-      stored[pathname] = file;
       const asked = unescaped.get(pathname);
-      const own = asked === undefined || Object.hasOwn(files, asked) ? headers : headersOf(asked);
-      if (asked !== undefined && own !== headers) {
-        stored[asked] = withSets(entry, own, own);
-      }
-      storing += file === entry && own === undefined ? 0 : 1;
+      const file = withSets(entry, {
+        headers,
+        prefixed: alias === undefined ? headers : headersOf(alias),
+        unescaped: asked === undefined ? headers : headersOf(asked),
+      });
+      stored[pathname] = file;
+      storing += file === entry ? 0 : 1;
     }
   } catch (error) {
     if (error instanceof BuildPatternBudgetExceededError) {

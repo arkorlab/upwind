@@ -440,6 +440,13 @@ export const staticFileEntrySchema = staticFileBytesSchema
      * — and absent where they agree, which a rule over every path leaves them doing.
      */
     assetPrefixHeaders: z.record(z.string(), z.string()).optional(),
+    /**
+     * The same, for a file asked for by its name unescaped (`encodedNameOf`): `/report@2026.html`
+     * for the file `/report%402026.html`, which a rule written for either names alone. Present only
+     * where the two names are set different headers, an empty record where the unescaped one is set
+     * none.
+     */
+    unescapedHeaders: z.record(z.string(), z.string()).optional(),
   })
   .superRefine((entry, ctx) => {
     // On the manifest's own build, `dplOnly` would name no deployment to answer, and a reader that
@@ -734,12 +741,12 @@ const projectFields = {
    */
   staticFileTrailingSlash: z.literal(true).optional(),
   /**
-   * Some file stores the headers the rules set on it (`StaticFileEntry.headers`, and
-   * `assetPrefixHeaders`), and a stored manifest names them by their place in its `tables`: what a
-   * reader asks before it looks at any
-   * file, so that a manifest whose files store none — every one but a build with `i18n`'s, and every
-   * one from before the field — costs its reading and its charge nothing more than it did
-   * (`fromStoredManifest`, `manifestCharge`). Written from the files by whatever builds the manifest
+   * Some file stores the headers the rules set on it (`StaticFileEntry.headers`, and those of its
+   * other spellings, `assetPrefixHeaders` and `unescapedHeaders`), and a stored manifest names them
+   * by their place in its `tables`: what a reader asks before it looks at any file, so that a
+   * manifest whose files store none — every one but a build with `i18n`'s, and every one from before
+   * the field — costs its reading and its charge nothing more than it did (`fromStoredManifest`,
+   * `manifestCharge`). Written from the files by whatever builds the manifest
    * (`buildProjectManifest`).
    *
    * A reader that does not know the field drops it, as it drops the files' headers it stands for.

@@ -90,6 +90,10 @@ export interface SiteOptions {
   readonly filePrefixedHeaders?:
     | Readonly<Record<string, Readonly<Record<string, string>>>>
     | undefined;
+  /** What it stores for a file's name unescaped (`unescapedHeaders`). */
+  readonly fileUnescapedHeaders?:
+    | Readonly<Record<string, Readonly<Record<string, string>>>>
+    | undefined;
   /** Where a file of the build's `_next` is found as well (`staticFileAssetPrefix`); none, absent. */
   readonly staticFileAssetPrefix?: StaticFileAssetPrefix | undefined;
   /** What the page's prerender is not served under, as Next.js recorded it; nothing, absent. */
@@ -116,6 +120,7 @@ interface FileFields {
   readonly kept?: boolean;
   readonly headers?: SiteOptions['fileHeaders'];
   readonly prefixed?: SiteOptions['filePrefixedHeaders'];
+  readonly unescaped?: SiteOptions['fileUnescapedHeaders'];
 }
 
 function storedFor(
@@ -136,6 +141,7 @@ async function fileEntries(
     await env.ARTIFACTS.put(blobObjectKey(sha256), bytes);
     const stored = storedFor(fields.headers, pathname);
     const prefixed = storedFor(fields.prefixed, pathname);
+    const unescaped = storedFor(fields.unescaped, pathname);
     entries[pathname] = {
       sha256,
       byteLength: bytes.byteLength,
@@ -144,6 +150,7 @@ async function fileEntries(
       ...(fields.kept === true && { deploymentId: KEPT_DEPLOYMENT }),
       ...(stored !== undefined && { headers: stored }),
       ...(prefixed !== undefined && { assetPrefixHeaders: prefixed }),
+      ...(unescaped !== undefined && { unescapedHeaders: unescaped }),
     };
   }
   return entries;
@@ -192,7 +199,11 @@ export async function seedSite(options: SiteOptions): Promise<Site> {
     ...(options.segments !== undefined && { segments: await segmentEntries(options.segments) }),
     ...(options.bypassFor !== undefined && { bypassFor: [...options.bypassFor] }),
   };
-  const stored = { headers: options.fileHeaders, prefixed: options.filePrefixedHeaders };
+  const stored = {
+    headers: options.fileHeaders,
+    prefixed: options.filePrefixedHeaders,
+    unescaped: options.fileUnescapedHeaders,
+  };
   const manifest = buildProjectManifest({
     projectId: PROJECT_ID,
     runId: 'run_site',

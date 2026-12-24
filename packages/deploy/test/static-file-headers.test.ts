@@ -5,7 +5,6 @@ import {
   parseProjectManifest,
   type ProjectManifest,
   type StaticFileEntry,
-  staticFileKey,
 } from '@stayingupwind/core/manifest';
 import { describe, expect, it } from 'vitest';
 
@@ -230,6 +229,7 @@ describe("the files of a build's manifest, with the headers its rules set on the
       '/a.txt': { ...PLAIN_FILE, headers: { link: 'x'.repeat(MAX_MANIFEST_BYTES) } },
       '/b.txt': { ...PLAIN_FILE, headers: { 'x-frame-options': 'DENY' } },
       '/c.txt': PLAIN_FILE,
+      '/%40d.txt': { ...PLAIN_FILE, unescapedHeaders: { 'x-frame-options': 'DENY' } },
     });
 
     const fitted = fitFileHeaders(built);
@@ -242,6 +242,7 @@ describe("the files of a build's manifest, with the headers its rules set on the
       '/a.txt': PLAIN_FILE,
       '/b.txt': PLAIN_FILE,
       '/c.txt': PLAIN_FILE,
+      '/%40d.txt': PLAIN_FILE,
     });
   });
 
@@ -256,6 +257,10 @@ describe("the files of a build's manifest, with the headers its rules set on the
     expect(fitFileHeaders(none)).toStrictEqual({ ...fitBuildTags(none), leftOut: false });
   });
 
+  /**
+   * The second set is the entry's own, and no entry is added for the name: one would be found by
+   * every path that decodes to it, and would stay behind where the manifest has no room for headers.
+   */
   it('are judged on the name a file of public/ is asked for by, escaped or not', () => {
     const bundle = fixtureBundle({ i18n: true, headerRules: [EVERY_LOCALIZED_PATH, REPORT] });
     const blob = { sha256: 'c'.repeat(64), byteLength: 3, contentType: 'text/html; charset=utf-8' };
@@ -264,21 +269,29 @@ describe("the files of a build's manifest, with the headers its rules set on the
       { pathname: '/icon%402x.png', blob: { ...blob, contentType: 'image/png' }, immutable: false },
     ];
     const files = staticFilesOf(bundle, undefined, new BuildPatternBudget());
-    const manifest = manifestOf(files);
-    const framed = (pathname: string): string | undefined =>
-      files[staticFileKey(manifest, pathname) ?? '']?.headers?.['x-frame-options'];
+    const report = files['/report%402026.html'];
 
-    expect(framed('/report@2026.html')).toBe('DENY');
-    expect(framed('/report%402026.html')).toBeUndefined();
-    expect(files['/report@2026.html']?.headers).toMatchObject({
-      'x-content-type-options': 'nosniff',
+    expect(Object.keys(files)).toStrictEqual(['/report%402026.html', '/icon%402x.png']);
+    expect(report?.headers).toMatchObject({ 'x-content-type-options': 'nosniff' });
+    expect(report?.headers).not.toHaveProperty('x-frame-options');
+    expect(report?.unescapedHeaders).toStrictEqual({
+      ...report?.headers,
+      'x-frame-options': 'DENY',
     });
-    // The rules set both names of this one alike, so one entry answers both.
-    expect(Object.keys(files)).toStrictEqual([
-      '/report%402026.html',
-      '/report@2026.html',
-      '/icon%402x.png',
-    ]);
+    // The rules set both names of this one alike, so one set answers both.
+    expect(files['/icon%402x.png']).not.toHaveProperty('unescapedHeaders');
+  });
+
+  it('are stored for the unescaped name alone, where the rules set nothing on the other', () => {
+    const bundle = fixtureBundle({ i18n: true, headerRules: [REPORT] });
+    const blob = { sha256: 'c'.repeat(64), byteLength: 3, contentType: 'text/html; charset=utf-8' };
+    bundle.staticFiles = [{ pathname: '/report%402026.html', blob, immutable: false }];
+    const files = staticFilesOf(bundle, undefined, new BuildPatternBudget());
+
+    expect(files['/report%402026.html']).not.toHaveProperty('headers');
+    expect(files['/report%402026.html']?.unescapedHeaders).toStrictEqual({
+      'x-frame-options': 'DENY',
+    });
   });
 
   it('travel through the manifest the edge reads', async () => {

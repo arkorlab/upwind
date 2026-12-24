@@ -1,8 +1,8 @@
-import type {
-  ConfiguredHeaders,
-  ProjectManifest,
-  StaticFileAssetPrefix,
-  StaticFileEntry,
+import {
+  type ConfiguredHeaders,
+  encodedNameOf,
+  type ProjectManifest,
+  type StaticFileEntry,
 } from '@stayingupwind/core/manifest';
 import {
   HEADER_RULES_AFTER_COOKIE_COUNT_HEADER,
@@ -90,20 +90,32 @@ export function withStoredFileHeaders(
  * taking the prefix off (`withoutAssetPrefix`, in `staticFileKey`) and by nothing else: telling the
  * two apart is reading whether the path begins with the prefix, for an entry that has a second set
  * at all — and nothing for one that has none, which is every entry but those.
+ *
+ * And for a request that writes the file's name unescaped, the set judged on that name
+ * (`unescapedHeaders`), where the entry stores one. Such an entry is filed under its name escaped,
+ * so a path that holds what the escaping writes otherwise (`encodedNameOf`) found it by that name.
  */
 export function storedAsAsked(
-  file: Pick<StaticFileEntry, 'assetPrefixHeaders' | 'headers'>,
-  prefix: StaticFileAssetPrefix | undefined,
+  file: Pick<StaticFileEntry, 'assetPrefixHeaders' | 'headers' | 'unescapedHeaders'>,
+  manifest: Pick<ProjectManifest, 'spelledPrefix' | 'staticFileAssetPrefix'>,
   pathname: string,
 ): Readonly<Record<string, string>> | undefined {
-  const { assetPrefixHeaders } = file;
-  if (assetPrefixHeaders === undefined || prefix === undefined) {
-    return file.headers;
+  const { headers, assetPrefixHeaders, unescapedHeaders } = file;
+  if (assetPrefixHeaders === undefined && unescapedHeaders === undefined) {
+    return headers;
   }
-  const { assetPrefix } = prefix;
-  const prefixed =
-    pathname.startsWith(assetPrefix) && pathname.startsWith(NEXT_DIR, assetPrefix.length);
-  return prefixed ? assetPrefixHeaders : file.headers;
+  const assetPrefix = manifest.staticFileAssetPrefix?.assetPrefix;
+  if (
+    assetPrefix !== undefined &&
+    pathname.startsWith(assetPrefix) &&
+    pathname.startsWith(NEXT_DIR, assetPrefix.length)
+  ) {
+    return assetPrefixHeaders ?? headers;
+  }
+  return unescapedHeaders === undefined ||
+    encodedNameOf(pathname, manifest.spelledPrefix?.basePath) === undefined
+    ? headers
+    : unescapedHeaders;
 }
 
 /** Coding, framing and entity tags describe the optimizer's bytes; it does not offer ranges. */

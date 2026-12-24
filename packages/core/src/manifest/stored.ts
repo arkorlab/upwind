@@ -181,10 +181,11 @@ function storedWithTables(
 /**
  * The files as they are stored, in a manifest that says its files store headers
  * (`staticFileHeaders`): one that carries them (`StaticFileEntry.headers`, and those of its
- * spelling under the asset prefix, `assetPrefixHeaders`) names each set by its place in the routes'
- * own table, after the routes' — every `public/` file under one policy shares a set. Placed in the
- * order the stored JSON lists the files, as the routes are, a file's own set before its prefixed
- * one. Any other manifest's files are stored as they are, so one whose files store none stores the
+ * spelling under the asset prefix, `assetPrefixHeaders`, and of its name unescaped,
+ * `unescapedHeaders`) names each set by its place in the routes' own table, after the routes' —
+ * every `public/` file under one policy shares a set. Placed in the order the stored JSON lists the
+ * files, as the routes are, a file's own set before its other spellings'. Any other manifest's
+ * files are stored as they are, so one whose files store none stores the
  * bytes it stored before the field — and one that carries headers without saying so, which no build
  * writes, stores them where they are, for its reading to find them there.
  */
@@ -205,9 +206,13 @@ function storedFiles(
   );
 }
 
-/** Whether a file stores headers: its own name's, or its prefixed spelling's (`storedFiles`). */
+/** Whether a file stores headers: its own name's, or another spelling's (`storedFiles`). */
 function storesFileHeaders(file: StaticFileEntry): boolean {
-  return file.headers !== undefined || file.assetPrefixHeaders !== undefined;
+  return (
+    file.headers !== undefined ||
+    file.assetPrefixHeaders !== undefined ||
+    file.unescapedHeaders !== undefined
+  );
 }
 
 /**
@@ -227,11 +232,12 @@ function storedFile(file: StaticFileEntry, headers: TableWriter): unknown {
   if (!storesFileHeaders(file)) {
     return file;
   }
-  const { headers: own, assetPrefixHeaders: prefixed } = file;
+  const { headers: own, assetPrefixHeaders: prefixed, unescapedHeaders: unescaped } = file;
   return {
     ...file,
     ...(own !== undefined && { headers: headers.placeOf(own) }),
     ...(prefixed !== undefined && { assetPrefixHeaders: headers.placeOf(prefixed) }),
+    ...(unescaped !== undefined && { unescapedHeaders: headers.placeOf(unescaped) }),
   };
 }
 
@@ -334,8 +340,8 @@ function readFile(entry: unknown, tables: Tables): unknown {
   if (!isRecord(entry)) {
     return entry;
   }
-  const { headers: own, assetPrefixHeaders: prefixed } = entry;
-  if (own === undefined && prefixed === undefined) {
+  const { headers: own, assetPrefixHeaders: prefixed, unescapedHeaders: unescaped } = entry;
+  if (own === undefined && prefixed === undefined && unescaped === undefined) {
     return entry;
   }
   return {
@@ -343,6 +349,9 @@ function readFile(entry: unknown, tables: Tables): unknown {
     ...(own !== undefined && { headers: placed(tables.headers, own, 'headers') }),
     ...(prefixed !== undefined && {
       assetPrefixHeaders: placed(tables.headers, prefixed, 'headers'),
+    }),
+    ...(unescaped !== undefined && {
+      unescapedHeaders: placed(tables.headers, unescaped, 'headers'),
     }),
   };
 }

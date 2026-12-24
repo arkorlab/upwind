@@ -212,8 +212,9 @@ function fileHeaderObjects(manifest: ProjectManifest): number {
   const sets = new WeakSet<Readonly<Record<string, string>>>();
   let objects = 0;
   for (const file of Object.values(files)) {
-    // A file's own set, and the one its spelling under the asset prefix is set where that differs.
-    for (const headers of [file.headers, file.assetPrefixHeaders]) {
+    // A file's own set, and those its other spellings are set where they differ: the one under the
+    // asset prefix, and its name unescaped.
+    for (const headers of [file.headers, file.assetPrefixHeaders, file.unescapedHeaders]) {
       if (headers !== undefined && !sets.has(headers)) {
         sets.add(headers);
         objects += 1;
