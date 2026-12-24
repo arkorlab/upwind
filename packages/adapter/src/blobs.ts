@@ -51,6 +51,11 @@ export class BlobStore {
     return this.put(readFileSync(filePath), contentType);
   }
 
+  /** What a blob of this build holds, as text. */
+  text(blob: BlobRef): string {
+    return readFileSync(path.join(this.#dir, blob.sha256), 'utf8');
+  }
+
   /**
    * Remove every blob this build wrote that `keep` does not name. A build that weighed its
    * application as one Function before splitting it wrote that Function's modules too, and a blob

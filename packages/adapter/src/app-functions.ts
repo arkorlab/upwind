@@ -14,6 +14,7 @@ import type { BuildContext, RouteCode, ShippedBlob } from './collect.ts';
 import { auditFunctionSize, auditModuleNames } from './dependencies.ts';
 import type { EdgeInstrumentation } from './edge-instrumentation.ts';
 import type { EdgeEntry } from './edge.ts';
+import type { BundledCode } from './function-code.ts';
 import { withCompressedSizes } from './function-size.ts';
 import {
   buildFunction,
@@ -145,6 +146,8 @@ export interface FunctionsContext {
    * of the build rather than of a Function, since the cookie one Function sets is sent to all.
    */
   readonly previewData: boolean;
+  /** The code of the app Functions bundled so far, for those built again (`appFunctionsOf`). */
+  readonly bundled?: BundledCode | undefined;
 }
 
 /**
@@ -339,6 +342,7 @@ export async function appFunctionInput(
     deferSizeAudit,
     workflowSdk: context.workflowSdk,
     previewData: context.previewData,
+    bundled: context.bundled,
   };
 }
 
@@ -459,9 +463,10 @@ export async function appFunctionsOf<
   budget: PlanBudget | undefined,
 ): Promise<AppFunctions<M>> {
   const known = new Set(context.routes.map((route) => route.id));
+  const bundled: BundledCode = new Map();
   const functions = await withinTheLimit<AppFunctions<M>>(context, {
     layOut: async (layout, weighOnly) => {
-      const selected = { ...context, ...layout };
+      const selected = { ...context, ...layout, bundled };
       try {
         return await layOutAppFunctions(selected, runtimeManifest, budget, { weighOnly });
       } catch (error) {
