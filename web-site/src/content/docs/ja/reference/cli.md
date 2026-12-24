@@ -57,7 +57,7 @@ upwind telemetry [status | enable | disable]
 | 不正なオプション                | 標準エラー出力に `upwind: <message>` と、そのコマンドのヘルプの参照方法を表示                                                                                                                                                                                                          | `1`        |
 | その他の未捕捉エラー            | 標準エラー出力に `upwind: <message>` と、次に説明する要約を表示                                                                                                                                                                                                                        | `1`        |
 
-24.10 より古い Node.js では、0.8.0 以前は原因を示さない構文エラーで失敗します（[トラブルシューティング](/docs/resources/troubleshooting#nodejs-is-too-old)）。:badge[次のリリース]{tone="next"} どのコマンドもプロジェクトを読む前に停止し、必要な Node.js と、npx がその実行用に用意する Node.js で同じコマンドを実行する方法を表示します。終了コードは `1`、stage は `unsupported-node` で、`--json` のオブジェクトにも同じ内容が入ります。
+24.10 より古い Node.js では、0.7.0 と 0.8.0 は原因を示さない構文エラーで失敗します（[トラブルシューティング](/docs/resources/troubleshooting#nodejs-is-too-old)）。:badge[次のリリース]{tone="next"} 0.8.0 より後では、どのコマンドもプロジェクトを読む前に停止し、必要な Node.js と、npx がその実行用に用意する Node.js で同じコマンドを実行する方法を表示します。終了コードは `1`、stage は `unsupported-node` で、`--json` のオブジェクトにも同じ内容が入ります。
 
 **失敗時の要約。** `preview`、`inspect`、`migrate`、`deploy`、`deployments`、`rollback`、`destroy` は、失敗した実行の最後に、Issue にそのまま貼り付けられる要約を表示します。ほかのコマンドも、未捕捉のエラーの後に表示します。内容は、upwind と Node.js のバージョン、OS、コマンド、どの段階まで進んだか、エラーの識別子、次に実行するコマンドです。エラーメッセージ自体は含みません。未知のコマンドや、使えない引数のエラーでは表示しません。
 
@@ -82,6 +82,21 @@ upwind migrate [directory] [--dry-run | --apply] [--json]
 | `--json`    | 標準出力に JSON のレポートを 1 つ出力。書き込むのは `--apply` を指定した場合のみ                               |
 
 `--dry-run` も `--apply` も指定しない場合、ターミナルでは `[y/N]` で確認し、それ以外の環境では何も書き込みません。Next.js や Node.js が対応していないバージョンの場合、Next.js を持たないワークスペースのルートで実行した場合、読み取れない Wrangler ファイル（シンボリックリンクになっているものを含む）がある場合、書き込む前にファイルが変更された場合は、何も変更せずに `1` で終了します。読み取るのはプロジェクト内の通常のファイルだけで、シンボリックリンクはたどりません。そのため、チェックアウトに含まれるリンクを通じて、マシン上の別の場所にあるファイルが表示内容に入り込むことはありません。[既存のアプリに Upwind を追加する](/docs/get-started/existing-app#let-upwind-migrate-do-it)を参照してください。
+
+:badge[次のリリース]{tone="next"} JSON のレポートには次に何をするかも含まれるので、スクリプトやコーディングエージェントが表示文を解釈する必要はありません。
+
+- `next` は、次に実行するコマンドを順番に並べた配列です。同じシェルで順に実行してください。診断が終わった場合は、インストール、`upwind build`、`upwind preview --check` が入り、アプリが別のディレクトリーにあればその前に `cd` が入ります。どれもアカウントを必要としません。停止した場合でも、下の階層にアプリが 1 つだけあれば `npx upwind@<version> migrate <app>` が入ります。次の手順を人が選ぶ必要がある場合は空です。
+- `deployPlan` には、最初のデプロイの前にアプリのディレクトリーで実行する `command` と、そのコマンドが何を読み取るかを示す `note` が入ります。`next` には含まれません。
+- `manual` は自分で行う手順、`changes` は各ファイルとその差分です。`applied` は書き込みを行ったかどうかを示します。
+- `blockers` は停止した場合だけ含まれ、すべての理由をまとめて示します。それぞれに `code`、`message`、`needsDecision` があり、アプリの所有者が決める必要がある場合、`needsDecision` は `true` です。`found`、`supported`、`apps`、`next` は該当する場合だけ付きます。
+
+| `code`                 | 停止した理由                                                                  |
+| ---------------------- | ----------------------------------------------------------------------------- |
+| `not-an-app`           | ディレクトリーに Next.js の宣言がない。下の階層にあるアプリは `apps` に入る   |
+| `next-unsupported`     | Upwind がビルドできない Next.js のバージョン。アップグレードは行わない        |
+| `next-unknown`         | インストールするまで Next.js のバージョンを判断できない                       |
+| `node-pin-unsupported` | `.nvmrc` や `engines.node` などで、Upwind には古すぎる Node.js を指定している |
+| `wrangler-unreadable`  | Wrangler ファイルを読み取れない                                               |
 
 ## `upwind dev`
 

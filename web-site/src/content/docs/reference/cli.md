@@ -57,7 +57,7 @@ upwind telemetry [status | enable | disable]
 | A malformed option              | `upwind: <message>` and where that command's help is, on stderr.                                                                                                                                                                                                                | `1`  |
 | Any other uncaught error        | `upwind: <message>` on stderr, then the summary below.                                                                                                                                                                                                                          | `1`  |
 
-On a Node.js older than 24.10, 0.8.0 and earlier fail with a syntax error that does not name the cause ([Troubleshooting](/docs/resources/troubleshooting#nodejs-is-too-old)). :badge[Next release]{tone="next"} Every command then stops before it reads the project, names the Node.js it needs, and gives the same run with a Node.js npx brings for it: exit `1`, stage `unsupported-node`, and the same in the one object of `--json`.
+On a Node.js older than 24.10, 0.7.0 and 0.8.0 fail with a syntax error that does not name the cause ([Troubleshooting](/docs/resources/troubleshooting#nodejs-is-too-old)). :badge[Next release]{tone="next"} After 0.8.0, every command stops before it reads the project, names the Node.js it needs, and gives the same run with a Node.js npx brings for it: exit `1`, stage `unsupported-node`, and the same in the one object of `--json`.
 
 **The summary of a failure.** `preview`, `inspect`, `migrate`, `deploy`, `deployments`, `rollback` and `destroy` end every run that failed with a summary you can paste into an issue. Every other command prints it after an uncaught error. It says which versions of upwind and Node.js ran, on which system, which command, how far it got, a code for the error, and what to run next. It leaves out the message itself. An unknown command, or arguments a command cannot use, get no summary.
 
@@ -82,6 +82,21 @@ upwind migrate [directory] [--dry-run | --apply] [--json]
 | `--json`    | One JSON report on stdout. Writes only with `--apply`.                                               |
 
 Without `--dry-run` or `--apply`, it asks `[y/N]` on a terminal and writes nothing anywhere else. It exits `1`, having changed nothing, for an unsupported Next.js or Node.js, a workspace root with no Next.js of its own, a Wrangler file it cannot read (a symbolic link among them), or a file that changed before it wrote. It reads only regular files of the project and follows no symbolic link, so a link in a checkout cannot bring a file from elsewhere on the machine into what it prints. See [Add Upwind to an existing app](/docs/get-started/existing-app#let-upwind-migrate-do-it).
+
+:badge[Next release]{tone="next"} The JSON report says what follows, so that a script or a coding agent does not have to read the text:
+
+- `next` is an array of commands to run in one shell, in order. After a diagnosis they are the install, `upwind build` and `upwind preview --check`, after a `cd` where the app is in another directory; none of them needs an account. Where it stopped and one app is below, it is `npx upwind@<version> migrate <app>`. It is empty where the next step is someone's choice.
+- `deployPlan` has the `command` to run in the app's directory before a first deploy, and a `note` on what it reads. It is not part of `next`.
+- `manual` lists the steps left to you, and `changes` each file with its diff. `applied` says whether anything was written.
+- `blockers` is there only when it stopped, with every reason at once. Each has a `code`, a `message` and `needsDecision`, which is `true` where the app's owner has to choose. `found`, `supported`, `apps` and `next` are there where they apply.
+
+| `code`                 | It stopped because                                                                            |
+| ---------------------- | --------------------------------------------------------------------------------------------- |
+| `not-an-app`           | The directory declares no Next.js. `apps` lists the apps below it.                            |
+| `next-unsupported`     | The Next.js version is one Upwind does not build. It upgrades nothing.                        |
+| `next-unknown`         | The version cannot be told before an install.                                                 |
+| `node-pin-unsupported` | The project asks for a Node.js too old for Upwind, in `.nvmrc` or `engines.node` for example. |
+| `wrangler-unreadable`  | The Wrangler file cannot be read.                                                             |
 
 ## `upwind dev`
 
