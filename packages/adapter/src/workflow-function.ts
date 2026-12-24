@@ -94,7 +94,7 @@ export function warnOfNoWorld(build: WorkflowBuild, worldModule: string | undefi
     return;
   }
   console.warn(
-    `@stayingupwind/adapter: this build uses the Workflow SDK (${build.sdk ?? 'workflow'}), and the host named no World for it (\`workflowWorldModule\`). Unless the project's own instrumentation hook calls \`setWorld()\`, every run fails where it starts: the SDK's own Worlds keep their state on a file system or reach Vercel, and a Function has neither.`,
+    `@stayingupwind/adapter: this build uses the Workflow SDK (${build.sdk ?? 'workflow'}), and the host named no World for it (\`workflowWorldModule\`). Every run fails where it starts: the SDK's own Worlds keep their state on a file system or reach Vercel, and a Function has neither.`,
   );
 }
 

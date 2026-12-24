@@ -106,18 +106,25 @@ SDK を使うアプリをビルドすると、SDK 専用の Function が作成�
 World は SDK が実行状態とキューを保存する場所です。デプロイ先では、ホストが `createWorld()` をエクスポートするモジュールを指定して World を提供します。
 
 ```js title="adapter.mjs"
+import { fileURLToPath } from 'node:url';
+
 import { createAdapter } from '@stayingupwind/adapter';
 
-export default createAdapter({ workflowWorldModule: '/absolute/path/to/world.mjs' });
+export default createAdapter({
+  // 絶対パスで指定する。
+  workflowWorldModule: fileURLToPath(new URL('./world.mjs', import.meta.url)),
+});
 ```
 
-アダプターはどのルートも実行される前に、計装フックから SDK が探す場所に World を登録します。指定なしでビルドすると次の警告が表示されます。
+ホストのビルドは、このモジュールを `NEXT_ADAPTER_PATH` で指定します。アダプターはどのルートも実行される前に、計装フックから SDK が探す場所に World を登録します。Upwind のリポジトリーにある [`fixtures/next-workflow-run`](https://github.com/arkorlab/upwind/tree/main/fixtures/next-workflow-run) は、この方法でビルドするアプリの例です。その World は自分では何も保存せず、すべてを Function の外のサービスに任せます。指定なしでビルドすると次の警告が表示されます。
 
 ```text nocopy
-@stayingupwind/adapter: this build uses the Workflow SDK (5.9.0), and the host named no World for it (`workflowWorldModule`). Unless the project's own instrumentation hook calls `setWorld()`, every run fails where it starts: the SDK's own Worlds keep their state on a file system or reach Vercel, and a Function has neither.
+@stayingupwind/adapter: this build uses the Workflow SDK (5.11.0), and the host named no World for it (`workflowWorldModule`). …
 ```
 
-かっこ内のバージョンは `workflow` パッケージのものです。警告があってもバンドルは作成されます。World を提供するホストにデプロイする場合、ローカルビルドでこの警告が出るのは正常です。それ以外では `instrumentation.ts` から `setWorld()` を呼び出します。
+かっこ内のバージョンは `workflow` パッケージのものです。警告があってもバンドルは作成されます。World を提供するホストにデプロイする場合、ローカルビルドでこの警告が出るのは正常です。World がなければ、どの実行も開始時点で失敗します。ワークフローには、実行状態を保存し、SDK のキューをワークフローの Function に配信するホストが必要です。
+
+World を指定する方法は `workflowWorldModule` だけです。0.8.0 以前の警告は SDK の `setWorld()` を `instrumentation.ts` から呼び出すよう案内しますが、この方法は使えません。`setWorld()` を提供する `workflow/runtime` は SDK のエンジンと `node:vm` も取り込むため、アプリのどこかでインポートするとビルドが `a use of node:vm survived bundling` で失敗します。実行の開始、参照、再開には、どちらも取り込まない `workflow/api` を使ってください。
 
 このエンジンでは SDK は `VERCEL_URL` を使って Webhook の URL を組み立て、未設定なら `localhost` を使います。そこでホストはその環境変数名でデプロイ先のホスト名をワークフローの Function に渡します。
 

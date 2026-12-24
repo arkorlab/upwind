@@ -5,11 +5,12 @@ import path from 'node:path';
 import { createContext, runInContext } from 'node:vm';
 
 import type { AdapterOutput } from 'next';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PatchContext } from '../src/patches/types.ts';
 import { workflowQuickjsWasmPatch } from '../src/patches/workflow-quickjs.ts';
 import { arkorWasmGlobal, WasmCollector } from '../src/wasm.ts';
+import { warnOfNoWorld, type WorkflowBuild } from '../src/workflow-function.ts';
 import {
   assertEngineShips,
   flowRouteOf,
@@ -268,5 +269,31 @@ describe('the flow route of the Workflow SDK', () => {
 
     expect(flowRouteOf([...others, route(pathname)])?.pathname).toBe(pathname);
     expect(flowRouteOf(others)).toBeUndefined();
+  });
+});
+
+describe('a build whose host may have named no World', () => {
+  const build: WorkflowBuild = {
+    flow: route('/.well-known/workflow/v1/flow'),
+    sdk: '5.13.2',
+    outputs: {} as never,
+    hosts: [],
+  };
+
+  // The option is the one way to name a World: the SDK's own `setWorld()` comes with its engines,
+  // which no application Function is built with.
+  it('is told of the option that names one, and of nothing it cannot do', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(vi.fn());
+    warnOfNoWorld(build, undefined);
+    const [[said] = []] = warn.mock.calls;
+    warn.mockClear();
+    warnOfNoWorld(build, '/host/world.mjs');
+    warnOfNoWorld({ ...build, flow: undefined }, undefined);
+
+    expect(warn).not.toHaveBeenCalled();
+    expect(said).toContain('(5.13.2), and the host named no World for it (`workflowWorldModule`)');
+    expect(said).not.toContain('setWorld');
+
+    warn.mockRestore();
   });
 });

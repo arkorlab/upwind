@@ -106,18 +106,25 @@ A build whose app uses the SDK gets a Function of its own for it:
 A World is where the SDK keeps runs and queues. In a deployment the host provides it, by naming a module that exports `createWorld()`:
 
 ```js title="adapter.mjs"
+import { fileURLToPath } from 'node:url';
+
 import { createAdapter } from '@stayingupwind/adapter';
 
-export default createAdapter({ workflowWorldModule: '/absolute/path/to/world.mjs' });
+export default createAdapter({
+  // An absolute path.
+  workflowWorldModule: fileURLToPath(new URL('./world.mjs', import.meta.url)),
+});
 ```
 
-The adapter registers that World from the instrumentation hook, before any route runs, where the SDK looks for it. A build with none warns:
+The host's build names this module in `NEXT_ADAPTER_PATH`. The adapter registers that World from the instrumentation hook, before any route runs, where the SDK looks for it. [`fixtures/next-workflow-run`](https://github.com/arkorlab/upwind/tree/main/fixtures/next-workflow-run) in Upwind's repository is an app built this way, with a World that keeps nothing itself and asks a service beside the Functions for everything. A build with none warns:
 
 ```text nocopy
-@stayingupwind/adapter: this build uses the Workflow SDK (5.9.0), and the host named no World for it (`workflowWorldModule`). Unless the project's own instrumentation hook calls `setWorld()`, every run fails where it starts: the SDK's own Worlds keep their state on a file system or reach Vercel, and a Function has neither.
+@stayingupwind/adapter: this build uses the Workflow SDK (5.11.0), and the host named no World for it (`workflowWorldModule`). …
 ```
 
-The version in parentheses is the `workflow` package's. The bundle is built all the same. If you deploy to a host with a World, the warning in your local build is expected. Otherwise, call `setWorld()` from your own `instrumentation.ts`.
+The version in parentheses is the `workflow` package's. The bundle is built all the same. If you deploy to a host with a World, the warning in your local build is expected. Without one, every run fails where it starts: a workflow needs a host that keeps its runs and delivers the SDK's queue to the workflow Function.
+
+`workflowWorldModule` is the only way to name a World. The SDK's own `setWorld()` cannot be called from your `instrumentation.ts`, though the warning of 0.8.0 and earlier suggests it. It comes from `workflow/runtime`, which brings the SDK's engines and `node:vm` with it, and an import of that anywhere in your app fails the build with `a use of node:vm survived bundling`. Start, read and resume runs through `workflow/api`, which brings neither.
 
 The SDK builds a webhook's URL from `VERCEL_URL` on this engine, and from `localhost` without it, so a host gives the workflow Function the deployment's hostname under that name.
 

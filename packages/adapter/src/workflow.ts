@@ -309,12 +309,14 @@ const REGISTRATION_MODULE = 'workflow-world.cjs';
  * is kept on `globalThis` under the SDK's keys, which every copy of the SDK in the Function reads —
  * Next.js compiles one per layer, and `getWorld()` in each of them finds it there. A factory that
  * answers a promise is registered as the promise the SDK awaits, its rejection handled meanwhile so
- * that it waits there for the SDK rather than being reported unhandled. The project's own hook runs
- * after the host's, so a project that calls `setWorld()` itself still has the last word.
+ * that it waits there for the SDK rather than being reported unhandled.
  *
  * Importing `workflow/runtime` to call `setWorld()` would do the same thing at the price of a
  * second copy of the SDK in the Function: the copy the routes use is compiled into Turbopack's
- * chunks, which nothing outside them can import.
+ * chunks, which nothing outside them can import. A project cannot call it from its own hook either.
+ * The hook is in every Function, and `workflow/runtime` brings both of the SDK's engines with it, a
+ * megabyte of code to evaluate at each start and the `node:vm` the application's Functions are
+ * refused for: a World is named here or not at all.
  */
 export async function writeWorldRegistration(outDir: string, worldModule: string): Promise<string> {
   const source = [
