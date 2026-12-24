@@ -32,6 +32,8 @@ interface Share {
 
 export interface FakeScript {
   readonly name: string;
+  /** Cloudflare's own ID for the Worker; none for one a test put there itself. */
+  id?: string;
   readonly versions: FakeVersion[];
   readonly deployments: {
     readonly id: string;
@@ -41,6 +43,8 @@ export interface FakeScript {
   }[];
   subdomain: { enabled: boolean; previews_enabled: boolean };
   migrationTag: string | undefined;
+  /** The Worker's own tags, which a version has none of: as the upload that last named some left them. */
+  tags?: readonly string[];
   readonly secrets: Map<string, string>;
   /** The Worker's Cron Triggers, as they were last set; none where they never were. */
   schedules?: readonly string[];
@@ -369,6 +373,7 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
         const body = (await request.json()) as {
           name: string;
           subdomain?: FakeScript['subdomain'];
+          tags?: readonly string[];
         };
         if (scripts.has(body.name)) {
           return refusal(409, 10_021, 'a Worker of that name exists');
@@ -377,8 +382,20 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
         if (body.subdomain !== undefined) {
           created.subdomain = { ...body.subdomain };
         }
+        created.id = nextId('worker');
+        created.tags = body.tags ?? [];
         scripts.set(body.name, created);
-        return envelope({ id: body.name, name: body.name });
+        return envelope({ id: created.id, name: body.name });
+      },
+    },
+    {
+      method: 'GET',
+      path: /^\/workers\/workers\/([^/]+)$/u,
+      answer: (_, match) => {
+        const target = scriptOr(match);
+        return target instanceof Response
+          ? target
+          : envelope({ id: target.id ?? target.name, name: target.name, tags: target.tags ?? [] });
       },
     },
     {
@@ -392,6 +409,9 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
           return version;
         }
         scripts.set(name, target);
+        target.id ??= nextId('worker');
+        target.tags =
+          (version.metadata['tags'] as readonly string[] | undefined) ?? target.tags ?? [];
         // The secrets the upload names, and those it keeps (`keep_bindings`) of the version before.
         const keep = version.metadata['keep_bindings'] as readonly string[] | undefined;
         if (keep?.includes('secret_text') !== true) {
@@ -418,17 +438,6 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
       method: 'DELETE',
       path: /^\/workers\/scripts\/([^/]+)$/u,
       answer: (_, match) => (scripts.delete(match[1] ?? '') ? envelope(null) : notFound('script')),
-    },
-    {
-      method: 'GET',
-      path: /^\/workers\/scripts\/([^/]+)\/script-settings$/u,
-      answer: (_, match) => {
-        const target = scriptOr(match);
-        // The tags its newest upload gave it.
-        return target instanceof Response
-          ? target
-          : envelope({ tags: target.versions[0]?.metadata['tags'] ?? [] });
-      },
     },
     {
       method: 'POST',

@@ -588,9 +588,10 @@ Edit** alone.
   settings other than the defaults, and images for the optimizer. So are the settings of `deploy`
   and the options that say something of a deployment.
 - **It is published at once.** `deploy.checks` do not run, and a tab opened before a deploy may ask
-  for a file only the last build had. A first deploy uploads the Worker; a later one uploads a
-  version of it and gives that the traffic, so a site deleted meanwhile is not made again. A run
-  whose last step got no answer says the site may be live.
+  for a file only the last build had. A first deploy makes the Worker, empty, before it sends the
+  files, and fills it once they are sent; a later one uploads a version of it and gives that the
+  traffic. Either stops where the Worker was deleted or replaced meanwhile. A run whose last step
+  got no answer says the site may be live.
 - **It is rolled back in Cloudflare**, in the version history of `shop-static`; `upwind deployments`
   and `upwind rollback` do not cover it. `upwind destroy` deletes it, first.
 

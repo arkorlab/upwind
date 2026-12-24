@@ -125,14 +125,14 @@ describe('the upload that publishes a static site', () => {
     notFound: [0, 'f'],
   };
 
-  /** The upload of a site, of a Worker it makes or of one that is there. */
-  function formOf(creates: boolean): FormData {
+  /** The upload of a site: the first of its Worker, or a later one. */
+  function formOf(first: boolean): FormData {
     return staticSiteForm({
       script: 'export default {};',
       table,
       headers: '/_next/static/*\n  Cache-Control: immutable\n',
       completion: 'completion',
-      creates,
+      first,
     });
   }
 
@@ -158,7 +158,7 @@ describe('the upload that publishes a static site', () => {
     await expect(textPart(form, 'static-table.mjs')).resolves.toBe(tableModule(table));
   });
 
-  it('is tagged where it makes the Worker, whose tag every later version leaves', async () => {
+  it('is tagged where it is the first of the Worker, whose tag every later version leaves', async () => {
     await expect(metadataOf(formOf(true))).resolves.toHaveProperty('tags');
     await expect(metadataOf(formOf(false))).resolves.not.toHaveProperty('tags');
   });

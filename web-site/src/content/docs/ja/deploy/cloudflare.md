@@ -545,9 +545,9 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 - **通常のサイトとは別の、2 つ目のサイトになります。** プロジェクト名が `shop` なら Worker は `shop-static`、URL は `https://shop-static.<subdomain>.workers.dev` です。どちらのデプロイも、もう一方のサイトを読んだり変更したりしません。ドメインの切り替えは自分で行います。
 - **公開先は `workers.dev` だけです。** アカウントに `workers.dev` サブドメインが必要です。トークンに必要な権限は **Workers Scripts: Edit** だけです。
 - **すぐに公開されます。** `deploy.checks` は実行されず、切り替え前のバージョンもなく、終了コード `3` になることもありません。サイトを開いて自分で確認してください。
-- **Upwind が作っていない同名の Worker は置き換えません。** Upwind は自分が作った Worker に `upwind-static-assets` というタグを付けます。`<name>-static` がすでに使われている場合は、別の `deploy.name` を選んでください。
+- **Upwind が作っていない同名の Worker は置き換えません。** Upwind は自分が作った Worker に `upwind-static-assets` というタグを付けます。`<name>-static` がすでに使われている場合は、別の `deploy.name` を選んでください。最初のデプロイはファイルを送る前に Worker を作るため、途中で止まると中身のない Worker が残ります。次のデプロイがそれを使い、`upwind destroy` なら削除します。
 
-`--dry-run`、`--json`、プロジェクトディレクトリーの指定は、通常のデプロイと同じように使えます。`--build-only`、`--prebuilt`、`--env-file`、`--keep`、`--message`、`--reset-cache-key` は `--static-assets` と併用できません。
+`--json` とプロジェクトディレクトリーの指定は、通常のデプロイと同じように使えます。`--dry-run` はビルド、ビルド結果のチェック、実行計画の表示だけを行い、トークンがあってもアカウントを読み取りません。名前が使用済みの場合や `workers.dev` サブドメインがない場合は、実際のデプロイで見つかります。`--build-only`、`--prebuilt`、`--env-file`、`--keep`、`--message`、`--reset-cache-key` は `--static-assets` と併用できません。
 
 ### 静的サイトで使えるもの
 

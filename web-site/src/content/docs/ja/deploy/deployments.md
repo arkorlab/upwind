@@ -204,7 +204,7 @@ upwind: the application's storage is left as it is, and shop-artifacts with the 
 
 `deploy.bindings` に指定したリソースは、`--include-storage` の有無にかかわらず削除されません。`destroy` は Upwind が作成したもの以外には手を加えず、`<name>-artifacts was not made by upwind deploy for <name>, so nothing of it is destroyed` と表示します。プロジェクト名の付いた Worker があるのにバケットがない場合は `the account has Workers named for <name> and no <name>-artifacts saying they are its; delete them by hand if they are` と表示します。
 
-:badge[次のリリース]{tone="next"} `upwind deploy --static-assets` で作成した静的サイト（Worker `<name>-static`）は最初に削除し、`deleted shop-static, the static site` と表示します。プロジェクトにほかのものがない場合も同じです。Upwind が作っていない同名の Worker は残し、`left shop-static as it is: it does not carry the tag upwind-static-assets, …` と表示します。トークンで R2 を使えない場合、削除するのは静的サイトだけです。プロジェクトのほかの名前を持つ Worker もアカウントにあれば、それらは残し、`left …: only <name>-artifacts, in R2, says whether a deploy of <name> made them, …` と表示して終了コード `1` で終わります。
+:badge[次のリリース]{tone="next"} `upwind deploy --static-assets` で作成した静的サイト（Worker `<name>-static`）は最初に削除し、`deleted shop-static, the static site` と表示します。プロジェクトにほかのものがない場合も同じです。Upwind が作っていない同名の Worker は残し、`left shop-static as it is: it does not carry the tag upwind-static-assets, …` と表示します。トークンで R2 を使えない場合、削除するのは静的サイトだけです。プロジェクトのほかの名前を持つ Worker もアカウントにあれば、それらは残し、`left …: only <name>-artifacts, in R2, says whether a deploy of <name> made them, …` と表示して終了コード `1` で終わります。`--include-storage` を指定した場合も、アプリのストレージの記録が R2 にあるため、`deleted none of the application's storage: only <name>-artifacts, in R2, says what …` と表示して `1` で終わります。
 
 削除が途中で止まっても、再実行すると残りを検出します。デプロイと同様にプロジェクトのロックを取得します。
 

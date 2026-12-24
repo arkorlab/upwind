@@ -23,32 +23,45 @@ import type { AccountScope } from './workers.ts';
 export const STATIC_ASSETS_TAG = 'upwind-static-assets';
 const WORKER_NOT_FOUND = 10_007;
 
-/** Whose the Worker of a name is: a static site a deploy made, somebody else's, or nobody's. */
-export type StaticSiteOwner = 'upwind' | 'other' | 'none';
+/** The Worker of a static site's name, as the account has it. */
+export interface StaticSiteWorker {
+  /** Cloudflare's own for the Worker: one deleted and made again under the name has another. */
+  readonly id: string;
+  /** Whether it is a site a deploy made, by the tag a deploy gives its own; or somebody else's. */
+  readonly ours: boolean;
+}
 
 /**
- * Whose the Worker of a static site's name is, by the tag a deploy gives its own.
+ * The Worker of a static site's name, or nothing where there is none. It is read as the Worker, not
+ * as its script: one a deploy made and did not publish has no script yet.
  *
  * A name is all else there is to know it by, and anybody may have used the name first: a deploy may
  * not replace such a Worker, nor a destroy delete it. So one whose tags cannot be read as tags is
  * somebody else's, and only Cloudflare saying there is no such Worker makes it nobody's — a 404
  * without that code may be about the account, or the route.
  */
-export async function staticSiteOwner(scope: AccountScope, name: string): Promise<StaticSiteOwner> {
-  const path = `/accounts/${encodeURIComponent(scope.accountId)}/workers/scripts/${encodeURIComponent(name)}/script-settings`;
+export async function readStaticSite(
+  scope: AccountScope,
+  name: string,
+): Promise<StaticSiteWorker | undefined> {
+  const path = `/accounts/${encodeURIComponent(scope.accountId)}/workers/workers/${encodeURIComponent(name)}`;
+  let worker: { readonly id?: unknown; readonly tags?: unknown } | null;
   try {
-    const { result } = await scope.client.request<{ readonly tags?: unknown } | null>('GET', path);
-    const tags = result?.tags;
-    const readable =
-      Array.isArray(tags) &&
-      tags.every((tag: unknown) => typeof tag === 'string' && tag.trim() !== '');
-    return readable && tags.includes(STATIC_ASSETS_TAG) ? 'upwind' : 'other';
+    ({ result: worker } = await scope.client.request<typeof worker>('GET', path));
   } catch (error) {
     if (noSuchWorker(error)) {
-      return 'none';
+      return undefined;
     }
     throw error;
   }
+  const id = worker?.id;
+  const tags = worker?.tags;
+  const readable =
+    Array.isArray(tags) &&
+    tags.every((tag: unknown) => typeof tag === 'string' && tag.trim() !== '');
+  return typeof id === 'string' && id !== ''
+    ? { id, ours: readable && tags.includes(STATIC_ASSETS_TAG) }
+    : { id: '', ours: false };
 }
 
 export interface CloudflareAsset {
@@ -162,13 +175,13 @@ export function staticSiteForm(input: {
   readonly table: StaticTable;
   readonly headers: string;
   readonly completion: string;
-  /** Whether it makes the Worker, which is tagged then: a tag is the Worker's, and no version's. */
-  readonly creates: boolean;
+  /** Whether it is the Worker's first, which names its tag too: a tag is the Worker's, and no version's. */
+  readonly first: boolean;
 }): FormData {
   const metadata: WorkerMetadata & { readonly assets: unknown } = {
     main_module: MAIN_MODULE,
     compatibility_date: COMPATIBILITY_DATE,
-    ...(input.creates && { tags: [STATIC_ASSETS_TAG] }),
+    ...(input.first && { tags: [STATIC_ASSETS_TAG] }),
     bindings: [{ name: 'ASSETS', type: 'assets' }],
     assets: {
       jwt: input.completion,

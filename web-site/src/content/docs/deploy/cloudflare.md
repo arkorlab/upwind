@@ -545,9 +545,9 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 - **It is a second site, beside the standard one.** For a project named `shop` it is the Worker `shop-static`, at `https://shop-static.<subdomain>.workers.dev`. Neither kind of deploy reads or changes the other's site, and moving a domain from one to the other is up to you.
 - **It is on `workers.dev` only.** The account needs a `workers.dev` subdomain. The token needs only **Workers Scripts: Edit**.
 - **It goes live at once.** `deploy.checks` do not run, there is no version to switch from, and exit code `3` is never used. Open the site and check it yourself.
-- **A Worker of that name that Upwind did not make is never replaced.** Upwind tags its own with `upwind-static-assets`. Choose another `deploy.name` if `<name>-static` is taken.
+- **A Worker of that name that Upwind did not make is never replaced.** Upwind tags its own with `upwind-static-assets`. Choose another `deploy.name` if `<name>-static` is taken. The first deploy makes the Worker before it sends the files, so one that stops on the way leaves it with nothing in it, for the next deploy to fill or `upwind destroy` to delete.
 
-`--dry-run`, `--json` and the project directory work as they do for a standard deploy. `--build-only`, `--prebuilt`, `--env-file`, `--keep`, `--message` and `--reset-cache-key` are refused with `--static-assets`.
+`--json` and the project directory work as they do for a standard deploy. `--dry-run` builds, checks the build and prints the plan, and never reads the account, with a token or without: a taken name or a missing `workers.dev` subdomain is found by the deploy itself. `--build-only`, `--prebuilt`, `--env-file`, `--keep`, `--message` and `--reset-cache-key` are refused with `--static-assets`.
 
 ### What a static site supports
 

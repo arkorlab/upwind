@@ -70,7 +70,7 @@ describe('a static site', () => {
       table,
       headers,
       completion: 'jwt',
-      creates: true,
+      first: true,
     });
     const contents = await Promise.all(
       files.map(async (file) => [file.pathname, await readFile(file.file)] as const),

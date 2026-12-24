@@ -388,6 +388,25 @@ describe('`upwind destroy`', () => {
       expect(printed.join('\n')).toContain('nothing else of shop was found, and R2, ');
     });
 
+    /** A project may have storage left and no Worker: only the bucket's record says so. */
+    it('goes alone where R2 is refused and the storage was to go too', async () => {
+      const dir = await deployed({ storage: STORAGE });
+
+      await expect(destroy(dir)).resolves.toBe(0);
+
+      await staticWorker(account, [STATIC_ASSETS_TAG]);
+      account.fake.fail({ path: /\/r2\/buckets/u }, 403, { times: Infinity });
+
+      await expect(destroy(dir, { includeStorage: true })).resolves.toBe(1);
+      expect(printed.join('\n')).toContain('deleted shop-static, the static site');
+      expect(printed.join('\n')).not.toMatch(/nothing else/u);
+      expect(errors).toStrictEqual([
+        expect.stringContaining("deleted none of the application's storage: only shop-artifacts, "),
+      ]);
+      expect(sorted(account.fake.scripts.keys())).toStrictEqual([]);
+      expect(account.fake.d1.size).toBe(1);
+    });
+
     it('goes alone where R2 is refused and other Workers have the project’s names', async () => {
       const dir = await deployed();
       await staticWorker(account, [STATIC_ASSETS_TAG]);
@@ -407,6 +426,21 @@ describe('`upwind destroy`', () => {
       expect(errors[0]).toContain(NAMES.edge);
       await expect(destroy(dir)).rejects.toThrow(/could not acquire the project lock/u);
       expect(account.fake.scripts.has(NAMES.edge)).toBe(true);
+    });
+
+    /** Asked for again, it could delete a Worker that took the name meanwhile. */
+    it('is asked to be deleted once', async () => {
+      const dir = await deployableProject(PROJECT);
+      await staticWorker(account, [STATIC_ASSETS_TAG]);
+      account.fake.fail({ path: /\/r2\/buckets/u }, 403, { times: Infinity });
+      account.fake.fail({ method: 'DELETE', path: /shop-static/u }, 502, { times: 1 });
+      const from = account.fake.requests.length;
+
+      await expect(destroy(dir)).rejects.toThrow(/502/u);
+      expect(writes(account, from)).toStrictEqual([
+        'POST /r2/buckets',
+        `DELETE /workers/scripts/${NAMES.staticSite}`,
+      ]);
     });
 
     it('is not touched while another command holds the project', async () => {

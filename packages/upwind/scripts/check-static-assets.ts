@@ -131,15 +131,24 @@ async function deployed(dir: string): Promise<Uploaded> {
   const manifest = new Map<string, string>();
   const contents = new Map<string, Uint8Array>();
   const published: { form?: FormData } = {};
+  /** The Worker, as the deploy made it before it had anything to publish. */
+  const made = {};
   /** Everything a first deploy asks of the account, in the order it has to ask. */
   const steps: readonly (readonly [string, (request: Request) => Promise<Response> | Response])[] =
     [
       ['GET /workers/subdomain', () => reply({ subdomain: 'test' })],
       [
-        `GET /workers/scripts/${SITE}/script-settings`,
+        `GET /workers/workers/${SITE}`,
         () => {
           const errors = [{ code: NO_SUCH_WORKER, message: 'not found' }];
           return Response.json({ success: false, errors }, { status: NOT_FOUND });
+        },
+      ],
+      [
+        'POST /workers/workers',
+        async (request) => {
+          Object.assign(made, await request.json(), { id: 'worker-1' });
+          return reply(made);
         },
       ],
       [
@@ -164,6 +173,7 @@ async function deployed(dir: string): Promise<Uploaded> {
           return reply({ jwt: 'mock-complete' }, CREATED);
         },
       ],
+      [`GET /workers/workers/${SITE}`, () => reply(made)],
       [
         `PUT /workers/scripts/${SITE}`,
         async (request) => {
@@ -173,7 +183,6 @@ async function deployed(dir: string): Promise<Uploaded> {
       ],
       [`POST /workers/scripts/${SITE}/subdomain`, () => reply({})],
     ];
-  const answers = new Map(steps);
   const code = await runDeploy(
     command.options,
     { apiToken: 'mock-account', accountId: 'test' },
@@ -182,16 +191,22 @@ async function deployed(dir: string): Promise<Uploaded> {
         const request = new Request(input, init);
         const { pathname } = new URL(request.url);
         const asked = `${request.method} ${pathname.replace(/^.*\/accounts\/test/u, '')}`;
-        requests.push(asked);
         // Anything else would be something of an account a static site has no use for.
-        const answer = answers.get(asked);
-        assert.ok(answer !== undefined, `the deploy asked for ${asked}`);
+        const [step, answer] = steps[requests.length] ?? [];
+        requests.push(asked);
+        assert.ok(answer !== undefined && asked === step, `the deploy asked for ${asked}`);
         return answer(request);
       },
     },
   );
   assert.equal(code, 0, `the deploy exited ${String(code)}`);
-  assert.deepEqual(requests, [...answers.keys()]);
+  assert.equal(requests.length, steps.length);
+  assert.deepEqual(made, {
+    id: 'worker-1',
+    name: SITE,
+    subdomain: { enabled: false, previews_enabled: false },
+    tags: ['upwind-static-assets'],
+  });
   assert.ok(published.form !== undefined);
   const files = [...manifest].map(([name, hash]) => {
     const bytes = contents.get(hash);

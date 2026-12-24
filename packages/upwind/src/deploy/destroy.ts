@@ -10,7 +10,7 @@ import type { AgentClient } from './agent-client.ts';
 import { openAgent } from './agent-session.ts';
 import type { DestroyOptions } from './args.ts';
 import { CloudflareApiError, createCloudflareClient } from './cloudflare/client.ts';
-import { STATIC_ASSETS_TAG, staticSiteOwner } from './cloudflare/static-assets.ts';
+import { readStaticSite, STATIC_ASSETS_TAG } from './cloudflare/static-assets.ts';
 import {
   deleteBucket,
   deleteD1Database,
@@ -44,7 +44,7 @@ import { AGENT_PATHS, OWNER_KEY } from './workers/protocol.ts';
  * on the account is the project's as much as what it says was made.
  *
  * The site `--static-assets` made is a deploy's too, and is deleted before any of that. It has no
- * bucket and no mark: the tag its Worker carries says whose it is (`staticSiteOwner`), whatever else
+ * bucket and no mark: the tag its Worker carries says whose it is (`readStaticSite`), whatever else
  * of the project the account holds.
  */
 
@@ -253,16 +253,16 @@ async function destroyAll(
  * name without the tag is somebody else's: it is left, and said to be.
  */
 async function destroyStaticSite(scope: AccountScope, names: ProjectNames): Promise<boolean> {
-  const owner = await staticSiteOwner(scope, names.staticSite);
-  if (owner === 'other') {
+  const site = await readStaticSite(scope, names.staticSite);
+  if (site?.ours === false) {
     say(
       `left ${names.staticSite} as it is: it does not carry the tag ${STATIC_ASSETS_TAG}, so it is not one a deploy of ${names.project} made`,
     );
   }
-  if (owner !== 'upwind') {
+  if (site?.ours !== true) {
     return false;
   }
-  await deleteScript(scope, names.staticSite, { force: true });
+  await deleteScript(scope, names.staticSite, { force: true, repeatable: false });
   say(`deleted ${names.staticSite}, the static site`);
   return true;
 }
@@ -275,13 +275,15 @@ async function destroyStaticSite(scope: AccountScope, names: ProjectNames): Prom
  * Everything else of a project is kept beside its bucket, whose mark is all that says a Worker is
  * the project's. So with none of its names taken, the site is all there is that this token can know
  * of; and where one is, by the project or by somebody else, it is left, and the project is not said
- * to be destroyed.
+ * to be destroyed. Nor is it where the application's storage was to go too: a project may have that
+ * and no Worker, and the record of it is in the bucket.
  */
 async function destroyWithoutR2(
   scope: AccountScope,
   names: ProjectNames,
-  refused: string,
+  input: { readonly refused: string; readonly includeStorage: boolean },
 ): Promise<number | undefined> {
+  const { refused, includeStorage } = input;
   const others = projectWorkersOf(names, await listScripts(scope));
   if (!(await destroyStaticSite(scope, names))) {
     return undefined;
@@ -290,6 +292,13 @@ async function destroyWithoutR2(
     console.error(
       `upwind: left ${others.join(', ')}: only ${names.artifactsBucket}, in R2, says whether a deploy of ${names.project} made them, and it could not be read: ${refused}`,
     );
+  }
+  if (includeStorage) {
+    console.error(
+      `upwind: deleted none of the application's storage: only ${names.artifactsBucket}, in R2, says what a deploy of ${names.project} made of it, and it could not be read: ${refused}`,
+    );
+  }
+  if (includeStorage || others.length > 0) {
     return 1;
   }
   say(
@@ -377,7 +386,10 @@ export async function runDestroy(
     const code =
       refused === undefined
         ? undefined
-        : await destroyWithoutR2(accountScope, names, refused.message);
+        : await destroyWithoutR2(accountScope, names, {
+            refused: refused.message,
+            includeStorage: options.includeStorage,
+          });
     if (code === undefined) {
       throw error;
     }
