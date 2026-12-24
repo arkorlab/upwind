@@ -408,7 +408,7 @@ upwind: shop, deployment dpl_4fJq8ZrT2mKx9WbN3cYhV
   upwind's own storage: KV upwind:shop:edge-state (to create), upwind:shop:cache-state (to create); R2 shop-artifacts (to create); the R2 bucket upwind--shop--deploy-lock only while a deploy runs
   deploy.storage: DB (d1) — made on the first deploy that names it, then found again
   secrets: CRON_SECRET, AUTH_SECRET
-  cron jobs: 2, on 2 Cron Triggers of shop-edge; an account holds 5 on Workers Free, 250 on Workers Paid
+  cron jobs: 2, on 2 Cron Triggers of shop-edge; an account holds 5 on Workers Free, 1,000 on Workers Paid
   reached at: https://shop-edge.example.workers.dev
   account 0123456789abcdef0123456789abcdef: 3 Workers, 0 of them this project's; with this project's at most, 15 of 500
   live: nothing yet; this would be the first deployment
@@ -469,7 +469,7 @@ Star arkorlab/upwind on GitHub using your current gh account? [y/N]
 - **ネットワーク。** 回答するまで、この機能が `gh` を実行したり、サインインしているかやすでにスターを付けているかを確認したり、GitHub にアクセスしたりすることはありません。そのため、すでにスターを付けている人にも 1 回尋ねることがあります。
 - **デプロイへの影響はありません。** デプロイの結果、公開中のデプロイ、終了コードは質問の前に確定しており、どれも変わりません。この実行のテレメトリーは尋ねる前に完了するため、回答を待つ時間は計測されません。質問、回答、`gh` に関する情報は、テレメトリーにもエラーレポートにも送信しません。
 
-**アカウントの上限。** デプロイ時には、Cloudflare が公開している Workers Paid の制限に計画が収まるかを確認します。Upwind はアカウントあたり 500 Worker、Worker あたり 128 変数を上限としています。Cloudflare によると、Cron Triggers はアカウントあたり Workers Free で 5 件、Workers Paid で 250 件が上限で、新しいトリガーが実行されるまで最大 15 分かかることがあります。
+**アカウントの上限。** デプロイ時には、Cloudflare が公開している Workers Paid の制限に計画が収まるかを確認します。Upwind はアカウントあたり 500 Worker、Worker あたり 128 変数を上限としています。Cloudflare によると、Cron Triggers はアカウントあたり Workers Free で 5 件、Workers Paid で 1,000 件が上限で（0.8.0 までのデプロイ計画の表示は 250 のままです）、新しいトリガーが実行されるまで最大 15 分かかることがあります。
 
 ```sh
 upwind deploy --dry-run

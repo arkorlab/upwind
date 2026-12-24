@@ -542,7 +542,7 @@ Vercel: each a `GET` of its path on the site, on its schedule, read in UTC.
   the deployment holds its jobs, and the triggers are set to them once it has the traffic; a
   rollback sets them back to the deployment it goes back to. Cloudflare says a trigger it was
   just given may take up to 15 minutes to fire, and an account holds 5 triggers on Workers Free,
-  250 on Workers Paid, across its Workers.
+  1,000 on Workers Paid, across its Workers.
 - **As Vercel sends them.** A job goes through the edge like a visitor's request, with
   `user-agent: upwind-cron/1.0`, the schedule it fired on in `x-vercel-cron-schedule`, and
   `Authorization: Bearer <CRON_SECRET>` if `deploy.secrets` names `CRON_SECRET` and the environment

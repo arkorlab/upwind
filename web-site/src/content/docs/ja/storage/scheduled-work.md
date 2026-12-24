@@ -186,7 +186,7 @@ upwind: firing 4 cron jobs on their schedules, in UTC — the first on "*/15 * *
 - **デプロイ前に検証します。** Cloudflare が受け付けないトリガーや、スケジュールと異なる時刻にも実行されるトリガーがあると、`the cron job of <path> on "<schedule>" would be the Cron Trigger "<trigger>", which Cloudflare fires at other times` でデプロイに失敗します。エッジに収まらない長さの場合も `… is over the 5000 bytes the edge holds of one job; shorten its path or its schedule` で失敗します。
 - **トラフィックの切り替え時に設定します。** デプロイに対応するエッジのバージョンがジョブを保持し、そのバージョンが稼働するとトリガーが設定されます。ロールバックすると戻り先のデプロイの設定に戻ります。
 - **ジョブの失敗はイベントの失敗として記録されます。** :badge[次のリリース]{tone="next"} ジョブへの応答が 400 以上の場合や、応答が途中で途切れた場合、同じトリガーのほかのジョブがすべて終わってから、Cloudflare の[過去の Cron Events](https://developers.cloudflare.com/workers/configuration/cron-triggers/#view-past-events) に失敗として記録されます。0.8.0 までは成功として記録され、ジョブへの応答はエッジのログでしか確認できません。どちらの場合も再試行はしません。
-- **Cloudflare の反映時間と上限。** Cloudflare の説明では、新しいトリガーが動き始めるまでに最大 15 分かかります。1 アカウントの全 Worker を合わせた Cron Triggers の上限は Workers Free で 5 個、Workers Paid で 250 個です。`upwind deploy` の出力にも両方の情報が表示されます。
+- **Cloudflare の反映時間と上限。** Cloudflare の説明では、新しいトリガーが動き始めるまでに最大 15 分かかります。1 アカウントの全 Worker を合わせた Cron Triggers の上限は Workers Free で 5 個、Workers Paid で 1,000 個です。`upwind deploy` の出力にも両方の情報が表示されます。
 - **トリガーを設定できなかった場合**、デプロイは稼働したまま、その旨を表示してコマンドは失敗します。稼働中のデプロイを再デプロイすると設定できます。
 
 ### `CRON_SECRET`
@@ -223,15 +223,15 @@ $ CRON_SECRET=… CLOUDFLARE_API_TOKEN=… upwind deploy
 
 ## 制限
 
-| 項目                                           | 値                                                                                       |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| プロジェクトあたりのジョブ数                   | 100                                                                                      |
-| パス                                           | 空白を除く表示可能な ASCII 文字で 512 文字                                               |
-| エッジが保持するジョブ 1 件（`upwind deploy`） | 5000 バイト                                                                              |
-| Cloudflare アカウントあたりの Cron Triggers    | 全 Worker 合計で Workers Free は 5 個、Workers Paid は 250 個（Cloudflare の記載による） |
-| 新しいトリガーの実行開始まで                   | 最大 15 分（Cloudflare の記載による）                                                    |
-| 再試行                                         | なし                                                                                     |
-| タイムゾーン                                   | UTC のみ                                                                                 |
+| 項目                                           | 値                                                                                         |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| プロジェクトあたりのジョブ数                   | 100                                                                                        |
+| パス                                           | 空白を除く表示可能な ASCII 文字で 512 文字                                                 |
+| エッジが保持するジョブ 1 件（`upwind deploy`） | 5000 バイト                                                                                |
+| Cloudflare アカウントあたりの Cron Triggers    | 全 Worker 合計で Workers Free は 5 個、Workers Paid は 1,000 個（Cloudflare の記載による） |
+| 新しいトリガーの実行開始まで                   | 最大 15 分（Cloudflare の記載による）                                                      |
+| 再試行                                         | なし                                                                                       |
+| タイムゾーン                                   | UTC のみ                                                                                   |
 
 ## トラブルシューティング
 

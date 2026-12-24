@@ -336,7 +336,7 @@ export function describePlan(input: {
   if (crons.length > 0) {
     const triggers = triggersOf(cronTableOf(crons)).length;
     line(
-      `cron jobs: ${crons.length}, on ${triggers} Cron ${plural(triggers, 'Trigger', 'Triggers')} of ${projectNames(settings.project).edge}; an account holds 5 on Workers Free, 250 on Workers Paid`,
+      `cron jobs: ${crons.length}, on ${triggers} Cron ${plural(triggers, 'Trigger', 'Triggers')} of ${projectNames(settings.project).edge}; an account holds 5 on Workers Free, 1,000 on Workers Paid`,
     );
   }
   line(`reached at: ${reachedAt(settings, account).join(', ')}`);

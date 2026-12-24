@@ -162,7 +162,7 @@ describe('`upwind deploy --dry-run`', () => {
 
     await expect(runDeploy(optionsFor(dir), undefined)).resolves.toBe(0);
     expect(printed).toContain(
-      '  cron jobs: 3, on 2 Cron Triggers of shop-edge; an account holds 5 on Workers Free, 250 on Workers Paid',
+      '  cron jobs: 3, on 2 Cron Triggers of shop-edge; an account holds 5 on Workers Free, 1,000 on Workers Paid',
     );
   });
 

@@ -500,7 +500,7 @@ export default {
 - **ジョブは訪問者のリクエストと同様にエッジを通り**、サイトにアクセスできる最初のホスト名に送られます。`user-agent: upwind-cron/1.0` と、スケジュールを入れた `x-vercel-cron-schedule` が付き、シークレットに `CRON_SECRET` があれば `Authorization: Bearer <CRON_SECRET>` も付きます。
 - **実行は 1 回だけ**で、応答を最後まで読み取ります。再試行はなく、実行が抜けることもあります。2 回実行されても、実行されなくても問題のないようにジョブを書いてください。各ジョブへの応答はエッジのログで確認できます。
 - **新しいデプロイにトラフィックを切り替えた後にトリガーを設定**し、ロールバック時は戻り先のジョブに設定し直します。設定できなかった場合は新しいデプロイを公開したままコマンドが失敗します。公開中のデプロイを再デプロイすると設定できます。
-- **制限**。Cloudflare の説明では、新規設定したトリガーの発火までに最大 15 分かかることがあります。またアカウント内の全 Worker 合計で、Cron Triggers の上限は Workers Free で 5 個、Workers Paid で 250 個です。Cloudflare の [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/) を参照してください。
+- **制限**。Cloudflare の説明では、新規設定したトリガーの発火までに最大 15 分かかることがあります。またアカウント内の全 Worker 合計で、Cron Triggers の上限は Workers Free で 5 個、[Workers Paid で 1,000 個](https://developers.cloudflare.com/workers/platform/limits/#account-plan-limits)です。Cloudflare の [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/) を参照してください。
 
 ## Content Security Policy の nonce
 
@@ -539,7 +539,7 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 | 変数またはシークレット 1 個のサイズ     | 5,120 バイト                | Cloudflare。                                                                                                                                                                  |
 | 展開後の Function 1 個のサイズ          | 64 MiB（67,108,864 バイト） | Cloudflare。アダプターはこの範囲に収まるよう大きなアプリを複数の Function に分割します。Cloudflare は Worker の圧縮後のサイズも制限し、超過するとアップロード時に拒否します。 |
 | Cloudflare が保持するエッジのバージョン | 最新 100 件                 | `keep` の設定にかかわらず、それより古いデプロイにはロールバックできません。                                                                                                   |
-| アカウントあたりの Cron Triggers        | 5（Free）、250（Paid）      | Cloudflare。                                                                                                                                                                  |
+| アカウントあたりの Cron Triggers        | 5（Free）、1,000（Paid）    | Cloudflare。                                                                                                                                                                  |
 | `deploy.keep` / `--keep`                | 0～50                       | Upwind。                                                                                                                                                                      |
 | `deploy.hostnames`、`deploy.secrets`    | 各 100 件                   | Upwind。                                                                                                                                                                      |
 | `deploy.bindings`                       | 64 件                       | Upwind。                                                                                                                                                                      |

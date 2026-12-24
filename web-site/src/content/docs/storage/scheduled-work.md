@@ -186,7 +186,7 @@ upwind: firing 4 cron jobs on their schedules, in UTC — the first on "*/15 * *
 - **Checked before anything is deployed.** A job whose trigger Cloudflare would refuse, or would fire at other times than the schedule, fails the deploy: `the cron job of <path> on "<schedule>" would be the Cron Trigger "<trigger>", which Cloudflare fires at other times`. So does one too long for the edge to hold: `… is over the 5000 bytes the edge holds of one job; shorten its path or its schedule`.
 - **Set when the deployment gets the traffic.** The edge's version for a deployment holds its jobs; the triggers are set once that version is live. A rollback sets them back to the deployment it returns to.
 - **A failed job is a failed event.** :badge[Next release]{tone="next"} Where a job is answered 400 or more, or its answer breaks off, Cloudflare lists the firing as failed among the edge's [past Cron Events](https://developers.cloudflare.com/workers/configuration/cron-triggers/#view-past-events), once the trigger's other jobs are done. Up to 0.8.0 it is listed as a success, and only the edge's logs show what the job was answered. Neither tries anything again.
-- **Cloudflare's timing.** Cloudflare documents that a trigger that was just set may take up to 15 minutes to fire, and that an account holds 5 Cron Triggers on Workers Free and 250 on Workers Paid, across all its Workers; `upwind deploy` repeats both in its output.
+- **Cloudflare's timing.** Cloudflare documents that a trigger that was just set may take up to 15 minutes to fire, and that an account holds 5 Cron Triggers on Workers Free and 1,000 on Workers Paid, across all its Workers; `upwind deploy` repeats both in its output.
 - **If the triggers cannot be set**, the deployment is still live, and the run says so and fails. Deploying the live deployment again sets them.
 
 ### `CRON_SECRET`
@@ -223,15 +223,15 @@ A rollback reads `CRON_SECRET` the same way. Where neither the environment nor a
 
 ## Limits
 
-| Limit                                           | Value                                                                                |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Jobs per project                                | 100                                                                                  |
-| Path                                            | 512 characters, printable ASCII without spaces                                       |
-| One job, as the edge holds it (`upwind deploy`) | 5000 bytes                                                                           |
-| Cron Triggers per Cloudflare account            | 5 on Workers Free, 250 on Workers Paid, across its Workers (as Cloudflare documents) |
-| Delay before a new trigger fires                | Up to 15 minutes (as Cloudflare documents)                                           |
-| Retries                                         | None                                                                                 |
-| Time zone                                       | UTC only                                                                             |
+| Limit                                           | Value                                                                                  |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Jobs per project                                | 100                                                                                    |
+| Path                                            | 512 characters, printable ASCII without spaces                                         |
+| One job, as the edge holds it (`upwind deploy`) | 5000 bytes                                                                             |
+| Cron Triggers per Cloudflare account            | 5 on Workers Free, 1,000 on Workers Paid, across its Workers (as Cloudflare documents) |
+| Delay before a new trigger fires                | Up to 15 minutes (as Cloudflare documents)                                             |
+| Retries                                         | None                                                                                   |
+| Time zone                                       | UTC only                                                                               |
 
 ## Troubleshooting
 
