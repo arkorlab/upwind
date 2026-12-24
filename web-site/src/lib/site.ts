@@ -38,6 +38,8 @@ export const PRODUCT_HUNT_BADGE_ALT =
 
 /** What the hero tells a reader to run, and the one command this site asks anybody to trust. */
 export const CREATE_COMMAND = 'pnpm create upwind';
+/** What says how an existing app would change, and writes nothing. Works with any package manager. */
+export const CHECK_COMMAND = 'npx --yes upwind@latest migrate --dry-run';
 
 /**
  * The Next.js a reader can run this on.

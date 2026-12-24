@@ -6,8 +6,11 @@
  *     node scripts/check-analytics.mjs
  *
  * Fails when the marked word is in any request, when a request was made that this site does not make
- * (a recording, a flags request, one to any other host), or when an event the site relies on did not arrive: a check that
+ * (a recording, a flags request, one to a host it does not name in `ELSEWHERE`), or when an event the site relies on did not arrive: a check that
  * nothing leaks passes trivially where nothing is sent.
+ *
+ * What the site hands a coding agent is checked on the way (`handOff`): the prompt, the repository in
+ * it and the links are a visitor's words too, and the page must say what became of a copy.
  *
  * The browser is the machine's own Chrome, or the one `CHROME_PATH` names.
  */
@@ -33,6 +36,12 @@ const ARRIVAL_MS = 15_000;
 
 /** @type {{ url: string, body: string }[]} */
 const requests = [];
+/** The hosts the browser asks besides the site: a picture on the landing page, and links followed. */
+const ELSEWHERE = new Set([
+  'https://api.producthunt.com',
+  'https://claude.ai',
+  'https://cursor.com',
+]);
 /** Every address the browser asked, whoever answers there. */
 const addresses = [];
 
@@ -116,6 +125,98 @@ async function freePort() {
   return port;
 }
 
+/** The clipboard as a browser that allows it has it, and as one that refuses. */
+function clipboard(page, allows) {
+  return page.evaluate((allowed) => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text) => {
+          if (!allowed) {
+            throw new DOMException('refused', 'NotAllowedError');
+          }
+          globalThis.copiedText = text;
+        },
+      },
+    });
+  }, allows);
+}
+
+/** The landing page's prompts and a documentation page's, by keyboard, copied, refused and linked. */
+async function handOff(page, origin) {
+  const repository = `${SECRET}/app`;
+  await page.goto(origin);
+  const section = page.locator('#content section[data-track-section="agent"]');
+  const prompt = section.getByRole('region', { name: 'The prompt' });
+  const field = section.getByRole('textbox');
+  const first = await prompt.textContent();
+  assert.match(first, /migrate --dry-run --json/u);
+
+  // Typed a letter at a time; the page must be interactive before the first of them.
+  const asked = [];
+  page.on('request', (request) => asked.push(request.url()));
+  await until('the page to be interactive', async () => {
+    await field.fill('');
+    await field.fill(`https://user:${SECRET}@github.com/${repository}?token=${SECRET}`);
+    return (await prompt.textContent()).includes(`GitHub repository ${repository}.`);
+  });
+  assert.ok(!(await prompt.textContent()).includes('token='), 'only the owner and name are kept');
+  assert.ok(!asked.some((url) => url.includes(SECRET)), 'nothing is fetched for a repository');
+  assert.ok(!page.url().includes(SECRET), "the page's own address does not take the repository");
+
+  // What is linked, what is copied and what is shown are one text.
+  const shown = await prompt.textContent();
+  const link = (name) => section.getByRole('link', { name });
+  const target = async (name) => new URL(await link(name).getAttribute('href')).searchParams;
+  assert.equal((await target('Claude Code')).get('q'), shown);
+  assert.equal((await target('Claude Code')).get('repo'), repository);
+  assert.equal((await target('Codex')).get('prompt'), shown);
+  assert.equal((await target('Cursor')).get('text'), shown);
+  await clipboard(page, true);
+  await section.getByRole('button', { name: 'Copy prompt' }).click();
+  await section.getByRole('button', { name: 'Copied', exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => globalThis.copiedText), shown);
+  await arrived('landing:agent_prompt_copy');
+
+  // By keyboard: the next goal, and a field that says what is wrong once it is left.
+  await section.getByRole('radio').first().focus();
+  await page.keyboard.press('ArrowDown');
+  assert.match(await prompt.textContent(), /deploy\/vercel\.md/u);
+  await arrived('landing:agent_goal_click');
+  await field.fill('arkorlab/upwind');
+  await field.press('Tab');
+  await section.getByText('That is Upwind’s own repository').waitFor();
+  assert.ok(!(await prompt.textContent()).includes('GitHub repository arkorlab/upwind'));
+  await field.fill(repository);
+
+  // Refused: it never says "Copied", and the whole prompt is selected for the reader to copy.
+  await clipboard(page, false);
+  await section.getByRole('button', { name: 'Copy prompt' }).click();
+  await section.getByRole('button', { name: /^Not copied/u }).waitFor();
+  const selected = await page.evaluate(() => getSelection()?.toString());
+  assert.equal(selected, await prompt.textContent());
+  await section.getByRole('button', { name: 'Copy command' }).click();
+  await arrived('landing:agent_command_copy');
+
+  await link('Claude Code').click();
+  await link('Cursor').click();
+  await until('two links to agents', () => agentLinks().length === 2);
+
+  // A documentation page's own prompt, refused too: its folded text opens.
+  await page.goto(`${origin}/docs/deploy/vercel`);
+  const card = page.locator('[data-prompt]').first();
+  await clipboard(page, false);
+  await until('the refused prompt to open', async () => {
+    await card.getByRole('button').first().click();
+    return card.locator('details[open] pre').isVisible();
+  });
+  // Last: the browser asks whether to open the app, and takes no other click until it is answered.
+  await card.getByRole('link', { name: 'Codex' }).click();
+  await until('a third link to an agent', () => agentLinks().length === 3);
+}
+
+const agentLinks = () => events().filter(({ event }) => event === 'site:agent_link_click');
+
 /** What a visitor does, with `SECRET` in all of it. */
 async function visit(origin) {
   const executablePath = process.env['CHROME_PATH'];
@@ -131,6 +232,10 @@ async function visit(origin) {
     await context.addInitScript(() => {
       Object.defineProperty(navigator, 'userAgentData', { get: () => undefined });
     });
+    // The agents' own sites are not part of this: a link to one is followed, and answered here.
+    await context.route(/^https:\/\/(?:claude\.ai|cursor\.com)\//u, (route) =>
+      route.fulfill({ contentType: 'text/html', body: '' }),
+    );
     const page = await context.newPage();
     const query = `?repo=${SECRET}/app&token=${SECRET}&utm_source=newsletter&utm_campaign=https://${SECRET}.example&utm_content=${SECRET}&utm_term=${SECRET}`;
     await page.goto(`${origin}/docs/get-started/existing-app${query}#${SECRET}`, {
@@ -195,6 +300,7 @@ async function visit(origin) {
     await arrived('$$heatmap');
     await arrived('$web_vitals');
 
+    await handOff(page, origin);
     await page.goto(`${origin}/docs/${SECRET}?x=${SECRET}`);
     await arrived('site:not_found_view');
     await page.goto('about:blank');
@@ -249,11 +355,16 @@ for (const { url, body } of requests) {
   assert.ok(!url.includes(SECRET), `a visitor's text is in a request's address: ${url}`);
   assert.equal(at, -1, `a visitor's text was sent to ${url}: …${body.slice(at - 200, at + 40)}…`);
   assert.ok(!body.includes('claude.ai/'), `a link to an assistant was sent whole to ${url}`);
+  assert.ok(!body.includes('migrate --dry-run'), `a prompt was sent to ${url}`);
 }
 assert.deepEqual(
-  addresses.filter((address) => !address.startsWith(`${origin}/`)),
+  addresses.filter((address) => {
+    const url = new URL(address);
+    // An app's own scheme, `codex:`, is no request: the browser hands it to the app.
+    return url.protocol.startsWith('http') && url.origin !== origin && !ELSEWHERE.has(url.origin);
+  }),
   [],
-  'the browser asks no host but the site, which is what relays the analytics',
+  'the site, which relays the analytics, is the only other host the browser asks',
 );
 const paths = [...new Set(requests.map(({ url }) => url.split('?')[0]))];
 assert.deepEqual(
@@ -272,6 +383,18 @@ assert.equal(landed.properties.utm_campaign, undefined);
 assert.equal(landed.properties.docs_slug, 'get-started/existing-app');
 const missing = all.find(({ event }) => event === 'site:not_found_view');
 assert.equal(missing.properties.$pathname, '/docs/(unknown)');
+const [claude, cursor, docs] = agentLinks().map(({ properties }) => properties);
+assert.equal(claude.agent_name, 'claude_code');
+assert.equal(claude.goal_name, 'keep_vercel');
+assert.equal(claude.link_placement, 'agent');
+assert.equal(cursor.agent_name, 'cursor');
+assert.equal(docs.agent_name, 'codex');
+assert.equal(docs.prompt_title, 'Make this Upwind project deploy on Vercel');
+const copies = all.filter(({ event }) => event === 'landing:agent_prompt_copy');
+assert.deepEqual(
+  copies.map(({ properties }) => properties.is_success),
+  [true, false],
+);
 assert.ok(
   all.some(({ event, $set }) => event === '$set' && $set?.$internal_or_test_user === true) ||
     all.some(({ properties }) => properties.$set?.$internal_or_test_user === true),
