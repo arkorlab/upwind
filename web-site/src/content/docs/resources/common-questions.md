@@ -1,13 +1,35 @@
 ---
 title: Common questions
-description: How Upwind differs from OpenNext and vinext, how to check an app after moving it, whether invalidations reach other isolates, Windows, Bun, and apps too large for one Worker.
+description: How Upwind differs from OpenNext and vinext, what a deployment adapter is, trying Workers without leaving Vercel, Workers Paid, how to check an app after moving it, whether invalidations reach other isolates, Windows, Bun, and apps too large for one Worker.
 ---
 
 Answers to questions people have asked since Upwind was published. For the questions people ask first — accounts, `next dev` and `next build`, the missing start script, local data, versions — see the [FAQ](/docs/resources/faq).
 
 ## How is Upwind different from OpenNext and vinext?
 
-Upwind plugs into Next.js's official Adapter API and writes one deployment bundle, `.arkor/`, from your own `next build`. Your app stays plain Next.js: no fork, and no port to another framework. How we describe the difference from OpenNext: OpenNext packages `.next/standalone` into a Worker; Upwind gets route data directly from Next.js through the official Adapter API. The approaches differ most where caching, middleware and image optimization are involved. We have not published behavior-by-behavior results for those yet. The most reliable check is your own app: build it, [preview it](/docs/deploy/preview), and compare it with where it runs today.
+Upwind runs your own `next build` and gets its output directly from Next.js, through the Adapter API. OpenNext runs your `next build` too, then converts its standalone output into a Worker. vinext does not run `next build`: it reimplements the Next.js API on Vite. Cloudflare recommends vinext, and there are apps that each of the three suits best. [Upwind, OpenNext and vinext compared](/docs/resources/comparison) has the versions each takes, what we measured, and when not to choose Upwind.
+
+## What is a Next.js deployment adapter?
+
+A module that Next.js loads during `next build`, to turn the build's output into what a platform can serve. Next.js 16.2 made the [Adapter API](https://nextjs.org/docs/app/api-reference/adapters) stable, and anyone can write an adapter with it. Upwind's is `@stayingupwind/adapter`: it writes a bundle for Cloudflare Workers, or a Node.js server.
+
+Upwind uses the official API but is **not a [verified adapter](https://nextjs.org/docs/app/getting-started/deploying#verified-adapters)**. That is a list Next.js keeps, of adapters that run its full test suite and live in its GitHub organization.
+
+## Can I try Cloudflare Workers without leaving Vercel?
+
+Yes. Nothing about trying Upwind touches your Vercel project. Start with `npx upwind@latest migrate --dry-run`, which changes no file in your app. Then add Upwind on a branch, and run `upwind build` and `upwind preview` to serve your app locally in the Workers runtime, with no Cloudflare account.
+
+One repository can also keep deploying to both. Name the adapter in `next.config` only when `VERCEL` is not set, as [Deploy on Vercel](/docs/deploy/vercel#make-nextconfig-conditional) shows. If you name it unconditionally, Vercel's build writes an Upwind bundle instead of a Vercel deployment.
+
+## Does Upwind need Cloudflare Workers Paid?
+
+To deploy to your own account with `upwind deploy`, yes: it is written for Workers Paid's limits, and a deployment is several Workers. To build and preview, no: that needs no account at all. The [Node.js target](/docs/deploy/node) needs none either. Upwind itself is free and open source; what you pay Cloudflare depends on your traffic, and we make no promise that it is less than you pay today.
+
+## Why does my build pass, but the app fail on Workers?
+
+Because `next build` runs on Node.js, and Workers is a different runtime. There is no disk to read at request time, `node:vm` cannot evaluate code, and native addons do not load. A page that is prerendered never shows this in the build, since it was rendered on Node.js.
+
+Upwind looks for these while it builds, and fails the build with the reason: see [If the build fails](/docs/get-started/existing-app#if-the-build-fails). It cannot see everything your code does at request time, so run `upwind preview --check` as well, and open the routes that read files, use native packages or call other services. [Troubleshooting](/docs/resources/troubleshooting) lists the messages.
 
 ## How do I check that my app still works after moving?
 
@@ -19,9 +41,9 @@ Other isolates learn of an invalidation through their reads of the tags. Busy is
 
 ## Does it work on Windows?
 
-Not in the npm release: a Windows build with Upwind 0.7.0 is refused with "a use of node:vm survived bundling", because the rewrites of Next.js's own files match no Windows path (issue [#784](https://github.com/arkorlab/upwind/issues/784)). Upwind 0.6.0 stopped earlier, with "noncanonical logical path" (issue [#686](https://github.com/arkorlab/upwind/issues/686)), which 0.7.0 fixed.
+Not with Upwind 0.7.0 or older. 0.8.0 fixes the faults reported on Windows so far: a build refused with "a use of node:vm survived bundling" (issue [#784](https://github.com/arkorlab/upwind/issues/784)), and one that then stopped at `pathname: Invalid string: must start with "/"` (PR [#796](https://github.com/arkorlab/upwind/pull/796)).
 
-:badge[Next release]{tone="next"} On `main`, the faults reported on Windows so far are fixed: the refused Function (PR [#785](https://github.com/arkorlab/upwind/pull/785)), and a build that then stopped at `pathname: Invalid string: must start with "/"`, because Next.js separates the names of static files and prefetch segments with `\` there (PR [#796](https://github.com/arkorlab/upwind/pull/796)). The repository's checks do not build an app on Windows yet, so a build there has been tried on fewer apps than one on macOS or Linux. If yours fails, [open an issue](https://github.com/arkorlab/upwind/issues/new).
+The repository's checks do not build an app on Windows yet, so a build there has been tried on fewer apps than one on macOS or Linux. If yours fails, [open an issue](https://github.com/arkorlab/upwind/issues/new).
 
 ## Does it work with Bun?
 

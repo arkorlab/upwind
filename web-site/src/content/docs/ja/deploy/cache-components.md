@@ -111,6 +111,8 @@ HTTP 200 を成功とみなさないでください。デプロイや本番サ�
 | `updateTag`、`revalidatePath`、時間による期限切れ      | サンプルが呼び出すのは `revalidateTag(tag, 'max')` だけです                                                                                                                                                       |
 | サインインが必要なページや、自社サービスから読むデータ | サンプルにはどちらもありません                                                                                                                                                                                    |
 
+Workers で使えるほかの選択肢との違いは [Upwind、OpenNext、vinext の比較](/docs/resources/comparison)をご覧ください。
+
 ## Cloudflare を使わない場合
 
 Cache Components に Workers は必須ではありません。Node.js サーバーが 1 台なら、`next build` と `next start` だけで使えます。複数のインスタンスを動かす場合、そのままでは各インスタンスが個別にキャッシュを持つため、Next.js は共有キャッシュを推奨しています。詳しくは Next.js の[セルフホスティングガイド](https://nextjs.org/docs/app/guides/self-hosting)をご覧ください。Upwind にも [Node.js 向けのターゲット](/docs/deploy/node)があります。

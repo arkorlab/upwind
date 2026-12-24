@@ -111,6 +111,8 @@ Do not treat HTTP 200 as success. Do not deploy, and do not call production serv
 | `updateTag`, `revalidatePath`, expiry by time         | The example calls only `revalidateTag(tag, 'max')`                                                                                                                                 |
 | Pages behind sign-in, and data from your own services | The example has neither                                                                                                                                                            |
 
+To weigh Upwind against the alternatives on Workers, see [Upwind, OpenNext and vinext compared](/docs/resources/comparison).
+
 ## Without Cloudflare
 
 Cache Components do not need Workers. On one Node.js server, `next build` and `next start` support them with nothing added. With several instances, Next.js recommends a shared cache, because each instance otherwise keeps its own; its [self-hosting guide](https://nextjs.org/docs/app/guides/self-hosting) covers that. Upwind has a [Node.js target](/docs/deploy/node) as well.
