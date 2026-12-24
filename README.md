@@ -470,7 +470,7 @@ route.upwind-rust.js
 !route.upwind-rust.js/
 ```
 
-Each Rust handler runs at request time. The Worker receives its precompiled Wasm with the deployment and initializes it on first use. When the host and project enable route splitting, a mixed app puts its Rust routes in a separate Worker so JavaScript routes can start independently. With `functions.split: false`, both run in the same Worker. [Rust on Workers](https://developers.cloudflare.com/workers/languages/rust/) · [Next.js Route Handlers](https://nextjs.org/docs/app/getting-started/route-handlers)
+Each Rust handler runs at request time. The Worker receives its precompiled Wasm with the deployment and initializes it on first use. A panic ends the request it happens in, and the next request gets a new instance. When the host and project enable route splitting, a mixed app puts its Rust routes in a separate Worker so JavaScript routes can start independently. With `functions.split: false`, both run in the same Worker. [Rust on Workers](https://developers.cloudflare.com/workers/languages/rust/) · [Next.js Route Handlers](https://nextjs.org/docs/app/getting-started/route-handlers)
 
 ### Go Route Handlers
 

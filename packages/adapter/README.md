@@ -1085,7 +1085,10 @@ A Route Handler written in Rust (`route.rs`) is this adapter's own convention ra
 `modifyConfig` finds each one as `next build` or a development server loads the config, compiles it
 with Cargo for `wasm32-unknown-unknown` and with `wasm-bindgen`, and writes a JavaScript Route
 Handler beside it, `route.upwind-rust.js`, which Next.js builds as it builds any other. The
-entrypoint says `sourceLanguage: 'rust'` (`rust-routes/`).
+entrypoint says `sourceLanguage: 'rust'` (`rust-routes/`). Rust for this target aborts when it
+panics and leaves its instance as it stood, locks taken. So a panic ends the instance along with the
+request: the next request gets a new one, and what the old one was answering besides finishes there
+(`rust-routes/instances.mjs`).
 
 Where the host sends each request to the Function its route is in — `functions.splitRouting`, which
 the CLI declares for the adapter it names, or `functions.split` — an application that has JavaScript

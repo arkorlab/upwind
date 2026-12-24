@@ -202,6 +202,27 @@ The wrapper exports nothing but the methods, so route segment config — `dynami
 
 Return a `Response` built on a `ReadableStream`, and its chunks go out as they are enqueued. The single-file manifest enables `ReadableStream`, `TransformStream`, `WritableStream` and `WritableStreamDefaultWriter`; a stream from an `UnderlyingSource` needs `UnderlyingSource` and `ReadableStreamDefaultController` in a `Cargo.toml` of your own. Watch `request.signal()` (the `AbortSignal` feature) to stop work when the client disconnects.
 
+### When a handler panics
+
+Rust does not unwind on this target: a panic stops the Wasm instance where it stands, with every lock it held still taken. It ends the request it happens in. Next.js answers 500, or the body is cut off where the answer had begun.
+
+- **The next request gets a new instance.** :badge[Next release]{tone="next"} Rust globals start over in it. Requests and response bodies the old instance was serving finish there, unless they need a lock the panic held. In 0.8.0 the instance stays in use: requests that need such a lock fail for as long as the isolate lives, and an `async` handler that panics does not answer until the platform cancels the request.
+- **A JavaScript exception that passes through Rust does the same**: one from `throw_str`, or from an imported function declared without `catch`. An `Err` does not. By then the handler has returned, so its instance stays.
+- **Log Rust's message with a hook.** Without one, the log says only `RuntimeError: unreachable`. A `start` function runs for each instance:
+
+  ```rust
+  #[wasm_bindgen]
+  extern "C" {
+      #[wasm_bindgen(js_namespace = console, js_name = error)]
+      fn log(message: &str);
+  }
+
+  #[wasm_bindgen(start)]
+  fn start() {
+      std::panic::set_hook(Box::new(|info| log(&info.to_string())));
+  }
+  ```
+
 ### What the target does not have
 
 `wasm32-unknown-unknown` has no operating system. What `std` needs one for — files, threads, sockets, the system clock — is unsupported there, and some of it panics. Reach the platform through JavaScript instead: `js_sys` for `Date`, `JSON` and `Reflect`, `web_sys` for the Fetch API's types and streams, and `#[wasm_bindgen] extern "C"` for a global such as `fetch` or `setTimeout`. `std::env::consts::ARCH` reads `wasm32`. [Rust on Workers](https://developers.cloudflare.com/workers/languages/rust/) covers the platform side.
@@ -304,7 +325,7 @@ When the adapter replaces or removes a `route.upwind-rust.js`, it keeps the prev
 - **Workers only.** Rust routes are built and tested for the Workers (`cloudflare`) target.
 - **No static export.** `output: 'export'` writes no Function, and a Rust route needs one to run.
 - **A Function is at most 64 MiB**, uncompressed, its Wasm included. The build refuses a Function past that. Keep `opt-level = "s"` (or `"z"`) and `lto = true` for large crates.
-- **Each isolate initializes the Wasm once**, on the first request for a route in that isolate, then reuses the instance. Rust globals (a `static`, a `OnceCell`) live as long as that isolate and are not shared between isolates.
+- **Each isolate initializes the Wasm once**, on the first request for a route in that isolate, then reuses the instance. Rust globals (a `static`, a `OnceCell`) live as long as that instance, which ends with the isolate or with [a panic](#when-a-handler-panics), and are not shared between isolates.
 - **`/404` and `/500`.** A Rust route at either path owns that URL. Next.js's built-in status page is still used to render errors in every Function.
 - **Platform limits** — CPU time, memory, subrequests — are Cloudflare's, as for any Worker.
 
@@ -323,6 +344,7 @@ When the adapter replaces or removes a `route.upwind-rust.js`, it keeps the prev
 | `cargo` or `wasm-bindgen` not found (`ENOENT`)                           | The tool is not on the `PATH` of the process running Next.js. Install it, or fix `PATH` in that shell or CI job.               |
 | wasm-bindgen reports a schema or version mismatch                        | The CLI and the `wasm-bindgen` crate differ. Install CLI 0.2.130 and pin the crate to `=0.2.130`.                              |
 | `Cargo input links kept changing during compilation`                     | A symlink among Cargo's inputs kept changing target during the build. Stop whatever rewrites it and build again.               |
+| `RuntimeError: unreachable`                                              | The handler panicked. [A panic hook](#when-a-handler-panics) logs Rust's message and the line it came from.                    |
 | `Rust sources kept changing during failed builds …`                      | See [Local development](#local-development): a failing build writes into its own inputs.                                       |
 | The URL answers `404`                                                    | No adapter with Rust support is in use, the file is in a private folder, or it is not named `route.rs`.                        |
 
