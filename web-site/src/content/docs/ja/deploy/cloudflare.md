@@ -16,7 +16,7 @@ sidebar: Cloudflare
 
 ### API トークンを作成する
 
-Cloudflare ダッシュボードの **My Profile → API Tokens → Create Token** でカスタムトークンを作成します（[Cloudflare のガイド](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)）。デプロイ先アカウントに対し、次の **Account** 権限を付与します。
+Cloudflare ダッシュボードのプロフィールアイコンから **Settings** を開き、**User settings → API credentials → API tokens → Create token** に進みます（[Cloudflare のガイド](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)）。**Policies** で **Start from scratch**、**Start with an Account policy** の順に選び、デプロイ先アカウントに対し、次の **Account** 権限を付与します。
 
 | 権限                         | 用途                                                                                                                                                                         |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

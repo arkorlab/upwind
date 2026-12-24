@@ -16,7 +16,7 @@ sidebar: Cloudflare
 
 ### Create an API token
 
-Create a custom token in the Cloudflare dashboard under **My Profile → API Tokens → Create Token** ([Cloudflare's guide](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)). Give it these **Account** permissions, on the account you deploy to:
+In the Cloudflare dashboard, open **Settings** from your profile icon and go to **User settings → API credentials → API tokens → Create token** ([Cloudflare's guide](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)). Under **Policies**, choose **Start from scratch**, then **Start with an Account policy**, and give it these **Account** permissions, on the account you deploy to:
 
 | Permission                   | Needed for                                                                                                                                                                |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
