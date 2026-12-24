@@ -26,6 +26,7 @@
     "./node-bindings": "./src/node-bindings.ts",
     "./node-container": "./src/node-container.ts",
     "./node-environment": "./src/node-environment.ts",
+    "./node-image-source-fetch": "./src/native/image-source-fetch.ts",
     "./node-rewrite-fetch": "./src/node-rewrite-fetch.ts",
     "./node-http-bridge": "./src/node-http-bridge.ts",
     "./node-resources": "./src/node-resources.ts"

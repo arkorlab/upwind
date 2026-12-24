@@ -195,7 +195,7 @@ function edgeModuleSource(entries: readonly EdgeEntry[], pathOf: (file: string) 
   ].join('\n');
 }
 
-function nativeModules(runtimeRoot: string, cacheHost: string): Plugin {
+export function nativeModules(runtimeRoot: string, cacheHost: string): Plugin {
   const resolved: Readonly<Record<string, { readonly id: string; readonly external: boolean }>> = {
     'arkor:app': { id: './app.cjs', external: true },
     'arkor:edge': { id: './edge.cjs', external: true },
@@ -232,7 +232,7 @@ function nativeModules(runtimeRoot: string, cacheHost: string): Plugin {
   };
 }
 
-async function bundleNativeModule(
+export async function bundleNativeModule(
   entry: string,
   file: string,
   plugins: readonly Plugin[] = [],

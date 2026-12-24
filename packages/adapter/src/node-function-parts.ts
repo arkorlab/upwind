@@ -69,7 +69,7 @@ export function nodeRuntimeAlias(
     return undefined;
   const resolved = path.relative(runtime, path.resolve(path.dirname(importer), source));
   if (
-    !/^(?:environment|node-bindings|node-bridge|resources|rewrite-fetch)\.(?:ts|js)$/u.test(
+    !/^(?:environment|image-source-fetch|node-bindings|node-bridge|resources|rewrite-fetch)\.(?:ts|js)$/u.test(
       resolved,
     )
   )
@@ -83,6 +83,9 @@ function nodeAliases(input: BuildFunctionInput): Plugin {
   );
   const aliases: Readonly<Record<string, string>> = {
     environment: fileURLToPath(import.meta.resolve('@stayingupwind/runtime/node-environment')),
+    'image-source-fetch': fileURLToPath(
+      import.meta.resolve('@stayingupwind/runtime/node-image-source-fetch'),
+    ),
     'rewrite-fetch': fileURLToPath(
       import.meta.resolve('@stayingupwind/runtime/node-rewrite-fetch'),
     ),
@@ -112,7 +115,7 @@ function nodeAliases(input: BuildFunctionInput): Plugin {
   };
 }
 
-async function bundleNode(
+export async function bundleNode(
   input: BuildFunctionInput,
   settings: { entry: string; outFile: string },
 ): Promise<void> {
