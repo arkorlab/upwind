@@ -70,8 +70,9 @@ describe('modifyConfig', () => {
     },
   );
 
-  it('asks for content-addressed immutable assets', async () => {
+  it('asks for content-addressed immutable assets, unless the project turned them off', async () => {
     expect((await modify({})).supportsImmutableAssets).toBe(true);
+    expect((await modify({ supportsImmutableAssets: false })).supportsImmutableAssets).toBe(false);
   });
 
   /**

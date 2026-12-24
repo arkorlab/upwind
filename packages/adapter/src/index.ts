@@ -42,6 +42,7 @@ import {
   isStaticExport,
   middlewareMatchers,
   middlewareOutput,
+  orDefault,
 } from './collect.ts';
 import { warnOfCronsNotRead } from './crons-not-read.ts';
 import { externalizeDatabaseDrivers } from './database-pools.ts';
@@ -742,11 +743,11 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         if (target === 'node') publishNativeBuildTarget();
         configureBunWorkers(config, projectDir);
         // Content-addressed `/_next/static/immutable/*`: shared across deployments, cached
-        // forever. Asked for unconditionally. Before 16.4 Next.js refuses it for a static export,
-        // turning the option off in `finalizeConfig` after this hook has run; such a build's
-        // assets are recognized from the build's own `onMatch` rule instead (see
-        // `immutableByBuild`).
-        config.supportsImmutableAssets = true;
+        // forever. Asked for unless the project turned the option off, which is what Next.js
+        // offers it for. Before 16.4 Next.js refuses it for a static export, turning the option
+        // off in `finalizeConfig` after this hook has run; such a build's assets are recognized
+        // from the build's own `onMatch` rule instead (see `immutableByBuild`).
+        config.supportsImmutableAssets = orDefault(config.supportsImmutableAssets, true);
         writeCacheLife(config);
         await aliasBrowserPolyfills(config, projectDir, OUT_DIR_NAME);
         if (target === 'cloudflare') {

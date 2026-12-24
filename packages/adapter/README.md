@@ -175,9 +175,10 @@ name), and the runtime serves those from the name the client asks for. Its home 
 output whose name is not its URL — `normalizePagePath` spells it `/index` — so the file is
 offered under the application's root as well.
 
-`modifyConfig` sets `supportsImmutableAssets` (content-addressed `/_next/static/immutable/*`).
-Before 16.4 Next.js turns it off again for a static export, in `finalizeConfig`, after the hook has
-run, and such an export's hashed names are read off the rule its own server answers them by.
+`modifyConfig` sets `supportsImmutableAssets` (content-addressed `/_next/static/immutable/*`), unless
+the project's own config says `false`: its assets then keep the deployment id in their query. Before
+16.4 Next.js turns it off again for a static export, in `finalizeConfig`, after the hook has run,
+and such an export's hashed names are read off the rule its own server answers them by.
 `next/image` is left as the application configured it: the edge optimizes `/_next/image`. The build
 names what `next.config` sets of it that has no effect on the target (`image-options.ts`): on
 Cloudflare the `experimental.imgOpt*` that drive `sharp`, and an `images.maximumResponseBody` above the
