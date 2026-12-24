@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -154,6 +154,40 @@ function migrateDryRun(dir: string): void {
   assert.equal(report.applied, false, 'upwind migrate --dry-run wrote nothing');
 }
 
+/** A Node.js older than any upwind runs on, that npm can bring for one run. */
+const OLD_NODE = 'node@22';
+
+/**
+ * The packed command on a Node.js too old for it, which npm and npx run it on with a warning: it has
+ * to say which one it needs and what to run, in its one JSON object too, rather than fail to parse.
+ */
+function refuseOldNode(dir: string): void {
+  const run = (args: readonly string[]): SpawnSyncReturns<string> => {
+    const result = spawnSync('npx', ['--yes', '-p', OLD_NODE, 'node', cliOf(dir), ...args], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: process.env,
+      timeout: START_MS,
+    });
+    if (result.error !== undefined) {
+      throw result.error;
+    }
+    process.stderr.write(result.stderr);
+    return result;
+  };
+  const refused = run(['deploy', dir, '--dry-run', '--json']);
+  assert.equal(refused.status, 1, `upwind on ${OLD_NODE} exited ${String(refused.status)}`);
+  const report = JSON.parse(refused.stdout) as {
+    readonly diagnostics?: { readonly stage?: string; readonly next?: string };
+  };
+  assert.equal(report.diagnostics?.stage, 'unsupported-node');
+  // Never `upwind deploy` without the `--dry-run` it was given.
+  assert.match(report.diagnostics.next ?? '', /^npx --yes .* upwind <the command and arguments/u);
+  for (const args of [['--version'], ['migrate', '--version'], ['migrate', '--help']]) {
+    assert.equal(run(args).status, 0, `upwind ${args.join(' ')} answers on ${OLD_NODE}`);
+  }
+}
+
 /** Serve the build, ask it, and stop it with SIGINT: it ends, and its port is let go. */
 async function serveAndStop(dir: string): Promise<void> {
   // The CLI itself, not a launcher before it, so that the signal reaches the process that serves.
@@ -254,6 +288,8 @@ async function main(): Promise<void> {
   inspectOnce(dir);
   say('migrating, as a dry run');
   migrateDryRun(dir);
+  say(`running on ${OLD_NODE}`);
+  refuseOldNode(dir);
   say('serving it');
   await serveAndStop(dir);
 }
