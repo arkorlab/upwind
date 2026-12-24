@@ -1,4 +1,4 @@
-export { builtNameOf, encodedNameOf, escapedPathOf, requestPathOf } from './built-names.ts';
+export { builtNameOf, escapedPathOf, requestPathOf } from './built-names.ts';
 export { unescapedKeyOf } from './file-keys.ts';
 export { completedPathname, keyedParameters, memberEntryPathname } from './completion.ts';
 export {
@@ -22,6 +22,7 @@ export {
   type BuildProjectManifestInput,
   buildProjectManifest,
   computeManifestId,
+  asksUnescaped,
   DEFAULT_ASSET_POLICY,
   DEFAULT_CONTINUATION_CONFIG,
   fileRequestPathOf,
@@ -31,12 +32,12 @@ export {
   MAX_MANIFEST_BYTES,
   staticFileBuildWithoutDpl,
   staticFileKey,
-  withoutDefaultLocale,
   staticFileStatus,
   parseProjectManifest,
   routeRequestPathOf,
   serializeManifest,
 } from './manifest.ts';
+export type { FileLookup } from './file-keys.ts';
 export { functionFor, functionScript } from './functions.ts';
 export { gateFor, type RouteGate } from './gates.ts';
 export { documentRewriteEntry } from './page-keys.ts';

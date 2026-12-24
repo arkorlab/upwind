@@ -1,4 +1,4 @@
-import type { HeaderRule } from '@stayingupwind/core/manifest';
+import type { FileLookup, HeaderRule } from '@stayingupwind/core/manifest';
 import { REVALIDATE_CACHE_CONTROL } from '@stayingupwind/core/request';
 import { DEFAULT_DELIVERY_POLICY, type EdgePointer } from '@stayingupwind/host/delivery';
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
@@ -32,6 +32,10 @@ const STORED = {
   'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY',
 };
+/** What the entry of a file says of its bytes. */
+const BYTES = { sha256: 'a'.repeat(64), byteLength: 1, contentType: 'image/png', immutable: false };
+/** What an entry stores for the name its file is filed under. */
+const OWN = { 'x-canonical': 'yes' };
 /** A rule as such a build folds it into its routes' headers rather than publish it. */
 const FOLDED: HeaderRule = {
   sourceRegex: String.raw`^(?:\/(en|fr))(?:\/((?:[^\/]+?)(?:\/(?:[^\/]+?))*))?(?:\/)?$`,
@@ -356,30 +360,57 @@ describe('a file of public/ asked for by its name unescaped', () => {
     });
   });
 
+  /** What `path` is answered with of the entry filed under `key`, the only file of `manifest`. */
+  function storedAt(manifest: Omit<FileLookup, 'staticFiles'>, key: string, path: string) {
+    const file = { ...BYTES, headers: OWN, unescaped: { headers: asked } };
+    return storedAsAsked(file, { ...manifest, staticFiles: { [key]: file } }, path);
+  }
+
   /** Where the prefix is over the base path, each name under it is an entry storing one set a name. */
   it('reads the set of a name under the prefix off an entry filed under the prefix', () => {
     const basePath = '/assets/_next/site';
     const manifest = {
+      schemaVersion: 7 as const,
+      staticFileRequestKeys: true as const,
       spelledPrefix: { basePath },
       staticFileAssetPrefix: { basePath, assetPrefix: '/assets' },
     };
-    const file = { headers: { 'x-canonical': 'yes' }, unescaped: { headers: asked } };
+    const key = `/assets${media}`;
 
-    expect(storedAsAsked(file, manifest, `/assets${media}`)).toBe(file.headers);
-    expect(storedAsAsked(file, manifest, '/assets/_next/static/media/logo@2x.png')).toBe(asked);
+    expect(storedAt(manifest, key, key)).toBe(OWN);
+    expect(storedAt(manifest, key, '/assets/_next/static/media/logo@2x.png')).toBe(asked);
   });
 
-  /** What the prefix is written with is no part of a file's name, behind a default locale either. */
-  it('reads the name of a file behind a default locale and the asset prefix', () => {
+  /**
+   * What the prefix is written with is no part of the name of a file found behind it, a default
+   * locale ahead of it or none — and is of one found by a directory of that name.
+   */
+  it.each([
+    ['escaped behind the locale and the prefix', media, `/en/@assets${media}`, OWN],
+    ['unescaped behind them', media, '/en/@assets/_next/static/media/logo@2x.png', asked],
+    ['unescaped behind the locale', media, '/en/_next/static/media/logo@2x.png', asked],
+    ['escaped, a slash behind it', '/notes%40v1', '/notes%40v1/', OWN],
+    ['unescaped, a slash behind it', '/notes%40v1', '/notes@v1/', asked],
+    [
+      'unescaped in directories named as them',
+      '/en/%40assets/_next/logo.png',
+      '/en/@assets/_next/logo.png',
+      asked,
+    ],
+    [
+      'escaped in directories named as them',
+      '/en/%40assets/_next/logo.png',
+      '/en/%40assets/_next/logo.png',
+      OWN,
+    ],
+  ])('takes the set of the name a path writes %s', (_, key, path, stored) => {
     const manifest = {
       staticFileAssetPrefix: { basePath: '', assetPrefix: '/@assets' },
       staticFileLocales: { basePath: '', locales: ['en'] },
+      staticFileTrailingSlash: true as const,
     };
-    const file = { headers: { 'x-canonical': 'yes' }, unescaped: { headers: asked } };
 
-    expect(storedAsAsked(file, manifest, `/en/@assets${media}`)).toBe(file.headers);
-    expect(storedAsAsked(file, manifest, '/en/@assets/_next/static/media/logo@2x.png')).toBe(asked);
-    expect(storedAsAsked(file, manifest, '/en/_next/static/media/logo@2x.png')).toBe(asked);
+    expect(storedAt(manifest, key, path)).toBe(stored);
   });
 
   it('answers both names of a file that stores one set with it', async () => {

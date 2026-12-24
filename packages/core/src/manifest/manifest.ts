@@ -19,6 +19,7 @@ import {
 } from './built-names.ts';
 import { type FileLookup, keyOf } from './file-keys.ts';
 import { pageKeyOf } from './page-keys.ts';
+import { decodedPath } from './pages-data-prefix.ts';
 import { pagesDataFields, unaddressedProps } from './pages-data.ts';
 import { routeBodyFields } from './route-bodies.ts';
 import {
@@ -387,10 +388,7 @@ export function staticFileStatus(pathname: string, basePath = ''): number {
  * visiting static assets under default locale but no other locale", `getItem`,
  * `server/lib/router-utils/filesystem.ts`); `undefined` when no default locale is there.
  */
-export function withoutDefaultLocale(
-  locales: StaticFileLocales,
-  pathname: string,
-): string | undefined {
+function withoutDefaultLocale(locales: StaticFileLocales, pathname: string): string | undefined {
   const { basePath } = locales;
   if (basePath !== '' && !pathname.startsWith(`${basePath}/`)) {
     return undefined;
@@ -471,6 +469,23 @@ export function staticFileKey(manifest: FileLookup, pathname: string): string | 
       ? undefined
       : withoutAssetPrefix(staticFileAssetPrefix, unlocalized));
   return unprefixed === undefined ? undefined : keyOf(staticFiles, unprefixed, undefined, manifest);
+}
+
+/**
+ * Whether a request finds a file by the file's name unescaped, the last of the ways `keyOf` looks a
+ * path up: its path then ends neither as the file's key does behind the base path, nor so once it is
+ * decoded. Whatever else a file is found behind — a default locale, the asset prefix — stands ahead
+ * of its name, and no spelling of that is a spelling of the file's.
+ */
+export function asksUnescaped(manifest: FileLookup, pathname: string): boolean {
+  const key = staticFileKey(manifest, pathname);
+  if (key === undefined) {
+    return false;
+  }
+  const basePath = manifest.spelledPrefix?.basePath ?? '';
+  const name = key.startsWith(`${basePath}/`) ? key.slice(basePath.length) : key;
+  const path = pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
+  return !path.endsWith(name) && decodedPath(path)?.endsWith(name) !== true;
 }
 
 /**
