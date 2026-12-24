@@ -23,6 +23,7 @@ export default {
   async fetch(request) {
     const { pathname } = new URL(request.url);
     writeSync(1, 'asked ' + pathname + '\\n');
+    if (pathname === '/ttl') return new Response(process.env.NEXT_PRIVATE_RESPONSE_CACHE_TTL);
     if (pathname === '/slow') await sleep(400);
     if (pathname === '/never') await new Promise(() => {});
     return new Response('answered ' + request.url);
@@ -85,10 +86,10 @@ async function ended(exited: Promise<unknown[]>): Promise<never> {
 }
 
 /** The server started, and listening: where, and what it has printed so far. */
-async function started(artifact: string) {
+async function started(artifact: string, given: Readonly<Record<string, string>>) {
   const child = spawn(process.execPath, [path.join(artifact, 'server.mjs')], {
     cwd: artifact,
-    env: { ...process.env, PORT: '0', UPWIND_NODE_HOSTNAME: '127.0.0.1' },
+    env: { ...process.env, PORT: '0', UPWIND_NODE_HOSTNAME: '127.0.0.1', ...given },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   onTestFinished(() => {
@@ -134,10 +135,20 @@ describe('the native server as a process', () => {
     await rm(artifact, { recursive: true, force: true });
   });
 
+  /** What Next.js keeps in front of the runtime cache would outlive an invalidation. */
+  it.each([
+    ['unset or empty', '', '1'],
+    ['of the operator', '5000', '5000'],
+  ])('has Next.js keep no page of its own, with a setting %s', async (_whose, given, kept) => {
+    const { origin } = await started(artifact, { NEXT_PRIVATE_RESPONSE_CACHE_TTL: given });
+
+    await expect(answerTo(`${origin}/ttl`)).resolves.toBe(kept);
+  });
+
   it.each(['SIGINT', 'SIGTERM'] as const)(
     'drains once for a %s that arrives twice, and exits 0',
     async (signal) => {
-      const { child, origin, said, exited } = await started(artifact);
+      const { child, origin, said, exited } = await started(artifact, {});
       const answer = answerTo(`${origin}/slow`);
       await said('asked /slow');
 
@@ -151,7 +162,7 @@ describe('the native server as a process', () => {
   );
 
   it('ends for a Ctrl+C that comes again later, and for no SIGTERM', async () => {
-    const { child, origin, said, exited } = await started(artifact);
+    const { child, origin, said, exited } = await started(artifact, {});
     const answer = answerTo(`${origin}/never`);
     await said('asked /never');
 

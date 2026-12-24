@@ -120,6 +120,8 @@ upwind start --env-file .env.production --port 8080
 
 サーバーはアプリ用に `NODE_ENV=production`、`NEXT_RUNTIME=nodejs`、`NEXT_DEPLOYMENT_ID`（ビルドのデプロイ ID）を設定します。プロジェクトの `.env` ファイルは自動では読まないので、`--env-file` で渡してください。
 
+:badge[次のリリース]{tone="next"} さらに、値が指定されていなければ `NEXT_PRIVATE_RESPONSE_CACHE_TTL=1` を設定し、Next.js がランタイムキャッシュの手前でページをメモリーに保持しないようにします。0.8.0 までは、無効化したページが最長 10 秒間、古い内容のまま配信されることがあります。
+
 ### ロードバランサーの背後でのキープアライブ
 
 再利用するためにプールした接続をサーバーが閉じる瞬間にクライアントが送信すると、`ECONNRESET` が発生します。アイドル接続を約 6 秒より長く保持するプロキシーやロードバランサーを使う場合、`--keepAliveTimeout` をプロキシーのアイドルタイムアウトより長く設定します。

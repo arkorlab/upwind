@@ -19,6 +19,10 @@ import {
   seedEntriesOf,
   seededGenerationAt,
 } from '../../../deploy/src/cache-seed.ts';
+import {
+  RESPONSE_CACHE_TTL_BINDING,
+  RESPONSE_CACHE_TTL_MS,
+} from '../../../host/src/bindings/index.ts';
 import { NativeConnections } from './connections.ts';
 import { drainNativeWork } from './drain.ts';
 import { nativeOrigin, nativeRequest, writeNativeResponse } from './http.ts';
@@ -148,6 +152,10 @@ async function main(): Promise<void> {
   Reflect.set(process.env, 'NODE_ENV', 'production');
   process.env['NEXT_RUNTIME'] = 'nodejs';
   process.env['NEXT_DEPLOYMENT_ID'] = manifest.deploymentId;
+  // The runtime cache answers for every page. Next.js's own, in front of it, would go on answering
+  // with a page that has been invalidated, for the ten seconds it keeps one.
+  if ((process.env[RESPONSE_CACHE_TTL_BINDING] ?? '') === '')
+    process.env[RESPONSE_CACHE_TTL_BINDING] = RESPONSE_CACHE_TTL_MS;
   process.chdir(path.resolve(ROOT, manifest.projectDir));
   const tasks = new TaskGroup(report);
   const requests = new TaskGroup(report);

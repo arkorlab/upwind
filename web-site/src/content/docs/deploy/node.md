@@ -120,6 +120,8 @@ upwind start --env-file .env.production --port 8080
 
 The server sets `NODE_ENV=production`, `NEXT_RUNTIME=nodejs` and `NEXT_DEPLOYMENT_ID` (the build's deployment id) for your app. `.env` files in the project are not read by the server on their own; pass them with `--env-file`.
 
+:badge[Next release]{tone="next"} It also sets `NEXT_PRIVATE_RESPONSE_CACHE_TTL=1`, unless you give that variable a value, so that Next.js keeps no page in memory in front of the runtime cache. Up to 0.8.0, a page you have invalidated can still be served as it was for up to 10 seconds.
+
 ### Keep-alive behind a load balancer
 
 A client that sends on a pooled connection just as the server closes it gets `ECONNRESET`. Behind a proxy or load balancer that keeps idle connections open longer than about 6 seconds, set `--keepAliveTimeout` above the proxy's idle timeout:
