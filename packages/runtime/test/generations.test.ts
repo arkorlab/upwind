@@ -307,6 +307,68 @@ describe("a route handler's generation", () => {
   });
 });
 
+describe('the Link of a page the build made', () => {
+  const PAGE: RouteEntryDescriptor = { kind: 'app-page', route: '/shop', pathname: '/shop' };
+  const RULE = '<https://shop.example/>; rel="canonical"';
+  const PRELOAD = '</font.woff2>; rel=preload; as="font"; crossorigin=""';
+  const PRECONNECT = '<https://images.example>; rel=preconnect';
+
+  /** What the build's generation is answered with, where a rule names a `Link` for the page. */
+  async function answeredLink(own: Prerender['initialHeaders'], routing: Headers | undefined) {
+    const authority = fakeAuthority(SCOPE);
+    const prerender = {
+      id: PAGE.pathname,
+      pathname: PAGE.pathname,
+      route: PAGE.route,
+      parentOutputId: PAGE.pathname,
+      groupId: 1,
+      routeType: 'page',
+      body: { sha256: 'a'.repeat(64), byteLength: 5, contentType: 'text/html' },
+      initialStatus: 200,
+      initialRevalidate: false,
+      ...(own !== undefined && { initialHeaders: own }),
+    } as Prerender;
+    const store = storeOf([{ pathname: PAGE.route, kind: 'app-page' }]);
+    const bundle = {
+      buildId: 'build',
+      config: { ...store.manifest.config, cacheComponents: false },
+      entrypoints: [{ id: 'app/shop/page', kind: 'app-page', pathname: PAGE.route }],
+      prerenders: [prerender],
+      routing: {
+        beforeMiddleware: [{ sourceRegex: '^/shop$', headers: { Link: RULE } }],
+        afterFiles: [],
+        onMatch: [],
+      },
+    } as unknown as DeploymentBundle;
+    const seeded = await seedRouteFor(bundle, prerender, { scopeId: SCOPE, generatedAt: T0 });
+    const { generation } = seeded!.input;
+    await authority.record(PAGE, generation, new TextEncoder().encode('built'), 'build');
+    const answer = await serve(
+      runtimeFor(authority),
+      { ...store, prerendersByPathname: new Map([[PAGE.pathname, prerender]]) },
+      { ...PAGE, url: PAGE.pathname, representation: 'html', onMiss: 'build' },
+      T0 + SECOND,
+    );
+
+    // As the seed records it for a host whose edge answers with the record as it is.
+    expect(generation.headers['link']).toBe(RULE);
+    await expect(answer?.clone().text()).resolves.toBe('built');
+
+    return withRoutingHeaders(answer!, routing).headers.get('link');
+  }
+
+  it.each<[string, Prerender['initialHeaders'], string | null]>([
+    ['a page that names none', undefined, null],
+    ['a page with preloads', { Link: PRELOAD }, PRELOAD],
+    ['a page with two apart', { link: [PRECONNECT, PRELOAD] }, `${PRECONNECT}, ${PRELOAD}`],
+  ])('is its own, after the one routing lays: %s', async (_page, own, link) => {
+    await expect(answeredLink(own, undefined)).resolves.toBe(link);
+    await expect(answeredLink(own, new Headers({ link: RULE }))).resolves.toBe(
+      link === null ? RULE : `${RULE}, ${link}`,
+    );
+  });
+});
+
 describe('what a render is told the regeneration was for', () => {
   const PAGE: RouteEntryDescriptor = { kind: 'pages', route: '/reason', pathname: '/reason' };
 

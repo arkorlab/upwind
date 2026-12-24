@@ -1,3 +1,4 @@
+import type { Prerender } from '@stayingupwind/core/bundle';
 import { CACHE_OUTCOME_HEADER } from '@stayingupwind/core/paas';
 import { releaseStream } from '@stayingupwind/core/util';
 
@@ -22,6 +23,7 @@ import { findShell, type Store } from './store.ts';
  */
 
 const HTTP_SERVER_ERROR = 500;
+const LINK = 'link';
 
 /** What a request asks of an entry's generation: where it reads it, and what it wants of it. */
 export interface Wanted {
@@ -56,13 +58,41 @@ function storedHeadersOf(
   current: CurrentGeneration,
 ): Readonly<Record<string, unknown>> | undefined {
   const { header } = current.pack;
-  if (header.source !== 'build') {
-    return header.headers;
-  }
+  return header.source === 'build' ? builtHeadersOf(store, source) : header.headers;
+}
+
+/** The headers the build's prerender of an entry was recorded with, as the bundle carries them. */
+function builtHeadersOf(store: Store, source: GenerationSource): Prerender['initialHeaders'] {
   const built =
     store.prerendersByPathname.get(source.pathname) ??
     findShell(store, source.route, source.pathname);
   return built?.initialHeaders;
+}
+
+/**
+ * The headers a generation is answered with: as recorded, but for the `Link` of the build's. A host
+ * seeds that record with what the rules of `next.config` name for the page, their `Link` in place
+ * of the page's (`prerenderResponseHeaders`). Routing lays a request's own ahead of whatever is
+ * here (`withRoutingHeaders`), so a rule's would go out twice, and the page's preloads not at all.
+ */
+function answeredHeadersOf(
+  store: Store,
+  source: GenerationSource,
+  current: CurrentGeneration,
+): Readonly<Record<string, string>> {
+  const { header } = current.pack;
+  if (header.source !== 'build' || header.headers[LINK] === undefined) {
+    return header.headers;
+  }
+  const built = Object.entries(builtHeadersOf(store, source) ?? {});
+  const own = built.find(([name]) => name.toLowerCase() === LINK)?.[1];
+  const answered: Record<string, string> = { ...header.headers };
+  if (own === undefined) {
+    delete answered['link'];
+  } else {
+    answered[LINK] = typeof own === 'string' ? own : own.join(', ');
+  }
+  return answered;
 }
 
 /**
@@ -113,7 +143,7 @@ async function generationAnswer(
         ? new TextDecoder().decode(pack.postponed)
         : undefined,
     status: pack.header.status,
-    headers: pack.header.headers,
+    headers: answeredHeadersOf(store, source, current),
     cache: told.cache,
   });
   // What a host with no edge in front of it shares of this generation, as the edge would.
