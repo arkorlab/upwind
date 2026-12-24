@@ -98,8 +98,10 @@ Each command records `command started` and `command completed`. The latter adds:
     were not; and the class of each status (`2xx`, `5xx`).
   - `migrate` and `init`: whether `--dry-run` or `--apply` was given; after 0.8.0, whether the app's Next.js and
     this Node.js are supported, unsupported or unknown; whether the app has OpenNext; the number of
-    files it would change and of steps left to you; and whether it applied its changes, and to how
-    many files.
+    files it would change and of steps left to you; whether it applied its changes, and to how many
+    files; and where it stopped before a plan, which of its own fixed reasons it gave
+    (`not-an-app`, `next-unsupported`, `next-unknown`, `node-pin-unsupported`,
+    `wrangler-unreadable`), never the versions or files they were about.
   - `deploy`: which of its options were given, with the number for `--keep`; whether it had
     credentials; whether the project has an Upwind configuration file; whether `workers.dev`,
     Cloudflare Images, logs and a CSP nonce (and in which mode) are on; how many deployments it
