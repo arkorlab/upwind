@@ -1,17 +1,17 @@
 import type { Copy } from './copy.ts';
 
 const DOCS = 'https://www.stayingupwind.com/docs';
+const SKILL = 'https://www.stayingupwind.com/SKILL.md';
 
 /* コーディングエージェントに渡すプロンプト。構成は `en.ts` と同じ。 */
 const CHECK = `Upwind のリポジトリーのクローンではなく、私のアプリで作業してください。このワークスペースに Next.js アプリが複数ある場合は、どれを対象にするか私に確認してください。
 
-1. ${DOCS}/get-started/existing-app.ja.md を読んでください。
-2. アプリのディレクトリーで、Node.js 24.10 以降を使い、\`npx --yes upwind@latest migrate --dry-run --json\` を実行してください。アプリには何も書き込まず、何もインストールせず、アプリのコードも実行しません。
-3. 記憶ではなくその出力をもとに、検出された Next.js と Node.js のバージョンと Upwind の対応状況、各ファイルの変更内容、私に残される手順をすべて報告してください。`;
+1. ${SKILL}（英語）を読み、その手順 1 の読み取り専用の診断（\`upwind migrate --dry-run --json\`）をアプリに対して実行してください。アプリには何も書き込まず、何もインストールせず、アプリのコードも実行しません。
+2. 記憶ではなくその出力をもとに、検出された Next.js と Node.js のバージョンと Upwind の対応状況、各ファイルの変更内容、私に残される手順をすべて報告してください。`;
 
 const LIMITS = `ファイルの編集、Next.js のアップグレード、サインイン、デプロイはしないでください。確認できなかったことも伝えてください。コマンドが 1 つ成功しただけで、アプリが動くと判断しないでください。
 
-報告のあと、使い捨てのコピーで試すことを提案してください。コピーに変更を適用し、依存パッケージをインストールしてビルドし、\`upwind preview --check\` を実行して、実際のページを開きます。始める前に私の返事を待ってください。`;
+報告のあと、SKILL.md の手順 2 から 4 に沿って、アプリの使い捨てのコピーで試すことを提案してください。始める前に私の返事を待ってください。`;
 
 /**
  * The site in Japanese, served under `/ja`.
@@ -46,25 +46,28 @@ export const ja = {
   },
   agent: {
     title: 'あなたの Next.js アプリは Cloudflare Workers で動きますか？',
-    body: 'アプリも `next build` もそのまま使えます。ファイルを変更する前に、何が変わるのかをコーディングエージェントに調べさせましょう。',
+    body: 'アプリも `next build` もそのまま使えます。何が変わるのかをコーディングエージェントに調べさせ、使い捨てのコピーで試せます。その間、あなたのファイルは変更されません。',
     goalsLabel: '何をしますか？',
     goals: {
-      check_app: {
-        label: '既存のアプリを確認する',
-        prompt: `Next.js のデプロイ用アダプター Upwind（https://github.com/arkorlab/upwind）を使って、私の既存の Next.js アプリを Cloudflare Workers で動かせるか確認してください。
+      try_app: {
+        label: '既存のアプリで試す',
+        prompt: `Next.js のデプロイ用アダプター Upwind（https://github.com/arkorlab/upwind）を私の既存の Next.js アプリで試し、Cloudflare Workers で動かせるかを報告してください。
 
-${CHECK}
-4. このアプリの中で、Workers では動かない可能性があるものを挙げてください。Upwind が対応しているものとしていないものは ${DOCS}/concepts/nextjs-support.ja.md にあります。
+${SKILL}（英語）の手順 1 から 4 に従ってください。Upwind のリポジトリーのクローンではなく、私のアプリで作業してください。このワークスペースに Next.js アプリが複数ある場合は、どれを対象にするか私に確認してください。
 
-${LIMITS}`,
+1. 最初にアプリを診断してください。診断（\`upwind migrate --dry-run --json\`）はアプリに何も書き込みません。アプリが対応していない場合は、作業を止めて理由を伝えてください。
+2. 対応している場合は、使い捨てのコピーでビルドと確認を行い、実際のページを開いてください。
+3. 応答したページとその内容、失敗したこと、私に残される手順、試していないことを報告してください。コマンドが 1 つ成功しただけで、アプリが動くと判断しないでください。
+
+私のプロジェクトのファイルの編集、Next.js のアップグレード、サインイン、デプロイはしないでください。`,
       },
       keep_vercel: {
         label: 'Vercel を残したまま試す',
         prompt: `私の Next.js アプリは Vercel にデプロイしており、今後も Vercel へのデプロイを続けます。Next.js のデプロイ用アダプター Upwind（https://github.com/arkorlab/upwind）を使って、Cloudflare Workers 向けにもビルドするには何が必要か確認してください。
 
 ${CHECK}
-4. ${DOCS}/deploy/vercel.ja.md を読み、Vercel 以外でだけ Upwind のアダプターを指定する \`next.config\` の変更を見せてください。
-5. ストレージ、Cron Jobs、\`vercel.json\` の設定など、アプリが使っている Vercel の機能と、それぞれ Cloudflare で何が必要になるかを挙げてください。
+3. ${DOCS}/deploy/vercel.ja.md を読み、Vercel 以外でだけ Upwind のアダプターを指定する \`next.config\` の変更を見せてください。
+4. ストレージ、Cron Jobs、\`vercel.json\` の設定など、アプリが使っている Vercel の機能と、それぞれ Cloudflare で何が必要になるかを挙げてください。
 
 \`vercel.json\`、\`.vercel/\`、Vercel のプロジェクト設定は変更しないでください。${LIMITS}`,
       },
@@ -73,8 +76,8 @@ ${CHECK}
         prompt: `私の Next.js アプリは OpenNext を使って Cloudflare で動いています。Next.js のデプロイ用アダプター Upwind（https://github.com/arkorlab/upwind）に移行できるか確認してください。
 
 ${CHECK}
-4. アプリ内の \`getCloudflareContext\` の呼び出しをすべて挙げ、それぞれの置き換え先を示してください。Wrangler の設定にあるバインディングもすべて挙げ、出力での分類（ready、manual、not supported、not needed）を示してください。
-5. OpenNext の設定のうち、不要になるものを教えてください。削除はしないでください。
+3. アプリ内の \`getCloudflareContext\` の呼び出しをすべて挙げ、それぞれの置き換え先を示してください。Wrangler の設定にあるバインディングもすべて挙げ、出力での分類（ready、manual、not supported、not needed）を示してください。
+4. OpenNext の設定のうち、不要になるものを教えてください。削除はしないでください。
 
 現在動いているデプロイには触れないでください。${LIMITS}`,
       },
@@ -83,8 +86,8 @@ ${CHECK}
         prompt: `私のアプリで Next.js の Cache Components を使い、Next.js のデプロイ用アダプター Upwind（https://github.com/arkorlab/upwind）を使って Cloudflare Workers で動かしたいと考えています。
 
 ${CHECK}
-4. ${DOCS}/concepts/caching.ja.md を読んでください。アプリの \`next.config\` で \`cacheComponents\` が有効か、\`"use cache"\`、\`cacheLife\`、\`cacheTag\` をどこで使っているか、各エントリーが何によって無効化されるかを教えてください。
-5. 無効化をどうテストするかを示してください。ページが 200 を返しても、\`revalidateTag\` や \`updateTag\` のあとに内容が変わる証拠にはなりません。
+3. ${DOCS}/concepts/caching.ja.md を読んでください。アプリの \`next.config\` で \`cacheComponents\` が有効か、\`"use cache"\`、\`cacheLife\`、\`cacheTag\` をどこで使っているか、各エントリーが何によって無効化されるかを教えてください。
+4. 無効化をどうテストするかを示してください。ページが 200 を返しても、\`revalidateTag\` や \`updateTag\` のあとに内容が変わる証拠にはなりません。
 
 ${LIMITS}`,
       },
@@ -134,6 +137,7 @@ ${LIMITS}`,
     newAppCommandNote:
       'Node.js 24.10 以降で実行してください。`UPWIND_TELEMETRY_DISABLED=1` を設定しない限り、匿名の利用データを送信します。',
     copyCommand: 'コマンドをコピー',
+    skill: 'エージェントが従う手順: SKILL.md（英語）',
     more: 'コーディングエージェントで Upwind を使う',
   },
   bundle: {

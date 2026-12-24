@@ -235,6 +235,20 @@ async function handOff(page, origin) {
   await link('Cursor').click();
   await until('two links to agents', () => agentLinks().length === 2);
 
+  // The Agent Skill the prompts name, and only where the prompt names it.
+  await section.getByRole('radio').last().check();
+  assert.equal(await section.locator('a[href="/SKILL.md"]').count(), 0);
+  await section.getByRole('radio').first().check();
+  assert.match(await prompt.textContent(), /https:\/\/www\.stayingupwind\.com\/SKILL\.md/u);
+  await section.locator('a[href="/SKILL.md"]').click();
+  await page.waitForURL('**/SKILL.md');
+  await until('the link to the Skill', () =>
+    events().some(
+      ({ event, properties }) =>
+        event === 'site:internal_link_click' && properties.destination_path === '/SKILL.md',
+    ),
+  );
+
   // A documentation page's own prompt, refused too: its folded text opens.
   await page.goto(`${origin}/docs/deploy/vercel`);
   const card = page.locator('[data-prompt]').first();
