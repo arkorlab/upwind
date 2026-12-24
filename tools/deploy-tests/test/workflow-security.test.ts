@@ -756,10 +756,25 @@ describe('workflow security', () => {
     const workflow = readFileSync(path.join(repository, '.github/workflows/publish.yaml'), 'utf8');
 
     expect(workflow).not.toMatch(/ref: \$\{\{ inputs\.tag \}\}/u);
-    expect(workflow.match(/ref: \$\{\{ needs\.verify\.outputs\.commit \}\}/gu)).toHaveLength(4);
-    expect(workflow).toContain('needs: [verify, build]');
+    expect(workflow.match(/ref: \$\{\{ needs\.verify\.outputs\.commit \}\}/gu)).toHaveLength(5);
+    expect(workflow).toContain('needs: [verify, checks, build]');
     expect(workflow).toContain('needs: [verify, publish]');
-    expect(workflow).toContain('needs: [verify, provenance]');
+    expect(workflow).toContain('needs: [verify, build, provenance]');
+  });
+
+  it('runs every check of a pull request on the commit it releases, before it publishes', () => {
+    const ci = readFileSync(path.join(repository, '.github/workflows/ci.yaml'), 'utf8');
+    const checkouts = ci
+      .split('- uses: actions/checkout@')
+      .slice(1)
+      .map((step) => step.split(/^ {6}- /mu, 1)[0] ?? '');
+    // One that took no `ref` would check whatever commit the release was started from.
+    const elsewhere = checkouts.filter((step) => !/^ {10}ref: \$\{\{ inputs\.ref\b/mu.test(step));
+
+    expect(releaseJob('checks')).toContain('    uses: ./.github/workflows/ci.yaml\n');
+    expect(releaseJob('publish')).toContain('    needs: [verify, checks, build]\n');
+    expect(checkouts.length).toBeGreaterThan(10);
+    expect(elsewhere).toStrictEqual([]);
   });
 
   /** One job of `publish.yaml`, as written: from its name to the next job's. */
@@ -866,7 +881,7 @@ esac
     expect(publish).toMatch(/npm publish "\$\{dir\}\/\$\{file\}" "\$@"/u);
   });
 
-  it('installs, checks and packs what is published where nothing can publish it', () => {
+  it('installs, builds and packs what is published where nothing can publish it', () => {
     const build = releaseJob('build');
     const lines = build.split('\n').map((line) => line.trim());
 
@@ -876,7 +891,22 @@ esac
       lines.filter((line) => line.startsWith('cache:') || line.startsWith('- uses: actions/cache')),
     ).toStrictEqual([]);
     expect(lines).toContain('- run: pnpm install --frozen-lockfile');
-    expect(lines).toContain('- run: pnpm test');
+    expect(lines).toContain('- run: pnpm build');
     expect(lines).toContain('name: tarballs');
+  });
+
+  it('takes what it publishes from the job that packed it, whatever another put under that name', () => {
+    const workflow = readFileSync(path.join(repository, '.github/workflows/publish.yaml'), 'utf8');
+    const taken = workflow
+      .split('- uses: actions/download-artifact@')
+      .slice(1)
+      .map(
+        (step) => /^ {10}artifact-ids: \$\{\{ needs\.build\.outputs\.(\w+) \}\}$/mu.exec(step)?.[1],
+      );
+
+    expect(taken).toStrictEqual(['tarballs', 'sbom']);
+    expect(releaseJob('build')).toMatch(
+      /^ {6}tarballs: \$\{\{ steps\.tarballs\.outputs\.artifact-id \}\}$/mu,
+    );
   });
 });

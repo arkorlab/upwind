@@ -64,7 +64,8 @@ upwind/
 │   └── *.mts          # what CI's native addon and Pages handler workflows run
 ├── docs/              # notes that belong to no one package: Node.js 26, native Functions, telemetry
 └── .github/
-    ├── workflows/ci.yaml                # the checks below and the suites, on every pull request
+    ├── workflows/ci.yaml                # the checks below and the suites, on every pull request, on
+    │                                    #   `main`, and on the commit of a release
     ├── workflows/next-matrix.yaml       # the supported Next.js range, checked against Next.js itself
     ├── workflows/deploy-tests.yaml      # Next.js's own deploy suite: on the runner on every pull
     │                                    #   request and every night, on a real host by hand
@@ -246,8 +247,9 @@ do when that is the release you are making.
 
 Everything else is in [`publish.yaml`](.github/workflows/publish.yaml). The workflow verifies the
 signature, checks that the signed tag names the requested version and points to a commit on `main`,
-and checks that every package has that version. It publishes through npm's trusted publishing,
-with a provenance attestation it reads back off the registry afterwards.
+and checks that every package has that version. It runs all of [`ci.yaml`](.github/workflows/ci.yaml)
+on that commit, where only an advisory rated high or worse stops it. It publishes through npm's
+trusted publishing, with a provenance attestation it reads back off the registry afterwards.
 
 **A package published for the first time takes one release that cannot come through there.** npm will
 not hold a trusted publisher for a name that does not exist yet, and publishing such a name by hand
