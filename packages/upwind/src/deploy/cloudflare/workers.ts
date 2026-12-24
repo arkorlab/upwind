@@ -214,8 +214,9 @@ export async function listDeployments(
 }
 
 /**
- * Give a Worker's traffic to these versions, in these shares. The message is given whole: what a
- * deploy takes of one (`args.ts`) is well inside what Cloudflare keeps.
+ * Give a Worker's traffic to these versions, in these shares. Asked once: asked again after a wait,
+ * it would take the traffic back from whatever was deployed meanwhile. The message is given whole:
+ * what a deploy takes of one (`args.ts`) is well inside what Cloudflare keeps.
  */
 export async function createDeployment(
   scope: AccountScope,
@@ -232,8 +233,6 @@ export async function createDeployment(
         versions,
         annotations: { 'workers/message': message },
       },
-      // The same shares asked for twice are the same deployment.
-      repeatable: true,
     },
   );
   return answer.result;

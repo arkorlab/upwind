@@ -359,12 +359,32 @@ describe('`upwind deploy --static-assets`', () => {
       expect(run.fields).not.toHaveProperty('url');
     });
 
-    it('says the site may be live where its new version may have the traffic', async () => {
-      const run = await deploy({ settings: MADE_BEFORE, deployment: () => failure(502, 999) });
+    /** Asked for again, the traffic would be taken back from a deploy that went live meanwhile. */
+    it.each([
+      ['the connection was lost', refusedConnection, 'unconfirmed'],
+      ['Cloudflare failed', () => failure(502, 999), 'unconfirmed'],
+      ['Cloudflare is asked too much', () => failure(429, 999), 'deploying'],
+    ])('asks once for the traffic of a new version: %s', async (_what, deployment, stage) => {
+      const run = await deploy({ settings: MADE_BEFORE, deployment });
 
-      expect(run).toMatchObject({ code: 1, fields: { stage: 'unconfirmed' } });
-      expect(run.requests.filter((asked) => asked === 'POST versions')).toHaveLength(1);
+      expect(run).toMatchObject({ code: 1, fields: { stage } });
+      expect(run.requests.slice(-2)).toStrictEqual(['POST versions', 'POST deployments']);
       expect(run.fields).not.toHaveProperty('url');
+    });
+
+    it('makes no Worker where Cloudflare does not name the version it took', async () => {
+      const run = await deploy({ settings: MADE_BEFORE, version: () => ok({}) });
+
+      expect(run).toMatchObject({
+        code: 1,
+        fields: {
+          stage: 'deploying',
+          problems: [
+            `nothing was published, and ${SITE} is as it was: Cloudflare took the new version, and did not name it`,
+          ],
+        },
+      });
+      expect(run.requests.at(-1)).toBe('POST versions');
     });
 
     it('says the site is uploaded where only its address was refused', async () => {

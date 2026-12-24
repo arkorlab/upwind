@@ -189,13 +189,13 @@ interface SiteWorker {
   readonly exists: boolean;
 }
 
-/** The files and the Worker sent, up to what publishes them: the version, where the Worker is there. */
+/** The files and the Worker sent, up to what publishes them, which is given back to be asked for. */
 async function send(
   scope: AccountScope,
   worker: SiteWorker,
   site: PreparedStaticSite,
   io: DeployIo,
-): Promise<{ readonly form: FormData; readonly versionId: string | undefined }> {
+): Promise<() => Promise<unknown>> {
   const completion = await uploadStaticFiles({
     scope,
     name: worker.name,
@@ -206,18 +206,25 @@ async function send(
   const script = await shippedStaticSite();
   const { table, headers } = site;
   const form = staticSiteForm({ script, table, headers, completion, creates: !worker.exists });
-  const version = worker.exists ? await uploadVersion(scope, worker.name, form) : undefined;
-  return { form, versionId: version?.id };
+  if (!worker.exists) {
+    return () => putScript(scope, worker.name, form, { repeatable: false });
+  }
+  const { id } = await uploadVersion(scope, worker.name, form);
+  if (typeof id !== 'string' || id === '') {
+    throw new Error('Cloudflare took the new version, and did not name it');
+  }
+  return () => createDeployment(scope, worker.name, [{ version_id: id, percentage: 100 }], MESSAGE);
 }
 
 /**
  * The site published. A Worker that is there is given a version, and then its traffic: neither makes
  * a Worker that is not, so a site `upwind destroy` deleted while its files were sent stays deleted,
- * with no lock between the two. Only a first deploy makes one, by an upload that is live at once,
- * and is made once: a second would say nothing of what became of the first.
+ * with no lock between the two. Only a first deploy makes one, by an upload that is live at once.
  *
- * So an answer that never came to the last step, or that says only that Cloudflare failed, leaves the
- * site as it was or as this run made it, and no one here can tell which.
+ * The last step is asked for once: again, it could take the site back from a deploy made since, and
+ * its answer would say nothing of the first. So an answer that never came to it, or that says only
+ * that Cloudflare failed, leaves the site as it was or as this run made it, and no one here can tell
+ * which.
  */
 async function publish(
   scope: AccountScope,
@@ -233,17 +240,14 @@ async function publish(
         : `nothing was published, and ${name} is as it was: ${messageOf(error)}`;
     return new StoppedError('deploying', [problem], { cause: error });
   };
-  let sent: Awaited<ReturnType<typeof send>>;
+  let goLive: () => Promise<unknown>;
   try {
-    sent = await send(scope, worker, site, io);
+    goLive = await send(scope, worker, site, io);
   } catch (error) {
     throw unpublished(error);
   }
-  const { form, versionId } = sent;
   try {
-    await (versionId === undefined
-      ? putScript(scope, name, form, { repeatable: false })
-      : createDeployment(scope, name, [{ version_id: versionId, percentage: 100 }], MESSAGE));
+    await goLive();
   } catch (error) {
     throw unknownOutcome(error)
       ? new StoppedError(
