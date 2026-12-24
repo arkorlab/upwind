@@ -1,4 +1,4 @@
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 /**
@@ -11,8 +11,9 @@ import path from 'node:path';
  *
  * Nothing here loads the file. Reading a project's TypeScript from this process would mean resolving
  * its `@/` aliases, its `.env` and its bundler's conditions — all of which Next.js already does, for
- * the route this layout is used to write. So the only question asked here is whether the file is
- * there, and the answer to everything else is deferred to the one process that can answer it.
+ * the route this layout is used to write. So the only questions asked here are whether the file is
+ * there and whether it is upwind's (`isForUpwind`), and the answer to everything else is deferred to
+ * the one process that can answer it.
  */
 
 /**
@@ -24,6 +25,9 @@ const EXTENSIONS: readonly string[] = ['ts', 'tsx', 'mts', 'js', 'jsx', 'mjs'];
 
 /** The name, without an extension. `proxy` and `instrumentation` are its neighbours. */
 const CONFIG_NAME = 'auth';
+
+/** What a project installs to sign users in with upwind, and what the generated route imports. */
+const AUTH_PACKAGE = '@stayingupwind/auth';
 
 export interface AuthLayout {
   /** The config file, absolute — the one that exists, in the order above. */
@@ -86,6 +90,37 @@ function findConfig(rootDir: string): string | undefined {
 }
 
 /**
+ * Is the package in a `node_modules` this project's modules are resolved from?
+ *
+ * Looked for by hand, not asked of Node.js: its resolution also reads `NODE_PATH`, where pnpm's
+ * command shims name every package of a workspace, a neighbouring application's among them, and the
+ * bundler that builds the route reads none of it.
+ */
+function hasAuthPackage(projectDir: string): boolean {
+  let dir = path.resolve(projectDir);
+  while (!existsSync(path.join(dir, 'node_modules', AUTH_PACKAGE))) {
+    const parent = path.dirname(dir);
+    if (parent === dir) {
+      return false;
+    }
+    dir = parent;
+  }
+  return true;
+}
+
+/**
+ * Is the config one that upwind serves?
+ *
+ * The name alone does not say so: Auth.js has a project keep its own config under it, in the same
+ * place. The route upwind writes imports a package such a project does not have, and would fail its
+ * build. So either the project has the package, or the file asks for it, where the message about the
+ * missing package is the one its developer needs.
+ */
+function isForUpwind(projectDir: string, configFile: string): boolean {
+  return readFileSync(configFile, 'utf8').includes(AUTH_PACKAGE) || hasAuthPackage(projectDir);
+}
+
+/**
  * What this project has to say about authentication, or nothing at all — which is every project
  * that has not asked for any, and is the case this is written to be cheap in: a handful of
  * `existsSync` calls on paths the filesystem has cached, and no further work. `pages` is only
@@ -110,11 +145,14 @@ export function authLayout(projectDir: string): AuthLayout | undefined {
     // wonder why nothing is mounted.
     const otherRoot = rootDir === projectDir ? path.join(projectDir, 'src') : projectDir;
     const elsewhere = findConfig(otherRoot);
-    if (elsewhere !== undefined) {
+    if (elsewhere !== undefined && isForUpwind(projectDir, elsewhere)) {
       console.warn(
         `upwind: ${elsewhere} is not where Next.js looks for a root file — it reads them from ${rootDir}, which is where \`app\` or \`pages\` is. Nothing reads it where it is, upwind included.`,
       );
     }
+    return undefined;
+  }
+  if (!isForUpwind(projectDir, configFile)) {
     return undefined;
   }
   return {

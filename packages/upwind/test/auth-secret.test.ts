@@ -19,7 +19,7 @@ describe("a project's auth key", () => {
   beforeEach(async () => {
     dir = await mkdtemp(path.join(tmpdir(), 'upwind-auth-secret-'));
     await mkdir(path.join(dir, 'app'));
-    await writeFile(path.join(dir, 'auth.ts'), 'export {};');
+    await writeFile(path.join(dir, 'auth.ts'), "export { defineAuth } from '@stayingupwind/auth';");
     warned = [];
     vi.spyOn(console, 'warn').mockImplementation((text: string) => {
       warned.push(text);

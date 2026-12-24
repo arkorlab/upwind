@@ -35,6 +35,9 @@ export const dynamic = 'force-dynamic';
 export const { GET, POST } = toNextHandler(config);
 `;
 
+/** An auth config that is upwind's to serve. */
+const CONFIG = "export { defineAuth } from '@stayingupwind/auth';";
+
 /** A text as Git for Windows checks it out. */
 const onWindows = (text: string): string => text.replaceAll('\n', '\r\n');
 
@@ -44,7 +47,7 @@ describe('the generated auth route', () => {
   beforeEach(async () => {
     dir = await mkdtemp(path.join(tmpdir(), 'upwind-auth-route-'));
     await mkdir(path.join(dir, 'app'));
-    await writeFile(path.join(dir, 'auth.ts'), 'export {};');
+    await writeFile(path.join(dir, 'auth.ts'), CONFIG);
     // None of these runs has anything to say.
     vi.spyOn(console, 'warn').mockImplementation((text: string) => {
       throw new Error(text);
@@ -71,10 +74,37 @@ describe('the generated auth route', () => {
     ['auth.mjs', 'route.js'],
   ])('is written for a project with an %s, as a %s', async (config, route) => {
     await rm(path.join(dir, 'auth.ts'));
-    await writeFile(path.join(dir, config), 'export {};');
+    await writeFile(path.join(dir, config), CONFIG);
     await prepareAuth(dir);
 
     await expect(readFile(routeFile(route), 'utf8')).resolves.toBe(CURRENT);
+  });
+
+  /**
+   * Auth.js keeps its config in a file of the same name and in the same place. The route imports a
+   * package such a project does not have, so writing it would fail the project's build.
+   */
+  it.each(['auth.ts', 'src/auth.ts'])(
+    'is not written for the config of another library in %s',
+    async (config) => {
+      await rm(path.join(dir, 'auth.ts'));
+      await mkdir(path.join(dir, 'src'));
+      await writeFile(path.join(dir, config), "import NextAuth from 'next-auth';");
+
+      await expect(prepareAuth(dir)).resolves.toStrictEqual({});
+      expect(existsSync(path.join(dir, 'app/%5F%5Fupwind'))).toBe(false);
+    },
+  );
+
+  it('is written for a config that has its instance from elsewhere, where the package is installed', async () => {
+    const installed = path.join(dir, 'node_modules/@stayingupwind/auth');
+    await mkdir(installed, { recursive: true });
+    await writeFile(path.join(installed, 'package.json'), '{ "exports": "./index.js" }');
+    await writeFile(path.join(installed, 'index.js'), '');
+    await writeFile(path.join(dir, 'auth.ts'), "export { auth } from './lib/auth';");
+    await prepareAuth(dir);
+
+    await expect(readFile(routeFile(), 'utf8')).resolves.toBe(CURRENT);
   });
 
   it.each([
