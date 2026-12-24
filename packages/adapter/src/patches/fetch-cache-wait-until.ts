@@ -41,22 +41,24 @@ const TARGET =
   // eslint-disable-next-line require-unicode-regexp -- a bundler filter: a Go regular expression
   /(?:\/next\/dist\/(?:compiled\/next-server\/[\w-]+\.runtime\.prod|(?:esm\/)?server\/lib\/patch-fetch)|\/server\/(?:chunks|app|pages)\/.+)\.js$/;
 /** The key the write is registered under, and the warning its failure logs: both, or not ours. */
-const KEY = '`cache-set-${';
-const MARKS = [KEY, 'Failed to set fetch cache'];
+const MARKS = ['`cache-set-${', 'Failed to set fetch cache'];
+/**
+ * A copy of the module, from Next.js's key, by way of the store it is a key of — a property, whose
+ * name a minifier keeps — to the registration. A chunk that routes share holds the application's own
+ * modules beside Next.js's, and `inFlight[key] = previous.then(() => next).finally(…)` is how an
+ * application asks its origin once: only what those two lead to is counted, or rewritten.
+ */
+const COPY =
+  /`cache-set-\$\{[\w$]+\}`[^`]{0,200}?\.pendingRevalidates(?![\w$])(?:[^`]{0,800}?\.finally\()?/gu;
 /**
  * `pendingRevalidates[pendingRevalidateKey] = pendingRevalidatePromise.then(() => cacheSetPromise)
  * .finally(…)`: the write, after any earlier one of the same key, registered in the store. As it
  * reads in the source and after a minifier alike.
  */
 const REGISTRATION =
-  // eslint-disable-next-line sonarjs/super-linear-regex -- run once per build over a file `next build` wrote, never over anything a request carries
-  /(?<slot>[\w$]+\[[\w$]+\])\s*=\s*(?<write>[\w$]+\.then\(\(\)\s*=>\s*[\w$]+\))\.finally\(/gu;
+  /(?<![\w$])(?<slot>[\w$]+\[[\w$]+\])\s*=\s*(?<write>[\w$]+\.then\(\(\)\s*=>\s*[\w$]+\))\.finally\($/gu;
 const KEPT =
   '$<slot>=(globalThis[Symbol.for("arkor.fetch-cache-write")]??(w=>w))($<write>).finally(';
-const LEFTOVERS = [
-  // eslint-disable-next-line sonarjs/super-linear-regex -- as `REGISTRATION`: once per build, over its output
-  /[\w$]+\[[\w$]+\]\s*=\s*[\w$]+\.then\(\(\)\s*=>\s*[\w$]+\)\.finally\(/u,
-];
 
 export const fetchCacheWaitUntilPatch: Patch = {
   name: NAME,
@@ -67,12 +69,17 @@ export const fetchCacheWaitUntilPatch: Patch = {
   // bundles, and the chunk a build copied it into.
   reaches: ['module', 'esm-module', 'server-runtime', 'build-output'],
   apply(source, file) {
+    const what = 'the registration of a fetch cache write';
     // One registration to each copy of the module, and a chunk may hold more than one: Turbopack
     // puts the one it compiled for each layer that imports it wherever the graph put that layer.
-    const copies = occurrencesOf(source, KEY);
-    const result = new Rewrite(NAME, file, source)
-      .expand(REGISTRATION, KEPT, copies, 'the registration of a fetch cache write')
-      .forbid(LEFTOVERS, 'a fetch cache write no request holds');
+    // One at least: the marks are here, so where no copy is found it is written another way.
+    const copies = Math.max(occurrencesOf(source, COPY), 1);
+    const result = new Rewrite(NAME, file, source).replace(
+      COPY,
+      (copy) => new Rewrite(NAME, file, copy).expand(REGISTRATION, KEPT, 1, what).contents,
+      copies,
+      what,
+    );
     return { contents: result.contents, edits: result.edits, notes: [] };
   },
 };

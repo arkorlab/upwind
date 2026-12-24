@@ -131,12 +131,40 @@ describe('next WebSocket response transport', () => {
 
   it('takes the canaries’ serializer minified, its declarations joined into one', () => {
     const minified = [
+      'let s=new Set(["set-cookie","www-authenticate","proxy-authenticate","vary"]);',
       'async function f(e,t,r,n){t.statusCode=r.status;let a=r.statusText;t.statusMessage=a;',
-      'for(let o of["x-middleware-set-cookie","proxy-authenticate"])t.removeHeader(o);',
+      'for(let[o]of r.headers)"x-middleware-set-cookie"===o||s.has(o);',
       'let{originalResponse:i}=t,l=r.body;if(!l||"HEAD"===e.method)return void i.end();await p(l,i,n)}',
     ].join('');
 
     expect(webSocketResponseBridge(minified).edits).toBe(1);
+  });
+
+  /** Handlers that answer with a `fetch`, in the chunk Turbopack makes of what every route imports. */
+  const PROXIES = [
+    'function b(b,a){b.statusCode=a.status,b.statusMessage=a.statusText;return b.send(a.body)}',
+    'async function c(a){let b=await fetch(a),{originalResponse:d}=e;if(b.body)return d}',
+  ];
+
+  it.each([
+    ['ahead of', (next: string) => [...PROXIES, next]],
+    ['behind', (next: string) => [next, ...PROXIES]],
+  ])('leaves an application that copies a status over itself as it is, %s Next’s', (_, chunk) => {
+    const send = readFileSync(SEND_FILE, 'utf8');
+    const { contents, edits } = webSocketResponseBridge(chunk(send).join('\n'));
+
+    expect(edits).toBe(1);
+    expect(contents).toBe(chunk(webSocketResponseBridge(send).contents).join('\n'));
+  });
+
+  it('does not take an application’s own proxy for Next’s serializer', () => {
+    const proxy = [
+      'const HOP_BY_HOP = ["connection", "proxy-authenticate", "x-middleware-set-cookie"];',
+      'const originalResponse = await fetch(url);',
+      ...PROXIES,
+    ].join('\n');
+
+    expect(isWebSocketResponseBridgeSource(proxy)).toBe(false);
   });
 
   it('refuses a changed serializer or cookie merge instead of silently losing a socket', () => {
