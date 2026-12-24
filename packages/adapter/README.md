@@ -17,10 +17,10 @@ The native build retains Node's module loader and native addons. It does not app
 module stubs, task-scheduler rewrites or upload-size limits. Static files still pass through the
 shared router and middleware. PPR, RSC, Server Actions and revalidation use the same runtime
 contracts as the Cloudflare build. `/_next/image` resizes and re-encodes with the `sharp` installed
-beside the project's Next.js, which the build copies into the artifact; without one, an image is
-served as its source is. Answers are compressed as `next start` compresses them — with `gzip` or
-`deflate`, whichever the client's `Accept-Encoding` prefers — unless `next.config` sets
-`compress: false`.
+beside the project's Next.js, which the build copies into the artifact, driven as the application's
+`experimental.imgOpt*` say; without one, an image is served as its source is. Answers are compressed
+as `next start` compresses them — with `gzip` or `deflate`, whichever the client's `Accept-Encoding`
+prefers — unless `next.config` sets `compress: false`.
 
 Native deployments use one process and a persistent local cache. Cloudflare Durable Objects,
 Containers, Workflows and storage bindings, host route gates, scheduled jobs and edge CSP nonces
@@ -178,7 +178,10 @@ offered under the application's root as well.
 `modifyConfig` sets `supportsImmutableAssets` (content-addressed `/_next/static/immutable/*`).
 Before 16.4 Next.js turns it off again for a static export, in `finalizeConfig`, after the hook has
 run, and such an export's hashed names are read off the rule its own server answers them by.
-`next/image` is left as the application configured it: the edge optimizes `/_next/image`.
+`next/image` is left as the application configured it: the edge optimizes `/_next/image`. The build
+names what `next.config` sets of it that has no effect on the target (`image-options.ts`): on
+Cloudflare the `experimental.imgOpt*` that drive `sharp`, and an `images.maximumResponseBody` above the
+20 MiB a source may have there; on Node.js `imgOptSafeMode`.
 
 A Windows build hands two kinds of output name over `\`-separated, since Next.js joins them with
 the platform's separator: a static file's `id` and the part of its `pathname` under

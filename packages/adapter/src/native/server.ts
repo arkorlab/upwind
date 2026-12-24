@@ -10,7 +10,12 @@ import {
   unpackPrerenders,
 } from '@stayingupwind/core/bundle';
 import { TaskGroup } from '@stayingupwind/runtime/native';
-import entry, { closeNodeBridge, configureImageCache, ownRequestHost } from 'arkor:native-function';
+import entry, {
+  closeNodeBridge,
+  configureImageCache,
+  configureImageEncoder,
+  ownRequestHost,
+} from 'arkor:native-function';
 
 // Private host sources are embedded into the published executable, never imported by its user.
 import { createNativeCache } from '../../../cache/src/native/index.ts';
@@ -46,13 +51,18 @@ interface NativeManifest {
   readonly nextVersion: string;
   readonly generatedAt: string;
   readonly imageCacheBytes?: number;
+  /** What `next.config` sets of the image encoder (`image-options.ts`), for the encoder to judge. */
+  readonly imageEncoder?: Readonly<Record<string, unknown>>;
   /** `false` where `next.config` sets `compress: false` (`compress-field.ts`). */
   readonly compress?: false;
 }
 
-function manifestOf(value: unknown): NativeManifest {
-  if (typeof value !== 'object' || value === null) throw new Error('invalid native manifest');
-  const fields = value as Record<string, unknown>;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function manifestOf(fields: unknown): NativeManifest {
+  if (!isRecord(fields)) throw new Error('invalid native manifest');
   if (fields['format'] !== 'upwind-node' || fields['v'] !== 1)
     throw new Error('unsupported native artifact format');
   for (const field of [
@@ -76,6 +86,8 @@ function manifestOf(value: unknown): NativeManifest {
       imageCacheBytes < 0)
   )
     throw new Error('invalid native manifest imageCacheBytes');
+  if (fields['imageEncoder'] !== undefined && !isRecord(fields['imageEncoder']))
+    throw new Error('invalid native manifest imageEncoder');
   if (fields['compress'] !== undefined && fields['compress'] !== false)
     throw new Error('invalid native manifest compress');
   for (const field of ['projectDir', 'distDir']) {
@@ -84,7 +96,7 @@ function manifestOf(value: unknown): NativeManifest {
     if (path.isAbsolute(relative) || !absolute.startsWith(`${ROOT}${path.sep}`))
       throw new Error('native artifact path escapes its root');
   }
-  return value as NativeManifest;
+  return fields as unknown as NativeManifest;
 }
 
 function portOf(value: string | undefined): number {
@@ -131,6 +143,7 @@ async function main(): Promise<void> {
     directory: path.join(cacheRoot, 'images'),
     maxBytes: manifest.imageCacheBytes,
   });
+  configureImageEncoder(manifest.imageEncoder ?? {});
   const originValue = process.env['UPWIND_NODE_ORIGIN'];
   const origin = originValue === undefined ? undefined : nativeOrigin(originValue);
   const hostname = process.env['UPWIND_NODE_HOSTNAME'] ?? '0.0.0.0';

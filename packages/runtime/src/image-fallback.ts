@@ -11,7 +11,6 @@ import {
   parseImageRedirect,
   parseImageRequest,
   redirectedSource,
-  sourceSizeLimit,
   SVG,
   upstreamMaxAge,
 } from '@stayingupwind/core/images';
@@ -24,7 +23,7 @@ import {
 } from '@stayingupwind/core/util';
 
 import type { ImageCacheInput, KeptImage } from './image-cache.ts';
-import { encodeImage, type EncodedImage, holdsImage } from './image-encoder.ts';
+import { encodeImage, type EncodedImage, holdsImage, sourceLimit } from './image-encoder.ts';
 import { ImageDestinationError } from './image-source-error.ts';
 import { fetchImageSource } from './image-source-fetch.ts';
 
@@ -475,7 +474,7 @@ export async function sourceResponse(input: SourceResponseInput): Promise<Respon
     releaseStream(source.body, 'image source refused');
     return refusal(refusalStatus(source), invalid);
   }
-  const limit = sourceSizeLimit(images);
+  const limit = sourceLimit(images);
   const declared = source.headers.get('content-length');
   if (declared !== null && Number.parseInt(declared, 10) > limit) {
     releaseStream(source.body, 'image source too large');

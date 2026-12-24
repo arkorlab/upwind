@@ -1,4 +1,8 @@
-import type { ImageRequestParams, ImagesConfig } from '@stayingupwind/core/images';
+import {
+  type ImageRequestParams,
+  type ImagesConfig,
+  MAX_SOURCE_BYTES,
+} from '@stayingupwind/core/images';
 import { ROUTED_HEADER } from '@stayingupwind/core/paas';
 import { concatBytes, encodeUtf8 } from '@stayingupwind/core/util';
 import { assert, describe, expect, it, vi } from 'vitest';
@@ -255,6 +259,22 @@ describe('the Worker’s own answer for an image source', () => {
 
     expect(response.status).toBe(HTTP_PAYLOAD_TOO_LARGE);
     await expect(response.text()).resolves.toBe(UPSTREAM_INVALID);
+  });
+
+  it('refuses a source larger than the edge takes, whatever the configuration allows', async () => {
+    const source = new Response(body(png()), {
+      headers: { 'content-length': String(MAX_SOURCE_BYTES + 1) },
+    });
+
+    const response = await sourceResponse({
+      source,
+      params: PARAMS,
+      images: { ...IMAGES, maximumResponseBody: MAX_SOURCE_BYTES * 2 },
+      internal: false,
+      request: asked('GET'),
+    });
+
+    expect(response.status).toBe(HTTP_PAYLOAD_TOO_LARGE);
   });
 
   /** Read whole before anything is answered, as the edge reads one: no 200 cut short. */

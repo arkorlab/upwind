@@ -5,16 +5,22 @@ import path from 'node:path';
 
 import { onTestFinished } from 'vitest';
 
-/** A `sharp` of `version` that encodes nothing, and keeps what was blocked and unblocked of it. */
+/** A `sharp` of `version` that encodes nothing, and keeps what was set, blocked and unblocked of it. */
 function stub(version: string): string {
   return [
     'const loaders = [];',
+    'const settings = [];',
     'module.exports = Object.assign(() => undefined, {',
     `  versions: ${JSON.stringify({ sharp: version })},`,
     '  loaders,',
+    '  settings,',
     "  block: ({ operation }) => loaders.push(['block', ...operation]),",
     "  unblock: ({ operation }) => loaders.push(['unblock', ...operation]),",
-    '  concurrency: () => 1,',
+    "  cache: (enabled) => settings.push(['cache', enabled]),",
+    '  concurrency: (threads) => {',
+    "    if (threads !== undefined) settings.push(['concurrency', threads]);",
+    '    return 8;',
+    '  },',
     '});',
   ].join('\n');
 }

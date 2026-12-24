@@ -61,6 +61,7 @@ import {
   middlewarePlacement,
 } from './go-proxy/placement.ts';
 import { collectWorkerEntrypoints } from './go-route-modules.ts';
+import { warnOfImageOptions } from './image-options.ts';
 import { instrumentationOf, writeClientInstrumentation } from './instrumentation.ts';
 import { readKeptMaps } from './kept-maps.ts';
 import { collectManifests } from './manifests.ts';
@@ -445,6 +446,7 @@ async function onBuildComplete(
   reportSplit(functions.built);
   warnOfNoWorld(workflow, options.workflowWorldModule);
   warnOfCronsNotRead(projectConfig, 'workers');
+  warnOfImageOptions(ctx.config, bundle.config.images, 'workers');
 }
 
 /** What a host configures the adapter with; a build given none produces a bundle with no cache. */

@@ -30,7 +30,12 @@ export {
   imageResponseHeaders,
   upstreamMaxAge,
 } from './headers.ts';
-export { MAX_SOURCE_BYTES, sourceSizeLimit } from './limit.ts';
+export {
+  DEFAULT_MAXIMUM_RESPONSE_BODY,
+  MAX_SOURCE_BYTES,
+  MAX_SOURCE_MIB,
+  sourceSizeLimit,
+} from './limit.ts';
 export { isLocalAddress, normalizeImageHostname } from './local-address.ts';
 export { negotiateImageFormat } from './negotiate.ts';
 export {

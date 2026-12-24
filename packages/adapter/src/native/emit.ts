@@ -27,6 +27,7 @@ import { edgeProcessPlugin } from '../edge-process.ts';
 import type { EdgeEntry } from '../edge.ts';
 import { ensureStaticRoutes } from '../ensure-static.ts';
 import { exists } from '../fs.ts';
+import { imageEncoderField, warnOfImageOptions } from '../image-options.ts';
 import type { AdapterOptions } from '../index.ts';
 import { readKeptMaps } from '../kept-maps.ts';
 import { withOptionalSlashes } from '../optional-parameters.ts';
@@ -429,6 +430,7 @@ export async function emitNativeDeployment(
   const bypassToken = bypassTokenOf(ctx.outputs);
   const images = await imagesConfig(ctx);
   const rules = await rulesAsRead(bundleRouting(ctx.routing, middleware), ctx);
+  warnOfImageOptions(ctx.config, images, 'node');
   const base = {
     v: ONE_PASS_BUNDLE_VERSION as number,
     routerReferences: 'one-pass' as const,
@@ -471,6 +473,7 @@ export async function emitNativeDeployment(
     projectDir: layout.pathOf(ctx.projectDir),
     distDir: layout.pathOf(ctx.distDir),
     ...imageCacheField(ctx, images),
+    ...imageEncoderField(ctx.config, images),
     ...compressField(ctx.config),
   };
   // A static export still needs a real cwd, even though none of its route modules are loaded.

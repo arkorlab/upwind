@@ -159,7 +159,7 @@ Pages Router のクライアントは `/_next/data/<buildId>/<page>.json` でペ
 
 ビルド時にハッシュ付きの名前になったファイルを除き、画像のキャッシュ期間は、Next.js と同じく、取得元の `s-maxage`、なければ `max-age` に従い、`minimumCacheTTL` より短くなることはありません。:badge[次のリリース]{tone="next"}
 
-- **`upwind deploy` では**、`deploy.images` が `true` の場合、エッジが Cloudflare Images で画像を変換します。無効なら元の画像をそのまま返します。TIFF はどちらの場合も、Next.js 16.5.2 と同じく元の画像をそのまま返します。:badge[次のリリース]{tone="next"} アニメーション PNG も元の画像をそのまま返すため、アニメーションは失われません。ただし、アニメーションを示すヘッダーがファイルの先頭 1 KiB より後ろにある場合を除きます。
+- **`upwind deploy` では**、`deploy.images` が `true` の場合、エッジが Cloudflare Images で画像を変換します。無効なら元の画像をそのまま返します。TIFF はどちらの場合も、Next.js 16.5.2 と同じく元の画像をそのまま返します。元の画像の上限は、Cloudflare Images が受け付ける最大の 20 MiB です。`images.maximumResponseBody` がそれより小さければ、その値が上限になります。上限を超える画像には `413` を返します。:badge[次のリリース]{tone="next"} アニメーション PNG も元の画像をそのまま返すため、アニメーションは失われません。ただし、アニメーションを示すヘッダーがファイルの先頭 1 KiB より後ろにある場合を除きます。`next.config` の画像設定のうち Cloudflare で効果のないもの（`sharp` 用の `experimental.imgOpt*` と、20 MiB を超える `images.maximumResponseBody`）は、ビルド時に表示します。
 - **`upwind preview` では**、`deploy.images` は Miniflare の Images バインディングを使います。同じ幅と形式で Miniflare がエンコードします。
 - **`upwind dev` では**、Next.js の開発サーバーが `next dev` と同じように画像を最適化します。
 - **独自の `loader` を使う場合**、`config.images` はバンドルに含まれず、処理はローダーが決めます。
