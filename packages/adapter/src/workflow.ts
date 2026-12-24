@@ -40,7 +40,10 @@ import { arkorWasmGlobal, type WasmCollector } from './wasm.ts';
  * one before any route asks for it (`writeWorldRegistration`).
  */
 
-/** The SDK's flow route, under the project's `basePath`. */
+/**
+ * The end of the SDK's flow route. Before it are the project's `basePath`, and the segment a project
+ * has `withWorkflow` write its routes under (`workflows.experimentalRoutePrefix`).
+ */
 export const WORKFLOW_FLOW_PATH = '/.well-known/workflow/v1/flow';
 
 /** The first release with an engine that does not need `node:vm`. */
@@ -120,14 +123,16 @@ export function isQuickjsAssetsChunk(source: string): boolean {
 
 type AppRouteOutput = AdapterOutput['APP_ROUTE'];
 
-/** The flow route among a build's outputs, when the project uses the SDK. */
+/**
+ * The flow route among a build's outputs, when the project uses the SDK. There is one at the most:
+ * `withWorkflow` clears away the routes it wrote under another prefix before it writes these.
+ */
 export function flowRouteOf(
   appRoutes: readonly (AppRouteOutput | GoRouteOutput)[],
-  basePath: string,
 ): AppRouteOutput | undefined {
-  const pathname = `${basePath}${WORKFLOW_FLOW_PATH}`;
   return appRoutes.find(
-    (output): output is AppRouteOutput => output.runtime !== 'go' && output.pathname === pathname,
+    (output): output is AppRouteOutput =>
+      output.runtime !== 'go' && output.pathname.endsWith(WORKFLOW_FLOW_PATH),
   );
 }
 

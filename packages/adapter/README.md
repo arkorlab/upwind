@@ -1099,7 +1099,8 @@ Workers alone.
 
 A build that uses Vercel's Workflow SDK (`workflow`, its `"use workflow"` and `"use step"`
 directives, `withWorkflow(nextConfig)`) gets a third Function. The flow route `withWorkflow`
-generates — `/.well-known/workflow/v1/flow` under the `basePath`, where 5.x runs both workflows and
+generates — `/.well-known/workflow/v1/flow` under the `basePath`, and under the prefix
+`workflows.experimentalRoutePrefix` gives the SDK's routes, where 5.x runs both workflows and
 steps — is taken out of the application's routes and built into `functions.workflow` alone, and the
 bundle records it as `workflow: { route, sdk }`. Nothing a visitor sends reaches it: the
 application's Function has no such route, and what calls it is the host, delivering the SDK's

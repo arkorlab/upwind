@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createContext, runInContext } from 'node:vm';
 
+import type { AdapterOutput } from 'next';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { PatchContext } from '../src/patches/types.ts';
@@ -11,6 +12,7 @@ import { workflowQuickjsWasmPatch } from '../src/patches/workflow-quickjs.ts';
 import { arkorWasmGlobal, WasmCollector } from '../src/wasm.ts';
 import {
   assertEngineShips,
+  flowRouteOf,
   isEngineFile,
   NEWEST_PROVEN_SDK,
   offerEngineWasm,
@@ -244,5 +246,27 @@ describe('the engine of the Workflow SDK', () => {
     expect(isEngineFile(`src/app/dashboard/${beside}/structured-clone.so`)).toBe(true);
     expect(isEngineFile(`app/${beside}/quickjs-baseline.bin`)).toBe(false);
     expect(isEngineFile('data/encoding.so')).toBe(false);
+  });
+});
+
+function route(pathname: string): AdapterOutput['APP_ROUTE'] {
+  return { type: 'APP_ROUTE', id: pathname, pathname, runtime: 'nodejs' } as never;
+}
+
+describe('the flow route of the Workflow SDK', () => {
+  it.each([
+    '/.well-known/workflow/v1/flow',
+    '/v2/.well-known/workflow/v1/flow',
+    '/dashboard/.well-known/workflow/v1/flow',
+    '/v2/dashboard/.well-known/workflow/v1/flow',
+  ])('is found at %s, under a base path and a prefix of its own', (pathname) => {
+    const others = [
+      route('/api/start'),
+      route('/dashboard/.well-known/workflow/v1/webhook/[token]'),
+      route(`${pathname}/more`),
+    ];
+
+    expect(flowRouteOf([...others, route(pathname)])?.pathname).toBe(pathname);
+    expect(flowRouteOf(others)).toBeUndefined();
   });
 });

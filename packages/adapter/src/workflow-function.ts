@@ -44,7 +44,7 @@ export async function workflowBuildOf(
   },
 ): Promise<WorkflowBuild> {
   // A static export runs none of the application's code.
-  const flow = input.exported ? undefined : flowRouteOf(ctx.outputs.appRoutes, ctx.config.basePath);
+  const flow = input.exported ? undefined : flowRouteOf(ctx.outputs.appRoutes);
   if (flow === undefined) {
     return { flow, sdk: undefined, outputs: ctx.outputs, hosts: input.hosts };
   }
