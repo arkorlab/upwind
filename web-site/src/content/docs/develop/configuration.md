@@ -352,7 +352,7 @@ export default {
 
 ## Keys the native Node.js target refuses
 
-`upwind build --target=node` builds a Node.js server, which has no host scheduler, route gates, Cloudflare storage bindings or edge. A configuration that declares `crons`, route gates, `deploy.storage` or `deploy.cspNonce` fails that build with `@stayingupwind/adapter: native Node deployments do not provide host cron jobs, route gates, Cloudflare storage bindings, or edge CSP nonces`. See [Deploy on Node.js](/docs/deploy/node).
+`upwind build --target=node` builds a Node.js server, which has no host scheduler, route gates, Cloudflare storage bindings or edge. A configuration that declares `crons`, route gates, `deploy.storage` or `deploy.cspNonce` fails that build with `@stayingupwind/adapter: native Node deployments do not provide host cron jobs, route gates, Cloudflare storage bindings, or edge CSP nonces`. From the next release :badge[Next release]{tone="next"}, `deploy.bindings` fails it as well, with `native Node deployments do not provide the Cloudflare resources named in deploy.bindings (<names>)`; until then it is ignored. See [Deploy on Node.js](/docs/deploy/node).
 
 ## Read the file from your own tools
 
