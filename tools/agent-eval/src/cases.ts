@@ -2,6 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { cp, mkdir, readdir, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
+import { environment } from './environment.ts';
+
 /**
  * The applications an agent is asked to try upwind on. Each is a directory under `cases/`, written
  * out as a project of its own: a git repository with one commit, its dependencies installed, and
@@ -57,19 +59,6 @@ export function caseOf(id: string): EvalCase {
     throw new Error(`no case is named that; there are ${CASES.map((each) => each.id).join(', ')}`);
   }
   return found;
-}
-
-/**
- * The environment without what names a repository for Git, or the user's own configuration: a hook
- * that runs this exports `GIT_DIR`, and a commit would then be made there, whatever directory it is
- * run in.
- */
-function environment(): NodeJS.ProcessEnv {
-  return {
-    ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))),
-    GIT_CONFIG_GLOBAL: '/dev/null',
-    GIT_CONFIG_NOSYSTEM: '1',
-  };
 }
 
 function run(command: string, args: readonly string[], cwd: string): void {

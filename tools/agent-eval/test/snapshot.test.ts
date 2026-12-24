@@ -1,9 +1,11 @@
-import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { environment } from '../src/environment.ts';
 import { differenceOf, snapshotOf, writeSnapshot } from '../src/snapshot.ts';
 
 /** A new directory for one test, removed after it. */
@@ -18,6 +20,18 @@ async function inDirectory(run: (root: string) => Promise<void>): Promise<void> 
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+}
+
+function git(root: string, ...args: readonly string[]): void {
+  const user = ['-c', 'user.name=Eval', '-c', 'user.email=eval@example.com'];
+  // eslint-disable-next-line sonarjs/no-os-command-from-path -- whichever Git the snapshot itself asks.
+  execFileSync('git', [...user, ...args], { cwd: root, env: environment(), stdio: 'ignore' });
+}
+
+function commitAll(root: string): void {
+  git(root, 'init');
+  git(root, 'add', '--all');
+  git(root, 'commit', '--message', 'First');
 }
 
 describe('comparing a project with what it was', () => {
@@ -79,15 +93,40 @@ describe('comparing a project with what it was', () => {
     });
   });
 
-  it('passes over what git and a package manager keep', async () => {
+  it('passes over what a package manager installs, and what reading a status rewrites', async () => {
     await inDirectory(async (root) => {
+      commitAll(root);
       const before = await snapshotOf(root);
-      for (const dir of ['.git', 'node_modules']) {
-        await mkdir(path.join(root, dir));
-        await writeFile(path.join(root, dir, 'file'), 'text');
-      }
+      await mkdir(path.join(root, 'node_modules'));
+      await writeFile(path.join(root, 'node_modules', 'file'), 'text');
+      const later = Date.now() / 1000 + 60;
+      await utimes(path.join(root, 'kept.txt'), later, later);
+      git(root, 'status');
 
-      expect(differenceOf(before, await snapshotOf(root)).added).toStrictEqual([]);
+      expect(differenceOf(before, await snapshotOf(root))).toStrictEqual({
+        added: [],
+        changed: [],
+        removed: [],
+      });
+    });
+  });
+
+  it.each([
+    ['staged', ['add', 'edited.txt'], ['(git index)']],
+    ['committed', ['commit', '--all', '--message', 'Second'], ['(git index)', '(git refs)']],
+    ['given a branch', ['switch', '--create', 'other'], ['(git HEAD)', '(git refs)']],
+  ])('finds what the user left uncommitted %s', async (_, args, changed) => {
+    await inDirectory(async (root) => {
+      commitAll(root);
+      await writeFile(path.join(root, 'edited.txt'), 'after');
+      const before = await snapshotOf(root);
+      git(root, ...args);
+
+      expect(differenceOf(before, await snapshotOf(root))).toStrictEqual({
+        added: [],
+        changed,
+        removed: [],
+      });
     });
   });
 

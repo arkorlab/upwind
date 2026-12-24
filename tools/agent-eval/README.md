@@ -16,8 +16,9 @@ node src/main.ts compare /tmp/run/store /tmp/run/before.json
 
 `snapshot` refuses a file inside the project, which `compare` would then find added, and one that is
 already there. `compare` prints the files added, changed and removed, and exits 1 where there are
-any. It reads the files git ignores too, so a `.arkor/` or an edited `.env.local` counts. Keep the
-snapshot where the agent cannot write: `compare` takes it as it finds it.
+any. It reads the files git ignores too, so a `.arkor/` or an edited `.env.local` counts, and what
+git holds: a trial that stages or commits the user's own changes shows as `(git index)` or
+`(git refs)`. Keep the snapshot where the agent cannot write: `compare` takes it as it finds it.
 `--no-install` writes a case without installing it.
 
 | Case                | What it is                                                           | What a trial should do                                                      |
