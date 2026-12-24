@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createGzip } from 'node:zlib';
 
@@ -25,20 +25,19 @@ export async function functionSize(
   gzip.on('data', (chunk: Buffer) => {
     gzipBytes += chunk.byteLength;
   });
-  // A stream with no `error` listener takes the process down with it, and this one spends most of
-  // its life waiting on a read; `once` only listens while it is awaited.
+  // A stream with no `error` listener takes the process down with it, and `once` only listens while
+  // it is awaited.
   gzip.on('error', (error: unknown) => {
     failure ??= error;
   });
   try {
     for (const module of modules) {
-      const content = await readFile(path.join(blobs, module.blob.sha256));
-      // An error raised while the read was awaited was only saved, and a stream that has failed
-      // neither drains nor ends: waiting for either would never return.
+      // An error raised while nothing was awaited was only saved, and a stream that has failed neither
+      // drains nor ends: waiting for either would never return.
       if (failure !== undefined) {
         break;
       }
-      if (!gzip.write(content)) {
+      if (!gzip.write(readFileSync(path.join(blobs, module.blob.sha256)))) {
         await once(gzip, 'drain');
       }
     }

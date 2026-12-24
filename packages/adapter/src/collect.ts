@@ -1,4 +1,4 @@
-import type { Stats } from 'node:fs';
+import { existsSync, readFileSync, type Stats } from 'node:fs';
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -540,8 +540,9 @@ export async function collectPrerenders(
     const embeds =
       unshipped === 'none' || prerender.segmentPath === undefined || onTheEdge.has(prerender.route);
     const filePath = output.fallback?.filePath;
-    if (filePath !== undefined && (await exists(filePath))) {
-      const bytes = new Uint8Array(await readFile(filePath));
+    // Synchronously, as the store reads and writes (`BlobStore`): a page is several of these files.
+    if (filePath !== undefined && existsSync(filePath)) {
+      const bytes = new Uint8Array(readFileSync(filePath));
       const ref = await blobs.put(bytes, contentTypeFor(filePath));
       if (embeds && !omitBody(prerender, bytes.byteLength)) {
         ship(ref.sha256, bytes, prerender.route);
