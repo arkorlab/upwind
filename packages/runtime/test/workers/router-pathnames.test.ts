@@ -3,7 +3,8 @@ import type { ImagesConfig } from '@stayingupwind/core/images';
 import { describe, expect, it } from 'vitest';
 
 import { prerenderedName } from '../../src/name-spellings.ts';
-import { askedOf, landedRoute, pathnamesFor, resolvedOf } from '../../src/routing.ts';
+import { askedOf, resolvedOf } from '../../src/resolved.ts';
+import { landedRoute, pathnamesFor } from '../../src/routing.ts';
 import { routerPathnames, type Store } from '../../src/store.ts';
 
 /**

@@ -1,7 +1,7 @@
 import { resolveRoutes } from '@next/routing';
 import { describe, expect, it } from 'vitest';
 
-import { resolvedOf } from '../../src/routing.ts';
+import { resolvedOf } from '../../src/resolved.ts';
 import { routerPathnames, type Store } from '../../src/store.ts';
 
 /**

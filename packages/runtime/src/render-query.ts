@@ -52,3 +52,31 @@ export function renderQuery(
   }
   return Object.fromEntries(query);
 }
+
+/** A query as text, each pair escaped as Next.js writes the query a page was rendered with. */
+export function queryPairs(query: Readonly<Record<string, string | string[]>>): string {
+  return Object.entries(query)
+    .flatMap(([key, value]) => {
+      return (Array.isArray(value) ? value : [value]).map(
+        (item) => `${encodeURIComponent(key)}=${encodeURIComponent(item)}`,
+      );
+    })
+    .join('&');
+}
+
+/** Whether `asked` holds what `query` does: the same values of the same keys, in whatever order. */
+export function sameQuery(
+  asked: URLSearchParams,
+  query: Readonly<Record<string, string | string[]>>,
+): boolean {
+  const keys = new Set(asked.keys());
+  const entries = Object.entries(query);
+  return (
+    keys.size === entries.length &&
+    entries.every(([key, value]) => {
+      const values = Array.isArray(value) ? value : [value];
+      const held = asked.getAll(key);
+      return held.length === values.length && held.every((item, at) => item === values[at]);
+    })
+  );
+}

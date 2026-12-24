@@ -25,6 +25,7 @@ import {
 import { resumeUrlOf, staticRenderParameters } from './route-parameters.ts';
 import {
   baseRequestMeta,
+  entryRequestMeta,
   concatShell,
   NEXT_CACHE_HEADER,
   type NextCacheState,
@@ -270,7 +271,7 @@ async function streamForVisitor(
     handler: target.handler,
     request: new Request(new URL(path, input.request.url), { headers }),
     url: path,
-    requestMeta: baseRequestMeta(input),
+    requestMeta: entryRequestMeta(input),
     waitUntil: input.waitUntil,
     run: input.run,
   });
@@ -330,7 +331,7 @@ export async function renderForVisitor(
         handler: target.handler,
         request: new Request(url, { headers }),
         url: pathname,
-        requestMeta: { ...baseRequestMeta(input), ...meta.requestMeta },
+        requestMeta: { ...entryRequestMeta(input), ...meta.requestMeta },
         waitUntil: input.waitUntil,
         run: input.run,
         expectNoResponse: meta.expectNoResponse,

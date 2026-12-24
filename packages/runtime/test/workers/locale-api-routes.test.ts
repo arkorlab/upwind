@@ -2,7 +2,9 @@ import { resolveRoutes } from '@next/routing';
 import type { Route } from '@stayingupwind/core/bundle';
 import { describe, expect, it } from 'vitest';
 
-import { landedRoute, routingI18n, routingTables } from '../../src/routing.ts';
+import { routingI18n } from '../../src/locale-paths.ts';
+import { routingTables } from '../../src/routing-tables.ts';
+import { landedRoute } from '../../src/routing.ts';
 import { routerDynamicRoutes, routerPathnames, type Store } from '../../src/store.ts';
 
 /**

@@ -7,10 +7,14 @@ import { localizedDataUrl } from './data-locale.ts';
 import { keptToTheirHosts } from './destination-hosts.ts';
 import { outcomeOn } from './generations.ts';
 import { edgeJudgesHeaderRules } from './incoming.ts';
+import { routingI18n } from './locale-paths.ts';
 import { answeredItself, middlewareInvoker, type MiddlewareTrace } from './middleware-invoke.ts';
-import { withRequestQueryPassed } from './redirect-query.ts';
-import { settleRewrittenPath } from './rewritten-path.ts';
+import { withLocationSettled } from './redirect-locations.ts';
+import { withExternalQueryPassed, withRequestQueryPassed } from './redirect-query.ts';
+import { askedOf } from './resolved.ts';
+import { queryAhead, settleRewrites } from './rewritten-path.ts';
 import { withRoutingHeaders, withRoutingHeadersOverProxied } from './routing-headers.ts';
+import { routingTables } from './routing-tables.ts';
 import {
   noteLaterHeaderRules,
   parametersDecode,
@@ -18,8 +22,6 @@ import {
   redirectedBeforeRouting,
   redirectResponse,
   routedHeaders,
-  routingI18n,
-  routingTables,
   undecodedResponse,
   withHeaderRulesLeft,
 } from './routing.ts';
@@ -63,8 +65,9 @@ export function untraced(): MiddlewareTrace {
 
 /**
  * A request routed as Next.js's router routes it, by this deployment's tables, and never to a host a
- * rule does not name (`keptToTheirHosts`); a rule's redirect with the request's query passed through
- * to it (`withRequestQueryPassed`). Where the middleware answered the request itself, its answer, under
+ * rule does not name (`keptToTheirHosts`, `withLocationSettled`); a rule's redirect, and its rewrite
+ * to another origin, with the request's query passed through to it (`withRequestQueryPassed`,
+ * `withExternalQueryPassed`). Where the middleware answered the request itself, its answer, under
  * what routing collected ahead of it, is all routing comes to (`answeredItself`).
  */
 export async function routingOf(
@@ -99,7 +102,15 @@ export async function routingOf(
   if (asked.trace.response !== undefined) {
     return answeredItself(asked.trace, routed);
   }
-  return withRequestQueryPassed(keptToTheirHosts(routed, routes, url), url, asked.trace.located);
+  const kept = keptToTheirHosts(routed, routes, url);
+  const { rewrite, located } = asked.trace;
+  if (kept.externalRewrite === undefined) {
+    return withRequestQueryPassed(withLocationSettled(kept, located), url, located);
+  }
+  const from = rewrite ?? url;
+  return from.origin === url.origin
+    ? withExternalQueryPassed(kept, queryAhead(kept.resolvedHeaders, from))
+    : kept;
 }
 
 /**
@@ -177,7 +188,8 @@ export async function withRoutingOf(
     skipHeaderRules: edgeJudgesHeaderRules(input.request.headers),
     trace: untraced(),
   });
-  settleRewrittenPath(routed.resolvedHeaders, headers, url, undefined);
+  const { url: askedFor } = askedOf(input.request, input.initURL, url, undefined);
+  settleRewrites(routed, headers, { asked: askedFor, from: url, rewrite: undefined });
   noteLaterHeaderRules(routed, edgeJudgesHeaderRules(input.request.headers));
   const exit = routingExitOf(routed);
   if (exit instanceof URL) {

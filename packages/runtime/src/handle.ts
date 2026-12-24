@@ -75,17 +75,16 @@ import {
 import { pythonUploadLength } from './python-route.ts';
 import { DEFAULT_PROXY_BODY_LIMIT, splitBody } from './request-body.ts';
 import { routingOf, untraced, withRoutingOf } from './resolve-request.ts';
-import { settleRewrittenPath } from './rewritten-path.ts';
+import { askedOf, resolvedOf } from './resolved.ts';
+import { settleRewrites } from './rewritten-path.ts';
 import { resumeParametersOf, resumeUrlOf } from './route-parameters.ts';
 import { withRoutingHeaders, withRoutingHeadersOverProxied } from './routing-headers.ts';
 import {
-  askedOf,
   landedRoute,
   noteLaterHeaderRules,
   parametersDecode,
   redirectedBeforeRouting,
   redirectResponse,
-  resolvedOf,
   routedHeaders,
   undecodedResponse,
   withHeaderRulesLeft,
@@ -334,7 +333,8 @@ async function routeAndServe(
     skipHeaderRules: edgeJudgesHeaderRules(request.headers),
     trace,
   });
-  settleRewrittenPath(routed.resolvedHeaders, requestHeaders, url, trace.rewrite);
+  const asked = askedOf(request, input.initURL, url, trace.rewrite);
+  settleRewrites(routed, requestHeaders, { asked: asked.url, from: url, rewrite: trace.rewrite });
   noteLaterHeaderRules(routed, edgeJudgesHeaderRules(input.request.headers));
   if (routed.middlewareResponded === true && trace.response !== undefined) {
     // The middleware's own answer may be streaming its side of the body back: that side stays.
@@ -391,7 +391,7 @@ async function routeAndServe(
   }
   return serveLanded(forwarded, store, url, {
     landed: landedRoute(store, routed.resolvedPathname, routed.invocationTarget),
-    asked: askedOf(request, input.initURL, url, trace.rewrite),
+    asked,
     headers: routed.resolvedHeaders,
     // The status the middleware gave its rewrite, whichever ran it: the edge names it where it did.
     status: trace.status ?? edgeRewriteStatusOf(request.headers),

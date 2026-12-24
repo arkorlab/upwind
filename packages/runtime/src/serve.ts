@@ -67,10 +67,16 @@ export interface HandleInput extends EntryTables {
 
 /** A render's separate route parameters and final search query, as Next.js can consume them. */
 export interface RenderParameters {
-  readonly params: Readonly<Record<string, string | string[]>>;
+  /** Left out for a route that has none, and where the query names them itself (`nxtP…`). */
+  readonly params?: Readonly<Record<string, string | string[]>> | undefined;
   readonly query: Readonly<Record<string, string | string[]>>;
   /** Only a resume takes them: any other render reads the URL (`spelledParameters`). */
   readonly resumeOnly?: true | undefined;
+  /**
+   * What a rewrite made of the request, which its URL does not say (`rewrittenParameters`): for the
+   * request's own render alone, and never one of the route's entry (`entryRequestMeta`).
+   */
+  readonly rewritten?: true | undefined;
 }
 
 /**
@@ -168,21 +174,36 @@ function copyValues(
   );
 }
 
+/** The metadata that names a render's parameters and its query, and nothing it is not given. */
+function namedIn({ params, query }: RenderParameters): Record<string, unknown> {
+  return {
+    ...(params !== undefined && { params: copyValues(params) }),
+    query: copyValues(query),
+  };
+}
+
 export function baseRequestMeta(input: RoutedInput): Record<string, unknown> {
   const { parameters } = input;
   return {
     minimalMode: true,
     relativeProjectDir: '.',
     initURL: input.initURL,
-    ...(parameters !== undefined &&
-      parameters.resumeOnly !== true && {
-        params: copyValues(parameters.params),
-        query: copyValues(parameters.query),
-      }),
+    ...(parameters !== undefined && parameters.resumeOnly !== true && namedIn(parameters)),
     // What the Pages Router asks the platform for when a render ends in `notFound: true`, or
     // when a `fallback: false` route is asked for a member the build did not make.
     render404,
   };
+}
+
+/**
+ * `baseRequestMeta` for a render of a route's entry made for the request: the one every visitor would
+ * be answered with, at the entry's own path. What a rewrite made of this visitor's query is no part
+ * of it.
+ */
+export function entryRequestMeta(input: RoutedInput): Record<string, unknown> {
+  return baseRequestMeta(
+    input.parameters?.rewritten === true ? { ...input, parameters: undefined } : input,
+  );
 }
 
 /**
@@ -502,7 +523,9 @@ function spelledAsPlaceholder(name: string, value: string | readonly string[]): 
  * gives the page what `next start` does, since Next.js compares the value it encodes for the page:
  * `[id]` reaches the page as `%255Bid%255D` here, and `%5Bid%5D` there.
  */
-function resumedParams(params: RenderParameters['params']): Record<string, string | string[]> {
+function resumedParams(
+  params: NonNullable<RenderParameters['params']>,
+): Record<string, string | string[]> {
   const resumed = copyValues(params);
   for (const [name, value] of Object.entries(resumed)) {
     if (spelledAsPlaceholder(name, value)) {

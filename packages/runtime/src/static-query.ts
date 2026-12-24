@@ -1,6 +1,7 @@
 import { resolveRoutes } from '@next/routing';
 import { builtNameOf } from '@stayingupwind/core/manifest';
 
+import { routingI18n } from './locale-paths.ts';
 import { escapedNameOf } from './name-spellings.ts';
 import { renderQuery } from './render-query.ts';
 import type { Store } from './store.ts';
@@ -34,8 +35,11 @@ async function queryOf(
   route: string,
 ): Promise<Record<string, string | string[]>> {
   // Keep parameter-only callers from importing the routing/HTTP bridge graph. Production
-  // bundles inline this import; only this special path evaluates it.
-  const { pathnamesFor, routingI18n, routingTables } = await import('./routing.ts');
+  // bundles inline these imports; only this special path evaluates them.
+  const [{ pathnamesFor }, { routingTables }] = await Promise.all([
+    import('./routing.ts'),
+    import('./routing-tables.ts'),
+  ]);
   const url = new URL(request.url);
   const routes = routingTables(store, true, url, true);
   const { i18n, basePath } = store.manifest.config;

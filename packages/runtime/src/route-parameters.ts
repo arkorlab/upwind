@@ -379,7 +379,25 @@ export function appRouteParameters(
   if (!pathname.includes('%') || !/%2f/iu.test(pathname)) {
     return undefined;
   }
-  return metadataParametersOf(store, route, pathname, false);
+  return metadataParametersOf(store, route, pathname, {});
+}
+
+/**
+ * The parameters an App Router page a rewrite led to holds in the path routing ended on, for the
+ * metadata its render is handed beside the query (`rewrittenParameters` in `routing.ts`): the page
+ * reads neither off the URL the client asked for. `undefined` for a route with none, and where the
+ * path does not line up with the route, whose parameters the query then names itself: one an
+ * application with `i18n` routes under a locale the route does not have, an intercepted segment.
+ */
+export function landedParameters(
+  store: Store,
+  route: string,
+  pathname: string,
+): Record<string, string | string[]> | undefined {
+  const { i18n } = store.manifest.config;
+  return i18n === null || i18n === undefined
+    ? metadataParametersOf(store, route, pathname, { all: true })
+    : undefined;
 }
 
 /**
@@ -394,14 +412,16 @@ export function spelledParameters(
   route: string,
   pathname: string,
 ): Record<string, string | string[]> | undefined {
-  return /%5b|\[/iu.test(pathname) ? metadataParametersOf(store, route, pathname, true) : undefined;
+  return /%5b|\[/iu.test(pathname)
+    ? metadataParametersOf(store, route, pathname, { spelled: true })
+    : undefined;
 }
 
 function metadataParametersOf(
   store: Store,
   route: string,
   pathname: string,
-  spelled: boolean,
+  asked: Pick<ParameterReading, 'all' | 'spelled'>,
 ): Record<string, string | string[]> | undefined {
   const template = store.prerendersByPathname.get(route)?.route ?? route;
   const entrypoint = store.manifest.entrypoints.find((entry) => entry.pathname === template);
@@ -416,7 +436,7 @@ function metadataParametersOf(
   const named = segmentedParameters(store, template, pathname, {
     kind: entrypoint.kind,
     built: false,
-    spelled,
+    ...asked,
   });
   return named === undefined ? undefined : metadataParameters(named);
 }

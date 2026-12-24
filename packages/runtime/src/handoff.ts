@@ -75,7 +75,9 @@ function isParameters(value: unknown): value is NonNullable<Resolved['parameters
     return false;
   }
   const fields = value as Record<string, unknown>;
-  return isValues(fields['params']) && isValues(fields['query']);
+  return (
+    (fields['params'] === undefined || isValues(fields['params'])) && isValues(fields['query'])
+  );
 }
 
 function isOptionalBodyLength(value: unknown): boolean {

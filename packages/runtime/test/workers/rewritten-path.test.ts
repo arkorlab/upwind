@@ -2,23 +2,27 @@ import { type MiddlewareResult, resolveRoutes } from '@next/routing';
 import type { Route } from '@stayingupwind/core/bundle';
 import { describe, expect, it } from 'vitest';
 
-import { settleRewrittenPath } from '../../src/rewritten-path.ts';
-import { routingTables } from '../../src/routing.ts';
+import { settleRewrites } from '../../src/rewritten-path.ts';
+import { routingTables } from '../../src/routing-tables.ts';
 import { routerDynamicRoutes, routerPathnames, type Store } from '../../src/store.ts';
 
 /**
- * The path a client router's payload was rendered for, where a rewrite changed it.
+ * The path and the query a client router's payload was rendered for, where a rewrite changed them.
  *
  * Next.js says it as `x-nextjs-rewritten-path`, and the client reads its route's parameters off it.
  * A middleware's rewrite says its own; a rewrite of `next.config` after it says the path it ended on,
  * over the middleware's (16.4, `resolve-routes.ts`). Here the intercepting route a middleware's
  * rewrite led to was told of the middleware's path rather than its own
  * (`interception-dynamic-segment-middleware`).
+ *
+ * It says the query as `x-nextjs-rewritten-query`, which the client keeps the page's payload under:
+ * unsaid, two links rewritten to one page by their paths alone were one page to the client.
  */
 
 const ORIGIN = 'https://app.example';
 const BUILD_ID = 'b';
 const PATH_HEADER = 'x-nextjs-rewritten-path';
+const QUERY_HEADER = 'x-nextjs-rewritten-query';
 
 /** The rewrite an intercepting route `[locale]/@modal/(.)[username]/p/[id]` is reached by. */
 const INTERCEPTION: Route = {
@@ -57,6 +61,19 @@ const FOUND: Route = {
   destination: '/found/$q',
   has: [{ type: 'query', key: 'q' }],
 };
+/** One page behind many paths, told apart by the query its rule fills in from each. */
+const USER: Route = { sourceRegex: '^/u/(?<name>[^/]+?)$', destination: '/user?name=$name' };
+/** Two rules, each with a query of its own. */
+const FIRST: Route = { sourceRegex: '^/first$', destination: '/second?a=1&b=1' };
+const SECOND: Route = { sourceRegex: '^/second$', destination: '/user?b=2' };
+/** The same page, asked with a value of the client's query under another name. */
+const ASKED: Route = {
+  sourceRegex: '^/ask$',
+  destination: '/user?w=$q',
+  has: [{ type: 'query', key: 'q' }],
+};
+/** The same page under another path, with nothing said of the query. */
+const PLAIN: Route = { sourceRegex: '^/plain$', destination: '/user' };
 
 function storeOf(): Store {
   const manifest = {
@@ -72,7 +89,7 @@ function storeOf(): Store {
       beforeMiddleware: [REDIRECT, AHEAD, AHEAD_OF_QUERY, AHEAD_OF_AWAY],
       middlewareMatchers: [{ sourceRegex: '^/foo(?:/.*)?$' }],
       beforeFiles: [INTERCEPTION, QUERY_ONLY, THERE, BACK, ELSEWHERE, ABROAD, FOUND, PREVIEWED],
-      afterFiles: [],
+      afterFiles: [USER, FIRST, SECOND, ASKED, PLAIN],
       dynamicRoutes: [],
       onMatch: [],
       fallback: [],
@@ -85,6 +102,8 @@ function storeOf(): Store {
         pathname: '/en/(.)foo/p/1',
       },
       { id: '/search', kind: 'app-page' as const, pathname: '/search' },
+      { id: '/user', kind: 'app-page' as const, pathname: '/user' },
+      { id: '/en/foo/user', kind: 'app-page' as const, pathname: '/en/foo/user' },
     ],
     prerenders: [],
     staticFiles: [],
@@ -100,9 +119,16 @@ function storeOf(): Store {
 
 /**
  * A middleware that rewrites `/foo/…` behind the `en` locale, and says so as Next.js's does — and
- * `/foo/query` to its own path with a query, of which Next.js's says nothing.
+ * `/foo/query` to its own path with a query, of which Next.js's says nothing here. `/foo/chosen` it
+ * rewrites to a path a rule rewrites on, with a query it says.
  */
 function middleware(url: URL): Promise<MiddlewareResult> {
+  if (url.pathname === '/foo/chosen') {
+    return Promise.resolve({
+      rewrite: new URL('/second?m=1', url),
+      responseHeaders: new Headers({ [PATH_HEADER]: '/second', [QUERY_HEADER]: 'm=1' }),
+    });
+  }
   if (url.pathname === '/foo/query') {
     return Promise.resolve({ rewrite: new URL(`${url.pathname}?x=1`, url) });
   }
@@ -126,8 +152,8 @@ function carriesMark(headers: Headers): boolean {
   return false;
 }
 
-/** The response headers routing settles on for a request, and whether the host's mark is left. */
-async function headersFor(path: string, headers: Record<string, string>) {
+/** The response headers routing settles on for a request. */
+async function settledFor(path: string, headers: Record<string, string>): Promise<Headers> {
   const store = storeOf();
   const url = new URL(path, ORIGIN);
   const request = new Headers(headers);
@@ -146,12 +172,20 @@ async function headersFor(path: string, headers: Record<string, string>) {
       return answer;
     },
   });
-  settleRewrittenPath(result.resolvedHeaders, request, url, rewrite);
-  const settled = result.resolvedHeaders ?? new Headers();
-  return {
-    path: settled.get(PATH_HEADER) ?? undefined,
-    marked: carriesMark(settled),
-  };
+  settleRewrites(result, request, { asked: url, from: url, rewrite });
+  return result.resolvedHeaders ?? new Headers();
+}
+
+/** The path said for a request, and whether the host's mark is left beside it. */
+async function headersFor(path: string, headers: Record<string, string>) {
+  const settled = await settledFor(path, headers);
+  return { path: settled.get(PATH_HEADER) ?? undefined, marked: carriesMark(settled) };
+}
+
+/** The query said for a client router's request; `undefined` where nothing is said of it. */
+async function queryFor(path: string) {
+  const settled = await settledFor(path, { rsc: '1' });
+  return settled.get(QUERY_HEADER) ?? undefined;
 }
 
 describe('the path a rewritten payload was rendered for', () => {
@@ -234,5 +268,55 @@ describe('the path a rewritten payload was rendered for', () => {
       path: undefined,
       marked: false,
     });
+  });
+});
+
+describe('the query a rewritten payload was rendered with', () => {
+  it('is what the rule filled in, apart for each path it was asked under', async () => {
+    await expect(queryFor('/u/bob')).resolves.toBe('name=bob');
+    await expect(queryFor('/u/alice')).resolves.toBe('name=alice');
+  });
+
+  it('is all the page was rendered with: the client’s under the rule’s', async () => {
+    await expect(queryFor('/u/bob?tab=posts&name=eve')).resolves.toBe('tab=posts&name=bob');
+  });
+
+  it('is what the last of a run of rewrites came to', async () => {
+    await expect(queryFor('/first?c=3')).resolves.toBe('c=3&a=1&b=2');
+  });
+
+  it('is the middleware’s with what a rule after it added, over what the middleware said', async () => {
+    await expect(queryFor('/foo/chosen?c=3')).resolves.toBe('m=1&b=2');
+  });
+
+  it('is said where a middleware left the client’s out, and empty where nothing is left', async () => {
+    await expect(queryFor('/foo/user?c=3')).resolves.toBe('');
+  });
+
+  it('does not hold the key the client’s router marks a payload’s request with', async () => {
+    await expect(queryFor('/u/bob?_rsc=1a2b3')).resolves.toBe('name=bob');
+    await expect(queryFor('/plain?c=3&_rsc=1a2b3')).resolves.toBeUndefined();
+  });
+
+  it('is said escaped, as a header has to carry it', async () => {
+    await expect(queryFor('/ask?q=日本 1&z=a%26b')).resolves.toBe(
+      'q=%E6%97%A5%E6%9C%AC%201&z=a%26b&w=%E6%97%A5%E6%9C%AC%201',
+    );
+  });
+
+  it('is not said where no rewrite changed it', async () => {
+    await expect(queryFor('/user?c=3')).resolves.toBeUndefined();
+    await expect(queryFor('/plain?c=3')).resolves.toBeUndefined();
+  });
+
+  it('is not said to a request that is not a client router’s', async () => {
+    const settled = await settledFor('/u/bob', {});
+
+    expect(settled.has(QUERY_HEADER)).toBe(false);
+  });
+
+  it('is not said of a request sent to another origin, whose own answer says it', async () => {
+    await expect(queryFor('/ext?c=3')).resolves.toBeUndefined();
+    await expect(queryFor('/off?c=3')).resolves.toBeUndefined();
   });
 });

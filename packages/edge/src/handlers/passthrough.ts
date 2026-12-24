@@ -19,7 +19,6 @@ import {
   type ForwardingContext,
   NEXT_ROUTER_PREFETCH_HEADER,
   type RequestClass,
-  RSC_HEADER,
   keptByNobody,
   unsharedUnlessPublic,
 } from '@stayingupwind/core/request';
@@ -45,7 +44,7 @@ import { applyCspReporting } from './csp-reporting-headers.ts';
 import { type AbandonedShellReads, observeMetric, observeRequestMetric } from './observer.ts';
 import { detachedLifetime, mutationSettled, outlivesClient } from './passthrough-lifetime.ts';
 import { keptFromCaches, markPassthrough } from './passthrough-response.ts';
-import { layMiddlewareOverProxied, standingOnProxied } from './proxied-answer.ts';
+import { layMiddlewareOverProxied, settledRewrite, standingOnProxied } from './proxied-answer.ts';
 import {
   anonymousRequest,
   badGatewayResponse,
@@ -66,7 +65,6 @@ import {
 
 const ASSET_CLASS = 'immutable-asset-candidate';
 const STATIC_FILE_CLASS = 'static-file';
-const REWRITTEN_PATH_HEADER = 'x-nextjs-rewritten-path';
 
 /** What `x-arkor-edge` says a request was proxied for: the class that sent it, or its own reason. */
 export function passthroughReason(classification: RequestClass): string {
@@ -522,10 +520,7 @@ function layAfterMiddleware(
   input: Pick<PassthroughInput, 'forwarding' | 'request'>,
 ): void {
   const scope = input.forwarding;
-  // Routing has already settled this path after middleware. Save only the forwarded value:
-  // a Connection-nominated origin field must not be restored from the raw answer.
-  let rewrittenPath =
-    middleware.requestHeaders.get(RSC_HEADER) === '1' ? headers.get(REWRITTEN_PATH_HEADER) : null;
+  const rewritten = settledRewrite(headers, middleware.requestHeaders);
   const { judgedRules } = middleware;
   const deferred =
     judgedRules !== undefined && answer.headers.get(HEADER_RULES_LEFT_HEADER) === '1';
@@ -541,9 +536,11 @@ function layAfterMiddleware(
       standing: proxied ?? standingOverRules(later, middleware.responseHeaders),
       proxied: proxied !== undefined,
     });
-    // A missing path here means the configured Connection options removed it. Keep that
-    // removal rather than restoring a value the forwarding rules rejected.
-    if (!headers.has(REWRITTEN_PATH_HEADER)) rewrittenPath = null;
+    // One missing here means the configured Connection options removed it. Keep that removal
+    // rather than restoring a value the forwarding rules rejected.
+    for (const name of rewritten.keys()) {
+      if (!headers.has(name)) rewritten.delete(name);
+    }
   }
   // After the Worker's own, which may repeat the middleware's cookies as Next.js writes them back
   // (`splice/cookies.ts`): a browser keeps the last of a cookie set twice, and the middleware's is
@@ -557,7 +554,7 @@ function layAfterMiddleware(
   if (laterCookies !== undefined) {
     for (const cookie of laterCookies) headers.append('set-cookie', cookie);
   }
-  if (rewrittenPath !== null) headers.set(REWRITTEN_PATH_HEADER, rewrittenPath);
+  for (const [name, value] of rewritten) headers.set(name, value);
 }
 
 /** A failed application call still answers under the middleware that already ran. */

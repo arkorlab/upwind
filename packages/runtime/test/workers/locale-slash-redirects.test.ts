@@ -3,14 +3,10 @@ import type { Route } from '@stayingupwind/core/bundle';
 import { CACHE_OUTCOME_HEADER } from '@stayingupwind/core/paas';
 import { describe, expect, it } from 'vitest';
 
+import { internalPathname, routingI18n } from '../../src/locale-paths.ts';
 import { withRoutingOf } from '../../src/resolve-request.ts';
-import {
-  internalPathname,
-  internalRedirect,
-  landedRoute,
-  routingI18n,
-  routingTables,
-} from '../../src/routing.ts';
+import { routingTables } from '../../src/routing-tables.ts';
+import { internalRedirect, landedRoute } from '../../src/routing.ts';
 import type { RoutedInput } from '../../src/serve.ts';
 import { routerDynamicRoutes, routerPathnames, type Store } from '../../src/store.ts';
 
