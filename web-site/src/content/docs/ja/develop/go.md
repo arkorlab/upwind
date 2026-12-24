@@ -4,7 +4,7 @@ sidebar: Go の Route Handler
 description: Next.js の実験的な `route.go` の Route Handler を Worker で配信します。アダプターが `js/wasm` 向けに再コンパイルし、リクエストごとに別の Go プログラムを実行します。
 ---
 
-Next.js 16.5 では、ページと並べて `route.go` を置くと、Go の `net/http` のリクエストとレスポンスを使って Go で Route Handler を書けます。Next.js はネイティブ実行ファイルとして動かしますが、Worker では実行できません。そこでアダプターが同じ Go パッケージを `GOOS=js GOARCH=wasm` 向けにもう一度コンパイルし、デプロイ先の Worker でその WebAssembly を実行します。ここでは、ライブラリー、エンコーダー、アルゴリズムなど、手持ちの Go コードを Cloudflare 上の Next.js アプリの URL から呼び出したい方に向けて、[Next.js の `route.go` リファレンス](https://github.com/vercel/next.js/blob/v16.5.0/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx)を補う Upwind 独自の仕組みを説明します。
+Next.js 16.5 では、ページと並べて `route.go` を置くと、Go の `net/http` のリクエストとレスポンスを使って Go で Route Handler を書けます。Next.js はネイティブ実行ファイルとして動かしますが、Worker では実行できません。そこでアダプターが同じ Go パッケージを `GOOS=js GOARCH=wasm` 向けにもう一度コンパイルし、デプロイ先の Worker でその WebAssembly を実行します。ここでは、ライブラリー、エンコーダー、アルゴリズムなど、手持ちの Go コードを Cloudflare 上の Next.js アプリの URL から呼び出したい方に向けて、[Next.js の `route.go` リファレンス](https://github.com/vercel/next.js/blob/v16.5.3/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx)を補う Upwind 独自の仕組みを説明します。
 
 :::caution[実験的な機能です]
 Go の Route Handler は Next.js の `experimental.goRoutes` と Upwind 側の対応がどちらも実験段階にあり、いずれもマイナーリリースで変わる可能性があります。

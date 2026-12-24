@@ -20,7 +20,6 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build": "tsc --noEmit && tsc --noEmit -p src/workers",
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/workers"
   },

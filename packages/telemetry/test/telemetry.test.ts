@@ -151,14 +151,14 @@ describe('telemetry', () => {
       const run = harness();
       const telemetry = createTelemetry(run.options);
       telemetry.start('deploy');
-      telemetry.captureException(new Error('could not read /home/ada/acme/upwind.config.ts'));
+      telemetry.captureException(new Error('could not read /home/alice/acme/upwind.config.ts'));
       run.exit(1);
       const [batch = []] = run.delivered;
       const exception = batch.find((event) => event.event === '$exception');
 
       expect(JSON.stringify(exception)).not.toContain('could not read');
       expect(JSON.stringify(exception)).not.toContain('acme');
-      expect(JSON.stringify(exception)).not.toContain('ada');
+      expect(JSON.stringify(exception)).not.toContain('alice');
       expect(batch.at(-1)?.properties).toMatchObject({
         exit_code: 1,
         success: false,

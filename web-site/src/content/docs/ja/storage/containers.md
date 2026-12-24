@@ -159,13 +159,13 @@ Native-dependent Functions require a Container-capable host. Automatic Container
 
 ## 実行できる環境
 
-| 環境                                | Containers                                                                                                                          |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `upwind dev` と `upwind build`      | 手元の Docker でビルドまたは取得し、ローカルで実行します。                                                                          |
-| Containers に対応したホスト         | ホストが実行します。                                                                                                                |
-| `upwind preview` と `upwind deploy` | ほかの Durable Object と同様、拒否されます。`… has Durable Objects of its own (JOBS) …`                                             |
-| `upwind build --target=node`        | 拒否されます。`@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows` |
-| Vercel                              | 利用できません。                                                                                                                    |
+| 環境                                | Containers                                                                                                                                                                                                                                                                                                               |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `upwind dev` と `upwind build`      | 手元の Docker でビルドまたは取得し、ローカルで実行します。                                                                                                                                                                                                                                                               |
+| Containers に対応したホスト         | ホストが実行します。                                                                                                                                                                                                                                                                                                     |
+| `upwind preview` と `upwind deploy` | ほかの Durable Object と同様、拒否されます。`… has Durable Objects of its own (JOBS) …` :badge[次のリリース]{tone="next"} `upwind deploy --dry-run` は、ほかの Durable Object なら案を表示しますが、Container を使うものは拒否します。`Durable Object binding "JOBS" requires a Container; this preview is SQLite-only.` |
+| `upwind build --target=node`        | 拒否されます。`@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`                                                                                                                                                                                      |
+| Vercel                              | 利用できません。                                                                                                                                                                                                                                                                                                         |
 
 ## トラブルシューティング
 

@@ -287,4 +287,36 @@ describe('uncertain writes keep project exclusion', () => {
     expect(deletes(fake)).toHaveLength(1);
     expect(warning).not.toHaveBeenCalled();
   });
+
+  it('releases the lock after a write the credentials gave no token for, since none was sent', async () => {
+    const fake = fakeCloudflare();
+    let expired = false;
+    const locked = {
+      client: createCloudflareClient({
+        apiToken: () => {
+          return expired
+            ? Promise.reject(new Error('the cf login has expired'))
+            : Promise.resolve('token');
+        },
+        fetch: fake.fetch,
+      }),
+      accountId: 'account-1',
+    };
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {
+      // Keep the expected warning out of the test output.
+    });
+
+    await expect(
+      withProjectLock(locked, NAMES, async ({ scope: held }) => {
+        expired = true;
+        try {
+          await held.client.request('PUT', WRITE, { body: { name: 'AGENT_KEY', text: 'key' } });
+        } finally {
+          expired = false;
+        }
+      }),
+    ).rejects.toThrow(`PUT ${WRITE} was not sent: the cf login has expired`);
+    expect(fake.buckets.has(BUCKET)).toBe(false);
+    expect(warning).not.toHaveBeenCalled();
+  });
 });

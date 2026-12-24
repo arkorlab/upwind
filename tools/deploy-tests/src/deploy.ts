@@ -176,9 +176,10 @@ function aMoment(error: unknown): boolean {
 async function visible(
   input: DeployInput,
   deploymentId: string,
+  signal?: AbortSignal,
 ): Promise<DeploymentDetail | undefined> {
   try {
-    return await input.client.getDeployment(deploymentId);
+    return await input.client.getDeployment(deploymentId, signal);
   } catch (error) {
     if (aMoment(error) || (error instanceof ApiError && error.code === 'not_found')) {
       return undefined;
@@ -509,8 +510,12 @@ interface Served {
 const OWN_URL_GRACE_MS = 15_000;
 
 /** The deployment's own URL, as a later answer gives it: nothing while a read cannot say. */
-async function ownUrlOf(input: DeployInput, deploymentId: string): Promise<string | undefined> {
-  return (await visible(input, deploymentId))?.url;
+async function ownUrlOf(
+  input: DeployInput,
+  deploymentId: string,
+  signal: AbortSignal,
+): Promise<string | undefined> {
+  return (await visible(input, deploymentId, signal))?.url;
 }
 
 /** What `lateBy` settles to: the time was up before the work it raced. */
@@ -528,15 +533,20 @@ async function lateBy(ms: number, signal: AbortSignal): Promise<typeof LATE> {
 
 /**
  * `work`, or `undefined` once `ms` have passed without it — a read the client is still retrying,
- * say. What it settles to after that is let go of: the race has seen to it, failure included.
+ * say. The signal `work` is given ends with the race, so a read given up on stops there, waits
+ * included, rather than holding the process open behind the answer; what it settles to after that
+ * is let go of — the race has seen to it, failure included.
  */
-async function inTime<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
-  const timer = new AbortController();
+async function inTime<T>(
+  work: (signal: AbortSignal) => Promise<T>,
+  ms: number,
+): Promise<T | undefined> {
+  const over = new AbortController();
   try {
-    const first = await Promise.race([work, lateBy(ms, timer.signal)]);
+    const first = await Promise.race([work(over.signal), lateBy(ms, over.signal)]);
     return first === LATE ? undefined : first;
   } finally {
-    timer.abort();
+    over.abort();
   }
 }
 
@@ -558,7 +568,7 @@ async function servedAt(
     const left = Math.max(0, until - Date.now());
     await sleepFor(Math.min(POLL_INTERVAL_MS, left));
     // Each read bounded by what is left of the grace, which a read the client retries could outlast.
-    own = await inTime(ownUrlOf(input, settledAs.id), until - Date.now());
+    own = await inTime((signal) => ownUrlOf(input, settledAs.id, signal), until - Date.now());
   }
   if (own === undefined) {
     input.log(

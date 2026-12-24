@@ -83,9 +83,10 @@ export function edgeAccountOf(raw: string | null | undefined): EdgeAccount {
   }
   const decision = raw.split(';', 1)[0]?.trim() ?? '';
   const parts = partsOf(raw);
+  const known = Object.hasOwn(DECISIONS, decision) ? DECISIONS[decision] : undefined;
   return {
     decision: decision === '' ? 'unknown' : decision,
-    meaning: DECISIONS[decision] ?? 'unknown: a decision this version of upwind does not name',
+    meaning: known ?? 'unknown: a decision this version of upwind does not name',
     reason: parts.get('reason'),
     source: parts.get('src'),
     raw,

@@ -28,17 +28,21 @@ formats these files with the repository's settings, and sorts the Tailwind class
 
 ## What is where
 
-| Path                 | What it holds                                                                                                                                       |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/app/[locale]/`  | The root layout and the page. The segment is the language, and `generateStaticParams` prerenders both of them                                       |
-| `src/middleware.ts`  | The Function that runs for every page request: `/en/…` → the bare path (recording the choice), `/ja/…` as it stands, and a bare path to one of them |
-| `src/lib/analytics/` | PostHog: who is measured, the events and their names, and the browser side that starts it (see [Analytics](#analytics))                             |
-| `src/app/wind/`      | The analytics relay to PostHog, and the region check the browser asks before starting anything                                                      |
-| `src/content/`       | Every word on the screen: one interface, two dictionaries the type holds to each other                                                              |
-| `src/i18n/`          | The locales, `Accept-Language` negotiation, and the narrowing of the `[locale]` segment                                                             |
-| `src/lib/`           | The site's own facts (`site.ts`), locale paths, and the metadata every page is built from                                                           |
-| `src/components/`    | The header, the footer, the language switch, and the backtick-to-`<code>` renderer                                                                  |
-| `src/app/sitemap.ts` | Both pages with their hreflang alternates; `robots.ts` beside it names the sitemap absolutely                                                       |
+| Path                 | What it holds                                                                                                                                        |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/app/[locale]/`  | The root layout, the landing page and the documentation (`docs/`). The segment is the language, and `generateStaticParams` prerenders both of them   |
+| `src/app/docs/`      | What the documentation serves beside its pages: each page's Markdown copy, and the search index of each language                                     |
+| `src/app/llms*.txt/` | The index of the documentation and the whole of it as one text, for coding agents, in each language                                                  |
+| `src/middleware.ts`  | The Function that runs for every page request: `/en/…` → the bare path (recording the choice), `/ja/…` as it stands, and a bare path to one of them  |
+| `src/lib/analytics/` | PostHog: who is measured, the events and their names, and the browser side that starts it (see [Analytics](#analytics))                              |
+| `src/app/wind/`      | The analytics relay to PostHog, and the region check the browser asks before starting anything                                                       |
+| `src/content/`       | Every word on the screen: one interface, two dictionaries the type holds to each other, and the documentation's Markdown in `docs/`                  |
+| `src/i18n/`          | The locales, `Accept-Language` negotiation, and the narrowing of the `[locale]` segment                                                              |
+| `src/lib/`           | The site's own facts (`site.ts`), locale paths, and the metadata every page is built from                                                            |
+| `src/lib/docs/`      | The documentation's pages, their order in the sidebar, their paths, and the search                                                                   |
+| `src/components/`    | The header, the footer, the language switch, and the backtick-to-`<code>` renderer; the documentation's own parts in `docs/`                         |
+| `src/app/sitemap.ts` | The landing page and every documentation page with their hreflang alternates; `robots.ts` beside it names the sitemap absolutely                     |
+| `scripts/`           | The adapter the build uses (`site-adapter.mjs`), CI's checks of it and of the built middleware, and in `docs/` what compiles and checks the Markdown |
 
 ## Locale routing
 
@@ -143,8 +147,8 @@ here and no workflow that deploys.
 
 Use `pnpm build` for the Upwind bundle. The CLI supplies the cache host that
 [`scripts/site-adapter.mjs`](scripts/site-adapter.mjs) uses to serve prerendered pages from
-bundle storage. Both languages together exceed the Function size limit, so the site lowers
-the threshold for storing page bodies separately from 1 MiB to 128 KiB when needed.
+bundle storage. Both languages together exceed the Function size limit, so a build that
+is past it leaves out of the Function as many page bodies of 128 KiB to 32 MiB as it takes to fit.
 Run `pnpm exec upwind preview --check` to test the resulting bundle locally.
 
 The canonical host is `www.stayingupwind.com` and the apex redirects to it, so every absolute URL the

@@ -8,7 +8,7 @@
 
 /* eslint-disable no-control-regex -- the control characters are what this finds. */
 const UNPRINTABLE =
-  /[\u{0}-\u{8}\u{B}-\u{1F}\u{7F}-\u{9F}\u{200E}\u{200F}\u{202A}-\u{202E}\u{2066}-\u{2069}]/gu;
+  /[\u{0}-\u{8}\u{B}-\u{1F}\u{7F}-\u{9F}\u{61C}\u{200E}\u{200F}\u{202A}-\u{202E}\u{2066}-\u{2069}]/gu;
 /* eslint-enable no-control-regex */
 const HEX = 16;
 const DIGITS = 4;
