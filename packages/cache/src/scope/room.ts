@@ -34,9 +34,9 @@ import { holdRoomUntil, renoteDeletions, takeWantedRoom, type WantedRoom } from 
  * read, so it goes at a pace that takes a day to turn the scope over (`paceOf`), and it comes back
  * faster than it goes: its next render is counted apart from the first renders of new paths
  * (`takeAttemptSlot`), and there is a place for it past the ceiling those are held to
- * (`ceilingFor`). At the defaults that is 34 entries a minute against 600 renders, however many
- * paths somebody makes up; and letting go of one costs a deletion from KV, beside the writes that
- * bring in the entry it makes room for.
+ * (`returningCeiling`). At the defaults that is 34 entries a minute against 600 renders, however
+ * many paths somebody makes up; and letting go of one costs a deletion from KV, beside the writes
+ * that bring in the entry it makes room for.
  *
  * Pages and data values make room for each other, the side that holds more of what is short first:
  * one that could take only its own places would never have more than it held when the other filled
