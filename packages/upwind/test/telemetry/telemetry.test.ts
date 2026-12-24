@@ -41,7 +41,15 @@ function completed(...args: string[]): Record<string, unknown> {
 
 /** An answer `upwind inspect` heard, of this status. */
 function heard(status: number): InspectedAnswer {
-  return answerOf({ request: 'x', status, headers: new Headers(), headersMs: 0, totalMs: 0 });
+  return answerOf({
+    request: 'x',
+    status,
+    headers: new Headers(),
+    bytes: 0,
+    document: undefined,
+    headersMs: 0,
+    totalMs: 0,
+  });
 }
 
 describe('what the CLI reports of a run', () => {

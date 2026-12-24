@@ -46,7 +46,7 @@ export function planning(manager: Manager): { readonly command: string; readonly
 }
 
 /** The `deploy.bindings` entries the ready items would be, as they are written in upwind.config.ts. */
-function bindingsSnippet(items: readonly WranglerItem[]): string[] {
+function bindingsSnippet(items: readonly WranglerItem[], crons: number): string[] {
   const ready = items.filter((item) => item.readiness === 'ready' && item.binding !== undefined);
   if (ready.length === 0) {
     return [];
@@ -60,6 +60,12 @@ function bindingsSnippet(items: readonly WranglerItem[]): string[] {
     '      },',
     '    },',
     '  };',
+    // The first configuration file there is the only one read.
+    ...(crons > 0
+      ? [
+          'and, unless it names `crons` already, copy them there from vercel.json, which is not read beside it',
+        ]
+      : []),
   ];
 }
 
@@ -92,7 +98,7 @@ export function remaining(
 ): string[] {
   const steps = [...plan.manual];
   const items = wrangler?.items ?? [];
-  const snippet = bindingsSnippet(items);
+  const snippet = bindingsSnippet(items, facts.vercel.crons);
   if (snippet.length > 0) {
     steps.push(snippet.join('\n     '));
   }

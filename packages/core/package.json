@@ -27,6 +27,7 @@
     "./images": "./src/images/index.ts",
     "./manifest": "./src/manifest/index.ts",
     "./next": "./src/next/index.ts",
+    "./node-version": "./src/node-version.ts",
     "./paas": "./src/paas/index.ts",
     "./paas/go-proxy": "./src/paas/go-proxy.ts",
     "./paas/python": "./src/paas/python.ts",

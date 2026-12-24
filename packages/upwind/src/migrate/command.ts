@@ -64,7 +64,7 @@ function vercelOf(facts: ProjectFacts): string {
     return 'a linked project';
   }
   const jobs = facts.vercel.crons === 1 ? 'job' : 'jobs';
-  return `vercel.json, with ${String(facts.vercel.crons)} cron ${jobs}, kept as it is — upwind reads its crons`;
+  return `vercel.json, with ${String(facts.vercel.crons)} cron ${jobs}, kept as it is — upwind reads its crons unless there is an upwind configuration file`;
 }
 
 function sayFacts(facts: ProjectFacts): void {

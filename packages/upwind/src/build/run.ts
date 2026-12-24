@@ -22,6 +22,7 @@ import { jsonOutput } from '../output.ts';
 import { localResourcesEntry, PROJECT_DIR_ENV } from '../resources/entry-path.ts';
 import { noteBuildOutput } from '../telemetry.ts';
 import type { BuildOptions } from './args.ts';
+import { noteFailedBuild } from './failed.ts';
 
 /**
  * `upwind build` — the project's own `next build`, with the adapter named.
@@ -273,11 +274,35 @@ async function buildAdapterEnv(
   };
 }
 
-/** The project's own `next build`, with the adapter named; what it exits with. */
 /** The file descriptor of this process's stderr, which a child given it writes to as well. */
 const STDERR_FD = 2;
 
+/**
+ * The project's own `next build`, with the adapter named; what it exits with. One that fails, or
+ * that never starts, is noted beside the bundle an earlier build left.
+ */
 export async function spawnBuild(options: BuildOptions, run: BuildRun = {}): Promise<number> {
+  const writes = { bundle: false };
+  try {
+    const exitCode = await runNextBuild(options, run, writes);
+    if (exitCode !== 0 && writes.bundle) {
+      await noteFailedBuild(options.projectDir);
+    }
+    return exitCode;
+  } catch (error) {
+    if (writes.bundle) {
+      await noteFailedBuild(options.projectDir);
+    }
+    throw error;
+  }
+}
+
+/** Runs the build, saying in `writes` whether it is one that is to write a Workers bundle. */
+async function runNextBuild(
+  options: BuildOptions,
+  run: BuildRun,
+  writes: { bundle: boolean },
+): Promise<number> {
   const inherited = run.env ?? process.env;
   const target =
     options.target ?? run.extraEnv?.['UPWIND_BUILD_TARGET'] ?? inherited['UPWIND_BUILD_TARGET'];
@@ -288,6 +313,7 @@ export async function spawnBuild(options: BuildOptions, run: BuildRun = {}): Pro
   }
   const native = target === 'node';
   const vercel = run.forDeploy !== true && !native && isVercelsOwnBuild();
+  writes.bundle = !native && !vercel;
   if (vercel) {
     // Said rather than done quietly: what makes this command different from `next build` is the
     // adapter, and a run that names none has to be a run that says why. It says what *this* does and

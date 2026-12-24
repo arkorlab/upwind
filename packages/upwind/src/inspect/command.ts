@@ -7,11 +7,11 @@ import {
 import { ciOf, note } from '@stayingupwind/telemetry';
 
 import { readSecrets, reservedNames } from '../deploy/env.ts';
-import { BUNDLE_PATH } from '../deploy/preflight.ts';
 import { shippedStackScripts } from '../deploy/shipped.ts';
 import { recordStage } from '../diagnostics.ts';
 import { setJson, toJson } from '../output.ts';
-import { readBuild, storageOf } from '../preview/command.ts';
+import { ageOf, buildToServe } from '../preview/build.ts';
+import { storageOf } from '../preview/command.ts';
 import { drawsInPlace, type Progress, startProgress } from '../preview/progress.ts';
 import { readPreviewSettings } from '../preview/settings.ts';
 import { printable } from '../printable.ts';
@@ -19,6 +19,7 @@ import {
   answerOf,
   answerProperties,
   describeAnswer,
+  FAILED_OUTCOMES,
   type InspectedAnswer,
   refusalOfPath,
 } from './answer.ts';
@@ -83,6 +84,17 @@ function progressOf(): Progress {
   });
 }
 
+/** How the answers fail, where any does: none came, or one came that is no page served well. */
+function failureOf(answers: readonly (InspectedAnswer | string)[]): string | undefined {
+  if (answers.some((answer) => typeof answer === 'string')) {
+    return 'unanswered';
+  }
+  const failed = answers.some(
+    (answer) => typeof answer !== 'string' && FAILED_OUTCOMES.has(answer.outcome),
+  );
+  return failed ? 'answered-badly' : undefined;
+}
+
 /** What `upwind inspect` exits with. */
 export async function runInspect(options: InspectOptions, io: InspectIo = {}): Promise<number> {
   const refused = refusalOfPath(options.path);
@@ -91,14 +103,15 @@ export async function runInspect(options: InspectOptions, io: InspectIo = {}): P
     console.error(`upwind: ${refused}`);
     return 1;
   }
-  const build = await readBuild(options.projectDir);
+  const build = await buildToServe(options.projectDir, true);
   if (build === undefined) {
-    recordStage('no-build');
-    console.error(
-      `upwind: ${BUNDLE_PATH} is not in ${options.projectDir}; build the project first, with \`upwind build\``,
-    );
     return 1;
   }
+  const warnings = await ageOf(options.projectDir, build);
+  for (const warning of warnings) {
+    console.warn(`upwind: ${warning}`);
+  }
+  setJson({ warnings });
   const settings = await readPreviewSettings(options.projectDir);
   const secrets = await readSecrets({
     files: options.envFiles,
@@ -173,11 +186,11 @@ export async function runInspect(options: InspectOptions, io: InspectIo = {}): P
       ),
     });
     note(answerProperties(answers));
-    const unanswered = answers.some((answer) => typeof answer === 'string');
-    if (unanswered) {
-      recordStage('unanswered');
+    const stage = failureOf(answers);
+    if (stage !== undefined) {
+      recordStage(stage);
     }
-    return unanswered ? 1 : 0;
+    return stage === undefined ? 0 : 1;
   } finally {
     progress.stop();
     await stack.dispose();

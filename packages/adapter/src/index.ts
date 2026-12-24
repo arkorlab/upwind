@@ -42,6 +42,7 @@ import {
   middlewareMatchers,
   middlewareOutput,
 } from './collect.ts';
+import { warnOfCronsNotRead } from './crons-not-read.ts';
 import { externalizeDatabaseDrivers } from './database-pools.ts';
 import { reserveUpwindPrefix } from './dev-prefix.ts';
 import {
@@ -432,6 +433,7 @@ async function onBuildComplete(
   reportWhatTravels(bundle, edgeEntries, ctx.nextVersion, exported);
   reportSplit(functions.built);
   warnOfNoWorld(workflow, options.workflowWorldModule);
+  warnOfCronsNotRead(projectConfig, 'workers');
 }
 
 /**

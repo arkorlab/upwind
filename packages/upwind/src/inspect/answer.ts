@@ -1,5 +1,7 @@
 import type { Properties } from '@stayingupwind/telemetry';
 
+import type { DocumentReading } from './document.ts';
+
 /**
  * How one answer of `upwind inspect` was served, read from what the answer says of itself and of
  * nothing else: its status; Next.js's account of its own cache (`x-nextjs-cache`); the edge's
@@ -31,10 +33,33 @@ export interface EdgeAccount {
   readonly raw: string | undefined;
 }
 
+/** What an answer comes to for whoever asked: read from its status and its document, and no more. */
+export type Outcome =
+  /** Answered, and its document whole. */
+  | 'answered'
+  | 'redirect'
+  /** 401 or 403: what is behind the sign-in was not seen. */
+  | 'refused'
+  /** 404 or 410. */
+  | 'not-found'
+  /** Another 4xx. */
+  | 'client-error'
+  | 'server-error'
+  /** A page that began well and did not end: its document has no end, or a part of it failed. */
+  | 'incomplete';
+
+/** The outcomes that say the build does not serve the path as it should. */
+export const FAILED_OUTCOMES: ReadonlySet<Outcome> = new Set(['incomplete', 'server-error']);
+
 export interface InspectedAnswer {
   /** Which request this answers: anonymous, or a browser's navigation. */
   readonly request: string;
   readonly status: number;
+  readonly outcome: Outcome;
+  /** Why, where the status alone does not say it. */
+  readonly why: string | undefined;
+  /** How long the body was. */
+  readonly bytes: number;
   /** `x-nextjs-cache`, as Next.js said it; `unknown` where it did not. */
   readonly nextCache: string;
   readonly edge: EdgeAccount;
@@ -95,11 +120,71 @@ export function edgeAccountOf(raw: string | null | undefined): EdgeAccount {
   };
 }
 
-/** One answer, read from its headers and the times it took. */
+const STATUS = {
+  redirect: 300,
+  badRequest: 400,
+  unauthorized: 401,
+  forbidden: 403,
+  notFound: 404,
+  gone: 410,
+  serverError: 500,
+} as const;
+
+/** What the status alone says. */
+function outcomeOfStatus(status: number): Outcome {
+  if (status >= STATUS.serverError) {
+    return 'server-error';
+  }
+  if (status === STATUS.unauthorized || status === STATUS.forbidden) {
+    return 'refused';
+  }
+  if (status === STATUS.notFound || status === STATUS.gone) {
+    return 'not-found';
+  }
+  if (status >= STATUS.badRequest) {
+    return 'client-error';
+  }
+  return status >= STATUS.redirect ? 'redirect' : 'answered';
+}
+
+/**
+ * What an answer comes to. A 200 is sent before a page is finished: a document that never ends, one
+ * the edge had to close, or a part React marked as failed (`document.ts`), is a page that did not
+ * work, whatever its status.
+ */
+function outcomeOf(
+  status: number,
+  document: DocumentReading | undefined,
+): Pick<InspectedAnswer, 'outcome' | 'why'> {
+  const outcome = outcomeOfStatus(status);
+  if (outcome !== 'answered' || document === undefined) {
+    return { outcome, why: undefined };
+  }
+  if (document.recovered) {
+    return {
+      outcome: 'incomplete',
+      why: 'the page began from its stored shell, and the server never finished it: the browser is told to load it again',
+    };
+  }
+  if (document.failedParts > 0) {
+    const parts = document.failedParts === 1 ? 'a part' : `${String(document.failedParts)} parts`;
+    return {
+      outcome: 'incomplete',
+      why: `${parts} of the page failed on the server once it had begun: the browser is left to render it`,
+    };
+  }
+  return document.ended
+    ? { outcome, why: undefined }
+    : { outcome: 'incomplete', why: 'the document does not end with </html>: it was cut short' };
+}
+
+/** One answer, read from its headers, what was read of its body, and the times it took. */
 export function answerOf(input: {
   readonly request: string;
   readonly status: number;
   readonly headers: Headers;
+  readonly bytes: number;
+  readonly document: DocumentReading | undefined;
   readonly headersMs: number;
   readonly totalMs: number;
 }): InspectedAnswer {
@@ -107,6 +192,8 @@ export function answerOf(input: {
   return {
     request: input.request,
     status: input.status,
+    ...outcomeOf(input.status, input.document),
+    bytes: input.bytes,
     nextCache: headers.get(NEXT_CACHE_HEADER) ?? 'unknown',
     edge: edgeAccountOf(headers.get(EDGE_HEADER)),
     cacheControl: headers.get('cache-control') ?? undefined,
@@ -119,8 +206,8 @@ export function answerOf(input: {
 }
 
 /**
- * What a run reports of its answers: how many there were and the class of each status. An inspect
- * that heard a 500 exits with 0, since it was answered, so its exit code does not say this.
+ * What a run reports of its answers: how many there were and the class of each status, which its
+ * exit code does not say.
  */
 export function answerProperties(answers: readonly (InspectedAnswer | string)[]): Properties {
   const heard = answers.filter((answer) => typeof answer !== 'string');
@@ -132,11 +219,23 @@ export function answerProperties(answers: readonly (InspectedAnswer | string)[])
   };
 }
 
+/** Each outcome but an answer, as it is said beside its status. */
+const WORDS: Readonly<Record<Outcome, string>> = {
+  answered: '',
+  redirect: ', a redirect',
+  refused: ', refused: what is behind the sign-in was not seen',
+  'not-found': ', not found: the build serves no page here',
+  'client-error': ', refused as a bad request',
+  'server-error': ', an error of the server',
+  incomplete: ', and the page is not whole',
+};
+
 /** An answer, as the lines `upwind inspect` prints for it. */
 export function describeAnswer(answer: InspectedAnswer): string[] {
   const { edge } = answer;
+  const why = answer.why === undefined ? '' : ` — ${answer.why}`;
   const lines = [
-    `${answer.request}: ${String(answer.status)}`,
+    `${answer.request}: ${String(answer.status)}${WORDS[answer.outcome]}${why}`,
     `  Next.js cache (x-nextjs-cache): ${answer.nextCache}`,
     `  Upwind edge: ${edge.decision} — ${edge.meaning}`,
     `  edge reason: ${edge.reason ?? 'unknown'}`,
@@ -155,7 +254,7 @@ export function describeAnswer(answer: InspectedAnswer): string[] {
     lines.push(`  server-timing: ${answer.serverTiming}`);
   }
   lines.push(
-    `  time: ${String(Math.round(answer.headersMs))} ms to the headers, ${String(Math.round(answer.totalMs))} ms to the last byte, asked on this machine`,
+    `  time: ${String(Math.round(answer.headersMs))} ms to the headers, ${String(Math.round(answer.totalMs))} ms to the last byte (${String(answer.bytes)} bytes), asked on this machine`,
   );
   return lines;
 }

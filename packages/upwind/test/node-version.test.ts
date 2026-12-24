@@ -1,8 +1,9 @@
+import { minimumNode } from '@stayingupwind/core/node-version';
 import { describe, expect, it } from 'vitest';
 
 import manifest from '../package.json' with { type: 'json' };
 import { MIN_NODE } from '../src/migrate/versions.ts';
-import { minimumOf, unsupportedNode } from '../src/node-version.ts';
+import { unsupportedNode } from '../src/node-version.ts';
 
 /** The versions a process on this Node.js says, `process.versions` as upwind reads it. */
 const on = (node: string, more: Readonly<Record<string, string>> = {}): NodeJS.ProcessVersions => {
@@ -35,7 +36,7 @@ describe('a Node.js upwind does not run on', () => {
   });
 
   it("reads this package's own engines, which migrate's minimum agrees with", () => {
-    expect(minimumOf(manifest.engines.node)).toBe(MIN_NODE.join('.'));
-    expect(minimumOf('^24.10 || >=26')).toBeUndefined();
+    expect(minimumNode(manifest.engines.node)).toBe(MIN_NODE.join('.'));
+    expect(minimumNode('^24.10 || >=26')).toBeUndefined();
   });
 });
