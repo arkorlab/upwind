@@ -663,7 +663,7 @@ jobs:
       - name: The cache holds, and is invalidated by its tag
         timeout-minutes: 3
         run: |
-          pnpm preview --port 3000 > "$RUNNER_TEMP/preview.log" 2>&1 &
+          pnpm run preview --port 3000 > "$RUNNER_TEMP/preview.log" 2>&1 &
           for _ in $(seq 60); do
             grep -q 'upwind: serving' "$RUNNER_TEMP/preview.log" && break
             sleep 1
