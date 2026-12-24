@@ -33,16 +33,18 @@ export interface Ended {
   /** Why it did not end by itself, where it did not. */
   readonly stopped: 'interrupted' | 'timed-out' | 'unstarted' | undefined;
   readonly ms: number;
-  /** What it wrote on stdout. */
+  /** What it wrote on stdout, or the first of it where that is more than is kept. */
   readonly stdout: string;
+  /** Whether it wrote more than that. */
+  readonly truncated: boolean;
   /** The last of what it wrote, on either. */
   readonly tail: string;
 }
 
 /** How long a program asked to stop is waited on before it is ended. */
 const GRACE_MS = 5000;
-/** How much of its stdout is kept: a JSON result, which is far shorter. */
-const MAX_STDOUT = 8_000_000;
+/** How much of its stdout is kept: a JSON result, or Git's list of a repository's files. */
+const MAX_STDOUT = 64_000_000;
 const MAX_TAIL = 200_000;
 
 /** The programs running now. */
@@ -88,13 +90,15 @@ export async function run(program: Program): Promise<Ended> {
   }
   const log = program.logFile === undefined ? undefined : createWriteStream(program.logFile);
   let stdout = '';
+  let truncated = false;
   let tail = '';
   const keep = (text: string): void => {
     tail = (tail + text).slice(-MAX_TAIL);
     log?.write(text);
   };
   child.stdout.setEncoding('utf8').on('data', (text: string) => {
-    stdout = stdout.length < MAX_STDOUT ? stdout + text : stdout;
+    truncated ||= stdout.length + text.length > MAX_STDOUT;
+    stdout = truncated ? stdout : stdout + text;
     keep(text);
   });
   child.stderr.setEncoding('utf8').on('data', keep);
@@ -113,6 +117,13 @@ export async function run(program: Program): Promise<Ended> {
   if (program.signal.aborted) {
     interrupted();
   }
+  if (!windows) {
+    // What it left running ends with it: a helper of a build would outlive the copy, and one that
+    // holds the program's output would keep it from closing.
+    child.once('exit', () => {
+      stopGroup(child.pid, 'SIGKILL');
+    });
+  }
   try {
     await once(child, 'close');
   } catch {
@@ -121,10 +132,6 @@ export async function run(program: Program): Promise<Ended> {
     clearTimeout(timer);
     clearTimeout(ending);
     program.signal.removeEventListener('abort', interrupted);
-  }
-  if (stopped !== undefined) {
-    // What it started may outlive it.
-    stopGroup(child.pid, 'SIGKILL');
   }
   if (child.pid !== undefined) {
     running.delete(child.pid);
@@ -138,6 +145,7 @@ export async function run(program: Program): Promise<Ended> {
     stopped,
     ms: Math.round(performance.now() - startedAt),
     stdout,
+    truncated,
     tail,
   };
 }

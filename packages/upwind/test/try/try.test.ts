@@ -8,6 +8,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -32,7 +33,13 @@ const ROOT = realpathSync(MADE);
 
 /** How each program of a run ends. */
 interface Ends {
-  readonly install?: { readonly exit?: number; readonly says?: string; readonly hangs?: boolean };
+  readonly install?: {
+    readonly exit?: number;
+    readonly says?: string;
+    readonly hangs?: boolean;
+    /** Whether it leaves a program running that holds its output. */
+    readonly leaves?: boolean;
+  };
   readonly build?: { readonly exit?: number; readonly says?: string };
   readonly check?: Readonly<Record<string, unknown>>;
   readonly checkExit?: number;
@@ -47,6 +54,8 @@ interface Started {
   readonly env: Readonly<Record<string, string>>;
   /** What was beside it in its directory. */
   readonly files: readonly string[];
+  /** What the file it was given with `--env-file` holds. */
+  readonly variables?: Readonly<Record<string, string>>;
 }
 
 interface Stand {
@@ -55,6 +64,8 @@ interface Stand {
   readonly started: () => Started[];
 }
 
+/** What a pnpm install is told, whichever pnpm it is. */
+const INSTALL_FLAGS = ['--no-frozen-lockfile', '--config.strictDepBuilds=false'];
 const PASSED = { build: { judged: 3, passed: 3, failed: 0, notJudged: 0 }, failures: [] };
 
 /** The two programs, ending as the test says, each noting how it was started. */
@@ -71,7 +82,9 @@ const ends = ${JSON.stringify({ check: PASSED, ...ends })};
 const args = process.argv.slice(2);
 if (args[0] !== '--version') {
   const files = fs.readdirSync('.', { recursive: true }).filter((file) => !file.startsWith('node_modules'));
-  fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ program: ${JSON.stringify(name)}, args, cwd: process.cwd(), env: process.env, files }) + '\n');
+  const given = args.indexOf('--env-file');
+  const variables = given === -1 ? undefined : require('node:util').parseEnv(fs.readFileSync(args[given + 1], 'utf8'));
+  fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ program: ${JSON.stringify(name)}, args, cwd: process.cwd(), env: process.env, files, variables }) + '\n');
 }
 ${body}
 `,
@@ -81,8 +94,14 @@ ${body}
   };
   program(
     'pnpm',
-    `if (args[0] === 'install') {
+    `if (args[0] === '--version') console.log('12.18.0');
+if (args[0] === 'install') {
   if (ends.install?.says) console.error(ends.install.says);
+  if (ends.install?.leaves) {
+    const left = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit' });
+    fs.writeFileSync(${JSON.stringify(path.join(dir, 'left.pid'))}, String(left.pid));
+    left.unref();
+  }
   if (ends.install?.hangs) setInterval(() => {}, 1000);
   else {
     fs.mkdirSync('node_modules', { recursive: true });
@@ -90,6 +109,7 @@ ${body}
   }
 }`,
   );
+  program('npx', "fs.mkdirSync('node_modules', { recursive: true });");
   const cli = program(
     'upwind.cjs',
     `if (args[0] === 'build') {
@@ -175,10 +195,17 @@ const COMMITTED: Fixture = Object.fromEntries(
   Object.entries(PLAIN).filter(([file]) => !file.startsWith('node_modules/')),
 );
 
-/** The fixture, below a directory. */
-function inside(dir: string, fixture: Fixture): Fixture {
+/** The app, with a version of pnpm its manifest pins. */
+function pinning(version: string): Fixture {
+  const manifest = JSON.parse(COMMITTED['package.json'] ?? '') as Record<string, unknown>;
+  const packageManager = `pnpm@${version}+sha512.abc`;
+  return { ...COMMITTED, 'package.json': json({ ...manifest, packageManager }) };
+}
+
+/** The fixture, as an app of a repository. */
+function asStore(fixture: Fixture): Fixture {
   return Object.fromEntries(
-    Object.entries(fixture).map(([file, text]) => [path.join(dir, file), text]),
+    Object.entries(fixture).map(([file, text]) => [path.join('apps/store', file), text]),
   );
 }
 
@@ -336,7 +363,7 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
   });
 
   it('finds the repository of an app it is given a link to', async () => {
-    const dir = repository({ 'README.md': '', ...inside('apps/store', COMMITTED) });
+    const dir = repository({ 'README.md': '', ...asStore(COMMITTED) });
     const link = path.join(scratch, 'store');
     symlinkSync(path.join(dir, 'apps/store'), link);
     const stand = standIn({});
@@ -344,6 +371,60 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
 
     expect(report).toMatchObject({ verdict: 'works', source: { from: 'commit' } });
     expect(stand.started()[1]?.cwd).toMatch(/copy\/apps\/store$/u);
+  });
+
+  it('writes through no link that leads out of the copy, and names it', async () => {
+    const shared = path.join(scratch, 'shared.gitignore');
+    writeFileSync(shared, '/theirs\n');
+    const dir = realpathSync(written({ ...COMMITTED, 'docs/a.md': '' }));
+    rmSync(path.join(dir, '.gitignore'), { force: true });
+    symlinkSync(shared, path.join(dir, '.gitignore'));
+    symlinkSync('../..', path.join(dir, 'docs/up'));
+    symlinkSync('docs/a.md', path.join(dir, 'README.md'));
+    git(dir, 'init', '--quiet');
+    git(dir, 'add', '--all');
+    git(dir, 'commit', '--quiet', '--message', 'links');
+    const stand = standIn({});
+    const report = await tried(dir, stand);
+
+    expect(report.verdict).toBe('works');
+    expect(readFileSync(shared, 'utf8')).toBe('/theirs\n');
+    expect(report.notVerified?.map(({ what }) => what)).toContain(
+      'what is behind links that lead out of the project: .gitignore, docs/up',
+    );
+    expect(stand.started()[0]?.files).toContain('README.md');
+    expect(stand.started()[0]?.files).not.toContain('docs/up');
+  });
+
+  it('installs with the version of the package manager the project pins, through npx where the PATH has another', async () => {
+    const same = standIn({});
+    await tried(repository(pinning('12.18.0')), same);
+    const other = standIn({});
+    await tried(repository(pinning('9.1.0')), other);
+
+    expect(same.started()[0]?.program).toBe('pnpm');
+    expect(other.started()[0]).toMatchObject({
+      program: 'npx',
+      args: ['--yes', '--package', 'pnpm@9.1.0', '--', 'pnpm', 'install', ...INSTALL_FLAGS],
+    });
+  });
+
+  it('gives the check and the pages the variables too, but for a Cloudflare credential, and keeps none', async () => {
+    const values = path.join(scratch, 'values.env');
+    writeFileSync(values, `A="it's # one"\nCLOUDFLARE_API_TOKEN=token\nB='two\nlines'\n`);
+    const stand = standIn({});
+    const { copy = '' } = await tried(repository(COMMITTED), stand, {
+      envFiles: [values],
+      keep: true,
+    });
+    const [check, page] = stand.started().slice(2);
+    const given = check?.args.at(-1) ?? '';
+
+    expect(check?.args.at(-2)).toBe('--env-file');
+    expect(page?.args.slice(-2)).toStrictEqual(['--env-file', given]);
+    expect(check?.variables).toStrictEqual({ A: "it's # one", B: 'two\nlines' });
+    expect(path.dirname(given)).toBe(path.dirname(copy));
+    expect(existsSync(given)).toBe(false);
   });
 
   it('runs nothing where the commit’s Next.js is not one upwind builds', async () => {
@@ -372,6 +453,39 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
         'pnpm-lock.yaml',
       ]),
     );
+  });
+
+  it('copies nothing Git ignores of a project in no repository, or in one that ignores it', async () => {
+    const files = { ...PLAIN, '.gitignore': 'dump/\n', 'dump/big.sql': '', 'lib/dump/a': '' };
+    const alone = standIn({});
+    await tried(written(files), alone);
+    const outer = repository({ '.gitignore': '/apps/\n', 'README.md': '' });
+    const below = Object.entries(asStore(files));
+    for (const [file, text] of below) {
+      mkdirSync(path.dirname(path.join(outer, file)), { recursive: true });
+      writeFileSync(path.join(outer, file), text);
+    }
+    const ignored = standIn({});
+    await tried(path.join(outer, 'apps/store'), ignored);
+
+    for (const stand of [alone, ignored]) {
+      const copy = stand.started()[0]?.files ?? [];
+
+      expect(copy).toContain('app/page.tsx');
+      expect(copy.filter((file) => file.includes('dump'))).toStrictEqual([]);
+    }
+  });
+
+  it('judges the Next.js of the commit, whatever is installed in the project', async () => {
+    const dir = repository(COMMITTED);
+    mkdirSync(path.join(dir, 'node_modules/next'), { recursive: true });
+    writeFileSync(
+      path.join(dir, 'node_modules/next/package.json'),
+      json({ name: 'next', version: '15.0.0' }),
+    );
+    const report = await tried(dir, standIn({}));
+
+    expect(report.verdict).toBe('works');
   });
 
   it('stops at an install that fails, with what is known to follow', async () => {
@@ -498,6 +612,18 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
     await tried(dir, standIn({}));
 
     expect(existsSync(copy)).toBe(true);
+  });
+
+  it('ends what a program left running, however well it ended itself', async () => {
+    const stand = standIn({ install: { leaves: true } });
+    const report = await tried(repository(COMMITTED), stand);
+    const pid = Number(readFileSync(path.join(stand.bin, 'left.pid'), 'utf8'));
+
+    expect(report.verdict).toBe('works');
+
+    await vi.waitFor(() => {
+      expect(() => process.kill(pid, 0)).toThrow('ESRCH');
+    });
   });
 
   it('ends what it runs when interrupted, removes the copy, and says so', async () => {

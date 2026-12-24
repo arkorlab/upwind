@@ -39,6 +39,8 @@ export interface Source {
   readonly envFiles: readonly string[];
   /** Git submodules of the commit, which are repositories of their own: the copy has none. */
   readonly submodules: readonly string[];
+  /** Links that lead out of what was copied: the copy has none, or a run could write through one. */
+  readonly links: readonly string[];
   /** The project, relative to what was copied: `apps/store`, or nothing. */
   readonly within: string;
   /** The directory that was copied. */
@@ -61,6 +63,9 @@ const WRITTEN: ReadonlySet<string> = new Set([
   'node_modules',
 ]);
 const GIT_MS = 120_000;
+/** What Git calls the mode of a link and of a submodule. */
+const LINK = '120000';
+const SUBMODULE = '160000';
 
 function isEnvFile(file: string): boolean {
   const name = path.basename(file);
@@ -87,7 +92,16 @@ async function git(
     timeoutMs: GIT_MS,
     signal: asking.signal,
   });
+  if (ended.truncated) {
+    // Part of a list is none: what is missing of it would be taken for not there.
+    throw new Error(`\`git ${args[0] ?? ''}\` lists more than can be read`);
+  }
   return ended.exitCode === 0 ? ended.stdout : undefined;
+}
+
+/** The manifest of the project at `within`, as Git names it. */
+function manifestIn(within: string): string {
+  return path.join(within, 'package.json').replaceAll('\\', '/');
 }
 
 /** The names in a list Git separates with NUL. */
@@ -110,38 +124,92 @@ function changedIn(status: string | undefined): string[] {
 }
 
 /** What a commit holds, as `git ls-tree` lists it: `<mode> <type> <hash>\t<name>`. */
-function heldBy(tree: string | undefined): { files: string[]; submodules: string[] } {
+function heldBy(tree: string): {
+  readonly files: string[];
+  readonly links: string[];
+  readonly submodules: string[];
+} {
   const held = namesIn(tree).map((entry) => {
     return {
       name: entry.slice(entry.indexOf('\t') + 1),
-      submodule: entry.startsWith('160000 '),
+      mode: entry.slice(0, entry.indexOf(' ')),
     };
   });
-  const names = (submodule: boolean): string[] =>
-    held.filter((each) => each.submodule === submodule).map(({ name }) => name);
-  return { files: names(false), submodules: names(true) };
+  const names = (of: (mode: string) => boolean): string[] =>
+    held.filter(({ mode }) => of(mode)).map(({ name }) => name);
+  return {
+    files: names((mode) => mode !== SUBMODULE),
+    links: names((mode) => mode === LINK),
+    submodules: names((mode) => mode === SUBMODULE),
+  };
 }
 
-/** Every file below `root`, but what was written there by a tool. */
-async function filesBelow(root: string, below = ''): Promise<string[]> {
-  const entries = await readdir(path.join(root, below), { withFileTypes: true });
-  const files: string[] = [];
-  for (const entry of entries) {
-    const file = path.join(below, entry.name);
-    if (WRITTEN.has(entry.name)) {
-      continue;
-    }
-    if (entry.isDirectory()) {
-      files.push(...(await filesBelow(root, file)));
-    } else {
-      files.push(file);
+function isInside(relative: string): boolean {
+  return !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`);
+}
+
+/** Whether a link of the copy leads to a place in it: as it is written, and past any other link. */
+async function staysInside(copy: string, file: string): Promise<boolean> {
+  const at = path.join(copy, file);
+  const link = await readlink(at);
+  const written = path.join(path.dirname(file), link);
+  if (path.isAbsolute(link) || !isInside(written)) {
+    return false;
+  }
+  try {
+    const real = await realpath(at);
+    return isInside(path.relative(copy, real));
+  } catch {
+    // It leads to nothing, which what it says is all there is to go by.
+    return true;
+  }
+}
+
+/** Take the links that lead out of the copy out of it, and name them. */
+async function withoutLinksOut(copy: string, links: readonly string[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const link of links) {
+    const at = path.join(copy, link);
+    // Where a checkout makes no links, as Git on Windows may, each is a file that holds the path.
+    if ((await lstat(at)).isSymbolicLink() && !(await staysInside(copy, link))) {
+      await rm(at);
+      out.push(link);
     }
   }
-  return files;
+  return out;
 }
 
-/** Copy the files, each a regular file or a link that stays inside. */
-async function copyFiles(root: string, files: readonly string[], to: string): Promise<void> {
+/**
+ * The files of a project that is in no commit, but for what Git ignores: as its repository lists
+ * them, or, in none or one that ignores the project itself, as an empty repository of the run's own
+ * does, which reads each `.gitignore`.
+ */
+async function filesIn(
+  at: { readonly workspace: string; readonly manifest: string },
+  repository: string,
+  asking: Asking,
+): Promise<string[]> {
+  const { workspace, manifest } = at;
+  const list = ['ls-files', '--others', '--exclude-standard', '-z'];
+  let listed = await git(workspace, [...list, '--cached'], asking);
+  if (!namesIn(listed).includes(manifest)) {
+    asking.signal.throwIfAborted();
+    await git(workspace, ['init', '--quiet', '--bare', '--template=', repository], asking);
+    const from = [`--git-dir=${repository}`, `--work-tree=${workspace}`];
+    listed = await git(workspace, [...from, ...list], asking);
+  }
+  if (listed === undefined) {
+    asking.signal.throwIfAborted();
+    throw new Error(
+      'its files could not be listed: Git does that, and is not on the PATH or failed',
+    );
+  }
+  return namesIn(listed);
+}
+
+/** Copy the files, each a regular file or a link as it is, and name the links. */
+async function copyFiles(root: string, files: readonly string[], to: string): Promise<string[]> {
+  const links: string[] = [];
   for (const file of files) {
     const [from, target] = [path.join(root, file), path.join(to, file)];
     const found = await lstat(from);
@@ -149,13 +217,11 @@ async function copyFiles(root: string, files: readonly string[], to: string): Pr
     if (found.isFile()) {
       await copyFile(from, target);
     } else if (found.isSymbolicLink()) {
-      const link = await readlink(from);
-      const inside = path.relative(root, path.resolve(path.dirname(from), link));
-      if (!path.isAbsolute(link) && !inside.startsWith('..')) {
-        await symlink(link, target);
-      }
+      await symlink(await readlink(from), target);
+      links.push(file);
     }
   }
+  return links;
 }
 
 /** Lay the commit out in `to`, through an index of the run's own. */
@@ -189,8 +255,7 @@ async function committed(
   }
   const root = path.resolve(projectDir, up);
   const within = path.relative(root, projectDir);
-  const manifest = path.join(within, 'package.json').replaceAll('\\', '/');
-  const has = await git(root, ['cat-file', '-e', `${commit}:${manifest}`], asking);
+  const has = await git(root, ['cat-file', '-e', `${commit}:${manifestIn(within)}`], asking);
   return has === undefined ? undefined : { root, commit, within };
 }
 
@@ -199,7 +264,7 @@ export async function copySource(
   asked: string,
   /** Where a project in no commit is copied from: its workspace's root, or itself. */
   askedWorkspace: string,
-  to: { readonly copy: string; readonly index: string },
+  to: { readonly copy: string; readonly index: string; readonly repository: string },
   asking: Asking,
 ): Promise<Source> {
   // Git answers from where a directory really is: a link to it has other directories above it.
@@ -210,22 +275,25 @@ export async function copySource(
     await checkOut(at.root, at.commit, to, asking);
     const status = await git(at.root, ['status', '--porcelain=v1', '-z'], asking);
     const uncommitted = changedIn(status).filter((file) => !isEnvFile(file));
-    const { files, submodules } = heldBy(
-      await git(at.root, ['ls-tree', '-r', '-z', at.commit], asking),
-    );
+    const tree = await git(at.root, ['ls-tree', '-r', '-z', at.commit], asking);
+    if (tree === undefined) {
+      asking.signal.throwIfAborted();
+      throw new Error('what the current commit holds could not be listed');
+    }
+    const { files, links, submodules } = heldBy(tree);
     const tracked = files.filter((file) => isEnvFile(file));
     await withoutEnvFiles(to.copy, tracked);
     const envFiles = await envFilesOf(at.root, at.within, tracked);
-    return { ...at, from: 'commit', uncommitted, envFiles, submodules };
+    const out = await withoutLinksOut(
+      to.copy,
+      links.filter((file) => !isEnvFile(file)),
+    );
+    return { ...at, from: 'commit', uncommitted, envFiles, submodules, links: out };
   }
   // In a repository with no commit of it yet, what Git would take.
-  const listed = await git(
-    workspace,
-    ['ls-files', '--cached', '--others', '--exclude-standard', '-z'],
-    asking,
-  );
-  asking.signal.throwIfAborted();
-  const all = listed === undefined ? await filesBelow(workspace) : namesIn(listed);
+  const within = path.relative(workspace, projectDir);
+  const manifest = manifestIn(within);
+  const all = await filesIn({ workspace, manifest }, to.repository, asking);
   const present: string[] = [];
   for (const file of all) {
     const written = file.split(/[/\\]/u).some((part) => WRITTEN.has(part));
@@ -233,13 +301,13 @@ export async function copySource(
       present.push(file);
     }
   }
-  await copyFiles(workspace, present, to.copy);
-  const within = path.relative(workspace, projectDir);
+  const links = await withoutLinksOut(to.copy, await copyFiles(workspace, present, to.copy));
   return {
     from: 'files',
     commit: undefined,
     uncommitted: [],
     submodules: [],
+    links,
     envFiles: await envFilesOf(workspace, within, []),
     within,
     root: workspace,

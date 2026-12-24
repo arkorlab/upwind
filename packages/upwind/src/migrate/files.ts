@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { type FileHandle, lstat, open, stat } from 'node:fs/promises';
+import { type FileHandle, lstat, open, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 /**
@@ -120,5 +121,21 @@ export async function installedVersion(
       return undefined;
     }
     at = up;
+  }
+}
+
+/**
+ * Replace a file whole: a new file written beside it, then renamed over it. The new file's name is
+ * random and it is made exclusively — never opened where something of that name is there already,
+ * a link someone else put there among them — so what is written goes nowhere but the new file.
+ */
+export async function replaceWhole(file: string, text: string): Promise<void> {
+  const temporary = `${file}.upwind-migrate-${randomUUID()}`;
+  try {
+    await writeFile(temporary, text, { flag: 'wx' });
+    await rename(temporary, file);
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
   }
 }

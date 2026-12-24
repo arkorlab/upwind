@@ -63,14 +63,16 @@ export async function installOf(
     launcher: true,
     ...asking,
   });
-  if (probe.exitCode === 0) {
-    return { command: manager, args };
-  }
   const manifests = [
     await manifestOf(at.root),
     await manifestOf(path.join(at.root, at.within)),
   ].map((manifest) => pinnedIn(manifest?.value, manager));
   const version = manifests.find((pinned) => pinned !== undefined);
+  // Asked in the project, pnpm, Yarn and Corepack say the version it pins, which they switch to.
+  const here = probe.exitCode === 0 ? probe.stdout.trim() : undefined;
+  if (here !== undefined && (version === undefined || version === here)) {
+    return { command: manager, args };
+  }
   return { command: 'npx', args: [...throughNpx(manager, version), ...args] };
 }
 

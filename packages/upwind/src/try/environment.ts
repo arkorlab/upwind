@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { parseEnv } from 'node:util';
 
 import { isCredentialVariable } from '../deploy/credentials.ts';
@@ -108,4 +108,20 @@ export async function variablesOf(files: readonly string[]): Promise<Environment
     }
   }
   return variables;
+}
+
+/** What a value is written between, the first it does not hold itself. */
+const QUOTES = ["'", '`', '"'];
+
+/** A variable as `parseEnv` reads it back, whatever it holds. */
+function lineOf(name: string, value: string): string {
+  // One that holds every quote was read from a line without any around it, and is written as one.
+  const quote = QUOTES.find((each) => !value.includes(each)) ?? '';
+  return `${name}=${quote}${value}${quote}\n`;
+}
+
+/** The variables as a file only this user reads, for a command that takes them from one. */
+export async function writeVariables(file: string, variables: Environment): Promise<void> {
+  const lines = Object.entries(variables).map(([name, value]) => lineOf(name, value));
+  await writeFile(file, lines.join(''), { mode: 0o600 });
 }

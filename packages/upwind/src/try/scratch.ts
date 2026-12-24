@@ -17,6 +17,8 @@ export interface Scratch {
   /** Where the copy goes. */
   readonly copy: string;
   readonly logs: string;
+  /** Where the variables of `--env-file` are for as long as the run lasts, beside the copy and not in it. */
+  readonly variables: string;
 }
 
 function noteOf(kept: boolean): string {
@@ -72,7 +74,12 @@ export async function makeScratch(): Promise<Scratch> {
   await sweep(parent);
   const root = await mkdtemp(path.join(parent, PREFIX));
   await writeFile(path.join(root, NOTE), noteOf(false));
-  const scratch = { root, copy: path.join(root, 'copy'), logs: path.join(root, 'logs') };
+  const scratch = {
+    root,
+    copy: path.join(root, 'copy'),
+    logs: path.join(root, 'logs'),
+    variables: path.join(root, 'variables.env'),
+  };
   await mkdir(scratch.copy);
   await mkdir(scratch.logs);
   return scratch;

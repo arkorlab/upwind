@@ -1,6 +1,4 @@
-import { rmSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
-import { constants } from 'node:os';
+import { rm } from 'node:fs/promises';
 import path from 'node:path';
 
 import { ciOf, note } from '@stayingupwind/telemetry';
@@ -8,6 +6,7 @@ import { ciOf, note } from '@stayingupwind/telemetry';
 import { recordStage } from '../diagnostics.ts';
 import { ownVersion } from '../manifest.ts';
 import type { Blocker } from '../migrate/blockers.ts';
+import { replaceWhole } from '../migrate/files.ts';
 import { changesOf, type MigrationPlan, readPlan } from '../migrate/plan.ts';
 import { type ProjectFacts, readProject } from '../migrate/project.ts';
 import { shellPath } from '../migrate/shell.ts';
@@ -15,10 +14,11 @@ import { checksInApp } from '../migrate/steps.ts';
 import { setJson, toJson } from '../output.ts';
 import { drawsInPlace, type Progress, startProgress } from '../preview/progress.ts';
 import type { TryOptions } from './args.ts';
-import { childEnvironment, type Environment, variablesOf } from './environment.ts';
+import { childEnvironment, type Environment, variablesOf, writeVariables } from './environment.ts';
 import { installOf, knownBuildFailure, knownFailure, uninstalled } from './install.ts';
+import { exitCodeOf, interrupts } from './interrupts.ts';
 import { askPage, errorIn, resultIn } from './pages.ts';
-import { type Ended, endPrograms, run } from './programs.ts';
+import { type Ended, run } from './programs.ts';
 import { type Report, sayReport, setReport, type Step, type Stop } from './report.ts';
 import { keepScratch, makeScratch, removeScratch, type Scratch } from './scratch.ts';
 import { copySource, fingerprint, type Source } from './source.ts';
@@ -41,11 +41,8 @@ const BUILD_MINUTES = 20;
 const CHECK_MINUTES = 20;
 /** As much of a log as a report shows. */
 const LOG_LINES = 40;
-/** What a process a signal ends exits with, as a shell reports it: this, and the signal's number. */
-const SIGNAL_EXIT_BASE = 128;
 /** The stage of an install that failed, whose log is read for what installs fail of. */
 const INSTALL_FAILED = 'install-failed';
-const SIGNALS: readonly NodeJS.Signals[] = ['SIGHUP', 'SIGINT', 'SIGTERM'];
 /** A value shorter than this is left in a log: `1` and `true` are in every one. */
 const SHORTEST_SECRET = 6;
 
@@ -56,6 +53,8 @@ interface Trial {
   readonly version: string;
   readonly env: Environment;
   readonly variables: Environment;
+  /** The file the variables are in, for the programs that read them from one; none where none is given. */
+  readonly variablesFile: string | undefined;
   readonly signal: AbortSignal;
   readonly progress: Progress;
   readonly report: Report;
@@ -155,7 +154,10 @@ async function chosenApp(trial: Trial): Promise<{ dir: string; facts: ProjectFac
     dir = path.join(dir, only);
     facts = await readProject(dir);
   }
-  const { blockers } = await readPlan(dir, facts, asking);
+  // Only whether it is an app: what is installed here may be of another commit than the one tried,
+  // and what can be migrated is read of the copy.
+  const { blockers: found } = await readPlan(dir, facts, asking);
+  const blockers = found.filter(({ code }) => code === 'not-an-app');
   if (blockers.length > 0) {
     throw blocked(trial, blockers, '');
   }
@@ -170,7 +172,11 @@ async function copied(trial: Trial, scratch: Scratch): Promise<Copied> {
   const { dir, facts } = await chosenApp(trial);
   progress.phase('copying the project');
   const workspace = path.resolve(dir, facts.workspaceRoot ?? '.');
-  const to = { copy: scratch.copy, index: path.join(scratch.root, 'index') };
+  const to = {
+    copy: scratch.copy,
+    index: path.join(scratch.root, 'index'),
+    repository: path.join(scratch.root, 'repository'),
+  };
   const source = await copySource(dir, workspace, to, { env, signal });
   report.source = source;
   const app = path.join(scratch.copy, source.within);
@@ -184,7 +190,8 @@ async function copied(trial: Trial, scratch: Scratch): Promise<Copied> {
     throw blocked(trial, planned.blockers, 'in the current commit, ');
   }
   for (const edit of planned.plan.edits) {
-    await writeFile(path.join(app, edit.file), edit.after);
+    // In place of what is there, which may be a link: what it leads to is not this edit's.
+    await replaceWhole(path.join(app, edit.file), edit.after);
   }
   report.changes = changesOf(planned.plan);
   report.manual = [...planned.left, ...besideBuild(inCopy)];
@@ -345,8 +352,8 @@ async function checked(trial: Trial, copy: Copied): Promise<void> {
   };
 }
 
-function envFileArgs({ options }: Trial): string[] {
-  return options.envFiles.flatMap((file) => ['--env-file', file]);
+function envFileArgs({ variablesFile }: Trial): string[] {
+  return variablesFile === undefined ? [] : ['--env-file', variablesFile];
 }
 
 async function pagesAsked(trial: Trial, copy: Copied): Promise<void> {
@@ -405,47 +412,12 @@ function concludedWith(trial: Trial): void {
   report.next = [`npx upwind@${version} migrate${where} --apply`];
 }
 
-/** The signals that end the run: the first stops what is running and cleans up, a second ends it now. */
-function interrupts(scratch: () => Scratch | undefined): {
-  readonly signal: AbortSignal;
-  readonly by: () => NodeJS.Signals | undefined;
-  readonly release: () => void;
-} {
-  const controller = new AbortController();
-  let by: NodeJS.Signals | undefined;
-  const handlers = SIGNALS.map((name) => {
-    const handler = (): void => {
-      if (by !== undefined) {
-        endPrograms();
-        const made = scratch();
-        if (made !== undefined) {
-          rmSync(made.root, { recursive: true, force: true });
-        }
-        process.exit(SIGNAL_EXIT_BASE + constants.signals[name]);
-      }
-      by = name;
-      controller.abort(new Error(`stopped by ${name}`));
-    };
-    process.on(name, handler);
-    return [name, handler] as const;
-  });
-  return {
-    signal: controller.signal,
-    by: () => by,
-    release: () => {
-      for (const [name, handler] of handlers) {
-        process.off(name, handler);
-      }
-    },
-  };
-}
-
 /** What stopped the run, whatever threw it. */
-function stopOf(error: unknown, interrupted: boolean): Stop {
+function stopOf(error: unknown, interrupted: boolean, kept: boolean): Stop {
   if (interrupted) {
     return {
       stage: 'interrupted',
-      message: 'the run was interrupted, and what it had made is removed',
+      message: `the run was interrupted, and what it had made is ${kept ? 'kept' : 'removed'}`,
       needsDecision: false,
       retryable: true,
     };
@@ -496,7 +468,7 @@ export async function runTry(
   cli: readonly [string, ...string[]],
 ): Promise<number> {
   let scratch: Scratch | undefined;
-  const stopping = interrupts(() => scratch);
+  const stopping = interrupts(() => scratch?.root);
   const progress = progressOf();
   const report: Report = {
     verdict: 'stopped',
@@ -516,19 +488,23 @@ export async function runTry(
   try {
     const variables = await variablesOf(options.envFiles);
     scratch = await makeScratch();
+    if (options.envFiles.length > 0) {
+      await writeVariables(scratch.variables, variables);
+    }
     const trial: Trial = {
       options,
       cli,
       version: (await ownVersion()) ?? 'latest',
       env: childEnvironment(process.env),
       variables,
+      variablesFile: options.envFiles.length > 0 ? scratch.variables : undefined,
       signal: stopping.signal,
       progress,
       report,
     };
     await trialRun(trial, scratch);
   } catch (error) {
-    report.stop = stopOf(error, stopping.by() !== undefined);
+    report.stop = stopOf(error, stopping.by() !== undefined, options.keep);
     report.verdict = report.stop.stage === 'build-failed' ? 'fails' : 'stopped';
     if (report.stop.needsDecision) {
       report.decision = report.stop.hint ?? report.stop.message;
@@ -537,6 +513,7 @@ export async function runTry(
     if (scratch !== undefined) {
       progress.phase(options.keep ? 'noting where the copy is' : 'removing the copy');
       if (options.keep) {
+        await rm(scratch.variables, { force: true });
         await keepScratch(scratch.root);
         report.copy = scratch.copy;
       } else {
@@ -552,7 +529,7 @@ export async function runTry(
   sayReport(report);
   const signal = stopping.by();
   if (signal !== undefined) {
-    return SIGNAL_EXIT_BASE + constants.signals[signal];
+    return exitCodeOf(signal);
   }
   return report.verdict === 'works' ? 0 : 1;
 }

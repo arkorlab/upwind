@@ -123,6 +123,7 @@ export function unverifiedOf(report: Report): Unverified[] {
   const uncommitted = source?.uncommitted ?? [];
   const envFiles = source?.envFiles ?? [];
   const submodules = source?.submodules ?? [];
+  const links = source?.links ?? [];
   return [
     ...(uncommitted.length === 0
       ? []
@@ -146,6 +147,14 @@ export function unverifiedOf(report: Report): Unverified[] {
           {
             what: `what is in the Git submodules: ${named(submodules)}`,
             why: 'the copy has none of them, and a build that needs one fails',
+          },
+        ]),
+    ...(links.length === 0
+      ? []
+      : [
+          {
+            what: `what is behind links that lead out of the project: ${named(links)}`,
+            why: 'the copy has none of them, so that nothing is written through one',
           },
         ]),
     ...(manual.length === 0
