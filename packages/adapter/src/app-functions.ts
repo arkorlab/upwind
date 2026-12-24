@@ -14,6 +14,7 @@ import type { BuildContext, RouteCode, ShippedBlob } from './collect.ts';
 import { auditFunctionSize, auditModuleNames } from './dependencies.ts';
 import type { EdgeInstrumentation } from './edge-instrumentation.ts';
 import type { EdgeEntry } from './edge.ts';
+import { withCompressedSizes } from './function-size.ts';
 import {
   buildFunction,
   type BuildFunctionInput,
@@ -482,7 +483,7 @@ export async function appFunctionsOf<
   for (const { name, built } of functions.built) {
     if (!isNodeContainerFunction(built.spec)) auditModuleNames(name, built.spec.modules);
   }
-  return functions;
+  return { ...functions, built: await withCompressedSizes(context.outDir, functions.built) };
 }
 
 /**

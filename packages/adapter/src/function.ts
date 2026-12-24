@@ -28,13 +28,14 @@ import {
   type BundleTrace,
   type FunctionDependencies,
   functionDependencies,
+  type FunctionWeight,
   outputNameOf,
 } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import type { EdgeInstrumentation } from './edge-instrumentation.ts';
 import { bundleEdge, type EdgeEntry } from './edge.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
-import { functionSize } from './function-size.ts';
+import { functionSize, uncompressedBytes } from './function-size.ts';
 import { APP_MODULE } from './generated-modules.ts';
 import type { KeptMaps } from './kept-maps.ts';
 import { bundleLinkedExternals, type LinkedExternals } from './linked-externals.ts';
@@ -151,7 +152,8 @@ export interface BuildFunctionInput {
   /**
    * Leave the Function's size to the caller to judge: a build that may yet split its routes builds
    * one Function first to weigh, and a Function too large is then a reason to split it rather than
-   * a failure. Whatever is finally uploaded is held to the limit all the same.
+   * a failure. Whatever is finally uploaded is held to the limit all the same, and only that is
+   * compressed to be measured (`appFunctionsOf`).
    */
   readonly deferSizeAudit?: boolean | undefined;
   /** Whether the build carries the Workflow SDK, in any of its Functions (`workflow.ts`). */
@@ -332,7 +334,8 @@ async function bundleRuntime(input: BuildFunctionInput, workDir: string): Promis
 
 export interface BuiltFunction {
   readonly spec: WorkerFunctionSpec;
-  readonly dependencies: FunctionDependencies;
+  /** Without what it compresses to, where the Function was only weighed (`deferSizeAudit`). */
+  readonly dependencies: FunctionDependencies<FunctionWeight>;
   /** The maps of this Function's own modules; empty unless the host asked for them. */
   readonly sourceMaps: SourceMapRef[];
   /**
@@ -554,8 +557,11 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
   ];
   await addFunctionData(input, modules, app.trace.patches);
   const { distDir } = input.patch;
-  const size = await functionSize(input.outDir, modules);
-  const dependencies: FunctionDependencies = {
+  const size: FunctionWeight =
+    input.deferSizeAudit === true
+      ? { bytes: uncompressedBytes(modules) }
+      : await functionSize(input.outDir, modules);
+  const dependencies: BuiltFunction['dependencies'] = {
     ...functionDependencies(input.projectDir, distDir, app.trace, { modules, size }),
     ...(edge !== undefined && {
       edge: bundleDependencies(input.projectDir, distDir, edge.trace),
