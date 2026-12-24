@@ -165,4 +165,26 @@ describe('the last wait for a cached function’s input', () => {
     expect(contents).toContain('else setTimeout(()=>b.abort(),0);');
     expect(contents).not.toContain('elsesetTimeout');
   });
+
+  /** As a 16.5 chunk holds Next.js's ES modules without a minifier, `noop` the stage's rejection. */
+  it('is read where the chunk names the module it takes the scheduler from in full', () => {
+    const tick = '(0, __TURBOPACK__imported__module__80550__["scheduleOnNextTick"])';
+    const source = [
+      'workUnitStore.cacheSignal.inputReady().then(()=>{ controller.abort(); });',
+      'if (staged && staged.finalStage !== null) {',
+      `    staged.waitForStage(staged.finalStage).then(()=>${tick}(()=>controller.abort()), noop);`,
+      '} else {',
+      `    ${tick}(()=>controller.abort());`,
+      '}',
+    ].join('\n');
+    const { contents, edits } = hangingInputAbortPatch.apply(
+      source,
+      '/project/.next/server/chunks/ssr/page.js',
+      context,
+    );
+
+    expect(edits).toBe(1);
+    expect(contents.split('setTimeout(()=>controller.abort(),0)')).toHaveLength(3);
+    expect(contents).not.toContain('scheduleOnNextTick');
+  });
 });

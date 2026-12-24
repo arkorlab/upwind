@@ -58,9 +58,11 @@ const MARKS = [INPUT_READY, '.waitForStage('];
  *
  * An arrow is written `()=>` by every compiler that produces these files, minified or not, so the
  * scheduler is either a name or a parenthesized expression and needs no more than that said of it.
+ * The longest is a chunk's that is not minified (`serverMinification: false`), which spells the
+ * namespace out: `(0, __TURBOPACK__imported__module__80550__["scheduleOnNextTick"])`.
  */
 const BOTH_ABORTS =
-  /(?<head>\.waitForStage\([^;]*?\)\.then\(\(\)=>)(?<tick>[\w$]+|\([^)]{1,60}\))\(\(\)=>(?<controller>[\w$]+)\.abort\(\)\)(?<between>[\s\S]{0,200}?(?:else[\s{]*|:))\k<tick>\(\(\)=>\k<controller>\.abort\(\)\)/gu;
+  /(?<head>\.waitForStage\([^;]*?\)\.then\(\(\)=>)(?<tick>[\w$]+|\([^)]{1,120}\))\(\(\)=>(?<controller>[\w$]+)\.abort\(\)\)(?<between>[\s\S]{0,200}?(?:else[\s{]*|:))\k<tick>\(\(\)=>\k<controller>\.abort\(\)\)/gu;
 /**
  * The same two, on a timer that runs once the microtask queue is empty. The space before the second is
  * what keeps it a call of `setTimeout`: a minifier writes the branch as `else(0,p.scheduleOnNextTick)(…)`,
