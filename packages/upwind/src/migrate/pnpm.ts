@@ -23,6 +23,8 @@ const ANSWERS: readonly (readonly [string, boolean])[] = [
 const FILE = 'pnpm-workspace.yaml';
 /** From this pnpm on, `allowBuilds` alone answers: the lists pnpm 10 read are not read any more. */
 const ALLOW_BUILDS_ALONE = 11;
+/** A version, or a range that holds no other major than the one it names (`^10.28.0`, `10.x`). */
+const ONE_MAJOR = /^[~^]?(\d+)(?:\.[\dx*]+)*(?:[-+].*)?$/u;
 
 type Settings = Readonly<Record<string, unknown>>;
 
@@ -74,12 +76,18 @@ function pinnedPnpm({ devEngines, packageManager }: Settings): unknown {
   );
 }
 
-/** Whether the pnpm a manifest pins reads the lists; `undefined` for one that pins none. */
+/**
+ * Whether the pnpm a manifest pins reads the lists; `undefined` for one that pins none. A range that
+ * may take a pnpm that reads none of them (`>=10`) is no pin to one that does: an answer asked for
+ * twice costs a line, and one left out stops the install.
+ */
 function readsLists(manifest: Settings | undefined): boolean | undefined {
   const pinned = manifest === undefined ? undefined : pinnedPnpm(manifest);
-  // The major of a version, and of the first version a range names (`^11.0.0`, `>=11`).
-  const major = typeof pinned === 'string' ? /\d+/u.exec(pinned)?.[0] : undefined;
-  return major === undefined ? undefined : Number(major) < ALLOW_BUILDS_ALONE;
+  if (typeof pinned !== 'string') {
+    return undefined;
+  }
+  const major = ONE_MAJOR.exec(pinned)?.[1];
+  return major !== undefined && Number(major) < ALLOW_BUILDS_ALONE;
 }
 
 /** `answers` as they are written in the file. */

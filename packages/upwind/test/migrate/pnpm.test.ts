@@ -152,7 +152,11 @@ describe('the build scripts migrate tells a pnpm app to answer', () => {
   it.each([
     [{ name: 'pnpm', version: '^11.0.0' }, 'pnpm@10.28.0', true],
     [[{ name: 'npm' }, { name: 'pnpm', version: '>=12' }], undefined, true],
-    [{ name: 'pnpm', version: '10.28.0' }, undefined, false],
+    [{ name: 'pnpm', version: '>=10' }, undefined, true],
+    [{ name: 'pnpm', version: '>10' }, undefined, true],
+    [{ name: 'pnpm', version: '10 || 11' }, undefined, true],
+    [{ name: 'pnpm', version: '^10.28.0' }, undefined, false],
+    [{ name: 'pnpm', version: '10.x', onFail: 'warn' }, undefined, false],
     [{ name: 'pnpm' }, 'pnpm@11.0.0', true],
     [{ name: 'npm', version: '11.0.0' }, 'pnpm@10.28.0', false],
   ])(
