@@ -363,6 +363,7 @@ export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 - **次のものは対象外です。** 自分で接続する `pg` の `Client` と、postgres.js 4.x です。リクエストの処理中に作ってください。
 - **`postgres` はビルド時に `serverExternalPackages` に追加されます。** `transpilePackages` には指定しないでください。指定すると、リクエストごとのクライアントは用意されません。
 - **`next dev`、プリレンダリング、Node.js ターゲット**では、ドライバーをそのまま使います。
+- **`upwind preview` からも接続できます。** :badge[次のリリース]{tone="next"} 0.8.0 以前のプレビューは TCP 接続をすべて拒否するため、これらのドライバーは失敗します。
 
 ## 制限
 

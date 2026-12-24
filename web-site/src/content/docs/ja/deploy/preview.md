@@ -104,6 +104,8 @@ Cloudflare の認証情報（`CLOUDFLARE_API_TOKEN` など）はデプロイ時�
 upwind: the storage deploy.storage names — DB (d1) — is bound to stores of the preview's own, empty as it starts and gone when it stops
 ```
 
+**PostgreSQL など、自分で用意したデータベース**には、手元のマシンから接続します。:badge[次のリリース]{tone="next"} プレビューの Function は TCP 接続を開けるため、ドライバーは接続文字列が指すデータベースに接続します。`localhost` のデータベースも使えますが、デプロイした Function からは[接続できません](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/#troubleshooting)。0.8.0 以前のプレビューは、TCP 接続をすべて拒否します。
+
 ## フラグ
 
 | フラグ                | 既定値                                               | 役割                                                                                                          |
