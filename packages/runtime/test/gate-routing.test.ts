@@ -86,11 +86,13 @@ function deployment(options: Deployment = {}): Store {
         groupId: 1,
       };
     }),
-    staticFiles: (options.files ?? []).map((pathname) => ({
-      pathname,
-      blob: { byteLength: 1 },
-      public: true,
-    })),
+    staticFiles: (options.files ?? []).map((pathname) => {
+      return {
+        pathname,
+        blob: { byteLength: 1 },
+        public: true,
+      };
+    }),
   };
   return {
     manifest,

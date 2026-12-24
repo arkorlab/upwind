@@ -18,12 +18,14 @@ function firstOf<T>(outputs: readonly T[]): T {
 function bundleOf(rules: DeploymentBundle['routing']['afterFiles']): DeploymentBundle {
   const bundle = fixtureBundle();
   const blob = { ...firstOf(bundle.staticFiles).blob, byteLength: LARGE };
-  bundle.staticFiles = ['/icon%402x.png', '/taken%402x.png'].map((pathname) => ({
-    pathname,
-    blob,
-    immutable: false,
-    public: true,
-  }));
+  bundle.staticFiles = ['/icon%402x.png', '/taken%402x.png'].map((pathname) => {
+    return {
+      pathname,
+      blob,
+      immutable: false,
+      public: true,
+    };
+  });
   bundle.routing.beforeMiddleware = [];
   bundle.routing.beforeFiles = [];
   bundle.routing.afterFiles = rules;
@@ -90,11 +92,13 @@ describe('the rewrites the edge serves as files', () => {
     ]);
     const { blob } = firstOf(bundle.staticFiles);
     // Pages, where nothing but where they are from says so.
-    bundle.staticFiles = ['/about%40us', '/about%40us.html', '/about.html'].map((pathname) => ({
-      pathname,
-      blob,
-      immutable: false,
-    }));
+    bundle.staticFiles = ['/about%40us', '/about%40us.html', '/about.html'].map((pathname) => {
+      return {
+        pathname,
+        blob,
+        immutable: false,
+      };
+    });
 
     expect(edgeServedRewrites(bundle).map(({ pathname }) => pathname)).toStrictEqual(['/own']);
   });
@@ -106,11 +110,13 @@ describe('the rewrites the edge serves as files', () => {
     ]);
     const { blob } = firstOf(bundle.staticFiles);
     bundle.config.basePath = '/base';
-    bundle.staticFiles = ['[slug].js', 'a%40b.js'].map((name) => ({
-      pathname: `/base/_next/static/${name}`,
-      blob,
-      immutable: true,
-    }));
+    bundle.staticFiles = ['[slug].js', 'a%40b.js'].map((name) => {
+      return {
+        pathname: `/base/_next/static/${name}`,
+        blob,
+        immutable: true,
+      };
+    });
 
     expect(edgeServedRewrites(bundle).map(({ pathname }) => pathname)).toStrictEqual(['/chunk']);
   });
