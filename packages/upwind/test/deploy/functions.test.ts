@@ -232,7 +232,7 @@ describe("a deployment's Functions", () => {
       name: 'SESSIONS',
       namespace_id: 'kv-sessions',
     });
-    expect(named(version, 'DB')).toStrictEqual({ type: 'd1', name: 'DB', id: 'd1-db' });
+    expect(named(version, 'DB')).toStrictEqual({ type: 'd1', name: 'DB', database_id: 'd1-db' });
     expect(named(version, 'FILES')).toStrictEqual({
       type: 'r2_bucket',
       name: 'FILES',

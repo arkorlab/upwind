@@ -302,6 +302,7 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
       readonly name: string;
       readonly namespace_id?: string;
       readonly bucket_name?: string;
+      readonly database_id?: string;
       readonly id?: string;
       readonly service?: string;
       readonly script_name?: string;
@@ -317,7 +318,7 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
           return !buckets.has(binding.bucket_name ?? '');
         }
         case 'd1': {
-          return !d1.has(binding.id ?? '');
+          return !d1.has(binding.database_id ?? '');
         }
         case 'hyperdrive': {
           return !hyperdrive.has(binding.id ?? '');
