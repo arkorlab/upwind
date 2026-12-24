@@ -26,7 +26,7 @@ import {
   type GoRouteOutput,
   type RouteOutput,
 } from './go-route-output.ts';
-import { pageBodyOmission, type UnshippedPrerenderBodies } from './page-bodies.ts';
+import { CarriedBodies, pageBodyOmission, type UnshippedPrerenderBodies } from './page-bodies.ts';
 import { segmentPathOf, withBasePath } from './segments.ts';
 
 /**
@@ -459,8 +459,8 @@ export interface PrerenderCollection {
   readonly unshipped?: 'none' | 'prefetch-segments' | undefined;
   /**
    * Applied as it is handed over, whatever its `when` says: which builds a range applies to is
-   * `collectPageBodies`'s to decide, and a range left to the limit reaches this only once a build
-   * is past it.
+   * `collectPageBodies`'s to decide, and one left to the limit is asked of what was collected
+   * (`shippedWithout`), only once a build is past it.
    */
   readonly unshippedBodies?: UnshippedPrerenderBodies | undefined;
   /** Actual entries, required to prove that an omitted body belongs to a Node App page. */
@@ -488,18 +488,16 @@ export interface ShippedBlob {
   readonly routes: readonly string[];
 }
 
-export async function collectPrerenders(
-  input: PrerenderCollection,
-): Promise<{ prerenders: Prerender[]; shipped: ShippedBlob[] }> {
+export async function collectPrerenders(input: PrerenderCollection): Promise<{
+  prerenders: Prerender[];
+  shipped: ShippedBlob[];
+  /** What is left of `shipped` without the bodies in `range`, as a collection given it ships them. */
+  shippedWithout: (range: UnshippedPrerenderBodies) => ShippedBlob[];
+}> {
   const { outputs, blobs, basePath, rsc } = input;
   const unshipped = input.unshipped ?? 'none';
   const onTheEdge = input.edgeRuntimeRoutes ?? new Set<string>();
-  const shipped = new Map<string, { bytes: Uint8Array; routes: Set<string> }>();
-  const ship = (sha256: string, bytes: Uint8Array, route: string): void => {
-    const known = shipped.get(sha256) ?? { bytes, routes: new Set<string>() };
-    known.routes.add(route);
-    shipped.set(sha256, known);
-  };
+  const carried = new CarriedBodies();
   const entryIds = entryIdsByOutputId(outputs);
   const collected = outputs.prerenders.map((output) => {
     const route = routeOf(output, entryIds, basePath);
@@ -512,7 +510,7 @@ export async function collectPrerenders(
   // Which document each output travels with, asked of the bundle by the rule the bundle is read
   // with, so a segment is placed against the same document the host will serve it under.
   const documents = primaryPrerenders(collected.map((each) => each.prerender));
-  const omitBody = pageBodyOmission({
+  const omission = {
     sources: collected.map(({ output, prerender }) => {
       return {
         prerender,
@@ -524,10 +522,10 @@ export async function collectPrerenders(
     nodeAppPageIds: new Set(
       outputs.appPages.filter((page) => page.runtime !== 'edge').map((page) => page.id),
     ),
-    range: input.unshippedBodies,
     basePath,
     rscSuffix: rsc.suffix,
-  });
+  };
+  const omitBody = pageBodyOmission({ ...omission, range: input.unshippedBodies });
   for (const { output, prerender } of collected) {
     const segmentPath = segmentPathOf(prerender, documents.get(prerender.id), basePath, rsc);
     if (segmentPath !== undefined) {
@@ -545,7 +543,7 @@ export async function collectPrerenders(
       const bytes = new Uint8Array(readFileSync(filePath));
       const ref = await blobs.put(bytes, contentTypeFor(filePath));
       if (embeds && !omitBody(prerender, bytes.byteLength)) {
-        ship(ref.sha256, bytes, prerender.route);
+        carried.add({ prerender, sha256: ref.sha256, bytes, postponed: false });
       }
       prerender.body = ref;
     }
@@ -556,15 +554,15 @@ export async function collectPrerenders(
     const bytes = new TextEncoder().encode(postponed);
     const ref = await blobs.put(bytes, 'text/plain; charset=utf-8');
     if (embeds) {
-      ship(ref.sha256, bytes, prerender.route);
+      carried.add({ prerender, sha256: ref.sha256, bytes, postponed: true });
     }
     prerender.postponed = ref;
   }
-  const carried: ShippedBlob[] = [];
-  for (const [sha256, { bytes, routes }] of shipped) {
-    carried.push({ sha256, bytes, routes: [...routes] });
-  }
-  return { prerenders: collected.map((each) => each.prerender), shipped: carried };
+  return {
+    prerenders: collected.map((each) => each.prerender),
+    shipped: carried.shipped(),
+    shippedWithout: (range) => carried.shipped(pageBodyOmission({ ...omission, range })),
+  };
 }
 
 /**
