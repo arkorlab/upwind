@@ -99,7 +99,7 @@ From a new empty directory outside this project, so that npm does not read the p
 
    - **`upwind dev`** runs your project's own Next.js dev server behind the front door. It takes `-p, --port` and `-H, --hostname` as `next dev` does, a directory, and `--remote-ai` for [Workers AI](/docs/storage/ai). Every other `next dev` flag — `--turbopack`, `--webpack`, `--experimental-https`, `--inspect` — is refused with an error rather than quietly ignored. Turbopack is Next.js 16's default anyway, so `next dev --turbopack` becomes plain `upwind dev`.
    - **`upwind build`** runs your project's own `next build` with the adapter named. It takes a directory and `--target`, and nothing else: `next build`'s own flags (`--debug`, `--profile`, `--no-lint`, `--webpack`) are refused, not forwarded. A build that needs one runs `next build` itself — with `adapterPath` set in step 3, that build writes the same bundle.
-   - **Leave your other scripts alone.** Upwind needs no `start` script; [Why is there no start script?](/docs/resources/faq#why-is-there-no-start-script) explains, and says what to add for a Node.js server.
+   - **Leave your other scripts alone.** Upwind needs no `start` script; [Why is there no start script?](/docs/resources/faq#why-is-there-no-start-script) explains, and says what to add for a Node.js server. A script that runs OpenNext is the exception: see [Move from OpenNext](/docs/get-started/from-opennext).
 
    | Before                          | After                                                                         |
    | ------------------------------- | ----------------------------------------------------------------------------- |
