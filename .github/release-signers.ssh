@@ -1,5 +1,0 @@
-# SSH public keys allowed to sign release tags. Adding a signer requires review on main.
-# OpenSSH allowed_signers format, restricted to Git signatures.
-#
-# soleil-colza  ED25519  SHA256://Nc7VbT3sU22RL6349FIaHY/GKm8eFuvWcZUetsZ2A
-soleil-colza namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICiYWdj26TX+lIxdH11x/ucM8tLtJc+nZJ4+xRoihoYO

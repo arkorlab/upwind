@@ -163,6 +163,8 @@ describe('native public boundary', () => {
       const headers = new Headers({
         'content-type': 'text/plain',
         'x-arkor-invalidated-tags': 'private-tag',
+        'x-arkor-windowed-tags': 'private-stale-tag',
+        'x-arkor-windowed-revision': '7',
         'x-next-cache-tags': 'private-cache-tag',
         'cdn-cache-control': 'public, max-age=60',
       });
@@ -193,7 +195,12 @@ describe('native public boundary', () => {
       const response = await fetch(url);
 
       expect(response.headers.getSetCookie()).toStrictEqual(['first=1', 'second=2']);
-      expect(response.headers.has('x-arkor-invalidated-tags')).toBe(false);
+      // Nor what the Function said it invalidated, at once or with a window: no edge reads it here.
+      expect(
+        ['x-arkor-invalidated-tags', 'x-arkor-windowed-tags', 'x-arkor-windowed-revision'].filter(
+          (name) => response.headers.has(name),
+        ),
+      ).toStrictEqual([]);
       expect(response.headers.has('x-next-cache-tags')).toBe(false);
       expect(response.headers.get('cdn-cache-control')).toBe('public, max-age=60');
 

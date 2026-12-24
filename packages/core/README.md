@@ -139,9 +139,13 @@ reading a full record. `no-transform` remains a prohibition, not a public TTL or
 `x-arkor-`, and both sides import the names rather than spelling them: what the edge asks of a
 Function (run only the middleware, resume this shell, regenerate this entry, capture this page) and
 what the Function says back (which generation answered, what the cache did, which tags the request
-invalidated at once, and at which revision of the scope). `PLATFORM_REQUEST_HEADERS` is the whole
-list of the ones that tell the runtime what to do, which is what lets it strip every one of them
-before the application sees a request.
+invalidated at once, and at which revision of the scope). The tags it invalidated with a window —
+`revalidateTag(tag, 'max')` — are said under a pair of their own (`WINDOWED_TAGS_HEADER`,
+`WINDOWED_REVISION_HEADER`), written the same way and never under the at-once pair: the first are
+expired, and an edge has them rendered again before it serves them; the second are stale, and it
+lets go of what it holds of them, so that the next request is served stale and regenerates them.
+`PLATFORM_REQUEST_HEADERS` is the whole list of the ones that tell the runtime what to do, which is
+what lets it strip every one of them before the application sees a request.
 
 Beside it are the two things a Function is handed rather than told: its own `env`, published where
 application code can reach it without it passing through `process.env`, and a project's storage

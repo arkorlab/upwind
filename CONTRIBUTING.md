@@ -77,8 +77,7 @@ upwind/
     ├── workflows/publish.yaml           # what a release does
     ├── workflows/actions.lock           # every action those use, at its commit
     ├── scripts/verify-release.sh        # whether a release tag's signature and commit hold up
-    ├── release-signers.asc              # OpenPGP keys allowed to sign release tags
-    └── release-signers.ssh              # SSH keys allowed to sign release tags
+    └── release-signers.asc              # OpenPGP keys allowed to sign release tags
 ```
 
 The packages under `packages/` are what a release publishes, and all of them move together — all
@@ -211,19 +210,18 @@ in `PACKAGES` in [`web-site/src/lib/site.ts`](web-site/src/lib/site.ts) — but 
 not in the bump: that table links to npm, the site deploys when a change lands on `main`, and the
 bump lands there before anything is published.
 
-Sign the tag with an OpenPGP key in [`release-signers.asc`](.github/release-signers.asc) or an SSH
-key in [`release-signers.ssh`](.github/release-signers.ssh). The verifier reads both lists from
-`main`. To add or rotate a signer, submit the public key for review and check its fingerprint with
-the maintainer. For SSH, use one OpenSSH allowed signers entry per key, with the maintainer's
-GitHub login as the principal and `namespaces="git"`. Configure Git with `gpg.format=ssh` and
-`user.signingkey` pointing to the signing key.
+Sign the tag with an OpenPGP key in [`release-signers.asc`](.github/release-signers.asc). The
+verifier reads the list from `main`, and refuses an SSH signature. To add or rotate a signer, submit
+the public key for review and check its fingerprint with the maintainer. The command below asks for
+OpenPGP whatever Git is configured with; where `user.signingkey` is an SSH key, add
+`-u <OpenPGP key id>` to it.
 
 Once the bump and signer are on `main`:
 
 ```bash
 git switch main && git pull
 # The name is `v` and the version every package now says — nothing else is accepted.
-git tag -s v0.7.0 -m v0.7.0
+git -c gpg.format=openpgp tag -s v0.7.0 -m v0.7.0
 git push origin v0.7.0
 ```
 
@@ -332,9 +330,9 @@ changed once it is published, so the draft is made complete and the button stays
 **A GitHub Release that is already published stops the workflow**, before anything reaches npm:
 nothing can be added to one, so there would be nowhere to put what the last step drafts. So publish
 the draft this makes, and never one made by hand. `0.7.0` went the other way round, its release live
-before its packages, and the `recover-070` input on `release.yaml` and `publish.yaml` is there to
-publish them without touching that release. It accepts that one tag, commit and release id and
-nothing else, so leave it off for every other release.
+before its packages, and the `recover-070` input on `release.yaml` and `publish.yaml` published them
+without touching that release. It accepts that one tag, commit and release id and nothing else, and
+the tag's SSH signature is no longer accepted, so leave it off for every release.
 
 Two things are load-bearing and easy to break by tidying: the **filename** `release.yaml`, which
 npm's trusted publisher is configured with, and the `release` environment the publishing job

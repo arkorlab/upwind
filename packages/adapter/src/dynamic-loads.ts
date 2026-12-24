@@ -2,6 +2,7 @@ import type { Argument, Node, Program } from '@oxc-project/types';
 import type { OutputChunk } from 'rolldown';
 import { parseAst } from 'rolldown/parseAst';
 
+import { mayHoldDynamicLoad } from './dynamic-load-scan.ts';
 import {
   type DynamicLoad,
   type Visit,
@@ -700,6 +701,9 @@ function usesIn(program: Program): Use[] {
 
 /** The uses in one module as rendered; JavaScript by then, whatever the module was written in. */
 export function dynamicLoadsOf(file: string, code: string): DynamicLoad[] {
+  // Most modules use the loader only in ways that are not reported, which their text shows
+  // (`dynamic-load-scan.ts`); those are not parsed to find nothing.
+  if (!mayHoldDynamicLoad(code)) return [];
   return usesIn(parseAst(code, { lang: 'js' }, file)).map((use) =>
     describeDynamicLoad(file, code, use),
   );
