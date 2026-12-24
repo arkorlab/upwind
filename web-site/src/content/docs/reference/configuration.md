@@ -93,17 +93,18 @@ Only `crons` is read from `vercel.json`.
 
 The cron jobs of the deployment. Each job is an HTTP `GET` of a path of your app, sent on a schedule. The dialect is the one Vercel's cron jobs accept, so a `vercel.json` you already have works unchanged. See [Scheduled work](/docs/storage/scheduled-work) for how they are delivered.
 
-| Field      | Type   | Constraints                                                                                                     |
-| ---------- | ------ | --------------------------------------------------------------------------------------------------------------- |
-| `path`     | string | 1–512 characters. Starts with `/`, then printable ASCII only (`!` to `~`, no spaces). Must not start with `//`. |
-| `schedule` | string | Five fields separated by spaces, in UTC. See below.                                                             |
+| Field      | Type   | Constraints                                                                                                                                                                |
+| ---------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`     | string | 1–512 characters. Starts with `/`, then printable ASCII only (`!` to `~`, no spaces). Must not start with `//`. :badge[Next release]{tone="next"} No `\` before the query. |
+| `schedule` | string | Five fields separated by spaces, in UTC. See below.                                                                                                                        |
 
-| Rule                                     | Error message                                                                  |
-| ---------------------------------------- | ------------------------------------------------------------------------------ |
-| Path does not start with `/`             | `expected a path beginning with "/"`                                           |
-| Path starts with `//`                    | `expected a path, not a protocol-relative URL`                                 |
-| The same path twice on the same schedule | `<path> is scheduled twice on "<schedule>"` (at `crons.<index>` of the second) |
-| More than 100 jobs                       | `Too big: expected array to have <=100 items` (at `crons`)                     |
+| Rule                                                              | Error message                                                                  |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Path does not start with `/`                                      | `expected a path beginning with "/"`                                           |
+| Path starts with `//`                                             | `expected a path, not a protocol-relative URL`                                 |
+| :badge[Next release]{tone="next"} Path has a `\` before its query | `expected no "\" in the path, which a URL reads as "/"`                        |
+| The same path twice on the same schedule                          | `<path> is scheduled twice on "<schedule>"` (at `crons.<index>` of the second) |
+| More than 100 jobs                                                | `Too big: expected array to have <=100 items` (at `crons`)                     |
 
 ### Schedule syntax
 

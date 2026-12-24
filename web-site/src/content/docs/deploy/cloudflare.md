@@ -247,7 +247,7 @@ Rules for the values:
 - **Hostnames** are lowercase, at least two labels (`shop.example.com`, not `localhost`), at most 253 characters.
 - **Binding names** in `storage` and `bindings` start with a letter, `_` or `$`, followed by up to 63 letters, digits, `_` or `$`. They must not be a name the deployment binds for itself (see [Secrets](#secrets) for the list).
 - **Secret names** start with a letter or `_`, followed by up to 127 letters, digits or `_`.
-- **Check paths** start with `/` but not `//`, are printable ASCII without spaces, and are at most 512 characters. A query string is allowed. `expect` lists 1 to 10 statuses from 200 to 499.
+- **Check paths** start with `/` but not `//`, are printable ASCII without spaces, and are at most 512 characters. A query string is allowed. :badge[Next release]{tone="next"} A `\` is allowed only in it, since a URL reads one before it as `/`. `expect` lists 1 to 10 statuses from 200 to 499.
 
 A config file that does not match prints `@stayingupwind/adapter: <file>: <where>: <what>` and stops the run.
 

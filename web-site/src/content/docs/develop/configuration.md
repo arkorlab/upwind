@@ -133,10 +133,10 @@ The adapter reads the file when `next build` finishes compiling, before it write
 
 Cron jobs: on each firing, a `GET` request to `path`. An array of up to 100 jobs.
 
-| Field      | Type   | Rules                                                                                        |
-| ---------- | ------ | -------------------------------------------------------------------------------------------- |
-| `path`     | string | 1–512 characters, starting with `/`, printable ASCII with no spaces, not starting with `//`. |
-| `schedule` | string | Five fields (minute, hour, day of month, month, day of week), in UTC.                        |
+| Field      | Type   | Rules                                                                                                                                                   |
+| ---------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`     | string | 1–512 characters, starting with `/`, printable ASCII with no spaces, not starting with `//`. :badge[Next release]{tone="next"} No `\` before the query. |
+| `schedule` | string | Five fields (minute, hour, day of month, month, day of week), in UTC.                                                                                   |
 
 ::::tabs{sync="config-format"}
 :::tab[upwind.jsonc]

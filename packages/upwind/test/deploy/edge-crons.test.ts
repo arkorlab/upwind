@@ -83,6 +83,31 @@ describe("the edge's cron jobs", () => {
     ]);
   });
 
+  it('sends no job, nor the secret, to a host its path goes on to name', async () => {
+    const paths = [
+      String.raw`/\other.example/x`,
+      '//other.example/x',
+      '/.//other.example/x?y=1',
+      '.other.example/x',
+      '@other.example/x',
+      'https://other.example/x',
+    ];
+    const jobs = paths.map((path) => ({ path, schedule: '0 * * * *' }));
+    await fireCronJobs(
+      firing('0 * * * *', { tables: [JSON.stringify({ '0 * * * *': jobs })], secret: 's3cret' }),
+    );
+
+    expect(sent.map((request) => request.url)).toStrictEqual([
+      'https://shop.example.com//other.example/x',
+      'https://shop.example.com//other.example/x',
+      'https://shop.example.com//other.example/x?y=1',
+    ]);
+    expect(logged).toContain(
+      'upwind cron: GET .other.example/x on "0 * * * *" failed: Error: ".other.example/x" is not a path: it does not begin with "/"',
+    );
+    expect(logged.filter((line) => line.includes('is not a path'))).toHaveLength(3);
+  });
+
   it('sends the secret as a bearer token where the project set one', async () => {
     await fireCronJobs(firing('0 * * * *', { secret: 's3cret' }));
 

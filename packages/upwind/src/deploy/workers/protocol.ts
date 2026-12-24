@@ -110,6 +110,18 @@ export const CRONS_PART_BYTES = 5000;
  */
 export const CRON_SECRET = 'CRON_SECRET';
 
+/**
+ * The URL of a path on a site: the path written after the site's origin, not resolved against it, so
+ * that none names another host. Resolved, one that begins `//` or `/\` is a URL of the host it goes on
+ * to name.
+ */
+export function onSite(origin: string, path: string): URL {
+  if (!path.startsWith('/')) {
+    throw new Error(`"${path}" is not a path: it does not begin with "/"`);
+  }
+  return new URL(`${origin}${path}`);
+}
+
 /** What a cron job's request says it is. */
 export const CRON_USER_AGENT = 'upwind-cron/1.0';
 
