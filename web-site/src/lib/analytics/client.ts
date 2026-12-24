@@ -33,6 +33,10 @@
  * - **Events captured before the SDK is ready are not lost**, and do not overtake its first
  *   pageview: `track()` queues them, with the page each happened on, and the queue is sent once
  *   the pageview has been.
+ * - **What a visitor typed or was sent stays with them** (`/docs/privacy/data-collection`): every
+ *   event passes `before_send`, which keeps a list of what may leave (`sanitize.ts`). What the SDK
+ *   could send beside its events — a recording of the page, a flags request with the first URL and
+ *   referrer in it — is turned off (`CONFIG`).
  * - **Internal traffic is marked** (`/docs/product-analytics/best-practices`, "Filter out internal
  *   users"): a visitor on any host but the site's own is an internal or test user.
  */
@@ -48,10 +52,10 @@ import {
   RELAY_PATH,
   TEST_HOSTNAME,
 } from './config.ts';
-import { siteContext } from './context.ts';
 import type { AnalyticsEventName, AnalyticsEvents } from './events.ts';
 import { classifyOutbound, placementOf } from './links.ts';
 import { timeZoneExcluded, verdictAllows } from './region.ts';
+import { sanitize } from './sanitize.ts';
 
 interface Pending {
   readonly name: AnalyticsEventName;
@@ -65,7 +69,7 @@ interface Pending {
  * The URL properties the SDK gives an event, as they were when it happened. The SDK reads them from
  * the address bar when it captures, so an event that waited in the queue across a client-side
  * navigation would otherwise be put on the page the reader went to. Properties a capture is given
- * win over the ones the SDK reads, and `withSiteContext` reads its area and page from these.
+ * win over the ones the SDK reads, and `sanitize` reads the site's area and page from these.
  */
 export interface PageProperties {
   readonly $current_url: string;
@@ -76,8 +80,8 @@ export interface PageProperties {
 /** The page the reader is on now, to hand to a `track()` that will be called later (`track`). */
 export function currentPage(): PageProperties {
   return {
-    // Without the fragment, as the SDK's own are (`disable_capture_url_hashes`).
-    $current_url: `${location.origin}${location.pathname}${location.search}`,
+    // Without the query and the fragment, which no event is sent with (`sanitize.ts`).
+    $current_url: `${location.origin}${location.pathname}`,
     $host: location.host,
     $pathname: location.pathname,
   };
@@ -204,17 +208,24 @@ const CONFIG: Partial<PostHogConfig> = {
   defaults: POSTHOG_DEFAULTS,
   // No sign-in: every visitor is anonymous, and stays a profile-less, anonymous-event visitor.
   person_profiles: 'identified_only',
-  // Clicks, form changes and rage clicks, plus what a reader copies by hand — on this site, commands
-  // and configuration out of the documentation.
-  autocapture: { capture_copied_text: true },
+  // Clicks, form changes and rage clicks: which element, never its words or its attributes — a link
+  // to an assistant holds a whole prompt in its `href` — and never what a reader copied.
+  autocapture: { capture_copied_text: false },
+  mask_all_text: true,
+  mask_all_element_attributes: true,
   // Set here rather than left to the project's settings, so that what this site captures is what
   // this file says (`/docs/libraries/js/config`, "Explicit values you pass to init win").
   capture_heatmaps: true,
   capture_dead_clicks: true,
   capture_exceptions: true,
-  capture_performance: { web_vitals: true, network_timing: true },
+  capture_performance: { web_vitals: true, network_timing: false },
+  // No recording, whatever the project's settings say: it would hold the page's address and all that
+  // is on it. Nor any request but the events': the site uses no flags, surveys or remote settings,
+  // and `/flags/` would send the visitor's first URL and referrer whole, past `before_send`.
+  disable_session_recording: true,
+  advanced_disable_flags: true,
   internal_or_test_user_hostname: TEST_HOSTNAME,
-  before_send: withSiteContext,
+  before_send: (event) => (event === null ? null : sanitize(event, location.origin)),
 };
 
 async function start(library: Promise<typeof import('posthog-js')>): Promise<void> {
@@ -244,25 +255,6 @@ async function start(library: Promise<typeof import('posthog-js')>): Promise<voi
       setTimeout(release, 0);
     }
   });
-}
-
-/** `before_send`: the page's area, language and documentation page, on every event (`context.ts`). */
-function withSiteContext(event: CaptureResult | null): CaptureResult | null {
-  if (event === null) {
-    return null;
-  }
-  // The URL the event was captured on — for a `$pageleave` on a client-side navigation, the page
-  // being left — rather than the one in the address bar now.
-  const captured = event.properties['$current_url'];
-  let pathname = location.pathname;
-  if (typeof captured === 'string') {
-    try {
-      pathname = new URL(captured, location.href).pathname;
-    } catch {
-      // The address bar's, then.
-    }
-  }
-  return { ...event, properties: { ...event.properties, ...siteContext(pathname) } };
 }
 
 /**
@@ -311,7 +303,6 @@ function onLinkClick(event: MouseEvent): void {
       {
         link_target: linkTarget,
         link_placement: placement,
-        destination_url: url.href,
         destination_host: url.host,
         ...(packageName === undefined ? {} : { package_name: packageName }),
         is_new_tab: isNewTab,
@@ -344,6 +335,6 @@ function onCopy(): void {
   const element = node instanceof Element ? node : node?.parentElement;
   const marked = element?.closest('[data-track-copy]');
   if (marked?.getAttribute('data-track-copy') === 'create_command') {
-    track('landing:create_command_copy', { command: (marked.textContent ?? '').trim() });
+    track('landing:create_command_copy', {});
   }
 }
