@@ -98,7 +98,8 @@ export default {
     return handleStandalone(request, env, ctx);
   },
   scheduled: (controller, env, ctx): Promise<void> => {
-    // One attempt, as Vercel makes one: what failed is said, and not tried again.
+    // One attempt, as Vercel makes one: what failed is said, and not tried again. An event fails
+    // where one of its jobs did, and a retry would run the others twice.
     controller.noRetry();
     return fireCronJobs({
       trigger: controller.cron,

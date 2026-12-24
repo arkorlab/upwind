@@ -16,6 +16,17 @@ const TABLE = {
   '0 * * * *': [{ path: '/api/tick', schedule: '0 * * * *' }],
 };
 
+/** A site that does the weekly job alone, and answers it after it has refused the others. */
+async function weeklyAlone(request: Request): Promise<Response> {
+  if (!request.url.endsWith('/api/weekly')) {
+    return new Response('not today', { status: 401 });
+  }
+  await new Promise((resolve) => {
+    setTimeout(resolve, 10);
+  });
+  return new Response('done');
+}
+
 describe("the edge's cron jobs", () => {
   const logged: string[] = [];
   let sent: Request[];
@@ -115,23 +126,43 @@ describe("the edge's cron jobs", () => {
         { status: 500 },
       );
     };
-    await fireCronJobs(firing('0 * * * *'));
 
+    await expect(fireCronJobs(firing('0 * * * *'))).rejects.toThrow(
+      'upwind cron: 1 of 1 on "0 * * * *" failed: /api/tick',
+    );
     expect(pulled).toBe(4);
     expect(logged).toContain('upwind cron: GET /api/tick on "0 * * * *" answered 500');
 
     answer = () => {
       throw new Error('the Function is gone');
     };
-    await fireCronJobs(firing('0 * * * *'));
 
+    await expect(fireCronJobs(firing('0 * * * *'))).rejects.toThrow('failed: /api/tick');
     expect(logged).toContain(
       'upwind cron: GET /api/tick on "0 * * * *" failed: Error: the Function is gone',
     );
   });
 
+  it('fails where one job did, once every other has been answered', async () => {
+    await expect(fireCronJobs(firing('0 9 * * 2', { send: weeklyAlone }))).rejects.toThrow(
+      'upwind cron: 1 of 2 on "0 9 * * 2" failed: /api/report?kind=week',
+    );
+    expect(logged).toStrictEqual([
+      'upwind cron: GET /api/weekly on "0 9 * * 1" answered 200',
+      'upwind cron: GET /api/report?kind=week on "0 9 * * 1" answered 401',
+    ]);
+  });
+
+  it('takes a redirect for the end of a job, and not for a failure', async () => {
+    answer = () => new Response(null, { status: 308, headers: { location: '/api/tick/' } });
+    await fireCronJobs(firing('0 * * * *'));
+
+    expect(sent).toHaveLength(1);
+    expect(logged).toStrictEqual(['upwind cron: GET /api/tick on "0 * * * *" answered 308']);
+  });
+
   it('fires nothing, and says so, for an edge reached on no hostname', async () => {
-    await fireCronJobs(firing('0 * * * *', { hostnames: '' }));
+    await expect(fireCronJobs(firing('0 * * * *', { hostnames: '' }))).rejects.toThrow('failed');
 
     expect(sent).toStrictEqual([]);
     expect(logged).toContainEqual(expect.stringContaining('reached on no hostname'));

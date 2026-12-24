@@ -548,7 +548,9 @@ Vercel: each a `GET` of its path on the site, on its schedule, read in UTC.
   `Authorization: Bearer <CRON_SECRET>` if `deploy.secrets` names `CRON_SECRET` and the environment
   supplies it, or any `--env-file` sets it.
   It is tried once, and its answer read to its end; nothing is retried, and a run can be missed, so
-  a job should not mind running twice or not at all. What it was answered is in the edge's logs.
+  a job should not mind running twice or not at all. What it was answered is in the edge's logs, and
+  an answer of 400 or more, or one that breaks off, makes the firing a failed one among Cloudflare's
+  Cron Events, once the trigger's other jobs are done.
 - **A rollback reads `CRON_SECRET` as a deploy does**, from the environment where
   `deploy.secrets` names it and from each `--env-file`; where neither sets it, its version of the
   edge keeps the one the edge's newest version holds, which a deploy holds whether or not its
