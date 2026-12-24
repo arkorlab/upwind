@@ -37,6 +37,8 @@ import { fail, ok } from '../respond.ts';
 
 const sha256Param = z.string().regex(/^[0-9a-f]{64}$/u);
 const DEFAULT_CONTENT_TYPE = 'application/octet-stream';
+/** How soon R2 takes another write of a key: one within a second of the last it refuses. */
+const KEY_WRITE_INTERVAL_MS = 1000;
 const KIB = 1024;
 const MIB = KIB * KIB;
 const COMMIT_MIB = 1;
@@ -119,6 +121,45 @@ async function uploadArtifact(c: GatewayContext): Promise<Response> {
   );
 }
 
+/**
+ * Whether R2 refused a write for its key's second (`TooManyRequests`, by the code at its end):
+ * https://developers.cloudflare.com/r2/api/error-codes/
+ */
+function isRateLimited(error: unknown): boolean {
+  return error instanceof Error && error.message.endsWith('(10058)');
+}
+
+/**
+ * Store the bytes under the key their content names. Another upload may be writing them as well —
+ * pages rendered at one time share a payload, or an empty state — and R2 takes one write of a key a
+ * second: the upload it refuses for that has nothing left to do once the other has landed, and
+ * writes them itself a second later where it has not. Known bad bytes (`replace`) are written
+ * whatever the key holds.
+ */
+async function storeByContent(
+  c: GatewayContext,
+  { upload, bytes }: DecodedArtifact,
+  target: string,
+  replace: boolean,
+): Promise<void> {
+  const stored = async (): Promise<boolean> =>
+    !replace && (await c.env.ARTIFACTS.head(target)) !== null;
+  if (await stored()) return;
+  const options = { sha256: upload.sha256, httpMetadata: { contentType: upload.contentType } };
+  try {
+    await c.env.ARTIFACTS.put(target, bytes as BufferSource, options);
+    return;
+  } catch (error) {
+    if (!isRateLimited(error)) throw error;
+  }
+  if (await stored()) return;
+  await new Promise((resolve) => {
+    setTimeout(resolve, KEY_WRITE_INTERVAL_MS);
+  });
+  if (await stored()) return;
+  await c.env.ARTIFACTS.put(target, bytes as BufferSource, options);
+}
+
 /** Publish one create-once reservation, or report an occupied key for the caller to rotate. */
 async function storeFreshArtifact(
   c: GatewayContext,
@@ -152,11 +193,7 @@ async function storeFreshArtifact(
   } catch (error) {
     // A competing identical upload may have completed after our HEAD. A rate-limit error is
     // rescued only by its positive receipt, never by an absent or unrelated object.
-    if (
-      error instanceof Error &&
-      error.message.endsWith('(10058)') &&
-      repairUploadMatches(await c.env.ARTIFACTS.head(target), proof)
-    )
+    if (isRateLimited(error) && repairUploadMatches(await c.env.ARTIFACTS.head(target), proof))
       return true;
     throw error;
   }
@@ -179,18 +216,13 @@ async function storeAdmittedArtifact(
   recorded: RecordedArtifact,
   fencingToken: number,
 ): Promise<Refusal | undefined> {
-  const { upload, bytes } = artifact;
+  const { upload } = artifact;
   const attemptId = c.req.param('attemptId') ?? '';
   let answer = recorded;
   for (;;) {
     const target = answer.storageRef ?? upload.storageRef;
     if (answer.fresh !== true) {
-      if (answer.replace === true || (await c.env.ARTIFACTS.head(target)) === null) {
-        await c.env.ARTIFACTS.put(target, bytes as BufferSource, {
-          sha256: upload.sha256,
-          httpMetadata: { contentType: upload.contentType },
-        });
-      }
+      await storeByContent(c, artifact, target, answer.replace === true);
       return;
     }
     if (await storeFreshArtifact(c, artifact, target, attemptId)) return;

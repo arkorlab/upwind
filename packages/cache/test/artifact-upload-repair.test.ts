@@ -747,6 +747,25 @@ describe('verified uploads repairing a known broken canonical artifact', () => {
     },
   );
 
+  it('writes a replacement again a second later where R2 refuses it for its key', async () => {
+    const { scope, plan, storageRef } = await repairedOwned();
+    await damage(storageRef, 'digest', plan.bytes.byteLength);
+    await reproject(scope, plan);
+    const started = await lease(scope, plan);
+    const put = vi
+      .spyOn(env.ARTIFACTS, 'put')
+      .mockRejectedValueOnce(new Error('put: TooManyRequests (10058)'));
+    const head = vi.spyOn(env.ARTIFACTS, 'head');
+    await upload(scope, plan, started, 'single');
+
+    expect(put).toHaveBeenCalledTimes(2);
+    expect(head).not.toHaveBeenCalled();
+    await expect(
+      commitWithAlarms(scope, started.attemptId, requestFor(plan, started), NOW),
+    ).resolves.toMatchObject({ kind: 'published' });
+    expect(decodeUtf8((await recordFor(scope, plan)).html)).toBe(BODY);
+  });
+
   it.each([
     { kind: 'quota', expected: { code: 'quota_exceeded' } },
     { kind: 'stale', expected: { kind: 'stale-dependencies' } },
