@@ -20,11 +20,11 @@ vi.mock(import('../src/store.ts'), async (importOriginal) => {
 
 // The render's own answer is the test's to choose.
 vi.mock(import('../src/node-bridge.ts'), () => {
-  const render = vi.fn(() => Promise.resolve(new Response('custom not found page')));
+  const render = vi.fn(() => Promise.resolve(new Response('closed for now')));
   return { invokeNodeHandler: render };
 });
 
-const NOT_FOUND = '/_not-found';
+const PAGE = '/closed';
 const ROUTE_HANDLER = '/api/answer';
 const MIDDLEWARE = '/_middleware';
 
@@ -45,11 +45,11 @@ function deployment(): Store {
         shouldNormalizeNextData: false,
       },
       entrypoints: [
-        { id: NOT_FOUND, kind: 'app-page', pathname: NOT_FOUND },
+        { id: PAGE, kind: 'app-page', pathname: PAGE },
         { id: ROUTE_HANDLER, kind: 'app-route', pathname: ROUTE_HANDLER },
       ],
     },
-    pathnames: [NOT_FOUND, ROUTE_HANDLER],
+    pathnames: [PAGE, ROUTE_HANDLER],
     slashSpellings: new Map(),
     dynamicRoutes: [],
     staticFiles: new Map(),
@@ -63,7 +63,7 @@ function deployment(): Store {
 const page: NodeHandler = () => Promise.resolve();
 
 /** A deployment whose middleware rewrites to `to` under `status`, counting the times it runs. */
-function rewritingWith(status: number, to = NOT_FOUND): { app: AppModule; runs: () => number } {
+function rewritingWith(status: number, to = PAGE): { app: AppModule; runs: () => number } {
   let runs = 0;
   const headers = { 'x-middleware-rewrite': `https://app.test${to}` };
   const middleware: WebHandler = () => {
@@ -74,7 +74,7 @@ function rewritingWith(status: number, to = NOT_FOUND): { app: AppModule; runs: 
     app: {
       entries: {
         [MIDDLEWARE]: () => ({ handler: middleware }),
-        [NOT_FOUND]: () => ({ handler: page }),
+        [PAGE]: () => ({ handler: page }),
         [ROUTE_HANDLER]: () => ({ handler: page }),
       },
     },
@@ -83,7 +83,7 @@ function rewritingWith(status: number, to = NOT_FOUND): { app: AppModule; runs: 
 }
 
 /** The request the edge sends on once it has run the middleware itself, rewritten to `to`. */
-function fromTheEdge(headers: Record<string, string>, to = NOT_FOUND): Request {
+function fromTheEdge(headers: Record<string, string>, to = PAGE): Request {
   return new Request(`https://app.test${to}`, { headers });
 }
 
@@ -119,7 +119,7 @@ describe('a middleware rewrite with a status of its own, which the edge ran', ()
     const response = await handle(app, request);
 
     expect(response.status).toBe(404);
-    await expect(response.text()).resolves.toBe('custom not found page');
+    await expect(response.text()).resolves.toBe('closed for now');
     expect(runs()).toBe(0);
   });
 

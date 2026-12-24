@@ -409,13 +409,14 @@ function expectedRequestNames(
  */
 function unheldFiles(stack: CheckedStack, tally: Tally): void {
   const { staticFiles = {} } = stack.manifest;
-  const { basePath } = stack.bundle.config;
+  const { basePath, i18n } = stack.bundle.config;
   const expected = expectedFiles(stack.bundle);
   for (const [pathname, { file, rewritten }] of expected) {
     const held = Object.hasOwn(staticFiles, pathname) ? staticFiles[pathname] : undefined;
     // A rewrite's name is no hash of the bytes it answers with, whatever the file it names is.
     const written = rewritten ? { ...file, immutable: false } : file;
-    const failure = heldFailure(held, written, staticFileStatus(file.pathname, basePath));
+    const status = staticFileStatus(file.pathname, basePath, i18n?.locales);
+    const failure = heldFailure(held, written, status);
     if (failure !== undefined) {
       const named = rewritten
         ? 'named by an unconditional rewrite of the build onto a file'

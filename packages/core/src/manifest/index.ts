@@ -38,6 +38,7 @@ export {
   staticFileKey,
   staticFileStatus,
   parseProjectManifest,
+  nameUnder,
   routeRequestPathOf,
   serializeManifest,
 } from './manifest.ts';

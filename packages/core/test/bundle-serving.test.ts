@@ -1338,17 +1338,42 @@ describe('completePrerenders', () => {
    */
   it.each(['', '/app'])('leaves out an error document under the base path %j', (basePath) => {
     const bundle = fixtureBundle({ basePath });
-    const errorPage = {
-      ...staticPrerender(),
-      id: '/_error',
-      pathname: `${basePath}/_error`,
-      route: `${basePath}/_error`,
-      parentOutputId: '/_error',
-      groupId: 8,
-    };
-    const withError = { ...bundle, prerenders: [...bundle.prerenders, errorPage] };
+    const errorPages = ['/_error', '/404', '/500'].map((name, index) => {
+      return {
+        ...staticPrerender(),
+        id: name,
+        pathname: `${basePath}${name}`,
+        route: `${basePath}${name}`,
+        parentOutputId: name,
+        groupId: 8 + index,
+      };
+    });
+    const withError = { ...bundle, prerenders: [...bundle.prerenders, ...errorPages] };
 
     expect(ids(completePrerenders(withError))).toStrictEqual(['/static']);
+    // Still pages of their own, which no dynamic route's class answers for.
+    expect(dynamicRouting(withError, new Set()).exactPathnames).toStrictEqual(
+      expect.arrayContaining([`${basePath}/404`, `${basePath}/500`]),
+    );
+  });
+
+  it('leaves out an error document behind a locale of the application', () => {
+    const bundle = fixtureBundle();
+    const config = { ...bundle.config, i18n: { locales: ['en', 'ja'], defaultLocale: 'en' } };
+    const prerenders = ['/en/404', '/ja/404', '/ja/500', '/ja/about/404'].map((name, index) => {
+      return {
+        ...staticPrerender(),
+        id: name,
+        pathname: name,
+        route: name,
+        parentOutputId: name,
+        groupId: 8 + index,
+      };
+    });
+
+    expect(ids(completePrerenders({ ...bundle, config, prerenders }))).toStrictEqual([
+      '/ja/about/404',
+    ]);
   });
 
   /**

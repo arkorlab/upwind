@@ -364,19 +364,39 @@ const HTTP_OK = 200;
 
 /**
  * The status a shipped file is served with. Next.js writes its error documents as files named
- * `/404` and `/500` — under the `basePath`, as it names everything of a build — and answers a
- * request for either with the status it stands for, never 200.
+ * `/404` and `/500` — under the `basePath`, as it names everything of a build, and once for each of
+ * the `locales` of an application with `i18n` — and answers a request for either with the status it
+ * stands for, never 200.
+/**
+ * `pathname` without the base path, and without the one of `locales` it leads with there: the name
+ * Next.js gives a page of a build, whose own pages it writes behind both. `undefined` for a path not
+ * under the base path.
+ */
+export function nameUnder(
+  pathname: string,
+  basePath: string,
+  locales: readonly string[],
+): string | undefined {
+  if (!pathname.startsWith(basePath)) {
+    return undefined;
+  }
+  const name = pathname.slice(basePath.length);
+  const locale = locales.find((each) => name === `/${each}` || name.startsWith(`/${each}/`));
+  return locale === undefined ? name : name.slice(locale.length + 1) || '/';
+}
+
  *
  * A `trailingSlash` build writes the same document twice, the second time as `404/index.html`, and
  * that is the one a visitor who types the path is served. It is the same error page, so it goes out
  * under the same status: Next.js's own server answers either spelling with it, and a page that says
  * "not found" under a 200 is a soft 404 to everything that reads statuses.
  */
-export function staticFileStatus(pathname: string, basePath = ''): number {
-  if (!pathname.startsWith(basePath)) {
-    return HTTP_OK;
-  }
-  const name = pathname.slice(basePath.length);
+export function staticFileStatus(
+  pathname: string,
+  basePath = '',
+  locales: readonly string[] = [],
+): number {
+  const name = nameUnder(pathname, basePath, locales) ?? '';
   const named = name.length > 1 && name.endsWith('/') ? name.slice(0, -1) : name;
   return ERROR_DOCUMENT_STATUS[named] ?? HTTP_OK;
 }

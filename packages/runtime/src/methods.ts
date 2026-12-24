@@ -1,6 +1,7 @@
 import { NEXT_ACTION_HEADER } from '@stayingupwind/core/request';
 
-import { type Store, unlocalizedRouteOf } from './store.ts';
+import { standsForMiss, statusNamedBy } from './status-pages.ts';
+import type { Store } from './store.ts';
 
 /**
  * Which methods a page is answered for, where Next.js answers reads only: what `next start` refuses
@@ -10,8 +11,6 @@ import { type Store, unlocalizedRouteOf } from './store.ts';
 const HTTP_METHOD_NOT_ALLOWED = 405;
 /** What a page that answers reads only allows. */
 const READS: readonly string[] = ['GET', 'HEAD'];
-/** The pages Next.js answers whatever the method, since they answer errors. */
-const STATUS_PAGES: ReadonlySet<string> = new Set(['/404', '/500', '/_error']);
 const FORM_URLENCODED = 'application/x-www-form-urlencoded';
 const FORM_MULTIPART = 'multipart/form-data';
 
@@ -45,26 +44,12 @@ export function possibleServerAction(request: Request): boolean {
 }
 
 /**
- * Whether a route is a status page under the application's own spelling of it: `/404`, `/500` and
- * `/_error` behind the base path, and behind a locale where the application has `i18n`.
- */
-function isStatusPage(store: Store, route: string): boolean {
-  const { basePath } = store.manifest.config;
-  const unlocalized = unlocalizedRouteOf(store.manifest.config, route) ?? route;
-  const bare =
-    basePath !== '' && (unlocalized === basePath || unlocalized.startsWith(`${basePath}/`))
-      ? unlocalized.slice(basePath.length) || '/'
-      : unlocalized;
-  return STATUS_PAGES.has(bare);
-}
-
-/**
- * Whether Next.js answers only reads of the page a request resolved to: a Pages Router page the build
- * rendered (`getStaticProps`) — by its route, or by the pathname of a member the build prerendered,
- * which a request for that member resolves to — other than a status page, asked with nothing that may
- * be a Server Action. `next start` refuses every other method there with `405` and
- * `Allow: GET, HEAD` (`base-server.js`); the page handler an adapter calls has no such check, and
- * rendered the page for a `POST` as for a `GET`.
+ * Whether Next.js answers only reads of the page a request resolved to: a page the build rendered
+ * (`Store.renderedPages`) — by its route, or by the pathname of a member of a Pages Router page the
+ * build prerendered, which a request for that member resolves to — other than a status page, asked
+ * with nothing that may be a Server Action. `next start` refuses every other method there with `405`
+ * and `Allow: GET, HEAD` (`base-server.js`); the page handler an adapter calls has no such check,
+ * and rendered the page for a `POST` as for a `GET`.
  */
 export function readsOnly(
   store: Store,
@@ -73,5 +58,8 @@ export function readsOnly(
 ): boolean {
   const rendered =
     store.renderedPages.has(resolved.route) || store.renderedPages.has(resolved.pathname);
-  return rendered && !isStatusPage(store, resolved.route) && !possibleServerAction(request);
+  // Next.js answers its status pages whatever the method, since they answer errors.
+  const answersAll =
+    standsForMiss(store, resolved.route) || statusNamedBy(store, resolved.route) !== undefined;
+  return rendered && !answersAll && !possibleServerAction(request);
 }

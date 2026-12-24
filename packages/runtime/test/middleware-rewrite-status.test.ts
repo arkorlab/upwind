@@ -10,8 +10,8 @@ import { getStore, type Store } from '../src/store.ts';
  *
  * Next.js's router puts the status a middleware answered with on the response before the route
  * it rewrote to renders, and a render that sets none of its own leaves it there. `@next/routing`
- * reads no status off a rewrite: `NextResponse.rewrite(url, { status: 404 })` to the not-found
- * page went out as the page's own 200 (`app-dir/not-found-non-document-dynamic`).
+ * reads no status off a rewrite: `NextResponse.rewrite(url, { status: 404 })` to a page
+ * went out as the page's own 200 (`app-dir/not-found-non-document-dynamic`).
  */
 
 vi.mock(import('../src/store.ts'), async (importOriginal) => {
@@ -21,11 +21,11 @@ vi.mock(import('../src/store.ts'), async (importOriginal) => {
 
 // The render's own answer is the test's to choose.
 vi.mock(import('../src/node-bridge.ts'), () => {
-  const render = vi.fn(() => Promise.resolve(new Response('custom not found page')));
+  const render = vi.fn(() => Promise.resolve(new Response('closed for now')));
   return { invokeNodeHandler: render };
 });
 
-const NOT_FOUND = '/_not-found';
+const PAGE = '/closed';
 const ROUTE_HANDLER = '/api/answer';
 const MIDDLEWARE = '/_middleware';
 
@@ -46,11 +46,11 @@ function deployment(): Store {
         shouldNormalizeNextData: false,
       },
       entrypoints: [
-        { id: NOT_FOUND, kind: 'app-page', pathname: NOT_FOUND },
+        { id: PAGE, kind: 'app-page', pathname: PAGE },
         { id: ROUTE_HANDLER, kind: 'app-route', pathname: ROUTE_HANDLER },
       ],
     },
-    pathnames: [NOT_FOUND, ROUTE_HANDLER],
+    pathnames: [PAGE, ROUTE_HANDLER],
     slashSpellings: new Map(),
     dynamicRoutes: [],
     staticFiles: new Map(),
@@ -63,14 +63,14 @@ function deployment(): Store {
 
 const page: NodeHandler = () => Promise.resolve();
 
-/** What `NextResponse.rewrite` to `to` — the not-found page, unless named — answers with. */
-function rewritingWith(status: number, to = NOT_FOUND): AppModule {
+/** What `NextResponse.rewrite` to `to` — the page, unless named — answers with. */
+function rewritingWith(status: number, to = PAGE): AppModule {
   const headers = { 'x-middleware-rewrite': `https://app.test${to}` };
   const middleware: WebHandler = () => Promise.resolve(new Response(null, { status, headers }));
   return {
     entries: {
       [MIDDLEWARE]: () => ({ handler: middleware }),
-      [NOT_FOUND]: () => ({ handler: page }),
+      [PAGE]: () => ({ handler: page }),
       [ROUTE_HANDLER]: () => ({ handler: page }),
     },
   };
@@ -80,7 +80,7 @@ function handle(app: AppModule): Promise<Response> {
   return handleRequest({
     app,
     edge: { entries: {} },
-    request: new Request('https://app.test/rewritten-not-found'),
+    request: new Request('https://app.test/rewritten'),
     waitUntil: () => {
       // Nothing is scheduled for these renders.
     },
@@ -121,7 +121,7 @@ describe('a middleware rewrite with a status of its own', () => {
     const response = await handle(rewritingWith(404));
 
     expect(response.status).toBe(404);
-    await expect(response.text()).resolves.toBe('custom not found page');
+    await expect(response.text()).resolves.toBe('closed for now');
   });
 
   it('leaves the status a render gave itself', async () => {
@@ -146,7 +146,7 @@ describe('a middleware rewrite with a status of its own', () => {
     const response = await handle(rewritingWith(404, ROUTE_HANDLER));
 
     expect(response.status).toBe(200);
-    await expect(response.text()).resolves.toBe('custom not found page');
+    await expect(response.text()).resolves.toBe('closed for now');
   });
 
   /**

@@ -1,6 +1,5 @@
 import { isPagesDataPathname } from '@stayingupwind/core/bundle';
 import { type ImagesConfig, isImageOptimizerName } from '@stayingupwind/core/images';
-import { staticFileStatus } from '@stayingupwind/core/manifest';
 import {
   MIDDLEWARE_DONE_HEADER,
   MIDDLEWARE_ONLY_HEADER,
@@ -106,8 +105,9 @@ import {
   withWritesLanded,
 } from './serve.ts';
 import { sourceInput } from './source-input.ts';
+import { fileStatusOf } from './status-pages.ts';
 import { entrypointKindOf, findShell, getStore, type Store } from './store.ts';
-import { unrouted } from './unrouted.ts';
+import { foundRoute, unrouted } from './unrouted.ts';
 import { renderedBy, serveWithBody } from './with-body.ts';
 
 /**
@@ -386,7 +386,7 @@ async function routeAndServe(
     const proxied = await externalRewrite(forwarded.request, routed.externalRewrite);
     return withRoutingHeadersOverProxied(request, proxied, routed.resolvedHeaders);
   }
-  if (routed.resolvedPathname === undefined || routed.invocationTarget === undefined) {
+  if (!foundRoute(store, routed)) {
     return unrouted(routed, forwarded, store, trace.rewrite ?? url);
   }
   return serveLanded(forwarded, store, url, {
@@ -523,7 +523,7 @@ async function serveResolved(
     if (!isRead(request.method)) {
       return methodNotAllowed();
     }
-    const status = staticFileStatus(resolved.route, store.manifest.config.basePath);
+    const status = fileStatusOf(store, resolved.route);
     const answer = await staticFileResponse(input, store, file, status);
     if (answer !== undefined) {
       return decidedApart(answer);

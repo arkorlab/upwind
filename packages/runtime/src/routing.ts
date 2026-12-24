@@ -17,6 +17,7 @@ import { withHeadersChanged, withStatus } from './reframe.ts';
 import { withRoutingHeaders } from './routing-headers.ts';
 import { routingRoutes } from './routing-routes.ts';
 import { HTTP_OK } from './serve.ts';
+import { statusNamedBy } from './status-pages.ts';
 import { answeringKind, entrypointKindOf, type Store } from './store.ts';
 
 /**
@@ -105,7 +106,8 @@ export function withHeaderRulesLeft(request: Request, response: Response): Respo
 }
 
 /**
- * What a route answered, under the status a middleware rewrote the request with.
+ * What a route answered, under the status its page is answered with (`statusNamedBy`), or the one a
+ * middleware rewrote the request with.
  *
  * Next.js's router puts a middleware's status on the response before the route renders
  * (`res.statusCode = middlewareRes.status`, in `resolve-routes.ts`), and a render that sets none
@@ -120,8 +122,9 @@ export function withRewriteStatus(
   store: Store,
   route: string,
   response: Response,
-  status: number | undefined,
+  rewritten: number | undefined,
 ): Response {
+  const status = statusNamedBy(store, route) ?? rewritten;
   if (
     status === undefined ||
     response.status !== HTTP_OK ||

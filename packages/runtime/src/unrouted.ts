@@ -7,6 +7,7 @@ import { notFoundData } from './pages-not-found.ts';
 import { withRoutingHeaders } from './routing-headers.ts';
 import { missesInPlainText, redirectResponse } from './routing.ts';
 import { plainNotFoundResponse, type RoutedInput } from './serve.ts';
+import { standsForMiss } from './status-pages.ts';
 import type { Store } from './store.ts';
 
 /**
@@ -22,6 +23,20 @@ export function routingAnswer(routed: ResolveRoutesResult): Response | undefined
   return location === undefined
     ? new Response(null, { status: routed.status, headers: new Headers(routed.resolvedHeaders) })
     : redirectResponse(location, routed.status, routed.resolvedHeaders);
+}
+
+/** What routing hands back of a request it found a route for. */
+type Found = Required<Pick<ResolveRoutesResult, 'invocationTarget' | 'resolvedPathname'>> &
+  ResolveRoutesResult;
+
+/** Whether routing found a request a route that answers it, and not one there for a miss alone. */
+export function foundRoute(store: Store, routed: ResolveRoutesResult): routed is Found {
+  const { invocationTarget, resolvedPathname } = routed;
+  return (
+    resolvedPathname !== undefined &&
+    invocationTarget !== undefined &&
+    !standsForMiss(store, resolvedPathname)
+  );
 }
 
 /**

@@ -32,8 +32,11 @@ function staticFileBytes(file: BundledStaticFile): StaticFileBytes {
 }
 
 /** The entry for a file, with the status an error document is answered with. */
-function staticFileEntry(file: BundledStaticFile, basePath: string): StaticFileEntry {
-  const status = staticFileStatus(file.pathname, basePath);
+function staticFileEntry(
+  file: BundledStaticFile,
+  { basePath, i18n }: DeploymentBundle['config'],
+): StaticFileEntry {
+  const status = staticFileStatus(file.pathname, basePath, i18n?.locales);
   return {
     ...staticFileBytes(file),
     immutable: file.immutable,
@@ -95,7 +98,7 @@ function keptEntry(
   const underBuildId = `${previous.config.basePath}${NEXT_STATIC_PREFIX}${previous.buildId}/`;
   const ownName = bundle.buildId === previous.buildId && file.pathname.startsWith(underBuildId);
   return {
-    ...staticFileEntry(file, previous.config.basePath),
+    ...staticFileEntry(file, previous.config),
     deploymentId: previous.deploymentId,
     ...(ownName && { dplOnly: true as const }),
   };
@@ -153,7 +156,7 @@ function underMovedPrefix(
     files[key] =
       mine === undefined
         ? keptEntry(file, bundle, previous)
-        : sharedEntry(staticFileEntry(mine, bundle.config.basePath), file, previous);
+        : sharedEntry(staticFileEntry(mine, bundle.config), file, previous);
   }
 }
 
@@ -181,7 +184,7 @@ function ownFiles(bundle: DeploymentBundle): Record<string, StaticFileEntry> {
       !file.pathname.startsWith(rewritten) ||
       file.pathname.startsWith(built)
     ) {
-      files[file.pathname] = staticFileEntry(file, bundle.config.basePath);
+      files[file.pathname] = staticFileEntry(file, bundle.config);
     }
   }
   return files;
@@ -206,7 +209,7 @@ function requestFiles(
     if (!direct && alias === undefined) {
       continue;
     }
-    const entry = staticFileEntry(file, bundle.config.basePath);
+    const entry = staticFileEntry(file, bundle.config);
     if (direct) {
       files[file.pathname] = entry;
     }
@@ -275,7 +278,7 @@ function landingEntry(
     return undefined;
   }
   const mine = own.get(`${bundle.config.basePath}/_next/${pathname.slice(under.length)}`);
-  return mine === undefined ? undefined : staticFileEntry(mine, bundle.config.basePath);
+  return mine === undefined ? undefined : staticFileEntry(mine, bundle.config);
 }
 
 /**
@@ -438,7 +441,7 @@ export function staticFilesWithoutHeadersOf(
   const files = requestKeys ? requestFiles(bundle, prefix) : ownFiles(bundle);
   // A rewrite to a file the Worker does not carry, served here under the path it is asked for.
   for (const served of edgeServedRewrites(bundle, patterns)) {
-    const entry = staticFileEntry(served.file, bundle.config.basePath);
+    const entry = staticFileEntry(served.file, bundle.config);
     // Keep the destination's status explicit: the edge otherwise infers 404/500 from the alias, and
     // tells a rewrite's source from a file's name by it (`isFoundEscaped`).
     // And never immutable, whatever the file it names is: the name is the rewrite's, not a hash of
