@@ -5,8 +5,14 @@ import { mountable, servedAt } from './base-path.ts';
 import { projectDatabase } from './database.ts';
 import { fakeOAuth } from './fake-oauth.ts';
 import { keylessAuth } from './keyless.ts';
+import type { AuthOptions, Complete } from './options.ts';
 import { missingProductionSecret, resolveSecret } from './secret.ts';
-import { hasCredential, isZeroConfig } from './zero-config.ts';
+import {
+  environmentCredentials,
+  hasCredential,
+  isZeroConfig,
+  namesCredentials,
+} from './zero-config.ts';
 
 /**
  * Better Auth, with the four decisions a project has to make already made.
@@ -85,33 +91,50 @@ function plugins(declared: readonly BetterAuthPlugin[], zeroConfig: boolean): Be
 }
 
 /**
- * The project's providers, with placeholder credentials where there are none to be had.
+ * One provider's declaration, with the credentials it was declared without.
  *
- * Only in the zero-config case, and only for a provider declared as a plain object: a provider
- * declared as a function is one this never resolves (`zero-config.ts`), and rewriting the function
- * would mean calling it.
+ * Those of the environment, for one that says nothing about them. A declaration that does say
+ * something is the project's own account of where they come from, and is handed on as it is: what
+ * the environment has under the provider's name need not belong to the half that is there.
+ *
+ * In the zero-config case the environment has none, and placeholders stand in their place.
  */
-function socialProviders(options: BetterAuthOptions): Record<string, unknown> {
+function completed(id: string, declaration: unknown, zeroConfig: boolean): unknown {
   // Read as `unknown`, because what a declaration is at run time is not what its type promises: a
   // project may have written `{ github: null }` to turn one off, which Better Auth reads as "skip
-  // this provider" and which filling in would quietly turn back on.
-  const declared: Record<string, unknown> = options.socialProviders ?? {};
-  const filled = Object.entries(declared).map(([name, provider]) => {
-    if (typeof provider !== 'object' || provider === null) {
-      return [name, provider] as const;
-    }
-    // Per key, rather than as a default the declaration spreads over. The ordinary way to write
-    // this is `clientId: process.env.GITHUB_CLIENT_ID ?? ''`, which declares the key and leaves it
-    // empty — so a placeholder underneath the spread would be overwritten by the empty string, and
-    // the warning the placeholder exists to prevent is the one that project would get.
-    const credentials = Object.fromEntries(
-      (['clientId', 'clientSecret'] as const)
-        .filter((key) => !hasCredential((provider as Record<string, unknown>)[key]))
-        .map((key) => [key, PLACEHOLDER_CREDENTIAL]),
-    );
-    return [name, { ...provider, ...credentials }] as const;
-  });
-  return Object.fromEntries(filled);
+  // this provider" and which filling in would quietly turn back on. One declared as a function is
+  // never resolved here (`zero-config.ts`), and rewriting it would mean calling it.
+  if (typeof declaration !== 'object' || declaration === null) {
+    return declaration;
+  }
+  const declared = declaration as Record<string, unknown>;
+  if (!zeroConfig) {
+    return namesCredentials(declared) ? declared : { ...declared, ...environmentCredentials(id) };
+  }
+  // Per key, rather than as a default the declaration spreads over. The ordinary way to write
+  // this is `clientId: process.env.GITHUB_CLIENT_ID ?? ''`, which declares the key and leaves it
+  // empty — so a placeholder underneath the spread would be overwritten by the empty string, and
+  // the warning the placeholder exists to prevent is the one that project would get.
+  const placeholders = Object.fromEntries(
+    (['clientId', 'clientSecret'] as const)
+      .filter((key) => !hasCredential(declared[key]))
+      .map((key) => [key, PLACEHOLDER_CREDENTIAL]),
+  );
+  return { ...declared, ...placeholders };
+}
+
+/**
+ * The project's providers, each with its credentials. One that has none to be had anywhere is left
+ * without, and is Better Auth's to speak of.
+ */
+function socialProviders(
+  declared: NonNullable<AuthOptions['socialProviders']>,
+  zeroConfig: boolean,
+): NonNullable<BetterAuthOptions['socialProviders']> {
+  const providers = Object.entries(declared).map(
+    ([id, declaration]) => [id, completed(id, declaration, zeroConfig)] as const,
+  );
+  return Object.fromEntries(providers);
 }
 
 /**
@@ -132,28 +155,21 @@ function advanced(declared: BetterAuthOptions['advanced']): BetterAuthOptions['a
   };
 }
 
-/**
- * The project's options with upwind's defaults in the gaps.
- *
- * Typed as the options that came in, and that is a claim worth reading carefully: what is added is
- * a base path, a secret, a database and two plugins, none of which adds an endpoint an application
- * calls by name. So `defineAuth` answers the `Auth` type the project's own declaration describes,
- * which is what makes `auth.api` and the client's inference the project's own rather than upwind's.
- * A plugin the project added is in `declared` and keeps every type it brought with it.
- */
-function withUpwindDefaults<O extends BetterAuthOptions>(options: O): O {
+/** The project's options with upwind's defaults in the gaps. */
+function withUpwindDefaults(options: AuthOptions): BetterAuthOptions {
   const zeroConfig = isZeroConfig(options);
   const secret = resolveSecret(options);
   // Every default is a conditional spread rather than a `??`, so that a key the project did not
   // write is the only key this writes. The difference matters for `database`, whose declared type
   // reaches into optional driver packages that may not be installed: reading the value would mean
   // carrying a type nothing here can resolve, where asking whether it is there does not.
-  const complete = {
-    ...options,
+  const { socialProviders: declared, ...given } = options;
+  const complete: BetterAuthOptions = {
+    ...given,
     ...(options.basePath === undefined && { basePath: servedAt() }),
     // Both names, since an empty `secrets` would outrank the key that is given in its place.
     ...(secret !== undefined && { secret, secrets: undefined }),
-    ...(zeroConfig && { socialProviders: socialProviders(options) }),
+    ...(declared !== undefined && { socialProviders: socialProviders(declared, zeroConfig) }),
     advanced: advanced(options.advanced),
     plugins: plugins(options.plugins ?? [], zeroConfig),
   };
@@ -163,8 +179,13 @@ function withUpwindDefaults<O extends BetterAuthOptions>(options: O): O {
     : complete;
 }
 
-export function defineAuth<O extends BetterAuthOptions>(options?: O): Auth<O> {
-  const complete = withUpwindDefaults(options ?? ({} as O));
+export function defineAuth<O extends AuthOptions>(options?: O): Auth<Complete<O>> {
+  // Typed as the options that came in, and that is a claim worth reading carefully: what is added is
+  // a base path, a secret, a database, credentials and two plugins, none of which adds an endpoint an
+  // application calls by name. So this answers the `Auth` type the project's own declaration
+  // describes, which is what makes `auth.api` and the client's inference the project's own rather
+  // than upwind's. A plugin the project added keeps every type it brought with it.
+  const complete = withUpwindDefaults(options ?? {}) as Complete<O>;
   const missing = missingProductionSecret(complete);
   return missing === undefined
     ? mountable(betterAuth(complete), complete.basePath ?? servedAt())

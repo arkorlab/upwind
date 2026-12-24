@@ -22,12 +22,12 @@ route to mount — press your sign-in button and you are signed in.
 
 Four decisions, each made only if you have not made it yourself.
 
-|                         | Default                                                     | Yours instead                                                          |
-| ----------------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------- |
-| **Where it is served**  | `/__upwind/auth`, and the route is written for you          | `basePath` on both halves, and mount it yourself ([below](#the-route)) |
-| **What it signs with**  | a key kept in `.upwind/`, regenerated only if you delete it | `AUTH_SECRET`, or `secret` / `secrets`                                 |
-| **What it stores in**   | the one D1 database your deployment published               | set `database`                                                         |
-| **Who signs people in** | upwind, until real credentials exist                        | `clientId` / `clientSecret`                                            |
+|                         | Default                                                     | Yours instead                                                                 |
+| ----------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| **Where it is served**  | `/__upwind/auth`, and the route is written for you          | `basePath` on both halves, and mount it yourself ([below](#the-route))        |
+| **What it signs with**  | a key kept in `.upwind/`, regenerated only if you delete it | `AUTH_SECRET`, or `secret` / `secrets`                                        |
+| **What it stores in**   | the one D1 database your deployment published               | set `database`                                                                |
+| **Who signs people in** | upwind, until real credentials exist                        | `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`, or `clientId` / `clientSecret` |
 
 Everything else is Better Auth exactly as its documentation describes it. Options go through
 untouched, plugins keep their types, and `auth.api` is inferred from what _you_ declared.
@@ -73,10 +73,15 @@ A signing key counts because it is what sessions outlive a restart by: a project
 has decided how it wants authentication to work, and replacing its provider after that would be
 upwind deciding it knew better.
 
+The variables named after a provider are also where one declared as `github: {}` gets its credentials,
+here and in a deployment. A provider that names any credential of its own is left as you wrote it.
+
 Declared no providers at all? Then it answers to `upwind`:
 
 ```ts
-import { authClient, DEV_PROVIDER_ID } from '@stayingupwind/auth/client';
+import { DEV_PROVIDER_ID } from '@stayingupwind/auth/client';
+
+import { authClient } from './auth-client';
 
 await authClient.signIn.social({ provider: DEV_PROVIDER_ID });
 ```

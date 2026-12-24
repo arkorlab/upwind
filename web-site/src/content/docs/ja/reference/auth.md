@@ -36,14 +36,14 @@ function defineAuth<O extends BetterAuthOptions>(options?: O): Auth<O>;
 
 省略したキーに Upwind のデフォルト値を補い、`betterAuth(options)` を返します。ほかのオプションはそのまま Better Auth に渡るため、Better Auth のドキュメントにある機能を利用できます。戻り値の型は宣言したオプションの `Auth` 型なので、`auth.api` やクライアント側の型推論にも自分のプラグインが反映されます。
 
-| オプション        | 省略時のデフォルト値                                                                                                                                                                                                                                                                                                                                      |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `basePath`        | `'/__upwind/auth'`。:badge[次のリリース]{tone="next"} Next.js の `basePath` があれば、それを含むパス全体（`'/docs/__upwind/auth'`）                                                                                                                                                                                                                       |
-| `database`        | プロジェクトのデータベース。実行環境で公開する唯一の D1 データベースに `@stayingupwind/sdk/db` 経由でアクセス（`prepare`、`batch`、`exec`）                                                                                                                                                                                                               |
-| `secret`          | 署名キーが未設定かつ本番以外の場合は `UPWIND_AUTH_SECRET`。:badge[次のリリース]{tone="next"} テスト実行でこの変数がなければランダムなキー。それ以外は省略                                                                                                                                                                                                 |
-| `socialProviders` | [ゼロ設定モード](#local-development-and-the-stand-in-provider)のときだけ、オブジェクトとして宣言した各プロバイダーの `clientId` と `clientSecret` のうち未指定の項目を `'upwind-development'` で補う。それ以外は変更なし                                                                                                                                  |
-| `plugins`         | 指定したプラグインに続けて `upwind-fake-oauth`（ゼロ設定モードで未宣言の場合のみ）、最後に Better Auth の `nextCookies()`（未宣言の場合のみ）                                                                                                                                                                                                             |
-| `advanced`        | :badge[次のリリース]{tone="next"} `ipAddress.ipAddressHeaders: ['x-forwarded-for']`。Upwind が[訪問者のアドレス](/docs/concepts/requests#the-visitors-address)を書き込むヘッダー。加えて、`next.config` の `trailingSlash: true` でもルートが応答するように `skipTrailingSlashes: true`。`advanced` とその `ipAddress` に自分で指定した項目はそのまま残る |
+| オプション        | 省略時のデフォルト値                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `basePath`        | `'/__upwind/auth'`。:badge[次のリリース]{tone="next"} Next.js の `basePath` があれば、それを含むパス全体（`'/docs/__upwind/auth'`）                                                                                                                                                                                                                                                                                                                                                |
+| `database`        | プロジェクトのデータベース。実行環境で公開する唯一の D1 データベースに `@stayingupwind/sdk/db` 経由でアクセス（`prepare`、`batch`、`exec`）                                                                                                                                                                                                                                                                                                                                        |
+| `secret`          | 署名キーが未設定かつ本番以外の場合は `UPWIND_AUTH_SECRET`。:badge[次のリリース]{tone="next"} テスト実行でこの変数がなければランダムなキー。それ以外は省略                                                                                                                                                                                                                                                                                                                          |
+| `socialProviders` | [ゼロ設定モード](#local-development-and-the-stand-in-provider)のときだけ、オブジェクトとして宣言した各プロバイダーの `clientId` と `clientSecret` のうち未指定の項目を `'upwind-development'` で補う。それ以外は変更なし。:badge[次のリリース]{tone="next"} プロバイダーは `github: {}` のように認証情報なしで宣言できる。その場合、ゼロ設定モード以外では `<PROVIDER>_CLIENT_ID`、`_CLIENT_SECRET`、`_CLIENT_KEY` の値を使う。認証情報を 1 つでも指定したプロバイダーは変更しない |
+| `plugins`         | 指定したプラグインに続けて `upwind-fake-oauth`（ゼロ設定モードで未宣言の場合のみ）、最後に Better Auth の `nextCookies()`（未宣言の場合のみ）                                                                                                                                                                                                                                                                                                                                      |
+| `advanced`        | :badge[次のリリース]{tone="next"} `ipAddress.ipAddressHeaders: ['x-forwarded-for']`。Upwind が[訪問者のアドレス](/docs/concepts/requests#the-visitors-address)を書き込むヘッダー。加えて、`next.config` の `trailingSlash: true` でもルートが応答するように `skipTrailingSlashes: true`。`advanced` とその `ipAddress` に自分で指定した項目はそのまま残る                                                                                                                          |
 
 キーを省略したとみなすのは値が `undefined` の場合だけです。`null`（Better Auth で無効にする指定）のプロバイダーは変更しません。プラグインは `id` で照合するので、自分で追加したプラグインには指定したオプションがそのまま残ります。
 
@@ -51,7 +51,12 @@ function defineAuth<O extends BetterAuthOptions>(options?: O): Auth<O>;
 import { defineAuth } from '@stayingupwind/auth';
 
 export const auth = defineAuth({
-  socialProviders: { github: {} },
+  socialProviders: {
+    github: {
+      clientId: process.env.GITHUB_CLIENT_ID ?? '',
+      clientSecret: process.env.GITHUB_CLIENT_SECRET ?? '',
+    },
+  },
 });
 ```
 
@@ -287,13 +292,13 @@ export const authClient = createAuthClient({ basePath: UPWIND_AUTH_BASE_PATH });
 
 ## 環境変数
 
-| 変数                                                       | 読み取り元                         | 効果                                                                                                                                                        |
-| ---------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AUTH_SECRET`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_SECRETS` | `@stayingupwind/auth`、Better Auth | 署名キー。設定するとゼロ設定モードと開発用シークレットが無効になる。本番では必須                                                                            |
-| `<PROVIDER>_CLIENT_ID`, `_CLIENT_SECRET`, `_CLIENT_KEY`    | `@stayingupwind/auth`              | 宣言済みプロバイダーで 1 つでも指定するとゼロ設定モードが無効になる。`@stayingupwind/auth` は設定の有無のみ確認するため、値はオプションでプロバイダーに渡す |
-| `NODE_ENV`                                                 | `@stayingupwind/auth`              | `production` で本番用ルールを有効化                                                                                                                         |
-| `UPWIND_AUTH_SECRET`                                       | `@stayingupwind/auth`              | 内部用。`upwind dev` と `upwind build` が渡す開発用シークレット                                                                                             |
-| `UPWIND_AUTH_LOCAL_DEV`                                    | `@stayingupwind/auth`              | 内部用。`upwind dev` のバインド先がループバックのとき `1`。代替プロバイダーに必須                                                                           |
+| 変数                                                       | 読み取り元                         | 効果                                                                                                                                                                                                |
+| ---------------------------------------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AUTH_SECRET`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_SECRETS` | `@stayingupwind/auth`、Better Auth | 署名キー。設定するとゼロ設定モードと開発用シークレットが無効になる。本番では必須                                                                                                                    |
+| `<PROVIDER>_CLIENT_ID`, `_CLIENT_SECRET`, `_CLIENT_KEY`    | `@stayingupwind/auth`              | 宣言済みプロバイダーで 1 つでも指定するとゼロ設定モードが無効になる。値はオプションでプロバイダーに渡す。:badge[次のリリース]{tone="next"} 認証情報なしで宣言したプロバイダーには、ここから渡される |
+| `NODE_ENV`                                                 | `@stayingupwind/auth`              | `production` で本番用ルールを有効化                                                                                                                                                                 |
+| `UPWIND_AUTH_SECRET`                                       | `@stayingupwind/auth`              | 内部用。`upwind dev` と `upwind build` が渡す開発用シークレット                                                                                                                                     |
+| `UPWIND_AUTH_LOCAL_DEV`                                    | `@stayingupwind/auth`              | 内部用。`upwind dev` のバインド先がループバックのとき `1`。代替プロバイダーに必須                                                                                                                   |
 
 空の値は未設定扱いです。Upwind が読み取る全変数は[環境変数リファレンス](/docs/reference/environment-variables)を参照してください。
 

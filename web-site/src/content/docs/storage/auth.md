@@ -9,9 +9,7 @@ description: Sign users in with Better Auth and `@stayingupwind/auth` — an `au
 ```ts title="auth.ts"
 import { defineAuth } from '@stayingupwind/auth';
 
-export const auth = defineAuth({
-  socialProviders: { github: {} },
-});
+export const auth = defineAuth();
 ```
 
 ## Before you begin
@@ -57,6 +55,8 @@ Do not edit the generated route file, and do not add `AUTH_SECRET` or OAuth cred
    ```
 
    `defineAuth(options)` takes Better Auth's options and returns what `betterAuth(options)` returns, with the gaps filled (see [What is filled in](#what-is-filled-in)). Its types are your declaration's: `auth.api` and your plugins' endpoints are typed as you declared them.
+
+   :badge[Next release]{tone="next"} For those two variables, `github: {}` is enough: a provider declared without credentials gets the ones the environment has under its name. In 0.8.0 and earlier its type refuses that, and nothing reads the variables for you.
 
 2. Start `upwind dev`
 
@@ -241,12 +241,12 @@ export const authClient = createAuthClient({ basePath: UPWIND_AUTH_BASE_PATH });
 
 `defineAuth` fills four things, each only if you have not set it:
 
-|                     | Default                                                        | Set it yourself with                                                                                      |
-| ------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Where it is served  | `basePath: '/__upwind/auth'`, and the route is written for you | `basePath`, and mount it yourself                                                                         |
-| What it signs with  | In development, a key Upwind keeps in `.upwind/`               | `secret` or `secrets`, or `AUTH_SECRET`, `BETTER_AUTH_SECRET` or `BETTER_AUTH_SECRETS` in the environment |
-| What it stores in   | The project's one D1 database                                  | `database`                                                                                                |
-| Who signs people in | In local development without credentials, Upwind's stand-in    | `clientId` and `clientSecret` on the provider                                                             |
+|                     | Default                                                        | Set it yourself with                                                                                                                                                                                |
+| ------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Where it is served  | `basePath: '/__upwind/auth'`, and the route is written for you | `basePath`, and mount it yourself                                                                                                                                                                   |
+| What it signs with  | In development, a key Upwind keeps in `.upwind/`               | `secret` or `secrets`, or `AUTH_SECRET`, `BETTER_AUTH_SECRET` or `BETTER_AUTH_SECRETS` in the environment                                                                                           |
+| What it stores in   | The project's one D1 database                                  | `database`                                                                                                                                                                                          |
+| Who signs people in | In local development without credentials, Upwind's stand-in    | `clientId` and `clientSecret` on the provider. :badge[Next release]{tone="next"} Or, for a provider declared without them, `<PROVIDER>_CLIENT_ID` and `<PROVIDER>_CLIENT_SECRET` in the environment |
 
 It also adds two plugins, after yours: the stand-in provider when it is in use, and Better Auth's `nextCookies` (last, as that plugin requires), unless you added it yourself. :badge[Next release]{tone="next"} And it sets two `advanced` options you left out: the header Better Auth reads the visitor's address in (see [The rate limit](#the-rate-limit)), and `skipTrailingSlashes`, without which every auth route is a 404 in a project with `trailingSlash: true`. Every other option passes through untouched.
 
@@ -286,6 +286,8 @@ The page names the provider by its display name (Better Auth's `GitHub` for `git
 
   ```ts
   import { DEV_PROVIDER_ID } from '@stayingupwind/auth/client';
+
+  import { authClient } from '@/lib/auth-client';
 
   await authClient.signIn.social({ provider: DEV_PROVIDER_ID }); // 'upwind'
   ```

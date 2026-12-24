@@ -9,9 +9,7 @@ description: Better Auth と `@stayingupwind/auth` を使ってサインイン�
 ```ts title="auth.ts"
 import { defineAuth } from '@stayingupwind/auth';
 
-export const auth = defineAuth({
-  socialProviders: { github: {} },
-});
+export const auth = defineAuth();
 ```
 
 ## 始める前に
@@ -57,6 +55,8 @@ export const auth = defineAuth({
    ```
 
    `defineAuth(options)` は Better Auth のオプションを受け取り、不足分を補って `betterAuth(options)` と同じ結果を返します（[自動で補われる項目](#what-is-filled-in)を参照）。型は宣言どおりに保たれ、`auth.api` とプラグインのエンドポイントにも宣言した型が付きます。
+
+   :badge[次のリリース]{tone="next"} この 2 つの変数を使うだけなら、`github: {}` で十分です。認証情報なしで宣言したプロバイダーには、そのプロバイダー名の環境変数にある認証情報が渡されます。0.8.0 までは型エラーになり、変数も自動では読み取られません。
 
 2. `upwind dev` を起動する
 
@@ -241,12 +241,12 @@ export const authClient = createAuthClient({ basePath: UPWIND_AUTH_BASE_PATH });
 
 `defineAuth` は、次の 4 項目のうち自分で設定しなかったものだけを補います。
 
-| 項目           | デフォルト                                               | 自分で設定する方法                                                                                     |
-| -------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| 配信先         | `basePath: '/__upwind/auth'`。ルートは自動生成           | `basePath` を指定し、自分でマウント                                                                    |
-| 署名鍵         | 開発中は Upwind が `.upwind/` に保存する鍵               | `secret` または `secrets`、あるいは環境変数 `AUTH_SECRET`、`BETTER_AUTH_SECRET`、`BETTER_AUTH_SECRETS` |
-| 保存先         | プロジェクトで唯一の D1 データベース                     | `database`                                                                                             |
-| サインイン処理 | 認証情報のないローカル開発では Upwind の代替プロバイダー | プロバイダーに `clientId` と `clientSecret` を指定                                                     |
+| 項目           | デフォルト                                               | 自分で設定する方法                                                                                                                                                                          |
+| -------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 配信先         | `basePath: '/__upwind/auth'`。ルートは自動生成           | `basePath` を指定し、自分でマウント                                                                                                                                                         |
+| 署名鍵         | 開発中は Upwind が `.upwind/` に保存する鍵               | `secret` または `secrets`、あるいは環境変数 `AUTH_SECRET`、`BETTER_AUTH_SECRET`、`BETTER_AUTH_SECRETS`                                                                                      |
+| 保存先         | プロジェクトで唯一の D1 データベース                     | `database`                                                                                                                                                                                  |
+| サインイン処理 | 認証情報のないローカル開発では Upwind の代替プロバイダー | プロバイダーに `clientId` と `clientSecret` を指定。:badge[次のリリース]{tone="next"} 認証情報なしで宣言したプロバイダーなら、環境変数 `<PROVIDER>_CLIENT_ID` と `<PROVIDER>_CLIENT_SECRET` |
 
 また、自分で設定したプラグインの後に 2 つのプラグインを追加します。使用条件を満たした場合の代替プロバイダーと、自分で追加していない場合の Better Auth の `nextCookies` です（このプラグインの要件に従い最後に追加）。:badge[次のリリース]{tone="next"} さらに、`advanced` で省略した 2 つのオプションも設定します。Better Auth が訪問者のアドレスを読み取るヘッダー（[レート制限](#the-rate-limit)を参照）と `skipTrailingSlashes` です。後者がないと、`trailingSlash: true` のプロジェクトでは認証ルートがすべて 404 になります。それ以外のオプションはすべてそのまま渡されます。
 
@@ -286,6 +286,8 @@ export const authClient = createAuthClient({ basePath: UPWIND_AUTH_BASE_PATH });
 
   ```ts
   import { DEV_PROVIDER_ID } from '@stayingupwind/auth/client';
+
+  import { authClient } from '@/lib/auth-client';
 
   await authClient.signIn.social({ provider: DEV_PROVIDER_ID }); // 'upwind'
   ```

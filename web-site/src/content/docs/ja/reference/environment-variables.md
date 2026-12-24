@@ -62,13 +62,13 @@ sidebar: 環境変数
 
 ### アプリの実行時
 
-| 変数                                                                        | 読み取り元                         | 効果                                                                                                                                       |
-| --------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `AUTH_SECRET`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_SECRETS`                  | `@stayingupwind/auth`、Better Auth | 署名キー。代替プロバイダーと開発用シークレットを無効にする。本番では必須。認証を使うプロジェクトにキーがない場合は `upwind preview` が警告 |
-| `<PROVIDER>_CLIENT_ID`, `<PROVIDER>_CLIENT_SECRET`, `<PROVIDER>_CLIENT_KEY` | `@stayingupwind/auth`              | 宣言したプロバイダーでいずれか 1 つでも設定すると（例 `GITHUB_CLIENT_ID`）、代替プロバイダーを無効化                                       |
-| `NODE_ENV`                                                                  | `@stayingupwind/auth`              | `production` で認証の本番用ルールを有効化。アダプターがビルド時に置換                                                                      |
-| `WORKFLOW_VM`                                                               | Workflow SDK                       | 自分で設定しなければランタイムが `quickjs` を設定                                                                                          |
-| `VERCEL_URL`                                                                | Workflow SDK                       | Webhook URL の組み立てに使うホスト名。ホストがワークフローの Function に設定                                                               |
+| 変数                                                                        | 読み取り元                         | 効果                                                                                                                                                                                             |
+| --------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `AUTH_SECRET`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_SECRETS`                  | `@stayingupwind/auth`、Better Auth | 署名キー。代替プロバイダーと開発用シークレットを無効にする。本番では必須。認証を使うプロジェクトにキーがない場合は `upwind preview` が警告                                                       |
+| `<PROVIDER>_CLIENT_ID`, `<PROVIDER>_CLIENT_SECRET`, `<PROVIDER>_CLIENT_KEY` | `@stayingupwind/auth`              | 宣言したプロバイダーでいずれか 1 つでも設定すると（例 `GITHUB_CLIENT_ID`）、代替プロバイダーを無効化。:badge[次のリリース]{tone="next"} 認証情報なしで宣言したプロバイダーには、ここから渡される |
+| `NODE_ENV`                                                                  | `@stayingupwind/auth`              | `production` で認証の本番用ルールを有効化。アダプターがビルド時に置換                                                                                                                            |
+| `WORKFLOW_VM`                                                               | Workflow SDK                       | 自分で設定しなければランタイムが `quickjs` を設定                                                                                                                                                |
+| `VERCEL_URL`                                                                | Workflow SDK                       | Webhook URL の組み立てに使うホスト名。ホストがワークフローの Function に設定                                                                                                                     |
 
 [認証リファレンス](/docs/reference/auth#environment-variables)を参照してください。
 
