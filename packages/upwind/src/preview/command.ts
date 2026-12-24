@@ -54,6 +54,8 @@ export interface PreviewIo {
 const SIGNALS: readonly NodeJS.Signals[] = ['SIGHUP', 'SIGINT', 'SIGTERM'];
 /** What a process a signal ends exits with, as a shell reports it: this, and the signal's number. */
 const SIGNAL_EXIT_BASE = 128;
+/** How long after a signal another is the same stop: a package manager passes on the terminal's. */
+const ONE_STOP_MS = 1000;
 /** How long a stopped preview waits for its stack to be let go before it ends regardless. */
 const DISPOSE_MS = 10_000;
 /** How long a port is asked whether something answers on it already. */
@@ -147,17 +149,19 @@ function log(message: string): void {
 /**
  * A stop a serving preview is asked for by a signal. While the stack is still starting, a signal
  * ends the process at once — Miniflare's exit hook stops its runtime as the process exits; once it
- * serves, the first ends the wait, for the stack to be let go, and a second ends the process at once.
+ * serves, the first ends the wait, for the stack to be let go, and one that comes later ends the
+ * process at once.
  */
 function signalStop(): { readonly asked: Promise<void>; serving(): void; release(): void } {
   const asked = Promise.withResolvers<undefined>();
-  const state = { serving: false, stopping: false };
+  const state: { serving: boolean; stoppedAt?: number } = { serving: false };
   const handlers = SIGNALS.map((signal) => {
     const handler = (): void => {
-      if (!state.serving || state.stopping) {
+      const now = performance.now();
+      if (!state.serving || now - (state.stoppedAt ?? now) > ONE_STOP_MS) {
         process.exit(SIGNAL_EXIT_BASE + constants.signals[signal]);
       }
-      state.stopping = true;
+      state.stoppedAt ??= now;
       asked.resolve(undefined);
     };
     process.on(signal, handler);

@@ -411,4 +411,35 @@ describe('a preview around its stack', () => {
     expect(out.join('\n')).toMatch(/the check could not finish: the backstage went away/u);
     expect(local.disposed).toBe(1);
   });
+
+  /** One Ctrl+C reaches the preview from the terminal, and again from the package manager running it. */
+  it.each([
+    ['takes a Ctrl+C that arrives twice as one, and lets its stack go', 0, []],
+    ['ends at once for a Ctrl+C that comes again later', 1500, [130]],
+  ])('%s', async (_what, later, codes) => {
+    vi.useFakeTimers({ toFake: ['performance'] });
+    const ended: unknown[] = [];
+    vi.spyOn(process, 'exit').mockImplementation((given) => {
+      ended.push(given);
+      return undefined as never;
+    });
+    const dir = await project({ file: undefined });
+
+    const served = runPreview(
+      { ...checking(dir), check: false },
+      {
+        serving: () => {
+          process.emit('SIGINT', 'SIGINT');
+          vi.advanceTimersByTime(later);
+          process.emit('SIGINT', 'SIGINT');
+        },
+      },
+    );
+
+    await expect(served).resolves.toBe(0);
+    expect(ended).toStrictEqual(codes);
+    expect(local.disposed).toBe(1);
+
+    vi.useRealTimers();
+  });
 });
