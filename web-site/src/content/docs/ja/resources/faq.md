@@ -3,7 +3,7 @@ title: よくある質問
 description: Upwind を使い始めるときによくある質問にお答えします。アカウント、`next dev` と `next build`、start スクリプトがない理由、`/__upwind`、`AGENTS.md`、ローカルデータ、対応バージョン、リリース内容を取り上げます。
 ---
 
-各回答には、詳しく解説したページへのリンクがあります。ここでは npm で公開中の 0.7.0 について説明します。0.6.0 からの変更点は[リリース状況](/docs/resources/release-status#what-changed-from-060)をご覧ください。
+各回答には、詳しく解説したページへのリンクがあります。ここでは npm で公開中の 0.8.0 について説明します。0.7.0 からの変更点は[リリース状況](/docs/resources/release-status#what-changed-from-070)をご覧ください。
 
 OpenNext や vinext との違い、移行後にアプリを確認する方法、無効化がほかの isolate に届くかどうかは、[その他のよくある質問](/docs/resources/common-questions)をご覧ください。
 
@@ -58,7 +58,7 @@ Upwind のバージョンは固定し、更新するときはリリースノー�
 - **16.2 から 16.5 までビルドできます。** `create-upwind` で作成したプロジェクトは `^16.5.3` を指定します。Upwind 0.4.0 のままでは 16.5 をビルドできません。[0.4.0 からのアップグレード](/docs/resources/release-status#upgrading-from-040)をご覧ください。
 - **16.2** でも動きますが、プリレンダリング結果を分類する機能がないため、ビルド時に `/_next/static/immutable/*` を無効にし、その旨を表示します。
 - **16.3** で初めて `AGENTS.md` のエージェント向けルールと、ホスト向けのクライアント計装が導入されました。
-- **Upwind は警告を表示します。** 対象は、Upwind が把握している最新のセキュリティーリリース（0.7.0 では 16.5.2）より古い Next.js です。警告で処理が止まることはありません。
+- **Upwind は警告を表示します。** 対象は、Upwind が把握している最新のセキュリティーリリース（0.8.0 では 16.5.2）より古い Next.js です。警告で処理が止まることはありません。
 
 Adapter API だけでは対応できない箇所には、アダプターが Next.js の出力にパッチを当てます。全パッチを対応範囲内の Next.js の各リリースに対して毎日検証しています。[Next.js の対応状況](/docs/concepts/nextjs-support)をご覧ください。
 
@@ -145,7 +145,7 @@ Next.js は自身の場所を基準に `adapterPath` を解決します。pnpm �
 
 ## Windows で動きますか？
 
-ビルドはまだできません。Upwind 0.7.0 での Windows のビルドは失敗します。:badge[次のリリース]{tone="next"} これまでに報告された不具合は `main` で修正しています。[その他のよくある質問](/docs/resources/common-questions#does-it-work-on-windows)をご覧ください。
+ビルドには Upwind 0.8.0 以降が必要です。0.7.0 では失敗します。0.8.0 はこれまでに報告された不具合を修正していますが、Windows ではまだ十分に試されていません。[その他のよくある質問](/docs/resources/common-questions#does-it-work-on-windows)をご覧ください。
 
 `create-upwind` は Windows に対応しています。シェル経由でパッケージマネージャーを起動し、シェルに合わせてパスを引用符で囲み、次の手順に PowerShell の `Set-Location -LiteralPath` を表示します。リポジトリーのチェックは Linux で実行しています。Windows でも実行するのは Node.js ターゲットの HTTP サーバーのテストだけで、アプリをビルドするチェックはありません。
 

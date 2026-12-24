@@ -214,7 +214,7 @@ To read the result in a later step, add `--json`: the run prints one JSON object
 
 Do not give pull-request workflows the token: a pull request from a fork must never see it.
 
-:badge[Next release]{tone="next"} A build with [Durable Objects of its own](/docs/storage/durable-objects#where-they-run) passes a dry run, which only previews them, and a deploy still refuses it. If the job must fail on a build that cannot be deployed, run the dry run with `--json`, and fail when `plan.ownedDurableObjects.deploySupported` is `false`.
+A build with [Durable Objects of its own](/docs/storage/durable-objects#where-they-run) passes a dry run, which only previews them, and a deploy still refuses it. If the job must fail on a build that cannot be deployed, run the dry run with `--json`, and fail when `plan.ownedDurableObjects.deploySupported` is `false`.
 
 :::prompt{title="Add a Cloudflare deploy workflow to this repository" description="Paste into a coding agent in your repository."}
 Add a GitHub Actions workflow that deploys this Upwind app to Cloudflare on every push to the default branch, building without credentials and deploying with them.
