@@ -55,11 +55,14 @@ const SITE_EVENTS: Readonly<Record<AnalyticsEventName, true>> = {
   'docs:article_end_view': true,
 };
 
-/** Every property name of every event of a union, where `keyof` alone gives only the shared ones. */
-type KeysOf<Union> = Union extends unknown ? keyof Union : never;
 /** The names a type spells out, without the index signature of an event that carries nothing. */
 type Named<Key> = Key extends string ? (string extends Key ? never : Key) : never;
-type SiteProperty = Named<KeysOf<AnalyticsEvents[AnalyticsEventName]>>;
+/**
+ * Every property name of every event of a union, where `keyof` alone gives only the shared ones.
+ * `Named` is applied to one event at a time: in a union with `string`, every name is only `string`.
+ */
+type KeysOf<Union> = Union extends unknown ? Named<keyof Union> : never;
+type SiteProperty = KeysOf<AnalyticsEvents[AnalyticsEventName]>;
 
 /** Their properties, held to `events.ts` the same way. */
 const SITE_PROPERTIES: Readonly<Record<SiteProperty, true>> = {
@@ -280,13 +283,16 @@ export function safeUrl(value: string, siteOrigin: string): string | undefined {
   return url.origin === siteOrigin ? `${url.origin}${knownPath(url.pathname)}` : `${url.origin}/`;
 }
 
+const HEATMAP_POINT_FIELDS: ReadonlySet<string> = new Set(['target_fixed', 'type', 'x', 'y']);
+
 /** Points of a heatmap, by the page each was on. Addresses that become one keep all their points. */
 function heatmap(value: Fields, siteOrigin: string): Fields {
   const pages: Record<string, unknown[]> = {};
   for (const [address, points] of Object.entries(value)) {
     const page = safeUrl(address, siteOrigin);
     if (page !== undefined && Array.isArray(points)) {
-      pages[page] = [...(pages[page] ?? []), ...points];
+      const safe = points.filter(isFields).map((point) => only(point, HEATMAP_POINT_FIELDS));
+      pages[page] = [...(pages[page] ?? []), ...safe];
     }
   }
   return pages;

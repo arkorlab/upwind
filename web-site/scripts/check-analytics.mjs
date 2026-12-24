@@ -6,7 +6,7 @@
  *     node scripts/check-analytics.mjs
  *
  * Fails when the marked word is in any request, when a request was made that this site does not make
- * (a recording, a flags request), or when an event the site relies on did not arrive: a check that
+ * (a recording, a flags request, one to any other host), or when an event the site relies on did not arrive: a check that
  * nothing leaks passes trivially where nothing is sent.
  *
  * The browser is the machine's own Chrome, or the one `CHROME_PATH` names.
@@ -33,6 +33,8 @@ const ARRIVAL_MS = 15_000;
 
 /** @type {{ url: string, body: string }[]} */
 const requests = [];
+/** Every address the browser asked, whoever answers there. */
+const addresses = [];
 
 /** A body as the text it is: the SDK compresses a request, and encodes a beacon. */
 function decoded(raw, url) {
@@ -125,6 +127,7 @@ async function visit(origin) {
   });
   try {
     const context = await browser.newContext({ timezoneId: 'Asia/Tokyo' });
+    context.on('request', (request) => addresses.push(request.url()));
     await context.addInitScript(() => {
       Object.defineProperty(navigator, 'userAgentData', { get: () => undefined });
     });
@@ -247,6 +250,11 @@ for (const { url, body } of requests) {
   assert.equal(at, -1, `a visitor's text was sent to ${url}: …${body.slice(at - 200, at + 40)}…`);
   assert.ok(!body.includes('claude.ai/'), `a link to an assistant was sent whole to ${url}`);
 }
+assert.deepEqual(
+  addresses.filter((address) => !address.startsWith(`${origin}/`)),
+  [],
+  'the browser asks no host but the site, which is what relays the analytics',
+);
 const paths = [...new Set(requests.map(({ url }) => url.split('?')[0]))];
 assert.deepEqual(
   paths.filter((item) => !/^\/(?:e|i\/v0\/e)\/$|^\/static\//u.test(item)),

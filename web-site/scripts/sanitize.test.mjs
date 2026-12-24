@@ -83,13 +83,15 @@ test('keeps a campaign by name and nothing else in its place', () => {
 test('keeps every point of a heatmap whose addresses become one', () => {
   const { properties } = sent('$$heatmap', {
     $heatmap_data: {
-      [`${ORIGIN}/docs?repo=acme`]: [{ x: 1, y: 1 }],
+      [`${ORIGIN}/docs?repo=acme`]: [
+        { x: 1, y: 1, type: 'click', target_fixed: false, text: 'acme' },
+      ],
       [`${ORIGIN}/docs`]: [{ x: 2, y: 2 }],
     },
   });
   assert.deepEqual(properties.$heatmap_data, {
     [`${ORIGIN}/docs`]: [
-      { x: 1, y: 1 },
+      { x: 1, y: 1, type: 'click', target_fixed: false },
       { x: 2, y: 2 },
     ],
   });
