@@ -30,6 +30,21 @@ export interface NativeCache {
   close(): Promise<void>;
 }
 
+const INPUT_TYPE = '--input-type';
+
+/**
+ * A worker inherits this process's Node.js options where it is given none, and is given none: named
+ * to it, one that is V8's or the process's own (`--max-old-space-size`, `--title`) is refused with
+ * `ERR_WORKER_INVALID_EXEC_ARGV`, and a server started with it would not come up. Only a process
+ * that runs a string has one a worker's file cannot inherit, `--input-type`, and hands on the rest.
+ */
+function ownExecArgv(): { readonly execArgv?: string[] } {
+  const { execArgv } = process;
+  return execArgv.some((argument) => argument.startsWith(INPUT_TYPE))
+    ? { execArgv: execArgv.filter((argument) => !argument.startsWith(INPUT_TYPE)) }
+    : {};
+}
+
 /** SQLite and cache bookkeeping run in this worker, never on the server's event loop. */
 class NativeHost implements CacheHost {
   readonly #worker: Worker;
@@ -49,10 +64,7 @@ class NativeHost implements CacheHost {
     const { workerUrl, ...workerData } = options;
     this.#worker = new Worker(
       workerUrl === undefined ? new URL('worker.ts', import.meta.url) : new URL(workerUrl.href),
-      {
-        workerData,
-        execArgv: process.execArgv.filter((argument) => !argument.startsWith('--input-type')),
-      },
+      { workerData, ...ownExecArgv() },
     );
     this.#worker.on('message', (answer: CacheAnswer) => {
       const pending = this.#pending.get(answer.id);

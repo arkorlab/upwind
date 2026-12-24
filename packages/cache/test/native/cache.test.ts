@@ -1,6 +1,8 @@
+import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, truncate, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 
 import { sha256Hex } from '@stayingupwind/core/artifact';
 import {
@@ -21,6 +23,7 @@ import { createNativeCache, type NativeCache } from '../../src/native/index.ts';
 
 const caches: NativeCache[] = [];
 const directories: string[] = [];
+const run = promisify(execFile);
 
 function leaseOf(attempt: AttemptOutcome | undefined) {
   if (attempt?.kind !== 'leased') throw new Error('missing lease');
@@ -144,6 +147,30 @@ describe('native cache', () => {
       directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })),
     );
   });
+
+  /** A worker refuses V8's options and the process's own where it is handed them by name. */
+  it.each(['--max-old-space-size=512', '--expose-gc', '--title=native-cache-test'])(
+    'opens in a process started with %s',
+    async (option) => {
+      const directory = await mkdtemp(path.join(os.tmpdir(), 'upwind-native-options-'));
+      directories.push(directory);
+      const script = path.join(directory, 'open.mjs');
+      const source = new URL('../../src/native/index.ts', import.meta.url).href;
+      // This script is authored here, in a temporary directory of this test's own.
+      // eslint-disable-next-line security/detect-non-literal-fs-filename
+      await writeFile(
+        script,
+        `import { createNativeCache } from ${JSON.stringify(source)};
+const cache = await createNativeCache({ directory: ${JSON.stringify(directory)}, scopeId: 'native-test', buildId: 'build-test' });
+await cache.close();
+console.log('opened');
+`,
+      );
+      const { stdout } = await run(process.execPath, [option, script]);
+
+      expect(stdout).toBe('opened\n');
+    },
+  );
 
   it('data and stale invalidation revisions survive restarting the owner', async () => {
     const first = await openCache();
