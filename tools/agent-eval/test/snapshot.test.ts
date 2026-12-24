@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -46,6 +46,17 @@ describe('comparing a project with what it was', () => {
         changed: ['edited.txt'],
         removed: ['removed.txt'],
       });
+    });
+  });
+
+  it('finds a file that can no longer be run changed', async () => {
+    await inDirectory(async (root) => {
+      const script = path.join(root, 'kept.txt');
+      await chmod(script, 0o755);
+      const before = await snapshotOf(root);
+      await chmod(script, 0o644);
+
+      expect(differenceOf(before, await snapshotOf(root)).changed).toStrictEqual(['kept.txt']);
     });
   });
 

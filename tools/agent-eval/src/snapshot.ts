@@ -4,8 +4,8 @@ import path from 'node:path';
 
 /**
  * What a project's files are, so that a run can be asked afterwards whether it touched any: every
- * file by the hash of its content, the ones git ignores among them, since a trial that writes
- * `.arkor/` or edits `.env.local` leaves nothing in `git status`.
+ * file by the hash of its content and its permissions, the ones git ignores among them, since a
+ * trial that writes `.arkor/` or edits `.env.local` leaves nothing in `git status`.
  */
 
 export type Snapshot = Readonly<Record<string, string>>;
@@ -19,10 +19,14 @@ export interface Difference {
 /** Not read into: git's own, which reading a status rewrites, and what a manager installs. */
 const SKIPPED = new Set(['.git', 'node_modules']);
 
+/** How a file's mode is read: `100644`. */
+const OCTAL = 8;
+
 async function hashOf(file: string): Promise<string> {
   const stats = await lstat(file);
   const content = stats.isSymbolicLink() ? await readlink(file) : await readFile(file);
-  return createHash('sha256').update(content).digest('hex');
+  const hash = createHash('sha256').update(content).digest('hex');
+  return `${hash} ${stats.mode.toString(OCTAL)}`;
 }
 
 export async function snapshotOf(root: string): Promise<Snapshot> {
