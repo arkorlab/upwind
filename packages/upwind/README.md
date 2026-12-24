@@ -1,80 +1,39 @@
 # upwind
 
-## Local Cloudflare Workflows
+Upwind is an open-source Next.js deployment adapter by [Arkor](https://www.arkor.dev/). Your app keeps
+its own Next.js and its own `next build`; the build also writes one deployment, `.arkor/`, which runs
+on Cloudflare Workers in your own account or on a Node.js server. This package is its command line.
 
-Hosts can provide downloaded registrations through `UPWIND_CLOUDFLARE_WORKFLOWS`:
+**On an app you already have**, in its directory, with Node.js 24.10 or later:
 
-```sh
-export UPWIND_CLOUDFLARE_WORKFLOWS='[{"name":"JOBS","module":"src/jobs.ts","className":"Job"}]'
-upwind dev
+```bash
+npx upwind@latest migrate --dry-run   # says whether it fits and what would change; writes nothing
+npx upwind@latest migrate             # shows the changes, and asks before it writes them
 ```
 
-The registered class extends `WorkflowEntrypoint` from `cloudflare:workers`. Upwind bundles it
-independently from application pages and starts it in Miniflare with the project's local D1, KV, R2,
-Durable Objects and declared Workflows in `this.env`. Native steps, sleeps, retries, event waits and
-instance controls execute locally; state uses the project's `.upwind` persistence directory. No remote
-Workflow or account credential is needed. Source changes restart the local runtime.
+npx downloads from the registry that the directory's `.npmrc` names. For a checkout you do not trust yet,
+run it from an empty directory outside it and pass the app's path:
+`npx upwind@latest migrate /path/to/app --dry-run`.
 
-`upwind build` also stores these classes in the deployment bundle. `upwind preview` runs the built
-classes in the local Miniflare stack, including native steps, event waits and instance controls.
-Workflow previews bind the KV, R2 and D1 stores declared in `deploy.storage`; those stores and
-Workflow instance state last until the preview stops. Rebuild to preview changed Workflow code.
+Then install, and run `upwind build` and `upwind preview --check`, which checks the build in the local
+Workers runtime. None of this needs a Cloudflare account. **For a new app**, `pnpm create upwind`.
 
-Application code uses `workflow('JOBS')` from `@stayingupwind/sdk` or the sole accessor from
-`@stayingupwind/sdk/workflow`, with the same scoped bridge protocol used by a supporting host.
-Import and lookup never start a run. Keep run creation in explicit actions or API handlers when it
-should not execute during prerendering. The standalone `upwind deploy` command rejects these bundles
-until its host provisions Workflow execution; it does not silently omit their classes.
+**With a coding agent**, tell it:
 
-### 日本語
-
-`UPWIND_CLOUDFLARE_WORKFLOWS` にホストから取得した登録情報を渡すと、Cloudflare の
-`WorkflowEntrypoint` クラスを Miniflare で実行できます。ステップの実行、スリープ、イベントの待機、
-インスタンスの操作、ローカルストレージの利用に、リモートリソースの作成や認証情報の設定は不要です。
-クラスはページ配信用のコードとは別にビルドされます。SDK をインポートしたり、名前でワークフローを取得したりするだけでは、実行は始まりません。
-
-`upwind build` 後に `upwind preview` を実行すると、ビルド済みのクラスをローカルで動かせます。
-`deploy.storage` に宣言した KV・R2・D1 も利用できます。プレビューを終了すると、ストレージのデータと
-ワークフローインスタンスの状態は破棄されます。コードの変更を反映するには再ビルドしてください。
-
-## Workers AI
-
-AI bindings are explicit capabilities. Declare their names as a JSON array:
-
-```sh
-export UPWIND_AI_BINDINGS='["INFERENCE"]'
-upwind dev
+```text
+Set up https://www.stayingupwind.com/SKILL.md and try Upwind on this project.
 ```
 
-This publishes an unavailable inference capability, so AI calls give a clear opt-in error while local
-D1, KV, R2 and Durable Objects remain usable. There is no local AI emulator. Builds always keep AI
-disabled, including when the development flag was used in another process.
+Agents: read [SKILL.md](https://www.stayingupwind.com/SKILL.md) before the first command. Until the user
+agrees to more, try it in a disposable copy, ask which app when there are several, do not upgrade
+Next.js, and run nothing with `deploy` in it, `--dry-run` included.
 
-To use real Workers AI during development, set your own `CLOUDFLARE_ACCOUNT_ID` and
-`CLOUDFLARE_API_TOKEN`, then run `upwind dev --remote-ai`. The token needs Workers AI access and the
-Worker preview permissions required by Wrangler's remote-binding session. Upwind does not initiate
-a login, invoke a model or load the model catalogue during setup. Actual inference uses your account
-and incurs Cloudflare charges; ordinary CI should use doubles instead.
+[Documentation](https://www.stayingupwind.com/docs) ·
+[Add Upwind to an existing app](https://www.stayingupwind.com/docs/get-started/existing-app) ·
+[Commands](https://www.stayingupwind.com/docs/reference/cli) ·
+[Release status](https://www.stayingupwind.com/docs/resources/release-status)
 
-The remote session is disposed when development stops or restarts. A connection or authentication
-failure leaves other local resources available. Customer Durable Objects receive the same restricted
-service binding under the declared name in `this.env`, rather than the account-wide native `Ai`.
-
-`@stayingupwind/sdk/ai` selects the sole binding lazily. `ai(name)` supports named access. See the
-[SDK documentation](../sdk/README.md#workers-ai-inference) for an explicit POST Route Handler example.
-
-### 日本語
-
-`UPWIND_AI_BINDINGS='["INFERENCE"]'` で AI バインディング名を指定してください。通常の設定では、
-開発時もビルド時も推論を実行できません。Workers AI で実際に推論を行う場合は、自分の Cloudflare アカウントの
-`CLOUDFLARE_ACCOUNT_ID` と `CLOUDFLARE_API_TOKEN` を設定し、`upwind dev --remote-ai` を実行します。
-推論にかかる料金は、そのアカウントに請求されます。起動時にモデルを呼び出したり、自動でログインしたりすることはありません。
-接続や認証に失敗しても、ローカルの D1・KV・R2・Durable Objects は利用できます。
-
-SDK が提供するのは `run(model, inputs)` のみです。第 3 引数、AI Gateway、外部プロバイダー、非公開の LoRA、
-Batch、WebSocket には対応していません。AI バインディングが 1 つなら既定のアクセサーで取得できます。
-複数ある場合は `ai(name)` で名前を指定してください。ビルドやプリフェッチの際に有料の推論が実行されないよう、
-推論は POST Route Handler から明示的に呼び出してください。
+## `upwind dev`
 
 `upwind dev` runs a Next.js development server behind upwind's own front door.
 
@@ -742,9 +701,81 @@ SSR and PPR on Workers with Next.js's default Node.js route runtime, run `pnpm e
 turned off, in CI too. `upwind telemetry disable` turns it off for `upwind` and `create-upwind`
 both; `UPWIND_TELEMETRY_DISABLED=1` or `DO_NOT_TRACK=1` turns it off wherever they are set. [What is collected](https://github.com/arkorlab/upwind/blob/main/docs/telemetry.md).
 
-## Licence
+## Local Cloudflare Workflows
 
-MIT or Apache-2.0, at your option.
+Hosts can provide downloaded registrations through `UPWIND_CLOUDFLARE_WORKFLOWS`:
+
+```sh
+export UPWIND_CLOUDFLARE_WORKFLOWS='[{"name":"JOBS","module":"src/jobs.ts","className":"Job"}]'
+upwind dev
+```
+
+The registered class extends `WorkflowEntrypoint` from `cloudflare:workers`. Upwind bundles it
+independently from application pages and starts it in Miniflare with the project's local D1, KV, R2,
+Durable Objects and declared Workflows in `this.env`. Native steps, sleeps, retries, event waits and
+instance controls execute locally; state uses the project's `.upwind` persistence directory. No remote
+Workflow or account credential is needed. Source changes restart the local runtime.
+
+`upwind build` also stores these classes in the deployment bundle. `upwind preview` runs the built
+classes in the local Miniflare stack, including native steps, event waits and instance controls.
+Workflow previews bind the KV, R2 and D1 stores declared in `deploy.storage`; those stores and
+Workflow instance state last until the preview stops. Rebuild to preview changed Workflow code.
+
+Application code uses `workflow('JOBS')` from `@stayingupwind/sdk` or the sole accessor from
+`@stayingupwind/sdk/workflow`, with the same scoped bridge protocol used by a supporting host.
+Import and lookup never start a run. Keep run creation in explicit actions or API handlers when it
+should not execute during prerendering. The standalone `upwind deploy` command rejects these bundles
+until its host provisions Workflow execution; it does not silently omit their classes.
+
+### 日本語
+
+`UPWIND_CLOUDFLARE_WORKFLOWS` にホストから取得した登録情報を渡すと、Cloudflare の
+`WorkflowEntrypoint` クラスを Miniflare で実行できます。ステップの実行、スリープ、イベントの待機、
+インスタンスの操作、ローカルストレージの利用に、リモートリソースの作成や認証情報の設定は不要です。
+クラスはページ配信用のコードとは別にビルドされます。SDK をインポートしたり、名前でワークフローを取得したりするだけでは、実行は始まりません。
+
+`upwind build` 後に `upwind preview` を実行すると、ビルド済みのクラスをローカルで動かせます。
+`deploy.storage` に宣言した KV・R2・D1 も利用できます。プレビューを終了すると、ストレージのデータと
+ワークフローインスタンスの状態は破棄されます。コードの変更を反映するには再ビルドしてください。
+
+## Workers AI
+
+AI bindings are explicit capabilities. Declare their names as a JSON array:
+
+```sh
+export UPWIND_AI_BINDINGS='["INFERENCE"]'
+upwind dev
+```
+
+This publishes an unavailable inference capability, so AI calls give a clear opt-in error while local
+D1, KV, R2 and Durable Objects remain usable. There is no local AI emulator. Builds always keep AI
+disabled, including when the development flag was used in another process.
+
+To use real Workers AI during development, set your own `CLOUDFLARE_ACCOUNT_ID` and
+`CLOUDFLARE_API_TOKEN`, then run `upwind dev --remote-ai`. The token needs Workers AI access and the
+Worker preview permissions required by Wrangler's remote-binding session. Upwind does not initiate
+a login, invoke a model or load the model catalogue during setup. Actual inference uses your account
+and incurs Cloudflare charges; ordinary CI should use doubles instead.
+
+The remote session is disposed when development stops or restarts. A connection or authentication
+failure leaves other local resources available. Customer Durable Objects receive the same restricted
+service binding under the declared name in `this.env`, rather than the account-wide native `Ai`.
+
+`@stayingupwind/sdk/ai` selects the sole binding lazily. `ai(name)` supports named access. See the
+[SDK documentation](../sdk/README.md#workers-ai-inference) for an explicit POST Route Handler example.
+
+### 日本語
+
+`UPWIND_AI_BINDINGS='["INFERENCE"]'` で AI バインディング名を指定してください。通常の設定では、
+開発時もビルド時も推論を実行できません。Workers AI で実際に推論を行う場合は、自分の Cloudflare アカウントの
+`CLOUDFLARE_ACCOUNT_ID` と `CLOUDFLARE_API_TOKEN` を設定し、`upwind dev --remote-ai` を実行します。
+推論にかかる料金は、そのアカウントに請求されます。起動時にモデルを呼び出したり、自動でログインしたりすることはありません。
+接続や認証に失敗しても、ローカルの D1・KV・R2・Durable Objects は利用できます。
+
+SDK が提供するのは `run(model, inputs)` のみです。第 3 引数、AI Gateway、外部プロバイダー、非公開の LoRA、
+Batch、WebSocket には対応していません。AI バインディングが 1 つなら既定のアクセサーで取得できます。
+複数ある場合は `ai(name)` で名前を指定してください。ビルドやプリフェッチの際に有料の推論が実行されないよう、
+推論は POST Route Handler から明示的に呼び出してください。
 
 ## Local Durable Objects
 
@@ -796,3 +827,7 @@ started by local image preparation.
 
 For a nondefault local Docker socket, set `DOCKER_HOST` to the same engine used by the Docker CLI.
 Container-enabled local namespaces use this socket; ordinary local resources require no Docker engine.
+
+## Licence
+
+MIT or Apache-2.0, at your option.

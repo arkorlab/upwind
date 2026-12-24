@@ -620,6 +620,11 @@ jobs:
         run: |
           node --test scripts/agent-links.test.mjs scripts/check-adapter-config.test.mjs scripts/sanitize.test.mjs
           node scripts/check-adapter-config.mjs "$RUNNER_TEMP/website-adapter-config-check.json"
+      - name: Documentation links, and the Agent Skill against the published CLI
+        timeout-minutes: 2
+        run: |
+          node scripts/docs/check.mjs
+          node scripts/skill.mjs --check
       - run: pnpm run typegen
       - run: pnpm typecheck
       # Build the website with its released adapter, independently of workspace packages.
