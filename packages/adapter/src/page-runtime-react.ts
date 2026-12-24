@@ -30,9 +30,12 @@ import { parseAst } from 'rolldown/parseAst';
  * or the Function is bundled again with the runtime.
  */
 
-/** The page runtime as Turbopack names it external, in either release of React. */
+/**
+ * The page runtime as Turbopack names it external, in either release of React. A build of its own for
+ * Turbopack (`app-page-turbo`) until the 16.6 canaries, which ship one for both bundlers.
+ */
 const PAGE_RUNTIME =
-  /^next\/dist\/compiled\/next-server\/app-page-turbo(?<experimental>-experimental)?\.runtime\.prod\.js$/u;
+  /^next\/dist\/compiled\/next-server\/app-page(?:-turbo)?(?<experimental>-experimental)?\.runtime\.prod\.js$/u;
 /** The id the runtime is bundled under in its place; what the dependency record lists it as. */
 const ID_PREFIX = 'arkor-page-runtime-react:';
 /** A module Turbopack wrote for the server, by the path the bundler read it at. */

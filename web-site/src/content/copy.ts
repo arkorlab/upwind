@@ -1,3 +1,4 @@
+import type { AgentGoal } from '@/lib/analytics/events.ts';
 import type { PackageId } from '@/lib/site.ts';
 
 /**
@@ -39,6 +40,32 @@ export interface Copy {
     readonly commandNote: string;
     readonly primary: string;
     readonly secondary: string;
+  };
+  /** The prompts for a coding agent, and the words around them. */
+  readonly agent: {
+    readonly title: string;
+    readonly body: string;
+    readonly goalsLabel: string;
+    readonly goals: Readonly<
+      Record<AgentGoal, { readonly label: string; readonly prompt: string }>
+    >;
+    readonly repositoryLabel: string;
+    readonly repositoryHint: string;
+    readonly repositoryInvalid: string;
+    readonly repositoryUpwind: string;
+    /** What a repository adds to the start of the prompt, where `{repository}` is its name. */
+    readonly repositoryLine: string;
+    readonly promptLabel: string;
+    readonly copyPrompt: string;
+    readonly copied: string;
+    readonly copyFailed: string;
+    readonly openIn: string;
+    readonly openInNote: string;
+    readonly commandLabel: string;
+    readonly commandNote: string;
+    readonly newAppCommandNote: string;
+    readonly copyCommand: string;
+    readonly more: string;
   };
   readonly bundle: {
     readonly title: string;

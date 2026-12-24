@@ -14,7 +14,7 @@ const BAND_INSET = 0.49;
 
 /**
  * `landing:section_view` for each section of the landing page the reader reaches, once each per
- * page view: the six of them in order are a funnel, and its steps are where readers stop reading.
+ * page view: all of them in order are a funnel, and its steps are where readers stop reading.
  *
  * A section is reached when it crosses the middle of the window, or when half of it is on screen.
  * The first holds for a section of any height, however tall: it does not depend on how much of the

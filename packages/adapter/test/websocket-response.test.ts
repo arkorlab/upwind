@@ -17,6 +17,7 @@ const SEND_FILE = join(nextRoot, 'dist/server/send-response.js');
 const RELEASES = [
   { label: 'Next', root: nextRoot },
   { label: 'Next 16.4', root: dirname(require.resolve('next-16-4-5/package.json')) },
+  { label: 'the Next 16.6 canaries', root: nextRoot, reshape: asCanary },
 ];
 
 interface NodeResponse {
@@ -32,10 +33,29 @@ type Send = (
   response: Response,
 ) => Promise<void>;
 
-function serializer(root = nextRoot): Send {
+/**
+ * The installed serializer as the 16.6 canaries write it: the status text and the body each read into
+ * a variable of its own, and a body there is none of answered ahead of one there is.
+ */
+function asCanary(source: string): string {
+  const status = 'res.statusMessage = response.statusText;';
+  const body = /if \(response\.body && req\.method !== 'HEAD'\) \{/u;
+
+  expect(source).toContain(status);
+  expect(source).toMatch(body);
+
+  return source
+    .replace(
+      status,
+      'const statusText = response.statusText;\n        res.statusMessage = statusText;',
+    )
+    .replace(body, "const body = response.body;\n        if (body && req.method !== 'HEAD') {");
+}
+
+function serializer(root = nextRoot, reshape = (source: string): string => source): Send {
   const file = join(root, 'dist/server/send-response.js');
   const exports: { sendResponse?: Send } = {};
-  const rewritten = webSocketResponseBridge(readFileSync(file, 'utf8'));
+  const rewritten = webSocketResponseBridge(reshape(readFileSync(file, 'utf8')));
   // eslint-disable-next-line sonarjs/code-eval -- Execute only the installed Next serializer after this package's checked build rewrite.
   runInNewContext(rewritten.contents, {
     exports,
@@ -65,7 +85,7 @@ describe('next WebSocket response transport', () => {
 
   it.each(RELEASES)(
     'hands off only after $label has merged headers and cookies, without ending the socket',
-    async ({ root }) => {
+    async ({ root, reshape }) => {
       const end = vi.fn();
       const accepted = vi.fn();
       const headers = new Headers({ 'x-existing': 'routing', 'set-cookie': 'first=1' });
@@ -81,7 +101,7 @@ describe('next WebSocket response transport', () => {
         headers: { 'x-existing': 'handler', 'set-cookie': 'second=2', 'x-handler': 'yes' },
       });
       Object.defineProperties(response, { status: { value: 101 }, webSocket: { value: {} } });
-      await serializer(root)({ method: 'GET' }, node, response);
+      await serializer(root, reshape)({ method: 'GET' }, node, response);
 
       expect(accepted).toHaveBeenCalledExactlyOnceWith(response);
       expect(headers.get('x-existing')).toBe('routing');
@@ -107,6 +127,16 @@ describe('next WebSocket response transport', () => {
 
     expect(end).toHaveBeenCalledExactlyOnceWith();
     expect(accepted).not.toHaveBeenCalled();
+  });
+
+  it('takes the canaries’ serializer minified, its declarations joined into one', () => {
+    const minified = [
+      'async function f(e,t,r,n){t.statusCode=r.status;let a=r.statusText;t.statusMessage=a;',
+      'for(let o of["x-middleware-set-cookie","proxy-authenticate"])t.removeHeader(o);',
+      'let{originalResponse:i}=t,l=r.body;if(!l||"HEAD"===e.method)return void i.end();await p(l,i,n)}',
+    ].join('');
+
+    expect(webSocketResponseBridge(minified).edits).toBe(1);
   });
 
   it('refuses a changed serializer or cookie merge instead of silently losing a socket', () => {

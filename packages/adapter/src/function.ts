@@ -92,6 +92,8 @@ export interface EntryModule {
   readonly id: string;
   /** Absolute path of the built module (`.next/server/app/[locale]/page.js`). */
   readonly filePath: string;
+  /** Absolute path of the module to register the instrumentation hook through before this one loads. */
+  readonly registration?: string | undefined;
 }
 
 /**

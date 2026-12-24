@@ -125,6 +125,29 @@ describe('what a build keeps for the next', () => {
     await expect(readdir(missing)).rejects.toThrow('ENOENT');
   });
 
+  it('answers all the same where the code of the adapter cannot be read', async () => {
+    // A file only another user reads, beside the adapter's own: the key says which adapter it is.
+    vi.resetModules();
+    vi.doMock(import('node:fs'), async (original) => {
+      const actual = await original();
+      return {
+        ...actual,
+        readFileSync: (() => {
+          throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+        }) as unknown as typeof actual.readFileSync,
+      };
+    });
+    try {
+      const { buildCache: unreadable } = await import('../src/build-cache.ts');
+
+      expect(unreadable(distDir).remember('question', ['input'], () => 'fresh')).toBe('fresh');
+      await expect(readdir(distDir)).resolves.toStrictEqual([]);
+    } finally {
+      vi.doUnmock('node:fs');
+      vi.resetModules();
+    }
+  });
+
   it('answers all the same where it cannot write', async () => {
     const cache = buildCache(distDir);
     await rm(kept, { recursive: true });

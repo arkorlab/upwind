@@ -2,8 +2,8 @@
 
 Builds `fixtures/next-minimal`, `fixtures/next-edge`, `fixtures/next-workflow`,
 `fixtures/next-external-output`, `fixtures/next-webpack`, `fixtures/next-websocket`,
-`fixtures/next-use-cache-concurrency` and the instrumentation fixtures with each Next.js it is
-given, and holds each build to what the adapter promises: the bundle parses against
+`fixtures/next-use-cache-concurrency`, `fixtures/next-prerender-on-demand` and the instrumentation
+fixtures with each Next.js it is given, and holds each build to what the adapter promises: the bundle parses against
 `deploymentBundleSchema`, every patch the fixture was written to reach appears in
 `.arkor/dependencies.json`, and the outputs that fixture exists to produce are there.
 
@@ -39,6 +39,11 @@ development preload.
 Pull-request CI builds the external-output and `next-webpack` fixtures with the installed Next.js
 version, and `next-websocket` with 16.2.0 and that version, development checks included.
 
+The `next-prerender-on-demand` fixture has a page and two Route Handlers under Cache Components.
+Miniflare asks the built Function for parameters the build did not prerender, so the Function
+prerenders each itself, in workerd, and every one has to be answered 200 with its own content.
+Pull-request CI builds it with 16.2.0 and the installed version.
+
 The instrumentation fixtures compile Edge middleware, an Edge route and a Node route with host
 hooks, both with and without the project's own hook. Miniflare verifies awaited, once-only
 registration, host-first error hooks, preserved arguments and receivers, isolated host failures,
@@ -66,6 +71,7 @@ bounded, so a broken one says what it was waiting for.
 
 ```console
 $ pnpm --filter @stayingupwind/adapter build     # the matrix builds against dist, as a user would
+$ pnpm --filter @stayingupwind/sdk build         # so does the `next-websocket` fixture, against the SDK's
 $ pnpm check:matrix --versions 16.3.0,latest,canary
 ```
 

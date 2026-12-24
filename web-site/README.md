@@ -128,24 +128,26 @@ How it is wired:
 
 What is captured:
 
-| Event                                                                                                                             | What it answers                                                        |
-| --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `$pageview`, `$pageleave` (with scroll depth), `$autocapture`, `$rageclick`, `$dead_click`, `$web_vitals`, `$exception`, heatmaps | PostHog's own: traffic, paths, bounce, frustration, performance        |
-| `landing:section_view`                                                                                                            | How far down the landing page readers get, section by section          |
-| `landing:create_command_copy`                                                                                                     | Who copied `pnpm create upwind`                                        |
-| `site:outbound_link_click`                                                                                                        | Who left for GitHub, npm or an assistant, and from where               |
-| `site:internal_link_click`                                                                                                        | Which control readers navigate with: header, sidebar, pager, TOC       |
-| `site:language_switch_click`, `site:not_found_view`                                                                               | Language changes; broken links                                         |
-| `docs:search_*`                                                                                                                   | How much readers search, how often it finds nothing, the result chosen |
-| `docs:page_copy`, `docs:code_block_copy`, `docs:prompt_copy`, `docs:heading_link_copy`                                            | What is taken away from a page                                         |
-| `docs:article_end_view`                                                                                                           | Whether a page is read to the end                                      |
-| `docs:tab_click`, `docs:theme_toggle_click`, `docs:mobile_nav_view`, `docs:page_actions_view`                                     | How the documentation's controls are used                              |
+| Event                                                                                                                             | What it answers                                                                       |
+| --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `$pageview`, `$pageleave` (with scroll depth), `$autocapture`, `$rageclick`, `$dead_click`, `$web_vitals`, `$exception`, heatmaps | PostHog's own: traffic, paths, bounce, frustration, performance                       |
+| `landing:section_view`                                                                                                            | How far down the landing page readers get, section by section                         |
+| `landing:create_command_copy`                                                                                                     | Who copied `pnpm create upwind`                                                       |
+| `landing:agent_goal_click`, `landing:agent_prompt_copy`, `landing:agent_command_copy`                                             | Which task readers hand to an agent, and whether a copy worked                        |
+| `site:agent_link_click`                                                                                                           | Which agent a prompt was opened in, and from where; not whether it opened or was sent |
+| `site:outbound_link_click`                                                                                                        | Who left for GitHub, npm or an assistant, and from where                              |
+| `site:internal_link_click`                                                                                                        | Which control readers navigate with: header, sidebar, pager, TOC                      |
+| `site:language_switch_click`, `site:not_found_view`                                                                               | Language changes; broken links                                                        |
+| `docs:search_*`                                                                                                                   | How much readers search, how often it finds nothing, the result chosen                |
+| `docs:page_copy`, `docs:code_block_copy`, `docs:prompt_copy`, `docs:heading_link_copy`                                            | What is taken away from a page                                                        |
+| `docs:article_end_view`                                                                                                           | Whether a page is read to the end                                                     |
+| `docs:tab_click`, `docs:theme_toggle_click`, `docs:mobile_nav_view`, `docs:page_actions_view`                                     | How the documentation's controls are used                                             |
 
 Every event also carries `site_area` (`landing`, `docs`, `other`), `site_locale` and, on a
 documentation page, `docs_slug`.
 
 ```bash
-node --test scripts/sanitize.test.mjs   # the rules
+node --test scripts/agent-links.test.mjs scripts/sanitize.test.mjs   # the rules
 node scripts/check-analytics.mjs        # what a browser really sends; CHROME_PATH names one that is not Chrome
 ```
 

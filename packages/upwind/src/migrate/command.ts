@@ -191,6 +191,7 @@ async function applyEdits(projectDir: string, edits: readonly FileEdit[]): Promi
       `upwind: ${why}; ${done}, and the rest is as it was — run upwind migrate again once it can be`,
     );
     setJson({ applied: false, written });
+    note({ written_count: written.length });
     return 1;
   };
   for (const edit of edits) {
@@ -209,6 +210,7 @@ async function applyEdits(projectDir: string, edits: readonly FileEdit[]): Promi
     written.push(edit.file);
   }
   setJson({ applied: true, written });
+  note({ applied: true, written_count: written.length });
   say(`upwind: wrote ${written.join(', ')}`);
   return 0;
 }
@@ -297,6 +299,14 @@ export async function runMigrate(options: MigrateOptions, io: MigrateIo = {}): P
       gitignore: undefined,
     }),
   });
+  // What was found and what was done, not only which flags asked for it: `--apply` on an app that
+  // needs no change applies nothing, and one that is blocked neither.
+  note({
+    applied: false,
+    next_support: facts.next.support,
+    node_support: facts.node.support,
+    has_open_next: facts.openNext.dependency || facts.openNext.config !== undefined,
+  });
   const version = (await ownVersion()) ?? 'latest';
   const read = await readPlan(options.projectDir, facts, { command: 'migrate', version });
   if (read.blockers.length > 0) {
@@ -311,6 +321,7 @@ export async function runMigrate(options: MigrateOptions, io: MigrateIo = {}): P
   sayEdits(plan.edits);
   const next = checks(facts.manager.name, options.projectDir);
   const deployPlan = planning(facts.manager.name);
+  note({ change_count: plan.edits.length, manual_count: left.length });
   setJson({
     wrangler: toJson(wrangler ?? null),
     changes: toJson(changesOf(plan)),
