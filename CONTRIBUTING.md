@@ -47,7 +47,7 @@ upwind/
 │   └── create-upwind/
 │                   # create-upwind — `pnpm create upwind`, and the application it writes
 ├── fixtures/      # applications built against each supported Next.js, one per feature
-├── examples/      # applications written to be read and run: Route Handlers in Go and in Rust
+├── examples/      # applications written to be read and run: Cache Components, Route Handlers in Go and in Rust
 ├── web-site/      # www.stayingupwind.com — the project's own site, in English and Japanese,
 │                   #   written by create-upwind and built by the released upwind
 ├── tools/

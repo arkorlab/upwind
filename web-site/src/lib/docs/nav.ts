@@ -85,6 +85,7 @@ const GROUPS = [
     pages: [
       'deploy/cloudflare',
       'deploy/preview',
+      'deploy/cache-components',
       'deploy/deployments',
       'deploy/node',
       'deploy/vercel',
