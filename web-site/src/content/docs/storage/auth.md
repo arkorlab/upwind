@@ -330,7 +330,7 @@ By default, users, sessions and accounts are stored in the project's D1 database
 
 3. The tables
 
-   Create them in the deployed database (see [The database](#the-database)).
+   Create them in the deployed database (see [The database](#the-database)). Better Auth checks them on the first auth call of each isolate, which costs that call two round trips to D1. [Tables](/docs/reference/auth#tables) says how to leave the check out.
 :::
 
 ### With `upwind deploy`

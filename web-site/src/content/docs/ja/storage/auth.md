@@ -330,7 +330,7 @@ export const authClient = createAuthClient({ basePath: UPWIND_AUTH_BASE_PATH });
 
 3. テーブル
 
-   デプロイ先のデータベースに作成します（[データベース](#the-database)を参照）。
+   デプロイ先のデータベースに作成します（[データベース](#the-database)を参照）。Better Auth は isolate ごとに最初の認証呼び出しでテーブルを確認するため、その呼び出しは D1 への往復を 2 回待ちます。確認を省く方法は[テーブル](/docs/reference/auth#tables)を参照してください。
 :::
 
 ### `upwind deploy` を使う場合

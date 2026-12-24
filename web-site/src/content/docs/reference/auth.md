@@ -290,6 +290,8 @@ In 0.8.0 and earlier, only `toNextHandler` migrates, before the first request it
 
 A database you configured, and every deployed database, is yours to migrate with Better Auth's CLI. The default database is the run's only D1 database, so the [SDK's rule](/docs/reference/sdk#errors) applies: with none or more than one, the first query throws.
 
+Better Auth checks the tables in production too, once in each isolate. The first auth call there waits for two round trips to D1, one after the other, even for a visitor with no session. `advanced: { database: { validateSchema: false } }` leaves the check out. A missing table then shows as the error of the query that needs it (`no such table: user`), and not as `Database schema mismatch` with what to do about it.
+
 ## Environment variables
 
 | Variable                                                   | Read by                            | Effect                                                                                                                                                                                                   |

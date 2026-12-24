@@ -290,6 +290,8 @@ export const authClient = createAuthClient({ basePath: UPWIND_AUTH_BASE_PATH });
 
 独自に設定したデータベースとすべてのデプロイ先のデータベースでは、Better Auth CLI で自分でマイグレーションしてください。デフォルトのデータベースには実行環境で唯一の D1 を使うため、[SDK の規則](/docs/reference/sdk#errors)が適用されます。D1 が 0 個または複数なら最初のクエリーで例外が発生します。
 
+Better Auth は本番環境でも、isolate ごとに 1 回テーブルを確認します。その isolate で最初の認証呼び出しは、セッションのない訪問者からのものでも、D1 への往復を続けて 2 回待ちます。`advanced: { database: { validateSchema: false } }` を指定すると、この確認は行われません。その場合、テーブルがなければ、対処方法を示す `Database schema mismatch` ではなく、テーブルを必要とするクエリーのエラー（`no such table: user`）になります。
+
 ## 環境変数
 
 | 変数                                                       | 読み取り元                         | 効果                                                                                                                                                                                                |
