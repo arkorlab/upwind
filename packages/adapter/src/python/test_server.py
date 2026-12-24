@@ -235,6 +235,28 @@ FILES = {
                 self.end_headers()
                 self.wfile.write(b"status")
     """,
+    "api/visitor_wsgi.py": """
+        def app(environ, start_response):
+            start_response("200 OK", [])
+            return [repr(environ["REMOTE_ADDR"]).encode()]
+    """,
+    "api/visitor_asgi.py": """
+        async def app(scope, receive, send):
+            if scope["type"] != "http":
+                return
+            await receive()
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": repr(scope["client"]).encode()})
+    """,
+    "api/visitor_handler.py": """
+        from http.server import BaseHTTPRequestHandler
+
+        class handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(repr(self.client_address).encode())
+    """,
     "api/shared_state.py": """
         served = []
 
@@ -773,6 +795,9 @@ ENTRIES = {
     "/api/injected_asgi": "api/injected_asgi.py",
     "/api/status_wsgi": "api/status_wsgi.py",
     "/api/shared_state": "api/shared_state.py",
+    "/api/visitor_wsgi": "api/visitor_wsgi.py",
+    "/api/visitor_asgi": "api/visitor_asgi.py",
+    "/api/visitor_handler": "api/visitor_handler.py",
     "/api/imports_state": "api/imports_state.py",
     "/api/slow_start": "api/slow_start.py",
     "/api/v1.0/dotted": "api/v1.0/dotted.py",
@@ -964,6 +989,20 @@ class ServerTest(unittest.TestCase):
         # The URL the client asked for, the project root as the working directory, and a
         # module the function imports from `api/` by its absolute name.
         self.assertEqual(body.decode(), f"hello /api/rewritten?q=1 example.com {self.root}")
+
+    def test_names_the_visitor_and_never_the_connection_of_the_host(self) -> None:
+        # The connection's own address is a loopback or an internal one, which an application may trust.
+        cases = [
+            ("/api/visitor_wsgi", "'203.0.113.7'", "''"),
+            ("/api/visitor_asgi", "('203.0.113.7', 0)", "None"),
+            ("/api/visitor_handler", "('203.0.113.7', 0)", "('', 0)"),
+        ]
+        for entry, known, unknown in cases:
+            with self.subTest(entry=entry):
+                _, _, body = self.request("GET", "/x", entry=entry, headers={"x-forwarded-for": "203.0.113.7"})
+                self.assertEqual(body.decode(), known)
+                _, _, body = self.request("GET", "/x", entry=entry)
+                self.assertEqual(body.decode(), unknown)
 
     def test_runs_a_request_handler_class_as_a_standard_library_server_does(self) -> None:
         status, _, body = self.request("GET", "/internal", entry="/api/initialized", url="https://example.com/api/initialized?x=1")

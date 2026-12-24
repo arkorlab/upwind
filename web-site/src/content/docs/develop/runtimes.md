@@ -187,6 +187,7 @@ class handler(BaseHTTPRequestHandler):
 - **`next.config`'s headers, redirects and rewrites, and the middleware**, apply to a function as to any route.
 - **A function that fails or exits**, with `sys.exit()` too, answers 500 with its traceback in the log, and the other functions go on. :badge[Next release]{tone="next"}
 - **An upload that was cut off** never looks complete: reading it raises `ConnectionResetError`, and an ASGI application receives `http.disconnect`. :badge[Next release]{tone="next"}
+- **[The visitor's address](/docs/concepts/requests#the-visitors-address)** is `REMOTE_ADDR` in a WSGI application, `client` in an ASGI application's scope and `client_address` in a `handler`, the last two with port 0. Where it is not known, they are `''`, `None` and `('', 0)`. :badge[Next release]{tone="next"} In 0.8.0 and earlier they hold an internal address, the same for every visitor.
 - **The build refuses** a dynamic segment (`api/users/[id].py`), `basePath`, a static export, two functions that answer one path, and a path the Next.js app answers too.
 
 They run in a container, so the build succeeds but needs a host that runs Containers:

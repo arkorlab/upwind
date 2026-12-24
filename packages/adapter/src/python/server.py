@@ -1015,6 +1015,14 @@ class Request(http.server.BaseHTTPRequestHandler):
         headers.insert(0, ("host", url.netloc))
         return headers
 
+    def visitor(self) -> tuple[str, int] | None:
+        """Who asks, as the host tells it. The connection is the host's own, and its address, an
+        internal one, would make every visitor pass for a trusted machine. The port is not told, and
+        0 stands for it, as uvicorn has it behind a proxy. Nothing where the host does not know the
+        address, as behind a proxy in front of its Node.js server."""
+        host = self.headers.get("x-forwarded-for")
+        return (host, 0) if host else None
+
     def body(self) -> Body:
         encoding = self.headers.get("transfer-encoding", "").lower()
         chunked = "chunked" in encoding
@@ -1131,7 +1139,8 @@ class Request(http.server.BaseHTTPRequestHandler):
                 self._headers_sent = True
             self.wfile.write(data)
 
-        handler = cls(HandlerConnection(self.connection, head, body, send), self.client_address, self.server)  # type: ignore[arg-type]
+        visitor = self.visitor() or ("", 0)
+        handler = cls(HandlerConnection(self.connection, head, body, send), visitor, self.server)  # type: ignore[arg-type]
         # The standard library's server takes a timeout without raising it: one in what the class
         # waits on itself, another service say, or in a read of the body the client withholds.
         timed_out = getattr(handler, "_upwind_timed_out", None)
@@ -1144,6 +1153,7 @@ class Request(http.server.BaseHTTPRequestHandler):
         path = urllib.parse.unquote(url.path or "/", encoding="latin-1")
         host, port = address(url)
         scheme = url.scheme or "http"
+        visitor = self.visitor()
         environ: dict[str, Any] = {
             "REQUEST_METHOD": self.command,
             "SCRIPT_NAME": "",
@@ -1152,7 +1162,7 @@ class Request(http.server.BaseHTTPRequestHandler):
             "SERVER_NAME": host,
             "SERVER_PORT": str(port),
             "SERVER_PROTOCOL": self.request_version,
-            "REMOTE_ADDR": self.client_address[0] if self.client_address else "",
+            "REMOTE_ADDR": visitor[0] if visitor else "",
             "wsgi.version": (1, 0),
             "wsgi.url_scheme": scheme,
             "wsgi.input": io.BufferedReader(self.body()),
@@ -1239,9 +1249,7 @@ class Request(http.server.BaseHTTPRequestHandler):
                 (name.lower().encode("latin-1"), value.encode("latin-1"))
                 for name, value in self.public_headers(url)
             ],
-            "client": (self.client_address[0], self.client_address[1])
-            if self.client_address
-            else None,
+            "client": self.visitor(),
             "server": (host, port),
             "state": self.server.lifespans.state(app),
         }

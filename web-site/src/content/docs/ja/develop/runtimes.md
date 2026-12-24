@@ -187,6 +187,7 @@ class handler(BaseHTTPRequestHandler):
 - **`next.config` のヘッダー、リダイレクト、リライトとミドルウェア**は、ほかのルートと同じように関数にも適用されます。
 - **失敗または終了した関数**は、`sys.exit()` による終了も含めて 500 を返し、トレースバックをログに残します。ほかの関数は動き続けます。:badge[次のリリース]{tone="next"}
 - **途中で切れたアップロード**が完全なものとして扱われることはありません。読み取ると `ConnectionResetError` が発生し、ASGI アプリケーションは `http.disconnect` を受け取ります。:badge[次のリリース]{tone="next"}
+- **[訪問者のアドレス](/docs/concepts/requests#the-visitors-address)**は、WSGI アプリケーションでは `REMOTE_ADDR`、ASGI アプリケーションではスコープの `client`、`handler` では `client_address` に入ります。後の 2 つのポートは 0 です。アドレスが分からない場合は、順に `''`、`None`、`('', 0)` になります。:badge[次のリリース]{tone="next"} 0.8.0 以前では、どの訪問者にも同じ内部のアドレスが入ります。
 - **ビルドは次のものを拒否します。** 動的セグメント（`api/users/[id].py`）、`basePath`、静的エクスポート、同じパスに応答する 2 つの関数、Next.js アプリも応答するパスです。
 
 関数はコンテナーで動きます。ビルドは成功しますが、Containers を実行できるホストが必要です。
