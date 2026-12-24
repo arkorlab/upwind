@@ -367,8 +367,9 @@ async function answer(request: Request, env: AgentEnv): Promise<Response> {
 
 /** What the agent says where a store or the cache failed it: why, and that it is the agent saying so. */
 function failed(error: unknown): Response {
-  const reason = error instanceof Error ? error.message : String(error);
-  return new Response(reason.slice(0, MAX_REASON), {
+  // The message alone: nothing else that is thrown is known to hold no more than why.
+  const reason = error instanceof Error ? error.message.slice(0, MAX_REASON) : 'it threw no error';
+  return new Response(reason, {
     status: HTTP_FAILED,
     headers: { [AGENT_FAILED_HEADER]: '1' },
   });
