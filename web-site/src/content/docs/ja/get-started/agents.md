@@ -22,7 +22,7 @@ https://www.stayingupwind.com/SKILL.md をセットアップして、このプ�
 npx skills add arkorlab/upwind
 ```
 
-内容は npm で公開中のリリースに合わせています。次のリリースからは、`upwind` パッケージにも同じバージョンの Skill が `node_modules/upwind/dist/skills/upwind/SKILL.md` として入ります。`npx skills sync` はプロジェクトの直接の依存関係にある Skill をリンクするので、Upwind を更新すると Skill も変わります。
+内容は npm で公開中のリリースに合わせています。0.8.0 より後の最初のリリースからは、`upwind` パッケージにも同じバージョンの Skill が `node_modules/upwind/dist/skills/upwind/SKILL.md` として入ります。`npx skills sync` はプロジェクトの直接の依存関係にある Skill をリンクするので、Upwind を更新すると Skill も変わります。
 
 ## プロジェクトの `AGENTS.md`
 

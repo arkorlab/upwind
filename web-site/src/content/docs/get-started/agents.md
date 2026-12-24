@@ -22,7 +22,7 @@ To keep it in a project, for work after the first try:
 npx skills add arkorlab/upwind
 ```
 
-It is written for the release on npm. From the next release, the `upwind` package also carries the Skill of its own version, in `node_modules/upwind/dist/skills/upwind/SKILL.md`; `npx skills sync` links the Skills of a project's direct dependencies, so that one changes when you upgrade.
+It is written for the release on npm. From the first release after 0.8.0, the `upwind` package also carries the Skill of its own version, in `node_modules/upwind/dist/skills/upwind/SKILL.md`; `npx skills sync` links the Skills of a project's direct dependencies, so that one changes when you upgrade.
 
 ## `AGENTS.md` in your project
 
