@@ -253,6 +253,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ key:
 
 - **`writeHttpMetadata(headers)`** は保存済みの `contentType`、`contentLanguage`、`contentDisposition`、`contentEncoding`、`cacheControl`、`cacheExpiry` を対応する HTTP ヘッダーとして書き込みます。
 - **`httpEtag`** は HTTP 用に引用符を付けた ETag です。`etag` は同じ値から引用符を外したものです。
+- **読み取りはクライアントに合わせて進みます。** :badge[次のリリース]{tone="next"} ファイルは、クライアントが受け取る速さに合わせて R2 から読み取られます。0.8.0 までの Node.js ランタイムのルートは R2 が送る速さで読み取るため、受け取りの遅いクライアントにまだ渡していない分が Function のメモリーに残ります。
 - **バケットは非公開です。** 中身にはアプリのルートを通じてしかアクセスできないため、誰が何を読み取れるかはルートで決めます。
 
 ### ユーザーがアップロードするファイル

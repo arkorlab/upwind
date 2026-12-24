@@ -1,4 +1,9 @@
-import { IncomingMessage, type RequestListener, ServerResponse } from 'node:http';
+import {
+  IncomingMessage,
+  type RequestListener,
+  type ServerOptions,
+  ServerResponse,
+} from 'node:http';
 import type { Socket } from 'node:net';
 import { Duplex } from 'node:stream';
 
@@ -21,7 +26,7 @@ vi.mock(import('node:http'), async (importOriginal) => {
   const original = await importOriginal();
   return {
     ...original,
-    createServer: ((listener: RequestListener) => {
+    createServer: ((_options: ServerOptions, listener: RequestListener) => {
       transport.listener = listener;
       return {
         listen: () => {
