@@ -107,6 +107,18 @@ This section is for platform builders. The contract is specified in [`@stayingup
 - the **cron jobs** to schedule, and any **route gates**, **Durable Objects** or **Workflows** the build declares;
 - the **[Python Functions](/docs/develop/runtimes#python-functions)**, if the project has any (`functions.python`): an archive to run in a container, which the host binds to the first app Function as the service `UPWIND_PYTHON`.
 
+### Issue the deployment's id
+
+The deployment's id names what a host keeps for it: its manifest, the scope of its runtime cache, and the token its Functions open that scope with. A bundle says its own in `deploymentId`, and that is only what its build was told. Whoever makes a bundle can write any id in it, the id of another project's deployment included.
+
+- **Issue the id yourself, before the build**, and hand it to the build as `NEXT_DEPLOYMENT_ID`. The adapter writes it into the bundle, in the form [Build output](/docs/concepts/build-output) gives.
+- **Refuse a bundle that comes back with another id.** Never take the id from an uploaded bundle.
+- **Look an id up among the project's own deployments** before you act on it. The cache authority's `seedEntries`, `invalidateScope`, `retireScope` and `issueToken` take a scope by its id alone.
+
+:badge[Next release]{tone="next"} The authority holds a seed to the scope's owner. `seedScope` answers `conflict`, with no token, where the organization, the project or the environment is not the one the scope was first seeded for, and `stageDeployment` then refuses the deployment. So name the same three each time you seed a deployment.
+
+`upwind deploy` takes the id from the bundle: the build and everything a deploy writes are in one account, its own.
+
 ### Serve it
 
 - **An edge in front.** The host turns the bundle into the manifest an edge serves by (`@stayingupwind/core/manifest`, with its own schema version: a reader that does not know the version refuses the manifest). The edge serves files, prerendered shells, optimized images and prefetch segments from storage, runs middleware where Next.js runs it, and hands the rest to the Functions. On Workers, give it `nodejs_compat`, which it compresses with, and `global_fetch_strictly_public`, for the remote images and the middleware's external rewrites it fetches itself.

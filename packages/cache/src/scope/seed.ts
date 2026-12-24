@@ -44,7 +44,14 @@ import {
   type SeedLocationProofs,
   type SeedRepairVerification,
 } from './seed-repair.ts';
-import { isRefusal, readScope, type Refusal, refuse, requireActiveScope } from './state.ts';
+import {
+  isRefusal,
+  ownedBy,
+  readScope,
+  type Refusal,
+  refuse,
+  requireActiveScope,
+} from './state.ts';
 import {
   condemnationOf,
   weighInvalidations,
@@ -76,6 +83,13 @@ export function applySeedScope(input: TxInput, seed: SeedScopeInput): SeedScopeR
   const { scope } = seed;
   const existing = readScope(sql);
   if (existing !== undefined) {
+    // Before anything of the scope is answered with. Its id and the build's are the bundle's own
+    // word, which another project's bundle can carry: taken for the same deployment seeded again,
+    // it would be handed the token to a cache that is not its own.
+    if (!ownedBy(existing, scope)) {
+      const reason = 'the scope belongs to another organization, project or environment';
+      return { kind: 'conflict', reason };
+    }
     // Retirement is for good: a seed that finds the scope retired, retention about to erase it
     // maybe, answers so rather than that it found the scope seeded.
     if (existing.status === 'retired') {

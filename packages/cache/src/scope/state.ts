@@ -1,4 +1,4 @@
-import type { GatewayErrorCode } from '@stayingupwind/host/cache';
+import type { GatewayErrorCode, SeedScopeInput } from '@stayingupwind/host/cache';
 
 import type { ScopeRow } from './rows.ts';
 
@@ -42,6 +42,15 @@ export function requireActiveScope(sql: SqlStorage): ScopeRow | Refusal {
     return refuse('scope_retired', 'the scope is retired');
   }
   return scope;
+}
+
+/** Whether the scope was seeded for whom a seed is of, as the host names its owners. */
+export function ownedBy(existing: ScopeRow, scope: SeedScopeInput['scope']): boolean {
+  return (
+    existing.organization_id === scope.organizationId &&
+    existing.project_id === scope.projectId &&
+    existing.environment_id === scope.environmentId
+  );
 }
 
 /** Move the scope to `revision`: called once by a transaction that recorded something. */
