@@ -233,6 +233,20 @@ describe('patternCost', () => {
     expect(degreeOf('.*(?!a?)')).toBe(2);
   });
 
+  it.each([
+    [2, String.raw`^\/[^/]+(?=[^/]+!)$`],
+    [2, String.raw`^\/[^/]+(?![^/]+!)$`],
+    [2, String.raw`^\/[^/]+(?:(?=[^/]+!)|)$`],
+    [2, String.raw`^\/[^/]+(?<=[^/]*!)$`],
+    [3, String.raw`^\/[^/]+(?=[^/]+(?=[^/]+!)$)$`],
+    [5, String.raw`^\/[^/]+(?=[^/]+(?=[^/]+(?=[^/]+(?=[^/]*!)$)$)$)$`],
+  ])(
+    'reads a lookaround as tried from each place before it, of degree %i in %s',
+    (degree, source) => {
+      expect(degreeOf(source)).toBe(degree);
+    },
+  );
+
   it('reads nothing of groups nested deeper than any route’s', () => {
     expect(patternCost(`^${'(?:'.repeat(1000)}a${')'.repeat(1000)}$`, '', true)).toBeUndefined();
     expect(degreeOf(`^${'(?:'.repeat(8)}a+${')'.repeat(8)}b$`)).toBe(1);
