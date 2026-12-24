@@ -51,12 +51,18 @@ export function agentLink(agent: Agent, prompt: string, repository?: string): st
 const UPWIND = 'arkorlab/upwind';
 
 /**
- * What stands before `owner/name` in an address on GitHub: a URL, where a colon starts a port, or
- * Git's `host:path` and a host with no scheme, where it starts the path — unless a number there has a
- * whole `owner/name` after it.
+ * What stands before `owner/name` in an address on GitHub: a URL, where a colon starts a port; Git's
+ * `user@host:path`, where it starts the path; and a host alone, where it starts either, a port being a
+ * number with a whole `owner/name` after it.
  */
-const ADDRESS =
-  /^(?:(?:https?|ssh):\/\/(?:[^/@\s]*@)?(?:www\.|ssh\.)?github\.com(?::\d+)?\/|(?:[^/@\s]*@)?(?:www\.)?github\.com(?::\d+(?=\/[^/]+\/[^/]))?[/:])/iu;
+const ADDRESS = new RegExp(
+  [
+    String.raw`^(?:https?|ssh)://(?:[^/@\s]*@)?(?:www\.|ssh\.)?github\.com(?::\d+)?/`,
+    String.raw`^[^/@\s]*@github\.com[/:]`,
+    String.raw`^(?:www\.)?github\.com(?::\d+(?=/[^/?#]+/[^/?#]))?[/:]`,
+  ].join('|'),
+  'iu',
+);
 
 /**
  * The repository a reader typed: `owner/name`, or its address on GitHub in any of the spellings Git

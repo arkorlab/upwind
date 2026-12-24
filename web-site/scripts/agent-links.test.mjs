@@ -46,6 +46,8 @@ test('reads a repository in any of its spellings, and nothing pasted along with 
 
 test('reads an owner that is a number', () => {
   assert.deepEqual(readRepository('git@github.com:443/app.git'), { repository: '443/app' });
+  assert.deepEqual(readRepository('git@github.com:443/app/tree'), { repository: '443/app' });
+  assert.deepEqual(readRepository('github.com:443/app?from=/a/b'), { repository: '443/app' });
   assert.deepEqual(readRepository('443/app'), { repository: '443/app' });
 });
 
