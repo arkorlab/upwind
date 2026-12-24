@@ -170,6 +170,16 @@ function entryPlugin(id: string, source: string, read: Set<string>): Plugin {
 }
 
 /**
+ * The first statement of a class Worker: `NODE_ENV` in the environment itself, ahead of every module
+ * in the bundle. The `define` below replaces the expressions that spell it out and a deployment
+ * binds no such variable, so a library that keeps `process.env` as a value would find no mode there.
+ * A value the deployment gives is kept, and an empty one is none.
+ */
+function modeStatement(nodeEnv: string): string {
+  return `process.env.NODE_ENV||=${nodeEnv};`;
+}
+
+/**
  * One class module, bundled by Rolldown into one ES module of the class code alone — and, ahead of
  * it, the host's modules where it named any (`hostModules`).
  */
@@ -253,6 +263,7 @@ export async function bundleWorkerClass(
     // Where the map's sources are relative to; nothing is written.
     file: outFile,
     codeSplitting: false,
+    banner: modeStatement(nodeEnv),
     // Whitespace and syntax, and no name changed.
     minify: { compress: true, mangle: false, codegen: { removeWhitespace: true } },
     comments: { legal: false },

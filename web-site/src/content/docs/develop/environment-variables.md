@@ -94,7 +94,7 @@ So, at request time:
 - **`process.env.MY_SECRET` works** for every secret the deploy uploaded. Read it inside the request, as you would on Node.js.
 - **`.env` files are not read.** There is no file system with your `.env` in it. A value that is only in `.env.production` was seen by the build and by nothing that runs afterwards. Put it in `deploy.secrets`.
 - **`NEXT_PUBLIC_*` values are already in the code.** Browser code got them at build time. Server code that reads one at request time needs it as a secret too.
-- **`NODE_ENV` is `production`.**
+- **`NODE_ENV` is `production`.** The build writes that value in place of the expression `process.env.NODE_ENV`, so nothing a deployment gives changes it there. :badge[Next release]{tone="next"} Code that reads the environment another way finds `production` too: `const { NODE_ENV } = process.env`, an environment schema, or a package that keeps `process.env`. There, a `NODE_ENV` among the deployment's secrets wins. In 0.8.0 and earlier such code finds no `NODE_ENV` unless the deployment gives it as a secret. The same holds in the Worker of a Durable Object or Cloudflare Workflow class.
 - **Storage and services are bindings, not variables.** A D1 database, a KV namespace, an R2 bucket, a Durable Object namespace or a service binding is an object. It never appears in `process.env`. Read it through `@stayingupwind/sdk`, which finds it by name.
 - **What `deploy.bindings` names** is read from `cloudflare:workers` instead. See [Read them in your code](/docs/deploy/cloudflare#read-them-in-your-code).
 

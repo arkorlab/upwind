@@ -94,7 +94,7 @@ Function は Cloudflare Worker です。互換性フラグ `nodejs_compat` と�
 - **`process.env.MY_SECRET` が使えます。** デプロイ時にアップロードしたすべてのシークレットが対象です。Node.js と同様、リクエスト処理の中で読み取ります。
 - **`.env` ファイルは読みません。** プロジェクトの `.env` を置いたファイルシステムはありません。`.env.production` にしかない値を参照できるのはビルド時だけです。実行時にも必要なら `deploy.secrets` に追加してください。
 - **`NEXT_PUBLIC_*` の値はすでにコードに入っています。** ブラウザー用コードにはビルド時に渡っています。リクエスト時にサーバーコードで読む場合はシークレットとしても渡してください。
-- **`NODE_ENV` は `production` です。**
+- **`NODE_ENV` は `production` です。** 式 `process.env.NODE_ENV` はビルド時にこの値へ置き換わるため、デプロイで何を渡しても変わりません。:badge[次のリリース]{tone="next"} 別の書き方で環境を読むコードからも `production` に見えます。`const { NODE_ENV } = process.env`、環境変数のスキーマ、`process.env` を保持するパッケージなどが該当します。こうした読み方では、デプロイのシークレットにある `NODE_ENV` が優先されます。0.8.0 以前では、シークレットとして渡さない限り、このようなコードから `NODE_ENV` は見えません。Durable Object や Cloudflare Workflow のクラスの Worker でも同じです。
 - **ストレージとサービスはバインディングです。** D1 データベース、KV 名前空間、R2 バケット、Durable Object 名前空間、サービスバインディングはいずれもオブジェクトなので `process.env` には現れません。名前で検索できる `@stayingupwind/sdk` を使って読み取ります。
 - **`deploy.bindings` で指定したもの**は、代わりに `cloudflare:workers` から読み取ります。[コードから読み取る](/docs/deploy/cloudflare#read-them-in-your-code)を参照してください。
 
