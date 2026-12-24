@@ -143,6 +143,7 @@ export default defineConfig([
     // knows what a React component or a Server Action is; `next build` is what checks that project.
     'web-site/**',
     // The standalone Next.js examples each have their own install and TypeScript project.
+    'examples/next-cache-components/**',
     'examples/next-go/**',
     'examples/next-rust/**',
     // The build comparison: applications other tools build with a Next.js, a Vite and a Wrangler of

@@ -162,6 +162,10 @@ const PAGES: Record<DocsSlug, Record<Locale, LoadPage>> = {
     en: async () => import('@/content/docs/deploy/preview.md'),
     ja: async () => import('@/content/docs/ja/deploy/preview.md'),
   },
+  'deploy/cache-components': {
+    en: async () => import('@/content/docs/deploy/cache-components.md'),
+    ja: async () => import('@/content/docs/ja/deploy/cache-components.md'),
+  },
   'deploy/deployments': {
     en: async () => import('@/content/docs/deploy/deployments.md'),
     ja: async () => import('@/content/docs/ja/deploy/deployments.md'),

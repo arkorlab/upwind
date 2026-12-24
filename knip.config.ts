@@ -114,6 +114,7 @@ const config: KnipConfig = {
   ignore: [
     'fixtures/**',
     'web-site/**',
+    'examples/next-cache-components/**',
     'examples/next-go/**',
     'examples/next-rust/**',
     // The build comparison's fixtures and scripts: run by path, outside this workspace, against
