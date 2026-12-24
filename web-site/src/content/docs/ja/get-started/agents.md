@@ -4,7 +4,25 @@ sidebar: コーディングエージェント
 description: プロジェクトからエージェントに必要な情報を伝える方法、開発サーバーの起動待ちと状態確認、Markdown 版、`llms.ja.txt`、作業別のプロンプトの使い方を説明します。
 ---
 
-Claude Code、Codex、Cursor などのコーディングエージェントは、プロジェクトで使うものより古い Next.js で学習しており、情報を与えなければ Upwind についても知りません。ここでは情報を伝える 3 つの手段、プロジェクトの `AGENTS.md`、エージェントが起動を待って状態を読み取れる開発サーバーの `/__upwind` エンドポイント、プレーンな Markdown で読めるこのドキュメントを紹介します。最後に、Upwind アプリで作業するエージェント向けのプロンプトを掲載します。
+Claude Code、Codex、Cursor などのコーディングエージェントは、プロジェクトで使うものより古い Next.js で学習しており、情報を与えなければ Upwind についても知りません。ここでは情報を伝える 4 つの手段、既存のアプリで Upwind を試すための Agent Skill、プロジェクトの `AGENTS.md`、エージェントが起動を待って状態を読み取れる開発サーバーの `/__upwind` エンドポイント、プレーンな Markdown で読めるこのドキュメントを紹介します。最後に、Upwind アプリで作業するエージェント向けのプロンプトを掲載します。
+
+## Agent Skill
+
+既存のアプリで Upwind を試すには、エージェントに次のように頼みます。
+
+```text
+https://www.stayingupwind.com/SKILL.md をセットアップして、このプロジェクトで Upwind を試して。
+```
+
+[`SKILL.md`](https://www.stayingupwind.com/SKILL.md)（英語）は短い [Agent Skill](https://agentskills.io) です。何もインストールしなくても、URL を渡すだけで使えます。エージェントはまず、何も書き込まない `upwind migrate --dry-run --json` を実行し、アプリが条件に合わなければそこで止まります。合う場合は、最後のコミットの使い捨てコピーをビルドし、ローカルの Workers ランタイムで実際のページを確認して、動いたものと未検証のものを報告します。プロジェクト、Vercel の設定、DNS は変わりません。デプロイは依頼したときだけ行います。
+
+最初に試した後も信頼できるプロジェクトで使い続けるには、次のコマンドで追加します。npx は、プロジェクトの `.npmrc` が指定するレジストリーからダウンロードします。
+
+```sh
+npx skills add arkorlab/upwind
+```
+
+内容は npm で公開中のリリースに合わせています。0.8.0 より後の最初のリリースからは、`upwind` パッケージにも同じバージョンの Skill が `node_modules/upwind/dist/skills/upwind/SKILL.md` として入ります。`npx skills sync` はプロジェクトの直接の依存関係にある Skill をリンクするので、Upwind を更新すると Skill も変わります。
 
 ## プロジェクトの `AGENTS.md`
 
@@ -50,8 +68,7 @@ Next.js 16.4 より前は、`AGENTS.md` と、その隣に `@AGENTS.md` と書�
 
    ```text nocopy
    AGENTS.md holds create-upwind's own copy of Next.js's agent rules: this project's
-   Next.js could not be reached to write its own. The first `upwind dev` a coding agent runs
-   brings it up to date.
+   Next.js could not be reached to write its own. The first `upwind dev` brings it up to date.
    ```
 
    `--skip-install` の場合は問い合わせ先がなく、通知もありません。
@@ -84,7 +101,7 @@ Next.js 16.4 より前は、`AGENTS.md` と、その隣に `@AGENTS.md` と書�
 
 ### 自動生成を無効にする
 
-`--no-agents-md` が効くのはプロジェクト作成時だけです。`next dev` が書き込む環境では、エージェントが最初に `upwind dev` を実行したときに Next.js が不足するブロックを補います。継続して無効にするには `next.config` の Next.js 標準の設定を使います。`upwind dev` と `next dev` の両方に適用されます。
+`--no-agents-md` が効くのはプロジェクト作成時だけです。`next dev` が書き込む環境では、`upwind dev` を実行したときにも Next.js が不足するブロックを補います。Next.js 16.5 以降では誰が起動しても最初の実行で、16.5 より前ではエージェントによる最初の実行で書き込みます。継続して無効にするには `next.config` の Next.js 標準の設定を使います。`upwind dev` と `next dev` の両方に適用されます。
 
 | 設定                                    | 無効になるもの                                | 設定が有効なコマンド                  |
 | --------------------------------------- | --------------------------------------------- | ------------------------------------- |
@@ -140,15 +157,15 @@ until curl -sf http://localhost:3000/__upwind/health > /dev/null; do sleep 1; do
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.6.0",
+  "upwind": "0.8.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
   "prefix": "/__upwind",
   "projectDir": "/home/you/app",
   "adapter": "/home/you/app/node_modules/@stayingupwind/adapter/dist/index.js",
-  "startedAt": "2026-09-26T08:22:21.884Z",
-  "readyInMs": 1127,
+  "startedAt": "2026-12-23T14:59:30.959Z",
+  "readyInMs": 971,
   "endpoints": [
     "/__upwind",
     "/__upwind/health"
@@ -196,7 +213,7 @@ Markdown 版は `text/markdown` で配信され、ページの内容を省かず
 
 ### `/llms.ja.txt` と `/llms-full.ja.txt`
 
-- **[`/llms.ja.txt`](https://www.stayingupwind.com/llms.ja.txt)** は [llmstxt.org](https://llmstxt.org) 形式のドキュメント索引です。Upwind の概要と 3 つの注意事項に続き、サイドバーのグループごとに各ページの Markdown 版へのリンクと 1 行の説明を載せています。npm リリースにまだ含まれない機能のページには「次のリリース」が付きます。最後の `## Optional` セクションに全文ファイルへのリンクがあります。読み込める量が限られている場合、クライアントはこのセクションを省略できます。
+- **[`/llms.ja.txt`](https://www.stayingupwind.com/llms.ja.txt)** は [llmstxt.org](https://llmstxt.org) 形式のドキュメント索引です。Upwind の概要と 4 つの注意事項に続き、サイドバーのグループごとに各ページの Markdown 版へのリンクと 1 行の説明を載せています。npm リリースにまだ含まれない機能のページには「次のリリース」が付きます。最後の `## Optional` セクションに全文ファイルへのリンクがあります。読み込める量が限られている場合、クライアントはこのセクションを省略できます。
 - **[`/llms-full.ja.txt`](https://www.stayingupwind.com/llms-full.ja.txt)** は全ページの Markdown をサイドバー順に 1 ファイルにまとめたものです。各ページは `---` の行と、Markdown 版のアドレスを示す HTML コメント `<!-- https://www.stayingupwind.com/docs/<slug>.ja.md -->` で始まります。
 
 必要なページをエージェント自身に探させるときは `/llms.ja.txt`、すべて一度に読ませるときは `/llms-full.ja.txt` を渡してください。英語版の索引と全文はそれぞれ `/llms.txt` と `/llms-full.txt` です。
@@ -223,7 +240,23 @@ Markdown 版は `text/markdown` で配信され、ページの内容を省かず
 作業を始める前に https://www.stayingupwind.com/docs/<slug>.ja.md を開き、この手順のドキュメントを最後まで読んでください。
 ```
 
-この行は作業前にページの Markdown 版を読むよう指示します。手順だけでなく、注意点、制限、トラブルシューティングも伝わります。Markdown 版のプロンプトにはこの行がありません。ページ上でカード下の**プロンプトを表示**を開くと、この行を含め、ボタンでコピーされる内容をそのまま確認できます。
+この行は作業前にページの Markdown 版を読むよう指示します。手順だけでなく、注意点、制限、トラブルシューティングも伝わります。Markdown 版のプロンプトにはこの行がありません。ページ上でカード下の**プロンプトを表示**を開くと、この行を含め、ボタンでコピーされる内容をそのまま確認できます。ブラウザーがクリップボードへの書き込みを拒否した場合は、その旨を表示し、手動でコピーできるようにプロンプトを開いて選択します。
+
+**アプリで開く**の **Claude Code**、**Codex**、**Cursor** は、同じプロンプトを入力した状態でエージェントを開きます。内容を確認して送信するまで、何も実行されません。
+
+| リンク          | 開くもの                                                                                                                       | 作業するプロジェクト                                         |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| **Claude Code** | [claude.ai/code](https://support.claude.com/en/articles/14898120-open-the-claude-mobile-app-with-a-link)、または Claude アプリ | 接続した GitHub アカウントから、開いた画面で選ぶリポジトリー |
+| **Codex**       | [Codex デスクトップアプリ](https://developers.openai.com/codex/app/commands)。アプリがない場合は何も開きません                 | アプリで開いているプロジェクト                               |
+| **Cursor**      | cursor.com のページ。そこから[エディター](https://cursor.com/docs/integrations/deeplinks)が開きます                            | エディターで開いているフォルダー                             |
+
+プロンプトはリンクに含まれるため、リンクを開くと、そのエージェントの提供元にプロンプトが渡ります。リンクに収まらない長いプロンプトは、どのページで読めるかをエージェントに伝える 1 行に置き換わります。Codex と Cursor では、プロジェクトが手元のマシンにある必要があります。
+
+### 目的別のプロンプト
+
+[トップページ](https://www.stayingupwind.com/ja)には、既存のアプリを確認する、Vercel を残したまま試す、OpenNext から移行する、Cache Components を使う、エラーを調べる、新しいアプリを作る、という目的ごとのプロンプトがあります。最後の 2 つを除き、何も書き込まない `upwind migrate --dry-run` から始まり、その先へ進む前に確認を求めます。
+
+アプリの GitHub リポジトリーも指定できます。入力は任意で、プロンプトとリンクに追加されます。このサイトがリポジトリーの内容を取得することはなく、リポジトリー名もプロンプトも記録しません。
 
 ## エージェントにドキュメントの場所を伝える
 

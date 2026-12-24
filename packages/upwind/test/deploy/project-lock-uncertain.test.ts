@@ -8,7 +8,7 @@ import {
   ProjectWriteUncertainError,
   withProjectLock,
 } from '../../src/deploy/project-lock.ts';
-import { AGENT_PATHS } from '../../src/deploy/workers/protocol.ts';
+import { AGENT_HEADER, AGENT_PATHS } from '../../src/deploy/workers/protocol.ts';
 import { fakeCloudflare } from './fake-cloudflare.ts';
 
 const NAMES = projectNames('shop');
@@ -33,6 +33,55 @@ function envelope(status: number): Response {
 function deletes(fake: ReturnType<typeof fakeCloudflare>) {
   return fake.requests.filter((request) => request.method === 'DELETE');
 }
+
+/** The account, and an agent that answers each of its requests with the next of `answers`. */
+function answered(answers: readonly (() => Response)[]) {
+  const fake = fakeCloudflare();
+  let attempts = 0;
+  const send: typeof fetch = async (input, init) => {
+    const request = new Request(input, init);
+    if (new URL(request.url).host !== AGENT_URL.host) {
+      return fake.fetch(request);
+    }
+    const answer = answers[Math.min(attempts, answers.length - 1)];
+    attempts += 1;
+    return answer?.() ?? new Response(null, { status: 204 });
+  };
+  return { fake, send, attempts: () => attempts };
+}
+
+const absent = () => new Response('no such Worker here', { status: 500 });
+const failed = () => {
+  return new Response('the bucket is not there', {
+    status: 500,
+    headers: { [AGENT_HEADER]: '1' },
+  });
+};
+const taken = () => new Response(null, { status: 204 });
+
+function underLock(
+  send: typeof fetch,
+  run: (agent: ReturnType<typeof agentClient>) => Promise<unknown>,
+): Promise<unknown> {
+  let ms = 0;
+  const sleep = (waited: number): Promise<void> => {
+    ms += waited;
+    return Promise.resolve();
+  };
+  return withProjectLock(
+    scope(send),
+    NAMES,
+    ({ fetch: lockedFetch }) => {
+      return run(
+        agentClient({ url: AGENT_URL, key: 'key', fetch: lockedFetch, sleep, now: () => ms }),
+      );
+    },
+    { fetch: send },
+  );
+}
+
+const put = (agent: ReturnType<typeof agentClient>) =>
+  agent.call('PUT', `${AGENT_PATHS.blob}blobs/example`, { body: 'bytes' });
 
 describe('uncertain writes keep project exclusion', () => {
   afterEach(() => {
@@ -249,6 +298,73 @@ describe('uncertain writes keep project exclusion', () => {
     },
   );
 
+  describe('a 500 to an agent write', () => {
+    it.each([
+      ['Cloudflare answers for an agent not there yet', absent],
+      ['the agent answers, failed by what it is bound to', failed],
+    ])('is made again where %s, and releases the lock once taken', async (_, answer) => {
+      const { fake, send, attempts } = answered([answer, answer, taken]);
+      const warning = vi.spyOn(console, 'warn');
+
+      await underLock(send, put);
+
+      expect(attempts()).toBe(3);
+      expect(fake.buckets.has(BUCKET)).toBe(false);
+      expect(warning).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a purge', AGENT_PATHS.purge],
+      ["a scope's retirement", AGENT_PATHS.retireScope],
+    ])('is not made again for %s, whose outcome stays unknown', async (_, route) => {
+      const { fake, send, attempts } = answered([failed, taken]);
+      vi.spyOn(console, 'warn').mockImplementation(() => {
+        // Keep the expected warning out of the test output.
+      });
+
+      await expect(underLock(send, (agent) => agent.call('POST', route))).rejects.toBeInstanceOf(
+        ProjectWriteUncertainError,
+      );
+      expect(attempts()).toBe(1);
+      expect(fake.buckets.has(BUCKET)).toBe(true);
+    });
+
+    it('is made again for a seed of the cache', async () => {
+      const { fake, send, attempts } = answered([failed, taken]);
+
+      await underLock(send, (agent) => agent.call('POST', AGENT_PATHS.seedScope, { body: '{}' }));
+
+      expect(attempts()).toBe(2);
+      expect(fake.buckets.has(BUCKET)).toBe(false);
+    });
+
+    it('retains the lock where Cloudflare never stops: it may answer for an agent that began', async () => {
+      const { fake, send } = answered([absent]);
+      vi.spyOn(console, 'warn').mockImplementation(() => {
+        // Keep the expected warning out of the test output.
+      });
+
+      await expect(underLock(send, put)).rejects.toThrow('blobs/example: no such Worker here');
+      expect(fake.buckets.has(BUCKET)).toBe(true);
+    });
+
+    it('retains the lock where the agent never took it, whatever another call was answered', async () => {
+      const { fake, send } = answered([...Array.from({ length: 16 }, () => failed), taken]);
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => {
+        // Keep the expected warning out of the test output.
+      });
+
+      await underLock(send, async (agent) => {
+        await expect(put(agent)).rejects.toThrow('the bucket is not there');
+
+        await put(agent);
+      });
+
+      expect(fake.buckets.has(BUCKET)).toBe(true);
+      expect(warning).toHaveBeenCalledWith(expect.stringContaining('retained the project lock'));
+    });
+  });
+
   it('keeps the missing-blobs POST read-only, including its normal retries and failed result', async () => {
     const fake = fakeCloudflare();
     let attempts = 0;
@@ -285,6 +401,38 @@ describe('uncertain writes keep project exclusion', () => {
     expect(sleep).toHaveBeenCalledTimes(3);
     expect(fake.buckets.has(BUCKET)).toBe(false);
     expect(deletes(fake)).toHaveLength(1);
+    expect(warning).not.toHaveBeenCalled();
+  });
+
+  it('releases the lock after a write the credentials gave no token for, since none was sent', async () => {
+    const fake = fakeCloudflare();
+    let expired = false;
+    const locked = {
+      client: createCloudflareClient({
+        apiToken: () => {
+          return expired
+            ? Promise.reject(new Error('the cf login has expired'))
+            : Promise.resolve('token');
+        },
+        fetch: fake.fetch,
+      }),
+      accountId: 'account-1',
+    };
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {
+      // Keep the expected warning out of the test output.
+    });
+
+    await expect(
+      withProjectLock(locked, NAMES, async ({ scope: held }) => {
+        expired = true;
+        try {
+          await held.client.request('PUT', WRITE, { body: { name: 'AGENT_KEY', text: 'key' } });
+        } finally {
+          expired = false;
+        }
+      }),
+    ).rejects.toThrow(`PUT ${WRITE} was not sent: the cf login has expired`);
+    expect(fake.buckets.has(BUCKET)).toBe(false);
     expect(warning).not.toHaveBeenCalled();
   });
 });

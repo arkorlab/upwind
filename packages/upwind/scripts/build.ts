@@ -1,4 +1,4 @@
-import { rm } from 'node:fs/promises';
+import { cp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -23,7 +23,8 @@ import { writeShipped } from './shipped.ts';
  * it is not published at all. What it imports at runtime stays the installed packages it is —
  * Rolldown, whose parser it reads JSON imports with, and `tldts`, whose list of public suffixes is
  * data under a licence of its own — so both are dependencies of this package rather than code in
- * its `dist/`.
+ * its `dist/`. So is `@cloudflare/workers-auth`, which the deploy commands read a `cf` or Wrangler
+ * login with: it finds a keychain's native binding where its CLI installed it, at runtime.
  *
  * The resources entry is the module `upwind build` tells the processes below it to
  * `--import` (`src/resources/entry-path.ts`), which has to be a file of its own for a child to be
@@ -33,6 +34,8 @@ import { writeShipped } from './shipped.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OUT_DIR = path.join(ROOT, 'dist');
+/** The Agent Skill, kept at the repository's root, where one who opens the repository finds it. */
+const SKILLS_DIR = path.join(ROOT, '../../skills');
 
 async function main(): Promise<void> {
   await rm(OUT_DIR, { recursive: true, force: true });
@@ -50,6 +53,7 @@ async function main(): Promise<void> {
       /^node:/u,
       /^miniflare$/u,
       /^wrangler$/u,
+      /^@cloudflare\/workers-auth(\/|$)/u,
       /^rolldown(\/|$)/u,
       /^tldts$/u,
       /^ws$/u,
@@ -58,6 +62,8 @@ async function main(): Promise<void> {
       // which a bundle of it cannot find.
       /^jsonc-parser$/u,
       /^smol-toml$/u,
+      // And what it reads a `pnpm-workspace.yaml` with, a dependency of this package as those two are.
+      /^yaml$/u,
     ],
   });
   // No `banner`: the hashbang is `src/cli.ts`'s own and Rolldown carries it to the top of the
@@ -85,6 +91,9 @@ async function main(): Promise<void> {
   console.log(
     `dist/shipped: ${Object.keys(shipped.workers).join(', ')}, the cache host, and a preview's ${preview}`,
   );
+  // The Skill of the release it ships with, readable without a network, and where `npx skills sync`
+  // looks for the Skills of a project's dependencies.
+  await cp(SKILLS_DIR, path.join(OUT_DIR, 'skills'), { recursive: true });
 }
 
 await main();

@@ -15,12 +15,14 @@ import { type OutputChunk, type Plugin, rolldown } from 'rolldown';
 import { type AppBundleSinks, appBundleOptions } from './app-bundle.ts';
 import { appEntrySource } from './app-entry.ts';
 import { blobModuleName, type BlobStore, contentTypeFor } from './blobs.ts';
+import { buildCache } from './build-cache.ts';
 import { buildPaths } from './build-paths.ts';
 import {
   auditTracedFiles,
   AuditError,
   auditNativePlacement,
   auditFunctionSize,
+  auditModuleNames,
   bundled,
   bundleDependencies,
   type BundleTrace,
@@ -90,6 +92,8 @@ export interface EntryModule {
   readonly id: string;
   /** Absolute path of the built module (`.next/server/app/[locale]/page.js`). */
   readonly filePath: string;
+  /** Absolute path of the module to register the instrumentation hook through before this one loads. */
+  readonly registration?: string | undefined;
 }
 
 /**
@@ -186,7 +190,7 @@ function runtimeEntry(): string {
 /**
  * The app Function's code: Next.js's CommonJS output, bundled by Rolldown into one CommonJS module
  * with the patches applied as each file is loaded. Rolldown's output is 5% smaller than esbuild's
- * for the same graph and comes 40% sooner (see EXPERIMENTS.md, V-03); the runtime bundle is
+ * for the same graph and comes 40% sooner; the runtime bundle is
  * Rolldown's as well (`bundleRuntime`). Whitespace and syntax are minified, and the local names of
  * the CommonJS modules bundled from a package's own files, one module at a time
  * (`manglePackagesPlugin`); no function or class is renamed, and nothing of Turbopack's: the audit
@@ -321,6 +325,7 @@ async function bundleRuntime(input: BuildFunctionInput, workDir: string): Promis
     wasm: input.wasm.hasCandidates,
     cacheHostModule: input.cacheHostModule,
     requireBundleBlobReader: input.requireBundleBlobReader,
+    cache: buildCache(input.patch.distDir),
   });
   return outFile;
 }
@@ -581,6 +586,7 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
     entryTraces: input.entryTraces ?? [],
   });
   auditFunctionSize(name, { modules, size }, input.deferSizeAudit === true);
+  auditModuleNames(name, modules, input.deferSizeAudit === true);
   return {
     spec: {
       mainModule: RUNTIME_MODULE,

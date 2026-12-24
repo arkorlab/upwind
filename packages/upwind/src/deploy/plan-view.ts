@@ -1,6 +1,7 @@
 import { type JsonValue, toJson } from '../output.ts';
 import type { AccountView } from './account.ts';
 import type { DeploySettings } from './config.ts';
+import { NO_CREDENTIALS } from './credentials.ts';
 import { cronTableOf, triggersOf } from './crons.ts';
 import { type BindingCheck, describeBinding } from './existing-bindings.ts';
 import { projectNames } from './names.ts';
@@ -340,7 +341,7 @@ export function describePlan(input: {
   }
   line(`reached at: ${reachedAt(settings, account).join(', ')}`);
   if (account === undefined) {
-    line(input.accountNotRead ?? 'account: not read, since CLOUDFLARE_API_TOKEN is not set');
+    line(input.accountNotRead ?? `account: not read, since ${NO_CREDENTIALS}`);
     return;
   }
   describeAccount(plan, settings, account);

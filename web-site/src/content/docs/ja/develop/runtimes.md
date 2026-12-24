@@ -45,9 +45,9 @@ Cloudflare にデプロイすると、アプリのサーバーコードは Node.
 ### ランタイムが提供しないもの
 
 - **ネイティブアドオン。** Worker は `.node` ファイルを `process.dlopen` で読み込めません。[Node.js のネイティブアドオン](#native-nodejs-addons)をご覧ください。
-- **文字列からのコード生成。** Workers は `eval()` と `new Function()` を拒否し、`node:vm` も動きません。バンドルに `vm` が残っているとビルドは失敗します。[ビルド時の検査](#the-build-time-audits)をご覧ください。
+- **文字列からのコード生成。** Workers は `eval()` と `new Function()` を拒否し、`node:vm` も動きません。バンドルに `vm` が残っているとビルドは失敗します。[ビルド時の検査](#the-build-time-audits)をご覧ください。`@next/mcp` で作った MCP サーバーは動きます。`upwind build` が Function に MCP SDK の Workers 用バリデーターを組み込み、`new Function()` なしでツールのスキーマを検証するためです。
 - **リクエスト時のバイト列からの WebAssembly コンパイル。** `.wasm` をインポートして同梱してください。[WebAssembly](#webassembly) をご覧ください。
-- **常駐プロセス。** 1 つの isolate が同時に多数のリクエストを処理し、リクエストの合間に破棄されることもあります。モジュール内のメモリーは isolate ごとに独立しており、共有されません。
+- **常駐プロセス。** 1 つの isolate が同時に多数のリクエストを処理し、リクエストの合間に破棄されることもあります。モジュール内のメモリーは isolate ごとに独立しており、共有されません。接続は、それを開いたリクエストだけのものです。[モジュールスコープで作った PostgreSQL クライアント](/docs/storage/database#postgresql)はリクエストごとに用意されるため、そのまま動きます。
 - **待ち受けソケット。** Function 内から `listen()` を呼び出すことはできません。
 
 ### ライブラリーが参照するグローバル値
@@ -160,9 +160,39 @@ Node Container 用の成果物には Containers を実行できるホストが�
 - `upwind preview` は次のメッセージで拒否します。`app requires a native Node Container, which this local stack does not run`
 - `proxy.ts` または `middleware.ts` にネイティブアドオンがあると、ビルドは次のエラーで失敗します。`Native Node.js addons are unsupported in the middleware Function; automatic Container placement is limited to app Functions`
 
-判定は厳密です。`.node` の直接読み込み、既知のファイルを指定した `process.dlopen`、`bindings` と `node-gyp-build` のローダーを認識し、不明な動的読み込みは拒否します。成果物の対象は glibc を使う Linux x64 です。Next.js は 16.4.3〜16.4.6、16.5.0、16.5.1、ビルドマシンの Node.js は 24.22.1、24.22.3、24.24.0、26.13.0、26.13.1、26.15.0、26.15.1 に限られます。詳細なルールは [native-functions.md](https://github.com/arkorlab/upwind/blob/main/docs/native-functions.md) をご覧ください。
+判定は厳密です。`.node` の直接読み込み、既知のファイルを指定した `process.dlopen`、`bindings` と `node-gyp-build` のローダーを認識し、不明な動的読み込みは拒否します。成果物の対象は glibc を使う Linux x64 です。Next.js は 16.4.3〜16.4.6 と 16.5.0〜16.5.3、ビルドマシンの Node.js は 24.22.1、24.22.3、24.24.0、26.13.0、26.13.1、26.15.0、26.15.1 に限られます。詳細なルールは [native-functions.md](https://github.com/arkorlab/upwind/blob/main/docs/native-functions.md) をご覧ください。
 
 **現時点でネイティブアドオンに依存するアプリには Node.js ターゲットを使ってください。** `upwind build --target=node` は通常の Node.js サーバーを `.arkor/node/` に書き出し、`upwind start` が配信します。この場合、ネイティブアドオンはサーバーの OS、アーキテクチャー、Node.js ABI に合わせるだけで使えます。[Node.js にデプロイする](/docs/deploy/node)をご覧ください。
+
+## Python Functions
+
+Next.js プロジェクトでは、アプリと並べて Vercel 形式の Python Functions を置けます（実験的機能）。`api/` 以下の `.py` ファイルのうち、トップレベルで `handler`、`app`、`application` のいずれかを定義したものが、それぞれのパスに応答します。`api/compute.py` は `/api/compute` に、`api/v1/index.py` は `/api/v1` と `/api/v1/index` に応答します。名前が `_` または `.` で始まるファイルとディレクトリーは対象外です。3 つのどれも定義しないファイルは、関数からインポートするモジュールとして扱われます。
+
+```python title="api/compute.py"
+from http.server import BaseHTTPRequestHandler
+
+
+class handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header('content-type', 'text/plain')
+        self.end_headers()
+        self.wfile.write(b'Hello from Python')
+```
+
+- **`handler`** は `BaseHTTPRequestHandler` のサブクラスです。**`app` と `application`** は WSGI または ASGI のアプリケーションです。ASGI アプリケーションへの WebSocket リクエストには対応していません。
+- **Python のデフォルトは 3.12** で、3.13 と 3.14 も選べます。最も近い `.python-version`、なければ `requires-python`、それもなければ `Pipfile.lock` で決まります。依存関係は、最も近いマニフェスト（`pyproject.toml`、`Pipfile.lock`、`Pipfile`、`requirements.txt` とその一般的な別名）のものを使います。どちらもすべての関数で一致している必要があります。
+- **`next.config` のヘッダー、リダイレクト、リライトとミドルウェア**は、ほかのルートと同じように関数にも適用されます。
+- **ビルドは次のものを拒否します。** 動的セグメント（`api/users/[id].py`）、`basePath`、静的エクスポート、同じパスに応答する 2 つの関数、Next.js アプリも応答するパスです。
+
+関数はコンテナーで動きます。ビルドは成功しますが、Containers を実行できるホストが必要です。
+
+- `upwind deploy` は次のメッセージで拒否します。`Python Functions require a Container-capable host. Automatic Container image construction and deployment are not supported by this CLI yet.`
+- `upwind preview` は次のメッセージで拒否します。`The Python Functions run in a container, which this local stack does not run`
+- `next dev` と `upwind dev` では実行されません。
+- Node.js ターゲットのビルドは次のエラーで失敗します。`Python Functions (api/compute.py) require the cloudflare target`
+
+ホストが用意するものは[アダプターの README](https://github.com/arkorlab/upwind/blob/main/packages/adapter/README.md#python-functions) をご覧ください。
 
 ## ルートごとに必要な実行環境
 
@@ -175,6 +205,7 @@ Node Container 用の成果物には Containers を実行できるホストが�
 | Rust または Go のルートハンドラー            | Workers の専用 Function。[Rust](/docs/develop/rust) と [Go](/docs/develop/go) を参照      |
 | Durable Object から使う Cloudflare Container | Workers から SDK 経由でコンテナーにアクセス。[コンテナー](/docs/storage/containers)を参照 |
 | リクエスト時のネイティブ `.node` アドオン    | Node.js ターゲット、または Containers に対応したホスト                                    |
+| Python Functions（`api/**/*.py`）            | Containers に対応したホスト。[Python Functions](#python-functions) を参照                 |
 | `node:vm`、`eval`、`new Function`            | Workers では実行不可。コードを書き換えるか Node.js ターゲットを利用                       |
 
 ## ビルド時の検査
@@ -211,6 +242,8 @@ Node Container 用の成果物には Containers を実行できるホストが�
 - **Cloudflare のモジュール**。`cloudflare:email`、`cloudflare:node`、`cloudflare:sockets`、`cloudflare:workers`、`cloudflare:workflows`。
 
 それ以外は `X is imported but not known to be provided by the deployment runtime` で失敗します。この一覧は、実際に使われる箇所で動作を確認できたものです。新たなインポートはリクエストが失敗する前にビルド時に確認できます。
+
+`process` がこの一覧にないのは、Function の `app.cjs` にはモジュールの代わりにグローバルの `process` を渡すため、外部モジュールとして残らないからです。ビルド時に ES モジュールとしてランタイムに委ねるパッケージ（`serverExternalPackages` に指定したパッケージなど）からは、`process` をインポートできます。
 
 ### `vm` とローダーフック
 
@@ -254,6 +287,7 @@ try {
 
 - **Next.js 16.2 以降の 16.x**（`>=16.2.0 <17`）。Adapter API は 16.2 で安定版になりました。配信できるものは [Next.js の対応状況](/docs/concepts/nextjs-support)をご覧ください。
 - **ビルドには Node.js 24 以降**（アダプターの指定は `>=24`、`upwind` CLI は `>=24.10`）。Node.js 26 でも動きます。Function が実行するのは手元の Node.js ではなく `workerd` です。
+- **Bun での実行は実験的機能です。** `bun --bun upwind dev` と `bun --bun upwind build` は、Upwind 自体を Node.js ではなく Bun で実行します。`--target=node` と `bun --bun upwind start` も同様です。ビルドの違いは [CLI の README](https://github.com/arkorlab/upwind/blob/main/packages/upwind/README.md#experimental-bun-builds) をご覧ください。Bun でパッケージをインストールするだけなら `--bun` は不要です。
 
 ## 関連ページ
 

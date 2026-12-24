@@ -60,14 +60,17 @@ shards and require every one to succeed. Without `--shard`, the check asks every
 | `--csp-nonce enforce\|report-only`, `--csp-strict-dynamic` | Has the edge mint a nonce for each document, with `'strict-dynamic'` beside it where asked          |
 | `--prover-agent <agent>`                                   | The user agent a check asks as                                                                      |
 | `--hostname <host>`                                        | The hostname a check names the site by; the stack is still reached at its own socket                |
+| `--gate <name>=<url>`                                      | Where a gate the build declares answers; the edge asks it there about each request of a gated route |
 | `--shard <index>/<total>`                                  | A check's share, with positive safe integers and `1 <= index <= total`; check only                  |
 
-Each of `--env-file`, `--kv`, `--r2` and `--d1` may be given more than once.
+Each of `--env-file`, `--kv`, `--r2`, `--d1` and `--gate` may be given more than once.
 
 ## From code
 
 Pass `checkStack(stack, { shard: { index: 1, total: 4 } })` for the same partition from code. Omit
-`shard` for a complete check. `CheckShard` describes the one-based index and total.
+`shard` for a complete check. `CheckShard` describes the one-based index and total. A `progress`
+callback is told which part of the build is being asked and how many answers have been judged
+(`CheckProgress`).
 
 | Export                           | What it is                                                                                                               |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -77,3 +80,4 @@ Pass `checkStack(stack, { shard: { index: 1, total: 4 } })` for the same partiti
 | `bundleWorker`, `assertHostOnly` | One of the stack's Workers bundled as `wrangler deploy` bundles one, and the check that it holds nothing of a host's own |
 | `agentTarget`                    | The deploy target that deploys a build to a stack, through the stack's deploy agent                                      |
 | `bundleStackScripts`             | The stack's own Workers, bundled ahead of time, for `startStack`'s `scripts` where upwind's sources are not              |
+| `BROWSER_NAVIGATION`             | The headers the check's desktop browser navigates to a page with, for a command that asks for one as it does             |

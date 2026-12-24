@@ -9,13 +9,15 @@ import {
 } from '@stayingupwind/telemetry';
 
 import type { DevRequest } from './args.ts';
+import { asksForHelp, asksForJson, asksForVersion, HELP_FLAGS, VERSION_FLAGS } from './asked.ts';
 import type { BuildRequest } from './build/args.ts';
 import type { Answer } from './command-args.ts';
-import { commandOf } from './commands.ts';
+import type { CloudflareCredentials, EnvironmentCredentials } from './deploy/credentials.ts';
 import { WORKER_ENV, WORKER_PORT_ENV } from './dev/worker-env.ts';
-import { describeDiagnostics, diagnosticsOf } from './diagnostics.ts';
+import { describeDiagnostics, diagnosticsOf, recordStage } from './diagnostics.ts';
 import { helpText, unknownCommandMessage, usageErrorMessage } from './help.ts';
 import { ownVersion } from './manifest.ts';
+import { unsupportedNode } from './node-version.ts';
 import { finishJson, setJson, startJsonOutput, toJson } from './output.ts';
 import { argumentProperties, noteProject, runTelemetryCommand } from './telemetry.ts';
 
@@ -34,10 +36,6 @@ import { argumentProperties, noteProject, runTelemetryCommand } from './telemetr
  * `UPWIND_DEV_WORKER` set — it is the server. `supervise.ts` says why a restart has to be a new
  * process.
  */
-
-/** What answers for itself before a command names one. */
-const HELP_FLAGS: ReadonlySet<string> = new Set(['--help', '--help-all', '-h']);
-const VERSION_FLAGS: ReadonlySet<string> = new Set(['--version', '-v']);
 
 /**
  * A command not understood: what was wrong and where that command's help is, on stderr, and an end.
@@ -80,20 +78,18 @@ async function orFail<T>(command: string, parse: () => T, args: readonly string[
   }
 }
 
-/** Whether a command that takes `--json` was given it, before any `--`. */
-function asksForJson(command: string, args: readonly string[]): boolean {
-  const end = args.indexOf('--');
-  const options = end === -1 ? args : args.slice(0, end);
-  const takesJson = commandOf(command)?.options.some((option) => option.long === 'json') ?? false;
-  return takesJson && options.includes('--json');
-}
-
 /**
  * How a command that reaches an account, or judges a build, ended: its exit code set, a failure's
  * summary printed (`diagnostics.ts`), and its `--json` result written. The summary names no path,
- * account or value, so it can be printed wherever the failure was.
+ * account or value, so it can be printed wherever the failure was. `next` is what to run next where
+ * the stage alone does not say it.
  */
-async function concluded(command: string, exitCode: number, error?: unknown): Promise<void> {
+async function concluded(
+  command: string,
+  exitCode: number,
+  error?: unknown,
+  next?: string,
+): Promise<void> {
   process.exitCode = exitCode;
   if (exitCode !== 0) {
     const diagnostics = diagnosticsOf({
@@ -101,7 +97,10 @@ async function concluded(command: string, exitCode: number, error?: unknown): Pr
       command,
       exitCode,
       error,
+      next,
     });
+    // Where it stopped, which is a word of this CLI's own (`recordStage`).
+    note({ failure_stage: diagnostics.stage });
     console.error(describeDiagnostics(diagnostics));
     setJson({ diagnostics: toJson(diagnostics) });
   }
@@ -229,13 +228,51 @@ async function inspect(rest: readonly string[]): Promise<void> {
   process.exit(exitCode);
 }
 
+/** The credentials the environment held, for a run that looks for no login. */
+function environmentOnly(taken: EnvironmentCredentials): CloudflareCredentials | undefined {
+  return taken.apiToken === undefined
+    ? undefined
+    : { apiToken: taken.apiToken, accountId: taken.accountId };
+}
+
+/**
+ * The credentials of a command that reaches the account: `CLOUDFLARE_API_TOKEN` where the
+ * environment held one, and a login of `cf` or Wrangler where it did not (`deploy/login.ts`). Read
+ * once the arguments name the project, whose directory can select a CLI's profile, and before
+ * anything of the project's runs. Nothing where there are none.
+ *
+ * Holding a login's token here gives the project's code nothing it does not have already. That code
+ * — its `upwind.config.ts` and the adapter in its `node_modules`, both evaluated in this process,
+ * and its build below it — runs as the user the login belongs to, and can read the login itself
+ * where its CLI keeps it: the file, or the keychain through the same `security` or `secret-tool`
+ * the CLI reads it with, along with the refresh token this process never hands on. Guarding the
+ * token in this process (keeping `fetch` aside, say) would not change that, and could not hold
+ * against code that can change any of this process's built-ins. As with a token from the
+ * environment (`deploy/credentials.ts`), a project deployed is code run as its deployer.
+ */
+async function credentialsFor(
+  taken: EnvironmentCredentials,
+  projectDir: string,
+): Promise<CloudflareCredentials | undefined> {
+  if (taken.apiToken !== undefined) {
+    return environmentOnly(taken);
+  }
+  const { describeLogin, loginCredentials } = await import('./deploy/login.ts');
+  const credentials = await loginCredentials({ cwd: projectDir, accountId: taken.accountId });
+  if (credentials?.login !== undefined) {
+    console.error(`upwind: reaching the account with ${describeLogin(credentials.login)}`);
+  }
+  return credentials;
+}
+
 /**
  * `upwind deploy`. The credentials come out of the environment first, before anything of the
- * project's runs — its configuration and its build both do (`deploy/credentials.ts`).
+ * project's runs — its configuration and its build both do (`deploy/credentials.ts`). A build for a
+ * later deploy reaches no account, so it looks for no login.
  */
 async function deploy(rest: readonly string[]): Promise<void> {
-  const { takeCredentials } = await import('./deploy/credentials.ts');
-  const credentials = takeCredentials();
+  const { takeEnvironmentCredentials } = await import('./deploy/credentials.ts');
+  const taken = takeEnvironmentCredentials();
   const { parseDeployRequest } = await import('./deploy/args.ts');
   const request = await orFail('deploy', () => parseDeployRequest(rest), rest);
   if (request.answer !== undefined) {
@@ -246,6 +283,9 @@ async function deploy(rest: readonly string[]): Promise<void> {
   if (options.json === true) {
     startJsonOutput('deploy');
   }
+  const credentials = options.buildOnly
+    ? environmentOnly(taken)
+    : await credentialsFor(taken, options.projectDir);
   noteProject(options.projectDir);
   note({
     has_credentials: credentials !== undefined,
@@ -304,8 +344,8 @@ async function deploy(rest: readonly string[]): Promise<void> {
 
 /** `upwind deployments`, with the credentials taken out of the environment as `deploy` takes them. */
 async function deployments(rest: readonly string[]): Promise<void> {
-  const { takeCredentials } = await import('./deploy/credentials.ts');
-  const credentials = takeCredentials();
+  const { takeEnvironmentCredentials } = await import('./deploy/credentials.ts');
+  const taken = takeEnvironmentCredentials();
   const { parseDeploymentsRequest } = await import('./deploy/args.ts');
   const request = await orFail('deployments', () => parseDeploymentsRequest(rest), rest);
   if (request.answer !== undefined) {
@@ -315,6 +355,7 @@ async function deployments(rest: readonly string[]): Promise<void> {
   if (request.options.json === true) {
     startJsonOutput('deployments');
   }
+  const credentials = await credentialsFor(taken, request.options.projectDir);
   noteProject(request.options.projectDir);
   note({ has_credentials: credentials !== undefined });
   const { runDeployments } = await import('./deploy/deployments.ts');
@@ -323,14 +364,15 @@ async function deployments(rest: readonly string[]): Promise<void> {
 
 /** `upwind rollback`, with the credentials taken out of the environment as `deploy` takes them. */
 async function rollback(rest: readonly string[]): Promise<void> {
-  const { takeCredentials } = await import('./deploy/credentials.ts');
-  const credentials = takeCredentials();
+  const { takeEnvironmentCredentials } = await import('./deploy/credentials.ts');
+  const taken = takeEnvironmentCredentials();
   const { parseRollbackRequest } = await import('./deploy/args.ts');
   const request = await orFail('rollback', () => parseRollbackRequest(rest), rest);
   if (request.answer !== undefined) {
     await answer(request.answer, 'rollback');
     return;
   }
+  const credentials = await credentialsFor(taken, request.options.projectDir);
   noteProject(request.options.projectDir);
   note({
     has_credentials: credentials !== undefined,
@@ -341,16 +383,23 @@ async function rollback(rest: readonly string[]): Promise<void> {
   await concluded('rollback', await runRollback(request.options, credentials));
 }
 
-/** `upwind destroy`, with the credentials taken out of the environment as `deploy` takes them. */
+/**
+ * `upwind destroy`, with the credentials taken out of the environment as `deploy` takes them. One
+ * not confirmed with `--yes` is refused before the account is reached, so it looks for no login:
+ * reading one can renew its token.
+ */
 async function destroy(rest: readonly string[]): Promise<void> {
-  const { takeCredentials } = await import('./deploy/credentials.ts');
-  const credentials = takeCredentials();
+  const { takeEnvironmentCredentials } = await import('./deploy/credentials.ts');
+  const taken = takeEnvironmentCredentials();
   const { parseDestroyRequest } = await import('./deploy/args.ts');
   const request = await orFail('destroy', () => parseDestroyRequest(rest), rest);
   if (request.answer !== undefined) {
     await answer(request.answer, 'destroy');
     return;
   }
+  const credentials = request.options.yes
+    ? await credentialsFor(taken, request.options.projectDir)
+    : environmentOnly(taken);
   noteProject(request.options.projectDir);
   note({
     has_credentials: credentials !== undefined,
@@ -431,41 +480,6 @@ function reportedCommand(command: string | undefined): string {
 }
 
 /**
- * Whether a run asks for help, of upwind or of a command: `-h`, `--help` or `--help-all` before any
- * `--`, or no command at all. Help is printed and nothing else is done.
- */
-function asksForHelp(argv: readonly string[]): boolean {
-  const end = argv.indexOf('--');
-  const options = end === -1 ? argv : argv.slice(0, end);
-  const [command = ''] = argv;
-  return (
-    argv.length === 0 ||
-    options.some((arg, index) => HELP_FLAGS.has(arg) || (index > 0 && helpCluster(arg, command)))
-  );
-}
-
-/**
- * Whether a cluster of short flags after a command asks for its help, as its parser reads one: a
- * letter at a time, `-h` among them, until one that takes a value, whose value is the rest — so
- * `-hv` and `-hvp3000` ask, and `-ph` is a port of `h`.
- */
-function helpCluster(arg: string, command: string): boolean {
-  if (!arg.startsWith('-') || arg.startsWith('--')) {
-    return false;
-  }
-  const options = commandOf(command)?.options ?? [];
-  for (const letter of arg.slice(1)) {
-    if (letter === 'h') {
-      return true;
-    }
-    if (options.some((option) => option.short === letter && option.value !== undefined)) {
-      return false;
-    }
-  }
-  return false;
-}
-
-/**
  * This run's telemetry, started before anything else is: a run that fails as it starts is the one
  * most worth hearing about. Not for `upwind telemetry`, which is about telemetry and records none,
  * not for the development server's worker, whose supervisor reports the run it is part of, and not
@@ -483,6 +497,34 @@ async function startRun(command: string | undefined, rest: readonly string[]): P
     reportedCommand(command),
     argumentProperties(rest),
   );
+}
+
+/**
+ * Whether this Node.js is too old to run the command asked for, which is then said and the run ended
+ * (`node-version.ts`). Not asked of help or of a version, which run on it.
+ */
+async function refusedByNode(argv: readonly string[]): Promise<boolean> {
+  const [command = '', ...rest] = argv;
+  if (!COMMANDS.has(command) || asksForHelp(argv) || asksForVersion(command, rest)) {
+    return false;
+  }
+  const unsupported = await unsupportedNode((await ownVersion()) ?? 'latest');
+  if (unsupported === undefined) {
+    return false;
+  }
+  try {
+    await startRun(command, rest);
+  } catch {
+    // Counted where this Node.js can count it: one old enough lacks what that is written with, too.
+  }
+  if (asksForJson(command, rest)) {
+    startJsonOutput(command);
+  }
+  recordStage('unsupported-node');
+  console.error(`upwind: ${unsupported.message}`);
+  setJson({ error: { message: unsupported.message } });
+  await concluded(command, 1, undefined, unsupported.next);
+  return true;
 }
 
 async function main(): Promise<void> {
@@ -547,7 +589,9 @@ async function main(): Promise<void> {
 }
 
 try {
-  await main();
+  if (!(await refusedByNode(process.argv.slice(2)))) {
+    await main();
+  }
 } catch (error) {
   // Reported before it is printed: the `exit` below is what delivers it.
   captureException(error);

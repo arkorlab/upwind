@@ -1,16 +1,17 @@
 ---
 title: Examples
-description: The example apps in the Upwind repository — identicons drawn by Go, a palette drawn by Rust, and this website — what each one shows, how to run it, and the test fixtures behind every supported Next.js release.
+description: The example apps in the Upwind repository — identicons drawn by Go, a palette drawn by Rust, Cache Components with a check of the cache, and this website — what each one shows, how to run it, and the test fixtures behind every supported Next.js release.
 ---
 
-The Upwind repository holds three kinds of real application: two **examples** written to be read and run, **this website**, which is an ordinary Upwind app, and the **fixtures** the test suite builds against every supported Next.js release. This page says what each one shows, how to run it, and which to read when you want to see a feature in a working app.
+The Upwind repository holds three kinds of real application: three **examples** written to be read and run, **this website**, which is an ordinary Upwind app, and the **fixtures** the test suite builds against every supported Next.js release. This page says what each one shows, how to run it, and which to read when you want to see a feature in a working app.
 
-| Where                                                                                   | What it is                                                                             |
-| --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| [`examples/next-go`](https://github.com/arkorlab/upwind/tree/main/examples/next-go)     | Identicons drawn by a Go Route Handler, languages chosen by a Go Proxy                 |
-| [`examples/next-rust`](https://github.com/arkorlab/upwind/tree/main/examples/next-rust) | A color palette drawn by a Rust Route Handler, built with the adapter in your checkout |
-| [`web-site`](https://github.com/arkorlab/upwind/tree/main/web-site)                     | www.stayingupwind.com, these docs included, on the npm release                         |
-| [`fixtures/`](https://github.com/arkorlab/upwind/tree/main/fixtures)                    | One small app per feature or patch, for the test matrix, built with the checkout       |
+| Where                                                                                                           | What it is                                                                                         |
+| --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| [`examples/next-go`](https://github.com/arkorlab/upwind/tree/main/examples/next-go)                             | Identicons drawn by a Go Route Handler, languages chosen by a Go Proxy                             |
+| [`examples/next-rust`](https://github.com/arkorlab/upwind/tree/main/examples/next-rust)                         | A color palette drawn by a Rust Route Handler, built with the adapter in your checkout             |
+| [`examples/next-cache-components`](https://github.com/arkorlab/upwind/tree/main/examples/next-cache-components) | Cache Components, with a script that checks the cache holds and is invalidated, on the npm release |
+| [`web-site`](https://github.com/arkorlab/upwind/tree/main/web-site)                                             | www.stayingupwind.com, these docs included, on the npm release                                     |
+| [`fixtures/`](https://github.com/arkorlab/upwind/tree/main/fixtures)                                            | One small app per feature or patch, for the test matrix, built with the checkout                   |
 
 To start an app of your own instead, see the [Quick start](/docs/get-started/quick-start).
 
@@ -25,13 +26,14 @@ cd upwind
 
 Each example is **its own project**, outside the repository's pnpm workspace, with its own lockfile and its own `pnpm-workspace.yaml`. You install it from its own directory, and installing one never touches the rest of the repository. What each needs on top of that:
 
-| App         | Node.js        | pnpm                                 | Also                                                                                                                                                  |
-| ----------- | -------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `next-go`   | 24 or later    | `12.18.0`                            | Go 1.24 or later                                                                                                                                      |
-| `next-rust` | 24 or later    | `12.18.0`                            | rustup, Rust `1.100.1` with the `wasm32-unknown-unknown` target, `wasm-bindgen-cli` `0.2.130`; and the repository's own install, to build the adapter |
-| `web-site`  | 24.10 or later | 12, the version the repository names | —                                                                                                                                                     |
+| App                     | Node.js        | pnpm                                 | Also                                                                                                                                                  |
+| ----------------------- | -------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `next-go`               | 24 or later    | `12.18.0`                            | Go 1.24 or later                                                                                                                                      |
+| `next-rust`             | 24 or later    | `12.18.0`                            | rustup, Rust `1.100.1` with the `wasm32-unknown-unknown` target, `wasm-bindgen-cli` `0.2.130`; and the repository's own install, to build the adapter |
+| `next-cache-components` | 24.10 or later | `12.18.0`                            | —                                                                                                                                                     |
+| `web-site`              | 24.10 or later | 12, the version the repository names | —                                                                                                                                                     |
 
-Both examples name `pnpm@12.18.0` in `packageManager`, so with Corepack enabled `pnpm` is that version inside their directories.
+All three examples name `pnpm@12.18.0` in `packageManager`, so with Corepack enabled `pnpm` is that version inside their directories.
 
 :::prompt{title="Run one of Upwind's example apps" description="An agent clones the repository, installs one example with its toolchain, runs it, and checks that its handler answers."}
 Run the `next-go` example from the Upwind repository (https://github.com/arkorlab/upwind) on this machine. If I asked for `next-rust` instead, follow the same plan with the differences below.
@@ -158,6 +160,19 @@ node tests/worker.mjs
 
 The README deploys it on Arkor: import `arkorlab/upwind`, choose the Next.js preset and the `main` branch, and set the root directory to `examples/next-rust`. Arkor supplies the Rust toolchain and the adapter.
 
+## `next-cache-components`
+
+**Cache Components, and proof that the cache works.** A page with `cacheComponents` on shows an id made inside a `"use cache"` function and one made for each request. `pnpm verify` loads the page and reads the ids: the cached one has to stay until its tag is revalidated, and only then change. It uses the npm release of Upwind and needs no account.
+
+```sh
+cd examples/next-cache-components
+pnpm install --frozen-lockfile
+pnpm build
+pnpm preview   # then, in another terminal: pnpm verify
+```
+
+[Cache Components on Workers](/docs/deploy/cache-components) explains what the result shows and what it does not.
+
 ## This website
 
 [www.stayingupwind.com](https://www.stayingupwind.com) — the home page and every page of these docs — is an Upwind app in [`web-site/`](https://github.com/arkorlab/upwind/tree/main/web-site). It was written by `create-upwind`, and it is built by `upwind build` and served from the bundle that build writes.
@@ -171,8 +186,8 @@ It is the example to read for an app on the **npm release**. Unlike the rest of 
     "build": "upwind build"
   },
   "devDependencies": {
-    "@stayingupwind/adapter": "^0.6.0",
-    "upwind": "^0.6.0"
+    "@stayingupwind/adapter": "^0.8.0",
+    "upwind": "^0.8.0"
   }
 }
 ```
@@ -216,6 +231,7 @@ They are still the most direct place to see the smallest app that uses a feature
 | `next-external-output`               | A `distDir` outside the project, in an npm workspace                                                                |
 | `next-large-prerender-bodies`        | 60 pages of 1 MiB each, kept out of the Function so it stays under the size limit                                   |
 | `next-use-cache-concurrency`         | Two requests reading one `"use cache"` entry at once, in one isolate                                                |
+| `next-prerender-on-demand`           | A page and Route Handlers with Cache Components, prerendered by the first request for a new parameter               |
 | `next-local`                         | An app served on a local stack as it is deployed, and probed                                                        |
 | `next-workflow`                      | The Workflow SDK: a workflow with steps and a sleep, started from a Route Handler                                   |
 | `durable-objects`                    | A Durable Object class with SQLite storage and RPC, which `pnpm check:durable-objects` runs without a Next.js build |

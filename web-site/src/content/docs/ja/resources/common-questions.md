@@ -1,13 +1,35 @@
 ---
 title: その他のよくある質問
-description: OpenNext や vinext との違い、移行後にアプリを確認する方法、無効化がほかの isolate に届くか、Windows、Bun、1 つの Worker に収まらない大きなアプリについてお答えします。
+description: OpenNext や vinext との違い、デプロイアダプターとは何か、Vercel を使い続けたまま Workers を試す方法、Workers Paid の要否、移行後にアプリを確認する方法、無効化がほかの isolate に届くか、Windows、Bun、1 つの Worker に収まらない大きなアプリについてお答えします。
 ---
 
 Upwind の公開後に寄せられた質問にお答えします。アカウント、`next dev` と `next build`、start スクリプトがない理由、ローカルデータ、対応バージョンなど、使い始めによくある質問は[よくある質問](/docs/resources/faq)をご覧ください。
 
 ## OpenNext や vinext とどう違いますか？
 
-Upwind は Next.js 公式の Adapter API に接続し、いつもの `next build` から 1 つのデプロイ用バンドル `.arkor/` を生成します。アプリは通常の Next.js のままで、フォークもほかのフレームワークへの移植も不要です。OpenNext との違いについて、私たちは次のように説明しています。OpenNext は `.next/standalone` を Worker にパッケージします。Upwind は公式の Adapter API を通じて Next.js から直接ルートの情報を受け取ります。両者の違いが最も大きく出るのは、キャッシュ、ミドルウェア、画像の最適化です。これらの動作ごとの比較結果はまだ公開していません。最も確実なのは、ご自身のアプリで確かめることです。ビルドして[プレビュー](/docs/deploy/preview)し、現在の実行環境と比べてください。
+Upwind はアプリ自身の `next build` を実行し、その出力を Adapter API を通じて Next.js から直接受け取ります。OpenNext も `next build` を実行しますが、その standalone 出力を後から Worker に変換します。vinext は `next build` を実行せず、Next.js の API を Vite 上で再実装しています。Cloudflare が推奨しているのは vinext で、3 つにはそれぞれ適したアプリがあります。対応バージョン、測定結果、Upwind を選ばないほうがよい場合は、[Upwind、OpenNext、vinext の比較](/docs/resources/comparison)をご覧ください。
+
+## Next.js のデプロイアダプターとは何ですか？
+
+`next build` の実行中に Next.js が読み込み、ビルドの出力をプラットフォームが配信できる形に変えるモジュールです。[Adapter API](https://nextjs.org/docs/app/api-reference/adapters) は Next.js 16.2 で安定版になり、誰でもアダプターを作れます。Upwind のアダプターは `@stayingupwind/adapter` です。Cloudflare Workers 用のバンドルか、Node.js サーバーを書き出します。
+
+Upwind は公式の API を使いますが、**[Verified Adapter](https://nextjs.org/docs/app/getting-started/deploying#verified-adapters) ではありません**。これは Next.js が管理する一覧で、Next.js のテストスイート全体を実行し、Next.js の GitHub organization に置かれたアダプターが載ります。
+
+## Vercel を使い続けたまま Cloudflare Workers を試せますか？
+
+試せます。Upwind を試しても、Vercel のプロジェクトには影響しません。まず `npx upwind@latest migrate --dry-run` を実行します。アプリのファイルは変更されません。次にブランチで Upwind を追加し、`upwind build` と `upwind preview` を実行すると、手元の Workers ランタイムでアプリを配信できます。Cloudflare アカウントは不要です。
+
+1 つのリポジトリーから両方へデプロイし続けることもできます。[Vercel にデプロイする](/docs/deploy/vercel#make-nextconfig-conditional)のとおり、`VERCEL` が設定されていないときだけ `next.config` でアダプターを指定してください。常に指定すると、Vercel のビルドは Vercel 用のデプロイではなく Upwind のバンドルを書き出します。
+
+## Upwind には Cloudflare の Workers Paid が必要ですか？
+
+`upwind deploy` でご自身のアカウントにデプロイする場合は必要です。Workers Paid の上限を前提にしており、1 つのデプロイが複数の Worker で構成されるためです。ビルドとプレビューには不要で、アカウントも要りません。[Node.js 向けのターゲット](/docs/deploy/node)にも不要です。Upwind 自体は無料のオープンソースです。Cloudflare に支払う金額はトラフィックによって変わり、現在の費用より安くなるとはお約束できません。
+
+## ビルドは成功するのに Workers で動かないのはなぜですか？
+
+`next build` は Node.js で動き、Workers はそれとは別のランタイムだからです。Workers では、リクエスト時に読み取れるディスクがなく、`node:vm` でコードを評価できず、ネイティブアドオンも読み込めません。プリレンダリングするページは Node.js でレンダリングされるため、ビルド中には問題が現れません。
+
+Upwind はビルド中にこうした問題を調べ、見つかった場合は理由を示してビルドを失敗させます。[ビルドに失敗した場合](/docs/get-started/existing-app#if-the-build-fails)をご覧ください。ただし、リクエスト時のコードの動作をすべて見通せるわけではありません。`upwind preview --check` も実行し、ファイルを読むルート、ネイティブパッケージを使うルート、ほかのサービスを呼び出すルートを実際に開いてください。メッセージの一覧は[トラブルシューティング](/docs/resources/troubleshooting)にあります。
 
 ## 移行後もアプリが動くことはどう確認しますか？
 
@@ -19,11 +41,27 @@ Upwind は Next.js 公式の Adapter API に接続し、いつもの `next build
 
 ## Windows で動きますか？
 
-まだ対応していません。修正を進めています。Upwind 0.6.0 での Windows のビルドが「noncanonical logical path」で失敗するという報告があります（Issue [#686](https://github.com/arkorlab/upwind/issues/686)）。コミュニティーからの修正がプルリクエスト [#687](https://github.com/arkorlab/upwind/pull/687) で提案されています。
+Upwind 0.7.0 以前では動きません。0.8.0 では、Windows でこれまでに報告された不具合を修正しています。「a use of node:vm survived bundling」でビルドが拒否される不具合（Issue [#784](https://github.com/arkorlab/upwind/issues/784)）と、その後にビルドが `pathname: Invalid string: must start with "/"` で止まる不具合（プルリクエスト [#796](https://github.com/arkorlab/upwind/pull/796)）です。
+
+リポジトリーのチェックはまだ Windows でアプリをビルドしていないため、Windows のビルドは macOS や Linux ほど多くのアプリでは試されていません。失敗した場合は [Issue を作成してください](https://github.com/arkorlab/upwind/issues/new)。
 
 ## Bun で動きますか？
 
-Bun は[パッケージマネージャー](/docs/resources/faq#can-i-use-npm-yarn-or-bun-instead-of-pnpm)として使えます（`bun create upwind`）。Bun をランタイムとして Upwind を実行することはまだできません。実験的な取り組みとして対応を進めています（プルリクエスト [#689](https://github.com/arkorlab/upwind/pull/689)）。
+Bun は[パッケージマネージャー](/docs/resources/faq#can-i-use-npm-yarn-or-bun-instead-of-pnpm)として使えます（`bun create upwind`）。
+
+Node.js ではなく Bun で Upwind 自体を実行する機能は、0.7.0 から実験的に使えます。コマンドの前に `bun --bun` を付けます。
+
+```sh
+bun --bun upwind dev
+bun --bun upwind build
+bun --bun upwind build --target=node   # その後: bun --bun upwind start
+```
+
+- **テスト済みの環境。** 開発とビルドを Bun 1.4.5 でテストしています。
+- **ビルド中のローカルストレージ。** `experimental.cpus` の値にかかわらず、アダプターは 1 つのワーカーでページをレンダリングします。ワーカースレッドを有効にする独自のアダプターでは、`experimental.cpus` を `1`、`experimental.memoryBasedWorkersCount` を `false` に自分で設定する必要があります。設定しないと、その旨を表示してビルドが止まります。
+- **Node.js ターゲット。** 依存関係に生の TypeScript が含まれ、型の除去だけで実行できるかを調べる Node.js の構文チェックが必要なアプリは、Node.js でビルドしてください。
+
+Cloudflare へのデプロイはどちらの場合も Workers ランタイムで動くため、変わるのは開発とビルドを行うマシンだけです。詳しくは [CLI の README](https://github.com/arkorlab/upwind/blob/main/packages/upwind/README.md#experimental-bun-builds)（英語）をご覧ください。
 
 ## アプリが大きすぎて 1 つの Worker に収まらない場合はどうなりますか？
 

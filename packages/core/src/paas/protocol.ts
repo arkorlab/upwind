@@ -232,9 +232,33 @@ export const INVALIDATED_TAGS_HEADER = 'x-arkor-invalidated-tags';
  * from before it reads them as it did.
  */
 export const INVALIDATED_REVISION_HEADER = 'x-arkor-invalidated-revision';
-/** In `INVALIDATED_TAGS_HEADER`, for more tags than the header carries: every tag. */
+/**
+ * The tags a request invalidated with a window — `revalidateTag` with a profile, or with an
+ * `expire` of its own — on its response. What carries them is not expired: Next.js serves it on,
+ * stale, while it is made again behind the response. But an edge that holds such a record serves it
+ * as the fresh one it read, and asks for no regeneration, until it hears of the invalidation the
+ * way it hears of any other. Told here, it lets go of what it holds, and the next request reads
+ * what the invalidation wrote and has it regenerated.
+ *
+ * A header of its own, and never `INVALIDATED_TAGS_HEADER`, which says expired: an edge has what
+ * that one names rendered before it is served, and a window leaves the page to be served as it is.
+ * An edge from before this header takes it off the answer unread, as it takes off every header of
+ * the platform's before anything reaches a client, and hears of the window as it did. Written by
+ * `invalidatedTagsValue` and read by `invalidatedTagsMatcher`, as that header is, and no longer
+ * than it.
+ */
+export const WINDOWED_TAGS_HEADER = 'x-arkor-windowed-tags';
+/**
+ * Beside `WINDOWED_TAGS_HEADER`, where the host keeps revisions: the revision of the scope it
+ * recorded the latest of those invalidations at. A record the host wrote at that revision or after
+ * was written after them — its own rewrite of the one they reached, which says it is stale, or what
+ * a regeneration made since — and is as fresh as it says. Without it the tags bound nothing: an
+ * edge can only let go of what it holds that carries them.
+ */
+export const WINDOWED_REVISION_HEADER = 'x-arkor-windowed-revision';
+/** In a header of tags a request invalidated, for more tags than the header carries: every tag. */
 const EVERY_TAG = '*';
-/** The longest `INVALIDATED_TAGS_HEADER` a response carries; past it, `EVERY_TAG`. */
+/** The longest header of tags a request invalidated that a response carries; past it, `EVERY_TAG`. */
 const INVALIDATED_TAGS_MAX_LENGTH = 8192;
 
 /**
@@ -383,10 +407,10 @@ function escapedTag(tag: string): string | undefined {
 }
 
 /**
- * The value of `INVALIDATED_TAGS_HEADER` for `tags`: each escaped as a URI component — a comma, a
- * character no header carries, and `*`, which stands for every tag, with it — and separated by
- * commas. `EVERY_TAG` for a list longer than the header carries, and for one with a tag no escape
- * can say (half a surrogate pair).
+ * The value of `INVALIDATED_TAGS_HEADER`, or of `WINDOWED_TAGS_HEADER`, for `tags`: each escaped as
+ * a URI component — a comma, a character no header carries, and `*`, which stands for every tag,
+ * with it — and separated by commas. `EVERY_TAG` for a list longer than the header carries, and for
+ * one with a tag no escape can say (half a surrogate pair).
  */
 export function invalidatedTagsValue(tags: Iterable<string>): string {
   const escaped: string[] = [];
@@ -401,7 +425,7 @@ export function invalidatedTagsValue(tags: Iterable<string>): string {
   return value.length > INVALIDATED_TAGS_MAX_LENGTH ? EVERY_TAG : value;
 }
 
-/** The tags an `INVALIDATED_TAGS_HEADER` names; `undefined` for every tag. */
+/** The tags a header `invalidatedTagsValue` wrote names; `undefined` for every tag. */
 function namedTags(value: string): ReadonlySet<string> | undefined {
   if (value === EVERY_TAG) {
     return undefined;
@@ -415,8 +439,8 @@ function namedTags(value: string): ReadonlySet<string> | undefined {
 }
 
 /**
- * The revision an `INVALIDATED_REVISION_HEADER` names, or `undefined` for none — and for one that
- * cannot be read, which then bounds nothing.
+ * The revision an `INVALIDATED_REVISION_HEADER` or a `WINDOWED_REVISION_HEADER` names, or
+ * `undefined` for none — and for one that cannot be read, which then bounds nothing.
  */
 function namedRevision(value: string | null | undefined): number | undefined {
   if (value === null || value === undefined || !/^\d+$/u.test(value)) {
@@ -428,7 +452,8 @@ function namedRevision(value: string | null | undefined): number | undefined {
 
 /**
  * Whether what carries `tags`, written at `revision`, is touched by an `INVALIDATED_TAGS_HEADER` of
- * `value` and an `INVALIDATED_REVISION_HEADER` of `bound`: one of the tags is among those named —
+ * `value` and an `INVALIDATED_REVISION_HEADER` of `bound` — or by a `WINDOWED_TAGS_HEADER` and its
+ * `WINDOWED_REVISION_HEADER`, which are written the same way: one of the tags is among those named —
  * any, where every tag is named or the list cannot be read — and, where the bound names a revision
  * and the record's is known, it was written before it.
  */

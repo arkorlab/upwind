@@ -25,9 +25,7 @@ A one-line "this is broken" still beats not reporting it. If a bug cannot be rep
 
 ## Report a security issue
 
-**Do not open a public issue.** Email [security@arkor.ai](mailto:security@arkor.ai) instead. The maintainers acknowledge a report within 48 hours.
-
-Say which package and version is affected, what an attacker can do, and how to reproduce it.
+**Do not open a public issue.** Report it privately, as [`SECURITY.md`](https://github.com/arkorlab/upwind/blob/main/SECURITY.md) describes.
 
 ## Before you begin
 
@@ -79,11 +77,12 @@ pnpm build
 | `packages/auth/`                                         | `@stayingupwind/auth`: Better Auth with nothing to configure                                                                  |
 | `packages/upwind/`                                       | `upwind`, the CLI                                                                                                             |
 | `packages/create-upwind/`                                | `create-upwind`, and the app it writes                                                                                        |
+| `packages/telemetry/`                                    | The anonymous usage data both commands send. Private: bundled into each, never published on its own                           |
 | `packages/host/`, `deploy/`, `cache/`, `edge/`, `local/` | The edge, the runtime cache, deploying, and serving a build on one machine. Private: not published to npm yet                 |
 | `fixtures/`                                              | Apps built against every supported Next.js, one per feature — see [Examples](/docs/resources/examples#fixtures)               |
 | `examples/`                                              | Apps written to be read and run                                                                                               |
 | `web-site/`                                              | www.stayingupwind.com, including these docs                                                                                   |
-| `tools/`                                                 | The Next.js matrix, the deploy tests, the vocabulary check, the benchmark                                                     |
+| `tools/`                                                 | The Next.js matrix, the deploy tests, the vocabulary check, the benchmark, and scripts CI runs                                |
 | `docs/`                                                  | Notes that belong to no one package, such as [Node.js 26](#nodejs-26)                                                         |
 
 `fixtures/`, `examples/` and `web-site/` are deliberately outside the pnpm workspace. The fixtures must be buildable with Next.js versions other than the workspace's one; the site depends on the **published** packages, so that what serves stayingupwind.com is a release. Each has its own install.
@@ -114,19 +113,19 @@ What to know when you run them:
 
 - **`pnpm build` comes first, and the order matters.** `@stayingupwind/sdk` and `@stayingupwind/auth` are read through their built `dist`, because an app's own bundler reads them. A package that imports one resolves to declarations that do not exist until `build` has run.
 - **`pnpm lint` needs a larger heap** than Node.js's default. CI gives it 8 GB: `NODE_OPTIONS=--max-old-space-size=8192 pnpm lint`.
-- **Suites are few.** Beyond the suites under each package's `test/`, the checks above are the whole of it.
+- **A suite lives under its package's `test/`**, as `*.test.ts`. `pnpm test` stops at one kept anywhere else, which nothing would run. `pnpm test packages/adapter` runs one package's suites.
 
 ### Checks against Next.js itself
 
 What the repository matches against Next.js by text goes stale silently when Next.js changes, so it is checked against Next.js itself:
 
-| Command                     | What it does                                                                                                                                   | When                                       |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| `pnpm check:patches`        | Applies the adapter's rewrites to the installed Next.js. No network, a second or two                                                           | Every pull request                         |
-| `pnpm check:patches:range`  | The same, for every release in the supported range                                                                                             | Daily                                      |
-| `pnpm check:patches:canary` | The same, for the Next.js canary, as a forecast                                                                                                | Daily, allowed to fail                     |
-| `pnpm check:agent-rules`    | Has the installed Next.js write its agent files into an empty directory, and compares them with what `create-upwind` writes                    | Every pull request                         |
-| `pnpm check:matrix`         | Builds `fixtures/` with several Next.js versions and checks the bundles — the only check that reaches the rewrites of what `next build` writes | Daily; minutes, and a download per version |
+| Command                     | What it does                                                                                                                                   | When                                                                                |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `pnpm check:patches`        | Applies the adapter's rewrites to the installed Next.js. No network, a second or two                                                           | Every pull request                                                                  |
+| `pnpm check:patches:range`  | The same, for every release in the supported range                                                                                             | Daily                                                                               |
+| `pnpm check:patches:canary` | The same, for the Next.js canary, as a forecast                                                                                                | Daily, allowed to fail                                                              |
+| `pnpm check:agent-rules`    | Has the installed Next.js write its agent files into an empty directory, and compares them with what `create-upwind` writes                    | Every pull request                                                                  |
+| `pnpm check:matrix`         | Builds `fixtures/` with several Next.js versions and checks the bundles — the only check that reaches the rewrites of what `next build` writes | Daily, and some fixtures on every pull request; minutes, and a download per version |
 
 You only need `check:matrix` if you touched `packages/adapter/src/patches/`.
 

@@ -143,11 +143,20 @@ export default defineConfig([
     // knows what a React component or a Server Action is; `next build` is what checks that project.
     'web-site/**',
     // The standalone Next.js examples each have their own install and TypeScript project.
+    'examples/next-cache-components/**',
     'examples/next-go/**',
     'examples/next-rust/**',
+    // The build comparison: applications other tools build with a Next.js, a Vite and a Wrangler of
+    // their own, and the scripts that time them. A project outside this workspace, with nothing
+    // installed here and its own `tsc`; what its fixtures may say is for those tools to decide.
+    'benchmarks/**',
     // Cases copied out of Next.js's own suite, run inside its checkout by the deploy tests: its code,
     // kept as upstream wrote it (`tools/deploy-tests/src/population.ts`).
     'tools/deploy-tests/supplements/**',
+    // Applications a coding agent is asked to try upwind on, each installed where it is copied to.
+    'tools/agent-eval/cases/**',
+    // What is copied beside a test application, and resolved there: nothing here has its packages.
+    'tools/deploy-tests/adapters/**',
   ]),
 
   // 1. Base JavaScript rules: everything on, then a short, justified opt-out list.

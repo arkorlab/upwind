@@ -1,0 +1,20 @@
+{
+  "name": "@upwind-tools/agent-eval",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Next.js applications a coding agent is asked to try upwind on, and whether a trial left them alone.",
+  "type": "module",
+  "scripts": {
+    "agent-eval": "node src/main.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

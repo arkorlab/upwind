@@ -159,13 +159,13 @@ What is recognised as a native load, how the artifact is packaged, and what a No
 
 ## Where they run
 
-| Where                                | Containers                                                                                                                      |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `upwind dev` and `upwind build`      | Built or pulled with your local Docker, run locally.                                                                            |
-| A host that supports Containers      | Run by the host.                                                                                                                |
-| `upwind preview` and `upwind deploy` | Refused, as for every Durable Object: `… has Durable Objects of its own (JOBS) …`.                                              |
-| `upwind build --target=node`         | Refused: `@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`. |
-| Vercel                               | Not available.                                                                                                                  |
+| Where                                | Containers                                                                                                                                                                                                                                                               |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `upwind dev` and `upwind build`      | Built or pulled with your local Docker, run locally.                                                                                                                                                                                                                     |
+| A host that supports Containers      | Run by the host.                                                                                                                                                                                                                                                         |
+| `upwind preview` and `upwind deploy` | Refused, as for every Durable Object: `… has Durable Objects of its own (JOBS) …`. `upwind deploy --dry-run`, which previews other Durable Objects, refuses one with a Container too: `Durable Object binding "JOBS" requires a Container; this preview is SQLite-only.` |
+| `upwind build --target=node`         | Refused: `@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`.                                                                                                                                          |
+| Vercel                               | Not available.                                                                                                                                                                                                                                                           |
 
 ## Troubleshooting
 

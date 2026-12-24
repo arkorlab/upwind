@@ -34,6 +34,10 @@ const PAGES: Record<DocsSlug, Record<Locale, LoadPage>> = {
     en: async () => import('@/content/docs/get-started/existing-app.md'),
     ja: async () => import('@/content/docs/ja/get-started/existing-app.md'),
   },
+  'get-started/from-opennext': {
+    en: async () => import('@/content/docs/get-started/from-opennext.md'),
+    ja: async () => import('@/content/docs/ja/get-started/from-opennext.md'),
+  },
   'get-started/agents': {
     en: async () => import('@/content/docs/get-started/agents.md'),
     ja: async () => import('@/content/docs/ja/get-started/agents.md'),
@@ -162,6 +166,10 @@ const PAGES: Record<DocsSlug, Record<Locale, LoadPage>> = {
     en: async () => import('@/content/docs/deploy/preview.md'),
     ja: async () => import('@/content/docs/ja/deploy/preview.md'),
   },
+  'deploy/cache-components': {
+    en: async () => import('@/content/docs/deploy/cache-components.md'),
+    ja: async () => import('@/content/docs/ja/deploy/cache-components.md'),
+  },
   'deploy/deployments': {
     en: async () => import('@/content/docs/deploy/deployments.md'),
     ja: async () => import('@/content/docs/ja/deploy/deployments.md'),
@@ -217,6 +225,10 @@ const PAGES: Record<DocsSlug, Record<Locale, LoadPage>> = {
   'reference/packages': {
     en: async () => import('@/content/docs/reference/packages.md'),
     ja: async () => import('@/content/docs/ja/reference/packages.md'),
+  },
+  'resources/comparison': {
+    en: async () => import('@/content/docs/resources/comparison.md'),
+    ja: async () => import('@/content/docs/ja/resources/comparison.md'),
   },
   'resources/release-status': {
     en: async () => import('@/content/docs/resources/release-status.md'),

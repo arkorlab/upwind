@@ -1,5 +1,6 @@
 import { type OutputChunk, rolldown } from 'rolldown';
 
+import type { BuildCache } from './build-cache.ts';
 import { jsLiteral } from './codegen.ts';
 import { generatedModulesPlugin } from './generated-modules.ts';
 import { manglerGetsWrong } from './mangle-packages.ts';
@@ -27,6 +28,8 @@ export interface RuntimeBundleInput {
   readonly wasm: boolean;
   readonly cacheHostModule: string | undefined;
   readonly requireBundleBlobReader?: boolean | undefined;
+  /** What the build keeps from the one before (`build-cache.ts`); nothing, unless given. */
+  readonly cache?: BuildCache | undefined;
 }
 
 /**
@@ -102,7 +105,8 @@ export async function bundleRuntimeModule(input: RuntimeBundleInput): Promise<vo
     );
   }
   const rendered = output.find((item): item is OutputChunk => item.type === 'chunk');
-  const renaming = rendered !== undefined && !manglerGetsWrong(input.outFile, rendered.code);
+  const renaming =
+    rendered !== undefined && !manglerGetsWrong(input.outFile, rendered.code, input.cache);
   await bundle.write({
     file: input.outFile,
     format: 'esm',

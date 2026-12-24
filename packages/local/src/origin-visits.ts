@@ -3,7 +3,7 @@ import { NAVIGATION_REQUEST_HEADERS } from '@stayingupwind/core/request';
 import { answerTo, type CheckedStack, forwarded } from './answers.ts';
 import { visitedNavigations } from './browsers.ts';
 import { browserCodingsOf } from './codings.ts';
-import { cookieFor, type CookieJar, strictly } from './cookie-jar.ts';
+import { cookieFor, type CookieJar, saidAs, strictly } from './cookie-jar.ts';
 import { documentRouteAt } from './landings.ts';
 import type { Reading } from './reading.ts';
 import {
@@ -202,7 +202,7 @@ export function withheldSets(open: readonly number[]): {
   return { sets };
 }
 
-/** The cookies `names` kept from other sites' navigations, in a verdict's words: none, nothing. */
+/** The cookies said as `names` (`saidAs`), kept from other sites' navigations, in words: none, nothing. */
 export function withheldWords(names: readonly string[]): string {
   if (names.length === 0) {
     return '';
@@ -239,8 +239,9 @@ function jarsVisitingWith(
  * (`strictly`), and those in words.
  */
 function keptFrom(jar: CookieJar, kept: readonly number[]): VisitingJar {
-  const said = withheldWords(kept.map((at) => jar[at]?.name ?? ''));
-  return { jar: strictly(jar, new Set(kept)), said };
+  const places = new Set(kept);
+  const said = withheldWords(jar.filter((_, at) => places.has(at)).map((cookie) => saidAs(cookie)));
+  return { jar: strictly(jar, places), said };
 }
 
 /**

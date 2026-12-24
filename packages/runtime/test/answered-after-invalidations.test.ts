@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
-import { INVALIDATED_TAGS_HEADER, invalidatedTagsValue } from '../../core/src/paas/protocol.ts';
+import {
+  INVALIDATED_REVISION_HEADER,
+  INVALIDATED_TAGS_HEADER,
+  invalidatedTagsValue,
+  WINDOWED_REVISION_HEADER,
+  WINDOWED_TAGS_HEADER,
+} from '../../core/src/paas/protocol.ts';
 import type { AppModule, NodeHandler } from '../src/app-module.ts';
 import { configureCacheHandlers, PlatformFetchCache } from '../src/cache/handlers.ts';
 import { type CacheRuntime, createCacheRuntime } from '../src/cache/runtime.ts';
@@ -31,6 +37,9 @@ vi.mock(import('../src/node-bridge.ts'), nodeBridge);
 
 const REVALIDATE = '/api/revalidate';
 const HOST_DELAY_MS = 20;
+/** The window a `revalidateTag(tag, 'max')` gives: Next.js's `max` profile expires a year on. */
+const WINDOW_SECONDS = 31_536_000;
+const MS_PER_SECOND = 1000;
 const ENV = {
   ARKOR_CACHE_GATEWAY_URL: 'https://regional.test',
   ARKOR_CACHE_TOKEN: 'test-scope-token',
@@ -80,8 +89,25 @@ function revalidatingBehind(): Promise<Response> {
   return Promise.resolve(new Response('revalidated'));
 }
 
-/** What the host answers an invalidation of `tags` with: recorded at revision 2. */
-function recorded(tags: readonly string[]): Response {
+/**
+ * The route handler with a window: it answers, and revalidates `feed` behind its answer as
+ * `revalidateTag('feed', 'max')` does, stale from now and served on while it is made again.
+ */
+function revalidatingWithAWindow(): Promise<Response> {
+  void new PlatformFetchCache().revalidateTag(['feed'], { expire: WINDOW_SECONDS }).catch(ignore);
+  return Promise.resolve(new Response('revalidated'));
+}
+
+/** The route handler that invalidates nothing. */
+function revalidatingNothing(): Promise<Response> {
+  return Promise.resolve(new Response('nothing to revalidate'));
+}
+
+/**
+ * What the host answers an invalidation of `tags` with: recorded at revision 2 — at once, or with
+ * the window of `windowSeconds` it was asked for.
+ */
+function recorded(tags: readonly string[], windowSeconds = 0): Response {
   return Response.json({
     ok: true,
     result: {
@@ -93,12 +119,22 @@ function recorded(tags: readonly string[]): Response {
           tagId: `tag-${String(index)}`,
           value,
           staleAt: Date.now(),
-          hardExpireAt: Date.now(),
-          meaning: 'immediate',
+          hardExpireAt: Date.now() + windowSeconds * MS_PER_SECOND,
+          meaning: windowSeconds === 0 ? 'immediate' : 'swr',
         };
       }),
     },
   });
+}
+
+/** The four headers a response says its request's invalidations under, as `response` has them. */
+function saidOf(response: Response): Record<string, string | null> {
+  return {
+    atOnce: response.headers.get(INVALIDATED_TAGS_HEADER),
+    atOnceRevision: response.headers.get(INVALIDATED_REVISION_HEADER),
+    windowed: response.headers.get(WINDOWED_TAGS_HEADER),
+    windowedRevision: response.headers.get(WINDOWED_REVISION_HEADER),
+  };
 }
 
 /** A runtime whose host answers each invalidation as `answer` does, and has no tag on record. */
@@ -196,6 +232,56 @@ describe('a route handler that revalidates behind its answer', () => {
 
     const response = await ask(host.runtime);
 
-    expect(response.headers.get(INVALIDATED_TAGS_HEADER)).toBe(invalidatedTagsValue(['feed']));
+    // At once, under the at-once headers alone: nothing of it is said as a window.
+    expect(saidOf(response)).toStrictEqual({
+      atOnce: invalidatedTagsValue(['feed']),
+      atOnceRevision: '2',
+      windowed: null,
+      windowedRevision: null,
+    });
+  });
+
+  /**
+   * `revalidateTag('feed', 'max')`: stale, not expired. The edge in front holds the page as the
+   * fresh record it read, and told nothing went on serving it so until it heard of the window from
+   * the host, a couple of seconds on. Told as an at-once invalidation it would have the page
+   * rendered before it answered, where Next.js answers with the page it has.
+   */
+  it('tells the edge of a window under the header of its own, and not as invalidated at once', async () => {
+    vi.mocked(invokeNodeHandler).mockImplementation(revalidatingWithAWindow);
+    const host = hosted(() => {
+      return new Promise((resolve) => {
+        setTimeout(() => {
+          resolve(recorded(['feed'], WINDOW_SECONDS));
+        }, HOST_DELAY_MS);
+      });
+    });
+
+    const response = await ask(host.runtime);
+
+    expect(host.asked).toHaveLength(1);
+    await expect(response.text()).resolves.toBe('revalidated');
+    expect(saidOf(response)).toStrictEqual({
+      atOnce: null,
+      atOnceRevision: null,
+      windowed: invalidatedTagsValue(['feed']),
+      windowedRevision: '2',
+    });
+  });
+
+  it('says nothing of invalidations on the answer of a request that made none', async () => {
+    vi.mocked(invokeNodeHandler).mockImplementation(revalidatingNothing);
+    const host = hosted(() => Promise.resolve(recorded([])));
+
+    const response = await ask(host.runtime);
+
+    expect(host.asked).toHaveLength(0);
+    await expect(response.text()).resolves.toBe('nothing to revalidate');
+    expect(saidOf(response)).toStrictEqual({
+      atOnce: null,
+      atOnceRevision: null,
+      windowed: null,
+      windowedRevision: null,
+    });
   });
 });

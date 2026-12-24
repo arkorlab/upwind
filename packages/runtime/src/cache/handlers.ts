@@ -135,9 +135,17 @@ async function invalidate(
     runtime.tags.settleLocal(call);
     throw error;
   }
-  if (expire === 0) {
-    // And on the response, to the edge: the next request may be one it answers from what it holds.
-    requestContext()?.invalidated.add(tags, outcome.revision);
+  // And on the response, to the edge: the next request may be one it answers from what it holds.
+  // Kept apart by kind, as the edge is told them (`withInvalidatedTags`). What an at-once
+  // invalidation reached is rendered again before it is served; what a window reached is served
+  // stale while it is regenerated behind — and an edge that held it, told nothing, served it as the
+  // fresh record it had read and asked for no regeneration, until it heard of the window from the
+  // host a couple of seconds on.
+  const invalidated = requestContext()?.invalidated;
+  if (expire > 0) {
+    invalidated?.windowed.add(tags, outcome.revision);
+  } else {
+    invalidated?.add(tags, outcome.revision);
   }
   // In force here at once: the request that invalidated must not read what it invalidated, nor
   // may the next one in this isolate, before the delta says so.

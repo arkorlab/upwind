@@ -28,17 +28,22 @@ formats these files with the repository's settings, and sorts the Tailwind class
 
 ## What is where
 
-| Path                 | What it holds                                                                                                                                       |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/app/[locale]/`  | The root layout and the page. The segment is the language, and `generateStaticParams` prerenders both of them                                       |
-| `src/middleware.ts`  | The Function that runs for every page request: `/en/…` → the bare path (recording the choice), `/ja/…` as it stands, and a bare path to one of them |
-| `src/lib/analytics/` | PostHog: who is measured, the events and their names, and the browser side that starts it (see [Analytics](#analytics))                             |
-| `src/app/wind/`      | The analytics relay to PostHog, and the region check the browser asks before starting anything                                                      |
-| `src/content/`       | Every word on the screen: one interface, two dictionaries the type holds to each other                                                              |
-| `src/i18n/`          | The locales, `Accept-Language` negotiation, and the narrowing of the `[locale]` segment                                                             |
-| `src/lib/`           | The site's own facts (`site.ts`), locale paths, and the metadata every page is built from                                                           |
-| `src/components/`    | The header, the footer, the language switch, and the backtick-to-`<code>` renderer                                                                  |
-| `src/app/sitemap.ts` | Both pages with their hreflang alternates; `robots.ts` beside it names the sitemap absolutely                                                       |
+| Path                 | What it holds                                                                                                                                        |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/app/[locale]/`  | The root layout, the landing page and the documentation (`docs/`). The segment is the language, and `generateStaticParams` prerenders both of them   |
+| `src/app/docs/`      | What the documentation serves beside its pages: each page's Markdown copy, and the search index of each language                                     |
+| `src/app/llms*.txt/` | The index of the documentation and the whole of it as one text, for coding agents, in each language                                                  |
+| `src/middleware.ts`  | The Function that runs for every page request: `/en/…` → the bare path (recording the choice), `/ja/…` as it stands, and a bare path to one of them  |
+| `src/lib/analytics/` | PostHog: who is measured, the events and their names, and the browser side that starts it (see [Analytics](#analytics))                              |
+| `src/app/wind/`      | The analytics relay to PostHog, and the region check the browser asks before starting anything                                                       |
+| `src/content/`       | Every word on the screen: one interface, two dictionaries the type holds to each other, and the documentation's Markdown in `docs/`                  |
+| `src/i18n/`          | The locales, `Accept-Language` negotiation, and the narrowing of the `[locale]` segment                                                              |
+| `src/lib/`           | The site's own facts (`site.ts`), locale paths, and the metadata every page is built from                                                            |
+| `src/lib/docs/`      | The documentation's pages, their order in the sidebar, their paths, and the search                                                                   |
+| `src/components/`    | The header, the footer, the language switch, and the backtick-to-`<code>` renderer; the documentation's own parts in `docs/`                         |
+| `src/app/sitemap.ts` | The landing page and every documentation page with their hreflang alternates; `robots.ts` beside it names the sitemap absolutely                     |
+| `public/`            | The Agent Skill at `/SKILL.md` and the index an installer finds it by: copies of `skills/` at the repository's root, written by `scripts/skill.mjs`  |
+| `scripts/`           | The adapter the build uses (`site-adapter.mjs`), CI's checks of it and of the built middleware, and in `docs/` what compiles and checks the Markdown |
 
 ## Locale routing
 
@@ -110,26 +115,42 @@ How it is wired:
 - **Fixed event names**, `category:object_action` (`src/lib/analytics/events.ts`, which describes
   each one). Links are measured by region (`data-track-placement`) rather than one by one: a link
   added to the header, a landing section, the sidebar or the pager is measured with nothing to add.
+- **Nothing a visitor typed, pasted or was sent leaves the browser.** Every event passes
+  `src/lib/analytics/sanitize.ts`, a list of what may be sent: an event or a property it does not
+  name is dropped. An address keeps its path, only where that is a page of this site, and never its
+  query; a referrer keeps its origin; a campaign's source, medium and name
+  are kept where they are shaped like names, its content and term never; an error keeps its kind and its place in this site's scripts, not its message; a clicked
+  element keeps its tag and classes, not its words or attributes. Copied text, session recording,
+  feature flags and remote settings are off, whatever the project's settings say.
+  `scripts/check-analytics.mjs` runs the real SDK in a real browser, with a marked word everywhere a
+  visitor's text can be, and fails if it arrives.
 - **Internal traffic is marked.** A visitor on any host but `www.stayingupwind.com` — `localhost`,
   a preview — is an internal or test user, which "Filter out internal and test users" leaves out.
 
 What is captured:
 
-| Event                                                                                                                                                  | What it answers                                                  |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- |
-| `$pageview`, `$pageleave` (with scroll depth), `$autocapture`, `$rageclick`, `$dead_click`, `$copy_autocapture`, `$web_vitals`, `$exception`, heatmaps | PostHog's own: traffic, paths, bounce, frustration, performance  |
-| `landing:section_view`                                                                                                                                 | How far down the landing page readers get, section by section    |
-| `landing:create_command_copy`                                                                                                                          | Who copied `pnpm create upwind`                                  |
-| `site:outbound_link_click`                                                                                                                             | Who left for GitHub, npm or an assistant, and from where         |
-| `site:internal_link_click`                                                                                                                             | Which control readers navigate with: header, sidebar, pager, TOC |
-| `site:language_switch_click`, `site:not_found_view`                                                                                                    | Language changes; broken links                                   |
-| `docs:search_*`                                                                                                                                        | What readers search for, what finds nothing, what they choose    |
-| `docs:page_copy`, `docs:code_block_copy`, `docs:prompt_copy`, `docs:heading_link_copy`                                                                 | What is taken away from a page                                   |
-| `docs:article_end_view`                                                                                                                                | Whether a page is read to the end                                |
-| `docs:tab_click`, `docs:theme_toggle_click`, `docs:mobile_nav_view`, `docs:page_actions_view`                                                          | How the documentation's controls are used                        |
+| Event                                                                                                                             | What it answers                                                                       |
+| --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `$pageview`, `$pageleave` (with scroll depth), `$autocapture`, `$rageclick`, `$dead_click`, `$web_vitals`, `$exception`, heatmaps | PostHog's own: traffic, paths, bounce, frustration, performance                       |
+| `landing:section_view`                                                                                                            | How far down the landing page readers get, section by section                         |
+| `landing:create_command_copy`                                                                                                     | Who copied `pnpm create upwind`                                                       |
+| `landing:agent_goal_click`, `landing:agent_prompt_copy`, `landing:agent_command_copy`                                             | Which task readers hand to an agent, and whether a copy worked                        |
+| `site:agent_link_click`                                                                                                           | Which agent a prompt was opened in, and from where; not whether it opened or was sent |
+| `site:outbound_link_click`                                                                                                        | Who left for GitHub, npm or an assistant, and from where                              |
+| `site:internal_link_click`                                                                                                        | Which control readers navigate with: header, sidebar, pager, TOC                      |
+| `site:language_switch_click`, `site:not_found_view`                                                                               | Language changes; broken links                                                        |
+| `docs:search_*`                                                                                                                   | How much readers search, how often it finds nothing, the result chosen                |
+| `docs:page_copy`, `docs:code_block_copy`, `docs:prompt_copy`, `docs:heading_link_copy`                                            | What is taken away from a page                                                        |
+| `docs:article_end_view`                                                                                                           | Whether a page is read to the end                                                     |
+| `docs:tab_click`, `docs:theme_toggle_click`, `docs:mobile_nav_view`, `docs:page_actions_view`                                     | How the documentation's controls are used                                             |
 
 Every event also carries `site_area` (`landing`, `docs`, `other`), `site_locale` and, on a
 documentation page, `docs_slug`.
+
+```bash
+node --test scripts/agent-links.test.mjs scripts/sanitize.test.mjs   # the rules
+node scripts/check-analytics.mjs        # what a browser really sends; CHROME_PATH names one that is not Chrome
+```
 
 To see it working, add `?__posthog_debug=true` to a page's URL and watch the console and the
 `/wind/` requests in the network panel.
@@ -143,8 +164,8 @@ here and no workflow that deploys.
 
 Use `pnpm build` for the Upwind bundle. The CLI supplies the cache host that
 [`scripts/site-adapter.mjs`](scripts/site-adapter.mjs) uses to serve prerendered pages from
-bundle storage. Both languages together exceed the Function size limit, so the site lowers
-the threshold for storing page bodies separately from 1 MiB to 128 KiB when needed.
+bundle storage. Both languages together exceed the Function size limit, so a build that
+is past it leaves out of the Function as many page bodies of 128 KiB to 32 MiB as it takes to fit.
 Run `pnpm exec upwind preview --check` to test the resulting bundle locally.
 
 The canonical host is `www.stayingupwind.com` and the apex redirects to it, so every absolute URL the

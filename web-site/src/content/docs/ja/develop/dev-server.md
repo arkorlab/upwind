@@ -10,7 +10,7 @@ description: '`upwind dev` でアプリを実行します。`/__upwind` に応�
 
 ## 始める前に
 
-- **Node.js 24.10 以降。** `upwind` は `node >=24.10` を宣言しています。
+- **Node.js 24.10 以降。** `upwind` は `node >=24.10` を宣言しています。Bun での実行は[実験的機能](#nodejs-versions)です。
 - **プロジェクトに Next.js をインストールします。** `upwind dev` は Next.js を同梱していません。プロジェクトが依存している `next`（16.2 以降の 16.x）を実行し、なければ起動しません。
 - **プロジェクトに `@stayingupwind/adapter` をインストールします**（推奨）。なくてもサーバーは動きますが、Next.js 内部のルーターで `/__upwind` が予約されず、ローカルの Durable Objects も実行できません。[プレフィックスを二重に予約する仕組み](#the-prefix-is-reserved-twice)を参照してください。
 - **`upwind dev` を実行する `dev` スクリプトを用意します。** `create-upwind` で作ったプロジェクトにはすでにあります。既存アプリへの導入方法は[既存のアプリに Upwind を追加する](/docs/get-started/existing-app)を参照してください。
@@ -35,13 +35,13 @@ description: '`upwind dev` でアプリを実行します。`/__upwind` に応�
 ::pm{type="run" script="dev"}
 
 ```console nocopy
-  upwind 0.6.0 dev
+  upwind 0.8.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
   Applying modifyConfig from upwind
-✓ Running next.config.ts took 84ms
-  ✓ Next.js 16.5.3 ready in 1127ms
+✓ Running next.config.ts took 130ms
+  ✓ Next.js 16.5.3 ready in 971ms
 ```
 
 最初の 3 行はポートを確保した直後、Next.js が何かをコンパイルする前に表示されます。続く 2 行は Next.js 自身が `next.config` を読み込むときの出力です。Next.js の準備が整うと `✓ Next.js … ready` の行が続きます。それまでの間もサーバーはすでに待ち受けており、`/__upwind` にはすぐに応答します。ほかのリクエストは Next.js の準備が整うまで待ってから処理されます。Next.js の起動に失敗すると、待機中のリクエストには `500 Internal Server Error` を返します。
@@ -61,7 +61,8 @@ upwind dev [directory] [options]
 | `-H`、`--hostname` | ホスト名または IP アドレス | [ホスト名](#hostname)を参照 | バインドするアドレス。`[::1]` も指定でき、角かっこは取り除かれます。                                                                                                        |
 | `--remote-ai`      | —                          | 無効                        | 宣言した Workers AI バインディングを自分の Cloudflare アカウントに接続します。[Workers AI](#workers-ai) を参照してください。                                                |
 | `-v`、`--version`  | —                          | —                           | Upwind のバージョンを表示して終了します。                                                                                                                                   |
-| `-h`、`--help`     | —                          | —                           | 使い方を表示して終了します。                                                                                                                                                |
+| `-h`、`--help`     | —                          | —                           | あまり使わないオプションを省いたヘルプを表示して終了します。                                                                                                                |
+| `--help-all`       | —                          | —                           | `--remote-ai` を含むすべてのオプションのヘルプを表示して終了します。                                                                                                        |
 | `--`               | —                          | —                           | 以降は `--help` でもディレクトリーとして扱います。                                                                                                                          |
 
 ```sh
@@ -88,7 +89,7 @@ upwind dev -- --help            # --help という名前のディレクトリー
 
 ### 受け付けないフラグ
 
-`next dev` のフラグのうち `--port` と `--hostname` 以外はエラーになります。`--experimental-https`、`--inspect`、`--turbopack`、`--webpack` も対象です。未知のフラグでは `upwind: Unknown option '--inspect'…` と使い方を表示して終了コード `1` で終了します。ディレクトリーを 2 つ指定した場合も同様で、`` `upwind dev` takes at most one directory, and was given 2 `` と表示されます。
+`next dev` のフラグのうち `--port` と `--hostname` 以外はエラーになります。`--experimental-https`、`--inspect`、`--turbopack`、`--webpack` も対象です。未知のフラグでは ``upwind: `upwind dev` does not take --inspect.`` とヘルプの参照方法を表示して終了コード `1` で終了します。ディレクトリーを 2 つ指定した場合も同様で、``upwind: `upwind dev` takes at most one directory, and was given 2`` と表示されます。
 
 - **バンドラー。** 開発時には常に Next.js のデフォルトである Turbopack を使います。
 - **インスペクター。** サーバーをデバッグするには環境変数 `NODE_OPTIONS=--inspect` を設定します。これは Node.js が直接読みます。
@@ -135,13 +136,13 @@ Next.js 自身の親プロセスが行う処理も `upwind dev` が担います�
 ### バナー
 
 ```console nocopy
-  upwind 0.6.0 dev
+  upwind 0.8.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
   Applying modifyConfig from upwind
-✓ Running next.config.ts took 84ms
-  ✓ Next.js 16.5.3 ready in 1127ms
+✓ Running next.config.ts took 130ms
+  ✓ Next.js 16.5.3 ready in 971ms
 ```
 
 - **バージョンの行**は Upwind 自身のバージョンです。
@@ -164,15 +165,15 @@ Next.js 自身の親プロセスが行う処理も `upwind dev` が担います�
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.6.0",
+  "upwind": "0.8.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
   "prefix": "/__upwind",
   "projectDir": "/home/you/app",
   "adapter": "/home/you/app/node_modules/@stayingupwind/adapter/dist/index.js",
-  "startedAt": "2026-09-26T08:22:21.884Z",
-  "readyInMs": 1127,
+  "startedAt": "2026-12-23T14:59:30.959Z",
+  "readyInMs": 971,
   "endpoints": [
     "/__upwind",
     "/__upwind/health"
@@ -320,14 +321,15 @@ Next.js は `next dev` と同じく、リクエストを処理するプロセス
 
 `upwind dev` 自身が読み取る変数は次のとおりです。
 
-| 変数                                            | 用途                                                         |
-| ----------------------------------------------- | ------------------------------------------------------------ |
-| `PORT`                                          | `--port` を省略したときのポート。                            |
-| `UPWIND_DURABLE_OBJECTS`                        | [ローカルの Durable Objects](#local-durable-objects)。       |
-| `UPWIND_AI_BINDINGS`                            | [Workers AI](#workers-ai) のバインディング名。               |
-| `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN` | `--remote-ai` のみ。                                         |
-| `UPWIND_CLOUDFLARE_WORKFLOWS`                   | ローカルの Workflows。                                       |
-| `NEXT_ADAPTER_PATH`                             | 設定済みならそのまま維持し、指定したアダプターを優先します。 |
+| 変数                                            | 用途                                                                                          |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `PORT`                                          | `--port` を省略したときのポート。                                                             |
+| `UPWIND_DURABLE_OBJECTS`                        | [ローカルの Durable Objects](#local-durable-objects)。                                        |
+| `UPWIND_AI_BINDINGS`                            | [Workers AI](#workers-ai) のバインディング名。                                                |
+| `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN` | `--remote-ai` のみ。                                                                          |
+| `UPWIND_CLOUDFLARE_WORKFLOWS`                   | ローカルの Workflows。                                                                        |
+| `NEXT_ADAPTER_PATH`                             | 設定済みならそのまま維持し、指定したアダプターを優先します。                                  |
+| `UPWIND_TELEMETRY_DISABLED`、`DO_NOT_TRACK`     | [匿名の利用状況データ](/docs/reference/environment-variables#telemetry)の送信を無効にします。 |
 
 これらは `.env` に書かず、シェルやスクリプトで設定します。ストレージと AI バインディングは Next.js が `.env` ファイルを読む前に準備されるためです。
 
@@ -335,6 +337,7 @@ Next.js は `next dev` と同じく、リクエストを処理するプロセス
 
 - **`upwind` は Node.js `>=24.10` を宣言しています。**
 - **Node.js 26 でも動作します。** Upwind 自身の開発と CI では Node.js 26.15.1 を使い、ビルドテストは 24.24.0 と 26.15.1 の両方で実行しています。生成するアプリは引き続き Node.js 24 に対応し、その型定義を使います。
+- **Bun での実行は実験的機能です。** `bun --bun upwind dev` はサーバーを Bun で実行します。Fast Refresh と WebSocket ルートも使えます。[Bun で動きますか？](/docs/resources/common-questions#does-it-work-with-bun)をご覧ください。
 - `upwind.config.ts` は Node.js 組み込みの型除去機能で読み込むので、どちらのバージョンでもローダーは不要です。[プロジェクトの設定](/docs/develop/configuration#upwindconfigts)を参照してください。
 
 ## トラブルシューティング

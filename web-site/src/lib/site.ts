@@ -11,6 +11,11 @@
 export const SITE_URL = 'https://www.stayingupwind.com';
 
 export const REPOSITORY_URL = 'https://github.com/arkorlab/upwind';
+/** Who makes Upwind. The footer names them, and so does the structured data (`structured-data.ts`). */
+export const MAKER_NAME = 'Arkor';
+export const MAKER_URL = 'https://www.arkor.dev';
+export const MAKER_GITHUB_URL = 'https://github.com/arkorlab';
+
 export const ISSUES_URL = `${REPOSITORY_URL}/issues`;
 export const CONTRIBUTING_URL = `${REPOSITORY_URL}/blob/main/CONTRIBUTING.md`;
 export const LICENSE_MIT_URL = `${REPOSITORY_URL}/blob/main/LICENSE-MIT`;
@@ -38,6 +43,8 @@ export const PRODUCT_HUNT_BADGE_ALT =
 
 /** What the hero tells a reader to run, and the one command this site asks anybody to trust. */
 export const CREATE_COMMAND = 'pnpm create upwind';
+/** What says how an existing app would change, and writes nothing. Works with any package manager. */
+export const CHECK_COMMAND = 'npx --yes upwind@latest migrate --dry-run';
 
 /**
  * The Next.js a reader can run this on.

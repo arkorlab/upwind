@@ -1,7 +1,8 @@
 {
   "name": "@stayingupwind/runtime",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "The Function that serves a Next.js deployment bundle: routing, middleware, and PPR resume over the entrypoints `next build` produced.",
+  "homepage": "https://www.stayingupwind.com",
   "license": "MIT OR Apache-2.0",
   "repository": {
     "type": "git",
@@ -30,7 +31,6 @@
     "./node-resources": "./src/node-resources.ts"
   },
   "scripts": {
-    "build": "tsc --noEmit",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

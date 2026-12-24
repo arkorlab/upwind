@@ -1,7 +1,9 @@
 import path from 'node:path';
 
-import { readProjectFile } from './files.ts';
-import type { ProjectFacts } from './project.ts';
+import { parse } from 'yaml';
+
+import { isRecord, readProjectFile } from './files.ts';
+import { manifestOf, type ProjectFacts } from './project.ts';
 
 /**
  * The build scripts an app installed with pnpm has to answer once it depends on upwind. pnpm runs no
@@ -19,41 +21,84 @@ const ANSWERS: readonly (readonly [string, boolean])[] = [
 ];
 
 const FILE = 'pnpm-workspace.yaml';
-/** Where an `allowBuilds` block opens. */
-const ALLOW_BUILDS = /^allowBuilds:[\t ]*$/u;
-/** A key under it, quoted or not: `  esbuild: true`, `  '@scope/name': false`. */
-const ENTRY = /^\s+['"]?([\w@./-]+)['"]?:/u;
-/** An item of a list, quoted or not, as pnpm 10's `onlyBuiltDependencies` and its kin are written. */
-const ITEM = /^\s*-\s+['"]?([\w@./-]+)['"]?\s*$/u;
+/** From this pnpm on, `allowBuilds` alone answers: the lists pnpm 10 read are not read any more. */
+const ALLOW_BUILDS_ALONE = 11;
 
-/** The packages a `pnpm-workspace.yaml` answers: `allowBuilds` keys and the items of its lists. */
-function answeredIn(yaml: string): Set<string> {
-  const names = new Set<string>();
-  let inAllowBuilds = false;
-  for (const line of yaml.split('\n')) {
-    if (/^\S/u.test(line)) {
-      inAllowBuilds = ALLOW_BUILDS.test(line);
-      continue;
-    }
-    const name = (inAllowBuilds ? ENTRY.exec(line) : undefined)?.[1] ?? ITEM.exec(line)?.[1];
-    if (name !== undefined) {
-      names.add(name);
-    }
+export type Settings = Readonly<Record<string, unknown>>;
+
+/**
+ * The settings the file holds, read as pnpm reads them — pnpm 11 with this very library, where only
+ * `true` and `false` are booleans, in a file that says it is YAML 1.1 as well. A file is
+ * `unreadable` that is not one of the project's own (`readProjectFile`), or that pnpm stops at as
+ * well: a syntax error, a key said twice, a second document, anything but a mapping at the top.
+ */
+export async function settingsIn(file: string): Promise<Settings | 'absent' | 'unreadable'> {
+  try {
+    const text = await readProjectFile(file);
+    const value: unknown = parse(text, { merge: true, schema: 'core', logLevel: 'error' }) ?? {};
+    return isRecord(value) ? value : 'unreadable';
+  } catch (error) {
+    return error instanceof Error && 'code' in error && error.code === 'ENOENT'
+      ? 'absent'
+      : 'unreadable';
   }
-  return names;
 }
 
-/** The packages a manifest's `pnpm` field answers, in the lists pnpm 10 read from there. */
-function answeredInManifest(facts: ProjectFacts): string[] {
-  const settings = facts.packageJson?.value['pnpm'];
-  if (typeof settings !== 'object' || settings === null) {
-    return [];
+/**
+ * The builds of `names` the lists pnpm 10 read answer: those `onlyBuiltDependencies` or
+ * `ignoredBuiltDependencies` names, and every one where there is a `neverBuiltDependencies`, beside
+ * which pnpm 10 runs each build it does not name — and refuses an `allowBuilds`.
+ */
+function listedIn(settings: Settings, names: readonly string[]): unknown[] {
+  if (Array.isArray(settings['neverBuiltDependencies'])) {
+    return [...names];
   }
-  return Object.entries(settings).flatMap(([key, value]) => {
-    return key.endsWith('BuiltDependencies') && Array.isArray(value)
-      ? value.filter((name): name is string => typeof name === 'string')
-      : [];
-  });
+  return [settings['onlyBuiltDependencies'], settings['ignoredBuiltDependencies']]
+    .filter((list) => Array.isArray(list))
+    .flat();
+}
+
+/**
+ * The packages `allowBuilds` answers. Only `true` or `false` is an answer: pnpm writes `set this to
+ * true or false` beside a build nobody answered, and still stops the install at it.
+ */
+function allowedIn({ allowBuilds }: Settings): string[] {
+  return isRecord(allowBuilds)
+    ? Object.keys(allowBuilds).filter((name) => typeof allowBuilds[name] === 'boolean')
+    : [];
+}
+
+/**
+ * The pnpm a manifest pins: the version or the range `devEngines.packageManager` names, which pnpm
+ * goes by from 11, ahead of `packageManager`.
+ */
+function pinnedPnpm({ devEngines, packageManager }: Settings): unknown {
+  const engines: unknown[] = isRecord(devEngines) ? [devEngines['packageManager']].flat() : [];
+  const engine = engines.filter((one) => isRecord(one)).find((one) => one['name'] === 'pnpm');
+  return (
+    engine?.['version'] ??
+    (typeof packageManager === 'string' ? /^pnpm@(.+)$/u.exec(packageManager)?.[1] : undefined)
+  );
+}
+
+/**
+ * Whether the pnpm a manifest pins reads the lists; `undefined` for one that pins none. A range goes
+ * by the first version it starts from, not one it stops short of (`<11`): one that may take either
+ * (`>=10`) is pnpm 10's in an app that has the lists, as pnpm 11 would have stopped at the builds
+ * they alone answer.
+ */
+function readsLists(manifest: Settings | undefined): boolean | undefined {
+  const pinned = manifest === undefined ? undefined : pinnedPnpm(manifest);
+  // `>= 11` and `< 11` are written with a space as well.
+  const range = typeof pinned === 'string' ? pinned.replaceAll(/([<=>])\s+/gu, '$1') : '';
+  const from = range.split(' ').find((version) => !version.startsWith('<'));
+  const major = /\d+/u.exec(from ?? '')?.[0];
+  return major === undefined ? undefined : Number(major) < ALLOW_BUILDS_ALONE;
+}
+
+/** `answers` as they are written in the file. */
+function wordsOf(answers: typeof ANSWERS): string {
+  return answers.map(([name, runs]) => `\`${name}: ${String(runs)}\``).join(' and ');
 }
 
 /**
@@ -71,28 +116,29 @@ export async function pnpmBuildsStep(
   }
   const workspace = facts.workspaceRoot ?? '.';
   const file = path.join(workspace, FILE);
-  let yaml = '';
-  let present = true;
-  try {
-    yaml = await readProjectFile(path.join(projectDir, file));
-  } catch (error) {
-    // Only a file that is not there is one to create: one there and unread is added to, as it is.
-    present = !(error instanceof Error && 'code' in error && error.code === 'ENOENT');
+  const settings = await settingsIn(path.join(projectDir, file));
+  if (settings === 'unreadable') {
+    return `before you install: ${file} could not be read as settings, so nothing says whether it answers the build scripts upwind brings — it has to say ${wordsOf(ANSWERS)} under \`allowBuilds:\`, or pnpm 11 and later stop the install`;
   }
-  if (/^dangerouslyAllowAllBuilds:\s*true\b/mu.test(yaml)) {
+  const held = settings === 'absent' ? {} : settings;
+  if (held['dangerouslyAllowAllBuilds'] === true) {
     return undefined;
   }
-  const answered = answeredIn(yaml);
-  for (const name of answeredInManifest(facts)) {
-    answered.add(name);
-  }
-  const missing = ANSWERS.filter(([name]) => !answered.has(name));
+  const root = (await manifestOf(path.join(projectDir, workspace)))?.value;
+  // With no pnpm pinned the lists count: an app that has them runs one that reads them.
+  const reads = readsLists(root) ?? readsLists(facts.packageJson?.value) ?? true;
+  // pnpm 10 read them from the root manifest's own `pnpm` too, a list there in place of the file's.
+  const own = isRecord(root?.['pnpm']) ? root['pnpm'] : {};
+  const names = ANSWERS.map(([name]) => name);
+  const listed = new Set(reads ? listedIn({ ...held, ...own }, names) : []);
+  const allowed = allowedIn(held);
+  const missing = ANSWERS.filter(([name]) => !allowed.includes(name) && !listed.has(name));
   if (missing.length === 0) {
     return undefined;
   }
-  const entries = missing.map(([name, runs]) => `\`${name}: ${String(runs)}\``).join(' and ');
-  const where = present
-    ? `add ${entries} under \`allowBuilds:\` in ${file} (adding \`allowBuilds:\` only if it has none)`
-    : `create ${file} with \`packages: []\` and, under \`allowBuilds:\`, ${entries}`;
+  const where =
+    settings === 'absent'
+      ? `create ${file} with \`packages: []\` and, under \`allowBuilds:\`, ${wordsOf(missing)}`
+      : `set ${wordsOf(missing)} under \`allowBuilds:\` in ${file} (adding \`allowBuilds:\` only if it has none)`;
   return `before you install: pnpm 11 and later stop an install at a build script nobody answered, and upwind brings these — ${where}. esbuild's script puts its binary in place for Wrangler; workerd's only copies one Miniflare finds without it. create-upwind writes the same`;
 }

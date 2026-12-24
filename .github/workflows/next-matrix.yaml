@@ -41,7 +41,7 @@ env:
 
 jobs:
   # Every rewrite against every release the range admits. No build: a patch is a pure function of a
-  # file's source, so the published package is enough for every patch but the three that rewrite
+  # file's source, so the published package is enough for every patch but the seven that rewrite
   # what `next build` writes.
   range:
     name: Patches across the range
@@ -91,6 +91,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # The fixtures are built with the adapter as a published package reads it, which is `dist`.
       - run: pnpm --filter @stayingupwind/adapter build
+      # The WebSocket fixture's application imports the SDK, which it resolves to `dist` as well.
+      - run: pnpm --filter @stayingupwind/sdk build
       # Through the environment rather than into the command: the version is a string this
       # workflow was handed, and a `run:` that interpolates one is a shell that was handed it too.
       - run: pnpm check:matrix --versions "$NEXT_VERSION"

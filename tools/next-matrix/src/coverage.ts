@@ -45,6 +45,7 @@ const PACKAGE_PATCHES = [
   GRAPH_MANIFESTS,
   'hanging-input-abort',
   'instrumentation',
+  'instrumentation-registration',
   LOAD_MANIFEST,
   'resume-cache-limit',
   'task-timers',
@@ -238,6 +239,12 @@ export const FIXTURE_COVERAGE = {
     adapterFile: ADAPTER_FILE,
     expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT, USE_CACHE_CROSS_REQUEST],
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT, USE_CACHE_CROSS_REQUEST],
+  },
+  // Prerenders of parameters the build never saw, done by the Function in workerd: what the patches
+  // that keep a prerender's tasks in order are for, and what no reading of a bundle shows.
+  'next-prerender-on-demand': {
+    expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT, 'fast-immediates', 'task-timers'],
+    chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },
 } as const satisfies Readonly<Record<string, FixtureCoverage>>;
 

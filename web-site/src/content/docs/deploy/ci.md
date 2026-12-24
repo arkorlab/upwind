@@ -54,6 +54,7 @@ jobs:
 
 - **Every action is pinned to a full commit SHA**, with its release in a trailing comment. A tag such as `v7` can be moved to other code by the action's publisher, or by anyone who compromises the publisher; a commit cannot. These are the commits Upwind's own workflows use. Let Dependabot (`package-ecosystem: github-actions`) or Renovate propose newer ones, and read what changed before you take one.
 - **`cache: pnpm`** caches pnpm's store between runs. `pnpm/action-setup` must come before `actions/setup-node` for it to find pnpm.
+- **`NEXT_TELEMETRY_DISABLED`** turns off Next.js's telemetry only. `upwind` sends [anonymous usage data](/docs/reference/cli#upwind-telemetry) of its own, in CI too. Set `UPWIND_TELEMETRY_DISABLED: '1'` beside it to turn that off.
 - **`include-hidden-files: true`** is needed because `.arkor` starts with a dot, and `actions/upload-artifact` leaves hidden files out by default. A bundle with missing blobs cannot be served.
 - **`.next/` and `node_modules/` are not needed** by a host: `.arkor/` holds the bundled Functions and every file they serve.
 
@@ -167,7 +168,7 @@ jobs:
 
 Why each piece is there:
 
-- **`upwind deploy --build-only`**, not `upwind build`. A deploy's build chooses the deployment's id first, bundles the runtime cache's host into every Function, publishes no development storage while pages prerender, and writes `.arkor/upwind-deploy.json`. `--prebuilt` refuses anything else: ``--prebuilt deploys what `upwind deploy --build-only` built, and nothing it built is here; build with it first``.
+- **`upwind deploy --build-only`**, not `upwind build`. A deploy's build chooses the deployment's id first, bundles the runtime cache's host into every Function, publishes no development storage while pages prerender, and writes `.arkor/upwind-deploy.json`. `--prebuilt` refuses anything else: ``--prebuilt deploys what `upwind deploy --build-only` built, and nothing it built is here; build with it first — `upwind build` leaves a build for `upwind preview`, which a deploy does not take``.
 - **The deploy job still installs.** `--prebuilt` reads your `upwind.config.ts` through the project's own `@stayingupwind/adapter`, so it needs the checkout and `node_modules`; it does not build. `--ignore-scripts` stops install scripts, not the config: that runs in this job, as above.
 - **Secrets go to the deploy step only.** `deploy.secrets` names are read from the environment of the deploy, and uploaded with the deployment's Functions. Set each one in that step's `env`. The plan prints their names, never their values.
 - **`--message`** labels the deployment; `upwind deployments` shows it. It is at most 200 characters. Passing the commit through `GITHUB_SHA` rather than interpolating a commit message into the script keeps untrusted text out of the shell.
@@ -191,13 +192,15 @@ If you accept running the build next to the token, one job is shorter:
 
 ### Exit codes in CI
 
-| Exit code | Meaning                                                                                                          | What the job does                                                                  |
-| --------- | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `0`       | Live and answering as the new deployment.                                                                        | Passes.                                                                            |
-| `1`       | Refused before the account changed, failed its checks (the old deployment stays live), or Cron Triggers not set. | Fails. Read the log: every reason is printed.                                      |
-| `3`       | Given the traffic, not confirmed in time.                                                                        | Fails. The deployment may still be on its way; check `<site>/__upwind/deployment`. |
+| Exit code | Meaning                                                                                                                                                              | What the job does                                                                  |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `0`       | Live and answering as the new deployment.                                                                                                                            | Passes.                                                                            |
+| `1`       | Refused before the account changed, failed its checks (the old deployment stays live), or Cron Triggers not set. A failed build ends with its own exit code instead. | Fails. Read the log: every reason is printed.                                      |
+| `3`       | Given the traffic, not confirmed in time.                                                                                                                            | Fails. The deployment may still be on its way; check `<site>/__upwind/deployment`. |
 
 To treat `3` as success, run `pnpm exec upwind deploy --prebuilt || [ $? -eq 3 ]`.
+
+To read the result in a later step, add `--json`: the run prints one JSON object on stdout, and everything else on stderr. See [the CLI reference](/docs/reference/cli#upwind-deploy) for its fields.
 
 ### Dry runs on pull requests
 
@@ -211,7 +214,7 @@ To treat `3` as success, run `pnpm exec upwind deploy --prebuilt || [ $? -eq 3 ]
 
 Do not give pull-request workflows the token: a pull request from a fork must never see it.
 
-For app-owned Durable Objects, a successful dry run can still be **preview only**. It does not verify owner or migration state. If a CI job must reject builds that cannot deploy, also reject JSON plans with `plan.ownedDurableObjects.deploySupported: false`; a successful preview does not make those builds deployable.
+A build with [Durable Objects of its own](/docs/storage/durable-objects#where-they-run) passes a dry run, which only previews them, and a deploy still refuses it. If the job must fail on a build that cannot be deployed, run the dry run with `--json`, and fail when `plan.ownedDurableObjects.deploySupported` is `false`.
 
 :::prompt{title="Add a Cloudflare deploy workflow to this repository" description="Paste into a coding agent in your repository."}
 Add a GitHub Actions workflow that deploys this Upwind app to Cloudflare on every push to the default branch, building without credentials and deploying with them.
