@@ -28,6 +28,9 @@ import type { AnalyticsEventName, AnalyticsEvents } from './events.ts';
 
 type Fields = Record<string, unknown>;
 
+/** The Agent Skill, a file of this site and no page of it. */
+const SKILL_PATH = '/SKILL.md';
+
 /** Said in place of a path that is none of this site's pages: what was typed is not sent. */
 const UNKNOWN_PATH = '(unknown)';
 
@@ -267,6 +270,9 @@ export function knownPath(pathname: string): string {
   const rest = pathname.slice(prefix.length, end);
   if (rest === '') {
     return prefix === '' ? '/' : prefix;
+  }
+  if (pathname === SKILL_PATH) {
+    return SKILL_PATH;
   }
   if (rest === '/docs') {
     return `${prefix}/docs`;

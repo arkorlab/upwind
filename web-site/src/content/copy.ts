@@ -65,6 +65,8 @@ export interface Copy {
     readonly commandNote: string;
     readonly newAppCommandNote: string;
     readonly copyCommand: string;
+    /** The link to the Agent Skill the prompts name. */
+    readonly skill: string;
     readonly more: string;
   };
   readonly bundle: {
