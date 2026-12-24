@@ -352,7 +352,7 @@ export default {
 
 ## ネイティブ Node.js ターゲットで使えないキー
 
-`upwind build --target=node` がビルドする Node.js サーバーには、ホストのスケジューラー、ルートゲート、Cloudflare ストレージのバインディング、エッジがありません。設定で `crons`、ルートゲート、`deploy.storage`、`deploy.cspNonce` を宣言すると、`@stayingupwind/adapter: native Node deployments do not provide host cron jobs, route gates, Cloudflare storage bindings, or edge CSP nonces` でビルドが失敗します。[Node.js へのデプロイ](/docs/deploy/node)を参照してください。
+`upwind build --target=node` がビルドする Node.js サーバーには、ホストのスケジューラー、ルートゲート、Cloudflare ストレージのバインディング、エッジがありません。設定で `crons`、ルートゲート、`deploy.storage`、`deploy.cspNonce` を宣言すると、`@stayingupwind/adapter: native Node deployments do not provide host cron jobs, route gates, Cloudflare storage bindings, or edge CSP nonces` でビルドが失敗します。次のリリース :badge[次のリリース]{tone="next"} からは `deploy.bindings` でも `native Node deployments do not provide the Cloudflare resources named in deploy.bindings (<names>)` で失敗します。それまでは無視されます。[Node.js へのデプロイ](/docs/deploy/node)を参照してください。
 
 ## 自作ツールからファイルを読む
 
