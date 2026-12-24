@@ -1,13 +1,16 @@
 import { UPWIND_AUTH_BASE_PATH as BASE_PATH } from '@stayingupwind/core/paas';
 import { createAuthClient as createBetterAuthClient } from 'better-auth/react';
 
+import { servedAt } from './base-path.ts';
+
 /**
  * The browser half, pointed at where the server half is.
  *
  * Better Auth's client defaults to `/api/auth`, which is the right default for Better Auth and the
  * wrong one here — the server is at `/__upwind/auth`, and a client left on the default would ask a
  * path nothing serves and report it as a network error. The two defaults have to move together, so
- * they move from the same constant.
+ * they move from the same constant, and below the project's `basePath` by the same rule
+ * (`base-path.ts`).
  *
  * That is the whole of what this is. Everything else is `createAuthClient` exactly as Better Auth
  * documents it, including the plugin inference that makes `authClient.signIn` know what the server
@@ -51,6 +54,6 @@ export function createAuthClient<O extends ClientOptions>(
   // path wins and one that passed `basePath: undefined` — meaning "I have not chosen" exactly as
   // `defineAuth` reads it on the server — is not left pointing at Better Auth's `/api/auth`.
   const asked: ClientOptions = { ...options };
-  const basePath = asked.basePath ?? BASE_PATH;
+  const basePath = asked.basePath ?? servedAt();
   return createBetterAuthClient<O>({ ...asked, basePath } as O);
 }

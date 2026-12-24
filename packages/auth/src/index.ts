@@ -1,7 +1,7 @@
-import { UPWIND_AUTH_BASE_PATH } from '@stayingupwind/core/paas';
 import { type Auth, betterAuth, type BetterAuthOptions, type BetterAuthPlugin } from 'better-auth';
 import { nextCookies } from 'better-auth/next-js';
 
+import { mountable, servedAt } from './base-path.ts';
 import { projectDatabase } from './database.ts';
 import { fakeOAuth } from './fake-oauth.ts';
 import { keylessAuth } from './keyless.ts';
@@ -21,15 +21,16 @@ import { hasCredential, isZeroConfig } from './zero-config.ts';
  * That is a working sign-in. What it took was not writing four things, and each of them is a thing
  * upwind already knows:
  *
- * - **where it is served.** `/__upwind/auth`, and the route that serves it is written for you
- *   (`upwind dev` and `upwind build` do it). A project that sets a `basePath` of its own takes both
- *   back, and upwind's route steps aside.
+ * - **where it is served.** `/__upwind/auth`, below the project's `basePath` if `next.config` has one
+ *   (`base-path.ts`), and the route that serves it is written for you (`upwind dev` and `upwind build`
+ *   do it). A project that sets a `basePath` of its own takes both back, and upwind's route steps
+ *   aside.
  * - **what it signs with.** Whatever the developer set, and otherwise a key upwind generated and
  *   kept under `.upwind/` so that a restart does not sign everybody out. Never a generated key in
  *   production, and never Better Auth's public one: there, a project with no key of its own is told
  *   to set one by whatever asks for a session first (`secret.ts`, `keyless.ts`).
  * - **where it stores anything.** The one D1 database this deployment published, which for a local
- *   run is the one `upwind dev` made (`database.ts`). Nothing to name.
+ *   run is the one `upwind dev` made (`database.ts`), with its tables (`schema.ts`). Nothing to name.
  * - **who signs people in.** The provider whose credentials are in the environment — or, while
  *   there are none, upwind itself (`fake-oauth.ts`).
  *
@@ -147,20 +148,25 @@ function withUpwindDefaults<O extends BetterAuthOptions>(options: O): O {
   // write is the only key this writes. The difference matters for `database`, whose declared type
   // reaches into optional driver packages that may not be installed: reading the value would mean
   // carrying a type nothing here can resolve, where asking whether it is there does not.
-  return {
+  const complete = {
     ...options,
-    ...(options.basePath === undefined && { basePath: UPWIND_AUTH_BASE_PATH }),
-    ...(options.database === undefined && { database: projectDatabase() }),
+    ...(options.basePath === undefined && { basePath: servedAt() }),
     // Both names, since an empty `secrets` would outrank the key that is given in its place.
     ...(secret !== undefined && { secret, secrets: undefined }),
     ...(zeroConfig && { socialProviders: socialProviders(options) }),
     advanced: advanced(options.advanced),
     plugins: plugins(options.plugins ?? [], zeroConfig),
   };
+  // Last, because its tables are the ones that all of the above needs.
+  return options.database === undefined
+    ? { ...complete, database: projectDatabase(complete) }
+    : complete;
 }
 
 export function defineAuth<O extends BetterAuthOptions>(options?: O): Auth<O> {
   const complete = withUpwindDefaults(options ?? ({} as O));
   const missing = missingProductionSecret(complete);
-  return missing === undefined ? betterAuth(complete) : keylessAuth(complete, missing);
+  return missing === undefined
+    ? mountable(betterAuth(complete), complete.basePath ?? servedAt())
+    : keylessAuth(complete, missing);
 }

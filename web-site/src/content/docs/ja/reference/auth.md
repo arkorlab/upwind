@@ -38,7 +38,7 @@ function defineAuth<O extends BetterAuthOptions>(options?: O): Auth<O>;
 
 | オプション        | 省略時のデフォルト値                                                                                                                                                                                                                                                                                                                                      |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `basePath`        | `'/__upwind/auth'`                                                                                                                                                                                                                                                                                                                                        |
+| `basePath`        | `'/__upwind/auth'`。:badge[次のリリース]{tone="next"} Next.js の `basePath` があれば、それを含むパス全体（`'/docs/__upwind/auth'`）                                                                                                                                                                                                                       |
 | `database`        | プロジェクトのデータベース。実行環境で公開する唯一の D1 データベースに `@stayingupwind/sdk/db` 経由でアクセス（`prepare`、`batch`、`exec`）                                                                                                                                                                                                               |
 | `secret`          | 署名キーが未設定かつ本番以外の場合は `UPWIND_AUTH_SECRET`。:badge[次のリリース]{tone="next"} テスト実行でこの変数がなければランダムなキー。それ以外は省略                                                                                                                                                                                                 |
 | `socialProviders` | [ゼロ設定モード](#local-development-and-the-stand-in-provider)のときだけ、オブジェクトとして宣言した各プロバイダーの `clientId` と `clientSecret` のうち未指定の項目を `'upwind-development'` で補う。それ以外は変更なし                                                                                                                                  |
@@ -162,7 +162,7 @@ export const { GET, POST } = toNextHandler(config);
 
 ### 独自のベースパス
 
-`basePath` を指定すると、生成ルートは `404` を返します。Better Auth の `toNextJsHandler` で自分でハンドラーをマウントし、クライアントにも同じパスを設定してください。Next.js の `basePath` が `/docs` などの場合は、両側にパス全体（`/docs/__upwind/auth`）を指定します。
+`basePath` を指定すると、生成ルートは `404` を返します。Better Auth の `toNextJsHandler` で自分でハンドラーをマウントし、クライアントにも同じパスを設定してください。:badge[次のリリース]{tone="next"} Next.js の `basePath` が `/docs` などの場合は、両側にパス全体（`/docs/api/auth`）を指定し、ルートのファイルの場所は変えないでください。Next.js はルートに渡すリクエストから `/docs` を取り除き、`defineAuth` のハンドラーがそれを付け直します。0.8.0 までは、[自分のルートで付け直さない](/docs/storage/auth#your-own-base-path)限り、このマウントはすべてのリクエストに `404` を返します。
 
 ```ts title="auth.ts"
 import { defineAuth } from '@stayingupwind/auth';
@@ -197,13 +197,12 @@ function toNextHandler(config: Record<string, unknown>): {
 
 認証設定モジュールの名前空間を受け取り、`GET` と `POST` のハンドラーを返します。リクエストごとに次の処理を順番に行います。
 
-| 手順 | 確認内容                                                                                                     | 失敗時の応答                                                                                                                                                                                                                                                  |
-| ---- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | `config.auth`（なければ `config.default`）が `handler` 関数と `options` オブジェクトを持つオブジェクトである | `500`、`text/plain; charset=utf-8`、`cache-control: no-store`。本文は ``@stayingupwind/auth: the auth config beside this app exports no Better Auth instance. Export it as `auth`, or as the module's default:`` に続けて `export const auth = defineAuth();` |
-| 2    | `options.basePath` が `/__upwind/auth` と完全に一致する                                                      | `404`、本文なし、`cache-control: no-store`                                                                                                                                                                                                                    |
-| 3    | 署名キーが必要な環境で設定済みである                                                                         | `500`、同じヘッダー、[`missingProductionSecret`](#missingproductionsecretoptions) のメッセージ                                                                                                                                                                |
-| 4    | テーブルを作成（開発時のみ。[テーブル](#tables)を参照）                                                      | マイグレーションのエラーを送出                                                                                                                                                                                                                                |
-| 5    | —                                                                                                            | `auth.handler(request)`                                                                                                                                                                                                                                       |
+| 手順 | 確認内容                                                                                                                                    | 失敗時の応答                                                                                                                                                                                                                                                  |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | `config.auth`（なければ `config.default`）が `handler` 関数と `options` オブジェクトを持つオブジェクトである                                | `500`、`text/plain; charset=utf-8`、`cache-control: no-store`。本文は ``@stayingupwind/auth: the auth config beside this app exports no Better Auth instance. Export it as `auth`, or as the module's default:`` に続けて `export const auth = defineAuth();` |
+| 2    | `options.basePath` が `/__upwind/auth` と完全に一致する。:badge[次のリリース]{tone="next"} Next.js の `basePath` を先頭に付けたパスでもよい | `404`、本文なし、`cache-control: no-store`                                                                                                                                                                                                                    |
+| 3    | 署名キーが必要な環境で設定済みである                                                                                                        | `500`、同じヘッダー、[`missingProductionSecret`](#missingproductionsecretoptions) のメッセージ                                                                                                                                                                |
+| 4    | —                                                                                                                                           | `auth.handler(request)`。開発時には先にテーブルが作成される（[テーブル](#tables)を参照）                                                                                                                                                                      |
 
 通常の `betterAuth(…)` のエクスポートでも、`basePath` が `/__upwind/auth` なら使えます。
 
@@ -262,7 +261,7 @@ function createAuthClient<O extends ClientOptions>(
 const UPWIND_AUTH_BASE_PATH: '/__upwind/auth';
 ```
 
-`better-auth/react` の `createAuthClient` で、`basePath` のデフォルトを `/__upwind/auth` にしたものです。指定した `basePath` が優先され、`basePath: undefined` にはデフォルト値が入ります。その他のオプションはすべて Better Auth と同じです。Better Auth のクライアントを直接使う場合は `UPWIND_AUTH_BASE_PATH` を渡します。
+`better-auth/react` の `createAuthClient` で、`basePath` のデフォルトを `/__upwind/auth` にしたものです。:badge[次のリリース]{tone="next"} Next.js の `basePath` があれば、サーバー側と同じくデフォルト値の先頭に付きます。指定した `basePath` が優先され、`basePath: undefined` にはデフォルト値が入ります。その他のオプションはすべて Better Auth と同じです。Better Auth のクライアントを直接使う場合は `UPWIND_AUTH_BASE_PATH` を渡します。
 
 ```ts title="auth-client.ts"
 import { UPWIND_AUTH_BASE_PATH } from '@stayingupwind/auth/client';
@@ -273,14 +272,16 @@ export const authClient = createAuthClient({ basePath: UPWIND_AUTH_BASE_PATH });
 
 ## テーブル
 
-次の両方を満たす場合だけ、`toNextHandler` は最初のリクエストを処理する前に Better Auth のマイグレーション（`ctx.runMigrations()`）を実行してテーブルを作成します。
+次の両方を満たす場合だけ、Upwind は Better Auth のマイグレーションを実行してテーブルを作成します。
 
 - 本番環境ではない
 - `database` がデフォルトのプロジェクトデータベースであり、独自に設定したものではない
 
-実行は 1 プロセス内の各データベースにつき 1 回です。失敗するとそのリクエストにエラーが返り、次のリクエストで再試行します。デフォルトでは `user`、`session`、`account`、`verification` のテーブルと、`session.userId`、`account.userId`、`verification.identifier` のインデックスを作成します。
+:badge[次のリリース]{tone="next"} データベースへの最初のクエリーは、生成されたルート、自分でマウントしたハンドラー、`auth.api`、`auth.$context` のどこから来ても、マイグレーションの完了を待ちます。実行は 1 プロセス内の各認証インスタンスにつき 1 回なので、`auth.ts` に追加したプラグインのテーブルも作成されます。失敗すると呼び出し元にエラーが返り、次のクエリーで再試行します。デフォルトのオプションでは `user`、`session`、`account`、`verification` のテーブルと、`session.userId`、`account.userId`、`verification.identifier` のインデックスを作成します。
 
-マイグレーションを行うのは `toNextHandler` だけです。ページやアクションから呼んだ `auth.api` は実行しません。Better Auth はインスタンスでの初回クエリー時にスキーマを確認し、不一致があればそのインスタンスでマイグレーションするまで記憶します。そのため新規プロジェクトで `/__upwind/auth` にリクエストが届く前にページがセッションを読み取ると、開発サーバーを再起動するまで `Database schema mismatch`（`Missing tables user, session, account, verification`）を返します。独自に設定したデータベースとすべてのデプロイ先のデータベースでは、Better Auth CLI で自分でマイグレーションしてください。デフォルトのデータベースには実行環境で唯一の D1 を使うため、[SDK の規則](/docs/reference/sdk#errors)が適用されます。D1 が 0 個または複数なら最初のクエリーで例外が発生します。
+0.8.0 までは、マイグレーションを行うのは `toNextHandler` だけで、`/__upwind/auth` への最初のリクエストを処理する前に実行します。ページやアクションから呼んだ `auth.api` も、自分でマウントしたハンドラーも実行しません。Better Auth はインスタンスでの初回クエリー時にスキーマを確認し、不一致があればそのインスタンスでマイグレーションするまで記憶します。そのリクエストより前に呼び出されたものは、開発サーバーを再起動するまで `Database schema mismatch`（`Missing tables user, session, account, verification`）を返します。
+
+独自に設定したデータベースとすべてのデプロイ先のデータベースでは、Better Auth CLI で自分でマイグレーションしてください。デフォルトのデータベースには実行環境で唯一の D1 を使うため、[SDK の規則](/docs/reference/sdk#errors)が適用されます。D1 が 0 個または複数なら最初のクエリーで例外が発生します。
 
 ## 環境変数
 

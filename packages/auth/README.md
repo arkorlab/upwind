@@ -144,10 +144,10 @@ import { createAuthClient } from '@stayingupwind/auth/client';
 export const authClient = createAuthClient({ basePath: '/api/auth' });
 ```
 
-**If your app has a Next.js `basePath`**, say `/docs`, then everything it serves is under it and
-`/__upwind/auth` is not where this ends up. Set the whole of it on both halves and mount it
-yourself, as above: `defineAuth({ basePath: '/docs/__upwind/auth' })` and
-`createAuthClient({ basePath: '/docs/__upwind/auth' })`.
+**If your app has a Next.js `basePath`**, say `/docs`, there is nothing to set: auth is served at
+`/docs/__upwind/auth`, the client asks there, and a provider sends the browser back there. To mount it
+yourself, name the whole path on both halves, `basePath: '/docs/api/auth'`, and leave the route file in
+`app/api/auth/`.
 
 ## The client
 
@@ -159,7 +159,8 @@ export const authClient = createAuthClient();
 
 The only thing this adds to `better-auth/react` is the base path — the server is not at `/api/auth`,
 and a client left on that default asks a path nothing serves. If you would rather import Better
-Auth's client directly, take the constant instead:
+Auth's client directly, take the constant instead, with your Next.js `basePath` in front of it if you
+have one:
 
 ```ts
 import { UPWIND_AUTH_BASE_PATH } from '@stayingupwind/auth/client';
@@ -174,7 +175,9 @@ The default is `@stayingupwind/sdk`'s rule: whichever D1 database your deploymen
 as it published exactly one. `upwind dev` and `upwind build` give a project one without being asked,
 so there is nothing to create locally.
 
-**Its tables are created for you in development, and only there, and only in that database.** A
+**Its tables are created for you in development, and only there, and only in that database.** The first
+query waits for them, whether it comes from the route, from a handler you mounted yourself or from
+`auth.api` in a page. A
 database you configured yourself is yours to migrate — upwind has no standing to run DDL against
 something a team may share — and a deployed Function never migrates anything: that belongs to
 whatever deploys it. Use Better Auth's own CLI for both.

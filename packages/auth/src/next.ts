@@ -1,7 +1,7 @@
 import { UPWIND_AUTH_BASE_PATH } from '@stayingupwind/core/paas';
-import type { AuthContext, BetterAuthOptions } from 'better-auth';
+import type { BetterAuthOptions } from 'better-auth';
 
-import { ensureSchema, type Migratable } from './schema.ts';
+import { asAsked, servedAt } from './base-path.ts';
 import { missingProductionSecret } from './secret.ts';
 
 /**
@@ -33,10 +33,9 @@ import { missingProductionSecret } from './secret.ts';
  */
 
 /** As much of a Better Auth instance as serving one requires. */
-interface MountableAuth extends Migratable {
+interface MountableAuth {
   readonly handler: (request: Request) => Promise<Response>;
   readonly options: BetterAuthOptions;
-  readonly $context: Promise<AuthContext>;
 }
 
 /** What Next.js calls for each method it was handed. */
@@ -102,16 +101,17 @@ async function answer(config: Record<string, unknown>, request: Request): Promis
   // plain `betterAuth(…)`, whose own default is `/api/auth` — so this route is not where it is
   // mounted, and serving it here would hand Better Auth a request under a prefix it would strip
   // the wrong number of segments from. `defineAuth` always writes one, so the only configs this
-  // turns away are the ones that really are mounted somewhere else.
-  if (mounted.options.basePath !== UPWIND_AUTH_BASE_PATH) {
+  // turns away are the ones that really are mounted somewhere else. Under a `basePath` of
+  // `next.config` there are two ways to say here: as a browser asks for it, and as this route sees it.
+  const { basePath } = mounted.options;
+  if (basePath !== UPWIND_AUTH_BASE_PATH && basePath !== servedAt()) {
     return notFound();
   }
   const missing = missingProductionSecret(mounted.options);
   if (missing !== undefined) {
     return refuse(missing);
   }
-  await ensureSchema(mounted);
-  return mounted.handler(request);
+  return mounted.handler(asAsked(request, basePath));
 }
 
 /**

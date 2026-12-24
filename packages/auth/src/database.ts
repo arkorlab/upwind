@@ -1,4 +1,8 @@
 import db from '@stayingupwind/sdk/db';
+import type { BetterAuthOptions } from 'better-auth';
+
+import { isProduction } from './environment.ts';
+import { tablesOf } from './schema.ts';
 
 /**
  * The database an unconfigured project gets: the one D1 its deployment published.
@@ -18,7 +22,7 @@ import db from '@stayingupwind/sdk/db';
  *
  * Three plain methods answer both questions without touching anything — `open` is absent, the D1
  * three are present — and the storage is reached on the first query instead, where the SDK's own
- * message about what is published belongs. The same shape is what keeps `runMigrations` reachable:
+ * message about what is published belongs. The same shape is what keeps the migration possible:
  * Better Auth refuses to migrate an object that has `updateMany`, which is how it tells a database
  * from an adapter, and this has no such property either.
  *
@@ -31,37 +35,62 @@ import db from '@stayingupwind/sdk/db';
 /** As much of Cloudflare's object as Better Auth ever looks for. */
 export type ProjectDatabase = Pick<typeof db, 'batch' | 'exec' | 'prepare'>;
 
+type Statement = ReturnType<ProjectDatabase['prepare']>;
+
 /**
- * The one this run hands out, built here rather than per call.
- *
- * There is one database behind it — the one D1 the deployment published — so there is no sense in
- * two objects standing for it, and one real consequence if there were: creating the tables is
- * guarded per database (`schema.ts`), and two facades would be two guards over one schema, each
- * able to run the migration while the other was running it.
- *
  * Building it at module evaluation costs nothing and touches nothing. The three methods close over
  * the SDK's stand-in, which resolves when one of them is *called* — so this is three function
  * objects, made before any request, that between them have not asked about storage.
  */
-const CHOSEN: ProjectDatabase = {
+const DIRECT: ProjectDatabase = {
   prepare: (query) => db.prepare(query),
   batch: async (statements) => db.batch(statements),
   exec: async (query) => db.exec(query),
 };
 
-export function projectDatabase(): ProjectDatabase {
-  return CHOSEN;
+/** The database's own statement behind each one that waits: the only kind it takes in a batch. */
+const OWN = new WeakMap<Statement, Statement>();
+
+/** A statement like `own`, which runs once `ready` says so. Preparing and binding ask nothing. */
+function waitingStatement(own: Statement, ready: () => Promise<void>): Statement {
+  const statement = new Proxy(own, {
+    get: (_target, name) => {
+      if (name === 'bind') {
+        return (...values: unknown[]) => waitingStatement(own.bind(...values), ready);
+      }
+      const method: unknown = Reflect.get(own, name, own);
+      if (typeof method !== 'function') {
+        return method;
+      }
+      return async (...args: unknown[]): Promise<unknown> => {
+        await ready();
+        return Reflect.apply(method, own, args);
+      };
+    },
+  });
+  OWN.set(statement, own);
+  return statement;
+}
+
+/** The database, each of whose answers waits for `ready`. */
+function waiting(ready: () => Promise<void>): ProjectDatabase {
+  return {
+    prepare: (query) => waitingStatement(DIRECT.prepare(query), ready),
+    batch: async <T>(statements: Statement[]) => {
+      await ready();
+      return DIRECT.batch<T>(statements.map((statement) => OWN.get(statement) ?? statement));
+    },
+    exec: async (query) => {
+      await ready();
+      return DIRECT.exec(query);
+    },
+  };
 }
 
 /**
- * Did this database come from `projectDatabase`, rather than from the project's own config?
- *
- * Identity, which is the whole of the question: there is one object this hands out, and anything
- * else — a dialect, a Kysely instance, another D1 — is the project's. What rests on the answer is
- * whether it is upwind's place to create the tables (`schema.ts`): doing it in a database upwind
- * picked out of this run's own storage is housekeeping, and doing it in one a developer configured,
- * which may be a database a team shares, is not upwind's to do.
+ * The project's database for an auth instance with these options, which outside production has the
+ * tables they need made before it answers anything (`schema.ts`).
  */
-export function isProjectDatabase(value: unknown): value is ProjectDatabase {
-  return value === CHOSEN;
+export function projectDatabase(options: BetterAuthOptions): ProjectDatabase {
+  return isProduction() ? DIRECT : waiting(tablesOf({ ...options, database: DIRECT }));
 }
