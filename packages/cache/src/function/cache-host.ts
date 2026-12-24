@@ -48,6 +48,7 @@ import {
 
 import { behindResponse, type FunctionCacheNaming } from './artifacts.ts';
 import { DataCopies } from './data-copies.ts';
+import { sentKeyOf } from './entry-identity.ts';
 import { Gateway } from './gateway.ts';
 import { RecordCopies } from './record-copies.ts';
 import { ScopeBeacon } from './scope-beacon.ts';
@@ -255,6 +256,12 @@ interface Copies {
   readonly records: RecordCopies | undefined;
   /** Of where the scope's tags stand, where the host asks for one (`CacheHostOptions`). */
   readonly beacon: ScopeBeacon | undefined;
+}
+
+/** A read or a write of a value, under the key it is sent with (`sentKeyOf`). */
+function asSent<R extends { readonly key: string }>(request: R): R {
+  const key = sentKeyOf(request.key);
+  return key === request.key ? request : { ...request, key };
 }
 
 /**
@@ -517,7 +524,8 @@ class GatewayHost implements CacheHost {
   }
 
   /** The value KV answers with, or where it has none, the data center's copy of one written. */
-  async getData(request: DataReadRequest): Promise<DataRead | undefined> {
+  async getData(asked: DataReadRequest): Promise<DataRead | undefined> {
+    const request = asSent(asked);
     const answer = await this.#gateway.getData(request);
     return answer ?? (await this.#copies?.find(request));
   }
@@ -535,10 +543,11 @@ class GatewayHost implements CacheHost {
    * center (`reach`), the copy is the whole of the answer, and the authority is not asked.
    */
   async getNewerData(
-    request: DataReadRequest,
+    asked: DataReadRequest,
     than: number,
     reach?: DataReach,
   ): Promise<DataRead | undefined> {
+    const request = asSent(asked);
     const copy = await this.#copies?.find(request);
     if (copy !== undefined && copy.dependencyRevision > than) {
       return copy;
@@ -559,7 +568,7 @@ class GatewayHost implements CacheHost {
   /** The write, once the authority has taken it, kept in the data center as well. */
   async setData(request: DataWriteRequest): Promise<DataWritten> {
     const sent: DataSetRequest = {
-      key: request.key,
+      key: sentKeyOf(request.key),
       entry: {
         ...request.entry,
         tags: [...request.entry.tags],

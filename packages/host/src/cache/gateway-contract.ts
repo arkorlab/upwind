@@ -63,10 +63,10 @@ const KIB = 1024;
 export { MAX_INLINE_DATA_VALUE_BYTES } from './data-values.ts';
 const DATA_KEY_KIB = 64;
 /**
- * The longest key a data-cache value is stored under, in UTF-16 code units. Next.js's own key for a
+ * The longest key a data-cache value is sent with, in UTF-16 code units. Next.js's own key for a
  * `use cache` function is its arguments, serialized, so it is as long as they are, and it has no
- * limit of its own; this one is far past any key the handlers are likely to be given, and small
- * beside the value that travels with it. Only its digest is kept.
+ * limit of its own: a longer one is sent as its digest. This limit is small beside the value that
+ * travels with the key, of which only a digest is kept.
  */
 export const MAX_DATA_KEY_LENGTH = DATA_KEY_KIB * KIB;
 /**
@@ -545,8 +545,8 @@ export type DataSetResponse = z.infer<typeof dataSetResponseSchema>;
  * read the key before.
  *
  * Held to the bounds a write is: no value is ever stored under a longer key or handler, so a read
- * of one has nothing to find, and is refused as a write of it is. A runtime's cache handler takes a
- * read that fails for a miss, which is what a read of such a key always was.
+ * of one has nothing to find, and is refused as a write of it is. A Function sends the digest of a
+ * longer key in both.
  */
 export const dataGetRequestSchema = z
   .object({
