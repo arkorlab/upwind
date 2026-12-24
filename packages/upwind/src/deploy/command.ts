@@ -7,7 +7,7 @@ import { type AccountView, readAccount, resolveAccount } from './account.ts';
 import type { DeployOptions } from './args.ts';
 import { buildForDeploy, readBuildNote } from './build.ts';
 import { createCloudflareClient } from './cloudflare/client.ts';
-import { checkStaticWorker, uploadStaticAssets } from './cloudflare/static-assets.ts';
+import { staticSiteOwner, uploadStaticAssets } from './cloudflare/static-assets.ts';
 import { accountSubdomain, type AccountScope, setScriptSubdomain } from './cloudflare/workers.ts';
 import { type DeploySettings, readDeploySettings } from './config.ts';
 import { type CloudflareCredentials, credentialsName } from './credentials.ts';
@@ -332,7 +332,7 @@ async function runStaticAssetsDeploy(
     );
     if (problems.length > 0) throw new Error(problems.join('; '));
     const prepared = await prepareStaticAssets(bundle, bundleDir, notFoundHtml);
-    const workerName = `${settings.project}-static`;
+    const workerName = projectNames(settings.project).staticSite;
     const planned = { resources: { workers: 1, kv: 0, r2: 0 }, workerName };
     setJson({ plan: { ...planned, accountRead: false } });
     console.log('Static Assets plan: one routing Worker, no KV or R2');
@@ -347,7 +347,9 @@ async function runStaticAssetsDeploy(
     const subdomain = await accountSubdomain(scope);
     setJson({ plan: { ...planned, accountRead: true } });
     if (subdomain === undefined) throw new Error('the account has no workers.dev subdomain');
-    await checkStaticWorker(scope, workerName);
+    if ((await staticSiteOwner(scope, workerName)) === 'other') {
+      throw new Error(`will not replace ${workerName}: it is not an Upwind Static Assets Worker`);
+    }
     stage = 'deploying';
     stageIs(stage);
     await uploadStaticAssets({

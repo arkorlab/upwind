@@ -12,6 +12,7 @@ import {
   accountSubdomain,
   listDeployments,
   listScripts,
+  type ScriptSummary,
   type WorkerDeployment,
 } from './cloudflare/workers.ts';
 import { deploymentOfScript, type ProjectNames } from './names.ts';
@@ -171,6 +172,17 @@ export function markOwns(mark: OwnerMark | undefined, name: string, id: string):
   return mark !== undefined && (mark.made[name] === id || mark.pending.includes(name));
 }
 
+/** Which of an account's Workers a standard deploy made for the project, by their names alone. */
+export function projectWorkersOf(
+  names: ProjectNames,
+  scripts: readonly ScriptSummary[],
+): readonly string[] {
+  const own = new Set([names.agent, names.cache, names.cacheRead, names.edge, names.prefetch]);
+  return scripts
+    .map((script) => script.id)
+    .filter((id) => own.has(id) || deploymentOfScript(names.project, id) !== undefined);
+}
+
 /** Read the account, changing nothing on it. */
 export async function readAccount(scope: AccountScope, names: ProjectNames): Promise<AccountView> {
   const [subdomain, scripts, namespaces, bucket] = await Promise.all([
@@ -179,10 +191,7 @@ export async function readAccount(scope: AccountScope, names: ProjectNames): Pro
     listKvNamespaces(scope),
     getBucket(scope, names.artifactsBucket),
   ]);
-  const own = new Set([names.agent, names.cache, names.cacheRead, names.edge, names.prefetch]);
-  const projectWorkers = scripts
-    .map((script) => script.id)
-    .filter((id) => own.has(id) || deploymentOfScript(names.project, id) !== undefined);
+  const projectWorkers = projectWorkersOf(names, scripts);
   const owner =
     bucket === undefined
       ? undefined

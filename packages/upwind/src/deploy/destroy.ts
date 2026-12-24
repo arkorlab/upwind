@@ -1,6 +1,7 @@
 import {
   type AccountView,
   type OwnerMark,
+  projectWorkersOf,
   readAccount,
   resolveAccount,
   writeOwnerMark,
@@ -9,17 +10,18 @@ import type { AgentClient } from './agent-client.ts';
 import { openAgent } from './agent-session.ts';
 import type { DestroyOptions } from './args.ts';
 import { CloudflareApiError, createCloudflareClient } from './cloudflare/client.ts';
+import { STATIC_ASSETS_TAG, staticSiteOwner } from './cloudflare/static-assets.ts';
 import {
   deleteBucket,
   deleteD1Database,
   deleteKvNamespace,
   deleteObject,
 } from './cloudflare/storage.ts';
-import { type AccountScope, deleteScript } from './cloudflare/workers.ts';
+import { type AccountScope, deleteScript, listScripts } from './cloudflare/workers.ts';
 import { readDeploySettings } from './config.ts';
 import { type CloudflareCredentials, credentialsName, NO_CREDENTIALS } from './credentials.ts';
 import { deploymentOfScript, type ProjectNames, projectNames } from './names.ts';
-import { withProjectLock } from './project-lock.ts';
+import { type LockedProject, withProjectLock } from './project-lock.ts';
 import { shippedWorkers } from './shipped.ts';
 import { recordedStores } from './stores.ts';
 import { AGENT_PATHS, OWNER_KEY } from './workers/protocol.ts';
@@ -40,6 +42,10 @@ import { AGENT_PATHS, OWNER_KEY } from './workers/protocol.ts';
  * bucket then could not be — so a run stopped half way can be run again on what the mark still says
  * is the project's. What the mark says was about to be made is looked up first, and what of it is
  * on the account is the project's as much as what it says was made.
+ *
+ * The site `--static-assets` made is a deploy's too, and is deleted before any of that. It has no
+ * bucket and no mark: the tag its Worker carries says whose it is (`staticSiteOwner`), whatever else
+ * of the project the account holds.
  */
 
 export interface DestroyIo {
@@ -59,6 +65,8 @@ interface LeftStore {
 
 /** What R2 answers a deletion of a bucket that still holds objects with. */
 const BUCKET_NOT_EMPTY = 10_008;
+/** What R2 answers everything with, for an account that never enabled it or a token it is not for. */
+const FORBIDDEN = 403;
 
 function say(text: string): void {
   console.log(`upwind: ${text}`);
@@ -240,6 +248,84 @@ async function destroyAll(
   return left;
 }
 
+/**
+ * The static site deleted, where the account has one a deploy made; whether it had one. A Worker of its
+ * name without the tag is somebody else's: it is left, and said to be.
+ */
+async function destroyStaticSite(scope: AccountScope, names: ProjectNames): Promise<boolean> {
+  const owner = await staticSiteOwner(scope, names.staticSite);
+  if (owner === 'other') {
+    say(
+      `left ${names.staticSite} as it is: it does not carry the tag ${STATIC_ASSETS_TAG}, so it is not one a deploy of ${names.project} made`,
+    );
+  }
+  if (owner !== 'upwind') {
+    return false;
+  }
+  await deleteScript(scope, names.staticSite, { force: true });
+  say(`deleted ${names.staticSite}, the static site`);
+  return true;
+}
+
+/**
+ * The static site deleted from an account whose R2 is not this token's to use, which no lock can be
+ * taken on; whether that was all of the project to delete. A static site needs no R2, so the account
+ * may never have enabled it. Everything else of a project is kept beside its bucket, so with none of
+ * its other Workers there, the site is all that this token can know of.
+ */
+async function destroyedWithoutR2(
+  scope: AccountScope,
+  names: ProjectNames,
+  refused: string,
+): Promise<boolean> {
+  const others = projectWorkersOf(names, await listScripts(scope));
+  if (others.length > 0 || !(await destroyStaticSite(scope, names))) {
+    return false;
+  }
+  say(
+    `nothing else of ${names.project} was found, and R2, which only a deploy without --static-assets uses, was not looked in: ${refused}`,
+  );
+  return true;
+}
+
+/** What R2 refused a lock with, where that is what stopped it: nothing was made to hold. */
+function refusedLock(error: unknown): CloudflareApiError | undefined {
+  const cause = error instanceof Error ? error.cause : undefined;
+  return cause instanceof CloudflareApiError && cause.status === FORBIDDEN ? cause : undefined;
+}
+
+/** Everything of the project deleted, with its lock held; what the command exits with. */
+async function destroyProject(
+  held: LockedProject,
+  names: ProjectNames,
+  options: DestroyOptions,
+  io: DestroyIo,
+): Promise<number> {
+  const { scope } = held;
+  await destroyStaticSite(scope, names);
+  const account = await readAccount(scope, names);
+  const refused = refusalOf(names, account);
+  if (refused !== undefined) {
+    console.error(`upwind: ${refused}`);
+    return 1;
+  }
+  const left = await destroyAll(scope, names, account, {
+    options,
+    io: { ...io, fetch: held.fetch },
+  });
+  say(`destroyed ${names.project}`);
+  if (left.length > 0) {
+    say(
+      `the application's storage is left as it is, and ${names.artifactsBucket} with the record of it (--include-storage deletes them):`,
+    );
+    for (const store of left) {
+      const why = store.why === undefined ? '' : `, ${store.why}`;
+      console.log(`  ${store.name} (${store.id})${why}`);
+    }
+  }
+  return 0;
+}
+
 /** Delete everything a deploy made for the project; what the command exits with. */
 export async function runDestroy(
   options: DestroyOptions,
@@ -265,31 +351,22 @@ export async function runDestroy(
     client,
     accountId: await resolveAccount(client, credentials.accountId, credentialsName(credentials)),
   };
-  return withProjectLock(
-    accountScope,
-    names,
-    async (held) => {
-      const { scope } = held;
-      const lockedIo = { ...io, fetch: held.fetch };
-      const account = await readAccount(scope, names);
-      const refused = refusalOf(names, account);
-      if (refused !== undefined) {
-        console.error(`upwind: ${refused}`);
-        return 1;
-      }
-      const left = await destroyAll(scope, names, account, { options, io: lockedIo });
-      say(`destroyed ${names.project}`);
-      if (left.length > 0) {
-        say(
-          `the application's storage is left as it is, and ${names.artifactsBucket} with the record of it (--include-storage deletes them):`,
-        );
-        for (const store of left) {
-          const why = store.why === undefined ? '' : `, ${store.why}`;
-          console.log(`  ${store.name} (${store.id})${why}`);
-        }
-      }
+  const lock = { taken: false };
+  try {
+    return await withProjectLock(
+      accountScope,
+      names,
+      (held) => {
+        lock.taken = true;
+        return destroyProject(held, names, options, io);
+      },
+      { fetch: io.fetch },
+    );
+  } catch (error) {
+    const refused = lock.taken ? undefined : refusedLock(error);
+    if (refused !== undefined && (await destroyedWithoutR2(accountScope, names, refused.message))) {
       return 0;
-    },
-    { fetch: io.fetch },
-  );
+    }
+    throw error;
+  }
 }

@@ -420,6 +420,17 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
       answer: (_, match) => (scripts.delete(match[1] ?? '') ? envelope(null) : notFound('script')),
     },
     {
+      method: 'GET',
+      path: /^\/workers\/scripts\/([^/]+)\/script-settings$/u,
+      answer: (_, match) => {
+        const target = scriptOr(match);
+        // The tags its newest upload gave it.
+        return target instanceof Response
+          ? target
+          : envelope({ tags: target.versions[0]?.metadata['tags'] ?? [] });
+      },
+    },
+    {
       method: 'POST',
       path: /^\/workers\/scripts\/([^/]+)\/versions$/u,
       answer: async (request, match) => {

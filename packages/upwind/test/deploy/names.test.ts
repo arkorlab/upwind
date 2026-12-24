@@ -45,6 +45,7 @@ describe("a project's name", () => {
       cacheRead: 'shop-cache-read',
       prefetch: 'shop-prefetch',
       agent: 'shop-agent',
+      staticSite: 'shop-static',
       edgeStateTitle: 'upwind:shop:edge-state',
       cacheStateTitle: 'upwind:shop:cache-state',
       artifactsBucket: 'shop-artifacts',

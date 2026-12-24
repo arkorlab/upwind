@@ -11,29 +11,39 @@ import {
 import { type WorkerMetadata, workerForm } from './form.ts';
 import { type AccountScope, putScript } from './workers.ts';
 
-const STATIC_ASSETS_TAG = 'upwind-static-assets';
+/** What the Worker of a static site is tagged with, and nothing else on an account is. */
+export const STATIC_ASSETS_TAG = 'upwind-static-assets';
 const WORKER_NOT_FOUND = 10_007;
 
-export async function checkStaticWorker(scope: AccountScope, name: string): Promise<void> {
+/** Whose the Worker of a name is: a static site a deploy made, somebody else's, or nobody's. */
+export type StaticSiteOwner = 'upwind' | 'other' | 'none';
+
+/**
+ * Whose the Worker of a static site's name is, by the tag a deploy gives its own.
+ *
+ * A name is all else there is to know it by, and anybody may have used the name first: a deploy may
+ * not replace such a Worker, nor a destroy delete it. So one whose tags cannot be read as tags is
+ * somebody else's, and only Cloudflare saying there is no such Worker makes it nobody's — a 404
+ * without that code may be about the account, or the route.
+ */
+export async function staticSiteOwner(scope: AccountScope, name: string): Promise<StaticSiteOwner> {
   const path = `/accounts/${encodeURIComponent(scope.accountId)}/workers/scripts/${encodeURIComponent(name)}/script-settings`;
   try {
     const { result } = await scope.client.request<{ readonly tags?: unknown } | null>('GET', path);
     const tags = result?.tags;
-    if (
-      !Array.isArray(tags) ||
-      tags.some((tag: unknown) => typeof tag !== 'string' || tag.trim() === '') ||
-      !tags.includes(STATIC_ASSETS_TAG)
-    ) {
-      throw new Error(`will not replace ${name}: it is not an Upwind Static Assets Worker`);
-    }
+    const readable =
+      Array.isArray(tags) &&
+      tags.every((tag: unknown) => typeof tag === 'string' && tag.trim() !== '');
+    return readable && tags.includes(STATIC_ASSETS_TAG) ? 'upwind' : 'other';
   } catch (error) {
     if (
       error instanceof CloudflareApiError &&
       error.notFound &&
       error.codes.length === 1 &&
       error.codes[0] === WORKER_NOT_FOUND
-    )
-      return;
+    ) {
+      return 'none';
+    }
     throw error;
   }
 }
