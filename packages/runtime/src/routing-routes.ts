@@ -1,6 +1,5 @@
 import type { Route as RoutingRoute } from '@next/routing';
 import type { Route } from '@stayingupwind/core/bundle';
-import { wholeValuePattern } from '@stayingupwind/core/request';
 
 /** Another origin, as the router tells one in a destination (`isExternalDestination`). */
 export const EXTERNAL = /^https?:\/\//u;
@@ -42,17 +41,6 @@ export function routingRoutes(routes: readonly Route[]): RoutingRoute[] {
     if (route.status !== undefined) out.status = route.status;
     return out;
   });
-}
-
-/**
- * A condition's pattern as the router meets it with a whole value alone. The router tries a part of a
- * value as well, and then the pattern's own text against it (`matchesCondition`): closed at both ends
- * and no more, `public` would still be met by a request that carries `^(?:public)$` itself. So the text
- * ends in a lone surrogate, which no header, cookie or query value decodes to, inside a look-ahead
- * that holds at the end of any value.
- */
-export function wholeValueOnly(pattern: string): string {
-  return `${wholeValuePattern(pattern)}(?!\u{D800})`;
 }
 
 function routingHas(

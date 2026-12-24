@@ -190,10 +190,11 @@ Next.js forwards an action to the page that has it, and fetches the RSC payload 
 
 ## Headers, redirects and rewrites
 
-`headers`, `redirects` and `rewrites` from `next.config` are in `routing` exactly as Next.js compiled them, and the runtime routes with Next.js's own `@next/routing`, so they behave as they do under `next start`.
+`headers`, `redirects` and `rewrites` from `next.config` are in `routing` as Next.js compiled them, and the runtime routes with Next.js's own `@next/routing`, so they behave as they do under `next start`.
 
 - **Redirects** are answered with the status and `Location` Next.js gives them, before the middleware runs.
 - **Rewrites** within the app are followed; a rewrite to another origin is fetched from there. :badge[Next release]{tone="next"} It is asked with the request's query, under what the destination sets itself. See [Headers on an external rewrite](#headers-on-an-external-rewrite).
+- **Conditions.** :badge[Next release]{tone="next"} The pattern of a `has` or `missing` condition is matched against a whole value, as under `next start`: `pro` holds for `pro` and not for `trial-pro`. An empty cookie counts as none. Up to 0.8.0, a pattern holds for a part of a value too. Of a query key the request repeats, a rule reads the first value, and of a cookie the last; `next start` reads the last value of the key and the first of the cookie.
 - **Values in a destination.** :badge[Next release]{tone="next"} What a rule takes from the request, a part of the path or what a `has` condition names, goes into its destination as one value. An `&` in it starts no parameter of its own, and a `..` or `//` in it leads to no other path or host than the rule names. Under `next start`, an `&` from the path, a header or a cookie does start one in the query of a redirect or of a rewrite to another origin.
 - **Header rules** are applied once, to the request as the client sent it, before the middleware — as Next.js judges them. The edge judges them itself for requests it hands over after running the middleware (`x-arkor-header-rules-judged`), and the Function says which rules it left to the edge.
 - **A `Link` header** from the middleware replaces one from a header rule, and is sent ahead of the preloads a page names itself.

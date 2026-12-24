@@ -10,6 +10,7 @@ import { getResolveRoutes } from 'next/dist/server/lib/router-utils/resolve-rout
 import { stringifyQuery } from 'next/dist/server/server-route-utils.js';
 import { describe, expect, it, vi } from 'vitest';
 
+import { closedConditions } from '../../adapter/src/rule-conditions.ts';
 import { routingOf, untraced } from '../src/resolve-request.ts';
 import { routerDynamicRoutes, routerPathnames, type Store } from '../src/store.ts';
 
@@ -190,9 +191,9 @@ function deployment({ rewrites = [], redirects = [] }: Config): Store {
     buildId: BUILD_ID,
     config: { basePath: '', trailingSlash: false, skipTrailingSlashRedirect: false, i18n: null },
     routing: {
-      beforeMiddleware: redirects.map((rule) => builtRedirect(rule)),
+      beforeMiddleware: closedConditions(redirects.map((rule) => builtRedirect(rule))),
       middlewareMatchers: [],
-      beforeFiles: rewrites.map((rule) => builtRewrite(rule)),
+      beforeFiles: closedConditions(rewrites.map((rule) => builtRewrite(rule))),
       afterFiles: [],
       dynamicRoutes: [
         {

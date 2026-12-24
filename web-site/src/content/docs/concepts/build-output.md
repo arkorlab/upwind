@@ -61,7 +61,7 @@ Even versions are split bundles, and only split bundles use them. Versions `3` t
 | `projectDir`         | string          | The project directory relative to the repository root (`apps/site`), or `""` at the root                                                                                                     |
 | `generatedAt`        | string          | ISO 8601 time the bundle was written                                                                                                                                                         |
 | `config`             | object          | The parts of `next.config` the runtime and edge need (below)                                                                                                                                 |
-| `routing`            | object          | Next.js's route table, verbatim (below)                                                                                                                                                      |
+| `routing`            | object          | Next.js's route table (below)                                                                                                                                                                |
 | `bypassToken`        | string          | The value a `__prerender_bypass` cookie carries in Draft Mode; such a request is rendered, never answered from the build or the cache                                                        |
 | `entrypoints`        | array           | Every route that runs code (below)                                                                                                                                                           |
 | `sourcePages`        | array           | `{ id, sourcePage }` for each entrypoint: the file in your source tree it came from, route groups and parallel slots included. For tools; left out of the Function's copy                    |
@@ -96,7 +96,7 @@ The resolved values of `next.config` that something at request time reads. Field
 
 ### `routing`
 
-The route table `next build` hands the adapter, verbatim, so the runtime resolves a URL exactly as Next.js would. Each phase is an array of rules:
+The route table `next build` hands the adapter, so the runtime resolves a URL as Next.js would. Each phase is an array of rules:
 
 | Phase                | When it runs                                                                        |
 | -------------------- | ----------------------------------------------------------------------------------- |
@@ -108,7 +108,7 @@ The route table `next build` hands the adapter, verbatim, so the runtime resolve
 | `onMatch`            | Headers added once a route matched, such as `cache-control` on `/_next/static`      |
 | `fallback`           | `rewrites.fallback`                                                                 |
 
-A rule is `{ source?, sourceRegex, destination?, headers?, has?, missing?, status?, priority? }`. `status` is between 200 and 599. `has` and `missing` are conditions on headers, cookies, the query or the host.
+A rule is `{ source?, sourceRegex, destination?, headers?, has?, missing?, status?, priority? }`. `status` is between 200 and 599. `has` and `missing` are conditions on headers, cookies, the query or the host. The bundle keeps every field as Next.js wrote it, but for the `value` of a condition. :badge[Next release]{tone="next"} That one is closed at both ends (`^…$`), which is how Next.js's own server reads it, in every phase but `middlewareMatchers`.
 
 `shouldNormalizeNextData` says whether `/_next/data/…` URLs are normalized. `rsc` names the headers and suffixes of React Server Components requests: `header`, `varyHeader`, `prefetchHeader`, `didPostponeHeader`, `contentTypeHeader`, `suffix`, `prefetchSuffix`, `prefetchSegmentHeader`, `prefetchSegmentSuffix` and `prefetchSegmentDirSuffix`.
 

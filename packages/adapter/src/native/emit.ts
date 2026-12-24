@@ -8,10 +8,10 @@ import { type Plugin, type ResolveIdResult, rolldown } from 'rolldown';
 import { BlobStore } from '../blobs.ts';
 import { assertBuildPaths } from '../build-paths.ts';
 import { bundleConfig } from '../bundle-config.ts';
+import { bundleRouting } from '../bundle-routing.ts';
 import { jsLiteral } from '../codegen.ts';
 import {
   type BuildContext,
-  bundleRouting,
   bypassTokenOf,
   collectEntrypoints,
   deploymentId,

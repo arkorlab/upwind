@@ -217,7 +217,11 @@ export const routeSchema = z.object({
 });
 export type Route = z.infer<typeof routeSchema>;
 
-/** The routing phases from `onBuildComplete`, verbatim, so the runtime resolves exactly as Next would. */
+/**
+ * The routing phases from `onBuildComplete`, so that the runtime resolves as Next.js would: as they
+ * were handed over, but that the pattern of each rule's condition is closed at both ends (`^…$`), as
+ * Next.js's own server closes it. The matchers' conditions are not.
+ */
 export const routingSchema = z.object({
   beforeMiddleware: z.array(routeSchema),
   middlewareMatchers: z.array(routeSchema),

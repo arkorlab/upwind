@@ -30,12 +30,12 @@ import {
 import { assertBuildPaths } from './build-paths.ts';
 import { bundleConfig } from './bundle-config.ts';
 import { bundleFunctions } from './bundle-functions.ts';
+import { bundleRouting } from './bundle-routing.ts';
 import { cacheHandlersModule } from './cache-handlers.ts';
 import { declaredCapabilities } from './capabilities.ts';
 import { checkedHostModules } from './class-instrumentation.ts';
 import {
   type BuildContext,
-  bundleRouting,
   bypassTokenOf,
   deploymentId,
   imagesConfig,

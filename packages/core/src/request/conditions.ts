@@ -1,6 +1,6 @@
 import type { RouteHas } from '../bundle/carried.ts';
 import { ROUTER_REQUEST_HEADERS } from './constants.ts';
-import { assertAffordable } from './pattern-budget.ts';
+import { assertAffordable, testsBounded } from './pattern-budget.ts';
 
 /**
  * The `has` / `missing` conditions Next.js attaches to a route or a middleware matcher, evaluated
@@ -14,13 +14,14 @@ import { assertAffordable } from './pattern-budget.ts';
  */
 
 /**
- * The longest value the *substring* attempt is made against; past it only the whole-value one is.
+ * The longest value the *substring* attempt is made against where tests are not bounded
+ * (`budgetPatterns`); past it only the whole-value one is.
  *
  * `unsafeRoutePatternReason` refuses the patterns that backtrack exponentially, but it is a shape
  * check and says so: a pattern of the `a+b` shape is admitted. Anchored, such a pattern is tried
  * from one position and costs a run linear in the value. Unanchored, it is tried from every
  * position and costs one quadratic in it — and the value is a header, a cookie or a query
- * parameter, whose length a visitor chooses, on a Function every project shares.
+ * parameter, whose length a visitor chooses.
  *
  * So the expensive half is the half that is bounded, and the cheap half always runs. Measured on
  * `a+b`, which the shape check admits: anchored against 200,000 characters, 0.33 ms; unanchored
@@ -35,6 +36,12 @@ import { assertAffordable } from './pattern-budget.ts';
  * "cannot tell" has no reading that is safe for every caller at once — a middleware matcher has to
  * run the middleware, a redirect has to not fire — and a visitor could pick which by the length of
  * a header.
+ *
+ * Neither is the non-match safe for every caller, so the edge does not take it. A redirect that
+ * waits for a header to be missing is one it finds then, and the application's Function, whose
+ * router tries a value of any length, does not: the gated page behind the redirect went out with no
+ * gate asked, for a header made long enough. Where tests are bounded, what a test may cost bounds
+ * this one as well, and one past it hands the request on rather than being read as either.
  */
 const MAX_SUBSTRING_MATCH_LENGTH = 4096;
 
@@ -105,16 +112,11 @@ function compiledOrUndefined(source: string): RegExp | undefined {
   }
 }
 
-/** A condition's pattern as one only a whole value matches. */
-export function wholeValuePattern(pattern: string): string {
-  return `^(?:${pattern})$`;
-}
-
 function patternsOf(condition: RouteHas, pattern: string): ConditionPatterns {
   let patterns = conditionPatterns.get(condition);
   if (patterns === undefined) {
     patterns = {
-      whole: compiledOrUndefined(wholeValuePattern(pattern)),
+      whole: compiledOrUndefined(`^(?:${pattern})$`),
       part: compiledOrUndefined(pattern),
     };
     conditionPatterns.set(condition, patterns);
@@ -141,13 +143,10 @@ function valueMatches(condition: RouteHas, value: string | undefined): boolean {
   if (patternHolds(whole, value)) {
     return true;
   }
-  if (part !== undefined && value.length <= MAX_SUBSTRING_MATCH_LENGTH) {
+  if (part !== undefined && (testsBounded() || value.length <= MAX_SUBSTRING_MATCH_LENGTH)) {
     // Where tests are bounded (`budgetPatterns`), a test this value is too long to afford is not
     // made: it throws, and the request goes to the Function — not read as the non-match it may not
     // be, an answer the Function's unbounded test need not share, chosen by the length of a header.
-    // A value past the cap is not tried at all, bounded or not, and is no match wherever this runs
-    // (what that gives up is above); where tests are not bounded, as in an application's own
-    // Function, that cap is all that holds.
     assertAffordable(part, value);
     return patternHolds(part, value);
   }

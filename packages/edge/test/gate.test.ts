@@ -802,6 +802,44 @@ describe('a gate cannot take over the visitor WebSocket', () => {
   );
 });
 
+/**
+ * A redirect that waits for a header to be missing does not claim a request that carries it, and the
+ * request is of the page it names. The deployment's router looks for a condition's pattern inside a
+ * value of any length.
+ */
+describe('a gated route behind a redirect the request does not meet', () => {
+  it.each([
+    { value: 'pro', plan: 'pro' },
+    { value: 'pro', plan: `${'-'.repeat(5000)}pro` },
+    { value: '^pro|team$', plan: `pro${'-'.repeat(5000)}` },
+  ])(
+    'is asked of its gate, however long the header it carries: $value',
+    async ({ value, plan }) => {
+      const { gates, asked } = gatesAnswering(() => new Response('the gate’s', { status: 401 }));
+      const site = {
+        ...GATED,
+        reservedRoutes: [
+          {
+            sourceRegex: POST_PATTERN,
+            missing: [{ type: 'header' as const, key: 'x-plan', value }],
+            beforeFiles: true as const,
+          },
+        ],
+      };
+
+      const { response, functionAsked } = await routed(
+        navigation('/posts/abc', { headers: { 'x-plan': plan } }),
+        site,
+        hostWith(gates),
+      );
+
+      expect(response.status).toBe(401);
+      expect(asked).toHaveLength(1);
+      expect(functionAsked).toStrictEqual([]);
+    },
+  );
+});
+
 describe('a route whose gate cannot say', () => {
   afterEach(() => {
     vi.useRealTimers();
