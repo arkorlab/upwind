@@ -67,8 +67,8 @@ upwind/
     ├── workflows/ci.yaml                # the checks below and the suites, on every pull request, on
     │                                    #   `main`, and on the commit of a release
     ├── workflows/next-matrix.yaml       # the supported Next.js range, checked against Next.js itself
-    ├── workflows/deploy-tests.yaml      # Next.js's own deploy suite: on the runner on every pull
-    │                                    #   request and every night, on a real host by hand
+    ├── workflows/deploy-tests.yaml      # Next.js's own deploy suite: on the runner every night, and
+    │                                    #   by hand there or on a real host; on no pull request
     ├── workflows/deploy-tests-account.yaml
     │                                    # and on a real Cloudflare account, by three adapters, by hand
     ├── workflows/deploy-cloudflare.yaml # `upwind deploy` against a real Cloudflare account, on `main`
