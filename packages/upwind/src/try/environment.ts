@@ -110,13 +110,20 @@ export async function variablesOf(files: readonly string[]): Promise<Environment
   return variables;
 }
 
-/** What a value is written between, the first it does not hold itself. */
-const QUOTES = ["'", '`', '"'];
+/**
+ * What a value is written between, the first that leaves it as it is. A `\n` between double quotes
+ * is read as a line's end.
+ */
+const QUOTES: readonly (readonly [quote: string, changes: RegExp])[] = [
+  ["'", /'/u],
+  ['`', /`/u],
+  ['"', /"|\\n/u],
+];
 
 /** A variable as `parseEnv` reads it back, whatever it holds. */
 function lineOf(name: string, value: string): string {
-  // One that holds every quote was read from a line without any around it, and is written as one.
-  const quote = QUOTES.find((each) => !value.includes(each)) ?? '';
+  // One that fits between none was read from a line without any around it, and is written as one.
+  const [quote] = QUOTES.find(([, changes]) => !changes.test(value)) ?? [''];
   return `${name}=${quote}${value}${quote}\n`;
 }
 

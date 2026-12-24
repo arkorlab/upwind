@@ -184,7 +184,12 @@ interface Reported {
   readonly next: readonly string[];
   readonly needsDecision: boolean;
   readonly retryable: boolean;
-  readonly error?: { readonly code?: string; readonly hint?: string; readonly log?: string };
+  readonly error?: {
+    readonly message?: string;
+    readonly code?: string;
+    readonly hint?: string;
+    readonly log?: string;
+  };
 }
 
 const json = (value: unknown): string => `${JSON.stringify(value, undefined, 2)}\n`;
@@ -411,7 +416,10 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
 
   it('gives the check and the pages the variables too, but for a Cloudflare credential, and keeps none', async () => {
     const values = path.join(scratch, 'values.env');
-    writeFileSync(values, `A="it's # one"\nCLOUDFLARE_API_TOKEN=token\nB='two\nlines'\n`);
+    writeFileSync(
+      values,
+      `A="it's # one"\nCLOUDFLARE_API_TOKEN=token\nB='two\nlines'\nC=x'\`\\n"y\nD=x'\`\\ny\n`,
+    );
     const stand = standIn({});
     const { copy = '' } = await tried(repository(COMMITTED), stand, {
       envFiles: [values],
@@ -422,9 +430,37 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
 
     expect(check?.args.at(-2)).toBe('--env-file');
     expect(page?.args.slice(-2)).toStrictEqual(['--env-file', given]);
-    expect(check?.variables).toStrictEqual({ A: "it's # one", B: 'two\nlines' });
+    expect(check?.variables).toStrictEqual({
+      A: "it's # one",
+      B: 'two\nlines',
+      C: `x'\`\\n"y`,
+      D: `x'\`\\ny`,
+    });
     expect(path.dirname(given)).toBe(path.dirname(copy));
     expect(existsSync(given)).toBe(false);
+  });
+
+  it('takes an app that has Next.js from its workspace’s root, before the copy is installed', async () => {
+    const dir = repository({
+      'package.json': json({ name: 'acme', devDependencies: { next: '16.5.3' } }),
+      'pnpm-workspace.yaml': "packages:\n  - 'apps/*'\n",
+      'apps/web/package.json': json({ name: 'web', scripts: { build: 'next build' } }),
+      'apps/web/app/page.tsx': '',
+    });
+    const report = await tried(path.join(dir, 'apps/web'), standIn({}));
+
+    expect(report.verdict).toBe('works');
+  });
+
+  it('refuses a temporary directory inside a workspace, which an install would change', async () => {
+    const outer = realpathSync(written({ 'pnpm-workspace.yaml': "packages:\n  - 'apps/*'\n" }));
+    vi.stubEnv('TMPDIR', outer);
+    const stand = standIn({});
+    const report = await tried(repository(COMMITTED), stand);
+
+    expect(report).toMatchObject({ verdict: 'stopped', stage: 'copy-failed' });
+    expect(report.error?.message).toContain('name another directory with TMPDIR');
+    expect(stand.started()).toStrictEqual([]);
   });
 
   it('runs nothing where the commit’s Next.js is not one upwind builds', async () => {

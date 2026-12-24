@@ -2,6 +2,9 @@ import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
+import { isWorkspaceRoot } from '../migrate/apps.ts';
+import { manifestOf } from '../migrate/project.ts';
+
 /**
  * The directory `upwind try` works in: one of its own under the system's temporary directory, with
  * the copy, the logs, and a note of whose it is. It is removed when the run ends, however it ends —
@@ -67,10 +70,31 @@ async function sweep(parent: string): Promise<void> {
   }
 }
 
+/**
+ * Refuse a temporary directory that is inside a workspace: a package manager looks for one up from
+ * where it is run, and would install that one, not the copy.
+ */
+async function refuseWorkspace(parent: string): Promise<void> {
+  for (let at = parent; ;) {
+    const manifest = await manifestOf(at);
+    if (await isWorkspaceRoot(at, manifest?.value)) {
+      throw new Error(
+        `the temporary directory ${parent} is inside the workspace at ${at}, which an install in the copy would change: name another directory with TMPDIR`,
+      );
+    }
+    const up = path.dirname(at);
+    if (up === at) {
+      return;
+    }
+    at = up;
+  }
+}
+
 /** A directory for this run. */
 export async function makeScratch(): Promise<Scratch> {
   // The real path: a build names files by it, and a link in the way makes two of each.
   const parent = await realpath(tmpdir());
+  await refuseWorkspace(parent);
   await sweep(parent);
   const root = await mkdtemp(path.join(parent, PREFIX));
   await writeFile(path.join(root, NOTE), noteOf(false));

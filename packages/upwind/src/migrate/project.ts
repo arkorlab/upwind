@@ -1,6 +1,6 @@
 import path from 'node:path';
 
-import { appsBelow, holdsApp, isWorkspaceRoot, NEXT_CONFIGS } from './apps.ts';
+import { appsBelow, declaredAbove, holdsApp, isWorkspaceRoot, NEXT_CONFIGS } from './apps.ts';
 import { exists, installedVersion, isRecord, readText, recordIn, stringsOf } from './files.ts';
 import { catalogRange, type Locked, lockedVersion } from './locked.ts';
 import { type Manager, managerOf } from './manager.ts';
@@ -177,10 +177,21 @@ async function nextOf(
     readonly root: string | undefined;
     readonly manager: Manager;
     readonly lockfiles: readonly string[];
+    readonly isApp: boolean;
   },
 ): Promise<ProjectFacts['next']> {
-  const range = manifest === undefined ? undefined : declared(manifest, 'next');
   const installed = await installedVersion(projectDir, 'next');
+  const own = manifest === undefined ? undefined : declared(manifest, 'next');
+  // One the app has from its workspace's root is that package's in a lockfile, too.
+  const above =
+    own === undefined && installed === undefined && workspace.isApp
+      ? await declaredAbove(projectDir, 'next')
+      : undefined;
+  const range = own ?? above?.range;
+  const holder = above?.root ?? projectDir;
+  const lockfiles = workspace.lockfiles.map((file) =>
+    path.relative(holder, path.resolve(projectDir, file)),
+  );
   const app = typeof manifest?.['name'] === 'string' ? manifest['name'] : undefined;
   const wanted = { name: 'next', app, declared: range ?? '' };
   const root = path.resolve(projectDir, workspace.root ?? '.');
@@ -190,7 +201,7 @@ async function nextOf(
     locked:
       range === undefined || installed !== undefined
         ? undefined
-        : await lockedVersion(projectDir, workspace.lockfiles, wanted),
+        : await lockedVersion(holder, lockfiles, wanted),
     catalog:
       range === undefined ? undefined : await catalogRange(root, workspace.manager, 'next', range),
   });
@@ -202,13 +213,14 @@ export async function readProject(projectDir: string): Promise<ProjectFacts> {
   const value = manifest?.value;
   const workspaceRoot = await workspaceRootOf(projectDir);
   const { manager, lockfiles } = await managerOf(projectDir, value, workspaceRoot);
+  const here = await holdsApp(projectDir);
   const next = await nextOf(projectDir, value, {
     root: workspaceRoot,
     manager: manager.name,
     lockfiles,
+    isApp: here,
   });
   const nextConfig = await firstOf(projectDir, NEXT_CONFIGS);
-  const here = await holdsApp(projectDir);
   const workspaceApps = here ? [] : await appsBelow(projectDir);
   return {
     packageJson: manifest === undefined ? undefined : { file: MANIFEST, ...manifest },

@@ -89,6 +89,12 @@ export async function run(program: Program): Promise<Ended> {
     running.add(child.pid);
   }
   const log = program.logFile === undefined ? undefined : createWriteStream(program.logFile);
+  // A full disk, most likely: the program is ended, and the run stops with that as its reason.
+  let unlogged: Error | undefined;
+  log?.on('error', (error) => {
+    unlogged ??= error;
+    stopGroup(child.pid, 'SIGKILL');
+  });
   let stdout = '';
   let truncated = false;
   let tail = '';
@@ -138,7 +144,11 @@ export async function run(program: Program): Promise<Ended> {
   }
   if (log !== undefined) {
     log.end();
-    await finished(log);
+    try {
+      await finished(log);
+    } catch (error) {
+      throw unlogged ?? error;
+    }
   }
   return {
     exitCode: stopped === undefined ? (child.exitCode ?? 1) : undefined,
