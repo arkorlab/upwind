@@ -110,9 +110,10 @@ export interface Store {
   /** The dynamic routes as the router is handed them (`routerDynamicRoutes`). */
   readonly dynamicRoutes: readonly Route[];
   /**
-   * What the build rendered of the Pages Router (`getStaticProps`), which Next.js answers only reads
-   * of (`readsOnly`, in `methods.ts`): each such page's route and its pathname, since a request for a
-   * member the build prerendered resolves to the member's pathname rather than to its route.
+   * What the build rendered, which Next.js answers only reads of (`readsOnly`, in `methods.ts`): each
+   * Pages Router page (`getStaticProps`), by its route and its pathname, since a request for a member
+   * the build prerendered resolves to the member's pathname rather than to its route; and each App
+   * Router page rendered at a path of its own.
    */
   readonly renderedPages: ReadonlySet<string>;
   readBlob(sha256: string): Uint8Array<ArrayBuffer>;
@@ -391,23 +392,27 @@ export function deploymentConfig(): ManifestHead['config'] {
 }
 
 /**
- * The routes and pathnames of the Pages Router pages the build rendered. Of an application with
- * `i18n` a page and its entrypoint may be spelled one with its locale and the other without, so each
- * is compared without one.
+ * The routes and pathnames of the pages the build rendered. Of the Pages Router, a page's members
+ * too; of an application with `i18n` such a page and its entrypoint may be spelled one with its
+ * locale and the other without, so each is compared without one. Of the App Router, the pages it
+ * rendered at a path of their own alone: Next.js asks this of the page rather than of the path
+ * (`prerenderManifest.routes[toRoute(pathname)]`, in `base-server.ts`), and answers a member of
+ * `/blog/[slug]` whatever the method.
  */
 function renderedPages(manifest: RuntimeManifest): ReadonlySet<string> {
   const unlocalized = (route: string): string =>
     unlocalizedRouteOf(manifest.config, route) ?? route;
-  const pages = new Set(
-    manifest.entrypoints
-      .filter((entry) => entry.kind === 'pages')
-      .map((entry) => unlocalized(entry.pathname)),
-  );
+  const pathnamesOf = (kind: EntrypointKind): string[] =>
+    manifest.entrypoints.filter((entry) => entry.kind === kind).map((entry) => entry.pathname);
+  const pages = new Set(pathnamesOf('pages').map((pathname) => unlocalized(pathname)));
+  const appPages = new Set(pathnamesOf('app-page'));
   const isPage = (route: string): boolean => pages.has(unlocalized(route));
   return new Set(
-    manifest.prerenders.flatMap((prerender) =>
-      isPage(prerender.route) ? [prerender.route, prerender.pathname] : [],
-    ),
+    manifest.prerenders.flatMap((prerender) => {
+      const { route, pathname } = prerender;
+      const own = appPages.has(route) && route === pathname && !standsForClass(prerender);
+      return own || isPage(route) ? [route, pathname] : [];
+    }),
   );
 }
 

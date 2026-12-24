@@ -87,3 +87,46 @@ describe("the bundle's blobs", () => {
     expect(blobReads()).toStrictEqual(['/bundle/blobs/large', '/bundle/blobs/large']);
   });
 });
+
+describe('the pages that answer reads only', () => {
+  /**
+   * Next.js refuses another method on a page it finds in the prerender manifest under the page's own
+   * name (`isSSG`, in `base-server.js`): each Pages Router page with `getStaticProps`, a member of a
+   * dynamic one included, and each App Router page rendered at a path of its own. A member of an App
+   * Router page's dynamic route is not looked up by its path, and answers every method.
+   */
+  it('are the ones the build rendered, of the App Router at a path of their own alone', async () => {
+    const page = { initialStatus: 200, initialHeaders: {}, groupId: 1 };
+    const prerenders = [
+      { ...page, id: '/', pathname: '/', route: '/' },
+      { ...page, id: '/blog/one', pathname: '/blog/one', route: '/blog/[slug]' },
+      { ...page, id: '/blog/[slug]', pathname: '/blog/[slug]', route: '/blog/[slug]' },
+      { ...page, id: '/feed', pathname: '/feed', route: '/feed' },
+      { ...page, id: '/gsp', pathname: '/gsp', route: '/gsp' },
+      { ...page, id: '/posts/one', pathname: '/posts/one', route: '/posts/[id]' },
+    ].map((prerender) => ({ ...prerender, parentOutputId: prerender.route }));
+    const manifest = {
+      buildId: 'build',
+      config: {},
+      routing: { dynamicRoutes: [] },
+      entrypoints: [
+        { id: '/', kind: 'app-page', pathname: '/' },
+        { id: '/dashboard', kind: 'app-page', pathname: '/dashboard' },
+        { id: '/blog/[slug]', kind: 'app-page', pathname: '/blog/[slug]' },
+        { id: '/feed', kind: 'app-route', pathname: '/feed' },
+        { id: '/gsp', kind: 'pages', pathname: '/gsp' },
+        { id: '/posts/[id]', kind: 'pages', pathname: '/posts/[id]' },
+      ],
+      prerenders: packPrerenders(prerenders),
+      staticFiles: [],
+    };
+    bundle.files.set('/bundle/runtime.json', new TextEncoder().encode(JSON.stringify(manifest)));
+    // A store is read once for an isolate, and the tests above have read theirs.
+    vi.resetModules();
+    const { getStore: storeOf } = await import('../src/store.ts');
+
+    expect(storeOf().renderedPages).toStrictEqual(
+      new Set(['/', '/gsp', '/posts/[id]', '/posts/one']),
+    );
+  });
+});
