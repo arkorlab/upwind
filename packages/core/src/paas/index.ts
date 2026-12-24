@@ -1,4 +1,9 @@
 export {
+  areAuthKeys,
+  AUTH_SECRET_ENVS,
+  type AuthKeyOptions,
+  authKeys,
+  isAuthKey,
   isUpwindAuthPath,
   UPWIND_AUTH_BASE_PATH,
   UPWIND_AUTH_LOCAL_DEV_ENV,

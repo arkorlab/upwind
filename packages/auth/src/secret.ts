@@ -1,16 +1,16 @@
-import { UPWIND_AUTH_BASE_PATH, UPWIND_AUTH_SECRET_ENV } from '@stayingupwind/core/paas';
+import { areAuthKeys, authKeys, isAuthKey, UPWIND_AUTH_SECRET_ENV } from '@stayingupwind/core/paas';
 
-import { envValue, isProduction } from './environment.ts';
+import { envValue, isDevelopment, isProduction, isTest } from './environment.ts';
 
 /**
  * What sessions and tokens are signed with, and where it is allowed to come from.
  *
  * Three sources, and the order between them is the whole design:
  *
- * 1. what the project wrote in its config — `secret`, or `secrets` for a project rotating keys,
- *    either of which outranks everything;
- * 2. what the developer put in the environment — `BETTER_AUTH_SECRET`, then `AUTH_SECRET`, which is
- *    Better Auth's own order and is left to Better Auth to read;
+ * 1. what the project wrote in its config — `secret`, or `secrets` for a project rotating keys;
+ * 2. what the developer put in the environment — `BETTER_AUTH_SECRETS`, `BETTER_AUTH_SECRET`,
+ *    `AUTH_SECRET`. The precedence between these and the config is Better Auth's own, and reading
+ *    them is left to it (`authKeys` says what it will find);
  * 3. what upwind generated for a project that named none — `UPWIND_AUTH_SECRET`, kept in `.upwind/`
  *    by the CLI and read here last.
  *
@@ -19,24 +19,10 @@ import { envValue, isProduction } from './environment.ts';
  * must be able to answer, and it could not if upwind's own answer were written to the same names
  * (`UPWIND_AUTH_SECRET_ENV` says the same thing from the other side).
  *
- * A production run gets none of the third. It gets a secret the developer set or it gets an error
- * naming what is missing — never a key that this machine generated and no other machine has.
+ * There is a fourth, and it is never used outside development: Better Auth has a key of its own for
+ * a project that gives it none, which is the same in every copy of it. A run without a real key
+ * signs nothing and says what to set (`keyless.ts`).
  */
-
-/**
- * Every name Better Auth itself reads a key out of.
- *
- * Three, not two: `BETTER_AUTH_SECRETS` is the rotation form — `2:key,1:key` — and Better Auth
- * reads it in the same breath as the other two (`options.secrets ?? parseSecretsEnv(…)`). A
- * deployment that rotates keys has its key *there* and nowhere else, so a reading that knew only
- * about the singular names would call it unconfigured: refused in production, and in development
- * handed a generated key over the top of its rotation.
- */
-const SECRET_NAMES: readonly string[] = [
-  'BETTER_AUTH_SECRET',
-  'AUTH_SECRET',
-  'BETTER_AUTH_SECRETS',
-];
 
 /**
  * What the project itself said about its signing key, in either of the two places it can say it.
@@ -54,15 +40,25 @@ export interface ConfiguredSecret {
 /**
  * Did the developer name a signing key, anywhere they are allowed to name one?
  *
- * The one question, asked from one place. Whether a run may be stood in for, whether a production
- * run may answer at all, and whether upwind's generated key is read — all three turn on it, and
- * three readings of it would be three chances to disagree.
+ * Whether a run may be stood in for and whether upwind's generated key is read both turn on it. An
+ * empty value names nothing wherever it stands: `secret: process.env.MY_SECRET ?? ''` is how a
+ * config reads a variable nobody has set yet.
  */
 export function hasConfiguredSecret(options: ConfiguredSecret): boolean {
-  if (options.secret !== undefined || options.secrets !== undefined) {
-    return true;
-  }
-  return SECRET_NAMES.some((name) => envValue(name) !== undefined);
+  return authKeys(envValue, options).some((key) => isAuthKey(key));
+}
+
+/**
+ * The key of a test run that names none, made for the process and gone with it: a project's tests
+ * sign people in with nothing configured, and have no session to keep for the next run.
+ *
+ * Made when it is asked for, and not here: a Function that imports this may not draw randomness while
+ * its modules are evaluated.
+ */
+const testRun: { key?: string } = {};
+function testKey(): string {
+  testRun.key ??= `${crypto.randomUUID()}${crypto.randomUUID()}`;
+  return testRun.key;
 }
 
 /**
@@ -77,21 +73,19 @@ export function resolveSecret(options: ConfiguredSecret): string | undefined {
   if (hasConfiguredSecret(options) || isProduction()) {
     return undefined;
   }
-  return envValue(UPWIND_AUTH_SECRET_ENV);
+  return envValue(UPWIND_AUTH_SECRET_ENV) ?? (isTest() ? testKey() : undefined);
 }
 
 /**
- * Why a production run cannot start, when it cannot — checked at the first request rather than at
- * module evaluation.
+ * Why this run may not sign anything, when it may not: outside development, every key Better Auth
+ * would use has to be one somebody chose. One blank or public key in a rotation is enough to refuse,
+ * since a session signed with it is accepted like any other.
  *
- * Evaluation happens while a Function is warming or while a page is being rendered, and a throw
- * there is an error about a module, at a moment nobody asked a question. The first request is where
- * somebody is asking, and is where a message that names the variable to set can be read as the
- * instruction it is.
+ * Said rather than thrown, because `next build` asks it too, on a machine that rightly has no key.
  */
 export function missingProductionSecret(options: ConfiguredSecret): string | undefined {
-  if (!isProduction() || hasConfiguredSecret(options)) {
+  if (isDevelopment() || areAuthKeys(authKeys(envValue, options))) {
     return undefined;
   }
-  return `@stayingupwind/auth: this is a production run with no signing key, so ${UPWIND_AUTH_BASE_PATH} cannot answer. Set AUTH_SECRET in the deployment's environment — the value upwind keeps in .upwind/ is this machine's own and is deliberately not read here.`;
+  return "@stayingupwind/auth: this run has no key to sign sessions with, so nothing that makes or reads one can answer. Set AUTH_SECRET in the deployment's environment to a long random value, such as `openssl rand -base64 32` prints. An empty value counts as none, and so does Better Auth's public default, in a rotation too; the key upwind keeps in .upwind/ is this machine's own and is deliberately not read here.";
 }

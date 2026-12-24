@@ -4,7 +4,8 @@ import { nextCookies } from 'better-auth/next-js';
 
 import { projectDatabase } from './database.ts';
 import { fakeOAuth } from './fake-oauth.ts';
-import { resolveSecret } from './secret.ts';
+import { keylessAuth } from './keyless.ts';
+import { missingProductionSecret, resolveSecret } from './secret.ts';
 import { hasCredential, isZeroConfig } from './zero-config.ts';
 
 /**
@@ -25,7 +26,8 @@ import { hasCredential, isZeroConfig } from './zero-config.ts';
  *   back, and upwind's route steps aside.
  * - **what it signs with.** Whatever the developer set, and otherwise a key upwind generated and
  *   kept under `.upwind/` so that a restart does not sign everybody out. Never a generated key in
- *   production (`secret.ts`).
+ *   production, and never Better Auth's public one: there, a project with no key of its own is told
+ *   to set one by whatever asks for a session first (`secret.ts`, `keyless.ts`).
  * - **where it stores anything.** The one D1 database this deployment published, which for a local
  *   run is the one `upwind dev` made (`database.ts`). Nothing to name.
  * - **who signs people in.** The provider whose credentials are in the environment — or, while
@@ -131,12 +133,15 @@ function withUpwindDefaults<O extends BetterAuthOptions>(options: O): O {
     ...options,
     ...(options.basePath === undefined && { basePath: UPWIND_AUTH_BASE_PATH }),
     ...(options.database === undefined && { database: projectDatabase() }),
-    ...(secret !== undefined && { secret }),
+    // Both names, since an empty `secrets` would outrank the key that is given in its place.
+    ...(secret !== undefined && { secret, secrets: undefined }),
     ...(zeroConfig && { socialProviders: socialProviders(options) }),
     plugins: plugins(options.plugins ?? [], zeroConfig),
   };
 }
 
 export function defineAuth<O extends BetterAuthOptions>(options?: O): Auth<O> {
-  return betterAuth(withUpwindDefaults(options ?? ({} as O)));
+  const complete = withUpwindDefaults(options ?? ({} as O));
+  const missing = missingProductionSecret(complete);
+  return missing === undefined ? betterAuth(complete) : keylessAuth(complete, missing);
 }

@@ -40,7 +40,7 @@ function defineAuth<O extends BetterAuthOptions>(options?: O): Auth<O>;
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `basePath`        | `'/__upwind/auth'`                                                                                                                                                                                                       |
 | `database`        | プロジェクトのデータベース。実行環境で公開する唯一の D1 データベースに `@stayingupwind/sdk/db` 経由でアクセス（`prepare`、`batch`、`exec`）                                                                              |
-| `secret`          | 署名キーが未設定かつ本番以外の場合は `UPWIND_AUTH_SECRET`。それ以外は省略                                                                                                                                                |
+| `secret`          | 署名キーが未設定かつ本番以外の場合は `UPWIND_AUTH_SECRET`。:badge[次のリリース]{tone="next"} テスト実行でこの変数がなければランダムなキー。それ以外は省略                                                                |
 | `socialProviders` | [ゼロ設定モード](#local-development-and-the-stand-in-provider)のときだけ、オブジェクトとして宣言した各プロバイダーの `clientId` と `clientSecret` のうち未指定の項目を `'upwind-development'` で補う。それ以外は変更なし |
 | `plugins`         | 指定したプラグインに続けて `upwind-fake-oauth`（ゼロ設定モードで未宣言の場合のみ）、最後に Better Auth の `nextCookies()`（未宣言の場合のみ）                                                                            |
 
@@ -56,11 +56,11 @@ export const auth = defineAuth({
 
 ### 署名キーが設定済みとみなされる条件
 
-次のいずれかを指定すると、署名キーが設定済みとみなされます。空の環境変数は未設定扱いですが、オプションでは `undefined` 以外なら `''` も含めて設定済みです。
+次のいずれかを指定すると、署名キーが設定済みとみなされます。空の環境変数は未設定扱いです。0.8.0 のオプションでは `undefined` 以外なら `''` も含めて設定済みです。:badge[次のリリース]{tone="next"} オプションでも環境変数でも、空白だけの値と、Better Auth のソースコードにあるデフォルトのキーは未設定として扱います。
 
 | 場所       | 名前                                                                  |
 | ---------- | --------------------------------------------------------------------- |
-| オプション | `secret` または `secrets`（`undefined` 以外の値）                     |
+| オプション | `secret` または `secrets`                                             |
 | 環境変数   | `BETTER_AUTH_SECRET`、`AUTH_SECRET`、`BETTER_AUTH_SECRETS` のいずれか |
 
 `UPWIND_AUTH_SECRET` は含まれません。これは `upwind dev` と `upwind build` がアプリに渡す開発用キーです。キーが未設定で `NODE_ENV` が `production` でない場合のみ読み取ります。
@@ -69,7 +69,8 @@ export const auth = defineAuth({
 
 `NODE_ENV` が `production` と完全に一致する場合に本番とみなします。アダプターはビルド時に Function 内の値をリテラル `process.env.NODE_ENV` に置換するため、すべてのデプロイが該当します。
 
-- 本番で署名キーが未設定でも、デフォルトのシークレットは補いません。ルートは `500` を返します（[toNextHandler](#tonexthandlerconfig) を参照）。
+- デプロイには署名キーの設定が必要です。Upwind の開発用キーが本番で読み取られることはありません。未設定の場合、ルートは `500` を返します（[toNextHandler](#tonexthandlerconfig) を参照）。
+- :badge[次のリリース]{tone="next"} `NODE_ENV` が `development` でも `test` でもなく、キーがない場合や、ローテーションに使えないキーが含まれる場合、インスタンスは何にも応答しません。`auth.handler`、すべての `auth.api` の呼び出し、`auth.$context` は、どこで使っても [`missingProductionSecret`](#missingproductionsecretoptions) のメッセージで失敗します。インスタンスの作成自体は失敗しないので、`next build` にキーは不要です。`auth.options` も読み取れるため、Better Auth の CLI によるマイグレーションにもキーは要りません。
 - 本番ではテーブルを作成しません。
 - ローカル開発以外では代替プロバイダーを追加しません。
 
@@ -199,7 +200,7 @@ function toNextHandler(config: Record<string, unknown>): {
 | ---- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1    | `config.auth`（なければ `config.default`）が `handler` 関数と `options` オブジェクトを持つオブジェクトである | `500`、`text/plain; charset=utf-8`、`cache-control: no-store`。本文は ``@stayingupwind/auth: the auth config beside this app exports no Better Auth instance. Export it as `auth`, or as the module's default:`` に続けて `export const auth = defineAuth();` |
 | 2    | `options.basePath` が `/__upwind/auth` と完全に一致する                                                      | `404`、本文なし、`cache-control: no-store`                                                                                                                                                                                                                    |
-| 3    | 署名キー未設定の本番環境ではない                                                                             | `500`、同じヘッダー、[`missingProductionSecret`](#missingproductionsecretoptions) のメッセージ                                                                                                                                                                |
+| 3    | 署名キーが必要な環境で設定済みである                                                                         | `500`、同じヘッダー、[`missingProductionSecret`](#missingproductionsecretoptions) のメッセージ                                                                                                                                                                |
 | 4    | テーブルを作成（開発時のみ。[テーブル](#tables)を参照）                                                      | マイグレーションのエラーを送出                                                                                                                                                                                                                                |
 | 5    | —                                                                                                            | `auth.handler(request)`                                                                                                                                                                                                                                       |
 
@@ -214,10 +215,10 @@ function missingProductionSecret(options: {
 }): string | undefined;
 ```
 
-本番環境で[署名キーが未設定](#what-counts-as-a-configured-signing-key)の場合を除き、`undefined` を返します。該当する場合の戻り値は次のとおりです。
+開発時と、[署名キーが設定済み](#what-counts-as-a-configured-signing-key)の場合は `undefined` を返します。それ以外では、署名できない理由を返します。次の文面は次のリリースのものです。
 
 ```text nocopy
-@stayingupwind/auth: this is a production run with no signing key, so /__upwind/auth cannot answer. Set AUTH_SECRET in the deployment's environment — the value upwind keeps in .upwind/ is this machine's own and is deliberately not read here.
+@stayingupwind/auth: this run has no key to sign sessions with, so nothing that makes or reads one can answer. Set AUTH_SECRET in the deployment's environment to a long random value, such as `openssl rand -base64 32` prints. An empty value counts as none, and so does Better Auth's public default, in a rotation too; the key upwind keeps in .upwind/ is this machine's own and is deliberately not read here.
 ```
 
 ## overrideProviders(replace)

@@ -12,11 +12,11 @@ import {
 } from '@stayingupwind/local';
 import { ciOf, isVersion, note } from '@stayingupwind/telemetry';
 
-import { authLayout } from '../auth/layout.ts';
+import { unsignedAuthWarning } from '../auth/unsigned.ts';
 import type { StorageBinding, StorageKind } from '../deploy/config.ts';
 import { readSecrets, reservedNames } from '../deploy/env.ts';
 import { type CheckResult, type DeployCheck, describeResult } from '../deploy/path-checks.ts';
-import { AUTH_SECRETS, carriesCacheHost } from '../deploy/preflight.ts';
+import { carriesCacheHost } from '../deploy/preflight.ts';
 import { shippedStackScripts } from '../deploy/shipped.ts';
 import { CRON_SECRET } from '../deploy/workers/protocol.ts';
 import { recordStage } from '../diagnostics.ts';
@@ -128,11 +128,9 @@ async function warningsOf(
   if (crons && jobs === 0) {
     warnings.push('--crons is given, and the build declares no cron job to fire');
   }
-  const signsIn = authLayout(projectDir) !== undefined;
-  if (signsIn && AUTH_SECRETS.every((name) => (secrets.get(name) ?? '') === '')) {
-    warnings.push(
-      `the project signs users in, and none of ${AUTH_SECRETS.join(', ')} is among the secrets with a value; unless its auth configuration names its secret itself, sign-in will refuse to answer — name one in deploy.secrets or an --env-file`,
-    );
+  const unsigned = unsignedAuthWarning(projectDir, secrets);
+  if (unsigned !== undefined) {
+    warnings.push(unsigned);
   }
   if (secrets.has('PORT')) {
     warnings.push(

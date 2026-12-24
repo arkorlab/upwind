@@ -130,7 +130,7 @@ export default {
 Vercel では Upwind のアダプターは動かず、アプリの配信にも Upwind ランタイムを使いません。したがって、次の機能は利用できません。
 
 - **ストレージ**。`@stayingupwind/sdk` の `db`、`kv`、`blob`、`ai`、`durableObject` は接続先が見つからず、`` `db` found no storage published in this run, so there is no D1 database to reach: … `` などの例外を投げます。`d1('DB')` や `kv('SESSIONS')` のように名前で検索した場合は `undefined` を返します。手元の `upwind dev` では動くため、見落としがちな点です。[ストレージ](/docs/storage/overview) を参照してください。
-- **認証の既定の設定**。`@stayingupwind/auth` は既定で「デプロイで公開された唯一の D1 データベース」にユーザーを保存しますが、Vercel にはそれがありません。Vercel の関数から接続できるデータベースを `database` に指定してください。本番では署名鍵がないと 500 を返し、設定すべき変数名を表示します。Vercel の環境変数に `AUTH_SECRET` を設定してください。[認証](/docs/storage/auth) を参照してください。
+- **認証の既定の設定**。`@stayingupwind/auth` は既定で「デプロイで公開された唯一の D1 データベース」にユーザーを保存しますが、Vercel にはそれがありません。Vercel の関数から接続できるデータベースを `database` に指定してください。デプロイには自分の署名鍵が必要です。Vercel の環境変数に `AUTH_SECRET` を設定してください。[認証](/docs/storage/auth) を参照してください。
 - **Cloudflare の機能**。[Durable Objects](/docs/storage/durable-objects)、[Containers](/docs/storage/containers)、[Workers AI](/docs/storage/ai)、Cloudflare [Workflows](/docs/storage/workflows)、[サービスバインディング](/docs/storage/services)。
 - **Upwind の配信機能**。エッジ、ランタイムキャッシュ、[ルートゲート](/docs/develop/route-gates)、[Go](/docs/develop/go) のルートハンドラー、[Go プロキシー](/docs/develop/go-proxy) です。代わりに Vercel のルーティングとキャッシュでアプリを配信します。
 - **Upwind 設定の `deploy` セクション**。これを読み取るのは `upwind deploy` だけです。

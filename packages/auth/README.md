@@ -58,8 +58,7 @@ userinfo call are function calls, not requests. There is no provider to register
 URL to whitelist, and no network to be on.
 
 **It cannot appear in production.** It is not added to a production build at all, and refuses again
-if it somehow is. A production run with no signing key does not fall back to anything: it answers
-`500` and names the variable to set.
+if it somehow is.
 
 It goes away on its own, and it is deliberately easy to make it go away. Any one of these is enough:
 
@@ -81,6 +80,20 @@ import { authClient, DEV_PROVIDER_ID } from '@stayingupwind/auth/client';
 
 await authClient.signIn.social({ provider: DEV_PROVIDER_ID });
 ```
+
+## The signing key
+
+**A deployment needs one of yours.** Set `AUTH_SECRET` in its environment to a long random value, such
+as `openssl rand -base64 32` prints. The key upwind keeps in `.upwind/` is this machine's own and is
+never read in production.
+
+**Without one, nothing is signed and nothing is read.** Whatever asks for a session fails with an
+error that names the variable to set: the route, a handler you mounted yourself, and `auth.api` in a
+page, a Server Action or a proxy. An empty value counts as no key, and so does the default key in
+Better Auth's source. It fails when it is first asked, so `next build` needs no key, and neither does
+Better Auth's CLI.
+
+Your own tests need none: a run with `NODE_ENV=test` signs with a random key of its own.
 
 ## The route
 

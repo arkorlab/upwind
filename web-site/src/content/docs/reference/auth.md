@@ -40,7 +40,7 @@ Returns `betterAuth(options)` with Upwind's defaults written into the keys you l
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `basePath`        | `'/__upwind/auth'`                                                                                                                                                                                   |
 | `database`        | The project database: the only D1 database the run published, through `@stayingupwind/sdk/db` (`prepare`, `batch`, `exec`)                                                                           |
-| `secret`          | `UPWIND_AUTH_SECRET`, when no signing key is configured and the run is not production. Otherwise left out.                                                                                           |
+| `secret`          | `UPWIND_AUTH_SECRET`, when no signing key is configured and the run is not production. :badge[Next release]{tone="next"} In a test run without it, a random key. Otherwise left out.                 |
 | `socialProviders` | Unchanged, except in [zero-config](#local-development-and-the-stand-in-provider): each provider declared as an object gets `clientId` and `clientSecret` of `'upwind-development'` where it has none |
 | `plugins`         | Your plugins, then `upwind-fake-oauth` (zero-config only, unless you declared it), then Better Auth's `nextCookies()` last (unless you declared it)                                                  |
 
@@ -56,11 +56,11 @@ export const auth = defineAuth({
 
 ### What counts as a configured signing key
 
-A signing key is configured when any of these is set. An empty environment variable counts as unset; in the options, any value but `undefined` counts, `''` included.
+A signing key is configured when any of these is set. An empty environment variable counts as unset. In the options of 0.8.0, any value but `undefined` counts, `''` included. :badge[Next release]{tone="next"} A blank value and the default key in Better Auth's source count as unset too, in the options as in the environment.
 
 | Where       | Name                                                         |
 | ----------- | ------------------------------------------------------------ |
-| Options     | `secret` or `secrets` (any value other than `undefined`)     |
+| Options     | `secret` or `secrets`                                        |
 | Environment | `BETTER_AUTH_SECRET`, `AUTH_SECRET` or `BETTER_AUTH_SECRETS` |
 
 `UPWIND_AUTH_SECRET` is not one of them. It is the development key that `upwind dev` and `upwind build` pass to the app, and it is read only when no key is configured and `NODE_ENV` is not `production`.
@@ -69,7 +69,8 @@ A signing key is configured when any of these is set. An empty environment varia
 
 A run is production when `NODE_ENV` is exactly `production`. The adapter substitutes the literal `process.env.NODE_ENV` into the Function at build time, so this holds in every deployment.
 
-- A production run with no configured signing key gets no default secret. The route answers `500` (see [toNextHandler](#tonexthandlerconfig)).
+- A deployment needs a configured signing key: Upwind's development key is never read there. Without one, the route answers `500` (see [toNextHandler](#tonexthandlerconfig)).
+- :badge[Next release]{tone="next"} With `NODE_ENV` neither `development` nor `test`, an instance with no key, or with an unusable one in its rotation, answers nothing. `auth.handler`, every `auth.api` call and `auth.$context` reject with the message of [`missingProductionSecret`](#missingproductionsecretoptions), wherever they are used. Making the instance does not fail, so `next build` needs no key, and `auth.options` can be read, so Better Auth's CLI needs none for its migrations.
 - Tables are never created in production.
 - The stand-in provider is never added outside local development.
 
@@ -199,7 +200,7 @@ Takes the auth config module's namespace and returns `GET` and `POST` handlers. 
 | ---- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1    | `config.auth`, else `config.default`, is an object with a `handler` function and an `options` object | `500`, `text/plain; charset=utf-8`, `cache-control: no-store`: ``@stayingupwind/auth: the auth config beside this app exports no Better Auth instance. Export it as `auth`, or as the module's default:`` followed by `export const auth = defineAuth();` |
 | 2    | `options.basePath` is exactly `/__upwind/auth`                                                       | `404`, empty, `cache-control: no-store`                                                                                                                                                                                                                   |
-| 3    | Not a production run without a signing key                                                           | `500`, same headers, the message of [`missingProductionSecret`](#missingproductionsecretoptions)                                                                                                                                                          |
+| 3    | The run has a signing key, where it needs one                                                        | `500`, same headers, the message of [`missingProductionSecret`](#missingproductionsecretoptions)                                                                                                                                                          |
 | 4    | Create the tables (development only; see [Tables](#tables))                                          | The migration's error is thrown                                                                                                                                                                                                                           |
 | 5    | —                                                                                                    | `auth.handler(request)`                                                                                                                                                                                                                                   |
 
@@ -214,10 +215,10 @@ function missingProductionSecret(options: {
 }): string | undefined;
 ```
 
-Returns `undefined` unless this is a production run with no [configured signing key](#what-counts-as-a-configured-signing-key). Then it returns:
+Returns `undefined` in development, and in a run with a [configured signing key](#what-counts-as-a-configured-signing-key). Otherwise it returns why the run cannot sign. The text is that of the next release:
 
 ```text nocopy
-@stayingupwind/auth: this is a production run with no signing key, so /__upwind/auth cannot answer. Set AUTH_SECRET in the deployment's environment — the value upwind keeps in .upwind/ is this machine's own and is deliberately not read here.
+@stayingupwind/auth: this run has no key to sign sessions with, so nothing that makes or reads one can answer. Set AUTH_SECRET in the deployment's environment to a long random value, such as `openssl rand -base64 32` prints. An empty value counts as none, and so does Better Auth's public default, in a rotation too; the key upwind keeps in .upwind/ is this machine's own and is deliberately not read here.
 ```
 
 ## overrideProviders(replace)

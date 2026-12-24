@@ -366,7 +366,7 @@ pnpm exec upwind deploy --env-file .env.production
 
 次の 2 つの場合はシークレットが不足している可能性があるため警告します。デプロイは続行します。
 
-- サインイン機能があり、シークレットに `AUTH_SECRET`、`BETTER_AUTH_SECRET`、`BETTER_AUTH_SECRETS` のどれもない場合。認証設定でシークレットを直接指定していない限り、サインインを受け付けません。[認証](/docs/storage/auth) を参照してください。
+- サインイン機能があり、シークレットに `AUTH_SECRET`、`BETTER_AUTH_SECRET`、`BETTER_AUTH_SECRETS` のどれもない場合。認証設定自体で指定していない限り、セッションに署名する鍵がなく、サインインは失敗します。[認証](/docs/storage/auth) を参照してください。
 - cron ジョブがあり `CRON_SECRET` がない場合。`Authorization` ヘッダーなしでジョブを送るため、このヘッダーをチェックするルートは 401 を返します。
 
 :::prompt{title="デプロイ済みアプリにシークレットを追加する" description="名前を置き換え、値の取得元を指定してから、プロジェクトで作業するコーディングエージェントに貼り付けてください。"}

@@ -366,7 +366,7 @@ The names a deployment binds for itself are `ARKOR_CACHE`, `ARKOR_CACHE_READ`, `
 
 Two warnings point at likely-missing secrets. They do not stop the deploy:
 
-- A project that signs users in, with none of `AUTH_SECRET`, `BETTER_AUTH_SECRET` or `BETTER_AUTH_SECRETS` among the secrets: unless its auth configuration names its secret itself, sign-in refuses to answer. See [Auth](/docs/storage/auth).
+- A project that signs users in, with none of `AUTH_SECRET`, `BETTER_AUTH_SECRET` or `BETTER_AUTH_SECRETS` among the secrets: unless its auth configuration names one itself, the deployment has no key to sign sessions with, and signing in fails. See [Auth](/docs/storage/auth).
 - A project with cron jobs and no `CRON_SECRET`: the jobs are sent without an `Authorization` header, and a route that checks it answers them 401.
 
 :::prompt{title="Add a secret to the deployed app" description="Paste into a coding agent in your project. Replace the name and say where the value comes from."}

@@ -467,7 +467,7 @@ proposal and remain untouched.
 - **What would be wrong is refused before the account is changed**: a Function built without the
   runtime cache, more Workers than the account can hold beside the ones it has, an account with no
   `workers.dev` subdomain to reach. Each is said, and the run ends. A project that signs users in
-  with no secret among its secrets is warned of, since its auth configuration may name one itself;
+  with no key among its secrets is warned of, since its auth configuration may name one itself;
   so is one with cron jobs and no `CRON_SECRET`, since its routes may check none.
 - **What can be refused without a build is refused before one**: no `CLOUDFLARE_API_TOKEN` and no
   login of `cf` or Wrangler for a deploy that reaches the account, an adapter missing or of another version, settings no deploy
