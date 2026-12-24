@@ -233,6 +233,14 @@ export default async () => ({
 the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.config.ts — 2 to 24 lowercase letters, digits and single hyphens, from a letter
 ```
 
+スコープは名前に残らないので、2 つのパッケージが同じ名前になることがあります。たとえば `@acme/web` と `@other/web` は、どちらも `web` です。:badge[次のリリース]{tone="next"} デプロイはスコープを含むパッケージ名をアカウントに記録します。同じ名前になる別のパッケージの `upwind deploy`、`rollback`、`destroy` は、何も変更せずに拒否されます。
+
+```console nocopy
+the project web was last deployed by the package @acme/web, and this is the package @other/web, whose name comes to the same project name; set deploy.name in upwind.config.ts: to another name, to make this package a project of its own, or to 'web', to go on with that project, as after renaming its package
+```
+
+どちらのプロジェクトかは `deploy.name` で決まります。設定されていれば、最後にデプロイしたパッケージがどれであっても、その名前のプロジェクトを対象にします。それが別のパッケージだった場合は、実行計画にその名前を表示します。0.8.0 までは記録も確認もしないので、ほかのパッケージと名前が重なりうるパッケージには必ず `deploy.name` を設定してください。
+
 ### シークレット
 
 `secrets` に挙げたすべての名前に、デプロイ環境（優先）か `--env-file` のどちらかで値を設定する必要があります。どちらにも値がない名前があるとデプロイは停止します。

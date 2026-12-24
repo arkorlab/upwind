@@ -8,7 +8,7 @@ Every `upwind deploy` makes a new **deployment**: a version of the project's edg
 
 ## Before you begin
 
-- **A project deployed with `upwind deploy`.** These commands find everything by the project's name on the account, so run them in the project directory (or pass it), with the same `deploy.name`.
+- **A project deployed with `upwind deploy`.** These commands find everything by the project's name on the account, so run them in the project directory (or pass it), with the same `deploy.name`. :badge[Next release]{tone="next"} `rollback` and `destroy` refuse a project that another package deployed last, unless `deploy.name` says it is the one you mean ([The project name](/docs/reference/configuration#the-project-name)).
 - **The same API token** as for a deploy, in `CLOUDFLARE_API_TOKEN`, and `CLOUDFLARE_ACCOUNT_ID` when the token reaches more than one account. See [Create an API token](/docs/deploy/cloudflare#create-an-api-token). On your own machine, a [`cf` or Wrangler login](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login) does instead.
 - **The project's dependencies installed.** Each command reads your Upwind config through the project's `@stayingupwind/adapter`, which must be the CLI's version.
 

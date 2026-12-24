@@ -187,6 +187,28 @@ describe('`upwind rollback` on an account', () => {
     ]);
   });
 
+  it("rolls back no other package's project, unless the configuration names it", async () => {
+    const dir = await deployableProject(PROJECT, undefined, '@acme/shop');
+    const { first, second } = await twoDeployed(dir);
+    const live = liveVersion(account());
+    const roll = (projectDir: string): Promise<number> =>
+      runRollback({ projectDir, to: undefined }, account().credentials, account().io);
+
+    await expect(roll(await deployableProject(PROJECT, undefined, '@other/shop'))).resolves.toBe(1);
+    expect(held.errors).toStrictEqual([
+      expect.stringContaining(
+        'nothing is rolled back: the project shop was last deployed by the package @acme/shop, and this is the package @other/shop',
+      ),
+    ]);
+    expect(liveVersion(account())).toBe(live);
+    expect(servedBy(account(), NAMES.edge)).toBe(second.deploymentId);
+
+    const named = await deployableProject(PROJECT, { name: PROJECT }, '@other/shop');
+
+    await expect(roll(named)).resolves.toBe(0);
+    expect(servedBy(account(), NAMES.edge)).toBe(first.deploymentId);
+  });
+
   it("goes back with the deployment's cron jobs, and the secret the edge sent them with", async () => {
     const dir = await deployableProject(PROJECT);
     const deployed = (): Promise<number> =>

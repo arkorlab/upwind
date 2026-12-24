@@ -18,6 +18,8 @@ import {
 const SETTINGS: DeploySettings = {
   file: undefined,
   project: 'shop',
+  named: false,
+  packageName: 'shop',
   workersDev: true,
   hostnames: [],
   keep: 5,

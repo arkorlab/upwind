@@ -172,13 +172,17 @@ export async function liveAccount(project: string): Promise<LiveAccount> {
   return account;
 }
 
-/** A project with the adapter a deploy reads its settings with. */
-export async function deployableProject(project: string, deploy?: unknown): Promise<string> {
+/** A project with the adapter a deploy reads its settings with; its package has its name. */
+export async function deployableProject(
+  project: string,
+  deploy?: unknown,
+  packageName: string = project,
+): Promise<string> {
   const dir = projectDir();
   projectWith({
     dir,
     adapterVersion: await ownVersion(),
-    packageName: project,
+    packageName,
     config: { file: undefined, crons: [], ...(deploy !== undefined && { deploy }) },
   });
   return dir;
@@ -249,11 +253,20 @@ export async function bucketKeys(account: LiveAccount): Promise<string[]> {
   return (await bucket.list()).objects.map((object) => object.key);
 }
 
+/** The owner mark in the project's bucket written again, as another version of upwind leaves it. */
+export async function writeOwnerMarkOf(account: LiveAccount, mark: unknown): Promise<void> {
+  const bucket = await account.stack.mf.getR2Bucket('ARTIFACTS', 'agent');
+  await bucket.put(OWNER_KEY, JSON.stringify(mark));
+}
+
 /** What the owner mark in the project's bucket says; nothing where there is none. */
-export async function ownerMarkOf(
-  account: LiveAccount,
-): Promise<
-  | { readonly project: string; readonly made: Record<string, string>; readonly pending: string[] }
+export async function ownerMarkOf(account: LiveAccount): Promise<
+  | {
+      readonly project: string;
+      readonly package?: string;
+      readonly made: Record<string, string>;
+      readonly pending: string[];
+    }
   | undefined
 > {
   const bucket = await account.stack.mf.getR2Bucket('ARTIFACTS', 'agent');
@@ -262,6 +275,7 @@ export async function ownerMarkOf(
     ? undefined
     : ((await object.json()) as {
         readonly project: string;
+        readonly package?: string;
         readonly made: Record<string, string>;
         readonly pending: string[];
       });

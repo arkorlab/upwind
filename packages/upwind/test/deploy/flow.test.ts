@@ -23,6 +23,7 @@ import {
   scriptOn,
   servedBy,
   sorted,
+  writeOwnerMarkOf,
 } from './live-account.ts';
 
 /**
@@ -819,6 +820,156 @@ describe('`upwind deploy` stopped part way, and run again', () => {
   });
 });
 
+describe('two packages whose names come to one project name', () => {
+  const { account, errors, setUp, tearDown } = liveSuite();
+  const OURS = '@acme/shop';
+  const THEIRS = '@other/shop';
+
+  beforeEach(setUp, 60_000);
+
+  afterEach(tearDown);
+
+  /** The project deployed by a package; the deployment it made live, and the package's project. */
+  async function deployedBy(
+    packageName: string,
+    settings?: unknown,
+  ): Promise<{ readonly dir: string; readonly deploymentId: string }> {
+    const dir = await deployableProject(PROJECT, settings, packageName);
+    const { deploymentId } = buildIn(dir);
+
+    await expect(deploy(account(), dir)).resolves.toBe(0);
+
+    return { dir, deploymentId };
+  }
+
+  /** What a run asks the account to change, the project lock's bucket aside. */
+  function changesFrom(from: number): string[] {
+    return account()
+      .fake.requests.slice(from)
+      .filter((request) => request.method !== 'GET' && !request.path.includes('deploy-lock'))
+      .map((request) => `${request.method} ${request.path}`)
+      .filter((change) => change !== 'POST /accounts/account-1/r2/buckets');
+  }
+
+  it('records the package that made the project, its scope with it', async () => {
+    await deployedBy(OURS);
+
+    await expect(ownerMarkOf(account())).resolves.toMatchObject({
+      project: PROJECT,
+      package: OURS,
+    });
+  });
+
+  it('refuses the second before anything changes, and says what is live and what to do', async () => {
+    const { deploymentId } = await deployedBy(OURS);
+    const version = liveVersion(account());
+    const printed: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((text: string) => {
+      printed.push(text);
+    });
+    const dir = await deployableProject(PROJECT, undefined, THEIRS);
+    buildIn(dir);
+    const from = account().fake.requests.length;
+
+    await expect(deploy(account(), dir)).resolves.toBe(1);
+    expect(changesFrom(from)).toStrictEqual([]);
+    expect(servedBy(account(), NAMES.edge)).toBe(deploymentId);
+    expect(errors().join('\n')).toContain(
+      `was last deployed by the package ${OURS}, and this is the package ${THEIRS}`,
+    );
+    expect(printed).toContain(`  live: ${deploymentId} (version ${String(version)} at 100%)`);
+    await expect(ownerMarkOf(account())).resolves.toMatchObject({ package: OURS });
+  });
+
+  it('refuses the second in a dry run too', async () => {
+    await deployedBy(OURS);
+    const dir = await deployableProject(PROJECT, undefined, THEIRS);
+    buildIn(dir);
+
+    await expect(
+      runDeploy(deployOptions(dir, { dryRun: true }), account().credentials, account().io),
+    ).resolves.toBe(1);
+    expect(errors().join('\n')).toContain(`the package ${OURS}`);
+  });
+
+  it('goes on where deploy.name says it is the project, and is the one recorded from then on', async () => {
+    const first = await deployedBy(OURS);
+    const printed: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((text: string) => {
+      printed.push(text);
+    });
+    const second = await deployedBy(THEIRS, { name: PROJECT });
+
+    expect(printed).toContain(
+      `  shop was last deployed by the package ${OURS}, and this is the package ${THEIRS}: deploy.name says it is the same project`,
+    );
+    expect(servedBy(account(), NAMES.edge)).toBe(second.deploymentId);
+    await expect(ownerMarkOf(account())).resolves.toMatchObject({ package: THEIRS });
+
+    // The package it was is the other one now, and is refused in its turn.
+    buildIn(first.dir);
+
+    await expect(deploy(account(), first.dir)).resolves.toBe(1);
+    expect(servedBy(account(), NAMES.edge)).toBe(second.deploymentId);
+  });
+
+  it('leaves the project the package it was where the new one was never made live', async () => {
+    const first = await deployedBy(OURS);
+    const before = liveVersion(account());
+    account().site = (_, version) =>
+      version.id === before ? undefined : new Response('broken', { status: 500 });
+    const dir = await deployableProject(PROJECT, { name: PROJECT }, THEIRS);
+    buildIn(dir);
+
+    await expect(deploy(account(), dir)).resolves.toBe(1);
+    expect(servedBy(account(), NAMES.edge)).toBe(first.deploymentId);
+    await expect(ownerMarkOf(account())).resolves.toMatchObject({ package: OURS });
+
+    account().site = undefined;
+    buildIn(first.dir);
+
+    await expect(deploy(account(), first.dir)).resolves.toBe(0);
+  });
+
+  it('accepts a mark upwind 0.8.0 wrote, which names no package, and writes the package in it', async () => {
+    const { dir } = await deployedBy(OURS);
+    const mark = await ownerMarkOf(account());
+    const older = { v: 1, project: mark?.project, made: mark?.made, pending: mark?.pending };
+    await writeOwnerMarkOf(account(), older);
+    buildIn(dir);
+
+    await expect(deploy(account(), dir)).resolves.toBe(0);
+    await expect(ownerMarkOf(account())).resolves.toStrictEqual({ ...older, package: OURS });
+
+    // By a run of the live deployment as well, which deploys nothing.
+    await writeOwnerMarkOf(account(), older);
+
+    await expect(deploy(account(), dir)).resolves.toBe(0);
+    await expect(ownerMarkOf(account())).resolves.toStrictEqual({ ...older, package: OURS });
+  });
+
+  it('keeps the deployment live where the package cannot be written, and says so', async () => {
+    const { dir } = await deployedBy(OURS);
+    const mark = await ownerMarkOf(account());
+    const older = { v: 1, project: mark?.project, made: mark?.made, pending: mark?.pending };
+    await writeOwnerMarkOf(account(), older);
+    const warnings: string[] = [];
+    vi.spyOn(console, 'warn').mockImplementation((text: string) => {
+      warnings.push(text);
+    });
+    const { deploymentId } = buildIn(dir);
+    account().fake.fail({ method: 'PUT', path: /\/objects\/upwind(?:%2F|\/)owner\.json$/u }, 400);
+
+    await expect(deploy(account(), dir)).resolves.toBe(0);
+    expect(servedBy(account(), NAMES.edge)).toBe(deploymentId);
+    expect(warnings).toContainEqual(
+      expect.stringContaining(
+        `the deployment is live, and ${NAMES.artifactsBucket} does not say which package deployed it`,
+      ),
+    );
+  });
+});
+
 describe('what a deploy says it came to', () => {
   const { account, setUp, tearDown } = liveSuite();
   let printed: string[];
@@ -874,9 +1025,8 @@ describe('what a deploy says it came to', () => {
     expect(printed.some((text) => text.endsWith(': no new deployment was made'))).toBe(true);
   });
 
-  it('ends a --json result with the stage the deploy came to, not the one it started', async () => {
-    const dir = await deployableProject(PROJECT, { checks: ['/'] });
-    buildIn(dir);
+  /** What a deploy prints with `--json`, on its way to the account it is given. */
+  async function jsonOf(dir: string): Promise<unknown> {
     const written: string[] = [];
     const write = (chunk: unknown, ...rest: unknown[]): boolean => {
       written.push(String(chunk));
@@ -899,11 +1049,36 @@ describe('what a deploy says it came to', () => {
     } finally {
       resetJsonOutput();
     }
+    return JSON.parse(written.join('')) as unknown;
+  }
 
-    expect(JSON.parse(written.join(''))).toMatchObject({
+  it('ends a --json result with the stage the deploy came to, not the one it started', async () => {
+    const dir = await deployableProject(PROJECT, { checks: ['/'] });
+    buildIn(dir);
+
+    await expect(jsonOf(dir)).resolves.toMatchObject({
       ok: true,
       stage: 'deployed',
       outcome: { kind: 'live' },
+    });
+  });
+
+  it('says in a --json plan what is live now, and which package deployed it last', async () => {
+    const dir = await deployableProject(PROJECT, undefined, '@acme/shop');
+    const { deploymentId } = buildIn(dir);
+
+    await expect(jsonOf(dir)).resolves.toMatchObject({
+      plan: { package: '@acme/shop', live: [], lastDeployedBy: null },
+    });
+
+    const versionId = liveVersion(account());
+    buildIn(dir);
+
+    await expect(jsonOf(dir)).resolves.toMatchObject({
+      plan: {
+        live: [{ deploymentId, versionId, percentage: 100 }],
+        lastDeployedBy: '@acme/shop',
+      },
     });
   });
 });
@@ -917,6 +1092,8 @@ describe('a route gate the command cannot bind', () => {
       const settings: DeploySettings = {
         file: undefined,
         project: PROJECT,
+        named: false,
+        packageName: 'shop',
         workersDev: true,
         hostnames: [],
         keep: 5,

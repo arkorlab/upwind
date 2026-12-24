@@ -8,7 +8,7 @@ sidebar: デプロイの管理とロールバック
 
 ## 始める前に
 
-- **`upwind deploy` でデプロイ済みのプロジェクト**。各コマンドはアカウント上のプロジェクト名ですべてを特定するので、同じ `deploy.name` を使い、プロジェクトディレクトリーで実行するか、そのディレクトリーを引数で指定します。
+- **`upwind deploy` でデプロイ済みのプロジェクト**。各コマンドはアカウント上のプロジェクト名ですべてを特定するので、同じ `deploy.name` を使い、プロジェクトディレクトリーで実行するか、そのディレクトリーを引数で指定します。:badge[次のリリース]{tone="next"} 最後に別のパッケージがデプロイしたプロジェクトでは、`deploy.name` で明示しない限り `rollback` と `destroy` は拒否されます（[プロジェクト名](/docs/reference/configuration#the-project-name)）。
 - **デプロイ時と同じ API トークン**を `CLOUDFLARE_API_TOKEN` に設定します。トークンが複数のアカウントにアクセスできる場合は `CLOUDFLARE_ACCOUNT_ID` も設定します。[API トークンを作成する](/docs/deploy/cloudflare#create-an-api-token) を参照してください。手元のマシンでは、[`cf` または Wrangler のログイン](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login)でも代わりになります。
 - **プロジェクトの依存パッケージ**をインストールしておきます。各コマンドはプロジェクトの `@stayingupwind/adapter` を介して Upwind の設定を読みます。CLI と同じバージョンが必要です。
 

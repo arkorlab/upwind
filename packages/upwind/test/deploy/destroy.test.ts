@@ -61,8 +61,8 @@ describe('`upwind destroy`', () => {
   });
 
   /** A project with a deployment live on the account. */
-  async function deployed(deploy?: unknown): Promise<string> {
-    const dir = await deployableProject(PROJECT, deploy);
+  async function deployed(deploy?: unknown, packageName?: string): Promise<string> {
+    const dir = await deployableProject(PROJECT, deploy, packageName);
     buildIn(dir);
 
     await expect(runDeploy(deployOptions(dir), account.credentials, account.io)).resolves.toBe(0);
@@ -179,6 +179,45 @@ describe('`upwind destroy`', () => {
     expect(errors.join('\n')).toMatch(/was not made by upwind deploy for shop/u);
     expect(account.fake.buckets.has(NAMES.artifactsBucket)).toBe(true);
     await expect(bucketKeys(account)).resolves.toStrictEqual(['theirs.txt']);
+  });
+
+  it("deletes nothing of another package's project, unless the configuration names it", async () => {
+    await deployed(undefined, '@acme/shop');
+    const before = await holdings();
+    const unnamed = await deployableProject(PROJECT, undefined, '@other/shop');
+
+    await expect(destroy(unnamed)).resolves.toBe(1);
+    expect(errors.join('\n')).toMatch(
+      /nothing is destroyed: the project shop was last deployed by the package @acme\/shop, and this is the package @other\/shop/u,
+    );
+    await expect(holdings()).resolves.toStrictEqual(before);
+
+    const named = await deployableProject(PROJECT, { name: PROJECT }, '@other/shop');
+
+    await expect(destroy(named)).resolves.toBe(0);
+    expect(printed).toContain(
+      'upwind: shop was last deployed by the package @acme/shop, and this is the package @other/shop: deploy.name says it is the same project',
+    );
+    await expect(holdings()).resolves.toMatchObject({ scripts: [], buckets: [] });
+  });
+
+  it("leaves the application's storage recorded as its package's", async () => {
+    await deployed({ storage: STORAGE }, '@acme/shop');
+    const theirs = await deployableProject(PROJECT, undefined, '@other/shop');
+    const ours = await deployableProject(PROJECT, { storage: STORAGE }, '@acme/shop');
+
+    await expect(destroy(ours)).resolves.toBe(0);
+    await expect(ownerMarkOf(account)).resolves.toMatchObject({
+      project: PROJECT,
+      package: '@acme/shop',
+    });
+
+    // Nothing of the project is live, and its data is still not another package's to take up.
+    buildIn(theirs);
+
+    await expect(runDeploy(deployOptions(theirs), account.credentials, account.io)).resolves.toBe(
+      1,
+    );
   });
 
   it('deletes nothing where the agent that empties the bucket cannot be reached', async () => {

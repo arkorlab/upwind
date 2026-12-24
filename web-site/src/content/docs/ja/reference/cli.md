@@ -475,7 +475,7 @@ upwind: 2 things stop this deployment:
 
 **結果。** 成功した実行では、最初に URL を、続けてかかった時間、各チェックのステータス、整理の内容を表示します。失敗した実行は[失敗時の要約](#global-behaviour)で終わります。[デプロイ時の表示](/docs/deploy/cloudflare#what-a-deploy-prints)を参照してください。
 
-**`--json`。** 成否にかかわらず標準出力に JSON オブジェクトを 1 つ出力し、ビルドの出力を含め、それ以外はすべて標準エラー出力に出力します。このオブジェクトには常に `command`、`ok`、`exitCode` が含まれます。`mode`（`dry-run`、`build-only`、`deploy` のいずれか）、`prebuilt`、`project`、`deploymentId`、`stage`、`plan`、`outcome`、`warnings`、`problems`、`durationMs`、`took`、`diagnostics`、`error` は、実行がその段階まで進んだ場合や、その形で失敗した場合にだけ含まれます。たとえば、ビルドの前に拒否された実行には `plan` も `outcome` もなく、成功した実行には `problems` がありません。使えない引数で停止したときも JSON オブジェクトを 1 つ出力します。
+**`--json`。** 成否にかかわらず標準出力に JSON オブジェクトを 1 つ出力し、ビルドの出力を含め、それ以外はすべて標準エラー出力に出力します。このオブジェクトには常に `command`、`ok`、`exitCode` が含まれます。`mode`（`dry-run`、`build-only`、`deploy` のいずれか）、`prebuilt`、`project`、`deploymentId`、`stage`、`plan`、`outcome`、`warnings`、`problems`、`durationMs`、`took`、`diagnostics`、`error` は、実行がその段階まで進んだ場合や、その形で失敗した場合にだけ含まれます。たとえば、ビルドの前に拒否された実行には `plan` も `outcome` もなく、成功した実行には `problems` がありません。使えない引数で停止したときも JSON オブジェクトを 1 つ出力します。:badge[次のリリース]{tone="next"} アカウントを読み取った場合、`plan.live` にはエッジが配信しているもの（`deploymentId`、`versionId`、`percentage`。初回デプロイの前は `[]`）、`plan.lastDeployedBy` にはプロジェクトを最後にデプロイしたパッケージ（アカウントに記録がなければ `null`）、`plan.package` にはこのパッケージが入ります。
 
 **デプロイで作成するもの。** プロジェクト名が `shop` の場合を示します。
 
@@ -488,7 +488,7 @@ upwind: 2 things stop this deployment:
 
 `deploy.bindings` で指定するリソースは、すでにアカウントにあるものです。デプロイはバインドするだけで、作成、変更、削除はしません。[アカウントにある既存のリソース](/docs/deploy/cloudflare#resources-already-on-your-account)を参照してください。
 
-プロジェクト名には `deploy.name` または規則に合わせたパッケージ名（スコープを外して小文字にし、連続する英数字以外の文字をハイフン 1 つに置換して 24 文字に制限）を使います。どちらも使えない場合は ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.config.ts — 2 to 24 lowercase letters, digits and single hyphens, from a letter`` と表示してデプロイを停止します。[設定リファレンス](/docs/reference/configuration#deploy)を参照してください。
+プロジェクト名には `deploy.name` または規則に合わせたパッケージ名（スコープを外して小文字にし、連続する英数字以外の文字をハイフン 1 つに置換して 24 文字に制限）を使います。どちらも使えない場合は ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.config.ts — 2 to 24 lowercase letters, digits and single hyphens, from a letter`` と表示してデプロイを停止します。:badge[次のリリース]{tone="next"} `deploy.name` がなく、最後にデプロイしたのが別のパッケージである場合（たとえば `@acme/web` と `@other/web` はどちらも `web` になります）、`deploy`、`rollback`、`destroy` は両方のパッケージ名を表示し、何も変更せずに停止します。[設定リファレンス](/docs/reference/configuration#the-project-name)を参照してください。
 
 **デプロイの成功後に、GitHub のスターについて 1 回だけ尋ねます。** 新しいデプロイを公開した後、`upwind deploy` が次のように 1 回だけ尋ねることがあります。
 

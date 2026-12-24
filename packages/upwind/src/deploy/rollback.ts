@@ -518,9 +518,16 @@ export async function runRollback(
       const { scope } = held;
       const lockedIo = { ...io, fetch: held.fetch };
       const [account, history] = await Promise.all([
-        readAccount(scope, names),
+        readAccount(scope, names, settings),
         readHistory(scope, names),
       ]);
+      if (account.refusals.length > 0) {
+        console.error(`upwind: nothing is rolled back: ${account.refusals.join('; ')}`);
+        return 1;
+      }
+      if (account.takenOver !== undefined) {
+        console.log(`upwind: ${account.takenOver}`);
+      }
       const choice = await chooseTarget(scope, names, history, options.to);
       if (typeof choice === 'string') {
         console.error(`upwind: ${choice}`);

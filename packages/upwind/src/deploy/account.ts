@@ -10,10 +10,12 @@ import {
 import {
   type AccountScope,
   accountSubdomain,
+  getVersion,
   listDeployments,
   listScripts,
-  type WorkerDeployment,
 } from './cloudflare/workers.ts';
+import type { DeploySettings } from './config.ts';
+import { deploymentOfTag } from './edge-version.ts';
 import { deploymentOfScript, type ProjectNames } from './names.ts';
 import { OWNER_KEY } from './workers/protocol.ts';
 
@@ -27,6 +29,12 @@ import { OWNER_KEY } from './workers/protocol.ts';
  * bucket called `<project>-artifacts` that a deploy did not make is not one it may write into, let
  * alone empty. So the bucket holds a mark the deploy wrote when it made it (`OWNER_KEY`), naming the
  * project, and everything else is trusted only alongside that mark.
+ *
+ * And the project may be another package's. A project no configuration names is named after its
+ * package with the scope dropped, so `@acme/web` and `@other/web` are both `web`, and the second
+ * would take the first one's place, its storage with it. The mark names the package too, the whole of
+ * its name, and a package it does not name goes on only where `deploy.name` says that the project is
+ * the one it means (`deployedByAnother`).
  */
 
 // The object in the artifacts bucket that says whose the bucket is, and what else was made with it.
@@ -37,6 +45,13 @@ const OWNER_VERSION = 1;
 export interface OwnerMark {
   readonly v: typeof OWNER_VERSION;
   readonly project: string;
+  /**
+   * The package the project was made for, or was last deployed by, as its `package.json` names it;
+   * `''` for one without a name. A mark written by upwind 0.8.0 or before says none, and nor does
+   * one such a version wrote again: any package may go on with its project, and the next deploy
+   * writes which one it was.
+   */
+  readonly package?: string | undefined;
   /** KV namespace ids, by title, and the ids of the storage made for the application. */
   readonly made: Readonly<Record<string, string>>;
   /**
@@ -45,6 +60,14 @@ export interface OwnerMark {
    * still, and is taken up by the next run rather than refused as somebody else's.
    */
   readonly pending: readonly string[];
+}
+
+/** A version the edge gives a share of its traffic to. */
+export interface LiveShare {
+  readonly versionId: string;
+  readonly percentage: number;
+  /** What the deploy that uploaded the version tagged it with; nothing where none did. */
+  readonly deploymentId: string | undefined;
 }
 
 export interface AccountView {
@@ -60,8 +83,15 @@ export interface AccountView {
   readonly bucket: R2Bucket | undefined;
   readonly owner: OwnerMark | undefined;
   /** What the edge serves now; nothing before a first deploy. */
-  readonly live: WorkerDeployment | undefined;
-  /** Every reason a deploy to this account would be refused. */
+  readonly live: { readonly versions: readonly LiveShare[] } | undefined;
+  /**
+   * Why what is on the account under the project's names is not this package's to change, by any
+   * command: a deploy, a rollback and a destroy are all refused by these.
+   */
+  readonly refusals: readonly string[];
+  /** Said where this package goes on with a project another one deployed last, as it may by name. */
+  readonly takenOver: string | undefined;
+  /** Every reason a deploy to this account would be refused, `refusals` among them. */
   readonly problems: readonly string[];
 }
 
@@ -125,7 +155,14 @@ function ownerOf(bytes: Uint8Array | undefined): OwnerMark | undefined {
         }
       }
       const pending = 'pending' in parsed ? stringsOf(parsed.pending) : [];
-      return { v: OWNER_VERSION, project: parsed.project, made, pending };
+      return {
+        v: OWNER_VERSION,
+        project: parsed.project,
+        ...('package' in parsed &&
+          typeof parsed.package === 'string' && { package: parsed.package }),
+        made,
+        pending,
+      };
     }
     return undefined;
   } catch {
@@ -144,6 +181,21 @@ export async function writeOwnerMark(
     body: new TextEncoder().encode(`${JSON.stringify(mark, undefined, 2)}\n`),
     contentType: 'application/json',
   });
+}
+
+/**
+ * Write in the owner mark which package the project was deployed by, where it says another or none.
+ * Read again first: the run may have written the mark since it read the account.
+ */
+export async function recordPackage(
+  scope: AccountScope,
+  bucket: string,
+  packageName: string,
+): Promise<void> {
+  const mark = ownerOf(await getObject(scope, bucket, OWNER_KEY));
+  if (mark !== undefined && mark.package !== packageName) {
+    await writeOwnerMark(scope, bucket, { ...mark, package: packageName });
+  }
 }
 
 /**
@@ -171,8 +223,63 @@ export function markOwns(mark: OwnerMark | undefined, name: string, id: string):
   return mark !== undefined && (mark.made[name] === id || mark.pending.includes(name));
 }
 
+/** Whose command it is: the package, and whether its configuration names the project. */
+export type Deployer = Pick<DeploySettings, 'file' | 'named' | 'packageName'>;
+
+/** A package, as a message names it. */
+function packageCalled(name: string): string {
+  return name === '' ? 'a package without a name' : `the package ${name}`;
+}
+
+/**
+ * What there is to say where the mark names another package than this one: a refusal, or, where
+ * the configuration names the project, whose the project was; nothing where there is no other.
+ *
+ * Which package a project belongs to is asked only where the project's name came from the package's.
+ * A configuration that names the project has said which one it means, as that of a package renamed
+ * since it was deployed has to, and as those of several packages of one project may.
+ */
+function deployedByAnother(
+  names: ProjectNames,
+  owner: OwnerMark | undefined,
+  by: Deployer,
+): Pick<AccountView, 'refusals' | 'takenOver'> {
+  const other = owner?.package;
+  // A mark that is another project's says nothing of this one: `bucketRefusal` refuses by it.
+  if (other === undefined || other === by.packageName || owner?.project !== names.project) {
+    return { refusals: [], takenOver: undefined };
+  }
+  const whose = `${names.project} was last deployed by ${packageCalled(other)}, and this is ${packageCalled(by.packageName)}`;
+  if (by.named) {
+    return { refusals: [], takenOver: `${whose}: deploy.name says it is the same project` };
+  }
+  const refused = `the project ${whose}, whose name comes to the same project name; set deploy.name in ${by.file ?? 'upwind.config.ts'}: to another name, to make this package a project of its own, or to '${names.project}', to go on with that project, as after renaming its package`;
+  return { refusals: [refused], takenOver: undefined };
+}
+
+/** What the edge serves, and which deployment each version of it is; nothing where it serves none. */
+async function liveOf(scope: AccountScope, edge: string): Promise<AccountView['live']> {
+  const live = (await listDeployments(scope, edge))?.[0];
+  if (live === undefined) {
+    return undefined;
+  }
+  const versions = live.versions.map(async (share): Promise<LiveShare> => {
+    const version = await getVersion(scope, edge, share.version_id);
+    return {
+      versionId: share.version_id,
+      percentage: share.percentage,
+      deploymentId: deploymentOfTag(version.annotations?.['workers/tag']),
+    };
+  });
+  return { versions: await Promise.all(versions) };
+}
+
 /** Read the account, changing nothing on it. */
-export async function readAccount(scope: AccountScope, names: ProjectNames): Promise<AccountView> {
+export async function readAccount(
+  scope: AccountScope,
+  names: ProjectNames,
+  by: Deployer,
+): Promise<AccountView> {
   const [subdomain, scripts, namespaces, bucket] = await Promise.all([
     accountSubdomain(scope),
     listScripts(scope),
@@ -189,10 +296,9 @@ export async function readAccount(scope: AccountScope, names: ProjectNames): Pro
       : ownerOf(await getObject(scope, names.artifactsBucket, OWNER_KEY));
   const edgeState = namespaces.filter((namespace) => namespace.title === names.edgeStateTitle);
   const cacheState = namespaces.filter((namespace) => namespace.title === names.cacheStateTitle);
-  const live = projectWorkers.includes(names.edge)
-    ? (await listDeployments(scope, names.edge))?.[0]
-    : undefined;
-  const problems: string[] = [];
+  const live = projectWorkers.includes(names.edge) ? await liveOf(scope, names.edge) : undefined;
+  const { refusals, takenOver } = deployedByAnother(names, owner, by);
+  const problems: string[] = [...refusals];
   if (subdomain === undefined) {
     // Where a deploy reaches the Worker it stages a build through, whether or not the edge is
     // reached there as well.
@@ -235,6 +341,8 @@ export async function readAccount(scope: AccountScope, names: ProjectNames): Pro
     bucket,
     owner,
     live,
+    refusals,
+    takenOver,
     problems,
   };
 }

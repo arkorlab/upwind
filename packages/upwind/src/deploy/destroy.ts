@@ -160,6 +160,9 @@ function refusalOf(names: ProjectNames, account: AccountView): string | undefine
   if (account.owner?.project !== names.project) {
     return `${names.artifactsBucket} was not made by upwind deploy for ${names.project}, so nothing of it is destroyed`;
   }
+  if (account.refusals.length > 0) {
+    return `nothing is destroyed: ${account.refusals.join('; ')}`;
+  }
   return subdomain === undefined
     ? "the account has no workers.dev subdomain, where the agent that empties the bucket is reached; choose one in Cloudflare's settings for Workers"
     : undefined;
@@ -197,9 +200,9 @@ async function settleBucket(
     }
     return;
   }
+  // Whose the project is stays with the record: the storage left is that package's still.
   await writeOwnerMark(scope, names.artifactsBucket, {
-    v: 1,
-    project: names.project,
+    ...mark,
     made: Object.fromEntries(left.map((store) => [store.name, store.id])),
     pending: [],
   });
@@ -271,11 +274,14 @@ export async function runDestroy(
     async (held) => {
       const { scope } = held;
       const lockedIo = { ...io, fetch: held.fetch };
-      const account = await readAccount(scope, names);
+      const account = await readAccount(scope, names, settings);
       const refused = refusalOf(names, account);
       if (refused !== undefined) {
         console.error(`upwind: ${refused}`);
         return 1;
+      }
+      if (account.takenOver !== undefined) {
+        say(account.takenOver);
       }
       const left = await destroyAll(scope, names, account, { options, io: lockedIo });
       say(`destroyed ${names.project}`);

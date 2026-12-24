@@ -233,6 +233,14 @@ If `deploy.name` is absent, the name comes from the package name: the scope is d
 the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.config.ts — 2 to 24 lowercase letters, digits and single hyphens, from a letter
 ```
 
+With no scope in it, one name can be two packages': `@acme/web` and `@other/web` are both `web`. :badge[Next release]{tone="next"} A deploy records the package's whole name on the account, and `upwind deploy`, `rollback` and `destroy` of another package that comes to the same name are refused before anything changes:
+
+```console nocopy
+the project web was last deployed by the package @acme/web, and this is the package @other/web, whose name comes to the same project name; set deploy.name in upwind.config.ts: to another name, to make this package a project of its own, or to 'web', to go on with that project, as after renaming its package
+```
+
+`deploy.name` settles it. Where it is set, the project is the one it names, whichever package deployed it last, and the plan says which that was if it is another one. Up to 0.8.0 nothing is recorded or checked, so set `deploy.name` in every package whose name another one may share.
+
 ### Secrets
 
 Every name in `secrets` must have a value, either in the deploy's environment (which wins) or in an `--env-file`. A name that has neither stops the deploy:

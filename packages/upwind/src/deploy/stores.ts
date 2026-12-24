@@ -325,15 +325,23 @@ export async function ensureStores(input: {
   readonly names: ProjectNames;
   readonly account: AccountView;
   readonly storage: readonly StorageBinding[];
+  /** The package the project is made for, where this run makes it. */
+  readonly packageName: string;
 }): Promise<ProjectStores> {
-  const { scope, names, account, storage } = input;
+  const { scope, names, account, storage, packageName } = input;
   assertDistinct(names.project, storage);
   const wanted = wantedOf(names, storage);
   const namespaces = await listKvNamespaces(scope);
   const found = await Promise.all(wanted.map((one) => existingOf(scope, one, namespaces)));
   const initial = assertOwned(names, account, { wanted, found });
   const absent = wanted.filter((_, index) => found[index] === undefined).map((one) => one.recorded);
-  const mark = markOf(scope, names.artifactsBucket, initial);
+  // The package of a project that is there already is written once this one's deployment is live
+  // (`recordPackage`): a run that fails before that has deployed nothing of its own.
+  const mark = markOf(
+    scope,
+    names.artifactsBucket,
+    account.owner === undefined ? { ...initial, package: packageName } : initial,
+  );
   if (account.bucket === undefined) {
     // The bucket, and at once the mark in it: nothing between the two can be refused.
     await create(scope, names.project, {

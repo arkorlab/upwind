@@ -1,13 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { type AccountView, readAccount } from './account.ts';
+import { type AccountView, readAccount, recordPackage } from './account.ts';
 import { activate, confirmLive } from './activate.ts';
 import { openAgent } from './agent-session.ts';
-import { type AccountScope, getVersion, type ScriptSubdomain } from './cloudflare/workers.ts';
+import type { AccountScope, ScriptSubdomain } from './cloudflare/workers.ts';
 import type { DeploySettings } from './config.ts';
 import { cronSecretIn, cronTableOf, holdCrons } from './crons.ts';
-import { deploymentOfTag, uploadEdgeVersion } from './edge-version.ts';
+import { uploadEdgeVersion } from './edge-version.ts';
 import { uploadFunctions } from './functions.ts';
 import { pointerOf } from './history.ts';
 import { ensureInfra } from './infra.ts';
@@ -64,29 +64,6 @@ function say(text: string): void {
   console.log(`upwind: ${text}`);
 }
 
-/** The edge's version that has its traffic, and the deployment it is tagged with. */
-interface LiveVersion {
-  readonly versionId: string;
-  readonly deploymentId: string | undefined;
-}
-
-/** What the edge serves now: its live version, and the deployment that version is tagged with. */
-async function liveVersionOf(
-  scope: AccountScope,
-  names: ProjectNames,
-  account: AccountView,
-): Promise<LiveVersion | undefined> {
-  const live = account.live?.versions.find((share) => share.percentage > 0);
-  if (live === undefined) {
-    return undefined;
-  }
-  const version = await getVersion(scope, names.edge, live.version_id);
-  return {
-    versionId: live.version_id,
-    deploymentId: deploymentOfTag(version.annotations?.['workers/tag']),
-  };
-}
-
 /** Where the site is reached on the account's side, as the edge's names and its first one. */
 export function siteOf(
   settings: DeploySettings,
@@ -119,6 +96,20 @@ export async function narrowReach(
   } catch (error) {
     console.warn(
       `upwind: ${edge} is still reached where deploy.workersDev no longer says: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+/**
+ * The project recorded as this package's, once the edge serves a deployment of it (`OwnerMark`).
+ * Said where it could not be: the deployment is live either way, and the next deploy writes it.
+ */
+async function recordDeployer(run: DeployRun, names: ProjectNames): Promise<void> {
+  try {
+    await recordPackage(run.scope, names.artifactsBucket, run.settings.packageName);
+  } catch (error) {
+    console.warn(
+      `upwind: warning: the deployment is live, and ${names.artifactsBucket} does not say which package deployed it: ${error instanceof Error ? error.message : String(error)}; the next deploy writes it`,
     );
   }
 }
@@ -238,7 +229,14 @@ async function finishLive(
     cronTableOf(plan.bundle.crons),
     plan.bundle.deploymentId,
   );
-  const stores = await ensureStores({ scope, names, account, storage: settings.storage });
+  const stores = await ensureStores({
+    scope,
+    names,
+    account,
+    storage: settings.storage,
+    packageName: settings.packageName,
+  });
+  await recordDeployer(run, names);
   const scripts = await shippedWorkers();
   const session = await openAgent({
     scope,
@@ -280,7 +278,7 @@ export async function deployToAccount(
     input.scope,
     names,
     async (held) => {
-      const account = await readAccount(held.scope, names);
+      const account = await readAccount(held.scope, names, input.settings);
       const stopped = inspect?.(account);
       if (stopped !== undefined) {
         return stopped;
@@ -305,7 +303,7 @@ async function deployWhileLocked(run: DeployRun): Promise<number> {
   }
   const site = siteOf(settings, names, subdomain);
   const reach: ScriptSubdomain = { enabled: settings.workersDev, previews_enabled: false };
-  const live = await liveVersionOf(scope, names, account);
+  const live = account.live?.versions.find((share) => share.percentage > 0);
   if (live?.deploymentId === bundle.deploymentId) {
     return finishLive(run, {
       names,
@@ -318,7 +316,13 @@ async function deployWhileLocked(run: DeployRun): Promise<number> {
   const previous = live?.deploymentId;
   const existing = new Set(account.projectWorkers);
   say('finding or making the stores');
-  const stores = await ensureStores({ scope, names, account, storage: settings.storage });
+  const stores = await ensureStores({
+    scope,
+    names,
+    account,
+    storage: settings.storage,
+    packageName: settings.packageName,
+  });
   const scripts = await shippedWorkers();
   const infra = await ensureInfra({
     scope,
@@ -425,6 +429,9 @@ async function deployWhileLocked(run: DeployRun): Promise<number> {
     const switched = activation.kind === 'live' || activation.kind === 'unconfirmed';
     if (switched && !edge.live) {
       await narrowReach(scope, names.edge, reach);
+    }
+    if (switched) {
+      await recordDeployer(run, names);
     }
     const scheduled = !switched || (await holdCrons(scope, names.edge, crons, bundle.deploymentId));
     const reported = report(activation, bundle.deploymentId, site.origin, {

@@ -86,6 +86,8 @@ upwind deploy
 
    名前は英小文字、数字、連続しないハイフンで 2～24 文字とし、英字で始め、英字か数字で終えます。後で変更すると、名前の変更にはならず、元のプロジェクトを残したまま**新しい**プロジェクトがデプロイされます。
 
+   2 つのパッケージが同じ名前になることもあります。たとえば `@acme/web` と `@other/web` は、どちらも `web` です。:badge[次のリリース]{tone="next"} プロジェクトのアーティファクト用バケットには、最後にデプロイしたパッケージのスコープを含む名前が記録されます。別のパッケージの `upwind deploy`、`rollback`、`destroy` は、その設定に `deploy.name` がない限り、何も変更せずに停止します。2 つ目のパッケージには、`deploy.name` で別の名前を付けてください。プロジェクトのパッケージ名を変更した場合は、`deploy.name` に今のプロジェクト名を設定すると、そのまま続けられます。0.8.0 までは確認がなく、2 つ目のパッケージをデプロイすると 1 つ目のサイトが置き換わるので、両方に `deploy.name` を設定してください。
+
 2. 認証情報を設定する
 
    ```sh
@@ -158,7 +160,7 @@ upwind: the deploy stopped before building: nothing was built, nothing on the ac
   to see the plan without an account: upwind deploy --dry-run
 ```
 
-**実行計画**では、このデプロイの Function、全デプロイで共有する 5 個の Worker、このデプロイで作成するもの、ロールバック用に保持する以前のデプロイ、切り替え時にプロジェクトが保持する最大の Worker 数を分けて表示します。Function が 1 個のアプリを初めてデプロイする場合、作成する Worker は 12 個ではなく 6 個です。トークンもログインもない場合、アカウントに依存する数は推定値として示します。
+**実行計画**では、このデプロイの Function、全デプロイで共有する 5 個の Worker、このデプロイで作成するもの、ロールバック用に保持する以前のデプロイ、切り替え時にプロジェクトが保持する最大の Worker 数を分けて表示します。Function が 1 個のアプリを初めてデプロイする場合、作成する Worker は 12 個ではなく 6 個です。2 回目以降は、このデプロイで置き換わる公開中のデプロイを `live: dpl_4fJq8ZrT2mKx9WbN3cYhV (version 6f1c… at 100%)` のように表示します。:badge[次のリリース]{tone="next"}（0.8.0 ではバージョンだけを表示します。）トークンもログインもない場合、アカウントに依存する数は推定値として示します。
 
 ```console nocopy
 upwind: shop, deployment dpl_4fJq8ZrT2mKx9WbN3cYhV
@@ -587,6 +589,7 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 | `the <name> Function is N bytes, over the 67108864 a Worker may be`                                                                                                                                  | Worker に収まらない大きさの Function です。[大規模なアプリ](/docs/develop/large-apps) を参照してください。                                                                                                                                                            |
 | `keeping K deployments of F Functions each would take W Workers, over the 500…; lower deploy.keep`                                                                                                   | `deploy.keep` を減らしてください。                                                                                                                                                                                                                                    |
 | `the account has no workers.dev subdomain…`                                                                                                                                                          | ダッシュボードの Workers 設定で `workers.dev` サブドメインを選んでください。                                                                                                                                                                                          |
+| `the project <name> was last deployed by the package <other>, and this is the package <this>, whose name comes to the same project name…`                                                            | :badge[次のリリース]{tone="next"} 2 つのパッケージが同じプロジェクト名になっています。こちらの `deploy.name` に別の名前を設定してください。パッケージ名を変更しただけの同じプロジェクトなら、`<name>` を設定してください。                                            |
 | `the bucket <name>-artifacts is already on the account, and was not made by upwind deploy for <name>…`                                                                                               | 同名のバケットがすでにあり、このプロジェクトのデプロイによる所有者の印がありません。初回デプロイがバケット作成中に停止した場合（所有者の印がないと表示されます）、バケットは空なので削除して再実行してください。それ以外の場合は別の `deploy.name` を選んでください。 |
 | `… was made by another run as this one went to make it…`                                                                                                                                             | 同じプロジェクトの別のデプロイが実行中です。完了を待って再実行してください。                                                                                                                                                                                          |
 | `could not acquire the project lock upwind--<name>--deploy-lock…`                                                                                                                                    | [デプロイの管理とロールバック](/docs/deploy/deployments) を参照してください。                                                                                                                                                                                         |
