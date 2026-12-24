@@ -95,6 +95,8 @@ export const JA_PROSE: Readonly<Record<string, string>> = {
   'Worker: what `wrangler deploy --dry-run --outdir` wrote, less the source map — the modules a deploy uploads. Assets: `.open-next/assets`, less `_headers`, plus the cache seed in `.open-next/cache` (the prerendered pages), which a deploy copies into R2.':
     'Worker：`wrangler deploy --dry-run --outdir` の出力からソースマップを除いたもの、つまりデプロイがアップロードするモジュールです。アセット：`.open-next/assets` から `_headers` を除いたものに、デプロイが R2 へコピーする `.open-next/cache` のキャッシュシード（プリレンダー済みのページ）を加えたものです。',
   'the Worker': 'Worker',
+  'The Worker is not minified: Wrangler minifies only where its configuration says `minify`, and the one OpenNext’s generator writes does not.':
+    'この Worker はミニファイされていません。Wrangler は設定に `minify` の指定があるときだけミニファイし、OpenNext の生成ツールが書く設定にはその指定がありません。',
   'Worker: every module under `.cloudflare/output/v1/workers/default/bundle`, which is what `cf deploy --prebuilt` uploads without bundling again (its dry run reports the same total). Assets: `…/default/assets`, less `.assetsignore`, `_headers` and `.vite/`.':
     'Worker：`.cloudflare/output/v1/workers/default/bundle` 以下の全モジュールです。`cf deploy --prebuilt` が再バンドルせずにアップロードするもので、その dry run も同じ合計を報告します。アセット：`…/default/assets` から `.assetsignore`、`_headers`、`.vite/` を除いたものです。',
   "Framework build is the `next-build` span of Next.js's own `.next/trace-build`. No adapter. Outside is Next.js’s own CLI starting up.":

@@ -51,6 +51,15 @@ test('an application that failed the preflight is counted in nothing, whatever i
   assert.doesNotMatch(said, /Every one of the/u);
 });
 
+test('a run that timed nothing says so, and not that every build of it passed', async () => {
+  const results = { ...(await recorded()), runs: [] };
+
+  const said = renderMarkdown(results, summarise(results, 'results.json'), EN);
+
+  assert.match(said, /No build was timed\./u);
+  assert.doesNotMatch(said, /Every one of the/u);
+});
+
 test('fixtures prepared from different sources are told apart', async () => {
   const results = await recorded();
   const apps = results.apps.map((app) =>

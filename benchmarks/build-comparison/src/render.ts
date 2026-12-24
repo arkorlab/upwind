@@ -348,7 +348,7 @@ function failureSection(results: Results, text: ReportText): string {
   }
   const failed = uncountedRuns(results);
   if (failed.length === 0) {
-    lines.push(text.allPassed(results.runs.length));
+    lines.push(results.runs.length === 0 ? text.noneTimed : text.allPassed(results.runs.length));
   } else {
     lines.push(
       text.someFailed(failed.length, results.runs.length),

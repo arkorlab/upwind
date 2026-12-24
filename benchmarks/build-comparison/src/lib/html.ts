@@ -17,6 +17,14 @@ export function isHtml(contentType: string | undefined): boolean {
   return contentType?.toLowerCase().startsWith('text/html') === true;
 }
 
+/**
+ * Whether a document arrived to its end. HTTP says that a response ended, not that what made it was
+ * done: a renderer that stops half way and closes the response as usual has sent half a page.
+ */
+export function isWholeDocument(html: string): boolean {
+  return html.includes('</html>');
+}
+
 const ENTITIES: Readonly<Record<string, string>> = {
   '&amp;': '&',
   '&lt;': '<',
