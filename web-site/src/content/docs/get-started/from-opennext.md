@@ -29,7 +29,7 @@ npx upwind@latest migrate --dry-run
 
 It writes nothing. It lists the files that call `getCloudflareContext`, marks each binding in your Wrangler configuration as ready, manual, unsupported or not needed, and shows the change to each file.
 
-:::caution[Two suggestions to skip in 0.7.0]
+:::caution[Two suggestions to skip, up to 0.8.0]
 - It suggests replacing `getCloudflareContext()` with `import { env } from 'cloudflare:workers'`. In a Next.js route, that import fails the build. Use the SDK, as [below](#replace-getcloudflarecontext).
 - It suggests keeping `WORKER_SELF_REFERENCE` in `deploy.bindings`. That binding is OpenNext's own, and Upwind does not use it.
 :::

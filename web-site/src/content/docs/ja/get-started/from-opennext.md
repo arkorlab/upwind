@@ -29,7 +29,7 @@ npx upwind@latest migrate --dry-run
 
 何も書き込みません。`getCloudflareContext` を呼び出すファイルを一覧にし、Wrangler の設定にある各バインディングを ready、manual、unsupported、not needed に分類して、各ファイルの変更内容を表示します。
 
-:::caution[0.7.0 では従わないほうがよい提案が 2 つあります]
+:::caution[0.8.0 までは、従わないほうがよい提案が 2 つあります]
 - `getCloudflareContext()` を `import { env } from 'cloudflare:workers'` に置き換えるよう提案します。Next.js のルートでこのインポートを使うと、ビルドに失敗します。[後述](#replace-getcloudflarecontext)のとおり SDK を使ってください。
 - `WORKER_SELF_REFERENCE` を `deploy.bindings` に残すよう提案します。これは OpenNext 自身のバインディングで、Upwind は使いません。
 :::
