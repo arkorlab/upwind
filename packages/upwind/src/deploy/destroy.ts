@@ -113,6 +113,8 @@ async function emptyBucket(
     script: scripts.agent,
     subdomain: account.subdomain,
     mode: 'destroy',
+    seeds: [],
+    retires: [],
     existing: new Set(account.projectWorkers),
     // Gone by now (`workersOf`), and nothing a destroy asks of the agent reaches it.
     withCache: false,
@@ -120,7 +122,14 @@ async function emptyBucket(
     sleep: io.sleep,
     now: io.now,
   });
-  say(`emptied ${names.artifactsBucket} of ${String(await purge(session.client))} objects`);
+  try {
+    say(`emptied ${names.artifactsBucket} of ${String(await purge(session.client))} objects`);
+  } catch (error) {
+    // The agent, which goes next where the bucket was emptied, goes all the same: a destroy that
+    // stops leaves none on the account that would still delete.
+    await session.close();
+    throw error;
+  }
 }
 
 /** The application's stores, deleted where asked to, and listed where not. */

@@ -161,7 +161,7 @@ upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV is live at https://shop-edge.example.workers.d
 upwind: could not acquire the project lock upwind--shop--deploy-lock: …. Another command may hold it, or an interrupted command may have left it; after confirming every deploy, rollback and destroy of this project has stopped and any uncertain provider-side mutation has settled, delete the empty R2 bucket upwind--shop--deploy-lock by hand before running one again; never delete it while a command may still be running
 ```
 
-書き込みのタイムアウトなど、結果が不明なリクエストがある場合も、ロックを保持して以降の書き込みを止め、再試行しません。コマンドが待機をやめた後で完了する可能性があるためです。`retained the project lock …` とともに、結果不明のリクエストを表示します。
+書き込みのタイムアウトなど、結果が不明なリクエストがある場合も、ロックを保持して以降の書き込みを止め、再試行しません。コマンドが待機をやめた後で完了する可能性があるためです。:badge[次のリリース]{tone="next"} 例外は 1 つだけで、失敗したコマンドの鍵が使えるまま残らないように、デプロイエージェントの鍵を無効にします（`destroy` ではエージェントを削除します）。`retained the project lock …` とともに、結果不明のリクエストを表示します。
 
 :::caution[残ったロックを解除する]
 1. 再開や再試行の可能性がある CI ジョブも含め、全マシンで対象プロジェクトのデプロイ、ロールバック、削除をすべて停止します。

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createCloudflareClient } from '../../src/deploy/cloudflare/client.ts';
 import { functionScriptName } from '../../src/deploy/names.ts';
-import { retainDeployments } from '../../src/deploy/retention.ts';
+import { lettable, retainDeployments } from '../../src/deploy/retention.ts';
 import { fakeEdge, LONG_AGO, NAMES, scriptOf, uploadVersion } from './edge-history.ts';
 import { fakeCloudflare } from './fake-cloudflare.ts';
 
@@ -41,6 +41,9 @@ function scopeOf(fake: ReturnType<typeof fakeCloudflare>) {
   };
 }
 
+/** A run that named every deployment there to the agent, which may retire any. */
+const EVERY = { has: () => true };
+
 /** How many times the client asks before it gives a failure up. */
 const CLIENT_ATTEMPTS = 5;
 
@@ -59,6 +62,7 @@ describe('keeping deployments to roll back to', () => {
       keep: 2,
       deploymentId: live.deploymentId,
       cache,
+      lettable: EVERY,
       now: () => NOW,
     });
 
@@ -101,6 +105,7 @@ describe('keeping deployments to roll back to', () => {
       keep: 1,
       deploymentId: live.deploymentId,
       cache,
+      lettable: EVERY,
       now: () => NOW,
     });
 
@@ -133,6 +138,7 @@ describe('keeping deployments to roll back to', () => {
       keep: 1,
       deploymentId: live.deploymentId,
       cache,
+      lettable: EVERY,
       now: () => NOW,
     });
 
@@ -165,6 +171,7 @@ describe('keeping deployments to roll back to', () => {
       keep: 5,
       deploymentId: live.deploymentId,
       cache,
+      lettable: EVERY,
       now: () => NOW,
     });
 
@@ -197,6 +204,7 @@ describe('keeping deployments to roll back to', () => {
       keep: 5,
       deploymentId: live.deploymentId,
       cache: retiring().cache,
+      lettable: EVERY,
       now: () => NOW,
     });
 
@@ -234,6 +242,7 @@ describe('keeping deployments to roll back to', () => {
         keep: 0,
         deploymentId: live.deploymentId,
         cache,
+        lettable: EVERY,
         now: () => NOW,
       }),
     ).rejects.toThrow("shop-edge's deployment changed while this run cleaned up");
@@ -265,6 +274,7 @@ describe('keeping deployments to roll back to', () => {
       keep: 0,
       deploymentId: live.deploymentId,
       cache,
+      lettable: EVERY,
       now: () => NOW,
     };
     // The run stops as it deletes the Functions.
@@ -280,6 +290,39 @@ describe('keeping deployments to roll back to', () => {
     expect(again.deleted).toStrictEqual([old.deploymentId]);
     expect(present).toStrictEqual([true, true]);
     expect(fake.scripts.has(old.scriptName)).toBe(false);
+  });
+
+  it('leaves to the next run what the agent of this one may not retire', async () => {
+    const fake = fakeCloudflare();
+    const edge = fakeEdge(fake);
+    const older = edge.deploy();
+    const before = edge.deploy();
+    const live = edge.deploy();
+    edge.serve([{ versionId: live.versionId, percentage: 100 }]);
+    const stopped = functionScriptName(NAMES.project, createId('dpl'), 'app');
+    fake.scripts.set(stopped, scriptOf(stopped, LONG_AGO));
+    const { retired, cache } = retiring();
+    const scripts = [...fake.scripts.keys()].filter((name) => name !== stopped);
+
+    const retention = await retainDeployments({
+      scope: scopeOf(fake),
+      names: NAMES,
+      keep: 0,
+      deploymentId: live.deploymentId,
+      cache,
+      lettable: lettable(NAMES, scripts, [live.deploymentId, before.deploymentId, undefined]),
+      now: () => NOW,
+    });
+
+    expect(retention).toStrictEqual({
+      kept: [live.deploymentId],
+      deleted: [older.deploymentId],
+      left: [before.deploymentId],
+      orphans: [],
+    });
+    expect(retired).toStrictEqual([older.deploymentId]);
+    expect(fake.scripts.has(before.scriptName)).toBe(true);
+    expect(fake.scripts.has(stopped)).toBe(true);
   });
 
   it('deletes nothing the edge still sends requests to', async () => {
@@ -300,6 +343,7 @@ describe('keeping deployments to roll back to', () => {
       keep: 0,
       deploymentId: live.deploymentId,
       cache,
+      lettable: EVERY,
       now: () => NOW,
     });
 

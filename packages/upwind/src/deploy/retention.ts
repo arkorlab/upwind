@@ -17,7 +17,7 @@ import {
   scriptsOf,
   wayBackOrder,
 } from './history.ts';
-import type { ProjectNames } from './names.ts';
+import { deploymentOfScript, type ProjectNames } from './names.ts';
 
 /**
  * The deployments a project keeps, and the Functions of the rest deleted (P11): run after a
@@ -35,6 +35,11 @@ import type { ProjectNames } from './names.ts';
  * since this cleanup began — one deploy or rollback of a project runs at a time, but nothing on the
  * account enforces it — and where it has, the cleanup stops: nothing a version the edge's deployment
  * now holds names is ever deleted, nor anything more on the strength of an old reading.
+ *
+ * The agent retires only the scopes the run named when it uploaded it (`lettable`), before any of
+ * this is decided: every deployment with Functions there, less those that were sure to stay. One to
+ * be let go of that was live when the run began — with some of its Functions gone, say — is left as
+ * it is, and is the next run's.
  *
  * Functions no edge version names — a run stopped after it uploaded them and before it uploaded the
  * edge's version — are deleted as well, once they are an hour old: a run that is still going has
@@ -57,6 +62,8 @@ export interface RetentionInput {
   readonly deploymentId: string;
   /** The runtime cache's control, through the deploy agent. */
   readonly cache: { retireScope(input: RetireScopeInput): Promise<RetireScopeResult> };
+  /** The deployments the agent was uploaded to let go of (`lettable`). */
+  readonly lettable: Pick<ReadonlySet<string>, 'has'>;
   readonly now?: (() => number) | undefined;
 }
 
@@ -65,8 +72,29 @@ export interface Retention {
   readonly kept: readonly string[];
   /** The deployments whose Functions were deleted. */
   readonly deleted: readonly string[];
+  /** The deployments to be deleted that this run may not retire, left to the next. */
+  readonly left: readonly string[];
   /** Function Workers deleted that no edge version named. */
   readonly orphans: readonly string[];
+}
+
+/**
+ * The deployments a run may let go of, of those with Functions on the account as it begins: all but
+ * the ones it is sure to keep.
+ */
+export function lettable(
+  names: ProjectNames,
+  scripts: readonly string[],
+  staying: readonly (string | undefined)[],
+): ReadonlySet<string> {
+  const deployments = new Set<string>();
+  for (const script of scripts) {
+    const deploymentId = deploymentOfScript(names.project, script);
+    if (deploymentId !== undefined && !staying.includes(deploymentId)) {
+      deployments.add(deploymentId);
+    }
+  }
+  return deployments;
 }
 
 /** Every Function Worker the edge's deployment sends requests to, by each version it holds. */
@@ -128,7 +156,11 @@ async function sorted(
 }
 
 /** Function Workers no edge version names, an hour old and more, by their deployment. */
-function orphansOf(history: EdgeHistory, now: number): Map<string, readonly ScriptSummary[]> {
+function orphansOf(
+  input: RetentionInput,
+  history: EdgeHistory,
+): Map<string, readonly ScriptSummary[]> {
+  const now = (input.now ?? Date.now)();
   const tagged = new Set(history.deployments.map((record) => record.deploymentId));
   const orphans = new Map<string, readonly ScriptSummary[]>();
   for (const [deploymentId, scripts] of history.functions) {
@@ -136,7 +168,7 @@ function orphansOf(history: EdgeHistory, now: number): Map<string, readonly Scri
       const created = script.created_on === undefined ? NaN : Date.parse(script.created_on);
       return now - created >= ORPHAN_AGE_MS;
     });
-    if (old && !tagged.has(deploymentId)) {
+    if (old && !tagged.has(deploymentId) && input.lettable.has(deploymentId)) {
       orphans.set(deploymentId, scripts);
     }
   }
@@ -205,12 +237,12 @@ export async function retainDeployments(input: RetentionInput): Promise<Retentio
   const history = await readHistory(input.scope, input.names);
   const began = history.current;
   const { kept, doomed } = await sorted(input, history);
-  for (const deploymentId of doomed) {
+  const deleted = doomed.filter((deploymentId) => input.lettable.has(deploymentId));
+  for (const deploymentId of deleted) {
     await remove(input, began, deploymentId, history.functions.get(deploymentId) ?? []);
   }
   const orphans: string[] = [];
-  const stopped = orphansOf(history, (input.now ?? Date.now)());
-  for (const [deploymentId, scripts] of stopped) {
+  for (const [deploymentId, scripts] of orphansOf(input, history)) {
     const foreign = await foreignWorkers(
       input.scope,
       scripts.map((script) => script.id),
@@ -221,5 +253,6 @@ export async function retainDeployments(input: RetentionInput): Promise<Retentio
       orphans.push(...own.map((script) => script.id));
     }
   }
-  return { kept, deleted: doomed, orphans };
+  const left = doomed.filter((deploymentId) => !input.lettable.has(deploymentId));
+  return { kept, deleted, left, orphans };
 }

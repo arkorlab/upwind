@@ -578,6 +578,11 @@ export async function runRollback(
         script: (await shippedWorkers()).agent,
         subdomain,
         mode: 'deploy',
+        // Those it may still try, the one it tries first the first of them; a rollback deletes none.
+        seeds: choice.candidates
+          .slice(choice.found.next - 1)
+          .map((candidate) => candidate.deploymentId),
+        retires: [],
         existing: new Set(account.projectWorkers),
         withCache: true,
         fetch: lockedIo.fetch,

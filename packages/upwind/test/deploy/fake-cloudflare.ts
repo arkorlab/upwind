@@ -174,6 +174,20 @@ export function bindingText(version: FakeVersion, name: string): string | undefi
   return bindings.find((binding) => binding.name === name)?.text;
 }
 
+/** Every variable a version was uploaded with, by its name; no secret, which no listing shows. */
+export function textBindings(version: FakeVersion): Record<string, string> {
+  const bindings = (version.metadata['bindings'] ?? []) as readonly {
+    readonly type?: string;
+    readonly name?: string;
+    readonly text?: string;
+  }[];
+  return Object.fromEntries(
+    bindings.flatMap(({ type, name, text }) =>
+      type === 'plain_text' && name !== undefined && text !== undefined ? [[name, text]] : [],
+    ),
+  );
+}
+
 /** A version as a listing of versions shows it. */
 function summaryOf(version: FakeVersion): Record<string, unknown> {
   return {

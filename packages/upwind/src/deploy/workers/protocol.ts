@@ -52,6 +52,33 @@ export const OWNER_KEY = 'upwind/owner.json';
 export const DESTROY_MODE = 'destroy';
 
 /**
+ * The agent's bindings of the deployments a run works on, by id, comma-separated: those it may
+ * stage, seeding their scope of the runtime cache and keeping their bundle, and those it may delete,
+ * whose scope it retires first. One that names none is not bound.
+ */
+export const AGENT_SEEDS = 'AGENT_SEEDS';
+export const AGENT_RETIRES = 'AGENT_RETIRES';
+
+/** How many ids one of them holds: 25 bytes and a comma each, and a Worker's variable holds 5 KiB. */
+export const IDS_PER_BINDING = 190;
+
+/** The binding of a part of what one variable may not hold, counted from 0: `NAME`, `NAME_2`… */
+export function partBindingName(name: string, part: number): string {
+  return part === 0 ? name : `${name}_${part + 1}`;
+}
+
+/** Every part of it a version holds, until one is not; `bound` reads one of its bindings. */
+export function boundParts(bound: (name: string) => unknown, name: string): string[] {
+  const parts: string[] = [];
+  let part = bound(partBindingName(name, 0));
+  while (typeof part === 'string') {
+    parts.push(part);
+    part = bound(partBindingName(name, parts.length));
+  }
+  return parts;
+}
+
+/**
  * Where the edge says which deployment it serves: under `/__upwind`, a prefix an application never
  * holds a route of, and answered before the deployment is.
  */
@@ -76,11 +103,6 @@ export const CRONS_BINDING = 'CRONS';
 
 /** How many bytes of the jobs one binding holds at most: a Worker's variable holds 5 KiB. */
 export const CRONS_PART_BYTES = 5000;
-
-/** The binding of a part of the jobs, counted from 0. */
-export function cronsBindingName(part: number): string {
-  return part === 0 ? CRONS_BINDING : `${CRONS_BINDING}_${part + 1}`;
-}
 
 /**
  * The secret a cron job is sent with as a bearer token, where the project set one: the name Vercel

@@ -6,12 +6,11 @@ import { compareCodeUnits } from '@stayingupwind/core/util';
 import { blobObjectKey, bundleObjectKey } from '@stayingupwind/host/storage';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { agentClient } from '../../src/deploy/agent-client.ts';
 import { runDeploy } from '../../src/deploy/command.ts';
 import { projectNames } from '../../src/deploy/names.ts';
 import { runRollback } from '../../src/deploy/rollback.ts';
 import { remoteTarget } from '../../src/deploy/target.ts';
-import { AGENT_PATHS } from '../../src/deploy/workers/protocol.ts';
+import { AGENT_PATHS, AGENT_RETIRES, AGENT_SEEDS } from '../../src/deploy/workers/protocol.ts';
 import { bundleOf, deployableFunction, moduleOf, writeBundle } from './bundle.ts';
 import { bindingText, type FakeVersion } from './fake-cloudflare.ts';
 import {
@@ -23,7 +22,7 @@ import {
   scriptOn,
   servedBy,
 } from './live-account.ts';
-import { AGENT_KEY } from './workers/stack.ts';
+import { agentOf } from './workers/stack.ts';
 
 /**
  * `upwind rollback` from end to end, on an account that answers as Cloudflare's does, with the
@@ -354,6 +353,35 @@ describe('`upwind rollback` on an account', () => {
     expect(agentKey).not.toBe(taken[0]);
   });
 
+  it('names to the agent the deployments it may go back to, and neither the live one nor any to delete', async () => {
+    const dir = await deployableProject(PROJECT);
+    const [one, two, three] = await threeDeployed(dir);
+    const named = () => {
+      const [version] = scriptOn(account(), NAMES.agent).versions;
+      return version === undefined
+        ? []
+        : [bindingText(version, AGENT_SEEDS), bindingText(version, AGENT_RETIRES)];
+    };
+
+    await expect(
+      runRollback({ projectDir: dir, to: undefined }, account().credentials, account().io),
+    ).resolves.toBe(0);
+    expect(named()).toStrictEqual([
+      `${String(two?.deploymentId)},${String(one?.deploymentId)}`,
+      undefined,
+    ]);
+
+    // Named, it is the only one.
+    await expect(
+      runRollback(
+        { projectDir: dir, to: three?.deploymentId },
+        account().credentials,
+        account().io,
+      ),
+    ).resolves.toBe(0);
+    expect(named()).toStrictEqual([three?.deploymentId, undefined]);
+  });
+
   it('refuses a deployment named whose bundle is not kept, and switches nothing', async () => {
     const dir = await deployableProject(PROJECT);
     const { first, second } = await twoDeployed(dir);
@@ -405,7 +433,7 @@ describe('`upwind rollback` on an account', () => {
 
   /** A deployment's cache scope retired, as a cleanup that stopped before its Functions leaves it. */
   async function retire(deploymentId: string): Promise<void> {
-    const agent = agentClient({ url: await account().stack.url('agent'), key: AGENT_KEY });
+    const agent = await agentOf(account().stack, { [AGENT_RETIRES]: deploymentId });
     await remoteTarget(agent, '/nowhere').cache.retireScope({
       scopeId: deploymentId,
       reason: 'a cleanup that stopped',

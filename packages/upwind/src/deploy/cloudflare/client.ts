@@ -96,6 +96,11 @@ export interface RequestOptions {
   readonly timeoutMs?: number | undefined;
   /** Whether making the request twice does no more than making it once; only reads are, unless said. */
   readonly repeatable?: boolean | undefined;
+  /**
+   * Whether it takes a key away: made even after a write whose outcome is unknown, where a project's
+   * lock lets no other write be (`project-lock.ts`).
+   */
+  readonly revokes?: boolean | undefined;
 }
 
 export interface CloudflareClientOptions {

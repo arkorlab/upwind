@@ -5,7 +5,7 @@ import { runDeploy } from '../../src/deploy/command.ts';
 import { runDestroy } from '../../src/deploy/destroy.ts';
 import { functionScriptName, projectNames } from '../../src/deploy/names.ts';
 import { projectLockBucket } from '../../src/deploy/project-lock.ts';
-import { OWNER_KEY } from '../../src/deploy/workers/protocol.ts';
+import { AGENT_PATHS, OWNER_KEY } from '../../src/deploy/workers/protocol.ts';
 import {
   bucketKeys,
   buildIn,
@@ -264,6 +264,42 @@ describe('`upwind destroy`', () => {
     expect(errors.join('\n')).toMatch(/no workers\.dev subdomain/u);
     await expect(holdings()).resolves.toStrictEqual(before);
   });
+
+  it.each([
+    { how: 'refuses to', status: 400, why: 'answered 400 to POST /v1/purge', locked: false },
+    { how: 'fails to', status: 500, why: 'with an unknown outcome', locked: true },
+  ])(
+    'leaves no agent that would still delete where it $how empty the bucket',
+    async ({ status, why, locked }) => {
+      const dir = await deployed();
+      const { fake } = account;
+      vi.spyOn(console, 'warn').mockImplementation(() => {
+        // A write with an unknown outcome keeps the project lock, and says so.
+      });
+      const agent = fake.workersDev.get(NAMES.agent);
+      let failing = true;
+      const keys: string[] = [];
+      fake.workersDev.set(NAMES.agent, (request, version, script) => {
+        if (failing && new URL(request.url).pathname === AGENT_PATHS.purge) {
+          keys.push(...script.secrets.values());
+          return new Response('the bucket would not', { status });
+        }
+        return agent?.(request, version, script) ?? new Response(null, { status: 404 });
+      });
+
+      await expect(destroy(dir)).rejects.toThrow(why);
+      expect(keys).toHaveLength(1);
+      expect(fake.scripts.has(NAMES.agent)).toBe(false);
+      expect(fake.buckets.has(projectLockBucket(NAMES))).toBe(locked);
+
+      // Run again once the bucket can be emptied, and the lock kept is removed by hand.
+      failing = false;
+      fake.buckets.delete(projectLockBucket(NAMES));
+
+      await expect(destroy(dir)).resolves.toBe(0);
+      await expect(holdings()).resolves.toMatchObject({ scripts: [], buckets: [] });
+    },
+  );
 
   it("leaves the application's storage, and the record a deploy takes it up again by", async () => {
     const dir = await deployed({ storage: STORAGE });

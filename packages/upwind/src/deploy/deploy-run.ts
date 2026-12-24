@@ -17,7 +17,7 @@ import type { CheckResult } from './path-checks.ts';
 import { publishPointer } from './pointer.ts';
 import type { Preflight } from './preflight.ts';
 import { withProjectLock } from './project-lock.ts';
-import { retainDeployments } from './retention.ts';
+import { lettable, retainDeployments } from './retention.ts';
 import { shippedWorkers } from './shipped.ts';
 import { stageBuild } from './stage.ts';
 import { ensureStores } from './stores.ts';
@@ -114,6 +114,21 @@ async function recordDeployer(run: DeployRun, names: ProjectNames): Promise<void
   }
 }
 
+/** Every deployment the edge's deployment held as the run began, by the tags of its versions. */
+function liveIn(account: AccountView): readonly (string | undefined)[] {
+  return account.live?.versions.map((share) => share.deploymentId) ?? [];
+}
+
+/**
+ * The deployments a run's cleanup may let go of, the run's own made live. The one live until then
+ * is the first kept to go back to, so the agent may retire it only where none is: the run's key
+ * works while visitors are still served by it.
+ */
+function letGoBy({ account, settings, plan }: DeployRun, names: ProjectNames): ReadonlySet<string> {
+  const before = settings.keep > 0 ? liveIn(account) : [];
+  return lettable(names, account.projectWorkers, [plan.bundle.deploymentId, ...before]);
+}
+
 /**
  * The older deployments cleaned up, once this one is live (`retention.ts`): best done, and said
  * where it could not be — the deployment is live either way, and the next run tries again.
@@ -121,7 +136,7 @@ async function recordDeployer(run: DeployRun, names: ProjectNames): Promise<void
 async function cleanUp(
   run: DeployRun,
   names: ProjectNames,
-  cache: Parameters<typeof retainDeployments>[0]['cache'],
+  through: Pick<Parameters<typeof retainDeployments>[0], 'cache' | 'lettable'>,
 ): Promise<void> {
   try {
     const retention = await retainDeployments({
@@ -129,12 +144,17 @@ async function cleanUp(
       names,
       keep: run.settings.keep,
       deploymentId: run.plan.bundle.deploymentId,
-      cache,
+      ...through,
       now: run.now,
     });
     say(`kept ${retention.kept.join(', ')}`);
     if (retention.deleted.length > 0) {
       say(`deleted the Functions of ${retention.deleted.join(', ')}`);
+    }
+    if (retention.left.length > 0) {
+      say(
+        `left the Functions of ${retention.left.join(', ')} to the next deploy: live when this one began`,
+      );
     }
     if (retention.orphans.length > 0) {
       say(`deleted ${retention.orphans.join(', ')}, which no deployment named`);
@@ -238,6 +258,8 @@ async function finishLive(
   });
   await recordDeployer(run, names);
   const scripts = await shippedWorkers();
+  // The edge's deployment stays as it is, and so does every deployment it holds, this one with them.
+  const letGo = lettable(names, account.projectWorkers, liveIn(account));
   const session = await openAgent({
     scope,
     names,
@@ -245,6 +267,8 @@ async function finishLive(
     script: scripts.agent,
     subdomain: input.subdomain,
     mode: 'deploy',
+    seeds: [],
+    retires: [...letGo],
     existing: new Set(account.projectWorkers),
     withCache: true,
     fetch: run.fetch,
@@ -252,7 +276,8 @@ async function finishLive(
     now: run.now,
   });
   try {
-    await cleanUp(run, names, remoteTarget(session.client, plan.bundleDir).cache);
+    const { cache } = remoteTarget(session.client, plan.bundleDir);
+    await cleanUp(run, names, { cache, lettable: letGo });
   } finally {
     await session.close();
   }
@@ -337,6 +362,7 @@ async function deployWhileLocked(run: DeployRun): Promise<number> {
     say(`uploaded ${uploaded}`);
     existing.add(uploaded);
   }
+  const letGo = letGoBy(run, names);
   const session = await openAgent({
     scope,
     names,
@@ -344,6 +370,8 @@ async function deployWhileLocked(run: DeployRun): Promise<number> {
     script: scripts.agent,
     subdomain,
     mode: 'deploy',
+    seeds: [bundle.deploymentId],
+    retires: [...letGo],
     existing,
     withCache: true,
     fetch: run.fetch,
@@ -444,7 +472,8 @@ async function deployWhileLocked(run: DeployRun): Promise<number> {
       // What a person deploying reads first — where it is, how long it took, how its checks were
       // answered — and then what was cleaned up, which is what they read when something is off.
       summarize(run, checks);
-      await cleanUp(run, names, remoteTarget(session.client, bundleDir).cache);
+      const { cache } = remoteTarget(session.client, bundleDir);
+      await cleanUp(run, names, { cache, lettable: letGo });
       console.log(
         '  next: `upwind deployments` lists the deployments; `upwind rollback` goes back to the one before',
       );

@@ -7,6 +7,7 @@ import {
   type V4WorkerOptionsShape,
 } from 'miniflare';
 
+import { type AgentClient, agentClient } from '../../../src/deploy/agent-client.ts';
 import { shippedWorkers, type WorkerRole, type WorkerScript } from '../../../src/deploy/shipped.ts';
 
 /**
@@ -32,12 +33,42 @@ class QuietLog extends Log {
   }
 }
 
-function worker(name: string, script: string, rest: V4WorkerOptionsShape): V4WorkerOptions {
+/**
+ * On a request to the stack's agent: the text bindings it is asked with, as JSON, in place of the
+ * mode and the deployments the stack bound. An account's agent has those of its latest upload, and
+ * the stack runs the one agent for every upload.
+ */
+export const AGENT_BINDINGS_HEADER = 'x-test-agent-bindings';
+
+/** The shipped agent, asked with the bindings a request brings. */
+const AGENT_ENTRY = `
+import agent from './agent.mjs';
+
+export default {
+  fetch: (request, env, ctx) => {
+    const brought = request.headers.get('${AGENT_BINDINGS_HEADER}');
+    return agent.fetch(request, brought === null ? env : { ...env, ...JSON.parse(brought) }, ctx);
+  },
+};
+`;
+
+function worker(
+  name: string,
+  script: string,
+  rest: V4WorkerOptionsShape,
+  modules: Readonly<Record<string, string>> = {},
+): V4WorkerOptions {
   return {
     ...rest,
     name,
     modulesRoot: `/${name}`,
-    modules: [{ type: 'ESModule', path: `/${name}/index.mjs`, contents: script }],
+    modules: Object.entries({ 'index.mjs': script, ...modules }).map(([file, contents]) => {
+      return {
+        type: 'ESModule',
+        path: `/${name}/${file}`,
+        contents,
+      };
+    }),
     compatibilityDate: COMPATIBILITY_DATE,
     compatibilityFlags: ['nodejs_compat'],
     unsafeDirectSockets: [{ host: '127.0.0.1', proxy: false }],
@@ -48,6 +79,22 @@ export interface RunningStack {
   readonly mf: Miniflare;
   url(name: string): Promise<URL>;
   dispose(): Promise<void>;
+}
+
+/** The stack's agent as a run asks it whose upload bound these: the deployments it named, say. */
+export async function agentOf(
+  stack: RunningStack,
+  bindings: Readonly<Record<string, string>>,
+): Promise<AgentClient> {
+  return agentClient({
+    url: await stack.url('agent'),
+    key: AGENT_KEY,
+    fetch: (input, init) => {
+      const request = new Request(input, init);
+      request.headers.set(AGENT_BINDINGS_HEADER, JSON.stringify(bindings));
+      return fetch(request);
+    },
+  });
 }
 
 /**
@@ -68,8 +115,8 @@ export async function runStack(
     kvNamespaces: { EDGE_STATE: 'edge-state' },
     r2Buckets: { ARTIFACTS: 'artifacts' },
   };
-  const agent = (mode: string): V4WorkerOptionsShape => {
-    return {
+  const agent = (name: string, mode: string): V4WorkerOptions => {
+    const bound = {
       ...stores,
       bindings: {
         ...(options.agentKey !== '' && { AGENT_KEY: options.agentKey ?? AGENT_KEY }),
@@ -77,6 +124,7 @@ export async function runStack(
       },
       serviceBindings: { CACHE_CONTROL: { name: 'cache', entrypoint: 'CacheControl' } },
     };
+    return worker(name, AGENT_ENTRY, bound, { 'agent.mjs': scripts.agent.script });
   };
   const cache = worker('cache', scripts.cache.script, {
     bindings: { CACHE_TOKEN_KEY },
@@ -95,8 +143,8 @@ export async function runStack(
       CF_VERSION_METADATA: { id: options.versionId ?? 'version-1', tag: '', timestamp: '' },
     },
   });
-  const deploying = worker('agent', scripts.agent.script, agent('deploy'));
-  const destroying = worker('agent-destroying', scripts.agent.script, agent('destroy'));
+  const deploying = agent('agent', 'deploy');
+  const destroying = agent('agent-destroying', 'destroy');
   const mf = new Miniflare({
     ...convertV4MiniflareOptions({ workers: [deploying, destroying, cache, edge] }),
     log: new QuietLog(),

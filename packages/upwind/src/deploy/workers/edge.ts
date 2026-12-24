@@ -1,7 +1,7 @@
 import { handleStandalone, type StandaloneEnv } from '@stayingupwind/edge/standalone';
 
 import { fireCronJobs } from './cron-jobs.ts';
-import { cronsBindingName, READINESS_PATH, type Readiness } from './protocol.ts';
+import { boundParts, CRONS_BINDING, READINESS_PATH, type Readiness } from './protocol.ts';
 
 /**
  * The edge, as `upwind deploy` puts it on an account: `@stayingupwind/edge`'s standalone edge,
@@ -79,17 +79,6 @@ async function readiness(env: DeployEdgeEnv): Promise<Response> {
   return Response.json(said, { headers: { 'cache-control': 'no-store' } });
 }
 
-/** Every part of the deployment's cron jobs the version holds: `CRONS`, `CRONS_2`… until one is not. */
-function cronTables(env: DeployEdgeEnv): string[] {
-  const parts: string[] = [];
-  let part: unknown = Reflect.get(env, cronsBindingName(0));
-  while (typeof part === 'string') {
-    parts.push(part);
-    part = Reflect.get(env, cronsBindingName(parts.length));
-  }
-  return parts;
-}
-
 export default {
   fetch: (request, env, ctx): Promise<Response> => {
     if (request.url.includes(READINESS_PATH) && new URL(request.url).pathname === READINESS_PATH) {
@@ -102,7 +91,7 @@ export default {
     controller.noRetry();
     return fireCronJobs({
       trigger: controller.cron,
-      tables: cronTables(env),
+      tables: boundParts((name) => Reflect.get(env, name), CRONS_BINDING),
       hostnames: env.HOSTNAMES,
       secret: env.CRON_SECRET,
       // A request made here carries no `cf`, which the edge reads where it is there and does

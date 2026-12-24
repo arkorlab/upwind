@@ -505,7 +505,7 @@ For a project named `shop`, the account holds:
 | `shop-edge`                                         | The edge. Each deployment is a version of it, with that deployment's pointer fixed in it, so nothing is read before a visitor's first byte that the version could have been given. On `workers.dev` unless `deploy.workersDev` is `false`. |
 | `shop-<deployment>-app`, `-app-2`…, `-mw`           | Each deployment's Functions. On neither `workers.dev` nor a preview URL: only the edge reaches them.                                                                                                                                       |
 | `shop-cache`, `shop-cache-read`, `shop-prefetch`    | The runtime cache's authority and read gateway, and the Worker a Function reads the files its build left out of it from. Reached by service bindings alone.                                                                                |
-| `shop-agent`                                        | What a deploy writes the stores through, on `workers.dev`, answering only a key the running deploy set and discards when it ends. It writes only what a deployment's files are named by: their digests.                                    |
+| `shop-agent`                                        | What a deploy writes the stores through, on `workers.dev`, answering only a key the running deploy set and discards when it ends. The key writes files by digest, and the runtime cache only of the deployments that run makes or deletes. |
 | `upwind:shop:edge-state`, `upwind:shop:cache-state` | KV namespaces: what the edge serves by, and the runtime cache's state.                                                                                                                                                                     |
 | `shop-artifacts`                                    | The R2 bucket of every deployment's files, with a mark saying it is the project's. A deploy uses nothing of that name it did not make.                                                                                                     |
 
@@ -608,7 +608,8 @@ CLOUDFLARE_API_TOKEN=… pnpm upwind rollback [--to dpl_…]
   There is no expiry or automatic takeover: a crashed command, a lost create answer or a failed
   release can leave the bucket. An unknown outcome of any mutating API or agent request also keeps
   the lock, stops further writes and disables retries of that write: a timed-out request can still
-  commit after its caller stops waiting. A caught cleanup error cannot silently release this lock.
+  commit after its caller stops waiting. The one write still made takes the agent's key away as the
+  run ends. A caught cleanup error cannot silently release this lock.
   A `500` to an upload or a cache seed is handled apart. A first deploy can be answered one where the
   Workers and stores it just made are not there yet, and these leave the same made twice as once, so
   each is made again for up to two minutes, or 30 seconds where the agent answered the `500` itself.

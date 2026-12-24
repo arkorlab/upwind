@@ -18,7 +18,7 @@ import type { ProjectNames } from './names.ts';
 import type { WorkerScript } from './shipped.ts';
 import type { ProjectStores } from './stores.ts';
 import { COMPATIBILITY_DATE, ensureWorker, holdReach, shippedForm } from './uploads.ts';
-import { CRON_SECRET, type CronTable, cronsBindingName } from './workers/protocol.ts';
+import { CRON_SECRET, CRONS_BINDING, type CronTable, partBindingName } from './workers/protocol.ts';
 
 /**
  * The edge's version for a deployment: the shipped edge, its pointer fixed (`POINTER`), each of the
@@ -120,7 +120,7 @@ function bindingsOf(input: EdgeVersionInput): WorkerBinding[] {
 
 /** One part of the deployment's cron jobs, under the binding of its place. */
 function cronPartBinding(text: string, part: number): WorkerBinding {
-  return { type: 'plain_text', name: cronsBindingName(part), text };
+  return { type: 'plain_text', name: partBindingName(CRONS_BINDING, part), text };
 }
 
 /** The deployment's cron jobs, in parts, and the secret they are sent with, jobs or none. */

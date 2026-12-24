@@ -161,7 +161,7 @@ There is **no expiry and no automatic takeover**. A command that crashed, lost t
 upwind: could not acquire the project lock upwind--shop--deploy-lock: …. Another command may hold it, or an interrupted command may have left it; after confirming every deploy, rollback and destroy of this project has stopped and any uncertain provider-side mutation has settled, delete the empty R2 bucket upwind--shop--deploy-lock by hand before running one again; never delete it while a command may still be running
 ```
 
-A request whose outcome is unknown (a timeout on a write, for example) also keeps the lock, stops further writes, and is not retried, because it may still complete after the command stopped waiting. The command prints `retained the project lock …` with the requests in doubt.
+A request whose outcome is unknown (a timeout on a write, for example) also keeps the lock, stops further writes, and is not retried, because it may still complete after the command stopped waiting. :badge[Next release]{tone="next"} The one write still made takes the deploy agent's key away — or, in a `destroy`, deletes the agent — so that the key of a command that failed does not go on working. The command prints `retained the project lock …` with the requests in doubt.
 
 :::caution[Releasing a stuck lock]
 1. Stop every deploy, rollback and destroy of the project on every machine, including CI jobs that may resume or retry.

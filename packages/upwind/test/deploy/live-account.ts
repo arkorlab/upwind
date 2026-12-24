@@ -20,9 +20,10 @@ import {
   type FakeScript,
   type FakeVersion,
   selectedVersion,
+  textBindings,
 } from './fake-cloudflare.ts';
 import { projectWith } from './project.ts';
-import { AGENT_KEY, type RunningStack, runStack } from './workers/stack.ts';
+import { AGENT_BINDINGS_HEADER, AGENT_KEY, type RunningStack, runStack } from './workers/stack.ts';
 
 /**
  * An account a deploy runs against from end to end: Cloudflare's API in memory (`fakeCloudflare`),
@@ -30,7 +31,8 @@ import { AGENT_KEY, type RunningStack, runStack } from './workers/stack.ts';
  *
  * The agent is the bundled agent under Miniflare, over the stores and the cache authority of a
  * running stack (`runStack`), reached only with the key the account last gave it — the one an
- * upload carried, or one set alone — as Cloudflare's own copy of the agent would be. The edge is
+ * upload carried, or one set alone — and asked with the text bindings of the version that upload
+ * made, as Cloudflare's own copy of the agent would be. The edge is
  * answered here, from the version Cloudflare would route a request to: its readiness from the
  * pointer that version was uploaded with, and whether the manifest that pointer names is in the
  * stack's stores; the site's pages as the test says (`site`), a 200 where it says nothing. The
@@ -77,10 +79,12 @@ async function forwardToAgent(
     return new Response(null, { status: 401 });
   }
   account.keys.add(given);
-  const destroying = bindingText(version, 'AGENT_MODE') === 'destroy';
-  const target = await account.stack.url(destroying ? 'agent-destroying' : 'agent');
+  const target = await account.stack.url('agent');
   const url = new URL(request.url);
-  const headers = new Headers({ authorization: `${BEARER}${AGENT_KEY}` });
+  const headers = new Headers({
+    authorization: `${BEARER}${AGENT_KEY}`,
+    [AGENT_BINDINGS_HEADER]: JSON.stringify(textBindings(version)),
+  });
   for (const [name, value] of request.headers) {
     if (!NOT_FORWARDED.has(name)) {
       headers.set(name, value);
