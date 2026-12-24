@@ -119,9 +119,13 @@ function socialProviders(options: BetterAuthOptions): Record<string, unknown> {
  * Its rate limit counts by the visitor's address, and `x-forwarded-for` is where upwind writes that,
  * whatever a request claims. A deployment that gave Better Auth no address would have all of its
  * visitors share one count.
+ *
+ * Its router answers 404 to a path that ends in a slash, and in a project with `trailingSlash`
+ * Next.js sends every request to one that does.
  */
 function advanced(declared: BetterAuthOptions['advanced']): BetterAuthOptions['advanced'] {
   return {
+    skipTrailingSlashes: true,
     ...declared,
     ipAddress: { ipAddressHeaders: ['x-forwarded-for'], ...declared?.ipAddress },
   };

@@ -115,6 +115,9 @@ it, or delete `auth.ts` and it goes too. Once you have changed it, upwind never 
 (The `%5F` is Next.js's own escape — a folder whose name starts with `_` is private and would not be
 routable.)
 
+With `trailingSlash: true` in `next.config`, every path it serves ends in a slash, and it answers there
+too.
+
 If you set a `basePath` of your own, that route answers `404` and mounting becomes yours — **and so
 does telling the client**, which otherwise keeps asking `/__upwind/auth`:
 
