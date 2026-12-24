@@ -11,7 +11,7 @@ import type { AdapterOutput } from 'next';
 
 import type { BlobStore } from './blobs.ts';
 import type { BuildContext, RouteCode, ShippedBlob } from './collect.ts';
-import { auditFunctionSize } from './dependencies.ts';
+import { auditFunctionSize, auditModuleNames } from './dependencies.ts';
 import type { EdgeInstrumentation } from './edge-instrumentation.ts';
 import type { EdgeEntry } from './edge.ts';
 import {
@@ -458,7 +458,7 @@ export async function appFunctionsOf<
   budget: PlanBudget | undefined,
 ): Promise<AppFunctions<M>> {
   const known = new Set(context.routes.map((route) => route.id));
-  return withinTheLimit<AppFunctions<M>>(context, {
+  const functions = await withinTheLimit<AppFunctions<M>>(context, {
     layOut: async (layout, weighOnly) => {
       const selected = { ...context, ...layout };
       try {
@@ -475,6 +475,14 @@ export async function appFunctionsOf<
     carries: (laidOut, name, blob) => carriesBlob(blob, heldBy(context, laidOut, name), known),
     replans: budget !== undefined,
   });
+  // Each Worker of the layout uploaded, whichever pass weighed it: one workerd can mount. Checked
+  // once the layout is chosen, not as it is chosen: a layout with bodies left out that puts a
+  // linked subpath and a deeper one of its own in one Worker is refused, though the first layout
+  // kept them apart. That layout was chosen before as well, and failed every request instead.
+  for (const { name, built } of functions.built) {
+    if (!isNodeContainerFunction(built.spec)) auditModuleNames(name, built.spec.modules);
+  }
+  return functions;
 }
 
 /**

@@ -4,6 +4,8 @@ import {
   INVALIDATED_REVISION_HEADER,
   INVALIDATED_TAGS_HEADER,
   invalidatedTagsValue,
+  WINDOWED_REVISION_HEADER,
+  WINDOWED_TAGS_HEADER,
 } from '@stayingupwind/core/paas';
 import {
   anyBypassHolds,
@@ -55,9 +57,10 @@ export interface HandleInput extends EntryTables {
   /** The clock a test configuration handed the request; the wall clock otherwise. */
   readonly clock?: number | undefined;
   /**
-   * Where the tags the request invalidates at once are kept (`RequestContext.invalidated`): a host
-   * that answers a failure of the request itself hands its own, to say them on that answer too —
-   * the invalidation stands whatever became of the request after it.
+   * Where the tags the request invalidates are kept, at once or with a window
+   * (`RequestContext.invalidated`): a host that answers a failure of the request itself hands its
+   * own, to say them on that answer too — the invalidation stands whatever became of the request
+   * after it.
    */
   readonly invalidated?: InvalidatedTags | undefined;
 }
@@ -551,31 +554,67 @@ export function withoutBody(request: Request, response: Response): Response {
 export { INVALIDATIONS_RECORDED_WITHIN_MS } from './cache/context.ts';
 
 /**
+ * The headers a response tells the edge its request's invalidations under: the tags of one kind,
+ * and beside them the revision that bounds them.
+ */
+interface InvalidationHeaders {
+  readonly tags: string;
+  readonly revision: string;
+}
+
+/** For what the request invalidated at once, and for what it invalidated with a window. */
+const AT_ONCE: InvalidationHeaders = {
+  tags: INVALIDATED_TAGS_HEADER,
+  revision: INVALIDATED_REVISION_HEADER,
+};
+const WINDOWED: InvalidationHeaders = {
+  tags: WINDOWED_TAGS_HEADER,
+  revision: WINDOWED_REVISION_HEADER,
+};
+const INVALIDATION_HEADERS = [AT_ONCE.tags, AT_ONCE.revision, WINDOWED.tags, WINDOWED.revision];
+
+/**
+ * Say `told` on `headers` under `names`: nothing for no tags, and no revision where none bounds
+ * them.
+ */
+function tellInvalidated(
+  headers: Headers,
+  names: InvalidationHeaders,
+  told: { readonly tags: ReadonlySet<string>; readonly revision: number | undefined },
+): void {
+  if (told.tags.size === 0) {
+    return;
+  }
+  headers.set(names.tags, invalidatedTagsValue(told.tags));
+  if (told.revision !== undefined) {
+    headers.set(names.revision, String(told.revision));
+  }
+}
+
+/**
  * `response`, telling the edge the tags the request invalidated at once
  * (`INVALIDATED_TAGS_HEADER`): every one the host recorded before its headers were written — those
  * it recorded while they waited (`INVALIDATIONS_RECORDED_WITHIN_MS`), a Server Action's as a route
  * handler's: Next.js runs a route handler's revalidations behind its response, and an action's page
- * renders while the host records what the action invalidated (`invalidateOnce`). Never what the
- * application said under that name, which is the platform's to say.
+ * renders while the host records what the action invalidated (`invalidateOnce`). And, under a
+ * header of their own, the ones it invalidated with a window (`WINDOWED_TAGS_HEADER`): never under
+ * the first, which tells the edge they are expired, and has the page a window leaves stale rendered
+ * before it is served. Never what the application said under any of those names, which are the
+ * platform's to say.
  */
 export function withInvalidatedTags(response: Response, invalidated: InvalidatedTags): Response {
-  const { tags, revision } = invalidated;
-  const said =
-    response.headers.has(INVALIDATED_TAGS_HEADER) ||
-    response.headers.has(INVALIDATED_REVISION_HEADER);
+  const { windowed } = invalidated;
+  const said = INVALIDATION_HEADERS.some((name) => response.headers.has(name));
   // A network error (`Response.error()`, status 0) has no headers to carry anything on.
-  if (response.status === 0 || (!said && tags.size === 0)) {
+  if (response.status === 0 || (!said && invalidated.tags.size === 0 && windowed.tags.size === 0)) {
     return response;
   }
   return withHeadersChanged(response, (headers) => {
-    headers.delete(INVALIDATED_TAGS_HEADER);
-    headers.delete(INVALIDATED_REVISION_HEADER);
-    if (tags.size > 0) {
-      headers.set(INVALIDATED_TAGS_HEADER, invalidatedTagsValue(tags));
-      if (revision !== undefined) {
-        headers.set(INVALIDATED_REVISION_HEADER, String(revision));
-      }
+    for (const name of INVALIDATION_HEADERS) {
+      headers.delete(name);
     }
+    tellInvalidated(headers, AT_ONCE, invalidated);
+    tellInvalidated(headers, WINDOWED, windowed);
   });
 }
 

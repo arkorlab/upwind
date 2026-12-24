@@ -2,7 +2,7 @@ import { mkdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { type OutputChunk, type Plugin, rolldown } from 'rolldown';
+import { type OutputChunk, type Plugin, rolldown, RolldownMagicString } from 'rolldown';
 
 import { jsLiteral } from './codegen.ts';
 import { databasePoolsPlugin } from './database-pools.ts';
@@ -28,9 +28,10 @@ import { typescriptVfsPlugin } from './vfs-typescript.ts';
  *
  * Each one a chunk names is bundled here as Node.js would have loaded it — resolved through the
  * link from the server chunks, under the `import` condition — into an ES module the Function carries
- * under that very name, which is what workerd's `import()` looks a bare name up by. An ES module of
- * its own rather than a part of `app.cjs`: a package may await at its top level, which a CommonJS
- * bundle cannot carry. A name with no link under `.next/node_modules` is not one of these, and is
+ * under that name, which is what workerd's `import()` looks a bare name up by; a package imported
+ * whole as `<link>/index.mjs`, with the chunk's import renamed to match (`linkedModuleName`). An ES
+ * module of its own rather than a part of `app.cjs`: a package may await at its top level, which a
+ * CommonJS bundle cannot carry. A name with no link under `.next/node_modules` is not one of these, and is
  * left as it was.
  */
 
@@ -84,17 +85,62 @@ function linkedModuleURLsPlugin(): Plugin {
   };
 }
 
-/** The names the chunks import linked packages by, as each chunk is loaded into the app bundle. */
-export function linkedImportsPlugin(onLinked: (id: string) => void): Plugin {
+/**
+ * The module a package imported whole is carried as, under its link: `shiki-<hash>/index.mjs`.
+ *
+ * Never a module named for the link itself. Imported by a subpath too, as `shiki` and `shiki/core`
+ * are, the link would be one module's name and another's directory (`shiki-<hash>/core`). A module
+ * registry holds the two side by side, but workerd also mounts every module of a Worker under
+ * `/bundle` as a file system, which cannot: it then answers every read there with an internal error
+ * — `runtime.json`, which every render reads, among them.
+ */
+const WHOLE_PACKAGE_MODULE = 'index.mjs';
+
+/** The name the Function carries the module a chunk imports as `id` under. */
+export function linkedModuleName(id: string): string {
+  return id === linkOf(id) ? `${id}/${WHOLE_PACKAGE_MODULE}` : id;
+}
+
+/**
+ * The names the chunks import linked packages by, as each chunk is loaded into the app bundle; and
+ * each import of a linked package whole renamed to the module it is carried as
+ * (`linkedModuleName`). A name with no link is not carried, and is left as it was written.
+ */
+export function linkedImportsPlugin(distDir: string, onLinked: (id: string) => void): Plugin {
+  const links = new Map<string, Promise<boolean>>();
+  function linked(id: string): Promise<boolean> {
+    const link = linkOf(id);
+    let known = links.get(link);
+    if (known === undefined) {
+      known = isLinked(distDir, link);
+      links.set(link, known);
+    }
+    return known;
+  }
   return {
     name: 'arkor-linked-imports',
     transform: {
       filter: { id: /\/server\/chunks\/.*\.js$/u, code: /\.y\("/u },
-      handler(code) {
-        for (const id of linkedImportsIn(code)) {
-          onLinked(id);
+      async handler(code) {
+        const seen = new Set<string>();
+        let rewritten: RolldownMagicString | undefined;
+        for (const match of code.matchAll(LINKED_IMPORT)) {
+          const id = match.groups?.['id'];
+          if (id === undefined) continue;
+          if (!seen.has(id)) {
+            seen.add(id);
+            onLinked(id);
+          }
+          const name = linkedModuleName(id);
+          if (name === id || !(await linked(id))) continue;
+          // The name between the quotes, which the pattern begins at the first one. Read off the
+          // text, as the names are collected: only Turbopack's chunks write a link's hashed name,
+          // which is this build's own, so no string an application writes holds one by chance.
+          const start = match.index + match[0].indexOf('"') + 1;
+          rewritten ??= new RolldownMagicString(code);
+          rewritten.overwrite(start, start + id.length, name);
         }
-        return null;
+        return rewritten === undefined ? null : { code: rewritten };
       },
     },
   };
@@ -117,9 +163,8 @@ async function isLinked(distDir: string, id: string): Promise<boolean> {
 
 /**
  * Each module the Function carries, under the name it is imported by, its code written to a file
- * named for its place in the output. Not a file named for the module: a package imported whole and
- * by a subpath (`shiki-<hash>` and `shiki-<hash>/core`) is one module named as the other's
- * directory, which a module registry holds side by side and a file system cannot.
+ * named for its place in the output. Not a file named for the module: a name is what the Function
+ * imports it by, not a path the machine that builds has to be able to write.
  */
 async function modulesOf(
   outDir: string,
@@ -133,6 +178,29 @@ async function modulesOf(
       return { name: chunk.fileName, file };
     }),
   );
+}
+
+/**
+ * Each name to carry, by the module it is carried as. A package imported whole and by its own
+ * `index.mjs` subpath would be one module under two names, either of which could be the wrong one:
+ * refused, naming both, rather than one of them silently carried for the other. Refused as the
+ * routes are bundled together, before a split could have put the two apart: a package exporting an
+ * `./index.mjs` of its own beside its root, imported both ways, is a known limit.
+ */
+function entriesOf(ids: readonly string[]): Map<string, string> {
+  const entries = new Map<string, string>();
+  const sorted = ids.toSorted((a, b) => a.localeCompare(b));
+  for (const id of sorted) {
+    const name = linkedModuleName(id);
+    const other = entries.get(name);
+    if (other !== undefined) {
+      throw new Error(
+        `@stayingupwind/adapter: the Function would carry ${other} and ${id} as one module, ${name}`,
+      );
+    }
+    entries.set(name, id);
+  }
+  return entries;
 }
 
 export interface LinkedExternals {
@@ -171,7 +239,7 @@ export async function bundleLinkedExternals(input: {
     // Where the runtime that imports them lives: Node.js resolves the name from there, up to the
     // link in `.next/node_modules`.
     cwd: path.join(input.distDir, 'server', 'chunks'),
-    input: Object.fromEntries(linked.toSorted((a, b) => a.localeCompare(b)).map((id) => [id, id])),
+    input: Object.fromEntries(entriesOf(linked)),
     platform: 'node',
     plugins: [
       globalObjectPlugin(),
@@ -205,8 +273,9 @@ export async function bundleLinkedExternals(input: {
   });
   const { output } = await bundle.generate({
     format: 'esm',
-    // The name the chunk imports, exactly: workerd finds a module by the name it was given. The
-    // chunks import each other by these names too, so they stay the names and not the files.
+    // The name it is carried under (`linkedModuleName`), exactly: workerd finds a module by the
+    // name it was given, and the app bundle imports it by that name. The chunks import each other
+    // by these names too, so they stay the names and not the files.
     entryFileNames: '[name]',
     chunkFileNames: SHARED_CHUNKS,
     minify: { compress: true, mangle: false, codegen: { removeWhitespace: true } },

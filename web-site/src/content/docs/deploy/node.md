@@ -8,7 +8,7 @@ Upwind can build your app for plain Node.js instead of Cloudflare. `upwind build
 
 ## Before you begin
 
-- **Node.js 24.10 or later**, where you build and where you run. `upwind start` runs the server with the same Node.js that runs it.
+- **Node.js 24.10 or later**, where you build and where you run. `upwind start` runs the server with the same Node.js that runs it. Bun works too, experimentally: build with `bun --bun upwind build --target=node`, then run `bun --bun upwind start` or `bun .arkor/node/server.mjs`.
 - **The same operating system and CPU architecture** for building and running, when your app has native addons (`sharp` among them). Native addons must match the OS, architecture and Node.js ABI they run on, so build on the platform you deploy to — for a Linux server, build on Linux or in the container image.
 - **An app that uses no Cloudflare-only feature.** See [What this target does not provide](#what-this-target-does-not-provide).
 
@@ -96,7 +96,7 @@ You can also select the target without the flag: set `UPWIND_BUILD_TARGET=node` 
 | `--cache-dir <dir>`       | `UPWIND_NODE_CACHE_DIR`          | `<project>/.upwind/node-cache`        | Where the runtime cache and the image cache are kept. See [The cache directory](#the-cache-directory).                                                           |
 | `--keepAliveTimeout <ms>` | `UPWIND_NODE_KEEP_ALIVE_TIMEOUT` | Node.js's (about 6 s with its buffer) | How long an idle connection stays open after its last answer, as `next start --keepAliveTimeout` sets it. A whole number of milliseconds from 1 to 2147482647.   |
 | `--env-file <file>`       |                                  | none                                  | Read variables from the file into the server's environment. May repeat.                                                                                          |
-| `-h`, `--help`            |                                  |                                       | Print the usage.                                                                                                                                                 |
+| `-h`, `--help`            |                                  |                                       | Print the command's help. `--help-all` also shows the advanced options, such as `--origin` and `--cache-dir`.                                                    |
 | `-v`, `--version`         |                                  |                                       | Print Upwind's version.                                                                                                                                          |
 
 The flag spellings match `next start`'s, including `--keepAliveTimeout`. Invalid values are refused before the server starts:
@@ -161,9 +161,9 @@ Without `--origin`, the server builds each request's URL from the request's own 
 upwind start --hostname 127.0.0.1 --port 3000 --origin https://app.example
 ```
 
-With an origin, the server sets `Host`, `X-Forwarded-Host` and `X-Forwarded-Proto` from it. In every case it **removes** from each incoming request the headers a client could use to speak as the platform or a proxy: `Forwarded`, every `X-Forwarded-*`, `X-Real-IP`, `Via`, every `CF-*`, `x-arkor-*`, `x-upwind-*`, `x-middleware-*` (except `x-middleware-prefetch`), `x-next-*`, `x-nextjs-*`, `x-invoke-*`, `x-prerender-revalidate`, `x-prerender-revalidate-if-generated`, `x-matched-path`, `x-now-route-matches`, `x-invocation-id`, and hop-by-hop headers. As a result your app cannot read the client's address from `X-Forwarded-For` or `X-Real-IP` on this target.
+With an origin, the server sets `Host`, `X-Forwarded-Host` and `X-Forwarded-Proto` from it. In every case it **removes** from each incoming request the headers a client could use to speak as the platform or a proxy: `Forwarded`, every `X-Forwarded-*`, `X-Real-IP`, `Via`, every `CF-*`, `x-arkor-*`, `x-upwind-*`, `x-middleware-*` (except `x-middleware-prefetch`), `x-nextjs-*`, `x-invoke-*`, Next.js's own internal headers (`x-next-internal-*`, `next-resume`, `x-prerender-revalidate`, `x-prerender-revalidate-if-generated`, `x-next-cache-tags`, `x-next-prelude-metadata`, `x-next-resume-state-length`, `x-next-revalidate-tag-token`, `x-next-revalidated-tags`), `x-matched-path`, `x-now-route-matches`, `x-invocation-id`, and hop-by-hop headers. Any other `x-next-*` or `x-prerender-*` header reaches your app. As a result your app cannot read the client's address from `X-Forwarded-For` or `X-Real-IP` on this target.
 
-**A Server Action's own requests.** :badge[Next release]{tone="next"} Next.js asks your server for the page an action redirects to, and for an action that another page holds. Without `--origin`, those requests go straight to the address the server listens on, as with `next start`, and not to the host a client names. They do not pass your proxy. If the proxy decides who may reach a path, pass `--origin`, so that they go through it too.
+**A Server Action's own requests.** Next.js asks your server for the page an action redirects to, and for an action that another page holds. Without `--origin`, those requests go straight to the address the server listens on, as with `next start`, and not to the host a client names. They do not pass your proxy. If the proxy decides who may reach a path, pass `--origin`, so that they go through it too.
 
 ```nginx title="/etc/nginx/conf.d/app.conf"
 server {
@@ -244,6 +244,7 @@ These are refused at build time on the Node target, because nothing on a plain N
 | Durable Objects, Containers, Cloudflare Workflows           | `native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`                                     |
 | A host's instrumentation or Workflow World                  | `native Node deployments do not support host instrumentation or a host Workflow World; project instrumentation remains supported` |
 | Go Proxy, Go Route Handlers                                 | `Go Proxy requires the cloudflare target`, `Go Route Handlers require the cloudflare target`                                      |
+| [Python Functions](/docs/develop/runtimes#python-functions) | `Python Functions (<file>) require the cloudflare target`                                                                         |
 
 Upwind's storage — the databases, key-value stores and buckets in [Storage](/docs/storage/overview) — is Cloudflare storage, and is unavailable on this target: the build starts no local storage, and the server binds none. Schedule recurring work with your own scheduler (a systemd timer, cron, your platform's jobs) calling your routes.
 

@@ -1,8 +1,8 @@
 import { createAdapter } from '@stayingupwind/adapter';
 
-// Both languages together exceed the Function size limit, but most individual documentation
-// pages are smaller than the default 1 MiB threshold. Keep them prerendered and let the CLI's
-// cache host read the larger bodies from bundle storage when the Function would exceed the limit.
+// Both languages together exceed the Function size limit. Keep every documentation page prerendered,
+// and when the Function would exceed the limit, leave out as many bodies of the sizes below as it
+// takes to fit, for the CLI's cache host to read from bundle storage.
 export default createAdapter({
   cacheHostModule: process.env.UPWIND_CACHE_HOST_MODULE,
   functions: { splitRouting: true },

@@ -96,8 +96,8 @@ const config: KnipConfig = {
         'src/serve-cloudflare.ts',
         'src/runner-watchdog.ts',
       ],
-      // Local release-verification fixtures use the host's GnuPG and OpenSSH installations.
-      ignoreBinaries: ['gpg', 'gpgconf', 'ssh-keygen'],
+      // Local release-verification fixtures use the host's GnuPG installation.
+      ignoreBinaries: ['gpg', 'gpgconf'],
     },
     // The lifetime control is run directly by CI, beside the Next.js matrix runner.
     'tools/next-matrix': { entry: ['src/node-handler-lifetime.ts'] },
@@ -112,6 +112,9 @@ const config: KnipConfig = {
     'web-site/**',
     'examples/next-go/**',
     'examples/next-rust/**',
+    // The build comparison's fixtures and scripts: run by path, outside this workspace, against
+    // installs it makes for itself in a directory outside this repository.
+    'benchmarks/**',
     // Pinned public compiler inputs are copied into an isolated CI project with its own install.
     'tools/native-pages-handler-profile/fixture/**',
     // Cases copied out of Next.js's own suite, which the deploy tests write into its checkout.

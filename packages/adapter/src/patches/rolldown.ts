@@ -13,7 +13,7 @@ import {
   PREVIEW_DATA_MODULE,
   stubSourceFor,
 } from './loader-hooks.ts';
-import type { Patch, PatchContext, PatchResult } from './types.ts';
+import { type Patch, type PatchContext, type PatchResult, targets } from './types.ts';
 import { OTEL_API, VENDORED_OTEL_API } from './vendored-otel.ts';
 
 /**
@@ -45,8 +45,11 @@ export function patchesPlugin(
       // Tested against the id with `/` separators, whatever the platform's; so are the targets.
       filter: { id: enabled.map((patch) => patch.target) },
       async handler(id) {
+        // The handler is given the id as the platform writes it, `\`-separated on Windows, where
+        // the filter above read it with `/`: `targets` reads it as the filter did. `matchesFile`
+        // and `apply` are handed the id as it is, since they pass it to `node:path` and `node:fs`.
         const matching = enabled.filter(
-          (candidate) => candidate.target.test(id) && (candidate.matchesFile?.(id, ctx) ?? true),
+          (candidate) => targets(candidate, id) && (candidate.matchesFile?.(id, ctx) ?? true),
         );
         if (matching.length === 0) {
           return null;
@@ -91,8 +94,8 @@ function stubModule(id: string): { code: string; moduleType: 'js' } {
  * Module-loader hooks have nothing to hook in a Function, and resolve to an empty module; an
  * optional module of a feature the platform does not run resolves to one that says so; a module
  * workerd cannot load resolves to the adapter's own copy, and `node:process`, which its `require`
- * does not find, to the global it is — and `node:module` to workerd's own, with a `createRequire`
- * whose `require` finds it too (`loader-hooks.ts`). In the workflow Function alone, `node:vm` as
+ * has not always found, to the global it is — and `node:module` to workerd's own, with a
+ * `createRequire` whose `require` is handed it too (`loader-hooks.ts`). In the workflow Function alone, `node:vm` as
  * the server chunks import it resolves to a module that throws when called; in a build with no
  * Pages Router route, so does the library that verifies preview data.
  */

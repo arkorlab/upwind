@@ -1,0 +1,3 @@
+# What each build and each local server printed. Useful beside a failure, too large and too
+# machine-specific to keep; `results.json` carries the end of the log of every stage that failed.
+results/*/logs/

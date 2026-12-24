@@ -320,8 +320,7 @@ const ALLOWED_BUILTINS: ReadonlySet<string> = new Set([
   'constants',
   'crypto',
   // Imported by OpenTelemetry's Node.js SDK, for an exporter a Function does not send through: a
-  // stub in workerd. Like `dns` and `http2`, it is found by `require` under the Function's
-  // compatibility date and flags, as `process` is not (see `loader-hooks.ts`).
+  // stub in workerd.
   'dgram',
   'diagnostics_channel',
   // workerd provides it natively. Imported by OpenTelemetry's Node.js SDK.
@@ -378,12 +377,33 @@ function isAllowedExternal(specifier: string, native = false): boolean {
   );
 }
 
+/**
+ * The built-ins the linked ES modules (`linked-externals.ts`) may import beyond `ALLOWED_BUILTINS`.
+ * `process` is not in that list because the app bundle never leaves it external: `stubPlugin`
+ * answers every `import` and `require` of it with the global (`PROCESS_SOURCE` in
+ * `loader-hooks.ts`). The linked modules are bundled without that plugin, so there it stays
+ * external — an `import` as it was written, and a bundled CommonJS module's `require` as a call of
+ * the one Rolldown makes with `createRequire(import.meta.url)` — and workerd answers both with the
+ * global under the Function's compatibility date and flags, as `linked-process-audit.test.ts` loads
+ * each to show.
+ */
+const LINKED_ESM_BUILTINS: ReadonlySet<string> = new Set(['process']);
+
 type AuditMode = 'worker' | 'node-placement' | 'node';
 
-function isAllowedTargetExternal(specifier: string, mode: AuditMode): boolean {
+function isAllowedTargetExternal(
+  specifier: string,
+  mode: AuditMode,
+  allowLinkedEsmBuiltins = false,
+): boolean {
   if (mode === 'node-placement')
     return isAllowedExternal(specifier, true) || isAllowedExternal(specifier);
-  return isAllowedExternal(specifier, mode === 'node');
+  return (
+    isAllowedExternal(specifier, mode === 'node') ||
+    (allowLinkedEsmBuiltins &&
+      isBuiltin(specifier) &&
+      LINKED_ESM_BUILTINS.has(specifier.replace(/^node:/u, '')))
+  );
 }
 
 /**
@@ -548,19 +568,47 @@ export function auditFunctionSize(kind: string, upload: FunctionUpload, deferred
   );
 }
 
+/**
+ * Refuse a Function one of whose modules is named as another's directory. workerd mounts every
+ * module under `/bundle` as a file system, which cannot hold both, and then answers every read there
+ * with an internal error: a linked package's subpath beside a deeper one of its own, say
+ * (`linked-externals.ts`). Deferred, as the size is, while a layout is only weighed: one that puts
+ * the two in Functions of their own has nothing to refuse. Every Worker of the layout uploaded is
+ * held to it (`appFunctionsOf`), whichever pass weighed it.
+ */
+export function auditModuleNames(
+  kind: string,
+  modules: readonly { readonly name: string }[],
+  deferred = false,
+): void {
+  if (deferred) return;
+  const names = new Set(modules.map((module) => module.name));
+  for (const name of names) {
+    for (let at = name.indexOf('/'); at !== -1; at = name.indexOf('/', at + 1)) {
+      const directory = name.slice(0, at);
+      if (names.has(directory)) {
+        throw new AuditError(
+          `@stayingupwind/adapter: the ${kind} Function carries a module named ${directory} and another under it, ${name}; workerd cannot mount a module as the directory of another`,
+        );
+      }
+    }
+  }
+}
+
 /** What would fail the Function in one of its bundles: the source as rendered, and its record. */
 function problemsIn(
   source: string,
   bundle: BundleDependencies,
   output: string,
-  mode: AuditMode = 'worker',
+  target: { readonly mode?: AuditMode; readonly linked?: boolean } = {},
 ): string[] {
+  const { mode = 'worker', linked = false } = target;
   const forbidden = mode === 'worker' ? FORBIDDEN_IN_APP : [];
   const problems = forbidden
     .filter(([pattern]) => pattern.test(source) && isForbiddenCode(pattern, bundle))
     .map(([pattern, what]) => `${what} survived bundling (${String(pattern)})`);
   for (const external of bundle.externals) {
-    if (!isAllowedTargetExternal(external, mode)) {
+    if (!isAllowedTargetExternal(external, mode, linked)) {
       problems.push(
         `${external} is imported but not known to be provided by the deployment runtime`,
       );
@@ -622,12 +670,14 @@ function auditTarget(
   target: { output: string; mode: AuditMode },
 ): void {
   const { output, mode } = target;
-  const problems = problemsIn(sources.app, dependencies, output, mode);
+  const problems = problemsIn(sources.app, dependencies, output, { mode });
   if (sources.edge !== undefined && dependencies.edge !== undefined) {
-    problems.push(...problemsIn(sources.edge, dependencies.edge, output, mode));
+    problems.push(...problemsIn(sources.edge, dependencies.edge, output, { mode }));
   }
   if (sources.linked !== undefined && dependencies.linked !== undefined) {
-    problems.push(...problemsIn(sources.linked, dependencies.linked, output, mode));
+    problems.push(
+      ...problemsIn(sources.linked, dependencies.linked, output, { mode, linked: true }),
+    );
   }
   if (problems.length > 0) {
     const list = problems.map((problem) => `  - ${problem}`).join('\n');
