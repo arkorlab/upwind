@@ -557,11 +557,11 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 - Files in `public/`, whatever their names, and metadata the build finishes as a file: `robots`, `sitemap`, `manifest`, `favicon.ico`, and icon and Open Graph image files.
 - `next/image` with the `unoptimized` prop, or `images.unoptimized: true` in `next.config`.
 
-The site redirects a trailing slash as Next.js does. Files under `/_next/static/` are cached for a year, and a browser asks again for each page and gets a 304 if it has not changed.
+The site redirects a trailing slash as Next.js does. Files under `/_next/static/` are cached for a year, and a browser asks again for each page and gets a 304 if it has not changed. Cloudflare redirects some other spellings of a file's name (`/%73ample.txt`) to the usual one. Pages and files answer `GET` and `HEAD` only.
 
 ### What a static site refuses
 
-The build is judged before the account is read. Each of these stops the deploy with a message that names it:
+Settings are checked before the build, and the build before the account is read. Each of these stops the deploy with a message that names it:
 
 | What the project has                                                                                                        | The message says                                                                                            |
 | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
