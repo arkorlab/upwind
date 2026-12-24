@@ -50,8 +50,13 @@ function cookieValue(header: string | null, key: string | undefined): string | u
     // set `String.prototype.trim` strips. Were this to fold a no-break space the way that does, a
     // `<NBSP>__Host-session` a sibling host set on a shared apex would read as `__Host-session`
     // here while the access layer kept it distinct, so a `missing`-cookie matcher would skip
-    // middleware the request should have been held by. Matcher and parser must agree.
-    const [name, ...value] = trimOptionalWhitespace(part).split('=');
+    // middleware the request should have been held by. The parser also trims the name a second
+    // time, after it splits at the first `=` (it slices the name off and trims that), so `name =v`
+    // is the cookie `name`; trim the split name here too, or a space before the `=` would leave the
+    // matcher reading the pair as absent while the parser reads it present — the same skip, by the
+    // other edge. Matcher and parser must agree.
+    const [rawName = '', ...value] = trimOptionalWhitespace(part).split('=');
+    const name = trimOptionalWhitespace(rawName);
     if (name !== '' && name === key) {
       found = value.join('=');
     }

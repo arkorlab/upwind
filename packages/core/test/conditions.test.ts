@@ -85,13 +85,22 @@ describe('route conditions', () => {
       cookie: 'role=admin; role=user',
       matches: false,
     },
-    { condition: { type: 'cookie', key: 'role' }, cookie: 'role =admin', matches: false },
+    // SP/HTAB around the name is optional whitespace the parser trims after it splits at `=`
+    // (RFC 6265, section 5.4), so `role =admin` is the cookie `role`, present. The matcher trims
+    // the split name the same way, so a `has: role` matches and a `missing: role` does not — it
+    // cannot be slipped by padding the name with a space.
+    { condition: { type: 'cookie', key: 'role' }, cookie: 'role =admin', matches: true },
+    {
+      condition: { type: 'cookie', key: 'role', value: '^admin$' },
+      cookie: 'role =admin',
+      matches: true,
+    },
     // A no-break space is not whitespace to a cookie parser, so `\u00a0session` is its own name:
     // a sibling cannot satisfy a `has: session` matcher (nor escape a `missing: session` one, so
     // the middleware still runs) by prefixing one. The matcher must read this as the parser does.
     {
       condition: { type: 'cookie', key: 'session' },
-      cookie: '\u00a0session=forged',
+      cookie: '\u{A0}session=forged',
       matches: false,
     },
     {
