@@ -12,7 +12,14 @@ import { gzipSync } from 'node:zlib';
 
 import { cliOf, packAll, succeed } from './check-deploy-build.ts';
 import { actionRedirects, formAction } from './check-native-actions.ts';
-import { clientThatLeaves, HELD_REWRITE, headOfStream, ownPort } from './check-native-answers.ts';
+import {
+  clientThatLeaves,
+  FAILING_ENV,
+  HELD_REWRITE,
+  headOfStream,
+  lateFailures,
+  ownPort,
+} from './check-native-answers.ts';
 
 /** Published packages and a relocated Node-only artifact, with no account or remote deployment. */
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
@@ -420,8 +427,14 @@ async function probe(out: string, source: string | undefined, runtime: string): 
   };
   const children = new Set<Running>();
   try {
-    const first = await runServer(runtime, [path.join(native, 'server.mjs')], deployed, env);
+    // Bun reads no `NODE_OPTIONS`, and a server it runs cannot be told to fail.
+    const failing = runtime === process.execPath;
+    const first = await runServer(runtime, [path.join(native, 'server.mjs')], deployed, {
+      ...env,
+      ...(failing && FAILING_ENV),
+    });
     children.add(first);
+    if (failing) await lateFailures(first.site, first.child);
     await clientThatLeaves(first.site, control);
     await basicRoutes(first.site, actionMarker);
     await ownPort(first.site);

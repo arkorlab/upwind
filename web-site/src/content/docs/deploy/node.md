@@ -182,6 +182,8 @@ Like `next start`, the server gzip-compresses responses for clients that accept 
 
 A malformed request gets `400` with a short plain-text reason; an unexpected failure gets `500 Internal Server Error`.
 
+:badge[Next release]{tone="next"} What fails outside of any request — an exception thrown from a timer, a promise rejection nothing handles — is logged, and the server keeps running, as `next start` does. Up to 0.8.0, that holds only once the server has loaded a page or a route handler; before that, such a failure ends the process.
+
 ## Shutting down
 
 On `SIGINT` or `SIGTERM` the server stops accepting connections and drains for up to **30 seconds**: responses in progress, handler work, `waitUntil` tasks and cache writes. It exits `0` if everything drained, and `1` if it had to stop at the deadline. A crash or the deadline can still interrupt application work — background tasks are not a durable queue. Give your process manager a stop timeout longer than 30 seconds.
