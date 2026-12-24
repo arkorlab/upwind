@@ -18,7 +18,11 @@ import {
   type NativeOperationContext,
 } from './native-operations.ts';
 import { nativeSourceAnalysis } from './native-source-parser.ts';
-import { assertRetainedNativeWorkerCapability } from './native-worker-retained.ts';
+import { mayHoldNativeOperation } from './native-source-scan.ts';
+import {
+  assertRetainedNativeWorkerCapability,
+  type ParsedChunk,
+} from './native-worker-retained.ts';
 import { mayUseNodeWorker, nativeWorkerEdit, type NativeWorkerSite } from './native-worker.ts';
 
 const MARKER = '__UPWIND_NATIVE_CAPABILITY__';
@@ -189,6 +193,38 @@ export function nativeLoadsPlugin(
     children.set(id, { binaries, site });
     return `${CHILD_MARKER}(${JSON.stringify(id)})`;
   }
+
+  /** The loads the chunk kept, by the markers left standing in it; a child's marker is refused. */
+  async function retainedLoads(tree: readonly Node[]): Promise<NativeLoad[]> {
+    const ids = new Set(
+      tree.flatMap((node) => {
+        if (node.type !== 'CallExpression' || !identifier(node.callee, MARKER)) return [];
+        return [markerId(node)];
+      }),
+    );
+    const retained = await Promise.all(
+      [...ids].map(async (id) => {
+        const load = loads.get(id);
+        if (load === undefined) throw new AuditError('unrecognized native capability marker');
+        if (load instanceof Error) throw load;
+        const binary = await realpath(load.binary);
+        return {
+          ...load,
+          binary,
+          ...(load.kind === 'dlopen' && load.binary !== binary && { binaryAlias: load.binary }),
+        };
+      }),
+    );
+    for (const node of tree) {
+      if (node.type !== 'CallExpression' || !identifier(node.callee, CHILD_MARKER)) continue;
+      const child = children.get(markerId(node));
+      if (child === undefined) throw new AuditError('Unrecognized native child marker');
+      throw new AuditError(
+        `A retained Node Worker has unclassified owned native child dependencies; analysis site ${JSON.stringify(child.site)}`,
+      );
+    }
+    return retained;
+  }
   return {
     plugin: {
       name: 'upwind-native-capabilities',
@@ -198,6 +234,9 @@ export function nativeLoadsPlugin(
           throw new AuditError('native analysis source exceeds its limit');
         if (source.includes(MARKER) || source.includes(CHILD_MARKER))
           throw new AuditError(RESERVED_MARKER);
+        // The words above are in most of a server. What the analysis acts on is rarer, and shows
+        // in the text (`native-source-scan.ts`): a module without it is not parsed.
+        if (!mayHoldNativeOperation(source)) return null;
         const analysis = nativeSourceAnalysis(source, importer, {
           target: options.nodeTarget === true ? 'node' : 'worker',
         });
@@ -238,37 +277,24 @@ export function nativeLoadsPlugin(
       },
     },
     async retained(chunk) {
-      const program = parseChunk(chunk.code);
-      const tree = walk(program);
-      const ids = new Set(
-        tree.flatMap((node) => {
-          if (node.type !== 'CallExpression' || !identifier(node.callee, MARKER)) return [];
-          return [markerId(node)];
-        }),
-      );
-      const retained = await Promise.all(
-        [...ids].map(async (id) => {
-          const load = loads.get(id);
-          if (load === undefined) throw new AuditError('unrecognized native capability marker');
-          if (load instanceof Error) throw load;
-          const binary = await realpath(load.binary);
-          return {
-            ...load,
-            binary,
-            ...(load.kind === 'dlopen' && load.binary !== binary && { binaryAlias: load.binary }),
-          };
-        }),
-      );
-      for (const node of tree) {
-        if (node.type !== 'CallExpression' || !identifier(node.callee, CHILD_MARKER)) continue;
-        const child = children.get(markerId(node));
-        if (child === undefined) throw new AuditError('Unrecognized native child marker');
-        throw new AuditError(
-          `A retained Node Worker has unclassified owned native child dependencies; analysis site ${JSON.stringify(child.site)}`,
-        );
-      }
+      // Markers are written by the transform above, which runs only when some trace offers a
+      // binary. Where none does, a marker in the chunk is one the application spelled itself, and
+      // the chunk says so in as many letters: Rolldown writes an identifier out decoded, however
+      // its source escaped it. A chunk without those letters has no marker to find, and is not
+      // parsed to learn it; what is left to ask of it then is asked of its text first.
+      const marked = chunk.code.includes(MARKER) || chunk.code.includes(CHILD_MARKER);
+      if (!candidates && !marked) return [];
+      let parsed: ParsedChunk | undefined;
+      const parse = (): ParsedChunk => {
+        if (parsed === undefined) {
+          const program = parseChunk(chunk.code);
+          parsed = { program, tree: walk(program) };
+        }
+        return parsed;
+      };
+      const retained = marked ? await retainedLoads(parse().tree) : [];
       if (candidates && !isPlacementSignal(options, retained))
-        await assertRetainedNativeWorkerCapability(chunk, program, tree, {
+        await assertRetainedNativeWorkerCapability(chunk, parse, {
           traces,
           nodeTarget: options.nodeTarget === true,
         });
