@@ -55,6 +55,7 @@ const KNOWN_FLAGS: ReadonlySet<string> = new Set([
   '--prebuilt',
   '--remote-ai',
   '--reset-cache-key',
+  '--static-assets',
   '--target',
   '--to',
   '--version',

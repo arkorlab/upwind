@@ -249,7 +249,7 @@ describe('`upwind deploy --static-assets`', () => {
 
   it('says a build failed, and what it exited with', async () => {
     await expect(deploy({}, { exitCode: 3 })).resolves.toMatchObject({
-      code: 1,
+      code: 3,
       requests: [],
       fields: { stage: 'build-failed', problems: [expect.stringContaining('exited with 3')] },
     });

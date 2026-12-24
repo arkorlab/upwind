@@ -35,16 +35,22 @@ import { serverReferences, staticAssetsPlan } from './static-assets-plan.ts';
 /** The stage of what is refused of the settings, before a build. */
 const BEFORE_BUILD = 'refused-before-build';
 
-/** A run that goes no further: how far it got, and what stops it. */
+/** A run that goes no further: how far it got, what stops it, and what the command exits with. */
 class StoppedError extends Error {
   readonly stage: string;
   readonly problems: readonly string[];
+  readonly exitCode: number;
 
-  constructor(stage: string, problems: readonly string[], options?: ErrorOptions) {
+  constructor(
+    stage: string,
+    problems: readonly string[],
+    options: ErrorOptions & { readonly exitCode?: number } = {},
+  ) {
     super(problems.join('; '), options);
     this.name = 'StoppedError';
     this.stage = stage;
     this.problems = problems;
+    this.exitCode = options.exitCode ?? 1;
   }
 }
 
@@ -124,9 +130,9 @@ async function readyToBuild(
 async function buildSite(projectDir: string): Promise<PreparedStaticSite> {
   const built = await at('build-failed', () => buildForDeploy(projectDir));
   if ('exitCode' in built) {
-    throw new StoppedError('build-failed', [
-      `the build exited with ${String(built.exitCode)}; nothing on the account was changed`,
-    ]);
+    const { exitCode } = built;
+    const problem = `the build exited with ${String(exitCode)}; nothing on the account was changed`;
+    throw new StoppedError('build-failed', [problem], { exitCode });
   }
   setJson({ deploymentId: built.deploymentId });
   return at('refused-locally', async () => {
@@ -287,6 +293,6 @@ export async function runStaticAssetsDeploy(
     stageIs(stopped.stage);
     setJson({ problems: [...stopped.problems] });
     reportProblems(stopped.problems);
-    return 1;
+    return stopped.exitCode;
   }
 }
