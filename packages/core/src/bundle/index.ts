@@ -72,6 +72,12 @@ export {
   routeHasSchema,
   splitFunctionNameSchema,
 } from './carried.ts';
+export {
+  type FunctionLimits,
+  functionCpuMsSchema,
+  functionLimitsSchema,
+  MAX_FUNCTION_CPU_MS,
+} from './cpu-limit.ts';
 export { DEPLOYMENT_ID_PREFIX, deploymentIdSchema } from './deployment-id.ts';
 export {
   PYTHON_VERSIONS,

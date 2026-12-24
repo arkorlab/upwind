@@ -31,6 +31,8 @@ export interface UpwindConfig {
           | boolean
           | { maxMiB?: number | undefined; maxCodeMiB?: number | undefined }
           | undefined;
+        /** CPU time per invocation of the app Functions, in milliseconds: 1 to 300000. */
+        cpuMs?: number | undefined;
       }
     | undefined;
   deploy?: DeployConfig | undefined;
@@ -79,6 +81,7 @@ interface ProjectConfig {
     | boolean
     | { readonly maxMiB?: number | undefined; readonly maxCodeMiB?: number | undefined }
     | undefined;
+  readonly cpuMs?: number | undefined;
   readonly deploy?: DeployConfig | undefined;
 }
 

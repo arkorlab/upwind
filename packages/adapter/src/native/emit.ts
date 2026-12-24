@@ -21,6 +21,7 @@ import {
   middlewareMatchers,
   middlewareOutput,
 } from '../collect.ts';
+import { refuseCpuLimit } from '../cpu-limit.ts';
 import { edgeProcessPlugin } from '../edge-process.ts';
 import type { EdgeEntry } from '../edge.ts';
 import { ensureStaticRoutes } from '../ensure-static.ts';
@@ -409,6 +410,7 @@ export async function emitNativeDeployment(
       '@stayingupwind/adapter: native Node deployments do not provide host cron jobs, route gates, Cloudflare storage bindings, or edge CSP nonces',
     );
   }
+  refuseCpuLimit(project);
   await rm(staging, { recursive: true, force: true });
   const outDir = path.join(staging, 'node');
   await mkdir(outDir, { recursive: true });
