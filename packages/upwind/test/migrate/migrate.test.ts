@@ -10,6 +10,8 @@ import { ownVersion } from '../../src/manifest.ts';
 import { parseMigrateRequest } from '../../src/migrate/args.ts';
 import { runMigrate } from '../../src/migrate/command.ts';
 import { rewriteScript } from '../../src/migrate/edits.ts';
+import { readProject } from '../../src/migrate/project.ts';
+import { namesSecret } from '../../src/migrate/upwind-config.ts';
 import { readWrangler } from '../../src/migrate/wrangler.ts';
 import {
   COMPLEX,
@@ -261,15 +263,34 @@ describe('`upwind migrate`', () => {
     expect(said.join('\n')).toContain('copy `crons` into it');
 
     said.length = 0;
-    const named = { ...guarded, 'upwind.jsonc': '{ "deploy": { "secrets": ["CRON_SECRET"] } }' };
-    await runMigrate(options(written(named), { dryRun: true }));
-
-    expect(said.join('\n')).not.toContain(step);
-
-    said.length = 0;
     await runMigrate(options(written(VERCEL), { dryRun: true }));
 
     expect(said.join('\n')).not.toContain('CRON_SECRET');
+  });
+
+  it.each([
+    ['upwind.jsonc', '{ "deploy": { "secrets": ["CRON_SECRET"], }, } // ours', true],
+    [
+      'upwind.config.ts',
+      "export default defineConfig({ deploy: { secrets: ['CRON_SECRET'] } });",
+      true,
+    ],
+    [
+      'upwind.config.ts',
+      '// TODO: add CRON_SECRET\nexport default { deploy: { secrets: [] } };',
+      false,
+    ],
+    ['upwind.config.ts', "export default { crons: 'CRON_SECRET' };", false],
+    ['upwind.json', '{ "deploy": CRON_SECRET', false],
+  ])('takes %s to give the cron secret only where it lists it: %s', (file, text, named) => {
+    expect(namesSecret(file, text, 'CRON_SECRET')).toBe(named);
+  });
+
+  it('leaves the text of upwind’s configuration out of the facts a report has', async () => {
+    const dir = written({ ...VERCEL, 'upwind.json': '{ "name": "private-name" }' });
+    const { upwindConfig } = await readProject(dir);
+
+    expect(upwindConfig).toStrictEqual({ file: 'upwind.json', namesCronSecret: false });
   });
 
   it('sorts an OpenNext app’s Wrangler configuration by what upwind deploy can bind, and shows no value', async () => {

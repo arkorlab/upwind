@@ -8,6 +8,7 @@ import { type Manager, managerOf } from './manager.ts';
 import { openNextOf } from './open-next.ts';
 import { sourceFilesWith } from './source-files.ts';
 import { nextFacts, nodeFacts } from './support.ts';
+import { namesSecret } from './upwind-config.ts';
 
 /**
  * What `upwind migrate` reads of a project before it says anything: its manifest and scripts, the
@@ -74,7 +75,13 @@ export interface ProjectFacts {
     readonly linked: boolean;
   };
   /** Upwind's own configuration file, where the project has one already. */
-  readonly upwindConfig: ReadFile | undefined;
+  readonly upwindConfig:
+    | {
+        readonly file: string;
+        /** Whether it gives a deployment `CRON_SECRET`, by `deploy.secrets`. */
+        readonly namesCronSecret: boolean;
+      }
+    | undefined;
   readonly openNext: {
     readonly dependency: boolean;
     readonly config: string | undefined;
@@ -234,6 +241,7 @@ export async function readProject(projectDir: string): Promise<ProjectFacts> {
     isApp: here,
   });
   const nextConfig = await firstOf(projectDir, NEXT_CONFIGS);
+  const upwindConfig = await firstOf(projectDir, UPWIND_CONFIGS);
   const workspaceApps = here ? [] : await appsBelow(projectDir);
   return {
     packageJson: manifest === undefined ? undefined : { file: MANIFEST, ...manifest },
@@ -251,7 +259,11 @@ export async function readProject(projectDir: string): Promise<ProjectFacts> {
       sdk: value === undefined ? undefined : declared(value, '@stayingupwind/sdk'),
     },
     vercel: await vercelOf(projectDir),
-    upwindConfig: await firstOf(projectDir, UPWIND_CONFIGS),
+    // Not its text, which is the project's own and would be in the JSON report.
+    upwindConfig: upwindConfig && {
+      file: upwindConfig.file,
+      namesCronSecret: namesSecret(upwindConfig.file, upwindConfig.text, CRON_SECRET),
+    },
     openNext: await openNextOf(projectDir, {
       dependency: value !== undefined && declared(value, '@opennextjs/cloudflare') !== undefined,
       nextConfig: nextConfig?.text,

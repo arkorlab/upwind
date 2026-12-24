@@ -101,7 +101,7 @@ function contextStep(facts: ProjectFacts, version: string): string {
  * secrets it is given and no others, and without this one each job is refused.
  */
 function cronSecretStep({ vercel, upwindConfig }: ProjectFacts): string | undefined {
-  if (vercel.cronSecretIn.length === 0 || upwindConfig?.text.includes(CRON_SECRET) === true) {
+  if (vercel.cronSecretIn.length === 0 || upwindConfig?.namesCronSecret === true) {
     return undefined;
   }
   return [
