@@ -420,7 +420,7 @@ The limits:
 
 ### Workflows
 
-**The Workflow SDK.** A build that uses it runs its workflows and steps in a Function of their own, on the SDK's QuickJS engine, and keeps its runs in a World the host names, `createAdapter({ workflowWorldModule })`. The host delivers the SDK's queue to that Function, and nothing a visitor sends reaches it. The adapter's README says [what the host provides](packages/adapter/README.md#the-workflow-sdk).
+**The Workflow SDK.** A build that uses it runs its workflows and steps in a Function of their own, on the SDK's QuickJS engine, and keeps its runs in a World the host names, `createAdapter({ workflowWorldModule })`. The host delivers the SDK's queue to that Function, and nothing a visitor sends reaches it. In 0.8.0 `workflow` has to be 5.11 or earlier: every run of a later version fails. The next release runs those too. The adapter's README says [what the host provides](packages/adapter/README.md#the-workflow-sdk).
 
 **Cloudflare Workflows** are supported separately. The adapter produces isolated native class artifacts, the SDK exposes scoped instance controls, and `upwind dev` and `upwind preview` run the classes in Miniflare. Hosted execution and resource isolation are supplied by a supporting host; see [the adapter contract](packages/adapter/README.md#cloudflare-workflows).
 

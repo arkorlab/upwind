@@ -29,6 +29,7 @@ import { twoslashHolds } from './twoslash.ts';
 import { useCacheConcurrencyHolds } from './use-cache-concurrency.ts';
 import { webpackHolds } from './webpack.ts';
 import { websocketHolds } from './websocket.ts';
+import { workflowRunHolds } from './workflow-run.ts';
 
 /**
  * Builds real applications with real Next.js versions, and holds each build to what the adapter
@@ -269,6 +270,18 @@ async function workflowHolds(
   return [...problems, ...(await workflowManifestHolds(out, bundle.functions.workflow))];
 }
 
+/** The SDK's Functions as `workflowHolds` has them, and a workflow run on them to its end. */
+async function workflowCompletes(
+  bundle: DeploymentBundle,
+  dependencies: Dependencies,
+  out: string,
+): Promise<string[]> {
+  return [
+    ...(await workflowHolds(bundle, dependencies, out)),
+    ...(await workflowRunHolds(bundle, out)),
+  ];
+}
+
 /** What each fixture has to show, by name — every name `coverage.ts` has, and no other. */
 const HOLDS: Readonly<Record<FixtureName, Holds>> = {
   'next-webpack': webpackHolds,
@@ -289,6 +302,8 @@ const HOLDS: Readonly<Record<FixtureName, Holds>> = {
   'next-minimal': minimalHolds,
   'next-edge': edgeHolds,
   'next-workflow': workflowHolds,
+  'next-workflow-run': workflowCompletes,
+  'next-workflow-run-latest': workflowCompletes,
   'next-use-cache-concurrency': useCacheConcurrencyHolds,
   'next-prerender-on-demand': prerenderOnDemandHolds,
 };
@@ -495,7 +510,7 @@ async function build(fixture: Fixture, version: string, keep: boolean): Promise<
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as {
       dependencies: Record<string, string>;
     };
-    manifest.dependencies['next'] = version;
+    Object.assign(manifest.dependencies, fixture.dependencies, { next: version });
     await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 
     const installDir = fixture.name === 'next-external-output' ? work : app;

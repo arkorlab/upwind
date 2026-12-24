@@ -234,6 +234,7 @@ pnpm dev
 | `next-prerender-on-demand`           | Cache Components を使うページと Route Handler を、新しいパラメーターへの最初のリクエストでプリレンダリング           |
 | `next-local`                         | デプロイ先と同じ構成でローカル配信し、動作を確認                                                                     |
 | `next-workflow`                      | Workflow SDK。ステップとスリープを含むワークフローを Route Handler から開始                                          |
+| `next-workflow-run`                  | Workflow SDK。ステップ、スリープ、フックを含むワークフローを、`adapter.mjs` で指定した World を使って最後まで実行    |
 | `durable-objects`                    | SQLite ストレージと RPC を備えた Durable Object クラスを、`pnpm check:durable-objects` で Next.js のビルドなしに実行 |
 | `next-websocket`                     | WebSocket の Route Handler                                                                                           |
 | `next-rust-routes`                   | Rust の Route Handler                                                                                                |

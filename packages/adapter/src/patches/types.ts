@@ -62,10 +62,10 @@ export interface PatchContext {
   /** The WebAssembly Turbopack's Node.js loader asks for, by the path it asks for it under. */
   readonly wasm: readonly { readonly chunkPath: string; readonly global: string }[];
   /**
-   * The sha256 of each WebAssembly module a chunk embeds as base64 — the Workflow SDK's engine — and
-   * this Function was given to carry (`offerEmbeddedWasm` in `workflow.ts`). Absent, none was.
+   * The sha256 of each WebAssembly module of the Workflow SDK's engine that a chunk embeds or names,
+   * and this Function was given to carry (`offerEngineWasm` in `workflow.ts`). Absent, none was.
    */
-  readonly embeddedWasm?: ReadonlySet<string> | undefined;
+  readonly engineWasm?: ReadonlySet<string> | undefined;
 }
 
 export interface PatchResult {

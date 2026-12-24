@@ -1,9 +1,10 @@
 # `@upwind-tools/next-matrix`
 
 Builds `fixtures/next-minimal`, `fixtures/next-edge`, `fixtures/next-workflow`,
-`fixtures/next-external-output`, `fixtures/next-webpack`, `fixtures/next-websocket`,
-`fixtures/next-use-cache-concurrency`, `fixtures/next-prerender-on-demand` and the instrumentation
-fixtures with each Next.js it is given, and holds each build to what the adapter promises: the bundle parses against
+`fixtures/next-workflow-run`, `fixtures/next-external-output`, `fixtures/next-webpack`,
+`fixtures/next-websocket`, `fixtures/next-use-cache-concurrency`,
+`fixtures/next-prerender-on-demand` and the instrumentation fixtures with each Next.js it is given,
+and holds each build to what the adapter promises: the bundle parses against
 `deploymentBundleSchema`, every patch the fixture was written to reach appears in
 `.arkor/dependencies.json`, and the outputs that fixture exists to produce are there.
 
@@ -43,6 +44,14 @@ The `next-prerender-on-demand` fixture has a page and two Route Handlers under C
 Miniflare asks the built Function for parameters the build did not prerender, so the Function
 prerenders each itself, in workerd, and every one has to be answered 200 with its own content.
 Pull-request CI builds it with 16.2.0 and the installed version.
+
+The `next-workflow-run` fixture runs a workflow in Miniflare, from its start through a step, a sleep
+and a hook to its end: the app Function starts and resumes it, and the workflow Function is delivered
+its messages from the store and the queue of the Workflow SDK's own local World, which the checks run
+beside them. It is built with the release of the SDK its `package.json` pins, and, as
+`next-workflow-run-latest`, with the one npm has as `latest`: a release that keeps the WebAssembly of
+its engine somewhere new builds as before and fails every run. Pull-request CI builds the first of the
+two with the installed Next.js version.
 
 The instrumentation fixtures compile Edge middleware, an Edge route and a Node route with host
 hooks, both with and without the project's own hook. Miniflare verifies awaited, once-only
@@ -94,8 +103,8 @@ from a real build:
   `turbopack-runtime`, `webpack-runtime`, `turbopack-root`, `vercel-og`, the two that are the
   Turbopack WebAssembly loader in the two shapes a supported version can hold it (`wasm-loader`
   from 16.3, `runtime-wasm-loader` in 16.2), and `workflow-quickjs-wasm`, which reaches the chunk
-  the Workflow SDK's engine embeds its WebAssembly in. No reading of a tarball produces a
-  Turbopack runtime.
+  the Workflow SDK's engine embeds its WebAssembly in, or names the files of it in. No reading of a
+  tarball produces a Turbopack runtime.
 - that a patch still finds its file **in a bundle**. A rewrite can apply perfectly to a module no
   build ever loads, which is what the `instrumentation` patch's target did until this was written:
   it claimed Next.js's ESM copy too, and no Function has ever bundled that.

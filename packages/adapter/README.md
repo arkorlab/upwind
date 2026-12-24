@@ -1110,11 +1110,15 @@ The webhook route the SDK generates stays an application route.
 - **The engine is QuickJS.** workerd's `node:vm` is a stub that throws, and 4.x of the SDK runs
   workflows on nothing else, so a build with `workflow` older than 5 fails, saying so. The runtime
   sets `WORKFLOW_VM=quickjs` (a project's own value wins), and the `workflow-quickjs-wasm` patch
-  ships the WebAssembly the engine embeds as a base64 string as a compiled module of its own,
-  as every other `.wasm` is: Cloudflare forbids compiling WebAssembly at run time. In the workflow
-  Function, the `node:vm` its chunks import — and never call, on that engine — resolves to a module
-  that throws if it ever is; the application's and the middleware's Functions still refuse it at
-  build time.
+  gives the engine its WebAssembly as compiled modules, as every other `.wasm` is: Cloudflare
+  forbids compiling WebAssembly at run time. Up to 5.11 the engine is base64 in a chunk of the flow
+  route's, and each string becomes a read of its module. From 5.12 on that chunk names files of
+  `quickjs-wasi` by their digest: the build reads them where the SDK does, holds them to those
+  digests, and the chunk hands their modules over where the SDK looks for a host's own
+  (`setPrecompiledQuickJSModules`). A release in neither form fails the build, which names the
+  newest one known to run, as otherwise every run would fail. In the workflow Function, the
+  `node:vm` its chunks import — and never call, on that engine — resolves to a module that throws if
+  it ever is; the application's and the middleware's Functions still refuse it at build time.
 - **The SDK's own Worlds stay out.** `@workflow/world-local` keeps its state on a file system and
   `@workflow/world-vercel` reaches Vercel; neither can run in a Function, so `modifyConfig` aliases
   both to modules that refuse (`turbopack.resolveAlias`), which keeps about a megabyte out of every
@@ -1126,7 +1130,9 @@ The webhook route the SDK generates stays an application route.
 - **`VERCEL_URL`** is what the SDK builds a webhook's URL from on this engine (and `localhost`
   without it), so a host gives the workflow Function the deployment's hostname under that name.
 
-`fixtures/next-workflow` is the build `tools/next-matrix` holds to this.
+`fixtures/next-workflow` is the build `tools/next-matrix` holds to this, and
+`fixtures/next-workflow-run` the one whose workflow it runs to its end, on the newest release of the
+SDK.
 
 ## Which Next.js
 

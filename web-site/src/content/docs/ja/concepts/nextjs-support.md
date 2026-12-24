@@ -315,7 +315,7 @@ canary は、最終的にどのリリースになる場合でも次のマイナ�
 | `fast-immediates`                    | モジュール                                                | プリレンダリングタスクが捕捉した即時実行コールバックを Node.js と同じタイミングで実行                                         |
 | `graph-manifests`                    | モジュール、ES モジュール、サーバーランタイム、ビルド出力 | 同じ Function にある Node.js 版とエッジ版の Next.js がマニフェストのオブジェクトを共有するのを防ぐ                            |
 | `lazy-source-map`                    | モジュール                                                | `source-map` を初回使用時まで遅延読み込み                                                                                     |
-| `workflow-quickjs-wasm`              | ビルド出力                                                | Workflow SDK に埋め込まれた WebAssembly をアップロード時にコンパイルするモジュールに変換                                      |
+| `workflow-quickjs-wasm`              | ビルド出力                                                | Workflow SDK のエンジンに、アップロード時にコンパイル済みのモジュールとして WebAssembly を渡す                                |
 | `websocket-response`                 | モジュール、ES モジュール、サーバーランタイム、ビルド出力 | ルートの `101` レスポンスに `webSocket` がある場合に通過させる                                                                |
 | `external-pages-api-dist`            | サーバーランタイム                                        | Pages API ランタイムの `distDir` を、`distDir` がプロジェクト外の場合に修正（16.4.2 以降）                                    |
 | `webpack-runtime`                    | ビルド出力                                                | webpack の動的なチャンクの `require` を静的なテーブルに変換                                                                   |

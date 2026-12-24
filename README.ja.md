@@ -420,7 +420,7 @@ Upwind がポートで待ち受け、Next.js は同じプロセス内で、公�
 
 ### ワークフロー
 
-**Workflow SDK。** Workflow SDK を使用する場合、ワークフローとステップは専用の Function 内で SDK の QuickJS エンジンを使って実行され、Run はホストが指定した World（`createAdapter({ workflowWorldModule })`）に保存されます。SDK のキューからその Function への配送はホストが行い、利用者からのリクエストは届きません。ホストが用意するものについては、[アダプターの README（英語）](packages/adapter/README.md#the-workflow-sdk)を参照してください。
+**Workflow SDK。** Workflow SDK を使用する場合、ワークフローとステップは専用の Function 内で SDK の QuickJS エンジンを使って実行され、Run はホストが指定した World（`createAdapter({ workflowWorldModule })`）に保存されます。SDK のキューからその Function への配送はホストが行い、利用者からのリクエストは届きません。0.8.0 では `workflow` 5.11 以前を使う必要があり、それより新しいバージョンでは Run がすべて失敗します。次のリリースでは新しいバージョンも実行できます。ホストが用意するものについては、[アダプターの README（英語）](packages/adapter/README.md#the-workflow-sdk)を参照してください。
 
 **Cloudflare Workflows** は別途サポートしています。アダプターは分離されたネイティブクラスの成果物を生成し、SDK はスコープ付きのインスタンス操作を提供します。`upwind dev` と `upwind preview` では Miniflare 上で実行できます。ホスト環境での実行とリソース分離は、対応するホストが提供します。[アダプター仕様](packages/adapter/README.md#cloudflare-workflows)（英語）を参照してください。
 

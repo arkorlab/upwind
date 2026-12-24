@@ -234,6 +234,7 @@ They are still the most direct place to see the smallest app that uses a feature
 | `next-prerender-on-demand`           | A page and Route Handlers with Cache Components, prerendered by the first request for a new parameter               |
 | `next-local`                         | An app served on a local stack as it is deployed, and probed                                                        |
 | `next-workflow`                      | The Workflow SDK: a workflow with steps and a sleep, started from a Route Handler                                   |
+| `next-workflow-run`                  | The Workflow SDK: a workflow with a step, a sleep and a hook, run to its end with the World its `adapter.mjs` names |
 | `durable-objects`                    | A Durable Object class with SQLite storage and RPC, which `pnpm check:durable-objects` runs without a Next.js build |
 | `next-websocket`                     | WebSocket Route Handlers                                                                                            |
 | `next-rust-routes`                   | Rust Route Handlers                                                                                                 |

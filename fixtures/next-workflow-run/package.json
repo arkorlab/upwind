@@ -1,0 +1,16 @@
+{
+  "name": "@upwind-fixture/next-workflow-run",
+  "version": "0.0.0",
+  "private": true,
+  "description": "An application that uses the Workflow SDK, whose workflow is run to its end in workerd.",
+  "type": "module",
+  "scripts": {
+    "build": "next build"
+  },
+  "dependencies": {
+    "next": "16.5.3",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "workflow": "5.13.2"
+  }
+}

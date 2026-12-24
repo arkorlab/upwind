@@ -27,11 +27,13 @@ import { arkorWasmGlobal, type WasmCollector } from './wasm.ts';
  *   with `ERR_METHOD_NOT_IMPLEMENTED`: evaluating code at run time is what workerd refuses. The SDK
  *   ships an engine for exactly such a platform (`WORKFLOW_VM=quickjs`, which the runtime sets),
  *   and that is the first SDK release to: so nothing before 5 is accepted.
- * - **That engine carries its WebAssembly as base64.** The SDK decodes it and calls
- *   `WebAssembly.compile`, which workerd refuses as well (`Wasm code generation disallowed by
- *   embedder`). So each module embedded in the chunk becomes a module the Function carries,
- *   compiled when it is uploaded like any other (`wasm.ts`), and the literal a read of the global it
- *   is published under (the `workflow-quickjs-wasm` patch).
+ * - **The engine's WebAssembly ships compiled.** The SDK hands its bytes to `WebAssembly.compile`
+ *   on the first run, which workerd refuses as well (`Wasm code generation disallowed by
+ *   embedder`). So each of its modules becomes a module the Function carries, compiled when it is
+ *   uploaded like any other (`wasm.ts`), and the engine is given that one instead (the
+ *   `workflow-quickjs-wasm` patch). Where the bytes are is the release's: before 5.12 the chunk
+ *   embeds them as base64, and from 5.12 on it names the files of `quickjs-wasi` they are read
+ *   from, which a Function has no `node_modules` to read.
  *
  * What the SDK stores and queues is its World's business, and a host's: the World a deployment
  * talks to is the host's own module (`workflowWorldModule`), registered where the SDK looks for
@@ -49,6 +51,19 @@ const PACKAGE_MANIFEST = 'package.json';
 /** The package a project installs, whose version a bundle records. */
 const SDK_PACKAGE = 'workflow';
 
+/** The package of the SDK that runs the engine, and the engine's own, which it depends on. */
+const CORE_PACKAGE = '@workflow/core';
+const ENGINE_PACKAGE = 'quickjs-wasi';
+
+/** The release `fixtures/next-workflow-run` completes a run with, which a refusal can point to. */
+export const NEWEST_PROVEN_SDK = '5.13.2';
+
+/**
+ * Where the SDK copies the files it loads at run time, beside the flow route it writes: the engine's
+ * among them, from 5.12 on.
+ */
+const ASSETS_DIR = `${WORKFLOW_FLOW_PATH}/__workflow_assets/`;
+
 /**
  * A WebAssembly module embedded in a chunk: a call of the decoder on a base64 literal that starts
  * with the module's magic number and version 1 (`\0asm\1\0\0\0`). Whatever the minifier named the
@@ -57,18 +72,49 @@ const SDK_PACKAGE = 'workflow';
 export const EMBEDDED_WASM_CALL =
   /(?<![\w$])[\w$]+\((?<quote>["'`])(?<base64>AGFzbQEAAAA[\d+/A-Za-z]*={0,2})\k<quote>\)/gu;
 
+/** The engine's interpreter, as its package names the file, and how it names each extension's. */
+export const INTERPRETER_FILE = 'quickjs.wasm';
+export const EXTENSION_SUFFIX = '.so';
+
+/** A file of the engine as a chunk names it: in the table the SDK checks its files by, a sha256 each. */
+const ENGINE_FILE_DIGEST =
+  /(?<quote>["'`])(?<file>quickjs\.wasm|[\w-]+\.so)\k<quote>:\s*(?<mark>["'`])(?<sha256>[\da-f]{64})\k<mark>/gu;
+
 /**
- * Whether a chunk is the SDK's QuickJS asset module: it names the init function of the engine's
- * `structured-clone` extension, which nothing but that module does, and it embeds WebAssembly.
+ * The key on `globalThis` of what `setPrecompiledQuickJSModules()` sets and the engine reads: the
+ * name of the state and the version of its shape, as `globalSingleton()` (`@workflow/utils`) joins
+ * them, and its call in a chunk that reads there.
  */
-export function isQuickjsAssetsChunk(source: string): boolean {
-  return source.includes('qjs_ext_structured_clone_init') && source.includes('AGFzbQEAAAA');
-}
+export const PRECOMPILED_MODULES = '@workflow/core//quickjsPrecompiledModules/v1';
+const PRECOMPILED_MODULES_CALL = /["'`]@workflow\/core\/\/quickjsPrecompiledModules["'`],\s*1\s*,/u;
 
 /** The base64 of every module a chunk embeds, in the order it embeds them. */
 export function embeddedWasmLiterals(source: string): string[] {
   return [...source.matchAll(EMBEDDED_WASM_CALL)].flatMap((match) =>
     match.groups?.['base64'] === undefined ? [] : [match.groups['base64']],
+  );
+}
+
+/** The engine's files a chunk names, each with the sha256 it has to have. */
+export function namedEngineFiles(source: string): ReadonlyMap<string, string> {
+  const files = new Map<string, string>();
+  for (const { groups } of source.matchAll(ENGINE_FILE_DIGEST)) {
+    if (groups?.['file'] !== undefined && groups['sha256'] !== undefined) {
+      files.set(groups['file'], groups['sha256']);
+    }
+  }
+  return files;
+}
+
+/**
+ * Whether a chunk is the SDK's QuickJS asset module: it names the init function of the engine's
+ * `structured-clone` extension, which nothing but that module does, and it embeds the engine's
+ * WebAssembly or names the files that hold it.
+ */
+export function isQuickjsAssetsChunk(source: string): boolean {
+  return (
+    source.includes('qjs_ext_structured_clone_init') &&
+    (source.includes('AGFzbQEAAAA') || namedEngineFiles(source).has(INTERPRETER_FILE))
   );
 }
 
@@ -144,15 +190,51 @@ export async function workflowSdkVersion(projectDir: string): Promise<string> {
 }
 
 /**
- * Offer the WebAssembly the SDK's engine embeds in `chunks` to `collector`, published under the
- * names the `workflow-quickjs-wasm` patch reads it by, and answer the digests offered.
+ * Offer each file of the engine a chunk names to `collector`, and answer their sha256.
+ *
+ * They are resolved as the SDK resolves them where it runs unbundled, one package from the other:
+ * a strict `node_modules` shows `quickjs-wasi` to `@workflow/core` alone, and that to `workflow`. A
+ * file that is not the one the chunk names is refused, as the SDK refuses it: the interpreter and
+ * the code that drives it are of one release.
+ */
+async function offerEngineFiles(
+  files: ReadonlyMap<string, string>,
+  projectDir: string,
+  collector: WasmCollector,
+): Promise<readonly string[]> {
+  try {
+    let resolver = createRequire(path.join(projectDir, PACKAGE_MANIFEST));
+    for (const name of [SDK_PACKAGE, CORE_PACKAGE]) {
+      resolver = createRequire(resolver.resolve(name));
+    }
+    for (const [name, sha256] of files) {
+      const file = resolver.resolve(`${ENGINE_PACKAGE}/${name}`);
+      if ((await collector.offer(file)) !== sha256) {
+        throw new Error(`${file} is not the file this build of the SDK was made for`);
+      }
+    }
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `@stayingupwind/adapter: the engine the Workflow SDK runs workflows on could not be read from \`${ENGINE_PACKAGE}\`: ${why}. Install the project's dependencies again, with the version of \`${ENGINE_PACKAGE}\` that \`${CORE_PACKAGE}\` depends on.`,
+      { cause: error },
+    );
+  }
+  return [...files.values()];
+}
+
+/**
+ * Offer the WebAssembly of the SDK's engine to `collector`: what each of `chunks` embeds of it, or
+ * the files it names. Each module is published under the name the `workflow-quickjs-wasm` patch has
+ * the engine read it by. Answers their sha256.
  *
  * Every Function's chunks are asked, not only the workflow Function's: a chunk the patch rewrites
  * has to find each of its modules published, wherever it was bundled. It is the flow route that
  * reaches the engine, so in practice only that Function finds any.
  */
-export async function offerEmbeddedWasm(
+export async function offerEngineWasm(
   chunks: readonly string[],
+  projectDir: string,
   collector: WasmCollector,
 ): Promise<ReadonlySet<string>> {
   const offered = new Set<string>();
@@ -161,13 +243,54 @@ export async function offerEmbeddedWasm(
     if (!isQuickjsAssetsChunk(source)) {
       continue;
     }
-    for (const base64 of embeddedWasmLiterals(source)) {
-      const sha256 = await collector.offerBytes(new Uint8Array(Buffer.from(base64, 'base64')));
+    const files = namedEngineFiles(source);
+    const modules =
+      files.size === 0
+        ? await Promise.all(
+            embeddedWasmLiterals(source).map((base64) =>
+              collector.offerBytes(new Uint8Array(Buffer.from(base64, 'base64'))),
+            ),
+          )
+        : await offerEngineFiles(files, projectDir, collector);
+    for (const sha256 of modules) {
       collector.publish(sha256, arkorWasmGlobal(sha256));
       offered.add(sha256);
     }
   }
   return offered;
+}
+
+/**
+ * Refuse a build whose workflow Function would carry no engine that runs in it: a release of the SDK
+ * that keeps its WebAssembly where neither form above finds it, or that no longer takes it from the
+ * place the patch hands it over in. Such a Function starts, answers, and fails every run where its
+ * workflow would first be replayed, so nothing before a first run would say so.
+ */
+export async function assertEngineShips(
+  {
+    chunks,
+    engineWasm,
+  }: { chunks: readonly string[]; engineWasm?: ReadonlySet<string> | undefined },
+  sdk = '',
+): Promise<void> {
+  const sources = await Promise.all(chunks.map((chunk) => readFile(chunk, 'utf8')));
+  const handedOver = sources.some((source) => namedEngineFiles(source).size > 0);
+  const taken = !handedOver || sources.some((source) => PRECOMPILED_MODULES_CALL.test(source));
+  if (taken && engineWasm !== undefined && engineWasm.size > 0) {
+    return;
+  }
+  throw new Error(
+    `@stayingupwind/adapter: this version does not know how \`${SDK_PACKAGE}\` ${sdk} loads its QuickJS engine, so the workflow Function would carry none it can run, and every run would fail. Install \`${SDK_PACKAGE}\` ${NEWEST_PROVEN_SDK}, the newest release this version is tested with, or upgrade \`@stayingupwind/adapter\`, and build again.`,
+  );
+}
+
+/**
+ * Whether a file the flow route reads, by its name in the Function, is one of the engine's: the
+ * SDK reads those only where nobody handed it the engine compiled, and here each is a module of the
+ * Function already.
+ */
+export function isEngineFile(name: string): boolean {
+  return name.includes(ASSETS_DIR) && name.endsWith(EXTENSION_SUFFIX);
 }
 
 /** The registration's name under the build's own directory. */

@@ -97,8 +97,8 @@ export class WasmCollector {
 
   /**
    * Remember WebAssembly a chunk carries in its own source rather than as a file of its own — the
-   * Workflow SDK's QuickJS engine, which ships as base64 strings (`workflow.ts`). The digest names
-   * it as it would a file's, so the same module offered both ways is one module.
+   * Workflow SDK's QuickJS engine, base64 strings before 5.12 (`workflow.ts`). The digest names it
+   * as it would a file's, so the same module offered both ways is one module.
    */
   async offerBytes(bytes: Uint8Array): Promise<string> {
     const sha256 = await sha256Hex(bytes);

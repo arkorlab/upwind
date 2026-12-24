@@ -8,7 +8,13 @@ import { buildFunction, type BuiltFunction } from './function.ts';
 import { carriesMaps } from './source-maps.ts';
 import type { TracedFile } from './traced-files.ts';
 import { collectWasm } from './wasm.ts';
-import { flowRouteOf, workflowSdkVersion, writeWorldRegistration } from './workflow.ts';
+import {
+  assertEngineShips,
+  flowRouteOf,
+  isEngineFile,
+  workflowSdkVersion,
+  writeWorldRegistration,
+} from './workflow.ts';
 
 /**
  * A build that uses the Workflow SDK, as the adapter splits it: the SDK's flow route taken out of
@@ -161,12 +167,14 @@ export async function buildWorkflowFunction(
     staticFiles: [],
   };
   const wasm = await collectWasm(ctx.distDir, [...entry.wasm, ...context.hook.wasm], []);
+  const patch = await patchFor(context, entry.chunks, wasm);
+  await assertEngineShips(patch, build.sdk);
   return buildFunction({
     kind: 'workflow',
     projectDir: ctx.projectDir,
     repoRoot: ctx.repoRoot,
     outDir: context.outDir,
-    patch: await patchFor(context, entry.chunks, wasm),
+    patch,
     entries: entry.modules,
     edgeEntries: [],
     wasm: wasm.collector,
@@ -178,7 +186,7 @@ export async function buildWorkflowFunction(
       keptMaps: context.keptMaps,
     }),
     blobs: [],
-    files: input.files,
+    files: input.files.filter((file) => !isEngineFile(file.name)),
     blobStore: context.blobs,
     workflowSdk: true,
     // The flow route is the World's to call, with what its queue delivers: no visitor's cookie, and
