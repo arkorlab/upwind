@@ -170,17 +170,19 @@ export {
   CLOUDFLARE_WORKFLOW_SPLIT_BUNDLE_VERSION,
 } from './cloudflare-workflows.ts';
 
+/**
+ * What the runtime and the adapter ask of the application's own build, whose patterns are its own:
+ * no budget bounds these, and what its fallback routes admit is worked out once for the build. A
+ * host asks the same of a bundle it reads by the names without `own` (`./build-serving.ts`).
+ */
 export {
-  edgeServableStaticPages,
-  staticPagePrivacyFor,
-  staticPagesPrivacyOf,
+  edgeServableStaticPages as ownEdgeServableStaticPages,
+  staticPagesPrivacyOf as ownStaticPagesPrivacyOf,
 } from './static-pages.ts';
-
 export {
+  staticFallbackPageFor as ownStaticFallbackPageFor,
+  staticFallbackPagesOf as ownStaticFallbackPagesOf,
   staticFallbackParametersFor,
-  staticFallbackPageFor,
-  staticFallbackPagesOf,
-  staticPagesMembersOf,
   type StaticFallbackPage,
 } from './fallback-pages.ts';
 
@@ -196,10 +198,16 @@ export {
   completePrerenders,
   dynamicRouting,
   edgeServablePrerenders,
+  edgeServableStaticPages,
   edgeServedRewrites,
   prerenderResponseHeaders,
   resumablePrerenders,
   shellHeaders,
+  staticFallbackPageFor,
+  staticFallbackPagesOf,
+  staticPagePrivacyFor,
+  staticPagesMembersOf,
+  staticPagesPrivacyOf,
 } from './build-serving.ts';
 export {
   bodyHeaders,

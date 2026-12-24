@@ -187,4 +187,4 @@ export function matcherHolds(pattern: RegExp, path: string): boolean {
 }
 
 /** Internal pure decomposition shared with explicitly budgeted build analysis. */
-export { headOf as payloadHeadOf, headsOf as payloadHeadsOf };
+export { headOf as payloadHeadOf, headsOf as payloadHeadsOf, segmentHeads };

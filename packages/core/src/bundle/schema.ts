@@ -697,6 +697,10 @@ export const deploymentBundleSchema = bundleSchema
     }
   })
   .superRefine((bundle, ctx) => {
+    // Refused already for carrying too many rules, a build has none of them run.
+    if (limitsPassed(bundle).length > 0) {
+      return;
+    }
     for (const message of gateIssues(bundle)) {
       ctx.addIssue({ code: 'custom', message, path: ['gates'] });
     }

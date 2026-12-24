@@ -44,6 +44,29 @@ adapter), which is also why `sideEffects: false` is true of it: nothing here ini
 | `./schema`         | The validator the schemas above are written with: zod 4's API, as much of it as they use, and zod's answers                                                                                                                                                                                               |
 | `./source-archive` | The original sources kept beside a compact source map, laid out so that a host can read one of them by byte range                                                                                                                                                                                         |
 
+## Reading a bundle someone else built
+
+A bundle carries the patterns Next.js compiled of the application's own routes, and a host runs
+them to work out what it may serve. The schema refuses a pattern that backtracks exponentially, and
+takes one that does polynomially, which on a long name may still take longer than a host can wait.
+
+So whatever runs them for a host runs them within a budget. The schema's checks of a build's gates
+report one that goes past it as an issue. Each function of `./bundle` that runs a bundle's patterns
+takes a `BuildPatternBudget` as its last parameter and has one of its own by default; it throws
+`BuildPatternBudgetExceededError` past it. A host that asks several of them of one bundle passes one
+budget to all of them, which bounds them together and keeps what one found for the next. The one
+that is asked about a single path, `staticFallbackPageFor`, may be asked for each request: given no
+budget, it holds the build's own pages to one and the path to what a request's patterns may cost,
+in a host that bounds those (`budgetPatterns`, in `./request`).
+
+What a budget allows does not grow with the bundle. What the gates' checks allow does, by a fixed
+amount for each prerender and each rewrite, so that a build is refused for what its patterns cost and
+not for how many pages it has: a host bounds the size of the `bundle.json` it takes.
+
+The names that begin with `own` (`ownStaticPagesPrivacyOf` and its like) are the application's own
+Function's, and the adapter's, which run the patterns of the build they belong to: they have no
+budget, and are not for a bundle that was uploaded.
+
 ## Serving route bodies
 
 `classifyRequest` identifies a request's class; it does not authorize a response or run application

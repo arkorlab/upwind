@@ -11,9 +11,9 @@ import {
   pageOfDataPathname,
   pagesDataPathnameUnder,
   type Prerender,
-  staticFallbackPageFor,
-  staticFallbackPagesOf,
-  staticPagesPrivacyOf,
+  ownStaticFallbackPageFor,
+  ownStaticFallbackPagesOf,
+  ownStaticPagesPrivacyOf,
 } from '@stayingupwind/core/bundle';
 import {
   staticPageDataHeadersAllowSharing,
@@ -59,7 +59,7 @@ export { decidedApart, handedOn } from './passthrough.ts';
  * - a prerendered Pages page (`static-page.ts` in the edge): `public, max-age=0, must-revalidate`,
  *   for a `GET` with no cookie, authorization or condition, no middleware, rules of `next.config`
  *   that hold for everyone and permit sharing, and a current generation the build's own admission
- *   and the record agree on (`staticPagesPrivacyOf`, `pageHeaders`); one with an invalidation the
+ *   and the record agree on (`ownStaticPagesPrivacyOf`, `pageHeaders`); one with an invalidation the
  *   cache carries, a `HEAD`, or anything else is the visitor's, as it is the Function's there;
  * - the data of a member of a `fallback: true` route (`static-page-data.ts`), on the same terms;
  * - a route's loading fallback, for a member the build left to its first request
@@ -167,7 +167,7 @@ function admittedOf(store: Store): Admitted {
   const pages = new Map<string, StaticPageEntry>();
   // A trailing-slash spelling has no proof of its own path (`staticPagesOf`).
   if (!bundle.config.trailingSlash) {
-    for (const [page, privacy] of staticPagesPrivacyOf(bundle)) {
+    for (const [page, privacy] of ownStaticPagesPrivacyOf(bundle)) {
       pages.set(page.pathname, {
         pathname: page.pathname,
         route: page.route,
@@ -182,7 +182,7 @@ function admittedOf(store: Store): Admitted {
   }
   const admitted: Admitted = {
     pages,
-    fallbacks: new Set(staticFallbackPagesOf(bundle)),
+    fallbacks: new Set(ownStaticFallbackPagesOf(bundle)),
     bodies,
     rules: judgedHeaderRulesOf(bundle),
     reserved: reservedOf(bundle),
@@ -235,8 +235,8 @@ function askedByName(request: Request, store: Store, pathname: string, data: boo
 
 /**
  * The entry the build lets a page be shared as: a member of a `fallback: true` route, the build's or
- * one its first request rendered (`staticFallbackPageFor`, as the edge's classification finds
- * either), or a page the build admitted on its own (`staticPagesPrivacyOf`).
+ * one its first request rendered (`ownStaticFallbackPageFor`, as the edge's classification finds
+ * either), or a page the build admitted on its own (`ownStaticPagesPrivacyOf`).
  */
 function pageEntryOf(
   store: Store,
@@ -245,7 +245,7 @@ function pageEntryOf(
 ): StaticPageEntry | undefined {
   const member = store.manifest.config.trailingSlash
     ? undefined
-    : staticFallbackPageFor(store.manifest, route, pathname);
+    : ownStaticFallbackPageFor(store.manifest, route, pathname);
   if (member !== undefined) {
     return {
       staticPagePrivacy: FALLBACK_PRIVACY,
@@ -460,7 +460,7 @@ export function offeredFromFallback(
     !admittedOf(store).fallbacks.has(shell) ||
     // Asked for by a member's own name, as the edge finds a fallback page (`findPagesFallback`).
     askedPathnames(input.request).every(
-      (asked) => staticFallbackPageFor(store.manifest, shell.route, asked)?.kind !== 'fallback',
+      (asked) => ownStaticFallbackPageFor(store.manifest, shell.route, asked)?.kind !== 'fallback',
     )
   ) {
     return visitorsOwn(answer);

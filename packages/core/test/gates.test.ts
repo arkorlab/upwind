@@ -278,10 +278,11 @@ function isAuthors(pattern: RegExp): boolean {
 
 /**
  * How often the authors' class's pattern is asked of a path as the schema reads a build that gates
- * `gates`, with a rewrite to a path no name or class holds of: every ask of every pattern watched.
+ * `gates`, with a rewrite to a path under the authors' that no name or class holds of: every ask of
+ * every pattern watched.
  */
 function authorsAsked(gates: Record<string, string>): number {
-  const bundle = rerouted(bundleOf({ gates }), 'afterFiles', [latest('/elsewhere/x')]);
+  const bundle = rerouted(bundleOf({ gates }), 'afterFiles', [latest('/authors/x/y')]);
   const exec = vi.spyOn(RegExp.prototype, 'exec');
   try {
     refusals(bundle);
