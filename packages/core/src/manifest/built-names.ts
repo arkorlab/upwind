@@ -67,15 +67,18 @@ export function encodedNameOf(path: string, basePath = ''): string | undefined {
 /**
  * The path that writes `name`, a file's name escaped, unescaped: what `encodedNameOf` reads the name
  * off, `/icon@2x.png` for `/icon%402x.png`. `undefined` where no path does, a URL keeping not every
- * character the name escapes: none holds the space of `/a%20b.txt`, nor a backslash as it is.
+ * character the name escapes: none holds the space of `/a%20b.txt`, nor a backslash as it is. Only
+ * what stands behind `basePath` is asked of a URL: a path made of a request's by taking the asset
+ * prefix off holds the base path as it is configured, whatever a URL would write of it (`/文書`).
  */
 export function unescapedNameOf(name: string, basePath = ''): string | undefined {
   if (!name.includes('%')) {
     return undefined;
   }
   const base = name.startsWith(`${basePath}/`) ? basePath : '';
-  const path = `${base}${decodedPath(name.slice(base.length)) ?? ''}`;
-  return requestSpelling(path) === path && encodedNameOf(path, basePath) === name
+  const rest = decodedPath(name.slice(base.length)) ?? '';
+  const path = `${base}${rest}`;
+  return requestSpelling(rest) === rest && encodedNameOf(path, basePath) === name
     ? path
     : undefined;
 }
