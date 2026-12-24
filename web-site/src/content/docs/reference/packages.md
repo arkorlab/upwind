@@ -41,14 +41,14 @@ All packages are licensed MIT OR Apache-2.0.
 
 The CLI. See [CLI reference](/docs/reference/cli).
 
-| Field             | Value                                                                                                                                                                                    |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Binary            | `upwind` → `dist/cli.js`                                                                                                                                                                 |
-| Exports           | `./websocket-dev`, `./package.json`                                                                                                                                                      |
-| Commands          | `dev`, `build`, `start`, `preview`, `inspect`, `deploy`, `deployments`, `rollback`, `destroy`, `migrate` (or `init`), `telemetry`                                                        |
-| Dependencies      | `@stayingupwind/core`, `jsonc-parser`, `miniflare`, `rolldown`, `smol-toml`, `tldts`, `wrangler`, `ws`; `@cloudflare/workers-auth` in the next release :badge[Next release]{tone="next"} |
-| Peer dependencies | `next >=16.2.0 <17`                                                                                                                                                                      |
-| Node.js           | `>=24.10`                                                                                                                                                                                |
+| Field             | Value                                                                                                                                                                                               |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Binary            | `upwind` → `dist/cli.js`                                                                                                                                                                            |
+| Exports           | `./websocket-dev`, `./package.json`                                                                                                                                                                 |
+| Commands          | `dev`, `build`, `start`, `preview`, `inspect`, `deploy`, `deployments`, `rollback`, `destroy`, `migrate` (or `init`), `telemetry`                                                                   |
+| Dependencies      | `@stayingupwind/core`, `jsonc-parser`, `miniflare`, `rolldown`, `smol-toml`, `tldts`, `wrangler`, `ws`; `@cloudflare/workers-auth` and `yaml` in the next release :badge[Next release]{tone="next"} |
+| Peer dependencies | `next >=16.2.0 <17`                                                                                                                                                                                 |
+| Node.js           | `>=24.10`                                                                                                                                                                                           |
 
 `./websocket-dev` is the development preload that lets a plain `next dev` serve WebSocket Route Handlers; `upwind dev` does it by itself.
 

@@ -47,7 +47,8 @@
     "smol-toml": "catalog:",
     "tldts": "catalog:",
     "wrangler": "catalog:",
-    "ws": "catalog:"
+    "ws": "catalog:",
+    "yaml": "catalog:"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:",
