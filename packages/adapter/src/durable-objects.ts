@@ -433,6 +433,23 @@ export async function buildWorkerClassFunctions(
   return { functions, sourceMaps, dependencies };
 }
 
+/** The classes this build has: those its host passed, else those `UPWIND_DURABLE_OBJECTS` names. */
+export function durableObjectDeclarations(
+  passed: readonly DurableObjectDeclaration[] | undefined,
+): DurableObjectDeclaration[] {
+  const raw = process.env[UPWIND_DURABLE_OBJECTS_ENV];
+  try {
+    return durableObjectDeclarationsSchema.parse(
+      passed ?? (raw === undefined || raw === '' ? [] : (JSON.parse(raw) as unknown)),
+    );
+  } catch (error) {
+    const origin = passed === undefined ? ` in ${UPWIND_DURABLE_OBJECTS_ENV}` : '';
+    throw new Error(`@stayingupwind/adapter: invalid Durable Object declarations${origin}`, {
+      cause: error,
+    });
+  }
+}
+
 export async function durableObjectParts(input: {
   readonly projectDir: string;
   readonly outDir: string;
@@ -455,18 +472,7 @@ export async function durableObjectParts(input: {
   sourceMaps: SourceMapRef[];
   dependencies: Readonly<Record<string, FunctionDependencies>>;
 }> {
-  const raw = process.env[UPWIND_DURABLE_OBJECTS_ENV];
-  let declarations: DurableObjectDeclaration[];
-  try {
-    declarations = durableObjectDeclarationsSchema.parse(
-      input.declarations ?? (raw === undefined || raw === '' ? [] : (JSON.parse(raw) as unknown)),
-    );
-  } catch (error) {
-    const origin = input.declarations === undefined ? ` in ${UPWIND_DURABLE_OBJECTS_ENV}` : '';
-    throw new Error(`@stayingupwind/adapter: invalid Durable Object declarations${origin}`, {
-      cause: error,
-    });
-  }
+  const declarations = durableObjectDeclarations(input.declarations);
   if (declarations.length === 0)
     return { bundle: {}, functions: {}, sourceMaps: [], dependencies: {} };
   const built = await buildDurableObjectFunctions({ ...input, declarations });
