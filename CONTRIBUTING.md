@@ -52,7 +52,7 @@ upwind/
 │                   #   written by create-upwind and built by the released upwind
 ├── tools/
 │   ├── next-matrix/   # builds those fixtures with each Next.js and checks what came out
-│   ├── deploy-tests/  # deploys Next.js's own deploy-mode applications to a host for its suite to run
+│   ├── deploy-tests/  # deploys Next.js's own deploy-mode applications for its suite to run
 │   ├── vocabulary/    # holds the packages that serve and deploy a deployment to words any host uses
 │   ├── benchmark/     # measures one public Next.js application on two hosts, from a third
 │   ├── native-pages-handler-profile/
@@ -64,6 +64,8 @@ upwind/
     ├── workflows/next-matrix.yaml       # the supported Next.js range, checked against Next.js itself
     ├── workflows/deploy-tests.yaml      # Next.js's own deploy suite: on the runner on every pull
     │                                    #   request and every night, on a real host by hand
+    ├── workflows/deploy-tests-account.yaml
+    │                                    # and on a real Cloudflare account, by three adapters, by hand
     ├── workflows/deploy-cloudflare.yaml # `upwind deploy` against a real Cloudflare account, on `main`
     ├── workflows/go-route-handlers.yaml, rust-route-handlers.yaml, next-go-example.yaml
     │                                    # Go and Rust routes, on a pull request that touches them
