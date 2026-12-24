@@ -363,7 +363,8 @@ describe('a file of public/ asked for by its name unescaped', () => {
   /** What `path` is answered with of the entry filed under `key`, the only file of `manifest`. */
   function storedAt(manifest: Omit<FileLookup, 'staticFiles'>, key: string, path: string) {
     const file = { ...BYTES, headers: OWN, unescaped: { headers: asked } };
-    return storedAsAsked(file, { ...manifest, staticFiles: { [key]: file } }, path);
+    const found = { staticFiles: { [key]: file }, staticFileUnescapedNames: true as const };
+    return storedAsAsked(file, { ...manifest, ...found }, path);
   }
 
   /** Where the prefix is over the base path, each name under it is an entry storing one set a name. */

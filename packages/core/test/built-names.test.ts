@@ -51,9 +51,12 @@ const FILE = {
   immutable: false,
 };
 
-/** Files named `names`, as a manifest ships them. */
+/** Says that some file is found by its name unescaped, whatever the files are. */
+const UNESCAPED = { staticFileUnescapedNames: true as const };
+
+/** Files named `names`, as a manifest that looks one up by its name unescaped ships them. */
 function shipping(names: readonly string[]) {
-  return { staticFiles: Object.fromEntries(names.map((name) => [name, FILE])) };
+  return { ...UNESCAPED, staticFiles: Object.fromEntries(names.map((name) => [name, FILE])) };
 }
 
 describe('the path a request asks for a built page by', () => {
@@ -292,7 +295,10 @@ describe('the file a path that writes its name unescaped asks for', () => {
   });
 
   it('finds a rewrite’s source by no spelling its rule does not match', () => {
-    const manifest = { staticFiles: { '/download%40latest': { ...FILE, status: 200 } } };
+    const manifest = {
+      ...UNESCAPED,
+      staticFiles: { '/download%40latest': { ...FILE, status: 200 } },
+    };
 
     expect(staticFileKey(manifest, '/download%40latest')).toBe('/download%40latest');
     expect(staticFileKey(manifest, '/download@latest')).toBeUndefined();
@@ -301,13 +307,24 @@ describe('the file a path that writes its name unescaped asks for', () => {
   it('finds no page the build wrote as a file, which Next.js renders by its own name alone', () => {
     const html = { ...FILE, contentType: 'text/html; charset=utf-8' };
     const names = ['/about%40us', '/about%40us.v1', '/a%40b.html', '/a%40b.HTML'];
-    const manifest = { staticFiles: Object.fromEntries(names.map((name) => [name, html])) };
+    const manifest = {
+      ...UNESCAPED,
+      staticFiles: Object.fromEntries(names.map((name) => [name, html])),
+    };
 
     expect(staticFileKey(manifest, '/about%40us')).toBe('/about%40us');
     expect(staticFileKey(manifest, '/about@us')).toBeUndefined();
     expect(staticFileKey(manifest, '/about@us.v1')).toBeUndefined();
     expect(staticFileKey(manifest, '/a@b.html')).toBe('/a%40b.html');
     expect(staticFileKey(manifest, '/a@b.HTML')).toBe('/a%40b.HTML');
+  });
+
+  /** What a manifest from before the field stores of the rules was judged on the other name alone. */
+  it('finds none in a manifest that does not say a file is found so', () => {
+    const { staticFiles } = shipping(['/icon%402x.png']);
+
+    expect(staticFileKey({ staticFiles }, '/icon%402x.png')).toBe('/icon%402x.png');
+    expect(staticFileKey({ staticFiles }, '/icon@2x.png')).toBeUndefined();
   });
 
   it('finds nothing for a path that names no file escaped either', () => {

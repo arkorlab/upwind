@@ -36,6 +36,7 @@ function shipping(
 ) {
   return {
     staticFiles: Object.fromEntries(names.map((name) => [name, FILE])),
+    staticFileUnescapedNames: true as const,
     ...(spelledPrefix !== undefined && { spelledPrefix }),
   };
 }

@@ -77,6 +77,20 @@ interface Stored {
 
 const PLAIN = site({ '/a.txt': file('a'), '/d.txt': file('d') });
 
+describe('a manifest whose files are found by their names unescaped', () => {
+  /** Written from the files, so that a build with none of them is looked up as it always was. */
+  it.each([
+    ['says so for one', ['/robots.txt', '/icon%402x.png'], true],
+    ['says nothing where no path finds a file so', ['/robots.txt', '/a%20b.txt'], undefined],
+    ['says nothing where that name is another file’s', ['/a@b.txt', '/a%40b.txt'], undefined],
+  ])('%s', (_, names, said) => {
+    const manifest = site(Object.fromEntries(names.map((name) => [name, file('a')])));
+
+    expect(manifest.staticFileUnescapedNames).toBe(said);
+    expect(parseProjectManifest(serializeManifest(manifest))).toStrictEqual(manifest);
+  });
+});
+
 describe("a shipped file's stored headers", () => {
   it('read back as built, beside a file that has none', () => {
     expect(parseProjectManifest(serializeManifest(FILES))).toStrictEqual(FILES);

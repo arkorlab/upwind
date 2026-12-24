@@ -156,7 +156,11 @@ describe('the path a request asks for a route by', () => {
   });
 
   it('asks for a member by a spelling that names no file of `public/`, as written or escaped', () => {
-    const manifest = { ...manifestOf(['/docs/foo+']), staticFiles: { '/docs/foo%2B': FILE } };
+    const manifest = {
+      ...manifestOf(['/docs/foo+']),
+      staticFileUnescapedNames: true as const,
+      staticFiles: { '/docs/foo%2B': FILE },
+    };
 
     expect(staticFileKey(manifest, '/docs/foo+')).toBe('/docs/foo%2B');
     expect(staticFileKey(manifest, '/docs/foo%2B')).toBe('/docs/foo%2B');

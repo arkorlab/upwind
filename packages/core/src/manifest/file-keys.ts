@@ -15,17 +15,19 @@ export type FileLookup = Pick<
   | 'staticFileAssetPrefix'
   | 'staticFileRequestKeys'
   | 'staticFileTrailingSlash'
+  | 'staticFileUnescapedNames'
   | 'spelledPrefix'
 > & { readonly schemaVersion?: ProjectManifest['schemaVersion'] };
 
 /**
  * The key a record of files holds a pathname under: as the request spelled it, then decoded whole
  * (`decodedKeyOf`), and then with each segment escaped (`encodedNameOf`), the three ways Next.js's
- * filesystem check looks a file up (`getItem`, `server/lib/router-utils/filesystem.ts`). A pathname
- * with nothing to decode and nothing to escape costs the one lookup it always did. A page Next.js
- * built is looked up as Next.js finds it (`pageKeyOf`). `prefix` is what the path is still to be
- * read by, and absent for one made of the request's; the base path in front of the file is the
- * manifest's either way.
+ * filesystem check looks a file up (`getItem`, `server/lib/router-utils/filesystem.ts`) — the last
+ * only where the manifest says a file is found so (`staticFileUnescapedNames`). A pathname with
+ * nothing to decode costs the one lookup it always did where none is. A page Next.js built is
+ * looked up as Next.js finds it (`pageKeyOf`). `prefix` is what the path is still to be read by,
+ * and absent for one made of the request's; the base path in front of the file is the manifest's
+ * either way.
  */
 export function keyOf(
   record: Readonly<Record<string, StaticFileEntry>>,
@@ -39,6 +41,9 @@ export function keyOf(
   const decoded = decodedKeyOf(record, pathname, prefix, manifest);
   if (decoded !== undefined) {
     return decoded;
+  }
+  if (manifest.staticFileUnescapedNames !== true) {
+    return undefined;
   }
   const encoded = encodedNameOf(pathname, manifest.spelledPrefix?.basePath);
   return encoded !== undefined &&
@@ -70,6 +75,17 @@ export function unescapedKeyOf(
 ): string | undefined {
   const path = isFoundEscaped(key, record[key]) ? unescapedNameOf(key, basePath) : undefined;
   return path === undefined || Object.hasOwn(record, path) ? undefined : path;
+}
+
+/** Whether any file is found by its name unescaped (`ProjectManifest.staticFileUnescapedNames`). */
+export function unescapedNamesFlag(
+  files: ProjectManifest['staticFiles'] = {},
+  basePath = '',
+): Pick<ProjectManifest, 'staticFileUnescapedNames'> {
+  const found = Object.keys(files).some(
+    (key) => unescapedKeyOf(files, key, basePath) !== undefined,
+  );
+  return found ? { staticFileUnescapedNames: true } : {};
 }
 
 /**

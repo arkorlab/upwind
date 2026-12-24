@@ -17,7 +17,7 @@ import {
   requestPathOf,
   spellingReaching,
 } from './built-names.ts';
-import { type FileLookup, keyOf } from './file-keys.ts';
+import { type FileLookup, keyOf, unescapedNamesFlag } from './file-keys.ts';
 import { pageKeyOf } from './page-keys.ts';
 import { decodedPath } from './pages-data-prefix.ts';
 import { pagesDataFields, unaddressedProps } from './pages-data.ts';
@@ -160,9 +160,11 @@ function staticFileFields(
   | 'staticFileAssetPrefix'
   | 'staticFileRequestKeys'
   | 'staticFileTrailingSlash'
+  | 'staticFileUnescapedNames'
 > {
   return {
     ...headersFlag(input.staticFiles),
+    ...unescapedNamesFlag(input.staticFiles, input.spelledPrefix?.basePath),
     ...(input.staticFileLocales !== undefined && { staticFileLocales: input.staticFileLocales }),
     ...(input.staticFileAssetPrefix !== undefined && {
       staticFileAssetPrefix: input.staticFileAssetPrefix,

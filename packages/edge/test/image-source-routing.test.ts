@@ -95,6 +95,7 @@ async function optimized(example: Case) {
     deployment: { ...site.manifest.deployment, dplId: DPL },
     middleware: { matchers: [{ sourceRegex: '^/gated/' }] },
     staticFiles: { [source]: own, [target]: other },
+    staticFileUnescapedNames: true,
     reservedRoutes: [...example.reserved(paths)],
   };
   const asked: { readonly script: string; readonly request: Request }[] = [];

@@ -747,6 +747,15 @@ const projectFields = {
    */
   staticFileTrailingSlash: z.literal(true).optional(),
   /**
+   * Some shipped file is found by its name unescaped as well (`/icon@2x.png` for the file
+   * `/icon%402x.png`, `unescapedKeyOf`). Written from the files by whatever builds the manifest
+   * (`buildProjectManifest`), so no path is escaped to look for one in a build without any. Absent
+   * on a manifest from before the edge looked a file up so, whose reader leaves that name to the
+   * Function: what such a manifest stores of the rules (`StaticFileEntry.headers`) was judged on the
+   * escaped name alone, and a rule written for the other would be missing from the file served.
+   */
+  staticFileUnescapedNames: z.literal(true).optional(),
+  /**
    * Some file stores the headers the rules set on it (`StaticFileEntry.headers`, and those of its
    * other spellings, `assetPrefixHeaders` and `unescaped`), and a stored manifest names them
    * by their place in its `tables`: what a reader asks before it looks at any file, so that a
