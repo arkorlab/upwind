@@ -261,7 +261,7 @@ Function のビルドでは、API 以外にも Next.js の出力とパッケー�
 | `require-in-the-middle`, `import-in-the-middle`                                       | 空のモジュールに解決                                                                                                                         |
 | `critters`, `next/dist/compiled/ws`                                                   | 例外を投げるモジュールに解決                                                                                                                 |
 | `next/dist/compiled/jsonwebtoken`、`fast-jwt`（Pages Router のルートがない場合）      | 例外を投げるモジュールに解決                                                                                                                 |
-| `next/dist/compiled/raw-body`                                                         | アダプター自身のコピーに解決                                                                                                                 |
+| `next/dist/compiled/raw-body`                                                         | アダプター自身のコピーに解決。数字で始まらない `sizeLimit` では本文を受け付けない :badge[次のリリース]{tone="next"}                          |
 | ミドルウェア用 Function 内の `app-page-turbo*.runtime.prod.js`                        | ランタイムに同梱された React に解決                                                                                                          |
 | `@opentelemetry/api` とチャンクにコンパイル済みのコピー                               | アプリのもの、なければ Next.js のもの 1 つに統一（`otel-chunks.ts`）                                                                         |
 | `patch-error-inspect.js`                                                              | `source-map` の require を遅延実行                                                                                                           |
