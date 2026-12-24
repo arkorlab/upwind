@@ -509,6 +509,11 @@ For a project named `shop`, the account holds:
 | `upwind:shop:edge-state`, `upwind:shop:cache-state` | KV namespaces: what the edge serves by, and the runtime cache's state.                                                                                                                                                                     |
 | `shop-artifacts`                                    | The R2 bucket of every deployment's files, with a mark saying it is the project's. A deploy uses nothing of that name it did not make.                                                                                                     |
 
+The project is the one `deploy.name` names, or the package's name with its scope dropped. The mark
+says which package deployed it last, by its whole name, and another package whose name comes to the
+same project is refused, by a deploy, a rollback and a destroy alike, unless its configuration names
+the project in `deploy.name`.
+
 A deploy uploads the new deployment's Functions and a version of the edge that takes no traffic,
 then asks that version, by name, which deployment it serves, and asks it for each of
 `deploy.checks` (`/` by default). Only when it answers as itself, and no check answers with a 5xx,
