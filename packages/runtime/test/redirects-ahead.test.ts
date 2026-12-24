@@ -152,6 +152,29 @@ describe('a redirect of next.config ahead of the middleware', () => {
     expect(proxy).toHaveBeenCalledTimes(1);
   });
 
+  /** The edge says the scheme a visitor came over, and a rule sends plain HTTP on to HTTPS by it. */
+  it.each([
+    { scheme: 'http', status: 308, location: 'https://app.test/order/proxy' },
+    { scheme: 'https', status: 202, location: null },
+  ])('sends a visitor on to HTTPS who came over $scheme', async ({ scheme, status, location }) => {
+    vi.mocked(getStore).mockReturnValue(
+      deployment([
+        {
+          sourceRegex: '^(?:/(.*))$',
+          has: [{ type: 'header', key: 'x-forwarded-proto', value: '^http$' }],
+          headers: { Location: 'https://app.test/$1' },
+          status: 308,
+        },
+      ]),
+    );
+
+    const response = await handle('/order/proxy', { 'x-forwarded-proto': scheme });
+
+    expect(response.status).toBe(status);
+    expect(response.headers.get('location')).toBe(location);
+    expect(proxy).toHaveBeenCalledTimes(status === 308 ? 0 : 1);
+  });
+
   it('matches it in any case, as the router does', async () => {
     const response = await handle('/Order/Redirect');
 

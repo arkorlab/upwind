@@ -48,6 +48,8 @@ sidebar: プロトコル
 | `x-arkor-ip-country`      | 国コード | プラットフォームが判定した訪問者の国（Vercel の `x-vercel-ip-country`）                                |
 | `x-middleware-set-cookie` | Cookie   | `x-arkor-middleware-done` に併記。レンダリング時に読み取れるよう、ミドルウェアが設定した Cookie を渡す |
 
+エッジは、プロキシーが付けるヘッダーもアプリが読み取れるように書き込みます。`x-forwarded-for`（訪問者のアドレス）、`x-forwarded-host`、`x-forwarded-proto`、`via` です。リクエストの URL も同じホストとスキームになります。:badge[Next release]{tone="next"} スキームは訪問者が使ったもの（`http` または `https`）です。0.8.0 までは常に `https` です。
+
 ### パスの値
 
 プリレンダリング ID やルートには、ヘッダーで送信できない文字が含まれる場合があります。送信側は次の 2 つのヘッダーを書き込みます。

@@ -49,10 +49,10 @@ import { watchedCacheSignals } from './watched-records.ts';
 
 /**
  * The standalone edge, served on this machine: over plain HTTP, on a port of its own. The edge
- * addresses what it forwards to a Function as it is addressed deployed — HTTPS, on the default
- * port — so what reaches a Function here is given back the origin the visitor used, its scheme,
- * host and port, for what the application builds from it (a redirect, an absolute URL, an `Origin`
- * check) to name an address the visitor can reach.
+ * addresses what it forwards to a Function as it is addressed deployed — on the default port, and
+ * an image source under HTTPS — so what reaches a Function here is given back the origin the
+ * visitor used, its scheme, host and port, for what the application builds from it (a redirect, an
+ * absolute URL, an `Origin` check) to name an address the visitor can reach.
  */
 
 const FUNCTION_BINDING_PREFIX = 'APP__';

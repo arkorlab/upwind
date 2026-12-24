@@ -120,12 +120,13 @@ async function serving(
       readonly transform?: boolean;
       readonly fileStatus?: number;
       readonly targetStatus?: number;
+      readonly scheme?: 'http' | 'https';
     } = {},
   ) => {
     const projectId = options.projectId ?? site.pointer.projectId;
     const query = new URLSearchParams({ url: path, w: '64', q: '75', dpl });
     const request = new Request<unknown, IncomingRequestCfProperties>(
-      `https://${HOST}/_next/image?${query.toString()}`,
+      `${options.scheme ?? 'https'}://${HOST}/_next/image?${query.toString()}`,
       {
         headers: {
           accept: 'image/webp',
@@ -363,6 +364,41 @@ describe('an optimized image source identity', () => {
     ]) {
       expect(source?.headers.has(name)).toBe(false);
     }
+  });
+
+  /**
+   * A rule that sends plain HTTP on to HTTPS answers no image: asked as the visitor came, a source
+   * would be refused for the next visitor over HTTPS too, who is answered by the same result.
+   */
+  it('asks a source over HTTPS, whichever scheme the visitor who wants it came over', async () => {
+    const served = await serving();
+    served.middleware.mockImplementation((script) => {
+      return Promise.resolve(
+        script === 'site-middleware'
+          ? new Response(null, {
+              headers: { 'x-middleware-rewrite': `https://${HOST}/made/on-demand.png` },
+            })
+          : new Response(png('made on demand'), { headers: { 'content-type': 'image/png' } }),
+      );
+    });
+
+    const first = await served.get(CURRENT, undefined, { scheme: 'http' });
+    const second = await served.get(CURRENT);
+    const asked = served.middleware.mock.calls.map(([script, request]) => {
+      return [
+        script,
+        new URL(request.url).protocol,
+        request.headers.get('x-forwarded-proto'),
+      ] as const;
+    });
+
+    expect(asked).toStrictEqual([
+      ['site-middleware', 'https:', 'https'],
+      ['site-app', 'https:', 'https'],
+    ]);
+    expect(first.body).toStrictEqual(png('made on demand'));
+    expect(second.body).toStrictEqual(png('made on demand'));
+    expect(second.response.headers.get('x-nextjs-cache')).toBe('HIT');
   });
 
   it.each(['has', 'missing'] as const)(

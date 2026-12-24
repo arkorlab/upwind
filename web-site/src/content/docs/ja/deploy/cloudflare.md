@@ -433,6 +433,14 @@ Cloudflare ダッシュボードでこのプロジェクトのエッジ Worker�
 他は何も変更しないでください。設定の変更点と手順 4 の結果を報告してください。
 :::
 
+### HTTP のアクセスを HTTPS に転送する
+
+独自ドメインは `http://` でも応答し、エッジはそこでもサイトを配信します。`https://` への転送は Cloudflare に任せてください。ダッシュボードでドメインを選び、**SSL/TLS → Edge Certificates** で [**Always Use HTTPS**](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/always-use-https/) を有効にします。対象はドメインのゾーンにあるすべてのホスト名です。ゾーンの暗号化モードが **Off** の間、この項目は表示されません。API ではゾーン設定 `always_use_https` を `"on"` にします。トークンには **Zone Settings: Edit** が必要です。
+
+- **ゾーン内に HTTP のまま残すホスト名がある場合**は、この設定を使わず、転送したいホスト名だけに [リダイレクトルール](https://developers.cloudflare.com/rules/url-forwarding/single-redirects/) を追加します。
+- **HSTS** を使うと、一度サイトを訪れたブラウザーは、それ以降は自分から `https://` でアクセスします。設定はダッシュボードの同じページにあります。HTTPS での配信をやめたホスト名には、ブラウザーがこの設定を忘れるまでアクセスできなくなります。先に [必要な条件](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/http-strict-transport-security/) を確認してください。
+- **アプリ自身のルール**（`redirects()` や `proxy.ts`）では、訪問者が使ったスキームを `x-forwarded-proto` から読み取れます。:badge[Next release]{tone="next"} 0.8.0 まではエッジがどの訪問者についても `https` と伝えるため、転送は Cloudflare に任せてください。
+
 ## ストレージ
 
 `deploy.storage` には、全 Function にバインドするストアを指定します。各ストアは D1 データベース、KV 名前空間、R2 バケットのいずれかです。

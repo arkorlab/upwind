@@ -433,6 +433,14 @@ I have attached `shop.example.com` (replace with my hostname) as a custom domain
 Change nothing else. Report the config change and the result of step 4.
 :::
 
+### Send plain HTTP on to HTTPS
+
+A domain of your own answers `http://` as well, and the edge serves the site there too. Have Cloudflare send those visitors on to `https://`: in the dashboard, select the domain, open **SSL/TLS → Edge Certificates** and turn on [**Always Use HTTPS**](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/always-use-https/). It covers every hostname of the domain's zone, and is not shown while the zone's encryption mode is **Off**. Through the API, it is the zone setting `always_use_https`, set to `"on"` with a token that has **Zone Settings: Edit**.
+
+- **If another hostname of the zone has to stay on plain HTTP**, leave the setting off, and add a [redirect rule](https://developers.cloudflare.com/rules/url-forwarding/single-redirects/) for this one.
+- **HSTS** has a browser that visited the site once ask for `https://` by itself from then on. It is on the same page of the dashboard. Read [what it requires](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/http-strict-transport-security/) first: a hostname that stops serving HTTPS is out of reach until the browser forgets it.
+- **A rule of your app's own**, in `redirects()` or `proxy.ts`, can read the scheme in `x-forwarded-proto`. :badge[Next release]{tone="next"} Up to 0.8.0, the edge tells the app `https` for every visitor, so leave the redirect to Cloudflare there.
+
 ## Storage
 
 `deploy.storage` names the stores every Function is bound to, each a D1 database, a KV namespace or an R2 bucket:

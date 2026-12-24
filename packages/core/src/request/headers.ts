@@ -23,6 +23,12 @@ export interface ForwardingContext extends CookieHostContext {
   readonly clientIp: string | undefined;
   /** The client's country as the platform observed it; forwarded to a hosted app's runtime. */
   readonly clientCountry?: string | undefined;
+  /**
+   * The scheme the client came over, as the platform observed it: what an application sends plain
+   * HTTP on to HTTPS by, and builds its absolute URLs under. HTTPS where none is said, as for a
+   * request the edge makes for every visitor at once.
+   */
+  readonly clientScheme?: 'http' | 'https' | undefined;
   /** Read only at a hosted Worker dispatch, after routing has judged the visitor's headers. */
   readonly logCorrelationId?: (() => string) | undefined;
 }
@@ -64,7 +70,7 @@ function baseSanitized(headers: Headers, ctx: ForwardingContext): Headers {
     out.append(name, value);
   }
   out.set('x-forwarded-host', ctx.previewHost);
-  out.set('x-forwarded-proto', 'https');
+  out.set('x-forwarded-proto', ctx.clientScheme ?? 'https');
   if (ctx.clientIp !== undefined) {
     out.set('x-forwarded-for', ctx.clientIp);
   }

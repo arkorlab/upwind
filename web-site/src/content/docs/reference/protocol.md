@@ -48,6 +48,8 @@ Two headers are left on the request for the app:
 | `x-arkor-ip-country`      | country code | The visitor's country, as the platform observed it (Vercel's `x-vercel-ip-country`)      |
 | `x-middleware-set-cookie` | cookies      | Beside `x-arkor-middleware-done`: the cookies the middleware set, for the render to read |
 
+The edge also writes the headers a proxy writes, for the app to read: `x-forwarded-for` (the visitor's address), `x-forwarded-host`, `x-forwarded-proto` and `via`. The request's URL is under the same host and scheme. :badge[Next release]{tone="next"} The scheme is the one the visitor came over, `http` or `https`; up to 0.8.0 it is always `https`.
+
 ### Path values
 
 A prerender id or route can hold characters a header cannot carry. The sender writes two headers:

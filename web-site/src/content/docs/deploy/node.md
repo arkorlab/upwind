@@ -176,7 +176,15 @@ server {
     proxy_http_version 1.1;
   }
 }
+
+server {
+  listen 80;
+  server_name app.example;
+  return 301 https://$host$request_uri;
+}
 ```
+
+**Plain HTTP.** With `--origin https://…`, every request reaches your app as HTTPS, so a rule of the app's own on `x-forwarded-proto` never sees plain HTTP. Send those visitors on to HTTPS in the proxy, as the second `server` above does.
 
 Like `next start`, the server gzip-compresses responses for clients that accept gzip; set `compress: false` in `next.config` to leave compression to your proxy. The build records the setting, so rebuild after changing it: a server started on an existing build keeps that build's choice.
 

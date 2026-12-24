@@ -77,6 +77,21 @@ describe('sanitizeContinuationHeaders', () => {
     expect(out.get('x-forwarded-proto')).toBe('https');
     expect(out.get('x-forwarded-for')).toBe(ctx.clientIp);
   });
+
+  /** What an application sends plain HTTP on to HTTPS by, so it is the platform's word alone. */
+  it.each(['http', 'https'] as const)(
+    'names the scheme the client came over, whatever it claims itself: %s',
+    (clientScheme) => {
+      const headers = clientHeaders();
+      headers.set('x-forwarded-proto', clientScheme === 'http' ? 'https' : 'http');
+      const over = { ...ctx, clientScheme };
+
+      expect(sanitizeContinuationHeaders(headers, over).get('x-forwarded-proto')).toBe(
+        clientScheme,
+      );
+      expect(sanitizePassthroughHeaders(headers, over).get('x-forwarded-proto')).toBe(clientScheme);
+    },
+  );
 });
 
 describe('sanitizePassthroughHeaders', () => {

@@ -121,8 +121,16 @@ function localPathname(href: string): string {
   return new URL(href, LOCAL_BASE).pathname;
 }
 
-/** The source has no visitor address or country to put back on its otherwise anonymous request. */
-const ANONYMOUS = { clientIp: undefined, clientCountry: undefined, logCorrelationId: undefined };
+/**
+ * The source has no visitor's address, country or scheme to put back on its otherwise anonymous
+ * request: what it answers is kept for every visitor, whichever scheme the one asking came over.
+ */
+const ANONYMOUS = {
+  clientIp: undefined,
+  clientCountry: undefined,
+  clientScheme: undefined,
+  logCorrelationId: undefined,
+};
 
 function anonymousSource(edge: EdgeContext): EdgeContext {
   return { ...edge, forwarding: { ...edge.forwarding, ...ANONYMOUS } };
@@ -303,13 +311,9 @@ function rewrittenRequest(
   // (`buildPassthroughRequest`): the edge's own headers, which tell the Worker what to do, whether
   // the middleware named one among the request's or answered with one, the middleware protocol's,
   // and the host's credentials. Under the forwarding headers `localRequest` sends: the client's
-  // address and country are no source's.
+  // address, country and scheme are no source's.
   const headers = withoutHostCredentials(
-    sanitizePassthroughHeaders(middleware.requestHeaders, {
-      ...edge.forwarding,
-      clientIp: undefined,
-      clientCountry: undefined,
-    }),
+    sanitizePassthroughHeaders(middleware.requestHeaders, { ...edge.forwarding, ...ANONYMOUS }),
     edge.host.credentials,
   );
   headers.set(MIDDLEWARE_DONE_HEADER, '1');

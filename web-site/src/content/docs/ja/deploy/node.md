@@ -176,7 +176,15 @@ server {
     proxy_http_version 1.1;
   }
 }
+
+server {
+  listen 80;
+  server_name app.example;
+  return 301 https://$host$request_uri;
+}
 ```
+
+**HTTP でのアクセス**。`--origin https://…` を指定すると、アプリにはすべてのリクエストが HTTPS として届きます。そのため、アプリ側の `x-forwarded-proto` を使ったルールでは HTTP の訪問者を見分けられません。上の 2 つ目の `server` のように、HTTPS への転送はプロキシーで行ってください。
 
 `next start` と同じく、サーバーは gzip 対応クライアントにはレスポンスを gzip 圧縮して返します。プロキシーに圧縮を任せる場合は `next.config` に `compress: false` を指定します。設定はビルドに記録され、既存のビルドを起動すると当時の設定が使われるため、変更後は再ビルドしてください。
 
