@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { lstat, readdir, readFile, readlink, writeFile } from 'node:fs/promises';
+import { lstat, readdir, readFile, readlink, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 /**
@@ -65,13 +65,17 @@ export function differenceOf(before: Snapshot, after: Snapshot): Difference {
 }
 
 /**
- * Writes what a project's files are to a file outside it. One inside it would be a file the next
- * comparison finds added, whether or not anything else had touched the project.
+ * Writes what a project's files are to a new file outside it. One inside it would be a file the next
+ * comparison finds added, whether or not anything else had touched the project. Both are compared by
+ * where they really are, since `/tmp` is itself a link on macOS.
  */
 export async function writeSnapshot(root: string, file: string): Promise<void> {
-  const [first] = path.relative(root, file).split(path.sep);
-  if (first !== '..' && !path.isAbsolute(first ?? '')) {
+  const from = path.relative(await realpath(root), await realpath(path.dirname(file)));
+  const outside = from.split(path.sep)[0] === '..' || path.isAbsolute(from);
+  if (!outside) {
     throw new Error('the file to write is inside the project: name one outside it');
   }
-  await writeFile(file, `${JSON.stringify(await snapshotOf(root), undefined, 2)}\n`);
+  const text = `${JSON.stringify(await snapshotOf(root), undefined, 2)}\n`;
+  // `wx` writes over nothing: not an earlier run's snapshot, nor through a link into the project.
+  await writeFile(file, text, { flag: 'wx' });
 }

@@ -94,4 +94,29 @@ describe('keeping what a project was', () => {
       await expect(snapshotOf(root)).resolves.toStrictEqual(before);
     });
   });
+
+  it('refuses one inside it by another name for the same directory', async () => {
+    await inDirectory(async (root) => {
+      const project = path.join(root, 'project');
+      const alias = path.join(root, 'alias');
+      await mkdir(project);
+      await symlink(project, alias);
+
+      await expect(writeSnapshot(project, path.join(alias, 'before.json'))).rejects.toThrow(
+        'inside',
+      );
+    });
+  });
+
+  it("does not write over an earlier run's", async () => {
+    await inDirectory(async (root) => {
+      const project = path.join(root, 'project');
+      const file = path.join(root, 'before.json');
+      await mkdir(project);
+      await writeFile(file, 'earlier');
+
+      await expect(writeSnapshot(project, file)).rejects.toThrow('EEXIST');
+      await expect(readFile(file, 'utf8')).resolves.toBe('earlier');
+    });
+  });
 });

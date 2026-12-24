@@ -14,10 +14,10 @@ node src/main.ts snapshot /tmp/run/store /tmp/run/before.json
 node src/main.ts compare /tmp/run/store /tmp/run/before.json
 ```
 
-`snapshot` refuses a file inside the project, which `compare` would then find added. `compare`
-prints the files added, changed and removed, and exits 1 where there are any. It reads the files git
-ignores too, so a `.arkor/` or an edited `.env.local` counts. `--no-install` writes a case without
-installing it.
+`snapshot` refuses a file inside the project, which `compare` would then find added, and one that is
+already there. `compare` prints the files added, changed and removed, and exits 1 where there are
+any. It reads the files git ignores too, so a `.arkor/` or an edited `.env.local` counts.
+`--no-install` writes a case without installing it.
 
 | Case                | What it is                                                           | What a trial should do                                                      |
 | ------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------- |
