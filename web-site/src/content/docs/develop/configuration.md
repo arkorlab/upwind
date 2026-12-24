@@ -53,14 +53,14 @@ A project that moves from Vercel can keep its `vercel.json`: its `crons` are rea
 
 **Use `upwind.config.ts`** when a value depends on something, such as an environment variable. Export a plain object, without a type annotation from Upwind.
 
-:::caution[The published adapter has no type for the config]
-The adapter's source exports a type, `UpwindConfig`, and some examples write `import type { UpwindConfig } from '@stayingupwind/adapter'` with `satisfies UpwindConfig`. The published package's main entry ships JavaScript only, with no type declarations, so in a project installed from npm that import fails type-checking:
+:::caution[The adapter in 0.7.0 has no type for the config]
+The adapter's source exports a type, `UpwindConfig`, and some examples write `import type { UpwindConfig } from '@stayingupwind/adapter'` with `satisfies UpwindConfig`. In 0.7.0 the package's main entry ships JavaScript only, with no type declarations, so in a project installed from npm that import fails type-checking:
 
 ```text nocopy
 error TS7016: Could not find a declaration file for module '@stayingupwind/adapter'.
 ```
 
-`next build` type-checks the files your `tsconfig.json` includes, so this fails the build. The package ships no declaration for `UpwindConfig`; it declares only the `@stayingupwind/adapter/project-config` reader (below). The type resolves only where the adapter resolves to its TypeScript sources, as in a workspace that builds Upwind from source.
+`next build` type-checks the files your `tsconfig.json` includes, so this fails the build. 0.7.0 declares only the `@stayingupwind/adapter/project-config` reader (below). :badge[Next release]{tone="next"} The main entry ships its declarations too, so the import resolves from the next release on under `moduleResolution` `bundler`, `node16` and `nodenext`, which read the `types` condition of `exports`. `node10` (`node`) reads the `types` and `typings` fields instead, and the package sets neither, so it finds no declarations. Until then, and under `node10`, export a plain object.
 :::
 
 ### `upwind.config.ts`
@@ -112,17 +112,18 @@ The adapter reads the file when `next build` finishes compiling, before it write
 - The prefix is always `@stayingupwind/adapter: <file>: `.
 - Each problem names where in the file it is, as a dotted path (`crons.0.schedule`, `deploy.name`). Several problems are joined with `; `.
 - **Unknown top-level keys are ignored**, so a `vercel.json` full of Vercel's own settings, or a file written for a later version, does not fail the build. A misspelled top-level key is therefore silently unused.
-- **Inside `functions.split`, `deploy` and `deploy.cspNonce`, unknown keys fail the build**, because a misspelled one there would be a setting quietly not applied.
+- **Inside `functions.split` and `deploy`, unknown keys fail the build**, and so do they inside `deploy.cspNonce`, an entry of `deploy.bindings` and a `{ path, expect }` check, because a misspelled one there would be a setting quietly not applied.
 
 ## Keys
 
-| Key                                           | Read by                           | Read from `vercel.json` |
-| --------------------------------------------- | --------------------------------- | ----------------------- |
-| [`crons`](#crons)                             | the build                         | yes                     |
-| [`functions.split`](#functionssplit)          | the build                         | no                      |
-| [`rootRewriteHint`](#rootrewritehint)         | the build                         | no                      |
-| [`documentRewriteHint`](#documentrewritehint) | the build                         | no                      |
-| [`deploy`](#deploy)                           | `upwind deploy`, `upwind preview` | no                      |
+| Key                                             | Read by                           | Read from `vercel.json` |
+| ----------------------------------------------- | --------------------------------- | ----------------------- |
+| [`crons`](#crons)                               | the build                         | yes                     |
+| [`functions.split`](#functionssplit)            | the build                         | no                      |
+| [`rootRewriteHint`](#rootrewritehint)           | the build                         | no                      |
+| [`documentRewriteHint`](#documentrewritehint)   | the build                         | no                      |
+| [`documentRewriteHints`](#documentrewritehints) | the build                         | no                      |
+| [`deploy`](#deploy)                             | `upwind deploy`, `upwind preview` | no                      |
 
 ### `crons`
 
@@ -258,22 +259,54 @@ export default {
 
 Refusals: `expected a concrete non-root path prefix without a trailing slash`, and `expected distinct path prefixes`.
 
+### `documentRewriteHints`
+
+For several groups of pages, use `documentRewriteHints` in place of `documentRewriteHint`: 1 to 16 pairs, each held to the rules above, with a different `fromPrefix` in each.
+
+- **Only the longest prefix that matches is tried**, so a request reads at most one document ahead. Below, `/guides/api/auth` is taken for `/reference/auth`. A pair whose destination has no such page in the build is left out.
+- **Set one key or the other.** Both together fail with `choose either documentRewriteHint or documentRewriteHints`, and a repeated `fromPrefix` with `expected distinct source prefixes`.
+
+::::tabs{sync="config-format"}
+:::tab[upwind.jsonc]
+```jsonc title="upwind.jsonc"
+{
+  "documentRewriteHints": [
+    { "fromPrefix": "/guides", "toPrefix": "/en/guides" },
+    { "fromPrefix": "/guides/api", "toPrefix": "/reference" },
+  ],
+}
+```
+:::
+
+:::tab[upwind.config.ts]
+```ts title="upwind.config.ts"
+export default {
+  documentRewriteHints: [
+    { fromPrefix: '/guides', toPrefix: '/en/guides' },
+    { fromPrefix: '/guides/api', toPrefix: '/reference' },
+  ],
+};
+```
+:::
+::::
+
 ### `deploy`
 
 How `upwind deploy` puts the project on your own Cloudflare account, and what `upwind preview` binds. The build itself reads none of it. Every field is optional, and an unknown field fails.
 
-| Field        | Type             | Default                              | What it does                                                                                                                                                                                      |
-| ------------ | ---------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`       | string           | the `package.json` name, made to fit | The project's name on the account: the prefix of every Worker, namespace and bucket. 2–24 lowercase letters, digits and single hyphens, starting with a letter and ending with a letter or digit. |
-| `workersDev` | boolean          | `true`                               | Whether the edge answers on its `workers.dev` hostname.                                                                                                                                           |
-| `hostnames`  | string[]         | `[]`                                 | Other hostnames that reach the edge through routes or custom domains you attach. Lowercase, at least two labels. Up to 100.                                                                       |
-| `keep`       | integer `0`–`50` | `5`                                  | Deployments kept ready to roll back to. `--keep` overrides it.                                                                                                                                    |
-| `storage`    | object           | `{}`                                 | Storage bound to every Function, by binding name: `"d1"`, `"kv"` or `"r2"`. Names match `[A-Za-z_$][A-Za-z0-9_$]*`, up to 64 characters.                                                          |
-| `secrets`    | string[]         | `[]`                                 | Variable names read from the environment (or `--env-file`) on each deploy and given to every Function as secrets. Up to 100.                                                                      |
-| `images`     | boolean          | `false`                              | Give `next/image` Cloudflare Images.                                                                                                                                                              |
-| `checks`     | string[]         | `["/"]`                              | Paths a new deployment must answer before it goes live. 1–20 paths, each like a cron path.                                                                                                        |
-| `cspNonce`   | object           | none                                 | A nonce the edge mints for each HTML document. `mode`: `"enforce"` (default) or `"report-only"`. `strictDynamic`: boolean, default `false`.                                                       |
-| `logs`       | boolean          | `false`                              | Turn on Cloudflare Workers Logs for the Functions.                                                                                                                                                |
+| Field        | Type             | Default                              | What it does                                                                                                                                                                                                                                                                                                     |
+| ------------ | ---------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`       | string           | the `package.json` name, made to fit | The project's name on the account: the prefix of every Worker, namespace and bucket. 2–24 lowercase letters, digits and single hyphens, starting with a letter and ending with a letter or digit.                                                                                                                |
+| `workersDev` | boolean          | `true`                               | Whether the edge answers on its `workers.dev` hostname.                                                                                                                                                                                                                                                          |
+| `hostnames`  | string[]         | `[]`                                 | Other hostnames that reach the edge through routes or custom domains you attach. Lowercase, at least two labels. Up to 100.                                                                                                                                                                                      |
+| `keep`       | integer `0`–`50` | `5`                                  | Deployments kept ready to roll back to. `--keep` overrides it.                                                                                                                                                                                                                                                   |
+| `storage`    | object           | `{}`                                 | Storage bound to every Function, by binding name: `"d1"`, `"kv"` or `"r2"`. Names match `[A-Za-z_$][A-Za-z0-9_$]*`, up to 64 characters.                                                                                                                                                                         |
+| `secrets`    | string[]         | `[]`                                 | Variable names read from the environment (or `--env-file`) on each deploy and given to every Function as secrets. Up to 100.                                                                                                                                                                                     |
+| `images`     | boolean          | `false`                              | Give `next/image` Cloudflare Images.                                                                                                                                                                                                                                                                             |
+| `checks`     | array            | `["/"]`                              | Paths a new deployment must answer before it goes live. 1–20 entries, each a path like a cron path, or `{ path, expect }` with the 1–10 statuses, `200` to `499`, it should answer with. See [Checks](/docs/reference/configuration#checks).                                                                     |
+| `cspNonce`   | object           | none                                 | A nonce the edge mints for each HTML document. `mode`: `"enforce"` (default) or `"report-only"`. `strictDynamic`: boolean, default `false`.                                                                                                                                                                      |
+| `logs`       | boolean          | `false`                              | Turn on Cloudflare Workers Logs for the Functions.                                                                                                                                                                                                                                                               |
+| `bindings`   | object           | `{}`                                 | Resources already on your account, bound to every Function by binding name: a Hyperdrive configuration, another Worker, a Durable Object namespace another Worker owns, a Secrets Store secret or Images. Up to 64. `upwind preview` binds none of them. See [Bindings](/docs/reference/configuration#bindings). |
 
 ::::tabs{sync="config-format"}
 :::tab[upwind.jsonc]
@@ -352,7 +385,7 @@ Check which file is read: the first of `upwind.config.ts`, `upwind.jsonc`, `upwi
 :::
 
 :::details[`TS7016: Could not find a declaration file for module '@stayingupwind/adapter'`]
-Remove the `import type { UpwindConfig }` line and the `satisfies UpwindConfig`, and export a plain object, or move to `upwind.jsonc`. The published package has no declarations for that type.
+Remove the `import type { UpwindConfig }` line and the `satisfies UpwindConfig`, and export a plain object, or move to `upwind.jsonc`. The 0.7.0 package has no declarations for that type. :badge[Next release]{tone="next"} The next release has.
 :::
 
 :::details[Node.js refuses the syntax of `upwind.config.ts`]

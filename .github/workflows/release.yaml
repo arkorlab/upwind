@@ -31,6 +31,11 @@ on:
         required: false
         default: true
         type: boolean
+      recover-070:
+        description: Publish v0.7.0 to npm only, keeping GitHub release 489767120 intact.
+        required: false
+        default: false
+        type: boolean
 
 permissions: {}
 
@@ -57,3 +62,4 @@ jobs:
     with:
       tag: ${{ inputs.tag || github.ref_name }}
       dry-run: ${{ inputs.dry-run || false }}
+      recover-070: ${{ inputs.recover-070 || false }}

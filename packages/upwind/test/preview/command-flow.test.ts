@@ -8,6 +8,7 @@ import {
 import type { CheckResult, LocalStack, StackOptions } from '@stayingupwind/local';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { CheckResult as PathResult, DeployCheck } from '../../src/deploy/path-checks.ts';
 import { BUNDLE_PATH } from '../../src/deploy/preflight.ts';
 import { ownVersion } from '../../src/manifest.ts';
 import type { PreviewOptions } from '../../src/preview/args.ts';
@@ -82,7 +83,15 @@ vi.mock(import('../../src/preview/crons.ts'), () => {
 
 vi.mock(import('../../src/preview/checks.ts'), () => {
   return {
-    failedChecks: (_site: URL, _asked: readonly string[], options?: CheckOptions) => {
+    checkedPaths: (_site: URL, asked: readonly DeployCheck[]) => {
+      const results = asked.map((check): PathResult => {
+        const at = typeof check === 'string' ? check : check.path;
+        const reason = paths.failures.find((failure) => failure.startsWith(`${at} `));
+        return { path: at, expect: undefined, status: 200, ok: reason === undefined, reason };
+      });
+      return Promise.resolve(results);
+    },
+    failedChecks: (_site: URL, _asked: readonly DeployCheck[], options?: CheckOptions) => {
       if (!paths.held) {
         return Promise.resolve(paths.failures);
       }
@@ -263,9 +272,18 @@ describe('a preview around its stack', () => {
     const dir = await project({ file: undefined });
 
     await expect(runPreview(checking(dir))).resolves.toBe(0);
-    expect(out).toContain(
+
+    const summary = out.findIndex((line) => line.startsWith('log: upwind: dpl_previewed: '));
+
+    // What it judged, and what it did not, apart; and never that it followed a link.
+    expect(out.slice(summary, summary + 4)).toStrictEqual([
       'log: upwind: dpl_previewed: 3 of 3 answered as deployed; 1 of 1 deploy.checks answered',
-    );
+      "log:   the build's routes, files and Functions: 3 requests judged — 3 passed, 0 failed; 0 not judged, as the application's own to answer",
+      'log:   deploy.checks: / 200, expected below 500 — passed',
+      expect.stringMatching(
+        /^log: {3}what the build lists was asked, in \d+ s; no link was followed$/u,
+      ),
+    ]);
   });
 
   it('ends with 1 where a route answers otherwise than deployed', async () => {

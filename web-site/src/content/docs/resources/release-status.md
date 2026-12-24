@@ -1,27 +1,27 @@
 ---
 title: Release status
-description: What is in the npm release, Upwind 0.6.0, what changed from 0.5.0, what changed from 0.4.0 area by area, how versions work before 1.0, how a release is made and verified, and how to try `main` before the next one.
+description: What is in the npm release, Upwind 0.7.0, what changed from 0.6.0 and 0.5.0, what changed from 0.4.0 area by area, how versions work before 1.0, how a release is made and verified, and how to try `main` before the next one.
 ---
 
 Upwind is developed in the open on `main`, and released to npm from it. This page tells you what `npm install` gives you today, what changed from the release before it, and how to tell which version a project has, so you can tell whether a page, a README section or an agent's suggestion applies to it.
 
-Throughout this documentation, anything that is on `main` but not in the npm release is marked :badge[Next release]{tone="next"}: a whole page in its header and in the sidebar, one section at the end of its heading, one flag or option in a sentence beside it. What lands on `main` after 0.6.0 is marked that way until the release that ships it, and everything else this documentation describes is in 0.6.0.
+Throughout this documentation, anything that is on `main` but not in the npm release is marked :badge[Next release]{tone="next"}: a whole page in its header and in the sidebar, one section at the end of its heading, one flag or option in a sentence beside it. What lands on `main` after 0.7.0 is marked that way until the release that ships it, and everything else this documentation describes is in 0.7.0.
 
 ## The current release
 
 | Package                  | npm version | Published  |
 | ------------------------ | ----------- | ---------- |
-| `upwind`                 | `0.6.0`     | 2026-12-14 |
-| `create-upwind`          | `0.6.0`     | 2026-12-14 |
-| `@stayingupwind/adapter` | `0.6.0`     | 2026-12-14 |
-| `@stayingupwind/runtime` | `0.6.0`     | 2026-12-14 |
-| `@stayingupwind/core`    | `0.6.0`     | 2026-12-14 |
-| `@stayingupwind/sdk`     | `0.6.0`     | 2026-12-14 |
-| `@stayingupwind/auth`    | `0.6.0`     | 2026-12-14 |
+| `upwind`                 | `0.7.0`     | 2026-12-21 |
+| `create-upwind`          | `0.7.0`     | 2026-12-21 |
+| `@stayingupwind/adapter` | `0.7.0`     | 2026-12-21 |
+| `@stayingupwind/runtime` | `0.7.0`     | 2026-12-21 |
+| `@stayingupwind/core`    | `0.7.0`     | 2026-12-21 |
+| `@stayingupwind/sdk`     | `0.7.0`     | 2026-12-21 |
+| `@stayingupwind/auth`    | `0.7.0`     | 2026-12-21 |
 
-Five more packages live in the repository and are **not published**: `@stayingupwind/cache`, `@stayingupwind/deploy`, `@stayingupwind/edge`, `@stayingupwind/host` and `@stayingupwind/local`. Their manifests say `private`, and a release leaves them out until each is ready to be published for the first time. The `upwind` CLI bundles what it needs of them, so `upwind preview` and `upwind deploy` will not ask you to install them. See [Packages](/docs/reference/packages) for what each one does.
+Six more packages live in the repository and are **not published**: `@stayingupwind/cache`, `@stayingupwind/deploy`, `@stayingupwind/edge`, `@stayingupwind/host`, `@stayingupwind/local` and `@stayingupwind/telemetry`. Their manifests say `private`, and a release leaves them out until each is ready to be published for the first time. The `upwind` CLI bundles what it needs of them, so `upwind preview` and `upwind deploy` will not ask you to install them. See [Packages](/docs/reference/packages) for what each one does.
 
-The version in the repository's `package.json` files reads `0.6.0`. It moves when a release is cut, not when a feature lands, so on `main` it does not tell you whether `main` is ahead of npm.
+The version in the repository's `package.json` files reads `0.7.0`. It moves when a release is cut, not when a feature lands, so on `main` it does not tell you whether `main` is ahead of npm.
 
 ## Check what you have
 
@@ -29,18 +29,18 @@ Ask the CLI:
 
 ::pm{type="exec" cmd="upwind --version"}
 
-It prints the bare version, `0.6.0`. A running dev server says the same in the `upwind` field of `/__upwind`, beside the Next.js version:
+It prints the bare version, `0.7.0`. A running dev server says the same in the `upwind` field of `/__upwind`, beside the Next.js version:
 
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.6.0",
+  "upwind": "0.7.0",
   "next": "16.5.3",
   ...
 }
 ```
 
-`upwind --help` lists the commands your version has: all eight on 0.5.0 and later, and on 0.4.0 only two, `upwind dev [directory]` and `upwind build [directory]`.
+`upwind --help` lists the commands your version has: eleven on 0.7.0, eight on 0.5.0 and 0.6.0, and on 0.4.0 only two, `upwind dev [directory]` and `upwind build [directory]`.
 
 :::prompt{title="Check this project against Upwind's release status" description="An agent reads the installed versions and tells you what in the project, or in a plan, needs a newer Upwind than it has."}
 This Next.js project uses Upwind. Find out which Upwind features it can use with what it has installed.
@@ -49,33 +49,61 @@ This Next.js project uses Upwind. Find out which Upwind features it can use with
 2. Report whether these packages are all on the same version. If they are not, say which differ.
 3. If the installed version is older than 0.5.0, search the project for anything that needs 0.5.0: scripts in package.json that run `upwind preview`, `upwind deploy`, `upwind deployments`, `upwind rollback`, `upwind destroy`, `upwind start` or `upwind build --target=node`; imports of `@stayingupwind/sdk/workflow`, `/service`, `/logs`, `/errors` or `/websocket`, or of `upwind/websocket-dev` or `@stayingupwind/adapter/project-config`; a `deploy` section in `upwind.config.ts`, `upwind.jsonc` or `upwind.json`; `app/**/route.rs`, `app/**/route.go` or `proxy.go` files.
    If it is older than 0.6.0, also search for what 0.6.0 added: an import of `setErrorFilter` from `@stayingupwind/sdk/errors`, or `captureException` called with a second argument or from server code. And look for rewrites to another origin, in `next.config`, `proxy.ts` or `middleware.ts`: from 0.6.0 such a page keeps the target's own headers where the app names the same ones, so say which rewritten pages rely on the app's own `Content-Security-Policy` or `X-Frame-Options`.
-4. For each finding, say what it is, where it is, and whether it needs Upwind 0.5.0 or 0.6.0.
+   If it is older than 0.7.0, also search for what 0.7.0 added: scripts or CI steps that run `upwind migrate`, `upwind init`, `upwind inspect` or `upwind telemetry`, or pass `--json` to any `upwind` command; `deploy.bindings`, an entry of `deploy.checks` written as an object, or `documentRewriteHints` in `upwind.config.ts`, `upwind.jsonc` or `upwind.json`. And check two things that change on 0.7.0: whether `distDir` in `next.config` is `public` or inside it, which 0.7.0 refuses to build, and whether the installed `next` is older than 16.5.2, which 0.7.0 warns about.
+4. For each finding, say what it is, where it is, and whether it needs Upwind 0.5.0, 0.6.0 or 0.7.0.
 
 Do not install, upgrade or remove anything, and do not change any file. Report the versions and the list of findings.
 :::
+
+## What changed from 0.6.0
+
+0.7.0 keeps 0.6.0's bundle versions and manifest schema versions. Upgrade every Upwind package together, as [Versioning](#versioning) says, and build again. The [release notes](https://github.com/arkorlab/upwind/releases/tag/v0.7.0) list every pull request.
+
+### Read this before you upgrade to 0.7.0
+
+- **`upwind` and `create-upwind` send anonymous usage data, on by default.** It is which commands run, how long they take, whether they succeed, and on what kind of machine and project; never your code, or anything that names you or your project. The first run that would send any says so. Turn it off with `upwind telemetry disable`, `UPWIND_TELEMETRY_DISABLED=1` or `DO_NOT_TRACK=1` — [`upwind telemetry`](/docs/reference/cli#upwind-telemetry).
+- **A `distDir` that is `public/`, or inside it, fails the build.** Everything in `public/` is served, so with a Next.js before 16.5.2, an earlier release published the build's server code and keys with it. If you deployed such a build, treat those keys as public: move `distDir` out of `public/`, delete the old build there, do not carry its `cache` directory over, change `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` if you set it, build again, and remove the old deployment.
+- **A Next.js older than 16.5.2 now brings the security warning.** The floor was 16.4.5, so an app on 16.4.5 to 16.5.1 starts seeing it. It still builds. The [advisory](https://nextjs.org/blog/december-2026-security-release) says what is fixed.
+- **`"use cache: remote"` serves a stale entry until its `expire`.** Up to 0.6.0, the first request after `revalidate` waited for the function to run again. On Next.js 16.4 and later it now gets the stored value at once, and the function runs behind the response — [`"use cache"`](/docs/concepts/caching#use-cache).
+
+### Also in 0.7.0
+
+| Area                | What changed                                                                                                                                                                                                                                                                                                                                              |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Commands            | `upwind migrate` (or `upwind init`) sets up an existing app and shows each change first, `upwind inspect /path` shows how the build serves one path, and `upwind telemetry` shows or changes what is sent. Every command has a `--help` of its own, and `--help-all` lists every option — [CLI](/docs/reference/cli)                                      |
+| Deploying           | A deploy stops before the build on what it can find without one, such as a missing token or an adapter of another version. The plan separates what a deploy creates from what it keeps, and the result leads with the URL. `--json` prints one JSON object — [What a deploy prints](/docs/deploy/cloudflare#what-a-deploy-prints)                         |
+| `deploy` settings   | `deploy.bindings` binds resources already on your account: Hyperdrive, another Worker, a Durable Object namespace another Worker owns, a Secrets Store secret, or Images. An entry of `deploy.checks` can name the statuses it expects — [Configuration](/docs/reference/configuration)                                                                   |
+| Previewing          | `upwind preview --check` shows its progress, says what it judged and what it left out, and takes `--json` — [Preview](/docs/deploy/preview)                                                                                                                                                                                                               |
+| `create-upwind`     | Starts the Git repository on `main` before the install and commits after it, writes a `pnpm-workspace.yaml` that answers pnpm's build-script question, and takes `--no-telemetry`. It writes `next` as `^16.5.3` — [create-upwind](/docs/reference/create-upwind)                                                                                         |
+| Next.js and Node.js | Built and tested against Next.js 16.5.3. Native Functions run on Next.js 16.5.2 and 16.5.3, and on Node.js 26.15.1. Go Proxy builds with 16.5.2 and 16.5.3                                                                                                                                                                                                |
+| Security            | The runtime does for every supported Next.js what 16.5.2 fixed in three places: a middleware matcher tests every value of a repeated query key, the request a Server Action's redirect makes stays on your app's origin, and the body a Route Handler makes for a `HEAD` request is cancelled. The Node.js target's image optimizer takes 16.5.2's limits |
+| Bun                 | Experimental: `bun --bun upwind dev`, and `bun --bun upwind build`, with `--target=node` too — [Runtimes](/docs/develop/runtimes)                                                                                                                                                                                                                         |
+| Rewrites            | `documentRewriteHints` takes up to 16 prefix pairs, where `documentRewriteHint` takes one — [Configuration](/docs/reference/configuration)                                                                                                                                                                                                                |
+| MCP                 | In a Turbopack build, tool calls of an `@next/mcp` Route Handler no longer answer 500 on Cloudflare when they validate a schema                                                                                                                                                                                                                           |
+| Windows             | A build no longer stops at "noncanonical logical path". It still fails on 0.7.0, at a later step — [Does it work on Windows?](/docs/resources/common-questions#does-it-work-on-windows)                                                                                                                                                                   |
 
 ## What changed from 0.5.0
 
 0.6.0 keeps 0.5.0's bundle versions and manifest schema, so a host that serves 0.5.0's output can serve 0.6.0's. The external-rewrite change below also needs an edge that reads `x-arkor-proxied-answer`: `upwind deploy` and `upwind preview` 0.6.0 bring one, and an edge built from 0.5.0 keeps 0.5.0's behaviour. Upgrade every Upwind package together, as [Versioning](#versioning) says, and build again.
 
-### Read this before you upgrade
+### Read this before you upgrade to 0.6.0
 
 **An external rewrite now sends the target's own headers where your app and the target both name one**, as `next start` does. A header from a `headers()` rule or from `proxy.ts` is sent only where the target names none. Up to 0.5.0, your app's header replaced the target's. If a rewritten page relied on your app's `Content-Security-Policy` or `X-Frame-Options`, fetch the target in a Route Handler and set the headers there, forwarding the cookies a session needs; [Headers on an external rewrite](/docs/concepts/requests#headers-on-an-external-rewrite) shows how.
 
 ### Also in 0.6.0
 
-| Area             | What changed                                                                                                                                                                                                                                                                                   |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Building         | The audit reads a Function's code, not its text, so a page that names `require("vm")` or `runInNewContext` builds. Over 64 MiB, the build leaves page bodies out largest first, from 16 KiB, as many as it takes — [Large prerendered pages](/docs/develop/large-apps#large-prerendered-pages) |
-| Local runtime    | Miniflare 5.20261208.1, whose `ws` is 8.23.1. 0.5.0's Miniflare pins 8.21.0, which has a high-severity advisory                                                                                                                                                                                |
-| Errors           | `captureException(error, { tags })` from browser or server code, and `setErrorFilter` — [Logs and errors](/docs/develop/observability#report-caught-exceptions)                                                                                                                                |
-| Routing          | A Proxy's `Link` ahead of the page's own preloads, a middleware's `Link` in place of a rule's, your app's own `x-next-*` request headers passed on, `/_next/image` under `images.path`, and `htmlLimitedBots` judged in any case and at any length                                             |
-| Native Functions | Next.js 16.5.1, and Node.js 24.24.0 and 26.15.0                                                                                                                                                                                                                                                |
-| For hosts        | `classInstrumentationModules`, `unshippedPrerenderBodies.limitBytes` and `UPWIND_FUNCTION_LIMIT_BYTES`, and the `x-arkor-proxied-answer` header — [Adapter](/docs/reference/adapter), [Protocol](/docs/reference/protocol)                                                                     |
+| Area             | What changed                                                                                                                                                                                                                                                                                         |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Building         | The audit reads a Function's code, not its text, so a page that names `require("vm")` or `runInNewContext` builds. Over 64 MiB, the build leaves page bodies out largest first, from 16 KiB, as many as it takes — [Large prerendered pages](/docs/develop/large-apps#large-prerendered-pages)       |
+| Local runtime    | Miniflare 5.20261208.1, whose `ws` is 8.23.1. 0.5.0's Miniflare pins 8.21.0, which has a high-severity advisory                                                                                                                                                                                      |
+| Errors           | `captureException(error, { tags })` from browser or server code, and `setErrorFilter` — [Logs and errors](/docs/develop/observability#report-caught-exceptions)                                                                                                                                      |
+| Routing          | A Proxy's `Link` ahead of the page's own preloads, a middleware's `Link` in place of a rule's, your app's own `x-next-*` request headers passed on, `/_next/image` under `images.path`, and `htmlLimitedBots` judged in any case, with a list longer than a route condition may be no longer refused |
+| Native Functions | Next.js 16.5.1, and Node.js 24.24.0 and 26.15.0                                                                                                                                                                                                                                                      |
+| For hosts        | `classInstrumentationModules`, `unshippedPrerenderBodies.limitBytes` and `UPWIND_FUNCTION_LIMIT_BYTES`, and the `x-arkor-proxied-answer` header — [Adapter](/docs/reference/adapter), [Protocol](/docs/reference/protocol)                                                                           |
 
 ## What changed from 0.4.0
 
-Each table below is one area. **0.4.0** is two releases back, and **0.5.0** is what the release after it changed; what the 0.5.0 column says holds for 0.6.0 too — except that `create-upwind` 0.6.0 writes `^0.6.0`, and where [What changed from 0.5.0](#what-changed-from-050) says otherwise. Read them before you upgrade a project from 0.4.0, together with [Upgrading from 0.4.0](#upgrading-from-040) below.
+Each table below is one area. **0.5.0** is the release that followed **0.4.0**. What the 0.5.0 column says holds for 0.6.0 and 0.7.0 too, except where [What changed from 0.5.0](#what-changed-from-050) and [What changed from 0.6.0](#what-changed-from-060) say otherwise, and that each `create-upwind` writes its own version of the Upwind packages. Read them before you upgrade a project from 0.4.0, together with [Upgrading from 0.4.0](#upgrading-from-040) below.
 
 ### Commands
 
@@ -220,12 +248,12 @@ Then upgrade every Upwind package together, as [Versioning](#versioning) below s
 
 A host that builds bundles with its own adapter, or serves them, also sees these differences:
 
-| Feature                                   | 0.4.0                                                                                                                                                                                       | 0.5.0                                                                                                                                                                                                                                               |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Bundle versions                           | `1` to `6`                                                                                                                                                                                  | Also `7`/`8` (containers), `9`/`10` (Cloudflare Workflows), `11`/`12` (native Functions), `13`/`14` (Go Proxy)                                                                                                                                      |
-| `createAdapter` options                   | `durableObjects`, `cacheHostModule`, `unshippedOutputs`, `hostConfigFiles`, `instrumentationModules`, `clientInstrumentationSource`, `workflowWorldModule`, `sourceMaps`, `functions.split` | Also `target`, `cloudflareWorkflows`, `edgeInstrumentationModules`, `unshippedPrerenderBodies` and `functions.splitRouting`                                                                                                                         |
-| `@stayingupwind/runtime` entry points     | `./bundle-blobs`, `./cache-host`, `./function`                                                                                                                                              | Also `./native`, `./node-bindings`, `./node-container`, `./node-environment`, `./node-rewrite-fetch`, `./node-http-bridge` and `./node-resources`                                                                                                   |
-| A prerender's `bypassFor` on Next.js 16.5 | Not built: 0.4.0 cannot build 16.5                                                                                                                                                          | The adapter declares `supportsPrerenderMethodBypass`, and leaves out the `POST` condition Next.js then writes on an App Router page's prerender in place of the `next-action` header and multipart conditions. No new condition type reaches a host |
+| Feature                                   | 0.4.0                                                                                                                                                                                       | 0.5.0                                                                                                                                                                                                                                                                                                                                                                   |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bundle versions                           | `1` to `6`                                                                                                                                                                                  | Also `7`/`8` (containers), `9`/`10` (Cloudflare Workflows), `11`/`12` (native Functions), `13`/`14` (Go Proxy)                                                                                                                                                                                                                                                          |
+| `createAdapter` options                   | `durableObjects`, `cacheHostModule`, `unshippedOutputs`, `hostConfigFiles`, `instrumentationModules`, `clientInstrumentationSource`, `workflowWorldModule`, `sourceMaps`, `functions.split` | Also `target`, `cloudflareWorkflows`, `edgeInstrumentationModules`, `unshippedPrerenderBodies` and `functions.splitRouting`                                                                                                                                                                                                                                             |
+| `@stayingupwind/runtime` entry points     | `./bundle-blobs`, `./cache-host`, `./function`                                                                                                                                              | Also `./native`, `./node-bindings`, `./node-container`, `./node-environment`, `./node-rewrite-fetch`, `./node-http-bridge` and `./node-resources`                                                                                                                                                                                                                       |
+| A prerender's `bypassFor` on Next.js 16.5 | Not built: 0.4.0 cannot build 16.5                                                                                                                                                          | The adapter declares `supportsPrerenderMethodBypass`, and under Cache Components `supportsHtmlLimitedBotPrerenders` where it can judge the app's `htmlLimitedBots` itself. It leaves out the `POST` condition Next.js then writes on an App Router page's prerender in place of the `next-action` header and multipart conditions. No new condition type reaches a host |
 
 The bundle's own version is what a host reads to know the shape it is serving; see [Build output](/docs/concepts/build-output) and [Protocol](/docs/reference/protocol).
 
@@ -251,7 +279,7 @@ The bundle's own version is what a host reads to know the shape it is serving; s
 
   The version numbers here are an example.
 
-`create-upwind` writes `upwind` and `@stayingupwind/adapter` with caret ranges of its own version, `^0.6.0`. Before 1.0, npm reads `^0.6.0` as `>=0.6.0 <0.7.0`, so an install never moves a project to the next minor version on its own; you upgrade on purpose. When you do, upgrade every `upwind` and `@stayingupwind/*` package in the project together:
+`create-upwind` writes `upwind` and `@stayingupwind/adapter` with caret ranges of its own version, `^0.7.0`. Before 1.0, npm reads `^0.7.0` as `>=0.7.0 <0.8.0`, so an install never moves a project to the next minor version on its own; you upgrade on purpose. When you do, upgrade every `upwind` and `@stayingupwind/*` package in the project together:
 
 ::pm{type="install" pkg="upwind@latest @stayingupwind/adapter@latest" dev}
 
@@ -277,13 +305,13 @@ Releases are made by maintainers, and every step is in the repository: [`CONTRIB
 2. **A maintainer pushes a signed tag** named `v` and the version, from `main`:
 
    ```sh
-   git tag -s v0.6.0 -m v0.6.0
-   git push origin v0.6.0
+   git -c gpg.format=openpgp tag -s v0.7.0 -m v0.7.0
+   git push origin v0.7.0
    ```
 
-3. **The workflow verifies the tag.** It refuses a tag that is not signed by a key in [`.github/release-signers.asc`](https://github.com/arkorlab/upwind/blob/main/.github/release-signers.asc), that does not stand on `main`, or that names a version the packages do not. It also refuses a tag whose packages include a name npm has never seen, because publishing a new name needs a one-time procedure that `CONTRIBUTING.md` describes.
+3. **The workflow verifies the tag.** It checks the signature against the [OpenPGP keys](https://github.com/arkorlab/upwind/blob/main/.github/release-signers.asc) approved on `main`. The tag must point to a commit on `main` and name the version every package carries. The workflow also refuses a tag whose packages include a name npm has never seen, because publishing a new name needs a one-time procedure that `CONTRIBUTING.md` describes.
 
-4. **It runs every check again** on the tagged commit: the build, `typecheck`, `lint`, `format`, `knip`, the patch, deploy-test, Durable Object, AI, agent-rules and vocabulary checks, and the tests.
+4. **It runs every check again** on the tagged commit: `pnpm audit` for advisories rated high or worse, the build, `typecheck`, `lint`, `format`, `knip`, the patch, deploy-test, Durable Object, AI, agent-rules and vocabulary checks, and the tests.
 
 5. **It publishes through npm's trusted publishing**, with no long-lived npm token. The publishing job runs in a `release` environment that a maintainer approves. Each package is published with `--provenance`: a signed statement, recorded by npm, of the source commit and the workflow that built it. A version with a hyphen (a prerelease) goes to the `next` dist-tag, so `npm install` does not pick it by default; any other goes to `latest`.
 
@@ -316,7 +344,7 @@ This runs code that has not been released. Use it on a copy of your app or a bra
 :::
 
 :::steps
-1. **Set up the repository** as [Contributing](/docs/resources/contributing) describes: Node.js 26 (the repository names `26.15.0`), and pnpm through Corepack.
+1. **Set up the repository** as [Contributing](/docs/resources/contributing) describes: Node.js 26 (the repository names `26.15.1`), and pnpm through Corepack.
 
    ```sh
    npm install -g corepack@latest
@@ -365,7 +393,7 @@ What this does not give you: the SDK and auth your app imports are still the one
 :::prompt{title="Run this app against Upwind's main branch" description="An agent builds a checkout of Upwind and runs this app's dev server and build with it, without changing the app's dependencies."}
 I want to try this Next.js app against the unreleased `main` branch of Upwind (https://github.com/arkorlab/upwind), without changing the app's dependencies.
 
-1. Clone https://github.com/arkorlab/upwind.git into a directory outside this project. It needs Node.js 26 (the repository names 26.15.0) and pnpm through Corepack: run `npm install -g corepack@latest` and `corepack enable` if `pnpm` is not available, then `pnpm install` and `pnpm build` in the checkout. Stop and tell me if the Node.js version on this machine is older than 24.10.
+1. Clone https://github.com/arkorlab/upwind.git into a directory outside this project. It needs Node.js 26 (the repository names 26.15.1) and pnpm through Corepack: run `npm install -g corepack@latest` and `corepack enable` if `pnpm` is not available, then `pnpm install` and `pnpm build` in the checkout. Stop and tell me if the Node.js version on this machine is older than 24.10.
 2. In this project's next.config, if `adapterPath` names `@stayingupwind/adapter` directly, change it to `process.env.NEXT_ADAPTER_PATH || <what it was>` so the environment can name a different adapter. Change nothing else in the project.
 3. From this project's directory, run `NEXT_ADAPTER_PATH=<checkout>/packages/adapter/dist/index.js node <checkout>/packages/upwind/dist/cli.js dev`. Wait until `http://localhost:3000/__upwind/health` answers 200 (or the port the output names), fetch `/__upwind`, and request the home page. Then stop the server.
 4. Run the build the same way, with `build` instead of `dev`, and confirm `.arkor/bundle.json` was written.
@@ -375,7 +403,7 @@ Do not install, upgrade or remove any of this project's packages, and do not com
 
 ## Report a problem with a release
 
-If something in a release does not work, or a feature this documentation describes does not behave as it says, [open an issue](https://github.com/arkorlab/upwind/issues/new). Say which version you installed, which Next.js, and what your app does. A build the project has never seen is the most useful thing you can send. Security problems go to `security@arkor.ai`, not to an issue — see [Contributing](/docs/resources/contributing#report-a-security-issue).
+If something in a release does not work, or a feature this documentation describes does not behave as it says, [open an issue](https://github.com/arkorlab/upwind/issues/new). Say which version you installed, which Next.js, and what your app does. A build the project has never seen is the most useful thing you can send. Report security problems as [`SECURITY.md`](https://github.com/arkorlab/upwind/blob/main/SECURITY.md) describes, not in an issue.
 
 ## Related
 

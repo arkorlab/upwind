@@ -1,6 +1,6 @@
 {
   "name": "@stayingupwind/telemetry",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "description": "What `upwind` and `create-upwind` report about how they are used, to PostHog, and how a developer turns that off.",
   "license": "MIT OR Apache-2.0",
@@ -21,7 +21,6 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build": "tsc --noEmit",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

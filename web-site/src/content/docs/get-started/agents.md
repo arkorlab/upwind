@@ -50,8 +50,7 @@ Before Next.js 16.4, Next.js wrote two files: `AGENTS.md`, and a `CLAUDE.md` bes
 
    ```text nocopy
    AGENTS.md holds create-upwind's own copy of Next.js's agent rules: this project's
-   Next.js could not be reached to write its own. The first `upwind dev` a coding agent runs
-   brings it up to date.
+   Next.js could not be reached to write its own. The first `upwind dev` brings it up to date.
    ```
 
    Under `--skip-install` there is nothing to ask, and nothing is said.
@@ -84,7 +83,7 @@ Keeping the file is never a reason for the dev server to fail: a read-only check
 
 ### Turn it off
 
-`--no-agents-md` only affects the scaffold: the first `upwind dev` an agent runs writes the file anyway, wherever `next dev` would, because that is what your Next.js does about a missing block. The switches that last are Next.js's own, in `next.config`, and `upwind dev` and `next dev` both obey them:
+`--no-agents-md` only affects the scaffold: `upwind dev` writes the file anyway, wherever `next dev` would, because that is what your Next.js does about a missing block. From Next.js 16.5 that is the first run, whoever starts it; before 16.5, the first run an agent starts. The switches that last are Next.js's own, in `next.config`, and `upwind dev` and `next dev` both obey them:
 
 | Setting                                 | Turns off                                  | Obeyed by                                     |
 | --------------------------------------- | ------------------------------------------ | --------------------------------------------- |
@@ -140,15 +139,15 @@ until curl -sf http://localhost:3000/__upwind/health > /dev/null; do sleep 1; do
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.6.0",
+  "upwind": "0.7.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
   "prefix": "/__upwind",
   "projectDir": "/home/you/app",
   "adapter": "/home/you/app/node_modules/@stayingupwind/adapter/dist/index.js",
-  "startedAt": "2026-09-26T08:22:21.884Z",
-  "readyInMs": 1127,
+  "startedAt": "2026-12-23T14:59:30.959Z",
+  "readyInMs": 971,
   "endpoints": [
     "/__upwind",
     "/__upwind/health"
@@ -192,7 +191,7 @@ The Markdown copy is served as `text/markdown` and is the page with nothing left
 - a prompt card becomes a paragraph, `**Prompt for your coding agent — <title>**`, followed by the prompt in a `text` block;
 - tabs, steps, callouts and cards are written out as plain Markdown.
 
-The Japanese pages, under `/ja/docs/`, have the same English text with Japanese navigation; there is one Markdown address for both.
+Japanese pages under `/ja/docs/` have their own Markdown at `/docs/<slug>.ja.md` (overview: `/docs/index.ja.md`). The Japanese index and full text are `/llms.ja.txt` and `/llms-full.ja.txt`.
 
 ### `/llms.txt` and `/llms-full.txt`
 

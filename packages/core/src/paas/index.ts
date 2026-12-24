@@ -81,6 +81,8 @@ export {
   scopeRevisionValue,
   SERVED_GENERATION_HEADER,
   TEST_CLOCK_HEADER,
+  WINDOWED_REVISION_HEADER,
+  WINDOWED_TAGS_HEADER,
 } from './protocol.ts';
 export {
   formatResourcesManifest,

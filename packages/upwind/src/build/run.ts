@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import {
   UPWIND_BUILD_SPLIT_ROUTING_ENV,
@@ -17,6 +18,7 @@ import { shippedCacheHost } from '../deploy/shipped.ts';
 import { ADAPTER_PACKAGE, ADAPTER_PATH_ENV, resolveAdapterPath } from '../dev/adapter.ts';
 import { resolveFromProject } from '../dev/next-app.ts';
 import { moduleVersion, ownVersion } from '../manifest.ts';
+import { jsonOutput } from '../output.ts';
 import { localResourcesEntry, PROJECT_DIR_ENV } from '../resources/entry-path.ts';
 import { noteBuildOutput } from '../telemetry.ts';
 import type { BuildOptions } from './args.ts';
@@ -129,8 +131,18 @@ function storageEnv(projectDir: string): Record<string, string> {
     [PROJECT_DIR_ENV]: projectDir,
     // Read by the adapter, in the child, while Next.js loads the config.
     [UPWIND_LOCAL_RESOURCES_ENV]: '1',
-    NODE_OPTIONS: nodeOptionsWith(localResourcesEntry()),
+    ...(process.versions['bun'] === undefined && {
+      NODE_OPTIONS: nodeOptionsWith(localResourcesEntry()),
+    }),
   };
+}
+
+/** Bun takes the storage preload on the command line instead of through NODE_OPTIONS. */
+function bunPreload(adapterEnv: Readonly<Record<string, string>>): string[] {
+  if (process.versions['bun'] === undefined || adapterEnv[UPWIND_LOCAL_RESOURCES_ENV] !== '1') {
+    return [];
+  }
+  return ['--preload', fileURLToPath(localResourcesEntry())];
 }
 
 /**
@@ -262,6 +274,9 @@ async function buildAdapterEnv(
 }
 
 /** The project's own `next build`, with the adapter named; what it exits with. */
+/** The file descriptor of this process's stderr, which a child given it writes to as well. */
+const STDERR_FD = 2;
+
 export async function spawnBuild(options: BuildOptions, run: BuildRun = {}): Promise<number> {
   const inherited = run.env ?? process.env;
   const target =
@@ -318,6 +333,7 @@ export async function spawnBuild(options: BuildOptions, run: BuildRun = {}): Pro
   // `AUTH_SECRET` never reads it; one that does not is rendering a development application, and
   // rendering it with a key that survives to the next build is what makes that useful at all.
   const authEnv = await prepareAuth(options.projectDir);
+  const preload = bunPreload(adapterEnv);
   note({
     // What was asked for, and `default` where nothing was: the adapter's own configuration can
     // still choose a target inside the build. What it produced is `build_output`.
@@ -332,9 +348,8 @@ export async function spawnBuild(options: BuildOptions, run: BuildRun = {}): Pro
     has_node_options: (inherited['NODE_OPTIONS'] ?? '').trim() !== '',
   });
   const nextStartedAt = Date.now();
-  // The same Node that is running this, so the command is reached without a shebang, a PATH lookup or
-  // a shell.
-  const child = spawn(process.execPath, [command, 'build', options.projectDir], {
+  // Use the same runtime as the CLI, without a shebang, a PATH lookup or a shell.
+  const child = spawn(process.execPath, [...preload, command, 'build', options.projectDir], {
     cwd: options.projectDir,
     env: {
       ...inherited,
@@ -343,7 +358,8 @@ export async function spawnBuild(options: BuildOptions, run: BuildRun = {}): Pro
       ...run.extraEnv,
       ...(options.target !== undefined && { UPWIND_BUILD_TARGET: options.target }),
     },
-    stdio: 'inherit',
+    // Under `--json`, stdout is the result's alone (`output.ts`): the build writes to stderr.
+    stdio: jsonOutput() ? ['inherit', STDERR_FD, 'inherit'] : 'inherit',
   });
   // A signal this process is sent is the build's too. Without this, a `kill` on `upwind build` would
   // leave `next build` running — writing into `.next` and `.arkor` with nothing left waiting for

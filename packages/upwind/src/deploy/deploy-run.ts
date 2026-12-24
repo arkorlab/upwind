@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { type AccountView, readAccount } from './account.ts';
-import { type Activation, activate, confirmLive } from './activate.ts';
+import { activate, confirmLive } from './activate.ts';
 import { openAgent } from './agent-session.ts';
 import { type AccountScope, getVersion, type ScriptSubdomain } from './cloudflare/workers.ts';
 import type { DeploySettings } from './config.ts';
@@ -12,6 +12,8 @@ import { uploadFunctions } from './functions.ts';
 import { pointerOf } from './history.ts';
 import { ensureInfra } from './infra.ts';
 import { appRuntimeOf, type ProjectNames, projectNames } from './names.ts';
+import { type DeployOutcome, outcomeOf, report, summarize, UNCONFIRMED_EXIT } from './outcome.ts';
+import type { CheckResult } from './path-checks.ts';
 import { publishPointer } from './pointer.ts';
 import type { Preflight } from './preflight.ts';
 import { withProjectLock } from './project-lock.ts';
@@ -21,6 +23,9 @@ import { stageBuild } from './stage.ts';
 import { ensureStores } from './stores.ts';
 import { remoteTarget } from './target.ts';
 import { holdReach } from './uploads.ts';
+
+/** A run of the deployment that is live already confirms it, and deploys nothing (`finishLive`). */
+const CONFIRM_PREBUILT = '`upwind deploy --prebuilt`';
 
 /**
  * A deployment made on the account, once the plan has been checked (`command.ts`): its stores and
@@ -36,8 +41,7 @@ import { holdReach } from './uploads.ts';
  * upload is found again by its tag.
  */
 
-/** The exit code of a deployment made live without the edge answering as it in time. */
-export const UNCONFIRMED_EXIT = 3;
+export { type DeployOutcome, report, took, UNCONFIRMED_EXIT } from './outcome.ts';
 
 export interface DeployRun {
   readonly scope: AccountScope;
@@ -50,6 +54,10 @@ export interface DeployRun {
   readonly fetch?: typeof fetch | undefined;
   readonly sleep?: ((ms: number) => Promise<void>) | undefined;
   readonly now?: (() => number) | undefined;
+  /** When the command began, by `Date.now()`: what the time it took is counted from. */
+  readonly startedAt?: number | undefined;
+  /** Told what the run came to, once it has (`DeployOutcome`). */
+  readonly observe?: ((outcome: DeployOutcome) => void) | undefined;
 }
 
 function say(text: string): void {
@@ -94,47 +102,6 @@ export function siteOf(
     );
   }
   return { hostnames, origin: new URL(`https://${first}/`) };
-}
-
-/** What a check-then-switch came to, said; what the command exits with. */
-export function report(activation: Activation, deploymentId: string, origin: URL): number {
-  switch (activation.kind) {
-    case 'live': {
-      say(`${deploymentId} is live at ${origin.href}`);
-      return 0;
-    }
-    case 'unconfirmed': {
-      console.error(
-        `upwind: ${deploymentId} was given the edge's traffic, and ${origin.host} did not answer as it in time; it may still be on its way`,
-      );
-      return UNCONFIRMED_EXIT;
-    }
-    case 'kept': {
-      console.error(
-        `upwind: ${deploymentId} failed its checks, and nothing was switched: the edge serves version ${activation.versionId} as before`,
-      );
-      for (const reason of activation.reasons) {
-        console.error(`  - ${reason}`);
-      }
-      return 1;
-    }
-    case 'failing': {
-      console.error(`upwind: ${deploymentId} is live, and failed its checks:`);
-      for (const reason of activation.reasons) {
-        console.error(`  - ${reason}`);
-      }
-      return 1;
-    }
-    case 'overtaken': {
-      console.error(
-        `upwind: the edge's deployment changed while this run checked ${deploymentId}; this run switched nothing and put nothing back — run it again`,
-      );
-      for (const reason of activation.reasons) {
-        console.error(`  - ${reason}`);
-      }
-      return 1;
-    }
-  }
 }
 
 /**
@@ -196,6 +163,7 @@ async function cleanUp(
 async function unconfirmedLive(
   run: DeployRun,
   input: { readonly names: ProjectNames; readonly origin: URL; readonly versionId: string },
+  checked: (results: readonly CheckResult[]) => void,
 ): Promise<number | undefined> {
   const deploymentId = run.plan.bundle.deploymentId;
   const pointer = await pointerOf(run.scope, input.names.edge, input.versionId);
@@ -212,11 +180,12 @@ async function unconfirmedLive(
     fetch: run.fetch,
     sleep: run.sleep,
     now: run.now,
+    checked,
   });
   if (confirmed.kind === 'live') {
     return undefined;
   }
-  const code = report(confirmed, deploymentId, input.origin);
+  const code = report(confirmed, deploymentId, input.origin, { confirmWith: CONFIRM_PREBUILT });
   console.error(
     "upwind: the edge's reach and the deployments before it are left as they are until it answers as it should",
   );
@@ -248,8 +217,18 @@ async function finishLive(
 ): Promise<number> {
   const { scope, account, settings, plan } = run;
   const { names } = input;
-  const unconfirmed = await unconfirmedLive(run, input);
+  const deploymentId = plan.bundle.deploymentId;
+  const url = input.origin.href;
+  let checks: readonly CheckResult[] = [];
+  const unconfirmed = await unconfirmedLive(run, input, (results) => {
+    checks = results;
+  });
   if (unconfirmed !== undefined) {
+    run.observe?.(
+      unconfirmed === UNCONFIRMED_EXIT
+        ? { kind: 'unconfirmed', deploymentId, url }
+        : { kind: 'live-failing', deploymentId, url, checks },
+    );
     return unconfirmed;
   }
   await narrowReach(scope, names.edge, input.reach);
@@ -279,7 +258,9 @@ async function finishLive(
   } finally {
     await session.close();
   }
-  say(`${plan.bundle.deploymentId} is live already, and answers as it; nothing else was changed`);
+  say(`${deploymentId} was live already at ${url}, and answers as it: no new deployment was made`);
+  summarize(run, checks);
+  run.observe?.({ kind: 'already-live', deploymentId, url, checks });
   return scheduled ? 0 : 1;
 }
 
@@ -386,10 +367,10 @@ async function deployWhileLocked(run: DeployRun): Promise<number> {
       bundle,
       stores,
       token: staged.token,
-      bindings: settings.bindings,
       secrets: run.secrets,
       logs: settings.logs,
       existing,
+      bindings: settings.bindings,
     });
     say(`uploaded ${functions.join(', ')}`);
     const pointer = await publishPointer({
@@ -421,6 +402,7 @@ async function deployWhileLocked(run: DeployRun): Promise<number> {
       keepSecrets: false,
     });
     say(`checking ${names.edge} version ${edge.versionId}`);
+    let checks: readonly CheckResult[] = [];
     const activation = await activate({
       scope,
       edge: names.edge,
@@ -436,17 +418,37 @@ async function deployWhileLocked(run: DeployRun): Promise<number> {
       fetch: run.fetch,
       sleep: run.sleep,
       now: run.now,
+      checked: (results) => {
+        checks = results;
+      },
     });
     const switched = activation.kind === 'live' || activation.kind === 'unconfirmed';
     if (switched && !edge.live) {
       await narrowReach(scope, names.edge, reach);
     }
     const scheduled = !switched || (await holdCrons(scope, names.edge, crons, bundle.deploymentId));
-    const reported = report(activation, bundle.deploymentId, site.origin);
+    const reported = report(activation, bundle.deploymentId, site.origin, {
+      first: edge.live,
+      previous,
+      confirmWith: CONFIRM_PREBUILT,
+    });
     const code = reported === 0 && !scheduled ? 1 : reported;
     if (activation.kind === 'live') {
+      // What a person deploying reads first — where it is, how long it took, how its checks were
+      // answered — and then what was cleaned up, which is what they read when something is off.
+      summarize(run, checks);
       await cleanUp(run, names, remoteTarget(session.client, bundleDir).cache);
+      console.log(
+        '  next: `upwind deployments` lists the deployments; `upwind rollback` goes back to the one before',
+      );
     }
+    run.observe?.(
+      outcomeOf(activation, bundle.deploymentId, site.origin, {
+        checks,
+        previous,
+        first: edge.live,
+      }),
+    );
     return code;
   } finally {
     await session.close();

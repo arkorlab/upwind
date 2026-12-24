@@ -127,24 +127,6 @@ async function uploadedApp(): Promise<{
 }
 
 describe("a deployment's Functions", () => {
-  it('binds an existing Hyperdrive configuration to each Function upload', async () => {
-    const { input } = build();
-    const fake = fakeCloudflare();
-    const binding = {
-      type: 'hyperdrive' as const,
-      name: 'UPSTREAM_DB',
-      id: '0123456789abcdef0123456789abcdef',
-    };
-    const uploaded = await uploadFunctions({ ...input, bindings: [binding], scope: scopeOf(fake) });
-
-    expect(uploaded).toHaveLength(3);
-    expect(uploaded.map((name) => named(newest(fake, name), 'UPSTREAM_DB'))).toStrictEqual([
-      binding,
-      binding,
-      binding,
-    ]);
-  });
-
   it.each([false, true])(
     'uploads the Go guest before its callers (conditional: %s)',
     async (conditional) => {

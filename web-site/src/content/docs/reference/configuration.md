@@ -43,7 +43,7 @@ export default async () => ({
 
 ### Type checking the file
 
-There is no type to check the file against from npm. The adapter's source defines `UpwindConfig` (the input shape of the schema below) and `DeployConfig` (the `deploy` block), but the published package ships no declarations for its `.` entry, so `import type { UpwindConfig } from '@stayingupwind/adapter'` fails with `TS7016` (no declaration file).
+There is no type to check the file against from npm in 0.7.0. The adapter's source defines `UpwindConfig` (the input shape of the schema below) and `DeployConfig` (the `deploy` block), but the 0.7.0 package ships no declarations for its `.` entry, so `import type { UpwindConfig } from '@stayingupwind/adapter'` fails with `TS7016` (no declaration file). :badge[Next release]{tone="next"} The main entry declares both.
 
 Write a plain exported object, as above, or use `upwind.jsonc`. The build validates every key it reads either way, with the errors listed under [Validation errors](#validation-errors), so a mistake fails the build rather than the deployment.
 
@@ -78,13 +78,14 @@ For example:
 
 ## Top-level keys
 
-| Key                   | Type                                                  | Default       | Constraints                                       |
-| --------------------- | ----------------------------------------------------- | ------------- | ------------------------------------------------- |
-| `crons`               | `{ path: string; schedule: string }[]`                | `[]`          | At most 100 jobs; see [`crons`](#crons)           |
-| `functions.split`     | `boolean \| { maxMiB?: number; maxCodeMiB?: number }` | host's choice | See [`functions.split`](#functionssplit)          |
-| `rootRewriteHint`     | `string`                                              | none          | See [`rootRewriteHint`](#rootrewritehint)         |
-| `documentRewriteHint` | `{ fromPrefix: string; toPrefix: string }`            | none          | See [`documentRewriteHint`](#documentrewritehint) |
-| `deploy`              | object                                                | none          | See [`deploy`](#deploy)                           |
+| Key                    | Type                                                  | Default       | Constraints                                                                                        |
+| ---------------------- | ----------------------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------- |
+| `crons`                | `{ path: string; schedule: string }[]`                | `[]`          | At most 100 jobs; see [`crons`](#crons)                                                            |
+| `functions.split`      | `boolean \| { maxMiB?: number; maxCodeMiB?: number }` | host's choice | See [`functions.split`](#functionssplit)                                                           |
+| `rootRewriteHint`      | `string`                                              | none          | See [`rootRewriteHint`](#rootrewritehint)                                                          |
+| `documentRewriteHint`  | `{ fromPrefix: string; toPrefix: string }`            | none          | See [`documentRewriteHint`](#documentrewritehint)                                                  |
+| `documentRewriteHints` | `{ fromPrefix: string; toPrefix: string }[]`          | none          | 1–16 pairs, in place of `documentRewriteHint`; see [`documentRewriteHints`](#documentrewritehints) |
+| `deploy`               | object                                                | none          | See [`deploy`](#deploy)                                                                            |
 
 Only `crons` is read from `vercel.json`.
 
@@ -189,6 +190,23 @@ Prefixes match whole segments and keep the rest of the path. Only anonymous HTML
 { "documentRewriteHint": { "fromPrefix": "/guides", "toPrefix": "/en/guides" } }
 ```
 
+## documentRewriteHints
+
+Several such rewrites: an array of 1 to 16 pairs, each under the rules of [`documentRewriteHint`](#documentrewritehint), with a different `fromPrefix` in each. Set one key or the other, not both.
+
+```json title="upwind.json"
+{
+  "documentRewriteHints": [
+    { "fromPrefix": "/guides", "toPrefix": "/en/guides" },
+    { "fromPrefix": "/guides/api", "toPrefix": "/reference" }
+  ]
+}
+```
+
+Only the longest prefix that matches is tried, so a request reads at most one document ahead. Above, `/guides/api/auth` is taken for `/reference/auth`, never for `/en/guides/api/auth`.
+
+Errors: `expected distinct source prefixes`, `choose either documentRewriteHint or documentRewriteHints`, and those of a single pair.
+
 ## deploy
 
 How [`upwind deploy`](/docs/reference/cli) sets up your project on Cloudflare. `upwind preview` reads it too, so a preview uses the same storage, secrets, hostnames and checks. The block is strict: an unknown key inside `deploy` is an error, unlike unknown keys at the top level.
@@ -202,9 +220,10 @@ How [`upwind deploy`](/docs/reference/cli) sets up your project on Cloudflare. `
 | `storage`    | `Record<string, 'd1' \| 'kv' \| 'r2'>`                           | `{}`                       | Binding names match `^[A-Za-z_$][\w$]{0,63}$`                                                                   | Storage every Function is bound to, by binding name.                                                                    |
 | `secrets`    | string[]                                                         | `[]`                       | At most 100 names, each `^[A-Za-z_]\w{0,127}$`                                                                  | Variables read from the deploy's environment and given to every Function as secrets.                                    |
 | `images`     | boolean                                                          | `false`                    | —                                                                                                               | Whether `next/image` uses Cloudflare Images.                                                                            |
-| `checks`     | string[]                                                         | `['/']`                    | 1–20 paths, each with the same rules as a cron `path`                                                           | What a new deployment is asked for before it becomes the live one.                                                      |
+| `checks`     | `(string \| { path: string; expect: number[] })[]`               | `['/']`                    | 1–20 paths, each with the same rules as a cron `path`; `expect` lists 1–10 statuses from `200` to `499`         | What a new deployment is asked for before it becomes the live one. See [Checks](#checks).                               |
 | `cspNonce`   | `{ mode?: 'enforce' \| 'report-only'; strictDynamic?: boolean }` | off                        | Strict object                                                                                                   | When present, the edge mints a CSP nonce for each document. `mode` defaults to `'enforce'`, `strictDynamic` to `false`. |
 | `logs`       | boolean                                                          | `false`                    | —                                                                                                               | Whether Cloudflare keeps the Functions' logs.                                                                           |
+| `bindings`   | `Record<string, Binding>`                                        | `{}`                       | At most 64; binding names match `^[A-Za-z_$][\w$]{0,63}$`                                                       | Resources already on the account, bound to every Function. See [Bindings](#bindings).                                   |
 
 ### The project name
 
@@ -225,9 +244,46 @@ deploy.secrets names STRIPE_KEY, which neither the environment nor an --env-file
 A secret is refused if:
 
 - it is a Cloudflare credential (any name starting with `CLOUDFLARE_`, or one of `CF_ACCOUNT_ID`, `CF_API_KEY`, `CF_API_TOKEN`, `CF_EMAIL`);
-- it has a name the deployment binds itself: `ARKOR_CACHE`, `ARKOR_CACHE_READ`, `ARKOR_CACHE_GATEWAY_URL`, `ARKOR_CACHE_READ_GATEWAY_URL`, `ARKOR_CACHE_TOKEN`, `ARKOR_RUNTIME`, `ARKOR_PREFETCH`, `ARKOR_RESOURCE_CHANGES`, `ARKOR_RESOURCES`, `NEXT_DEPLOYMENT_ID`, `NEXT_PRIVATE_RESPONSE_CACHE_TTL`, or one of your `storage` binding names;
+- it has a name the deployment binds itself: `ARKOR_CACHE`, `ARKOR_CACHE_READ`, `ARKOR_CACHE_GATEWAY_URL`, `ARKOR_CACHE_READ_GATEWAY_URL`, `ARKOR_CACHE_TOKEN`, `ARKOR_RUNTIME`, `ARKOR_PREFETCH`, `ARKOR_RESOURCE_CHANGES`, `ARKOR_RESOURCES`, `NEXT_DEPLOYMENT_ID`, `NEXT_PRIVATE_RESPONSE_CACHE_TTL`, or one of your `storage` or `bindings` names;
 - its name is not a valid Worker variable name (`^[A-Za-z_]\w{0,127}$`);
 - its value is over 5120 bytes.
+
+### Bindings
+
+Each entry of `bindings` refers to a resource that is already on the account. A deploy binds it to every Function and never creates, changes or deletes it. Each kind takes only the identifiers that Cloudflare's Workers API takes for it, and any other key is an error, so a Wrangler entry cannot be passed through as it is.
+
+| `type`                 | Fields                                                                                 |
+| ---------------------- | -------------------------------------------------------------------------------------- |
+| `hyperdrive`           | `id`: 32 lowercase hexadecimal digits                                                  |
+| `service`              | `service`: a Worker name; `entrypoint`: an exported name, optional                     |
+| `durable-object`       | `className`: the class another Worker exports; `scriptName`: that Worker's name        |
+| `secrets-store-secret` | `storeId`: 32 lowercase hexadecimal digits; `secretName`: letters, digits, `_` and `-` |
+| `images`               | none                                                                                   |
+
+[Deploy to Cloudflare](/docs/deploy/cloudflare#resources-already-on-your-account) says what a deploy checks, the permissions it needs, and what is not supported yet.
+
+### Checks
+
+A check is a path. `upwind preview --check`, `upwind deploy` and `upwind rollback` ask it once, without following a redirect, and judge it the same way. A check fails if nothing answers it, if the edge answers that it has no deployment, or if the status is 5xx. Any 3xx or 4xx status passes, so a path that answers 404 passes a check written as a string.
+
+To check the status too, write `{ path, expect }` with the statuses the path should answer with. The check then also fails on any other status, and the deploy prints what it expected and what it got. Use it for a redirect you mean to send, or for a 401 that a signed-out visitor should get. A 5xx status, an answer with no deployment and no answer still fail, whatever `expect` lists. `expect` accepts only statuses from `200` to `499`.
+
+```ts title="upwind.config.ts"
+export default {
+  deploy: {
+    checks: [
+      '/',
+      { path: '/checkout', expect: [200] },
+      { path: '/account', expect: [307] },
+      { path: '/api/private', expect: [401] },
+    ],
+  },
+};
+```
+
+```console nocopy
+/checkout was answered with 404, and deploy.checks expects 200
+```
 
 ### A complete example
 

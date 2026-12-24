@@ -9,10 +9,10 @@ This guide creates a new Next.js 16 app with Upwind already wired in, runs it lo
 
 - **Node.js 24.10 or later.** Check with `node --version`. `upwind` declares `node >=24.10`.
 - **A package manager.** The commands below use pnpm; every command has an npm, Yarn and Bun form in the tabs. Pick one once and every tab on this site follows it.
-- **No account.** Creating, running and building an app calls no service and needs no credentials.
+- **No account.** Creating, running and building an app needs no account and no credentials. `create-upwind` and `upwind` send [anonymous usage data](/docs/reference/environment-variables#telemetry) unless you turn it off, for example with `UPWIND_TELEMETRY_DISABLED=1`.
 
 :::prompt{title="Create an Upwind app and check it works" description="Paste into a coding agent in the folder where the new app should go."}
-Create a new Next.js app wired to Upwind 0.6.0 and check that it works.
+Create a new Next.js app wired to Upwind 0.7.0 and check that it works.
 
 1. Run `pnpm create upwind my-app` (use `npm create upwind@latest my-app`, `yarn create upwind my-app` or `bun create upwind my-app` if this machine uses another package manager). Node.js must be 24.10 or later; stop and tell me if it is not.
 2. Start the dev server with the `dev` script in the background, wait until `http://localhost:3000/__upwind/health` answers 200, then fetch `http://localhost:3000/` and confirm it answers 200. Stop the dev server.
@@ -27,7 +27,7 @@ Create a new Next.js app wired to Upwind 0.6.0 and check that it works.
 
    ::pm{type="create" pkg="upwind" args="my-app"}
 
-   `create-upwind` asks one question at most — where to put the app — and you have answered it with `my-app`. It writes the app, installs its dependencies with the package manager you ran it with, and makes a first git commit — unless the directory is already inside a git repository, or git has no identity to commit with, in which case it makes none and says "Created my-app." instead of "Created my-app with a first commit.".
+   `create-upwind` asks one question at most — where to put the app — and you have answered it with `my-app`. It writes the app, starts a Git repository on `main`, installs the dependencies with the package manager you ran it with, and makes a first commit. It ends with `Created my-app.` and a `Git:` line that says what became of the repository: none is made when the directory is already inside one, and there is no commit yet when Git has no name and email to commit as, in which case it prints the commands that make it.
 
 2. Start the dev server
 
@@ -37,7 +37,7 @@ Create a new Next.js app wired to Upwind 0.6.0 and check that it works.
    ```
 
    ```console nocopy
-     upwind 0.6.0 dev
+     upwind 0.7.0 dev
      - Local:     http://127.0.0.1:3000
      - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -77,7 +77,7 @@ pnpm build
   …
   Running onBuildComplete from upwind
 @stayingupwind/adapter: NEXT_DEPLOYMENT_ID is not set; using dpl_LfhdyF2SR1pJ4wWBRrhZR. Assets will not carry a deployment id.
-@stayingupwind/adapter: wrote .arkor/bundle.json (10 prerenders, 12 static files, 45 blobs)
+@stayingupwind/adapter: wrote .arkor/bundle.json (8 prerenders, 12 static files, 45 blobs)
 ```
 
 `pnpm build` runs `upwind build`, which runs your own `next build` with the adapter plugged in. Alongside the usual `.next/`, the adapter writes the deployment bundle. Your app's server code becomes an `app` Function, and a `middleware` Function too when the app has a `proxy.ts` or `middleware.ts`:
@@ -109,13 +109,14 @@ my-app
 │   └── page.tsx
 ├── next.config.ts     # sets adapterPath
 ├── package.json       # "dev": "upwind dev", "build": "upwind build", "preview": "upwind preview"
+├── pnpm-workspace.yaml  # with pnpm only: which dependencies may run their build scripts
 ├── postcss.config.mjs
 ├── tsconfig.json
 └── README.md
 ```
 
-- `next`, `react` and `react-dom` are the app's own dependencies, as `^` ranges from the versions `create-upwind` was released with — `^16.5.1` for `next` in 0.6.0.
-- `upwind` and `@stayingupwind/adapter` are dev dependencies at `create-upwind`'s own version (`^0.6.0`), so what scaffolds the project and what runs it start out as the same release.
+- `next`, `react` and `react-dom` are the app's own dependencies, as `^` ranges from the versions `create-upwind` was released with — `^16.5.3` for `next` in 0.7.0.
+- `upwind` and `@stayingupwind/adapter` are dev dependencies at `create-upwind`'s own version (`^0.7.0`), so what scaffolds the project and what runs it start out as the same release.
 - There is no ESLint, no `src/` directory and no component library.
 - There is no `start` script, on purpose: a Cloudflare deployment needs no server of yours. See [Why is there no start script?](/docs/resources/faq#why-is-there-no-start-script)
 
@@ -124,8 +125,9 @@ my-app
 | ---------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `--use-npm`, `--use-pnpm`, `--use-yarn`, `--use-bun` | Install with this package manager instead of the one you ran `create upwind` with.       |
 | `--skip-install`                                     | Write the app and install nothing.                                                       |
-| `--no-git`                                           | Do not make the first commit.                                                            |
+| `--no-git`                                           | Make no Git repository, and so no first commit.                                          |
 | `--no-agents-md`                                     | Leave `AGENTS.md` out. `upwind dev` may still write it later, wherever `next dev` would. |
+| `--no-telemetry`                                     | Send no anonymous usage data from this run.                                              |
 
 Every option is in the [`create-upwind` reference](/docs/reference/create-upwind).
 :::

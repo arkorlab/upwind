@@ -89,7 +89,7 @@ Object.defineProperty(Error.prototype,inspectKey,{value:appInspect,writable:true
 `;
 
 describe.skipIf(!ENABLED)('fixed Node JWT evaluation guard (dedicated Linux CI)', () => {
-  it.runIf(['26.13.0', '26.13.1', '26.15.0'].includes(process.versions.node))(
+  it.runIf(['26.13.0', '26.13.1', '26.15.0', '26.15.1'].includes(process.versions.node))(
     'refuses a supplied SlowBuffer accessor without invoking it',
     async () => {
       await expect(
@@ -102,7 +102,7 @@ describe.skipIf(!ENABLED)('fixed Node JWT evaluation guard (dedicated Linux CI)'
   );
 
   it.each(
-    ['24.22.1', '24.22.3', '24.24.0', '26.13.0', '26.13.1', '26.15.0'].filter(
+    ['24.22.1', '24.22.3', '24.24.0', '26.13.0', '26.13.1', '26.15.0', '26.15.1'].filter(
       (version) => version !== process.versions.node,
     ),
   )('rejects a record produced on the different reviewed Node %s', async (other) => {

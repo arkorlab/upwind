@@ -13,6 +13,10 @@ Upwind is the open-source adapter that plugs into Next.js's official Adapter API
 ::button[Add Upwind to an existing app]{href="/docs/get-started/existing-app"}
 :::
 
+**Check a build before you deploy.** Run `upwind build`, then `upwind preview --check`. It serves the build locally the way a deployment serves it, asks every prerendered route, every file of the build and every app Function, plus any paths in `deploy.checks`, and exits 1 if anything did not answer as deployed. It checks that routes and files respond; it does not check page content, cache invalidation across isolates, or your data in bindings. → [Preview a build](/docs/deploy/preview)
+
+Don't want to run it yourself? [Try managed Arkor hosting on your own arkor.app URL →](https://www.arkor.dev/hosting)
+
 :::prompt{title="Set up Upwind in this project" description="Paste into Claude Code, Codex, Cursor or any coding agent. It adds Upwind to the Next.js app in your working directory, or creates one if there is none."}
 Set up Upwind (https://www.stayingupwind.com/docs) for the Next.js app in this directory.
 

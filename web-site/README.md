@@ -1,7 +1,7 @@
 # web-site
 
-[www.stayingupwind.com](https://www.stayingupwind.com) — one page, in English at `/` and Japanese at
-`/ja`.
+[www.stayingupwind.com](https://www.stayingupwind.com) serves the homepage and documentation
+in English at `/` and `/docs`, and in Japanese at `/ja` and `/ja/docs`.
 
 A Next.js application of its own: written by `create-upwind`, built by `upwind build`, and served
 from the deployment bundle that build writes. That is the point of it being here — the adapter the
@@ -28,15 +28,21 @@ formats these files with the repository's settings, and sorts the Tailwind class
 
 ## What is where
 
-| Path                 | What it holds                                                                                                                                 |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/app/[locale]/`  | The root layout and the page. The segment is the language, and `generateStaticParams` prerenders both of them                                 |
-| `src/middleware.ts`  | The only Function that runs per request: `/en/…` → the bare path (recording the choice), `/ja/…` as it stands, and a bare path to one of them |
-| `src/content/`       | Every word on the screen: one interface, two dictionaries the type holds to each other                                                        |
-| `src/i18n/`          | The locales, `Accept-Language` negotiation, and the narrowing of the `[locale]` segment                                                       |
-| `src/lib/`           | The site's own facts (`site.ts`), locale paths, and the metadata every page is built from                                                     |
-| `src/components/`    | The header, the footer, the language switch, and the backtick-to-`<code>` renderer                                                            |
-| `src/app/sitemap.ts` | Both pages with their hreflang alternates; `robots.ts` beside it names the sitemap absolutely                                                 |
+| Path                 | What it holds                                                                                                                                        |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/app/[locale]/`  | The root layout, the landing page and the documentation (`docs/`). The segment is the language, and `generateStaticParams` prerenders both of them   |
+| `src/app/docs/`      | What the documentation serves beside its pages: each page's Markdown copy, and the search index of each language                                     |
+| `src/app/llms*.txt/` | The index of the documentation and the whole of it as one text, for coding agents, in each language                                                  |
+| `src/middleware.ts`  | The Function that runs for every page request: `/en/…` → the bare path (recording the choice), `/ja/…` as it stands, and a bare path to one of them  |
+| `src/lib/analytics/` | PostHog: who is measured, the events and their names, and the browser side that starts it (see [Analytics](#analytics))                              |
+| `src/app/wind/`      | The analytics relay to PostHog, and the region check the browser asks before starting anything                                                       |
+| `src/content/`       | Every word on the screen: one interface, two dictionaries the type holds to each other, and the documentation's Markdown in `docs/`                  |
+| `src/i18n/`          | The locales, `Accept-Language` negotiation, and the narrowing of the `[locale]` segment                                                              |
+| `src/lib/`           | The site's own facts (`site.ts`), locale paths, and the metadata every page is built from                                                            |
+| `src/lib/docs/`      | The documentation's pages, their order in the sidebar, their paths, and the search                                                                   |
+| `src/components/`    | The header, the footer, the language switch, and the backtick-to-`<code>` renderer; the documentation's own parts in `docs/`                         |
+| `src/app/sitemap.ts` | The landing page and every documentation page with their hreflang alternates; `robots.ts` beside it names the sitemap absolutely                     |
+| `scripts/`           | The adapter the build uses (`site-adapter.mjs`), CI's checks of it and of the built middleware, and in `docs/` what compiles and checks the Markdown |
 
 ## Locale routing
 
@@ -48,6 +54,10 @@ middleware's locale negotiation, redirects, query preservation and cookie behavi
 These functional checks do not measure production latency.
 
 ## Changing the copy
+
+Documentation pages are Markdown under `src/content/docs/`, with Japanese translations in
+`ja/`. See [Writing the documentation](scripts/docs/README.md) for the translation conventions
+and run `node scripts/docs/check.mjs` to check both languages together.
 
 `src/content/copy.ts` is the interface and `en.ts` / `ja.ts` are the two objects that satisfy it, so
 a string added to one and forgotten in the other is a type error rather than a page that quietly
@@ -65,12 +75,81 @@ not published yet would be a row linking to a 404. The row goes in after that re
 it — not in the version bump that precedes it, which lands on `main` first — and that is the whole
 edit: no sentence counts the packages.
 
+## Analytics
+
+The landing page and the documentation are measured with [PostHog](https://posthog.com), following
+its [product analytics best practices](https://posthog.com/docs/product-analytics/best-practices).
+Everything is under `src/lib/analytics/`, started from `src/instrumentation-client.ts`.
+
+**Nobody in the European Union is measured** — nor in the rest of the EEA, the United Kingdom or
+Switzerland. The site shows no consent banner, so a visitor whose law would require one gets no
+analytics at all: PostHog is never started, nothing is sent to it and nothing is stored. A
+visitor is measured only when two signals both say yes (`src/lib/analytics/region.ts`): the country
+the host saw for the request (`x-arkor-ip-country` on Arkor, `x-vercel-ip-country` on Vercel, and
+only the serving host's own), asked once per document from `GET /wind`, and the time zone the browser
+reports. A request the host names no country for is not measured either, nor one served anywhere
+else, except under `upwind dev`. The relay asks again on every request it would forward, and
+forwards nothing on a build without the variables below.
+
+**Unset, it measures nothing.** It needs two variables at build time — `NEXT_PUBLIC_*` values are
+written into the code by `next build` — on the host that serves `www.stayingupwind.com`, which is
+Arkor. A build anywhere else, such as Vercel's of the same commit, needs neither: without them it
+measures nothing, and with them its visitors would only be marked as internal traffic.
+
+| Variable                            | Value                                                                  |
+| ----------------------------------- | ---------------------------------------------------------------------- |
+| `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` | The project's `phc_…` token (public by design: it can only send)       |
+| `NEXT_PUBLIC_POSTHOG_HOST`          | `https://us.i.posthog.com` (the default) or `https://eu.i.posthog.com` |
+
+How it is wired:
+
+- **A reverse proxy.** The browser sends everything to this site's own `/wind/…`, and
+  `src/app/wind/[...path]/route.ts` forwards it to PostHog, so blockers that refuse PostHog's hosts
+  by name let it through. `skipTrailingSlashRedirect` is on so that PostHog's `/e/` and `/flags/`
+  are not redirected; pages keep their trailing-slash redirect in `src/middleware.ts`, whose matcher
+  leaves `/wind` alone.
+- **One anonymous identity per visitor.** The site has no sign-in, so nothing calls `identify`,
+  `alias` or `reset`; the visitor keeps the ID the SDK gave them, in the first-party cookie shared
+  across `stayingupwind.com`. Events are anonymous (`person_profiles: 'identified_only'`).
+- **Fixed event names**, `category:object_action` (`src/lib/analytics/events.ts`, which describes
+  each one). Links are measured by region (`data-track-placement`) rather than one by one: a link
+  added to the header, a landing section, the sidebar or the pager is measured with nothing to add.
+- **Internal traffic is marked.** A visitor on any host but `www.stayingupwind.com` — `localhost`,
+  a preview — is an internal or test user, which "Filter out internal and test users" leaves out.
+
+What is captured:
+
+| Event                                                                                                                                                  | What it answers                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| `$pageview`, `$pageleave` (with scroll depth), `$autocapture`, `$rageclick`, `$dead_click`, `$copy_autocapture`, `$web_vitals`, `$exception`, heatmaps | PostHog's own: traffic, paths, bounce, frustration, performance  |
+| `landing:section_view`                                                                                                                                 | How far down the landing page readers get, section by section    |
+| `landing:create_command_copy`                                                                                                                          | Who copied `pnpm create upwind`                                  |
+| `site:outbound_link_click`                                                                                                                             | Who left for GitHub, npm or an assistant, and from where         |
+| `site:internal_link_click`                                                                                                                             | Which control readers navigate with: header, sidebar, pager, TOC |
+| `site:language_switch_click`, `site:not_found_view`                                                                                                    | Language changes; broken links                                   |
+| `docs:search_*`                                                                                                                                        | What readers search for, what finds nothing, what they choose    |
+| `docs:page_copy`, `docs:code_block_copy`, `docs:prompt_copy`, `docs:heading_link_copy`                                                                 | What is taken away from a page                                   |
+| `docs:article_end_view`                                                                                                                                | Whether a page is read to the end                                |
+| `docs:tab_click`, `docs:theme_toggle_click`, `docs:mobile_nav_view`, `docs:page_actions_view`                                                          | How the documentation's controls are used                        |
+
+Every event also carries `site_area` (`landing`, `docs`, `other`), `site_locale` and, on a
+documentation page, `docs_slug`.
+
+To see it working, add `?__posthog_debug=true` to a page's URL and watch the console and the
+`/wind/` requests in the network panel.
+
 ## Deployment
 
 Arkor builds `main` from GitHub — root directory `web-site`, `pnpm install --frozen-lockfile`,
 `pnpm build`, and the bundle it serves is `.arkor/`, the name `@stayingupwind/adapter` exports as
 `OUT_DIR_NAME`. Those are settings on Arkor's side, not in this repository: there are no credentials
 here and no workflow that deploys.
+
+Use `pnpm build` for the Upwind bundle. The CLI supplies the cache host that
+[`scripts/site-adapter.mjs`](scripts/site-adapter.mjs) uses to serve prerendered pages from
+bundle storage. Both languages together exceed the Function size limit, so a build that
+is past it leaves out of the Function as many page bodies of 128 KiB to 32 MiB as it takes to fit.
+Run `pnpm exec upwind preview --check` to test the resulting bundle locally.
 
 The canonical host is `www.stayingupwind.com` and the apex redirects to it, so every absolute URL the
 site emits — canonical, hreflang, the sitemap, the Open Graph card — names `www` (`src/lib/site.ts`).

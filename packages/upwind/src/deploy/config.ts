@@ -5,7 +5,13 @@ import { pathToFileURL } from 'node:url';
 import { ADAPTER_PACKAGE } from '../dev/adapter.ts';
 import { resolveFromProject } from '../dev/next-app.ts';
 import { moduleVersion, ownVersion } from '../manifest.ts';
+import {
+  type ExistingBinding,
+  type ExistingBindingsConfig,
+  existingBindingsOf,
+} from './existing-bindings.ts';
 import { projectNameFromPackage, PROJECT_NAME } from './names.ts';
+import type { DeployCheck } from './path-checks.ts';
 
 /**
  * What a deploy was configured with: the project's `deploy` section, as the project's own adapter
@@ -26,12 +32,6 @@ export interface StorageBinding {
   readonly kind: StorageKind;
 }
 
-export interface ExistingBinding {
-  readonly type: 'hyperdrive';
-  readonly name: string;
-  readonly id: string;
-}
-
 export interface DeploySettings {
   /** The configuration file the settings came from, relative to the project; for messages. */
   readonly file: string | undefined;
@@ -40,14 +40,16 @@ export interface DeploySettings {
   readonly hostnames: readonly string[];
   readonly keep: number;
   readonly storage: readonly StorageBinding[];
-  readonly bindings?: readonly ExistingBinding[] | undefined;
   readonly secrets: readonly string[];
   readonly images: boolean;
-  readonly checks: readonly string[];
+  /** What a deployment is asked before it is made live: paths, each with the statuses it expects. */
+  readonly checks: readonly DeployCheck[];
   readonly cspNonce:
     | { readonly mode: 'enforce' | 'report-only'; readonly strictDynamic: boolean }
     | undefined;
   readonly logs: boolean;
+  /** `deploy.bindings`: resources already on the account, never made or deleted by a deploy. */
+  readonly bindings: readonly ExistingBinding[];
 }
 
 /** What `deploy.keep` is when the configuration does not say. */
@@ -62,10 +64,9 @@ export interface AdapterConfig {
         readonly hostnames?: readonly string[] | undefined;
         readonly keep?: number | undefined;
         readonly storage?: Readonly<Record<string, StorageKind>> | undefined;
-        readonly bindings?: readonly ExistingBinding[] | undefined;
         readonly secrets?: readonly string[] | undefined;
         readonly images?: boolean | undefined;
-        readonly checks?: readonly string[] | undefined;
+        readonly checks?: readonly DeployCheck[] | undefined;
         readonly cspNonce?:
           | {
               readonly mode?: 'enforce' | 'report-only' | undefined;
@@ -73,6 +74,7 @@ export interface AdapterConfig {
             }
           | undefined;
         readonly logs?: boolean | undefined;
+        readonly bindings?: ExistingBindingsConfig | undefined;
       }
     | undefined;
 }
@@ -144,7 +146,6 @@ export async function readDeploySettings(
     hostnames: deploy.hostnames ?? [],
     keep,
     storage: Object.entries(deploy.storage ?? {}).map(([name, kind]) => ({ name, kind })),
-    ...(deploy.bindings !== undefined && { bindings: deploy.bindings }),
     secrets: deploy.secrets ?? [],
     images: deploy.images ?? false,
     checks: deploy.checks ?? ['/'],
@@ -156,5 +157,6 @@ export async function readDeploySettings(
             strictDynamic: deploy.cspNonce.strictDynamic ?? false,
           },
     logs: deploy.logs ?? false,
+    bindings: existingBindingsOf(deploy.bindings),
   };
 }
