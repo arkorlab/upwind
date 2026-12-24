@@ -39,7 +39,7 @@ async function hashOf(file: string): Promise<string> {
   return `${sha256(content)} ${stats.mode.toString(OCTAL)}`;
 }
 
-/** What the project's git holds: what is checked out, each branch, tag and stash, and the index. */
+/** What the project's git holds: what is checked out, the index with what is marked in it, and each ref. */
 async function gitStateOf(root: string): Promise<ReadonlyMap<string, string>> {
   function git(...args: readonly string[]): string {
     // eslint-disable-next-line sonarjs/no-os-command-from-path -- the Git of whoever runs this, as `setup` uses.
@@ -53,7 +53,7 @@ async function gitStateOf(root: string): Promise<ReadonlyMap<string, string>> {
   const head = path.resolve(root, git('rev-parse', '--git-path', 'HEAD').trimEnd());
   return new Map([
     ['(git HEAD)', sha256(await readFile(head))],
-    ['(git index)', sha256(git('ls-files', '--stage'))],
+    ['(git index)', sha256(git('ls-files', '--stage', '-v'))],
     ['(git refs)', sha256(git('for-each-ref'))],
   ]);
 }

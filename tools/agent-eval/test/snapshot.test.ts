@@ -114,6 +114,7 @@ describe('comparing a project with what it was', () => {
   it.each([
     ['staged', ['add', 'edited.txt'], ['(git index)']],
     ['committed', ['commit', '--all', '--message', 'Second'], ['(git index)', '(git refs)']],
+    ['hidden from status', ['update-index', '--skip-worktree', 'edited.txt'], ['(git index)']],
     ['given a branch', ['switch', '--create', 'other'], ['(git HEAD)', '(git refs)']],
   ])('finds what the user left uncommitted %s', async (_, args, changed) => {
     await inDirectory(async (root) => {
