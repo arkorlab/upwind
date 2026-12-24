@@ -248,7 +248,7 @@ Next.js と同じく、Go ワークスペース、ベンダリング、バージ
 
 ## Go Proxy と併用する
 
-Go の両機能を使うアプリは、ルート用の `routes.wasm` と [Go Proxy](/docs/develop/go-proxy) 用の `proxy.wasm` の 2 モジュールにコンパイルされます。Proxy のヘッダーと Cookie の条件はルートにも適用されます。Proxy を通らないときに Go の `Header.Get` や `Cookie` がリクエストを異なる意味に解釈するのを防ぐためです。Proxy のマッチャーが調べるヘッダーの値にカンマがある場合、そのヘッダーがホップバイホップヘッダーまたは `Connection` ヘッダーで指定されたものの場合、名前が `x-next-internal-` で始まる場合は、Go ルートが `400` を返します。マッチャーが Cookie を調べるときに `Cookie` ヘッダーにカンマがあるか、対象の Cookie が 2 回現れる場合も同じです。エラーは JavaScript エントリーなら `Bad Request`、Go なら `Go proxy conditions require unambiguous request headers` です。Proxy 自体を通らないリクエストにも適用されます。詳しくは [Workers での Go Proxy](/docs/develop/go-proxy#conditions-on-a-worker) を参照してください。
+Go の両機能を使うアプリは、ルート用の `routes.wasm` と [Go Proxy](/docs/develop/go-proxy) 用の `proxy.wasm` の 2 モジュールにコンパイルされます。Proxy のヘッダーと Cookie の条件はルートにも適用されます。Proxy を通らないときに Go の `Header.Get` や `Cookie` がリクエストを異なる意味に解釈するのを防ぐためです。Proxy のマッチャーが調べるヘッダーがホップバイホップヘッダーまたは `Connection` ヘッダーで指定されたものの場合、名前が `x-next-internal-` で始まる場合は、Go ルートが `400` を返します。マッチャーが調べる Cookie が 2 回現れる場合も同じです。0.8.0 以前では、カンマがある場合も `400` を返します。マッチャーが調べるヘッダーの値にある場合と、マッチャーが Cookie を調べるときに `Cookie` ヘッダーにある場合です。エラーは JavaScript エントリーなら `Bad Request`、Go なら `Go proxy conditions require unambiguous request headers` です。Proxy 自体を通らないリクエストにも適用されます。詳しくは [Workers での Go Proxy](/docs/develop/go-proxy#conditions-on-a-worker) を参照してください。
 
 ## トラブルシューティング
 

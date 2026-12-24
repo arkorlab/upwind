@@ -204,13 +204,16 @@ The Proxy runs when any matcher selects the request. `Config` is read statically
 
 ### Conditions on a Worker
 
-Workers can fold repeated request header fields into one comma-separated value, and JavaScript and Go could then read a condition's header differently. So, when a matcher tests a header or a cookie, every request whose path matches it is checked first, and answered `400 Bad Request` without running the Proxy when:
+:badge[Next release]{tone="next"} A condition on a header tests its whole value, commas included, as one in a `proxy.ts` does: `.*Chrome/.*` for `User-Agent`, `.*text/html.*` for `Accept`. Header fields that a client repeats arrive on Workers as one value, joined with commas. The condition tests that value, and `r.Header.Get` returns it.
 
-- a header a condition tests has a comma in its value — `Accept-Language: en-US, en;q=0.9` included, when a matcher tests `Accept-Language`;
-- a header a condition tests is hop-by-hop, is named by `Connection`, or starts with `x-next-internal-`;
-- the `Cookie` header has a comma, or a cookie a condition tests appears twice.
+A condition must not decide on a value that Go reads differently. So, when a matcher tests a header or a cookie, every request whose path matches it is checked first, and answered `400 Bad Request` without running the Proxy when:
 
-Every candidate matcher is checked before any decides, so the order of matchers changes nothing. Query and host conditions are not checked this way. A header whose values legitimately contain commas — `Accept-Language`, `Accept` — is better read inside the Proxy than tested in a matcher; the [example](#a-complete-example) does that.
+- a header a condition tests is hop-by-hop, is named by `Connection`, or starts with `x-next-internal-`: Go is not given these;
+- a cookie a condition tests appears twice, or after a comma, as it does when a client sends two `Cookie` headers.
+
+Every candidate matcher is checked before any decides, so the order of matchers changes nothing. Query and host conditions are not checked this way.
+
+In 0.8.0 and earlier, a comma is refused too: in a header a condition tests, and anywhere in the `Cookie` header when a condition tests a cookie. Browsers send commas in `User-Agent`, `Accept` and `Accept-Language`, so a matcher that tests one of these answers most visitors with the `400`. There, read these headers inside the Proxy, as the [example](#a-complete-example) does.
 
 In an app with [Go Route Handlers](/docs/develop/go) as well, the routes apply the same checks to the same headers and cookies, even to a request the Proxy's conditions skipped. Their answer is `400` with `Bad Request` or `Go proxy conditions require unambiguous request headers`.
 
@@ -268,23 +271,23 @@ A host deploys the guest — `goProxy` when present, else `middleware` — first
 
 ## Troubleshooting
 
-| Symptom                                                                                          | Cause and fix                                                                                                                                  |
-| ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Go Proxy requires Next.js 16.5.3, 16.5.2, 16.5.1, 16.5.0, 16.5.0-rc.6, or 16.5.0-rc.5; found …` | Pin `next` to one of those versions.                                                                                                           |
-| `Go Proxy requires the cloudflare target`                                                        | The build uses the `node` target.                                                                                                              |
-| `Go Proxy requires Worker app Functions. …`                                                      | A route needs a native Node.js container. Remove the native dependency from the app's routes, or use `proxy.ts`.                               |
-| `Go Proxy requires the reserved binding UPWIND_GO_PROXY`                                         | Rename the secret, storage binding, Durable Object or Workflow called `UPWIND_GO_PROXY`.                                                       |
-| `condition Type must be a literal string` / `condition Key must be a literal string`             | Write the condition's `Type` and `Key` as string literals in `proxy.go`.                                                                       |
-| `expected a static Config literal in proxy.go`                                                   | Give `var Config` a `proxy.Config{…}` literal value.                                                                                           |
-| Go cannot find the package `nextjs.org/go/proxy`                                                 | There is no `go.mod`, or it lacks the `nextjs.org/go` lines. Run `go mod init` where there is none; `next dev` or `next build` adds the lines. |
-| ``Import `next/go/proxy` is no longer supported``                                                | The Proxy imports the SDK by its name before Next.js 16.5.1. Import `nextjs.org/go/proxy`.                                                     |
-| Visitors get `400 Bad Request` on some pages                                                     | A matcher tests a header whose value has a comma (`Accept-Language`) or a repeated cookie. Read that header in the Proxy instead.              |
-| The Proxy runs for `/ACCOUNT` on Workers and not under `next start`                              | Matching is case-insensitive on Workers ([Matchers](#matchers)).                                                                               |
-| The Proxy works under `upwind dev` but not when deployed                                         | Development runs native Go. Check `upwind preview` for state kept between requests, files outside `/tmp`, and folded headers.                  |
+| Symptom                                                                                          | Cause and fix                                                                                                                                                                                                                                              |
+| ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Go Proxy requires Next.js 16.5.3, 16.5.2, 16.5.1, 16.5.0, 16.5.0-rc.6, or 16.5.0-rc.5; found …` | Pin `next` to one of those versions.                                                                                                                                                                                                                       |
+| `Go Proxy requires the cloudflare target`                                                        | The build uses the `node` target.                                                                                                                                                                                                                          |
+| `Go Proxy requires Worker app Functions. …`                                                      | A route needs a native Node.js container. Remove the native dependency from the app's routes, or use `proxy.ts`.                                                                                                                                           |
+| `Go Proxy requires the reserved binding UPWIND_GO_PROXY`                                         | Rename the secret, storage binding, Durable Object or Workflow called `UPWIND_GO_PROXY`.                                                                                                                                                                   |
+| `condition Type must be a literal string` / `condition Key must be a literal string`             | Write the condition's `Type` and `Key` as string literals in `proxy.go`.                                                                                                                                                                                   |
+| `expected a static Config literal in proxy.go`                                                   | Give `var Config` a `proxy.Config{…}` literal value.                                                                                                                                                                                                       |
+| Go cannot find the package `nextjs.org/go/proxy`                                                 | There is no `go.mod`, or it lacks the `nextjs.org/go` lines. Run `go mod init` where there is none; `next dev` or `next build` adds the lines.                                                                                                             |
+| ``Import `next/go/proxy` is no longer supported``                                                | The Proxy imports the SDK by its name before Next.js 16.5.1. Import `nextjs.org/go/proxy`.                                                                                                                                                                 |
+| Visitors get `400 Bad Request` on some pages                                                     | A matcher tests a cookie that the request carries twice. In 0.8.0 and earlier, also one that tests a header whose value has a comma (`User-Agent`, `Accept`, `Accept-Language`), or a cookie beside one that has a comma: read these in the Proxy instead. |
+| The Proxy runs for `/ACCOUNT` on Workers and not under `next start`                              | Matching is case-insensitive on Workers ([Matchers](#matchers)).                                                                                                                                                                                           |
+| The Proxy works under `upwind dev` but not when deployed                                         | Development runs native Go. Check `upwind preview` for state kept between requests, files outside `/tmp`, and folded headers.                                                                                                                              |
 
 ## A complete example
 
-The [identicon example](https://github.com/arkorlab/upwind/tree/main/examples/next-go) has a Go Proxy that sends a visitor to the English or Japanese home page. Its matchers are path-only, and it reads `Accept-Language` in Go rather than in a condition, because browsers' language lists contain commas:
+The [identicon example](https://github.com/arkorlab/upwind/tree/main/examples/next-go) has a Go Proxy that sends a visitor to the English or Japanese home page. Its matchers are path-only, and it reads `Accept-Language` in Go rather than in a condition: finding the visitor's first choice means weighing the list, which a pattern cannot do.
 
 ```go title="proxy.go"
 package locale
