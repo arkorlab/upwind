@@ -119,7 +119,7 @@ upwind: Unexpected identifier 'handle'
 **対処。** Node.js 24.10 以降に切り替えるか、その実行だけで使う Node.js を npx に用意させてください。後者はマシンにインストール済みのものを変更しません。
 
 ```sh
-npx --yes -p node@24 -p upwind@latest upwind migrate --dry-run
+npx --yes -p "node@^24.10" -p upwind@latest upwind migrate --dry-run
 ```
 
 ## 開発サーバーの起動時

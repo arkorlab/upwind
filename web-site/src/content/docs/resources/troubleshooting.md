@@ -119,7 +119,7 @@ upwind: Unexpected identifier 'handle'
 **Fix.** Switch to Node.js 24.10 or later, or let npx bring one for a single run, which changes nothing installed on the machine:
 
 ```sh
-npx --yes -p node@24 -p upwind@latest upwind migrate --dry-run
+npx --yes -p "node@^24.10" -p upwind@latest upwind migrate --dry-run
 ```
 
 ## Starting the dev server

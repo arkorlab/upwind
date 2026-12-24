@@ -9,9 +9,9 @@ import {
 } from '@stayingupwind/telemetry';
 
 import type { DevRequest } from './args.ts';
+import { asksForHelp, asksForJson, asksForVersion, HELP_FLAGS, VERSION_FLAGS } from './asked.ts';
 import type { BuildRequest } from './build/args.ts';
 import type { Answer } from './command-args.ts';
-import { commandOf } from './commands.ts';
 import type { CloudflareCredentials, EnvironmentCredentials } from './deploy/credentials.ts';
 import { WORKER_ENV, WORKER_PORT_ENV } from './dev/worker-env.ts';
 import { describeDiagnostics, diagnosticsOf, recordStage } from './diagnostics.ts';
@@ -36,10 +36,6 @@ import { argumentProperties, noteProject, runTelemetryCommand } from './telemetr
  * `UPWIND_DEV_WORKER` set — it is the server. `supervise.ts` says why a restart has to be a new
  * process.
  */
-
-/** What answers for itself before a command names one. */
-const HELP_FLAGS: ReadonlySet<string> = new Set(['--help', '--help-all', '-h']);
-const VERSION_FLAGS: ReadonlySet<string> = new Set(['--version', '-v']);
 
 /**
  * A command not understood: what was wrong and where that command's help is, on stderr, and an end.
@@ -80,14 +76,6 @@ async function orFail<T>(command: string, parse: () => T, args: readonly string[
     }
     fail(message);
   }
-}
-
-/** Whether a command that takes `--json` was given it, before any `--`. */
-function asksForJson(command: string, args: readonly string[]): boolean {
-  const end = args.indexOf('--');
-  const options = end === -1 ? args : args.slice(0, end);
-  const takesJson = commandOf(command)?.options.some((option) => option.long === 'json') ?? false;
-  return takesJson && options.includes('--json');
 }
 
 /**
@@ -490,41 +478,6 @@ function reportedCommand(command: string | undefined): string {
 }
 
 /**
- * Whether a run asks for help, of upwind or of a command: `-h`, `--help` or `--help-all` before any
- * `--`, or no command at all. Help is printed and nothing else is done.
- */
-function asksForHelp(argv: readonly string[]): boolean {
-  const end = argv.indexOf('--');
-  const options = end === -1 ? argv : argv.slice(0, end);
-  const [command = ''] = argv;
-  return (
-    argv.length === 0 ||
-    options.some((arg, index) => HELP_FLAGS.has(arg) || (index > 0 && helpCluster(arg, command)))
-  );
-}
-
-/**
- * Whether a cluster of short flags after a command asks for its help, as its parser reads one: a
- * letter at a time, `-h` among them, until one that takes a value, whose value is the rest — so
- * `-hv` and `-hvp3000` ask, and `-ph` is a port of `h`.
- */
-function helpCluster(arg: string, command: string): boolean {
-  if (!arg.startsWith('-') || arg.startsWith('--')) {
-    return false;
-  }
-  const options = commandOf(command)?.options ?? [];
-  for (const letter of arg.slice(1)) {
-    if (letter === 'h') {
-      return true;
-    }
-    if (options.some((option) => option.short === letter && option.value !== undefined)) {
-      return false;
-    }
-  }
-  return false;
-}
-
-/**
  * This run's telemetry, started before anything else is: a run that fails as it starts is the one
  * most worth hearing about. Not for `upwind telemetry`, which is about telemetry and records none,
  * not for the development server's worker, whose supervisor reports the run it is part of, and not
@@ -550,10 +503,10 @@ async function startRun(command: string | undefined, rest: readonly string[]): P
  */
 async function refusedByNode(argv: readonly string[]): Promise<boolean> {
   const [command = '', ...rest] = argv;
-  if (!COMMANDS.has(command) || asksForHelp(argv)) {
+  if (!COMMANDS.has(command) || asksForHelp(argv) || asksForVersion(command, rest)) {
     return false;
   }
-  const unsupported = await unsupportedNode(command, (await ownVersion()) ?? 'latest');
+  const unsupported = await unsupportedNode((await ownVersion()) ?? 'latest');
   if (unsupported === undefined) {
     return false;
   }

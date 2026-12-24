@@ -14,7 +14,11 @@ import { readFile } from 'node:fs/promises';
 /** What a run on a Node.js too old for upwind is told. */
 interface Unsupported {
   readonly message: string;
-  /** The same run on a Node.js of its own, which changes nothing installed on the machine. */
+  /**
+   * How to run the same on a Node.js of its own, which changes nothing installed on the machine. The
+   * arguments are asked for and not repeated: a value among them is not one to print. Nor is the
+   * command shown without them — a `deploy --dry-run` run again as `deploy` would deploy.
+   */
   readonly next: string;
 }
 
@@ -54,7 +58,6 @@ async function ownMinimum(): Promise<string | undefined> {
 
 /** What a run on this Node.js is told where upwind does not run on it; nothing where it does. */
 export async function unsupportedNode(
-  command: string,
   upwindVersion: string,
   running: NodeJS.ProcessVersions = process.versions,
 ): Promise<Unsupported | undefined> {
@@ -66,10 +69,11 @@ export async function unsupportedNode(
   if (minimum === undefined || !isOlder(running.node, minimum)) {
     return undefined;
   }
-  const [major = ''] = minimum.split('.', 1);
-  const next = `npx --yes -p node@${major} -p upwind@${upwindVersion} upwind ${command}`;
+  // Quoted for every shell: `^` is an escape in cmd. And a range, not `node@24`, which a project's own
+  // `node@24.9` would answer.
+  const next = `npx --yes -p "node@^${minimum}" -p upwind@${upwindVersion} upwind <the command and arguments you gave>`;
   return {
-    message: `upwind ${upwindVersion} runs on Node.js ${minimum} and later, and this is ${running.node}. Nothing was read or changed. Run it again on a newer Node.js: switch to one, or let npx bring one for this run alone — \`${next}\`, with the arguments you gave`,
+    message: `upwind ${upwindVersion} runs on Node.js ${minimum} and later, and this is ${running.node}. Nothing was read or changed. Run the same again on a newer Node.js: switch to one, or let npx bring one for this run alone, with \`${next}\``,
     next,
   };
 }

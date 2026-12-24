@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -147,23 +147,30 @@ const OLD_NODE = 'node@22';
  * to say which one it needs and what to run, in its one JSON object too, rather than fail to parse.
  */
 function refuseOldNode(dir: string): void {
-  const args = ['--yes', '-p', OLD_NODE, 'node', cliOf(dir), 'migrate', dir, '--json'];
-  const result = spawnSync('npx', args, {
-    cwd: dir,
-    encoding: 'utf8',
-    env: process.env,
-    timeout: START_MS,
-  });
-  if (result.error !== undefined) {
-    throw result.error;
-  }
-  process.stderr.write(result.stderr);
-  assert.equal(result.status, 1, `upwind migrate on ${OLD_NODE} exited ${String(result.status)}`);
-  const report = JSON.parse(result.stdout) as {
+  const run = (args: readonly string[]): SpawnSyncReturns<string> => {
+    const result = spawnSync('npx', ['--yes', '-p', OLD_NODE, 'node', cliOf(dir), ...args], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: process.env,
+      timeout: START_MS,
+    });
+    if (result.error !== undefined) {
+      throw result.error;
+    }
+    process.stderr.write(result.stderr);
+    return result;
+  };
+  const refused = run(['deploy', dir, '--dry-run', '--json']);
+  assert.equal(refused.status, 1, `upwind on ${OLD_NODE} exited ${String(refused.status)}`);
+  const report = JSON.parse(refused.stdout) as {
     readonly diagnostics?: { readonly stage?: string; readonly next?: string };
   };
   assert.equal(report.diagnostics?.stage, 'unsupported-node');
-  assert.match(report.diagnostics.next ?? '', /^npx --yes -p node@/u);
+  // Never `upwind deploy` without the `--dry-run` it was given.
+  assert.match(report.diagnostics.next ?? '', /^npx --yes .* upwind <the command and arguments/u);
+  for (const args of [['--version'], ['migrate', '--version'], ['migrate', '--help']]) {
+    assert.equal(run(args).status, 0, `upwind ${args.join(' ')} answers on ${OLD_NODE}`);
+  }
 }
 
 /** Serve the build, ask it, and stop it with SIGINT: it ends, and its port is let go. */
