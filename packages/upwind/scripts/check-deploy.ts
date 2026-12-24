@@ -11,8 +11,8 @@ import {
   type AccountScope,
   accountSubdomain,
   getSchedules,
-  listDeployments,
   listScripts,
+  liveDeployment,
 } from '../src/deploy/cloudflare/workers.ts';
 import { deploymentLabel, projectNames } from '../src/deploy/names.ts';
 import { BUNDLE_PATH } from '../src/deploy/preflight.ts';
@@ -330,7 +330,7 @@ async function projectWorkers(run: Run): Promise<Set<string>> {
 
 /** What the edge serves now, as the versions and their shares, and the project's Workers. */
 async function snapshot(run: Run): Promise<string> {
-  const [live] = (await listDeployments(run.scope, projectNames(run.project).edge)) ?? [];
+  const live = await liveDeployment(run.scope, projectNames(run.project).edge);
   const shares = (live?.versions ?? []).map(
     (share) => `${share.version_id}=${String(share.percentage)}`,
   );

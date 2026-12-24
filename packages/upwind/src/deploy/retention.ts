@@ -4,7 +4,7 @@ import type { RetireScopeInput, RetireScopeResult } from '@stayingupwind/host/ca
 import {
   type AccountScope,
   deleteScript,
-  listDeployments,
+  liveDeployment,
   type ScriptSummary,
   type WorkerDeployment,
 } from './cloudflare/workers.ts';
@@ -168,7 +168,7 @@ async function guard(
   scripts: readonly ScriptSummary[],
 ): Promise<void> {
   const { scope, names } = input;
-  const [now] = (await listDeployments(scope, names.edge)) ?? [];
+  const now = await liveDeployment(scope, names.edge);
   if (!unmoved(now, began)) {
     throw new Error(
       `${names.edge}'s deployment changed while this run cleaned up, so nothing more was deleted`,

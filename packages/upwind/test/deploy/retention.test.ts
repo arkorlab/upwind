@@ -109,6 +109,33 @@ describe('keeping deployments to roll back to', () => {
     expect(retention.deleted).toStrictEqual([failed.deploymentId]);
   });
 
+  it('keeps those that served over those that failed, however many deployments came since', async () => {
+    const fake = fakeCloudflare();
+    const edge = fakeEdge(fake);
+    const run = (passes: boolean): string => {
+      const deployed = edge.deploy();
+      edge.check(deployed, passes);
+      return deployed.deploymentId;
+    };
+    // Each run is two deployments of the edge: the last ten say nothing of the first five here.
+    const served = Array.from({ length: 5 }, () => run(true));
+    const failed = Array.from({ length: 4 }, () => run(false));
+    const live = run(true);
+    const { cache } = retiring();
+
+    const retention = await retainDeployments({
+      scope: scopeOf(fake),
+      names: NAMES,
+      keep: 5,
+      deploymentId: live,
+      cache,
+      now: () => NOW,
+    });
+
+    expect(retention.kept).toStrictEqual([live, ...served.toReversed()]);
+    expect(retention.deleted).toStrictEqual(failed.toReversed());
+  });
+
   it('counts no deployment it could not roll back to among those it keeps', async () => {
     const fake = fakeCloudflare();
     const edge = fakeEdge(fake);

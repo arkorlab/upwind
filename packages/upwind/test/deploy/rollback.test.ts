@@ -141,6 +141,24 @@ describe('`upwind rollback`', () => {
     expect(again.deploymentId).toBe(first.deploymentId);
   });
 
+  it('goes back to the one live before, however many have failed to replace the live one', async () => {
+    const fake = fakeCloudflare();
+    const edge = fakeEdge(fake);
+    const first = edge.deploy();
+    edge.check(first, true);
+    const second = edge.deploy();
+    edge.check(second, true);
+    // Gone back from the second to the first, published again; then a third deployed.
+    edge.check(edge.redeploy(first), true);
+    edge.check(edge.deploy(), true);
+    for (let index = 0; index < 5; index += 1) {
+      edge.check(edge.deploy(), false);
+    }
+
+    // The first, live before the third — not the second, for all that it was deployed later.
+    await expect(chosen(fake)).resolves.toBe(first.deploymentId);
+  });
+
   it('goes back to the deployment named, and to none whose Functions are gone', async () => {
     const { fake, edge, first, second } = threeDeployed();
 

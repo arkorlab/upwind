@@ -7,7 +7,7 @@ import type { WorkerBinding } from './cloudflare/form.ts';
 import {
   type AccountScope,
   getScriptSubdomain,
-  listDeployments,
+  liveDeployment,
   putScript,
   type ScriptSubdomain,
   setScriptSubdomain,
@@ -156,10 +156,8 @@ async function widenReach(
 export async function uploadEdgeVersion(input: EdgeVersionInput): Promise<EdgeVersion> {
   const { scope, names } = input;
   const tag = edgeTag(input.app.deploymentId, input.pointer);
-  const deployments = input.existing.has(names.edge)
-    ? await listDeployments(scope, names.edge)
-    : undefined;
-  const first = deployments === undefined || deployments.length === 0;
+  const first =
+    !input.existing.has(names.edge) || (await liveDeployment(scope, names.edge)) === undefined;
   const form = shippedForm(input.script.script, {
     compatibility_date: COMPATIBILITY_DATE,
     // The edge compresses live responses with `node:zlib` and cancels external rewrites on disconnect.
@@ -180,7 +178,7 @@ export async function uploadEdgeVersion(input: EdgeVersionInput): Promise<EdgeVe
   await ensureWorker(scope, names.edge, input.reach, input.existing);
   await putScript(scope, names.edge, form);
   await holdReach(scope, names.edge, input.reach);
-  const [live] = (await listDeployments(scope, names.edge)) ?? [];
+  const live = await liveDeployment(scope, names.edge);
   const versionId = live?.versions[0]?.version_id;
   if (versionId === undefined) {
     throw new Error(`${names.edge} was uploaded, and Cloudflare names no version of it live`);

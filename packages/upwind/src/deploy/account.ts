@@ -10,8 +10,8 @@ import {
 import {
   type AccountScope,
   accountSubdomain,
-  listDeployments,
   listScripts,
+  liveDeployment,
   type WorkerDeployment,
 } from './cloudflare/workers.ts';
 import { deploymentOfScript, type ProjectNames } from './names.ts';
@@ -190,7 +190,7 @@ export async function readAccount(scope: AccountScope, names: ProjectNames): Pro
   const edgeState = namespaces.filter((namespace) => namespace.title === names.edgeStateTitle);
   const cacheState = namespaces.filter((namespace) => namespace.title === names.cacheStateTitle);
   const live = projectWorkers.includes(names.edge)
-    ? (await listDeployments(scope, names.edge))?.[0]
+    ? await liveDeployment(scope, names.edge)
     : undefined;
   const problems: string[] = [];
   if (subdomain === undefined) {
