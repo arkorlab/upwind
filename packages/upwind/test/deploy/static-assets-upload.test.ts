@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createCloudflareClient } from '../../src/deploy/cloudflare/client.ts';
 import {
+  deleteStaticSite,
   staticSiteVersion,
   tableModule,
   uploadStaticFiles,
@@ -90,6 +91,26 @@ describe('the files of a static site', () => {
     expect(requests).toHaveLength(1);
   });
 
+  it('are asked about again where Cloudflare gave no answer', async () => {
+    let asked = 0;
+    const client = createCloudflareClient({
+      apiToken: 'account',
+      sleep: () => Promise.resolve(),
+      fetch: () => {
+        asked += 1;
+        return Promise.resolve(
+          asked === 1 ? new Response('', { status: 502 }) : reply({ jwt: 'session', buckets: [] }),
+        );
+      },
+    });
+    const file = { pathname: '/a', file: '', bytes: 1, hash: 'a', sha256: '', contentType: '' };
+
+    await expect(
+      uploadStaticFiles({ scope: { accountId: 'test', client }, name: 'site', files: [file] }),
+    ).resolves.toBe('session');
+    expect(asked).toBe(2);
+  });
+
   it('are no set to publish until Cloudflare says they are', async () => {
     const { error } = await attempt([['abc123']], false);
 
@@ -110,6 +131,23 @@ describe('the files of a static site', () => {
 
     expect(error).toStrictEqual(new Error('Static Assets file changed: /写真 1.html'));
     expect(requests).toHaveLength(1);
+  });
+});
+
+/** What becomes of a delete Cloudflare answers with a 404 of this code. */
+function deleted(code: number): Promise<void> {
+  const answer = { success: false, errors: [{ code, message: 'not found' }] };
+  const client = createCloudflareClient({
+    apiToken: 'account',
+    fetch: () => Promise.resolve(Response.json(answer, { status: 404 })),
+  });
+  return deleteStaticSite({ accountId: 'test', client }, 'worker-1');
+}
+
+describe('the end of a static site', () => {
+  it('is there already where Cloudflare has no such Worker, and nowhere else', async () => {
+    await expect(deleted(10_007)).resolves.toBeUndefined();
+    await expect(deleted(7003)).rejects.toThrow(/7003|not found/u);
   });
 });
 

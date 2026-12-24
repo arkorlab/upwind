@@ -8,7 +8,6 @@ import {
   CloudflareApiError,
   createCloudflareClient,
   type CloudflareClient,
-  unlessMissing,
   UPLOAD_TIMEOUT_MS,
 } from './client.ts';
 import { MODULE_CONTENT_TYPES, type WorkerBinding } from './form.ts';
@@ -144,7 +143,13 @@ export async function uploadStaticFiles(input: StaticFilesUpload): Promise<strin
   const { result: session } = await scope.client.request<UploadSession>(
     'POST',
     `${account}/scripts/${encodeURIComponent(name)}/assets-upload-session`,
-    { body: { manifest } },
+    {
+      body: { manifest },
+      // It names every file, which is megabytes of a large site.
+      timeoutMs: UPLOAD_TIMEOUT_MS,
+      // And it changes nothing of the Worker: one that goes unanswered is only not used.
+      repeatable: true,
+    },
   );
   checkSession(session, known);
 
@@ -278,10 +283,14 @@ export async function serveStaticSite(scope: AccountScope, id: string): Promise<
 
 /** Delete the Worker of this ID, whether or not another binds it. Nothing to do for one that is gone. */
 export async function deleteStaticSite(scope: AccountScope, id: string): Promise<void> {
-  await unlessMissing(
-    scope.client.request('DELETE', workerPath(scope, id), {
+  try {
+    await scope.client.request('DELETE', workerPath(scope, id), {
       query: { force: true },
       repeatable: true,
-    }),
-  );
+    });
+  } catch (error) {
+    if (!noSuchWorker(error)) {
+      throw error;
+    }
+  }
 }

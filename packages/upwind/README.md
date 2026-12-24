@@ -550,7 +550,7 @@ Edit** alone.
   for a file only the last build had. A first deploy makes the Worker, empty, before it sends the
   files. Every deploy then uploads one version, live at once, to the Worker it began with: where that
   was deleted meanwhile the deploy stops, and another that has its name is left as it is. A run whose
-  upload got no answer says the site may be live.
+  upload got no answer says the site may have the build.
 - **It is rolled back in Cloudflare**, in the version history of `shop-static`; `upwind deployments`
   and `upwind rollback` do not cover it. `upwind destroy` deletes it, first.
 

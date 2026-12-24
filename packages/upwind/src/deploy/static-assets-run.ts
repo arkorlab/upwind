@@ -194,9 +194,14 @@ async function claim(scope: AccountScope, name: string): Promise<string> {
   try {
     return await createWorker(scope, name, UNREACHED, [STATIC_ASSETS_TAG]);
   } catch (error) {
-    const problem = `nothing was published: ${name} could not be made: ${messageOf(error)}`;
+    const problem = `nothing was published: making ${name} failed: ${messageOf(error)}`;
     throw new StoppedError('deploying', [problem], { cause: error });
   }
+}
+
+/** What is said of a site `upwind destroy`, or anybody, deleted while its deploy ran. */
+function deletedMeanwhile(name: string): string {
+  return `${name} was deleted while this deploy ran. Deploy again to make it anew, unless another Worker has its name now`;
 }
 
 /** The files sent, and the version made that publishes them. */
@@ -245,7 +250,7 @@ async function publish(
         ? `nothing was published: ${why}. ${name} is on the account with nothing in it, for the next deploy to fill or \`upwind destroy\` to delete`
         : `nothing was published, and ${name} is as it was: ${why}`;
     const problem = noSuchWorker(error)
-      ? `nothing was published: ${name} was deleted while this deploy ran. Deploy again to make it anew`
+      ? `nothing was published: ${deletedMeanwhile(name)}`
       : asItWas;
     return new StoppedError('deploying', [problem], { cause: error });
   };
@@ -263,7 +268,7 @@ async function publish(
       ? new StoppedError(
           'unconfirmed',
           [
-            `${name} may already be live as this build: its upload was sent, and Cloudflare did not say what became of it (${messageOf(error)}). See the Worker's deployments on Cloudflare, or deploy again, which uploads the same site`,
+            `${name} may already have this build: its upload was sent, and Cloudflare did not say what became of it (${messageOf(error)}). Deploy again, which uploads the same site, or see the Worker's deployments on Cloudflare`,
           ],
           { cause: error },
         )
@@ -303,16 +308,15 @@ async function deploySite(
   setJson({ plan: { ...plan, accountRead: true } });
   stageIs('deploying');
   const id = await publish(scope, worker, site, io);
-  await at('activation-failed', async () => {
-    try {
-      await serveStaticSite(scope, id);
-    } catch (error) {
-      throw new Error(
-        `${workerName} was uploaded and may already be live. Check its workers.dev settings: ${messageOf(error)}`,
-        { cause: error },
-      );
-    }
-  });
+  try {
+    await serveStaticSite(scope, id);
+  } catch (error) {
+    // The first deploy of a site leaves it with no address here; one published before has its own.
+    const problem = noSuchWorker(error)
+      ? deletedMeanwhile(workerName)
+      : `${workerName} has this build, and may have no address: turning on workers.dev for it failed: ${messageOf(error)}. Deploy again, or turn it on in the Worker's settings on Cloudflare`;
+    throw new StoppedError('activation-failed', [problem], { cause: error });
+  }
   return `https://${workerName}.${subdomain}.workers.dev`;
 }
 

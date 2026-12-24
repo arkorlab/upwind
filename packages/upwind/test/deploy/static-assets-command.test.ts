@@ -183,14 +183,50 @@ describe('`upwind deploy --static-assets`', () => {
     });
   });
 
-  it('replaces no Worker that took the name since it was read', async () => {
-    const run = await deploy({ creation: () => failure(409, 10_021) });
+  it('leaves the Worker tagged as a deploy’s, with every deploy a version of it', async () => {
+    const fake = fakeCloudflare({ accountId: 'test' });
+    const reach: unknown[] = [];
+    const account: typeof fetch = async (input, init) => {
+      const request = new Request(input, init);
+      reach.push(fake.scripts.get(SITE)?.subdomain);
+      return fake.fetch(request);
+    };
+
+    await expect(deploy(account)).resolves.toMatchObject({ code: 0 });
+
+    const id = fake.scripts.get(SITE)?.id;
+
+    // Closed from when it is made until its first version is there.
+    expect(reach.slice(-3)).toStrictEqual(
+      Array.from({ length: 3 }, () => ({ enabled: false, previews_enabled: false })),
+    );
+    await expect(deploy(account)).resolves.toMatchObject({ code: 0 });
+    expect([...fake.scripts.keys()]).toStrictEqual([SITE]);
+
+    const site = fake.scripts.get(SITE);
+
+    expect(site).toMatchObject({
+      id,
+      tags: [TAG],
+      subdomain: { enabled: true, previews_enabled: false },
+    });
+    expect(site?.versions).toHaveLength(2);
+    expect(site?.deployments.map(({ versions }) => versions[0]?.version_id)).toStrictEqual(
+      site?.versions.map((version) => version.id),
+    );
+  });
+
+  it.each([
+    ['took the name since it was read', () => failure(409, 10_021)],
+    ['may have been made, with no answer', refusedConnection],
+  ])('sends nothing to a Worker that %s', async (_what, creation) => {
+    const run = await deploy({ creation });
 
     expect(run).toMatchObject({
       code: 1,
       fields: {
         stage: 'deploying',
-        problems: [expect.stringContaining(`nothing was published: ${SITE} could not be made: `)],
+        problems: [expect.stringContaining(`nothing was published: making ${SITE} failed: `)],
       },
     });
     expect(run.requests.at(-1)).toBe(MAKE);
@@ -200,7 +236,6 @@ describe('`upwind deploy --static-assets`', () => {
   it.each([
     ['a first deploy’s, while its files were sent', { upload: none }],
     ['one published before, while its files were sent', { worker: ours, upload: none }],
-    ['before its files were sent', { worker: ours, session: none }],
   ])('leaves a site destroyed that was destroyed: %s', async (_when, account) => {
     const run = await deploy(account);
 
@@ -209,7 +244,7 @@ describe('`upwind deploy --static-assets`', () => {
       fields: {
         stage: 'deploying',
         problems: [
-          `nothing was published: ${SITE} was deleted while this deploy ran. Deploy again to make it anew`,
+          `nothing was published: ${SITE} was deleted while this deploy ran. Deploy again to make it anew, unless another Worker has its name now`,
         ],
       },
     });
@@ -241,7 +276,13 @@ describe('`upwind deploy --static-assets`', () => {
       deployments: [],
       subdomain: { enabled: false, previews_enabled: false },
     });
-    expect(run).toMatchObject({ code: 1, fields: { stage } });
+    expect(run).toMatchObject({
+      code: 1,
+      fields: {
+        stage,
+        problems: [expect.stringContaining(`${SITE} was deleted while this deploy ran. `)],
+      },
+    });
   });
 
   it.each([
@@ -398,14 +439,14 @@ describe('`upwind deploy --static-assets`', () => {
       ['the connection was lost', { upload: refusedConnection }],
       ['Cloudflare failed', { upload: () => failure(502, 999) }],
       ['Cloudflare failed, of a site there was', { worker: ours, upload: () => failure(500, 999) }],
-    ])('asks once, and says the site may be live, where %s', async (_what, account) => {
+    ])('asks once, and says the site may have the build, where %s', async (_what, account) => {
       const run = await deploy(account);
 
       expect(run).toMatchObject({ code: 1, fields: { stage: 'unconfirmed' } });
       expect(run.requests.filter((asked) => asked === PUBLISH)).toHaveLength(1);
       expect(run.requests.at(-1)).toBe(PUBLISH);
       expect(run.fields['problems']).toStrictEqual([
-        expect.stringContaining(`${SITE} may already be live as this build`),
+        expect.stringContaining(`${SITE} may already have this build`),
       ]);
       expect(run.fields).not.toHaveProperty('url');
     });
@@ -415,7 +456,7 @@ describe('`upwind deploy --static-assets`', () => {
         code: 1,
         fields: {
           stage: 'activation-failed',
-          problems: [expect.stringContaining(`${SITE} was uploaded and may already be live`)],
+          problems: [expect.stringContaining(`${SITE} has this build, and may have no address: `)],
         },
       });
     });
