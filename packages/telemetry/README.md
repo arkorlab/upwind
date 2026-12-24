@@ -14,7 +14,9 @@ a run's own flag says otherwise; `UPWIND_TELEMETRY_DEBUG=1` prints what would be
 nothing. A copy run from this repository's sources sends nothing, and neither does a build whose
 `POSTHOG_PROJECT_KEY` (`src/posthog.ts`) is empty.
 
-[`docs/telemetry.md`](../../docs/telemetry.md) lists every field an event carries; the suites here
-fix that list, so a field cannot be added without the page changing too. An error is reported by its
+[`docs/telemetry.md`](../../docs/telemetry.md) says everything an event carries. The suites here fix
+the fields that describe the machine (`src/environment.ts`) and the project (`src/project.ts`), so
+adding one there fails a test that names the page. The fields a command adds with `note` have no such
+test: whoever adds one adds it to the page. An error is reported by its
 kind, its Node.js code and the frames of public code in its stack, never by its message
 (`src/errors.ts`).
