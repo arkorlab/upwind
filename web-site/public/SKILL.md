@@ -116,7 +116,7 @@ Run `migrate --apply --json` in the user's own project, on a branch if they use 
 
 Do not touch `AGENTS.md`, `CLAUDE.md` or the hosting configuration, and do not commit or push unless asked.
 
-Deploy only when the user asks for a deployment. It needs a Cloudflare account on Workers Paid and an API token from the user, and it creates resources there. Read [Deploy to Cloudflare](https://www.stayingupwind.com/docs/deploy/cloudflare.md) first, show the plan from `upwind deploy --dry-run`, and wait for a yes. For a Node.js server, which needs no Cloudflare account, read [Deploy to Node.js](https://www.stayingupwind.com/docs/deploy/node.md).
+Deploy only when the user asks for a deployment. It needs a Cloudflare account on Workers Paid and the user's credentials, an API token or a login that `cf` or Wrangler has on this machine, and it creates resources there. Read [Deploy to Cloudflare](https://www.stayingupwind.com/docs/deploy/cloudflare.md) first, show the plan from `upwind deploy --dry-run`, and wait for a yes. For a Node.js server, which needs no Cloudflare account, read [Deploy to Node.js](https://www.stayingupwind.com/docs/deploy/node.md).
 
 ## Everyday use
 
