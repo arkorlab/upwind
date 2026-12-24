@@ -1084,6 +1084,13 @@ with Cargo for `wasm32-unknown-unknown` and with `wasm-bindgen`, and writes a Ja
 Handler beside it, `route.upwind-rust.js`, which Next.js builds as it builds any other. The
 entrypoint says `sourceLanguage: 'rust'` (`rust-routes/`).
 
+Rust aborts where it panics on this target: nothing is dropped, and what the code had borrowed stays
+borrowed. So an instance takes no request after a panic. The next one gets an instance of its own,
+the requests that were waiting in the old one finish there, and the one that panicked fails with the
+panic's error (`rust-routes/instance.mjs`). `wasm-bindgen` writes bindings for a single instance, so
+the build makes a function of them, which gives each instance bindings of its own
+(`rust-routes/route-module.ts`).
+
 Where the host sends each request to the Function its route is in — `functions.splitRouting`, which
 the CLI declares for the adapter it names, or `functions.split` — an application that has JavaScript
 routes too is built with its Go routes in a Function of their own and its Rust routes in another,

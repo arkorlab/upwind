@@ -71,14 +71,18 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
       expect(compiled.inputs).toStrictEqual([sourcePath]);
       await expect(compileRustRoute(options)).resolves.toStrictEqual(compiled);
 
-      const { initSync, get, post } = (await import(
-        pathToFileURL(path.join(path.dirname(compiled.modulePath), 'bindings.js')).href
-      )) as {
-        initSync: (input: { module: WebAssembly.Module }) => void;
-        get: (request: Request, params: { name: string }) => Promise<Response>;
-        post: (request: Request) => Response;
+      const directory = pathToFileURL(`${path.dirname(compiled.modulePath)}/`);
+      const { default: bindings } = (await import(new URL('bindings.js', directory).href)) as {
+        default: unknown;
       };
-      initSync({ module: await WebAssembly.compile(await readFile(compiled.wasmPath)) });
+      type Get = (request: Request, params: { name: string }) => Promise<Response>;
+      type Post = (request: Request) => Response;
+      type Handlers = (module: WebAssembly.Module, bindings: unknown) => { GET: Get; POST: Post };
+      const { handlers } = (await import(new URL('instance.mjs', directory).href)) as {
+        handlers: Handlers;
+      };
+      const module = await WebAssembly.compile(await readFile(compiled.wasmPath));
+      const { GET: get, POST: post } = handlers(module, bindings);
       const url = 'https://example.com/hello';
 
       await expect((await get(new Request(url), { name: 'Ada' })).text()).resolves.toBe('Ada');
