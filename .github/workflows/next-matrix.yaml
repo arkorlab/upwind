@@ -30,9 +30,13 @@ on:
 
 permissions: {}
 
+# One at a time, and each to its end: a merge that cancelled the run of the merge before it, or the
+# day's, would leave what that one broke to be found under another commit. `queue: max`, because by
+# default the newest run to wait takes the place of the one that waited.
 concurrency:
   group: next-matrix-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
+  queue: max
 
 env:
   # Nothing this repository's CI runs is anyone using upwind: a built or packed `upwind` or

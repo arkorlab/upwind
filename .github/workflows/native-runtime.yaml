@@ -18,8 +18,9 @@ on:
 permissions:
   contents: read
 
+# As in `ci.yaml`: a push cancels the run of a pull request, and never one of `main`.
 concurrency:
-  group: native-runtime-${{ github.ref }}
+  group: native-runtime-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 env:

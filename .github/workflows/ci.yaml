@@ -8,10 +8,14 @@ on:
 permissions:
   contents: read
 
+# A push to a pull request cancels the run of what it replaces. Nothing replaces a commit of `main`,
+# and no other run says whether it holds, so each run there is a group of its own: in one they
+# shared, a merge would cancel the run of the merge before it.
+#
 # A run that a push cancels must be over before the next one queues anything. The jobs that sum up
 # others therefore ask for `!cancelled()`: under `always()` each would still wait for a runner first.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 env:
