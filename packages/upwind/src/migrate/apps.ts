@@ -56,7 +56,7 @@ async function hasConfig(dir: string): Promise<boolean> {
 }
 
 /** A route's file in `app`, and not the test beside one, `sitemap.test.ts`. */
-const APP_ROUTE = /^(?:page|route|robots|sitemap)\.(?!(?:test|spec|stories)\.)/u;
+const APP_ROUTE = /^(?:page|route|robots|sitemap)\.(?!(?:.*\.)?(?:test|spec|stories)\.)/u;
 
 /**
  * Where Next.js looks for an app's routes, and what one is called there: it builds nothing that has
