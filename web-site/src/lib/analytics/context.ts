@@ -6,7 +6,8 @@
  * - `site_area`: `landing` (`/`, `/ja`), `docs` (`/docs/…`, `/ja/docs/…`), or `other`.
  * - `site_locale`: the language the page was in, from its path: `ja` under `/ja`, else `en`.
  * - `docs_slug`: on a documentation page, which one — `index` for the overview,
- *   `get-started/quick-start` for a page — the same in both languages, which share the text.
+ *   `get-started/quick-start` for a page, `(unknown)` for one that does not exist (`sanitize.ts`) —
+ *   the same in both languages, which share the text.
  */
 
 import type { Locale } from '@/i18n/locales.ts';

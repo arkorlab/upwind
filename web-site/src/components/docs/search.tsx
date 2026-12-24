@@ -57,13 +57,6 @@ function Highlighted({
 /** How long a query has to stand before its results count as looked at. */
 const SETTLED_MS = 1000;
 
-/** Queries are captured as typed, up to here: longer is a paste, not a search. */
-const QUERY_LIMIT = 100;
-
-function capturedQuery(query: string): string {
-  return query.trim().slice(0, QUERY_LIMIT);
-}
-
 /**
  * Search, Cloudflare's way: a wide field in the header that opens a dialog, ⌘K or Ctrl+K or `/`
  * from anywhere, results as the reader types, the arrow keys and Enter to choose one.
@@ -177,14 +170,14 @@ export function DocsSearch({
   const lastSettled = useRef('');
   const ready = state.status === 'ready';
   useEffect(() => {
-    const settled = capturedQuery(query);
+    const settled = query.trim();
     if (!open || !ready || settled === '' || settled === lastSettled.current) {
       return undefined;
     }
     const timer = setTimeout(() => {
       lastSettled.current = settled;
       track('docs:search_results_view', {
-        search_query: settled,
+        search_query_length: settled.length,
         search_result_count: results.length,
       });
     }, SETTLED_MS);
@@ -207,7 +200,7 @@ export function DocsSearch({
     if (href !== undefined && result !== undefined) {
       chose.current = true;
       track('docs:search_result_click', {
-        search_query: capturedQuery(query),
+        search_query_length: query.trim().length,
         search_result_count: results.length,
         search_result_position: index + 1,
         destination_path: docsHref(locale, result.slug),
@@ -243,10 +236,10 @@ export function DocsSearch({
         data-track-ignore
         onClose={() => {
           setOpen(false);
-          const settled = capturedQuery(query);
+          const settled = query.trim();
           if (!chose.current && settled !== '') {
             track('docs:search_dialog_cancel', {
-              search_query: settled,
+              search_query_length: settled.length,
               search_result_count: results.length,
             });
           }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -93,9 +93,18 @@ function checkOnce(dir: string): void {
   );
 }
 
+/** One answer of `upwind inspect --json`, as much of it as is asked of here. */
+interface InspectedAnswer {
+  readonly request?: string;
+  readonly status?: number;
+  readonly edge?: { readonly decision?: string; readonly raw?: string };
+}
+
 /**
  * `upwind inspect /` of the build, as the packed command runs it: one JSON object on stdout, two
- * answers, each read from what the edge said of it.
+ * answers, each read from what the edge said of it. The home page is prerendered, so a browser's
+ * navigation to it is composed from its stored shell — and is said to be only where the navigation
+ * reaches the stack as a browser sends it, `sec-fetch-mode: navigate` and all.
  */
 function inspectOnce(dir: string): void {
   const result = spawnSync(process.execPath, [cliOf(dir), 'inspect', '/', dir, '--json'], {
@@ -110,13 +119,19 @@ function inspectOnce(dir: string): void {
   process.stderr.write(result.stderr);
   assert.equal(result.status, 0, `upwind inspect exited ${String(result.status)}`);
   const inspected = JSON.parse(result.stdout) as {
-    readonly answers?: readonly { readonly status?: number }[];
+    readonly answers?: readonly InspectedAnswer[];
   };
   const answers = inspected.answers ?? [];
   assert.equal(answers.length, 2, 'upwind inspect answered twice');
   for (const answer of answers) {
     assert.ok((answer.status ?? SERVER_ERROR) < SERVER_ERROR, 'upwind inspect / was answered');
   }
+  const navigation = answers.find((answer) => answer.request === 'browser navigation GET');
+  assert.equal(
+    navigation?.edge?.decision,
+    'shell',
+    `upwind inspect / says a browser's navigation was answered ${navigation?.edge?.raw ?? 'with no account of the edge'}, not from the stored shell`,
+  );
 }
 
 /**
@@ -137,6 +152,40 @@ function migrateDryRun(dir: string): void {
   assert.equal(result.status, 0, `upwind migrate --dry-run exited ${String(result.status)}`);
   const report = JSON.parse(result.stdout) as { readonly applied?: boolean };
   assert.equal(report.applied, false, 'upwind migrate --dry-run wrote nothing');
+}
+
+/** A Node.js older than any upwind runs on, that npm can bring for one run. */
+const OLD_NODE = 'node@22';
+
+/**
+ * The packed command on a Node.js too old for it, which npm and npx run it on with a warning: it has
+ * to say which one it needs and what to run, in its one JSON object too, rather than fail to parse.
+ */
+function refuseOldNode(dir: string): void {
+  const run = (args: readonly string[]): SpawnSyncReturns<string> => {
+    const result = spawnSync('npx', ['--yes', '-p', OLD_NODE, 'node', cliOf(dir), ...args], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: process.env,
+      timeout: START_MS,
+    });
+    if (result.error !== undefined) {
+      throw result.error;
+    }
+    process.stderr.write(result.stderr);
+    return result;
+  };
+  const refused = run(['deploy', dir, '--dry-run', '--json']);
+  assert.equal(refused.status, 1, `upwind on ${OLD_NODE} exited ${String(refused.status)}`);
+  const report = JSON.parse(refused.stdout) as {
+    readonly diagnostics?: { readonly stage?: string; readonly next?: string };
+  };
+  assert.equal(report.diagnostics?.stage, 'unsupported-node');
+  // Never `upwind deploy` without the `--dry-run` it was given.
+  assert.match(report.diagnostics.next ?? '', /^npx --yes .* upwind <the command and arguments/u);
+  for (const args of [['--version'], ['migrate', '--version'], ['migrate', '--help']]) {
+    assert.equal(run(args).status, 0, `upwind ${args.join(' ')} answers on ${OLD_NODE}`);
+  }
 }
 
 /** Serve the build, ask it, and stop it with SIGINT: it ends, and its port is let go. */
@@ -239,6 +288,8 @@ async function main(): Promise<void> {
   inspectOnce(dir);
   say('migrating, as a dry run');
   migrateDryRun(dir);
+  say(`running on ${OLD_NODE}`);
+  refuseOldNode(dir);
   say('serving it');
   await serveAndStop(dir);
 }

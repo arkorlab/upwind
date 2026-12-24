@@ -57,6 +57,8 @@ upwind telemetry [status | enable | disable]
 | 不正なオプション                | 標準エラー出力に `upwind: <message>` と、そのコマンドのヘルプの参照方法を表示                                                                                                                                                                                                          | `1`        |
 | その他の未捕捉エラー            | 標準エラー出力に `upwind: <message>` と、次に説明する要約を表示                                                                                                                                                                                                                        | `1`        |
 
+24.10 より古い Node.js では、0.7.0 は原因を示さない構文エラーで失敗します（[トラブルシューティング](/docs/resources/troubleshooting#nodejs-is-too-old)）。:badge[次のリリース]{tone="next"} どのコマンドもプロジェクトを読む前に停止し、必要な Node.js と、npx がその実行用に用意する Node.js で同じコマンドを実行する方法を表示します。終了コードは `1`、stage は `unsupported-node` で、`--json` のオブジェクトにも同じ内容が入ります。
+
 **失敗時の要約。** `preview`、`inspect`、`migrate`、`deploy`、`deployments`、`rollback`、`destroy` は、失敗した実行の最後に、Issue にそのまま貼り付けられる要約を表示します。ほかのコマンドも、未捕捉のエラーの後に表示します。内容は、upwind と Node.js のバージョン、OS、コマンド、どの段階まで進んだか、エラーの識別子、次に実行するコマンドです。エラーメッセージ自体は含みません。未知のコマンドや、使えない引数のエラーでは表示しません。
 
 ```console nocopy
@@ -316,6 +318,8 @@ upwind preview --crons --env-file .env.local
 
 `upwind build` が残したビルドを `upwind preview` と同じ方法で手元のマシンから配信し、指定した 1 つのパスにリクエストして、各応答がどのように配信されたかを示します。リクエストは 2 回送ります。1 回は匿名の `GET`、もう 1 回はデスクトップのブラウザーによるページへのナビゲーションです。
 
+各リクエストは、それぞれのヘッダーだけを送ります。ナビゲーションはブラウザーと同じ Fetch Metadata（`sec-fetch-dest: document`、`sec-fetch-mode: navigate`）を送り、匿名の `GET` はこれを送りません。エッジはこれらのヘッダーで判断する（[リクエスト](/docs/concepts/requests)を参照）ため、2 つの応答は異なることがあります。たとえばプリレンダリングされた App Router のページでは、ナビゲーションには保存されたシェルから組み立てたページを返し、匿名の `GET` は Function に渡します。
+
 ```console nocopy
 upwind inspect <path> [directory] [--env-file <file>]... [--json]
 ```
@@ -325,14 +329,19 @@ upwind inspect <path> [directory] [--env-file <file>]... [--json]
 `path` は `/` で始まり、`//` で始まらない必要があります。URL や別のホストのパスは、何かを起動する前に拒否します。リダイレクトはたどらず、Cookie や認証情報も送りません。デプロイは行わず、アカウントも読み取りません。`--json` を指定すると、`path`、`deploymentId`、`answers` 配列を含む JSON オブジェクトを 1 つ標準出力に出力します。両方のリクエストに応答があればステータスにかかわらず `0` で、それ以外は `1` で終了します。
 
 ```console nocopy
-upwind: /blog of dpl_4fJq8ZrT2mKx9WbN3cYhV, as this machine serves the build — nothing deployed was asked
+upwind: / of dpl_4fJq8ZrT2mKx9WbN3cYhV, as this machine serves the build — nothing deployed was asked
 anonymous GET: 200
-  Next.js cache (x-nextjs-cache): unknown
+  Next.js cache (x-nextjs-cache): HIT
+  Upwind edge: passthrough — handed the request to the Function, and passed its answer on
+  edge reason: sec-fetch-dest
+  edge cache source: unknown
+  cache-control: private, no-store
+  time: 21 ms to the headers, 21 ms to the last byte, asked on this machine
+browser navigation GET: 200
+  Next.js cache (x-nextjs-cache): HIT
   Upwind edge: shell — composed the page from the build's stored shell
   edge reason: unknown
-  edge cache source: kv
-  time: 18 ms to the headers, 22 ms to the last byte, asked on this machine
-browser navigation GET: 200
+  edge cache source: gen-kv
   …
 ```
 

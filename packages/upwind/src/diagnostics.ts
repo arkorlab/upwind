@@ -91,6 +91,8 @@ export function diagnosticsOf(input: {
   readonly command: string;
   readonly exitCode: number;
   readonly error?: unknown;
+  /** What to run next, where the stage alone does not say it: words of this CLI's own, as the rest are. */
+  readonly next?: string | undefined;
 }): Diagnostics {
   const stage = state.stage ?? (input.error === undefined ? 'finished' : 'unexpected');
   return {
@@ -101,7 +103,7 @@ export function diagnosticsOf(input: {
     stage,
     error:
       input.error === undefined ? `exit-${String(input.exitCode)}` : errorIdentifier(input.error),
-    next: NEXT_BY_STAGE[stage] ?? `upwind ${input.command} --help`,
+    next: input.next ?? NEXT_BY_STAGE[stage] ?? `upwind ${input.command} --help`,
   };
 }
 

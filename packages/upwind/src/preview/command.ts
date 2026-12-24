@@ -394,6 +394,9 @@ async function check(
     progress.phase('asking deploy.checks', plural(settings.checks.length, 'path', 'paths'));
     const paths = await checkedPaths(stack.url, settings.checks);
     const { checked, failures, skipped } = await checkStack(stack, {
+      // Every page and file of the application once: that the edge answers each browser alike is
+      // proved by its own tests.
+      visitors: 'one',
       progress: (at) => {
         const name = PHASE_NAMES[at.phase] ?? at.phase;
         const detail = `${String(at.checked)} judged, ${String(at.failed)} failed, ${String(at.skipped)} not judged`;
