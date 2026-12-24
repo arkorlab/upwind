@@ -2,9 +2,17 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { sourceChanges, watchDependencies } from '../src/resources/watch-sources.ts';
+
+/** Files the suite says are there: at the filesystem's root, where it can write none. */
+const said = vi.hoisted(() => new Set<unknown>());
+
+vi.mock(import('node:fs'), async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, existsSync: (file) => said.has(file) || actual.existsSync(file) };
+});
 
 describe('workspace dependency watches', () => {
   let dir: string;
@@ -14,6 +22,7 @@ describe('workspace dependency watches', () => {
   });
 
   afterEach(async () => {
+    said.clear();
     await rm(dir, { recursive: true, force: true });
   });
 
@@ -52,6 +61,15 @@ describe('workspace dependency watches', () => {
     expect(changed()).toBe(true);
   });
 
+  it("watches a pnpm workspace at the filesystem's root", () => {
+    const { root } = path.parse(dir);
+    said.add(path.join(root, 'pnpm-workspace.yaml'));
+    const watched = new Set<string>();
+    watchDependencies(dir, watched, new Map());
+
+    expect(watched.has(path.join(root, 'pnpm-lock.yaml'))).toBe(true);
+  });
+
   it.each([
     { rootManifest: 'absent', manifests: [], project: 'apps/shop' },
     { rootManifest: 'present', manifests: ['package.json'], project: 'apps/shop' },
@@ -78,13 +96,16 @@ describe('workspace dependency watches', () => {
       const versions = new Map<string, string>();
       watchDependencies(app, watched, versions);
       const changed = sourceChanges(versions);
+      const expected = [
+        innerLockfile,
+        path.join(app, 'package.json'),
+        path.join(app, 'pnpm-lock.yaml'),
+        ancestorManifest,
+        path.join(ancestor, 'pnpm-lock.yaml'),
+      ];
 
-      expect(watched.has(innerLockfile)).toBe(true);
+      expect(expected.filter((file) => !watched.has(file))).toStrictEqual([]);
       expect(watched.has(outerLockfile)).toBe(false);
-      expect(watched.has(path.join(app, 'package.json'))).toBe(true);
-      expect(watched.has(path.join(app, 'pnpm-lock.yaml'))).toBe(true);
-      expect(watched.has(ancestorManifest)).toBe(true);
-      expect(watched.has(path.join(ancestor, 'pnpm-lock.yaml'))).toBe(true);
       expect(changed()).toBe(false);
 
       await writeFile(outerLockfile, 'lockfileVersion: 9\nimporters: {}\n');
