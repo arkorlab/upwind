@@ -409,7 +409,9 @@ protection rule, holds three settings:
 - **The zone**: a proxied wildcard record (`*`, `AAAA`, `100::`), and a configuration rule for the hosts
   that start with `dt-` that turns off what rewrites a page or stops a client that is not a browser —
   Browser Integrity Check, Web Analytics, Email Obfuscation, Rocket Loader. A more specific record or
-  route wins over these, so the zone's other hosts are served as before. `workers.dev` would not do:
+  route wins over these, so the zone's other hosts are served as before. Bot Fight Mode has to be off
+  for the whole zone: [no rule skips it](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/).
+  `workers.dev` would not do:
   [the Cache API does nothing there](https://developers.cloudflare.com/r2/examples/cache-api/),
   and upwind's edge and OpenNext's tag cache are built on it.
 - **The account**: a `workers.dev` subdomain, R2 turned on, and room for a hundred more Workers and routes.
