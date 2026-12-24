@@ -1,5 +1,6 @@
 import type { IncomingHttpHeaders } from 'node:http';
 
+import type { CookiePair } from '@stayingupwind/core/request';
 import { getDomain, getPublicSuffix } from 'tldts';
 
 /**
@@ -61,6 +62,11 @@ interface Attributes {
 const CONTROL = /[\u{0}-\u{8}\u{A}-\u{1F}\u{7F}]/u;
 /** What RFC 6265 §5.2 trims from a cookie name, value and attribute: SP and HTAB only. */
 const WSP: ReadonlySet<string> = new Set([' ', '\t']);
+/**
+ * `value` without the SP and HTAB around it, and with any other whitespace kept: `trim()` takes a
+ * no-break space too, which is a byte of the cookie to a browser — the last of a UTF-8 `à`, as Node
+ * hands a header over.
+ */
 function trimWsp(value: string): string {
   let start = 0;
   let end = value.length;
@@ -329,10 +335,10 @@ function prefixRefuses(
  * browser that does not know the prefix keeps it as any other.
  */
 function prefixApart(
-  pair: { readonly name: string; readonly value: string },
+  pair: CookiePair,
   cookie: { readonly secure: boolean; readonly httpOnly: boolean },
 ): string | undefined {
-  const named = pair.name === '' ? pair.value : pair.name;
+  const named = saidAs(pair);
   const lower = named.toLowerCase();
   const prefixed = HTTP_PREFIXES.some((prefix) => lower.startsWith(prefix));
   if (!prefixed || (pair.name !== '' && cookie.secure && cookie.httpOnly)) {
@@ -348,11 +354,12 @@ function prefixApart(
  * it, for no name and no value, for more octets than it keeps, or for a nameless one whose value
  * reads as a prefixed name (§5.7, step 22).
  */
-function pairOf(line: string): { readonly name: string; readonly value: string } | undefined {
+function pairOf(line: string): CookiePair | undefined {
   const [pair = ''] = line.split(';', 1);
   const separator = pair.indexOf('=');
   const name = separator === -1 ? '' : trimWsp(pair.slice(0, separator));
   const value = trimWsp(separator === -1 ? pair : pair.slice(separator + 1));
+  // Node hands a header over a character an octet (Latin-1): counted so, these are the wire's.
   const octets = Buffer.byteLength(name, 'latin1') + Buffer.byteLength(value, 'latin1');
   const refused =
     CONTROL.test(line) ||
@@ -529,34 +536,40 @@ export function domainsAbove(url: URL): readonly string[] {
 }
 
 /**
+ * The cookies a `Cookie` header names, as the browser that sent it holds them: trimmed of SP and
+ * HTAB alone, and one without a `=` nameless, its value alone what was sent (RFC 6265bis §5.8.3).
+ *
+ * Not core's `parseCookieHeader`, which reads a header as the edge does: it trims any whitespace,
+ * and takes a part without a `=` for a name.
+ */
+export function sentPairs(sent = ''): CookiePair[] {
+  return sent.split(';').flatMap((part) => {
+    const trimmed = trimWsp(part);
+    if (trimmed === '') return [];
+    const separator = trimmed.indexOf('=');
+    // With no `=`, no name and all of it the value; both are what is either side of one otherwise.
+    const name = trimWsp(trimmed.slice(0, Math.max(separator, 0)));
+    return [{ name, value: trimmed.slice(separator + 1) }];
+  });
+}
+
+/** What a browser sends of a cookie: a nameless one goes as its value alone (§5.8.3). */
+export function sentAs({ name, value }: CookiePair): string {
+  return name === '' ? value : `${name}=${value}`;
+}
+
+/** What a verdict calls a cookie by: its name, or a nameless one's value. */
+export function saidAs({ name, value }: CookiePair): string {
+  return name === '' ? value : name;
+}
+
+/**
  * The cookies a navigation was asked with, as a browser keeps them for its document (`SentScope`):
  * each the one of its name under the scope's path, or the site's root path where none is named —
  * partitioned, and so secure, where the scope says so, and neither else. A name sent more than once is cookies of as many scopes, where `scopes` says of each — or else of as
  * many paths, which a browser sends the longer first (RFC 6265 §5.4): the last of them under the root
  * path, and those before under the document's own path and those above it.
  */
-/** Parse a navigation's `Cookie` header trimming only ASCII SP and HTAB, as a browser sends it. */
-export function sentPairs(
-  sent: string | undefined,
-): readonly { readonly name: string; readonly value: string }[] {
-  if (sent === undefined || trimWsp(sent) === '') return [];
-  const pairs: { readonly name: string; readonly value: string }[] = [];
-  for (const part of sent.split(';')) {
-    const trimmed = trimWsp(part);
-    if (trimmed === '') continue;
-    const separator = trimmed.indexOf('=');
-    if (separator === -1) {
-      pairs.push({ name: trimmed, value: '' });
-      continue;
-    }
-    pairs.push({
-      name: trimWsp(trimmed.slice(0, separator)),
-      value: trimmed.slice(separator + 1),
-    });
-  }
-  return pairs;
-}
-
 function sentCookies(sent: string | undefined, at: SentAt): StoredCookie[] {
   const host = at.document.hostname.toLowerCase();
   const pairs = sentPairs(sent);
@@ -661,7 +674,7 @@ export function unprovedHolding(jar: CookieJar): string | undefined {
   const apart = held.find((cookie) => endedApart(cookie, now));
   return apart === undefined
     ? undefined
-    : `cookie ${apart.name} has ended as one browser reads its Expires and not as another does — against the Date of the answer that set it, as Chrome and Firefox read it, or by its own clock: no request proves whether a browser sends it`;
+    : `cookie ${saidAs(apart)} has ended as one browser reads its Expires and not as another does — against the Date of the answer that set it, as Chrome and Firefox read it, or by its own clock: no request proves whether a browser sends it`;
 }
 
 /** `jar` holding `added` besides, each in the place of the same cookie it kept (`sameCookie`). */
@@ -771,10 +784,7 @@ export function cookieFor(
       );
     })
     .toSorted((a, b) => b.path.length - a.path.length);
-  // A nameless cookie goes as its value alone (§5.8.3).
-  return sentWith.length === 0
-    ? undefined
-    : sentWith.map(({ name, value }) => (name === '' ? value : `${name}=${value}`)).join('; ');
+  return sentWith.length === 0 ? undefined : sentWith.map((cookie) => sentAs(cookie)).join('; ');
 }
 
 /**

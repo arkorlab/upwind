@@ -30,6 +30,13 @@ describe("where a browser may keep a navigation's cookies", () => {
     expect(asked).toContain(undefined);
   });
 
+  it('says a cookie sent without a name by its value', () => {
+    const { ways } = scopesOf(page, 'token; a=1');
+
+    expect(ways.some(({ as }) => as.includes('cookie token kept'))).toBe(true);
+    expect(ways.every(({ as }) => !as.includes('cookie  kept'))).toBe(true);
+  });
+
   it("keeps each name's apart from the others', as a browser may", () => {
     const sent = 'b=narrow; a=root';
     const props = new URL('/_next/data/b/account.json', page);
