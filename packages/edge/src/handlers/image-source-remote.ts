@@ -2,6 +2,7 @@ import {
   allowedImageDestination,
   IMAGE_SOURCE_HEADERS,
   type ImagesConfig,
+  isLocalAddress,
   redirectedSource,
 } from '@stayingupwind/core/images';
 import { isDeadlineError, releaseStream } from '@stayingupwind/core/util';
@@ -31,6 +32,8 @@ const HTTP_BAD_REQUEST = 400;
 interface RemoteContext {
   readonly edge: EdgeContext;
   readonly config: ImagesConfig;
+  /** The URL the client asked at. */
+  readonly url: string;
   /** The optimizer's caller: no source remains wanted after it leaves. */
   readonly signal: AbortSignal;
   /** When the source's budget is spent, every redirect's included. */
@@ -50,14 +53,18 @@ export interface Followed {
  * allow (as Next.js judges each hop), or in the edge's own host — every name under a domain it
  * answers on (`ownDomains`), each hostname it answers on (`ownHostnames`), and the hostname this
  * request came in on, which a site's own domain routes here as well. Each however it is spelled: a
- * fully qualified name is the host it names.
+ * fully qualified name is the host it names. On a machine of its own the edge is one port of it
+ * alone, and another is a server beside it, as an application's is beside its preview.
  */
-function destinationRefused(target: URL, edge: EdgeContext, config: ImagesConfig): boolean {
+function destinationRefused(target: URL, { edge, config, url }: RemoteContext): boolean {
   if (target.protocol !== 'http:' && target.protocol !== 'https:') {
     return true;
   }
   if (!allowedImageDestination(config, target)) {
     return true;
+  }
+  if (isLocalAddress(target.hostname) && target.port !== new URL(url).port) {
+    return false;
   }
   const hostname = dnsSpelling(target.hostname);
   return (
@@ -116,14 +123,14 @@ export async function fetchRemote(
   href: string,
   followed: Followed,
 ): Promise<SourceResult> {
-  const { edge, config } = remote;
+  const { config } = remote;
   let requests = followed.earlier;
   let url = new URL(href);
   // The same judgment a redirect gets, on the destination the caller named. The patterns say which
   // hosts an application meant to allow; they say nothing about where those hosts point, and what
   // is kept of a URL is kept for every project that names it, which no site's own answer may be. A
   // source at the site's own host is no URL of the internet by now (`atSite`).
-  if (destinationRefused(url, edge, config)) {
+  if (destinationRefused(url, remote)) {
     return refused(HTTP_BAD_REQUEST, UPSTREAM_INVALID, requests);
   }
   for (let { hops } = followed; ; hops -= 1) {
@@ -146,7 +153,7 @@ export async function fetchRemote(
       return refused(HTTP_LOOP_DETECTED, UPSTREAM_INVALID, requests);
     }
     url = new URL(location, url);
-    if (destinationRefused(url, edge, config)) {
+    if (destinationRefused(url, remote)) {
       return refused(HTTP_BAD_REQUEST, UPSTREAM_INVALID, requests);
     }
   }

@@ -437,9 +437,9 @@ function shippedAfterMiddleware(
  * request rewritten to it is served — the Worker carries none of `_next/static` — and any other
  * path is asked of the Worker, which is told the middleware ran, as is a request it changed that a
  * rule ahead of the filesystem claims (`shippedAfterMiddleware`); a status the middleware gave its
- * rewrite is the answer's, whether a file's (`sourceUnder`) or the Worker's (`rewrittenRequest`);
- * what it answers itself is the source as the Worker's own answer would be (`answered`). A
- * middleware whose own Worker failed is asked of the application's
+ * rewrite is the answer's, whether a file's (`sourceRefusedUnder`) or the Worker's
+ * (`rewrittenRequest`); what it answers itself is the source as the Worker's own answer would be
+ * (`answered`). A middleware whose own Worker failed is asked of the application's
  * (`decideMiddleware`), which carries none of `_next/static` and could not answer for the file
  * itself. When the edge still cannot say what the middleware decided — both failed, or it rewrote
  * to another origin — the Worker is asked for the file's path and runs the middleware itself, as it
@@ -540,7 +540,7 @@ export async function fetchImageSource(
   source: ImageSource,
   request: SourceRequest,
 ): Promise<SourceResult> {
-  const { manifest, signal } = request;
+  const { manifest, signal, url } = request;
   const deadline = edge.runtime.now() + SOURCE_FETCH_BUDGET_MS;
   let at: LocatedSource = { edge, source };
   let requests = 0;
@@ -550,7 +550,7 @@ export async function fetchImageSource(
     }
     const answer = await fetchAt(
       at,
-      { config, manifest, signal, deadline },
+      { config, manifest, signal, deadline, url },
       { hops, earlier: requests },
     );
     if (answer.kind !== 'redirect') {
@@ -571,7 +571,7 @@ export async function fetchImageSource(
 /** One place a source is asked for at, and what it answers: the source, or where that is instead. */
 function fetchAt(
   { edge, source }: LocatedSource,
-  context: Omit<LocalContext, 'edge'>,
+  context: Omit<LocalContext, 'edge'> & Pick<SourceRequest, 'url'>,
   followed: Followed,
 ): Promise<SourceResult | SourceRedirect> {
   switch (source.kind) {

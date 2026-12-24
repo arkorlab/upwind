@@ -50,14 +50,21 @@ const CONFIG: ImagesConfig = {
   contentDispositionType: 'attachment',
 };
 
+interface SiteOptions {
+  readonly host?: Partial<EdgeHost>;
+  readonly images?: Partial<ImagesConfig>;
+  /** What answers anywhere but at the site. */
+  readonly elsewhere?: () => Response;
+}
+
 /** A site that ships one image, runs a proxy over `/guarded/`, gates `/members/` and draws the rest. */
-async function served(options: { readonly host?: Partial<EdgeHost> } = {}) {
+async function served(options: SiteOptions = {}) {
   const id = crypto.randomUUID();
   const shipped = `/${id}.gif`;
   const guarded = `/guarded/${id}.gif`;
   const site = await seedSite({
     document: pprDocument(),
-    images: CONFIG,
+    images: { ...CONFIG, ...options.images },
     files: { [shipped]: `GIF89a shipped ${id}`, [guarded]: `GIF89a guarded ${id}` },
     gates: { [GATED]: 'members' },
     gatedPathnames: { [GATED]: GATED },
@@ -75,7 +82,7 @@ async function served(options: { readonly host?: Partial<EdgeHost> } = {}) {
     memory: createEdgeMemory(() => Date.now()),
     fetchImpl: (request) => {
       fetched.push(new Request(request).url);
-      return Promise.resolve(new Response('GIF89a another host'));
+      return Promise.resolve(options.elsewhere?.() ?? new Response('GIF89a another host'));
     },
     dispatchApp: (script, request) => {
       asked.push({ script, url: request.url });
@@ -215,6 +222,51 @@ describe('an image source at a URL of the site itself', () => {
     await expect(site.get(`${origin}${site.shipped}`, origin)).resolves.toMatchObject({
       status: 200,
       body: `GIF89a shipped ${site.id}`,
+    });
+  });
+
+  describe('on a machine of its own, as a preview’s edge is', () => {
+    const LOCAL = ['localhost', '127.0.0.1', '192.168.0.5'];
+    const ORIGIN = 'http://localhost:8787';
+    /** As the preview's host names itself, whose application allows any URL of the machine. */
+    const machine = {
+      host: { ownHostnames: LOCAL, siteHostnames: LOCAL },
+      images: { dangerouslyAllowLocalIP: true, remotePatterns: [], domains: LOCAL },
+    };
+
+    it.each(LOCAL)('is another server’s at another port, and fetched from it: %s', async (host) => {
+      const site = await served(machine);
+      const url = `http://${host}:9000/${site.id}.gif`;
+
+      await expect(site.get(url, ORIGIN)).resolves.toMatchObject({
+        status: 200,
+        body: 'GIF89a another host',
+      });
+      expect(site.fetched).toStrictEqual([url]);
+    });
+
+    it('is not fetched from the edge’s own port, by whichever name a redirect leads there', async () => {
+      const site = await served({
+        ...machine,
+        elsewhere: () => Response.redirect('http://127.0.0.1:8787/a.gif'),
+      });
+      const url = `http://localhost:9000/${site.id}.gif`;
+
+      await expect(site.get(url, ORIGIN)).resolves.toMatchObject({
+        status: 400,
+        body: UPSTREAM_INVALID,
+      });
+      expect(site.fetched).toStrictEqual([url]);
+    });
+
+    it('is fetched from no port where the configuration allows no local address', async () => {
+      const images = { ...machine.images, dangerouslyAllowLocalIP: false };
+      const site = await served({ ...machine, images });
+
+      await expect(site.get(`http://localhost:9000/${site.id}.gif`, ORIGIN)).resolves.toMatchObject(
+        { status: 400, body: NOT_ALLOWED },
+      );
+      expect(site.fetched).toStrictEqual([]);
     });
   });
 
