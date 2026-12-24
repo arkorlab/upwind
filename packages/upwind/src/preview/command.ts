@@ -7,6 +7,7 @@ import {
   checkStack,
   type LocalStack,
   type LocalStorage,
+  type ServedStack,
   startStack,
   type StackOptions,
 } from '@stayingupwind/local';
@@ -47,7 +48,7 @@ export interface PreviewIo {
   /** Ends a serving preview, as a signal does. */
   readonly stopped?: Promise<unknown> | undefined;
   /** Told the stack once it serves. */
-  readonly serving?: ((stack: LocalStack) => void) | undefined;
+  readonly serving?: ((stack: ServedStack) => void) | undefined;
 }
 
 /** The signals a serving preview stops on. */
@@ -177,7 +178,7 @@ function signalStop(): { readonly asked: Promise<void>; serving(): void; release
 }
 
 /** The stack let go, within a time: a process that ends regardless stops its runtime as it ends. */
-async function disposed(stack: LocalStack): Promise<void> {
+async function disposed(stack: ServedStack): Promise<void> {
   const { promise: late, resolve } = Promise.withResolvers<undefined>();
   const timer = setTimeout(resolve, DISPOSE_MS, undefined);
   try {
@@ -230,7 +231,7 @@ async function serve(
   crons: CronFiring | undefined,
 ): Promise<number> {
   const signals = io.stopped === undefined ? signalStop() : undefined;
-  let stack: LocalStack;
+  let stack: ServedStack;
   try {
     stack = await startStack({ ...stackOptions, signals: 'caller' });
   } catch (error) {
@@ -324,7 +325,7 @@ async function check(
   );
   try {
     // Miniflare's own handling of the signals: a check stopped part way exits as one that failed.
-    stack = await startStack(stackOptions);
+    stack = await startStack({ ...stackOptions, backstage: true });
   } catch (error) {
     progress.stop();
     throw new Error(

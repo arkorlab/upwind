@@ -332,6 +332,24 @@ describe('a preview around its stack', () => {
     expect(out).toContain('error: upwind: / was answered with 502');
   });
 
+  it('opens the backstage of its stack for a check, and none while it serves', async () => {
+    const dir = await project({ file: undefined });
+    const { promise: served, resolve } = Promise.withResolvers<undefined>();
+
+    await runPreview(checking(dir));
+    await runPreview(
+      { projectDir: dir, port: 0, envFiles: [], check: false, crons: false },
+      {
+        stopped: served,
+        serving: () => {
+          resolve(undefined);
+        },
+      },
+    );
+
+    expect(local.started.map((options) => options.backstage)).toStrictEqual([true, undefined]);
+  });
+
   it("fires the build's cron jobs while it serves with --crons, with the project's secret", async () => {
     const jobs = [{ path: '/api/tick', schedule: '*/5 * * * *' }];
     const dir = await project({ file: undefined }, { bundle: { crons: jobs } });

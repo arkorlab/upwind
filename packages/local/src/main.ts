@@ -10,7 +10,7 @@ import {
   deliveryPolicySchema,
 } from '@stayingupwind/host/delivery';
 
-import { checkStack } from './check.ts';
+import { type CheckOptions, checkStack } from './check.ts';
 import { environmentOf } from './environment.ts';
 import type { LocalGate } from './gates.ts';
 import { type CheckShard, parseCheckShard } from './sharding.ts';
@@ -18,6 +18,7 @@ import {
   type CspNonceSetting,
   deliveryPolicyRefusal,
   type LocalStack,
+  type StackOptions,
   startStack,
 } from './stack.ts';
 
@@ -213,6 +214,52 @@ function askedOf(
   return 'refused' in named ? named : { ...served, gates: named.gates, shard: partition.shard };
 }
 
+/** Say why a stack did not start, and exit as a command that failed. */
+function unstarted(error: unknown): number {
+  log(`the stack did not start: ${String(error)}`);
+  return 1;
+}
+
+/** Serve the build until interrupted: Miniflare stops its runtime on the signal. */
+async function serve(options: StackOptions): Promise<number> {
+  try {
+    const stack = await startStack(options);
+    log(`serving ${stack.deploymentId} at ${stack.url.href}`);
+  } catch (error) {
+    return unstarted(error);
+  }
+  return new Promise(() => {
+    // Never settles.
+  });
+}
+
+/** Ask the build once, and say what was not answered as deployed. */
+async function check(options: StackOptions, asked: CheckOptions): Promise<number> {
+  let stack: LocalStack;
+  try {
+    stack = await startStack({ ...options, backstage: true });
+  } catch (error) {
+    return unstarted(error);
+  }
+  try {
+    const { checked, failures, skipped } = await checkStack(stack, asked);
+    for (const { path: skippedPath, reason } of skipped) {
+      log(`${skippedPath}: not judged, ${reason}`);
+    }
+    for (const { path: failedPath, reason } of failures) {
+      log(`${failedPath}: ${reason}`);
+    }
+    log(`${stack.deploymentId}: ${checked - failures.length} of ${checked} answered as deployed`);
+    return failures.length === 0 ? 0 : 1;
+  } catch (error) {
+    // The stack itself failed the check — its backstage, say — rather than an answer it judged.
+    log(`${stack.deploymentId}: the check could not finish: ${String(error)}`);
+    return 1;
+  } finally {
+    await stack.dispose();
+  }
+}
+
 /** Run a local serve or check command and report its exit status. */
 async function main(): Promise<number> {
   let parsed: ReturnType<typeof commandLine>;
@@ -242,52 +289,32 @@ async function main(): Promise<number> {
     log(USAGE);
     return 2;
   }
-  let stack: LocalStack;
+  let env: StackOptions['env'];
   try {
-    stack = await startStack({
-      bundleDir: path.resolve(values.dir, OUT_DIR_NAME),
-      port,
-      ...(hostname !== undefined && { hostnames: [hostname] }),
-      env: environmentOf(values['env-file'] ?? []),
-      storage: { kv: values.kv, r2: values.r2, d1: values.d1 },
-      images: values.images,
-      log,
-      policy: served.policy,
-      cspNonce: served.cspNonce,
-      gates: served.gates,
-    });
+    env = environmentOf(values['env-file'] ?? []);
   } catch (error) {
-    log(`the stack did not start: ${String(error)}`);
-    return 1;
+    // A file it cannot read.
+    return unstarted(error);
   }
-  if (command === 'serve') {
-    log(`serving ${stack.deploymentId} at ${stack.url.href}`);
-    // Until interrupted: Miniflare stops its runtime on the signal.
-    return new Promise(() => {
-      // Never settles.
-    });
-  }
-  try {
-    const { checked, failures, skipped } = await checkStack(stack, {
-      proverAgent: values['prover-agent'],
-      hostname,
-      shard: served.shard,
-    });
-    for (const { path: asked, reason } of skipped) {
-      log(`${asked}: not judged, ${reason}`);
-    }
-    for (const { path: asked, reason } of failures) {
-      log(`${asked}: ${reason}`);
-    }
-    log(`${stack.deploymentId}: ${checked - failures.length} of ${checked} answered as deployed`);
-    return failures.length === 0 ? 0 : 1;
-  } catch (error) {
-    // The stack itself failed the check — its backstage, say — rather than an answer it judged.
-    log(`${stack.deploymentId}: the check could not finish: ${String(error)}`);
-    return 1;
-  } finally {
-    await stack.dispose();
-  }
+  const options: StackOptions = {
+    bundleDir: path.resolve(values.dir, OUT_DIR_NAME),
+    port,
+    ...(hostname !== undefined && { hostnames: [hostname] }),
+    env,
+    storage: { kv: values.kv, r2: values.r2, d1: values.d1 },
+    images: values.images,
+    log,
+    policy: served.policy,
+    cspNonce: served.cspNonce,
+    gates: served.gates,
+  };
+  return command === 'serve'
+    ? serve(options)
+    : check(options, {
+        proverAgent: values['prover-agent'],
+        hostname,
+        shard: served.shard,
+      });
 }
 
 process.exitCode = await main();

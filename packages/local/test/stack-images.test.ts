@@ -8,7 +8,7 @@ import type { ImagesConfig } from '@stayingupwind/core/images';
 import { createId } from '@stayingupwind/core/util';
 import { afterAll, assert, beforeAll, describe, expect, it } from 'vitest';
 
-import { bundleStackScripts, type LocalStack, startStack } from '../src/stack.ts';
+import { bundleStackScripts, type ServedStack, startStack } from '../src/stack.ts';
 
 /**
  * A stack's edge with its Images binding and without: what `/_next/image` answers for a PNG the
@@ -107,7 +107,7 @@ async function writeBundle(dir: string, images: ImagesConfig = IMAGES): Promise<
 
 /** What the optimizer at `at` answers for the PNG, asked by a browser that takes WebP. */
 async function optimized(
-  stack: LocalStack,
+  stack: ServedStack,
   at = '/_next/image',
 ): Promise<{ status: number; type: string | null }> {
   const url = new URL(
@@ -122,9 +122,9 @@ async function optimized(
 describe("a stack's edge and its Images binding", () => {
   const state: {
     dir?: string;
-    transforming?: LocalStack;
-    asItIs?: LocalStack;
-    advertising?: LocalStack;
+    transforming?: ServedStack;
+    asItIs?: ServedStack;
+    advertising?: ServedStack;
   } = {};
 
   beforeAll(async () => {

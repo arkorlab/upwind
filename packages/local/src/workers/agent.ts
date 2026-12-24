@@ -2,6 +2,7 @@ import type { DeployCache } from '@stayingupwind/deploy/deploy';
 import { seedEntriesInputSchema, seedScopeInputSchema } from '@stayingupwind/host/cache';
 
 import { AGENT_ROUTES, METADATA_HEADER } from './protocol.ts';
+import { isSecret } from './secret.ts';
 
 /**
  * What deploys to the stack, on the stack's side of a socket: the edge's namespace and the bucket,
@@ -19,17 +20,12 @@ const HTTP_NO_CONTENT = 204;
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_NOT_FOUND = 404;
 const HTTP_METHOD_NOT_ALLOWED = 405;
-const ENCODER = new TextEncoder();
+const BEARER = 'Bearer ';
 
-/** The local management Worker uses workerd's synchronous constant-time WebCrypto extension. */
+/** Whether the request carries the stack's credential, as the host deployment client sends it. */
 function authorized(request: Request, token: string): boolean {
-  const received = request.headers.get('authorization');
-  if (!token || received === null) return false;
-  const expected = `Bearer ${token}`;
-  if (received.length !== expected.length) return false;
-  const a = ENCODER.encode(received);
-  const b = ENCODER.encode(expected);
-  return a.byteLength === b.byteLength && crypto.subtle.timingSafeEqual(a, b);
+  const received = request.headers.get('authorization') ?? '';
+  return received.startsWith(BEARER) && isSecret(received.slice(BEARER.length), token);
 }
 
 function empty(status: number): Response {

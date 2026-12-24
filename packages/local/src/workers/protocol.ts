@@ -24,6 +24,12 @@ export const METADATA_HEADER = 'x-upwind-metadata';
  * The stack's backstage: a socket of the edge Worker's own — its `Backstage` entrypoint — which
  * serves no site, so no pathname of the application's is taken for what a check asks of it.
  *
+ * It is opened for a check alone (`StackOptions.backstage`), and what is asked there comes after a
+ * token of the run's own (`/<token>/trace/<id>`), which `LocalStack.backstage` holds and nothing
+ * prints: it asks a Function past the application's middleware, with the environment the
+ * application runs with, and any process of the machine may reach a loopback port. The routes below
+ * are what follows the token.
+ *
  * What the edge did for one of a check's requests that the client is never told (`./edge.ts`): the
  * check registers an id of its own (`PUT /trace/<id>`) and sends the request carrying it, which the
  * edge never sees; what was kept is read once under it (`GET /trace/<id>`, a `TraceRecord`), or let

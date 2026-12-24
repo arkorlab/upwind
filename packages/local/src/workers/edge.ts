@@ -13,8 +13,6 @@ import {
   type RegenerateMode,
 } from '@stayingupwind/core/paas';
 import { budgetPatterns, sanitizePassthroughHeaders } from '@stayingupwind/core/request';
-import { toHex } from '@stayingupwind/core/util';
-import { applyNonceToHeaders, rewriteDocumentNonces } from '@stayingupwind/edge/handlers/csp-nonce';
 import { stateFromPointer } from '@stayingupwind/edge/preview/state';
 import type { IncomingRequest } from '@stayingupwind/edge/request-context';
 import { routeRequest, startReads } from '@stayingupwind/edge/route';
@@ -24,27 +22,26 @@ import {
   standaloneHost,
   standaloneRuntime,
 } from '@stayingupwind/edge/standalone';
-import { cspNonceModeSchema, edgePointerSchema } from '@stayingupwind/host/delivery';
+import { edgePointerSchema } from '@stayingupwind/host/delivery';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 
 import { frontLineCf } from '../front-line-cf.ts';
 import { answeredBeforeDeployed } from './awaited-deployment.ts';
 import { GenerationEvidence, watchedGenerationMemory } from './generation-evidence.ts';
+import { nonceAnswer } from './nonce-answers.ts';
 import {
   BACKSTAGE_ROUTES,
   FRONT_LINE_CODINGS,
   GATE_UNREACHABLE_HEADER,
   type MiddlewareProbe,
   NODE_URL_HEADER,
-  NONCE_PARAMS,
-  type NoncedPolicies,
   probeReason,
   type Regeneration,
-  type StampedDigest,
   TRACE_HEADER,
   TRACE_KEEP_PARAM,
   type TraceRecord,
 } from './protocol.ts';
+import { pastSecret } from './secret.ts';
 import { watchedCacheSignals } from './watched-records.ts';
 
 /**
@@ -109,6 +106,11 @@ function register(trace: string, own: string | null): void {
   registered.delete(trace);
   registered.set(trace, own);
   bound(registered);
+}
+
+/** The edge's bindings, and the token its backstage asks for, where the stack opened that. */
+interface LocalEnv extends StandaloneEnv {
+  readonly BACKSTAGE_TOKEN?: string;
 }
 
 interface FunctionService {
@@ -431,87 +433,14 @@ function generationAt(path: string, env: StandaloneEnv): Response {
 /**
  * The stack's backstage (`./protocol.ts`), on a socket of this entrypoint's own, which serves no
  * site: an id registered before the request it traces (`PUT /trace/<id>`), what was kept of that
- * request read back once (`GET /trace/<id>`) or let go of unread (`DELETE /trace/<id>`), an app Function asked as validation asks it through
- * its edge (`GET /function/<name>?path=…`), and the headers a generation of a route's record was
- * recorded with (`GET /generation/<scope>/<entry>/<seq>`) — or every one the edge read of the record
- * (`GET /generation/<scope>/<entry>`).
+ * request read back once (`GET /trace/<id>`) or let go of unread (`DELETE /trace/<id>`), an app
+ * Function asked as validation asks it through its edge (`GET /function/<name>?path=…`), and the
+ * headers a generation of a route's record was recorded with
+ * (`GET /generation/<scope>/<entry>/<seq>`) — or every one the edge read of the record
+ * (`GET /generation/<scope>/<entry>`). Each comes after the token of the stack's run
+ * (`pastSecret`), and nothing is answered without it.
  */
-/** The bytes sent, with `nonce` stamped in them as the edge stamps a document it composes. */
-async function stamped(request: Request, nonce: string): Promise<Response> {
-  const document = new Response(request.body, { headers: { 'content-type': 'text/html' } });
-  return new Response(await rewriteDocumentNonces(document, nonce).arrayBuffer());
-}
-
-/**
- * The digest and length of a document sent, with `nonce` stamped in it as the edge stamps one it
- * composes: read as it streams, and held nowhere whole, as a document is as long as its
- * application makes it.
- */
-async function stampedDigest(request: Request, nonce: string): Promise<Response> {
-  const document = new Response(request.body, { headers: { 'content-type': 'text/html' } });
-  const digest = new crypto.DigestStream('SHA-256');
-  const { body } = rewriteDocumentNonces(document, nonce);
-  await (body === null ? digest.close() : body.pipeTo(digest));
-  const sha256 = toHex(new Uint8Array(await digest.digest));
-  const answer: StampedDigest = { sha256, length: Number(digest.bytesWritten) };
-  return Response.json(answer);
-}
-
-/** Policies as sent: an object of strings, by the names of the headers they go out under. */
-function isPolicies(sent: unknown): sent is NoncedPolicies {
-  return (
-    typeof sent === 'object' &&
-    sent !== null &&
-    Object.values(sent).every((value) => typeof value === 'string')
-  );
-}
-
-/** The policies sent, with `nonce` put in them as the edge puts it under the setting asked for. */
-async function nonced(request: Request, asked: URLSearchParams, nonce: string): Promise<Response> {
-  const mode = cspNonceModeSchema.safeParse(asked.get(NONCE_PARAMS.mode));
-  const sent: unknown = await request.json();
-  if (!mode.success || !isPolicies(sent)) {
-    return new Response('a nonce mode and policies are to be sent', { status: 400 });
-  }
-  const policies = new Headers(Object.entries(sent));
-  applyNonceToHeaders(policies, nonce, mode.data, asked.get(NONCE_PARAMS.strict) === '1');
-  return Response.json(Object.fromEntries(policies));
-}
-
-/** What the backstage makes of a nonce posted to it, by the route it is posted to. */
-const NONCE_ANSWERS: ReadonlyMap<
-  string,
-  (request: Request, nonce: string, asked: URLSearchParams) => Promise<Response>
-> = new Map([
-  [
-    BACKSTAGE_ROUTES.nonced,
-    (request: Request, nonce: string, asked: URLSearchParams) => nonced(request, asked, nonce),
-  ],
-  [BACKSTAGE_ROUTES.stamp, (request: Request, nonce: string) => stamped(request, nonce)],
-  [
-    BACKSTAGE_ROUTES.stampedDigest,
-    (request: Request, nonce: string) => stampedDigest(request, nonce),
-  ],
-]);
-
-/**
- * What the edge makes of a nonce it minted (`BACKSTAGE_ROUTES.stamp`, `.stampedDigest`,
- * `.nonced`), if asked it.
- */
-function nonceAnswer(url: URL, request: Request): Promise<Response> | undefined {
-  const { pathname, searchParams } = url;
-  const answering = NONCE_ANSWERS.get(pathname);
-  if (answering === undefined) {
-    return undefined;
-  }
-  const nonce = searchParams.get(NONCE_PARAMS.nonce);
-  if (nonce === null || request.method !== 'POST') {
-    return Promise.resolve(new Response('a nonce is to be posted', { status: 400 }));
-  }
-  return answering(request, nonce, searchParams);
-}
-
-export class Backstage extends WorkerEntrypoint<StandaloneEnv> {
+export class Backstage extends WorkerEntrypoint<LocalEnv> {
   /**
    * The Function the build names `name`, asked for `pathname` as a deployment's validation asks
    * each: routed by the edge from the pointer it serves, as a signed validation's probe is routed
@@ -615,7 +544,10 @@ export class Backstage extends WorkerEntrypoint<StandaloneEnv> {
   }
 
   override async fetch(request: IncomingRequest): Promise<Response> {
-    const url = new URL(request.url);
+    const url = pastSecret(new URL(request.url), this.env.BACKSTAGE_TOKEN);
+    if (url === undefined) {
+      return new Response(null, { status: 401 });
+    }
     if (url.pathname === BACKSTAGE_ROUTES.middleware) {
       return this.middleware(url.searchParams.get('path') ?? '/', request);
     }
