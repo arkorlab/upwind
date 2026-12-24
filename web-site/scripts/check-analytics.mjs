@@ -296,6 +296,11 @@ async function visit(origin) {
       referer: `https://github.com/${SECRET}/app?q=${SECRET}`,
     });
     await arrived('$pageview');
+    // The first event can come before React has hydrated the article. A node added until then is a
+    // mismatch: React renders the page again without it, and the click below waits for a link that is gone.
+    await page.waitForFunction(() =>
+      Object.keys(document.querySelector('main') ?? {}).some((key) => key.startsWith('__react')),
+    );
 
     // A link that hands an assistant a prompt, with something of the visitor's in it.
     await page.evaluate((secret) => {
