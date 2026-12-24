@@ -96,6 +96,9 @@ Each command records `command started` and `command completed`. The latter adds:
     `deploy.checks` there were and failed.
   - `inspect`: the number of `--env-file`s; after 0.8.0, how many of its two requests were answered and how many
     were not; and the class of each status (`2xx`, `5xx`).
+  - `try`, after 0.8.0: the number of `--path`s and `--env-file`s, never what they name; whether `--keep` was given;
+    the step it stopped at, with the reasons `migrate` counts where it could not begin; and whether
+    the app worked, failed or was not judged. The commands it runs in its copy report nothing.
   - `migrate` and `init`: whether `--dry-run` or `--apply` was given; after 0.8.0, whether the app's Next.js and
     this Node.js are supported, unsupported or unknown; whether the app has OpenNext; the number of
     files it would change and of steps left to you; whether it applied its changes, and to how many
