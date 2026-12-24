@@ -36,6 +36,24 @@ async function bundledServer(entry: string): Promise<string> {
   return chunk.code;
 }
 
+/**
+ * A Worker that answers for what a deployment binds as a service of its own: Workers AI and a
+ * Cloudflare Workflow, over RPC, and the class behind a Durable Object namespace.
+ */
+const CAPABILITIES = `
+import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
+export class Inference extends WorkerEntrypoint {
+  run(...args) { return { args }; }
+}
+export class Jobs extends WorkerEntrypoint {
+  invoke(request) { return request.method === 'status' ? { status: 'running' } : { id: request.id ?? 'made' }; }
+}
+export class Counter extends DurableObject {
+  add(amount) { return (this.total = (this.total ?? 0) + amount); }
+}
+export default { fetch: () => new Response(null, { status: 404 }) };
+`;
+
 export default defineConfig({
   resolve: {
     // The bridge exercises Node's ws package, not its browser-only client placeholder.
@@ -56,12 +74,34 @@ export default defineConfig({
       miniflare: {
         compatibilityDate: '2026-09-11',
         compatibilityFlags: ['nodejs_compat'],
+        // One binding of every kind that has a default export (`sole.test.ts`).
+        d1Databases: ['DB'],
+        kvNamespaces: ['STORE'],
+        r2Buckets: ['BUCKET'],
+        // eslint-disable-next-line unicorn/no-keyword-prefix -- Miniflare's name for the option.
+        durableObjects: { COUNTERS: { className: 'Counter', scriptName: 'capabilities' } },
+        serviceBindings: {
+          AI: { name: 'capabilities', entrypoint: 'Inference' },
+          JOBS: { name: 'capabilities', entrypoint: 'Jobs' },
+        },
+        workers: [
+          {
+            name: 'capabilities',
+            modules: true,
+            script: CAPABILITIES,
+            compatibilityDate: '2026-09-11',
+            durableObjects: { COUNTERS: 'Counter' },
+          },
+        ],
       },
     }),
   ],
   test: {
     name: 'sdk:workers',
     include: ['test/workers/**/*.test.ts'],
+    // Each file's first test creates the databases Miniflare keeps its storage in, about thirty writes
+    // that each wait for the disk: past the default 5 s where one takes 200 ms.
+    testTimeout: 60_000,
     fsModuleCache: false,
     env: { WS_NO_BUFFER_UTIL: '1', WS_NO_UTF_8_VALIDATE: '1' },
   },
