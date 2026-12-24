@@ -512,6 +512,9 @@ jobs:
       - run: pnpm build
       # Checked once, then served, asked and stopped.
       - run: pnpm check:preview --out "$RUNNER_TEMP/preview"
+      # A static site is planned by the installed command, deployed to an account that is not there,
+      # and what was uploaded is run and asked. No credentials either.
+      - run: pnpm check:static-assets --out "$RUNNER_TEMP/static-assets"
 
   # The deploy-tests hooks on the runner's targets, for real (`tools/deploy-tests/src/check-local.ts`):
   # `fixtures/next-minimal` installed, built and served by the deploy hook on Cloudflare's runtime or on

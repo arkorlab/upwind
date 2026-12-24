@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
  */
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
-const FIXTURE = path.join(ROOT, 'fixtures', 'next-minimal');
+const FIXTURE = 'next-minimal';
 const PACKAGES = ['core', 'runtime', 'adapter', 'upwind'] as const;
 export const VERSIONS = ['v1', 'v2', 'v3'] as const;
 export type Version = (typeof VERSIONS)[number];
@@ -96,17 +96,10 @@ function packOf(name: string): string {
   return `file:../packages/${name}.tgz`;
 }
 
-/** The fixture, copied as one version: its home page saying which, installed from the packs. */
-export async function copyFixture(out: string, version: Version): Promise<string> {
-  const dir = path.join(out, version);
-  await cp(FIXTURE, dir, { recursive: true, filter: (source) => isSource(source) });
-  const page = path.join(dir, 'app', 'page.js');
-  const source = await readFile(page, 'utf8');
-  assert.ok(source.includes(FIXTURE_HOME), `${page} no longer says ${FIXTURE_HOME}`);
-  await writeFile(
-    page,
-    source.replace(FIXTURE_HOME, () => `<p>${homeOf(version)}</p>`),
-  );
+/** A fixture's sources copied, to be installed from the packs beside it (`packAll`). */
+export async function copySources(fixture: string, dir: string): Promise<void> {
+  const from = path.join(ROOT, 'fixtures', fixture);
+  await cp(from, dir, { recursive: true, filter: (source) => isSource(source) });
   const manifestPath = path.join(dir, 'package.json');
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as Record<string, unknown>;
   await writeFile(
@@ -125,6 +118,19 @@ export async function copyFixture(out: string, version: Version): Promise<string
       undefined,
       2,
     )}\n`,
+  );
+}
+
+/** The fixture, copied as one version: its home page saying which, installed from the packs. */
+export async function copyFixture(out: string, version: Version): Promise<string> {
+  const dir = path.join(out, version);
+  await copySources(FIXTURE, dir);
+  const page = path.join(dir, 'app', 'page.js');
+  const source = await readFile(page, 'utf8');
+  assert.ok(source.includes(FIXTURE_HOME), `${page} no longer says ${FIXTURE_HOME}`);
+  await writeFile(
+    page,
+    source.replace(FIXTURE_HOME, () => `<p>${homeOf(version)}</p>`),
   );
   await writeFile(
     path.join(dir, CONFIG_FILE),
