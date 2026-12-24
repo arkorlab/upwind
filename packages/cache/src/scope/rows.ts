@@ -90,6 +90,9 @@ export interface EntryRow extends Record<string, SqlStorageValue> {
   updated_at: number;
   fencing_max: number;
   seq_max: number;
+  /** What a full scope chooses by (`room.ts`); neither is said of a build's entry. */
+  expires_at: number | null;
+  held_bytes: number | null;
 }
 
 export interface GenerationRow extends Record<string, SqlStorageValue> {

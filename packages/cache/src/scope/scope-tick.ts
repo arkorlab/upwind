@@ -11,7 +11,9 @@ import {
   eraseScopeStorage,
   letGoOfRetired,
   retentionDue,
+  roomDue,
   runRetention,
+  runRoom,
   type TickOptions,
 } from './retention-run.ts';
 import type { ScopeContext } from './scope-context.ts';
@@ -69,7 +71,8 @@ export async function tickScope(host: TickHost, now: number, options: TickOption
       options.retention === true,
       RETENTION_INTERVAL_MS,
     );
-    return due && runRetention(run, now, page);
+    const erasable = due && (await runRetention(run, now, page));
+    return roomDue(host.storage.sql, now) ? runRoom(run, now) : erasable;
   });
   // Erasing waits for the whole run, and for one that left nothing owed: nothing of it may write
   // to storage after `deleteAll`, and what it could not deliver or write — whatever the host's

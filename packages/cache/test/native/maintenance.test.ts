@@ -2,8 +2,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { toBase64 } from '@stayingupwind/core/util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import * as vars from '../../src/env.ts';
 import { NativeAuthority } from '../../src/native/authority.ts';
 import * as maintenance from '../../src/native/maintenance.ts';
 import * as state from '../../src/scope/state.ts';
@@ -51,5 +53,36 @@ describe('native maintenance', () => {
 
     expect(maintain).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledTimes(1);
+  });
+
+  it('makes room in a full cache by its own timer', async () => {
+    const limits = vars.limitsOf(vars.parseVars({}));
+    vi.spyOn(vars, 'limitsOf').mockReturnValue({ ...limits, entriesPerScope: 2 });
+    directory = await mkdtemp(path.join(os.tmpdir(), 'upwind-native-maintenance-'));
+    const cache = await NativeAuthority.open({
+      directory,
+      scopeId: 'native-room',
+      buildId: 'build-test',
+    });
+    authority = cache;
+    const kind = 'data:fetch' as const;
+    const write = (key: string) => {
+      return cache.setData({
+        key,
+        entry: { kind, tags: [], stale: 0, timestamp: Date.now(), expire: 600, revalidate: 60 },
+        valueBase64: toBase64(new TextEncoder().encode(key)),
+      });
+    };
+    const read = async (key: string) => (await cache.getData({ key, kind })) !== undefined;
+    await write('old');
+    await write('recent');
+
+    await expect(write('asked for')).rejects.toThrow('as many entries as it may');
+
+    await vi.waitFor(() => write('asked for'));
+
+    await expect(read('old')).resolves.toBe(false);
+    await expect(read('recent')).resolves.toBe(true);
+    await expect(read('asked for')).resolves.toBe(true);
   });
 });

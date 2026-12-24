@@ -5,7 +5,13 @@ import { RETENTION_INTERVAL_MS, type MutationPipeline } from '../scope/mutation-
 import type { ScopeQueue } from '../scope/mutations.ts';
 import { collectRepairGarbage, readRepairJob } from '../scope/repair-jobs.ts';
 import type { RepairRunner } from '../scope/repair-runner.ts';
-import { letGoOfRetired, retentionDue, runRetention } from '../scope/retention-run.ts';
+import {
+  letGoOfRetired,
+  retentionDue,
+  roomDue,
+  runRetention,
+  runRoom,
+} from '../scope/retention-run.ts';
 import type { SettleDeps } from '../scope/settle.ts';
 
 interface NativeMaintenance extends SettleDeps {
@@ -34,13 +40,15 @@ export async function maintainNativeCache(host: NativeMaintenance): Promise<void
     return;
   }
   await host.settle();
-  if (retentionDue(host.sql, now, false, RETENTION_INTERVAL_MS)) {
-    const page = await listDataUploads(host);
-    await host.queue.run(() => {
+  const due = retentionDue(host.sql, now, false, RETENTION_INTERVAL_MS);
+  if (due || roomDue(host.sql, now)) {
+    const page = due ? await listDataUploads(host) : undefined;
+    await host.queue.run(async () => {
       // A repair can begin while the listing is in flight. A later tick must advance it,
       // so this tick must leave rather than wait on the publication barrier.
       if (readRepairJob(host.sql) !== undefined) return;
-      return runRetention(host, now, page);
+      if (due) await runRetention(host, now, page);
+      if (roomDue(host.sql, now)) await runRoom(host, now);
     });
     if (readRepairJob(host.sql) !== undefined) {
       await host.pipeline.rearm(now);

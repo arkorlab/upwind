@@ -49,6 +49,8 @@ const ENTRY: EntryRow = {
   updated_at: NOW,
   fencing_max: 0,
   seq_max: 1,
+  expires_at: null,
+  held_bytes: null,
 };
 
 async function generation(marked: boolean, noTransform = false): Promise<GenerationRow> {

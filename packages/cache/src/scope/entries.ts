@@ -1,5 +1,7 @@
 import {
   type CacheEntryKind,
+  type CachePolicy,
+  deadlineAfter,
   deriveEntry,
   type EntryDescriptor,
   isRouteDescriptor,
@@ -237,6 +239,22 @@ export interface PublishedState {
   readonly seq: number;
   readonly revision: number;
   readonly now: number;
+  /** When the generation is past its `expire` (`expiresAtOf`); said of the runtime's own alone. */
+  readonly expiresAt?: number | null;
+  /** The bytes its outputs name, whoever else names them too; likewise. */
+  readonly heldBytes?: number;
+}
+
+/**
+ * When a generation is past its `expire`, as whoever serves it judges that (`evaluateFreshness`);
+ * `null` for one that never is, or of which it is not known.
+ */
+export function expiresAtOf(generation: {
+  readonly cacheTimestamp: number | null;
+  readonly policy: CachePolicy;
+}): number | null {
+  const deadline = deadlineAfter(generation.cacheTimestamp, generation.policy.expireAfter);
+  return deadline.kind === 'at' ? deadline.unixMs : null;
 }
 
 /** A new current generation: publication, regeneration and the delivery record all move. */
@@ -245,7 +263,8 @@ export function publishEntry(sql: SqlStorage, state: PublishedState): void {
     `UPDATE entries SET
        revision = ?, record_revision = ?, current_generation_id = ?, publication = 'published',
        regeneration = 'idle', regeneration_attempt_id = NULL, failed_count = 0, next_retry_at = NULL,
-       tombstone_revision = NULL, committed_at = ?, updated_at = ?, seq_max = ?
+       tombstone_revision = NULL, committed_at = ?, updated_at = ?, seq_max = ?,
+       expires_at = ?, held_bytes = ?
      WHERE entry_id = ?`,
     state.revision,
     state.revision,
@@ -253,6 +272,8 @@ export function publishEntry(sql: SqlStorage, state: PublishedState): void {
     state.now,
     state.now,
     state.seq,
+    state.expiresAt ?? null,
+    state.heldBytes ?? null,
     state.entryId,
   );
 }

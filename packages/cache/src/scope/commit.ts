@@ -15,10 +15,11 @@ import {
 import { type ArtifactRepair, repairArtifact } from './artifact-repair.ts';
 import { addedBytesOf, artifactIdsFor, referenceArtifact } from './artifacts.ts';
 import { endAttempt, entryStateEvent, findAttempt, isLive } from './attempts.ts';
+import { bytesFit, releaseReplaced } from './byte-ceiling.ts';
 import { locateArtifacts, missingUploads } from './commit-artifacts.ts';
 import { advanceCommitRepair, prepareCommitRepair } from './commit-repair.ts';
 import { controlFenceFloorInvalidations } from './control-fences.ts';
-import { publishEntry, requireEntry, setRegeneration } from './entries.ts';
+import { expiresAtOf, publishEntry, requireEntry, setRegeneration } from './entries.ts';
 import { findGeneration, insertGeneration, supersedeGeneration } from './generations.ts';
 import type { EventInput } from './history.ts';
 import type { BlobStore } from './io.ts';
@@ -361,6 +362,8 @@ function publish(input: TxInput, plan: CommitPlan, state: Publication): CommitOu
     seq,
     revision,
     now,
+    expiresAt: expiresAtOf(generation),
+    heldBytes: bodyBytes,
   });
   sql.exec(
     `UPDATE attempts SET status = 'committed', finished_at = ?, generation_id = ? WHERE attempt_id = ?`,
@@ -388,6 +391,7 @@ function publish(input: TxInput, plan: CommitPlan, state: Publication): CommitOu
     });
   }
   record(input, events);
+  releaseReplaced(input, entry.entry_id);
   return {
     kind: 'published',
     generationId: plan.generationId,
@@ -463,7 +467,13 @@ function applyCommit(input: TxInput, plan: CommitPlan): CommitOutcome | Refusal 
   for (const repair of storageRefs.repairs.values()) {
     if (!repair.previouslyOwned) addedBytes += repair.byteLength;
   }
-  if (scope.body_bytes + addedBytes > input.limits.bodyBytesPerScope) {
+  if (
+    !bytesFit(input, scope, {
+      entryId: entry.entry_id,
+      added: addedBytes,
+      names: () => uniqueArtifacts.keys(),
+    })
+  ) {
     return refuse('quota_exceeded', 'the scope holds as many bytes as it may');
   }
   const tagIds = plan.tagRefs.map((ref) => ref.tagId);
