@@ -26,6 +26,7 @@ describe('the compatibility date', () => {
     ['edge/vitest.config.mts', WORKERS],
     ['local/src/stack.ts', WORKERS],
     ['runtime/vitest.workers.config.mts', FUNCTIONS],
+    ['sdk/vitest.workers.config.mts', FUNCTIONS],
     ['upwind/src/resources/local-runtime-options.ts', FUNCTIONS],
   ])('is in %s the one of %s', (file, deployed) => {
     expect(datesIn(deployed).size).toBe(1);

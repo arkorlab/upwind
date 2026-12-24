@@ -72,7 +72,7 @@ export default defineConfig({
     },
     cloudflareTest({
       miniflare: {
-        compatibilityDate: '2026-09-11',
+        compatibilityDate: '2026-09-15',
         compatibilityFlags: ['nodejs_compat'],
         // One binding of every kind that has a default export (`sole.test.ts`).
         d1Databases: ['DB'],
@@ -89,7 +89,7 @@ export default defineConfig({
             name: 'capabilities',
             modules: true,
             script: CAPABILITIES,
-            compatibilityDate: '2026-09-11',
+            compatibilityDate: '2026-09-15',
             durableObjects: { COUNTERS: 'Counter' },
           },
         ],
