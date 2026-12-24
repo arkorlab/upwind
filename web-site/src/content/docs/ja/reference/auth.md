@@ -126,7 +126,7 @@ export function SignIn() {
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 認証設定       | `app` または `pages` のあるディレクトリー（プロジェクトルートまたは `src`）で `auth.ts`、`auth.tsx`、`auth.mts`、`auth.js`、`auth.jsx`、`auth.mjs` の順に探し、最初に見つかったファイル |
 | ルートファイル | `<app>/%5F%5Fupwind/auth/[...all]/route.ts`。認証設定が JavaScript なら `route.js`。`_` で始まるフォルダーは非公開になるため、`%5F` を使ってルーティング対象にする                      |
-| 生成時期       | `upwind dev` と `upwind build` の開始時（Vercel を含む）に、ファイルが存在しない場合のみ生成                                                                                            |
+| 生成時期       | `upwind dev` と `upwind build` の開始時（Vercel を含む）に、ファイルが存在しない場合のみ生成。:badge[次のリリース]{tone="next"} 以前のリリースが生成した未編集のファイルは書き換える    |
 | 編集後の扱い   | 一度編集すると Upwind は再生成しない。別の言語で手書きのルートを用意すると Upwind が自分で生成したファイルを削除                                                                        |
 | 削除           | 認証設定を削除すると次の実行時に未編集のルートを削除。生成したフォルダーも空であれば削除                                                                                                |
 
@@ -139,10 +139,10 @@ import { toNextHandler } from '@stayingupwind/auth/next';
 
 import * as config from '../../../../auth';
 
-export const dynamic = 'force-dynamic';
-
 export const { GET, POST } = toNextHandler(config);
 ```
+
+0.8.0 までのファイルには `export const dynamic = 'force-dynamic';` という行もあり、`cacheComponents` を有効にしたプロジェクトでは Next.js がビルドを拒否します。その場合は、この行を削除してください。
 
 以下は CLI が警告を表示して処理を続けるケースです。
 
