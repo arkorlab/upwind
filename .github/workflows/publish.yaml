@@ -103,49 +103,6 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: bash .github/scripts/verify-release.sh
 
-      # Asked here, where nothing has been published yet, and asked again in the draft job, which is
-      # the one that has to tell a draft from a published release. A tag whose release has already
-      # been told about is not a tag to release: immutability means there is nothing to add to it, and
-      # finding that out before npm rather than after is the difference between a refused release and
-      # a published one with nowhere to say so.
-      - name: Nothing has published a release for this tag
-        env:
-          TAG: ${{ inputs.tag }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          # stdout and stderr kept apart: merged, a warning `gh` decided to print on a *successful*
-          # call would arrive glued to the answer, and `true` would stop matching `true`.
-          said="$(mktemp)"
-          if answer="$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json isDraft --jq .isDraft 2>"${said}")"; then
-            case "${answer}" in
-              false)
-                echo "::error::${TAG} already has a *published* release, which immutability makes unchangeable"
-                exit 1
-                ;;
-              true)
-                # A draft from an earlier attempt, left publishable. Leaving it there means a person
-                # could publish it — incomplete, and then immutable — while this run is still going.
-                # Deleting it here would need `contents: write` in a job that is meant to hold none,
-                # so the slate is cleared by hand instead.
-                echo "::error::${TAG} has a draft release from an earlier attempt. Delete it (gh release delete ${TAG} --repo ${GITHUB_REPOSITORY} --yes) and run this again; a draft left standing can be published while this one works."
-                exit 1
-                ;;
-              *)
-                echo "::error::unexpected answer about whether ${TAG} has a release: ${answer}"
-                exit 1
-                ;;
-            esac
-          else
-            case "$(cat "${said}")" in
-              *'release not found'*) ;;
-              *)
-                echo "::error::could not tell whether ${TAG} has a release: $(cat "${said}")"
-                exit 1
-                ;;
-            esac
-          fi
-
       # This workflow cannot publish a name npm has never seen: a first publish needs a token, and
       # there is none here by design. Without this check the run would publish every package that does
       # have a trusted publisher and fail on the one that does not — a release half made, and the half
@@ -232,8 +189,61 @@ jobs:
             exit 1
           fi
 
-  build:
+  # A tag whose release has already been told about is not a tag to release: immutability means there
+  # is nothing to add to it, and finding that out before npm rather than after is the difference
+  # between a refused release and a published one with nowhere to say so. Nor is a tag with a draft,
+  # while anybody could publish that draft. Asked here, where nothing has been published yet, and asked
+  # again in the `draft` job, which is the one that has to tell the two apart.
+  unreleased:
     needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # To be told of a draft, and for nothing else: GitHub shows one only to a token that may write,
+      # and to one that reads, the tag has no release at all. So the job is that one question: it
+      # checks nothing out, uses no action, and runs nothing of this repository or what it depends on.
+      contents: write
+    steps:
+      - name: Nothing has published a release for this tag, nor drafted one
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # stdout and stderr kept apart: merged, a warning `gh` decided to print on a *successful*
+          # call would arrive glued to the answer, and `true` would stop matching `true`.
+          said="$(mktemp)"
+          if answer="$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json isDraft --jq .isDraft 2>"${said}")"; then
+            case "${answer}" in
+              false)
+                echo "::error::${TAG} already has a *published* release, which immutability makes unchangeable"
+                exit 1
+                ;;
+              true)
+                # A draft from an earlier attempt, left publishable. Leaving it there means a person
+                # could publish it — incomplete, and then immutable — while this run is still going.
+                # Whether anything in it is still wanted is a person's to say, so the slate is
+                # cleared by hand.
+                echo "::error::${TAG} has a draft release from an earlier attempt. Delete it (gh release delete ${TAG} --repo ${GITHUB_REPOSITORY} --yes) and run this again; a draft left standing can be published while this one works."
+                exit 1
+                ;;
+              *)
+                echo "::error::unexpected answer about whether ${TAG} has a release: ${answer}"
+                exit 1
+                ;;
+            esac
+          else
+            case "$(cat "${said}")" in
+              *'release not found'*) ;;
+              *)
+                echo "::error::could not tell whether ${TAG} has a release: $(cat "${said}")"
+                exit 1
+                ;;
+            esac
+          fi
+
+  build:
+    needs: [verify, unreleased]
     runs-on: ubuntu-latest
     # What `ci.yaml` spreads over three lint and eight test jobs runs here in sequence: the lint
     # partitions alone take about ten minutes and the suites about as long again, on top of the
@@ -519,10 +529,15 @@ jobs:
           fi
           printf '%s\n' "${packed}"
 
-      # Asked in `verify` too, and asked again here on purpose. `verify` runs before the environment
-      # gate above, and an approval can wait hours; what it was asked about can change while it waits,
-      # if somebody tired of waiting makes the release by hand. This is the last step before the one
-      # thing here that cannot be undone, which is where the answer has to still be true.
+      # Asked in `unreleased` too, and asked again here on purpose. That job runs before the
+      # environment gate above, and an approval can wait hours; what it was asked about can change
+      # while it waits, if somebody tired of waiting makes the release by hand. This is the last step
+      # before the one thing here that cannot be undone, which is where the answer has to still be
+      # true.
+      #
+      # A published release is all that is seen from here: a token that reads is not told of a draft,
+      # and the job that can publish to npm is not to write here as well. A draft made meanwhile is
+      # the `draft` job's to find, and to put its own in the place of.
       - name: Still nothing has published a release for this tag
         env:
           TAG: ${{ inputs.tag }}
@@ -534,10 +549,6 @@ jobs:
             case "${answer}" in
               false)
                 echo "::error::${TAG} has had a release published while this run waited; immutability makes it unchangeable, and publishing to npm now would leave nowhere to say so"
-                exit 1
-                ;;
-              true)
-                echo "::error::a draft release for ${TAG} appeared while this run waited; publishing now would leave it standing, publishable and incomplete, beside packages it does not describe"
                 exit 1
                 ;;
               *)
@@ -722,11 +733,10 @@ jobs:
       # Releases are immutable here: once one is published, its notes and its files are what they
       # are. So a release a person did publish must never be touched — that branch refuses.
       #
-      # A draft is replaced rather than refused, which is the opposite of what the two guards before
-      # the publish do, and for a reason: they were asking whether something was standing that a
-      # person could publish while the packages were going out. By the time this runs the packages
-      # are out, this job is the one whose business is the draft, and anything it finds appeared
-      # during the run.
+      # A draft is replaced rather than refused, which is the opposite of what `unreleased` does, and
+      # for a reason: it was asking whether something was standing that a person could publish while
+      # the packages were going out. By the time this runs the packages are out, this job is the one
+      # whose business is the draft, and anything it finds appeared during the run.
       - name: Nothing has published a release for this tag
         env:
           TAG: ${{ inputs.tag }}

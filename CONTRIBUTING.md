@@ -344,7 +344,9 @@ changed once it is published, so the draft is made complete and the button stays
 **A GitHub Release that is already published stops the workflow**, before anything reaches npm:
 nothing can be added to one, so there would be nowhere to put what the last step drafts. So publish
 the draft this makes, and never one made by hand. `0.7.0` went the other way round, its release live
-before its packages, and publishing them took a temporary input on both workflows, removed since.
+before its packages, and publishing them took a temporary input on both workflows, removed since. A
+draft that stands for the tag as the workflow starts stops it too, since anyone who may could publish
+it while the packages go out: delete that draft, and run the release again.
 
 Two things are load-bearing and easy to break by tidying: the **filename** `release.yaml`, which
 npm's trusted publisher is configured with, and the `release` environment the publishing job

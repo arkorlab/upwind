@@ -772,6 +772,69 @@ describe('workflow security', () => {
     return next === null ? rest : rest.slice(0, next.index + 1);
   }
 
+  /**
+   * `gh release view` as GitHub answers it for a tag that has `RELEASE`: a draft is told of only to a
+   * token that may write.
+   */
+  const RELEASE_VIEW = `#!/bin/sh
+case "$RELEASE for $CONTENTS" in
+  'published for '*) echo false ;;
+  'draft for write') echo true ;;
+  *) echo 'release not found' >&2; exit 1 ;;
+esac
+`;
+
+  /** What `job` makes of a tag with this release, asking with the token its permissions give it. */
+  function askOfRelease(job: string, release: string) {
+    const bin = temporary();
+    writeFileSync(path.join(bin, 'gh'), RELEASE_VIEW, { mode: 0o755 });
+    const marker = '        run: |\n';
+    const step = job.slice(job.lastIndexOf('      - name: ', job.indexOf('gh release view')));
+    const [body = ''] = step.slice(step.indexOf(marker) + marker.length).split(/^ {0,9}\S/mu, 1);
+    return spawnSync('bash', ['-c', body.replaceAll(/^ {10}/gmu, '')], {
+      encoding: 'utf8',
+      env: {
+        PATH: `${bin}${path.delimiter}${process.env['PATH'] ?? ''}`,
+        RELEASE: release,
+        CONTENTS: /^ {6}contents: (\w+)$/mu.exec(job)?.[1],
+        TAG: 'v1.0.0',
+        GITHUB_REPOSITORY: 'owner/repository',
+      },
+    });
+  }
+
+  it('stops before it builds where the tag has a release already, published or a draft', () => {
+    const unreleased = releaseJob('unreleased');
+    const drafted = askOfRelease(unreleased, 'draft');
+    const published = askOfRelease(unreleased, 'published');
+
+    expect(askOfRelease(unreleased, 'no').status).toBe(0);
+    expect(drafted.status).toBe(1);
+    expect(drafted.stdout).toContain('v1.0.0 has a draft release from an earlier attempt');
+    expect(published.status).toBe(1);
+    expect(published.stdout).toContain('v1.0.0 already has a *published* release');
+    expect(releaseJob('build')).toContain('    needs: [verify, unreleased]\n');
+  });
+
+  it('publishes nothing for a tag whose release was published while the run waited', () => {
+    expect(askOfRelease(releaseJob('publish'), 'no').status).toBe(0);
+    expect(askOfRelease(releaseJob('publish'), 'published').status).toBe(1);
+  });
+
+  it('may write to the repository only where a draft is looked for or made', () => {
+    const workflow = readFileSync(path.join(repository, '.github/workflows/publish.yaml'), 'utf8');
+    const jobs = workflow.slice(workflow.indexOf('\njobs:\n')).matchAll(/^ {2}([a-z-]+):$/gmu);
+    const writing = [...jobs].filter(([, name = '']) =>
+      releaseJob(name).includes('contents: write\n'),
+    );
+
+    expect(writing.map(([, name]) => name)).toStrictEqual(['unreleased', 'draft']);
+    // One question to GitHub: nothing of the repository, and no action, where that token is.
+    expect(releaseJob('unreleased').match(/^ {6}- .*$/gmu)).toStrictEqual([
+      '      - name: Nothing has published a release for this tag, nor drafted one',
+    ]);
+  });
+
   /** Lines of a job that would install, restore or run anything of the repository's. */
   const RUNS_THE_REPOSITORY = [
     '- uses: pnpm/',
