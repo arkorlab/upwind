@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { gzipSync } from 'node:zlib';
 
-import { describe, onTestFinished, it } from 'vitest';
+import { describe, onTestFinished, it, vi } from 'vitest';
 
 import type { InvokeInput } from '../../src/invocation.ts';
 import {
@@ -829,6 +829,52 @@ describe('native Node bridge', () => {
     );
     release.resolve();
     await (await first).text();
+  });
+
+  it('answers however many streams are open, where no bound is given', async () => {
+    const bridge = fixture();
+    const release = gate();
+    const streams = await Promise.all(
+      Array.from({ length: 300 }, () => {
+        return bridge.invokeNodeHandler(
+          input(async (_req, res) => {
+            res.write('open');
+            await release.promise;
+            res.end();
+          }),
+        );
+      }),
+    );
+    assert.equal(bridge.activeInvocations, 300);
+    const answer = await bridge.invokeNodeHandler(
+      input(async (_req, res) => {
+        res.end('one more');
+      }),
+    );
+    assert.equal(await answer.text(), 'one more');
+    release.resolve();
+    const bodies = await Promise.all(streams.map((stream) => stream.text()));
+    assert.deepEqual(new Set(bodies), new Set(['open']));
+  });
+
+  it('waits for a slow first byte however long, where no deadline is given', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const bridge = fixture();
+    const [entered, release] = [gate(), gate()];
+    const answer = bridge.invokeNodeHandler(
+      input(async (_req, res) => {
+        entered.resolve();
+        await release.promise;
+        res.end('late');
+      }),
+    );
+    await entered.promise;
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    release.resolve();
+    assert.equal(await (await answer).text(), 'late');
   });
 
   it('the headers deadline cancels a stalled transport', async () => {

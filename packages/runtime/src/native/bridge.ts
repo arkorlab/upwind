@@ -30,8 +30,6 @@ const EMPTY_STATUSES: ReadonlySet<number> = new Set([
   HTTP_NOT_MODIFIED,
   HTTP_RESET_CONTENT,
 ]);
-const DEFAULT_MAX_IN_FLIGHT = 256;
-const DEFAULT_HEADERS_TIMEOUT_MS = 30_000;
 const KIB = 1024;
 const STREAM_BUFFER_KIB = 64;
 const STREAM_BUFFER_BYTES = STREAM_BUFFER_KIB * KIB;
@@ -61,7 +59,12 @@ export class NodeBridgeError extends Error {
   }
 }
 
+/**
+ * With neither limit given there is none, as `next start` has none: it answers while hundreds of
+ * event streams are open, and a route may take minutes to its first byte.
+ */
 export interface NodeBridgeOptions {
+  /** Calls past this many in progress are refused, an open stream being one. */
   readonly maxInFlight?: number | undefined;
   /** Bounds time from dispatch to response headers, including upload, not response streaming. */
   readonly headersTimeoutMs?: number | undefined;
@@ -86,7 +89,8 @@ interface Invocation {
   served?: { readonly request: IncomingMessage; readonly socket: Socket } | undefined;
 }
 
-function boundedInteger(value: number, name: string): number {
+function boundedInteger(value: number | undefined, name: string): number | undefined {
+  if (value === undefined) return undefined;
   if (!Number.isSafeInteger(value) || value <= 0 || value > MAX_TIMEOUT_MS) {
     throw new RangeError(`${name} must be a positive bounded integer`);
   }
@@ -118,7 +122,7 @@ async function reportSafely(report: (error: unknown) => unknown, error: unknown)
 
 class NativeBridge implements NodeBridge {
   readonly #limit: number;
-  readonly #headersTimeoutMs: number;
+  readonly #headersTimeoutMs: number | undefined;
   readonly #report: (error: unknown) => void;
   readonly #tasks: TaskGroup;
   readonly #agent: Agent;
@@ -130,11 +134,8 @@ class NativeBridge implements NodeBridge {
   #stopping = false;
 
   constructor(options: NodeBridgeOptions) {
-    this.#limit = boundedInteger(options.maxInFlight ?? DEFAULT_MAX_IN_FLIGHT, 'maxInFlight');
-    this.#headersTimeoutMs = boundedInteger(
-      options.headersTimeoutMs ?? DEFAULT_HEADERS_TIMEOUT_MS,
-      'headersTimeoutMs',
-    );
+    this.#limit = boundedInteger(options.maxInFlight, 'maxInFlight') ?? Infinity;
+    this.#headersTimeoutMs = boundedInteger(options.headersTimeoutMs, 'headersTimeoutMs');
     const report = options.onError ?? defaultReport;
     this.#report = (error) => {
       // eslint-disable-next-line unicorn/prefer-await, promise/no-promise-in-callback -- Logging must not delay the exchange or escape its event callback.
@@ -143,12 +144,10 @@ class NativeBridge implements NodeBridge {
       });
     };
     this.#tasks = new TaskGroup(this.#report);
-    // The admission bound is also the connection bound, so the Agent cannot grow an unbounded
-    // pending queue. Idle connections belong to this bridge alone, never to application's HTTP.
+    // As many connections as calls, so none waits in the Agent for another to end, which an open
+    // stream may never do. Idle ones belong to this bridge alone, never to application's HTTP.
     this.#agent = new Agent({
       keepAlive: true,
-      maxSockets: this.#limit,
-      maxTotalSockets: this.#limit,
       maxFreeSockets: Math.min(MAX_IDLE_SOCKETS, this.#limit),
       scheduling: 'lifo',
     });
@@ -215,14 +214,17 @@ class NativeBridge implements NodeBridge {
       let upload: Readable | undefined;
       let connection: Socket | undefined;
       let answered = false;
-      const timer = setTimeout(() => {
-        client.destroy(
-          new NodeBridgeError(
-            'headers-timeout',
-            'native handler did not send headers before its deadline',
-          ),
-        );
-      }, this.#headersTimeoutMs);
+      const timer =
+        this.#headersTimeoutMs === undefined
+          ? undefined
+          : setTimeout(() => {
+              client.destroy(
+                new NodeBridgeError(
+                  'headers-timeout',
+                  'native handler did not send headers before its deadline',
+                ),
+              );
+            }, this.#headersTimeoutMs);
       const abort = (): void => {
         client.destroy(errorOf(input.request.signal.reason));
       };

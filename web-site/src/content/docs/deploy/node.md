@@ -130,6 +130,10 @@ A client that sends on a pooled connection just as the server closes it gets `EC
 upwind start --keepAliveTimeout 65000
 ```
 
+### Slow responses and open streams
+
+:badge[Next release]{tone="next"} Like `next start`, the server limits neither how long a route may take to respond nor how many requests are in progress, open event streams among them. To stop waiting for a slow route, set `UPWIND_NODE_HEADERS_TIMEOUT_MS` to the longest it may take to its response headers, counting the upload of the request; past it the response is `504`. A request in progress takes three file descriptors, where `next start` takes one, so for many thousands of open streams check the limit of the process (`LimitNOFILE=` under systemd, `--ulimit nofile=` in Docker). Up to 0.8.0, a route that takes more than 30 seconds gets `504`, unless the variable is set higher, and a request past 256 in progress gets `503`.
+
 ## Run without `upwind`
 
 The artifact runs with Node.js alone. Copy `.arkor/node/` wherever you run it — as a directory, keeping its symbolic links (`cp -a`, `rsync -a`, `tar`) — and start `server.mjs`:

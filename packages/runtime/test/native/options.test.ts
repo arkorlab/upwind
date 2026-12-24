@@ -3,12 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { nativeBridgeOptions } from '../../src/native/options.ts';
 
 describe('native executable response-header budget', () => {
-  it('keeps the transport default when the environment has no override', () => {
+  it('sets no deadline when the environment has none', () => {
     expect(nativeBridgeOptions({})).toStrictEqual({});
     expect(nativeBridgeOptions({ UPWIND_NODE_HEADERS_TIMEOUT_MS: '' })).toStrictEqual({});
   });
 
-  it('reads a positive integer override without changing other bridge options', () => {
+  it('reads a positive integer without changing other bridge options', () => {
     expect(nativeBridgeOptions({ UPWIND_NODE_HEADERS_TIMEOUT_MS: '90000' })).toStrictEqual({
       headersTimeoutMs: 90_000,
     });
