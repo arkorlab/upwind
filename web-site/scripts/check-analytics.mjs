@@ -224,7 +224,13 @@ async function visit(origin) {
     ...(executablePath === undefined ? { channel: 'chrome' } : { executablePath }),
     // The SDK sends nothing for a browser that says it is automated. Said of the whole browser and
     // not of a page: a page's own override is gone by the time it unloads, and its last events with it.
-    args: ['--disable-blink-features=AutomationControlled', `--user-agent=${USER_AGENT}`],
+    args: [
+      '--disable-blink-features=AutomationControlled',
+      `--user-agent=${USER_AGENT}`,
+      // Nothing leaves this machine, whatever a page asks for.
+      '--no-proxy-server',
+      '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+    ],
   });
   try {
     const context = await browser.newContext({ timezoneId: 'Asia/Tokyo' });
@@ -303,8 +309,11 @@ async function visit(origin) {
     await handOff(page, origin);
     await page.goto(`${origin}/docs/${SECRET}?x=${SECRET}`);
     await arrived('site:not_found_view');
+    // The last page's own: every page before it has sent one already.
+    const leaves = () => events().filter(({ event }) => event === '$pageleave').length;
+    const before = leaves();
     await page.goto('about:blank');
-    await arrived('$pageleave');
+    await until('the last $pageleave', () => leaves() > before);
   } finally {
     await browser.close();
   }

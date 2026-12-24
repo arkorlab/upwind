@@ -258,7 +258,13 @@ function only(value: Fields, names: ReadonlySet<string>): Fields {
  * of the site it was under: `/docs/(unknown)`, `/ja/(unknown)`.
  */
 export function knownPath(pathname: string): string {
-  const [, prefix = '', rest = ''] = /^(\/ja(?=\/|$))?(.*?)\/*$/u.exec(pathname) ?? [];
+  const prefix = /^\/ja(?:\/|$)/u.test(pathname) ? '/ja' : '';
+  // Not a pattern that ends in `\/*$`: one tries again from every slash of a long run of them.
+  let end = pathname.length;
+  while (end > prefix.length && pathname[end - 1] === '/') {
+    end -= 1;
+  }
+  const rest = pathname.slice(prefix.length, end);
   if (rest === '') {
     return prefix === '' ? '/' : prefix;
   }
