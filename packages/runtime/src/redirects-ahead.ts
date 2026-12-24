@@ -2,8 +2,8 @@ import { type ResolveRoutesParams, type Route as RoutingRoute, resolveRoutes } f
 import { isPagesDataRequestPath, type Route } from '@stayingupwind/core/bundle';
 import { PLATFORM_HEADER_PREFIX } from '@stayingupwind/core/request';
 
-import { redirects } from './rewritten-path.ts';
-import { routingRoutes, wholeValueOnly } from './routing-routes.ts';
+import { keepingValues } from './destination-values.ts';
+import { redirects, routingRoutes, wholeValueOnly } from './routing-routes.ts';
 import type { Store } from './store.ts';
 
 /**
@@ -109,7 +109,8 @@ function aheadFrom(routes: readonly Route[]): Ahead {
   const claiming = routes.filter(
     (route) => route.status !== undefined || route.destination !== undefined,
   );
-  const rules = routingRoutes(claiming).map((route) => {
+  const rules = routingRoutes(claiming).map((rule) => {
+    const route = keepingValues(rule);
     return redirects(route)
       ? {
           ...route,

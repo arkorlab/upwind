@@ -69,7 +69,7 @@ export interface HandleInput extends EntryTables {
 export interface RenderParameters {
   readonly params: Readonly<Record<string, string | string[]>>;
   readonly query: Readonly<Record<string, string | string[]>>;
-  /** Only a resume takes them: any other render reads the URL (`spelledParameters`). */
+  /** Only a resume takes them: any other render reads the same off its URL (`spelledParameters`). */
   readonly resumeOnly?: true | undefined;
 }
 

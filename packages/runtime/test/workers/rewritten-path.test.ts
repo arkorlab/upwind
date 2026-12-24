@@ -217,9 +217,9 @@ describe('the path a rewritten payload was rendered for', () => {
     });
   });
 
-  it("is not said, and routing goes on, for a destination that takes in a query's value", async () => {
+  it("is said, escaped, for a destination that takes in a query's value", async () => {
     await expect(headersFor('/find?q=日本', { rsc: '1' })).resolves.toStrictEqual({
-      path: undefined,
+      path: '/found/%E6%97%A5%E6%9C%AC',
       marked: false,
     });
   });

@@ -1,7 +1,10 @@
 import type { ResolveRoutesResult } from '@next/routing';
 
+import { queryRoutedTo } from './rewritten-path.ts';
+
 /**
- * The request's query, passed through to a redirect of `next.config`.
+ * The request's query, passed through to where a rule of `next.config` sends the request: a redirect,
+ * and a rewrite to another origin.
  *
  * Next.js passes every query value of the request through to a redirect's destination, and a value
  * the destination sets itself stands over the request's: "any query values provided in the request
@@ -19,6 +22,11 @@ import type { ResolveRoutesResult } from '@next/routing';
  * to `/api/echo?slug=captured` (`docs-router-contract`, "preserves POST and its body through the 307
  * redirect"). Here the parameters the destination does not set are added after its own, as the
  * request spelled them; a destination with no query already has the request's whole.
+ *
+ * A rewrite's destination takes the request's query in just as a redirect's does, and Next.js asks
+ * another origin for what comes of it (`proxyRequest`). `@next/routing` reads such a destination as a
+ * URL and hands that back as it is (`externalRewrite`), so an API behind a rewrite was asked for
+ * `/items` where the client asked for `/items?page=2` (`withRequestQuerySent`).
  */
 
 const REDIRECTION = 300;
@@ -31,6 +39,16 @@ const CLIENT_ERROR = 400;
  */
 function keyOf(pair: string): string | undefined {
   return new URLSearchParams(`&${pair}`).keys().next().value;
+}
+
+/** The pairs of the query `asked` whose key the query `own` does not set, as `asked` spells them. */
+function notSetBy(own: string, asked: string): string[] {
+  // Behind an `&` too: a destination's query may itself start with a literal `?` (`/new??x=1`).
+  const set = new Set(new URLSearchParams(`&${own}`).keys());
+  return asked.split('&').filter((pair) => {
+    const key = pair === '' ? undefined : keyOf(pair);
+    return key !== undefined && !set.has(key);
+  });
 }
 
 /**
@@ -49,17 +67,41 @@ export function withQueryPassed(location: string, search: string): string {
   const queryAt = beforeHash.indexOf('?');
   const target = queryAt === -1 ? beforeHash : beforeHash.slice(0, queryAt);
   const own = queryAt === -1 ? '' : beforeHash.slice(queryAt + 1);
-  // Behind an `&` too: a destination's query may itself start with a literal `?` (`/new??x=1`).
-  const set = new Set(new URLSearchParams(`&${own}`).keys());
-  const added = asked.split('&').filter((pair) => {
-    const key = pair === '' ? undefined : keyOf(pair);
-    return key !== undefined && !set.has(key);
-  });
+  const added = notSetBy(own, asked);
   if (added.length === 0) {
     return location;
   }
   const query = own === '' ? added : [own, ...added];
   return `${target}?${query.join('&')}${hash}`;
+}
+
+/**
+ * What routing came to for a request routed at `url`, with the query the request had by then
+ * (`queryRoutedTo`) sent on to another origin a rule of `next.config` sends it to: what the
+ * destination does not set itself, ahead of what it does, as Next.js orders them. Not where the
+ * middleware sent it there (`middlewareRewrite`), which names the whole URL.
+ */
+export function withRequestQuerySent(
+  routed: ResolveRoutesResult,
+  url: URL,
+  middlewareRewrite: URL | undefined,
+): ResolveRoutesResult {
+  const { externalRewrite, resolvedHeaders } = routed;
+  if (
+    externalRewrite === undefined ||
+    resolvedHeaders === undefined ||
+    (middlewareRewrite !== undefined && middlewareRewrite.origin !== url.origin)
+  ) {
+    return routed;
+  }
+  const own = externalRewrite.search.slice(1);
+  const added = notSetBy(own, queryRoutedTo(resolvedHeaders, url, middlewareRewrite).slice(1));
+  if (added.length === 0) {
+    return routed;
+  }
+  const sent = new URL(externalRewrite);
+  sent.search = `?${[...added, ...(own === '' ? [] : [own])].join('&')}`;
+  return { ...routed, externalRewrite: sent };
 }
 
 /** A status `@next/routing` answers a redirect with (`isRedirectStatus`). */

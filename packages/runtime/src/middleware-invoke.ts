@@ -17,7 +17,7 @@ import {
 
 import { dataPagePathOf } from './data-locale.ts';
 import { middlewareHandler } from './entries.ts';
-import { hasBody } from './incoming.ts';
+import { dropRouteParameterKeys, hasBody } from './incoming.ts';
 import { claimedAhead, type RoutedWith } from './redirects-ahead.ts';
 import { withHeadersChanged } from './reframe.ts';
 import { type MiddlewareInvoker, routedHeaders } from './routing.ts';
@@ -300,6 +300,18 @@ function keptOnLoopback(result: MiddlewareResult, url: URL): void {
   result.responseHeaders?.set(REWRITE_HEADER, relative.startsWith('//') ? own.href : relative);
 }
 
+/**
+ * The middleware's rewrite as routing goes on with it: on the server the request was asked of
+ * (`keptOnLoopback`), and with none of a route's parameters in its query, as none is left in the one
+ * the edge sends a request its middleware rewrote on by.
+ */
+function settleRewrite(result: MiddlewareResult, url: URL): void {
+  keptOnLoopback(result, url);
+  if (result.rewrite?.origin === url.origin) {
+    dropRouteParameterKeys(result.rewrite);
+  }
+}
+
 /** What routing was handed for the request it may invoke the middleware for (`middlewareInvoker`). */
 export interface RoutedAt extends RoutedWith {
   /** A data request routed under the default locale it did not name (`localizedDataUrl`). */
@@ -353,7 +365,7 @@ export function middlewareInvoker(
     const terminalLocation =
       location !== null && location !== '' && !REDIRECT_STATUSES.has(response.status);
     const result = responseToMiddlewareResult(response, ctx.headers, ctx.url);
-    keptOnLoopback(result, ctx.url);
+    settleRewrite(result, ctx.url);
     // The routing helper passes a non-redirect Location through but leaves bodySent unset.
     // Next.js finishes with that response's body and status (resolve-routes.ts), before a
     // same-origin rewrite or next can continue. An external rewrite still takes precedence.

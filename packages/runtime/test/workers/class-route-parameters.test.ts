@@ -287,6 +287,7 @@ describe('the values a prerendered route holds, whatever its parameter', () => {
     expect(resolved.url).toBe('/docs?nxtPslug=&nxtPteam=a%2Fb');
   });
 
+  /** The handler decodes a value once more than its query does, so a `%` of it is escaped twice. */
   it('names a value whose percent sign the build keeps as it is, which a request escapes', () => {
     const resolved = resolvedOf(
       storeOf(['/100%/docs/[[...slug]]'], '/[team]/docs/[[...slug]]'),
@@ -295,7 +296,7 @@ describe('the values a prerendered route holds, whatever its parameter', () => {
       { url: new URL('/docs', ORIGIN), rewrite: new URL('/100%25/docs', ORIGIN) },
     );
 
-    expect(resolved.url).toBe('/docs?nxtPslug=&nxtPteam=100%25');
+    expect(resolved.url).toBe('/docs?nxtPslug=&nxtPteam=100%2525');
   });
 
   it('decodes a value once, as routing decodes the values it names', () => {
@@ -306,7 +307,7 @@ describe('the values a prerendered route holds, whatever its parameter', () => {
       { url: new URL('/docs', ORIGIN), rewrite: new URL('/%2520/docs', ORIGIN) },
     );
 
-    expect(resolved.url).toBe('/docs?nxtPslug=&nxtPteam=%2520');
+    expect(resolved.url).toBe('/docs?nxtPslug=&nxtPteam=%252520');
   });
 
   it('names a parameter whose name has a period', () => {

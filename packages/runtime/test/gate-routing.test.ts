@@ -206,11 +206,13 @@ describe('where the router lands a request a gate is asked of', () => {
   });
 
   /**
-   * What a rewrite puts in the path is resolved with it: a value of the query may hold `/` and `..`,
-   * and part of a segment may be `..` — while a whole segment of the request's path never is, the
-   * path's dot segments resolved before any rule is matched against it.
+   * A value of the query may hold `/` and `..`, and part of a segment may be `..`. Written into a
+   * rewrite's path it is the segment it is in Next.js: read as a URL's, it would take the request out
+   * of the path the rule names, to a page neither the rule nor a gate was written for. A whole
+   * segment of the request's own path never is one, the path's dot segments resolved before any rule
+   * is matched against it.
    */
-  it('resolves the dot segments a rewrite puts in, whatever it writes ahead of them', async () => {
+  it('keeps a request under the path a rewrite names, whatever its value spells', async () => {
     const store = deployment({
       afterFiles: [
         {
@@ -226,8 +228,10 @@ describe('where the router lands a request a gate is asked of', () => {
       ],
     });
 
-    await expect(landing(store, '/alias?target=../private')).resolves.toBe('/private');
-    await expect(landing(store, '/img/...png')).resolves.toBe('/private');
+    await expect(landing(store, '/alias?target=../private')).resolves.toBe(ALL);
+    await expect(landing(store, '/alias?target=%2E%2e/private')).resolves.toBe(ALL);
+    await expect(landing(store, '/alias?target=..%5Cprivate')).resolves.toBe(ALL);
+    await expect(landing(store, '/img/...png')).resolves.toBe(ALL);
     // The request's own `..` is resolved before the rule is asked: `/p/..` is `/`.
     await expect(landing(store, '/p/%2e%2e')).resolves.toBeUndefined();
   });

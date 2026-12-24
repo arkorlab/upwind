@@ -1,8 +1,9 @@
 import type { ResolveRoutesResult } from '@next/routing';
-import { type EntrypointKind, standsForClass } from '@stayingupwind/core/bundle';
+import { type Entrypoint, type EntrypointKind, standsForClass } from '@stayingupwind/core/bundle';
 import { builtNameOf, requestPathOf } from '@stayingupwind/core/manifest';
 
 import { resumeUrl } from './incoming.ts';
+import { handlerQuery } from './render-query.ts';
 import { prepareStaticQuery, type StaticQuery } from './static-query.ts';
 import { entrypointKindOf, type Store, unlocalizedRouteOf } from './store.ts';
 
@@ -355,9 +356,12 @@ function metadataParameters(
   );
 }
 
-function queryParameters(named: Record<string, string | string[]>): Record<string, string> {
+function queryParameters(
+  named: Record<string, string | string[]>,
+  runtime: Entrypoint['runtime'],
+): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(named).map(([key, value]) => {
+    Object.entries(handlerQuery(named, runtime)).map(([key, value]) => {
       const joined = Array.isArray(value) ? value.join('/') : value;
       return [key, joined];
     }),
@@ -383,11 +387,12 @@ export function appRouteParameters(
 }
 
 /**
- * The parameters of a pathname with a member spelled as its own placeholder (`/shop/[id]`), for a
- * resume alone (`RenderParameters.resumeOnly`): it cannot leave that value as it is (`resume`), and
- * only metadata can hand it over in place of what Next.js matches from the path, a catch-all's as
- * an array. Any other render keeps reading the spelling as Next.js does, and a capture among them
- * must not take a visitor's values for a class's unresolved ones.
+ * The parameters of a pathname with a member spelled as its own placeholder (`/shop/[id]`). In the
+ * query a handler is handed, Next.js takes that spelling for a parameter the platform left
+ * unresolved, and looks for the value in the path. So only metadata can hand it over where the path
+ * is another — a rewrite's source, whose page threw for want of the parameter, or was given none —
+ * or where the value cannot be left as it is (`resume`). A render handed the path itself
+ * (`RenderParameters.resumeOnly`) reads the value there, as `next start` gives it.
  */
 export function spelledParameters(
   store: Store,
@@ -405,11 +410,14 @@ function metadataParametersOf(
 ): Record<string, string | string[]> | undefined {
   const template = store.prerendersByPathname.get(route)?.route ?? route;
   const entrypoint = store.manifest.entrypoints.find((entry) => entry.pathname === template);
+  const page = entrypoint?.kind === 'app-page';
   if (
-    (entrypoint?.kind !== 'app-page' && entrypoint?.kind !== 'app-route') ||
+    entrypoint === undefined ||
+    // The Pages Router's query holds every other value as it is (`routingParameters`).
+    (!spelled && !page && entrypoint.kind !== 'app-route') ||
     // EdgeRouteModuleWrapper reads route-handler parameters only from the query, even though
     // the web adapter attaches requestMeta. Preserve its existing prefixed query protocol.
-    (entrypoint.kind === 'app-route' && entrypoint.runtime === 'edge')
+    (!page && entrypoint.runtime === 'edge')
   ) {
     return undefined;
   }
@@ -432,7 +440,8 @@ export function routingParameters(
   pathname: string,
 ): Record<string, string> | undefined {
   const template = store.prerendersByPathname.get(route)?.route ?? route;
-  const kind = entrypointKindOf(store, template);
+  const entrypoint = store.manifest.entrypoints.find((entry) => entry.pathname === template);
+  const kind = entrypoint?.kind;
   if (kind === 'app-page' || kind === 'app-route') {
     return undefined;
   }
@@ -440,7 +449,7 @@ export function routingParameters(
     kind,
     built: store.prerendersByPathname.has(withoutEndSlash(pathname)),
   });
-  return named === undefined ? undefined : queryParameters(named);
+  return named === undefined ? undefined : queryParameters(named, entrypoint?.runtime);
 }
 
 export interface StaticRouteParameters {
@@ -473,7 +482,7 @@ export function staticRenderParameters(
   const built = source === 'entry' && store.prerendersByPathname.has(withoutEndSlash(pathname));
   const named = segmentedParameters(store, template, pathname, { kind, built, all: app && built });
   if (named === undefined) return {};
-  if (!app) return { parameters: queryParameters(named) };
+  if (!app) return { parameters: queryParameters(named, entrypoint?.runtime) };
   if (entrypoint?.runtime === 'edge') return {};
   const renderPathname = built ? (requestPathOf(pathname) ?? null) : undefined;
   const routeParams = metadataParameters(named);

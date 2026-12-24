@@ -6,11 +6,7 @@ import {
   type Route as RoutingRoute,
   resolveRoutes,
 } from '@next/routing';
-import {
-  type EntrypointKind,
-  isPagesDataRequestPath,
-  type Route,
-} from '@stayingupwind/core/bundle';
+import { type Entrypoint, isPagesDataRequestPath, type Route } from '@stayingupwind/core/bundle';
 import {
   HEADER_RULES_AFTER_COOKIE_COUNT_HEADER,
   HEADER_RULES_AFTER_HEADER,
@@ -21,13 +17,14 @@ import { NEXT_DATA_HEADER, NULL_BODY_STATUSES, redirectAnswer } from '@stayingup
 import { releaseStream } from '@stayingupwind/core/util';
 
 import { markedDestinations } from './destination-hosts.ts';
+import { keepingParameters, keepingValues } from './destination-values.ts';
 import { edgeJudgesHeaderRules, isRouteParameterKey, stripPlatformHeaders } from './incoming.ts';
 import { escapedNameOf, namesWithSpellings, prerenderedName } from './name-spellings.ts';
 import type { Resolved } from './outputs.ts';
 import { misdirectedTo } from './placement.ts';
 import { isInternal, ownRulesLeftOut } from './redirects-ahead.ts';
 import { withHeadersChanged, withStatus } from './reframe.ts';
-import { renderQuery, withRouteParameters } from './render-query.ts';
+import { handlerQuery, renderQuery, withRouteParameters } from './render-query.ts';
 import {
   AFTER_FILES,
   BEFORE_FILES,
@@ -134,13 +131,36 @@ function isHeaderRule(route: Route): boolean {
   return route.status === undefined && route.destination === undefined;
 }
 
+/** What was made of a list of the manifest's rules, by what it was made for (`made`). */
+const madeOf = new WeakMap<readonly Route[], Map<string, RoutingRoute[]>>();
+
 /**
- * A table's rules in the shape `@next/routing` takes, each carrying the platform's marks: where a
- * rewrite went (`markedRewrites`), and which rule put something of the request in the host it sends
- * a request to (`markedDestinations`).
+ * What `make` makes of `routes` for routing to be handed, made once: the rules are the deployment's,
+ * the same for every request, and reading what each captures is more work than following it.
+ * `purpose` tells apart what is made of one list for one table, or for one kind of request, from
+ * what is made of it for another.
+ */
+function made(
+  routes: readonly Route[],
+  purpose: string,
+  make: (routes: readonly Route[]) => RoutingRoute[],
+): RoutingRoute[] {
+  const known = madeOf.get(routes) ?? new Map<string, RoutingRoute[]>();
+  madeOf.set(routes, known);
+  const rules = known.get(purpose) ?? make(routes);
+  known.set(purpose, rules);
+  return rules;
+}
+
+/**
+ * A table's rules in the shape `@next/routing` takes, each filling its destination in with the values
+ * it captured as they are (`keepingValues`), and carrying the platform's marks: where a rewrite went
+ * (`markedRewrites`), and which rule put something of the request in the host it sends a request to
+ * (`markedDestinations`).
  */
 function marked(routes: readonly Route[], table: number): RoutingRoute[] {
-  return markedDestinations(markedRewrites(routingRoutes(routes), table), table);
+  const rules = routingRoutes(routes).map((route) => keepingValues(route));
+  return markedDestinations(markedRewrites(rules, table), table);
 }
 
 /**
@@ -171,24 +191,33 @@ export function routingTables(
 ): RoutingTables {
   const { routing, config } = store.manifest;
   const internalLeftOut = ownRulesLeftOut(config, url);
-  const ahead =
-    internalLeftOut || skipHeaderRules
-      ? routing.beforeMiddleware.filter((route) => {
-          return (
-            !(internalLeftOut && isInternal(route)) && !(skipHeaderRules && isHeaderRule(route))
-          );
-        })
-      : routing.beforeMiddleware;
+  const table = (routes: readonly Route[], at: number): RoutingRoute[] =>
+    made(routes, String(at), () => marked(routes, at));
   return {
-    beforeMiddleware: marked(ahead, BEFORE_MIDDLEWARE),
+    beforeMiddleware: made(
+      routing.beforeMiddleware,
+      `ahead ${String(internalLeftOut)} ${String(skipHeaderRules)}`,
+      (routes) => {
+        return marked(
+          routes.filter((route) => {
+            return (
+              !(internalLeftOut && isInternal(route)) && !(skipHeaderRules && isHeaderRule(route))
+            );
+          }),
+          BEFORE_MIDDLEWARE,
+        );
+      },
+    ),
     // Handed none, the router invokes the middleware for every request, and the invoker reads the
     // matchers itself (`middlewareInvoker`); handed an empty list, it invokes it for none.
     ...((skipMiddleware || routing.middlewareMatchers.length === 0) && { middlewareMatchers: [] }),
-    beforeFiles: marked(routing.beforeFiles, BEFORE_FILES),
-    afterFiles: marked(routing.afterFiles, AFTER_FILES),
-    dynamicRoutes: routingRoutes(store.dynamicRoutes),
-    onMatch: routingRoutes(routing.onMatch),
-    fallback: marked(routing.fallback, FALLBACK),
+    beforeFiles: table(routing.beforeFiles, BEFORE_FILES),
+    afterFiles: table(routing.afterFiles, AFTER_FILES),
+    dynamicRoutes: made(store.dynamicRoutes, 'dynamic', (routes) =>
+      routingRoutes(routes).map((route) => keepingParameters(route)),
+    ),
+    onMatch: made(routing.onMatch, 'on match', (routes) => routingRoutes(routes)),
+    fallback: table(routing.fallback, FALLBACK),
     shouldNormalizeNextData: routing.shouldNormalizeNextData,
   };
 }
@@ -227,11 +256,12 @@ export function withHeaderRulesLeft(request: Request, response: Response): Respo
 }
 
 /**
- * The kind of entrypoint that answers a route: its own, or, for a member of a route the build
- * closed — which resolves by its own name and names no entrypoint — the route it was built from.
+ * The entrypoint that answers a route: its own, or, for a member of a route the build closed — which
+ * resolves by its own name and names no entrypoint — that of the route it was built from.
  */
-function answeringKind(store: Store, route: string): EntrypointKind | undefined {
-  return entrypointKindOf(store, store.prerendersByPathname.get(route)?.route ?? route);
+function answeringEntrypoint(store: Store, route: string): Entrypoint | undefined {
+  const built = store.prerendersByPathname.get(route)?.route ?? route;
+  return store.manifest.entrypoints.find((entry) => entry.pathname === built);
 }
 
 /**
@@ -255,7 +285,7 @@ export function withRewriteStatus(
   if (
     status === undefined ||
     response.status !== HTTP_OK ||
-    answeringKind(store, route) === 'app-route'
+    answeringEntrypoint(store, route)?.kind === 'app-route'
   ) {
     return response;
   }
@@ -586,14 +616,17 @@ export function landedRoute(
  * "should have the canonical url pathname on rewrite"). What the build keeps the route's output
  * under is named off the route itself either way (`resolvedPathname`, in `RouteModule.prepare`).
  *
- * A `next.config` rewrite the handler applies again itself, to that URL (`handleRewrites`, in
- * `RouteModule.prepare`), so it is handed that URL as it came — with the route's parameters after
- * it (`withRouteParameters`). A middleware's it cannot, so the path asked
+ * A `next.config` rewrite a handler on the Node.js runtime applies again itself, to that URL
+ * (`handleRewrites`, in `RouteModule.prepare`), so it is handed that URL as it came — with the
+ * route's parameters after it (`withRouteParameters`). A middleware's it cannot, so the path asked
  * for comes with the query routing ended on: what the middleware added, and the route's
  * parameters, which the handler takes from the query and leaves out of `req.url` (`nxtP…`,
  * `normalizeCdnUrl`) — "deployed proxies include query values added while resolving rewrites in
- * the URL passed to the function" (`middleware-rewrites`). A data request's URL is the build's to
- * name (`servePagesData`).
+ * the URL passed to the function" (`middleware-rewrites`). A route handler or an API route on the
+ * edge runtime applies no rewrite, and Next.js's own server hands it the query routing ended on
+ * (`runEdgeFunction`): told only what the client asked, one behind a rewrite that sets
+ * `?role=viewer` was told whatever `role` the client had written instead. A data request's URL is
+ * the build's to name (`servePagesData`).
  *
  * A member of a route the build closed resolves by its own name, which names no entrypoint: the
  * route it was built from does, and that is the page whose handler is asked.
@@ -610,24 +643,28 @@ function handlerUrl(store: Store, route: string, target: Target, asked: Asked): 
           Object.entries(target.query).filter(([key]) => key === 'nxtP' || !key.startsWith('nxtP')),
         )
       : target.query;
-  const routed = `${target.pathname}${queryString(targetQuery)}`;
   const { url } = asked;
-  const kind = answeringKind(store, route);
+  const entrypoint = answeringEntrypoint(store, route);
   if (
-    kind === undefined ||
+    entrypoint === undefined ||
     url.pathname === target.pathname ||
     isPagesDataRequestPath(store.manifest.config.basePath, url.pathname)
   ) {
-    return routed;
+    return `${target.pathname}${queryString(handlerQuery(targetQuery, entrypoint?.runtime))}`;
   }
-  const query =
+  const { kind, runtime } = entrypoint;
+  const query = handlerQuery(
     target.separated === true
       ? targetQuery
-      : routeQuery(store, route, target, withoutTrailingSlash(target.pathname));
+      : routeQuery(store, route, target, withoutTrailingSlash(target.pathname)),
+    runtime,
+  );
   if (asked.rewrite !== undefined) {
     return `${inLocaleOf(store, url.pathname, target.pathname)}${queryString(query)}`;
   }
-  return `${url.pathname}${withRouteParameters(url.search, query)}`;
+  return runtime === 'edge' && (kind === 'app-route' || kind === 'pages-api')
+    ? `${url.pathname}${queryString(query)}`
+    : `${url.pathname}${withRouteParameters(url.search, query)}`;
 }
 
 /**
@@ -710,6 +747,9 @@ export function resolvedOf(
     params === undefined ? target : { ...target, separated: true },
     asked,
   );
+  // A handler reads its parameters off the path it is handed, which behind a rewrite is the one the
+  // client asked for, and holds none of them.
+  const holdsThem = url.split('?', 1)[0] === target.pathname;
   return {
     route: page,
     pathname: prerenderedName(store, requestPathname),
@@ -718,7 +758,11 @@ export function resolvedOf(
       parameters: { params, query: renderQuery(target.query) },
     }),
     ...(spelled !== undefined && {
-      parameters: { params: spelled, query: renderQuery(target.query), resumeOnly: true },
+      parameters: {
+        params: spelled,
+        query: renderQuery(target.query),
+        ...(holdsThem && { resumeOnly: true }),
+      },
     }),
   };
 }

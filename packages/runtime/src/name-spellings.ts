@@ -8,7 +8,7 @@ import {
   spellsPrefixOf,
 } from '@stayingupwind/core/manifest';
 
-import { redirects } from './rewritten-path.ts';
+import { redirects } from './routing-routes.ts';
 import { type Store, unlocalizedRouteOf } from './store.ts';
 
 /**
