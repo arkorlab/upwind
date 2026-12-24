@@ -48,6 +48,9 @@ upwind/
 │                   # create-upwind — `pnpm create upwind`, and the application it writes
 ├── fixtures/      # applications built against each supported Next.js, one per feature
 ├── examples/      # applications written to be read and run: Route Handlers in Go and in Rust
+├── AGENTS.md      # what a coding agent working on this repository needs first; CLAUDE.md imports it
+├── skills/        # the Agent Skill a coding agent follows to try Upwind on someone's app: shipped in
+│                   #   the CLI, and served at www.stayingupwind.com/SKILL.md
 ├── web-site/      # www.stayingupwind.com — the project's own site, in English and Japanese,
 │                   #   written by create-upwind and built by the released upwind
 ├── tools/
@@ -149,6 +152,14 @@ to exercise local KV in a real prerender thread and verify storage cleanup on sh
 **A suite lives with what it tests.** `pnpm test` runs what every package and tool keeps under its own
 `test/`, each in the environment its `vitest.config.mts` names, and stops with the file's name at a
 suite kept anywhere else, which nothing would run. `pnpm test packages/adapter` runs one package's.
+
+**The Agent Skill has one source,** [`skills/upwind/SKILL.md`](skills/upwind/SKILL.md). `pnpm build`
+copies it into the CLI's `dist/skills/`. The site serves a committed copy, since it is built from its
+own directory: after a change, run `node web-site/scripts/skill.mjs`. The CLI's suite holds the Skill
+to the commands and options in this repository, and the site's CI job holds it to the _published_
+CLI, because an agent runs `upwind@latest`. So a new command goes into the Skill after the release
+that has it, not with the change that adds it: once Dependabot has moved `upwind` in `web-site/`, or
+after `pnpm update upwind @stayingupwind/adapter --latest` there.
 
 What this repository matched against Next.js by text — the adapter's rewrites of Next.js's own
 output, and the agent rules `create-upwind` copies from it — is checked against Next.js itself,

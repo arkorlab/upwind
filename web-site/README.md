@@ -42,6 +42,7 @@ formats these files with the repository's settings, and sorts the Tailwind class
 | `src/lib/docs/`      | The documentation's pages, their order in the sidebar, their paths, and the search                                                                   |
 | `src/components/`    | The header, the footer, the language switch, and the backtick-to-`<code>` renderer; the documentation's own parts in `docs/`                         |
 | `src/app/sitemap.ts` | The landing page and every documentation page with their hreflang alternates; `robots.ts` beside it names the sitemap absolutely                     |
+| `public/`            | The Agent Skill at `/SKILL.md` and the index an installer finds it by: copies of `skills/` at the repository's root, written by `scripts/skill.mjs`  |
 | `scripts/`           | The adapter the build uses (`site-adapter.mjs`), CI's checks of it and of the built middleware, and in `docs/` what compiles and checks the Markdown |
 
 ## Locale routing
