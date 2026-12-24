@@ -87,6 +87,10 @@ describe('python Functions in a bundle', () => {
     );
   });
 
+  it.each(['3.12', '3.13', '3.14', '3.15'] as const)('takes Python %s', (version) => {
+    expect(issues(withPython({ version }))).toStrictEqual([]);
+  });
+
   it('refuses what a host cannot run or install', () => {
     expect(issues(withPython({ version: '3.11' as '3.12' }))).not.toStrictEqual([]);
     expect(issues(withPython({ server: '../server.py' }))).not.toStrictEqual([]);

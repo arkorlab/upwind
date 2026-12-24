@@ -181,7 +181,7 @@ class handler(BaseHTTPRequestHandler):
 ```
 
 - **`handler`** is a `BaseHTTPRequestHandler` subclass. **`app` or `application`** is a WSGI or an ASGI application. WebSocket requests to an ASGI application are not served.
-- **Python 3.12** by default, or 3.13 or 3.14: the nearest `.python-version` says which, else the nearest `requires-python`, else the nearest `Pipfile.lock`. The dependencies are those of the nearest manifest: `pyproject.toml`, `Pipfile.lock`, `Pipfile`, `requirements.txt` or one of its usual variants. Every function must agree on both.
+- **Python 3.12** by default, or 3.13 or 3.14: the nearest `.python-version` says which, else the nearest `requires-python`, else the nearest `Pipfile.lock`. A project can ask for 3.15 too; a range takes it only if it allows none of the others. :badge[Next release]{tone="next"} The dependencies are those of the nearest manifest: `pyproject.toml`, `Pipfile.lock`, `Pipfile`, `requirements.txt` or one of its usual variants. Every function must agree on both.
 - **`next.config`'s headers, redirects and rewrites, and the middleware**, apply to a function as to any route.
 - **A function that fails or exits**, with `sys.exit()` too, answers 500 with its traceback in the log, and the other functions go on. :badge[Next release]{tone="next"}
 - **An upload that was cut off** never looks complete: reading it raises `ConnectionResetError`, and an ASGI application receives `http.disconnect`. :badge[Next release]{tone="next"}

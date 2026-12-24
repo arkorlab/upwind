@@ -24,9 +24,11 @@ export const PYTHON_FUNCTIONS_DIRECTORY = 'api';
 
 /**
  * The versions a function runs on, the one taken where nothing asks for another first, then the
- * rest from the most recent: a constraint takes the first it allows, as Vercel's does.
+ * rest from the most recent: a constraint takes the first it allows, as Vercel's does. 3.15 is the
+ * last, as it is there: a range with no end, `>=3.13`, does not move the projects that have one to
+ * a version they may never have run on.
  */
-export const PYTHON_VERSION_PREFERENCE = ['3.12', '3.14', '3.13'] as const;
+export const PYTHON_VERSION_PREFERENCE = ['3.12', '3.14', '3.13', '3.15'] as const;
 export type PythonVersion = (typeof PYTHON_VERSION_PREFERENCE)[number];
 export const DEFAULT_PYTHON_VERSION: PythonVersion = '3.12';
 

@@ -947,11 +947,12 @@ before. With one, the build (`python-build.ts`) adds:
     directory left out, a dependency manifest that is a link, and files beyond what the archive
     holds (100,000 files, or 1 GiB before compression) are build errors, the last before the files
     are read.
-  - `version`: `3.12`, `3.13` or `3.14`, from the nearest `.python-version`, else the nearest
+  - `version`: `3.12`, `3.13`, `3.14` or `3.15`, from the nearest `.python-version`, else the nearest
     `requires-python`, else the nearest `Pipfile.lock`'s locked version (raised to 3.12 if older),
     each looked for from the function's directory up on its own, as Vercel's Python builder chooses
-    it. A major version alone (`3`, `<4`, `==3.*`) is read as PEP 440 reads it. A version none of
-    the three satisfies warns and takes 3.12.
+    it: 3.12 if that is allowed, else 3.14, then 3.13, and 3.15 only where none of those is. A
+    major version alone (`3`, `<4`, `==3.*`) is read as PEP 440 reads it. A version none of the
+    four satisfies warns and takes 3.12.
   - `dependencies`: the nearest dependency manifest, relative to the artifact's root
     (`pyproject.toml`, `Pipfile.lock`, `Pipfile`, `requirements.frozen.txt`,
     `requirements-frozen.txt`, `requirements.txt`, `requirements.in` or `requirements/prod.txt`, in
