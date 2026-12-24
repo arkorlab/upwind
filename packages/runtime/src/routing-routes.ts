@@ -2,7 +2,7 @@ import type { Route as RoutingRoute } from '@next/routing';
 import type { Route } from '@stayingupwind/core/bundle';
 import { ruleValuePattern, wholeValuePattern } from '@stayingupwind/core/request';
 
-import { escapeRegex } from './store.ts';
+import { escapeRegex } from './escape-regex.ts';
 
 /**
  * The bundle's rules as the router takes them. The bundle's routes carry optional fields as
@@ -67,6 +67,31 @@ function rulePattern(pattern: string): string {
   return made;
 }
 
+/** What the pattern of each condition on a host was made into, once for each. */
+const hostPatterns = new Map<string, string>();
+
+/** Whether a pattern names a group of its own. */
+function namesGroups(pattern: string): boolean {
+  // With an empty alternative after it the pattern matches the empty string, whatever it asks for.
+  // eslint-disable-next-line security/detect-non-literal-regexp, require-unicode-regexp -- the application's own, as the router compiles it
+  return isPattern(pattern) && new RegExp(`(?:${pattern})|`).exec('')?.groups !== undefined;
+}
+
+/**
+ * The pattern of a rule's condition on the host, which names the host it matched: a rule may name it
+ * as `:host` where the condition names nothing of its own (`params.host`, in `matchHas`). The router
+ * keeps the named groups of a host alone, so `/tenants/:host` was asked for as `/tenants/$host`.
+ */
+function hostPattern(pattern: string): string {
+  let made = hostPatterns.get(pattern);
+  if (made === undefined) {
+    const held = rulePattern(pattern);
+    made = namesGroups(pattern) ? held : `(?<host>${held})`;
+    hostPatterns.set(pattern, made);
+  }
+  return made;
+}
+
 /** Matches nothing. */
 const NO_VALUE = '(?!)';
 /** What each `missing` pattern of the application's matchers was made into, once for each. */
@@ -119,7 +144,7 @@ type Condition = NonNullable<Route['has']>[number];
  */
 function routingHas(
   condition: Condition,
-  patterned: (pattern: string) => string = rulePattern,
+  patterned: (pattern: string) => string = condition.type === 'host' ? hostPattern : rulePattern,
 ): NonNullable<RoutingRoute['has']>[number] {
   const { type, value } = condition;
   const pattern = value === undefined || value === '' ? undefined : patterned(value);

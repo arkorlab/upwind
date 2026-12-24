@@ -719,6 +719,52 @@ describe('the gates a build’s rewrites may reach', () => {
   });
 
   /**
+   * `/old/:path*` to a destination that ends with the parameter, as an adapter writes it: the slash
+   * is captured with the parameter, and a request without one is sent to what is ahead of it.
+   */
+  it.each([
+    ['/old', '/private$withSlasha', '/private/$1', ['/private']],
+    ['/old', '/public$withSlasha', '/public/$1', []],
+    ['/old', '/privately$withSlasha', '/privately/$1', []],
+    ['/old', '/public$withSlasha?all=$2', '/public/$1?all=$1', []],
+  ])(
+    'reads a parameter a request may leave out of %s to %s with it and without',
+    (source, destination, said, reached) => {
+      const rule = {
+        source: `${source}/:path*`,
+        sourceRegex: String.raw`^\/old(?<withSlasha>\/((?:[^\/]+?)(?:\/(?:[^\/]+?))*))?(?:\/)?$`,
+        destination,
+      };
+      const gated = bundleOf({ gates: { '/private': 'checker' } });
+
+      expect(refusals(rerouted(gated, 'beforeFiles', [rule]))).toStrictEqual(
+        reached.map(
+          (route) =>
+            `gates names ${route}, which the rewrite of /old/:path* to ${said} may send a request to, served there with no gate asked`,
+        ),
+      );
+    },
+  );
+
+  it('reads a path of nothing but such parameters with any of them, and as the root', () => {
+    const several = String.raw`(?:[^\/]+?)(?:\/(?:[^\/]+?))*`;
+    const rule = {
+      source: '/old/:a*/then/:b*',
+      sourceRegex: String.raw`^(?:(?=\/old\/then(?:\/)?$)(?=(?<withSlashRoot>\/))|)\/old(?<withSlasha>\/(${several}))?\/then(?<withSlashb>\/(${several}))?(?:\/)?$`,
+      destination: '$withSlashRoot$withSlasha$withSlashb',
+    };
+    const said = 'the rewrite of /old/:a*/then/:b* to /$1/$2 may send a request to';
+
+    for (const route of ['/', '/private']) {
+      const bundle = rerouted(bundleOf({ gates: { [route]: 'checker' } }), 'beforeFiles', [rule]);
+
+      expect(refusals(bundle)).toContain(
+        `gates names ${route}, which ${said}, served there with no gate asked`,
+      );
+    }
+  });
+
+  /**
    * The router reaches a member the build prerendered through its dynamic routes, the first that
    * holds of it winning: a rewrite to a member of the authors lands on the authors' class, and
    * reaches no gated catch-all behind it — while one to the catch-all's member under the posts lands

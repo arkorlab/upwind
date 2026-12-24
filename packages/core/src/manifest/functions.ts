@@ -94,6 +94,7 @@ function exactFunction(manifest: ProjectManifest, pathname: string): string | un
 
 const FIRST_CAPTURE = '$1';
 const SIMPLE_SLUG = /^[\w-]+(?:\/[\w-]+)*$/u;
+const LEADING_SLASH = /^\//u;
 
 /** The first Function for a proved afterFiles landing. The Function still routes the original URL. */
 function rewriteFunction(
@@ -114,7 +115,8 @@ function rewriteFunction(
   }
   let pathname = destination;
   if (destination.endsWith(FIRST_CAPTURE)) {
-    const slug = execWithin(patternOf(reserved), url.pathname)?.[1];
+    // Captured with the slash before it, where a request may leave it out (`SLASHED_GROUP`).
+    const slug = execWithin(patternOf(reserved), url.pathname)?.[1]?.replace(LEADING_SLASH, '');
     // In particular, removing a suffix from the source can leave "." or "..".
     if (slug === undefined || !SIMPLE_SLUG.test(slug)) return undefined;
     pathname = destination.slice(0, -FIRST_CAPTURE.length) + slug;

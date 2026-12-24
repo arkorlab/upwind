@@ -20,6 +20,8 @@ import { completedPathname, keyedParameters } from '@stayingupwind/core/manifest
 import { rendersWholeForCrawlers } from '@stayingupwind/core/next';
 import { ByteLru } from '@stayingupwind/core/util';
 
+import { escapeRegex } from './escape-regex.ts';
+
 /**
  * What the Function knows about its deployment. Everything is read from the Function's own bundle
  * through the virtual file system (`/bundle/...`), once per isolate, and never from the network:
@@ -125,10 +127,6 @@ export interface Store {
    * not change while the isolate lives, and a read that fails costs a thrown error.
    */
   tryReadBlob(sha256: string): Uint8Array<ArrayBuffer> | undefined;
-}
-
-export function escapeRegex(text: string): string {
-  return text.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
 }
 
 /** One segment of a template as a pattern, with the slash before it, which an optional catch-all may drop. */
@@ -634,4 +632,12 @@ export function variesOnQuery(
 /** The kind of code a route runs: an App Router page or handler, a Pages Router page or API. */
 export function entrypointKindOf(store: Store, route: string): EntrypointKind | undefined {
   return store.manifest.entrypoints.find((entry) => entry.pathname === route)?.kind;
+}
+
+/**
+ * The kind of entrypoint that answers a route: its own, or, for a member of a route the build
+ * closed — which resolves by its own name and names no entrypoint — the route it was built from.
+ */
+export function answeringKind(store: Store, route: string): EntrypointKind | undefined {
+  return entrypointKindOf(store, store.prerendersByPathname.get(route)?.route ?? route);
 }

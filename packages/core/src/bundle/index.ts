@@ -134,6 +134,7 @@ export {
   type ServedRewrite,
   type ServingBundle,
 } from './serving.ts';
+export { ROOT_GROUP, SLASHED_GROUP } from './slashed-groups.ts';
 export { spelledPrefixOf } from './spelled-prefix.ts';
 export { type ShippedFileHeaders, shippedFileHeadersOf } from './file-headers.ts';
 export {

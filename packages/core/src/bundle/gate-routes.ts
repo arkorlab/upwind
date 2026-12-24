@@ -5,6 +5,7 @@ import { compiledRules, type CompiledRule, patternOf } from '../request/compiled
 import { pageOfDataPathname, pagesDataPathnameUnder } from './pages-data.ts';
 import { type CaptureKind, referencesOf } from './rewrite-captures.ts';
 import { namesSpelledBy, type RouterNamed, routerPathnames } from './router-names.ts';
+import { pathsOf, slashesApart } from './slashed-groups.ts';
 
 /**
  * Which route of a build a pathname is of, and where a rule of `next.config` may send a request:
@@ -693,22 +694,34 @@ export function rewritesOnto(build: BuildRerouting, gated: readonly string[]): s
   const sourcesOf = optimizerSources(build, reader, named);
   const issues: string[] = [];
   for (const { rule, namesFirst } of rules) {
-    const destination = rewritesTo(rule);
-    if (destination === undefined) {
+    const to = rewritesTo(rule);
+    if (to === undefined) {
       continue;
     }
-    // All the router sets on the URL's path: what comes before a `?`, a `#` among it.
-    const [path = ''] = destination.split('?', 1);
-    const written = { path, references: referencesOf(path, rule.sourceRegex) };
-    const reaches = reachOf(reader, written, namesFirst);
-    const reached = new Set(named.filter((name) => reaches(name)).map((name) => name.route));
+    const { destination, sourceRegex, optional } = slashesApart(to, rule.sourceRegex);
+    // All the router sets on the URL's path: what comes before a `?`, a `#` among it. Of a rule with
+    // a parameter the request may leave out, each path it comes to.
+    const [whole = ''] = destination.split('?', 1);
+    const paths = pathsOf(whole, optional).map((path) => {
+      return {
+        path,
+        references: referencesOf(path, sourceRegex),
+      };
+    });
+    const reached = new Set(
+      paths.flatMap((written) => {
+        const reaches = reachOf(reader, written, namesFirst);
+        return named.filter((name) => reaches(name)).map((name) => name.route);
+      }),
+    );
     const rewrite = `the rewrite of ${rule.source ?? rule.sourceRegex} to ${destination}`;
     for (const route of reached) {
       issues.push(
         `gates names ${route}, which ${rewrite} may send a request to, served there with no gate asked`,
       );
     }
-    for (const route of sourcesOf(written, destination)) {
+    const sources = new Set(paths.flatMap((written) => sourcesOf(written, destination)));
+    for (const route of sources) {
       issues.push(
         `gates names ${route}, which ${rewrite} may have the image optimizer fetch as its source, with no gate asked`,
       );

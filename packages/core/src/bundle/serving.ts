@@ -15,6 +15,7 @@ import { headerPhases, headersSetAt, isConditional, phasedHeaderRoutes } from '.
 import type { DeploymentBundle, Prerender, Route } from './schema.ts';
 import { edgeServedRewrites } from './served-rewrites.ts';
 import { terminalShellsOf } from './shared-shell.ts';
+import { slashesApart } from './slashed-groups.ts';
 import { isTemplate, keepsTrailingSlash, requestedPathname, routerSpellings } from './spelling.ts';
 import { assetPrefixRewrite } from './static-files.ts';
 
@@ -41,14 +42,16 @@ const HTTP_OK = 200;
 const DISPATCH_DESTINATION = /^(?:\/[\w-]+(?:\.[\w-]+)*)+(?:\/\$1)?$/u;
 
 function dispatchDestination(rule: Route): string | undefined {
-  const destination = rule.destination;
-  return destination !== undefined &&
-    !isConditional(rule) &&
-    rule.status === undefined &&
-    rule.headers === undefined &&
-    DISPATCH_DESTINATION.test(destination)
-    ? destination
-    : undefined;
+  if (
+    rule.destination === undefined ||
+    isConditional(rule) ||
+    rule.status !== undefined ||
+    rule.headers !== undefined
+  ) {
+    return undefined;
+  }
+  const { destination } = slashesApart(rule.destination, rule.sourceRegex);
+  return DISPATCH_DESTINATION.test(destination) ? destination : undefined;
 }
 
 /**

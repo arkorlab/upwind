@@ -28,8 +28,10 @@ import { ensureStaticRoutes } from '../ensure-static.ts';
 import { exists } from '../fs.ts';
 import type { AdapterOptions } from '../index.ts';
 import { readKeptMaps } from '../kept-maps.ts';
+import { withOptionalSlashes } from '../optional-parameters.ts';
 import { collectPageBodies } from '../page-body-layout.ts';
 import { readProjectConfig } from '../project-config.ts';
+import { rulesAsRead } from '../routing-rules.ts';
 import { wasmRouteDefines } from '../rust-routes/status-files.ts';
 import { carriesMaps } from '../source-maps.ts';
 import { collectStaticFiles } from '../static-files.ts';
@@ -425,7 +427,10 @@ export async function emitNativeDeployment(
     nextVersion: ctx.nextVersion,
     generatedAt,
     config: bundleConfig(ctx.config, images, options.botPrerenders),
-    routing: bundleRouting(ctx.routing, middleware),
+    routing: withOptionalSlashes(
+      await rulesAsRead(bundleRouting(ctx.routing, middleware), ctx),
+      ctx,
+    ),
     ...(bypassToken !== undefined && { bypassToken }),
     entrypoints,
     prerenders,

@@ -66,6 +66,7 @@ import { readKeptMaps } from './kept-maps.ts';
 import { collectManifests } from './manifests.ts';
 import { externalizeMcpServer } from './mcp-server.ts';
 import { publishNativeBuildTarget, runtimeTargetOf, type RuntimeTarget } from './native/target.ts';
+import { withOptionalSlashes } from './optional-parameters.ts';
 import { posixOutputNames } from './output-names.ts';
 import { checkPageBodyHost, type UnshippedPrerenderBodies } from './page-bodies.ts';
 import { collectPageBodies } from './page-body-layout.ts';
@@ -73,6 +74,7 @@ import { readProjectConfig } from './project-config.ts';
 import { projectDirOf } from './project-dir.ts';
 import { proxyRegistration } from './proxy-registration.ts';
 import { pythonBuildOf, refusePythonOnNode, withPythonRoutes } from './python-build.ts';
+import { rulesAsRead } from './routing-rules.ts';
 import { configureRustRoutes } from './rust-routes/development.ts';
 import { rustStatusFilesOf } from './rust-routes/status-files.ts';
 import { securityNotice } from './security-notice.ts';
@@ -268,7 +270,8 @@ async function onBuildComplete(
     travelsWithFunction(file, ctx.config.basePath, exported),
   );
 
-  const routing = bundleRouting(ctx.routing, middleware);
+  const rules = await rulesAsRead(bundleRouting(ctx.routing, middleware), ctx);
+  const routing = withOptionalSlashes(rules, ctx);
   // A Go-specific entry owns user condition checks, including the difference between an invalid
   // request and a matcher miss. The shared router can still skip unrelated paths.
   if (placement.candidates !== undefined) routing.middlewareMatchers = placement.candidates;
@@ -291,7 +294,8 @@ async function onBuildComplete(
       ...shippedStatic,
       ...rewriteTargetFiles(
         staticFiles.filter((file) => !shippedStatic.includes(file)),
-        routing,
+        // Which counts a rule's references by the parameters of its source.
+        rules,
         ctx.config.basePath,
       ),
     ],

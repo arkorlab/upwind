@@ -2099,6 +2099,18 @@ describe('split Function placement for internal afterFiles rewrites', () => {
     expect(functionFor(manifest, url, headers, 'POST')).toBeUndefined();
   });
 
+  it('reads the first capture where the slash before it is captured with it', () => {
+    const rule: Route = {
+      sourceRegex: String.raw`^\/export(?<withSlasha>\/((?:[^\/]+?)(?:\/(?:[^\/]+?))*))?(?:\/)?$`,
+      destination: '/en/items$withSlasha',
+    };
+    const manifest = publication([rule]);
+
+    expect(manifest.reservedRoutes?.[0]?.dispatchDestination).toBe('/en/items/$1');
+    expect(functionFor(manifest, new URL('/export/widget', url), headers)).toBe('app-2');
+    expect(functionFor(manifest, new URL('/export', url), headers)).toBeUndefined();
+  });
+
   it.each(['/export.txt', '/export/...txt', '/export/%2e%2e.txt', '/export/a%2Fb.txt'])(
     'leaves ambiguous captures to the Function for %s',
     (path) => {
