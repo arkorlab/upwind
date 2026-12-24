@@ -51,6 +51,8 @@ upwind deploy
 
 `upwind deploy` は `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` を読み取ると、**`upwind.config.ts` やビルドの実行前に、自身の環境から両方を削除します**。`upwind preview`、`deployments`、`rollback`、`destroy` も同様です。意図せず残っていた認証情報がアプリのコードに渡ることを防ぐため、`CF_ACCOUNT_ID`、`CF_API_KEY`、`CF_API_TOKEN`、`CF_EMAIL`、`CLOUDFLARE_API_KEY`、`CLOUDFLARE_API_USER_SERVICE_KEY`、`CLOUDFLARE_EMAIL` も削除します。
 
+:badge[次のリリース]{tone="next"} `cf`、Wrangler、`cloudflared`、Cloudflare の SDK が認証情報を読み取るその他の変数も削除します。対象は `CF_PAGES_UPLOAD_JWT`、`CLOUDFLARE_ACCESS_CLIENT_ID`、`CLOUDFLARE_ACCESS_CLIENT_SECRET`、`CLOUDFLARE_API_HEADERS`、`CLOUDFLARE_CUSTOM_HEADERS`、`TUNNEL_MANAGEMENT_TOKEN`、`TUNNEL_TOKEN`、`WRANGLER_BASIN_SQL_AUTH_TOKEN`、`WRANGLER_CF_AUTHORIZATION_TOKEN` です。ビルド自体でこれらの値が必要な場合は、別の名前で渡してください。
+
 [`cf` または Wrangler のログイン](#use-a-cf-or-wrangler-login)は環境変数には入りません。CLI が保存している場所に置かれたままで、そこはあなたとして動くコードからも読み取れます。
 
 これでリスクは減りますが、完全には隔離できません。同じユーザーとして動くコードからは、OS を介してプロセス起動時の環境を読み取れるためです。トークンがある環境でビルドを絶対に実行させたくない場合は、処理を分けてください。トークンのない環境で `upwind deploy --build-only` を使ってビルドし、トークンのある環境で `upwind deploy --prebuilt` を使ってデプロイします。[CI からデプロイする](/docs/deploy/ci) で分け方を紹介しています。

@@ -51,6 +51,8 @@ A set `CLOUDFLARE_API_TOKEN` is always used before a login, and `--build-only` l
 
 `upwind deploy` reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, and then **removes them from its own environment before your `upwind.config.ts` or your build runs**. `upwind preview`, `deployments`, `rollback` and `destroy` do the same. They remove these names as well, so a stray credential does not reach your code either: `CF_ACCOUNT_ID`, `CF_API_KEY`, `CF_API_TOKEN`, `CF_EMAIL`, `CLOUDFLARE_API_KEY`, `CLOUDFLARE_API_USER_SERVICE_KEY` and `CLOUDFLARE_EMAIL`.
 
+:badge[Next release]{tone="next"} They also remove the others that `cf`, Wrangler, `cloudflared` and Cloudflare's SDK read a credential from: `CF_PAGES_UPLOAD_JWT`, `CLOUDFLARE_ACCESS_CLIENT_ID`, `CLOUDFLARE_ACCESS_CLIENT_SECRET`, `CLOUDFLARE_API_HEADERS`, `CLOUDFLARE_CUSTOM_HEADERS`, `TUNNEL_MANAGEMENT_TOKEN`, `TUNNEL_TOKEN`, `WRANGLER_BASIN_SQL_AUTH_TOKEN` and `WRANGLER_CF_AUTHORIZATION_TOKEN`. If your build needs one of these values itself, give it the value under another name.
+
 A [`cf` or Wrangler login](#use-a-cf-or-wrangler-login) is never in the environment: it stays where its CLI keeps it, which code running as you can read as well.
 
 This is a reduction, not a boundary: code running as the same user can still read a process's original environment from the operating system. When the build must never run next to the token, split the run: build with `upwind deploy --build-only` where no token is set, and deploy with `upwind deploy --prebuilt` where it is. [Deploy from CI](/docs/deploy/ci) shows the split.

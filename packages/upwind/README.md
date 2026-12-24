@@ -438,7 +438,9 @@ proposal and remain untouched.
   `--prebuilt` deploys what that build left, in a job that does.
 - **Credentials come from the environment, never a flag.** `CLOUDFLARE_API_TOKEN`, and
   `CLOUDFLARE_ACCOUNT_ID` where the token reaches more than one account. They are taken out of the
-  environment before the project's configuration or its build runs, so neither is handed them.
+  environment before the project's configuration or its build runs, so neither is handed them, and
+  with them every other variable `cf`, Wrangler, `cloudflared` or Cloudflare's SDK reads a
+  credential from.
   Without a token, the login `cf auth login` left on the machine is used, or else the one
   `wrangler login` left: the profile that CLI uses in the project's directory, read where it keeps
   it, file or OS keychain, before the project's code runs, its token renewed as it expires. A login

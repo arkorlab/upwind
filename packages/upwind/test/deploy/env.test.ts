@@ -1,4 +1,5 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -124,6 +125,54 @@ describe('the credentials', () => {
 
     expect(takeCredentials(env)).toStrictEqual({ apiToken: 'token', accountId: 'account' });
     expect(env).toStrictEqual({ KEPT: 'yes' });
+  });
+
+  it('are taken from every variable the installed Wrangler reads one from', () => {
+    const wrangler = readFileSync(createRequire(import.meta.url).resolve('wrangler'), 'utf8');
+    const read =
+      /(?:process\d*\.env\.|(?:variable|deprecated)Name: ")((?:CF|CLOUDFLARE|WRANGLER)_\w*(?:ACCESS_CLIENT_ID|ACCOUNT_ID|EMAIL|HEADERS|JWT|KEY|PASSWORD|SECRET|TOKEN))\b/gu;
+    const names = [...new Set(Array.from(wrangler.matchAll(read), ([, name]) => String(name)))];
+    const env = Object.fromEntries(names.map((name) => [name, 'a credential']));
+
+    expect(names).toContain('CLOUDFLARE_API_TOKEN');
+
+    takeCredentials(env);
+
+    // One left is one Wrangler has begun to read, for `CREDENTIAL_ENV` and the documentation's list.
+    expect(env).toStrictEqual({});
+  });
+
+  it.each([
+    'CF_PAGES_UPLOAD_JWT',
+    'CLOUDFLARE_ACCESS_CLIENT_ID',
+    'CLOUDFLARE_ACCESS_CLIENT_SECRET',
+    'CLOUDFLARE_API_HEADERS',
+    'CLOUDFLARE_CUSTOM_HEADERS',
+    'TUNNEL_MANAGEMENT_TOKEN',
+    'TUNNEL_TOKEN',
+    'WRANGLER_BASIN_SQL_AUTH_TOKEN',
+    'WRANGLER_CF_AUTHORIZATION_TOKEN',
+  ])('are taken from %s, which no Function is given either', async (name) => {
+    const env: Record<string, string | undefined> = { [name]: 'a credential' };
+
+    expect(takeCredentials(env)).toBeUndefined();
+    expect(env).toStrictEqual({});
+    await expect(
+      readSecrets({ files: [file(`${name}=x\n`)], names: [], env: {}, reserved: NONE }),
+    ).rejects.toThrow(`${name} is a Cloudflare credential`);
+  });
+
+  it("leaves what is no credential of the account's", () => {
+    const env = {
+      CLOUDFLARE_AUTH_PROFILE: 'work',
+      CLOUDFLARE_ENV: 'staging',
+      CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_DB: 'postgres://localhost/shop',
+      WRANGLER_LOG: 'debug',
+    };
+
+    takeCredentials(env);
+
+    expect(Object.keys(env)).toHaveLength(4);
   });
 
   it('are nothing without a token', () => {

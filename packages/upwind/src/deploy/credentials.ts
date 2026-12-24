@@ -24,7 +24,12 @@ export const API_TOKEN_ENV = 'CLOUDFLARE_API_TOKEN';
 /** Where a deploy reads the account to deploy to, when its configuration names none. */
 export const ACCOUNT_ID_ENV = 'CLOUDFLARE_ACCOUNT_ID';
 
-/** Every variable a Cloudflare tool reads a credential from, taken out whether this reads it or not. */
+/**
+ * Every variable a Cloudflare tool reads a credential from — `cf`, Wrangler, `cloudflared`, the
+ * client of the API — taken out whether this reads it or not: a token, a key and the address it
+ * goes with, an Access service token, a tunnel's token, and the headers a tool is told to send,
+ * which may be any of these.
+ */
 const CREDENTIAL_ENV: ReadonlySet<string> = new Set([
   ACCOUNT_ID_ENV,
   API_TOKEN_ENV,
@@ -32,9 +37,18 @@ const CREDENTIAL_ENV: ReadonlySet<string> = new Set([
   'CF_API_KEY',
   'CF_API_TOKEN',
   'CF_EMAIL',
+  'CF_PAGES_UPLOAD_JWT',
+  'CLOUDFLARE_ACCESS_CLIENT_ID',
+  'CLOUDFLARE_ACCESS_CLIENT_SECRET',
+  'CLOUDFLARE_API_HEADERS',
   'CLOUDFLARE_API_KEY',
   'CLOUDFLARE_API_USER_SERVICE_KEY',
+  'CLOUDFLARE_CUSTOM_HEADERS',
   'CLOUDFLARE_EMAIL',
+  'TUNNEL_MANAGEMENT_TOKEN',
+  'TUNNEL_TOKEN',
+  'WRANGLER_BASIN_SQL_AUTH_TOKEN',
+  'WRANGLER_CF_AUTHORIZATION_TOKEN',
 ]);
 
 /** The CLIs whose login a command can reach the account with, in the order it looks for one. */

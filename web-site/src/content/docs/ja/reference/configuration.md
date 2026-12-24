@@ -251,7 +251,7 @@ deploy.secrets names STRIPE_KEY, which neither the environment nor an --env-file
 
 次のいずれかに該当するシークレットは拒否されます。
 
-- Cloudflare の認証情報（`CLOUDFLARE_` で始まる名前、または `CF_ACCOUNT_ID`、`CF_API_KEY`、`CF_API_TOKEN`、`CF_EMAIL` のいずれか）
+- Cloudflare の認証情報（`CLOUDFLARE_` で始まる名前、または `CF_ACCOUNT_ID`、`CF_API_KEY`、`CF_API_TOKEN`、`CF_EMAIL` のいずれか。:badge[次のリリース]{tone="next"} `CF_PAGES_UPLOAD_JWT`、`TUNNEL_MANAGEMENT_TOKEN`、`TUNNEL_TOKEN`、`WRANGLER_BASIN_SQL_AUTH_TOKEN`、`WRANGLER_CF_AUTHORIZATION_TOKEN` も対象）
 - デプロイ自身がバインドする名前（`ARKOR_CACHE`、`ARKOR_CACHE_READ`、`ARKOR_CACHE_GATEWAY_URL`、`ARKOR_CACHE_READ_GATEWAY_URL`、`ARKOR_CACHE_TOKEN`、`ARKOR_RUNTIME`、`ARKOR_PREFETCH`、`ARKOR_RESOURCE_CHANGES`、`ARKOR_RESOURCES`、`NEXT_DEPLOYMENT_ID`、`NEXT_PRIVATE_RESPONSE_CACHE_TTL`、または自分で指定した `storage` か `bindings` のバインディング名）
 - 有効な Worker 変数名（`^[A-Za-z_]\w{0,127}$`）ではない
 - 値が 5120 バイトを超える
