@@ -82,11 +82,16 @@ const INSTALL: Readonly<Record<Manager, readonly string[]>> = {
   pnpm: ['install'],
 };
 
-/** What Git is told in place of the user's configuration; their ignore file is read without one. */
+/**
+ * What Git is told in place of the user's configuration. Their ignore file is read without one, and
+ * a Git older than 2.32 reads their configuration whatever `GIT_CONFIG_GLOBAL` says.
+ */
 const GIT_CONFIG = [
   'user.name=Eval',
   'user.email=eval@example.com',
+  'commit.gpgsign=false',
   'core.excludesFile=/dev/null',
+  'core.hooksPath=/dev/null',
 ].flatMap((setting) => ['-c', setting]);
 
 function commit(dir: string): void {
