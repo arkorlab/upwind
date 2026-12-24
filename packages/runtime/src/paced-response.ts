@@ -2,6 +2,8 @@ import { AsyncResource } from 'node:async_hooks';
 import { ServerResponse } from 'node:http';
 import { isUint8Array } from 'node:util/types';
 
+import { type HeldEnd, withHeldEnd } from './held-end.ts';
+
 /**
  * How much of an answer may wait for its reader before its writer is asked to wait too: as much as
  * Node.js lets wait. The first byte keeps it from being more: workerd sends nothing until the
@@ -12,8 +14,8 @@ const AHEAD_BYTES = 65_536;
 
 /**
  * The most a read of the body is given. workerd hands a reader in JavaScript 4 KB of a byte stream
- * at a time where the stream names no size, and the body of a Function with a cache has such a
- * reader (`withWritesLanded`, in `serve.ts`): a chunk of 64 KB took it sixteen turns. Not all of
+ * at a time where the stream names no size, and the rest of a page whose shell has gone out has
+ * such a reader (`concatShell`, in `serve.ts`): a chunk of 64 KB took it sixteen turns. Not all of
  * what may wait, since every read is given a buffer of this size, the first byte's too.
  */
 const READ_BYTES = 16_384;
@@ -63,6 +65,10 @@ export class PacedResponse extends ServerResponse {
   #resume: (() => void) | undefined;
   /** The callbacks of its writes, which wait with it. */
   readonly #written: Written[] = [];
+  /** The end of the body, from when it is handed over until its reader leaves. */
+  #end: HeldEnd | undefined;
+  /** Whether the body is to end once its reader has come to its end. */
+  #ending = false;
 
   /** Whether more may be written: the answer was neither ended nor given up. */
   #isOpen(): boolean {
@@ -107,6 +113,34 @@ export class PacedResponse extends ServerResponse {
       // Not for a chunk that sends nothing: a reader still waiting has asked, and asks no more.
       this.#wanted = false;
       controller.enqueue(sent);
+    }
+  }
+
+  /**
+   * Ends the body, once what its end waits for has settled. That is called when the reader has come
+   * to the end, or may have: with less than the mark unread, `pull` does not tell the two apart. A
+   * reader that is further back asks again (`pull`), and one that is not might never.
+   */
+  #close(controller: ReadableByteStreamController): void {
+    const landed = this.#end?.landed;
+    this.#ending = landed !== undefined && !this.#isWanted();
+    if (landed === undefined) {
+      controller.close();
+    } else if (!this.#ending) {
+      void this.#closeAfter(landed, controller).catch((error: unknown) => {
+        controller.error(error);
+      });
+    }
+  }
+
+  async #closeAfter(
+    landed: () => Promise<void>,
+    controller: ReadableByteStreamController,
+  ): Promise<void> {
+    await landed();
+    // Not of a body whose reader left while its end waited: that one is closed.
+    if (this.#end !== undefined) {
+      controller.close();
     }
   }
 
@@ -175,7 +209,9 @@ export class PacedResponse extends ServerResponse {
     // Nothing waits past the end.
     this.#tellWritten();
     super.end(rest, coding, finished);
-    this.#controller?.close();
+    if (this.#controller !== undefined) {
+      this.#close(this.#controller);
+    }
     return this;
   }
 
@@ -208,7 +244,14 @@ export class PacedResponse extends ServerResponse {
     if (length !== null) {
       this.#left = Math.max(0, Number.parseInt(length, 10));
     }
-    return new ReadableStream(
+    const isOpen = (): boolean => this.#isOpen();
+    this.#end = {
+      get open() {
+        return isOpen();
+      },
+      landed: undefined,
+    };
+    const body = new ReadableStream(
       {
         type: 'bytes',
         autoAllocateChunkSize: READ_BYTES,
@@ -228,17 +271,24 @@ export class PacedResponse extends ServerResponse {
         // (`min`), or one half of a body in two (`tee`) with the other left unread. The writer
         // goes on for it, or neither ever would.
         pull: () => {
-          if (this.#controller !== undefined) {
-            this.#wanted = true;
-            this.#goOn();
+          const controller = this.#controller;
+          if (controller === undefined) {
+            return;
+          }
+          this.#wanted = true;
+          this.#goOn();
+          if (this.#ending) {
+            this.#close(controller);
           }
         },
         cancel: (reason) => {
+          this.#end = undefined;
           this.destroy(reason as Error | undefined);
         },
       },
       { highWaterMark: AHEAD_BYTES },
     );
+    return withHeldEnd(body, this.#end);
   }
 }
 

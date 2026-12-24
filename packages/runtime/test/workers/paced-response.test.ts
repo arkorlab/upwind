@@ -9,6 +9,7 @@ import { pipeNodeReadableToNodeResponse, pipeToNodeResponse } from 'next/dist/se
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { NodeHandler } from '../../src/app-module.ts';
+import { endAfter } from '../../src/held-end.ts';
 import { invokeNodeHandler } from '../../src/node-bridge.ts';
 
 /**
@@ -505,6 +506,150 @@ describe('the bytes of an answer', () => {
 
     expect(response.status).toBe(status);
     expect(response.body).toBeNull();
+  });
+});
+
+/** What an answer's end waits for, how often it was asked for, and what settles it. */
+interface Held {
+  readonly landed: () => Promise<void>;
+  readonly land: () => void;
+  readonly asked: () => number;
+}
+
+function held(): Held {
+  const { promise, resolve } = Promise.withResolvers<undefined>();
+  const calls = { made: 0 };
+  return {
+    landed: async () => {
+      calls.made += 1;
+      await promise;
+    },
+    land: () => {
+      resolve(undefined);
+    },
+    asked: () => calls.made,
+  };
+}
+
+/** Whether `read` ends within a while. */
+async function ends(read: Promise<{ done: boolean }>): Promise<boolean> {
+  const first = await Promise.race([read, delay(20, { done: false })]);
+  return first.done;
+}
+
+/** For the cache writes of its request (`withWritesLanded`). */
+describe('an answer whose end waits', () => {
+  it('gives its bytes as they are written, and ends once that has settled', async () => {
+    const { landed, land } = held();
+    const { body } = await answered(async (_req, res) => {
+      res.write('some');
+      await delay(1);
+      res.end(' more');
+    });
+
+    expect(endAfter(body, landed)).toBe(true);
+
+    const reader = body.getReader();
+
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe('some');
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe(' more');
+
+    const end = reader.read();
+
+    await expect(ends(end)).resolves.toBe(false);
+
+    land();
+
+    await expect(end).resolves.toMatchObject({ done: true });
+  });
+
+  it('is not made to wait before its reader has come to it', async () => {
+    const { landed, land, asked } = held();
+    const { body } = await answered(async (_req, res) => {
+      res.flushHeaders();
+      await delay(1);
+      res.end(FILE);
+    });
+    endAfter(body, landed);
+    const reader = body.getReader();
+    let { done, value } = await reader.read();
+    await delay(10);
+
+    expect(asked()).toBe(0);
+
+    land();
+    let read = 0;
+    while (!done) {
+      read += value?.byteLength ?? 0;
+      ({ done, value } = await reader.read());
+    }
+
+    expect(read).toBe(FILE.byteLength);
+    expect(asked()).toBe(1);
+  });
+
+  it.each<[string, (body: ReadableStream<Uint8Array>) => Promise<number | undefined>]>([
+    [
+      'a read of more than is left',
+      async (body) => {
+        const reader = body.getReader({ mode: 'byob' });
+        const { value } = await reader.read(new Uint8Array(500), { min: 400 });
+        return value?.byteLength;
+      },
+    ],
+    [
+      'one half of a body read in two',
+      async (body) => {
+        const [half] = body.tee();
+        const read = await bytes(half);
+        return read.byteLength;
+      },
+    ],
+  ])('ends for %s', async (_name, read) => {
+    const { landed, land, asked } = held();
+    const { body } = await answered(async (_req, res) => {
+      res.write(new Uint8Array(100));
+      await delay(5);
+      res.end();
+    });
+    endAfter(body, landed);
+    land();
+
+    await expect(read(body)).resolves.toBe(100);
+    expect(asked()).toBe(1);
+  });
+
+  it('is let go of by a reader that leaves while it waits', async () => {
+    const { landed, land, asked } = held();
+    const { body } = await answered(async (_req, res) => {
+      res.write('some');
+      await delay(1);
+      res.end();
+    });
+    endAfter(body, landed);
+    const reader = body.getReader();
+    await reader.read();
+    const end = reader.read();
+    await delay(10);
+
+    expect(asked()).toBe(1);
+
+    await reader.cancel();
+    land();
+
+    await expect(end).resolves.toMatchObject({ done: true });
+  });
+
+  it('has nothing left to hold once it was ended', async () => {
+    const { landed } = held();
+    const { body } = await answered((_req, res) => {
+      res.write('some');
+      res.end();
+      return Promise.resolve();
+    });
+
+    expect(endAfter(body, landed)).toBe(false);
+    await expect(new Response(body).text()).resolves.toBe('some');
   });
 });
 
