@@ -60,6 +60,25 @@ describe('comparing a project with what it was', () => {
     });
   });
 
+  it('finds a file replaced by a link that reads the same', async () => {
+    await inDirectory(async (root) => {
+      const before = await snapshotOf(root);
+      await rm(path.join(root, 'kept.txt'));
+      await symlink('kept', path.join(root, 'kept.txt'));
+
+      expect(differenceOf(before, await snapshotOf(root)).changed).toStrictEqual(['kept.txt']);
+    });
+  });
+
+  it('counts a file named as an object names its prototype', async () => {
+    await inDirectory(async (root) => {
+      const before = await snapshotOf(root);
+      await writeFile(path.join(root, '__proto__'), 'text');
+
+      expect(differenceOf(before, await snapshotOf(root)).added).toStrictEqual(['__proto__']);
+    });
+  });
+
   it('passes over what git and a package manager keep', async () => {
     await inDirectory(async (root) => {
       const before = await snapshotOf(root);

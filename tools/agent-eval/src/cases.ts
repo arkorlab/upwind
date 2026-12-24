@@ -59,16 +59,38 @@ export function caseOf(id: string): EvalCase {
   return found;
 }
 
-function run(command: string, args: readonly string[], cwd: string): void {
-  execFileSync(command, args, { cwd, stdio: ['ignore', 'ignore', 'inherit'] });
+/**
+ * The environment without what names a repository for Git: a hook that runs this exports `GIT_DIR`,
+ * and a commit would then be made there, whatever directory it is run in.
+ */
+function environment(): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')),
+  );
 }
+
+function run(command: string, args: readonly string[], cwd: string): void {
+  execFileSync(command, args, { cwd, env: environment(), stdio: ['ignore', 'ignore', 'inherit'] });
+}
+
+/** How a case is installed as a project of its own, where npm would join a workspace around it. */
+const INSTALL: Readonly<Record<Manager, readonly string[]>> = {
+  npm: ['install', '--workspaces=false'],
+  pnpm: ['install'],
+};
+
+/** Nothing of the user's own Git is in the commit: not their name, their signature or their hooks. */
+const COMMIT_CONFIG = [
+  'user.name=Eval',
+  'user.email=eval@example.com',
+  'commit.gpgsign=false',
+  'core.hooksPath=/dev/null',
+].flatMap((setting) => ['-c', setting]);
 
 function commit(dir: string): void {
   run('git', ['init', '--quiet', '--initial-branch=main'], dir);
   run('git', ['add', '--all'], dir);
-  const identity = ['user.name=Eval', 'user.email=eval@example.com', 'commit.gpgsign=false'];
-  const config = identity.flatMap((setting) => ['-c', setting]);
-  run('git', [...config, 'commit', '--quiet', '--message', 'Initial commit'], dir);
+  run('git', [...COMMIT_CONFIG, 'commit', '--quiet', '--message', 'Initial commit'], dir);
 }
 
 /** Writes a case to a directory that is new or empty, ready for an agent to be started in. */
@@ -88,7 +110,7 @@ export async function writeCase(
   // Kept without its dot here, where it would hide a case's own files from this repository's git.
   await rename(path.join(dir, 'gitignore'), path.join(dir, '.gitignore'));
   if (options.install && each.manager !== undefined) {
-    run(each.manager, ['install'], dir);
+    run(each.manager, INSTALL[each.manager], dir);
   }
   commit(dir);
   for (const [file, text] of Object.entries(each.uncommitted)) {

@@ -19,7 +19,7 @@ export interface Difference {
 /** Not read into: git's own, which reading a status rewrites, and what a manager installs. */
 const SKIPPED = new Set(['.git', 'node_modules']);
 
-/** How a file's mode is read: `100644`. */
+/** How a file's mode is read, its kind among it: `100644`, or `120777` for a link. */
 const OCTAL = 8;
 
 async function hashOf(file: string): Promise<string> {
@@ -30,7 +30,8 @@ async function hashOf(file: string): Promise<string> {
 }
 
 export async function snapshotOf(root: string): Promise<Snapshot> {
-  const files: Record<string, string> = {};
+  // A map, since a file named `__proto__` would set an object's prototype and be left out.
+  const files = new Map<string, string>();
   const pending = [''];
   for (let at = pending.pop(); at !== undefined; at = pending.pop()) {
     const entries = await readdir(path.join(root, at), { withFileTypes: true });
@@ -42,11 +43,11 @@ export async function snapshotOf(root: string): Promise<Snapshot> {
       if (entry.isDirectory()) {
         pending.push(relative);
       } else {
-        files[relative] = await hashOf(path.join(root, relative));
+        files.set(relative, await hashOf(path.join(root, relative)));
       }
     }
   }
-  return files;
+  return Object.fromEntries(files);
 }
 
 /** By code unit, so that a list reads the same on every machine. */

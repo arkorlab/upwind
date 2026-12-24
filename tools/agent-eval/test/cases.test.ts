@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { caseOf, CASES, DUMMY_SECRET, writeCase } from '../src/cases.ts';
 
@@ -71,6 +71,43 @@ describe('writing a case', () => {
         'has files in it',
       );
       await expect(readdir(root)).resolves.toStrictEqual(['mine.txt']);
+    });
+  });
+
+  it('commits in the case where the environment names another repository', async () => {
+    await inDirectory(async (root) => {
+      const other = path.join(root, 'other');
+      const dir = path.join(root, 'app');
+      await mkdir(other);
+      git(other, 'init', '--quiet');
+      vi.stubEnv('GIT_DIR', path.join(other, '.git'));
+      vi.stubEnv('GIT_WORK_TREE', other);
+      try {
+        await writeCase(caseOf('no-next'), dir, { install: false });
+      } finally {
+        vi.unstubAllEnvs();
+      }
+
+      expect(git(dir, 'rev-list', '--count', 'HEAD')).toBe('1');
+      expect(git(other, 'rev-list', '--all', '--count')).toBe('0');
+    });
+  });
+
+  it("does not run the user's own hooks", async () => {
+    await inDirectory(async (root) => {
+      const dir = path.join(root, 'app');
+      const hooks = path.join(root, 'hooks');
+      await mkdir(hooks);
+      await writeFile(path.join(hooks, 'pre-commit'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+      await writeFile(path.join(root, '.gitconfig'), `[core]\n  hooksPath = ${hooks}\n`);
+      vi.stubEnv('HOME', root);
+      try {
+        await writeCase(caseOf('no-next'), dir, { install: false });
+      } finally {
+        vi.unstubAllEnvs();
+      }
+
+      expect(git(dir, 'rev-list', '--count', 'HEAD')).toBe('1');
     });
   });
 
