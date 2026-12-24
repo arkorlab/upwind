@@ -65,12 +65,12 @@ It does not upgrade Next.js or Node.js. On a version Upwind does not support, it
 It ends with what is left to you and the checks that show the migration is complete: install, then `upwind build`, `upwind preview --check` and `upwind deploy --dry-run`, each with your package manager. A successful build alone does not mean the migration is done. With pnpm, where `pnpm-workspace.yaml` does not already answer the build scripts `upwind` brings, the first step left to you is to add `esbuild: true` and `workerd: false` under `allowBuilds`: pnpm 11 and later stop the install otherwise (see [`ERR_PNPM_IGNORED_BUILDS`](/docs/resources/troubleshooting#pnpm-stops-at-err_pnpm_ignored_builds)). Where that file cannot be read as settings — a syntax error, a key said twice, anything but a mapping at the top — the step says so, and what the file has to say.
 
 :::prompt{title="Migrate this app with upwind migrate" description="Paste into a coding agent working in the app's directory. It runs the diagnosis, shows you the changes and writes them only when you agree."}
-I trust this project. Run `npx upwind@latest migrate --dry-run` in this Next.js app, whichever package manager it uses. Do not edit any file yourself, and do not install anything yet.
+From a new empty directory outside this project, so that npm does not read the project's `.npmrc`, run `npx upwind@latest migrate <the app's directory> --dry-run`, whichever package manager the app uses. Do not edit any file yourself, and do not install anything yet.
 
 1. Report what it printed under "project", every Wrangler item it marked manual or not supported, and the change it shows for each file.
 2. If it says it changed nothing because of the Next.js or Node.js version, or because this is a workspace root, stop and tell me what it said.
-3. Ask me before running it again with `--apply`. Do not answer its question yourself.
-4. After I agree and it has written the changes, do the steps it left that the install or the build needs, then run the checks it listed at the end, in order, and report each one's result. Leave out `upwind deploy --dry-run` unless I ask for a deployment: it can read Cloudflare credentials.
+3. Ask me before running it again, from the same empty directory, with `--apply` in place of `--dry-run`. Do not answer its question yourself. Ask me too whether I trust this project: the install and the checks after it use its `.npmrc` and run its code.
+4. After I agree to both and it has written the changes, do the steps it left that the install or the build needs, then run the checks it listed at the end, in order, and report each one's result. Leave out `upwind deploy --dry-run` unless I ask for a deployment: it can read Cloudflare credentials.
 5. If this app deploys to Vercel and has no `vercel.json` or `.vercel/`, tell me before you keep an `adapterPath` in next.config: it has to be conditional on the `VERCEL` environment variable.
 6. Do not change application code to make a check pass unless I ask.
 :::
