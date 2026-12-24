@@ -1,3 +1,4 @@
+import { CRON_SECRET } from '../deploy/workers/protocol.ts';
 import type { EditPlan } from './edits.ts';
 import type { Manager } from './manager.ts';
 import type { ProjectFacts } from './project.ts';
@@ -26,15 +27,21 @@ function exec(manager: Manager, command: string): string {
   }
 }
 
-/** The checks, in order and in one shell, from where the person is: none of them reaches an account. */
-export function checks(manager: Manager, projectDir: string): string[] {
-  const going = goInto(projectDir);
+/** The checks, in order, as they are run in the app's directory: none of them reaches an account. */
+export function checksInApp(
+  manager: Manager,
+): readonly [install: string, build: string, check: string] {
   return [
-    ...(going === undefined ? [] : [going]),
     `${manager} install`,
     exec(manager, 'upwind build'),
     exec(manager, 'upwind preview --check'),
   ];
+}
+
+/** The checks, in order and in one shell, from where the person is. */
+export function checks(manager: Manager, projectDir: string): string[] {
+  const going = goInto(projectDir);
+  return [...(going === undefined ? [] : [going]), ...checksInApp(manager)];
 }
 
 /** The plan of a first deploy, which reads a Cloudflare login where there is one. */
@@ -89,6 +96,23 @@ function contextStep(facts: ProjectFacts, version: string): string {
   ].join('\n     ');
 }
 
+/**
+ * The secret the project's cron routes check, which Vercel's own settings held: a deployment has the
+ * secrets it is given and no others, and without this one each job is refused.
+ */
+function cronSecretStep({ vercel, upwindConfig }: ProjectFacts): string | undefined {
+  if (vercel.cronSecretIn.length === 0 || upwindConfig?.namesCronSecret === true) {
+    return undefined;
+  }
+  return [
+    `give the cron jobs' ${CRON_SECRET}, which ${vercel.cronSecretIn.join(', ')} ${vercel.cronSecretIn.length === 1 ? 'reads' : 'read'}: \`upwind preview\` and \`upwind deploy\` take no secret from a .env file they are not given, and without it a route that checks it refuses each job;`,
+    `with \`--env-file <file>\` on both, or by naming it in deploy.secrets of ${upwindConfig?.file ?? 'upwind.config.ts'} and setting it in the environment of both`,
+    ...(upwindConfig === undefined
+      ? ['— where you add that file, copy `crons` into it: vercel.json is not read beside it']
+      : []),
+  ].join('\n     ');
+}
+
 /** What is left once the edits are made: the person's own steps. */
 export function remaining(
   facts: ProjectFacts,
@@ -108,6 +132,10 @@ export function remaining(
       const named = item.name === undefined ? item.at : `${item.at} ${item.name}`;
       steps.push(`${file} ${named}: ${item.note}`);
     }
+  }
+  const cronSecret = cronSecretStep(facts);
+  if (cronSecret !== undefined) {
+    steps.push(cronSecret);
   }
   const { contextCalls, devInit } = facts.openNext;
   if (contextCalls.length > 0) {

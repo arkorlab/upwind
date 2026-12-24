@@ -1,11 +1,16 @@
 import type { ResolveRoutesResult } from '@next/routing';
-import { type Entrypoint, type EntrypointKind, standsForClass } from '@stayingupwind/core/bundle';
-import { builtNameOf, requestPathOf } from '@stayingupwind/core/manifest';
+import {
+  type Entrypoint,
+  type EntrypointKind,
+  type Prerender,
+  standsForClass,
+} from '@stayingupwind/core/bundle';
+import { builtNameOf, keyedParameters, requestPathOf } from '@stayingupwind/core/manifest';
 
 import { resumeUrl } from './incoming.ts';
 import { handlerQuery } from './render-query.ts';
 import { prepareStaticQuery, type StaticQuery } from './static-query.ts';
-import { entrypointKindOf, type Store, unlocalizedRouteOf } from './store.ts';
+import { entrypointKindOf, findShell, type Store, unlocalizedRouteOf } from './store.ts';
 
 /** A parameter of a route, by the segment that declares it: `[id]`, `[...rest]` or `[[...rest]]`. */
 interface RouteParameter {
@@ -383,30 +388,112 @@ export function appRouteParameters(
   if (!pathname.includes('%') || !/%2f/iu.test(pathname)) {
     return undefined;
   }
-  return metadataParametersOf(store, route, pathname, false);
+  return metadataParametersOf(store, route, pathname, { built: false });
+}
+
+/** Whether `value` is spelled as the placeholder of the parameter `name`. */
+function spelledAsPlaceholder(name: string, value: string | readonly string[]): boolean {
+  if (typeof value === 'string') {
+    return value === `[${name}]`;
+  }
+  const [only] = value;
+  return value.length === 1 && (only === `[...${name}]` || only === `[[...${name}]]`);
 }
 
 /**
- * The parameters of a pathname with a member spelled as its own placeholder (`/shop/[id]`). In the
+ * `params` with every value spelled as its own placeholder escaped past what Next.js compares it
+ * with. In minimal mode it reads such a value as a parameter the platform left unresolved
+ * (`getPlaceholderFallbackRouteParams`): it refuses to resume with one ("postponed state should not
+ * be provided when fallback params are provided"), prerenders the class in place of the page, and
+ * writes the stand-in of an unresolved parameter (`%%drp:id:…%%`) into a page it renders whole. No
+ * spelling gives the page what `next start` does, since Next.js compares the value it encodes for
+ * the page: `[id]` reaches the page as `%255Bid%255D` here, and `%5Bid%5D` there.
+ *
+ * `open` names the parameters the render is to leave unresolved, whose placeholders stay.
+ */
+export function resolvedParams(
+  params: Readonly<Record<string, string | readonly string[]>>,
+  open: ReadonlySet<string> = new Set(),
+): Record<string, string | string[]> {
+  return Object.fromEntries(
+    Object.entries(params).map(([name, value]) => {
+      if (open.has(name) || !spelledAsPlaceholder(name, value)) {
+        return [name, typeof value === 'string' ? value : [...value]];
+      }
+      return [
+        name,
+        typeof value === 'string'
+          ? encodeURIComponent(value)
+          : value.map((member) => encodeURIComponent(member)),
+      ];
+    }),
+  );
+}
+
+/** Whether any of `params`, but those `open` names, is spelled as its own placeholder. */
+function holdsPlaceholder(
+  params: Readonly<Record<string, string | readonly string[]>>,
+  open: ReadonlySet<string> = new Set(),
+): boolean {
+  return Object.entries(params).some(
+    ([name, value]) => !open.has(name) && spelledAsPlaceholder(name, value),
+  );
+}
+
+/**
+ * The prerender the page at `pathname` is answered from: its own, or its class's. `route` is the
+ * page's template, or where routing landed on a class narrower than it (`/en/shop/[id]`), that class.
+ */
+function prerenderFor(store: Store, route: string, pathname: string): Prerender | undefined {
+  const template = store.prerendersByPathname.get(route)?.route ?? route;
+  return store.prerendersByPathname.get(pathname) ?? findShell(store, template, pathname);
+}
+
+/**
+ * Whether Next.js would read one of `params`, the values of the page at `pathname`, as a parameter
+ * left unresolved (`resolvedParams`): it does of a page it prerenders in part, whose class has
+ * parameters to leave so. Any other page is given the value as `next start` gives it, read from the
+ * path.
+ */
+export function readsAsUnresolved(
+  store: Store,
+  route: string,
+  pathname: string,
+  params: Readonly<Record<string, string | readonly string[]>> | undefined,
+): boolean {
+  return (
+    params !== undefined &&
+    holdsPlaceholder(params) &&
+    prerenderFor(store, route, pathname)?.renderingMode === 'PARTIALLY_STATIC'
+  );
+}
+
+/**
+ * The parameters of a pathname with a member spelled as its own placeholder (`/shop/[id]`), for a
+ * render of the visitor's own request, which leaves none unresolved (`resolvedParams`). In the
  * query a handler is handed, Next.js takes that spelling for a parameter the platform left
- * unresolved, and looks for the value in the path. So only metadata can hand it over where the path
- * is another — a rewrite's source, whose page threw for want of the parameter, or was given none —
- * or where the value cannot be left as it is (`resume`). A render handed the path itself
- * (`RenderParameters.resumeOnly`) reads the value there, as `next start` gives it.
+ * unresolved, and looks for the value in the path. So only metadata can hand it over, a catch-all's
+ * as an array, where the value cannot be left as it is, or where the path is another — a rewrite's
+ * source, whose page threw for want of the parameter, or was given none. A render handed the path
+ * itself (`RenderParameters.resumeOnly`) reads the value there, as `next start` gives it. A render
+ * an entry is kept from takes the entry's instead (`entryParameters`): a class's unresolved
+ * parameters must not be given a visitor's values.
  */
 export function spelledParameters(
   store: Store,
   route: string,
   pathname: string,
 ): Record<string, string | string[]> | undefined {
-  return /%5b|\[/iu.test(pathname) ? metadataParametersOf(store, route, pathname, true) : undefined;
+  return /%5b|\[/iu.test(pathname)
+    ? metadataParametersOf(store, route, pathname, { built: false, spelled: true })
+    : undefined;
 }
 
 function metadataParametersOf(
   store: Store,
   route: string,
   pathname: string,
-  spelled: boolean,
+  reading: Pick<ParameterReading, 'built' | 'spelled'>,
 ): Record<string, string | string[]> | undefined {
   const template = store.prerendersByPathname.get(route)?.route ?? route;
   const entrypoint = store.manifest.entrypoints.find((entry) => entry.pathname === template);
@@ -414,7 +501,7 @@ function metadataParametersOf(
   if (
     entrypoint === undefined ||
     // The Pages Router's query holds every other value as it is (`routingParameters`).
-    (!spelled && !page && entrypoint.kind !== 'app-route') ||
+    (reading.spelled !== true && !page && entrypoint.kind !== 'app-route') ||
     // EdgeRouteModuleWrapper reads route-handler parameters only from the query, even though
     // the web adapter attaches requestMeta. Preserve its existing prefixed query protocol.
     (!page && entrypoint.runtime === 'edge')
@@ -423,8 +510,7 @@ function metadataParametersOf(
   }
   const named = segmentedParameters(store, template, pathname, {
     kind: entrypoint.kind,
-    built: false,
-    spelled,
+    ...reading,
   });
   return named === undefined ? undefined : metadataParameters(named);
 }
@@ -452,6 +538,75 @@ export function routingParameters(
   return named === undefined ? undefined : queryParameters(named, entrypoint?.runtime);
 }
 
+/**
+ * Whether the class's entries leave its parameter `name` unresolved, where they hold its
+ * placeholder. Of a class with a shell, every one. Where the build left none, an entry is one
+ * member's (`completedShell`), and a placeholder in it is that member's value — `/shop/[id]`, asked
+ * for as it is — but for a parameter the class's entries are not keyed on (`keyedParameters`).
+ */
+function leavesOpen(shell: Prerender, name: string): boolean {
+  if (!standsForClass(shell)) {
+    return false;
+  }
+  if (shell.body !== undefined) {
+    return true;
+  }
+  const keyed = keyedParameters(shell.route, shell.pathname, shell.allowQuery);
+  return keyed !== undefined && !keyed.includes(name);
+}
+
+/**
+ * How a pathname names a page: as the cache keeps its entry (`entry`), which is the build's name
+ * where the build prerendered it, or as a request spells it (`request`).
+ */
+type PathnameSource = 'entry' | 'request';
+
+/** Whether `pathname` is a name the build gave, whose escapes are read as it wrote them. */
+function namedByBuild(store: Store, pathname: string, source: PathnameSource): boolean {
+  return source === 'entry' && store.prerendersByPathname.has(withoutEndSlash(pathname));
+}
+
+/**
+ * The parameters of the entry at `pathname`, where it holds a value spelled as its own placeholder:
+ * the value escaped (`resolvedParams`), a parameter the entry leaves unresolved its placeholder.
+ * `undefined` where there is no such value, and Next.js reads the path as it should.
+ *
+ * Rendered by its path alone, the entry of `/shop/[id]` under a class without a shell was taken for
+ * the class, whose render has nothing to show before the parameter is known, and failed: the page
+ * was answered 500. A placeholder a request spells escaped (`/shop/%5Bid%5D`) is always a value: a
+ * class is named as the build names it. In a name the build gave, that text is the value itself,
+ * and no placeholder.
+ */
+export function entryParameters(
+  store: Store,
+  route: string,
+  pathname: string,
+  source: PathnameSource = 'entry',
+): Record<string, string | string[]> | undefined {
+  if (!/%5b|\[/iu.test(pathname)) {
+    return undefined;
+  }
+  const bare = withoutEndSlash(pathname);
+  const shell = prerenderFor(store, route, bare);
+  const params = metadataParametersOf(store, route, pathname, {
+    built: namedByBuild(store, pathname, source),
+    spelled: true,
+  });
+  if (params === undefined || shell?.renderingMode !== 'PARTIALLY_STATIC') {
+    return undefined;
+  }
+  const segments = bare.split('/');
+  const open = new Set(
+    shell.route.split('/').flatMap((segment, index) => {
+      const name = parameterOf(segment)?.name;
+      return name !== undefined && segments[index] === segment && leavesOpen(shell, name)
+        ? [name]
+        : [];
+    }),
+  );
+  return holdsPlaceholder(params, open) ? resolvedParams(params, open) : undefined;
+}
+
 export interface StaticRouteParameters {
   /** The Pages Router's existing prefixed query representation. */
   readonly parameters?: Readonly<Record<string, string>> | undefined;
@@ -468,18 +623,18 @@ export interface StaticRouteParameters {
  * pathname. A known build name keeps literal percent escapes; matching it as a URL would decode
  * those values again. App renders receive both its request spelling and its original values.
  */
-export function staticRenderParameters(
+function escapedRenderParameters(
   store: Store,
   route: string,
   pathname: string,
-  source: 'entry' | 'request' = 'entry',
+  source: PathnameSource,
 ): StaticRouteParameters {
   if (!pathname.includes('%')) return {};
   const template = store.prerendersByPathname.get(route)?.route ?? route;
   const entrypoint = store.manifest.entrypoints.find((entry) => entry.pathname === template);
   const kind = entrypoint?.kind;
   const app = kind === 'app-page' || kind === 'app-route';
-  const built = source === 'entry' && store.prerendersByPathname.has(withoutEndSlash(pathname));
+  const built = namedByBuild(store, pathname, source);
   const named = segmentedParameters(store, template, pathname, { kind, built, all: app && built });
   if (named === undefined) return {};
   if (!app) return { parameters: queryParameters(named, entrypoint?.runtime) };
@@ -491,6 +646,21 @@ export function staticRenderParameters(
     ...(renderPathname !== undefined && { renderPathname }),
     prepareQuery: prepareStaticQuery(store, template),
   };
+}
+
+/**
+ * What a static render is handed of its parameters: those its path cannot say
+ * (`escapedRenderParameters`), and a value spelled as its own placeholder as one (`entryParameters`).
+ */
+export function staticRenderParameters(
+  store: Store,
+  route: string,
+  pathname: string,
+  source: PathnameSource = 'entry',
+): StaticRouteParameters {
+  const parameters = escapedRenderParameters(store, route, pathname, source);
+  const routeParams = entryParameters(store, route, pathname, source);
+  return routeParams === undefined ? parameters : { ...parameters, routeParams };
 }
 
 /** `url`, a path and its query, with `parameters` added to the query where there are any. */

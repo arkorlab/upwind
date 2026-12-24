@@ -96,6 +96,7 @@ function deployment({ route, kind, runtime, rewrites = [] }: Built): Store {
   return {
     manifest,
     prerendersByPathname: new Map(),
+    shellsByRoute: new Map(),
     staticFiles: new Map(),
     ...routerPathnames(manifest as never),
     dynamicRoutes: routerDynamicRoutes(manifest as never),

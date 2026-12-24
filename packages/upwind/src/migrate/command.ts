@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-import { rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 
@@ -12,7 +10,7 @@ import { printable } from '../printable.ts';
 import type { MigrateOptions } from './args.ts';
 import type { Blocker } from './blockers.ts';
 import { type FileEdit, lineDiff } from './edits.ts';
-import { readProjectFile } from './files.ts';
+import { readProjectFile, replaceWhole } from './files.ts';
 import { changesOf, readPlan } from './plan.ts';
 import { type ProjectFacts, readProject } from './project.ts';
 import { checks, planning } from './steps.ts';
@@ -127,22 +125,6 @@ function sayEdits(edits: readonly FileEdit[]): void {
     for (const line of lineDiff(edit.before, edit.after)) {
       say(`    ${line}`);
     }
-  }
-}
-
-/**
- * Replace a file whole: a new file written beside it, then renamed over it. The new file's name is
- * random and it is made exclusively — never opened where something of that name is there already,
- * a link someone else put there among them — so what is written goes nowhere but the new file.
- */
-async function replaceWhole(file: string, text: string): Promise<void> {
-  const temporary = `${file}.upwind-migrate-${randomUUID()}`;
-  try {
-    await writeFile(temporary, text, { flag: 'wx' });
-    await rename(temporary, file);
-  } catch (error) {
-    await rm(temporary, { force: true });
-    throw error;
   }
 }
 

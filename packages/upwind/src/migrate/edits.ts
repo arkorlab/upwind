@@ -89,6 +89,19 @@ export function rewriteScript(
   return { script: ['upwind', kind, ...kept].join(' ') };
 }
 
+/** The directory the build script builds, where it names one: `site`, of `next build site`. */
+export function buildDirectory(script: string): string | undefined {
+  const rewritten = rewriteScript('build', script);
+  if ('manual' in rewritten) {
+    return undefined;
+  }
+  // With options of upwind's own before it, a word may be the value of one.
+  const named = /^upwind\s+build\s+(?:"([^"]+)"|'([^']+)'|([^\s"'-]\S*))$/u.exec(
+    rewritten.script.trim(),
+  );
+  return named?.[1] ?? named?.[2] ?? named?.[3];
+}
+
 /** How the edits of `package.json` are collected: set a key, say what changed, leave a step. */
 interface ManifestEditing {
   readonly set: (at: readonly string[], value: string) => void;
@@ -528,7 +541,7 @@ interface DiffLine {
 }
 
 /** Every line of both texts, marked kept, taken out or put in; what goes said before what comes. */
-function marked(a: readonly string[], b: readonly string[]): DiffLine[] {
+function compared(a: readonly string[], b: readonly string[]): DiffLine[] {
   const length = commonLengths(a, b);
   const out: DiffLine[] = [];
   let i = 0;
@@ -552,6 +565,28 @@ function marked(a: readonly string[], b: readonly string[]): DiffLine[] {
     }
   }
   return out;
+}
+
+/**
+ * The same, with only what is between the lines both begin and end with compared: that takes memory
+ * by the lines of one times the lines of the other, and a file may be long and its change short.
+ */
+function marked(a: readonly string[], b: readonly string[]): DiffLine[] {
+  const shorter = Math.min(a.length, b.length);
+  let start = 0;
+  while (start < shorter && a[start] === b[start]) {
+    start += 1;
+  }
+  let end = 0;
+  while (end < shorter - start && a.at(-1 - end) === b.at(-1 - end)) {
+    end += 1;
+  }
+  const kept = (text: string): DiffLine => ({ mark: ' ', text });
+  return [
+    ...a.slice(0, start).map((text) => kept(text)),
+    ...compared(a.slice(start, a.length - end), b.slice(start, b.length - end)),
+    ...a.slice(a.length - end).map((text) => kept(text)),
+  ];
 }
 
 /**

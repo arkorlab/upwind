@@ -11,7 +11,7 @@ Upwind plugs into the official Next.js Adapter API. The app keeps its own Next.j
 
 Work on **the user's Next.js app**, not on the Upwind repository: do not clone Upwind, run its examples, or create a new app when the user already has one.
 
-This file is all you need: there is nothing to sign up for, and no skill to install first. If the user asks to keep it in a project they trust, `npx skills add arkorlab/upwind` installs it there; do not do that unasked.
+This file is all you need: there is nothing to sign up for, and no skill to install first. “Set up” with this file's address means what you are doing now, reading it: add no skill, lockfile or other file to the project for it. Only if the user asks to keep or install the skill, in a project they trust, run `npx skills add arkorlab/upwind` there.
 
 npx, npm and the other package managers obey the `.npmrc` of the project they are started in, which can name another registry to download from. Until the user has said that they trust the project, start none of them in it: step 1 runs from an empty directory for that reason.
 
@@ -51,7 +51,7 @@ Read the JSON on stdout, not only the exit code:
 - **`project.next.support` is `unsupported` with a version:** Stop. Report the version found and the range in `project.next.note`. Upgrading Next.js is a separate decision for the user: do not do it unasked.
 - **`project.next.support` is `unknown`:** Not a yes. Find the resolved version in the lockfile or the workspace catalog, or run the diagnosis again after the install in step 2.
 - **The workspace root, and `project.workspaceApps` lists one app:** Run it again in that directory.
-- **`project.workspaceApps` lists several:** Ask the user which one. Ask nothing else.
+- **`project.workspaceApps` lists several:** Ask the user which one, and nothing else. If you cannot ask, try each in the copy and say so.
 - **`project.workspaceApps` is empty:** Read the workspace globs in `package.json` or `pnpm-workspace.yaml` and look there for a `package.json` with `next`. It does not mean there is no app.
 - **No `package.json`, or no Next.js anywhere:** Ask where the app is. Do not create one.
 - **`changes`:** The edits it would make, as diffs.
@@ -81,22 +81,32 @@ fill() (
   done
 )
 tmp="$(mktemp -d)" && copy="$tmp/app" && git clone --quiet "$root" "$copy" \
-  && git -C "$copy" remote remove origin && fill "$root" "$(git -C "$copy" rev-parse HEAD)" "$copy" && echo "$copy"
+  && git -C "$copy" remote remove origin && fill "$root" "$(git -C "$copy" rev-parse HEAD)" "$copy" && echo "$copy" \
+  || { echo "no copy: delete $tmp" >&2; false; }
 ```
 
-It prints the copy's path at the end. If it does not, stop there: do not go on in the user's project. Start every command of step 3 in the app's directory inside that path, since a new shell does not keep `$copy`. The copy is the last commit: uncommitted changes and untracked files are not in it. Tell the user if `git status` shows changes. A `.env` file that the repository tracks is in it, and Next.js loads it: before you run anything, list them with `find . -name '.env*'` at the copy's root, look at the names of their variables without printing the values, and replace each credential that may be live with a test value. Do not copy production secrets into it, and run nothing in it from a shell that has them exported: the build and the preview read the environment too. If the build needs a variable, use a test value or report its name.
+It prints the copy's path at the end. If it does not, delete the directory it names instead, which can hold a partial copy, and stop there: do not go on in the user's project. Start every command of step 3 in the app's directory inside that path, since a new shell does not keep `$copy`. The copy is the last commit: uncommitted changes and untracked files are not in it. Tell the user if `git status` shows changes. A `.env` file that the repository tracks is in it, and Next.js loads it: before you run anything, list them with `find . -name '.env*'` at the copy's root, look at the names of their variables without printing the values, and replace each credential that may be live with a test value. Do not copy production secrets into it, and run nothing in it from a shell that has them exported: the build and the preview read the environment too. If the build needs a variable, use a test value or report its name.
 
 ## 3. Build it and check it, in the copy
 
-1. In the copy, `npx --yes upwind@latest migrate --apply --json`, with no path: `$app` is the user's own project, and `--apply` would edit it. Then do the `manual` steps that the install or the build needs, if any.
+1. In the copy, `npx --yes upwind@latest migrate --apply --json`, with no path: `$app` is the user's own project, and `--apply` would edit it. Go on only if it exits 0. Then do the `manual` steps that the install or the build needs, if any.
 2. Read the scripts this trial runs: `build`, and those the package manager runs by itself (`preinstall`, `install`, `postinstall`, `prepare`, `prebuild`, `postbuild`). Take out of the copy's `package.json` any step that writes outside the copy, such as a database migration or a release upload. Then install with the project's own package manager, as `next` in the JSON spells it. The lockfile changes, in the copy only.
 3. Build with the project's own `build` script, through its package manager (`npm run build`), so that what the script does before and after Next.js happens too. `migrate` turned a plain `next build` in it into `upwind build`. It leaves a script that does more, or that passes a flag `upwind build` does not take, to you: put `upwind build` where `next build` was, or keep `next build` with its flags, such as `--webpack`, and see that `adapterPath` in the copy's `next.config` names Upwind: `migrate` leaves it out of a Vercel project, and without it that build writes nothing for Upwind to serve. Without a `build` script, run the `upwind build` command from `next`.
 4. Run `upwind preview --check --json`, through the package manager as `next` spells it. It serves the build in the local Workers runtime and asks its routes, files and Functions. Exit code 0 means none failed; still read `failures` and `notJudged`, which lists what it did not judge.
-5. Look at real pages. Start `upwind preview --port 3100` in the background and wait for its `serving` line. Request a few pages that matter, a dynamic one among them. For each, check the status, that the body arrived whole (`curl` exits 0), and that text you expect from the source is in it. Then stop the server: `npx` starts several processes, so check that nothing answers on the port any more.
+5. Look at real pages. Start the preview in the background, on a port the system picks, and keep its process ID:
+
+   ```sh
+   log="$(mktemp)"
+   ./node_modules/.bin/upwind preview --port 0 >"$log" 2>&1 & echo "$! $log"
+   ```
+
+   It prints the process ID and the log's path. Wait for the `serving` line in the log, which has the address. In a workspace, the command can be in the `node_modules/.bin` of the root instead. If your Node.js is too old, do not put `npx --yes -p node@24 --` before this one: run `npx --yes -p node@24 -- node -p process.execPath`, and put the directory of the path it prints first in `PATH`.
+
+   Request a few pages that matter, a dynamic one among them. For each, check the status, that the body arrived whole (`curl` exits 0), and that text you expect from the source is in it. Then `kill` that process ID and check that the address no longer answers. Do not start this one through `npx` or `pnpm exec`: ending those leaves the server running. Where no `node_modules/.bin` has the command, as with Yarn Plug'n'Play, start it as `next` spells it, and at the end stop the process of `upwind preview` itself, which is the parent of the one that listens on the port: that one alone is started again. Stop nothing that you did not start.
 
 What these do not mean:
 
-- `upwind inspect /path` exits 0 for any answer it gets, a 404 or a 500 included. Read `answers[].status`.
+- `upwind inspect /path` can exit 0 for a page that does not work: a 404, and in 0.8.0 a 500 too. Read `answers[].status`.
 - A `deployChecks` entry with no `expect` passes on any status below 500, so a 404 passes.
 - A 200 does not show that caching, revalidation, sign-in or real Cloudflare bindings work. Call those untested unless you saw them work.
 

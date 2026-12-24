@@ -1,21 +1,22 @@
 import type { Copy } from './copy.ts';
 
 const DOCS = 'https://www.stayingupwind.com/docs';
+const SKILL = 'https://www.stayingupwind.com/SKILL.md';
 
 /*
  * The prompts for a coding agent. Each is read by an agent that sees nothing else of this page, and
- * by the reader first: it says what to run, what not to touch and what to report. All of them but
- * the last two begin with the same check, which writes nothing.
+ * by the reader first: it says what to run, what not to touch and what to report. How to run it is the
+ * Agent Skill's to say (`public/SKILL.md`). All of them but the last two begin with the diagnosis, which
+ * writes nothing; the first goes on to build a copy.
  */
 const CHECK = `Work on my own app, not on a clone of Upwind's repository. If this workspace has more than one Next.js app, ask me which one.
 
-1. Read ${DOCS}/get-started/existing-app.md.
-2. In the app's directory, with Node.js 24.10 or later, run \`npx --yes upwind@latest migrate --dry-run --json\`. It writes nothing to the app, installs nothing into it and runs none of its code.
-3. From that output, not from memory, tell me: the Next.js and Node.js versions it found and whether Upwind supports them, what it would change in each file, and every step it leaves to me.`;
+1. Read ${SKILL} and do its step 1, the read-only diagnosis (\`upwind migrate --dry-run --json\`), on the app, with the command given there: it starts from an empty directory, not from the app's. It writes nothing to the app, installs nothing into it and runs none of its code.
+2. From that output, not from memory, tell me: the Next.js and Node.js versions it found and whether Upwind supports them, what it would change in each file, and every step it leaves to me.`;
 
 const LIMITS = `Do not edit a file, upgrade Next.js, sign in anywhere or deploy. Say what you could not check, and do not call the app ready because one command succeeded.
 
-Then offer to try it in a disposable copy of the app: apply the changes there, install, build, run \`upwind preview --check\`, and open a real page. Wait for my answer before you do.`;
+Then offer to try it in a disposable copy of the app, as steps 2 to 4 of SKILL.md say. Wait for my answer before you do.`;
 
 /**
  * The site in English, served on the bare path.
@@ -52,25 +53,28 @@ export const en = {
   },
   agent: {
     title: 'Can your Next.js app run on Cloudflare Workers?',
-    body: 'Keep your app and its own `next build`. Ask your coding agent what would change before it touches a file.',
+    body: 'Keep your app and its own `next build`. Your coding agent can tell you what would change, and try it in a disposable copy, before it touches a file of yours.',
     goalsLabel: 'What do you want to do?',
     goals: {
-      check_app: {
-        label: 'Check my existing app',
-        prompt: `Check whether my existing Next.js app can run on Cloudflare Workers with Upwind, a Next.js deployment adapter (https://github.com/arkorlab/upwind).
+      try_app: {
+        label: 'Try it on my existing app',
+        prompt: `Try Upwind, a Next.js deployment adapter (https://github.com/arkorlab/upwind), on my existing Next.js app, and tell me whether the app can run on Cloudflare Workers.
 
-${CHECK}
-4. Tell me what in the app may not work on Workers. ${DOCS}/concepts/nextjs-support.md lists what Upwind serves and what it does not.
+Follow steps 1 to 4 of ${SKILL}. Work on my own app, not on a clone of Upwind's repository. If this workspace has more than one Next.js app, ask me which one.
 
-${LIMITS}`,
+1. Diagnose the app first, with the command given there, which starts from an empty directory. The diagnosis (\`upwind migrate --dry-run --json\`) writes nothing to the app. If the app does not fit, stop and tell me why.
+2. If it fits, build it and check it in a disposable copy, and open real pages there.
+3. Tell me which pages answered and what was in them, what failed, what is left to me, and what you did not test. Do not call the app ready because one command succeeded.
+
+Do not edit a file of my project, upgrade Next.js, sign in anywhere or deploy.`,
       },
       keep_vercel: {
         label: 'Try it and keep Vercel',
         prompt: `My Next.js app is deployed on Vercel and must keep deploying there. Check what it would take to also build it for Cloudflare Workers with Upwind, a Next.js deployment adapter (https://github.com/arkorlab/upwind).
 
 ${CHECK}
-4. Read ${DOCS}/deploy/vercel.md and show me the \`next.config\` change that names Upwind's adapter everywhere but on Vercel.
-5. List the Vercel features the app uses, such as storage, cron jobs or \`vercel.json\` settings, and what each would need on Cloudflare.
+3. Read ${DOCS}/deploy/vercel.md and show me the \`next.config\` change that names Upwind's adapter everywhere but on Vercel.
+4. List the Vercel features the app uses, such as storage, cron jobs or \`vercel.json\` settings, and what each would need on Cloudflare.
 
 Leave \`vercel.json\`, \`.vercel/\` and the Vercel project's settings as they are. ${LIMITS}`,
       },
@@ -79,8 +83,8 @@ Leave \`vercel.json\`, \`.vercel/\` and the Vercel project's settings as they ar
         prompt: `My Next.js app runs on Cloudflare with OpenNext. Check whether it can move to Upwind, a Next.js deployment adapter (https://github.com/arkorlab/upwind).
 
 ${CHECK}
-4. List every call of \`getCloudflareContext\` in the app and what replaces it, and every binding of the Wrangler configuration with how the output marks it: ready, manual, not supported or not needed.
-5. Tell me which parts of the OpenNext setup would become unused. Do not remove them.
+3. List every call of \`getCloudflareContext\` in the app and what replaces it, and every binding of the Wrangler configuration with how the output marks it: ready, manual, not supported or not needed.
+4. Tell me which parts of the OpenNext setup would become unused. Do not remove them.
 
 Leave the deployment that runs now as it is. ${LIMITS}`,
       },
@@ -89,8 +93,8 @@ Leave the deployment that runs now as it is. ${LIMITS}`,
         prompt: `I want to use Next.js Cache Components in my app and run it on Cloudflare Workers with Upwind, a Next.js deployment adapter (https://github.com/arkorlab/upwind).
 
 ${CHECK}
-4. Read ${DOCS}/concepts/caching.md. Tell me whether \`cacheComponents\` is on in the app's \`next.config\`, where the app uses \`"use cache"\`, \`cacheLife\` and \`cacheTag\`, and what invalidates each entry.
-5. Say how you would test an invalidation: a page that answers 200 does not show that it changes after \`revalidateTag\` or \`updateTag\`.
+3. Read ${DOCS}/concepts/caching.md. Tell me whether \`cacheComponents\` is on in the app's \`next.config\`, where the app uses \`"use cache"\`, \`cacheLife\` and \`cacheTag\`, and what invalidates each entry.
+4. Say how you would test an invalidation: a page that answers 200 does not show that it changes after \`revalidateTag\` or \`updateTag\`.
 
 ${LIMITS}`,
       },
@@ -140,6 +144,7 @@ Do not sign in anywhere or deploy.`,
     newAppCommandNote:
       'With Node.js 24.10 or later. It sends anonymous usage data unless `UPWIND_TELEMETRY_DISABLED=1` is set.',
     copyCommand: 'Copy command',
+    skill: 'What the agent will follow: SKILL.md',
     more: 'Use Upwind with coding agents',
   },
   bundle: {
