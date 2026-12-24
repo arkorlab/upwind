@@ -142,10 +142,10 @@ async function invalidate(
   // fresh record it had read and asked for no regeneration, until it heard of the window from the
   // host a couple of seconds on.
   const invalidated = requestContext()?.invalidated;
-  if (expire === 0) {
-    invalidated?.add(tags, outcome.revision);
-  } else {
+  if (expire > 0) {
     invalidated?.windowed.add(tags, outcome.revision);
+  } else {
+    invalidated?.add(tags, outcome.revision);
   }
   // In force here at once: the request that invalidated must not read what it invalidated, nor
   // may the next one in this isolate, before the delta says so.
