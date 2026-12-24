@@ -243,6 +243,8 @@ A module left external — imported at run time rather than bundled — must be 
 
 Anything else fails with `X is imported but not known to be provided by the deployment runtime`. The list is what is known to work where it is reached; a new entry is a question asked at build time rather than by a failing request.
 
+`process` is not on the list because a Function's `app.cjs` is handed the global `process` in place of the module, and never leaves it external. :badge[Next release]{tone="next"} A package the build leaves to the runtime as an ES module, such as one in `serverExternalPackages`, may import it.
+
 ### `vm` and loader hooks
 
 These must not survive bundling, because each one is a Function that fails to start or to serve:

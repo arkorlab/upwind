@@ -94,8 +94,8 @@ function stubModule(id: string): { code: string; moduleType: 'js' } {
  * Module-loader hooks have nothing to hook in a Function, and resolve to an empty module; an
  * optional module of a feature the platform does not run resolves to one that says so; a module
  * workerd cannot load resolves to the adapter's own copy, and `node:process`, which its `require`
- * does not find, to the global it is — and `node:module` to workerd's own, with a `createRequire`
- * whose `require` finds it too (`loader-hooks.ts`). In the workflow Function alone, `node:vm` as
+ * has not always found, to the global it is — and `node:module` to workerd's own, with a
+ * `createRequire` whose `require` is handed it too (`loader-hooks.ts`). In the workflow Function alone, `node:vm` as
  * the server chunks import it resolves to a module that throws when called; in a build with no
  * Pages Router route, so does the library that verifies preview data.
  */

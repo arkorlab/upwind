@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, assert, describe, expect, it } from 'vitest';
 
 import {
   auditFunction,
@@ -12,7 +12,11 @@ import {
   type FunctionDependencies,
 } from '../src/dependencies.ts';
 import { FUNCTION_COMPATIBILITY_DATE, FUNCTION_COMPATIBILITY_FLAGS } from '../src/function.ts';
-import { bundleLinkedExternals } from '../src/linked-externals.ts';
+import {
+  bundleLinkedExternals,
+  type LinkedExternals,
+  linkedModuleName,
+} from '../src/linked-externals.ts';
 
 function bundle(externals: readonly string[]): BundleDependencies {
   return {
@@ -81,14 +85,7 @@ async function linkedPackage(
   return { distDir, linked };
 }
 
-async function auditLinked(
-  dir: string,
-  distDir: string,
-  linked: Awaited<ReturnType<typeof bundleLinkedExternals>>,
-): Promise<string> {
-  if (linked === undefined) {
-    throw new Error('expected linked modules');
-  }
+async function auditLinked(dir: string, distDir: string, linked: LinkedExternals): Promise<string> {
   const sources = await Promise.all(linked.modules.map((module) => readFile(module.file, 'utf8')));
   const source = sources.join('\n');
   const functionDependencies: FunctionDependencies = {
@@ -111,6 +108,45 @@ describe('linked ES module process import audit', () => {
       directories.splice(0).map((dir) => rm(dir, { recursive: true, force: true })),
     );
   });
+
+  /** What the carried module `linkedId` exports in workerd, on the Function's date and flags. */
+  async function exportedInWorkerd(linked: LinkedExternals, linkedId: string): Promise<unknown> {
+    const modules = await Promise.all(
+      linked.modules.map(async (item) => {
+        return {
+          type: 'ESModule' as const,
+          path: path.posix.join('/bundle', item.name),
+          contents: await readFile(item.file, 'utf8'),
+        };
+      }),
+    );
+    const runtime = new Miniflare(
+      convertV4MiniflareOptions({
+        name: 'linked-process',
+        compatibilityDate: FUNCTION_COMPATIBILITY_DATE,
+        compatibilityFlags: [...FUNCTION_COMPATIBILITY_FLAGS],
+        modulesRoot: '/bundle',
+        modules: [
+          {
+            type: 'ESModule',
+            path: '/bundle/entry.mjs',
+            contents: `export default { async fetch() { const mod = await import('./${linkedModuleName(linkedId)}'); return Response.json(mod); } };`,
+          },
+          ...modules,
+        ],
+        cf: false,
+        telemetry: { enabled: false },
+        log: new Log(LogLevel.NONE),
+      }),
+    );
+    runtimes.push(runtime);
+    const response = await runtime.dispatchFetch('https://linked-process.test/', {
+      signal: AbortSignal.timeout(5000),
+    });
+    assert.equal(response.status, 200);
+    const value: unknown = await response.json();
+    return value;
+  }
 
   it.each(['node:process', 'process'])(
     'allows %s imported by a linked ES module without extending app or edge bundles',
@@ -155,45 +191,38 @@ describe('linked ES module process import audit', () => {
 
     await auditLinked(dir, distDir, linked);
 
-    const modules = await Promise.all(
-      linked.modules.map(async (item) => {
-        return {
-          type: 'ESModule' as const,
-          path: path.posix.join('/bundle', item.name),
-          contents: await readFile(item.file, 'utf8'),
-        };
-      }),
-    );
-    const runtime = new Miniflare(
-      convertV4MiniflareOptions({
-        name: 'linked-process',
-        compatibilityDate: FUNCTION_COMPATIBILITY_DATE,
-        compatibilityFlags: [...FUNCTION_COMPATIBILITY_FLAGS],
-        modulesRoot: '/bundle',
-        modules: [
-          {
-            type: 'ESModule',
-            path: '/bundle/entry.mjs',
-            contents: `export default { async fetch() { const mod = await import('./${linkedId}'); return Response.json(mod); } };`,
-          },
-          ...modules,
-        ],
-        cf: false,
-        telemetry: { enabled: false },
-        log: new Log(LogLevel.NONE),
-      }),
-    );
-    runtimes.push(runtime);
-
-    const response = await runtime.dispatchFetch('https://linked-process.test/', {
-      signal: AbortSignal.timeout(5000),
-    });
-
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toStrictEqual({
+    await expect(exportedInWorkerd(linked, linkedId)).resolves.toStrictEqual({
       processIsGlobal: true,
       nodeProcessIsGlobal: true,
       hasEnv: true,
+    });
+  }, 20_000);
+
+  it('loads direct ES-module imports of process by a linked ES module in workerd', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'adapter-linked-process-import-'));
+    directories.push(dir);
+    const linkedId = 'proc-import-0123456789abcdef';
+    const { distDir, linked } = await linkedPackage(dir, 'proc-import', linkedId, {
+      'index.js':
+        "import process from 'node:process';\n" +
+        "import { env } from 'node:process';\n" +
+        "import bareProcess from 'process';\n" +
+        'export const nodeProcessIsGlobal = process === globalThis.process;\n' +
+        'export const processIsGlobal = bareProcess === globalThis.process;\n' +
+        'export const envIsGlobal = env === globalThis.process.env;\n',
+    });
+
+    expect(linked.trace.externals).toContain('node:process');
+    expect(linked.trace.externals).toContain('process');
+
+    const source = await auditLinked(dir, distDir, linked);
+
+    expect(source).not.toContain('require');
+
+    await expect(exportedInWorkerd(linked, linkedId)).resolves.toStrictEqual({
+      nodeProcessIsGlobal: true,
+      processIsGlobal: true,
+      envIsGlobal: true,
     });
   }, 20_000);
 

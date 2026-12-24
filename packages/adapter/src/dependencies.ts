@@ -320,8 +320,7 @@ const ALLOWED_BUILTINS: ReadonlySet<string> = new Set([
   'constants',
   'crypto',
   // Imported by OpenTelemetry's Node.js SDK, for an exporter a Function does not send through: a
-  // stub in workerd. Like `dns` and `http2`, it is found by `require` under the Function's
-  // compatibility date and flags, as `process` is not (see `loader-hooks.ts`).
+  // stub in workerd.
   'dgram',
   'diagnostics_channel',
   // workerd provides it natively. Imported by OpenTelemetry's Node.js SDK.
@@ -379,8 +378,14 @@ function isAllowedExternal(specifier: string, native = false): boolean {
 }
 
 /**
- * Built-ins that workerd resolves for ES module `import` but not for CommonJS `require`
- * (see `loader-hooks.ts`). Allowed only when auditing linked ES modules (`linked-externals.ts`).
+ * The built-ins the linked ES modules (`linked-externals.ts`) may import beyond `ALLOWED_BUILTINS`.
+ * `process` is not in that list because the app bundle never leaves it external: `stubPlugin`
+ * answers every `import` and `require` of it with the global (`PROCESS_SOURCE` in
+ * `loader-hooks.ts`). The linked modules are bundled without that plugin, so there it stays
+ * external — an `import` as it was written, and a bundled CommonJS module's `require` as a call of
+ * the one Rolldown makes with `createRequire(import.meta.url)` — and workerd answers both with the
+ * global under the Function's compatibility date and flags, as `linked-process-audit.test.ts` loads
+ * each to show.
  */
 const LINKED_ESM_BUILTINS: ReadonlySet<string> = new Set(['process']);
 
