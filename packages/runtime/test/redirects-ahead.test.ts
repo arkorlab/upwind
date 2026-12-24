@@ -204,7 +204,7 @@ describe('a redirect of next.config ahead of the middleware', () => {
 
   /**
    * The router tries a condition's value against part of the request's too, where Next.js takes it
-   * whole (`matchHas`): the middleware is left out only where both would hold the redirect.
+   * whole (`matchHas`), as the router is handed it to (`routingRoutes`).
    */
   it('runs the middleware where a condition holds only for part of the value', async () => {
     vi.mocked(getStore).mockReturnValue(
@@ -248,13 +248,15 @@ describe('a redirect of next.config ahead of the middleware', () => {
     },
   );
 
+  /**
+   * What the router normalizes to a page's path and Next.js does not: the question is not asked, the
+   * middleware runs, and the redirect the router holds goes out once the middleware lets it on.
+   */
   it('passes the query through a redirect the router answers after the middleware let it on', async () => {
-    vi.mocked(getStore).mockReturnValue(
-      deployment([{ ...REDIRECT, has: [{ type: 'header', key: 'x-plan', value: 'pro' }] }]),
-    );
+    vi.mocked(getStore).mockReturnValue(deployment([REDIRECT], { shouldNormalizeNextData: true }));
     proxy.mockResolvedValueOnce(new Response(null, { headers: { 'x-middleware-next': '1' } }));
 
-    const response = await handle('/order/redirect?original=preserved', { 'x-plan': 'trial-pro' });
+    const response = await handle(`/_next/data/${BUILD_ID}/order/redirect?original=preserved`);
 
     expect(response.status).toBe(307);
     expect(proxy).toHaveBeenCalledTimes(1);
@@ -266,9 +268,9 @@ describe('a redirect of next.config ahead of the middleware', () => {
   });
 
   /**
-   * A redirect the router does not hold leaves the middleware to run, whatever upwind would make of
-   * the request: a `missing` condition the router finds in part of a value past any length a matcher
-   * of upwind's tries, which held the redirect there, let a request past a middleware that denies it.
+   * A redirect the router does not hold leaves the middleware to run. A `missing` condition finds
+   * only a whole value, however long the one the request carries: as Next.js has it, the redirect of a
+   * request whose token merely ends in the one the rule names answers ahead of the middleware.
    */
   it('runs the middleware where the router does not hold the redirect', async () => {
     vi.mocked(getStore).mockReturnValue(
@@ -276,10 +278,61 @@ describe('a redirect of next.config ahead of the middleware', () => {
     );
     proxy.mockResolvedValueOnce(Response.json({ denied: true }, { status: 401 }));
 
-    const response = await handle('/order/redirect', { 'x-token': `${'a'.repeat(5000)}secret` });
+    const named = await handle('/order/redirect', { 'x-token': 'secret' });
 
-    expect(response.status).toBe(401);
+    expect(named.status).toBe(401);
+    expect(proxy).toHaveBeenCalledTimes(1);
+
+    const longer = await handle('/order/redirect', { 'x-token': `${'a'.repeat(5000)}secret` });
+
+    expect(longer.status).toBe(307);
     expect(proxy).toHaveBeenCalledTimes(1);
     expect(invokeNodeHandler).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * A rule for one host is not another's (`matchHas`). The router would take `example.com` for a part
+ * of `www.example.com`, and the redirect from the one to the other answered the other with itself.
+ */
+describe('a rule of next.config for one host', () => {
+  const APEX: Route = {
+    sourceRegex: '^(?:/((?:[^/]+?)(?:/(?:[^/]+?))*))?(?:/)?$',
+    has: [{ type: 'host', value: 'example.com' }],
+    headers: { Location: 'https://www.example.com/$1' },
+    status: 308,
+  };
+
+  beforeEach(() => {
+    vi.stubGlobal('__ARKOR_FUNCTION_KIND__', 'app');
+    vi.mocked(getStore).mockReturnValue(deployment([APEX]));
+    proxy.mockResolvedValue(new Response(null, { headers: { 'x-middleware-next': '1' } }));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    { host: 'example.com', location: 'https://www.example.com/order/one' },
+    { host: 'www.example.com', location: null },
+    { host: 'shop.example.com', location: null },
+    { host: 'example.com.test', location: null },
+  ])('answers $host alone: $location', async ({ host, location }) => {
+    const app: AppModule = {
+      entries: { [MIDDLEWARE]: () => ({ handler: proxy }), [PAGE]: () => ({ handler: page }) },
+    };
+    const response = await handleRequest({
+      app,
+      edge: { entries: {} },
+      request: new Request(`https://${host}/order/one`),
+      waitUntil: () => {
+        /* No work is scheduled. */
+      },
+    });
+
+    expect(response.headers.get('location')).toBe(location);
+    expect(response.status).toBe(location === null ? 200 : 308);
   });
 });

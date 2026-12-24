@@ -127,7 +127,7 @@ export interface Store {
   tryReadBlob(sha256: string): Uint8Array<ArrayBuffer> | undefined;
 }
 
-function escapeRegex(text: string): string {
+export function escapeRegex(text: string): string {
   return text.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
 }
 

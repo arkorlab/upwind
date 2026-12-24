@@ -1,14 +1,23 @@
 import { resolveRoutes, type Route, type RouteHas } from '@next/routing';
 import { headerRulesFor } from '@stayingupwind/core/manifest';
 import { middlewareApplies } from '@stayingupwind/core/paas';
+import { matchHas } from 'next/dist/shared/lib/router/utils/prepare-destination.js';
 import { describe, expect, it } from 'vitest';
 
-import { matcherRoutes, wholeValueOnly } from '../src/routing-routes.ts';
+import { matcherRoutes, routingRoutes, wholeValueOnly } from '../src/routing-routes.ts';
 
 interface Example {
   readonly condition: RouteHas;
   readonly query?: string;
   readonly headers?: Record<string, string>;
+  readonly host?: string;
+  /**
+   * What Next.js's own server reads another value of, or otherwise, than the router: the last of a
+   * query key a rule names, the first of a cookie (`repeated`), and a cookie's name without the space
+   * after it (`spaced`); or a choice a matcher asks to be missing, which is closed in a group here
+   * (`choice`).
+   */
+  readonly apart?: 'choice' | 'repeated' | 'spaced';
 }
 
 const examples: Example[] = [
@@ -22,39 +31,133 @@ const examples: Example[] = [
   },
   { condition: { type: 'header', key: 'x-empty' }, headers: { 'x-empty': '' } },
   { condition: { type: 'query', key: 'empty' }, query: '?empty=' },
+  { condition: { type: 'header', key: 'X-Role', value: 'admin' }, headers: { 'x-role': 'admin' } },
+  {
+    condition: { type: 'header', key: 'x-role', value: 'admin' },
+    headers: { 'x-role': 'administrator' },
+  },
+  // Each end of a choice holds the alternative beside it alone (`^admin|owner$`).
+  {
+    condition: { type: 'header', key: 'x-role', value: 'admin|owner' },
+    headers: { 'x-role': 'admins' },
+    apart: 'choice',
+  },
+  {
+    condition: { type: 'header', key: 'x-role', value: 'admin|owner' },
+    headers: { 'x-role': 'superadmin' },
+  },
+  {
+    condition: { type: 'header', key: 'x-role', value: 'admin|owner' },
+    headers: { 'x-role': 'owner' },
+  },
+  // A pattern's own text, which the router compares a value with besides.
+  { condition: { type: 'header', key: 'x-role', value: 'a+b' }, headers: { 'x-role': 'a+b' } },
+  { condition: { type: 'header', key: 'x-role', value: 'a+b' }, headers: { 'x-role': '^a+b$' } },
+  { condition: { type: 'header', key: 'x-role', value: '' }, headers: { 'x-role': 'admin' } },
   { condition: { type: 'query', key: 'role', value: 'admin' }, query: '?role=superadmin' },
-  { condition: { type: 'query', key: 'role', value: '^admin$' }, query: '?role=user&role=admin' },
-  { condition: { type: 'query', key: 'role', value: '^admin$' }, query: '?role=admin&role=user' },
+  {
+    condition: { type: 'query', key: 'role', value: '^admin$' },
+    query: '?role=user&role=admin',
+    apart: 'repeated',
+  },
+  {
+    condition: { type: 'query', key: 'role', value: '^admin$' },
+    query: '?role=admin&role=user',
+    apart: 'repeated',
+  },
   { condition: { type: 'query', key: 'role', value: '^admin$' }, query: '?role=admin&role=admin' },
-  { condition: { type: 'query', key: 'role', value: '^admin$' }, query: '?role=user&%72ole=admin' },
+  {
+    condition: { type: 'query', key: 'role', value: '^admin$' },
+    query: '?role=user&%72ole=admin',
+    apart: 'repeated',
+  },
   {
     condition: { type: 'query', key: 'role', value: '(?<as>a.+)' },
     query: '?role=user&role=admin',
+    apart: 'repeated',
   },
-  { condition: { type: 'query', key: 'role', value: '.*' }, query: '?role=&role=admin' },
-  { condition: { type: 'query', key: 'role' }, query: '?role=&role=admin' },
-  { condition: { type: 'query', key: 'role' }, query: '?role=admin&role=' },
-  { condition: { type: 'query', key: 'role' }, query: '?role=&role=' },
+  {
+    condition: { type: 'query', key: 'role', value: '.*' },
+    query: '?role=&role=admin',
+    apart: 'repeated',
+  },
+  { condition: { type: 'query', key: 'role' }, query: '?role=&role=admin', apart: 'repeated' },
+  { condition: { type: 'query', key: 'role' }, query: '?role=admin&role=', apart: 'repeated' },
+  { condition: { type: 'query', key: 'role' }, query: '?role=&role=', apart: 'repeated' },
   { condition: { type: 'cookie', key: 'empty' }, headers: { cookie: 'empty=' } },
+  { condition: { type: 'cookie', key: 'empty', value: '' }, headers: { cookie: 'empty=' } },
+  { condition: { type: 'cookie', key: 'empty', value: '.*' }, headers: { cookie: 'empty=' } },
+  { condition: { type: 'cookie', key: 'role' }, headers: { cookie: 'role=admin' } },
+  {
+    condition: { type: 'cookie', key: 'role', value: 'admin' },
+    headers: { cookie: 'role=superadmin' },
+  },
   {
     condition: { type: 'cookie', key: 'role', value: '^admin$' },
     headers: { cookie: 'role=user; role=admin' },
+    apart: 'repeated',
   },
   {
     condition: { type: 'cookie', key: 'role', value: '^admin$' },
     headers: { cookie: 'role=admin; role=user' },
+    apart: 'repeated',
   },
-  { condition: { type: 'cookie', key: 'role' }, headers: { cookie: 'role =admin' } },
+  {
+    condition: { type: 'cookie', key: 'role' },
+    headers: { cookie: 'role =admin' },
+    apart: 'spaced',
+  },
   { condition: { type: 'cookie', key: 'token', value: '^a=b$' }, headers: { cookie: 'token=a=b' } },
   { condition: { type: 'host', value: 'example' } },
-  { condition: { type: 'header', key: 'x-pattern', value: '[' }, headers: { 'x-pattern': '[' } },
+  { condition: { type: 'host', value: 'example.com' }, host: 'example.com' },
+  { condition: { type: 'host', value: 'example.com' }, host: 'Example.com:3000' },
+  { condition: { type: 'host', value: 'example.com' }, host: 'www.example.com' },
+  {
+    condition: { type: 'host', value: String.raw`(?<shop>.*)\.example\.com` },
+    host: 'a.example.com',
+  },
 ];
+
+/** Values that are no pattern, which Next.js's own server fails on, compared as they are written. */
+const MALFORMED: Example[] = ['[', 'public)|(?:private'].flatMap((value) => {
+  const condition: RouteHas = { type: 'header', key: 'x-pattern', value };
+  return [value, 'public', '(?:private)'].map((sent) => ({
+    condition,
+    headers: { 'x-pattern': sent },
+  }));
+});
 
 const HELD = 'x-rule-held';
 
 /** `rule` with the example's condition, as one it asks for or as one it asks to be missing. */
 function conditioned(rule: Route, { condition }: Example, missing: boolean): Route {
   return { ...rule, ...(missing ? { missing: [condition] } : { has: [condition] }) };
+}
+
+function urlOf({ host = 'app.example.test', query = '' }: Example): URL {
+  return new URL(`https://${host}/page${query}`);
+}
+
+/** The decision of the server Next.js runs itself, of the same condition (`matchHas`). */
+function heldByNext(
+  example: Example,
+  missing: boolean,
+  repeatedValues?: Parameters<typeof matchHas>[4],
+): boolean {
+  const { condition, headers, host = 'app.example.test' } = example;
+  const url = urlOf(example);
+  const query = Object.fromEntries(
+    [...new Set(url.searchParams.keys())].map((key) => {
+      const values = url.searchParams.getAll(key);
+      return [key, values.length === 1 ? values[0] : values];
+    }),
+  );
+  const asked = { headers: { ...headers, host } } as unknown as Parameters<typeof matchHas>[0];
+  const conditions = [condition] as Parameters<typeof matchHas>[2];
+  const held = missing
+    ? matchHas(asked, query, [], conditions, repeatedValues)
+    : matchHas(asked, query, conditions, [], repeatedValues);
+  return held !== false;
 }
 
 /** Use the installed router's decisions instead of copying its matcher into the test. */
@@ -64,7 +167,7 @@ async function routed(
 ): Promise<{ readonly invoked: boolean; readonly headers: Headers }> {
   let invoked = false;
   const { resolvedHeaders } = await resolveRoutes({
-    url: new URL(`https://app.example.test/page${example.query ?? ''}`),
+    url: urlOf(example),
     headers: new Headers(example.headers),
     requestBody: new ReadableStream({
       start(controller) {
@@ -92,25 +195,64 @@ async function routed(
   return { invoked, headers: resolvedHeaders ?? new Headers() };
 }
 
-describe('edge conditions agree with the installed Next.js router', () => {
+describe('a condition is read as the server Next.js runs itself reads it', () => {
   describe.each([false, true])('as a missing condition: %s', (missing) => {
-    it.each(examples)('of a middleware: $condition with $query $headers', async (example) => {
-      const url = new URL(`https://app.example.test/page${example.query ?? ''}`);
+    it.each([...examples, ...MALFORMED])(
+      'of a middleware, at the edge and in the Function: $condition with $query $headers $host',
+      async (example) => {
+        const matcher = conditioned({ sourceRegex: '^/page$' }, example, missing);
+        const applies = middlewareApplies([matcher], urlOf(example), new Headers(example.headers));
+
+        expect(applies).toBe(
+          (await routed(example, { middlewareMatchers: matcherRoutes([matcher]) })).invoked,
+        );
+      },
+    );
+
+    it.each([...examples, ...MALFORMED])(
+      'of a header rule, at the edge and in the Function: $condition with $query $headers $host',
+      async (example) => {
+        const headers = { [HELD]: '1' };
+        const rule = { ...conditioned({ sourceRegex: '^/page$' }, example, missing), headers };
+        const judged = headerRulesFor(
+          { headerRules: [rule] },
+          urlOf(example),
+          new Headers(example.headers),
+        );
+        const { headers: resolved } = await routed(example, {
+          beforeMiddleware: routingRoutes([rule]),
+        });
+
+        expect(new Headers(judged.headers).has(HELD)).toBe(resolved.has(HELD));
+      },
+    );
+
+    it.each(examples.filter(({ apart }) => apart === undefined || apart === 'choice'))(
+      'of a header rule, by Next.js: $condition with $query $headers $host',
+      (example) => {
+        const headers = { [HELD]: '1' };
+        const rule = { ...conditioned({ sourceRegex: '^/page$' }, example, missing), headers };
+        const judged = headerRulesFor(
+          { headerRules: [rule] },
+          urlOf(example),
+          new Headers(example.headers),
+        );
+
+        expect(new Headers(judged.headers).has(HELD)).toBe(heldByNext(example, missing));
+      },
+    );
+
+    it.each(
+      examples.filter(
+        ({ apart, condition }) =>
+          apart === undefined || (apart === 'repeated' && condition.type === 'query'),
+      ),
+    )('of a middleware, by Next.js: $condition with $query $headers $host', (example) => {
       const matcher = conditioned({ sourceRegex: '^/page$' }, example, missing);
 
-      expect(middlewareApplies([matcher], url, new Headers(example.headers))).toBe(
-        (await routed(example, { middlewareMatchers: matcherRoutes([matcher]) })).invoked,
+      expect(middlewareApplies([matcher], urlOf(example), new Headers(example.headers))).toBe(
+        heldByNext(example, missing, 'every-value'),
       );
-    });
-
-    it.each(examples)('of a header rule: $condition with $query $headers', async (example) => {
-      const url = new URL(`https://app.example.test/page${example.query ?? ''}`);
-      const headers = { [HELD]: '1' };
-      const rule = { ...conditioned({ sourceRegex: '^/page$' }, example, missing), headers };
-      const judged = headerRulesFor({ headerRules: [rule] }, url, new Headers(example.headers));
-      const { headers: resolved } = await routed(example, { beforeMiddleware: [rule] });
-
-      expect(new Headers(judged.headers).has(HELD)).toBe(resolved.has(HELD));
     });
   });
 });

@@ -120,10 +120,26 @@ function wasMatched(condition: RouteHas, url: URL, headers: Headers): boolean {
   }
 }
 
+/** A rule's condition, as Next.js's own server compiles one for each request (`matchHas`). */
+function wasHeld(condition: RouteHas, url: URL, headers: Headers): boolean {
+  const value = valueOf(condition, url, headers);
+  if (value === undefined || value === '') {
+    return false;
+  }
+  if (condition.value === undefined || condition.value === '') {
+    return true;
+  }
+  try {
+    return compiled(`^${condition.value}$`).test(value);
+  } catch {
+    return value === condition.value;
+  }
+}
+
 function heldBefore(rule: Conditioned, url: URL, headers: Headers): boolean {
   return (
-    (rule.has ?? []).every((condition) => wasMatched(condition, url, headers)) &&
-    (rule.missing ?? []).every((condition) => !wasMatched(condition, url, headers))
+    (rule.has ?? []).every((condition) => wasHeld(condition, url, headers)) &&
+    (rule.missing ?? []).every((condition) => !wasHeld(condition, url, headers))
   );
 }
 

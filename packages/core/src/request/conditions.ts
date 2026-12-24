@@ -4,17 +4,24 @@ import { assertAffordable } from './pattern-budget.ts';
 
 /**
  * The `has` / `missing` conditions Next.js attaches to a route or a middleware matcher, evaluated
- * the way its router evaluates them: a condition names a header, cookie, query key or host, and
- * optionally a pattern its value must match. Keep these semantics aligned with @next/routing:
- * empty headers and query values are absent, duplicate cookies use their last value, and a
- * pattern tries a whole-value match before falling back to a substring match. A query key a request
- * repeats is read by its first value for a rule (`conditionsHold`), and by every one of its values
- * for a middleware's matcher (`matcherConditionsHold`), whose `missing` conditions are held to the
- * whole value.
+ * the way its own server evaluates them (`matchHas`): a condition names a header, cookie, query key
+ * or host, and optionally a pattern, which the whole of its value must match. An empty value is an
+ * absent one. Not the way `@next/routing` evaluates the same condition, which takes a part of a
+ * value where the whole does not match: `example.com` held for `www.example.com` too, so the
+ * redirect from the one to the other never ended. The Function hands its router each pattern
+ * written so that both read it alike (`routingRoutes`).
+ *
+ * A request may repeat a cookie or a query key, and here the router is followed: the last value of a
+ * cookie, and the first of a query key for a rule (`conditionsHold`), where a middleware's matcher
+ * reads every one of them (`matcherConditionsHold`).
+ *
+ * A prerender's `bypassFor` is no rule, and alone is read as the router reads a condition
+ * (`anyConditionHolds`): Next.js writes the crawlers it names there to be found within a user agent.
  */
 
 /**
- * The longest value the *substring* attempt is made against; past it only the whole-value one is.
+ * The longest value the *substring* attempt of a `bypassFor` is made against; past it only the
+ * whole-value one is.
  *
  * `unsafeRoutePatternReason` refuses the patterns that backtrack exponentially, but it is a shape
  * check and says so: a pattern of the `a+b` shape is admitted. Anchored, such a pattern is tried
@@ -27,14 +34,9 @@ import { assertAffordable } from './pattern-budget.ts';
  * against the same, 17.8 seconds; unanchored at this bound, 7.5 ms. What the bound gives up is a
  * pattern that matches only *within* a value longer than it, which then reads as
  * the non-match it reads as in `@next/routing` when the whole-value attempt fails and nothing
- * else matches. Nothing a routing rule is written about — a locale, a flag, a bearer token — is
- * near this length, and a rule written `^admin$`, `Bearer .*` or `multipart/form-data;.*` is
- * answered exactly as Next.js answers it however long the value is.
- *
- * Bounding the whole condition instead was the first shape of this, and it was worse: an answer of
- * "cannot tell" has no reading that is safe for every caller at once — a middleware matcher has to
- * run the middleware, a redirect has to not fire — and a visitor could pick which by the length of
- * a header.
+ * else matches. Nothing such a list names — a crawler, a content type — is near this length, and
+ * one written `^admin$`, `Bearer .*` or `multipart/form-data;.*` is answered exactly as Next.js
+ * answers it however long the value is.
  */
 const MAX_SUBSTRING_MATCH_LENGTH = 4096;
 
@@ -75,21 +77,18 @@ function conditionValue(condition: RouteHas, url: URL, headers: Headers): string
 }
 
 /**
- * A condition's pattern, compiled both ways it is tried: against the whole value, and anywhere in
- * it. `undefined` for a form that does not compile — the whole-value one read as the literal
- * comparison it always was, the other as no match.
+ * How a condition's pattern is held to a value: as Next.js closes it for a rule
+ * (`ruleValuePattern`), against the whole value (`wholeValuePattern`), or anywhere in it.
  */
-interface ConditionPatterns {
-  readonly whole: RegExp | undefined;
-  readonly part: RegExp | undefined;
-}
+type Closing = 'rule' | 'whole' | 'part';
 
 /**
  * Compiled once per condition rather than on every request that reads it, as a rule's own pattern
  * is (`compiledRules`): a partially prerendered page's `bypassFor` carries the application's whole
- * list of crawlers as one of these, and it is read for every document of the page.
+ * list of crawlers as one of these, and it is read for every document of the page. `undefined` for
+ * a pattern that does not compile closed so.
  */
-const conditionPatterns = new WeakMap<RouteHas, ConditionPatterns>();
+const conditionPatterns = new WeakMap<RouteHas, Partial<Record<Closing, RegExp | undefined>>>();
 
 function compiledOrUndefined(source: string): RegExp | undefined {
   try {
@@ -106,19 +105,65 @@ export function wholeValuePattern(pattern: string): string {
   return `^(?:${pattern})$`;
 }
 
-function patternsOf(condition: RouteHas, pattern: string): ConditionPatterns {
-  let patterns = conditionPatterns.get(condition);
-  if (patterns === undefined) {
-    patterns = {
-      whole: compiledOrUndefined(wholeValuePattern(pattern)),
-      part: compiledOrUndefined(pattern),
-    };
-    conditionPatterns.set(condition, patterns);
-  }
-  return patterns;
+/**
+ * A rule's pattern as Next.js's own server closes it (`matchHas`): with no group about it, so that
+ * each end holds the alternative next to it alone. `a|b` is met by what begins with `a` and by what
+ * ends with `b`, there and here.
+ */
+export function ruleValuePattern(pattern: string): string {
+  return `^${pattern}$`;
 }
 
-/** Whether a condition holds for `value`, which is what the request carries where it names. */
+function closed(pattern: string, closing: Closing): string {
+  switch (closing) {
+    case 'rule': {
+      return ruleValuePattern(pattern);
+    }
+    case 'whole': {
+      return wholeValuePattern(pattern);
+    }
+    case 'part': {
+      return pattern;
+    }
+  }
+}
+
+function patternOf(condition: RouteHas, pattern: string, closing: Closing): RegExp | undefined {
+  let patterns = conditionPatterns.get(condition);
+  if (patterns === undefined) {
+    patterns = {};
+    conditionPatterns.set(condition, patterns);
+  }
+  if (!Object.hasOwn(patterns, closing)) {
+    patterns[closing] = compiledOrUndefined(closed(pattern, closing));
+  }
+  return patterns[closing];
+}
+
+/**
+ * Whether a rule's condition holds for `value`, as Next.js's own server judges it (`matchHas`). A
+ * pattern that does not compile is compared as it is written, as the router compares it.
+ */
+function ruleValueMatches(condition: RouteHas, value: string | undefined): boolean {
+  if (value === undefined || value === '') {
+    return false;
+  }
+  // An empty pattern asks for none: that the value is there is enough.
+  if (condition.value === undefined || condition.value === '') {
+    return true;
+  }
+  const rule = patternOf(condition, condition.value, 'rule');
+  if (rule === undefined) {
+    return value === condition.value;
+  }
+  // Within what a test is allowed (`assertAffordable`), and asked outside the `try` that makes one
+  // (`patternHolds`): where tests are bounded (`budgetPatterns`), one this value is too long to
+  // afford throws and the request goes to the Function — not read as the non-match it may not be.
+  assertAffordable(rule, value);
+  return patternHolds(rule, value);
+}
+
+/** Whether a condition of a `bypassFor` holds for `value`: for the whole of it, or a part. */
 function valueMatches(condition: RouteHas, value: string | undefined): boolean {
   if (value === undefined) {
     return false;
@@ -126,7 +171,7 @@ function valueMatches(condition: RouteHas, value: string | undefined): boolean {
   if (condition.value === undefined) {
     return true;
   }
-  const { whole, part } = patternsOf(condition, condition.value);
+  const whole = patternOf(condition, condition.value, 'whole');
   // The value as written matches whatever the pattern makes of it, and asks no test to say so.
   if (whole === undefined || value === condition.value) {
     return value === condition.value;
@@ -137,7 +182,11 @@ function valueMatches(condition: RouteHas, value: string | undefined): boolean {
   if (patternHolds(whole, value)) {
     return true;
   }
-  if (part !== undefined && value.length <= MAX_SUBSTRING_MATCH_LENGTH) {
+  if (value.length > MAX_SUBSTRING_MATCH_LENGTH) {
+    return false;
+  }
+  const part = patternOf(condition, condition.value, 'part');
+  if (part !== undefined) {
     // Where tests are bounded (`budgetPatterns`), a test this value is too long to afford is not
     // made: it throws, and the request goes to the Function — not read as the non-match it may not
     // be, an answer the Function's unbounded test need not share, chosen by the length of a header.
@@ -163,6 +212,10 @@ function conditionMatches(condition: RouteHas, url: URL, headers: Headers): bool
   return valueMatches(condition, conditionValue(condition, url, headers));
 }
 
+function ruleConditionMatches(condition: RouteHas, url: URL, headers: Headers): boolean {
+  return ruleValueMatches(condition, conditionValue(condition, url, headers));
+}
+
 const NO_VALUES: readonly string[] = [];
 
 /** Every value the request gives a condition's query key, in order, the empty ones included. */
@@ -173,22 +226,22 @@ function queryValues(condition: RouteHas, url: URL): readonly string[] {
 /** A matcher's `has` condition: of a query key, one any of its values meets. */
 function anyValueMatches(condition: RouteHas, url: URL, headers: Headers): boolean {
   return condition.type === 'query'
-    ? queryValues(condition, url).some((value) => valueMatches(condition, nonemptyValue(value)))
-    : conditionMatches(condition, url, headers);
+    ? queryValues(condition, url).some((value) => ruleValueMatches(condition, value))
+    : ruleConditionMatches(condition, url, headers);
 }
 
-/** Whether a condition's pattern matches the whole of `value`, and not only a part of it. */
+/** Whether a condition's pattern, closed in a group, matches the whole of `value`. */
 function wholeValueMatches(condition: RouteHas, value: string | undefined): boolean {
-  if (value === undefined) {
+  if (value === undefined || value === '') {
     return false;
   }
   // An empty pattern asks for none, as Next.js reads one (`matchHas`): that the value is there is enough.
   if (condition.value === undefined || condition.value === '') {
     return true;
   }
-  const { whole, part } = patternsOf(condition, condition.value);
+  const whole = patternOf(condition, condition.value, 'whole');
   // A pattern that compiles only inside the group this closes it in (`public)|(?:private`) is none.
-  if (whole === undefined || part === undefined) {
+  if (whole === undefined || patternOf(condition, condition.value, 'part') === undefined) {
     return false;
   }
   assertAffordable(whole, value);
@@ -204,9 +257,7 @@ function everyValueMatches(condition: RouteHas, url: URL, headers: Headers): boo
     return wholeValueMatches(condition, conditionValue(condition, url, headers));
   }
   const values = queryValues(condition, url);
-  return (
-    values.length > 0 && values.every((value) => wholeValueMatches(condition, nonemptyValue(value)))
-  );
+  return values.length > 0 && values.every((value) => wholeValueMatches(condition, value));
 }
 
 export interface Conditioned {
@@ -217,7 +268,8 @@ export interface Conditioned {
 /**
  * Any one of the conditions holds. This is how Next.js reads a prerender's `bypassFor`: a list of
  * reasons to skip the cache (a Server Action header, a multipart body, a bot's user agent), any
- * one of which is enough — not a rule whose conditions must all hold.
+ * one of which is enough — not a rule whose conditions must all hold. A bot is named to be found
+ * within the user agent, so a part of a value meets one of these, as in `@next/routing`.
  */
 export function anyConditionHolds(
   conditions: readonly RouteHas[],
@@ -236,9 +288,9 @@ export function anyConditionHolds(
  * same way. Not for a middleware's matcher (`matcherConditionsHold`).
  */
 export function conditionsHold(rule: Conditioned, url: URL, headers: Headers): boolean {
-  const has = (rule.has ?? []).every((condition) => conditionMatches(condition, url, headers));
+  const has = (rule.has ?? []).every((condition) => ruleConditionMatches(condition, url, headers));
   const missing = (rule.missing ?? []).every(
-    (condition) => !conditionMatches(condition, url, headers),
+    (condition) => !ruleConditionMatches(condition, url, headers),
   );
   return has && missing;
 }
@@ -254,11 +306,10 @@ export function conditionsHold(rule: Conditioned, url: URL, headers: Headers): b
  * Read so whichever Next.js the application is built with: an earlier release tests one value, and
  * which one differs between its own server and `@next/routing`.
  *
- * For the same reason a `missing` condition's pattern has to match the whole of a value, as Next.js's
- * own server has it (`matchHas`): `@next/routing` takes a part of one too, so that
- * `missing: { value: 'public' }` would pass the middleware over for `?resource=public-draft`. The
- * Function hands its router the pattern closed at both ends (`matcherRoutes`). A `has` condition
- * keeps the router's reading, which runs the middleware for more requests and never for fewer.
+ * For the same reason a `missing` condition's pattern is closed in a group: `public|open` is met by
+ * `public` and by `open`, and not by `public-draft`, which Next.js's own server passes the
+ * middleware over for (`ruleValuePattern`). The Function hands its router the pattern closed so too
+ * (`matcherRoutes`). A `has` condition is read as a rule's is, for no request fewer than Next.js.
  */
 export function matcherConditionsHold(rule: Conditioned, url: URL, headers: Headers): boolean {
   const has = (rule.has ?? []).every((condition) => anyValueMatches(condition, url, headers));
