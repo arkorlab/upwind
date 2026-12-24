@@ -134,7 +134,7 @@ The contracts the other packages share. Published as TypeScript source, with `si
 | `./schema`         | A validator with zod 4's API, as much of it as the schemas use                                                     |
 | `./util`           | Bytes, bounded bodies, ids, CRC-32, deadlines                                                                      |
 | `./paas/go-proxy`  | The Go proxy's binding, `UPWIND_GO_PROXY`, and which Function hosts it                                             |
-| `./paas/python`    | The Python Functions' binding, `UPWIND_PYTHON`, and the header that names the one a request is for                 |
+| `./paas/python`    | The Python Functions' binding, `UPWIND_PYTHON`, and the headers a request for one carries                          |
 | `./source-archive` | Original sources kept beside a compact source map                                                                  |
 
 ## Private packages

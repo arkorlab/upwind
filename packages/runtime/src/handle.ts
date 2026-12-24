@@ -38,9 +38,10 @@ import {
   withBackgroundRegeneration,
 } from './generations.ts';
 import {
-  applyRequestChanges,
   decodeHandOff,
+  handedOver,
   handOffOf,
+  handOver,
   requestChanges,
   type Routed,
 } from './handoff.ts';
@@ -369,7 +370,7 @@ async function routeAndServe(
   const bodySplit = bodies.handler !== request.body;
   const forwarded: RoutedInput = {
     ...input,
-    bodySplit,
+    bodyReplaced: bodySplit,
     request: new Request(request, {
       headers: trace.requestHeaders ?? requestHeaders,
       // The handler's side of a body split for the middleware; one never split goes on as the
@@ -383,7 +384,8 @@ async function routeAndServe(
     askedHeaders: requestHeaders,
   };
   if (routed.externalRewrite !== undefined) {
-    const proxied = await externalRewrite(forwarded.request, routed.externalRewrite);
+    const splitUnder = bodySplit ? requestHeaders : undefined;
+    const proxied = await externalRewrite(forwarded.request, routed.externalRewrite, splitUnder);
     return withRoutingHeadersOverProxied(request, proxied, routed.resolvedHeaders);
   }
   if (!foundRoute(store, routed)) {
@@ -427,7 +429,7 @@ async function serveLanded(
   const owner = ownerOfResolved(store, routed.resolved);
   if (owner !== undefined) {
     const length = pythonUploadLength(forwarded, store, routed.resolved);
-    return misdirected(owner, forwarded.request.body, handOffOf(routed, landing.changes, length));
+    return misdirected(owner, ...handOver(forwarded.request.body, routed, landing.changes, length));
   }
   const answer = await answerResolved(forwarded, store, url, routed);
   // An image whose source another Function holds: the image request goes there, routed as it was,
@@ -493,12 +495,8 @@ async function serveHandedOff(
   if (owner !== undefined) {
     return misdirected(owner, input.request.body, value);
   }
-  const headers = applyRequestChanges(
-    routedHeaders(input.request, url, store.manifest.config.basePath),
-    handOff,
-  );
-  const request = new Request(input.request, { headers });
-  const forwarded: RoutedInput = { ...input, request, handedOffBodyLength: handOff.bodyLength };
+  const headers = routedHeaders(input.request, url, store.manifest.config.basePath);
+  const forwarded: RoutedInput = { ...input, ...handedOver(input.request, headers, handOff) };
   return answerResolved(forwarded, store, url, {
     resolved,
     image: handOff.image === true,

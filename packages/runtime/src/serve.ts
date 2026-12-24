@@ -28,6 +28,7 @@ import { type FailureAnswer, invokeNodeHandler, type Run } from './node-bridge.t
 import { withHeadersChanged } from './reframe.ts';
 import { fetchRewrite } from './rewrite-fetch.ts';
 import type { Store } from './store.ts';
+import { sentUnder } from './upload-length.ts';
 
 /**
  * What every way of answering a request is built from: the request as Next.js may see it, a
@@ -145,8 +146,11 @@ export interface RoutedInput extends HandleInput {
    * headers by.
    */
   readonly askedHeaders?: Headers | undefined;
-  /** Whether routing replaced the request body with the handler's side of a middleware split. */
-  readonly bodySplit?: boolean | undefined;
+  /**
+   * Whether the request's body is no longer the client's own stream: routing replaced it with the
+   * handler's side of a middleware split, or another Function handed it over.
+   */
+  readonly bodyReplaced?: boolean | undefined;
   /** The original length of a Python upload handed over by the Function that routed it. */
   readonly handedOffBodyLength?: number | undefined;
   /**
@@ -347,20 +351,31 @@ export function answeredAtMiss(response: Response): Response {
  * Another origin's answer to a rewrite that leads there, as the origin gave it but for the headers
  * under the prefix the platform keeps for its own (`PLATFORM_HEADER_PREFIX`): the runtime says what
  * it has to say to the edge, and to itself, on the answer, and none of it is another origin's word.
+ *
+ * The client's own upload says itself how long it is, and that it broke off. One that is the
+ * handler's side of a split does not: `splitUnder` is then the headers the client sent it under.
  */
-export async function externalRewrite(request: Request, target: URL): Promise<Response> {
+export async function externalRewrite(
+  request: Request,
+  target: URL,
+  splitUnder?: Headers,
+): Promise<Response> {
   const headers = stripPlatformHeaders(request.headers);
   headers.delete('host');
+  const upload =
+    splitUnder === undefined || request.body === null
+      ? { body: request.body }
+      : sentUnder(request.body, splitUnder);
   let response: Response;
   try {
     response = await fetchRewrite(target, {
       method: request.method,
       headers,
-      body: request.body,
+      ...upload,
       redirect: 'manual',
     });
   } catch {
-    releaseStream(request.body, 'rewrite failed: handler body unused');
+    releaseStream(upload.body, 'rewrite failed: handler body unused');
     // A name that does not resolve, a refused connection, a handshake that failed: the target is
     // unreachable, which is not the application failing. Left to propagate it would leave the
     // top-level catch reporting this app's own 500.

@@ -393,7 +393,9 @@ where it cannot, for the first Function to take. A Function handed a request for
 hold answers `421` (`MISDIRECTED_STATUS`) with the name of the Function that does
 (`x-arkor-function`), the request's own body, unread, and — where it routed the request before it
 found that out — the routing it came to (`x-arkor-routed`). The host sends the request on, once,
-with that body and that header; a resume or a regeneration, answered before any routing, goes on as
+with the `421`'s body as it is and that header: an upload is in chunks of the Function's own there,
+which the header says, so that one the client broke off does not reach the next Function as a whole
+one. A resume or a regeneration, answered before any routing, goes on as
 it was asked. The Function that receives it answers from where the routing left off, and the
 response is the one a single Function would have given. A second `421` is the host's own mistake
 and is not followed.
@@ -970,7 +972,11 @@ Function hands a request a Python route matched to the `UPWIND_PYTHON` binding
 the route, with the method, the body and the headers after the middleware, but without the
 runtime's own; with the route's pathname in `x-upwind-python-entry`, percent-encoded as
 `encodeURI` encodes it (a header value carries ASCII alone), over any the client sent; and with
-`redirect: 'manual'`, so the function's redirect reaches the client as it answered it. Without the
+`redirect: 'manual'`, so the function's redirect reaches the client as it answered it. An upload the
+client gave no length goes on in chunks of the Function's own, inside the ones HTTP carries it in,
+and `x-upwind-python-body: chunked` says so, over any the client sent: a Worker can end a request
+with HTTP's last chunk even where the client broke the upload off, so the last of the Function's own
+is what says that the upload is whole (`packages/runtime/src/upload-chunks.ts`). Without the
 binding, the request answers 500 and the Function logs why. In a split deployment, another app
 Function hands the first one a request whose middleware or rewrites led to a Python route, as it
 hands over any request it does not own.
@@ -987,10 +993,11 @@ hands over any request it does not own.
   project's root is the working directory and the first entry of `sys.path`. The server listens on
   port 8080, or on `PORT`.
 - **`UPWIND_PYTHON`**, a fetcher on the first app Function that reaches the container, and nothing a
-  visitor can reach otherwise. It sends each request to the container with the control token in
-  `x-upwind-control-token` and the URL the Function gave it in `x-upwind-request-url`, as for a
-  native Node Function, and keeps its side of the connection open until it has read the response:
-  once the body is read, the server takes an end of what the host sends for the client gone.
+  visitor can reach otherwise. It sends each request to the container, its headers and its body as
+  the Function gave them, with the control token in `x-upwind-control-token` and the URL the
+  Function gave it in `x-upwind-request-url`, as for a native Node Function, and keeps its side of
+  the connection open until it has read the response: once the body is read, the server takes an end
+  of what the host sends for the client gone.
 
 **The server's protocol** is a native Node Function's. Every request carries the token (403
 without it). A request without `x-upwind-request-url` is the host's own: `GET /__upwind/ready`
@@ -1060,7 +1067,7 @@ client closes the connection, or sends nothing for 2 seconds, after 30 seconds, 
 
 For a handler class, a request with a known length streams straight through. On Workers, the
 runtime preserves that length with a `FixedLengthStream` when routing split the body for
-middleware. If the server receives a chunked request for a handler class, it reads the chunks
+middleware or another app Function handed it over. If the server receives a chunked request for a handler class, it reads the chunks
 before invoking the handler and supplies their decoded byte count as `Content-Length`, removing
 `Transfer-Encoding` and `Trailer`. It keeps up to 1 MiB in memory, spills larger bodies to a
 temporary file, and answers 413 above 20 MiB, and 400 to one cut short, without calling the handler.

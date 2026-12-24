@@ -36,7 +36,7 @@ adapter), which is also why `sideEffects: false` is true of it: nothing here ini
 | `./deployment`     | A deployment's fingerprint, and the build id read back out of a shell or a continuation                                                                                                                                                                                                                   |
 | `./paas`           | The seam between a host and an application (below)                                                                                                                                                                                                                                                        |
 | `./paas/go-proxy`  | The binding a Go Proxy's WebAssembly is reached by where it is a Function of its own, and which Function of a bundle holds it                                                                                                                                                                             |
-| `./paas/python`    | The binding a bundle's Python Functions are reached by, the header that names which one a request is for, and the name of the variable their container's control token is in                                                                                                                              |
+| `./paas/python`    | The binding a bundle's Python Functions are reached by, the headers that name which one a request is for and say how its upload is framed, and the name of the variable their container's control token is in                                                                                             |
 | `./assets`         | Whether an asset may be treated as immutable, read from the `cache-control` the build wrote                                                                                                                                                                                                               |
 | `./cron`           | Cron expressions in the dialect Vercel's cron jobs accept — five UTC fields, no `@daily`, no `MON` — and the schema a project declares them with; Cloudflare's Cron Trigger dialect, and a schedule written as the trigger that fires when it does                                                        |
 | `./next`           | What is known about Next.js's own releases rather than about a deployment: the newest one carrying security fixes that this release of upwind knows of, which versions behave which way where a runtime has to know, and the two source changes a build and a development run both make                   |
@@ -157,7 +157,8 @@ One answer goes the other way. In a deployment whose routes the build split acro
 `MISDIRECTED_STATUS` (421) with `FUNCTION_HEADER`, naming the Function that does, and the request's
 body, unread; the host sends the request on to that Function with that body. Where the Function
 routed the request before it found the route elsewhere, the answer also carries `ROUTED_HEADER`, the
-routing it already did, and the host sends that header on too. A resume, a regeneration or a
+routing it already did, and the host sends that header on too, with the answer's body as it is: the
+header also says how the Function framed an upload. A resume, a regeneration or a
 capture names its route up front and is answered before any routing, so it comes back without one
 and goes on as it was asked. Which
 Function a request should go to in the first place is the manifest's to say (`./manifest`,

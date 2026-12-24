@@ -125,10 +125,18 @@ judged with the view as it stands, and a pull still out goes on behind it for th
 In a deployment whose routes the build split across app Functions, every Function routes every
 request — each carries the whole `runtime.json` — and answers only its own routes. A request that
 lands on another's, after the middleware and every rewrite, is answered `421` with that Function's
-name, the routing it came to, and the request's body as it arrived (`placement.ts`, `handoff.ts`); a
+name, the routing it came to, and the request's body (`placement.ts`, `handoff.ts`); a
 resume or a regeneration naming another's route is answered so before anything is read. Handed the
 routing back, the Function that holds the route serves it without routing it again: the middleware
 has run, and what it decided travels with the request.
+
+A Worker ends a request, or an answer, whose body is a stream of the Function's own as a whole one,
+even where the stream failed: whoever reads it next would take what came of an upload the client
+broke off for all of it. So where routing replaced the client's own stream (`request-body.ts`), an
+upload that goes on is framed again. One with a length has it once more (`upload-length.ts`), to a
+Python Function or to another origin; one without aborts the request to another origin where it
+fails. To another app Function, and to a Python Function where it has no length, it goes in chunks of
+the Function's own, whose last says that all of it came (`upload-chunks.ts`).
 
 Two exchanges are worth naming here. In a resume, the edge serves the build's shell and asks the
 Function for the rest of the document, which comes back as the postponed part alone — so the visitor

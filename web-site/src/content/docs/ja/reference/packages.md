@@ -134,7 +134,7 @@ Upwind のデフォルト設定を適用した Better Auth です。[認証リ�
 | `./schema`         | Zod 4 の API のうちスキーマが使う範囲を実装したバリデーター                                                          |
 | `./util`           | バイト列、サイズ制限付きの本文、ID、CRC-32、処理期限                                                                 |
 | `./paas/go-proxy`  | Go プロキシーのバインディング `UPWIND_GO_PROXY` と、それをホストする Function の判定                                 |
-| `./paas/python`    | Python Function のバインディング `UPWIND_PYTHON` と、リクエスト先の Function を指定するヘッダー                      |
+| `./paas/python`    | Python Function のバインディング `UPWIND_PYTHON` と、そのリクエストに付けるヘッダー                                  |
 | `./source-archive` | コンパクトなソースマップと一緒に保存する元のソース                                                                   |
 
 ## 非公開パッケージ

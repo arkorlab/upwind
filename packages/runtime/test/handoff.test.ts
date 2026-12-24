@@ -83,6 +83,12 @@ describe('a routing hand-off', () => {
     },
   );
 
+  it.each([false, 1, 'yes'])('rejects a body said to be in chunks by %j', (bodyInChunks) => {
+    const value = Buffer.from(JSON.stringify({ ...HAND_OFF, bodyInChunks })).toString('base64url');
+
+    expect(decodeHandOff(value)).toBeUndefined();
+  });
+
   it('carries only what the middleware changed of the request headers', () => {
     const before = new Headers({ accept: 'text/html', 'x-client': 'yes', 'x-same': '1' });
     const after = new Headers({ accept: 'text/html', 'x-from-proxy': '1', 'x-same': '1' });

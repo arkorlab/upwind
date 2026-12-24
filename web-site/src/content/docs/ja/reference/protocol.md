@@ -195,7 +195,7 @@ interface CaptureAnswer {
 - `x-arkor-routed` に担当外とわかるまでのルーティング結果
 - 読み取っていない元のリクエスト本文
 
-ホストは本文をそのまま使い、`x-arkor-routed` をコピーして、指定された Function に**一度だけ**リクエストを転送します。2 回目の `421` には従いません。`x-arkor-function` のない `421` はアプリ自身の応答なのでそのまま返します。キャプチャー時は、転送先の誤りを示す応答が保存されないように印も付けます。
+ホストは `421` の本文をそのまま使い、`x-arkor-routed` をコピーして、指定された Function に**一度だけ**リクエストを転送します。このヘッダーを付けるときは、ホストが保持していた元の本文のコピーを使わないでください。アップロードは、すべて届いたかどうかを次の Function が判断できる形式になっています。:badge[次のリリース]{tone="next"} 2 回目の `421` には従いません。`x-arkor-function` のない `421` はアプリ自身の応答なのでそのまま返します。キャプチャー時は、転送先の誤りを示す応答が保存されないように印も付けます。
 
 ## ランタイムのルーティング手順
 
@@ -242,6 +242,8 @@ interface CaptureAnswer {
 | `NEXT_PRIVATE_RESPONSE_CACHE_TTL`                         | テキスト       | `1`                                                                                                                                                                                                                                       |
 
 Node.js の Function は 1 つの変数 `ARKOR_NODE_RUNTIME` で設定します。ランタイムはこれを基にプロセスの環境に各項目を追加します。`ARKOR_RUNTIME` は `node-container`、`ARKOR_RESOURCES` にはサービスだけを列挙します。キャッシュ、プリフェッチ、`ARKOR_MONITOR`、`ARKOR_MONITOR_TOKEN`、`ARKOR_OIDC` は対応する機能が設定にある場合に追加されます（そのとき `ARKOR_CACHE_TOKEN` の値は `delegated` です）。
+
+`UPWIND_PYTHON` へのリクエストのうち、長さのわからないアップロードには `x-upwind-python-body: chunked` も付きます。Function 自身がアップロードをチャンクに分け、HTTP のチャンクの中に入れて送ったことを示し、サーバーが元に戻します。ホストはこのヘッダーと本文をそのまま渡します。:badge[次のリリース]{tone="next"}
 
 Function のモジュールは `arkor:app`、`arkor:edge`、`arkor:wasm`、`arkor:cache-host` です。ビルド時に `__ARKOR_FUNCTION_KIND__`（`'app'`、`'middleware'`、`'workflow'` のいずれか）、`__ARKOR_FUNCTION_NAME__`、`__ARKOR_WORKFLOW_SDK__`（デプロイ内のいずれかの Function に Workflow SDK が含まれるかどうか）、`__ARKOR_BUNDLE_ROOT__`、`__UPWIND_GO_ROUTES__`、`__UPWIND_GO_PROXY__`、`__UPWIND_PYTHON_ROUTES__`、`__UPWIND_RUST_STATUS_FILES__` を定義します。各 Function の互換性日付は `2026-09-15`、フラグは `nodejs_compat` と `global_fetch_strictly_public` です。Go ルートがあれば `enable_request_signal` を、Go プロキシーがあればそれに加えて `request_signal_passthrough` を追加します。
 
