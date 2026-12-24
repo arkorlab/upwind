@@ -83,11 +83,7 @@ export function send(
       });
       // An application may answer in a coding none was asked for: a document is read undone of it.
       const body = html ? decodedBody(response) : response;
-      body.on('error', reject);
-      body.on('data', (chunk: Buffer) => {
-        document?.read(chunk);
-      });
-      body.on('end', () => {
+      const finish = (): void => {
         resolve({
           status: response.statusCode ?? 0,
           headers: said,
@@ -96,6 +92,18 @@ export function send(
           headersMs,
           totalMs: performance.now() - started,
         });
+      };
+      body.on('data', (chunk: Buffer) => {
+        document?.read(chunk);
+      });
+      body.on('end', finish);
+      body.on('error', (error) => {
+        // A 204 may name a coding and has no body for it to be undone of: nothing was cut short.
+        if (bytes === 0 && response.complete) {
+          finish();
+          return;
+        }
+        reject(error);
       });
     });
     const expired = (): void => {

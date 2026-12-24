@@ -351,6 +351,22 @@ describe('an inspection', () => {
         1,
         /200, and the page is not whole — a part of the page failed/u,
       ],
+      [
+        (_request, response) => {
+          response.writeHead(204, { 'content-type': 'text/html', 'content-encoding': 'gzip' });
+          response.end();
+        },
+        0,
+        /^anonymous GET: 204$/mu,
+      ],
+      [
+        (_request, response) => {
+          response.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip' });
+          response.end(gzipSync(marked('2873')).subarray(0, 60));
+        },
+        1,
+        /^anonymous GET: not answered: unexpected end of file$/mu,
+      ],
       [page(marked('2873')), 1, /200, and the page is not whole — a part of the page failed/u],
       [page(marked('BAILOUT_TO_CLIENT_SIDE_RENDERING')), 0, /^anonymous GET: 200$/mu],
       [
