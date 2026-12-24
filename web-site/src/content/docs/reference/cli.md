@@ -316,7 +316,7 @@ upwind preview --crons --env-file .env.local
 
 Asks one path of the build `upwind build` left, served on your machine as `upwind preview` serves it, and says how each answer was served. It asks twice: once as an anonymous `GET`, and once as a desktop browser's navigation to the page.
 
-Each request sends only its own headers. The navigation sends the Fetch Metadata a browser sends (`sec-fetch-dest: document`, `sec-fetch-mode: navigate`), and the anonymous `GET` sends none. The edge decides by these headers (see [Requests](/docs/concepts/requests)), so the two answers can differ: for a prerendered App Router page, the navigation is composed from the stored shell and the anonymous `GET` goes to the Function.
+Each request sends only its own headers. The navigation sends the Fetch Metadata a browser sends (`sec-fetch-dest: document`, `sec-fetch-mode: navigate`), and the anonymous `GET` sends none. The edge decides by these headers (see [Requests](/docs/concepts/requests)), so the two answers can differ: for a prerendered App Router page, the navigation is composed from the stored shell and the anonymous `GET` goes to the Function. :badge[Next release]{tone="next"} The navigation arrives with `sec-fetch-mode: navigate`. Up to 0.8.0, `inspect` sends it as `cors`, so it reports `passthrough` with the reason `sec-fetch-mode` for a page a browser is served from the shell.
 
 ```console nocopy
 upwind inspect <path> [directory] [--env-file <file>]... [--json]
