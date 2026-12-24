@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { eachBlob } from '../src/each-blob.ts';
+import { DeployRefusalError } from '../src/refusal.ts';
 
 const MIB = 1_048_576;
 
@@ -76,6 +77,18 @@ describe('eachBlob', () => {
     await run;
 
     expect(rejected).toStrictEqual(new Error('came first'));
+  });
+
+  it("rejects with a refusal, though a store's failure was answered before it", async () => {
+    const waits = gates(2);
+    const run = eachBlob(blobsOf([1, 1]), async ({ at }) => {
+      await waits[at]?.promise;
+    });
+    waits[1]?.reject(new Error('the store failed'));
+    await settled();
+    waits[0]?.reject(new DeployRefusalError('the blob is lost', { code: 'bundle_invalid' }));
+
+    await expect(run).rejects.toThrow(DeployRefusalError);
   });
 
   it('begins nothing once a blob has failed', async () => {

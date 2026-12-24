@@ -1,3 +1,5 @@
+import { DeployRefusalError } from './refusal.ts';
+
 /** How many blobs are in hand at once: as many as `upwind deploy` uploads together. */
 const MAX_AT_ONCE = 8;
 /**
@@ -15,9 +17,11 @@ const MAX_BYTES_AT_ONCE = 26_214_400;
  * Each digest is named once: two writes of one key at once are more than Workers KV takes of it.
  *
  * Where one fails, no other is begun, and this rejects once those begun already have ended, so that
- * nothing is still being written when its caller learns of the failure. It rejects with the failure
- * that came first: what fails after it may be no more than its consequence, as every further write
- * is once one of a project's has an unknown outcome.
+ * nothing is still being written when its caller learns of the failure. A refusal among the failures
+ * is what it rejects with, whichever call was answered first: it is the deployment's own, for which a
+ * rollback goes on to the deployment before, where a store's failure stops it. Otherwise it is the
+ * failure that came first: what fails after it may be no more than its consequence, as every further
+ * write is once one of a project's has an unknown outcome.
  */
 export async function eachBlob<Item extends { readonly byteLength: number }>(
   blobs: Iterable<Item>,
@@ -51,6 +55,6 @@ export async function eachBlob<Item extends { readonly byteLength: number }>(
   }
   await Promise.all(inHand.values());
   if (failures.length > 0) {
-    throw failures[0];
+    throw failures.find((failure) => failure instanceof DeployRefusalError) ?? failures[0];
   }
 }
