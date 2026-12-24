@@ -61,7 +61,8 @@ const LEFTOVERS = [
 ];
 /** What aligns a group's timers: a runtime that mentions it nowhere schedules no group. */
 const ALIGNED = '_idleStart';
-const ROUTE_RUNTIME = /\/app-route[\w-]*\.runtime\.prod\.js$/u;
+/** Asked of a path as the bundler gives it, which on Windows separates with `\`. */
+const ROUTE_RUNTIME = /[/\\]app-route[\w-]*\.runtime\.prod\.js$/u;
 
 export const taskTimersPatch: Patch = {
   name: NAME,

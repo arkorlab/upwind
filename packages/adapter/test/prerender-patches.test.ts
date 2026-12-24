@@ -66,6 +66,16 @@ describe('the tasks of a prerender', () => {
     },
   );
 
+  it('knows a route runtime by a Windows path too', () => {
+    const windows = String.raw`C:\app\node_modules\next\dist\compiled\next-server\app-route.runtime.prod.js`;
+    const edits = (root?: string): number =>
+      taskTimersPatch.apply(readFileSync(runtimeFile('app-route', root), 'utf8'), windows, context)
+        .edits;
+
+    expect(edits()).toBe(3);
+    expect(edits(NEXT_16_4)).toBe(0);
+  });
+
   it('refuses a route runtime whose timers it found and whose deadline it did not', () => {
     const file = runtimeFile('app-route');
     const source = readFileSync(file, 'utf8').replaceAll('.unpatchedSetImmediate)', '.other)');
