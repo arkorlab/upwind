@@ -62,10 +62,10 @@ An install and a build run the project's code. Go on when the user asked you to 
 root="$(git rev-parse --show-toplevel)"
 # Submodules, from the user's checkout at the commits the app records: a clone leaves them empty.
 fill() (
-  git -C "$1" -c core.quotePath=off ls-tree -r "$2" | while IFS="$(printf '\t')" read -r entry dir; do
+  git -C "$1" ls-tree -rz "$2" | tr '\0' '\n' | while IFS="$(printf '\t')" read -r entry dir; do
     case "$entry" in 160000*) ;; *) continue ;; esac
     mkdir -p "$3/$dir"
-    git -C "$1/$dir" archive "${entry##* }" | tar -x -C "$3/$dir" || exit 1
+    git -C "$1/$dir" archive "${entry##* }" | (cd "$3/$dir" && tar -x) || exit 1
     fill "$1/$dir" "${entry##* }" "$3/$dir" || exit 1
   done
 )
