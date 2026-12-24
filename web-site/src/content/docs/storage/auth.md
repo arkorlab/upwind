@@ -243,7 +243,7 @@ export const authClient = createAuthClient({ basePath: UPWIND_AUTH_BASE_PATH });
 | What it stores in   | The project's one D1 database                                  | `database`                                                                                                |
 | Who signs people in | In local development without credentials, Upwind's stand-in    | `clientId` and `clientSecret` on the provider                                                             |
 
-It also adds two plugins, after yours: the stand-in provider when it is in use, and Better Auth's `nextCookies` (last, as that plugin requires), unless you added it yourself. Every other option passes through untouched.
+It also adds two plugins, after yours: the stand-in provider when it is in use, and Better Auth's `nextCookies` (last, as that plugin requires), unless you added it yourself. :badge[Next release]{tone="next"} And it names the header Better Auth reads the visitor's address in (see [The rate limit](#the-rate-limit)). Every other option passes through untouched.
 
 ### The signing key
 
@@ -251,6 +251,15 @@ It also adds two plugins, after yours: the stand-in provider when it is in use, 
 - **A key of yours always wins**, wherever you put it: `secret` or `secrets` in the config, or `AUTH_SECRET`, `BETTER_AUTH_SECRET` or `BETTER_AUTH_SECRETS` in the environment. Better Auth reads them by its own precedence; Upwind's key is then not used at all.
 - **In production, Upwind's key is never read**, so every deployment needs a key of yours. :badge[Next release]{tone="next"} Without one, whatever makes or reads a session fails with an error that names the variable to set: the route, a handler you mounted yourself, and `auth.api` in a page, a Server Action or a proxy. It fails when it is first asked, so `next build` needs no key.
 - :badge[Next release]{tone="next"} **An empty or blank value is no key**, in the config or in the environment, and neither is the default key in Better Auth's source. A run with `NODE_ENV=test` and no key of yours signs with a random one.
+
+### The rate limit
+
+:badge[Next release]{tone="next"} In production, Better Auth limits how often one visitor may ask: three sign-ins in ten seconds, for example. It counts by the address in `x-forwarded-for`, where Upwind itself writes [the visitor's address](/docs/concepts/requests#the-visitors-address). Its [`rateLimit`](https://better-auth.com/docs/concepts/rate-limit) option changes the limits.
+
+- **On Workers, each isolate counts for itself**, because the counts are in memory. `rateLimit: { storage: 'database' }` keeps one count for all of them, in a table named `rateLimit`, and reads and writes the database on every auth request.
+- **Behind a proxy on the Node.js server** there is no address, and all visitors share one count until you [name the header your proxy writes](/docs/deploy/node#the-visitors-address).
+
+In 0.8.0 and earlier, a deployment on Cloudflare has no limit unless you set `rateLimit: { enabled: true }`.
 
 ## The stand-in provider
 

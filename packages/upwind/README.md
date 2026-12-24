@@ -250,7 +250,10 @@ connection just as the server closes it gets `ECONNRESET`, so behind a proxy tha
 open longer, set it above the proxy's idle timeout. Existing environment variables
 win over environment files; a later file wins over an earlier one. With `--origin`, the application
 sees that public origin even behind a TLS-terminating proxy. Client forwarding and internal control
-headers are removed at the public boundary. Without it, the direct HTTP request's Host is used.
+headers are removed at the public boundary. With no proxy in front, `X-Forwarded-For` is then set to
+the address the connection came from. Behind one it is left out, since the connection is the proxy's:
+have the proxy write the visitor's address in a header with a name of your own.
+Without `--origin`, the direct HTTP request's Host is used.
 A Server Action's own requests, for the page it redirects to or for an action another page holds,
 then go to the address the server bound, whatever that Host names. They do not pass the proxy in
 front of the server, as they do not with `next start`; with `--origin` they go to that origin.

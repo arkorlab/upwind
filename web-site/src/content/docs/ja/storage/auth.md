@@ -243,7 +243,7 @@ export const authClient = createAuthClient({ basePath: UPWIND_AUTH_BASE_PATH });
 | 保存先         | プロジェクトで唯一の D1 データベース                     | `database`                                                                                             |
 | サインイン処理 | 認証情報のないローカル開発では Upwind の代替プロバイダー | プロバイダーに `clientId` と `clientSecret` を指定                                                     |
 
-また、自分で設定したプラグインの後に 2 つのプラグインを追加します。使用条件を満たした場合の代替プロバイダーと、自分で追加していない場合の Better Auth の `nextCookies` です（このプラグインの要件に従い最後に追加）。それ以外のオプションはすべてそのまま渡されます。
+また、自分で設定したプラグインの後に 2 つのプラグインを追加します。使用条件を満たした場合の代替プロバイダーと、自分で追加していない場合の Better Auth の `nextCookies` です（このプラグインの要件に従い最後に追加）。:badge[次のリリース]{tone="next"} さらに、Better Auth が訪問者のアドレスを読み取るヘッダーも指定します（[レート制限](#the-rate-limit)を参照）。それ以外のオプションはすべてそのまま渡されます。
 
 ### 署名鍵
 
@@ -251,6 +251,15 @@ export const authClient = createAuthClient({ basePath: UPWIND_AUTH_BASE_PATH });
 - **自分で指定した鍵が常に優先されます。** 設定の `secret` と `secrets`、環境変数の `AUTH_SECRET`、`BETTER_AUTH_SECRET`、`BETTER_AUTH_SECRETS` のいずれでも同じです。Better Auth が自身の優先順位に従って読み取り、Upwind の鍵は一切使われません。
 - **本番環境で Upwind の鍵が読み取られることはありません。** そのため、どのデプロイにも自分の鍵が必要です。:badge[次のリリース]{tone="next"} 鍵がない場合、セッションを作成または読み取る処理は、設定すべき環境変数を示すエラーで失敗します。生成されたルート、自分でマウントしたハンドラー、ページや Server Action、プロキシーでの `auth.api` のどれも同じです。失敗するのは最初に使われた時点なので、`next build` に鍵は不要です。
 - :badge[次のリリース]{tone="next"} **空の値や空白だけの値は、鍵とはみなしません。** 設定でも環境変数でも同じで、Better Auth のソースコードにあるデフォルトの鍵も同様です。`NODE_ENV=test` で鍵を指定していない場合は、ランダムな鍵で署名します。
+
+### レート制限
+
+:badge[次のリリース]{tone="next"} 本番環境では、Better Auth が 1 人の訪問者からのリクエストの頻度を制限します。たとえばサインインは 10 秒間に 3 回までです。訪問者は `x-forwarded-for` のアドレスで区別します。ここには Upwind 自身が[訪問者のアドレス](/docs/concepts/requests#the-visitors-address)を書き込みます。上限は Better Auth の [`rateLimit`](https://better-auth.com/docs/concepts/rate-limit) オプションで変更できます。
+
+- **Workers では isolate ごとに数えます。** 回数をメモリーに保持するためです。`rateLimit: { storage: 'database' }` を指定すると、`rateLimit` という名前のテーブルで全体の回数を数えます。その場合は、認証リクエストのたびにデータベースを読み書きします。
+- **Node.js サーバーをプロキシーの背後で動かす場合**はアドレスがなく、[プロキシーが書き込むヘッダーの名前を指定](/docs/deploy/node#the-visitors-address)するまで、訪問者全員で 1 つの回数を共有します。
+
+0.8.0 以前では、`rateLimit: { enabled: true }` を指定しない限り、Cloudflare へのデプロイには制限がかかりません。
 
 ## 代替プロバイダー
 

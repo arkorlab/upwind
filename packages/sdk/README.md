@@ -168,7 +168,8 @@ export function GET(request: Request) {
 ```
 
 The helper returns `Promise<Response>` and accepts a Node upgrade callback with `IncomingMessage`,
-`Duplex`, and an empty `Buffer` head. It also waits for asynchronous `verifyClient` callbacks. A
+`Duplex`, and an empty `Buffer` head. `req.socket.remoteAddress` is the visitor's address, as the
+application's request headers give it. It also waits for asynchronous `verifyClient` callbacks. A
 normal HTTP request receives `426`, invalid WebSocket protocol headers receive `400`, and HTTP
 rejections written by the callback retain their status, headers, cookies, and body. Unexpected
 callback failures reject the promise so Next.js can report them.

@@ -95,6 +95,13 @@ Better Auth's CLI.
 
 Your own tests need none: a run with `NODE_ENV=test` signs with a random key of its own.
 
+## The rate limit
+
+In production, Better Auth limits how often one visitor may ask, sign-ins above all. It counts by the
+address in `x-forwarded-for`, which upwind writes itself and no request can claim. On the Node.js
+server behind a proxy there is no such address, and all visitors share one count until you name the
+header your proxy writes in `advanced.ipAddress.ipAddressHeaders`.
+
 ## The route
 
 `upwind dev` and `upwind build` write one file into your app:

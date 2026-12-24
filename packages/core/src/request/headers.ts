@@ -1,7 +1,9 @@
 import { IP_COUNTRY_HEADER } from '../paas/protocol.ts';
 import {
+  CONNECTING_IP_HEADER,
   CONTINUATION_ACCEPT,
   EDGE_BYPASS_COOKIE,
+  FORWARDED_FOR_HEADER,
   HOP_BY_HOP_HEADERS,
   INTERNAL_REQUEST_HEADER_PREFIXES,
   INTERNAL_REQUEST_HEADERS,
@@ -72,7 +74,9 @@ function baseSanitized(headers: Headers, ctx: ForwardingContext): Headers {
   out.set('x-forwarded-host', ctx.previewHost);
   out.set('x-forwarded-proto', ctx.clientScheme ?? 'https');
   if (ctx.clientIp !== undefined) {
-    out.set('x-forwarded-for', ctx.clientIp);
+    // Both names, in place of anything a client claimed under either.
+    out.set(FORWARDED_FOR_HEADER, ctx.clientIp);
+    out.set(CONNECTING_IP_HEADER, ctx.clientIp);
   }
   if (ctx.clientCountry !== undefined) {
     out.set(IP_COUNTRY_HEADER, ctx.clientCountry);

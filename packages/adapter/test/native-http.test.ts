@@ -116,6 +116,103 @@ describe('native public boundary', () => {
     }
   });
 
+  describe('the address it gives the application of a visitor', () => {
+    const LOOPBACK = '127.0.0.1';
+
+    /** What the application reads under each name, of a request `headers` were sent with. */
+    async function addressRead(
+      headers: Record<string, string>,
+      given: { origin?: string; knownVisitor?: string } = {},
+    ): Promise<(string | null)[]> {
+      const origin = given.origin === undefined ? undefined : nativeOrigin(given.origin);
+      const server = createServer((req, res) => {
+        const request = nativeRequest(req, res, origin, given.knownVisitor);
+        const names = ['x-forwarded-for', 'cf-connecting-ip', 'x-real-ip'];
+        res.end(JSON.stringify(names.map((name) => request.headers.get(name))));
+      });
+      try {
+        const response = await fetch(await listening(server), { headers });
+        return (await response.json()) as (string | null)[];
+      } finally {
+        await close(server);
+      }
+    }
+
+    it.each([{ origin: undefined }, { origin: 'http://public.example' }])(
+      'is where the connection came from (public origin: $origin)',
+      async ({ origin }) => {
+        await expect(
+          addressRead({}, origin === undefined ? {} : { origin }),
+        ).resolves.toStrictEqual([LOOPBACK, null, null]);
+      },
+    );
+
+    /** The connection is a proxy's: its address is no visitor's, nor is what a client can write. */
+    it.each([
+      'forwarded',
+      'via',
+      'x-forwarded-for',
+      'x-forwarded-host',
+      'x-forwarded-proto',
+      'x-real-ip',
+      'cf-connecting-ip',
+    ])('is none where the request came with %s', async (name) => {
+      await expect(addressRead({ [name]: '203.0.113.7' })).resolves.toStrictEqual([
+        null,
+        null,
+        null,
+      ]);
+    });
+
+    it('is none where the public origin is one only a proxy can serve', async () => {
+      await expect(addressRead({}, { origin: 'https://public.example' })).resolves.toStrictEqual([
+        null,
+        null,
+        null,
+      ]);
+    });
+
+    it('is the one the server knows, on a request it makes of itself for a visitor', async () => {
+      const headers = { 'x-forwarded-for': '203.0.113.7', 'x-forwarded-host': 'tenant.example' };
+
+      await expect(addressRead(headers, { knownVisitor: '203.0.113.7' })).resolves.toStrictEqual([
+        '203.0.113.7',
+        null,
+        null,
+      ]);
+    });
+
+    it('is an IPv4 address as such where the server listens on IPv6 as well', async () => {
+      const server = createServer((req, res) => {
+        Object.defineProperty(req.socket, 'remoteAddress', { value: `::ffff:${LOOPBACK}` });
+        res.end(nativeRequest(req, res).headers.get('x-forwarded-for'));
+      });
+      try {
+        const response = await fetch(await listening(server));
+
+        await expect(response.text()).resolves.toBe(LOOPBACK);
+      } finally {
+        await close(server);
+      }
+    });
+
+    /** The way a proxy tells an application who asks: nothing of another name is taken off. */
+    it('leaves alone what a proxy writes under a name of its own', async () => {
+      const server = createServer((req, res) => {
+        res.end(nativeRequest(req, res).headers.get('x-client-ip'));
+      });
+      try {
+        const response = await fetch(await listening(server), {
+          headers: { 'x-client-ip': '203.0.113.7' },
+        });
+
+        await expect(response.text()).resolves.toBe('203.0.113.7');
+      } finally {
+        await close(server);
+      }
+    });
+  });
+
   /**
    * Next.js forwards a Server Action to the handler that holds it by fetching the public origin
    * (`createForwardedActionResponse`), so the forwarded request comes in here like any other, and

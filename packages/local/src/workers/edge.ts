@@ -12,7 +12,11 @@ import {
   REGENERATE_HEADER,
   type RegenerateMode,
 } from '@stayingupwind/core/paas';
-import { budgetPatterns, sanitizePassthroughHeaders } from '@stayingupwind/core/request';
+import {
+  budgetPatterns,
+  CONNECTING_IP_HEADER,
+  sanitizePassthroughHeaders,
+} from '@stayingupwind/core/request';
 import { toHex } from '@stayingupwind/core/util';
 import { applyNonceToHeaders, rewriteDocumentNonces } from '@stayingupwind/edge/handlers/csp-nonce';
 import { stateFromPointer } from '@stayingupwind/edge/preview/state';
@@ -32,7 +36,7 @@ import { answeredBeforeDeployed } from './awaited-deployment.ts';
 import { GenerationEvidence, watchedGenerationMemory } from './generation-evidence.ts';
 import {
   BACKSTAGE_ROUTES,
-  FRONT_LINE_CODINGS,
+  frontLineHeaders,
   GATE_UNREACHABLE_HEADER,
   type MiddlewareProbe,
   NODE_URL_HEADER,
@@ -348,16 +352,6 @@ async function pointerOf(env: StandaloneEnv): Promise<unknown> {
 const ACCEPT_ENCODING = 'accept-encoding';
 
 /**
- * `headers` as Cloudflare's front line hands a Worker a request's: its `Accept-Encoding` the one it
- * sets on every request (`FRONT_LINE_CODINGS`), whatever the visitor sent.
- */
-function frontLineHeaders(headers: Headers): Headers {
-  const handed = new Headers(headers);
-  handed.set(ACCEPT_ENCODING, FRONT_LINE_CODINGS);
-  return handed;
-}
-
-/**
  * What the front line keeps of a request for a Worker to answer it by (`cf`): the visitor's own
  * `Accept-Encoding` (`cf.clientAcceptEncoding`), beside whatever else `cf` holds — none sent, none
  * accepted but the bytes themselves, as the front line hands such a visitor the answer undone.
@@ -589,7 +583,7 @@ export class Backstage extends WorkerEntrypoint<StandaloneEnv> {
     const headers = sanitizePassthroughHeaders(handed, {
       previewDomain: 'invalid',
       previewHost: origin.hostname,
-      clientIp: handed.get('cf-connecting-ip') ?? undefined,
+      clientIp: handed.get(CONNECTING_IP_HEADER) ?? undefined,
     });
     headers.set(MIDDLEWARE_ONLY_HEADER, '1');
     const dispatch = localRuntime(env).dispatchApp;

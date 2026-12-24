@@ -70,6 +70,23 @@ describe('handleNodeWebSocket handshake', () => {
     server.close();
   });
 
+  it.each([
+    { on: 'a deployment', named: { 'cf-connecting-ip': '203.0.113.7' }, address: '203.0.113.7' },
+    { on: '`upwind dev`', named: { 'x-forwarded-for': '192.0.2.4' }, address: '192.0.2.4' },
+    { on: 'neither', named: {}, address: '127.0.0.1' },
+  ])(
+    'gives Node code the visitor’s address as its socket’s, on $on',
+    async ({ named, address }) => {
+      const seen: unknown[] = [];
+      await handleNodeWebSocket(request({ headers: { ...HEADERS, ...named } }), (req, socket) => {
+        seen.push(req.socket.remoteAddress);
+        socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+      });
+
+      expect(seen).toStrictEqual([address]);
+    },
+  );
+
   it('reads split HTTP headers and rejection bodies', async () => {
     const response = await handleNodeWebSocket(request(), (_req, socket) => {
       socket.write('HTTP/1.1 401 Unauthorized\r\nx-test: one\r\n');

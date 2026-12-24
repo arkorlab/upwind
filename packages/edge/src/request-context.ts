@@ -1,5 +1,9 @@
 import { LOG_CORRELATION_HEADER } from '@stayingupwind/core/paas';
-import { type ForwardingContext, VALIDATION_HEADER } from '@stayingupwind/core/request';
+import {
+  CONNECTING_IP_HEADER,
+  type ForwardingContext,
+  VALIDATION_HEADER,
+} from '@stayingupwind/core/request';
 
 import type { AssetOutcome } from './handlers/asset.ts';
 
@@ -64,7 +68,7 @@ export function forwardingFor(
   return {
     previewDomain,
     previewHost,
-    clientIp: request.headers.get('cf-connecting-ip') ?? undefined,
+    clientIp: request.headers.get(CONNECTING_IP_HEADER) ?? undefined,
     clientCountry: request.cf?.country,
     clientScheme: request.url.startsWith(PLAIN_HTTP) ? 'http' : 'https',
     logCorrelationId: () => logCorrelationFor(request),

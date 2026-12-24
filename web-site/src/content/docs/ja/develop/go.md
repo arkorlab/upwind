@@ -174,7 +174,7 @@ Go の Route Handler は常に動的に実行されます。JavaScript のルー
 | `r.Header`                  | `x-matched-path` とすべての `x-next-internal-*` を除いたリクエストヘッダーです。同名のフィールドは連結される場合があります（後述）。                                                           |
 | `r.Body`、`r.ContentLength` | 読み取りに合わせてストリーミングされるボディーです。`ContentLength` は `Content-Length` ヘッダーの値で、ヘッダーのないボディーでは `-1` です。                                                 |
 | `r.Context()`               | クライアントの切断時またはリクエストの終了時にキャンセルされます。                                                                                                                             |
-| `r.RemoteAddr`              | Worker にソケットがないため空です。クライアントのアドレスはプラットフォームが追加するヘッダーにあります。                                                                                      |
+| `r.RemoteAddr`              | Worker にソケットがないため空です。[訪問者のアドレス](/docs/concepts/requests#the-visitors-address)は `X-Forwarded-For` ヘッダーにあります。                                                   |
 
 ### レスポンス
 

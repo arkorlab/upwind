@@ -1,6 +1,8 @@
 import { timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
+import { CONNECTING_IP_HEADER } from '@stayingupwind/core/request';
+
 import { nodeFunctionEnv, nodeRuntimeConfiguration } from './node-bindings.ts';
 import { changesSomething, closeNodeHttpBridge } from './node-http-bridge.ts';
 import {
@@ -122,6 +124,9 @@ async function application(
   try {
     const headers = messageHeaders(request);
     removeNodeControlHeaders(headers);
+    // Next.js asks the public site for the page an action redirects to with the visitor's own
+    // headers, and Cloudflare refuses this one from a process outside a Worker.
+    headers.delete(CONNECTING_IP_HEADER);
     headers.set('host', url.host);
     const incoming = messageRequest(request, url.href, headers, abort.signal);
     const answer = await entry.fetch(incoming, nodeFunctionEnv(), {

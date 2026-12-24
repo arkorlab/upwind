@@ -6,6 +6,8 @@ import type { Duplex } from 'node:stream';
 import { coupleWebSocket, type WebSocketPair } from 'miniflare';
 import { WebSocketServer, type WebSocket } from 'ws';
 
+import { dropClaimedAddress } from './claimed-address.ts';
+
 const RESPONSE = Symbol.for('upwind.websocket-response@1');
 export const RAW_UPGRADE = 'upwind.websocket-upgrade@1';
 
@@ -69,6 +71,7 @@ export function createDevWebSocketBridge(): DevWebSocketBridge {
     type NativeResponse = Response & { readonly webSocket?: WorkerSocket | null };
     if (!(socket instanceof Socket))
       throw new TypeError('upwind: a Node HTTP upgrade requires a network socket');
+    dropClaimedAddress(request);
     sockets.add(socket);
     socket.once('close', () => sockets.delete(socket));
     // A peer disappearing during compilation must neither crash the server nor leave Next waiting.

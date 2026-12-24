@@ -132,6 +132,9 @@ export default {
         codings: request.headers.get('accept-encoding'),
       });
     }
+    if (url.pathname === '/visitor') {
+      return Response.json(['cf-connecting-ip', 'x-forwarded-for', 'x-real-ip'].map((name) => request.headers.get(name)));
+    }
     if (url.pathname === '/self') {
       // A page of the site's own, fetched as an application fetches one: by the URL it was asked at.
       const answer = await fetch(new URL('/echo?from=self', request.url));
@@ -470,6 +473,26 @@ describe('a local stack', () => {
     await expect(unencoded.json()).resolves.toMatchObject({ codings: 'gzip, br' });
     await expect(zstd.json()).resolves.toMatchObject({ codings: 'gzip, br' });
   });
+
+  /** As Cloudflare's front line hands a Worker its visitor's address, and no visitor chooses it. */
+  it.each([
+    { visitor: 'claims none', headers: {} },
+    {
+      visitor: 'claims another',
+      headers: {
+        'cf-connecting-ip': '203.0.113.7',
+        'x-forwarded-for': '203.0.113.7',
+        'x-real-ip': '203.0.113.7',
+      },
+    },
+  ])(
+    'hands a Function this machine as the visitor’s address where the visitor $visitor',
+    async ({ headers }) => {
+      const response = await fetch(new URL('/visitor', started().url), { headers });
+
+      await expect(response.json()).resolves.toStrictEqual(['127.0.0.1', '127.0.0.1', null]);
+    },
+  );
 
   it.each([
     { scheme: 'http', coding: 'identity' },

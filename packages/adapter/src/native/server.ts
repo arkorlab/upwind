@@ -9,6 +9,7 @@ import {
   type Prerender,
   unpackPrerenders,
 } from '@stayingupwind/core/bundle';
+import { FORWARDED_FOR_HEADER } from '@stayingupwind/core/request';
 import { TaskGroup } from '@stayingupwind/runtime/native';
 import entry, {
   closeNodeBridge,
@@ -107,10 +108,20 @@ function portOf(value: string | undefined): number {
   return port;
 }
 
-/** The origin a request of the server's own is for, where it was given none (`ownRequestHost`). */
-function ownOrigin(req: IncomingMessage): URL | undefined {
+/**
+ * Whom a request of the server's own is for, where it was given no origin (`ownRequestHost`): the
+ * host they asked, and their address. Next.js makes it with the headers the application was handed.
+ */
+function ownRequest(
+  req: IncomingMessage,
+): { readonly origin: URL; readonly visitor: string | undefined } | undefined {
   const host = ownRequestHost(req.headers);
-  return host === undefined ? undefined : nativeOrigin(`http://${host}`);
+  return host === undefined
+    ? undefined
+    : {
+        origin: nativeOrigin(`http://${host}`),
+        visitor: req.headersDistinct[FORWARDED_FOR_HEADER]?.[0],
+      };
 }
 
 function report(error: unknown): void {
@@ -181,7 +192,8 @@ async function main(): Promise<void> {
     connections.carry(res);
     let request: Request;
     try {
-      request = nativeRequest(req, res, origin ?? ownOrigin(req));
+      const own = origin === undefined ? ownRequest(req) : undefined;
+      request = nativeRequest(req, res, origin ?? own?.origin, own?.visitor);
     } catch {
       res.writeHead(HTTP_BAD_REQUEST, {
         'content-type': 'text/plain; charset=utf-8',

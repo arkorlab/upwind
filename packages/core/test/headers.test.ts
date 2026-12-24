@@ -44,12 +44,9 @@ describe('sanitizeContinuationHeaders', () => {
     expect(out.has('next-router-state-tree')).toBe(false);
     expect(out.has('if-none-match')).toBe(false);
     expect(out.has('range')).toBe(false);
-    expect([
-      out.has('next-resume'),
-      out.has('x-nextjs-data'),
-      out.has('cf-connecting-ip'),
-      out.has('connection'),
-    ]).toStrictEqual([false, false, false, false]);
+    expect([out.has('next-resume'), out.has('x-nextjs-data'), out.has('connection')]).toStrictEqual(
+      [false, false, false],
+    );
   });
 
   /**
@@ -92,6 +89,27 @@ describe('sanitizeContinuationHeaders', () => {
       expect(sanitizePassthroughHeaders(headers, over).get('x-forwarded-proto')).toBe(clientScheme);
     },
   );
+});
+
+/** A limit, a log or a geofence reads one of these names, so a client must not get to write them. */
+describe('the address an application reads of its visitor', () => {
+  const NAMES = ['cf-connecting-ip', 'x-forwarded-for', 'x-real-ip'];
+  const claimed = new Headers(Object.fromEntries(NAMES.map((name) => [name, '2.2.2.2'])));
+
+  it.each([
+    { kind: 'a page resumed', sanitize: sanitizeContinuationHeaders },
+    { kind: 'any other request', sanitize: sanitizePassthroughHeaders },
+  ])('is the one the edge observed, for $kind', ({ sanitize }) => {
+    const out = sanitize(claimed, ctx);
+
+    expect(NAMES.map((name) => out.get(name))).toStrictEqual([ctx.clientIp, ctx.clientIp, null]);
+  });
+
+  it('is nowhere where the edge observed none', () => {
+    const out = sanitizePassthroughHeaders(claimed, { ...ctx, clientIp: undefined });
+
+    expect(NAMES.map((name) => out.get(name))).toStrictEqual([null, null, null]);
+  });
 });
 
 describe('sanitizePassthroughHeaders', () => {

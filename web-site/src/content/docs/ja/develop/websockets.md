@@ -161,6 +161,7 @@ function handleNodeWebSocket(
 - **`ws` を読み込むのは有効なアップグレード要求が届いた後だけです。** ほかの SDK エントリーポイントをインポートしても読み込まれません。読み込んだ `ws` に `Receiver` と `Sender` のエクスポートがないと `handleNodeWebSocket requires ws >=8.22.0 <9 with Receiver and Sender exports` で失敗します。`ws` がインストールされていなければ、`ws` 自体のインポートが失敗します。
 - **Workers ランタイムか `upwind dev` が必要です。** ほかの環境では `handleNodeWebSocket requires a Workers runtime or upwind dev` で失敗します。
 - **`head` は常に空の `Buffer` です。** 非同期の `verifyClient` コールバックは完了を待ちます。
+- :badge[次のリリース]{tone="next"} **`req.socket.remoteAddress` は訪問者のアドレスです。** [アプリがヘッダーで読み取るアドレス](/docs/concepts/requests#the-visitors-address)と同じ値です。0.8.0 以前では、誰からの接続でも `127.0.0.1` になります。
 - **サーバーは起動しません。** ヘルパーはポートで待ち受けず、追加のネットワークリクエストも送りません。
 
 ビルド時に `ws` 内で `a load the bundler could not follow` と表示されたら、Upwind 自身の WebSocket テストアプリと同様、`next.config` の `serverExternalPackages` に `ws` を追加してください。Socket.IO の場合は `socket.io` と `engine.io` も追加します。

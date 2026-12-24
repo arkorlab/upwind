@@ -114,6 +114,20 @@ function socialProviders(options: BetterAuthOptions): Record<string, unknown> {
 }
 
 /**
+ * Better Auth's `advanced` settings, with what upwind knows of the server in the gaps.
+ *
+ * Its rate limit counts by the visitor's address, and `x-forwarded-for` is where upwind writes that,
+ * whatever a request claims. A deployment that gave Better Auth no address would have all of its
+ * visitors share one count.
+ */
+function advanced(declared: BetterAuthOptions['advanced']): BetterAuthOptions['advanced'] {
+  return {
+    ...declared,
+    ipAddress: { ipAddressHeaders: ['x-forwarded-for'], ...declared?.ipAddress },
+  };
+}
+
+/**
  * The project's options with upwind's defaults in the gaps.
  *
  * Typed as the options that came in, and that is a claim worth reading carefully: what is added is
@@ -136,6 +150,7 @@ function withUpwindDefaults<O extends BetterAuthOptions>(options: O): O {
     // Both names, since an empty `secrets` would outrank the key that is given in its place.
     ...(secret !== undefined && { secret, secrets: undefined }),
     ...(zeroConfig && { socialProviders: socialProviders(options) }),
+    advanced: advanced(options.advanced),
     plugins: plugins(options.plugins ?? [], zeroConfig),
   };
 }

@@ -169,7 +169,7 @@ PORT=8080 UPWIND_NODE_HOSTNAME=127.0.0.1 UPWIND_NODE_CACHE_DIR=/var/lib/shop/cac
 upwind start --hostname 127.0.0.1 --port 3000 --origin https://app.example
 ```
 
-オリジンを指定すると、サーバーはそこから `Host`、`X-Forwarded-Host`、`X-Forwarded-Proto` を設定します。指定の有無にかかわらず、クライアントがプラットフォームやプロキシーになりすますのに使える次のヘッダーを各受信リクエストから**削除します**。`Forwarded`、すべての `X-Forwarded-*`、`X-Real-IP`、`Via`、すべての `CF-*`、`x-arkor-*`、`x-upwind-*`、`x-middleware-*`（`x-middleware-prefetch` を除く）、`x-nextjs-*`、`x-invoke-*`、Next.js の内部ヘッダー（`x-next-internal-*`、`next-resume`、`x-prerender-revalidate`、`x-prerender-revalidate-if-generated`、`x-next-cache-tags`、`x-next-prelude-metadata`、`x-next-resume-state-length`、`x-next-revalidate-tag-token`、`x-next-revalidated-tags`）、`x-matched-path`、`x-now-route-matches`、`x-invocation-id`、およびホップごとのヘッダーです。それ以外の `x-next-*` と `x-prerender-*` ヘッダーはアプリに届きます。そのため、このターゲットではアプリが `X-Forwarded-For` や `X-Real-IP` からクライアントのアドレスを読み取ることはできません。
+オリジンを指定すると、サーバーはそこから `Host`、`X-Forwarded-Host`、`X-Forwarded-Proto` を設定します。指定の有無にかかわらず、クライアントがプラットフォームやプロキシーになりすますのに使える次のヘッダーを各受信リクエストから**削除します**。`Forwarded`、すべての `X-Forwarded-*`、`X-Real-IP`、`Via`、すべての `CF-*`、`x-arkor-*`、`x-upwind-*`、`x-middleware-*`（`x-middleware-prefetch` を除く）、`x-nextjs-*`、`x-invoke-*`、Next.js の内部ヘッダー（`x-next-internal-*`、`next-resume`、`x-prerender-revalidate`、`x-prerender-revalidate-if-generated`、`x-next-cache-tags`、`x-next-prelude-metadata`、`x-next-resume-state-length`、`x-next-revalidate-tag-token`、`x-next-revalidated-tags`）、`x-matched-path`、`x-now-route-matches`、`x-invocation-id`、およびホップごとのヘッダーです。それ以外の `x-next-*` と `x-prerender-*` ヘッダーはアプリに届きます。アプリで訪問者のアドレスを読み取る方法は[後述](#the-visitors-address)します。
 
 **Server Action 自身のリクエスト**。Next.js は、アクションのリダイレクト先のページと、別のページにあるアクションをサーバーにリクエストします。`--origin` がない場合、これらのリクエストは `next start` と同じく、クライアントが指定したホストではなくサーバーの待ち受けアドレスに直接送られ、プロキシーを通りません。プロキシーでパスへのアクセス可否を判断している場合は、これらのリクエストもプロキシーを通るように `--origin` を指定してください。
 
@@ -197,6 +197,18 @@ server {
 `next start` と同じく、サーバーは gzip 対応クライアントにはレスポンスを gzip 圧縮して返します。プロキシーに圧縮を任せる場合は `next.config` に `compress: false` を指定します。設定はビルドに記録され、既存のビルドを起動すると当時の設定が使われるため、変更後は再ビルドしてください。
 
 不正な形式のリクエストには短い理由をプレーンテキストで添えて `400` を返し、予期しない障害には `500 Internal Server Error` を返します。:badge[次のリリース]{tone="next"} ロードバランサーが HTTP/1.0 で送るヘルスチェックのように `Host` のないリクエストは、`next start` と同じく `http://localhost:<port>` 宛てとして扱います。0.8.0 までは `400` を返します。
+
+### 訪問者のアドレス
+
+:badge[次のリリース]{tone="next"} 前段にプロキシーがなければ、サーバーは `next start` と同じく、接続元のアドレスを `X-Forwarded-For` に設定します。プロキシーの背後では設定しません。接続元はプロキシー自身であり、プロキシーが上記のヘッダーに書いた値も、クライアントが自由に送れる値と区別できないためです。オリジンが `https:` の場合と、リクエストに `Forwarded`、`Via`、`X-Real-IP`、`CF-Connecting-IP`、`X-Forwarded-For`、`X-Forwarded-Host`、`X-Forwarded-Proto` のいずれかがある場合に、プロキシーからのリクエストとみなします。0.8.0 以前では、どちらの場合も設定しません。
+
+プロキシーの背後では、独自の名前のヘッダーにアドレスを書き込むようにプロキシーを設定します。
+
+```nginx title="/etc/nginx/conf.d/app.conf"
+proxy_set_header X-Client-IP $remote_addr;
+```
+
+アプリでは `x-client-ip` を読み取ります。nginx はクライアントがこの名前で送った値を置き換えるため、`--hostname 127.0.0.1` のようにプロキシーだけがサーバーに接続できる構成なら、この値を信頼できます。[`@stayingupwind/auth`](/docs/storage/auth#the-rate-limit) を使う場合は、このヘッダーの名前を `advanced.ipAddress.ipAddressHeaders` に指定します。
 
 ## シャットダウン
 

@@ -169,7 +169,7 @@ Without `--origin`, the server builds each request's URL from the request's own 
 upwind start --hostname 127.0.0.1 --port 3000 --origin https://app.example
 ```
 
-With an origin, the server sets `Host`, `X-Forwarded-Host` and `X-Forwarded-Proto` from it. In every case it **removes** from each incoming request the headers a client could use to speak as the platform or a proxy: `Forwarded`, every `X-Forwarded-*`, `X-Real-IP`, `Via`, every `CF-*`, `x-arkor-*`, `x-upwind-*`, `x-middleware-*` (except `x-middleware-prefetch`), `x-nextjs-*`, `x-invoke-*`, Next.js's own internal headers (`x-next-internal-*`, `next-resume`, `x-prerender-revalidate`, `x-prerender-revalidate-if-generated`, `x-next-cache-tags`, `x-next-prelude-metadata`, `x-next-resume-state-length`, `x-next-revalidate-tag-token`, `x-next-revalidated-tags`), `x-matched-path`, `x-now-route-matches`, `x-invocation-id`, and hop-by-hop headers. Any other `x-next-*` or `x-prerender-*` header reaches your app. As a result your app cannot read the client's address from `X-Forwarded-For` or `X-Real-IP` on this target.
+With an origin, the server sets `Host`, `X-Forwarded-Host` and `X-Forwarded-Proto` from it. In every case it **removes** from each incoming request the headers a client could use to speak as the platform or a proxy: `Forwarded`, every `X-Forwarded-*`, `X-Real-IP`, `Via`, every `CF-*`, `x-arkor-*`, `x-upwind-*`, `x-middleware-*` (except `x-middleware-prefetch`), `x-nextjs-*`, `x-invoke-*`, Next.js's own internal headers (`x-next-internal-*`, `next-resume`, `x-prerender-revalidate`, `x-prerender-revalidate-if-generated`, `x-next-cache-tags`, `x-next-prelude-metadata`, `x-next-resume-state-length`, `x-next-revalidate-tag-token`, `x-next-revalidated-tags`), `x-matched-path`, `x-now-route-matches`, `x-invocation-id`, and hop-by-hop headers. Any other `x-next-*` or `x-prerender-*` header reaches your app. How your app reads the visitor's address is [below](#the-visitors-address).
 
 **A Server Action's own requests.** Next.js asks your server for the page an action redirects to, and for an action that another page holds. Without `--origin`, those requests go straight to the address the server listens on, as with `next start`, and not to the host a client names. They do not pass your proxy. If the proxy decides who may reach a path, pass `--origin`, so that they go through it too.
 
@@ -197,6 +197,18 @@ server {
 Like `next start`, the server gzip-compresses responses for clients that accept gzip; set `compress: false` in `next.config` to leave compression to your proxy. The build records the setting, so rebuild after changing it: a server started on an existing build keeps that build's choice.
 
 A malformed request gets `400` with a short plain-text reason; an unexpected failure gets `500 Internal Server Error`. :badge[Next release]{tone="next"} A request without a `Host`, as the HTTP/1.0 health check of a load balancer can be, is taken to be for `http://localhost:<port>`, as `next start` takes it. Up to 0.8.0, it gets `400`.
+
+### The visitor's address
+
+:badge[Next release]{tone="next"} With no proxy in front, the server sets `X-Forwarded-For` to the address the connection came from, as `next start` does. Behind a proxy it sets none: the connection is the proxy's own, and what a proxy writes in the headers above looks the same as what any client may send. A request is taken for a proxy's when the origin is `https:`, or when it carries `Forwarded`, `Via`, `X-Real-IP`, `CF-Connecting-IP`, `X-Forwarded-For`, `X-Forwarded-Host` or `X-Forwarded-Proto`. In 0.8.0 and earlier the server sets none in either case.
+
+Behind a proxy, have the proxy write the address in a header with a name of your own:
+
+```nginx title="/etc/nginx/conf.d/app.conf"
+proxy_set_header X-Client-IP $remote_addr;
+```
+
+Your app then reads `x-client-ip`. nginx replaces whatever the client sent under that name, so your app can trust it as long as only the proxy can reach the server, as with `--hostname 127.0.0.1`. With [`@stayingupwind/auth`](/docs/storage/auth#the-rate-limit), name the header in `advanced.ipAddress.ipAddressHeaders`.
 
 ## Shutting down
 

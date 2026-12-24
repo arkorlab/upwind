@@ -238,6 +238,21 @@ These are in the bundle's `config` and routing, and both halves read them:
 
 When a host allows it and an app is past the host's size budget, the build splits the app's routes across several app Functions (`app`, `app-2`, …). Every one of them carries the whole route table. A Function handed a request for a route it does not hold answers `421 Misdirected Request` with `x-arkor-function` naming the Function that does, the request's own body unread, and `x-arkor-routed` with the routing it already did. The edge sends the request on once. A second `421` is not followed. See [Large apps](/docs/develop/large-apps).
 
+## The visitor's address
+
+On Cloudflare, your app reads the visitor's IP address in the `x-forwarded-for` request header. It holds one address, the one Cloudflare's network found. What a request claims under that name never reaches your app.
+
+:badge[Next release]{tone="next"} Every other way to run the app gives the address under the same name. On Workers `cf-connecting-ip` holds it as well, since Cloudflare's guides and many packages read it there:
+
+| Where your app runs                                          | `x-forwarded-for`                                      | `cf-connecting-ip` |
+| ------------------------------------------------------------ | ------------------------------------------------------ | ------------------ |
+| Cloudflare                                                   | The visitor's address                                  | The same           |
+| `upwind preview`                                             | `127.0.0.1`, as the preview answers this machine alone | The same           |
+| `upwind dev`                                                 | Where the connection came from                         | None               |
+| [The Node.js server](/docs/deploy/node#the-visitors-address) | Where the connection came from, or none behind a proxy | None               |
+
+In 0.8.0 and earlier, `cf-connecting-ip` never reaches your app, `upwind dev` and `upwind preview` pass on an address the request claims, and the Node.js server gives none.
+
 ## The `x-arkor-*` headers
 
 Every header between the edge and a Function starts with `x-arkor-`. The runtime strips them all from the request before your app sees it, and the edge strips them from the response before the client does. In summary:

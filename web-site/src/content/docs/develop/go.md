@@ -174,7 +174,7 @@ In a dynamic route, a path with an empty segment (`/blog/a//b`) is a `404`, and 
 | `r.Header`                  | The request's headers, without `x-matched-path` and any `x-next-internal-*`. Repeated fields may arrive combined (below).                                                          |
 | `r.Body`, `r.ContentLength` | The streamed body, read as you read it. `ContentLength` is the `Content-Length` header, or `-1` for a body without one.                                                            |
 | `r.Context()`               | Cancelled when the client disconnects or the request ends.                                                                                                                         |
-| `r.RemoteAddr`              | Empty: a Worker has no socket. The client's address is in the headers the platform adds.                                                                                           |
+| `r.RemoteAddr`              | Empty: a Worker has no socket. [The visitor's address](/docs/concepts/requests#the-visitors-address) is in the `X-Forwarded-For` header.                                           |
 
 ### The response
 

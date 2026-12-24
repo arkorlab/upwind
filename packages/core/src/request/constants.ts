@@ -186,6 +186,15 @@ export const INTERNAL_REQUEST_HEADERS: readonly string[] = [
 const NEXTJS_HEADER_PREFIX = 'x-nextjs-';
 const CLOUDFLARE_HEADER_PREFIX = 'cf-';
 /**
+ * The visitor's address, under Cloudflare's own name for it: what its front line tells a Worker, and
+ * what its guides have an application read. An application that runs in a Worker is handed it, and
+ * nothing outside of one is: Cloudflare refuses a request that arrives with this header (error 1000),
+ * so a server that copied its visitor's headers onto a request of its own would be turned away.
+ */
+export const CONNECTING_IP_HEADER = 'cf-connecting-ip';
+/** The visitor's address, under the name `next start` and proxies give it: every application's. */
+export const FORWARDED_FOR_HEADER = 'x-forwarded-for';
+/**
  * The platform's own headers: a client must not be able to speak to a runtime as the edge, and
  * what a runtime says to the edge on a response must not reach a client.
  */

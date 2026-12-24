@@ -50,6 +50,17 @@ describe('the headers used for pre-middleware rule and matcher checks', () => {
     expect(routed.get('next-router-state-tree')).toBe('the client tree');
   });
 
+  /** The rules and matchers a check judges read what the stack's edge is handed (`edgeReads`). */
+  it('takes the visitor to be on this machine, whatever address the request claims', () => {
+    const claimed = { 'cf-connecting-ip': '203.0.113.7', 'x-forwarded-for': '203.0.113.7' };
+    const routed = routedReads(URL_OF_FILE, claimed);
+    const left = handedReads(URL_OF_FILE, claimed, new Headers(claimed));
+    const names = Object.keys(claimed);
+
+    expect(names.map((name) => routed.get(name))).toStrictEqual(['127.0.0.1', '127.0.0.1']);
+    expect(names.map((name) => left.get(name))).toStrictEqual(['127.0.0.1', '127.0.0.1']);
+  });
+
   it.each([
     {
       label: 'Via supplied by the edge',

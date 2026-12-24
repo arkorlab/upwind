@@ -9,6 +9,7 @@ import {
 } from '@stayingupwind/core/paas';
 import {
   anyBypassHolds,
+  CONNECTING_IP_HEADER,
   NULL_BODY_STATUSES,
   PLATFORM_HEADER_PREFIX,
 } from '@stayingupwind/core/request';
@@ -351,6 +352,8 @@ export function answeredAtMiss(response: Response): Response {
  * Another origin's answer to a rewrite that leads there, as the origin gave it but for the headers
  * under the prefix the platform keeps for its own (`PLATFORM_HEADER_PREFIX`): the runtime says what
  * it has to say to the edge, and to itself, on the answer, and none of it is another origin's word.
+ * The origin is told the visitor's address as the edge tells one (`externalRewriteHeaders`): in
+ * `x-forwarded-for` alone.
  *
  * The client's own upload says itself how long it is, and that it broke off. One that is the
  * handler's side of a split does not: `splitUnder` is then the headers the client sent it under.
@@ -362,6 +365,7 @@ export async function externalRewrite(
 ): Promise<Response> {
   const headers = stripPlatformHeaders(request.headers);
   headers.delete('host');
+  headers.delete(CONNECTING_IP_HEADER);
   const upload =
     splitUnder === undefined || request.body === null
       ? { body: request.body }

@@ -212,6 +212,32 @@ describe('node container HTTP service', () => {
     }
   });
 
+  /**
+   * Next.js asks the public site for the page an action redirects to with all of its visitor's
+   * headers. Cloudflare refuses a request with `cf-connecting-ip` that no Worker sent.
+   */
+  it('names the visitor’s address as `next start` does, and not under Cloudflare’s own name', async () => {
+    const server = await startNodeContainer({
+      port: 0,
+      entry: { fetch: (request) => Promise.resolve(Response.json([...request.headers])) },
+    });
+    try {
+      const response = await internal(server, '/', {
+        headers: {
+          'x-upwind-request-url': 'https://customer.example/',
+          'x-forwarded-for': '203.0.113.7',
+          'cf-connecting-ip': '203.0.113.7',
+        },
+      });
+      const headers = new Headers((await response.json()) as [string, string][]);
+
+      expect(headers.get('x-forwarded-for')).toBe('203.0.113.7');
+      expect(headers.has('cf-connecting-ip')).toBe(false);
+    } finally {
+      await server.close();
+    }
+  });
+
   it('streams before completion, preserves separate cookies, and drains waitUntil after the response', async () => {
     const releaseBody = Promise.withResolvers<undefined>();
     const releaseTask = Promise.withResolvers<undefined>();

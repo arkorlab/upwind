@@ -20,6 +20,7 @@ import { displayAddress, internalAddress } from './address.ts';
 import { ensureAgentRules } from './agent-rules.ts';
 import { attestLocalAuth } from './auth-boundary.ts';
 import { printListening, printReady } from './banner.ts';
+import { dropClaimedAddress } from './claimed-address.ts';
 import { type StopWatching, watchConfigFiles, watchSourceFiles } from './config-watch.ts';
 import { setEnv } from './env.ts';
 import { listen } from './listen.ts';
@@ -165,6 +166,7 @@ export async function serveDev(options: DevOptions): Promise<void> {
       answerInternal(internal, req, res, devSession);
       return;
     }
+    dropClaimedAddress(req);
     const handle = await nextReady.promise;
     await handle(req, res);
   }
