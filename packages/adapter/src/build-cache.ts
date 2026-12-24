@@ -84,10 +84,9 @@ function adapterCode(): string {
 /** Read once, by the first build that asks: the files do not change under a running adapter. */
 const ownCode: { hash?: string } = {};
 
-function keyOf(question: string, input: readonly string[]): string {
-  ownCode.hash ??= adapterCode();
+function keyOf(adapter: string, question: string, input: readonly string[]): string {
   const hash = createHash('sha256').update(
-    JSON.stringify([FORMAT, ownCode.hash, ROLLDOWN_VERSION, question, input.length]),
+    JSON.stringify([FORMAT, adapter, ROLLDOWN_VERSION, question, input.length]),
   );
   // Each part with its length before it, so that no two lists of parts run together the same.
   for (const part of input) hash.update(`\0${part.length}\0`).update(part);
@@ -101,7 +100,11 @@ function prune(directory: string, now: number): void {
     if (!file.isFile()) continue;
     const days = file.name.endsWith(WRITING) ? WRITING_DAYS : KEPT_DAYS;
     const at = path.join(directory, file.name);
-    if (now - statSync(at).mtimeMs > days * DAY_MS) unlinkSync(at);
+    try {
+      if (now - statSync(at).mtimeMs > days * DAY_MS) unlinkSync(at);
+    } catch {
+      // Gone since it was listed: another build's, moved into place or dropped by it.
+    }
   }
 }
 
@@ -124,6 +127,14 @@ function read(file: string, key: string): Entry | undefined {
   return entry;
 }
 
+function discard(file: string): void {
+  try {
+    unlinkSync(file);
+  } catch {
+    // Never made, or not to be removed: a later build drops it (`prune`).
+  }
+}
+
 function write(file: string, entry: Entry): void {
   // Written beside and moved into place, so that a build stopped half way, or another writing the
   // same answer, leaves a whole entry or none.
@@ -132,18 +143,24 @@ function write(file: string, entry: Entry): void {
     writeFileSync(writing, JSON.stringify(entry));
     renameSync(writing, file);
   } catch {
-    // A cache that cannot be written is a build that works everything out, as it did before.
+    // A cache that cannot be written is a build that works everything out, as it did before. What
+    // was written of the entry goes: where the disk is full, every answer would leave its own.
+    discard(writing);
   }
 }
 
 /**
  * The cache of the build whose output is `distDir`, or one that keeps nothing where there is no
- * such directory to keep it under.
+ * such directory to keep it under, or where the adapter's code, which every key names, cannot be
+ * read.
  */
 export function buildCache(distDir: string): BuildCache {
   const directory = path.join(distDir, DIRECTORY);
+  let adapter: string;
   try {
     if (!statSync(distDir).isDirectory()) return NO_CACHE;
+    ownCode.hash ??= adapterCode();
+    adapter = ownCode.hash;
     mkdirSync(directory, { recursive: true });
     prune(directory, Date.now());
   } catch {
@@ -151,7 +168,7 @@ export function buildCache(distDir: string): BuildCache {
   }
   return {
     remember<T>(question: string, input: readonly string[], answer: () => T): T {
-      const key = keyOf(question, input);
+      const key = keyOf(adapter, question, input);
       const file = path.join(directory, `${key}${ENTRY}`);
       const kept = read(file, key);
       // The entry was written from a `T` under this very key, which is what makes it one.
