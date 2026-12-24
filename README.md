@@ -203,7 +203,7 @@ npx upwind@latest migrate
 
 It reads the project, shows the changes it would make to each file and what is left for you, and writes nothing until you answer yes. `--dry-run` only shows them, and `--apply` writes them without asking. `upwind init` is the same command.
 
-npx downloads from the registry that the directory's `.npmrc` names. For a checkout you do not trust yet, run it from an empty directory and pass the app's path: `npx upwind@latest migrate /path/to/app --dry-run`.
+npx downloads from the registry that the directory's `.npmrc` names. For a checkout you do not trust yet, run it from an empty directory outside it and pass the app's path: `npx upwind@latest migrate /path/to/app --dry-run`.
 
 Then install with your package manager, build, and check the build in the local Workers runtime. None of it needs a Cloudflare account:
 

@@ -12,7 +12,7 @@ npx upwind@latest migrate             # shows the changes, and asks before it wr
 ```
 
 npx downloads from the registry that the directory's `.npmrc` names. For a checkout you do not trust yet,
-run it from an empty directory and pass the app's path:
+run it from an empty directory outside it and pass the app's path:
 `npx upwind@latest migrate /path/to/app --dry-run`.
 
 Then install, and run `upwind build` and `upwind preview --check`, which checks the build in the local

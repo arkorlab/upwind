@@ -27,7 +27,7 @@ Upwind はアプリにインストールされた Next.js をバージョンに�
 :::prompt{title="このアプリで Upwind を試す（コピーを使用）" description="アプリのディレクトリーで作業するコーディングエージェントに貼り付けてください。アプリを診断し、使い捨てのコピーをビルドして実際のページを確認します。元のプロジェクトは変更しません。"}
 この Next.js アプリが Upwind（Next.js 用デプロイアダプター、https://github.com/arkorlab/upwind）で動くかどうかを、使い捨てのコピーで試して調べてください。このプロジェクトの変更、ログイン、デプロイ、push はしないでください。
 
-1. `node -v` を実行してください。次に、npm がプロジェクトの `.npmrc` を読まないよう、新しい空のディレクトリーから `npx --yes upwind@latest migrate <アプリのディレクトリー> --dry-run --json` を実行してください。何も書き込みません。Node.js が 24.10 より古い場合は、代わりに `npx --yes -p node@24 -p upwind@latest upwind migrate <アプリのディレクトリー> --dry-run --json` を実行し、以降のコマンドの前に `npx --yes -p node@24 --` を付けてください。
+1. `node -v` を実行してください。次に、npm がプロジェクトの `.npmrc` を読まないよう、プロジェクトの外の新しい空のディレクトリーから `npx --yes upwind@latest migrate <アプリのディレクトリー> --dry-run --json` を実行してください。何も書き込みません。Node.js が 24.10 より古い場合は、代わりに `npx --yes -p node@24 -p upwind@latest upwind migrate <アプリのディレクトリー> --dry-run --json` を実行し、以降のコマンドの前に `npx --yes -p node@24 --` を付けてください。
 2. JSON を読んでください。`project.workspaceApps` にアプリが 1 つあれば、そのディレクトリーを指定して実行し直してください。複数あれば、どれを試すか私に聞いてください。それ以外で `blocked` があるか、`project.next.support` が `unsupported` なら、作業を止めて理由を知らせてください。Next.js は更新しないでください。`unknown` の場合は、インストールされるバージョンを確かめるまで対応済みと判断しないでください。
 3. リポジトリーの最後のコミットを新しい一時ディレクトリーに clone し、clone の `origin` を削除して、その中の同じサブディレクトリーで作業してください。未コミットの変更はコピーに入らないので、あれば知らせてください。clone できるコミットがなければ、元のプロジェクトでは試さず、止めて知らせてください。シークレットはコピーしないでください。ビルドとプレビューは環境変数も読むので、本番のシークレットを設定したシェルからコピー内のコマンドを実行しないでください。リポジトリーが `.env` ファイルを追跡している場合は clone にも入ります。何かを実行する前に、本番で有効な可能性がある認証情報をすべてテスト用の値に置き換えてください。サブモジュールは clone では空になるので、あれば私のチェックアウトから、clone したコミットに記録されているコミットの内容を入れてください。
 4. コピーの中のアプリのディレクトリーで、パスを付けずに `npx --yes upwind@latest migrate --apply --json` を実行してください（Node.js が古い場合は `npx --yes -p node@24 -p upwind@latest upwind migrate --apply --json`）。元のプロジェクトではなくコピーを変更するためです。`manual` のうちインストールやビルドに必要な手順を行い、`next` のコマンドを順番に実行してください。`deploy` を含むものは実行しないでください。プロジェクトに `build` スクリプトがあれば、ほかの処理やフラグも確認できるように、`upwind build` の代わりにそのスクリプトを実行してください。スクリプトに `next build` が残っている場合は、先に `upwind build` に置き換えてください。`--webpack` のように `upwind build` が受け付けないフラグが付いている場合は、そのまま残し、https://www.stayingupwind.com/docs/get-started/existing-app.ja.md のとおりにコピーの `next.config` でアダプターを指定してください。インストールの前に、`build` と、`postinstall` や `postbuild` のようにパッケージマネージャーが自動で実行するスクリプトを読み、データベースのマイグレーションなど、コピーの外に書き込む処理をコピーから取り除いてください。`upwind preview --check` には `--json` を付けてください。
@@ -48,7 +48,7 @@ npx upwind@latest migrate --dry-run
 
 `npx` は Node.js に付属しており、アプリがどのパッケージマネージャーを使っていても実行できます。`pnpm dlx` と `bunx` でも実行できます。`yarn dlx` は使わないでください。デフォルトの Plug'n'Play では、`migrate` がアプリの `package.json` を読み取れません。
 
-npx は、実行したディレクトリーの `.npmrc` が指定するレジストリーからダウンロードします。まだ信頼できないチェックアウトを調べるときは、空のディレクトリーからアプリのパスを渡して実行してください（`npx upwind@latest migrate /path/to/app --dry-run`）。
+npx は、実行したディレクトリーの `.npmrc` が指定するレジストリーからダウンロードします。まだ信頼できないチェックアウトを調べるときは、その外にある空のディレクトリーからアプリのパスを渡して実行してください（`npx upwind@latest migrate /path/to/app --dry-run`）。
 
 報告する内容は、アプリが求める Node.js と Next.js、インストールに使われているパッケージマネージャー、ワークスペース内のアプリかワークスペースのルートか、`dev` と `build` のスクリプト、Vercel、OpenNext、Wrangler から引き継ぐものです。`wrangler.json`、`wrangler.jsonc`、`wrangler.toml` の各部分には、**ready**（`deploy.bindings` でそのままバインドできる）、**manual**（自分で行う手順がある）、**not supported**（`upwind deploy` がまだ対応していない）、**not needed**（Upwind では不要）のいずれかが付きます。各項目にはバインディングの名前と種類が示されます。値、ID、接続文字列は表示せず、プロジェクトから読み取って表示する内容の制御文字はエスケープします。最後に、各ファイルへの変更を差分で示します。
 
