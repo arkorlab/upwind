@@ -355,8 +355,9 @@ export function observationOf(request: Request): ServedObservation | undefined {
   }
   const [generationId = '', ...parts] = value.split(';');
   const fields = new Map(parts.map((part) => part.split('=', 2) as [string, string | undefined]));
-  const at = Number(fields.get('at'));
-  if (generationId === '' || !Number.isSafeInteger(at)) {
+  const atText = fields.get('at');
+  const at = atText !== undefined && /^\d+$/u.test(atText) ? Number(atText) : NaN;
+  if (generationId === '' || !Number.isSafeInteger(at) || at < 0) {
     return undefined;
   }
   const colo = fields.get('colo');
