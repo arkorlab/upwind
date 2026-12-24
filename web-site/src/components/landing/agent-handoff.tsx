@@ -175,7 +175,8 @@ export function AgentHandoff({
           />
         </div>
         <p className={NOTE}>{copy.openInNote}</p>
-        {prompt.includes('/SKILL.md') ? (
+        {/* Asked of the goal's own words: a repository can be named `SKILL.md` too. */}
+        {copy.goals[goal].prompt.includes('/SKILL.md') ? (
           <p className={NOTE}>
             <a href="/SKILL.md" className="underline underline-offset-4">
               {copy.skill}
