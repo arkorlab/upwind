@@ -45,11 +45,20 @@ export interface Built {
   readonly buildId: string;
 }
 
+export interface BuildOptions {
+  readonly deadline: number | undefined;
+  /**
+   * Whether images are transformed, by the binding to Cloudflare Images each adapter's own setup
+   * gives a project: on this machine, where the local runtime stands in for it. Never on an account.
+   */
+  readonly images: boolean;
+}
+
 export interface Adapter {
   /** About how many requests a deployment and its deletion make of Cloudflare's API. */
   readonly cost: number;
   /** Install and build the application; nothing for upwind, whose build the hook has done. */
-  readonly build?: (appDir: string, deadline: number | undefined) => Promise<Built>;
+  readonly build?: (appDir: string, options: BuildOptions) => Promise<Built>;
   readonly deploy: (deployment: Deployment) => Promise<Deployed>;
 }
 

@@ -3,17 +3,22 @@
  * on a Cloudflare account, deployed there by upwind or by another adapter (`account`, `account/`);
  * or on this machine, on the runtime a deployment of it would run on — Cloudflare's, as a local stack
  * of the edge, the runtime cache and the Functions on workerd (`cloudflare`), or Node.js's, as the
- * native server `upwind start` runs (`node`).
+ * native server `upwind start` runs (`node`). To compare with, `opennext` and `vinext` are built and
+ * served by those adapters instead, each by its own local preview, on workerd as well.
  *
- * The two local targets need no credential and no project: each fixture has a server of its own on a
+ * The local targets need no credential and no project: each fixture has a server of its own on a
  * port of its own, so fixtures may be served side by side.
  */
 
-export type Target = 'host' | 'account' | 'cloudflare' | 'node';
+/** Another adapter, served on this machine to compare with (`account/local.ts`). */
+export type ComparedTarget = 'opennext' | 'vinext';
+/** The targets on this machine. */
+export type LocalTarget = 'cloudflare' | 'node' | ComparedTarget;
+export type Target = 'host' | 'account' | LocalTarget;
 
 export const TARGET_ENV = 'ADAPTER_TEST_TARGET';
 
-const TARGETS: readonly Target[] = ['host', 'account', 'cloudflare', 'node'];
+const TARGETS: readonly Target[] = ['host', 'account', 'cloudflare', 'node', 'opennext', 'vinext'];
 
 function isTarget(value: string): value is Target {
   return (TARGETS as readonly string[]).includes(value);
@@ -32,6 +37,11 @@ export function targetOf(env: NodeJS.ProcessEnv = process.env): Target {
 }
 
 /** Whether the target serves a fixture on this machine rather than on a host or an account. */
-export function isLocal(target: Target): target is 'cloudflare' | 'node' {
-  return target === 'cloudflare' || target === 'node';
+export function isLocal(target: Target): target is LocalTarget {
+  return target !== 'host' && target !== 'account';
+}
+
+/** Whether another adapter than upwind builds and serves the fixture. */
+export function isCompared(target: string): target is ComparedTarget {
+  return target === 'opennext' || target === 'vinext';
 }
