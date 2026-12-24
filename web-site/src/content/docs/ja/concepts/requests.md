@@ -153,6 +153,8 @@ Pages Router のクライアントは `/_next/data/<buildId>/<page>.json` でペ
 
 サイト自身のホスト名を指す絶対 URL も、`remotePatterns` がそのホスト名を許可していれば、ローカルの画像として扱います。エッジは自分自身へリクエストを送らず、URL が指すパスの画像を読みます。画像最適化の URL 自体は画像の取得元にできず、パスで指定しても絶対 URL で指定しても `400` を返します。:badge[次のリリース]{tone="next"}
 
+リモートの画像は、`next start` と同じヘッダー（`User-Agent: node` など）を付けて取得します。訪問者のリクエストの内容は送りません。:badge[次のリリース]{tone="next"}
+
 - **`upwind deploy` では**、`deploy.images` が `true` の場合、エッジが Cloudflare Images で画像を変換します。無効なら元の画像をそのまま返します。TIFF はどちらの場合も、Next.js 16.5.2 と同じく元の画像をそのまま返します。
 - **`upwind preview` では**、`deploy.images` は Miniflare の Images バインディングを使います。同じ幅と形式で Miniflare がエンコードします。
 - **`upwind dev` では**、Next.js の開発サーバーが `next dev` と同じように画像を最適化します。

@@ -153,6 +153,8 @@ The Pages Router's client asks for a page's props at `/_next/data/<buildId>/<pag
 
 An absolute URL at one of the site's own hostnames is a local source too, where `remotePatterns` allows the hostname: the edge reads the path it names, and makes no request to itself. The optimizer's own URL is no source: it is answered `400`, by path or by absolute URL. :badge[Next release]{tone="next"}
 
+A remote source is asked for with the headers `next start` sends, `User-Agent: node` among them, and with nothing of the visitor's. :badge[Next release]{tone="next"}
+
 - **Under `upwind deploy`**, the edge transforms images with Cloudflare Images when `deploy.images` is `true`. Without it, each image is answered as its source is. A TIFF is answered as its source is either way, as in Next.js 16.5.2.
 - **Under `upwind preview`**, `deploy.images` uses Miniflare's Images binding: the same widths and formats, encoded by Miniflare.
 - **Under `upwind dev`**, Next.js's own dev server optimizes images, as `next dev` does.

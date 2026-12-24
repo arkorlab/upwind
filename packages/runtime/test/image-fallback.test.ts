@@ -1,6 +1,6 @@
 import type { ImageRequestParams, ImagesConfig } from '@stayingupwind/core/images';
 import { concatBytes, encodeUtf8 } from '@stayingupwind/core/util';
-import { assert, describe, expect, it } from 'vitest';
+import { assert, describe, expect, it, vi } from 'vitest';
 
 import {
   applicationHosts,
@@ -41,6 +41,13 @@ const IMAGES: ImagesConfig = {
   contentDispositionType: 'attachment',
 };
 const OWN_HOSTS: ReadonlySet<string> = new Set(['app.example']);
+/** What the `fetch` of Next.js's own server sends. */
+const SENT_BY_NEXT = {
+  accept: '*/*',
+  'accept-language': '*',
+  'sec-fetch-mode': 'cors',
+  'user-agent': 'node',
+};
 const PARAMS: ImageRequestParams = {
   href: 'https://cdn.example/a.png',
   isAbsolute: true,
@@ -115,6 +122,30 @@ describe('the Worker’s own answer for an image source', () => {
     ]);
     expect(net.fetched.every((request) => request.redirect === 'manual')).toBe(true);
     expect(net.fetched[0]?.headers.has('cookie')).toBe(false);
+  });
+
+  /** By the transport itself, for which every other test here gives one of its own. */
+  it('asks for a remote source as Next.js’s own server does', async () => {
+    const net = network([
+      ['/a.png', () => redirect('/b.png')],
+      ['/b.png', () => new Response(body(png()))],
+    ]);
+    vi.stubGlobal('fetch', net.fetchImpl);
+    try {
+      const result = await fetchRemoteSource({
+        href: 'https://cdn.example/a.png',
+        images: IMAGES,
+        ownHosts: OWN_HOSTS,
+      });
+
+      expect(result.kind).toBe('ok');
+      expect(net.fetched.map(({ headers }) => Object.fromEntries(headers))).toStrictEqual([
+        SENT_BY_NEXT,
+        SENT_BY_NEXT,
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('refuses a redirect past the count, in the optimizer’s words', async () => {

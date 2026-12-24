@@ -45,3 +45,4 @@ export {
   type IsOwnUrl,
   parseImageRequest,
 } from './params.ts';
+export { IMAGE_SOURCE_HEADERS } from './source.ts';

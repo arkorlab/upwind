@@ -1,4 +1,8 @@
-import { allowedImageDestination, type ImagesConfig } from '@stayingupwind/core/images';
+import {
+  allowedImageDestination,
+  IMAGE_SOURCE_HEADERS,
+  type ImagesConfig,
+} from '@stayingupwind/core/images';
 import { REDIRECT_STATUSES } from '@stayingupwind/core/request';
 import { isDeadlineError, releaseStream } from '@stayingupwind/core/util';
 import { dnsSpelling, isUnderAnyDomain } from '@stayingupwind/host/domains';
@@ -76,6 +80,7 @@ async function fetchHop(
   try {
     answer = edge.runtime.fetchImpl(
       new Request(url.href, {
+        headers: IMAGE_SOURCE_HEADERS,
         redirect: 'manual',
         signal: AbortSignal.any([signal, controller.signal]),
       }),
