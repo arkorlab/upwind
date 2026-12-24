@@ -7,6 +7,8 @@ description: Upwind を使い始めるときによくある質問にお答えし
 
 OpenNext や vinext との違い、移行後にアプリを確認する方法、無効化がほかの isolate に届くかどうかは、[その他のよくある質問](/docs/resources/common-questions)をご覧ください。
 
+画像の最適化と無料枠については、[Cloudflare Workers でも `next/image` を使えますか？](/docs/resources/common-questions#does-nextimage-work-on-cloudflare-workers)をご覧ください。
+
 ## Upwind をひとことで言うと？
 
 Upwind は Next.js 公式の Adapter API を使って、いつもの `next build` の出力をデプロイに必要なものがすべて揃った `.arkor/` にまとめ、Cloudflare Workers、Node.js サーバー、またはバンドルを受け入れるホストで配信します。Next.js のフォークもアプリの書き換えも不要です。実際の使い方は [Upwind とは](/docs/get-started/what-is-upwind)で説明しています。

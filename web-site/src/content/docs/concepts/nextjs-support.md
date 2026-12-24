@@ -146,7 +146,7 @@ A host that re-assembles a deployment it already admitted can pass `nextVersionJ
 | Pages Router: `getStaticProps`, `getServerSideProps`, API routes         | Including the `_next/data` outputs the client router asks for                                                                   |
 | `proxy.ts`, and the deprecated `middleware.ts`                           | Also a Function of its own, which the edge can run before waking the app                                                        |
 | Routes with `export const runtime = 'edge'`                              | Served as built, or rendered in full on each request. See [Runtimes](/docs/develop/runtimes)                                    |
-| `next/image`                                                             | Optimized by the edge, not by a Function                                                                                        |
+| `next/image`                                                             | On Workers, [opt in to edge optimization](/docs/resources/common-questions#does-nextimage-work-on-cloudflare-workers)           |
 | `next/og`                                                                | Drawn by the build, or by the Function when the route is dynamic                                                                |
 | WebAssembly                                                              | Compiled once, at upload                                                                                                        |
 | `instrumentation.ts`, Draft Mode                                         |                                                                                                                                 |

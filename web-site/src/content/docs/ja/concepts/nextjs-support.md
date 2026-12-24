@@ -146,7 +146,7 @@ next 15.5.0 is outside the versions deployed (>=16.2.0 <17.0.0)
 | Pages Router の `getStaticProps`、`getServerSideProps`、API ルート                 | クライアントルーターが要求する `_next/data` 出力も含む                                                                                       |
 | `proxy.ts` と非推奨の `middleware.ts`                                              | エッジがアプリの起動前に実行できるよう、専用の Function にも同梱                                                                             |
 | `export const runtime = 'edge'` を指定したルート                                   | ビルド時の出力を配信するか、リクエストごとに全体をレンダリング。[ランタイム](/docs/develop/runtimes)を参照                                   |
-| `next/image`                                                                       | エッジで最適化                                                                                                                               |
+| `next/image`                                                                       | Workers では [`deploy.images` で最適化](/docs/resources/common-questions#does-nextimage-work-on-cloudflare-workers)                          |
 | `next/og`                                                                          | ビルド時に描画。動的ルートの場合は Function が描画                                                                                           |
 | WebAssembly                                                                        | アップロード時に 1 回だけコンパイル                                                                                                          |
 | `instrumentation.ts`、ドラフトモード                                               |                                                                                                                                              |

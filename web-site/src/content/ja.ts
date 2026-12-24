@@ -89,9 +89,9 @@ export const ja = {
           'クライアント側のルーターが要求する `_next/data` の出力も、ビルド ID を含むパスから配信します。',
       },
       {
-        term: '画像',
+        term: '`next/image`',
         description:
-          '`/_next/image` では、アプリで設定した形式とサイズに合わせてエッジで画像を最適化します。',
+          'Workers では `deploy.images` を `true` にすると、エッジで画像を最適化します。Cloudflare が変換を拒否した場合は元画像の配信を試みます。',
       },
       {
         term: '`proxy.ts`',

@@ -1,6 +1,6 @@
 ---
 title: Common questions
-description: How Upwind differs from OpenNext and vinext, how to check an app after moving it, whether invalidations reach other isolates, Windows, Bun, and apps too large for one Worker.
+description: How Upwind differs from OpenNext and vinext, how to check a migration, how `next/image` works on Cloudflare Images Free, whether invalidations reach other isolates, Windows, Bun, and apps too large for one Worker.
 ---
 
 Answers to questions people have asked since Upwind was published. For the questions people ask first — accounts, `next dev` and `next build`, the missing start script, local data, versions — see the [FAQ](/docs/resources/faq).
@@ -12,6 +12,29 @@ Upwind plugs into Next.js's official Adapter API and writes one deployment bundl
 ## How do I check that my app still works after moving?
 
 Run `upwind build`, then `upwind preview --check`. It starts the built stack locally, asks every prerendered route, every file of the build and every app Function, plus the paths in `deploy.checks`, prints what failed, and exits 1 if anything did not answer as deployed. A local preview has empty storage and no Cloudflare edge in front, so check cached routes, routes behind middleware and anything that reads storage on a real deployment as well. Some builds cannot be previewed yet, such as builds that use the Workflow SDK or have Durable Objects of their own; see the [Preview page](/docs/deploy/preview#troubleshooting).
+
+## Does `next/image` work on Cloudflare Workers?
+
+Yes. Keep your `<Image>` components and the default Next.js loader. `upwind deploy` serves original images by default. To enable resizing and format conversion, add `images: true` to the `deploy` section of the Upwind config your project already has, and redeploy. Upwind connects the edge Worker to Cloudflare Images for you.
+
+```ts title="upwind.config.ts"
+export default {
+  deploy: {
+    name: 'shop', // …and the settings you already have
+    images: true,
+  },
+};
+```
+
+Edit the file that is already there (`upwind.config.ts`, `upwind.jsonc` or `upwind.json`) rather than adding one: [only the first of them is read](/docs/deploy/cloudflare#the-deploy-settings), so a second file is either never read or hides everything the first one sets.
+
+### What happens if I hit the Cloudflare Images Free limit?
+
+Suppose you’ve used your 5,000 unique transformations for the month. A 640 px version of a product photo is still in cache. Cloudflare keeps serving that version, but if a shopper’s browser requests a new 1200 px version, Cloudflare rejects the resize with error `9422`. There’s no overage charge on Free.
+
+Upwind then fetches the original photo again. If it passes the same checks, Upwind serves it at its original size. The photo may take longer to load. If the source is gone, the request can still fail.
+
+On Images Paid, Cloudflare charges for transformations beyond the included allowance. See [Cloudflare Images pricing](https://developers.cloudflare.com/images/pricing/).
 
 ## Do invalidations reach other isolates?
 

@@ -90,9 +90,9 @@ export const en = {
           'Including the `_next/data` outputs the client router asks for by name, under the build id.',
       },
       {
-        term: 'Images',
+        term: '`next/image`',
         description:
-          '`/_next/image`, optimized at the edge, in the formats and sizes the application configured.',
+          'On Workers, set `deploy.images` to `true` for edge optimization. If Cloudflare rejects a transformation, Upwind tries to serve the original.',
       },
       {
         term: '`proxy.ts`',

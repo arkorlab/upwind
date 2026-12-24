@@ -341,7 +341,7 @@ A request for `/__upwind/…` can also reach Next.js's router from inside — a 
 | Pages Router: `getStaticProps`, `getServerSideProps`, API routes          | Including the `_next/data` outputs the client router asks for                      |
 | `proxy.ts`, and the deprecated `middleware.ts`                            | Also a Function of its own                                                         |
 | Routes with `export const runtime = 'edge'`                               | Served as built, or rendered in full on each request                               |
-| `next/image`                                                              | Optimized at the edge                                                              |
+| `next/image`                                                              | Optimized at the edge; on Workers, once `deploy.images` is `true`                  |
 | `next/og`                                                                 | Drawn by the build, or by the Function where the route is dynamic                  |
 | WebAssembly                                                               | Compiled once, at upload                                                           |
 | Rust Route Handlers                                                       | `app/**/route.rs` on Workers ([below](#rust-route-handlers))                       |
