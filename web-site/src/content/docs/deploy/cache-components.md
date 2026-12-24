@@ -39,7 +39,7 @@ Route (app)      Revalidate  Expire
 
 ## Check that the cache works
 
-The page shows two ids. One is made inside a `"use cache"` function, in place of a database read:
+The page shows three ids. Two are made inside `"use cache"` functions, in place of database reads:
 
 ```js title="app/product.js"
 import { cacheLife, cacheTag } from 'next/cache';
@@ -50,22 +50,32 @@ export async function getProduct() {
   cacheLife('max');
   return { name: 'Coffee', readId: crypto.randomUUID() };
 }
+
+export async function getStock() {
+  'use cache';
+  cacheTag('product');
+  cacheLife('max');
+  return { count: 12, readId: crypto.randomUUID() };
+}
 ```
 
-The other is made after `await connection()`, so it is new on every request. If two page loads show the same first id, the function did not run in between. A new id means that it did.
+The page calls `getProduct` while it is prerendered, so that id is part of the static shell. It calls `getStock` only after `await connection()`, so that id is never in the shell and has to come from the runtime cache. The third id is also made after `connection()`, without a cache, so it is new on every request. If two page loads show the same id, its function did not run in between.
+
+Both cached ids matter. The one in the shell stays the same even when the runtime cache is missing.
 
 With the preview running, run the check in another terminal:
 
 ```console
 $ pnpm verify
-pass  the cached id is the same on two page loads
-pass  the request-time id is new on each page load
-pass  revalidating another tag keeps the cached id
-pass  revalidating its tag replaces the cached id (page load 2, after 0.6 s)
-pass  the new id is then kept
+pass  the id in the static shell is the same on two page loads
+pass  the id cached at request time is the same on both
+pass  the uncached id is new on each
+pass  revalidating another tag keeps both cached ids
+pass  revalidating their tag replaces both cached ids (page load 2, after 0.6 s)
+pass  the new ids are then kept
 ```
 
-That is our result on 2026-12-24, with Upwind 0.7.0, Next.js 16.5.3 and Node.js 24.24.0 on Linux x64. The same app built without an adapter and served by `next start` passes the same five checks. CI runs them on every pull request. The page load count and the seconds vary, so do not read them as a measure of speed.
+That is our result on 2026-12-24, with Upwind 0.7.0, Next.js 16.5.3 and Node.js 24.24.0 on Linux x64. The same app built without an adapter and served by `next start` passes the same six checks. Built with a plain `next build`, which gives Upwind's Functions no runtime cache, it still passes the shell check and fails the request-time one. CI runs them on every pull request. The page load count and the seconds vary, so do not read them as a measure of speed.
 
 ### Why the first page load after `revalidateTag` can be old
 
@@ -73,7 +83,7 @@ That is our result on 2026-12-24, with Upwind 0.7.0, Next.js 16.5.3 and Node.js 
 
 ## Check your own app
 
-1. Pick a page that reads through a `"use cache"` function, and find something on it that changes only when the function runs. If there is nothing, return `new Date().toISOString()` from the function while you test.
+1. Pick a page that calls a `"use cache"` function while it answers a request, after `connection()`, `cookies()` or `headers()`. Find something on it that changes only when the function runs. If there is nothing, return `new Date().toISOString()` from the function while you test.
 2. Build with `upwind build`, not a plain `next build`. Only `upwind build` gives the Functions a runtime cache; without one, every `"use cache"` read is a miss. See [A plain `next build`](/docs/concepts/caching#a-plain-next-build).
 3. Run `upwind preview`, load the page twice, and compare the value.
 4. Trigger your own revalidation, then load the page until the value changes.
@@ -83,7 +93,7 @@ That is our result on 2026-12-24, with Upwind 0.7.0, Next.js 16.5.3 and Node.js 
 Check that Cache Components work in this Next.js app when it runs on the Cloudflare Workers runtime locally. The app already uses Upwind. If `upwind` is not in package.json, stop and tell me.
 
 1. Confirm that `cacheComponents` is true in the Next.js config. List the functions and components marked `"use cache"`, their `cacheTag` and `cacheLife`, and where each tag is revalidated.
-2. Pick one page that uses a cached function and needs no sign-in. Find a value on it that changes only when the function runs. If there is none, tell me which function you would add a timestamp to and wait for my answer.
+2. Pick one page that needs no sign-in and calls a cached function at request time, inside a `<Suspense>` boundary and after `connection()`, `cookies()` or `headers()`. A value that is only in the static shell stays the same even without a runtime cache. If there is no such page, tell me. Find a value on it that changes only when the function runs. If there is none, tell me which function you would add a timestamp to and wait for my answer.
 3. Run the project's build script (it must run `upwind build`), then start `upwind preview` in the background.
 4. Load the page twice, reading each response to its end, and compare the value. It must be the same.
 5. If the app has a way to revalidate that tag that is safe to call with test data, call it. Then load the page every 250 ms, for up to 30 seconds, until the value changes. The first load may still show the old value.

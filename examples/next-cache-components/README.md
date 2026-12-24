@@ -6,11 +6,15 @@ A Next.js app with `cacheComponents` on, built by its own `next build` through U
 the Workers runtime on your machine. `verify.mjs` checks that the cache really works. It reads ids on
 the page, because a page can answer HTTP 200 whether or not anything was cached.
 
-The page shows two ids:
+The page shows three ids:
 
 - **Read from the data source**: made inside a `"use cache"` function tagged `product`
-  ([`app/product.js`](app/product.js)). It changes only when that function runs again.
-- **Rendered for this request**: made after `connection()`, so it is new on every page load.
+  ([`app/product.js`](app/product.js)), which the build calls. It is part of the static shell.
+- **In stock, read from the data source**: made inside another `"use cache"` function with the same
+  tag, called only after `connection()`. It is never in the shell, so it stays the same only if the
+  runtime cache works.
+- **Rendered for this request**: made after `connection()` and not cached, so it is new on every page
+  load.
 
 ## Run it
 
@@ -29,11 +33,12 @@ pnpm verify
 ```
 
 ```console
-pass  the cached id is the same on two page loads
-pass  the request-time id is new on each page load
-pass  revalidating another tag keeps the cached id
-pass  revalidating its tag replaces the cached id (page load 2, after 0.6 s)
-pass  the new id is then kept
+pass  the id in the static shell is the same on two page loads
+pass  the id cached at request time is the same on both
+pass  the uncached id is new on each
+pass  revalidating another tag keeps both cached ids
+pass  revalidating their tag replaces both cached ids (page load 2, after 0.6 s)
+pass  the new ids are then kept
 ```
 
 The number of page loads and the seconds vary from run to run. `verify.mjs` takes another origin as

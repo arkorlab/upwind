@@ -39,7 +39,7 @@ Route (app)      Revalidate  Expire
 
 ## キャッシュの動作を確認する
 
-ページには 2 つの ID が表示されます。1 つは、データベースの読み取りに見立てた `"use cache"` 関数の中で作ります。
+ページには 3 つの ID が表示されます。そのうち 2 つは、データベースの読み取りに見立てた `"use cache"` 関数の中で作ります。
 
 ```js title="app/product.js"
 import { cacheLife, cacheTag } from 'next/cache';
@@ -50,22 +50,32 @@ export async function getProduct() {
   cacheLife('max');
   return { name: 'Coffee', readId: crypto.randomUUID() };
 }
+
+export async function getStock() {
+  'use cache';
+  cacheTag('product');
+  cacheLife('max');
+  return { count: 12, readId: crypto.randomUUID() };
+}
 ```
 
-もう 1 つは `await connection()` の後に作るため、リクエストごとに変わります。2 回の読み込みで 1 つ目の ID が同じなら、その間に関数は実行されていません。ID が変わっていれば、実行されたことになります。
+`getProduct` はページのプリレンダリング中に呼び出すため、その ID は静的シェルに含まれます。`getStock` は `await connection()` の後にだけ呼び出すため、その ID はシェルには含まれず、ランタイムキャッシュから読み取る必要があります。3 つ目の ID も `connection()` の後に作りますが、キャッシュしないためリクエストごとに変わります。2 回の読み込みで ID が同じなら、その間に関数は実行されていません。
+
+キャッシュした ID は両方とも確認が必要です。シェルに含まれる ID は、ランタイムキャッシュがなくても変わりません。
 
 プレビューを動かしたまま、別のターミナルで確認します。
 
 ```console
 $ pnpm verify
-pass  the cached id is the same on two page loads
-pass  the request-time id is new on each page load
-pass  revalidating another tag keeps the cached id
-pass  revalidating its tag replaces the cached id (page load 2, after 0.6 s)
-pass  the new id is then kept
+pass  the id in the static shell is the same on two page loads
+pass  the id cached at request time is the same on both
+pass  the uncached id is new on each
+pass  revalidating another tag keeps both cached ids
+pass  revalidating their tag replaces both cached ids (page load 2, after 0.6 s)
+pass  the new ids are then kept
 ```
 
-これは 2026-12-24 に、Linux x64 上の Upwind 0.7.0、Next.js 16.5.3、Node.js 24.24.0 で得た結果です。同じアプリをアダプターなしでビルドして `next start` で配信した場合も、同じ 5 項目を通過します。CI ではプルリクエストごとに実行しています。読み込み回数と秒数は毎回変わるため、速度の指標にはしないでください。
+これは 2026-12-24 に、Linux x64 上の Upwind 0.7.0、Next.js 16.5.3、Node.js 24.24.0 で得た結果です。同じアプリをアダプターなしでビルドして `next start` で配信した場合も、同じ 6 項目を通過します。通常の `next build` でビルドすると、Upwind の Function にランタイムキャッシュが組み込まれません。この場合もシェルの項目は通過しますが、リクエスト時の項目は失敗します。CI ではプルリクエストごとに実行しています。読み込み回数と秒数は毎回変わるため、速度の指標にはしないでください。
 
 ### `revalidateTag` の直後に古いページが返る理由
 
@@ -73,7 +83,7 @@ pass  the new id is then kept
 
 ## 自分のアプリで確認する
 
-1. `"use cache"` 関数を通じてデータを読み取るページを選び、その関数が実行されたときだけ変わる値を探します。なければ、確認の間だけ関数から `new Date().toISOString()` を返します。
+1. `connection()`、`cookies()`、`headers()` のいずれかの後、つまりリクエストの処理中に `"use cache"` 関数を呼び出すページを選びます。その関数が実行されたときだけ変わる値を探します。なければ、確認の間だけ関数から `new Date().toISOString()` を返します。
 2. 通常の `next build` ではなく `upwind build` でビルドします。Function にランタイムキャッシュを組み込むのは `upwind build` だけです。組み込まれていないと、`"use cache"` の読み取りは毎回ミスになります。[通常の `next build`](/docs/concepts/caching#a-plain-next-build) をご覧ください。
 3. `upwind preview` を実行し、ページを 2 回読み込んで値を比べます。
 4. アプリの再検証処理を実行し、値が変わるまでページを読み込みます。
@@ -83,7 +93,7 @@ pass  the new id is then kept
 この Next.js アプリの Cache Components が、手元の Cloudflare Workers ランタイムで機能するか確認してください。このアプリはすでに Upwind を使っています。package.json に `upwind` がなければ、中止して知らせてください。
 
 1. Next.js の設定で `cacheComponents` が true であることを確認します。`"use cache"` の付いた関数とコンポーネント、それぞれの `cacheTag` と `cacheLife`、各タグを再検証している場所を一覧にしてください。
-2. キャッシュした関数を使い、サインインが不要なページを 1 つ選びます。その関数が実行されたときだけ変わる値を探してください。なければ、どの関数にタイムスタンプを加えるかを示し、私の回答を待ってください。
+2. サインインが不要で、`<Suspense>` の内側の `connection()`、`cookies()`、`headers()` のいずれかの後、つまりリクエスト時にキャッシュした関数を呼び出すページを 1 つ選びます。静的シェルだけに含まれる値は、ランタイムキャッシュがなくても変わらないためです。該当するページがなければ知らせてください。その関数が実行されたときだけ変わる値を探してください。なければ、どの関数にタイムスタンプを加えるかを示し、私の回答を待ってください。
 3. プロジェクトの build スクリプトを実行し（`upwind build` を呼び出すものに限ります）、`upwind preview` をバックグラウンドで起動します。
 4. ページを 2 回読み込み、それぞれのレスポンスを最後まで読んで値を比べます。値は同じでなければなりません。
 5. そのタグを再検証する処理があり、テスト用データで安全に呼び出せる場合は実行します。その後、値が変わるまで 250 ミリ秒ごとに、最長 30 秒間ページを読み込みます。最初の読み込みでは古い値が表示されることがあります。
