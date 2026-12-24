@@ -41,14 +41,14 @@ description: 'Upwind リポジトリー内の全パッケージについて、�
 
 CLI です。[CLI リファレンス](/docs/reference/cli)を参照してください。
 
-| 項目         | 値                                                                                                                                                                                       |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 実行ファイル | `upwind` → `dist/cli.js`                                                                                                                                                                 |
-| エクスポート | `./websocket-dev`, `./package.json`                                                                                                                                                      |
-| コマンド     | `dev`, `build`, `start`, `preview`, `inspect`, `deploy`, `deployments`, `rollback`, `destroy`, `migrate`（`init` でも可）, `telemetry`                                                   |
-| 依存関係     | `@stayingupwind/core`, `jsonc-parser`, `miniflare`, `rolldown`, `smol-toml`, `tldts`, `wrangler`, `ws`。次のリリースでは `@cloudflare/workers-auth` も :badge[次のリリース]{tone="next"} |
-| ピア依存関係 | `next >=16.2.0 <17`                                                                                                                                                                      |
-| Node.js      | `>=24.10`                                                                                                                                                                                |
+| 項目         | 値                                                                                                                                                                                                 |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 実行ファイル | `upwind` → `dist/cli.js`                                                                                                                                                                           |
+| エクスポート | `./websocket-dev`, `./package.json`                                                                                                                                                                |
+| コマンド     | `dev`, `build`, `start`, `preview`, `inspect`, `deploy`, `deployments`, `rollback`, `destroy`, `migrate`（`init` でも可）, `telemetry`                                                             |
+| 依存関係     | `@stayingupwind/core`, `jsonc-parser`, `miniflare`, `rolldown`, `smol-toml`, `tldts`, `wrangler`, `ws`。次のリリースでは `@cloudflare/workers-auth` と `yaml` も :badge[次のリリース]{tone="next"} |
+| ピア依存関係 | `next >=16.2.0 <17`                                                                                                                                                                                |
+| Node.js      | `>=24.10`                                                                                                                                                                                          |
 
 `./websocket-dev` は通常の `next dev` で WebSocket Route Handler を使えるよう、開発時に事前読み込みするモジュールです。`upwind dev` では自動で有効になります。
 

@@ -85,6 +85,7 @@ export interface ReportText {
   readonly excluded: string;
   readonly excludedEntry: (fixture: string, target: string, reason: string) => string;
   readonly allPassed: (runs: number) => string;
+  readonly noneTimed: string;
   readonly someFailed: (failed: number, runs: number) => string;
   readonly failureColumns: readonly string[];
 
@@ -211,6 +212,7 @@ export const EN: ReportText = {
   excluded: 'Left out of the timed runs, because the preflight did not pass:',
   excludedEntry: (fixture, target, reason) => `- \`${fixture}\` on **${target}** — ${reason}`,
   allPassed: (runs) => `Every one of the ${runs} timed runs passed every stage.`,
+  noneTimed: 'No build was timed.',
   someFailed: (failed, runs) =>
     `${failed} of ${runs} timed runs failed. None of them is in any number above.`,
   failureColumns: ['Run', 'Failed at', 'Why'],
@@ -339,6 +341,7 @@ export const JA: ReportText = {
   excluded: '事前検証に合格しなかったため、時間計測の対象から外したもの（理由は記録された原文）：',
   excludedEntry: (fixture, target, reason) => `- **${target}** の \`${fixture}\` — ${reason}`,
   allPassed: (runs) => `時間を計測した ${runs} 回の実行は、すべての段階を通過しました。`,
+  noneTimed: '時間を計測した実行はありません。',
   someFailed: (failed, runs) =>
     `時間を計測した ${runs} 回の実行のうち ${failed} 回が失敗しました。失敗した実行は、上のどの数値にも含まれていません。`,
   failureColumns: ['実行', '失敗した段階', '理由'],

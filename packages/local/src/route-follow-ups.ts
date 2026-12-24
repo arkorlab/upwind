@@ -20,7 +20,7 @@ import { documentRuleFailure } from './document-rule-witnesses.ts';
 import { type Asked, routeVerdict } from './documents.ts';
 import { documentRouteAt, exactRouteAt, landedRouteOf, servedOtherThan } from './landings.ts';
 import { withheldSets, withheldWords } from './origin-visits.ts';
-import { partsFailure, routerAgentOf } from './part-routers.ts';
+import { partsFailure, routerAgentOf, routerNavigationOf } from './part-routers.ts';
 import { type Navigated, originsOf } from './parts.ts';
 import type { Reading } from './reading.ts';
 import {
@@ -136,6 +136,17 @@ function withheldAsks(ask: CodedAsk): CodedAsk[] {
 }
 
 /**
+ * A route's document as one visitor's browser asks for it, where the check asks as one alone
+ * (`CheckOptions.visitors`): typed, in every coding it undoes at once — by the browser the page was
+ * asked as, or by the first the check knows where that was none.
+ */
+function oneVisitorsAsk(asked: Asked): CodedAsk {
+  const headers = asNavigatedBy(asked.headers, routerNavigationOf(asked.headers));
+  const coding = browserCodingsOf(headers['user-agent']);
+  return { coding, headers: { ...headers, 'accept-encoding': coding } };
+}
+
+/**
  * The codings a route's document is asked for in: each a browser asks a page in, alone and all at
  * once, as the agent the document was asked as; and as each browser a page is asked as
  * (`BROWSERS`), whole and in every coding it undoes — whatever agent the page itself was asked as:
@@ -146,6 +157,9 @@ function withheldAsks(ask: CodedAsk): CodedAsk[] {
  * it. A request asked twice over is asked once, as the later of the two.
  */
 function codedAsks(stack: CheckedStack, asked: Asked): CodedAsk[] {
+  if (stack.oneVisitor === true) {
+    return [oneVisitorsAsk(asked)];
+  }
   // Each alone, and what the browser the page was asked as accepts at once, which the edge answers
   // each its own way (`Accepted`).
   const own = browserCodingsOf(asked.headers['user-agent']);

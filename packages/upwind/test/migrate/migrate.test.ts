@@ -114,7 +114,7 @@ describe('`upwind migrate`', () => {
     expect(read(dir, 'next.config.ts')).toBe(
       `import { createRequire } from 'node:module';\n${String(PLAIN['next.config.ts']).replace(
         'const nextConfig: NextConfig = {\n',
-        "const nextConfig: NextConfig = {\n  adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter'),\n",
+        "const nextConfig: NextConfig = {\n  ...(process.env.VERCEL ? {} : { adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter') }),\n",
       )}`,
     );
     expect(read(dir, '.gitignore')).toContain('/.arkor/');
@@ -273,13 +273,13 @@ describe('`upwind migrate`', () => {
       ready: [
         'hyperdrive[0] HYPERDRIVE',
         'services[0] IMAGES_API',
-        'services[1] SELF',
         'durable_objects.bindings[0] REPOS',
         'secrets_store_secrets[0] STRIPE_KEY',
         'images IMAGES',
       ],
       manual: [
         'triggers.crons',
+        'services[1] SELF',
         'kv_namespaces[0] CACHE',
         'vars PUBLIC_ORIGIN',
         'env.staging.hyperdrive[0] HYPERDRIVE',
@@ -303,6 +303,56 @@ describe('`upwind migrate`', () => {
     expect(out).toContain('getCloudflareContext() in app/api/repos/route.ts');
     expect(out).toContain('bunx upwind deploy --dry-run');
     expect(snapshot(dir, OPEN_NEXT)).toStrictEqual(OPEN_NEXT);
+  });
+
+  it('needs none of OpenNext’s own bindings, and imports cloudflare:workers where a build can', async () => {
+    const dir = written({
+      ...OPEN_NEXT,
+      'components/account.tsx': "import { getCloudflareContext } from '@opennextjs/cloudflare';\n",
+      '.open-next/worker.js': 'getCloudflareContext();\n',
+      'wrangler.jsonc': `{
+  "name": "forge",
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "forge" }],
+  "r2_buckets": [{ "binding": "NEXT_INC_CACHE_R2_BUCKET", "bucket_name": "cache" }],
+  "d1_databases": [{ "binding": "NEXT_TAG_CACHE_D1", "database_id": "x" }, { "binding": "DB", "database_id": "y" }],
+  "durable_objects": { "bindings": [{ "name": "NEXT_CACHE_DO_QUEUE", "class_name": "DOQueueHandler" }] },
+}
+`,
+    });
+
+    await expect(runMigrate(options(dir, { dryRun: true }))).resolves.toBe(0);
+
+    const report = await readWrangler(dir, true);
+    const items = report === undefined || 'why' in report ? [] : report.report.items;
+
+    expect(items.map(({ name, readiness }) => [name, readiness])).toStrictEqual([
+      ['WORKER_SELF_REFERENCE', 'not-needed'],
+      ['NEXT_CACHE_DO_QUEUE', 'not-needed'],
+      ['NEXT_INC_CACHE_R2_BUCKET', 'not-needed'],
+      ['NEXT_TAG_CACHE_D1', 'not-needed'],
+      ['DB', 'manual'],
+    ]);
+
+    const out = said.join('\n');
+
+    expect(out).toContain(
+      'getCloudflareContext() in app/api/repos/route.ts, components/account.tsx, which',
+    );
+    expect(out).toContain("await import(/* turbopackIgnore: true */ 'cloudflare:workers')");
+    expect(out).not.toContain("import { env } from 'cloudflare:workers'");
+    expect(out).toContain('next.config.ts calls initOpenNextCloudflareForDev()');
+  });
+
+  it('says how to add the SDK that takes the place of a store, and what it finds locally', async () => {
+    const given = options(written(OPEN_NEXT), { dryRun: true });
+
+    await expect(runMigrate(given)).resolves.toBe(0);
+
+    const out = said.join('\n');
+
+    expect(out).toContain("the default import of '@stayingupwind/sdk/kv', '/blob' or '/db'");
+    expect(out).toContain('only UPWIND_KV, UPWIND_R2 and UPWIND_D1');
+    expect(out).toMatch(/`bun add @stayingupwind\/sdk@\d[^`]*`, in the app's directory/u);
   });
 
   it('says ready only of the kinds deploy.bindings binds', async () => {
@@ -344,7 +394,7 @@ describe('`upwind migrate`', () => {
     await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(1);
     expect(snapshot(dir, UNSUPPORTED)).toStrictEqual(UNSUPPORTED);
     expect(said.join('\n')).toContain(
-      'Next.js 15.3.4 is not one upwind builds (16.2 to 16.x): upgrade it yourself first',
+      'Next.js 15.3.4 is not one upwind builds (16.2 to 16.x): upgrading it is a change of its own',
     );
   });
 
@@ -373,7 +423,9 @@ describe('`upwind migrate`', () => {
 
     await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(1);
     expect(snapshot(dir, MONOREPO)).toStrictEqual(MONOREPO);
-    expect(said.join('\n')).toContain('run it in the app instead: `upwind migrate apps/web`');
+    expect(said.join('\n')).toContain(
+      `run it in the app instead: \`upwind migrate ${path.relative(process.cwd(), path.join(dir, 'apps/web'))}\``,
+    );
 
     said = [];
 

@@ -106,6 +106,22 @@ https://github.com/arkorlab/upwind/blob/main/docs/telemetry.md
 
 This is not an error. `upwind` and `create-upwind` send anonymous usage data from 0.7.0 on, and the first run that sends any prints this notice on stderr, once per machine. A CI job on a fresh machine prints it each time. To turn it off, use any of the ways it names. See [Telemetry](/docs/reference/environment-variables#telemetry).
 
+## Running the command
+
+### Node.js is too old
+
+```text nocopy
+upwind: Unexpected identifier 'handle'
+```
+
+**Cause.** `upwind` runs on Node.js 24.10 or later, and this machine runs an older one. npm and npx only warn (`EBADENGINE`) and run the command anyway, so 0.7.0 and 0.8.0 fail on syntax the older Node.js cannot parse. :badge[Next release]{tone="next"} Versions after 0.8.0 say so instead: `upwind <version> runs on Node.js 24.10 and later, and this is 22.24.0`, with the command below, and the stage is `unsupported-node`.
+
+**Fix.** Switch to Node.js 24.10 or later, or let npx bring one for a single run, which changes nothing installed on the machine:
+
+```sh
+npx --yes -p "node@^24.10" -p upwind@latest upwind migrate --dry-run
+```
+
 ## Starting the dev server
 
 ### `failed to bridge Next cache module` right after the banner

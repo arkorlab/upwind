@@ -203,8 +203,8 @@ export async function openAgent(input: AgentInput): Promise<AgentSession> {
     sleep,
     now,
   };
-  // Until the agent has taken the key somewhere, a refusal is what the wait below is for.
-  const probe = agentClient(options);
+  // Until the agent has taken the key somewhere, waiting is what the loop below is for.
+  const probe = agentClient({ ...options, waits: false });
   const client = agentClient({ ...options, replaced });
   // A failure to is warned of, and leaves what the command exits with as the run made it: the
   // edge's traffic is where the run left it either way, and the key the agent may still take was

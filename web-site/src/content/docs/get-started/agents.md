@@ -222,7 +222,23 @@ Every page where you are about to do something â€” install, configure, deploy â€
 Read https://www.stayingupwind.com/docs/<slug>.md for the full documentation of this step before you start.
 ```
 
-That line sends the agent to the page's Markdown before it starts, so the caveats, limits and troubleshooting on the page reach it as well as the steps. The page's Markdown copy gives the prompt without the line; on the page, **Show the prompt** under the card shows exactly what the button copies, line included.
+That line sends the agent to the page's Markdown before it starts, so the caveats, limits and troubleshooting on the page reach it as well as the steps. The page's Markdown copy gives the prompt without the line; on the page, **Show the prompt** under the card shows exactly what the button copies, line included. If the browser refuses the clipboard, the card says so, opens the prompt and selects it for you to copy.
+
+**Open in Claude Code**, **Codex** and **Cursor** open the agent with the same prompt filled in. Nothing runs until you read it and send it.
+
+| Link            | Opens                                                                                                                       | Which project it works in                                            |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| **Claude Code** | [claude.ai/code](https://support.claude.com/en/articles/14898120-open-the-claude-mobile-app-with-a-link), or the Claude app | The repository you pick there, from the GitHub account you connected |
+| **Codex**       | The [Codex desktop app](https://developers.openai.com/codex/app/commands). Without the app, nothing opens                   | The project that is open in the app                                  |
+| **Cursor**      | A page on cursor.com that opens the [editor](https://cursor.com/docs/integrations/deeplinks)                                | The folder that is open in the editor                                |
+
+The prompt is part of the link, so following one gives the prompt to that agent's maker. A prompt too long for a link is replaced by one line that tells the agent which page to read it on. Codex and Cursor need the project to be on your machine already.
+
+### Prompts by goal
+
+The [home page](https://www.stayingupwind.com/) has a prompt for each thing you may have come to do: check an existing app, try Upwind and keep Vercel, move from OpenNext, use Cache Components, look into an error, or create an app. All but the last two start with `upwind migrate --dry-run`, which writes nothing, and ask before anything else is done.
+
+You can name your app's GitHub repository there. It is optional, and is added to the prompt and to the links. This site fetches nothing from it, and records neither the name nor the prompt.
 
 ## Tell your agent about these docs
 

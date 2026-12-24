@@ -47,10 +47,11 @@ upwind/
 │   └── create-upwind/
 │                   # create-upwind — `pnpm create upwind`, and the application it writes
 ├── fixtures/      # applications built against each supported Next.js, one per feature
-├── examples/      # applications written to be read and run: Route Handlers in Go and in Rust
+├── examples/      # applications written to be read and run: Cache Components, Route Handlers in Go and in Rust
 ├── web-site/      # www.stayingupwind.com — the project's own site, in English and Japanese,
 │                   #   written by create-upwind and built by the released upwind
 ├── tools/
+│   ├── agent-eval/    # applications a coding agent is asked to try upwind on, and what it left changed
 │   ├── next-matrix/   # builds those fixtures with each Next.js and checks what came out
 │   ├── deploy-tests/  # deploys Next.js's own deploy-mode applications for its suite to run
 │   ├── vocabulary/    # holds the packages that serve and deploy a deployment to words any host uses
@@ -223,8 +224,8 @@ Once the bump and signer are on `main`:
 ```bash
 git switch main && git pull
 # The name is `v` and the version every package now says — nothing else is accepted.
-git -c gpg.format=openpgp tag -s v0.7.0 -m v0.7.0
-git push origin v0.7.0
+git -c gpg.format=openpgp tag -s v0.8.0 -m v0.8.0
+git push origin v0.8.0
 ```
 
 Pushing the tag is the whole of a release, for every release that publishes no new name. `verify`
@@ -332,9 +333,7 @@ changed once it is published, so the draft is made complete and the button stays
 **A GitHub Release that is already published stops the workflow**, before anything reaches npm:
 nothing can be added to one, so there would be nowhere to put what the last step drafts. So publish
 the draft this makes, and never one made by hand. `0.7.0` went the other way round, its release live
-before its packages, and the `recover-070` input on `release.yaml` and `publish.yaml` published them
-without touching that release. It accepts that one tag, commit and release id and nothing else, and
-the tag's SSH signature is no longer accepted, so leave it off for every release.
+before its packages, and publishing them took a temporary input on both workflows, removed since.
 
 Two things are load-bearing and easy to break by tidying: the **filename** `release.yaml`, which
 npm's trusted publisher is configured with, and the `release` environment the publishing job

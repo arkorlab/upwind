@@ -283,6 +283,11 @@ export function originsOf(stack: CheckedStack, page: URL): Origin[] {
     path === FRONT_PAGE
       ? [{ ...front, itself: true }]
       : [front, { path, url: page, itself: true, as: ', from the page itself' }];
+  if (stack.oneVisitor === true) {
+    // One visitor, on the page itself: no other page's answer, a redirect elsewhere, say, decides
+    // whether its parts are asked for.
+    return own.filter((at) => at.itself);
+  }
   const { conditions, pages } = otherPagesOf(stack);
   const seen = new Set(own.map((at) => at.url.href));
   const told = new Set(own.map((at) => answeredFrom(conditions, at)));

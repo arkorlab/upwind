@@ -1030,6 +1030,7 @@ describe('collectStaticFiles', () => {
   /** What an earlier `distDir` left in `public/`, or a link there into this build. */
   it.each([
     'build/prerender-manifest.json',
+    'build/server/preview-props.json',
     'build/server/server-reference-manifest.json',
     'build/server/server-reference-manifest.js',
     'build/cache/.rscinfo',

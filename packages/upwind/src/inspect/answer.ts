@@ -1,3 +1,5 @@
+import type { Properties } from '@stayingupwind/telemetry';
+
 /**
  * How one answer of `upwind inspect` was served, read from what the answer says of itself and of
  * nothing else: its status; Next.js's account of its own cache (`x-nextjs-cache`); the edge's
@@ -113,6 +115,20 @@ export function answerOf(input: {
     serverTiming: headers.get('server-timing') ?? undefined,
     headersMs: input.headersMs,
     totalMs: input.totalMs,
+  };
+}
+
+/**
+ * What a run reports of its answers: how many there were and the class of each status. An inspect
+ * that heard a 500 exits with 0, since it was answered, so its exit code does not say this.
+ */
+export function answerProperties(answers: readonly (InspectedAnswer | string)[]): Properties {
+  const heard = answers.filter((answer) => typeof answer !== 'string');
+  const classes = heard.map(({ status }) => `${String(status).slice(0, 1)}xx`);
+  return {
+    answer_count: heard.length,
+    unanswered_count: answers.length - heard.length,
+    answer_status_classes: [...new Set(classes)].toSorted((a, b) => a.localeCompare(b)),
   };
 }
 

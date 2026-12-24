@@ -8,6 +8,8 @@ on:
 permissions:
   contents: read
 
+# A run that a push cancels must be over before the next one queues anything. The jobs that sum up
+# others therefore ask for `!cancelled()`: under `always()` each would still wait for a runner first.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -130,7 +132,7 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=8192
 
   lint:
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs: [lint-shards]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -186,7 +188,7 @@ jobs:
 
   # Preserve the existing check name and require success from every independent gate.
   check:
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs: [actions-lockfile, check-static, lint, check-contracts, deploy-hook-contracts]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -248,6 +250,10 @@ jobs:
           matrix_next_version="$(node -p 'require("./packages/adapter/node_modules/next/package.json").version')"
           pnpm check:matrix --fixture next-external-output --versions "$matrix_next_version"
           pnpm check:matrix --fixture next-webpack --versions "$matrix_next_version"
+      - name: Prerenders a request asks for, under Cache Components
+        run: |
+          matrix_next_version="$(node -p 'require("./packages/adapter/node_modules/next/package.json").version')"
+          pnpm check:matrix --fixture next-prerender-on-demand --versions "16.2.0,$matrix_next_version"
       - name: WebSocket Worker and development integration
         run: |
           matrix_next_version="$(node -p 'require("./packages/adapter/node_modules/next/package.json").version')"
@@ -282,7 +288,7 @@ jobs:
           npm exec -- tsc --noEmit
 
   test:
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs: [unit-tests, integration]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -477,7 +483,7 @@ jobs:
 
   local-check:
     name: local stack (next-local)
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs: [local-check-shards]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -612,10 +618,10 @@ jobs:
           cache: pnpm
           cache-dependency-path: web-site/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - name: Website adapter selection
+      - name: Website adapter selection, analytics and agent link rules
         timeout-minutes: 2
         run: |
-          node --test scripts/check-adapter-config.test.mjs
+          node --test scripts/agent-links.test.mjs scripts/check-adapter-config.test.mjs scripts/sanitize.test.mjs
           node scripts/check-adapter-config.mjs "$RUNNER_TEMP/website-adapter-config-check.json"
       - run: pnpm run typegen
       - run: pnpm typecheck
@@ -624,6 +630,11 @@ jobs:
       - name: Compiled Edge middleware behavior
         timeout-minutes: 2
         run: node scripts/check-middleware.mjs
+      # In the runner's own Chrome: what the browser sends holds nothing of a visitor's text, and a
+      # prompt is copied and linked as it is shown.
+      - name: Analytics payloads and prompts for agents
+        timeout-minutes: 4
+        run: node scripts/check-analytics.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -637,6 +648,41 @@ jobs:
           name: website-adapter-config-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/website-adapter-config-check.json
           retention-days: 14
+
+  # The Cache Components example, on the released packages its lockfile names: built, served in
+  # `workerd`, and asked by its own `verify.mjs` whether its cache holds and is invalidated.
+  cache-components-example:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: examples/next-cache-components
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+          cache: pnpm
+          cache-dependency-path: examples/next-cache-components/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: The cache holds, and is invalidated by its tag
+        timeout-minutes: 3
+        run: |
+          pnpm run preview --port 3000 > "$RUNNER_TEMP/preview.log" 2>&1 &
+          for _ in $(seq 60); do
+            grep -q 'upwind: serving' "$RUNNER_TEMP/preview.log" && break
+            sleep 1
+          done
+          node verify.mjs || { cat "$RUNNER_TEMP/preview.log"; exit 1; }
 
   audit:
     runs-on: ubuntu-latest

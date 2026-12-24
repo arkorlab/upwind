@@ -162,18 +162,24 @@ describe('rust route input watches', () => {
     expect(initial.recoveryDirectories.has(parent)).toBe(false);
 
     close = watchRustRoutes(project, extensions, initial);
+    // Watching starts with one more check, for what changed before the watches were in place.
+    await vi.waitFor(
+      () => {
+        expect(compiler).toHaveBeenCalledTimes(2);
+      },
+      { timeout: 5000 },
+    );
     await delay(200);
-    const attempts = compiler.mock.calls.length;
     await writeFile(path.join(parent, '.global-cache-journal'), '');
     await rm(path.join(parent, '.global-cache-journal'));
     await writeFile(path.join(parent, 'unrelated.rs'), '');
     await delay(200);
 
-    expect(compiler).toHaveBeenCalledTimes(attempts);
+    expect(compiler).toHaveBeenCalledTimes(2);
 
     await writeFile(config, '');
     await vi.waitFor(() => {
-      expect(compiler.mock.calls.length).toBeGreaterThan(attempts);
+      expect(compiler.mock.calls.length).toBeGreaterThan(2);
     });
   });
 

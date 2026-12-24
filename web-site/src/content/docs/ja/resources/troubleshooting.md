@@ -106,6 +106,22 @@ https://github.com/arkorlab/upwind/blob/main/docs/telemetry.md
 
 エラーではありません。`upwind` と `create-upwind` は 0.7.0 から匿名の利用データを送信しており、最初に送信する実行時に、マシンごとに一度だけこの通知を stderr に表示します。毎回新しいマシンで動く CI ジョブでは、そのたびに表示されます。無効にするには、通知にあるいずれかの方法を使います。[テレメトリー](/docs/reference/environment-variables#telemetry)をご覧ください。
 
+## コマンドの実行
+
+### Node.js が古い
+
+```text nocopy
+upwind: Unexpected identifier 'handle'
+```
+
+**原因。** `upwind` には Node.js 24.10 以降が必要ですが、それより古い Node.js で実行しています。npm と npx は警告（`EBADENGINE`）を出すだけでコマンドを実行するため、0.7.0 と 0.8.0 は古い Node.js が解釈できない構文で失敗します。:badge[次のリリース]{tone="next"} 0.8.0 より後のバージョンでは、代わりに `upwind <version> runs on Node.js 24.10 and later, and this is 22.24.0` と下記のコマンドを表示し、stage は `unsupported-node` になります。
+
+**対処。** Node.js 24.10 以降に切り替えるか、その実行だけで使う Node.js を npx に用意させてください。後者はマシンにインストール済みのものを変更しません。
+
+```sh
+npx --yes -p "node@^24.10" -p upwind@latest upwind migrate --dry-run
+```
+
 ## 開発サーバーの起動時
 
 ### バナーの直後に `failed to bridge Next cache module` と表示される

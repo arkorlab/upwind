@@ -4,7 +4,7 @@
  * What settles the range is the patches beside this file. They are rewrites of Next.js's own
  * output, matched by text, so a version is supported when every one of them still finds what it
  * expects — which is a question with an answer, not an opinion. `scripts/check-patches.ts` applies
- * the seventeen that reach Next.js's package to each published release in this range, and
+ * the eighteen that reach Next.js's package to each published release in this range, and
  * `tools/next-matrix` builds applications for the seven that rewrite what `next build` writes. The
  * range is therefore checked across its whole width rather than asserted at its top, and it is the
  * second of those that finds most of what moves: of the five differences that reaching down to

@@ -21,7 +21,9 @@ import { NotProjectFileError, readProjectFile } from './files.ts';
 /** The files Wrangler reads, in the order it looks for them. */
 const WRANGLER_FILES = ['wrangler.json', 'wrangler.jsonc', 'wrangler.toml'] as const;
 
-export type Readiness = 'ready' | 'manual' | 'unsupported' | 'not-needed';
+const NOT_NEEDED = 'not-needed';
+
+export type Readiness = 'ready' | 'manual' | 'unsupported' | typeof NOT_NEEDED;
 
 export interface WranglerItem {
   /** Where in the file: `hyperdrive[0]`, `env.staging.services[1]`, `main`. */
@@ -66,7 +68,13 @@ function placed(scope: string, key: string): string {
 }
 
 /** What one entry of a list comes to, given where it is and the file it is in. */
-type Reading = (entry: Table, at: string, file: string) => WranglerItem;
+type Reading = (entry: Table, at: string, file: string, worker: Worker) => WranglerItem;
+
+/** The Worker the file configures: its own name, and whether OpenNext builds it. */
+interface Worker {
+  readonly name: string | undefined;
+  readonly openNext: boolean;
+}
 
 /** A placeholder for an account resource's id: where it is, never what it is. */
 function idAt(file: string, at: string): string {
@@ -78,6 +86,37 @@ const DEPLOY_STORAGE_NOTE =
 
 const OWN_OBJECT_NOTE =
   'a Durable Object class of the app’s own: upwind deploy refuses a build that has one; run the class in a Worker of your own, deployed with Wrangler, and bind it here with scriptName';
+
+const OWN_WORKER_NOTE =
+  'it is this app’s own Worker, which upwind deploy replaces with Workers of its own names: call the code itself, or fetch the site’s address';
+
+/**
+ * The bindings OpenNext's own caches and queues go by (`@opennextjs/cloudflare`), which nothing of
+ * the application's reads.
+ */
+const OPEN_NEXT_BINDINGS: ReadonlySet<unknown> = new Set([
+  'NEXT_CACHE_DO_PURGE',
+  'NEXT_CACHE_DO_QUEUE',
+  'NEXT_INC_CACHE_KV',
+  'NEXT_INC_CACHE_R2_BUCKET',
+  'NEXT_TAG_CACHE_D1',
+  'NEXT_TAG_CACHE_DO_SHARDED',
+  'NEXT_TAG_CACHE_KV',
+  'WORKER_SELF_REFERENCE',
+]);
+
+/** One of OpenNext's own bindings, where the project is built with it: upwind has a cache of its own. */
+function ofOpenNext(item: WranglerItem, worker: Worker): WranglerItem {
+  if (!worker.openNext || !OPEN_NEXT_BINDINGS.has(item.name)) {
+    return item;
+  }
+  return {
+    ...item,
+    readiness: NOT_NEEDED,
+    note: 'OpenNext’s own, for its cache: upwind brings a cache of its own',
+    binding: undefined,
+  };
+}
 
 function storageReading(kind: string): Reading {
   return (entry, at) => {
@@ -108,9 +147,12 @@ const LISTS: readonly (readonly [readonly string[], Reading])[] = [
   ],
   [
     ['services'],
-    (entry, at) => {
+    (entry, at, _file, worker) => {
       const entrypoint = text(entry['entrypoint']);
       const common = { at, name: text(entry['binding']), kind: 'service' };
+      if (worker.name !== undefined && entry['service'] === worker.name) {
+        return { ...common, readiness: 'manual', note: OWN_WORKER_NOTE };
+      }
       if (entry['props'] !== undefined) {
         // What the Worker is handed as `ctx.props`, which deploy.bindings has no field for. Named,
         // never shown: its values are the project's own.
@@ -191,13 +233,13 @@ function listAt(config: Table, keys: readonly string[]): Table[] {
 }
 
 /** What each kind of binding Wrangler takes comes to, in the order its lists are read. */
-function bindingItems(file: string, scope: string, config: Table): WranglerItem[] {
+function bindingItems(file: string, scope: string, config: Table, worker: Worker): WranglerItem[] {
   const items: WranglerItem[] = [];
   for (const [keys, reading] of LISTS) {
     const entries = listAt(config, keys);
     for (const [index, entry] of entries.entries()) {
       const at = `${placed(scope, keys.join('.'))}[${String(index)}]`;
-      items.push(reading(entry, at, file));
+      items.push(ofOpenNext(reading(entry, at, file, worker), worker));
     }
   }
   if (isTable(config['images'])) {
@@ -249,7 +291,7 @@ function entryItem(scope: string, main: string): WranglerItem {
         at,
         name: undefined,
         kind: 'main',
-        readiness: 'not-needed',
+        readiness: NOT_NEEDED,
         note: 'OpenNext’s Worker entry: upwind builds and deploys the app’s Functions itself',
       }
     : {
@@ -283,7 +325,7 @@ function workerItems(scope: string, config: Table): WranglerItem[] {
       at: placed(scope, 'assets'),
       name: text(config['assets']['binding']),
       kind: 'assets',
-      readiness: 'not-needed',
+      readiness: NOT_NEEDED,
       note: 'the edge serves public/ and the build’s files itself',
     });
   }
@@ -363,13 +405,20 @@ function ofEnvironment(item: WranglerItem): WranglerItem {
 }
 
 /** Every item of the configuration, its environments' after its own. */
-function itemsOf(file: string, config: Table): WranglerItem[] {
-  const items = [...workerItems('', config), ...bindingItems(file, '', config)];
+function itemsOf(file: string, config: Table, openNext: boolean): WranglerItem[] {
+  const worker = { name: text(config['name']), openNext };
+  const items = [...workerItems('', config), ...bindingItems(file, '', config, worker)];
   const environments = Object.entries(tableOf(config['env']));
   for (const [environment, settings] of environments) {
     const scope = `env.${environment}`;
     const table = tableOf(settings);
-    const own = [...workerItems(scope, table), ...bindingItems(file, scope, table)];
+    // Named after the environment, where it names itself nothing else, as Wrangler names it.
+    const ofWorker = worker.name === undefined ? undefined : `${worker.name}-${environment}`;
+    const name = text(table['name']) ?? ofWorker;
+    const own = [
+      ...workerItems(scope, table),
+      ...bindingItems(file, scope, table, { name, openNext }),
+    ];
     items.push(...own.map((item) => ofEnvironment(item)));
   }
   return items.map((item) => heldToDeploy(item));
@@ -395,6 +444,8 @@ function unreadable(error: unknown): string {
  */
 export async function readWrangler(
   projectDir: string,
+  /** Whether the project is built with OpenNext, some of whose bindings are its own. */
+  openNext = false,
 ): Promise<{ readonly report: WranglerReport } | { readonly why: string } | undefined> {
   for (const file of WRANGLER_FILES) {
     let source: string;
@@ -412,7 +463,7 @@ export async function readWrangler(
     if ('why' in read) {
       return { why: `${file}: ${read.why}` };
     }
-    return { report: { file, items: itemsOf(file, read.config) } };
+    return { report: { file, items: itemsOf(file, read.config, openNext) } };
   }
   return undefined;
 }

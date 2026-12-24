@@ -48,9 +48,10 @@ Cache Components fixture it fell from 3.9 s to 2.1 s and from 4.1 s to 1.8 s.
 MiB for vinext, 1265 MiB for OpenNext and 1259 MiB for Upwind 0.7.0, 1033 MiB with #801.
 
 **What would be uploaded.** For the first fixture: vinext 3.28 MiB of Worker modules, OpenNext 6.28
-MiB, and Upwind 6.83 MiB, or 5.65 MiB with #801. Upwind's is two things added together: the
-application's own Function and five Workers that ship in the `upwind` package, the same for every
-application.
+MiB, and Upwind 6.83 MiB, or 5.65 MiB with #801. OpenNext's is not minified, which is Wrangler's
+default; minified it is 4.30 MiB, less than either Upwind. Upwind's is two things added together:
+the application's own Function and five Workers that ship in the `upwind` package, the same for
+every application.
 
 ## Does each build work?
 
@@ -103,7 +104,13 @@ first run, "Upwind #801" from the second.
 | Upwind #801                | 5.87 s (5.72–6.66) | 3.79 s (3.28–4.22)       | 3.78 s (3.43–3.93)        |
 | Upwind 0.7.0               | 7.93 s (6.88–8.87) | 5.97 s (5.12–6.17)       | 6.14 s (4.96–6.53)        |
 
-Work outside `next build` itself, which is what each adapter adds:
+**vinext's clean builds were not quite clean.** Vite has Node.js keep Vite's own compiled code in the
+system's temporary directory, and when these runs were made the harness left it there. Timed
+afterwards, six builds each way and alternating, a clean build took 6.30 s with it (6.14–7.00) and
+6.60 s without (6.27–7.04). The numbers above are as they were measured; the harness deletes it now.
+The other three leave nothing there that makes a later build faster.
+
+What each adapter adds, as far as it can be told apart from Next.js's own work:
 
 | Adapter work              | Clean                 | Rebuild, nothing changed | Rebuild, one file changed |
 | ------------------------- | --------------------- | ------------------------ | ------------------------- |
@@ -113,9 +120,11 @@ Work outside `next build` itself, which is what each adapter adds:
 | `cache-components`, 0.7.0 | 3.91 s (3.48–4.35)    | 3.94 s (3.44–4.16)       | 4.13 s (3.37–4.33)        |
 | `cache-components`, #801  | 2.15 s (2.07–2.39)    | 1.89 s (1.64–2.08)       | 1.84 s (1.75–1.97)        |
 
-How the phases are told apart is in the [README](README.md#what-is-measured). OpenNext's figure
-includes `wrangler deploy --dry-run`, 1.9 s of the clean build, because without it there is no
-Worker to upload.
+How the phases are told apart is in the [README](README.md#what-is-measured). The two adapters'
+figures are not cut alike, so compare the totals and not these. Upwind's is timed inside
+`next build` and leaves out the command around it starting up, about 0.75 s of its totals. OpenNext's
+is everything outside `next build`, its own start-up with it, and `wrangler deploy --dry-run`: 1.9 s
+of the clean build, because without it there is no Worker to upload.
 
 What these tables support:
 
@@ -123,8 +132,9 @@ What these tables support:
    0.9 s), under every target that runs it.
 2. **In the published releases that saving is most of what a rebuild gains.** Upwind 0.7.0's adapter
    and OpenNext's do about as much work with one file changed as from nothing.
-3. **vinext's rebuild is four to five times Next.js's.** It is about a fifth shorter than its own
-   clean build, where Next.js's is about three fifths shorter.
+3. **vinext's rebuild is four to five times Next.js's.** Next.js's is about three fifths shorter than
+   its own clean build. vinext's was shorter than its own as well, by less than this report reads as
+   a difference.
 4. **#801 takes most of Upwind's adapter work away on `core`,** where 0.7.0 parsed nearly every
    module to learn that `sharp` is never loaded: Next.js lists that package, with its native binary,
    in the trace of any route that uses `next/og`. It takes about half away on `cache-components`,
@@ -153,6 +163,7 @@ Fixture `core`. Files are gzipped one at a time and summed.
 | Next.js      | none                    | none                | none     | 224 KiB               | 560 KiB       |
 | vinext       | 3.28 MiB                | 1.53 MiB            | 1.20 MiB | 1.31 MiB `resvg.wasm` | 483 KiB       |
 | OpenNext     | 6.28 MiB                | 4.77 MiB            | 1.61 MiB | 4.77 MiB `worker.js`  | 614 KiB       |
+| — minified   | 4.30 MiB                | 2.79 MiB            | 1.44 MiB | 2.79 MiB `worker.js`  | 614 KiB       |
 | Upwind 0.7.0 | 6.83 MiB (4.21 MiB own) | 5.06 MiB            | 2.08 MiB | 2.05 MiB `app.cjs`    | 596 KiB       |
 | Upwind #801  | 5.65 MiB (4.21 MiB own) | 3.88 MiB            | 1.72 MiB | 2.05 MiB `app.cjs`    | 596 KiB       |
 
@@ -161,6 +172,13 @@ in the `upwind` package: 2.62 MiB in 0.7.0 and 1.44 MiB with #801, which minifie
 uploads the edge and the agent each time, and the other three only where they changed. They are
 counted because a deployment does not serve without them, and because OpenNext's and vinext's one
 Worker contains their routing and caching.
+
+**OpenNext's Worker is weighed as it is set up to be uploaded, and that is not minified.** Wrangler
+minifies only where it is told to, and the configuration OpenNext's own generator writes does not tell
+it. Upwind's Function and vinext's Worker come minified out of their builds. So the second OpenNext
+row is the same build through `wrangler deploy --dry-run --minify`, weighed after the runs; served
+locally with `"minify": true`, it passes every `core` check. No timed build made it, and the time it
+takes was not measured.
 
 ## Revalidating a prerendered shell
 
@@ -205,53 +223,55 @@ From these results, nobody can honestly say any of the following.
 3. Anything about install time, dependency weight, cost, or how pleasant a tool is to use.
 4. That any of these builds fits, or does not fit, a Cloudflare size limit. These are sums of files
    gzipped one at a time, and Upwind's is a sum over six Workers.
+5. That Upwind's Worker code is smaller than OpenNext's. With #801 it is smaller than what OpenNext
+   uploads by default, and larger than the same thing minified.
 
 **About how far the numbers reach**
 
-5. That the build times hold for a real application. The fixtures have three and two routes, and
+6. That the build times hold for a real application. The fixtures have three and two routes, and
    most of what was timed is fixed cost. How any target scales was not measured.
-6. That "Upwind is N% faster than OpenNext", for any N, from the published releases.
-7. That a difference under about 25% between two targets is real. There are five builds per case and
+7. That "Upwind is N% faster than OpenNext", for any N, from the published releases.
+8. That a difference under about 25% between two targets is real. There are five builds per case and
    no test of significance.
-8. That the results hold on another machine, operating system, CPU count, Node.js version or package
+9. That the results hold on another machine, operating system, CPU count, Node.js version or package
    manager, or with Webpack instead of Turbopack.
-9. That they hold for other versions. All four projects are moving, and Upwind is before 1.0. The
-   #801 numbers are of a commit nobody can install from npm.
+10. That they hold for other versions. All four projects are moving, and Upwind is before 1.0. The
+    #801 numbers are of a commit nobody can install from npm.
 
 **About the Cache Components fixture**
 
-10. That OpenNext or vinext is faster or slower than anything on that fixture. They were not timed.
-11. That either "does not support Cache Components". Each passes three of the four checks, OpenNext
+11. That OpenNext or vinext is faster or slower than anything on that fixture. They were not timed.
+12. That either "does not support Cache Components". Each passes three of the four checks, OpenNext
     with an undocumented setting.
-12. That their passing checks would hold in production. vinext keeps its cached data in KV here,
+13. That their passing checks would hold in production. vinext keeps its cached data in KV here,
     because its default, the isolate's memory, passes only while local `workerd` is one isolate.
     Real KV is eventually consistent, and was not exercised.
-13. That Upwind's support is complete. Four behaviours were checked on one page. Partial
+14. That Upwind's support is complete. Four behaviours were checked on one page. Partial
     prefetching, `updateTag`, `revalidatePath`, time-based revalidation and several isolates were
     not.
 
 **About fairness between the targets**
 
-14. That the four did identical work. vinext's `core` build is a non-default configuration, since
+15. That the four did identical work. vinext's `core` build is a non-default configuration, since
     its default fails the static-page check; OpenNext forces standalone output; an adapter changes
     which files Next.js writes. A TypeScript project would add type checking to all but vinext.
-15. That the baseline is an alternative to the other three. It builds a Node.js server; the others
+16. That the baseline is an alternative to the other three. It builds a Node.js server; the others
     build for Workers.
-16. That the other tools were configured as their authors would configure them. This benchmark lives
+17. That the other tools were configured as their authors would configure them. This benchmark lives
     in Upwind's repository and follows what each project's own generator writes; a maintainer may
     know a better setup.
-17. That the Upwind measured is exactly what `upwind deploy` uploads. That build leaves prefetch
+18. That the Upwind measured is exactly what `upwind deploy` uploads. That build leaves prefetch
     segments out of the Function and is slightly smaller; it was not timed or weighed.
 
 **About the measurements themselves**
 
-18. That the adapter phase is measured through a stable interface. It is read from
+19. That the adapter phase is measured through a stable interface. It is read from
     `.next/trace-build`, an internal of Next.js 16.
-19. That OpenNext's adapter work is purely OpenNext's. It includes pnpm and Next.js's CLI starting
+20. That OpenNext's adapter work is purely OpenNext's. It includes pnpm and Next.js's CLI starting
     up, and Wrangler's bundling.
-20. That peak RSS is what a build needs. It is a sum sampled every 25 ms that counts shared pages
+21. That peak RSS is what a build needs. It is a sum sampled every 25 ms that counts shared pages
     once per process, on builds given an 8 GiB heap ceiling.
-21. That deploy-time work is included. Filling OpenNext's R2 and D1, staging Upwind's blobs, and
+22. That deploy-time work is included. Filling OpenNext's R2 and D1, staging Upwind's blobs, and
     uploading anything are in no total.
 
 ## Observed along the way

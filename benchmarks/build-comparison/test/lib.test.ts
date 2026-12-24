@@ -2,7 +2,16 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -14,7 +23,12 @@ import { request, transportFailure } from '../src/lib/http.ts';
 import { inspectPng } from '../src/lib/png.ts';
 import { interruption, runMeasured } from '../src/lib/process.ts';
 import { spreadOf } from '../src/lib/stats.ts';
-import { assertOutsideRepository, defaultWorkDir } from '../src/lib/workspace.ts';
+import {
+  assertOutsideRepository,
+  commandEnv,
+  defaultWorkDir,
+  readyTemporaryDir,
+} from '../src/lib/workspace.ts';
 import { packageOf } from '../src/prepare.ts';
 import { drawPng, pngOf } from './fake-app.ts';
 
@@ -313,6 +327,49 @@ test('a cache directory set to nothing, or to a relative path, is taken as not s
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
+  }
+});
+
+test('what a tool keeps in the temporary directory is gone before a clean build, and only then', async () => {
+  const appDir = path.join(await mkdtemp(path.join(os.tmpdir(), 'temporary-')), 'app');
+  const temporary = commandEnv(appDir)['TMPDIR'] ?? '';
+  // Outside the application: what is built from it does not see the directory.
+  assert.equal(path.dirname(temporary), path.dirname(appDir));
+
+  await readyTemporaryDir(appDir, { empty: false });
+  await mkdir(path.join(temporary, 'node-compile-cache'));
+  await mkdir(path.join(temporary, 'update-check'));
+  await readyTemporaryDir(appDir, { empty: false });
+  assert.deepEqual((await readdir(temporary)).sort(), ['node-compile-cache', 'update-check']);
+  // When Wrangler last asked for a newer one stays: without it, each clean build would ask again.
+  await readyTemporaryDir(appDir, { empty: true });
+  assert.deepEqual(await readdir(temporary), ['update-check']);
+});
+
+test('commands get this Node.js, and what the caller put first on PATH otherwise', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'path-')));
+  const program = async (directory: string, name: string, says: string): Promise<void> => {
+    await mkdir(path.join(root, directory), { recursive: true });
+    await writeFile(path.join(root, directory, name), `#!/bin/sh\necho ${says}\n`);
+    await chmod(path.join(root, directory, name), 0o755);
+  };
+  await program('chosen', 'pnpm', 'chosen');
+  await program('beside-node', 'pnpm', 'beside');
+  await symlink(process.execPath, path.join(root, 'beside-node', 'node'));
+  await program('another-node', 'node', 'another');
+  const before = process.env['PATH'];
+  const run = (directories: readonly string[], name: string, ...args: string[]): string => {
+    const parts = directories.map((directory) => path.join(root, directory));
+    process.env['PATH'] = [...parts, '/usr/bin', '/bin'].join(path.delimiter);
+    const env = commandEnv(path.join(root, 'app'));
+    return spawnSync(name, args, { env: { ...env, TMPDIR: root }, encoding: 'utf8' }).stdout.trim();
+  };
+  try {
+    assert.equal(run(['chosen', 'beside-node'], 'pnpm'), 'chosen');
+    assert.equal(run(['chosen', 'beside-node'], 'node', '--version'), process.version);
+    assert.equal(run(['another-node', 'chosen'], 'node', '--version'), process.version);
+  } finally {
+    process.env['PATH'] = before;
   }
 });
 

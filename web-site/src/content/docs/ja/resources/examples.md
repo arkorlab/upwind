@@ -1,16 +1,17 @@
 ---
 title: サンプルアプリ
-description: Upwind リポジトリーのサンプルアプリを紹介します。Go で描くアイコン、Rust で作る配色パレット、このサイトの特徴や実行方法、対応する全バージョンの Next.js の検証に使うテスト用フィクスチャーを解説します。
+description: Upwind リポジトリーのサンプルアプリを紹介します。Go で描くアイコン、Rust で作る配色パレット、キャッシュの動作を確認できる Cache Components、このサイトの特徴や実行方法、対応する全バージョンの Next.js の検証に使うテスト用フィクスチャーを解説します。
 ---
 
-Upwind リポジトリーには実際に動くアプリが 3 種類あります。読んで動かすための 2 つの**サンプル**、一般的な Upwind アプリである**このサイト**、テストスイートが対応する Next.js の全リリースでビルドする**フィクスチャー**です。それぞれの特徴や実行方法、機能の使用例を確認するにはどこを読めばよいかを説明します。
+Upwind リポジトリーには実際に動くアプリが 3 種類あります。読んで動かすための 3 つの**サンプル**、一般的な Upwind アプリである**このサイト**、テストスイートが対応する Next.js の全リリースでビルドする**フィクスチャー**です。それぞれの特徴や実行方法、機能の使用例を確認するにはどこを読めばよいかを説明します。
 
-| 場所                                                                                    | 内容                                                                             |
-| --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| [`examples/next-go`](https://github.com/arkorlab/upwind/tree/main/examples/next-go)     | Go の Route Handler が描くアイコンと Go Proxy による言語選択                     |
-| [`examples/next-rust`](https://github.com/arkorlab/upwind/tree/main/examples/next-rust) | Rust の Route Handler が描く配色パレット。手元のリポジトリーのアダプターでビルド |
-| [`web-site`](https://github.com/arkorlab/upwind/tree/main/web-site)                     | このドキュメントを含む www.stayingupwind.com 。npm 公開版を使用                  |
-| [`fixtures/`](https://github.com/arkorlab/upwind/tree/main/fixtures)                    | テストマトリクスで使う、機能やパッチごとの小さなアプリ。手元のコードでビルド     |
+| 場所                                                                                                            | 内容                                                                                |
+| --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| [`examples/next-go`](https://github.com/arkorlab/upwind/tree/main/examples/next-go)                             | Go の Route Handler が描くアイコンと Go Proxy による言語選択                        |
+| [`examples/next-rust`](https://github.com/arkorlab/upwind/tree/main/examples/next-rust)                         | Rust の Route Handler が描く配色パレット。手元のリポジトリーのアダプターでビルド    |
+| [`examples/next-cache-components`](https://github.com/arkorlab/upwind/tree/main/examples/next-cache-components) | Cache Components と、キャッシュの保持と無効化を確認するスクリプト。npm 公開版を使用 |
+| [`web-site`](https://github.com/arkorlab/upwind/tree/main/web-site)                                             | このドキュメントを含む www.stayingupwind.com 。npm 公開版を使用                     |
+| [`fixtures/`](https://github.com/arkorlab/upwind/tree/main/fixtures)                                            | テストマトリクスで使う、機能やパッチごとの小さなアプリ。手元のコードでビルド        |
 
 自分のアプリを作り始める場合は[クイックスタート](/docs/get-started/quick-start)をご覧ください。
 
@@ -25,13 +26,14 @@ cd upwind
 
 各サンプルはリポジトリーの pnpm ワークスペースから独立した**個別のプロジェクト**で、専用のロックファイルと `pnpm-workspace.yaml` があります。各ディレクトリーからインストールでき、リポジトリーのほかの部分には影響しません。それぞれに必要な環境は次のとおりです。
 
-| アプリ      | Node.js    | pnpm                      | 追加要件                                                                                                                                                           |
-| ----------- | ---------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `next-go`   | 24 以降    | `12.18.0`                 | Go 1.24 以降                                                                                                                                                       |
-| `next-rust` | 24 以降    | `12.18.0`                 | rustup、`wasm32-unknown-unknown` ターゲットを追加した Rust `1.100.1`、`wasm-bindgen-cli` `0.2.130`。アダプターのビルドにはリポジトリー本体の依存関係もインストール |
-| `web-site`  | 24.10 以降 | リポジトリーが指定する 12 | —                                                                                                                                                                  |
+| アプリ                  | Node.js    | pnpm                      | 追加要件                                                                                                                                                           |
+| ----------------------- | ---------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `next-go`               | 24 以降    | `12.18.0`                 | Go 1.24 以降                                                                                                                                                       |
+| `next-rust`             | 24 以降    | `12.18.0`                 | rustup、`wasm32-unknown-unknown` ターゲットを追加した Rust `1.100.1`、`wasm-bindgen-cli` `0.2.130`。アダプターのビルドにはリポジトリー本体の依存関係もインストール |
+| `next-cache-components` | 24.10 以降 | `12.18.0`                 | —                                                                                                                                                                  |
+| `web-site`              | 24.10 以降 | リポジトリーが指定する 12 | —                                                                                                                                                                  |
 
-どちらのサンプルも `packageManager` に `pnpm@12.18.0` を指定しているため、Corepack が有効なら各ディレクトリー内の `pnpm` はそのバージョンになります。
+3 つのサンプルはいずれも `packageManager` に `pnpm@12.18.0` を指定しているため、Corepack が有効なら各ディレクトリー内の `pnpm` はそのバージョンになります。
 
 :::prompt{title="Upwind のサンプルアプリを 1 つ動かす" description="エージェントがリポジトリーをクローンし、サンプルとツールチェーンをインストールして起動し、ハンドラーの応答を確認します。"}
 Upwind リポジトリー（ https://github.com/arkorlab/upwind ）の `next-go` サンプルをこのマシンで実行してください。私が `next-rust` を指定した場合は、以下の違いを反映して同じ手順を進めてください。
@@ -158,6 +160,19 @@ node tests/worker.mjs
 
 README では Arkor にデプロイします。`arkorlab/upwind` をインポートし、Next.js プリセットと `main` ブランチを選び、ルートディレクトリーに `examples/next-rust` を設定します。Arkor が Rust ツールチェーンとアダプターを提供します。
 
+## `next-cache-components`
+
+**Cache Components と、キャッシュが機能している証拠。** `cacheComponents` を有効にしたページに、`"use cache"` 関数の中で作る ID と、リクエストごとに作る ID を表示します。`pnpm verify` はページを読み込んで両方の ID を調べます。キャッシュした ID は、タグを再検証するまで変わらず、再検証した後にだけ変わらなければなりません。Upwind の npm 公開版を使い、アカウントは不要です。
+
+```sh
+cd examples/next-cache-components
+pnpm install --frozen-lockfile
+pnpm build
+pnpm preview   # 別のターミナルで pnpm verify を実行
+```
+
+この結果から分かることと分からないことは、[Workers で動かす Cache Components](/docs/deploy/cache-components) で説明しています。
+
 ## このサイト
 
 [www.stayingupwind.com](https://www.stayingupwind.com) のトップページとこのドキュメントの全ページは、[`web-site/`](https://github.com/arkorlab/upwind/tree/main/web-site) にある Upwind アプリです。`create-upwind` で作成し、`upwind build` でビルドして、そのバンドルから配信しています。
@@ -216,6 +231,7 @@ pnpm dev
 | `next-external-output`               | npm ワークスペース内でプロジェクトの外に `distDir` を配置                                                            |
 | `next-large-prerender-bodies`        | 1 MiB のページ 60 個を Function の外に置き、サイズ制限内に収める                                                     |
 | `next-use-cache-concurrency`         | 1 つの isolate で 2 つのリクエストが同じ `"use cache"` エントリーを同時に読み取る                                    |
+| `next-prerender-on-demand`           | Cache Components を使うページと Route Handler を、新しいパラメーターへの最初のリクエストでプリレンダリング           |
 | `next-local`                         | デプロイ先と同じ構成でローカル配信し、動作を確認                                                                     |
 | `next-workflow`                      | Workflow SDK。ステップとスリープを含むワークフローを Route Handler から開始                                          |
 | `durable-objects`                    | SQLite ストレージと RPC を備えた Durable Object クラスを、`pnpm check:durable-objects` で Next.js のビルドなしに実行 |

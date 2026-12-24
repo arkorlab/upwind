@@ -84,10 +84,9 @@ function adapterCode(): string {
 /** Read once, by the first build that asks: the files do not change under a running adapter. */
 const ownCode: { hash?: string } = {};
 
-function keyOf(question: string, input: readonly string[]): string {
-  ownCode.hash ??= adapterCode();
+function keyOf(adapter: string, question: string, input: readonly string[]): string {
   const hash = createHash('sha256').update(
-    JSON.stringify([FORMAT, ownCode.hash, ROLLDOWN_VERSION, question, input.length]),
+    JSON.stringify([FORMAT, adapter, ROLLDOWN_VERSION, question, input.length]),
   );
   // Each part with its length before it, so that no two lists of parts run together the same.
   for (const part of input) hash.update(`\0${part.length}\0`).update(part);
@@ -138,12 +137,16 @@ function write(file: string, entry: Entry): void {
 
 /**
  * The cache of the build whose output is `distDir`, or one that keeps nothing where there is no
- * such directory to keep it under.
+ * such directory to keep it under, or where the adapter's code, which every key names, cannot be
+ * read.
  */
 export function buildCache(distDir: string): BuildCache {
   const directory = path.join(distDir, DIRECTORY);
+  let adapter: string;
   try {
     if (!statSync(distDir).isDirectory()) return NO_CACHE;
+    ownCode.hash ??= adapterCode();
+    adapter = ownCode.hash;
     mkdirSync(directory, { recursive: true });
     prune(directory, Date.now());
   } catch {
@@ -151,7 +154,7 @@ export function buildCache(distDir: string): BuildCache {
   }
   return {
     remember<T>(question: string, input: readonly string[], answer: () => T): T {
-      const key = keyOf(question, input);
+      const key = keyOf(adapter, question, input);
       const file = path.join(directory, `${key}${ENTRY}`);
       const kept = read(file, key);
       // The entry was written from a `T` under this very key, which is what makes it one.

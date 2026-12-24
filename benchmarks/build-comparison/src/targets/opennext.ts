@@ -78,6 +78,7 @@ export const opennext: Target = {
       worker: [{ label: 'the Worker', files: await uploaded(UPLOAD) }],
       assets: [...(await uploaded('.open-next/assets')), ...(await uploaded('.open-next/cache'))],
       notes: [
+        'The Worker is not minified: Wrangler minifies only where its configuration says `minify`, and the one OpenNext’s generator writes does not.',
         'Worker: what `wrangler deploy --dry-run --outdir` wrote, less the source map — the modules a deploy uploads. Assets: `.open-next/assets`, less `_headers`, plus the cache seed in `.open-next/cache` (the prerendered pages), which a deploy copies into R2.',
       ],
     };

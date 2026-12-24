@@ -2522,6 +2522,77 @@ describe('what the check makes of the middleware', () => {
     });
   });
 
+  describe('a check that asks as one visitor', () => {
+    const file = '/_next/static/chunk.js';
+    const shipped: Answer = {
+      headers: { 'content-type': SCRIPT, 'cache-control': IMMUTABLE, 'x-arkor-edge': FILE_EDGE },
+      body: 'shipped script',
+    };
+
+    it('judges the same pages and files as every visitor, asking each a few times alone', async () => {
+      const route = await routeOf('/one', FRONT, { segments: { '/_tree': 'tree bytes' } });
+      answers.set('/one', documentAnswer(FRONT, 'mw=miss;route=/one'));
+      partAnswers.set('/one|/_tree', segmentAnswer('tree bytes'));
+      answers.set(file, shipped);
+      const stack = stackOf([route], { [file]: fileOf('shipped script', SCRIPT, true) });
+      const every = await checkStack(stack);
+      const everyDocument = codingsAsked.get('/one')?.length ?? 0;
+      codingsAsked.clear();
+      partsAsked.clear();
+      const one = await checkStack(stack, { visitors: 'one' });
+
+      expect(one).toStrictEqual(every);
+      expect(one.checked).toBe(3);
+      expect(partsAsked.has(`/one|/_tree|${BROWSER_CODINGS}`)).toBe(true);
+      expect([...partsAsked.keys()].filter((key) => !key.endsWith(BROWSER_CODINGS))).toStrictEqual(
+        [],
+      );
+      expect(everyDocument).toBeGreaterThan(30);
+      expect(codingsAsked.get('/one')).toStrictEqual(['identity', BROWSER_CODINGS]);
+    });
+
+    it('asks for the parts of a page whose front page redirects to another site', async () => {
+      const about = await routeOf('/about', ABOUT, { segments: { '/_tree': 'tree bytes' } });
+      answers.set('/about', documentAnswer(ABOUT, 'mw=miss;route=/about'));
+      partAnswers.set('/about|/_tree', segmentAnswer('other bytes'));
+      answers.set('/', {
+        status: 307,
+        headers: { location: 'https://elsewhere.example/', 'x-arkor-edge': 'passthrough' },
+        body: '',
+      });
+      const { failures } = await checkStack(stackOf([about], {}), { visitors: 'one' });
+
+      expect(failures.map((failure) => failure.path)).toStrictEqual(['/about']);
+      expect(failures[0]?.reason).toContain('its prefetch segment /_tree');
+    });
+
+    it('fails a page, a part of one and a file served otherwise than built, in their order', async () => {
+      const names = ['slow', 'moved', 'parted', 'fine'];
+      const routes = await Promise.all(
+        names.map((name) => routeOf(`/${name}`, FRONT, { segments: { '/_tree': 'tree bytes' } })),
+      );
+      for (const name of names) {
+        answers.set(`/${name}`, documentAnswer(FRONT, `mw=miss;route=/${name}`));
+        partAnswers.set(`/${name}|/_tree`, segmentAnswer('tree bytes'));
+      }
+      answers.set('/slow', { ...documentAnswer(FRONT, 'mw=miss;route=/slow'), status: 500 });
+      answers.set('/moved', documentAnswer(ABOUT, 'mw=miss;route=/moved'));
+      partAnswers.set('/parted|/_tree', segmentAnswer('other bytes'));
+      answers.set(file, { ...shipped, body: 'another script' });
+      const stack = stackOf(routes, { [file]: fileOf('shipped script', SCRIPT, true) });
+      const { checked, failures } = await checkStack(stack, { visitors: 'one' });
+
+      expect(checked).toBe(6);
+      expect(failures.map((failure) => failure.path)).toStrictEqual([
+        '/slow',
+        '/moved',
+        '/parted',
+        file,
+        `${file}?dpl=dpl_site`,
+      ]);
+    });
+  });
+
   describe('a file it ran on', () => {
     const files = { '/a.txt': fileOf('kept bytes', TEXT), '/b.txt': fileOf('other bytes', TEXT) };
     const asItself: Answer = {
@@ -11907,6 +11978,23 @@ describe('what the check makes of the middleware', () => {
             "its page's props (/_next/data/test/about.json), handed on, taken for no page's props, though its route holds them, nothing turns the request away, and no rule claims it (x-arkor-edge: passthrough;reason=next-internal)",
         },
       ]);
+    });
+
+    it("is the application's where its middleware moves a bare path onto the page the check came from", async () => {
+      // A locale's page, redirected to the bare path, which the middleware rewrites back to it.
+      const routes = [await routeOf('/en', finished, { complete: true, payload: 'payload bytes' })];
+      answers.set('/en', {
+        status: 307,
+        headers: { location: '/', 'x-arkor-edge': 'passthrough;reason=middleware;mw=hit' },
+        body: '',
+      });
+      answers.set('/', finishedAnswer(finished, '/en'));
+      decisions.set('/', { 'x-middleware-rewrite': '/en' });
+      // The edge finds no route by the bare path, before the middleware has run.
+      partAnswers.set('/|rsc', handedOnAs('passthrough;reason=rsc', RSC));
+      const result = await checkStack(stackOf(routes, {}));
+
+      expect(result.failures).toStrictEqual([]);
     });
 
     it("is the application's where a draft mode's cookie the document was answered with turns it away", async () => {

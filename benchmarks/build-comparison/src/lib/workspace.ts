@@ -7,7 +7,7 @@
  * act on what they find there.
  */
 import { existsSync, realpathSync } from 'node:fs';
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -35,6 +35,37 @@ export function overlayDir(target: TargetName, fixture: FixtureName): string {
 
 export function appDirOf(workDir: string, fixture: FixtureName, target: TargetName): string {
   return path.join(workDir, fixture, target);
+}
+
+/**
+ * Where an application's commands keep temporary files: beside it, and its own. What a tool writes
+ * there outlives the build, so it is a cache like any other — Vite has Node.js keep the compiled
+ * code of Vite itself there — and a build that is to start from nothing must not find it.
+ */
+function temporaryDirOf(appDir: string): string {
+  return `${appDir}.tmp`;
+}
+
+/**
+ * When Wrangler last asked the registry about a newer Wrangler: it asks again an hour later, or
+ * where this is missing. It speeds no build up, and without it every clean one would ask.
+ */
+const LAST_UPDATE_CHECK = 'update-check';
+
+/** Makes the directory where it is missing; `empty` leaves no cache in it from the builds before. */
+export async function readyTemporaryDir(
+  appDir: string,
+  options: { readonly empty: boolean },
+): Promise<void> {
+  const directory = temporaryDirOf(appDir);
+  await mkdir(directory, { recursive: true });
+  if (options.empty) {
+    const entries = await readdir(directory);
+    await removeAll(
+      directory,
+      entries.filter((entry) => entry !== LAST_UPDATE_CHECK),
+    );
+  }
 }
 
 /** Refuses a working directory inside a checkout that would change what the builds see. */
@@ -67,17 +98,31 @@ export function assertOutsideRepository(workDir: string): void {
 }
 
 /**
+ * This Node.js's directory, where `inherited` finds another `node` or none. Only there: what else
+ * is installed beside Node.js, a pnpm among it, would be found before the one the caller put first.
+ */
+function ownNodeDir(inherited: string): string[] {
+  const first = inherited
+    .split(path.delimiter)
+    .map((directory) => path.join(directory, 'node'))
+    .find((file) => existsSync(file));
+  const isThisOne = first !== undefined && realpathSync(first) === realpathSync(process.execPath);
+  return isThisOne ? [] : [path.dirname(process.execPath)];
+}
+
+/**
  * The environment every build and server command gets: this process's own, with the application's
- * binaries and this Node.js first on `PATH`, every tool's telemetry off, and nothing interactive.
+ * binaries first on `PATH`, this Node.js as its `node`, a temporary directory of the application's
+ * own, every tool's telemetry off, and nothing interactive.
  */
 export function commandEnv(appDir: string): Record<string, string | undefined> {
+  const inherited = process.env['PATH'] ?? '';
   return {
     ...process.env,
-    PATH: [
-      path.join(appDir, 'node_modules', '.bin'),
-      path.dirname(process.execPath),
-      process.env['PATH'] ?? '',
-    ].join(path.delimiter),
+    PATH: [path.join(appDir, 'node_modules', '.bin'), ...ownNodeDir(inherited), inherited].join(
+      path.delimiter,
+    ),
+    TMPDIR: temporaryDirOf(appDir),
     CI: '1',
     NO_COLOR: '1',
     FORCE_COLOR: '0',
@@ -85,8 +130,9 @@ export function commandEnv(appDir: string): Record<string, string | undefined> {
     UPWIND_TELEMETRY_DISABLED: '1',
     WRANGLER_SEND_METRICS: 'false',
     DO_NOT_TRACK: '1',
-    // A build decides this for itself; one inherited from the caller would decide it for all.
+    // A build decides these for itself; one inherited from the caller would decide it for all.
     NODE_ENV: undefined,
+    NODE_COMPILE_CACHE: undefined,
   };
 }
 
@@ -133,6 +179,7 @@ export async function materialise(
   const appDir = appDirOf(workDir, fixture, target);
   await rm(appDir, { recursive: true, force: true });
   await mkdir(appDir, { recursive: true });
+  await readyTemporaryDir(appDir, { empty: true });
   await cp(fixtureDir(fixture), appDir, { recursive: true });
   const overlay = overlayDir(target, fixture);
   if (existsSync(overlay)) {

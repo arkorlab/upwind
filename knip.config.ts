@@ -117,6 +117,7 @@ const config: KnipConfig = {
   ignore: [
     'fixtures/**',
     'web-site/**',
+    'examples/next-cache-components/**',
     'examples/next-go/**',
     'examples/next-rust/**',
     // The build comparison's fixtures and scripts: run by path, outside this workspace, against
@@ -124,6 +125,8 @@ const config: KnipConfig = {
     'benchmarks/**',
     // Pinned public compiler inputs are copied into an isolated CI project with its own install.
     'tools/native-pages-handler-profile/fixture/**',
+    // Applications a coding agent is asked to try upwind on, each installed where it is copied to.
+    'tools/agent-eval/cases/**',
     // Cases copied out of Next.js's own suite, which the deploy tests write into its checkout.
     'tools/deploy-tests/supplements/**',
     // Copied beside each application the deploy tests put on an account, and resolved there.

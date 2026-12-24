@@ -147,11 +147,13 @@ describe('what a request invalidated at once', () => {
       await handler.updateTags(['posts']);
       await handler.updateTags(['soft'], { expire: 60 });
       await handler.updateTags(['hard'], { expire: 0 });
+      // No window either: Next.js lets it through, and the host is asked for it at once.
+      await handler.updateTags(['past'], { expire: -1 });
     });
     // The handlers answer once it is in force here; the request's response waits for the host.
     await context.invalidated.recorded(INVALIDATIONS_RECORDED_WITHIN_MS);
 
-    expect([...context.invalidated.tags]).toStrictEqual(['posts', 'hard']);
+    expect([...context.invalidated.tags]).toStrictEqual(['posts', 'hard', 'past']);
     // The revision the authority recorded them at, as its answer to the invalidation gave it.
     expect(context.invalidated.revision).toBe(2);
     // The one with a window is kept apart from them, for the header of its own it is told under.

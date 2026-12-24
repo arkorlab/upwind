@@ -60,6 +60,8 @@ async function main(): Promise<void> {
       // which a bundle of it cannot find.
       /^jsonc-parser$/u,
       /^smol-toml$/u,
+      // And what it reads a `pnpm-workspace.yaml` with, a dependency of this package as those two are.
+      /^yaml$/u,
     ],
   });
   // No `banner`: the hashbang is `src/cli.ts`'s own and Rolldown carries it to the top of the

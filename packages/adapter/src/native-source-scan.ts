@@ -22,6 +22,10 @@
  * cannot rule it out, and a module that spells any character of those names with an escape — which
  * no source written by hand does — is always analysed, so that what a string or an identifier
  * says is what its text says.
+ *
+ * It is a scan of what the analysis parses, and so is not asked of a module that is lowered first
+ * (`isLoweredBeforeAnalysis`): an `enum` of `'./addon.no' + 'de'` is a native file's name in the
+ * code that comes of it, and in no text of its source.
  */
 
 import { spellsByEscape, withoutIdleEscapes } from './escaped-text.ts';
@@ -35,6 +39,8 @@ const QUOTES = new Set(['"', "'", '`']);
 /** Strings that are, whole, the name of something the analysis starts from. */
 const NAMED = /["'`](?:bindings|node-gyp-build|(?:node:)?worker_threads|(?:node:)?process)["'`]/u;
 const WORD = /[\w$]/u;
+/** What a native file is loaded by: `require(…)`, `import(…)`, `import.defer(…)`, `import.source(…)`. */
+const LOADERS: ReadonlySet<string> = new Set(['defer', 'import', 'require', 'source']);
 /** How far back an opening quote or a callee is looked for before the answer is "it could be". */
 const REACH = 4096;
 
@@ -78,7 +84,7 @@ function couldBeLoaded(source: string, close: number): boolean {
   const parenthesis = before(source, open);
   if (source[parenthesis] !== '(') return true;
   const callee = wordEndingAt(source, before(source, parenthesis));
-  return callee === '' || callee === 'require' || callee === 'import';
+  return callee === '' || LOADERS.has(callee);
 }
 
 function loadsNativeFile(source: string): boolean {
@@ -110,9 +116,8 @@ function matchesAt(pattern: RegExp, source: string, at: number): boolean {
 /**
  * Whether the `process` at `at` is one of the uses the analysis does not follow. It follows a
  * member it cannot name (`process[key]`) and the whole value another name is declared with, and
- * both can be written many ways: in parentheses, past a comment, over lines, and in TypeScript,
- * which is scanned before it is lowered, under `as`, `satisfies`, `!` or type arguments. So it is
- * the harmless uses that are told here, and any other is taken to be one it follows.
+ * both can be written many ways: in parentheses, past a comment, over lines. So it is the harmless
+ * uses that are told here, and any other is taken to be one it follows.
  */
 function isHarmless(source: string, at: number): boolean {
   const end = at + PROCESS.length;

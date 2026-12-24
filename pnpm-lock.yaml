@@ -302,6 +302,9 @@ catalogs:
     ws:
       specifier: 8.23.4
       version: 8.23.4
+    yaml:
+      specifier: 2.9.1
+      version: 2.9.1
     zod:
       specifier: 4.6.7
       version: 4.6.7
@@ -781,6 +784,9 @@ importers:
       ws:
         specifier: 'catalog:'
         version: 8.23.4
+      yaml:
+        specifier: 'catalog:'
+        version: 2.9.1
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -812,6 +818,18 @@ importers:
       next:
         specifier: 'catalog:'
         version: 16.5.3(@types/node@24.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.5(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  tools/agent-eval:
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
       typescript:
         specifier: 'catalog:'
         version: 6.0.3

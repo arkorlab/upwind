@@ -1,0 +1,23 @@
+{
+  "name": "guestbook",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
+    "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy"
+  },
+  "dependencies": {
+    "next": "16.5.3",
+    "react": "19.2.6",
+    "react-dom": "19.2.6",
+    "@opennextjs/cloudflare": "1.21.2"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "@types/react": "19.2.7",
+    "typescript": "5.9.3",
+    "wrangler": "4.173.1"
+  }
+}

@@ -1,7 +1,7 @@
 /** Probes for the `core` fixture: a static page, a cookie-dependent page, a dynamic OG image. */
 import { randomBytes } from 'node:crypto';
 
-import { findFirst, isHtml } from '../lib/html.ts';
+import { findFirst, isHtml, isWholeDocument } from '../lib/html.ts';
 import { IMAGE, NAVIGATION, request, transportFailure } from '../lib/http.ts';
 import { inspectPng } from '../lib/png.ts';
 import { type FeatureResult, guarded, type ProbeContext } from './feature.ts';
@@ -31,13 +31,13 @@ export function probeStaticPage(context: ProbeContext): Promise<FeatureResult> {
           findFirst(page.text, 'static-title')?.text === 'Static page',
           `heading: ${JSON.stringify(findFirst(page.text, 'static-title')?.text)}`,
         );
-        record.check(
-          'the document is whole',
-          page.text.includes('</html>'),
-          `${page.body.length} bytes`,
-        );
         record.note('cacheControl', page.headers['cache-control']);
       }
+      record.check(
+        `the document of request ${index + 1} is whole`,
+        isWholeDocument(page.text),
+        `${page.body.length} bytes`,
+      );
       renderedAt.push(findFirst(page.text, 'static-rendered-at')?.text);
     }
     record.note('renderedAt', renderedAt);
@@ -107,6 +107,11 @@ export function probeCookiePage(context: ProbeContext): Promise<FeatureResult> {
         `request ${index + 1} (${label}) may not be stored by a shared cache`,
         !cacheableBySharedCache(page.headers['cache-control']),
         `cache-control: ${page.headers['cache-control'] ?? '(none)'}`,
+      );
+      record.check(
+        `the document of request ${index + 1} (${label}) is whole`,
+        isWholeDocument(page.text),
+        `${page.body.length} bytes`,
       );
       renderedAt.push(Date.parse(findFirst(page.text, 'cookie-rendered-at')?.text ?? ''));
     }

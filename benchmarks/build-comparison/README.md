@@ -166,7 +166,8 @@ replace their fallbacks.
 
 A response counts only if its status is 200 and its body was framed to its end. A body cut off
 before its last chunk, one shorter than its `content-length`, an error status and a timeout are
-each a failure, and a probe that throws is a failed check.
+each a failure, and a probe that throws is a failed check. A page must also reach its `</html>`: a
+renderer can stop half way and still end the response as usual.
 
 ## What is measured
 
@@ -174,7 +175,7 @@ each a failure, and a probe that throws is a failed check.
 
 | Scenario | Starting state                                                                                                            |
 | -------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `clean`  | Every output and every cache the target writes is deleted first.                                                          |
+| `clean`  | Every output and every cache the target writes is deleted first, in its temporary directory as well.                      |
 | `cached` | The outputs and caches of the last build are in place, and no source file has changed since.                              |
 | `edit`   | As `cached`, then `app/edit-token.js` is rewritten with a token unique to the run. The served page must carry that token. |
 
@@ -215,7 +216,7 @@ both groups.
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | `next`     | None. `.next/server` is listed for reference.                                                                                                      | `.next/static` and `public`                                                       |
 | `upwind`   | Every module of the app Function in `.arkor/bundle.json`, **plus** the five Workers `upwind deploy` uploads from its own package (edge, cache, …). | Every static file, prerender body and postponed state the bundle names, each once |
-| `opennext` | What `wrangler deploy --dry-run --outdir` writes, less the source map                                                                              | `.open-next/assets`, plus the cache seed in `.open-next/cache`                    |
+| `opennext` | What `wrangler deploy --dry-run --outdir` writes, less the source map. Not minified: OpenNext's generated configuration leaves Wrangler's default. | `.open-next/assets`, plus the cache seed in `.open-next/cache`                    |
 | `vinext`   | Every module under `.cloudflare/output/v1/workers/default/bundle`                                                                                  | `.cloudflare/output/v1/workers/default/assets`                                    |
 
 Upwind's deployment is several Workers where the others' is one, and the shared ones are the same

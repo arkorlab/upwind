@@ -15,6 +15,7 @@ import {
   statePath,
 } from '@stayingupwind/telemetry';
 
+import { COMMANDS } from './commands.ts';
 import { helpText } from './help.ts';
 import { ownVersion } from './manifest.ts';
 
@@ -35,38 +36,27 @@ const NATIVE_FILE = '.arkor/node/manifest.json';
 
 const HELP_ALL = '--help-all';
 
-/** Every flag any command defines, as it is spelled on a command line. */
+/**
+ * Every flag any command defines, as it is spelled on a command line: read from the definition each
+ * command's parser and help read, so that a flag added there is one reported here.
+ */
 const KNOWN_FLAGS: ReadonlySet<string> = new Set([
-  '--build-only',
-  '--cache-dir',
-  '--check',
-  '--crons',
-  '--dry-run',
-  '--env-file',
   '--help',
-  '--help-all',
-  '--hostname',
-  '--include-storage',
-  '--keep',
-  '--keepAliveTimeout',
-  '--message',
-  '--origin',
-  '--port',
-  '--prebuilt',
-  '--remote-ai',
-  '--reset-cache-key',
-  '--static-assets',
-  '--target',
-  '--to',
   '--version',
-  '--yes',
-  '-H',
   '-h',
-  '-p',
   '-v',
+  HELP_ALL,
+  ...COMMANDS.flatMap((command) => {
+    return command.options.flatMap((option) => {
+      return [
+        `--${option.long}`,
+        ...(option.negatable === true ? [`--no-${option.long}`] : []),
+        ...(option.short === undefined ? [] : [`-${option.short}`]),
+      ];
+    });
+  }),
 ]);
 
-/** A flag's name: `--port=3000` is `--port`, and `-p3000` is `-p`. */
 /** The short flags whose value can follow them in the same word: `-p3000`, `-H0.0.0.0`. */
 const VALUE_FLAGS: ReadonlySet<string> = new Set(['-H', '-p']);
 

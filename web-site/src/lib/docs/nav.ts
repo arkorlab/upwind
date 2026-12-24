@@ -29,6 +29,7 @@ const GROUPS = [
       'get-started/what-is-upwind',
       'get-started/quick-start',
       'get-started/existing-app',
+      'get-started/from-opennext',
       'get-started/agents',
     ],
   },
@@ -85,6 +86,7 @@ const GROUPS = [
     pages: [
       'deploy/cloudflare',
       'deploy/preview',
+      'deploy/cache-components',
       'deploy/deployments',
       'deploy/node',
       'deploy/vercel',
@@ -111,6 +113,7 @@ const GROUPS = [
     id: 'resources',
     title: { en: 'Resources', ja: 'リソース' },
     pages: [
+      'resources/comparison',
       'resources/release-status',
       'resources/examples',
       'resources/troubleshooting',
