@@ -279,14 +279,15 @@ export function originsOf(stack: CheckedStack, page: URL): Origin[] {
   const home = basePath === '' ? FRONT_PAGE : `${basePath}${slash}`;
   const front = { path: FRONT_PAGE, url: new URL(home, stack.site), itself: false, as: '' };
   const { path } = originAt(stack, page, '');
-  if (stack.oneVisitor === true) {
-    // One visitor, who came by the front page.
-    return [{ ...front, itself: path === FRONT_PAGE }];
-  }
   const own =
     path === FRONT_PAGE
       ? [{ ...front, itself: true }]
       : [front, { path, url: page, itself: true, as: ', from the page itself' }];
+  if (stack.oneVisitor === true) {
+    // One visitor, on the page itself: no other page's answer, a redirect elsewhere, say, decides
+    // whether its parts are asked for.
+    return own.filter((at) => at.itself);
+  }
   const { conditions, pages } = otherPagesOf(stack);
   const seen = new Set(own.map((at) => at.url.href));
   const told = new Set(own.map((at) => answeredFrom(conditions, at)));

@@ -2551,6 +2551,21 @@ describe('what the check makes of the middleware', () => {
       expect(codingsAsked.get('/one')).toStrictEqual(['identity', BROWSER_CODINGS]);
     });
 
+    it('asks for the parts of a page whose front page redirects to another site', async () => {
+      const about = await routeOf('/about', ABOUT, { segments: { '/_tree': 'tree bytes' } });
+      answers.set('/about', documentAnswer(ABOUT, 'mw=miss;route=/about'));
+      partAnswers.set('/about|/_tree', segmentAnswer('other bytes'));
+      answers.set('/', {
+        status: 307,
+        headers: { location: 'https://elsewhere.example/', 'x-arkor-edge': 'passthrough' },
+        body: '',
+      });
+      const { failures } = await checkStack(stackOf([about], {}), { visitors: 'one' });
+
+      expect(failures.map((failure) => failure.path)).toStrictEqual(['/about']);
+      expect(failures[0]?.reason).toContain('its prefetch segment /_tree');
+    });
+
     it('fails a page, a part of one and a file served otherwise than built, in their order', async () => {
       const names = ['slow', 'moved', 'parted', 'fine'];
       const routes = await Promise.all(
