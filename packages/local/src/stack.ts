@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { OWN_ACCOUNT_CACHE_VARS } from '@stayingupwind/cache/env';
 import { STANDALONE_NAMING } from '@stayingupwind/cache/standalone/naming';
 import {
   type DeploymentBundle,
@@ -79,6 +80,11 @@ const WORKERS = {
 
 /** One of each store, shared among the Workers as a host shares them. */
 const STORES = { edgeState: 'edge-state', cacheState: 'cache-state', artifacts: 'artifacts' };
+
+/** The limits `upwind deploy` binds to the cache, as text like every binding of a deployment's. */
+const CACHE_LIMITS = Object.fromEntries(
+  Object.entries(OWN_ACCOUNT_CACHE_VARS).map(([name, limit]) => [name, String(limit)]),
+);
 
 /** The date the stack's own Workers run at; each Function keeps the one its build gave it. */
 const COMPATIBILITY_DATE = '2026-09-15';
@@ -557,7 +563,7 @@ export async function startStack(options: StackOptions): Promise<LocalStack> {
       },
       {
         ...scriptWorker(WORKERS.cache, cache),
-        bindings: { CACHE_TOKEN_KEY: cacheTokenKey },
+        bindings: { CACHE_TOKEN_KEY: cacheTokenKey, ...CACHE_LIMITS },
         kvNamespaces: { CACHE_STATE: STORES.cacheState },
         r2Buckets: { ARTIFACTS: STORES.artifacts },
         durableObjects: { CACHE_SCOPE: 'CacheScope' },

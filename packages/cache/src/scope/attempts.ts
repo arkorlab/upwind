@@ -21,7 +21,7 @@ import {
 } from './entries.ts';
 import { findGeneration, summaryOf } from './generations.ts';
 import type { EventInput } from './history.ts';
-import { takeAttemptSlot } from './quotas.ts';
+import { overAttempts, overQuota, takeAttemptSlot } from './quotas.ts';
 import { type AttemptRow, type EntryRow, toAttempt, toEntry, toEntryState } from './rows.ts';
 import { isRefusal, type Refusal, refuse, requireActiveScope } from './state.ts';
 import { type Apply, record, type TxInput } from './tx.ts';
@@ -192,15 +192,18 @@ function expireEntryLease(input: TxInput, entry: EntryRow | undefined, events: E
   }
 }
 
+/** What a lease is asked with: `builtGroup` by a host in this process alone (`letGoOfOldest`). */
+type StartRequest = StartAttemptRequest & { readonly builtGroup?: string | undefined };
+
 interface StartPlan {
   readonly identity: EntryIdentity;
   readonly attemptId: string;
-  readonly request: StartAttemptRequest;
+  readonly request: StartRequest;
 }
 
 export async function planStartAttempt(
   input: TxInput,
-  request: StartAttemptRequest,
+  request: StartRequest,
 ): Promise<Apply<StartAttemptResponse | Refusal>> {
   const identity = await identifyEntry(input.scopeId, request.entry, request.allowQuery);
   const attemptId = createId(ATTEMPT_ID_PREFIX);
@@ -219,9 +222,10 @@ function entryFor(input: TxInput, plan: StartPlan, events: EventInput[]): EntryR
     return scope;
   }
   if (scope.entry_count >= limits.entriesPerScope) {
-    return refuse('quota_exceeded', 'the scope holds as many entries as it may');
+    return overQuota('entries', limits.entriesPerScope);
   }
-  const entry = insertEntry(sql, { identity: plan.identity, groupInstanceId: null, revision, now });
+  const groupInstanceId = plan.request.builtGroup ?? null;
+  const entry = insertEntry(sql, { identity: plan.identity, groupInstanceId, revision, now });
   events.push({
     entityType: 'entry',
     entityId: entry.entry_id,
@@ -288,14 +292,11 @@ function applyStartAttempt(input: TxInput, plan: StartPlan): StartAttemptRespons
   expireEntryLease(input, existing, events);
   if (existing === undefined && scope.entry_count >= limits.entriesPerScope) {
     finish(input, events);
-    return refuse('quota_exceeded', 'the scope holds as many entries as it may');
+    return overQuota('entries', limits.entriesPerScope);
   }
   if (existing === undefined && !takeAttemptSlot(sql, now, limits.attemptsPerMinute)) {
     finish(input, events);
-    return refuse(
-      'quota_exceeded',
-      'the scope has started as many regenerations this minute as it may',
-    );
+    return overAttempts(limits.attemptsPerMinute);
   }
   const entry = entryFor(input, plan, events);
   if (isRefusal(entry)) {
@@ -332,10 +333,7 @@ function applyStartAttempt(input: TxInput, plan: StartPlan): StartAttemptRespons
   }
   if (existing !== undefined && !takeAttemptSlot(sql, now, limits.attemptsPerMinute)) {
     finish(input, events);
-    return refuse(
-      'quota_exceeded',
-      'the scope has started as many regenerations this minute as it may',
-    );
+    return overAttempts(limits.attemptsPerMinute);
   }
   lease(input, plan, entry, events);
   record(input, events);
@@ -480,7 +478,7 @@ export function applyRecordArtifact(
     added > 0 &&
     scope.body_bytes + reservedBytes(sql, upload.sha256) + added > limits.bodyBytesPerScope
   ) {
-    return refuse('quota_exceeded', 'the scope holds as many bytes as it may');
+    return overQuota('bytes', limits.bodyBytesPerScope);
   }
   const namespace = scope.repair_namespace;
   const fresh = replace && scope.pack_schema_version === 2 && typeof namespace === 'string';

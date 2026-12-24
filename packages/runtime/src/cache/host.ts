@@ -204,6 +204,12 @@ export interface AttemptRequest {
    * with the answer (`AttemptOutcome.record`).
    */
   readonly replaces?: string | null | undefined;
+  /**
+   * The group of the output the build left for the entry, where it left one: what the runtime
+   * answers with once the host holds no generation of the entry. A host that lets go of entries to
+   * make room keeps this one, whose visitors would otherwise go back to the build's page.
+   */
+  readonly builtGroup?: string | undefined;
 }
 
 /**

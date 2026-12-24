@@ -782,4 +782,38 @@ describe('a foreground regeneration that answers nothing', () => {
     // The member's, in the foreground; then the class shell's, on the usual path.
     expect(leases(authority)).toBe(2);
   });
+
+  /**
+   * A host that lets go of entries to make room keeps those the build left an output for, whose
+   * visitors would go back to the build's page: which they are is the build's to say.
+   */
+  it('tells the host of the output the build left for the entry, and of none where it left none', async () => {
+    vi.mocked(getStore).mockReturnValue(deploymentWithItems());
+    const { runtime } = await expired({ kind: 'app-page', route: ITEMS, pathname: ITEMS });
+    const startAttempt = vi.spyOn(runtime.host, 'startAttempt');
+
+    const response = await handleRequest({
+      app,
+      edge: { entries: {} },
+      request: new Request(`${HOST}${MEMBER}`, {
+        headers: {
+          [REGENERATE_HEADER]: 'foreground',
+          [CACHE_ROUTE_HEADER]: ITEMS,
+          'x-arkor-cache-upgrade': '1',
+        },
+      }),
+      waitUntil: () => {
+        // Both regenerations capture nothing, and leave nothing behind that this test reads.
+      },
+      cache: runtime,
+      clock: EXPIRED_AT,
+    });
+    await response.text();
+
+    expect(startAttempt.mock.calls).toMatchObject([
+      [{ entry: { pathname: MEMBER } }],
+      [{ entry: { pathname: ITEMS }, builtGroup: '2' }],
+    ]);
+    expect(startAttempt.mock.calls[0]?.[0]).not.toHaveProperty('builtGroup');
+  });
 });

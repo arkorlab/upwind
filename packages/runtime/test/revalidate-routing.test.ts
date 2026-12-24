@@ -418,6 +418,15 @@ describe('manual revalidation of a shared terminal shell', () => {
     expect(regenerate).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['the build rendered', {}, '1'],
+    ['the build left to its first request', { body: undefined }, undefined],
+  ])('says of a shell %s whose output it has', async (_shell, overrides, builtGroup) => {
+    await revalidate(terminalDeployment(overrides), '/prefix/b/foo');
+
+    expect(vi.mocked(regenerate).mock.calls[0]?.[0].target.builtGroup).toBe(builtGroup);
+  });
+
   it('leaves the previous class untouched when its manual render fails', async () => {
     const invalidated = new InvalidatedTags();
 

@@ -39,9 +39,12 @@ vi.mock(import('../src/entries.ts'), () => {
 vi.mock(import('../src/store.ts'), async (importOriginal) => {
   // What the route's parameters are read with (`routingParameters`) is the store's own, and so is
   // whether an entry varies on a query its pathname leaves unnamed (`variesOnQuery`).
-  const { entrypointKindOf, unlocalizedRouteOf, variesOnQuery } = await importOriginal();
+  // Whose output the build left for the entry (`builtGroupOf`) is read from the store as well.
+  const { builtGroupOf, entrypointKindOf, unlocalizedRouteOf, variesOnQuery } =
+    await importOriginal();
   return {
     getStore: vi.fn(),
+    builtGroupOf,
     findShell: vi.fn(),
     isClassShell: (path: string) => path.includes('['),
     entrypointKindOf,
@@ -74,7 +77,9 @@ describe('trusted resource regeneration', () => {
         config: { basePath: '', i18n: null },
         bypassToken: 'secret',
       },
-      prerendersByPathname: new Map(),
+      prerendersByPathname: new Map([
+        ['/', { groupId: 4, body: { sha256: 'html', byteLength: 4, contentType: 'text/html' } }],
+      ]),
       shellsByRoute: new Map(),
     } as unknown as ReturnType<typeof getStore>);
     vi.mocked(nodeHandlerOf).mockResolvedValue(handler);
@@ -121,6 +126,7 @@ describe('trusted resource regeneration', () => {
       isClass: false,
       reason: 'invalidated',
       allowHeader: undefined,
+      builtGroup: '4',
     });
 
     publish.resolve({ kind: 'published', generationId: 'gen_new' });

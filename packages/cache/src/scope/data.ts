@@ -40,6 +40,7 @@ import {
 import type { EventInput } from './history.ts';
 import type { BlobStore } from './io.ts';
 import { type IsrWrite, isrWriteOf, sameOutputs } from './metering.ts';
+import { overQuota } from './quotas.ts';
 import type { RepairJob, RepairPending, RepairStart, RepairStep } from './repair-jobs.ts';
 import {
   type EntryRow,
@@ -394,10 +395,10 @@ function dataQuota(
     added > 0 &&
     scope.body_bytes + reservedBytes(sql, reference.sha256) + added > limits.bodyBytesPerScope
   ) {
-    return refuse('quota_exceeded', 'the scope holds as many bytes as it may');
+    return overQuota('bytes', limits.bodyBytesPerScope);
   }
   return entry === undefined && scope.entry_count >= limits.entriesPerScope
-    ? refuse('quota_exceeded', 'the scope holds as many entries as it may')
+    ? overQuota('entries', limits.entriesPerScope)
     : undefined;
 }
 

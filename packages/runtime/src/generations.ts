@@ -64,7 +64,14 @@ import { answerFromJob, holdFirstPublish, laterOf, publishOf } from './regenerat
 import { staticRenderParameters } from './route-parameters.ts';
 import { bypassesPrerender, type RoutedInput } from './serve.ts';
 import { renderSpeculative, speculative } from './speculative.ts';
-import { entrypointKindOf, findShell, isClassShell, type Store, variesOnQuery } from './store.ts';
+import {
+  builtGroupOf,
+  entrypointKindOf,
+  findShell,
+  isClassShell,
+  type Store,
+  variesOnQuery,
+} from './store.ts';
 
 /**
  * The runtime cache's part in answering a request: a regeneration the edge asked for beside a
@@ -177,6 +184,7 @@ function runJob(
               descriptor.pathname,
             )
           : undefined,
+      builtGroup: builtGroupOf(store, descriptor.pathname),
       ...staticRenderParameters(store, descriptor.route, descriptor.pathname),
     },
     staticPagesManifest: store.manifest,

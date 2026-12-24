@@ -23,6 +23,7 @@ import { findGeneration, insertGeneration, supersedeGeneration } from './generat
 import type { EventInput } from './history.ts';
 import type { BlobStore } from './io.ts';
 import { type IsrWrite, isrWriteOf, sameOutputs } from './metering.ts';
+import { overQuota } from './quotas.ts';
 import { type PackHeaderFields, unwritableRecord } from './records.ts';
 import type { RepairJob, RepairPending, RepairStep } from './repair-jobs.ts';
 import {
@@ -464,7 +465,7 @@ function applyCommit(input: TxInput, plan: CommitPlan): CommitOutcome | Refusal 
     if (!repair.previouslyOwned) addedBytes += repair.byteLength;
   }
   if (scope.body_bytes + addedBytes > input.limits.bodyBytesPerScope) {
-    return refuse('quota_exceeded', 'the scope holds as many bytes as it may');
+    return overQuota('bytes', input.limits.bodyBytesPerScope);
   }
   const tagIds = plan.tagRefs.map((ref) => ref.tagId);
   const held = viewHeld(plan.request, plan.tagRefs);

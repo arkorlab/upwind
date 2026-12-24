@@ -18,9 +18,9 @@ import {
 } from '../src/scope/data-uploads.ts';
 import { NO_HISTORY } from '../src/scope/history.ts';
 import { blobStore } from '../src/scope/io.ts';
+import { forgetDeletions } from '../src/scope/pending-deletions.ts';
 import { repairUploadMetadata } from '../src/scope/repair-upload.ts';
 import { eraseScopeStorage } from '../src/scope/retention-run.ts';
-import { forgetDeletions } from '../src/scope/retention.ts';
 import { applySchema } from '../src/scope/schema.ts';
 import { applySeedScope } from '../src/scope/seed.ts';
 import { scopeStub } from '../src/scope/stub.ts';

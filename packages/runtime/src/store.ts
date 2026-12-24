@@ -16,6 +16,7 @@ import {
   terminalShellPathname,
   unpackPrerenders,
 } from '@stayingupwind/core/bundle';
+import { normalizeRoutePathname } from '@stayingupwind/core/cache';
 import { completedPathname, keyedParameters } from '@stayingupwind/core/manifest';
 import { rendersWholeForCrawlers } from '@stayingupwind/core/next';
 import { ByteLru } from '@stayingupwind/core/util';
@@ -546,6 +547,15 @@ export function findShell(store: Store, route: string, pathname: string): Preren
     return page;
   }
   return shells.patterns.find(({ pattern }) => pattern.test(pathname))?.prerender;
+}
+
+/**
+ * The group of the output the build left for the entry at `pathname`, where it left one to answer
+ * with: an entry is named by a request's pathname, slash and all, and the build's output without.
+ */
+export function builtGroupOf(store: Store, pathname: string): string | undefined {
+  const built = store.prerendersByPathname.get(normalizeRoutePathname(pathname));
+  return built?.body === undefined ? undefined : String(built.groupId);
 }
 
 /**

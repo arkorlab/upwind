@@ -27,6 +27,7 @@ import {
 import { findGeneration, insertGeneration, retireGenerations } from './generations.ts';
 import type { EventInput } from './history.ts';
 import { prepareFirstPackSchema } from './pack-capability.ts';
+import { overQuota } from './quotas.ts';
 import { type PackHeaderFields, unwritableRecord } from './records.ts';
 import type { RepairPending } from './repair-jobs.ts';
 import { toEntry, toEntryState, toPublicGeneration, toScope } from './rows.ts';
@@ -44,7 +45,7 @@ import {
   type SeedLocationProofs,
   type SeedRepairVerification,
 } from './seed-repair.ts';
-import { isRefusal, readScope, type Refusal, refuse, requireActiveScope } from './state.ts';
+import { isRefusal, readScope, type Refusal, requireActiveScope } from './state.ts';
 import {
   condemnationOf,
   weighInvalidations,
@@ -501,7 +502,7 @@ function applySeedEntries(
   // before one would stay behind at a revision nothing records — invisible to the edge, and
   // skipped as already present by the retry that follows the quota being raised.
   if (scope.entry_count + seedable.length > limits.entriesPerScope) {
-    return refuse('quota_exceeded', 'the scope holds as many entries as it may');
+    return overQuota('entries', limits.entriesPerScope);
   }
   const addedRefs = addedSeedReferences(retries.length > 0 ? seedable : []);
   const verification = seedRepairVerification(sql, retries, proofs, {

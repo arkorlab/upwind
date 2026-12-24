@@ -151,6 +151,7 @@ The server keeps the runtime cache — ISR pages, `fetch` cache, tags — and op
 - **Persist it.** Keep the directory across restarts, on a volume in a container, so pages regenerated and images made stay made.
 - **One process per build.** A deployment's cache is opened exclusively: a second server for the same build on the same cache directory is refused. To run several processes, give each its own `--cache-dir`. Servers do not share or coordinate their caches.
 - **A new build is a new cache.** Each build is a new deployment with its own id, so it starts its own cache scope; the old one is left on disk.
+- **Size.** :badge[Next release]{tone="next"} Pages and cached values take up to a quarter of the free disk; past that, those that have gone longest without a new render are deleted first. See [what a full cache does up to 0.8.0](/docs/concepts/caching#the-nodejs-target).
 - **Images.** An optimized image up to 8 MiB is kept for as long as clients are told they may keep it. The images directory holds up to `images.maximumDiskCacheSize` from your `next.config` (`0` keeps none), or by default up to half the free disk where it is; the least recently used go first, and the directory is looked over every hour.
 
 ## Behind a reverse proxy

@@ -30,7 +30,7 @@ import type {
   UploadedArtifact,
 } from '@stayingupwind/runtime/cache-host';
 
-import { limitsOf, parseVars } from '../env.ts';
+import type { ScopeLimits } from '../env.ts';
 import { createLogger } from '../logger.ts';
 import { rememberArtifactFailure } from '../scope/artifacts.ts';
 import {
@@ -66,6 +66,7 @@ import { findTag, tagsDelta, toDeltaEntry } from '../scope/tags.ts';
 import type { Timing } from '../scope/timing.ts';
 import { authorityCommitRequest } from './contract.ts';
 import { CacheFiles } from './files.ts';
+import { nativeLimits } from './limits.ts';
 import { maintainNativeCache } from './maintenance.ts';
 import type { NativeCacheWorkerOptions } from './protocol.ts';
 import { seedNativeCache } from './seed.ts';
@@ -116,13 +117,13 @@ export class NativeAuthority implements CacheHost {
   readonly #sql: SqlStorage;
   readonly #files: CacheFiles;
   readonly #queue = new ScopeQueue();
-  readonly #limits = limitsOf(parseVars({}));
   readonly #log = createLogger({ component: 'native-cache' });
   readonly #storage: DurableObjectStorage;
   readonly #alarm: Alarm;
   readonly #repairs: RepairRunner;
   readonly #pipeline: MutationPipeline;
   #tables: boolean;
+  #limits: ScopeLimits;
   #settling: Promise<void> = Promise.resolve();
   #timer: ReturnType<typeof setTimeout> | undefined;
   #ticking: Promise<void> | undefined;
@@ -145,6 +146,7 @@ export class NativeAuthority implements CacheHost {
       },
     });
     this.#tables = initializeScope(this.#sql, Date.now(), NO_HISTORY);
+    this.#limits = nativeLimits(options.directory, this.#tables ? this.#sql : undefined);
     this.#alarm = new Alarm(this.#storage);
     this.#repairs = new RepairRunner({
       storage: this.#storage,
@@ -170,6 +172,7 @@ export class NativeAuthority implements CacheHost {
           },
         };
       },
+      limits: () => this.#limits,
       tables: () => this.#tables,
       committed: (tables) => {
         this.#tables = tables;
@@ -263,6 +266,7 @@ export class NativeAuthority implements CacheHost {
 
   // Keep synchronous dependency setup failures behind #runTick's await boundary.
   async #tick(): Promise<void> {
+    this.#limits = nativeLimits(this.#options.directory, this.#tables ? this.#sql : undefined);
     await maintainNativeCache({
       ...this.#deps(),
       storage: this.#storage,

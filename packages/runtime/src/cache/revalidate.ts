@@ -21,6 +21,7 @@ import { escapedNameOf } from '../name-spellings.ts';
 import { elsewhere } from '../placement.ts';
 import { staticRenderParameters } from '../route-parameters.ts';
 import {
+  builtGroupOf,
   completedShell,
   entrypointKindOf,
   findShell,
@@ -273,6 +274,7 @@ export async function platformRevalidate(input: RevalidateInput): Promise<void> 
         descriptor.kind === 'pages'
           ? pagesDataPathnameUnder(store.manifest.buildId, store.manifest.config.basePath, pathname)
           : undefined,
+      builtGroup: builtGroupOf(store, descriptor.pathname),
       ...parameters,
     },
     staticPagesManifest: store.manifest,

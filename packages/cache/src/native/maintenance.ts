@@ -1,12 +1,14 @@
 import type { ScopeLimits } from '../env.ts';
 import { expireLeases } from '../scope/attempts.ts';
-import { listDataUploads } from '../scope/data-uploads.ts';
-import { RETENTION_INTERVAL_MS, type MutationPipeline } from '../scope/mutation-pipeline.ts';
+import { listDataUploads, uploadSweepDue } from '../scope/data-uploads.ts';
+import type { MutationPipeline } from '../scope/mutation-pipeline.ts';
 import type { ScopeQueue } from '../scope/mutations.ts';
+import { retentionIntervalOf } from '../scope/quotas.ts';
 import { collectRepairGarbage, readRepairJob } from '../scope/repair-jobs.ts';
 import type { RepairRunner } from '../scope/repair-runner.ts';
 import { letGoOfRetired, retentionDue, runRetention } from '../scope/retention-run.ts';
 import type { SettleDeps } from '../scope/settle.ts';
+import { readScope } from '../scope/state.ts';
 
 interface NativeMaintenance extends SettleDeps {
   readonly storage: DurableObjectStorage;
@@ -34,8 +36,9 @@ export async function maintainNativeCache(host: NativeMaintenance): Promise<void
     return;
   }
   await host.settle();
-  if (retentionDue(host.sql, now, false, RETENTION_INTERVAL_MS)) {
-    const page = await listDataUploads(host);
+  const interval = retentionIntervalOf(readScope(host.sql), host.limits);
+  if (retentionDue(host.sql, now, false, interval)) {
+    const page = uploadSweepDue(host.sql, now) ? await listDataUploads(host) : undefined;
     await host.queue.run(() => {
       // A repair can begin while the listing is in flight. A later tick must advance it,
       // so this tick must leave rather than wait on the publication barrier.

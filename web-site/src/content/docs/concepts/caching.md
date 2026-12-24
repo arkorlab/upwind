@@ -194,6 +194,21 @@ What to know before you rely on one:
 - **Under `upwind preview`**, the cache runs in the same Miniflare as the edge and the Functions. It starts from the build's generations, seeded as a deploy seeds them, and is gone when the preview stops.
 - **Under `upwind deploy`**, a project named `shop` gets the Workers `shop-cache` and `shop-cache-read`, reached only through service bindings, and the KV namespace `upwind:shop:cache-state`. Each deployment's scope is seeded from its bundle, and a deployment that is no longer kept loses its scope.
 
+### How much a deployment's cache holds
+
+`upwind deploy` gives the cache of each deployment these limits. :badge[Next release]{tone="next"} In 0.8.0 and earlier, they are 50,000 entries, 2 GiB, 600 regenerations and 100,000 tags.
+
+| Limit                                                                    | Value   |
+| ------------------------------------------------------------------------ | ------- |
+| Entries: pages, route handlers, `fetch` results and `"use cache"` values | 250,000 |
+| Size of the pages and values                                             | 100 GiB |
+| Regenerations started in one minute                                      | 3,000   |
+| Different tags invalidated over the life of the deployment               | 100,000 |
+
+Values past their `expire` and pages that have been replaced are let go every hour. :badge[Next release]{tone="next"} At nine tenths of the entries or of the size, that happens every five minutes.
+
+What a full cache cannot take is refused: a new page or value is made again for each request that needs it, a page the cache holds is answered as it is, and a tag it has not seen before is not invalidated. The app Function's log then has `regeneration not started`, `write failed` or `tag invalidation failed`, with the limit that was reached.
+
 ### `--reset-cache-key`
 
 The cache and its read gateway share a key, which signs the token each deployment's Functions open their scope with. A deploy makes it once and keeps it. `upwind deploy --reset-cache-key` gives the runtime cache a new key, which closes the cache to every deployment but the one being made.
@@ -212,6 +227,7 @@ A build with `--target=node` keeps its cache on disk, in one process. `cacheHost
 - `upwind start --cache-dir <dir>`, or `UPWIND_NODE_CACHE_DIR`, puts it elsewhere. Keep it on a disk that survives restarts.
 - One process owns a deployment's cache; a second process that opens it is refused.
 - A new build is a new deployment, with a new scope.
+- :badge[Next release]{tone="next"} Only the disk limits how much the cache holds. Pages and values take up to a quarter of the free space. Past that, once nothing expired or replaced is left to delete, those that have gone longest without a new render are deleted, and made again when they are next asked for. Up to 0.8.0, the server has the limits of a deployment, 50,000 entries, 2 GiB and 600 regenerations a minute, and past them it makes new pages again for each request.
 
 See [Node.js](/docs/deploy/node).
 
