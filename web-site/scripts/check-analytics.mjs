@@ -198,6 +198,36 @@ async function handOff(page, origin) {
   await section.getByRole('button', { name: /^Not copied/u }).waitFor();
   const selected = await page.evaluate(() => getSelection()?.toString());
   assert.equal(selected, await prompt.textContent());
+  // Refused only once the goal has changed: the next goal's prompt is not selected in its place.
+  await page.evaluate(() => {
+    getSelection()?.removeAllRanges();
+    navigator.clipboard.writeText = () =>
+      new Promise((_, reject) => {
+        globalThis.refuse = () => reject(new Error('refused'));
+      });
+  });
+  await section.getByRole('button', { name: /^(?:Copy prompt|Not copied)/u }).click();
+  await section.getByRole('radio').last().check();
+  await page.evaluate(() => globalThis.refuse());
+  // Captured after the prompt would have been selected; the refusal before it was of the same goal.
+  await until(
+    'the late refusal',
+    () =>
+      events().filter(
+        ({ event, properties }) =>
+          event === 'landing:agent_prompt_copy' && properties.goal_name === 'keep_vercel',
+      ).length === 2,
+  );
+  assert.equal(await page.evaluate(() => getSelection()?.toString()), '');
+  assert.ok(
+    await section
+      .getByRole('radio')
+      .last()
+      .evaluate((radio) => radio === document.activeElement),
+  );
+
+  await section.getByRole('radio').nth(1).check();
+  await clipboard(page, false);
   await section.getByRole('button', { name: 'Copy command' }).click();
   await arrived('landing:agent_command_copy');
 
@@ -328,11 +358,15 @@ async function visit(origin) {
     await handOff(page, origin);
     await page.goto(`${origin}/docs/${SECRET}?x=${SECRET}`);
     await arrived('site:not_found_view');
-    // The last page's own: every page before it has sent one already.
-    const leaves = () => events().filter(({ event }) => event === '$pageleave').length;
-    const before = leaves();
+    // The last page's own, by its address: every page before it has sent one already, or will.
+    const lastLeave = () =>
+      events().filter(
+        ({ event, properties }) =>
+          event === '$pageleave' && properties.$current_url === `${origin}/docs/(unknown)`,
+      ).length;
+    assert.equal(lastLeave(), 0);
     await page.goto('about:blank');
-    await until('the last $pageleave', () => leaves() > before);
+    await until('the last $pageleave', () => lastLeave() > 0);
   } finally {
     await browser.close();
   }
@@ -421,7 +455,7 @@ assert.equal(docs.prompt_title, 'Make this Upwind project deploy on Vercel');
 const copies = all.filter(({ event }) => event === 'landing:agent_prompt_copy');
 assert.deepEqual(
   copies.map(({ properties }) => properties.is_success),
-  [true, false],
+  [true, false, false],
 );
 assert.ok(
   all.some(({ event, $set }) => event === '$set' && $set?.$internal_or_test_user === true) ||

@@ -1,7 +1,18 @@
 {
   "name": "@stayingupwind/adapter",
   "version": "0.8.0",
-  "description": "Next.js deployment adapter: turns `next build` output into a content-addressed deployment bundle and the Functions that serve it.",
+  "description": "Upwind's Next.js deployment adapter: turns `next build` output into a content-addressed deployment bundle and the Functions that serve it, on Cloudflare Workers or Node.js.",
+  "keywords": [
+    "cache-components",
+    "cloudflare",
+    "cloudflare-workers",
+    "deployment-adapter",
+    "next.js",
+    "nextjs",
+    "nextjs-adapter",
+    "self-hosting"
+  ],
+  "homepage": "https://www.stayingupwind.com",
   "license": "MIT OR Apache-2.0",
   "repository": {
     "type": "git",

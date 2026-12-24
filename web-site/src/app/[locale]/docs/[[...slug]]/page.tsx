@@ -16,6 +16,7 @@ import { InlineText, MarkdownBody, plainDescription } from '@/components/docs/ma
 import { PageActions } from '@/components/docs/page-actions.tsx';
 import { Sidebar, type SidebarGroup } from '@/components/docs/sidebar.tsx';
 import { Toc } from '@/components/docs/toc.tsx';
+import { JsonLd } from '@/components/json-ld.tsx';
 import { dictionary } from '@/content/dictionary.ts';
 import { resolveLocale } from '@/i18n/resolve-locale.ts';
 import { type DocsChrome, docsChrome } from '@/lib/docs/chrome.ts';
@@ -32,6 +33,7 @@ import { docsSlugs, loadAllDocsPages, loadDocsPage } from '@/lib/docs/registry.t
 import type { DocsPage } from '@/lib/docs/types.ts';
 import { buildPageMetadata } from '@/lib/metadata.ts';
 import { ISSUES_URL } from '@/lib/site.ts';
+import { docsStructuredData } from '@/lib/structured-data.ts';
 
 /**
  * A documentation page: the frame (header, sidebar, "On this page"), the page's own Markdown, and
@@ -161,6 +163,15 @@ export default async function DocsPageRoute(props: DocsParams): Promise<ReactNod
 
   return (
     <>
+      <JsonLd
+        data={docsStructuredData({
+          locale,
+          slug: key,
+          title: page.frontmatter.title,
+          description: plainDescription(page.frontmatter.description),
+          docsLabel: chrome.docs,
+        })}
+      />
       <DocsHeader locale={locale} chrome={chrome} sidebar={sidebar} />
       <div id="top" className={`${FRAME} flex flex-1 gap-ui-gutter-desktop`}>
         <aside

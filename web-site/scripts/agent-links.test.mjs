@@ -33,14 +33,23 @@ test('reads a repository in any of its spellings, and nothing pasted along with 
     'https://github.com/acme/my.app/tree/main/apps/store?token=secret#secret',
     'https://user:secret@github.com/acme/my.app',
     'git@github.com:acme/my.app.git',
+    'git@www.github.com:acme/my.app.git',
     'ssh://git@github.com/acme/my.app.git',
     'www.github.com/acme/my.app',
     'https://github.com:443/acme/my.app',
+    'github.com:443/acme/my.app',
     'ssh://git@github.com:22/acme/my.app.git',
     'ssh://git@ssh.github.com:443/acme/my.app.git',
   ]) {
     assert.deepEqual(readRepository(typed), { repository: 'acme/my.app' }, typed);
   }
+});
+
+test('reads an owner that is a number', () => {
+  assert.deepEqual(readRepository('git@github.com:443/app.git'), { repository: '443/app' });
+  assert.deepEqual(readRepository('git@github.com:443/app/tree'), { repository: '443/app' });
+  assert.deepEqual(readRepository('github.com:443/app?from=/a/b'), { repository: '443/app' });
+  assert.deepEqual(readRepository('443/app'), { repository: '443/app' });
 });
 
 test('takes no other host, no path and no word for a repository', () => {

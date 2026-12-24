@@ -22,12 +22,12 @@ const LIMITS = `ファイルの編集、Next.js のアップグレード、サ�
  */
 export const ja = {
   meta: {
-    title: 'Upwind — Next.js のデプロイ用アダプター',
+    title: 'Upwind — Next.js を Cloudflare Workers にデプロイするアダプター',
     description:
-      'Upwind は next build で動作し、すべてのルート情報、内容のハッシュで識別するプリレンダー済みの出力と静的ファイル、それらを配信する Function をデプロイ用のバンドルにまとめます。Next.js 16.2 以降の 16 系に対応しています。',
+      'Upwind は、Arkor が開発するオープンソースの Next.js デプロイアダプターです。プロジェクトの next build を Next.js の Adapter API を通じて実行し、その成果物を Cloudflare Workers または Node.js で動かします。Next.js 16.2 以降の 16 系に対応しています。',
     siteName: 'Upwind',
     ogImageAlt:
-      'Upwind — Next.js のデプロイ用バンドルを生成するアダプターと、アプリを配信するランタイム',
+      'Upwind — Cloudflare Workers と Node.js 向けの、オープンソースの Next.js デプロイアダプター',
   },
   nav: {
     skipToContent: '本文へ',
@@ -36,8 +36,8 @@ export const ja = {
     npm: 'npm',
   },
   hero: {
-    tagline: 'Next.js のデプロイ用バンドルを生成するアダプターと、アプリを配信するランタイム。',
-    body: 'アダプターはプロジェクトの `next build` で動作し、すべてのルート情報、プリレンダー済みの出力と静的ファイル、アプリのコードを実行する Function をデプロイ用のバンドルにまとめます。プリレンダー済みの出力と静的ファイルは、内容のハッシュで識別します。バンドルの生成に外部サービスとの通信や認証情報は不要です。成果物は 1 つのディレクトリーにまとまり、アップロードはホストが行います。',
+    tagline: 'Cloudflare Workers と Node.js 向けの、オープンソースの Next.js デプロイアダプター。',
+    body: 'Upwind は Next.js の Adapter API を通じてプロジェクトの `next build` の中で動作し、すべてのルート情報、プリレンダー済みの出力と静的ファイル、アプリのコードを実行する Function をデプロイ用のバンドルにまとめます。プリレンダー済みの出力と静的ファイルは、内容のハッシュで識別します。バンドルの生成に外部サービスとの通信や認証情報は不要です。成果物は 1 つのディレクトリーにまとまります。`upwind deploy` で自分の Cloudflare アカウントにデプロイすることも、ほかのホストに渡すこともできます。',
     commandCaption: 'アプリを作る',
     commandNote:
       'Tailwind 4 と Upwind を設定済みの Next.js 16 アプリを作成し、依存パッケージをインストールします。',
@@ -260,7 +260,7 @@ ${LIMITS}`,
   },
   footer: {
     builtWith:
-      'このサイトは Next.js アプリです。`upwind build` でビルドし、Arkor でホストしています。',
+      'Upwind は Arkor が開発しています。このサイトは Next.js アプリです。`upwind build` でビルドし、Arkor でホストしています。',
     docs: 'ドキュメント',
     repository: 'GitHub',
     npm: 'npm',

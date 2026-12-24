@@ -112,7 +112,7 @@ const en: DocsChrome = {
   openInAgentNote:
     'The prompt is filled in, and nothing runs until you send it. Codex needs its desktop app; if nothing opens, copy the prompt.',
   promptByReference: (markdownUrl, title) =>
-    `Read ${markdownUrl} and do what its prompt for coding agents titled "${title}" says, in this project. Show me that prompt before you start.`,
+    `Read ${markdownUrl} and do what its prompt for coding agents titled "${title}" says, in this project. Show me that prompt first, and wait for me to agree before you start.`,
   promptEyebrow: 'Hand this to your coding agent',
   promptDefaultDescription:
     'Paste into Claude Code, Codex, Cursor or any coding agent working in your project.',
@@ -133,7 +133,7 @@ const en: DocsChrome = {
     },
   },
   callout: { note: 'Note', tip: 'Tip', caution: 'Caution', danger: 'Danger' },
-  footer: 'Upwind is open source under the MIT and Apache 2.0 licences.',
+  footer: 'Upwind is made by Arkor, and is open source under the MIT and Apache 2.0 licences.',
 };
 
 const ja: DocsChrome = {
@@ -186,7 +186,7 @@ const ja: DocsChrome = {
   openInAgentNote:
     'プロンプトが入力された状態で開き、送信するまで何も実行されません。Codex で開くにはデスクトップアプリが必要です。何も開かないときは、プロンプトをコピーしてください。',
   promptByReference: (markdownUrl, title) =>
-    `${markdownUrl} を開き、コーディングエージェント向けのプロンプト「${title}」の内容を、このプロジェクトで実行してください。始める前に、そのプロンプトを見せてください。`,
+    `${markdownUrl} を開き、コーディングエージェント向けのプロンプト「${title}」の内容を、このプロジェクトで実行してください。先にそのプロンプトを見せ、私が同意するまで始めないでください。`,
   promptEyebrow: 'コーディングエージェントに任せる',
   promptDefaultDescription:
     'Claude Code、Codex、Cursor など、プロジェクトで動いているコーディングエージェントに貼り付けてください。',
@@ -207,7 +207,8 @@ const ja: DocsChrome = {
     },
   },
   callout: { note: '注記', tip: 'ヒント', caution: '注意', danger: '危険' },
-  footer: 'Upwind は MIT と Apache 2.0 のライセンスで公開されているオープンソースです。',
+  footer:
+    'Upwind は Arkor が開発し、MIT と Apache 2.0 のライセンスで公開しているオープンソースです。',
 };
 
 export function docsChrome(locale: Locale): DocsChrome {
