@@ -11980,6 +11980,23 @@ describe('what the check makes of the middleware', () => {
       ]);
     });
 
+    it("is the application's where its middleware moves a bare path onto the page the check came from", async () => {
+      // A locale's page, redirected to the bare path, which the middleware rewrites back to it.
+      const routes = [await routeOf('/en', finished, { complete: true, payload: 'payload bytes' })];
+      answers.set('/en', {
+        status: 307,
+        headers: { location: '/', 'x-arkor-edge': 'passthrough;reason=middleware;mw=hit' },
+        body: '',
+      });
+      answers.set('/', finishedAnswer(finished, '/en'));
+      decisions.set('/', { 'x-middleware-rewrite': '/en' });
+      // The edge finds no route by the bare path, before the middleware has run.
+      partAnswers.set('/|rsc', handedOnAs('passthrough;reason=rsc', RSC));
+      const result = await checkStack(stackOf(routes, {}));
+
+      expect(result.failures).toStrictEqual([]);
+    });
+
     it("is the application's where a draft mode's cookie the document was answered with turns it away", async () => {
       const routes = [
         await routeOf('/', finished, {
