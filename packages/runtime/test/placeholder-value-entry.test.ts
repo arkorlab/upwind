@@ -55,6 +55,7 @@ function storeOf(prerender: Prerender): Store {
       buildId: 'build',
       entrypoints: [{ pathname: route, kind: 'app-page' }],
       config: { basePath: '', i18n: null },
+      routing: { beforeMiddleware: [], beforeFiles: [], afterFiles: [], fallback: [] },
     },
     prerendersByPathname: new Map([[prerender.pathname, prerender]]),
     shellsByRoute: new Map([
@@ -127,6 +128,27 @@ describe('entryParameters', () => {
     expect(entryParameters(store, ROUTE, ROUTE)).toStrictEqual({
       category: '%5Bcategory%5D',
       id: '%5Bid%5D',
+    });
+  });
+
+  it('reads the escapes of a name the build gave as the build wrote them', () => {
+    const pathname = '/shop/[category]/100%20';
+    const store = storeOf(shellOf(ROUTE, { pathname, body: SHELL, parentFallbackMode: null }));
+
+    expect(staticRenderParameters(store, ROUTE, pathname)).toMatchObject({
+      routeParams: { category: '%5Bcategory%5D', id: '100%20' },
+      renderPathname: '/shop/[category]/100%2520',
+    });
+  });
+
+  it('takes a placeholder’s escaped text in a name the build gave for a value of its own', () => {
+    const pathname = '/shop/%5Bcategory%5D/100%20';
+    const store = storeOf(shellOf(ROUTE, { pathname, body: SHELL, parentFallbackMode: null }));
+
+    expect(entryParameters(store, ROUTE, pathname)).toBeUndefined();
+    expect(staticRenderParameters(store, ROUTE, pathname).routeParams).toStrictEqual({
+      category: '%5Bcategory%5D',
+      id: '100%20',
     });
   });
 
