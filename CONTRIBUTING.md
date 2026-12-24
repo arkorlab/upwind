@@ -332,9 +332,7 @@ changed once it is published, so the draft is made complete and the button stays
 **A GitHub Release that is already published stops the workflow**, before anything reaches npm:
 nothing can be added to one, so there would be nowhere to put what the last step drafts. So publish
 the draft this makes, and never one made by hand. `0.7.0` went the other way round, its release live
-before its packages, and the `recover-070` input on `release.yaml` and `publish.yaml` published them
-without touching that release. It accepts that one tag, commit and release id and nothing else, and
-the tag's SSH signature is no longer accepted, so leave it off for every release.
+before its packages, and publishing them took a temporary input on both workflows, removed since.
 
 Two things are load-bearing and easy to break by tidying: the **filename** `release.yaml`, which
 npm's trusted publisher is configured with, and the `release` environment the publishing job
