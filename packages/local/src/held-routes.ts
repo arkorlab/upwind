@@ -21,6 +21,7 @@ import type {
   RouteEntry,
   RouteSegment,
 } from '@stayingupwind/core/manifest';
+import { matcherLocalesOfConfig, matchersCover } from '@stayingupwind/core/paas';
 import { allowRecoveryScript, sandboxBlocksRecovery } from '@stayingupwind/core/request';
 import { compareCodeUnits } from '@stayingupwind/core/util';
 import { cachePrerendersOf } from '@stayingupwind/deploy/cache-seed';
@@ -222,9 +223,7 @@ function middlewareCoversRoute(stack: CheckedStack, pathname: string): boolean {
   if (pathname.includes('[')) {
     return matchers.length > 0;
   }
-  // Compiled by Next.js for its own router: case-insensitive, without the unicode flag.
-  // eslint-disable-next-line security/detect-non-literal-regexp, require-unicode-regexp
-  return matchers.some((matcher) => new RegExp(matcher.sourceRegex, 'i').test(pathname));
+  return matchersCover(matchers, { pathname }, matcherLocalesOfConfig(stack.bundle.config));
 }
 
 /** The policies a hint answers to (`withoutForbidden`), by the lowercase names they go by. */

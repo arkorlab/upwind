@@ -37,7 +37,7 @@ import {
 } from './rewritten-path.ts';
 import { appRouteParameters, routeQuery, spelledParameters } from './route-parameters.ts';
 import { withRoutingHeaders } from './routing-headers.ts';
-import { matcherRoutes, routingRoutes } from './routing-routes.ts';
+import { routingRoutes } from './routing-routes.ts';
 import { HTTP_OK } from './serve.ts';
 import { hasGoRuntime, entrypointKindOf, type Store } from './store.ts';
 
@@ -181,7 +181,9 @@ export function routingTables(
       : routing.beforeMiddleware;
   return {
     beforeMiddleware: marked(ahead, BEFORE_MIDDLEWARE),
-    middlewareMatchers: skipMiddleware ? [] : matcherRoutes(routing.middlewareMatchers),
+    // Handed none, the router invokes the middleware for every request, and the invoker reads the
+    // matchers itself (`middlewareInvoker`); handed an empty list, it invokes it for none.
+    ...((skipMiddleware || routing.middlewareMatchers.length === 0) && { middlewareMatchers: [] }),
     beforeFiles: marked(routing.beforeFiles, BEFORE_FILES),
     afterFiles: marked(routing.afterFiles, AFTER_FILES),
     dynamicRoutes: routingRoutes(store.dynamicRoutes),

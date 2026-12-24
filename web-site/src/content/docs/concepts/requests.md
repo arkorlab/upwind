@@ -137,6 +137,17 @@ When the edge then hands the request to the `app` Function, it sends `x-arkor-mi
 
 The `middleware` Function answers every request that does not carry `x-arkor-middleware: 1` with `404`.
 
+### Which requests a matcher covers
+
+The edge and the Functions read a `matcher` alike. Next.js's own server and `@next/routing`, the router Next.js gives a host, read some requests differently. Your middleware runs for a request that either of them runs it for:
+
+- **Locales.** :badge[Next release]{tone="next"} In an app with `i18n`, a matcher covers its path in every locale and without one: `/members` covers `/members` and `/fr/members`. One with `locale: false` covers the path as you wrote it, and a path that names no locale counts as one under the default locale too. `/((?!api).*)` covers the home page, which `next start` leaves out in an app with `i18n`.
+- **Case.** A matcher covers its path in any case: `/members/:path*` covers `/Members/a`. :badge[Next release]{tone="next"} One that leaves a path out does so only as you wrote it: `/((?!api).*)` covers `/API/keys`.
+- **Repeated values.** Where a request repeats a query key, `has` holds when any of its values matches, and `missing` finds the key only when every one does. :badge[Next release]{tone="next"} So does a cookie the request repeats.
+- **Page data.** A page's `_next/data` is covered with the page, whatever the matcher leaves out, as in Next.js.
+
+**Deciding who may see a page.** Next.js says that a Proxy should [not be your only line of defense](https://nextjs.org/docs/app/guides/authentication#optimistic-checks-with-proxy-optional), so check again where the page reads its data. If your middleware compares `request.nextUrl.pathname` itself, put it in lower case first. A dynamic route answers its path in any case, as `@next/routing` matches it by default: `/Members/7` is the `/members/[id]` page here, and a `404` under `next start`.
+
 ## `_next/data` (Pages Router)
 
 The Pages Router's client asks for a page's props at `/_next/data/<buildId>/<page>.json`.

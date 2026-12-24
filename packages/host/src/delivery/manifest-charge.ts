@@ -264,7 +264,8 @@ function manifestObjects(manifest: ProjectManifest, exactPathCount: number): num
     ruleObjects(manifest.dynamicRoutes) +
     ruleObjects(manifest.reservedRoutes) +
     ruleObjects(manifest.headerRules, manifest.foldedHeaderRules) +
-    ruleObjects(manifest.middleware?.matchers)
+    ruleObjects(manifest.middleware?.matchers) +
+    listObjects(manifest.middleware?.localeDomains)
   );
 }
 

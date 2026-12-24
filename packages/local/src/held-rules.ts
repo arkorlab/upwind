@@ -13,6 +13,7 @@ import {
 } from '@stayingupwind/core/bundle';
 import { KEY_SCHEMA_VERSION } from '@stayingupwind/core/cache';
 import type { HeaderRule, ProjectManifest } from '@stayingupwind/core/manifest';
+import { localeDomainsOf } from '@stayingupwind/core/paas';
 import { allowRecoveryScript } from '@stayingupwind/core/request';
 import { compareCodeUnits } from '@stayingupwind/core/util';
 import { nextSupportOf } from '@stayingupwind/host/next-support';
@@ -215,7 +216,10 @@ function routingFields(stack: CheckedStack): Held[] {
   ];
 }
 
-/** The middleware's matchers as a deploy carries them: their patterns and conditions alone. */
+/**
+ * The middleware's matchers as a deploy carries them: their patterns and conditions alone, with the
+ * locale each domain of the application is under, which some of them are tried by.
+ */
 function middlewareOf(bundle: DeploymentBundle): ProjectManifest['middleware'] {
   const matchers = bundle.middleware?.matchers.map((matcher) => {
     return {
@@ -224,7 +228,11 @@ function middlewareOf(bundle: DeploymentBundle): ProjectManifest['middleware'] {
       ...(matcher.missing !== undefined && { missing: matcher.missing }),
     };
   });
-  return matchers === undefined ? undefined : { matchers };
+  if (matchers === undefined) {
+    return undefined;
+  }
+  const localeDomains = localeDomainsOf(bundle.config);
+  return { matchers, ...(localeDomains !== undefined && { localeDomains }) };
 }
 
 /**

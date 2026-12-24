@@ -2,6 +2,7 @@ import type { DeploymentBundle, Prerender } from '@stayingupwind/core/bundle';
 import { describe, expect, it } from 'vitest';
 
 /* eslint import-x/no-relative-packages: "off" -- Compare the pure checker with the real manifest writer and fixtures without starting a stack. */
+import { fixtureBundle } from '../../core/test/fixtures/bundle.ts';
 import { assembleManifest } from '../../deploy/src/manifest.ts';
 import { SHARED_SHELL, shellBundle } from '../../host/test/shared-shell-fixture.ts';
 import { isrPageBundle, staticPageBundle } from '../../host/test/static-page-fixture.ts';
@@ -120,6 +121,42 @@ describe('routing tables held beside a newly admitted route body', () => {
       reason:
         'held by the manifest the edge serves by with the exactPathnames entry "/invented", which the build has none of',
     });
+  });
+});
+
+describe('the locale each domain of the application is under, held beside its matchers', () => {
+  const bundle: DeploymentBundle = {
+    ...fixtureBundle({ i18n: true, localeDomains: true }),
+    middleware: { matchers: [{ sourceRegex: '^/fr/account$' }] },
+  };
+
+  it('is written with them, and read back', async () => {
+    const stack = await writtenBundle(bundle);
+
+    expect(stack.manifest.middleware).toStrictEqual({
+      matchers: [{ sourceRegex: '^/fr/account$' }],
+      localeDomains: [{ domain: 'example.fr', defaultLocale: 'fr' }],
+    });
+    await expect(failures(stack)).resolves.toStrictEqual([]);
+  });
+
+  it('is missed where the manifest dropped it', async () => {
+    const stack = await writtenBundle(bundle);
+    const middleware = { matchers: stack.manifest.middleware?.matchers ?? [] };
+    const changed = { ...stack, manifest: { ...stack.manifest, middleware } };
+
+    const found = await failures(changed);
+
+    expect(found.map(({ path }) => path)).toContain('middleware');
+  });
+
+  it('is written for no application whose domains are all under one', async () => {
+    const stack = await writtenBundle({
+      ...fixtureBundle({ i18n: true }),
+      middleware: { matchers: [{ sourceRegex: '^/account$' }] },
+    });
+
+    expect(stack.manifest.middleware).toStrictEqual({ matchers: [{ sourceRegex: '^/account$' }] });
   });
 });
 

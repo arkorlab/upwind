@@ -30,6 +30,7 @@ import {
   MANIFEST_SCHEMA_VERSION,
   PAGES_FALLBACK_SCHEMA_VERSION,
   type ManifestCache,
+  type LocaleDomain,
   type MiddlewareMatcher,
   type ReservedRoute,
   type RouteBodyEntry,
@@ -75,7 +76,12 @@ export interface BuildProjectManifestInput {
   readonly assetPolicy?: Partial<AssetPolicy> | undefined;
   readonly app: AppRuntime;
   readonly staticFiles?: Record<string, StaticFileEntry> | undefined;
-  readonly middleware?: { readonly matchers: readonly MiddlewareMatcher[] } | undefined;
+  readonly middleware?:
+    | {
+        readonly matchers: readonly MiddlewareMatcher[];
+        readonly localeDomains?: readonly LocaleDomain[] | undefined;
+      }
+    | undefined;
   readonly rootRewriteHint?: string | undefined;
   readonly documentRewriteHint?: DocumentRewriteHint | undefined;
   readonly documentRewriteHints?: DocumentRewriteHint[] | undefined;

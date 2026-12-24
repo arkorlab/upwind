@@ -1212,8 +1212,16 @@ is handed only the parameters routing matched from its path.
 [GHSA-v3w4-h9c5-whmh](https://github.com/vercel/next.js/security/advisories/GHSA-v3w4-h9c5-whmh) is
 another. A middleware matcher with a `has` or a `missing` condition on a query key judges every value
 a request repeats the key with — `has` holds where any of them matches, `missing` finds the key only
-where all of them do — at the edge (`middlewareApplies`) and in the Function (`matcherRoutes`), so a
-middleware that guards a route is not passed over for the value it was not asked about.
+where all of them do — so a middleware that guards a route is not passed over for the value it was
+not asked about.
+
+The edge and the Function decide that alike, and the rest of what a matcher covers (`middlewareApplies`
+in `@stayingupwind/core/paas`), rather than by `@next/routing`, which differs from Next.js's own
+server in what it tries a matcher on. In an application with `i18n`, Next.js compiles a matcher to ask
+for a locale and puts the default one in front of a path that names none, `/api` routes included;
+that server minds case, so `/((?!api).*)` covers `/API/keys`; and a condition holds only for a whole
+value. The middleware runs for every request that either runs it for, held to both by
+`packages/runtime/test/middleware-coverage.test.ts`, which asks them rather than a copy of them.
 
 From 16.5 a `"use cache"` entry is keyed by the function's code hash, the Next.js version and a hash
 of the environment variables it reads, where the build wrote that metadata — Turbopack does, with

@@ -137,6 +137,17 @@ Upwind のエッジ `@stayingupwind/edge` は `upwind preview` と `upwind deplo
 
 `middleware` Function は `x-arkor-middleware: 1` がないリクエストにすべて `404` を返します。
 
+### マッチャーの対象になるリクエスト
+
+エッジと Function は `matcher` を同じように解釈します。Next.js 自身のサーバーと、Next.js がホスト向けに提供するルーター `@next/routing` とでは、一部のリクエストの解釈が異なります。どちらか一方でも対象とするリクエストでは、ミドルウェアを実行します。
+
+- **ロケール。** :badge[次のリリース]{tone="next"} `i18n` を使うアプリでは、マッチャーのパスはロケールの有無を問わず対象になります。`/members` は `/members` にも `/fr/members` にも一致します。`locale: false` を指定したマッチャーは書いたとおりのパスを対象とし、ロケールのないパスは既定のロケールが付いたパスとしても照合します。`/((?!api).*)` はホームページにも一致します。`i18n` を使うアプリの `next start` では、ホームページは対象外です。
+- **大文字と小文字。** マッチャーのパスは大文字と小文字を区別せずに照合します。`/members/:path*` は `/Members/a` に一致します。:badge[次のリリース]{tone="next"} パスを除外するマッチャーは、書いたとおりのつづりだけを除外します。`/((?!api).*)` は `/API/keys` に一致します。
+- **同名の値。** リクエストに同じクエリーキーが複数ある場合、`has` はいずれかの値が一致すれば成立し、`missing` はすべての値が一致した場合にだけキーがあるとみなします。:badge[次のリリース]{tone="next"} 同名の Cookie も同じ扱いです。
+- **ページデータ。** Next.js と同様に、マッチャーで何を除外していても、ページの `_next/data` はページと一緒に対象になります。
+
+**ページの閲覧可否を判断する場合。** Next.js は、Proxy を[唯一の防御手段にしない](https://nextjs.org/docs/app/guides/authentication#optimistic-checks-with-proxy-optional)よう案内しています。ページがデータを読む箇所でも確認してください。ミドルウェアで `request.nextUrl.pathname` を比較する場合は、先に小文字にしてください。`@next/routing` のデフォルトと同じく、動的ルートは大文字と小文字を区別せずに応答します。`/Members/7` は、ここでは `/members/[id]` のページになり、`next start` では `404` になります。
+
 ## `_next/data`（Pages Router）
 
 Pages Router のクライアントは `/_next/data/<buildId>/<page>.json` でページの props を要求します。

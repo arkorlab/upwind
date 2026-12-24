@@ -20,10 +20,16 @@ export {
   UPWIND_LOCAL_RESOURCES_ENV,
 } from './dev.ts';
 export {
+  localeDomainsOf,
+  type MatcherLocales,
+  matcherLocalesOf,
+  matcherLocalesOfConfig,
+} from './matcher-locales.ts';
+export { matchersCover, middlewareApplies } from './middleware-matchers.ts';
+export {
   layLinkAhead,
   type LinkLaying,
   MIDDLEWARE_SET_COOKIE_HEADER,
-  middlewareApplies,
   mergeMiddlewareResponseHeaders,
   type MiddlewareResult,
   onLoopbackOrigin,

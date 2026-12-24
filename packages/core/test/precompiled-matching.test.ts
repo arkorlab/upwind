@@ -17,7 +17,7 @@ import type {
   ReservedRoute,
   RouteEntry,
 } from '../src/manifest/schema.ts';
-import { middlewareApplies } from '../src/paas/middleware.ts';
+import { middlewareApplies } from '../src/paas/middleware-matchers.ts';
 import { anyConditionHolds, type Conditioned, conditionsHold } from '../src/request/conditions.ts';
 import { requiresLiteral } from '../src/request/required-literal.ts';
 import {
@@ -211,10 +211,12 @@ function middlewareBefore(
   url: URL,
   headers: Headers,
 ): boolean {
+  // In either case: a matcher that excludes `api` covers `/API/x`, which is not that.
+  const inEitherCase = ({ sourceRegex }: MiddlewareMatcher, pathname: string): boolean =>
+    compiled(sourceRegex, 'i').test(pathname) || compiled(sourceRegex).test(pathname);
   const matchesAny = (pathname: string): boolean => {
     return matchers.some(
-      (matcher) =>
-        compiled(matcher.sourceRegex, 'i').test(pathname) && heldBefore(matcher, url, headers),
+      (matcher) => inEitherCase(matcher, pathname) && heldBefore(matcher, url, headers),
     );
   };
   if (matchesAny(url.pathname)) {

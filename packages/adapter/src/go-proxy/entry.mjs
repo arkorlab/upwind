@@ -1,3 +1,4 @@
+import { matchersCover } from '@stayingupwind/core/paas';
 import { REDIRECT_STATUSES } from '@stayingupwind/core/request';
 import { matchHas } from 'next/dist/shared/lib/router/utils/prepare-destination.js';
 
@@ -13,19 +14,18 @@ const maxQueryFields = 4096;
 const noQuery = Object.freeze(Object.create(null));
 
 // The shared router selects candidate paths. This entry evaluates their original conditions.
-// invoke may run the Go guest in this Worker or via a private Fetcher.
+// invoke may run the Go guest in this Worker or via a private Fetcher. locales is what an
+// app with i18n says of its own, by which its matchers are tried (matcherLocalesOfConfig).
 export function createGoProxyHandler(
   matchers,
   invoke,
-  { conditionCookies = [], conditionHeaders = [] } = {},
+  { conditionCookies = [], conditionHeaders = [], locales } = {},
 ) {
   const rules = matchers.map((rule) => prepareMatcher(rule, conditionHeaders, conditionCookies));
   return async (request, context) => {
     const url = new URL(request.url);
-    const decoded = decodedPath(url.pathname);
-    const candidates = rules.filter(
-      ({ path }) => path.test(url.pathname) || (decoded !== url.pathname && path.test(decoded)),
-    );
+    // Read as the shared edge selector and the Function read them.
+    const candidates = rules.filter(({ paths }) => matchersCover(paths, url, locales));
     if (candidates.length === 0) return continueRouting();
     if (request.url.includes('#')) return new Response('Not Found', { status: 404 });
     if (
@@ -77,15 +77,6 @@ function continueRouting() {
   return new Response(undefined, { headers: { 'x-middleware-next': '1' } });
 }
 
-function decodedPath(pathname) {
-  if (!pathname.includes('%')) return pathname;
-  try {
-    return decodeURIComponent(pathname);
-  } catch {
-    return pathname;
-  }
-}
-
 async function drainControl(body, signal) {
   try {
     await body.pipeTo(new WritableStream(), { signal });
@@ -120,9 +111,8 @@ function prepareMatcher(rule, conditionHeaders, conditionCookies) {
     has: rule.has,
     headers: [...headers],
     missing: rule.missing,
-    // Match the shared edge selector and @next/routing's default pathname flags.
-    // eslint-disable-next-line security/detect-non-literal-regexp -- Next.js compiled this pathname matcher.
-    path: new RegExp(rule.sourceRegex, 'i'),
+    // A list of its own, by which the matcher keeps what it compiled.
+    paths: [rule],
   };
 }
 

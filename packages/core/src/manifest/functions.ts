@@ -1,7 +1,8 @@
 import { PRIMARY_FUNCTION } from '../bundle/function-name.ts';
 import { pageOfPagesData } from '../bundle/pages-data.ts';
 import { isImageOptimizerPath } from '../images/optimizer-path.ts';
-import { middlewareApplies } from '../paas/middleware.ts';
+import { matcherLocalesOf } from '../paas/matcher-locales.ts';
+import { middlewareApplies } from '../paas/middleware-matchers.ts';
 import { type CompiledRule, patternOf } from '../request/compiled-patterns.ts';
 import { execWithin } from '../request/pattern-budget.ts';
 import {
@@ -108,7 +109,7 @@ function rewriteFunction(
   }
   if (
     manifest.middleware !== undefined &&
-    middlewareApplies(manifest.middleware.matchers, url, headers)
+    middlewareApplies(manifest.middleware.matchers, url, headers, matcherLocalesOf(manifest))
   ) {
     return undefined;
   }

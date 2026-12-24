@@ -91,6 +91,20 @@ describe('go Proxy Function placement', () => {
     expect(guest?.output?.assets).toStrictEqual({});
   });
 
+  it('writes the locales the matchers are tried by into the entry that tries them', async () => {
+    const locales = { basePath: '', locales: ['en', 'fr'], defaults: ['en'], domains: undefined };
+    const { middleware } = await middlewarePlacement(GO, COMPILED, [PATH], {
+      outDir,
+      distDir: outDir,
+      bypassToken: BYPASS,
+      locales,
+    });
+
+    await expect(entry(middleware)).resolves.toContain(
+      String.raw`\"locales\":{\"basePath\":\"\",\"locales\":[\"en\",\"fr\"],\"defaults\":[\"en\"]}`,
+    );
+  });
+
   it('treats an authored missing header with a different value as a user condition', async () => {
     const authored = { ...PATH, missing: [{ ...BYPASS_CONDITION, value: 'author-value' }] };
     const placed = await middlewarePlacement(GO, COMPILED, [authored], {

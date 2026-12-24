@@ -38,6 +38,7 @@ import {
   spellsPrefixOf,
   type StaticFileEntry,
 } from '@stayingupwind/core/manifest';
+import { localeDomainsOf } from '@stayingupwind/core/paas';
 import { BuildTagBudget } from '@stayingupwind/host/bundle';
 import {
   nextSupportOf,
@@ -476,6 +477,18 @@ export async function assembleManifest(input: AssembleManifestInput): Promise<As
   }
 }
 
+/** The middleware a manifest carries: its matchers, with what the edge reads some of them by. */
+function middlewareFieldsOf(
+  bundle: DeploymentBundle,
+  matchers: ReturnType<typeof middlewareMatchersOf>,
+): Pick<ProjectManifest, 'middleware'> {
+  if (matchers === undefined) {
+    return {};
+  }
+  const localeDomains = localeDomainsOf(bundle.config);
+  return { middleware: { matchers, ...(localeDomains !== undefined && { localeDomains }) } };
+}
+
 async function assembleWithin(
   input: AssembleManifestInput,
   patterns: BuildPatternBudget,
@@ -557,7 +570,7 @@ async function assembleWithin(
     pagesFallbacks,
     app: input.app,
     staticFiles,
-    ...(middlewareMatchers !== undefined && { middleware: { matchers: middlewareMatchers } }),
+    ...middlewareFieldsOf(bundle, middlewareMatchers),
     ...routing,
     ...rootRewriteFor(bundle.rootRewriteHint, routes, resumable),
     documentRewriteHint: bundle.documentRewriteHint,

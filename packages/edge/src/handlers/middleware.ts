@@ -8,6 +8,7 @@ import {
   requestHeaderRulesFor,
 } from '@stayingupwind/core/manifest';
 import {
+  matcherLocalesOf,
   mergeMiddlewareResponseHeaders,
   MIDDLEWARE_ONLY_HEADER,
   middlewareApplies,
@@ -282,8 +283,9 @@ export function middlewareMatches(
     return false;
   }
   const { matchers } = manifest.middleware;
+  const locales = matcherLocalesOf(manifest);
   if (!rulesReadHeaders(matchers)) {
-    return middlewareApplies(matchers, url, headers);
+    return middlewareApplies(matchers, url, headers, locales);
   }
   const handed = handedHeaders(edge, headers);
   return middlewareApplies(
@@ -292,6 +294,7 @@ export function middlewareMatches(
     isPagesDataRequestPath(manifest.pagesDataBasePath ?? '', url.pathname)
       ? dataRequestHeaders(handed)
       : handed,
+    locales,
   );
 }
 

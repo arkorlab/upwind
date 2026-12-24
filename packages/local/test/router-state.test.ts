@@ -30,6 +30,8 @@ const HEADERS = {
   cookie: 'locale=wrong; locale=en',
 };
 const PAGE = new URL('https://site.example/about?variant=selected&_rsc=navigation-digest');
+/** `matcher: '/about'`, as Next.js 16.5 compiles it for an application with `i18n`. */
+const LOCALIZED_MATCHER = String.raw`^(?:\/(_next\/data\/[^/]{1,}))?(?:\/((?!_next\/)[^/.]{1,}))\/about(\.json)?[\/#\?]?$`;
 const DEFAULT_MATCHER: MiddlewareMatcher = { sourceRegex: '^/about$' };
 const VISITOR_STATE = stateTreeOf('/visitor');
 const VISITOR_TREE: RouteHas = {
@@ -324,6 +326,19 @@ describe('router-state rules that can affect the requested payload', () => {
     const reason = stateTreeUnproved(withMiddleware(options), PAGE, HEADERS);
 
     expect(reason !== undefined).toBe(unproved);
+  });
+
+  it('reads a middleware that asks for a locale on a path that names none', () => {
+    const base = withMiddleware({ normalize: true, path: LOCALIZED_MATCHER, running: true });
+    const manifest = {
+      staticFileLocales: { basePath: '', locales: ['en'] },
+      spelledPrefix: { basePath: '', locales: ['en', 'fr'] },
+    };
+
+    expect(stateTreeUnproved(base, PAGE, HEADERS)).toBeUndefined();
+    expect(stateTreeUnproved({ ...base, manifest }, PAGE, HEADERS)).toContain(
+      "the application's middleware sees the router state",
+    );
   });
 
   it.each(['reserved', 'dynamic'] as const)(

@@ -25,6 +25,10 @@ function askedWith(query: string): URL {
   return new URL(`https://app.example.test/page${query}`);
 }
 
+function withCookie(cookie: string): Headers {
+  return new Headers({ cookie });
+}
+
 /** What Next.js emits as a PPR route's `bypassFor`: any one of these skips the cache. */
 const bypassFor: RouteHas[] = [
   { type: 'header', key: 'next-action' },
@@ -195,13 +199,42 @@ describe('route conditions', () => {
       expect(matcherConditionsHold(both, askedWith('?resource=private'), NO_HEADERS)).toBe(false);
     });
 
+    /**
+     * Next.js's own server reads the first value of a repeated cookie and `@next/routing` the last,
+     * and the code behind the middleware may read either.
+     */
+    it('reads a cookie the request repeats by every value of it', () => {
+      const admin: RouteHas = { type: 'cookie', key: 'role', value: 'admin' };
+
+      for (const cookie of ['role=user; role=admin', 'role=admin; role=user']) {
+        expect(matcherConditionsHold({ has: [admin] }, url, withCookie(cookie))).toBe(true);
+        expect(matcherConditionsHold({ missing: [admin] }, url, withCookie(cookie))).toBe(true);
+      }
+
+      const twice = withCookie('role=admin; role=admin');
+
+      expect(matcherConditionsHold({ missing: [admin] }, url, twice)).toBe(false);
+      expect(matcherConditionsHold({ has: [admin] }, url, withCookie('role=user'))).toBe(false);
+    });
+
+    /** `if (!hasItem.value && value)`: the server finds no empty cookie, and the router does. */
+    it('runs a middleware asking for a cookie to be missing where the request’s is empty', () => {
+      const session: RouteHas = { type: 'cookie', key: 'session' };
+      const absent = { missing: [session] };
+
+      expect(matcherConditionsHold(absent, url, withCookie('session='))).toBe(true);
+      expect(matcherConditionsHold(absent, url, withCookie('session=a; session='))).toBe(true);
+      expect(matcherConditionsHold(absent, url, withCookie('session=a'))).toBe(false);
+      expect(matcherConditionsHold({ has: [session] }, url, withCookie('session='))).toBe(true);
+    });
+
     it('reads a header, a cookie and the host as a rule does', () => {
       const conditions: RouteHas[] = [
         { type: 'header', key: 'x-role', value: 'admin' },
         { type: 'cookie', key: 'role', value: '^admin$' },
         { type: 'host', value: String.raw`app\.example\.test` },
       ];
-      const headers = new Headers({ 'x-role': 'admin', cookie: 'role=user; role=admin' });
+      const headers = new Headers({ 'x-role': 'admin', cookie: 'role=admin' });
 
       for (const condition of conditions) {
         for (const given of [headers, NO_HEADERS]) {

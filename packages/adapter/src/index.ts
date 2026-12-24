@@ -14,6 +14,7 @@ import {
   travelsWithFunction,
 } from '@stayingupwind/core/bundle';
 import { STATIC_PAGES_FALLBACK_PRIVACY } from '@stayingupwind/core/cache';
+import { matcherLocalesOfConfig } from '@stayingupwind/core/paas';
 import type { AdapterOutput, NextAdapter } from 'next';
 
 import { appFunctionsOf, type FunctionsContext, reportSplit } from './app-functions.ts';
@@ -247,10 +248,12 @@ async function onBuildComplete(
   const hasGoProxy = middleware?.runtime === 'go';
   const matchers = middlewareMatchers(middleware);
   const bypassToken = bypassTokenOf(ctx.outputs);
+  const config = bundleConfig(ctx.config, await imagesConfig(ctx), botPrerenders);
   const placement = await middlewarePlacement(middleware, collected.goProxy, matchers, {
     outDir,
     distDir: ctx.distDir,
     bypassToken,
+    locales: matcherLocalesOfConfig(config),
     registration: proxyRegistration(ctx, instrumentation.file),
   });
   const edgeInstrumentation = await edgeInstrumentationOf({
@@ -280,7 +283,7 @@ async function onBuildComplete(
     deploymentId: id,
     nextVersion: ctx.nextVersion,
     buildId: ctx.buildId,
-    config: bundleConfig(ctx.config, await imagesConfig(ctx), botPrerenders),
+    config,
     routing,
     ...(bypassToken !== undefined && { bypassToken }),
     entrypoints: withPythonRoutes(entrypoints, python, { prerenders, files: allFiles }),

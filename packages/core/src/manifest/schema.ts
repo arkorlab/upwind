@@ -468,7 +468,24 @@ export const middlewareMatcherSchema = z.object({
   missing: z.array(routeHasSchema).optional(),
 });
 export type MiddlewareMatcher = z.infer<typeof middlewareMatcherSchema>;
-const middlewareConfigSchema = z.object({ matchers: z.array(middlewareMatcherSchema) });
+
+const localeDomainSchema = z.object({
+  domain: z.string().min(1),
+  defaultLocale: z.string().min(1),
+});
+/** A domain of `i18n`, and the locale a path on it that names none is under. */
+export type LocaleDomain = z.infer<typeof localeDomainSchema>;
+
+const middlewareConfigSchema = z.object({
+  matchers: z.array(middlewareMatcherSchema),
+  /**
+   * The domains of an application's `i18n`, each with the locale a path on it that names none is
+   * under, which says what a matcher written with `locale: false` is tried on there
+   * (`matcherPaths`). Absent for an application with no such domain, and on a manifest from before
+   * it was published, whose matchers are tried under every default locale the application has.
+   */
+  localeDomains: z.array(localeDomainSchema).min(1).optional(),
+});
 const staticFilesSchema = z.record(z.string().startsWith('/'), staticFileEntrySchema);
 
 /**
