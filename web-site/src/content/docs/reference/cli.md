@@ -76,16 +76,18 @@ upwind: summary of this failure, with no secrets, paths, account or log in it â€
 upwind try [directory] [--path <path>]... [--env-file <file>]... [--keep] [--json]
 ```
 
-| Option              | What it does                                                                         |
-| ------------------- | ------------------------------------------------------------------------------------ |
-| `--path <path>`     | Asks this page too, such as `/blog/hello` for a dynamic route. Up to 20.             |
-| `--env-file <file>` | Gives the build and the pages the variables in the file. Use values made for a test. |
-| `--keep`            | Keeps the copy and says where it is, with the logs beside it.                        |
-| `--json`            | One JSON report on stdout.                                                           |
+| Option              | What it does                                                                                                                                                                                                                |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--path <path>`     | Asks this page too, such as `/blog/hello` for a dynamic route. It has to be there: a 404 or another error makes the verdict `fails`. A redirect, a 401 or a 403 does not: the page is listed under `notVerified`. Up to 20. |
+| `--env-file <file>` | Gives the build and the pages the variables in the file. Use values made for a test.                                                                                                                                        |
+| `--keep`            | Keeps the copy and says where it is, with the logs beside it.                                                                                                                                                               |
+| `--json`            | One JSON report on stdout.                                                                                                                                                                                                  |
 
 **What it copies.** The whole repository at its current commit, so a workspace keeps its other packages and its lockfile. Uncommitted changes are not in the copy, and the report names them. A project that is in no commit is copied file by file, without what Git ignores. Either way it needs Git on your machine. In a directory with one Next.js app below it, it tries that app. With several, it stops and lists them.
 
 **What it leaves out.** No `.env` file is copied, committed or not, and the report names the ones left out. So are Git submodules, and links that lead out of the project. The programs it runs get only the variables a program needs to run, such as `PATH`, `HOME` and the proxy settings: no other variable of your shell, and no Cloudflare credential. This is not a sandbox. The install and the build run your project's code as your user, as they would in the project. On Windows, a process that a step leaves running in the background after it ends is not stopped.
+
+**How it installs.** With your package manager, at the version the project pins. pnpm is run with `--config.strictDepBuilds=false`, so that a build script nobody has answered for is left unrun. Where one was, the report says that a plain `pnpm install` stops there in pnpm 11 and later, and the step left to you says what to set. What the install itself writes into the package manager's settings, such as pnpm's `minimumReleaseAgeExclude`, is listed with the changes.
 
 **What it does not do.** It deploys nothing and needs no account. It upgrades no version, tries no second setting after a failure, and runs `upwind build` alone: a `prebuild` script, or a `build` script that does more than `next build`, is named in the report and not run.
 
@@ -99,6 +101,7 @@ It exits `0` only when the install and the build end well, everything asked of t
 | `stage`                             | `finished`, or where it stopped: `not-migratable`, `copy-failed`, `install-failed`, `build-failed`, `check-unfinished`, `checks-failed`, `nothing-judged` or `interrupted`.                                            |
 | `source`                            | `from` (`commit` or `files`), `commit`, `uncommitted` and `envFilesLeftOut`.                                                                                                                                           |
 | `changes`, `manual`                 | What was changed in the copy, with diffs, and the steps left to you.                                                                                                                                                   |
+| `writtenByInstall`                  | What the install wrote into the package manager's settings, in the same form as `changes`.                                                                                                                             |
 | `steps`, `check`, `pages`           | Each command with its time, what `preview --check` found, and each page asked.                                                                                                                                         |
 | `verified`, `notVerified`           | What was seen to work, and what was not looked at or could not be, with why. A deployment is always in `notVerified`.                                                                                                  |
 | `originalUnchanged`                 | Whether the project is as it was before the run.                                                                                                                                                                       |

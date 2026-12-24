@@ -1,10 +1,12 @@
 import path from 'node:path';
 
-import { exists } from '../migrate/files.ts';
+import { lineDiff } from '../migrate/edits.ts';
+import { exists, readText } from '../migrate/files.ts';
 import type { Manager } from '../migrate/manager.ts';
 import { manifestOf } from '../migrate/project.ts';
 import type { Environment } from './environment.ts';
 import { run } from './programs.ts';
+import type { Change, Step } from './report.ts';
 
 /**
  * The install of the copy, with the project's own package manager at the version it pins: the one on
@@ -14,13 +16,15 @@ import { run } from './programs.ts';
 
 const PROBE_MS = 60_000;
 
+const LEAVE_BUILDS = '--config.strictDepBuilds=false';
+
 /** The install itself, by manager: none stops at the lockfile having to take the two packages. */
 const INSTALL: Readonly<Record<Manager, readonly string[]>> = {
   bun: ['install'],
   npm: ['install', '--no-audit', '--no-fund'],
   // A build script nobody has answered for is left unrun, rather than stopping the install: which
   // to allow is a step of the migration, and none that upwind brings has to run for it to work.
-  pnpm: ['install', '--no-frozen-lockfile', '--config.strictDepBuilds=false'],
+  pnpm: ['install', '--no-frozen-lockfile', LEAVE_BUILDS],
   yarn: ['install'],
 };
 
@@ -176,4 +180,52 @@ export async function uninstalled(root: string, within: string): Promise<Known |
     needsDecision: true,
     retryable: false,
   };
+}
+
+/**
+ * An install that left build scripts unrun, as what it was: the project's own `pnpm install` stops
+ * where this one went on, and a report that called that one well would be wrong.
+ */
+export function asRun(step: Step, log: string): Step {
+  return /^.*Ignored build scripts:/mu.test(log)
+    ? {
+        ...step,
+        command: `${step.command} ${LEAVE_BUILDS}`,
+        note: `without that setting, pnpm 11 and later stop it until \`allowBuilds\` answers for the build scripts it left unrun`,
+      }
+    : step;
+}
+
+/** Where a manager keeps settings of its own, which an install may add to. */
+const SETTINGS = ['.yarnrc.yml', 'package.json', 'pnpm-workspace.yaml'];
+
+/** The settings of the copy as they are now. */
+export async function settingsOf(root: string): Promise<ReadonlyMap<string, string | undefined>> {
+  const texts = new Map<string, string | undefined>();
+  for (const file of SETTINGS) {
+    texts.set(file, await readText(path.join(root, file)));
+  }
+  return texts;
+}
+
+/** What the install wrote into them, as it would into the project's: files relative to the app. */
+export async function writtenBy(
+  command: string,
+  before: ReadonlyMap<string, string | undefined>,
+  at: { readonly root: string; readonly app: string },
+): Promise<Change[]> {
+  const after = await settingsOf(at.root);
+  return [...after].flatMap(([file, text]) => {
+    const old = before.get(file);
+    if (text === undefined || text === old) {
+      return [];
+    }
+    const diff = lineDiff(old, text);
+    const lines = diff
+      .filter((line) => /^[+-]/u.test(line))
+      .map((line) => line.replaceAll(/\s+/gu, ' '));
+    const what = `written by \`${command}\` itself, as it would be in the project: ${lines.join(' ')}`;
+    const created = old === undefined;
+    return [{ file: path.relative(at.app, path.join(at.root, file)), created, what: [what], diff }];
+  });
 }

@@ -36,6 +36,8 @@ interface Ends {
   readonly install?: {
     readonly exit?: number;
     readonly says?: string;
+    /** What it puts in its settings. */
+    readonly writes?: string;
     readonly hangs?: boolean;
     /** Whether it leaves a program running that holds its output. */
     readonly leaves?: boolean;
@@ -97,6 +99,7 @@ ${body}
     `if (args[0] === '--version') console.log('12.18.0');
 if (args[0] === 'install') {
   if (ends.install?.says) console.error(ends.install.says);
+  if (ends.install?.writes) fs.appendFileSync('pnpm-workspace.yaml', ends.install.writes);
   if (ends.install?.leaves) {
     const left = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit' });
     fs.writeFileSync(${JSON.stringify(path.join(dir, 'left.pid'))}, String(left.pid));
@@ -177,6 +180,11 @@ interface Reported {
     readonly uncommitted: readonly string[];
     readonly envFilesLeftOut: readonly string[];
   };
+  readonly verified?: readonly string[];
+  readonly writtenByInstall?: readonly {
+    readonly file: string;
+    readonly what: readonly string[];
+  }[];
   readonly notVerified?: readonly { readonly what: string; readonly why: string }[];
   readonly pages: readonly { readonly path: string; readonly verdict: string }[];
   readonly originalUnchanged?: boolean;
@@ -418,6 +426,34 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
     const outside = await tried(repository({ ...files, 'package.json': out }), standIn({}));
 
     expect(outside).toMatchObject({ verdict: 'stopped', stage: 'copy-failed' });
+  });
+
+  it('says how the install it ran is not the project’s own, and what it wrote', async () => {
+    const install = {
+      says: 'Ignored build scripts: esbuild@0.28.2, workerd@1.0.0.',
+      writes: 'minimumReleaseAgeExclude:\n  - upwind@0.8.0\n',
+    };
+    const report = await tried(repository(COMMITTED), standIn({ install }));
+
+    expect(report.verdict).toBe('works');
+    expect(report.verified?.[0]).toMatch(
+      /^`pnpm install --config\.strictDepBuilds=false` ends well — without .* pnpm 11 and later stop it/u,
+    );
+    expect(report.writtenByInstall?.map(({ file }) => file)).toStrictEqual(['pnpm-workspace.yaml']);
+    expect(report.writtenByInstall?.[0]?.what[0]).toContain('- upwind@0.8.0');
+
+    const failed = await tried(
+      repository(COMMITTED),
+      standIn({ install: { ...install, exit: 1 } }),
+    );
+
+    expect(failed).toMatchObject({ stage: 'install-failed', verified: [] });
+    expect(failed.writtenByInstall).toStrictEqual(report.writtenByInstall);
+
+    const plain = await tried(repository(COMMITTED), standIn({}));
+
+    expect(plain.verified?.[0]).toBe('`pnpm install` ends well');
+    expect(plain.writtenByInstall).toStrictEqual([]);
   });
 
   it('finds the repository of an app it is given a link to', async () => {

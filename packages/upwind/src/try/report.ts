@@ -16,6 +16,16 @@ export interface Step {
   readonly command: string;
   readonly ok: boolean;
   readonly ms: number;
+  /** What the command as the project has it would do otherwise. */
+  readonly note?: string | undefined;
+}
+
+/** A file the copy has otherwise than the project. */
+export interface Change {
+  readonly file: string;
+  readonly created: boolean;
+  readonly what: readonly string[];
+  readonly diff: readonly string[];
 }
 
 /** What `upwind preview --check` made of the build. */
@@ -52,7 +62,10 @@ export interface Report {
   /** The app, relative to where the person is. */
   app: string;
   source: Source | undefined;
-  changes: readonly { readonly file: string; readonly what: readonly string[] }[];
+  /** What `upwind migrate` would change. */
+  changes: readonly Change[];
+  /** What the install then wrote into the package manager's settings. */
+  written: readonly Change[];
   manual: readonly string[];
   steps: Step[];
   checked: Checked | undefined;
@@ -90,7 +103,9 @@ export function verifiedOf(report: Report): string[] {
   const { steps, checked, pages } = report;
   const done = steps.filter(({ ok, name }) => ok && name !== 'check');
   return [
-    ...done.map(({ command }) => `\`${command}\` ends well`),
+    ...done.map(({ command, note }) =>
+      note === undefined ? `\`${command}\` ends well` : `\`${command}\` ends well — ${note}`,
+    ),
     ...(checked === undefined || checked.passed === 0
       ? []
       : [
@@ -234,7 +249,7 @@ const VERDICTS: Readonly<Record<Report['verdict'], string>> = {
 export function sayReport(report: Report): void {
   sayList(
     'changed in the copy',
-    report.changes.map(({ file, what }) => `${file}: ${what.join('; ')}`),
+    [...report.changes, ...report.written].map(({ file, what }) => `${file}: ${what.join('; ')}`),
   );
   sayList(
     'run in the copy',
@@ -281,6 +296,7 @@ export function setReport(report: Report): void {
             envFilesLeftOut: source.envFiles,
           }),
     changes: toJson(report.changes),
+    writtenByInstall: toJson(report.written),
     manual: toJson(report.manual),
     steps: toJson(report.steps),
     check: checked === undefined ? undefined : toJson(checked),
