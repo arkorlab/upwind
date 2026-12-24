@@ -57,7 +57,11 @@ export interface ProjectFacts {
     readonly note: string;
   };
   readonly scripts: Readonly<Record<string, string>>;
-  readonly installed: { readonly upwind: string | undefined; readonly adapter: string | undefined };
+  readonly installed: {
+    readonly upwind: string | undefined;
+    readonly adapter: string | undefined;
+    readonly sdk: string | undefined;
+  };
   readonly vercel: { readonly config: boolean; readonly crons: number; readonly linked: boolean };
   readonly openNext: {
     readonly dependency: boolean;
@@ -203,7 +207,11 @@ async function firstOf(
 async function nextOf(
   projectDir: string,
   manifest: Readonly<Record<string, unknown>> | undefined,
-  workspace: { readonly root: string | undefined; readonly lockfiles: readonly string[] },
+  workspace: {
+    readonly root: string | undefined;
+    readonly manager: Manager;
+    readonly lockfiles: readonly string[];
+  },
 ): Promise<ProjectFacts['next']> {
   const range = manifest === undefined ? undefined : declared(manifest, 'next');
   const installed = await installedVersion(projectDir, 'next');
@@ -217,7 +225,8 @@ async function nextOf(
       range === undefined || installed !== undefined
         ? undefined
         : await lockedVersion(projectDir, workspace.lockfiles, wanted),
-    catalog: range === undefined ? undefined : await catalogRange(root, 'next', range),
+    catalog:
+      range === undefined ? undefined : await catalogRange(root, workspace.manager, 'next', range),
   });
 }
 
@@ -227,7 +236,11 @@ export async function readProject(projectDir: string): Promise<ProjectFacts> {
   const value = manifest?.value;
   const workspaceRoot = await workspaceRootOf(projectDir);
   const { manager, lockfiles } = await managerOf(projectDir, value, workspaceRoot);
-  const next = await nextOf(projectDir, value, { root: workspaceRoot, lockfiles });
+  const next = await nextOf(projectDir, value, {
+    root: workspaceRoot,
+    manager: manager.name,
+    lockfiles,
+  });
   const nextConfig = await firstOf(projectDir, NEXT_CONFIGS);
   return {
     packageJson: manifest === undefined ? undefined : { file: MANIFEST, ...manifest },
@@ -240,6 +253,7 @@ export async function readProject(projectDir: string): Promise<ProjectFacts> {
     installed: {
       upwind: value === undefined ? undefined : declared(value, 'upwind'),
       adapter: value === undefined ? undefined : declared(value, '@stayingupwind/adapter'),
+      sdk: value === undefined ? undefined : declared(value, '@stayingupwind/sdk'),
     },
     vercel: await vercelOf(projectDir),
     openNext: await openNextOf(projectDir, {

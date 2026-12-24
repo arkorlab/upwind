@@ -309,7 +309,7 @@ export async function runMigrate(options: MigrateOptions, io: MigrateIo = {}): P
   }
   say();
   sayEdits(plan.edits);
-  const next = checks(facts.manager.name);
+  const next = checks(facts.manager.name, options.projectDir);
   const deployPlan = planning(facts.manager.name);
   setJson({
     wrangler: toJson(wrangler ?? null),

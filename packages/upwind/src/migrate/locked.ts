@@ -3,6 +3,7 @@ import path from 'node:path';
 import { parse as parseJsonc } from 'jsonc-parser';
 
 import { isRecord, readText, recordIn } from './files.ts';
+import type { Manager } from './manager.ts';
 import { settingsIn } from './pnpm.ts';
 
 /**
@@ -181,13 +182,31 @@ function rangeIn(
   return ranges.find((range) => typeof range === 'string');
 }
 
+/** Where a package manager reads its catalogs from: npm has none. */
+async function catalogsOf(
+  root: string,
+  manager: Manager,
+): Promise<readonly Readonly<Record<string, unknown>>[]> {
+  if (manager === 'npm') {
+    return [];
+  }
+  if (manager === 'bun') {
+    const manifest = recordIn(await readText(path.join(root, 'package.json'))) ?? {};
+    return [isRecord(manifest['workspaces']) ? manifest['workspaces'] : {}, manifest];
+  }
+  const file = manager === 'pnpm' ? 'pnpm-workspace.yaml' : '.yarnrc.yml';
+  const settings = await settingsIn(path.join(root, file));
+  return typeof settings === 'string' ? [] : [settings];
+}
+
 /**
- * The range a dependency declared as `catalog:` stands for: pnpm's catalogs are in
- * `pnpm-workspace.yaml`, Yarn's in `.yarnrc.yml` and Bun's in the root manifest. Nothing for a
+ * The range a dependency declared as `catalog:` stands for, where the project's own package manager
+ * keeps its catalogs: another's, left beside them, says nothing of what is installed. Nothing for a
  * range that is no catalog's, or a catalog nothing defines.
  */
 export async function catalogRange(
   root: string,
+  manager: Manager,
   name: string,
   declared: string,
 ): Promise<string | undefined> {
@@ -195,16 +214,9 @@ export async function catalogRange(
     return undefined;
   }
   const catalog = declared.slice(CATALOG.length).trim();
-  const manifest = recordIn(await readText(path.join(root, 'package.json'))) ?? {};
-  const workspaces = isRecord(manifest['workspaces']) ? manifest['workspaces'] : {};
-  const sources = [
-    await settingsIn(path.join(root, 'pnpm-workspace.yaml')),
-    await settingsIn(path.join(root, '.yarnrc.yml')),
-    workspaces,
-    manifest,
-  ];
-  for (const settings of sources) {
-    const range = typeof settings === 'string' ? undefined : rangeIn(settings, catalog, name);
+  const catalogs = await catalogsOf(root, manager);
+  for (const settings of catalogs) {
+    const range = rangeIn(settings, catalog, name);
     if (range !== undefined) {
       return range;
     }

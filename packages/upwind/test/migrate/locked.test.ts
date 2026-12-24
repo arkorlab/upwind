@@ -8,7 +8,7 @@ import {
   pnpmLocked,
   yarnLocked,
 } from '../../src/migrate/locked.ts';
-import { namesVersions } from '../../src/migrate/versions.ts';
+import { admitsVersion, namesVersions } from '../../src/migrate/versions.ts';
 import { written } from './fixtures.ts';
 
 /** The version of `next` a project has by its lockfile, as each package manager writes one. */
@@ -139,17 +139,48 @@ describe('the range a catalog gives', () => {
       }),
     });
 
-    await expect(catalogRange(pnpm, 'next', 'catalog:')).resolves.toBe('^16.5.0');
-    await expect(catalogRange(pnpm, 'next', 'catalog:default')).resolves.toBe('^16.5.0');
-    await expect(catalogRange(pnpm, 'next', 'catalog:next15')).resolves.toBe('15.5.2');
-    await expect(catalogRange(yarn, 'next', 'catalog:')).resolves.toBe('16.5.3');
-    await expect(catalogRange(bun, 'next', 'catalog:web')).resolves.toBe('16.4.6');
-    await expect(catalogRange(pnpm, 'next', 'catalog:next16')).resolves.toBeUndefined();
-    await expect(catalogRange(pnpm, 'next', '^16.0.0')).resolves.toBeUndefined();
+    await expect(catalogRange(pnpm, 'pnpm', 'next', 'catalog:')).resolves.toBe('^16.5.0');
+    await expect(catalogRange(pnpm, 'pnpm', 'next', 'catalog:default')).resolves.toBe('^16.5.0');
+    await expect(catalogRange(pnpm, 'pnpm', 'next', 'catalog:next15')).resolves.toBe('15.5.2');
+    await expect(catalogRange(yarn, 'yarn', 'next', 'catalog:')).resolves.toBe('16.5.3');
+    await expect(catalogRange(bun, 'bun', 'next', 'catalog:web')).resolves.toBe('16.4.6');
+    await expect(catalogRange(pnpm, 'pnpm', 'next', 'catalog:next16')).resolves.toBeUndefined();
+    await expect(catalogRange(pnpm, 'pnpm', 'next', '^16.0.0')).resolves.toBeUndefined();
+  });
+
+  it('is the project’s own package manager’s, not one another left beside it', async () => {
+    const dir = written({
+      'pnpm-workspace.yaml': 'catalog:\n  next: ^15.5.0\n',
+      'package.json': JSON.stringify({ workspaces: { catalog: { next: '^16.5.0' } } }),
+    });
+
+    await expect(catalogRange(dir, 'bun', 'next', 'catalog:')).resolves.toBe('^16.5.0');
+    await expect(catalogRange(dir, 'pnpm', 'next', 'catalog:')).resolves.toBe('^15.5.0');
+    await expect(catalogRange(dir, 'yarn', 'next', 'catalog:')).resolves.toBeUndefined();
+    await expect(catalogRange(dir, 'npm', 'next', 'catalog:')).resolves.toBeUndefined();
   });
 });
 
 describe('a range that names a version', () => {
+  it('lets a version through, or does not', () => {
+    for (const [range, version] of [
+      ['^16.5.0', '16.5.3'],
+      ['16.5.3', '16.5.3'],
+      ['>=16 <17', '16.6.0-canary.4'],
+      ['15.x || 16.x', '16.2.0'],
+    ] as const) {
+      expect(admitsVersion(range, version)).toBe(true);
+    }
+    for (const [range, version] of [
+      ['^16.5.0', '15.5.2'],
+      ['~16.4.0', '16.5.3'],
+      ['16.5.2', '16.5.3'],
+      ['<16.5.3', '16.5.3'],
+    ] as const) {
+      expect(admitsVersion(range, version)).toBe(false);
+    }
+  });
+
   it('is told apart from a tag, a protocol and any version at all', () => {
     for (const range of ['16.5.3', '^16.2', '>= 16.2 <17', '16.x || 17.*', 'v16', '16.6.0-rc.1']) {
       expect(namesVersions(range)).toBe(true);

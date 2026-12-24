@@ -172,6 +172,16 @@ export function admitsSupportedNext(range: string): boolean {
   return admitsWithin(range, MIN_NEXT, [MAX_NEXT_MAJOR + 1, 0, 0]);
 }
 
+/** Whether a range lets this version through. */
+export function admitsVersion(range: string, version: string): boolean {
+  const numbers = versionNumbers(version);
+  if (numbers === undefined) {
+    return false;
+  }
+  const [major, minor, patch] = numbers;
+  return admitsWithin(range, numbers, [major, minor, patch + 1]);
+}
+
 /** One version of a comparator: a number, or `x` or `*` for any, for each part it names. */
 const WRITTEN_VERSION =
   /^v?(?:\d{1,9}|[xX*])(?:\.(?:\d{1,9}|[xX*])){0,2}(?:-[\w.-]{1,100})?(?:\+[\w.-]{1,100})?$/u;

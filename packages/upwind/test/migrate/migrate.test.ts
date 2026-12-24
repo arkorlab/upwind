@@ -340,9 +340,19 @@ describe('`upwind migrate`', () => {
     );
     expect(out).toContain("await import(/* turbopackIgnore: true */ 'cloudflare:workers')");
     expect(out).not.toContain("import { env } from 'cloudflare:workers'");
+    expect(out).toContain('next.config.ts calls initOpenNextCloudflareForDev()');
+  });
+
+  it('says how to add the SDK that takes the place of a store, and what it finds locally', async () => {
+    const given = options(written(OPEN_NEXT), { dryRun: true });
+
+    await expect(runMigrate(given)).resolves.toBe(0);
+
+    const out = said.join('\n');
+
     expect(out).toContain("the default import of '@stayingupwind/sdk/kv', '/blob' or '/db'");
     expect(out).toContain('only UPWIND_KV, UPWIND_R2 and UPWIND_D1');
-    expect(out).toContain('next.config.ts calls initOpenNextCloudflareForDev()');
+    expect(out).toMatch(/`bun add @stayingupwind\/sdk@\d[^`]*`, in the app's directory/u);
   });
 
   it('says ready only of the kinds deploy.bindings binds', async () => {

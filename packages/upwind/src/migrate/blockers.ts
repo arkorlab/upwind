@@ -1,6 +1,7 @@
 import path from 'node:path';
 
 import type { ProjectFacts } from './project.ts';
+import { fromHere } from './shell.ts';
 import { SUPPORTED_NEXT } from './support.ts';
 import { MIN_NODE } from './versions.ts';
 
@@ -41,12 +42,6 @@ export interface RunCommand {
 /** How many apps a message names; the report lists them all. */
 const NAMED_APPS = 10;
 
-/** An app below the directory as a command names it from where the person is. */
-function fromHere(projectDir: string, app: string): string {
-  const at = path.relative(process.cwd(), path.join(projectDir, app)) || '.';
-  return /^[\w./\\@-]+$/u.test(at) ? at : JSON.stringify(at);
-}
-
 /** The directory is no Next.js app: which are, below it, where any is. */
 function notAnApp(projectDir: string, facts: ProjectFacts, run: RunCommand): Blocker {
   const apps = facts.workspaceApps;
@@ -57,7 +52,8 @@ function notAnApp(projectDir: string, facts: ProjectFacts, run: RunCommand): Blo
     what = 'this is the root of a workspace, which declares no Next.js of its own';
   }
   const common = { code: 'not-an-app', found: undefined, apps } as const;
-  const named = apps.map((app) => `\`upwind ${run.command} ${fromHere(projectDir, app)}\``);
+  const commands = apps.map((app) => `${run.command} ${fromHere(path.join(projectDir, app))}`);
+  const named = commands.map((command) => `\`upwind ${command}\``);
   const [only] = named;
   if (only === undefined) {
     return {
@@ -71,7 +67,7 @@ function notAnApp(projectDir: string, facts: ProjectFacts, run: RunCommand): Blo
       ...common,
       message: `${what}; run it in the app instead: ${only}`,
       needsDecision: false,
-      next: `npx upwind@${run.version} ${run.command} ${fromHere(projectDir, apps[0] ?? '.')}`,
+      next: `npx upwind@${run.version} ${commands[0] ?? run.command}`,
     };
   }
   const listed = named.slice(0, NAMED_APPS);
@@ -85,11 +81,18 @@ function notAnApp(projectDir: string, facts: ProjectFacts, run: RunCommand): Blo
   };
 }
 
-/** Whether the directory is an app: it declares Next.js, or has it from above and a config for it. */
+/** A script that builds or serves an app: `next build`, `next dev`, `next` alone, or upwind's. */
+const RUNS_NEXT = /(?:^|[\s&;|])(?:next(?:\s+(?:build|dev|-)|\s*$)|upwind\s+(?:build|dev)\b)/u;
+
+/**
+ * Whether the directory is an app: it declares Next.js, or has it from above and is more than a
+ * package that finds it there — it has a config for it, or a script that runs it.
+ */
 function isApp(facts: ProjectFacts): boolean {
-  const { next, nextConfig, packageJson, workspaceRoot } = facts;
-  const fromAbove =
-    workspaceRoot !== '.' && next.installed !== undefined && nextConfig !== undefined;
+  const { next, nextConfig, packageJson, scripts, workspaceRoot } = facts;
+  const runs =
+    nextConfig !== undefined || Object.values(scripts).some((script) => RUNS_NEXT.test(script));
+  const fromAbove = workspaceRoot !== '.' && next.installed !== undefined && runs;
   return packageJson !== undefined && (next.declared !== undefined || fromAbove);
 }
 

@@ -1,6 +1,7 @@
 import type { EditPlan } from './edits.ts';
 import type { Manager } from './manager.ts';
 import type { ProjectFacts } from './project.ts';
+import { fromHere } from './shell.ts';
 import type { WranglerItem, WranglerReport } from './wrangler.ts';
 
 /**
@@ -25,9 +26,11 @@ function exec(manager: Manager, command: string): string {
   }
 }
 
-/** The checks, in order: none of them reaches an account. */
-export function checks(manager: Manager): string[] {
+/** The checks, in order and in one shell, from where the person is: none of them reaches an account. */
+export function checks(manager: Manager, projectDir: string): string[] {
+  const at = fromHere(projectDir);
   return [
+    ...(at === '.' ? [] : [`cd ${at}`]),
     `${manager} install`,
     exec(manager, 'upwind build'),
     exec(manager, 'upwind preview --check'),
@@ -65,10 +68,15 @@ function bindingsSnippet(items: readonly WranglerItem[]): string[] {
  * the code runs, and past Turbopack: `next build` loads each page's module on Node.js, which has no
  * such module, so an `import` at its top fails the build.
  */
-function contextStep(files: readonly string[]): string {
+function contextStep(facts: ProjectFacts, version: string): string {
+  const { installed, manager, openNext } = facts;
+  const add = `${manager.name} add @stayingupwind/sdk@${version}`;
   return [
-    `replace OpenNext's getCloudflareContext() in ${files.join(', ')}, which finds no context on upwind:`,
+    `replace OpenNext's getCloudflareContext() in ${openNext.contextCalls.join(', ')}, which finds no context on upwind:`,
     "a KV namespace, R2 bucket or D1 database with the default import of '@stayingupwind/sdk/kv', '/blob' or '/db', which finds the only one of its kind in `upwind dev` and once deployed, and deploy.storage to make it — new and empty;",
+    ...(installed.sdk === undefined
+      ? [`the SDK is not in this app yet: \`${add}\`, in the app's directory, adds it;`]
+      : []),
     "several of a kind by name, with `kv('NAME')`, `blob('NAME')` or `d1('NAME')`: `upwind dev` and `upwind build` have only UPWIND_KV, UPWIND_R2 and UPWIND_D1, and any other name is undefined there;",
     "a binding of deploy.bindings with `const { env } = await import(/* turbopackIgnore: true */ 'cloudflare:workers')` inside the handler, which works once deployed, not in `upwind dev` or a preview;",
     'a variable with process.env',
@@ -80,6 +88,7 @@ export function remaining(
   facts: ProjectFacts,
   plan: EditPlan,
   wrangler: WranglerReport | undefined,
+  version: string,
 ): string[] {
   const steps = [...plan.manual];
   const items = wrangler?.items ?? [];
@@ -96,7 +105,7 @@ export function remaining(
   }
   const { contextCalls, devInit } = facts.openNext;
   if (contextCalls.length > 0) {
-    steps.push(contextStep(contextCalls));
+    steps.push(contextStep(facts, version));
   }
   if (devInit) {
     steps.push(

@@ -32,7 +32,10 @@ export async function readPlan(
   const plan = planEdits(facts, run.version);
   // Answered before the install the next steps start with: pnpm 11 and later stop it otherwise.
   const builds = await pnpmBuildsStep(projectDir, facts);
-  const left = [...(builds === undefined ? [] : [builds]), ...remaining(facts, plan, wrangler)];
+  const left = [
+    ...(builds === undefined ? [] : [builds]),
+    ...remaining(facts, plan, wrangler, run.version),
+  ];
   return { blockers, wrangler, plan, left };
 }
 

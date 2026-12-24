@@ -2,6 +2,7 @@ import type { ProjectFacts } from './project.ts';
 import {
   admitsSupportedNext,
   admitsSupportedNode,
+  admitsVersion,
   atLeast,
   MAX_NEXT_MAJOR,
   MIN_NEXT,
@@ -58,8 +59,14 @@ function chosenBy(range: string): string {
  * judged whole — `<16.2.0` has a number upwind builds in it, and lets no such version through — and
  * one that names no version, as `latest` and a catalog nothing defines do, is unknown.
  */
-export function nextFacts(found: NextFound): ProjectFacts['next'] {
-  const { declared = '', installed, locked, catalog = declared } = found;
+export function nextFacts(read: NextFound): ProjectFacts['next'] {
+  const { declared = '', installed, catalog = declared } = read;
+  const range = chosenBy(catalog);
+  // A lockfile the range was changed after: an install brings what the range asks for, not that.
+  const current =
+    read.locked === undefined || !namesVersions(range) || admitsVersion(range, read.locked.version);
+  const locked = current ? read.locked : undefined;
+  const found = { ...read, locked };
   const exact = installed ?? locked?.version;
   if (exact === undefined && found.declared === undefined) {
     return {
@@ -68,7 +75,6 @@ export function nextFacts(found: NextFound): ProjectFacts['next'] {
       note: 'no Next.js is declared or installed here: run upwind migrate in the Next.js app',
     };
   }
-  const range = chosenBy(catalog);
   const numbers = exact === undefined ? undefined : versionNumbers(exact);
   if (exact === undefined ? !namesVersions(range) : numbers === undefined) {
     return {

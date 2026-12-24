@@ -85,8 +85,8 @@ upwind migrate [directory] [--dry-run | --apply] [--json]
 
 :badge[次のリリース]{tone="next"} JSON のレポートには次に何をするかも含まれるので、スクリプトやコーディングエージェントが表示文を解釈する必要はありません。
 
-- `next` は、次に実行するコマンドを順番に並べた配列です。診断が終わった場合は、インストール、`upwind build`、`upwind preview --check` が入り、どれもアカウントを必要としません。停止した場合でも、下の階層にアプリが 1 つだけあれば `npx upwind@<version> migrate <app>` が入ります。次の手順を人が選ぶ必要がある場合は空です。
-- `deployPlan` には、最初のデプロイの前に実行する `command` と、そのコマンドが何を読み取るかを示す `note` が入ります。`next` には含まれません。
+- `next` は、次に実行するコマンドを順番に並べた配列です。同じシェルで順に実行してください。診断が終わった場合は、インストール、`upwind build`、`upwind preview --check` が入り、アプリが別のディレクトリーにあればその前に `cd` が入ります。どれもアカウントを必要としません。停止した場合でも、下の階層にアプリが 1 つだけあれば `npx upwind@<version> migrate <app>` が入ります。次の手順を人が選ぶ必要がある場合は空です。
+- `deployPlan` には、最初のデプロイの前にアプリのディレクトリーで実行する `command` と、そのコマンドが何を読み取るかを示す `note` が入ります。`next` には含まれません。
 - `manual` は自分で行う手順、`changes` は各ファイルとその差分です。`applied` は書き込みを行ったかどうかを示します。
 - `blockers` は停止した場合だけ含まれ、すべての理由をまとめて示します。それぞれに `code`、`message`、`needsDecision` があり、アプリの所有者が決める必要がある場合、`needsDecision` は `true` です。`found`、`supported`、`apps`、`next` は該当する場合だけ付きます。
 

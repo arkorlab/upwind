@@ -85,8 +85,8 @@ Without `--dry-run` or `--apply`, it asks `[y/N]` on a terminal and writes nothi
 
 :badge[Next release]{tone="next"} The JSON report says what follows, so that a script or a coding agent does not have to read the text:
 
-- `next` is an array of commands to run, in order. After a diagnosis they are the install, `upwind build` and `upwind preview --check`; none of them needs an account. Where it stopped and one app is below, it is `npx upwind@<version> migrate <app>`. It is empty where the next step is someone's choice.
-- `deployPlan` has the `command` to run before a first deploy and a `note` on what it reads. It is not part of `next`.
+- `next` is an array of commands to run in one shell, in order. After a diagnosis they are the install, `upwind build` and `upwind preview --check`, after a `cd` where the app is in another directory; none of them needs an account. Where it stopped and one app is below, it is `npx upwind@<version> migrate <app>`. It is empty where the next step is someone's choice.
+- `deployPlan` has the `command` to run in the app's directory before a first deploy, and a `note` on what it reads. It is not part of `next`.
 - `manual` lists the steps left to you, and `changes` each file with its diff. `applied` says whether anything was written.
 - `blockers` is there only when it stopped, with every reason at once. Each has a `code`, a `message` and `needsDecision`, which is `true` where the app's owner has to choose. `found`, `supported`, `apps` and `next` are there where they apply.
 

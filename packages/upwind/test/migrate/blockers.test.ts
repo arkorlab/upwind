@@ -45,9 +45,12 @@ function treeOf(dir: string): Record<string, string> {
 }
 
 /** `upwind migrate --apply --json` run in the directory, which has to leave it as it was if stopped. */
-function migrated(dir: string): { readonly status: number | null; readonly report: Report } {
+function migrated(
+  dir: string,
+  ...given: string[]
+): { readonly status: number | null; readonly report: Report } {
   const before = treeOf(dir);
-  const result = spawnSync(process.execPath, [CLI, 'migrate', '--apply', '--json'], {
+  const result = spawnSync(process.execPath, [CLI, 'migrate', ...given, '--apply', '--json'], {
     cwd: dir,
     encoding: 'utf8',
     env: { ...process.env, UPWIND_TELEMETRY_DISABLED: '1' },
@@ -95,6 +98,42 @@ describe('`upwind migrate` in a directory that is no app', () => {
     expect(report.blockers).toMatchObject([
       { code: 'not-an-app', apps: ['web'], needsDecision: false },
     ]);
+  });
+
+  it('names an app whatever its folder is called, with nothing in it a shell would run', () => {
+    const dir = written({
+      'package.json': ROOT,
+      "it's $(id)/package.json": app('web', '16.5.3'),
+    });
+
+    expect(migrated(dir).report.next).toStrictEqual([
+      String.raw`npx upwind@${VERSION} migrate 'it'\''s $(id)'`,
+    ]);
+  });
+
+  it('says to go into the app it was given before what follows', () => {
+    const dir = written(
+      Object.fromEntries(Object.entries(PLAIN).map(([file, text]) => [`web/${file}`, text])),
+    );
+    const { status, report } = migrated(dir, 'web');
+
+    expect(status).toBe(0);
+    expect(report.next?.slice(0, 2)).toStrictEqual(['cd web', 'pnpm install']);
+  });
+
+  it('takes an app that has Next.js from its workspace’s root and no config, and no other package', () => {
+    const dir = written({
+      'package.json': ROOT,
+      'pnpm-workspace.yaml': "packages:\n  - 'apps/*'\n",
+      'node_modules/next/package.json': json({ name: 'next', version: '16.5.3' }),
+      'apps/web/package.json': json({ name: 'web', scripts: { build: 'next build' } }),
+      'packages/ui/package.json': json({ name: 'ui', scripts: { build: 'tsc' } }),
+    });
+
+    expect(migrated(path.join(dir, 'packages/ui')).report.blockers).toMatchObject([
+      { code: 'not-an-app' },
+    ]);
+    expect(migrated(path.join(dir, 'apps/web')).status).toBe(0);
   });
 
   it('names the one app of a workspace', () => {
@@ -203,10 +242,25 @@ describe('`upwind migrate` on a Next.js it cannot take', () => {
       locked: { version: '16.5.3' },
     });
     expect(at(workspace).project.next).toMatchObject({ support: 'supported', catalog: '^16.5.0' });
-    // The lockfile is what an install brings, whatever the catalog's range would let through.
-    expect(at({ ...workspace, ...lock('15.5.2') }).blockers).toMatchObject([
-      { code: 'next-unsupported', found: '15.5.2' },
-    ]);
+    // The catalog was changed after the lockfile was written: an install brings what it asks for.
+    expect(at({ ...workspace, ...lock('15.5.2') }).project.next).toMatchObject({
+      support: 'supported',
+      catalog: '^16.5.0',
+    });
+  });
+
+  it.each([
+    ['a Next.js since upgraded', '^16.5.0', '15.5.2', undefined],
+    ['a Next.js since put back', '^15.5.0', '16.5.3', ['next-unsupported']],
+  ])('goes by the range where the lockfile is older than it: %s', (_, range, version, codes) => {
+    const { report } = migrated(
+      written({
+        'package.json': app('shop', range),
+        'package-lock.json': json({ packages: { 'node_modules/next': { version } } }),
+      }),
+    );
+
+    expect(report.blockers?.map(({ code }) => code)).toStrictEqual(codes);
   });
 
   it('takes a version it cannot tell for no supported one', () => {
