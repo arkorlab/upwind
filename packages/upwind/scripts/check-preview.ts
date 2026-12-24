@@ -93,9 +93,18 @@ function checkOnce(dir: string): void {
   );
 }
 
+/** One answer of `upwind inspect --json`, as much of it as is asked of here. */
+interface InspectedAnswer {
+  readonly request?: string;
+  readonly status?: number;
+  readonly edge?: { readonly decision?: string; readonly raw?: string };
+}
+
 /**
  * `upwind inspect /` of the build, as the packed command runs it: one JSON object on stdout, two
- * answers, each read from what the edge said of it.
+ * answers, each read from what the edge said of it. The home page is prerendered, so a browser's
+ * navigation to it is composed from its stored shell — and is said to be only where the navigation
+ * reaches the stack as a browser sends it, `sec-fetch-mode: navigate` and all.
  */
 function inspectOnce(dir: string): void {
   const result = spawnSync(process.execPath, [cliOf(dir), 'inspect', '/', dir, '--json'], {
@@ -110,13 +119,19 @@ function inspectOnce(dir: string): void {
   process.stderr.write(result.stderr);
   assert.equal(result.status, 0, `upwind inspect exited ${String(result.status)}`);
   const inspected = JSON.parse(result.stdout) as {
-    readonly answers?: readonly { readonly status?: number }[];
+    readonly answers?: readonly InspectedAnswer[];
   };
   const answers = inspected.answers ?? [];
   assert.equal(answers.length, 2, 'upwind inspect answered twice');
   for (const answer of answers) {
     assert.ok((answer.status ?? SERVER_ERROR) < SERVER_ERROR, 'upwind inspect / was answered');
   }
+  const navigation = answers.find((answer) => answer.request === 'browser navigation GET');
+  assert.equal(
+    navigation?.edge?.decision,
+    'shell',
+    `upwind inspect / says a browser's navigation was answered ${navigation?.edge?.raw ?? 'with no account of the edge'}, not from the stored shell`,
+  );
 }
 
 /**

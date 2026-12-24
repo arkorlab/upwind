@@ -316,6 +316,8 @@ upwind preview --crons --env-file .env.local
 
 Asks one path of the build `upwind build` left, served on your machine as `upwind preview` serves it, and says how each answer was served. It asks twice: once as an anonymous `GET`, and once as a desktop browser's navigation to the page.
 
+Each request sends only its own headers. The navigation sends the Fetch Metadata a browser sends (`sec-fetch-dest: document`, `sec-fetch-mode: navigate`), and the anonymous `GET` sends none. The edge decides by these headers (see [Requests](/docs/concepts/requests)), so the two answers can differ: for a prerendered App Router page, the navigation is composed from the stored shell and the anonymous `GET` goes to the Function.
+
 ```console nocopy
 upwind inspect <path> [directory] [--env-file <file>]... [--json]
 ```
@@ -325,14 +327,19 @@ For each answer it prints the status; `x-nextjs-cache`, which is Next.js's own c
 `path` must start with `/` and must not start with `//`. A URL, or a path of any other host, is refused before anything starts. Redirects are not followed, and no cookie or credential is sent. Nothing is deployed and no account is read. `--json` prints one JSON object on stdout with `path`, `deploymentId` and an `answers` array. It exits `0` when both requests are answered, whatever their status, and `1` otherwise.
 
 ```console nocopy
-upwind: /blog of dpl_4fJq8ZrT2mKx9WbN3cYhV, as this machine serves the build — nothing deployed was asked
+upwind: / of dpl_4fJq8ZrT2mKx9WbN3cYhV, as this machine serves the build — nothing deployed was asked
 anonymous GET: 200
-  Next.js cache (x-nextjs-cache): unknown
+  Next.js cache (x-nextjs-cache): HIT
+  Upwind edge: passthrough — handed the request to the Function, and passed its answer on
+  edge reason: sec-fetch-dest
+  edge cache source: unknown
+  cache-control: private, no-store
+  time: 21 ms to the headers, 21 ms to the last byte, asked on this machine
+browser navigation GET: 200
+  Next.js cache (x-nextjs-cache): HIT
   Upwind edge: shell — composed the page from the build's stored shell
   edge reason: unknown
-  edge cache source: kv
-  time: 18 ms to the headers, 22 ms to the last byte, asked on this machine
-browser navigation GET: 200
+  edge cache source: gen-kv
   …
 ```
 

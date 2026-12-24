@@ -17,6 +17,7 @@ import { readPreviewSettings } from '../preview/settings.ts';
 import { printable } from '../printable.ts';
 import { answerOf, describeAnswer, type InspectedAnswer, refusalOfPath } from './answer.ts';
 import type { InspectOptions } from './args.ts';
+import { send } from './send.ts';
 
 /**
  * `upwind inspect /path`: one path of the build `upwind build` left, asked of it served on this
@@ -24,8 +25,10 @@ import type { InspectOptions } from './args.ts';
  * the page — and what each answer says of how it was served (`answer.ts`).
  *
  * Only the build served here is asked, and only by a path: no URL, no other host, no redirect
- * followed. Nothing of the person running it goes with either request — no cookie, no
- * authorization — and nothing is deployed or read of an account.
+ * followed. Each request carries the headers it names and nothing else (`send.ts`) — the browser's
+ * navigation its fetch metadata as a browser sends it, `sec-fetch-mode: navigate` among them — and
+ * nothing of the person running it goes with either: no cookie, no authorization. Nothing is
+ * deployed or read of an account.
  */
 
 /** How long one answer may take, to its last byte. */
@@ -47,7 +50,6 @@ const REQUESTS: readonly (readonly [string, Readonly<Record<string, string>>])[]
 ];
 
 export interface InspectIo {
-  readonly fetch?: typeof fetch | undefined;
   /** Starts the stack, where a test runs one of its own. */
   readonly start?: ((options: StackOptions) => Promise<LocalStack>) | undefined;
 }
@@ -56,27 +58,11 @@ export interface InspectIo {
 async function ask(
   url: URL,
   request: readonly [string, Readonly<Record<string, string>>],
-  send: typeof fetch,
 ): Promise<InspectedAnswer | string> {
   const [name, headers] = request;
-  const started = performance.now();
   try {
-    const response = await send(url, {
-      headers,
-      redirect: 'manual',
-      signal: AbortSignal.timeout(ANSWER_MS),
-    });
-    const headersMs = performance.now() - started;
-    // Read to its last byte, each chunk let go as it comes: how long the whole answer took is what
-    // is said, and a large file is never held whole.
-    await response.body?.pipeTo(new WritableStream());
-    return answerOf({
-      request: name,
-      status: response.status,
-      headers: response.headers,
-      headersMs,
-      totalMs: performance.now() - started,
-    });
+    const sent = await send(url, headers, ANSWER_MS);
+    return answerOf({ request: name, ...sent });
   } catch (error) {
     return `${name}: not answered: ${error instanceof Error ? error.message : String(error)}`;
   }
@@ -155,7 +141,7 @@ export async function runInspect(options: InspectOptions, io: InspectIo = {}): P
     const answers: (InspectedAnswer | string)[] = [];
     for (const request of REQUESTS) {
       progress.phase(`asking ${options.path} — ${request[0]}`);
-      answers.push(await ask(url, request, io.fetch ?? fetch));
+      answers.push(await ask(url, request));
     }
     progress.stop();
     console.log(
