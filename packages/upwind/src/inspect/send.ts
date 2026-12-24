@@ -1,5 +1,6 @@
 import http from 'node:http';
 
+import { NULL_BODY_STATUSES } from '@stayingupwind/core/request';
 import { isHtmlContentType } from '@stayingupwind/core/util';
 import { decodedBody } from '@stayingupwind/local';
 
@@ -74,7 +75,9 @@ export function send(
         return;
       }
       // Read to its last byte, each chunk let go of as it comes: a large file is never held whole.
-      const html = isHtmlContentType(said.get('content-type'));
+      // An answer that has no body may still name the type and the coding one would have had.
+      const status = response.statusCode ?? 0;
+      const html = !NULL_BODY_STATUSES.has(status) && isHtmlContentType(said.get('content-type'));
       const document = html ? readDocument() : undefined;
       let bytes = 0;
       response.on('error', reject);
@@ -83,27 +86,19 @@ export function send(
       });
       // An application may answer in a coding none was asked for: a document is read undone of it.
       const body = html ? decodedBody(response) : response;
-      const finish = (): void => {
+      body.on('error', reject);
+      body.on('data', (chunk: Buffer) => {
+        document?.read(chunk);
+      });
+      body.on('end', () => {
         resolve({
-          status: response.statusCode ?? 0,
+          status,
           headers: said,
           bytes,
           document: document?.end(),
           headersMs,
           totalMs: performance.now() - started,
         });
-      };
-      body.on('data', (chunk: Buffer) => {
-        document?.read(chunk);
-      });
-      body.on('end', finish);
-      body.on('error', (error) => {
-        // A 204 may name a coding and has no body for it to be undone of: nothing was cut short.
-        if (bytes === 0 && response.complete) {
-          finish();
-          return;
-        }
-        reject(error);
       });
     });
     const expired = (): void => {

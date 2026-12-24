@@ -362,6 +362,14 @@ describe('an inspection', () => {
       [
         (_request, response) => {
           response.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip' });
+          response.end();
+        },
+        1,
+        /^anonymous GET: not answered: unexpected end of file$/mu,
+      ],
+      [
+        (_request, response) => {
+          response.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip' });
           response.end(gzipSync(marked('2873')).subarray(0, 60));
         },
         1,
