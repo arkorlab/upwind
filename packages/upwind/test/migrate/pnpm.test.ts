@@ -86,6 +86,7 @@ describe('the build scripts migrate tells a pnpm app to answer', () => {
       'allowBuilds:\n  esbuild: set this to true or false\n  workerd: set this to true or false\n',
     ],
     ['strings', "allowBuilds: { esbuild: 'true', workerd: !!str false }\n"],
+    ['YAML 1.1’s other booleans', '%YAML 1.1\n---\nallowBuilds: { esbuild: yes, workerd: no }\n'],
     ['another version alone', 'allowBuilds:\n  esbuild@0.1.0: true\n  workerd@1.0.0: false\n'],
     ['the names in a list that answers nothing', 'packages:\n  - esbuild\n  - workerd\n'],
     ['the answers under another key', `catalogs:\n  ${BOTH.replaceAll('\n', '\n  ')}\n`],
@@ -147,6 +148,25 @@ describe('the build scripts migrate tells a pnpm app to answer', () => {
       asked === undefined ? [undefined, undefined] : [true, true],
     );
   });
+
+  it.each([
+    [{ name: 'pnpm', version: '^11.0.0' }, 'pnpm@10.28.0', true],
+    [[{ name: 'npm' }, { name: 'pnpm', version: '>=12' }], undefined, true],
+    [{ name: 'pnpm', version: '10.28.0' }, undefined, false],
+    [{ name: 'pnpm' }, 'pnpm@11.0.0', true],
+    [{ name: 'npm', version: '11.0.0' }, 'pnpm@10.28.0', false],
+  ])(
+    'goes by the pnpm devEngines pins, %j, before packageManager’s %s',
+    async (engine, own, asks) => {
+      const fixture = withFields(PLAIN, {
+        packageManager: own,
+        devEngines: { packageManager: engine },
+      });
+      const step = await stepFor({ ...fixture, [SETTINGS]: LISTS });
+
+      expect(step?.includes(ASKS_BOTH) ?? false).toBe(asks);
+    },
+  );
 
   it("goes by the workspace root's pin before the app's own", async () => {
     const app = 'apps/web';

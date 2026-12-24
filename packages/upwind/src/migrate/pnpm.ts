@@ -27,15 +27,15 @@ const ALLOW_BUILDS_ALONE = 11;
 type Settings = Readonly<Record<string, unknown>>;
 
 /**
- * The settings the file holds, read as pnpm reads them — pnpm 11 with this very library, by its
- * defaults. A file is `unreadable` that is not one of the project's own (`readProjectFile`), or that
+ * The settings the file holds, read as pnpm reads them — pnpm 11 with this very library, where
+ * only `true` and `false` are booleans, in a file that says it is YAML 1.1 as well. A file is `unreadable` that is not one of the project's own (`readProjectFile`), or that
  * pnpm stops at as well: a syntax error, a key said twice, a second document, anything but a mapping
  * at the top.
  */
 async function settingsIn(file: string): Promise<Settings | 'absent' | 'unreadable'> {
   try {
     const text = await readProjectFile(file);
-    const value: unknown = parse(text, { merge: true, logLevel: 'error' }) ?? {};
+    const value: unknown = parse(text, { merge: true, schema: 'core', logLevel: 'error' }) ?? {};
     return isRecord(value) ? value : 'unreadable';
   } catch (error) {
     return error instanceof Error && 'code' in error && error.code === 'ENOENT'
@@ -61,10 +61,24 @@ function allowedIn({ allowBuilds }: Settings): string[] {
     : [];
 }
 
+/**
+ * The pnpm a manifest pins: the version or the range `devEngines.packageManager` names, which pnpm
+ * goes by from 11, ahead of `packageManager`.
+ */
+function pinnedPnpm({ devEngines, packageManager }: Settings): unknown {
+  const engines: unknown[] = isRecord(devEngines) ? [devEngines['packageManager']].flat() : [];
+  const engine = engines.filter((one) => isRecord(one)).find((one) => one['name'] === 'pnpm');
+  return (
+    engine?.['version'] ??
+    (typeof packageManager === 'string' ? /^pnpm@(.+)$/u.exec(packageManager)?.[1] : undefined)
+  );
+}
+
 /** Whether the pnpm a manifest pins reads the lists; `undefined` for one that pins none. */
 function readsLists(manifest: Settings | undefined): boolean | undefined {
-  const pinned = manifest?.['packageManager'];
-  const major = typeof pinned === 'string' ? /^pnpm@(\d+)\./u.exec(pinned)?.[1] : undefined;
+  const pinned = manifest === undefined ? undefined : pinnedPnpm(manifest);
+  // The major of a version, and of the first version a range names (`^11.0.0`, `>=11`).
+  const major = typeof pinned === 'string' ? /\d+/u.exec(pinned)?.[0] : undefined;
   return major === undefined ? undefined : Number(major) < ALLOW_BUILDS_ALONE;
 }
 
