@@ -120,7 +120,7 @@ const en: DocsChrome = {
     },
   },
   callout: { note: 'Note', tip: 'Tip', caution: 'Caution', danger: 'Danger' },
-  footer: 'Upwind is open source under the MIT and Apache 2.0 licences.',
+  footer: 'Upwind is made by Arkor, and is open source under the MIT and Apache 2.0 licences.',
 };
 
 const ja: DocsChrome = {
@@ -188,7 +188,8 @@ const ja: DocsChrome = {
     },
   },
   callout: { note: '注記', tip: 'ヒント', caution: '注意', danger: '危険' },
-  footer: 'Upwind は MIT と Apache 2.0 のライセンスで公開されているオープンソースです。',
+  footer:
+    'Upwind は Arkor が開発し、MIT と Apache 2.0 のライセンスで公開しているオープンソースです。',
 };
 
 export function docsChrome(locale: Locale): DocsChrome {

@@ -11,11 +11,12 @@ import type { Copy } from './copy.ts';
  */
 export const en = {
   meta: {
-    title: 'Upwind — a Next.js deployment adapter',
+    title: 'Upwind — Next.js deployment adapter for Cloudflare Workers',
     description:
-      'Upwind runs inside next build and writes a deployment bundle: every route, prerender and static file by content, and the Functions that serve them. For Next.js 16.2 and every 16 after it.',
+      'Upwind is an open-source Next.js deployment adapter by Arkor. It runs your own next build through the Next.js Adapter API, and the result runs on Cloudflare Workers or Node.js. For Next.js 16.2 and later 16.x.',
     siteName: 'Upwind',
-    ogImageAlt: 'Upwind — a Next.js deployment adapter and the runtime that serves what it builds',
+    ogImageAlt:
+      'Upwind — an open-source Next.js deployment adapter for Cloudflare Workers and Node.js',
   },
   nav: {
     skipToContent: 'Skip to content',
@@ -24,8 +25,8 @@ export const en = {
     npm: 'npm',
   },
   hero: {
-    tagline: 'A Next.js deployment adapter, and the runtime that serves what it builds.',
-    body: 'The adapter runs inside your own `next build` and writes a deployment bundle — every route, prerender and static file by content, and the Functions that run the application’s code. The build talks to nothing and needs no credentials: what comes out is a directory, and uploading it is the host’s half of the arrangement.',
+    tagline: 'An open-source Next.js deployment adapter for Cloudflare Workers and Node.js.',
+    body: 'Upwind runs inside your own `next build`, through the Next.js Adapter API, and writes a deployment bundle — every route, prerender and static file by content, and the Functions that run the application’s code. The build talks to nothing and needs no credentials: what comes out is a directory. `upwind deploy` puts it on a Cloudflare account of your own, or another host can take it.',
     commandCaption: 'Start an application',
     commandNote:
       'Writes a Next.js 16 application with Tailwind 4, wired to Upwind, and installs it.',
@@ -154,7 +155,8 @@ export const en = {
     issues: 'Report a bug',
   },
   footer: {
-    builtWith: 'This site is a Next.js application, built by `upwind build` and hosted on Arkor.',
+    builtWith:
+      'Upwind is made by Arkor. This site is a Next.js application, built by `upwind build` and hosted on Arkor.',
     docs: 'Docs',
     repository: 'GitHub',
     npm: 'npm',

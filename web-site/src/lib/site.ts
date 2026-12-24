@@ -11,6 +11,11 @@
 export const SITE_URL = 'https://www.stayingupwind.com';
 
 export const REPOSITORY_URL = 'https://github.com/arkorlab/upwind';
+/** Who makes Upwind. The footer names them, and so does the structured data (`structured-data.ts`). */
+export const MAKER_NAME = 'Arkor';
+export const MAKER_URL = 'https://www.arkor.dev';
+export const MAKER_GITHUB_URL = 'https://github.com/arkorlab';
+
 export const ISSUES_URL = `${REPOSITORY_URL}/issues`;
 export const CONTRIBUTING_URL = `${REPOSITORY_URL}/blob/main/CONTRIBUTING.md`;
 export const LICENSE_MIT_URL = `${REPOSITORY_URL}/blob/main/LICENSE-MIT`;

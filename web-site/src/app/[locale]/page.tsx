@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 
 import { LandingSectionViews } from '@/components/analytics/landing-section-views.tsx';
+import { JsonLd } from '@/components/json-ld.tsx';
 import { Prose } from '@/components/prose.tsx';
 import { SiteFooter } from '@/components/site-footer.tsx';
 import { SiteHeader } from '@/components/site-header.tsx';
@@ -25,6 +26,7 @@ import {
   REPOSITORY_URL,
   SUPPORTED_NEXT_RANGE,
 } from '@/lib/site.ts';
+import { landingStructuredData } from '@/lib/structured-data.ts';
 
 /**
  * The whole site: one page, in one of two languages, rendered from the dictionary it is handed.
@@ -283,6 +285,9 @@ export default async function Home(props: {
   const copy = dictionary(locale);
   return (
     <>
+      <JsonLd
+        data={landingStructuredData({ name: copy.meta.siteName, description: copy.hero.tagline })}
+      />
       <SiteHeader locale={locale} copy={copy} />
       {/*
         `tabIndex={-1}` is what the header's skip link needs: a `main` is not focusable of itself, so
