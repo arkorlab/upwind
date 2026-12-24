@@ -433,6 +433,55 @@ describe('the files of a build asked for under its asset prefix', () => {
     });
   });
 
+  /**
+   * Where the base path is under the prefix's own `_next`, a file is an entry under the name it is
+   * asked for by (`staticFileRequestKeysOf`), and so is one kept from the deployment before.
+   */
+  it('stores the unescaped name’s set on an entry under the prefix, a kept one’s too', () => {
+    const basePath = '/assets/_next/site';
+    const built = (name: string): DeploymentBundle => {
+      const bundle = fixtureBundle({
+        i18n: true,
+        basePath,
+        beforeFiles: [{ ...prefixRewrite, destination: `${basePath}/_next/$1` }],
+        headerRules: [
+          {
+            source: '/assets/_next/static/media/:name(.*@2x.png)',
+            sourceRegex: String.raw`^\/assets\/_next\/static\/media\/(.*@2x.png)$`,
+            headers: { 'X-Frame-Options': 'DENY' },
+          },
+        ],
+      });
+      const blob = { sha256: 'c'.repeat(64), byteLength: 3, contentType: 'image/png' };
+      const pathname = `${basePath}/_next/static/media/${name}`;
+      return {
+        ...bundle,
+        config: { ...bundle.config, assetPrefix: '/assets' },
+        staticFiles: [{ pathname, blob, immutable: false }],
+      };
+    };
+    const files = staticFilesOf(
+      built('logo%402x.png'),
+      built('old%402x.png'),
+      new BuildPatternBudget(),
+    );
+
+    expect(
+      Object.entries(files).map(([key, file]) => [key, file.headers, file.unescaped]),
+    ).toStrictEqual([
+      [
+        '/assets/_next/static/media/logo%402x.png',
+        undefined,
+        { headers: { 'x-frame-options': 'DENY' } },
+      ],
+      [
+        '/assets/_next/static/media/old%402x.png',
+        undefined,
+        { headers: { 'x-frame-options': 'DENY' } },
+      ],
+    ]);
+  });
+
   /** The usual case: a rule over every path sets both spellings alike, and one set is stored. */
   it('stores one set where the rules set both spellings alike', () => {
     const files = staticFilesOf(prefixed([everyPath]), undefined, new BuildPatternBudget());

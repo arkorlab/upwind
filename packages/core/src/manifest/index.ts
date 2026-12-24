@@ -1,4 +1,5 @@
 export { builtNameOf, encodedNameOf, escapedPathOf, requestPathOf } from './built-names.ts';
+export { unescapedKeyOf } from './file-keys.ts';
 export { completedPathname, keyedParameters, memberEntryPathname } from './completion.ts';
 export {
   type ConfiguredHeaders,

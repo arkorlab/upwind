@@ -1,3 +1,5 @@
+import { decodedPath, requestSpelling } from './pages-data-prefix.ts';
+
 /**
  * The name Next.js gives what it builds, read off the path a request asks by: one reading for the
  * edge's lookups of what the build named and for the deployment's runtime, so that the two find the
@@ -60,6 +62,22 @@ export function encodedNameOf(path: string, basePath = ''): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The path that writes `name`, a file's name escaped, unescaped: what `encodedNameOf` reads the name
+ * off, `/icon@2x.png` for `/icon%402x.png`. `undefined` where no path does, a URL keeping not every
+ * character the name escapes: none holds the space of `/a%20b.txt`, nor a backslash as it is.
+ */
+export function unescapedNameOf(name: string, basePath = ''): string | undefined {
+  if (!name.includes('%')) {
+    return undefined;
+  }
+  const base = name.startsWith(`${basePath}/`) ? basePath : '';
+  const path = `${base}${decodedPath(name.slice(base.length)) ?? ''}`;
+  return requestSpelling(path) === path && encodedNameOf(path, basePath) === name
+    ? path
+    : undefined;
 }
 
 /** The one extension the adapter types a file of `public/` as HTML by (`contentTypeFor`). */

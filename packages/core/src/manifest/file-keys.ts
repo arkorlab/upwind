@@ -1,4 +1,4 @@
-import { encodedNameOf, isPageFile } from './built-names.ts';
+import { encodedNameOf, isPageFile, unescapedNameOf } from './built-names.ts';
 import {
   type ProjectManifest,
   REQUEST_FILE_KEYS_SCHEMA_VERSION,
@@ -57,6 +57,19 @@ export function keyOf(
  */
 function isFoundEscaped(key: string, entry: StaticFileEntry | undefined): boolean {
   return entry !== undefined && entry.status === undefined && !isPageFile(key, entry.contentType);
+}
+
+/**
+ * The path that finds the file under `key` by its name unescaped, as `keyOf` finds it last: none for
+ * an entry escaping a path does not find, nor for a path that is a file's own name.
+ */
+export function unescapedKeyOf(
+  record: Readonly<Record<string, StaticFileEntry>>,
+  key: string,
+  basePath: string,
+): string | undefined {
+  const path = isFoundEscaped(key, record[key]) ? unescapedNameOf(key, basePath) : undefined;
+  return path === undefined || Object.hasOwn(record, path) ? undefined : path;
 }
 
 /**

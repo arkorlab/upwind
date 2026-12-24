@@ -1,6 +1,6 @@
 import { imageOptimizerNames } from '../images/optimizer-path.ts';
-import { builtNameOf, encodedNameOf, isPageFile } from '../manifest/built-names.ts';
-import { decodedPath, requestSpelling } from '../manifest/pages-data-prefix.ts';
+import { builtNameOf, isPageFile, unescapedNameOf } from '../manifest/built-names.ts';
+import { decodedPath } from '../manifest/pages-data-prefix.ts';
 import { type DocumentCandidate, documentPrerenders } from './documents.ts';
 import { resolvedByName } from './spelling.ts';
 
@@ -114,13 +114,8 @@ export function unescapedFilesOf(
     if (file === undefined || isPageFile(pathname, file.blob.contentType)) {
       continue;
     }
-    const base = name.startsWith(`${basePath}/`) ? basePath : '';
-    const path = `${base}${decodedPath(name.slice(base.length)) ?? ''}`;
-    if (
-      !names.has(path) &&
-      requestSpelling(path) === path &&
-      encodedNameOf(path, basePath) === name
-    ) {
+    const path = unescapedNameOf(name, basePath);
+    if (path !== undefined && !names.has(path)) {
       unescaped.set(path, name);
     }
   }

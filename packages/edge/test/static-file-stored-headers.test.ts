@@ -5,6 +5,7 @@ import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 
+import { storedAsAsked } from '../src/handlers/configured-headers.ts';
 import { createEdgeMemory } from '../src/memory/caches.ts';
 import { serveFromPointer } from '../src/route.ts';
 import { handleStandalone, standaloneHost, standaloneRuntime } from '../src/standalone/index.ts';
@@ -353,6 +354,19 @@ describe('a file of public/ asked for by its name unescaped', () => {
       'x-canonical': null,
       'x-frame-options': null,
     });
+  });
+
+  /** Where the prefix is over the base path, each name under it is an entry storing one set a name. */
+  it('reads the set of a name under the prefix off an entry filed under the prefix', () => {
+    const basePath = '/assets/_next/site';
+    const manifest = {
+      spelledPrefix: { basePath },
+      staticFileAssetPrefix: { basePath, assetPrefix: '/assets' },
+    };
+    const file = { headers: { 'x-canonical': 'yes' }, unescaped: { headers: asked } };
+
+    expect(storedAsAsked(file, manifest, `/assets${media}`)).toBe(file.headers);
+    expect(storedAsAsked(file, manifest, '/assets/_next/static/media/logo@2x.png')).toBe(asked);
   });
 
   it('answers both names of a file that stores one set with it', async () => {

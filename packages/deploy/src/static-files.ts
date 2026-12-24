@@ -4,15 +4,14 @@ import {
   type BuildPatternMatcher,
   type DeploymentBundle,
   edgeServedRewrites,
-  routerPathnames,
   shippedFileHeadersOf,
   staticFileAssetPrefixOf,
-  unescapedFilesOf,
 } from '@stayingupwind/core/bundle';
 import {
   type StaticFileAssetPrefix,
   type StaticFileEntry,
   staticFileStatus,
+  unescapedKeyOf,
 } from '@stayingupwind/core/manifest';
 
 /**
@@ -408,8 +407,11 @@ function withSets(entry: StaticFileEntry, own: NameSets, unescaped: NameSets): S
  * for a file of the build's `_next`, under the asset prefix it is asked for by as well
  * (`assetPrefixSpelling`).
  *
- * A file of `public/` is asked for by its name unescaped as well (`/report@2026.html` for the file
- * `/report%402026.html`, `unescapedFilesOf`), and Next.js judges the rules on whichever is asked.
+ * A file whose name is escaped is asked for by that name unescaped as well (`/report@2026.html` for
+ * the file `/report%402026.html`), and Next.js judges the rules on whichever is asked. It is read off
+ * each name the manifest files something under (`unescapedKeyOf`), as the edge looks a path up: a
+ * file kept from the deployment before has one, and so has each name one file is asked for by where
+ * the prefix is over the base path (`staticFileRequestKeysOf`).
  *
  * Every rule against every file is matched within an allowance of its own (`headerPatterns`), and
  * past it no file stores any, as none did before the field: what the files lose is the improvement,
@@ -431,14 +433,11 @@ function withStoredHeaders(
     return { headers, prefixed: alias === undefined ? headers : headersOf(alias) };
   };
   const stored: Record<string, StaticFileEntry> = {};
-  const unescaped = new Map(
-    [...unescapedFilesOf(bundle, routerPathnames(bundle))].map(([asked, name]) => [name, asked]),
-  );
   let storing = 0;
   try {
     for (const [pathname, entry] of Object.entries(files)) {
       const own = setsOf(pathname);
-      const asked = unescaped.get(pathname);
+      const asked = unescapedKeyOf(files, pathname, bundle.config.basePath);
       const file = withSets(entry, own, asked === undefined ? own : setsOf(asked));
       stored[pathname] = file;
       storing += file === entry ? 0 : 1;
