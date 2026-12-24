@@ -46,17 +46,18 @@ function cookieValue(header: string | null, key: string | undefined): string | u
   let found: string | undefined;
   const parts = header.split(';');
   for (const part of parts) {
-    // Read a name exactly as `parseCookieHeader` does — trimming only SP and HTAB, not the wider
-    // set `String.prototype.trim` strips. Were this to fold a no-break space the way that does, a
-    // `<NBSP>__Host-session` a sibling host set on a shared apex would read as `__Host-session`
-    // here while the access layer kept it distinct, so a `missing`-cookie matcher would skip
-    // middleware the request should have been held by. The parser also trims the name a second
-    // time, after it splits at the first `=` (it slices the name off and trims that), so `name =v`
-    // is the cookie `name`; trim the split name here too, or a space before the `=` would leave the
-    // matcher reading the pair as absent while the parser reads it present — the same skip, by the
-    // other edge. Matcher and parser must agree.
-    const [rawName = '', ...value] = trimOptionalWhitespace(part).split('=');
-    const name = trimOptionalWhitespace(rawName);
+    // Trim only SP and HTAB from the segment — the optional whitespace RFC 6265 allows around a
+    // cookie pair — not the wider set `String.prototype.trim` also strips. Folding a no-break
+    // space the way that does would read a `<NBSP>__Host-session` a sibling host set on a shared
+    // apex as `__Host-session` here, while the browser and the origin keep it distinct, so a
+    // `missing`-cookie matcher would skip middleware the request should have been held by.
+    //
+    // Do not trim the name again after the split: the installed Next.js router does not, so for
+    // `name =value` the cookie's name keeps its trailing space — present under that name, absent
+    // under `name`. `condition-parity.test.ts` holds this matcher to that router. (The access
+    // layer's own `parseCookieHeader` re-trims the name; it strips credentials, not routes, so the
+    // two need not read this edge alike.)
+    const [name, ...value] = trimOptionalWhitespace(part).split('=');
     if (name !== '' && name === key) {
       found = value.join('=');
     }

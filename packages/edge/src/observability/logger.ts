@@ -12,10 +12,8 @@ export type LogFields = Record<string, string | number | boolean | undefined>;
 export const MAX_LOG_FIELD_LENGTH = 1024;
 
 /** Cap one field's text so no single line grows without bound; shared with the blob Worker's log. */
-export function boundLogField<T extends string | number | boolean | null | undefined>(
-  value: T,
-): T | string {
-  if (typeof value !== 'string' || value.length <= MAX_LOG_FIELD_LENGTH) {
+export function boundLogField(value: string): string {
+  if (value.length <= MAX_LOG_FIELD_LENGTH) {
     return value;
   }
   return `${value.slice(0, MAX_LOG_FIELD_LENGTH)}…(+${value.length - MAX_LOG_FIELD_LENGTH})`;
@@ -24,7 +22,7 @@ export function boundLogField<T extends string | number | boolean | null | undef
 export function logWarn(message: string, fields: LogFields = {}): void {
   const bounded: LogFields = {};
   for (const [key, value] of Object.entries(fields)) {
-    bounded[key] = boundLogField(value);
+    bounded[key] = typeof value === 'string' ? boundLogField(value) : value;
   }
   const line = { level: 'warn', message, ...bounded };
   // The line's own level and message stand, first as ever, whatever the fields name.

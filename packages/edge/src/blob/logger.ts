@@ -7,7 +7,7 @@ export type LogFields = Record<string, string | number | boolean | null | undefi
 export function logError(message: string, fields: LogFields = {}): void {
   const bounded: LogFields = {};
   for (const [key, value] of Object.entries(fields)) {
-    bounded[key] = boundLogField(value);
+    bounded[key] = typeof value === 'string' ? boundLogField(value) : value;
   }
   console.error(JSON.stringify({ level: 'error', msg: message, component: 'blob', ...bounded }));
 }

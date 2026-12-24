@@ -28,11 +28,11 @@ describe('parseCookieHeader', () => {
     // A no-break space (and likewise other Unicode spaces or a BOM) is part of the name, not
     // whitespace a cookie parser strips. A name carrying one stays distinct from the bare name, so a
     // sibling host cannot fold its cookie onto a victim's `__Host-` cookie and collapse the pair.
-    expect(parseCookieHeader('\u00a0__Host-x=evil; __Host-x=real')).toStrictEqual([
-      { name: '\u00a0__Host-x', value: 'evil' },
+    expect(parseCookieHeader('\u{A0}__Host-x=evil; __Host-x=real')).toStrictEqual([
+      { name: '\u{A0}__Host-x', value: 'evil' },
       { name: '__Host-x', value: 'real' },
     ]);
-    expect(getCookieValue('\u00a0__Host-x=evil; __Host-x=real', '__Host-x')).toBe('real');
+    expect(getCookieValue('\u{A0}__Host-x=evil; __Host-x=real', '__Host-x')).toBe('real');
   });
 
   it('strips and serialises', () => {
