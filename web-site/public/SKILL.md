@@ -25,16 +25,22 @@ Pick the task:
 Run `node -v` first. In the directory of the app, the one whose `package.json` lists `next`, on Node.js 24.10 or later:
 
 ```sh
-npx --yes upwind@latest migrate --dry-run --json
+app="$PWD"
+(
+  cd "$(mktemp -d)" || exit 1
+  npx --yes upwind@latest migrate "$app" --dry-run --json
+)
 ```
 
-On an older Node.js the CLI can stop with a bare `SyntaxError`. This runs it on Node.js 24 without changing the machine:
+It runs in an empty directory because npm obeys the `.npmrc` of the project it is started in, which can name another registry to download `upwind` from. Nobody has said yet that the project is to be trusted.
+
+On an older Node.js the CLI can stop with a bare `SyntaxError`. This line in place of the `npx` one above runs it on Node.js 24 without changing the machine:
 
 ```sh
-npx --yes -p node@24 -p upwind@latest upwind migrate --dry-run --json
+npx --yes -p node@24 -p upwind@latest upwind migrate "$app" --dry-run --json
 ```
 
-There, use the same form for `migrate` in step 3, and put `npx --yes -p node@24 --` before every other command of that step, the install included.
+On such a machine, use the same form for `migrate` in step 3, and put `npx --yes -p node@24 --` before every other command of that step, the install included.
 
 The diagnosis edits nothing in the project, installs nothing into it, runs none of its code and signs in nowhere. npx downloads the CLI to its own cache, and the CLI sends anonymous usage data unless `UPWIND_TELEMETRY_DISABLED=1` is set.
 
