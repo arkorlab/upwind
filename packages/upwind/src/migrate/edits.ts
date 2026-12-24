@@ -89,6 +89,19 @@ export function rewriteScript(
   return { script: ['upwind', kind, ...kept].join(' ') };
 }
 
+/** The directory the build script builds, where it names one: `site`, of `next build site`. */
+export function buildDirectory(script: string): string | undefined {
+  const rewritten = rewriteScript('build', script);
+  if ('manual' in rewritten) {
+    return undefined;
+  }
+  // With options of upwind's own before it, a word may be the value of one.
+  const named = /^upwind\s+build\s+(?:"([^"]+)"|'([^']+)'|([^\s"'-]\S*))$/u.exec(
+    rewritten.script.trim(),
+  );
+  return named?.[1] ?? named?.[2] ?? named?.[3];
+}
+
 /** How the edits of `package.json` are collected: set a key, say what changed, leave a step. */
 interface ManifestEditing {
   readonly set: (at: readonly string[], value: string) => void;

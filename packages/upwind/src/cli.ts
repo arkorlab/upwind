@@ -203,6 +203,35 @@ async function migrate(command: string, rest: readonly string[]): Promise<void> 
 }
 
 /**
+ * `upwind try`, which runs the app's own code in a copy, with none of this shell's variables but the
+ * ones a program needs to run (`try/environment.ts`).
+ */
+async function tryOut(rest: readonly string[]): Promise<void> {
+  const { takeCredentials } = await import('./deploy/credentials.ts');
+  takeCredentials();
+  const { parseTryRequest } = await import('./try/args.ts');
+  const request = await orFail('try', () => parseTryRequest(rest), rest);
+  if (request.answer !== undefined) {
+    await answer(request.answer, 'try');
+    return;
+  }
+  const { options } = request;
+  if (options.json) {
+    startJsonOutput('try');
+  }
+  noteProject(options.projectDir);
+  note({
+    env_file_count: options.envFiles.length,
+    try_path_count: options.paths.length,
+    try_keep: options.keep,
+  });
+  const { runTry } = await import('./try/command.ts');
+  const exitCode = await runTry(options, [process.execPath, import.meta.filename]);
+  // Whatever stopped it, the copy is where to look: `upwind build` there is no step of the project's.
+  await concluded('try', exitCode, undefined, 'upwind try --keep');
+}
+
+/**
  * `upwind inspect`, which serves the build as a preview does and asks one path of it. The
  * credentials come out of the environment as they do for `preview`: it reaches no account.
  */
@@ -454,19 +483,22 @@ function hostnameKind(hostname: string | undefined): string {
   return LOOPBACK.has(hostname) ? 'loopback' : 'other';
 }
 
-const COMMANDS: ReadonlySet<string> = new Set([
-  'build',
-  'deploy',
-  'deployments',
-  'destroy',
-  'dev',
-  'init',
-  'inspect',
-  'migrate',
-  'preview',
-  'rollback',
-  'start',
+/** Each command that runs once and ends, by its name; `dev` runs itself again, and is not among them. */
+const RUN: ReadonlyMap<string, (rest: readonly string[]) => Promise<void>> = new Map([
+  ['build', build],
+  ['deploy', deploy],
+  ['deployments', deployments],
+  ['destroy', destroy],
+  ['init', (rest: readonly string[]) => migrate('init', rest)],
+  ['inspect', inspect],
+  ['migrate', (rest: readonly string[]) => migrate('migrate', rest)],
+  ['preview', preview],
+  ['rollback', rollback],
+  ['start', start],
+  ['try', tryOut],
 ]);
+
+const COMMANDS: ReadonlySet<string> = new Set([...RUN.keys(), 'dev']);
 
 /** The command a run is reported as: a word of this CLI's own, never what was typed instead. */
 function reportedCommand(command: string | undefined): string {
@@ -542,40 +574,9 @@ async function main(): Promise<void> {
     await answer('version');
     return;
   }
-  if (command === 'build') {
-    await build(rest);
-    return;
-  }
-  if (command === 'preview') {
-    await preview(rest);
-    return;
-  }
-  if (command === 'start') {
-    await start(rest);
-    return;
-  }
-  if (command === 'inspect') {
-    await inspect(rest);
-    return;
-  }
-  if (command === 'migrate' || command === 'init') {
-    await migrate(command, rest);
-    return;
-  }
-  if (command === 'deploy') {
-    await deploy(rest);
-    return;
-  }
-  if (command === 'deployments') {
-    await deployments(rest);
-    return;
-  }
-  if (command === 'rollback') {
-    await rollback(rest);
-    return;
-  }
-  if (command === 'destroy') {
-    await destroy(rest);
+  const runCommand = RUN.get(command);
+  if (runCommand !== undefined) {
+    await runCommand(rest);
     return;
   }
   if (command === 'telemetry') {

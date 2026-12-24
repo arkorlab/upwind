@@ -26,15 +26,21 @@ function exec(manager: Manager, command: string): string {
   }
 }
 
-/** The checks, in order and in one shell, from where the person is: none of them reaches an account. */
-export function checks(manager: Manager, projectDir: string): string[] {
-  const going = goInto(projectDir);
+/** The checks, in order, as they are run in the app's directory: none of them reaches an account. */
+export function checksInApp(
+  manager: Manager,
+): readonly [install: string, build: string, check: string] {
   return [
-    ...(going === undefined ? [] : [going]),
     `${manager} install`,
     exec(manager, 'upwind build'),
     exec(manager, 'upwind preview --check'),
   ];
+}
+
+/** The checks, in order and in one shell, from where the person is. */
+export function checks(manager: Manager, projectDir: string): string[] {
+  const going = goInto(projectDir);
+  return [...(going === undefined ? [] : [going]), ...checksInApp(manager)];
 }
 
 /** The plan of a first deploy, which reads a Cloudflare login where there is one. */

@@ -38,6 +38,16 @@ Find out whether this Next.js app runs on Upwind (the Next.js deployment adapter
 Report the versions, which pages answered and with what, every failure and manual step with its file, and what stays untested, such as sign-in, revalidation and real bindings. Do not call anything working that you did not see work.
 :::
 
+## Try it on a copy first
+
+:badge[Next release]{tone="next"} `upwind try` answers whether your app works with Upwind before you change it:
+
+```sh
+npx upwind@latest try
+```
+
+It copies your current commit to a temporary directory, sets Upwind up there, installs, builds, checks every route the build lists and deletes the copy. Your files stay as they are, nothing is deployed, and no account is needed. The report says what was verified and what was not: uncommitted changes, `.env` values, dynamic pages you did not name with `--path`, and the deployment itself. See [`upwind try`](/docs/reference/cli#upwind-try) for what the copy gets and leaves out.
+
 ## Let `upwind migrate` do it
 
 `upwind migrate` (also `upwind init`) reads your app and says what it would change before it changes anything:

@@ -145,6 +145,26 @@ describe('`upwind migrate` in a directory that is no app', () => {
     expect(migrated(path.join(dir, 'apps/status')).status).toBe(0);
   });
 
+  it('takes such an app before anything is installed, by what its workspace’s root declares', () => {
+    const dir = written({
+      'package.json': json({ name: 'acme', devDependencies: { next: '^16.4.0' } }),
+      'pnpm-workspace.yaml': "packages:\n  - 'apps/*'\n",
+      'pnpm-lock.yaml':
+        "lockfileVersion: '9.0'\nimporters:\n  .:\n    devDependencies:\n      next:\n        specifier: ^16.4.0\n        version: 16.5.3(react@19.3.1)\n",
+      'apps/web/package.json': json({ name: 'web', scripts: { build: 'next build' } }),
+      'apps/web/app/page.tsx': '',
+      'packages/ui/package.json': json({ name: 'ui', scripts: { build: 'tsc' } }),
+    });
+
+    const { status, report } = migrated(path.join(dir, 'apps/web'));
+
+    expect(status).toBe(0);
+    expect(JSON.stringify(report)).toContain('Next.js 16.5.3 (pnpm-lock.yaml)');
+    expect(migrated(path.join(dir, 'packages/ui')).report.blockers).toMatchObject([
+      { code: 'not-an-app' },
+    ]);
+  });
+
   it('finds the apps of a workspace that have Next.js from its root, and is none of them itself', () => {
     const dir = written({
       'package.json': json({
