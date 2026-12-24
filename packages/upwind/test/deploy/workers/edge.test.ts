@@ -41,6 +41,52 @@ describe("the edge's entry", () => {
     await expect(after.json()).resolves.toMatchObject({ manifest: { kv: true, r2: true } });
   });
 
+  it('answers a GET and a HEAD there, and refuses any other method', async () => {
+    stack = await runStack({
+      pointer: JSON.stringify({ manifestId: MANIFEST_ID, app: { deploymentId: DEPLOYMENT_ID } }),
+    });
+    const ready = new URL(READINESS_PATH, await stack.url('edge'));
+    const asked = await fetch(ready);
+    const head = await fetch(ready, { method: 'HEAD' });
+
+    expect(head.status).toBe(200);
+    expect(head.headers.get('content-type')).toBe(asked.headers.get('content-type'));
+    expect(head.headers.get('cache-control')).toBe('no-store');
+    await expect(asked.json()).resolves.toMatchObject({ deploymentId: DEPLOYMENT_ID });
+
+    const refused = await Promise.all(
+      ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'].map(async (method) => {
+        const { status, headers } = await fetch(ready, { method });
+        return [method, status, headers.get('allow'), headers.get('cache-control')];
+      }),
+    );
+
+    expect(refused).toStrictEqual([
+      ['POST', 405, 'GET, HEAD', 'no-store'],
+      ['PUT', 405, 'GET, HEAD', 'no-store'],
+      ['PATCH', 405, 'GET, HEAD', 'no-store'],
+      ['DELETE', 405, 'GET, HEAD', 'no-store'],
+      ['OPTIONS', 405, 'GET, HEAD', 'no-store'],
+    ]);
+  });
+
+  it('reads the stores there for a GET alone', async () => {
+    stack = await runStack({
+      pointer: JSON.stringify({ manifestId: MANIFEST_ID, app: { deploymentId: DEPLOYMENT_ID } }),
+      edgeStores: false,
+    });
+    const ready = new URL(READINESS_PATH, await stack.url('edge'));
+    const statuses = await Promise.all(
+      ['GET', 'HEAD', 'POST'].map(async (method) => {
+        const response = await fetch(ready, { method });
+        await response.body?.cancel();
+        return response.status;
+      }),
+    );
+
+    expect(statuses).toStrictEqual([500, 200, 405]);
+  });
+
   it('leaves every other request to the standalone edge', async () => {
     stack = await runStack();
     const edge = await stack.url('edge');

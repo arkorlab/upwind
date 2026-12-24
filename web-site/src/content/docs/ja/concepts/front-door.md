@@ -227,7 +227,7 @@ until curl -sf http://localhost:3000/__upwind/health > /dev/null; do sleep 1; do
 }
 ```
 
-応答には `cache-control: no-store` が付きます。ほかのリクエストはすべて通常どおりエッジで処理されます。
+応答には `cache-control: no-store` が付きます。サイトにアクセスできる人なら、デプロイ時と同じように誰でもこのパスを取得できます。内容は 3 つの ID と、マニフェストが配置済みかどうかだけで、どれも秘密の情報ではありません。:badge[次のリリース]{tone="next"} 応答するのは `GET` と `HEAD` だけです。それ以外のメソッドにはストレージを読まずに、`allow: GET, HEAD` を付けて `405` を返します。ほかのリクエストはすべて通常どおりエッジで処理されます。
 
 ## WebSocket へのアップグレード
 

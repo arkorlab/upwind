@@ -108,6 +108,8 @@ export async function runStack(
     readonly agentKey?: string;
     /** More text bindings of the edge's, as a deploy gives its version them. */
     readonly edgeText?: Readonly<Record<string, string>>;
+    /** `false` for an edge bound to no store: a request that reads one of them is answered `500`. */
+    readonly edgeStores?: false;
   } = {},
 ): Promise<RunningStack> {
   const scripts = await workers();
@@ -134,8 +136,10 @@ export async function runStack(
     durableObjects: { CACHE_SCOPE: { className: 'CacheScope', useSQLite: true } },
   });
   const edge = worker('edge', scripts.edge.script, {
-    kvNamespaces: { EDGE_STATE: 'edge-state', CACHE_STATE: 'cache-state' },
-    r2Buckets: stores.r2Buckets,
+    ...(options.edgeStores !== false && {
+      kvNamespaces: { EDGE_STATE: 'edge-state', CACHE_STATE: 'cache-state' },
+      r2Buckets: stores.r2Buckets,
+    }),
     bindings: {
       ...(options.pointer !== undefined && { POINTER: options.pointer }),
       ...options.edgeText,

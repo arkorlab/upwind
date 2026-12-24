@@ -16,13 +16,19 @@ import { boundParts, CRONS_BINDING, READINESS_PATH, type Readiness } from './pro
  * is served by is in place.
  *
  * Every other request is the standalone edge's. What a visitor's request pays for this is one
- * search of its URL for the path, with nothing awaited and nothing read; the pointer is read for
- * readiness alone, and only on that path.
+ * search of its URL for the path, with nothing awaited and nothing read; the pointer and the stores
+ * are read for readiness alone, and only on that path.
  *
  * The deployment's cron jobs are fired from here too, on the edge's Cron Triggers (`scheduled`):
  * each a GET of its path on the site, through the standalone edge as a visitor's request goes, so
  * that it reaches the route as one would. Nothing of that is on a visitor's way.
  */
+
+/** The methods `READINESS_PATH` answers. */
+const READINESS_METHODS = 'GET, HEAD';
+const HTTP_METHOD_NOT_ALLOWED = 405;
+/** Every answer there is of a moment: a deploy asks again until it is the one it waits for. */
+const UNKEPT = { 'cache-control': 'no-store' } as const;
 
 interface DeployEdgeEnv extends StandaloneEnv {
   /** The version that is running, as Cloudflare numbers it. */
@@ -64,7 +70,21 @@ async function inBucket(env: DeployEdgeEnv, manifestId: string): Promise<boolean
   return (await env.ARTIFACTS.head(`manifests/${manifestId}.json`)) !== null;
 }
 
-async function readiness(env: DeployEdgeEnv): Promise<Response> {
+/**
+ * What the edge answers at `READINESS_PATH`. Anyone who reaches the site may ask it, so the stores
+ * are read for a GET alone: a HEAD's answer holds nothing they would say, and any other method is
+ * refused unread.
+ */
+async function readiness(method: string, env: DeployEdgeEnv): Promise<Response> {
+  if (method === 'HEAD') {
+    return new Response(null, { headers: { ...UNKEPT, 'content-type': 'application/json' } });
+  }
+  if (method !== 'GET') {
+    return new Response(null, {
+      status: HTTP_METHOD_NOT_ALLOWED,
+      headers: { ...UNKEPT, allow: READINESS_METHODS },
+    });
+  }
   const { deploymentId, manifestId } = pointed(env);
   const [kv, r2] =
     manifestId === undefined
@@ -76,13 +96,13 @@ async function readiness(env: DeployEdgeEnv): Promise<Response> {
     versionId: env.CF_VERSION_METADATA?.id,
     manifest: { kv, r2 },
   };
-  return Response.json(said, { headers: { 'cache-control': 'no-store' } });
+  return Response.json(said, { headers: UNKEPT });
 }
 
 export default {
   fetch: (request, env, ctx): Promise<Response> => {
     if (request.url.includes(READINESS_PATH) && new URL(request.url).pathname === READINESS_PATH) {
-      return readiness(env);
+      return readiness(request.method, env);
     }
     return handleStandalone(request, env, ctx);
   },
