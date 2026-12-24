@@ -196,6 +196,8 @@ A malformed request gets `400` with a short plain-text reason; an unexpected fai
 
 On `SIGINT` or `SIGTERM` the server stops accepting connections and drains for up to **30 seconds**: responses in progress, handler work, `waitUntil` tasks and cache writes. It exits `0` if everything drained, and `1` if it had to stop at the deadline. A crash or the deadline can still interrupt application work — background tasks are not a durable queue. Give your process manager a stop timeout longer than 30 seconds.
 
+:badge[Next release]{tone="next"} Connections with nothing in progress close at once, and each of the others with its response. One stop often arrives as several signals, since a terminal and systemd signal every process of the group, and `upwind start` and package managers pass theirs on: the server drains once, however many come. To end it without waiting, press Ctrl+C again a second or more after the first time; it exits `130`. Up to 0.8.0, the second signal ends the server at once and cuts the responses in progress, and a connection a client keeps open can hold the server for seconds, or until the deadline.
+
 ## Run it in production
 
 ### Docker

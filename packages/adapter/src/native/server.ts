@@ -19,9 +19,11 @@ import {
   seedEntriesOf,
   seededGenerationAt,
 } from '../../../deploy/src/cache-seed.ts';
+import { NativeConnections } from './connections.ts';
 import { drainNativeWork } from './drain.ts';
 import { nativeOrigin, nativeRequest, writeNativeResponse } from './http.ts';
 import { keepAliveTimeoutOf, listeningOn } from './listening.ts';
+import { onStop } from './signals.ts';
 
 const SHUTDOWN_MS = 30_000;
 const DEFAULT_PORT = 3000;
@@ -152,7 +154,10 @@ async function main(): Promise<void> {
   const env = { UPWIND_NODE_CACHE: cache.binding };
   // Compressed as `next start` compresses, unless `next.config` sets `compress: false`.
   const answering = { compress: manifest.compress !== false };
-  const server = createServer((req, res) => {
+  const server = createServer();
+  const connections = new NativeConnections(server);
+  server.on('request', (req, res) => {
+    connections.carry(res);
     let request: Request;
     try {
       request = nativeRequest(req, res, origin ?? ownOrigin(req));
@@ -189,10 +194,7 @@ async function main(): Promise<void> {
     requests.waitUntil(answered());
   });
   if (keepAliveTimeout !== undefined) server.keepAliveTimeout = keepAliveTimeout;
-  let stopping = false;
-  const stop = (): void => {
-    if (stopping) return;
-    stopping = true;
+  const signals = onStop(() => {
     const deadline = Date.now() + SHUTDOWN_MS;
     const remaining = (): number => Math.max(0, deadline - Date.now());
     const forced = setTimeout(() => {
@@ -201,11 +203,7 @@ async function main(): Promise<void> {
       process.exit(1);
     }, SHUTDOWN_MS);
     const drain = async (): Promise<void> => {
-      await new Promise<void>((resolve) => {
-        server.close(() => {
-          resolve();
-        });
-      });
+      await connections.close();
       const drained = await drainNativeWork({
         requests,
         tasks,
@@ -220,9 +218,7 @@ async function main(): Promise<void> {
       report(error);
       process.exit(1);
     });
-  };
-  process.once('SIGINT', stop);
-  process.once('SIGTERM', stop);
+  });
   let listening: string | undefined;
   try {
     await new Promise<void>((resolve, reject) => {
@@ -237,8 +233,7 @@ async function main(): Promise<void> {
       });
     });
   } catch (error) {
-    process.off('SIGINT', stop);
-    process.off('SIGTERM', stop);
+    signals.release();
     await closeNodeBridge(0);
     await cache.close();
     throw error;
