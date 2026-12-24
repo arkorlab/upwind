@@ -97,7 +97,7 @@ Yarn Plug'n'Play には違いが 1 つあります。パッケージを圧縮し
 
 これは Next.js 自身のファイルと一字一句同じものです。コーディングエージェントに対し、使用中の Next.js が学習時より新しいことを伝え、コードを書く前に `node_modules/next/dist/docs/` のドキュメントを読むよう指示します。`create-upwind` は `create-next-app` と同じ方法で生成し、`upwind dev` は `next dev` と同様にプロジェクトの Next.js に内容を最新に保たせます。
 
-`--no-agents-md` を指定すると新規プロジェクトには含まれませんが、コーディングエージェントが初めて `upwind dev` を実行した時点で `next dev` と同様に生成されます。継続して無効にするには、`next.config` に Next.js の設定 `agentRules: false` と、Next.js 16.5 では `experimental.agentUpgrade: false` を指定します。`upwind dev` も `next dev` もこの設定に従います。各バージョンの挙動は[コーディングエージェント](/docs/get-started/agents)をご覧ください。
+`--no-agents-md` を指定すると新規プロジェクトには含まれませんが、`upwind dev` は `next dev` と同様にこのファイルを生成します。Next.js 16.5 以降では起動のたびに、それより前ではコーディングエージェントが起動したときに書き込みます。継続して無効にするには、`next.config` に Next.js の設定 `agentRules: false` と、Next.js 16.5 では `experimental.agentUpgrade: false` を指定します。`upwind dev` も `next dev` もこの設定に従います。各バージョンの挙動は[コーディングエージェント](/docs/get-started/agents)をご覧ください。
 
 ## ローカルデータの保存場所とリセット方法は？
 

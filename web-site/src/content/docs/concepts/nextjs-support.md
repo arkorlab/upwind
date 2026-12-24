@@ -211,7 +211,7 @@ How a version is judged:
 
 - A release below the floor gets the warning.
 - A canary of the canary floor's own release (`16.6.0-canary.N`) is held to the canary floor. A canary numbered past the floor was not necessarily built after the fixes.
-- Any other prerelease is judged as the release it is numbered as: `16.4.0-canary.N` is below 16.4.5, and `16.5.0-canary.N` below 16.5.2.
+- Any other prerelease is judged as the release it is numbered as: `16.4.0-canary.N` as 16.4.0 and `16.5.0-canary.N` as 16.5.0, both below 16.5.2.
 - A version Upwind cannot read gets no warning.
 
 Where the warning appears:
