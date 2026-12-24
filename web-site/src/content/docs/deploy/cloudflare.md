@@ -544,7 +544,7 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 
 - **It is a second site, beside the standard one.** For a project named `shop` it is the Worker `shop-static`, at `https://shop-static.<subdomain>.workers.dev`. Neither kind of deploy reads or changes the other's site, and moving a domain from one to the other is up to you.
 - **It is on `workers.dev` only.** The account needs a `workers.dev` subdomain. The token needs only **Workers Scripts: Edit**.
-- **It goes live at once.** The upload publishes it. `deploy.checks` do not run, there is no version to switch from, and exit code `3` is never used. Open the site and check it yourself.
+- **It goes live at once.** `deploy.checks` do not run, there is no version to switch from, and exit code `3` is never used. Open the site and check it yourself.
 - **A Worker of that name that Upwind did not make is never replaced.** Upwind tags its own with `upwind-static-assets`. Choose another `deploy.name` if `<name>-static` is taken.
 
 `--dry-run`, `--json` and the project directory work as they do for a standard deploy. `--build-only`, `--prebuilt`, `--env-file`, `--keep`, `--message` and `--reset-cache-key` are refused with `--static-assets`.
@@ -552,7 +552,7 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 ### What a static site supports
 
 - App Router pages that are fully prerendered, at the default URL settings, with client components, `<Link>` navigation and prefetching.
-- Dynamic routes whose every parameter `generateStaticParams` returns, with `export const dynamicParams = false`.
+- Dynamic routes whose every parameter `generateStaticParams` returns, with `export const dynamicParams = false`. Next.js refuses that setting with `cacheComponents`, so an app that turns it on can have no dynamic route.
 - Pages that called `notFound()` (served with a 404) or `redirect()` (served as the redirect) while they were built, and your own `app/not-found` for every path with nothing at it.
 - Files in `public/`, whatever their names, and metadata the build finishes as a file: `robots`, `sitemap`, `manifest`, `favicon.ico`, and icon and Open Graph image files.
 - `next/image` with the `unoptimized` prop, or `images.unoptimized: true` in `next.config`.
@@ -587,6 +587,7 @@ The image check reads the HTML the build wrote, so it cannot see an image that o
 - **Roll back in Cloudflare.** Every deploy is a version of the Worker `<name>-static`. Open it in the Cloudflare dashboard, then **Deployments**, and [roll back](https://developers.cloudflare.com/workers/configuration/versions-and-deployments/rollbacks/) to an earlier one. `upwind deployments` and `upwind rollback` do not cover a static site, and `deploy.keep` and `deploy.logs` have no effect on it.
 - **A tab from before a deploy may miss its files.** A deploy replaces every file, so a page opened earlier can ask for a script of the old build and get a 404. Loading the page again fixes it.
 - **An upload with no answer may be live.** If the connection is lost while the site is published, the deploy fails with `<name>-static may already be live as this build: …`. Look at the site, or deploy again. When Cloudflare refuses a file or the upload, the message starts with `nothing was published, and <name>-static is as it was`.
+- **A deploy never brings back a deleted site.** If `<name>-static` is deleted while a deploy of it runs, the deploy fails with `nothing was published: <name>-static was deleted while this deploy ran. …`. Only a deploy that starts with no such Worker makes one.
 - **`upwind destroy --yes` removes it**, with everything else of the project. A project that only has a static site can be destroyed too.
 
 ## Limits

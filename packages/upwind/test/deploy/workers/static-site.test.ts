@@ -70,6 +70,7 @@ describe('a static site', () => {
       table,
       headers,
       completion: 'jwt',
+      creates: true,
     });
     const contents = await Promise.all(
       files.map(async (file) => [file.pathname, await readFile(file.file)] as const),
@@ -227,6 +228,15 @@ describe('a static site', () => {
       '/_next/static/media/logo%402x.a1b2.png',
     ])('is kept for good where its name is a hash: %s', async (target) => {
       await expect(ask(target)).resolves.toMatchObject({ status: 200, cache: HASHED });
+    });
+
+    /** Whole or in part is Cloudflare's to say, and it says the same of a file either way. */
+    it('is answered for a range as Cloudflare answers for one of a file of its own', async () => {
+      const range = { range: 'bytes=0-3' };
+      const [own, ours] = [await ask('/robots.txt', range), await ask('/icon@2x.png', range)];
+
+      expect(ours.status).toBe(own.status);
+      expect(ours.headers.has('content-range')).toBe(own.headers.has('content-range'));
     });
 
     it('is asked for again where its name outlives the build', async () => {

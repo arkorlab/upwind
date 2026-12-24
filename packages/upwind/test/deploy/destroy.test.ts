@@ -388,11 +388,23 @@ describe('`upwind destroy`', () => {
       expect(printed.join('\n')).toContain('nothing else of shop was found, and R2, ');
     });
 
-    it('does not pass for all of a project whose other Workers are there', async () => {
+    it('goes alone where R2 is refused and other Workers have the project’s names', async () => {
       const dir = await deployed();
       await staticWorker(account, [STATIC_ASSETS_TAG]);
       account.fake.fail({ path: /\/r2\/buckets/u }, 403, { times: Infinity });
+      const from = account.fake.requests.length;
 
+      // The project's own here, and as well somebody else's: only the bucket could say.
+      await expect(destroy(dir)).resolves.toBe(1);
+      expect(writes(account, from)).toStrictEqual([
+        'POST /r2/buckets',
+        `DELETE /workers/scripts/${NAMES.staticSite}`,
+      ]);
+      expect(printed.join('\n')).toContain('deleted shop-static, the static site');
+      expect(errors).toStrictEqual([
+        expect.stringContaining(': only shop-artifacts, in R2, says whether a deploy of shop made'),
+      ]);
+      expect(errors[0]).toContain(NAMES.edge);
       await expect(destroy(dir)).rejects.toThrow(/could not acquire the project lock/u);
       expect(account.fake.scripts.has(NAMES.edge)).toBe(true);
     });

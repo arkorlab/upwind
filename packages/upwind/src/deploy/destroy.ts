@@ -269,23 +269,33 @@ async function destroyStaticSite(scope: AccountScope, names: ProjectNames): Prom
 
 /**
  * The static site deleted from an account whose R2 is not this token's to use, which no lock can be
- * taken on; whether that was all of the project to delete. A static site needs no R2, so the account
- * may never have enabled it. Everything else of a project is kept beside its bucket, so with none of
- * its other Workers there, the site is all that this token can know of.
+ * taken on; what the command exits with, or nothing where there is no such site. A static site needs
+ * no R2, so the account may never have enabled it, and its own tag says whose it is.
+ *
+ * Everything else of a project is kept beside its bucket, whose mark is all that says a Worker is
+ * the project's. So with none of its names taken, the site is all there is that this token can know
+ * of; and where one is, by the project or by somebody else, it is left, and the project is not said
+ * to be destroyed.
  */
-async function destroyedWithoutR2(
+async function destroyWithoutR2(
   scope: AccountScope,
   names: ProjectNames,
   refused: string,
-): Promise<boolean> {
+): Promise<number | undefined> {
   const others = projectWorkersOf(names, await listScripts(scope));
-  if (others.length > 0 || !(await destroyStaticSite(scope, names))) {
-    return false;
+  if (!(await destroyStaticSite(scope, names))) {
+    return undefined;
+  }
+  if (others.length > 0) {
+    console.error(
+      `upwind: left ${others.join(', ')}: only ${names.artifactsBucket}, in R2, says whether a deploy of ${names.project} made them, and it could not be read: ${refused}`,
+    );
+    return 1;
   }
   say(
     `nothing else of ${names.project} was found, and R2, which only a deploy without --static-assets uses, was not looked in: ${refused}`,
   );
-  return true;
+  return 0;
 }
 
 /** What R2 refused a lock with, where that is what stopped it: nothing was made to hold. */
@@ -364,9 +374,13 @@ export async function runDestroy(
     );
   } catch (error) {
     const refused = lock.taken ? undefined : refusedLock(error);
-    if (refused !== undefined && (await destroyedWithoutR2(accountScope, names, refused.message))) {
-      return 0;
+    const code =
+      refused === undefined
+        ? undefined
+        : await destroyWithoutR2(accountScope, names, refused.message);
+    if (code === undefined) {
+      throw error;
     }
-    throw error;
+    return code;
   }
 }

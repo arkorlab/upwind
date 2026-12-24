@@ -29,10 +29,17 @@ import {
  */
 
 export interface StaticEnv {
-  readonly ASSETS: Fetcher;
+  readonly ASSETS: { readonly fetch: typeof fetch };
+}
+
+/** What a visitor asked, and what there is to answer with. */
+interface Visit {
+  readonly request: Request;
+  readonly env: StaticEnv;
 }
 
 const OK = 200;
+const PARTIAL_CONTENT = 206;
 const NOT_MODIFIED = 304;
 const PERMANENT_REDIRECT = 308;
 const NOT_FOUND = 404;
@@ -58,36 +65,58 @@ function redirectOf(pathname: string): string | undefined {
   return pathname !== '/' && pathname.endsWith('/') ? pathname.slice(0, -1) : undefined;
 }
 
+/** What of a request says which answer the browser already holds, for any answer that is `200`. */
+const HELD = ['if-none-match'];
+/** And which part of a file it wants, which Next.js answers of a file and of no page. */
+const HELD_OR_PART = [...HELD, 'range', 'if-range'];
+/** What Cloudflare says of the bytes themselves, and the table does not. */
+const OF_THE_BYTES = ['etag', 'accept-ranges', 'content-range'];
+
+/** Those of `names` that `from` has, by name. */
+function picked(from: Headers, names: readonly string[]): Headers {
+  const found = new Headers();
+  for (const name of names) {
+    const value = from.get(name);
+    if (value !== null) {
+      found.set(name, value);
+    }
+  }
+  return found;
+}
+
 /**
  * The body of the table a request is for, with the status and headers the table gives it.
  *
  * Only an answer that is `200` is offered as one the browser may still hold: a `304` for any other
- * would have it show a page it was told is not there. Of the request, only that and the method go
- * with the question, so that nothing a visitor sends changes which bytes come back.
+ * would have it show a page it was told is not there. Of the request, only the method and what
+ * `asked` names go with the question, so that nothing else a visitor sends changes which bytes come
+ * back. Whether a range is answered with a part or with the whole file is Cloudflare's to say, as it
+ * is of every file it answers with itself.
  */
 async function answerWith(
   table: StaticTable,
   [answer, file]: StaticBody,
-  request: Request,
-  env: StaticEnv,
+  { request, env }: Visit,
+  asked: readonly string[] = HELD,
 ): Promise<Response> {
   const { status = OK, headers = {} } = table.answers[answer] ?? {};
-  const held = status === OK ? request.headers.get('if-none-match') : null;
   const asset = await env.ASSETS.fetch(new URL(`${HIDDEN_FILES}${file}`, request.url), {
     method: request.method === 'HEAD' ? 'HEAD' : 'GET',
-    ...(held !== null && { headers: { 'if-none-match': held } }),
+    headers: picked(request.headers, status === OK ? asked : []),
   });
-  if (asset.status !== OK && asset.status !== NOT_MODIFIED) {
+  if (![NOT_MODIFIED, OK, PARTIAL_CONTENT].includes(asset.status)) {
     return asset;
   }
   const out = new Headers(headers);
-  const etag = asset.headers.get('etag');
-  if (etag !== null) {
-    out.set('etag', etag);
+  for (const [name, value] of picked(asset.headers, OF_THE_BYTES)) {
+    out.set(name, value);
   }
   return asset.status === NOT_MODIFIED
     ? new Response(null, { status: NOT_MODIFIED, headers: out })
-    : new Response(asset.body, { status, headers: out });
+    : new Response(asset.body, {
+        status: asset.status === OK ? status : asset.status,
+        headers: out,
+      });
 }
 
 /** An answer in this Worker's own words, or in none, which no cache keeps. */
@@ -127,7 +156,7 @@ function missing(
     return plain(NOT_FOUND, 'Not Found');
   }
   if (request.headers.get(RSC_HEADER) !== '1') {
-    return answerWith(table, table.notFound, request, env);
+    return answerWith(table, table.notFound, { request, env });
   }
   return request.headers.has(NEXT_ROUTER_SEGMENT_PREFETCH_HEADER)
     ? noPart()
@@ -166,6 +195,9 @@ export async function answerRequest(
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return plain(METHOD_NOT_ALLOWED, 'Method Not Allowed', { allow: 'GET, HEAD' });
   }
-  const body = file ?? (page === undefined ? undefined : bodyOf(page, request.headers));
-  return body === undefined ? noPart() : answerWith(table, body, request, env);
+  if (file !== undefined) {
+    return answerWith(table, file, { request, env }, HELD_OR_PART);
+  }
+  const body = page === undefined ? undefined : bodyOf(page, request.headers);
+  return body === undefined ? noPart() : answerWith(table, body, { request, env });
 }

@@ -31,6 +31,8 @@ const NO_SUCH_WORKER = 10_007;
 const ok = (result: unknown): Response => Response.json({ success: true, result });
 const failure = (status: number, code: number): Response =>
   Response.json({ success: false, errors: [{ code, message: 'failed' }] }, { status });
+/** What the account says of the Worker of a site a deploy made. */
+const MADE_BEFORE = (): Response => ok({ tags: [TAG] });
 const refusedConnection = (): Response => {
   throw new TypeError('fetch failed');
 };
@@ -41,6 +43,8 @@ interface Account {
   readonly settings?: () => Response;
   readonly session?: () => Response;
   readonly upload?: () => Response;
+  readonly version?: () => Response;
+  readonly deployment?: () => Response;
   readonly activation?: () => Response;
 }
 
@@ -51,28 +55,25 @@ interface Run {
   readonly fields: Readonly<Record<string, unknown>>;
 }
 
-/** What the account answers a request with; a deploy asks for nothing else. */
+/** Everything a deploy asks of the account: what of it a test may answer, and what it says else. */
+const ASKED: Readonly<Record<string, readonly [step: keyof Account, usual: () => Response]>> = {
+  'GET subdomain': ['subdomain', () => ok({ subdomain: 'team' })],
+  'GET script-settings': ['settings', () => failure(404, NO_SUCH_WORKER)],
+  'POST assets-upload-session': ['session', () => ok({ jwt: 'done', buckets: [] })],
+  [`PUT ${SITE}`]: ['upload', () => ok({})],
+  'POST versions': ['version', () => ok({ id: 'version-2' })],
+  'POST deployments': ['deployment', () => ok({ id: 'deployment-2' })],
+  'POST subdomain': ['activation', () => ok({})],
+};
+
+/** What the account answers a request with. */
 function answerOf(account: Account, asked: string): Response {
-  switch (asked) {
-    case 'GET subdomain': {
-      return account.subdomain?.() ?? ok({ subdomain: 'team' });
-    }
-    case 'GET script-settings': {
-      return account.settings?.() ?? failure(404, NO_SUCH_WORKER);
-    }
-    case 'POST assets-upload-session': {
-      return account.session?.() ?? ok({ jwt: 'done', buckets: [] });
-    }
-    case `PUT ${SITE}`: {
-      return account.upload?.() ?? ok({});
-    }
-    case 'POST subdomain': {
-      return account.activation?.() ?? ok({});
-    }
-    default: {
-      throw new Error(`the deploy asked for ${asked}`);
-    }
+  const step = ASKED[asked];
+  if (step === undefined) {
+    throw new Error(`the deploy asked for ${asked}`);
   }
+  const [name, usual] = step;
+  return (account[name] ?? usual)();
 }
 
 /** A deploy of the site, against the account. */
@@ -171,10 +172,42 @@ describe('`upwind deploy --static-assets`', () => {
     );
   });
 
-  it('replaces the site a deploy made before', async () => {
-    await expect(deploy({ settings: () => ok({ tags: [TAG] }) })).resolves.toMatchObject({
+  it('gives the site a deploy made before a new version, and that its traffic', async () => {
+    await expect(deploy({ settings: MADE_BEFORE })).resolves.toMatchObject({
       code: 0,
+      requests: [
+        'GET subdomain',
+        'GET script-settings',
+        'POST assets-upload-session',
+        'POST versions',
+        'POST deployments',
+        'POST subdomain',
+      ],
+      fields: { stage: 'deployed' },
     });
+  });
+
+  /**
+   * `upwind destroy` takes no part in a static deploy, and an upload that makes a Worker would make
+   * the one it deleted again: neither of the two an update is made of does.
+   */
+  it.each([
+    ['while its files were sent', { version: () => failure(404, NO_SUCH_WORKER) }],
+    ['before its version was live', { deployment: () => failure(404, NO_SUCH_WORKER) }],
+  ])('leaves a site destroyed that was destroyed %s', async (_when, account) => {
+    const run = await deploy({ settings: MADE_BEFORE, ...account });
+
+    expect(run).toMatchObject({
+      code: 1,
+      fields: {
+        stage: 'deploying',
+        problems: [
+          `nothing was published: ${SITE} was deleted while this deploy ran. Deploy again to make it anew`,
+        ],
+      },
+    });
+    expect(run.requests).not.toContain(`PUT ${SITE}`);
+    expect(run.requests).not.toContain('POST subdomain');
   });
 
   it.each([
@@ -300,6 +333,9 @@ describe('`upwind deploy --static-assets`', () => {
     it.each([
       ['the files are refused', { session: () => failure(403, 999) }],
       ['the upload is refused', { upload: () => failure(400, 999) }],
+      ['a version is refused', { settings: MADE_BEFORE, version: () => failure(400, 999) }],
+      ['a version has no answer', { settings: MADE_BEFORE, version: refusedConnection }],
+      ['its traffic is refused', { settings: MADE_BEFORE, deployment: () => failure(400, 999) }],
     ])('says that nothing was published where %s', async (_what, account) => {
       const run = await deploy(account);
 
@@ -320,6 +356,14 @@ describe('`upwind deploy --static-assets`', () => {
       expect(run.fields['problems']).toStrictEqual([
         expect.stringContaining(`${SITE} may already be live as this build`),
       ]);
+      expect(run.fields).not.toHaveProperty('url');
+    });
+
+    it('says the site may be live where its new version may have the traffic', async () => {
+      const run = await deploy({ settings: MADE_BEFORE, deployment: () => failure(502, 999) });
+
+      expect(run).toMatchObject({ code: 1, fields: { stage: 'unconfirmed' } });
+      expect(run.requests.filter((asked) => asked === 'POST versions')).toHaveLength(1);
       expect(run.fields).not.toHaveProperty('url');
     });
 

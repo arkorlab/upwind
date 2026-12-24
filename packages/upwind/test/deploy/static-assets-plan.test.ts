@@ -114,7 +114,9 @@ describe('what a static site can be made of', () => {
     ['basePath', { basePath: '/docs' }],
     ['trailingSlash', { trailingSlash: true }],
     ['skipTrailingSlashRedirect', { skipTrailingSlashRedirect: true }],
-    ['assetPrefix', { assetPrefix: 'https://files.example' }],
+    ['assetPrefix', { assetPrefix: '/files' }],
+    // One that is a URL with no path of its own, of which the build serves nothing.
+    ['assetPrefix', { assetOrigin: 'https://files.example' }],
   ])('is nothing under another %s', (name, config) => {
     const site = siteWith();
     const bundle = { ...site, config: { ...site.config, ...config } };
@@ -135,6 +137,26 @@ describe('a dynamic route', () => {
 
     expect(problemsOf(withBlog([open]))).toStrictEqual([
       expect.stringContaining(`rendered on demand for parameters the build did not list: ${BLOG}`),
+    ]);
+  });
+
+  /** The rules Next.js 16.5.3 writes for one with `cacheComponents`, its table not collapsed. */
+  it('is refused by its name alone, once, where nothing could close it', () => {
+    const sourceRegex = '^/blog/([^/]+?)';
+    const site = withBlog([
+      {
+        source: BLOG,
+        sourceRegex: `${sourceRegex}.segments/blog/__PAGE__.segment.rsc$`,
+        destination: `${BLOG}.segments/blog/$d$slug$segment`,
+      },
+      { source: `${BLOG}.rsc`, sourceRegex: `${sourceRegex}(.rsc)$`, destination: `${BLOG}$2` },
+      { source: BLOG, sourceRegex: `${sourceRegex}$`, destination: BLOG },
+    ]);
+
+    expect(
+      problemsOf({ ...site, config: { ...site.config, cacheComponents: true } }),
+    ).toStrictEqual([
+      `rendered on demand for parameters the build did not list: ${BLOG}. cacheComponents closes no dynamic route, so each needs a runtime`,
     ]);
   });
 

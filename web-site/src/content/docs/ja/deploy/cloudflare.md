@@ -544,7 +544,7 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 
 - **通常のサイトとは別の、2 つ目のサイトになります。** プロジェクト名が `shop` なら Worker は `shop-static`、URL は `https://shop-static.<subdomain>.workers.dev` です。どちらのデプロイも、もう一方のサイトを読んだり変更したりしません。ドメインの切り替えは自分で行います。
 - **公開先は `workers.dev` だけです。** アカウントに `workers.dev` サブドメインが必要です。トークンに必要な権限は **Workers Scripts: Edit** だけです。
-- **すぐに公開されます。** アップロードした時点で公開されます。`deploy.checks` は実行されず、切り替え前のバージョンもなく、終了コード `3` になることもありません。サイトを開いて自分で確認してください。
+- **すぐに公開されます。** `deploy.checks` は実行されず、切り替え前のバージョンもなく、終了コード `3` になることもありません。サイトを開いて自分で確認してください。
 - **Upwind が作っていない同名の Worker は置き換えません。** Upwind は自分が作った Worker に `upwind-static-assets` というタグを付けます。`<name>-static` がすでに使われている場合は、別の `deploy.name` を選んでください。
 
 `--dry-run`、`--json`、プロジェクトディレクトリーの指定は、通常のデプロイと同じように使えます。`--build-only`、`--prebuilt`、`--env-file`、`--keep`、`--message`、`--reset-cache-key` は `--static-assets` と併用できません。
@@ -552,7 +552,7 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 ### 静的サイトで使えるもの
 
 - 全体がプリレンダリングされる App Router のページ（URL に関する設定は既定のまま）。クライアントコンポーネント、`<Link>` によるページ遷移とプリフェッチも使えます。
-- `generateStaticParams` がすべてのパラメーターを返し、`export const dynamicParams = false` を指定した動的ルート。
+- `generateStaticParams` がすべてのパラメーターを返し、`export const dynamicParams = false` を指定した動的ルート。Next.js は `cacheComponents` との併用を拒否するため、`cacheComponents` を有効にしたアプリでは動的ルートを使えません。
 - ビルド中に `notFound()` を呼んだページ（404 で返します）と `redirect()` を呼んだページ（リダイレクトを返します）。何もないパスには、アプリの `app/not-found` を返します。
 - `public/` のファイル（ファイル名は問いません）と、ビルド時にファイルとして完成するメタデータ。`robots`、`sitemap`、`manifest`、`favicon.ico`、アイコンと Open Graph の画像ファイルが該当します。
 - `unoptimized` を付けた `next/image`、または `next.config` で `images.unoptimized: true` を指定した場合の `next/image`。
@@ -587,6 +587,7 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 - **前のバージョンには Cloudflare で戻します。** デプロイするたびに Worker `<name>-static` の新しいバージョンができます。Cloudflare のダッシュボードでこの Worker の **Deployments** を開き、以前のものに[ロールバック](https://developers.cloudflare.com/workers/configuration/versions-and-deployments/rollbacks/)してください。`upwind deployments` と `upwind rollback` は静的サイトを扱わず、`deploy.keep` と `deploy.logs` も静的サイトには効きません。
 - **デプロイ前から開いているタブでは、ファイルが見つからないことがあります。** デプロイはすべてのファイルを置き換えます。そのため、以前に開いたページが前のビルドのスクリプトを求めて 404 になることがあります。ページを読み込み直せば直ります。
 - **応答のなかったアップロードは、公開済みかもしれません。** サイトの公開中に接続が切れると、デプロイは `<name>-static may already be live as this build: …` と表示して失敗します。サイトを確認するか、もう一度デプロイしてください。Cloudflare がファイルやアップロードを拒否した場合、メッセージは `nothing was published, and <name>-static is as it was` で始まります。
+- **削除したサイトがデプロイで復活することはありません。** デプロイの途中で `<name>-static` が削除されると、デプロイは `nothing was published: <name>-static was deleted while this deploy ran. …` と表示して失敗します。Worker を新しく作るのは、開始時に同名の Worker がなかったデプロイだけです。
 - **`upwind destroy --yes` で削除されます。** プロジェクトのほかのものと一緒に削除します。静的サイトしかないプロジェクトも削除できます。
 
 ## 上限

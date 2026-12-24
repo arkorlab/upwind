@@ -125,13 +125,19 @@ describe('the upload that publishes a static site', () => {
     notFound: [0, 'f'],
   };
 
-  it('is the Worker, its table and its files, with the settings of every other Worker', async () => {
-    const form = staticSiteForm({
+  /** The upload of a site, of a Worker it makes or of one that is there. */
+  function formOf(creates: boolean): FormData {
+    return staticSiteForm({
       script: 'export default {};',
       table,
       headers: '/_next/static/*\n  Cache-Control: immutable\n',
       completion: 'completion',
+      creates,
     });
+  }
+
+  it('is the Worker, its table and its files, with the settings of every other Worker', async () => {
+    const form = formOf(true);
 
     await expect(metadataOf(form)).resolves.toStrictEqual({
       main_module: 'index.mjs',
@@ -150,6 +156,11 @@ describe('the upload that publishes a static site', () => {
     });
     await expect(textPart(form, 'index.mjs')).resolves.toBe('export default {};');
     await expect(textPart(form, 'static-table.mjs')).resolves.toBe(tableModule(table));
+  });
+
+  it('is tagged where it makes the Worker, whose tag every later version leaves', async () => {
+    await expect(metadataOf(formOf(true))).resolves.toHaveProperty('tags');
+    await expect(metadataOf(formOf(false))).resolves.not.toHaveProperty('tags');
   });
 
   it('holds a table that reads back as it was written', async () => {

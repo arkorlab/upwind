@@ -394,6 +394,11 @@ export const bundleConfigSchema = z.looseObject({
    * Absent where it writes no such rewrite.
    */
   assetPrefix: z.string().min(1).optional(),
+  /**
+   * The origin of an `assetPrefix` that is a URL (`https://cdn.example.com`), where the build's pages
+   * ask for their scripts and styles, whatever path it has. Absent for one that is a path.
+   */
+  assetOrigin: z.string().min(1).optional(),
   trailingSlash: z.boolean(),
   skipTrailingSlashRedirect: z.boolean(),
   skipProxyUrlNormalize: z.boolean().optional(),

@@ -15,8 +15,8 @@ import type { AccountScope } from './workers.ts';
 
 /**
  * How a static site is put on an account: Cloudflare is told every file by its path and hash, asks
- * for the ones it has not, and gives a token for the set, which the upload of the Worker names. That
- * upload is what publishes: until it is made, nothing a visitor reaches has changed.
+ * for the ones it has not, and gives a token for the set, which the upload of the Worker names.
+ * Until that upload is made, and its version deployed, nothing a visitor reaches has changed.
  */
 
 /** What the Worker of a static site is tagged with, and nothing else on an account is. */
@@ -44,12 +44,7 @@ export async function staticSiteOwner(scope: AccountScope, name: string): Promis
       tags.every((tag: unknown) => typeof tag === 'string' && tag.trim() !== '');
     return readable && tags.includes(STATIC_ASSETS_TAG) ? 'upwind' : 'other';
   } catch (error) {
-    if (
-      error instanceof CloudflareApiError &&
-      error.notFound &&
-      error.codes.length === 1 &&
-      error.codes[0] === WORKER_NOT_FOUND
-    ) {
+    if (noSuchWorker(error)) {
       return 'none';
     }
     throw error;
@@ -151,17 +146,29 @@ export function tableModule(table: StaticTable): string {
   return `export const table = JSON.parse(${JSON.stringify(JSON.stringify(table))});\n`;
 }
 
-/** The upload that publishes a site: its Worker, the Worker's table, and the token of its files. */
+/** Whether Cloudflare refused something for there being no such Worker. */
+export function noSuchWorker(error: unknown): boolean {
+  return (
+    error instanceof CloudflareApiError &&
+    error.notFound &&
+    error.codes.length === 1 &&
+    error.codes[0] === WORKER_NOT_FOUND
+  );
+}
+
+/** The upload of a site: its Worker, the Worker's table, and the token of its files. */
 export function staticSiteForm(input: {
   readonly script: string;
   readonly table: StaticTable;
   readonly headers: string;
   readonly completion: string;
+  /** Whether it makes the Worker, which is tagged then: a tag is the Worker's, and no version's. */
+  readonly creates: boolean;
 }): FormData {
   const metadata: WorkerMetadata & { readonly assets: unknown } = {
     main_module: MAIN_MODULE,
     compatibility_date: COMPATIBILITY_DATE,
-    tags: [STATIC_ASSETS_TAG],
+    ...(input.creates && { tags: [STATIC_ASSETS_TAG] }),
     bindings: [{ name: 'ASSETS', type: 'assets' }],
     assets: {
       jwt: input.completion,

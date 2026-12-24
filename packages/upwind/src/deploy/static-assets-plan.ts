@@ -48,6 +48,10 @@ export const NOT_FOUND_FILE = '/404';
 const NOT_FOUND_ROUTE = '/_not-found';
 /** The build's own rule for its hashed files, whose headers Cloudflare is given (`_headers`). */
 const BUILD_FILES_RULE = '/_next/static/';
+/** What closes a dynamic route to every parameter the build has no page of. */
+const TO_CLOSE = 'Set dynamicParams = false and return every one from generateStaticParams';
+/** And what is said where nothing does: `next build` refuses `dynamicParams` beside the option. */
+const OPEN_FOR_GOOD = 'cacheComponents closes no dynamic route, so each needs a runtime';
 /** What a Function carries that lists every function a client may call by its id. */
 const REFERENCES_MANIFEST = '/server/server-reference-manifest.json';
 
@@ -67,7 +71,7 @@ function configurationProblems(bundle: DeploymentBundle): string[] {
   const { config, functions } = bundle;
   const settings = [
     config.basePath !== '' && 'basePath',
-    config.assetPrefix !== undefined && 'assetPrefix',
+    (config.assetPrefix !== undefined || config.assetOrigin !== undefined) && 'assetPrefix',
     config.trailingSlash && 'trailingSlash',
     config.skipTrailingSlashRedirect && 'skipTrailingSlashRedirect',
     config.i18n !== undefined && config.i18n !== null && 'i18n',
@@ -136,6 +140,8 @@ function ruleProblems({ routing }: DeploymentBundle): string[] {
  * visitor in Draft Mode, and the rule then holds only for a request with that mode's cookie. Every
  * class of a route has a rule of its own, so one route may be closed as a whole and open for some of
  * its parameters — `/shop/[team]/[item]` closed, `/shop/t1/[item]` rendered when it is asked for.
+ * Its payload may have a rule beside the page's, and the parts of a page that `cacheComponents`
+ * partly prerenders one each: every one is named by the page, once.
  */
 function openClasses(bundle: DeploymentBundle): string[] {
   const forDraftMode = (rule: Route): boolean => {
@@ -151,9 +157,10 @@ function openClasses(bundle: DeploymentBundle): string[] {
       })
     );
   };
-  return bundle.routing.dynamicRoutes
+  const open = bundle.routing.dynamicRoutes
     .filter((rule) => !forDraftMode(rule))
-    .map((rule) => rule.source ?? rule.sourceRegex);
+    .map((rule) => (rule.source ?? rule.sourceRegex).replace(/\.rsc$/u, ''));
+  return [...new Set(open)];
 }
 
 /** Whether an output is the whole of what it answers with, as the build left it and for good. */
@@ -249,7 +256,7 @@ function renderingProblems(
       : []),
     ...(open.length > 0
       ? [
-          `rendered on demand for parameters the build did not list: ${named(open)}. Set dynamicParams = false and return every one from generateStaticParams`,
+          `rendered on demand for parameters the build did not list: ${named(open)}. ${bundle.config.cacheComponents === true ? OPEN_FOR_GOOD : TO_CLOSE}`,
         ]
       : []),
     ...partial.map(

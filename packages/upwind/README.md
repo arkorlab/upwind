@@ -587,8 +587,10 @@ Edit** alone.
   list, route handlers, the Pages Router, Server Actions, a middleware, rules of `next.config`, URL
   settings other than the defaults, and images for the optimizer. So are the settings of `deploy`
   and the options that say something of a deployment.
-- **The upload publishes it.** `deploy.checks` do not run, and a tab opened before a deploy may ask
-  for a file only the last build had. A run whose upload got no answer says the site may be live.
+- **It is published at once.** `deploy.checks` do not run, and a tab opened before a deploy may ask
+  for a file only the last build had. A first deploy uploads the Worker; a later one uploads a
+  version of it and gives that the traffic, so a site deleted meanwhile is not made again. A run
+  whose last step got no answer says the site may be live.
 - **It is rolled back in Cloudflare**, in the version history of `shop-static`; `upwind deployments`
   and `upwind rollback` do not cover it. `upwind destroy` deletes it, first.
 

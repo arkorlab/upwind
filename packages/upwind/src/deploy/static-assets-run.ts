@@ -2,12 +2,19 @@ import { setJson } from '../output.ts';
 import type { DeployOptions } from './args.ts';
 import { buildForDeploy } from './build.ts';
 import { createCloudflareClient } from './cloudflare/client.ts';
-import { staticSiteForm, staticSiteOwner, uploadStaticFiles } from './cloudflare/static-assets.ts';
+import {
+  noSuchWorker,
+  staticSiteForm,
+  staticSiteOwner,
+  uploadStaticFiles,
+} from './cloudflare/static-assets.ts';
 import {
   type AccountScope,
   accountSubdomain,
+  createDeployment,
   putScript,
   setScriptSubdomain,
+  uploadVersion,
 } from './cloudflare/workers.ts';
 import { type DeploySettings, readDeploySettings } from './config.ts';
 import type { CloudflareCredentials } from './credentials.ts';
@@ -26,14 +33,16 @@ import { serverReferences, staticAssetsPlan } from './static-assets-plan.ts';
  * account. It is a site of its own, `<project>-static`, beside the standard one where there is one:
  * neither deploy reads or changes the other's.
  *
- * The upload of the Worker is what publishes, all at once and with nothing checked first: there is
- * no Function to fail and no version held at no traffic. So everything that can be refused is
- * refused before it — of the settings before the build, of the build before the account is read —
- * and what goes wrong with the upload itself is said for what it is: refused, or perhaps made.
+ * It is published all at once and with nothing checked first: there is no Function to fail, and
+ * no version is held at no traffic to be asked. So everything that can be refused is refused before
+ * — of the settings before the build, of the build before the account is read — and what goes wrong
+ * with the publishing itself is said for what it is: refused, or perhaps made.
  */
 
 /** The stage of what is refused of the settings, before a build. */
 const BEFORE_BUILD = 'refused-before-build';
+/** What a deployment of the site's Worker is said to be from, where Cloudflare lists it. */
+const MESSAGE = 'upwind deploy --static-assets';
 
 /** A run that goes no further: how far it got, what stops it, and what the command exits with. */
 class StoppedError extends Error {
@@ -150,7 +159,11 @@ async function accountFor(
   credentials: CloudflareCredentials | undefined,
   workerName: string,
   io: DeployIo,
-): Promise<{ readonly scope: AccountScope; readonly subdomain: string }> {
+): Promise<{
+  readonly scope: AccountScope;
+  readonly subdomain: string;
+  readonly worker: SiteWorker;
+}> {
   const scope = await scopeOf(credentials, io);
   if (scope === undefined) {
     throw new Error('no Cloudflare account was selected');
@@ -161,61 +174,86 @@ async function accountFor(
       "the account has no workers.dev subdomain, where a static site is served; choose one in Cloudflare's settings for Workers",
     );
   }
-  if ((await staticSiteOwner(scope, workerName)) === 'other') {
+  const owner = await staticSiteOwner(scope, workerName);
+  if (owner === 'other') {
     throw new Error(
       `will not replace ${workerName}: it is not an Upwind Static Assets Worker. Choose another deploy.name`,
     );
   }
-  return { scope, subdomain };
+  return { scope, subdomain, worker: { name: workerName, exists: owner === 'upwind' } };
+}
+
+/** The site's Worker on the account: its name, and whether a deploy made it before this one. */
+interface SiteWorker {
+  readonly name: string;
+  readonly exists: boolean;
+}
+
+/** The files and the Worker sent, up to what publishes them: the version, where the Worker is there. */
+async function send(
+  scope: AccountScope,
+  worker: SiteWorker,
+  site: PreparedStaticSite,
+  io: DeployIo,
+): Promise<{ readonly form: FormData; readonly versionId: string | undefined }> {
+  const completion = await uploadStaticFiles({
+    scope,
+    name: worker.name,
+    files: site.files,
+    uploadClient: (apiToken) =>
+      createCloudflareClient({ apiToken, fetch: io.fetch, sleep: io.sleep }),
+  });
+  const script = await shippedStaticSite();
+  const { table, headers } = site;
+  const form = staticSiteForm({ script, table, headers, completion, creates: !worker.exists });
+  const version = worker.exists ? await uploadVersion(scope, worker.name, form) : undefined;
+  return { form, versionId: version?.id };
 }
 
 /**
- * The site published. The upload is made once: a second would be the same version again, and its
- * answer would say nothing of the first. So an answer that never came, or that says only that
- * Cloudflare failed, leaves the site as it was or as this run made it, and no one here can tell which.
+ * The site published. A Worker that is there is given a version, and then its traffic: neither makes
+ * a Worker that is not, so a site `upwind destroy` deleted while its files were sent stays deleted,
+ * with no lock between the two. Only a first deploy makes one, by an upload that is live at once,
+ * and is made once: a second would say nothing of what became of the first.
+ *
+ * So an answer that never came to the last step, or that says only that Cloudflare failed, leaves the
+ * site as it was or as this run made it, and no one here can tell which.
  */
 async function publish(
   scope: AccountScope,
-  workerName: string,
+  worker: SiteWorker,
   site: PreparedStaticSite,
   io: DeployIo,
 ): Promise<void> {
-  const form = await at('deploying', async () => {
-    try {
-      const completion = await uploadStaticFiles({
-        scope,
-        name: workerName,
-        files: site.files,
-        uploadClient: (apiToken) =>
-          createCloudflareClient({ apiToken, fetch: io.fetch, sleep: io.sleep }),
-      });
-      const script = await shippedStaticSite();
-      return staticSiteForm({ script, table: site.table, headers: site.headers, completion });
-    } catch (error) {
-      throw new Error(
-        `nothing was published, and ${workerName} is as it was: ${messageOf(error)}`,
-        {
-          cause: error,
-        },
-      );
-    }
-  });
+  const { name } = worker;
+  const unpublished = (error: unknown): StoppedError => {
+    const problem =
+      worker.exists && noSuchWorker(error)
+        ? `nothing was published: ${name} was deleted while this deploy ran. Deploy again to make it anew`
+        : `nothing was published, and ${name} is as it was: ${messageOf(error)}`;
+    return new StoppedError('deploying', [problem], { cause: error });
+  };
+  let sent: Awaited<ReturnType<typeof send>>;
   try {
-    await putScript(scope, workerName, form, { repeatable: false });
+    sent = await send(scope, worker, site, io);
+  } catch (error) {
+    throw unpublished(error);
+  }
+  const { form, versionId } = sent;
+  try {
+    await (versionId === undefined
+      ? putScript(scope, name, form, { repeatable: false })
+      : createDeployment(scope, name, [{ version_id: versionId, percentage: 100 }], MESSAGE));
   } catch (error) {
     throw unknownOutcome(error)
       ? new StoppedError(
           'unconfirmed',
           [
-            `${workerName} may already be live as this build: its upload was sent, and Cloudflare did not say what became of it (${messageOf(error)}). See the Worker's deployments on Cloudflare, or deploy again, which uploads the same site`,
+            `${name} may already be live as this build: its upload was sent, and Cloudflare did not say what became of it (${messageOf(error)}). See the Worker's deployments on Cloudflare, or deploy again, which uploads the same site`,
           ],
           { cause: error },
         )
-      : new StoppedError(
-          'deploying',
-          [`nothing was published, and ${workerName} is as it was: ${messageOf(error)}`],
-          { cause: error },
-        );
+      : unpublished(error);
   }
 }
 
@@ -244,12 +282,12 @@ async function deploySite(
   if (options.dryRun) {
     return undefined;
   }
-  const { scope, subdomain } = await at('refused-by-account', () =>
+  const { scope, subdomain, worker } = await at('refused-by-account', () =>
     accountFor(credentials, workerName, io),
   );
   setJson({ plan: { ...plan, accountRead: true } });
   stageIs('deploying');
-  await publish(scope, workerName, site, io);
+  await publish(scope, worker, site, io);
   await at('activation-failed', async () => {
     try {
       await setScriptSubdomain(scope, workerName, { enabled: true, previews_enabled: false });
