@@ -17,6 +17,7 @@ export type Fault =
   | 'http-500'
   | 'truncated-document'
   | 'document-as-text'
+  | 'later-documents-cut'
   | 'static-rendered-on-demand'
   | 'cookie-response-shared'
   | 'cookie-publicly-cacheable'
@@ -136,7 +137,9 @@ export function startFakeApp(
   const counter =
     '<button data-bench="counter" type="button">Clicked <!-- -->0<!-- --> times</button>';
 
+  let documentsSent = 0;
   const sendHtml = (response: http.ServerResponse, html: string, cacheControl?: string): void => {
+    documentsSent += 1;
     response.writeHead(200, {
       'content-type': documentType,
       ...(cacheControl === undefined ? {} : { 'cache-control': cacheControl }),
@@ -146,6 +149,11 @@ export function startFakeApp(
       response.write(html.slice(0, Math.floor(html.length / 2)), () => {
         response.destroy();
       });
+      return;
+    }
+    if (faults.has('later-documents-cut') && documentsSent > 1) {
+      // Everything a probe looks for is there, and the response ends as a whole one does.
+      response.end(html.slice(0, html.lastIndexOf('</body>') + 2));
       return;
     }
     response.end(html);

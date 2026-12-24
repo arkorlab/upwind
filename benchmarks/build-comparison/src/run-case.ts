@@ -18,6 +18,7 @@ import {
   commandEnv,
   fixtureDir,
   INITIAL_EDIT_TOKEN,
+  readyTemporaryDir,
   removeAll,
   resolveCommand,
   writeEditToken,
@@ -219,6 +220,7 @@ export async function runCase(input: CaseInput): Promise<RunRecord> {
       undefined,
     );
   }
+  await readyTemporaryDir(appDir, { empty: scenario === 'clean' });
   await writeEditToken(appDir, input.editToken);
 
   // 2. The build, step by step.

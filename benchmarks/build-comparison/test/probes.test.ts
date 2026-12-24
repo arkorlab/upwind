@@ -42,6 +42,7 @@ const CORE_CASES: readonly (readonly [Fault, readonly string[]])[] = [
   ['http-500', ['assets', 'cookie-page', 'og-image', 'source-edit', 'static-page']],
   ['truncated-document', ['assets', 'cookie-page', 'source-edit', 'static-page']],
   ['document-as-text', ['cookie-page', 'static-page']],
+  ['later-documents-cut', ['cookie-page', 'static-page']],
   ['static-rendered-on-demand', ['static-page']],
   ['cookie-response-shared', ['cookie-page']],
   ['cookie-publicly-cacheable', ['cookie-page']],

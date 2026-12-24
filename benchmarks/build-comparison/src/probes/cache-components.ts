@@ -5,7 +5,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { findFirst, isHtml, markerOf } from '../lib/html.ts';
+import { findFirst, isHtml, isWholeDocument, markerOf } from '../lib/html.ts';
 import {
   type HttpResult,
   NAVIGATION,
@@ -86,7 +86,7 @@ function pageFailure(response: HttpResult): string | undefined {
 
 function checkDocument(record: FeatureRecorder, label: string, document: Document): boolean {
   const failure = pageFailure(document.response);
-  const whole = document.response.text.includes('</html>');
+  const whole = isWholeDocument(document.response.text);
   return record.check(
     `${label}: GET / succeeded and the document is whole`,
     failure === undefined && whole,
