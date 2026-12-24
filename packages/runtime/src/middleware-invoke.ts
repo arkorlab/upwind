@@ -22,6 +22,7 @@ import { withHeadersChanged } from './reframe.ts';
 import { type MiddlewareInvoker, routedHeaders } from './routing.ts';
 import type { HandleInput, RoutedInput } from './serve.ts';
 import { deploymentConfig, type Store } from './store.ts';
+import { sentUnsized } from './upload-length.ts';
 
 /**
  * Running the application's middleware: on its own, when the edge asks for that alone, and for the
@@ -284,6 +285,22 @@ function routedWithoutSlash(result: MiddlewareResult, url: URL, store: Store): v
   }
 }
 
+/**
+ * What a Go Proxy is sent beyond what any middleware is handed. An app Function asks it over a
+ * service binding, which ends an upload that broke off as it ends a whole one, and says nothing of
+ * a client that has gone: the request is aborted for either. The length the client declared would
+ * not tell the two apart, for the middleware's side of the body may end before it, at the limit
+ * (`request-body.ts`).
+ */
+function sentToGoProxy(
+  client: Request,
+  upload: ReadableStream<Uint8Array> | undefined,
+): RequestInit {
+  if (upload === undefined) return { signal: client.signal };
+  const { body, signal } = sentUnsized(upload);
+  return { body, signal: signal ? AbortSignal.any([client.signal, signal]) : client.signal };
+}
+
 /** What routing was handed for the request it may invoke the middleware for (`middlewareInvoker`). */
 export interface RoutedAt extends RoutedWith {
   /** A data request routed under the default locale it did not name (`localizedDataUrl`). */
@@ -315,15 +332,18 @@ export function middlewareInvoker(
       return {};
     }
     trace.invoked = true;
+    const { method } = input.request;
     const handed = middlewareUrl(asked(ctx.url, localized), store);
+    const upload = hasBody(method) ? ctx.requestBody : undefined;
     const response = await runMiddleware(
       input,
       new Request(handed, {
-        method: input.request.method,
+        method,
         headers: ctx.headers,
+        ...(upload !== undefined && { body: upload, duplex: 'half' }),
         ...(typeof __UPWIND_GO_PROXY__ !== 'undefined' &&
-          __UPWIND_GO_PROXY__ && { signal: input.request.signal }),
-        ...(hasBody(input.request.method) && { body: ctx.requestBody, duplex: 'half' }),
+          __UPWIND_GO_PROXY__ &&
+          sentToGoProxy(input.request, upload)),
       }),
     );
     if (response === undefined) {

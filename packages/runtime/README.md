@@ -135,8 +135,10 @@ even where the stream failed: whoever reads it next would take what came of an u
 broke off for all of it. So where routing replaced the client's own stream (`request-body.ts`), an
 upload that goes on is framed again. One with a length has it once more (`upload-length.ts`), to a
 Python Function or to another origin; one without aborts the request to another origin where it
-fails. To another app Function, and to a Python Function where it has no length, it goes in chunks of
-the Function's own, whose last says that all of it came (`upload-chunks.ts`).
+fails. So does the middleware's side to the Function of a Go Proxy, whatever length the client
+declared, for that side may end at the middleware's limit. To another app Function, and to a Python
+Function where it has no length, it goes in chunks of the Function's own, whose last says that all of
+it came (`upload-chunks.ts`).
 
 Two exchanges are worth naming here. In a resume, the edge serves the build's shell and asks the
 Function for the rest of the document, which comes back as the postponed part alone — so the visitor

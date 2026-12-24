@@ -167,7 +167,7 @@ func Proxy(w http.ResponseWriter, r *http.Request) {
 | `r.Host`                | リクエスト URL のホスト。                                                                                                                                                                                                                                                                                                |
 | `r.Header`              | リクエストヘッダーからホップバイホップヘッダー（`Connection`、`Keep-Alive`、`Proxy-Authenticate`、`Proxy-Authorization`、`TE`、`Trailer`、`Transfer-Encoding`、`Upgrade`）、`Connection` が指定するヘッダー、すべての `x-next-internal-*` を除いたものです。`X-Forwarded-Proto` にはリクエストのスキームが設定されます。 |
 | `r.Body`                | ストリーミングされるリクエストボディー。                                                                                                                                                                                                                                                                                 |
-| `r.Context()`           | クライアントの切断時にキャンセルされます。                                                                                                                                                                                                                                                                               |
+| `r.Context()`           | クライアントが切断したとき、またはアップロードが途中で切れたときにキャンセルされます。                                                                                                                                                                                                                                   |
 
 それ以外の [Go ルートのリクエストとレスポンスの挙動](/docs/develop/go#the-handler-api)も Proxy と共通です。ステータスコードは 100〜599、ヘッダー値は UTF-8、使えるパスは `/tmp` だけで、環境変数の上限は 8 KiB です。リクエストごとに新しいプログラムが起動します。
 

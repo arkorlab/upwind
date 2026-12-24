@@ -56,18 +56,25 @@ function abortingWith(
   );
 }
 
-/**
- * What to `fetch` another origin with for an upload that came under `headers`: of the length they
- * declare, or, where they declare none, one whose failure aborts the request.
- */
-export function sentUnder(
-  upload: ReadableStream<Uint8Array>,
-  headers: Headers,
-): Pick<RequestInit, 'body' | 'signal'> & { readonly body: ReadableStream<Uint8Array> } {
-  // Node's own `fetch` sends the header as it is, and cuts a request short whose body failed.
+/** What to send an upload on with: its body, and the signal that ends the request where it fails. */
+export type SentUpload = Pick<RequestInit, 'signal'> & {
+  readonly body: ReadableStream<Uint8Array>;
+};
+
+/** What to `fetch` with for an upload that says no length: one whose failure aborts the request. */
+export function sentUnsized(upload: ReadableStream<Uint8Array>): SentUpload {
+  // Node's own `fetch` cuts a request short whose body failed.
   if (typeof FixedLengthStream === 'undefined') return { body: upload };
-  const fixed = withLength(upload, uploadLength(headers));
-  if (fixed !== undefined) return { body: fixed };
   const request = new AbortController();
   return { body: abortingWith(upload, request), signal: request.signal };
+}
+
+/**
+ * What to `fetch` another origin with for an upload that came under `headers`: of the length they
+ * declare, which Node's own `fetch` sends as it is, or, where they declare none, one whose failure
+ * aborts the request.
+ */
+export function sentUnder(upload: ReadableStream<Uint8Array>, headers: Headers): SentUpload {
+  const fixed = withLength(upload, uploadLength(headers));
+  return fixed === undefined ? sentUnsized(upload) : { body: fixed };
 }

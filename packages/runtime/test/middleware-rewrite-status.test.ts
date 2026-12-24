@@ -117,6 +117,52 @@ describe('a middleware rewrite with a status of its own', () => {
     await expect(response.text()).resolves.toBe('aborted');
   });
 
+  /**
+   * The Go Proxy is asked over a service binding, which carries a body that failed as one that
+   * ended: where the upload broke off, only the request it came in says so.
+   */
+  it.each([true, false])(
+    'aborts the request of a Go Proxy only where its upload broke off: whole %s',
+    async (whole) => {
+      vi.stubGlobal('__UPWIND_GO_PROXY__', true);
+      vi.stubGlobal('FixedLengthStream', TransformStream);
+      const parts = ['ab', 'cd'].map((part) => new TextEncoder().encode(part));
+      const upload = new ReadableStream<Uint8Array>({
+        pull: (controller) => {
+          const part = parts.shift();
+          if (part !== undefined) controller.enqueue(part);
+          else if (whole) controller.close();
+          else controller.error(new Error('the client has gone'));
+        },
+      });
+      const seen: { came: string; aborted: boolean }[] = [];
+      const middleware: WebHandler = async (request) => {
+        const { body } = request;
+        if (body === null) throw new Error('expected the upload');
+        let came = '';
+        try {
+          for await (const part of body) came += new TextDecoder().decode(part);
+        } catch {
+          // The hop that carries the body says nothing of it.
+        }
+        seen.push({ came, aborted: request.signal.aborted });
+        return new Response('read');
+      };
+      const init = { method: 'POST', body: upload, duplex: 'half' };
+      const response = await handleRequest({
+        app: { entries: { [MIDDLEWARE]: () => ({ handler: middleware }) } },
+        edge: { entries: {} },
+        request: new Request('https://app.test/direct', init),
+        waitUntil: () => {
+          /* This terminal response schedules no background work. */
+        },
+      });
+
+      await expect(response.text()).resolves.toBe('read');
+      expect(seen).toStrictEqual([{ came: 'abcd', aborted: !whole }]);
+    },
+  );
+
   it('answers with that status what the route rendered', async () => {
     const response = await handle(rewritingWith(404));
 
