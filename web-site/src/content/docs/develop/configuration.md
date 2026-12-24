@@ -51,17 +51,7 @@ A project that moves from Vercel can keep its `vercel.json`: its `crons` are rea
 
 **Use `upwind.jsonc`** unless you need to compute a value. It has comments, needs nothing installed, and cannot run code.
 
-**Use `upwind.config.ts`** when a value depends on something, such as an environment variable. Export a plain object, without a type annotation from Upwind.
-
-:::caution[The adapter in 0.7.0 has no type for the config]
-The adapter's source exports a type, `UpwindConfig`, and some examples write `import type { UpwindConfig } from '@stayingupwind/adapter'` with `satisfies UpwindConfig`. In 0.7.0 the package's main entry ships JavaScript only, with no type declarations, so in a project installed from npm that import fails type-checking:
-
-```text nocopy
-error TS7016: Could not find a declaration file for module '@stayingupwind/adapter'.
-```
-
-`next build` type-checks the files your `tsconfig.json` includes, so this fails the build. 0.7.0 declares only the `@stayingupwind/adapter/project-config` reader (below). :badge[Next release]{tone="next"} The main entry ships its declarations too, so the import resolves from the next release on under `moduleResolution` `bundler`, `node16` and `nodenext`, which read the `types` condition of `exports`. `node10` (`node`) reads the `types` and `typings` fields instead, and the package sets neither, so it finds no declarations. Until then, and under `node10`, export a plain object.
-:::
+**Use `upwind.config.ts`** when a value depends on something, such as an environment variable. Export an object.
 
 ### `upwind.config.ts`
 
@@ -89,6 +79,20 @@ export default async function config() {
   };
 }
 ```
+
+### Check the file with TypeScript
+
+`@stayingupwind/adapter` exports the type of this file, `UpwindConfig`, and its npm package declares it from 0.8.0. With `satisfies UpwindConfig`, your editor names a misspelled key as you type, and so does the type check of `next build`, for the files your `tsconfig.json` includes:
+
+```ts title="upwind.config.ts"
+import type { UpwindConfig } from '@stayingupwind/adapter';
+
+export default {
+  crons: [{ path: '/api/nightly', schedule: '0 3 * * *' }],
+} satisfies UpwindConfig;
+```
+
+`moduleResolution` has to be `bundler`, which Next.js writes in a new project's `tsconfig.json`, `node16` or `nodenext`: they read the `types` condition of the package's `exports`. Under `node10` (`node`) the import fails with `TS2307`, and with an adapter of 0.7.0 or earlier it fails with `TS7016`. Export a plain object there, without the type.
 
 ### `upwind.jsonc` and `upwind.json`
 
@@ -352,7 +356,7 @@ export default {
 
 ## Keys the native Node.js target refuses
 
-`upwind build --target=node` builds a Node.js server, which has no host scheduler, route gates, Cloudflare storage bindings or edge. A configuration that declares `crons`, route gates, `deploy.storage` or `deploy.cspNonce` fails that build with `@stayingupwind/adapter: native Node deployments do not provide host cron jobs, route gates, Cloudflare storage bindings, or edge CSP nonces`. From the next release :badge[Next release]{tone="next"}, `deploy.bindings` fails it as well, with `native Node deployments do not provide the Cloudflare resources named in deploy.bindings (<names>)`; until then it is ignored. See [Deploy on Node.js](/docs/deploy/node).
+`upwind build --target=node` builds a Node.js server, which has no host scheduler, route gates, Cloudflare storage bindings or edge. A configuration that declares `crons`, route gates, `deploy.storage` or `deploy.cspNonce` fails that build with `@stayingupwind/adapter: native Node deployments do not provide host cron jobs, route gates, Cloudflare storage bindings, or edge CSP nonces`. From 0.8.0, `deploy.bindings` fails it as well, with `native Node deployments do not provide the Cloudflare resources named in deploy.bindings (<names>)`; earlier releases ignore it. See [Deploy on Node.js](/docs/deploy/node).
 
 ## Read the file from your own tools
 
@@ -385,7 +389,7 @@ Check which file is read: the first of `upwind.config.ts`, `upwind.jsonc`, `upwi
 :::
 
 :::details[`TS7016: Could not find a declaration file for module '@stayingupwind/adapter'`]
-Remove the `import type { UpwindConfig }` line and the `satisfies UpwindConfig`, and export a plain object, or move to `upwind.jsonc`. The 0.7.0 package has no declarations for that type. :badge[Next release]{tone="next"} The next release has.
+The installed adapter is 0.7.0 or older, which has no declarations for `UpwindConfig`. Upgrade every Upwind package, or remove the `import type { UpwindConfig }` line and the `satisfies UpwindConfig`, and export a plain object. `TS2307` for the same import means `moduleResolution` is `node10`: [Check the file with TypeScript](#check-the-file-with-typescript).
 :::
 
 :::details[Node.js refuses the syntax of `upwind.config.ts`]

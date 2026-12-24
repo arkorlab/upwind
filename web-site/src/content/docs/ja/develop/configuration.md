@@ -53,16 +53,6 @@ Vercel から移行する場合は `vercel.json` を残しておけます。`cro
 
 値が環境変数などに依存する場合は **`upwind.config.ts` を使います。** Upwind の型で注釈を付けず、通常のオブジェクトをエクスポートします。
 
-:::caution[0.7.0 のアダプターには設定の型がありません]
-アダプターのソースは `UpwindConfig` 型をエクスポートしており、サンプルによっては `import type { UpwindConfig } from '@stayingupwind/adapter'` と `satisfies UpwindConfig` を使っています。0.7.0 のパッケージのメインエントリーには JavaScript しかなく、型宣言がないため、npm からインストールしたプロジェクトではこのインポートが型チェックでエラーになります。
-
-```text nocopy
-error TS7016: Could not find a declaration file for module '@stayingupwind/adapter'.
-```
-
-`next build` は `tsconfig.json` の対象ファイルを型チェックするため、ビルドも失敗します。0.7.0 に含まれる型宣言は後述の `@stayingupwind/adapter/project-config` の読み込み用 API だけです。:badge[次のリリース]{tone="next"} メインエントリーも型宣言を同梱するため、次のリリース以降は、`moduleResolution` が `bundler`、`node16`、`nodenext` のときにこのインポートを解決できます。これらは `exports` の `types` 条件を読みます。`node10`（`node`）は代わりに `types` と `typings` フィールドを読みますが、パッケージはどちらも設定していないため、宣言は見つかりません。それまでと `node10` では、通常のオブジェクトをエクスポートしてください。
-:::
-
 ### `upwind.config.ts`
 
 Node.js が組み込みの型除去機能でファイルを直接評価します。ビルド工程はありません。プロジェクトからインポートできるものはすべて使えます。
@@ -89,6 +79,20 @@ export default async function config() {
   };
 }
 ```
+
+### TypeScript でファイルをチェックする
+
+`@stayingupwind/adapter` はこのファイルの型 `UpwindConfig` をエクスポートしており、0.8.0 から npm パッケージに型宣言が付属します。`satisfies UpwindConfig` を付けると、つづりを間違えたキーを入力中にエディターが指摘します。`tsconfig.json` の対象ファイルであれば、`next build` の型チェックでも見つかります。
+
+```ts title="upwind.config.ts"
+import type { UpwindConfig } from '@stayingupwind/adapter';
+
+export default {
+  crons: [{ path: '/api/nightly', schedule: '0 3 * * *' }],
+} satisfies UpwindConfig;
+```
+
+`moduleResolution` は `bundler`（Next.js が新しいプロジェクトの `tsconfig.json` に書く値）、`node16`、`nodenext` のいずれかにしてください。これらはパッケージの `exports` にある `types` 条件を読みます。`node10`（`node`）ではインポートが `TS2307` で、アダプターが 0.7.0 以前の場合は `TS7016` で失敗します。その場合は、型を付けずに通常のオブジェクトをエクスポートしてください。
 
 ### `upwind.jsonc` と `upwind.json`
 
@@ -352,7 +356,7 @@ export default {
 
 ## ネイティブ Node.js ターゲットで使えないキー
 
-`upwind build --target=node` がビルドする Node.js サーバーには、ホストのスケジューラー、ルートゲート、Cloudflare ストレージのバインディング、エッジがありません。設定で `crons`、ルートゲート、`deploy.storage`、`deploy.cspNonce` を宣言すると、`@stayingupwind/adapter: native Node deployments do not provide host cron jobs, route gates, Cloudflare storage bindings, or edge CSP nonces` でビルドが失敗します。次のリリース :badge[次のリリース]{tone="next"} からは `deploy.bindings` でも `native Node deployments do not provide the Cloudflare resources named in deploy.bindings (<names>)` で失敗します。それまでは無視されます。[Node.js へのデプロイ](/docs/deploy/node)を参照してください。
+`upwind build --target=node` がビルドする Node.js サーバーには、ホストのスケジューラー、ルートゲート、Cloudflare ストレージのバインディング、エッジがありません。設定で `crons`、ルートゲート、`deploy.storage`、`deploy.cspNonce` を宣言すると、`@stayingupwind/adapter: native Node deployments do not provide host cron jobs, route gates, Cloudflare storage bindings, or edge CSP nonces` でビルドが失敗します。0.8.0 からは `deploy.bindings` でも `native Node deployments do not provide the Cloudflare resources named in deploy.bindings (<names>)` で失敗します。それより前のリリースでは無視されます。[Node.js へのデプロイ](/docs/deploy/node)を参照してください。
 
 ## 自作ツールからファイルを読む
 
@@ -385,7 +389,7 @@ console.log(file, value); // value は unknown なので自分で検証する
 :::
 
 :::details[`TS7016: Could not find a declaration file for module '@stayingupwind/adapter'`]
-`import type { UpwindConfig }` の行と `satisfies UpwindConfig` を取り除き、通常のオブジェクトをエクスポートするか、`upwind.jsonc` に切り替えます。0.7.0 のパッケージにはこの型の宣言がありません。:badge[次のリリース]{tone="next"} 次のリリースにはあります。
+インストールされているアダプターが 0.7.0 以前で、`UpwindConfig` の型宣言を含んでいません。Upwind の全パッケージをアップグレードするか、`import type { UpwindConfig }` の行と `satisfies UpwindConfig` を取り除いて通常のオブジェクトをエクスポートしてください。同じインポートで `TS2307` が出る場合は、`moduleResolution` が `node10` になっています（[TypeScript でファイルをチェックする](#check-the-file-with-typescript)）。
 :::
 
 :::details[Node.js が `upwind.config.ts` の構文を受け付けない]

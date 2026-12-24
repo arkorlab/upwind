@@ -204,7 +204,7 @@ Not supported with webpack: Native Functions (`Webpack server builds with native
 
 The range admits Next.js releases with known vulnerabilities, because its floor is about the Adapter API's shape, not about advisories. A project that has to stay on 16.2 is better served by a deployment that works and says what it is than by a build that will not run. So Upwind warns instead of refusing.
 
-It warns against a **security floor**: the newest Next.js release with security fixes that this release of Upwind knows of. In Upwind 0.7.0 that is **16.5.2**, and for canaries `16.6.0-canary.21`. The warning links to [the advisory of that release](https://nextjs.org/blog/december-2026-security-release).
+It warns against a **security floor**: the newest Next.js release with security fixes that this release of Upwind knows of. In Upwind 0.8.0 that is **16.5.2**, and for canaries `16.6.0-canary.21`. The warning links to [the advisory of that release](https://nextjs.org/blog/december-2026-security-release).
 
 How a version is judged:
 

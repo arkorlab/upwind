@@ -10,7 +10,7 @@ sidebar: Cloudflare
 
 - **A Cloudflare account on Workers Paid.** A deploy holds itself to Workers Paid's limits — 500 Workers per account and 128 variables per Worker — and a Next.js app needs them. On Workers Free, Cloudflare refuses at upload what goes past its lower limits.
 - **A `workers.dev` subdomain chosen on the account.** A deploy reaches the Worker it stages a build through on `workers.dev`, so an account without one is refused before anything is changed. Choose one in the Workers settings of the Cloudflare dashboard.
-- **An API token** with the permissions in [Create an API token](#create-an-api-token). From the next release, a login of `cf` or Wrangler on your own machine does instead ([Use a cf or Wrangler login](#use-a-cf-or-wrangler-login)).
+- **An API token** with the permissions in [Create an API token](#create-an-api-token). On your own machine, a login of `cf` or Wrangler does instead ([Use a cf or Wrangler login](#use-a-cf-or-wrangler-login)).
 - **Node.js 24.10 or later**, and a project whose `next.config` names `@stayingupwind/adapter` (every app made with `create-upwind` does). `upwind` and `@stayingupwind/adapter` must be the same version.
 - **A project that builds.** Run `upwind build` once first; a deploy runs the same build with a few things added.
 
@@ -31,9 +31,9 @@ The token is read from `CLOUDFLARE_API_TOKEN`. Set `CLOUDFLARE_ACCOUNT_ID` too w
 Never put the token in a file the project commits, and never pass it as a flag — `upwind deploy` has no flag for it. Read it from your shell, a secret manager or your CI's secrets.
 :::
 
-### Use a cf or Wrangler login :badge[Next release]{tone="next"}
+### Use a cf or Wrangler login
 
-On your own machine, you can deploy without a token. When `CLOUDFLARE_API_TOKEN` is not set, `upwind deploy`, `deployments`, `rollback` and `destroy` use the login that `cf auth login` left, or else the one that `wrangler login` left:
+From 0.8.0, you can deploy from your own machine without a token. When `CLOUDFLARE_API_TOKEN` is not set, `upwind deploy`, `deployments`, `rollback` and `destroy` use the login that `cf auth login` left, or else the one that `wrangler login` left:
 
 ```sh
 cf auth login   # or: wrangler login
@@ -55,11 +55,11 @@ A [`cf` or Wrangler login](#use-a-cf-or-wrangler-login) is never in the environm
 
 This is a reduction, not a boundary: code running as the same user can still read a process's original environment from the operating system. When the build must never run next to the token, split the run: build with `upwind deploy --build-only` where no token is set, and deploy with `upwind deploy --prebuilt` where it is. [Deploy from CI](/docs/deploy/ci) shows the split.
 
-:::prompt{title="Deploy this app to Cloudflare for the first time" description="Paste into a coding agent in your project, with CLOUDFLARE_API_TOKEN already set in its environment."}
+:::prompt{title="Deploy this app to Cloudflare for the first time" description="Paste into a coding agent in your project, with CLOUDFLARE_API_TOKEN set in its environment, or with a cf or Wrangler login on your machine."}
 Deploy this Upwind app to my Cloudflare account with `upwind deploy`.
 
 1. Check the tools. Read the installed versions of `upwind` and `@stayingupwind/adapter` from their `package.json` under `node_modules` (not the ranges in the project's package.json), and check that they are the same: `upwind deploy` refuses an adapter of another version. If they are older than 0.5.0, stop and tell me to upgrade Upwind: 0.4.0 has no `upwind deploy`.
-2. Check the credentials without printing them: confirm `CLOUDFLARE_API_TOKEN` is set (for example `test -n "$CLOUDFLARE_API_TOKEN" && echo set`). If it is not, stop and ask me to set it. Never write the token, or any secret value, into a file.
+2. Check the credentials without printing them: confirm `CLOUDFLARE_API_TOKEN` is set (for example `test -n "$CLOUDFLARE_API_TOKEN" && echo set`). If it is not, and `upwind` is 0.8.0 or later, a login of `cf` or Wrangler does instead: go on, and check that the dry run in step 5 prints `upwind: reaching the account with the` and the login's name. If it does not, or `upwind` is older, stop and ask me to set the token or to log in. Never write the token, or any secret value, into a file.
 3. Open `upwind.config.ts` (create it at the project root if it does not exist, as `export default { … };`) and add a `deploy` section with `name` set to a name for the project on the account: 2 to 24 lowercase letters, digits and single hyphens, starting with a letter. If the project already has `upwind.jsonc` or `upwind.json`, edit that file instead — only the first of `upwind.config.ts`, `upwind.jsonc`, `upwind.json` is read. Keep any `crons` or other keys that are already there. If the project has none of these files but has a `vercel.json` with `crons`, copy those `crons` into the file you create: once an Upwind file exists, `vercel.json` is no longer read.
 4. If the app signs users in, or declares cron jobs, ask me which secrets it needs (for example `AUTH_SECRET`, `CRON_SECRET`), add their names to `deploy.secrets`, and ask me to set their values in the environment.
 5. Run `upwind deploy --dry-run`. It builds the project and prints the plan. If it lists problems, fix what is in the project and run it again; if a problem is about the account (no workers.dev subdomain, too many Workers, a name taken), stop and tell me.
@@ -148,19 +148,17 @@ If you add a `package.json` script for it, avoid the name `deploy`: `pnpm deploy
 
 ### What a deploy prints
 
-**Before the build.** A deploy stops before it builds on what it can find without one: no `CLOUDFLARE_API_TOKEN` for a deploy that reaches the account, an adapter that is missing or not the CLI's version, `deploy.workersDev: false` with no hostname, a binding name it cannot use, and a name in `deploy.secrets` that nothing sets. It says what is wrong, that nothing was built or changed, how to fix it, and what to run again. It never asks for the token or prints it. `--dry-run` and `--build-only` still run without a token; they say the account was not read.
+**Before the build.** A deploy stops before it builds on what it can find without one: no `CLOUDFLARE_API_TOKEN` and no usable `cf` or Wrangler login for a deploy that reaches the account, an adapter that is missing or not the CLI's version, `deploy.workersDev: false` with no hostname, a binding name it cannot use, and a name in `deploy.secrets` that nothing sets. It says what is wrong, that nothing was built or changed, how to fix it, and what to run again. It never asks for the token or prints it. `--dry-run` and `--build-only` still run without either; they say the account was not read.
 
 ```console nocopy
 upwind: the deploy stopped before building: nothing was built, nothing on the account changed, and whatever is live stays live.
-  - CLOUDFLARE_API_TOKEN is not set, and a deploy reaches your Cloudflare account with it
-    fix: make an API token (https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) with the permissions upwind deploy needs (https://www.stayingupwind.com/docs/deploy/cloudflare#create-an-api-token), and set CLOUDFLARE_API_TOKEN in this shell's environment or your CI's secrets — never in upwind.config.ts or the repository
+  - CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used, and a deploy reaches your Cloudflare account with one of them
+    fix: log in with `cf auth login` or `wrangler login`; or make an API token (https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) with the permissions upwind deploy needs (https://www.stayingupwind.com/docs/deploy/cloudflare#create-an-api-token), and set CLOUDFLARE_API_TOKEN in this shell's environment or your CI's secrets — never in upwind.config.ts or the repository
   then run: upwind deploy
   to see the plan without an account: upwind deploy --dry-run
 ```
 
-:badge[Next release]{tone="next"} A usable `cf` or Wrangler login is enough too. With neither, the message is `CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used, and a deploy reaches your Cloudflare account with one of them`, and the fix points to `cf auth login` and `wrangler login` first.
-
-**The plan** separates this deployment's Functions, the five Workers that every deployment shares, what this deploy creates, the earlier deployments kept for rollback, and the most Workers the project holds at a switch. A first deploy of an app with one Function creates 6 Workers, not 12. Without a token, the counts that depend on the account are marked as estimates:
+**The plan** separates this deployment's Functions, the five Workers that every deployment shares, what this deploy creates, the earlier deployments kept for rollback, and the most Workers the project holds at a switch. A first deploy of an app with one Function creates 6 Workers, not 12. Without a token or a login, the counts that depend on the account are marked as estimates:
 
 ```console nocopy
 upwind: shop, deployment dpl_4fJq8ZrT2mKx9WbN3cYhV
@@ -170,7 +168,7 @@ upwind: shop, deployment dpl_4fJq8ZrT2mKx9WbN3cYhV
   kept to roll back to: 5 earlier deployments, each with its Functions; with them, this project holds at most 12 Workers (500 is the most a deploy lets an account hold)
   upwind's own storage: KV upwind:shop:edge-state, upwind:shop:cache-state; R2 shop-artifacts; the R2 bucket upwind--shop--deploy-lock only while a deploy runs
   reached at: shop-edge on workers.dev
-  account: not read, so nothing about it was checked — what it holds, its limits and what is live there (set CLOUDFLARE_API_TOKEN to check them)
+  account: not read, so nothing about it was checked — what it holds, its limits and what is live there (set CLOUDFLARE_API_TOKEN, or log in with `cf auth login` or `wrangler login`, to check them)
 upwind: a dry run: nothing on the account was changed
   next: `upwind deploy --prebuilt` deploys this same build; `upwind deploy` builds it again
 ```
@@ -195,7 +193,7 @@ A run of a deployment that is live already says `no new deployment was made`. Wh
 
 ```console nocopy
 upwind: summary of this failure, with no secrets, paths, account or log in it — yours to share if you choose:
-  upwind 0.7.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
+  upwind 0.8.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
   next: upwind deploy --dry-run
 ```
 
@@ -250,7 +248,7 @@ Rules for the values:
 A config file that does not match prints `@stayingupwind/adapter: <file>: <where>: <what>` and stops the run.
 
 :::note[About the `UpwindConfig` type]
-The adapter declares an `UpwindConfig` type for this file, but in 0.7.0 it resolves only where the adapter resolves to its TypeScript sources, as in the Upwind workspace. The 0.7.0 adapter has no declarations for it, so the examples here export a plain object. :badge[Next release]{tone="next"} The next release ships them.
+The adapter exports an `UpwindConfig` type for this file, which its npm package declares from 0.8.0. With it, TypeScript checks what you write ([Check the file with TypeScript](/docs/develop/configuration#check-the-file-with-typescript)). The examples here export a plain object, which works on every version.
 :::
 
 ## What a deploy makes
@@ -555,7 +553,7 @@ The project lock uses one R2 bucket while a command holds it, and two more manag
 
 These stop a deploy before the account is changed, each with its own message:
 
-- **Durable Objects of your own:** `the build has Durable Objects of its own (…), which a self-hosted deployment does not bind yet`. A namespace that another Worker owns can be bound with `deploy.bindings` (`type: 'durable-object'`, with `scriptName`). :badge[Next release]{tone="next"} `upwind deploy --dry-run` shows a proposal for your own classes: the Worker each one would live in, and the SQLite setup it would need. It is a preview only. It does not check who owns the namespace or its migrations, and a real deploy still refuses the build.
+- **Durable Objects of your own:** `the build has Durable Objects of its own (…), which a self-hosted deployment does not bind yet`. A namespace that another Worker owns can be bound with `deploy.bindings` (`type: 'durable-object'`, with `scriptName`). `upwind deploy --dry-run` shows a proposal for your own classes: the Worker each one would live in, and the SQLite setup it would need. It is a preview only. It does not check who owns the namespace or its migrations, and a real deploy still refuses the build.
 - **Workflows** with the Workflow SDK: `the build runs workflows, and a self-hosted deployment runs no workflow World yet`.
 - **Cloudflare Workflows:** `the build has Cloudflare Workflows, which require a host that provisions a scoped Workflow execution service`.
 - **Route gates:** ``the build declares route gates, which `upwind deploy` does not bind yet; deploy it with a host that binds those gates``.
@@ -569,7 +567,7 @@ What a deploy can find without a build is listed under `upwind: the deploy stopp
 | Message                                                                                                                                                                                              | What to do                                                                                                                                                                                                                                                       |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | ``unknown command `deploy`; the commands are `dev` and `build` ``                                                                                                                                    | The installed `upwind` predates `upwind deploy`. Update `upwind` and `@stayingupwind/adapter` together, to the same version.                                                                                                                                     |
-| `CLOUDFLARE_API_TOKEN is not set, and a deploy reaches your Cloudflare account with it`                                                                                                              | Set `CLOUDFLARE_API_TOKEN` in the environment of the run. From the next release, a [`cf` or Wrangler login](#use-a-cf-or-wrangler-login) does too.                                                                                                               |
+| `CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used, and a deploy reaches your Cloudflare account with one of them`                                                           | Set `CLOUDFLARE_API_TOKEN` in the environment of the run, or log in with [`cf` or Wrangler](#use-a-cf-or-wrangler-login) on your own machine.                                                                                                                    |
 | `the API token reaches no account; give it access to the one to deploy to`                                                                                                                           | Edit the token's account resources in Cloudflare.                                                                                                                                                                                                                |
 | `the API token reaches N accounts; name one in CLOUDFLARE_ACCOUNT_ID`                                                                                                                                | Set `CLOUDFLARE_ACCOUNT_ID`.                                                                                                                                                                                                                                     |
 | ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in …``                                                                                                      | Set `deploy.name`.                                                                                                                                                                                                                                               |

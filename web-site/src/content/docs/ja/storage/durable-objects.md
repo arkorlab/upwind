@@ -201,15 +201,15 @@ export default function Home() {
 
 ## 実行できる環境
 
-| 環境                           | Durable Objects                                                                                                                                                                                                                                                             |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `upwind dev` と `upwind build` | `UPWIND_DURABLE_OBJECTS` を使ってローカルで実行します。                                                                                                                                                                                                                     |
-| 登録に対応するホスト           | 登録情報に従いホストが実行します。配置、分離、保持、更新、削除はホストが管理します。デプロイやロールバックの方法はホストのドキュメントを確認してください。                                                                                                                  |
-| `upwind preview`               | 拒否されます。`<deployment> has Durable Objects of its own (COUNTERS), and a local stack runs none for it`                                                                                                                                                                  |
-| `upwind deploy`                | 拒否されます。`the build has Durable Objects of its own (COUNTERS), which a self-hosted deployment does not bind yet`。ほかの部分だけデプロイするには `UPWIND_DURABLE_OBJECTS` を指定せずにビルドしてください。                                                             |
-| `upwind deploy --dry-run`      | :badge[次のリリース]{tone="next"} 案を表示します。各クラスを置く Worker と必要になる SQLite の初期化を計画に示し、終了コード 0 で終わります。名前空間の所有者やマイグレーションの状態は確認せず、実際のデプロイは引き続き拒否されます。0.7.0 ではドライランも拒否されます。 |
-| `upwind build --target=node`   | 拒否されます。`@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`                                                                                                                                         |
-| Vercel                         | 利用できません。                                                                                                                                                                                                                                                            |
+| 環境                           | Durable Objects                                                                                                                                                                                                                             |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `upwind dev` と `upwind build` | `UPWIND_DURABLE_OBJECTS` を使ってローカルで実行します。                                                                                                                                                                                     |
+| 登録に対応するホスト           | 登録情報に従いホストが実行します。配置、分離、保持、更新、削除はホストが管理します。デプロイやロールバックの方法はホストのドキュメントを確認してください。                                                                                  |
+| `upwind preview`               | 拒否されます。`<deployment> has Durable Objects of its own (COUNTERS), and a local stack runs none for it`                                                                                                                                  |
+| `upwind deploy`                | 拒否されます。`the build has Durable Objects of its own (COUNTERS), which a self-hosted deployment does not bind yet`。ほかの部分だけデプロイするには `UPWIND_DURABLE_OBJECTS` を指定せずにビルドしてください。                             |
+| `upwind deploy --dry-run`      | 案を表示します。各クラスを置く Worker と必要になる SQLite の初期化を計画に示し、終了コード 0 で終わります。名前空間の所有者やマイグレーションの状態は確認せず、実際のデプロイは引き続き拒否されます。0.7.0 まではドライランも拒否されます。 |
+| `upwind build --target=node`   | 拒否されます。`@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`                                                                                                         |
+| Vercel                         | 利用できません。                                                                                                                                                                                                                            |
 
 ## 制限
 
