@@ -33,6 +33,7 @@ test('reads a repository in any of its spellings, and nothing pasted along with 
     'https://github.com/acme/my.app/tree/main/apps/store?token=secret#secret',
     'https://user:secret@github.com/acme/my.app',
     'git@github.com:acme/my.app.git',
+    'git@www.github.com:acme/my.app.git',
     'ssh://git@github.com/acme/my.app.git',
     'www.github.com/acme/my.app',
     'https://github.com:443/acme/my.app',

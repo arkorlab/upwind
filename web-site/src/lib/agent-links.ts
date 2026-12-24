@@ -58,7 +58,7 @@ const UPWIND = 'arkorlab/upwind';
 const ADDRESS = new RegExp(
   [
     String.raw`^(?:https?|ssh)://(?:[^/@\s]*@)?(?:www\.|ssh\.)?github\.com(?::\d+)?/`,
-    String.raw`^[^/@\s]*@github\.com[/:]`,
+    String.raw`^[^/@\s]*@(?:www\.)?github\.com[/:]`,
     String.raw`^(?:www\.)?github\.com(?::\d+(?=/[^/?#]+/[^/?#]))?[/:]`,
   ].join('|'),
   'iu',
