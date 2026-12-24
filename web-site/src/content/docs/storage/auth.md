@@ -18,7 +18,7 @@ export const auth = defineAuth({
 
 - **Next.js 16.2 or later, with the App Router.** A project with only `pages/` gets no route written for it.
 - **Node.js 24.10 or later**, as for the rest of Upwind.
-- **`@stayingupwind/auth` and `better-auth` 1.7 or later.** `better-auth` is a peer dependency: you install it, and Upwind uses your copy.
+- **`@stayingupwind/auth`, and `better-auth` 1.7.16 or later**, the first version with the fixes of its [security release of November 3, 2026](https://better-auth.com/blog/security-release-2026-11-03). `better-auth` is a peer dependency: you install it, and Upwind uses your copy. 0.8.0 and earlier also accept 1.7.0 to 1.7.15, which lack those fixes.
 
   ::pm{type="install" pkg="@stayingupwind/auth better-auth"}
 
@@ -27,7 +27,7 @@ export const auth = defineAuth({
 :::prompt{title="Add sign-in with Better Auth" description="Paste into a coding agent in an app that runs `upwind dev`. It adds GitHub sign-in that works locally with no credentials, a sign-in button, and a page that shows the session."}
 Add sign-in to this Next.js app with `@stayingupwind/auth` (Better Auth, set up by Upwind).
 
-1. Install `@stayingupwind/auth` (same version as `upwind`) and `better-auth` (1.7 or later, below 2) with this project's package manager.
+1. Install `@stayingupwind/auth` (same version as `upwind`) and `better-auth` (1.7.16 or later, below 2) with this project's package manager.
 2. Create `auth.ts` in the directory that holds `app` (the project root, or `src` if `app` is under `src`): `export const auth = defineAuth({ socialProviders: { github: { clientId: process.env.GITHUB_CLIENT_ID ?? '', clientSecret: process.env.GITHUB_CLIENT_SECRET ?? '' } } })`, importing `defineAuth` from `@stayingupwind/auth`. Do not set `basePath`, `secret` or `database`.
 3. Create `lib/auth-client.ts` exporting `authClient = createAuthClient()` from `@stayingupwind/auth/client`.
 4. Create `app/account/sign-in-button.tsx`, a client component (`'use client'`) whose button calls `authClient.signIn.social({ provider: 'github', callbackURL: '/account' })`, and `app/account/page.tsx`, a page with an async Server Component inside `<Suspense>`. That component awaits `connection()` from `next/server`, reads `await auth.api.getSession({ headers: await headers() })` (`headers` from `next/headers`) and shows the user's email, or the button when there is no session.
@@ -177,14 +177,17 @@ import { toNextHandler } from '@stayingupwind/auth/next';
 
 import * as config from '../../../../auth';
 
-export const { GET, POST } = toNextHandler(config);
+const { GET: handler } = toNextHandler(config);
+
+export { handler as DELETE, handler as GET, handler as PATCH, handler as POST, handler as PUT };
 ```
 
 - **`%5F%5Fupwind`** is Next.js's own escape for `__upwind`: a folder whose name starts with `_` is private to Next.js and routes nothing.
 - **It is yours.** Commit it. Once you have edited it, Upwind does not touch it again. :badge[Next release]{tone="next"} A route from an earlier release that you have not edited is brought up to date. A JavaScript config gets `route.js`.
 - :badge[Next release]{tone="next"} **It builds with `cacheComponents`.** Up to 0.8.0 the file also has the line `export const dynamic = 'force-dynamic';`, and Next.js refuses to build it in such a project. Delete that line.
+- :badge[Next release]{tone="next"} **It serves every method.** Better Auth's own endpoints use `GET` and `POST`; plugins such as SCIM also use `PUT`, `PATCH` and `DELETE`. Up to 0.8.0 the file ends in `export const { GET, POST } = toNextHandler(config);`, and the other methods answer 405. Write its last two statements as above to serve them.
 - **It goes when the config goes.** Delete `auth.ts` and the next run removes the route — if you have not changed it.
-- **`toNextHandler(config)`** returns `{ GET, POST }`. It takes the module's `auth` export, or its default, and answers:
+- **`toNextHandler(config)`** returns `{ GET, POST }`, one handler under both names. :badge[Next release]{tone="next"} It has `PUT`, `PATCH` and `DELETE` too. It takes the module's `auth` export, or its default, and answers:
 
 | Case                                          | Answer                                                                                                                                              |
 | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -212,7 +215,7 @@ import { toNextJsHandler } from 'better-auth/next-js';
 
 import { auth } from '@/auth';
 
-export const { GET, POST } = toNextJsHandler(auth);
+export const { GET, POST, PUT, PATCH, DELETE } = toNextJsHandler(auth);
 ```
 
 ```ts title="lib/auth-client.ts"
@@ -349,10 +352,10 @@ A deploy of a project with an auth config and no signing key among its secrets w
 | Import                       | Exports                                                                                                                                                                                                                                                                                                                                  |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@stayingupwind/auth`        | `defineAuth(options?)`; `DEV_PROVIDER_ID` (`'upwind'`); `overrideProviders(replace)` and the `ReplaceProviders` type, the `init` half of a Better Auth plugin that replaces the OAuth providers Better Auth built (what the stand-in is made with); `missingProductionSecret(options)`, the production refusal's message, or `undefined` |
-| `@stayingupwind/auth/next`   | `toNextHandler(config)` → `{ GET, POST }`                                                                                                                                                                                                                                                                                                |
+| `@stayingupwind/auth/next`   | `toNextHandler(config)` → `{ GET, POST }`. :badge[Next release]{tone="next"} `PUT`, `PATCH` and `DELETE` too                                                                                                                                                                                                                             |
 | `@stayingupwind/auth/client` | `createAuthClient(options?)`; `UPWIND_AUTH_BASE_PATH` (`'/__upwind/auth'`); `DEV_PROVIDER_ID`                                                                                                                                                                                                                                            |
 
-Requirements: `better-auth` `>=1.7.0 <2` and `next` `>=16.2.0 <17` as peer dependencies, Node.js 24 or later. Full signatures are in the [auth reference](/docs/reference/auth).
+Requirements: `better-auth` `>=1.7.16 <2` (`>=1.7.0 <2` up to 0.8.0) and `next` `>=16.2.0 <17` as peer dependencies, Node.js 24 or later. Full signatures are in the [auth reference](/docs/reference/auth).
 
 ## Troubleshooting
 

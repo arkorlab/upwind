@@ -16,13 +16,13 @@ sidebar: Auth
 | `@stayingupwind/auth/next`   | `toNextHandler`                                                                                     |
 | `@stayingupwind/auth/client` | `createAuthClient`, `UPWIND_AUTH_BASE_PATH`, `DEV_PROVIDER_ID`                                      |
 
-| Requirement                   | Value                                                              |
-| ----------------------------- | ------------------------------------------------------------------ |
-| Peer dependency `better-auth` | `>=1.7.0 <2`. Install it yourself; Upwind uses your copy.          |
-| Peer dependency `next`        | `>=16.2.0 <17`                                                     |
-| Router                        | App Router. A Pages Router-only project mounts the handler itself. |
-| Node.js                       | `>=24`                                                             |
-| Dependency                    | `@stayingupwind/sdk`, for the default database                     |
+| Requirement                   | Value                                                                                 |
+| ----------------------------- | ------------------------------------------------------------------------------------- |
+| Peer dependency `better-auth` | `>=1.7.16 <2` (`>=1.7.0 <2` up to 0.8.0). Install it yourself; Upwind uses your copy. |
+| Peer dependency `next`        | `>=16.2.0 <17`                                                                        |
+| Router                        | App Router. A Pages Router-only project mounts the handler itself.                    |
+| Node.js                       | `>=24`                                                                                |
+| Dependency                    | `@stayingupwind/sdk`, for the default database                                        |
 
 Better Auth and its dependencies add about 1.1 MB to the app Function in a minimal 0.4.0 project with `better-auth` 1.7.29, and nearly as much again when a page imports the auth config too. The route is an ordinary Route Handler, so Better Auth is evaluated only by the first request that reaches it.
 
@@ -140,10 +140,12 @@ import { toNextHandler } from '@stayingupwind/auth/next';
 
 import * as config from '../../../../auth';
 
-export const { GET, POST } = toNextHandler(config);
+const { GET: handler } = toNextHandler(config);
+
+export { handler as DELETE, handler as GET, handler as PATCH, handler as POST, handler as PUT };
 ```
 
-Up to 0.8.0 the file also has the line `export const dynamic = 'force-dynamic';`, which Next.js refuses to build in a project with `cacheComponents`. Delete it there.
+Up to 0.8.0 the file also has the line `export const dynamic = 'force-dynamic';`, which Next.js refuses to build in a project with `cacheComponents`. Delete it there. It ends in `export const { GET, POST } = toNextHandler(config);`, so `PUT`, `PATCH` and `DELETE`, which some of Better Auth's plugins use, answer `405`. Write the last two statements as above to serve them.
 
 Warnings the CLI prints, and keeps going:
 
@@ -175,7 +177,7 @@ import { toNextJsHandler } from 'better-auth/next-js';
 
 import { auth } from '../../../../auth';
 
-export const { GET, POST } = toNextJsHandler(auth);
+export const { GET, POST, PUT, PATCH, DELETE } = toNextJsHandler(auth);
 ```
 
 ```ts title="auth-client.ts"
@@ -189,13 +191,13 @@ export const authClient = createAuthClient({ basePath: '/api/auth' });
 ```ts
 import { toNextHandler } from '@stayingupwind/auth/next';
 
-function toNextHandler(config: Record<string, unknown>): {
-  readonly GET: (request: Request) => Promise<Response>;
-  readonly POST: (request: Request) => Promise<Response>;
-};
+type RouteHandler = (request: Request) => Promise<Response>;
+function toNextHandler(
+  config: Record<string, unknown>,
+): Readonly<Record<'DELETE' | 'GET' | 'PATCH' | 'POST' | 'PUT', RouteHandler>>;
 ```
 
-Takes the auth config module's namespace and returns `GET` and `POST` handlers. On each request it does the following, in order:
+Takes the auth config module's namespace and returns one handler under the name of each method. :badge[Next release]{tone="next"} `PUT`, `PATCH` and `DELETE` are among them; in 0.8.0 and earlier, only `GET` and `POST` are. On each request the handler does the following, in order:
 
 | Step | Check                                                                                                                               | Answer when it fails                                                                                                                                                                                                                                      |
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

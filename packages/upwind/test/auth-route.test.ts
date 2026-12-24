@@ -18,9 +18,14 @@ import { toNextHandler } from '@stayingupwind/auth/next';
 import * as config from '../../../../auth';
 `;
 
-/** What is written, whole: with a line that sets `dynamic`, `cacheComponents` would fail the build. */
+/**
+ * What is written, whole. A line that sets `dynamic` would fail a build with `cacheComponents`, and a
+ * method that is not among the exports would be a 405.
+ */
 const CURRENT = `${HEADER}
-export const { GET, POST } = toNextHandler(config);
+const { GET: handler } = toNextHandler(config);
+
+export { handler as DELETE, handler as GET, handler as PATCH, handler as POST, handler as PUT };
 `;
 
 /** What the releases from 0.4 to 0.8 wrote, which projects have committed. */

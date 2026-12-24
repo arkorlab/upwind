@@ -18,7 +18,7 @@ export const auth = defineAuth({
 
 - **Next.js 16.2 以降と App Router。** `pages/` しかないプロジェクトではルートは自動生成されません。
 - **Node.js 24.10 以降。** Upwind のほかの機能と同じ要件です。
-- **`@stayingupwind/auth` と、バージョン 1.7 以降の `better-auth`。** `better-auth` はピア依存関係です。自分でインストールしたものを Upwind が使います。
+- **`@stayingupwind/auth` と、バージョン 1.7.16 以降の `better-auth`。** 1.7.16 は、[2026 年 11 月 3 日のセキュリティーリリース](https://better-auth.com/blog/security-release-2026-11-03)の修正を含む最初のバージョンです。`better-auth` はピア依存関係です。自分でインストールしたものを Upwind が使います。0.8.0 までは、この修正を含まない 1.7.0 から 1.7.15 も受け付けます。
 
   ::pm{type="install" pkg="@stayingupwind/auth better-auth"}
 
@@ -27,7 +27,7 @@ export const auth = defineAuth({
 :::prompt{title="Better Auth でサインインを追加する" description="`upwind dev` を使うアプリでコーディングエージェントに貼り付けてください。ローカルなら認証情報なしで動作する GitHub サインイン、サインインボタン、セッションを表示するページを追加します。"}
 `@stayingupwind/auth`（Upwind が設定した Better Auth）を使い、この Next.js アプリにサインイン機能を追加してください。
 
-1. プロジェクトのパッケージマネージャーで `@stayingupwind/auth`（`upwind` と同じバージョン）と `better-auth`（1.7 以上 2 未満）をインストールしてください。
+1. プロジェクトのパッケージマネージャーで `@stayingupwind/auth`（`upwind` と同じバージョン）と `better-auth`（1.7.16 以上 2 未満）をインストールしてください。
 2. `auth.ts` を `app` のあるディレクトリーに作成してください。通常はプロジェクトルート、`app` が `src` 配下にあれば `src` です。内容は `export const auth = defineAuth({ socialProviders: { github: { clientId: process.env.GITHUB_CLIENT_ID ?? '', clientSecret: process.env.GITHUB_CLIENT_SECRET ?? '' } } })` で、`defineAuth` は `@stayingupwind/auth` からインポートします。`basePath`、`secret`、`database` は設定しないでください。
 3. `lib/auth-client.ts` を作成し、`@stayingupwind/auth/client` の関数を使って `authClient = createAuthClient()` をエクスポートしてください。
 4. `app/account/sign-in-button.tsx` にクライアントコンポーネント（`'use client'`）を作成し、ボタンで `authClient.signIn.social({ provider: 'github', callbackURL: '/account' })` を呼び出してください。`app/account/page.tsx` には、非同期の Server Component を `<Suspense>` の内側に置いたページを作成してください。このコンポーネントは `next/server` の `connection()` を await してから、`await auth.api.getSession({ headers: await headers() })`（`headers` は `next/headers` からインポート）でセッションを取得し、あればユーザーのメールアドレス、なければボタンを表示します。
@@ -177,14 +177,17 @@ import { toNextHandler } from '@stayingupwind/auth/next';
 
 import * as config from '../../../../auth';
 
-export const { GET, POST } = toNextHandler(config);
+const { GET: handler } = toNextHandler(config);
+
+export { handler as DELETE, handler as GET, handler as PATCH, handler as POST, handler as PUT };
 ```
 
 - **`%5F%5Fupwind`** は、Next.js の規則に従って `__upwind` をエスケープしたものです。Next.js は名前が `_` で始まるフォルダーを非公開とみなし、ルーティングの対象から外します。
 - **このファイルは自分で管理できます。** コミットしてください。一度編集したファイルには、Upwind は以後触れません。:badge[次のリリース]{tone="next"} 以前のリリースが生成したルートは、編集していなければ最新の内容に更新されます。設定が JavaScript なら `route.js` になります。
 - :badge[次のリリース]{tone="next"} **`cacheComponents` を有効にしてもビルドできます。** 0.8.0 までのファイルには `export const dynamic = 'force-dynamic';` という行もあり、Next.js はこのようなプロジェクトでのビルドを拒否します。その行を削除してください。
+- :badge[次のリリース]{tone="next"} **すべてのメソッドに応答します。** Better Auth 自身のエンドポイントが使うのは `GET` と `POST` ですが、SCIM などのプラグインは `PUT`、`PATCH`、`DELETE` も使います。0.8.0 までのファイルは `export const { GET, POST } = toNextHandler(config);` で終わり、ほかのメソッドには 405 が返ります。応答させるには、末尾の 2 文を上記のように書き換えてください。
 - **設定を削除するとルートも消えます。** `auth.ts` を削除すると、次の実行時に未編集のルートが削除されます。
-- **`toNextHandler(config)`** は `{ GET, POST }` を返します。モジュールの `auth` エクスポートかデフォルトエクスポートを受け取り、次のように応答します。
+- **`toNextHandler(config)`** は `{ GET, POST }` を返します。どちらも同じハンドラーです。:badge[次のリリース]{tone="next"} `PUT`、`PATCH`、`DELETE` も含まれます。モジュールの `auth` エクスポートかデフォルトエクスポートを受け取り、次のように応答します。
 
 | 条件                                                          | 応答                                                                                                                                                 |
 | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -212,7 +215,7 @@ import { toNextJsHandler } from 'better-auth/next-js';
 
 import { auth } from '@/auth';
 
-export const { GET, POST } = toNextJsHandler(auth);
+export const { GET, POST, PUT, PATCH, DELETE } = toNextJsHandler(auth);
 ```
 
 ```ts title="lib/auth-client.ts"
@@ -349,10 +352,10 @@ export default {
 | インポート                   | エクスポート                                                                                                                                                                                                                                                                                                              |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@stayingupwind/auth`        | `defineAuth(options?)`、`DEV_PROVIDER_ID`（`'upwind'`）、`overrideProviders(replace)` と `ReplaceProviders` 型（Better Auth が構築した OAuth プロバイダーを置き換えるプラグインの `init` 部分。代替プロバイダーに使用）、`missingProductionSecret(options)`（本番環境で応答を拒否するときのメッセージまたは `undefined`） |
-| `@stayingupwind/auth/next`   | `toNextHandler(config)` → `{ GET, POST }`                                                                                                                                                                                                                                                                                 |
+| `@stayingupwind/auth/next`   | `toNextHandler(config)` → `{ GET, POST }`。:badge[次のリリース]{tone="next"} `PUT`、`PATCH`、`DELETE` も含む                                                                                                                                                                                                              |
 | `@stayingupwind/auth/client` | `createAuthClient(options?)`; `UPWIND_AUTH_BASE_PATH` (`'/__upwind/auth'`); `DEV_PROVIDER_ID`                                                                                                                                                                                                                             |
 
-ピア依存関係として `better-auth` `>=1.7.0 <2` と `next` `>=16.2.0 <17`、実行環境として Node.js 24 以降が必要です。完全なシグネチャーは[認証リファレンス](/docs/reference/auth)を参照してください。
+ピア依存関係として `better-auth` `>=1.7.16 <2`（0.8.0 までは `>=1.7.0 <2`）と `next` `>=16.2.0 <17`、実行環境として Node.js 24 以降が必要です。完全なシグネチャーは[認証リファレンス](/docs/reference/auth)を参照してください。
 
 ## トラブルシューティング
 

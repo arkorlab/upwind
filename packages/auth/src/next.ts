@@ -7,7 +7,7 @@ import { missingProductionSecret } from './secret.ts';
 /**
  * The route upwind writes, and the only thing in it.
  *
- * `upwind dev` and `upwind build` put a four-line route handler under `app` that imports the
+ * `upwind dev` and `upwind build` put a short route handler under `app` that imports the
  * project's auth config and hands the whole module to this. Everything that could be decided from
  * the config is decided here, at request time, rather than by whatever wrote the file — which is
  * what lets the generated route be identical in every project and never need rewriting when the
@@ -115,16 +115,16 @@ async function answer(config: Record<string, unknown>, request: Request): Promis
 }
 
 /**
- * The `GET` and `POST` a Next.js route handler exports, for the module a config file is.
+ * What a Next.js route handler exports, for the module a config file is: one handler, under each
+ * method Better Auth's own Next.js integration mounts.
  *
- * Two methods and no others, which is what Better Auth's own Next.js integration mounts: everything
- * it serves is one or the other, and a `PUT` arriving here is answered by Next.js with the `405` it
- * would give any route that does not export one.
+ * `GET` and `POST` are all that Better Auth itself uses, and a plugin may use any: a directory that is
+ * kept in step over SCIM changes a user with `PUT` or `PATCH` and removes one with `DELETE`. To a
+ * method its route does not export, Next.js answers `405` before Better Auth hears of it.
  */
-export function toNextHandler(config: Record<string, unknown>): {
-  readonly GET: RouteHandler;
-  readonly POST: RouteHandler;
-} {
+export function toNextHandler(
+  config: Record<string, unknown>,
+): Readonly<Record<'DELETE' | 'GET' | 'PATCH' | 'POST' | 'PUT', RouteHandler>> {
   const handler: RouteHandler = async (request) => answer(config, request);
-  return { GET: handler, POST: handler };
+  return { DELETE: handler, GET: handler, PATCH: handler, POST: handler, PUT: handler };
 }

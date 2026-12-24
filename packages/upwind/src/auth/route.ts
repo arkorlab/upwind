@@ -76,8 +76,14 @@ ${exported}
  * `cacheComponents`. An answer from here is never prerendered or kept without it either. Next.js
  * does that to a handler only at the paths a build is told of, and a catch-all that exports no
  * `generateStaticParams` names none.
+ *
+ * Every method a Better Auth plugin may use, and each by way of the one name that every release of
+ * `@stayingupwind/auth` answers to: a project may have an older one installed than this, and a name
+ * that one lacks would fail its build over a file nobody there wrote.
  */
-const SOURCE = source('export const { GET, POST } = toNextHandler(config);');
+const SOURCE = source(`const { GET: handler } = toNextHandler(config);
+
+export { handler as DELETE, handler as GET, handler as PATCH, handler as POST, handler as PUT };`);
 
 /**
  * What releases before this one wrote. A project has it committed, and nobody there has made it

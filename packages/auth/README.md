@@ -110,8 +110,8 @@ header your proxy writes in `advanced.ipAddress.ipAddressHeaders`.
 app/%5F%5Fupwind/auth/[...all]/route.ts
 ```
 
-It is four lines that hand `auth.ts` to `@stayingupwind/auth/next`, and it is yours: commit it, edit
-it, or delete `auth.ts` and it goes too. Once you have changed it, upwind never touches it again.
+It hands `auth.ts` to `@stayingupwind/auth/next` and answers every method Better Auth's plugins use, and
+it is yours: commit it, edit it, or delete `auth.ts` and it goes too. Once you have changed it, upwind never touches it again.
 (The `%5F` is Next.js's own escape — a folder whose name starts with `_` is private and would not be
 routable.)
 
@@ -134,7 +134,7 @@ import { toNextJsHandler } from 'better-auth/next-js';
 
 import { auth } from '../../../../auth';
 
-export const { GET, POST } = toNextJsHandler(auth);
+export const { GET, POST, PUT, PATCH, DELETE } = toNextJsHandler(auth);
 ```
 
 ```ts
@@ -194,8 +194,9 @@ already makes for `next/og`.
 
 ## Requirements
 
-Next.js 16.2 or later, App Router, and `better-auth` 1.7 or later installed in your project — it is
-a peer dependency, so you keep one copy and upwind uses yours.
+Next.js 16.2 or later, App Router, and `better-auth` 1.7.16 or later installed in your project — it is
+a peer dependency, so you keep one copy and upwind uses yours. 1.7.16 is the first version with the
+fixes of Better Auth's [security release of November 3, 2026](https://better-auth.com/blog/security-release-2026-11-03).
 
 ## Licence
 

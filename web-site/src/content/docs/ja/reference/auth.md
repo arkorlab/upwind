@@ -16,13 +16,13 @@ sidebar: 認証
 | `@stayingupwind/auth/next`   | `toNextHandler`                                                                                     |
 | `@stayingupwind/auth/client` | `createAuthClient`, `UPWIND_AUTH_BASE_PATH`, `DEV_PROVIDER_ID`                                      |
 
-| 要件                       | 値                                                                            |
-| -------------------------- | ----------------------------------------------------------------------------- |
-| ピア依存関係 `better-auth` | `>=1.7.0 <2`。自分でインストールしてください。Upwind はそのコピーを使います。 |
-| ピア依存関係 `next`        | `>=16.2.0 <17`                                                                |
-| ルーター                   | App Router。Pages Router のみのプロジェクトではハンドラーを自分でマウント     |
-| Node.js                    | `>=24`                                                                        |
-| 依存関係                   | `@stayingupwind/sdk`（デフォルトのデータベース用）                            |
+| 要件                       | 値                                                                                                          |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| ピア依存関係 `better-auth` | `>=1.7.16 <2`（0.8.0 までは `>=1.7.0 <2`）。自分でインストールしてください。Upwind はそのコピーを使います。 |
+| ピア依存関係 `next`        | `>=16.2.0 <17`                                                                                              |
+| ルーター                   | App Router。Pages Router のみのプロジェクトではハンドラーを自分でマウント                                   |
+| Node.js                    | `>=24`                                                                                                      |
+| 依存関係                   | `@stayingupwind/sdk`（デフォルトのデータベース用）                                                          |
 
 バージョン 0.4.0 の最小構成プロジェクトで `better-auth` 1.7.29 を使うと、Better Auth とその依存関係によってアプリの Function のサイズが約 1.1 MB 増えます。ページからも認証設定をインポートすると、さらにほぼ同じだけ増えます。ルートは通常の Route Handler なので、Better Auth が評価されるのは初めてそのルートにリクエストが届いたときです。
 
@@ -140,10 +140,12 @@ import { toNextHandler } from '@stayingupwind/auth/next';
 
 import * as config from '../../../../auth';
 
-export const { GET, POST } = toNextHandler(config);
+const { GET: handler } = toNextHandler(config);
+
+export { handler as DELETE, handler as GET, handler as PATCH, handler as POST, handler as PUT };
 ```
 
-0.8.0 までのファイルには `export const dynamic = 'force-dynamic';` という行もあり、`cacheComponents` を有効にしたプロジェクトでは Next.js がビルドを拒否します。その場合は、この行を削除してください。
+0.8.0 までのファイルには `export const dynamic = 'force-dynamic';` という行もあり、`cacheComponents` を有効にしたプロジェクトでは Next.js がビルドを拒否します。その場合は、この行を削除してください。このファイルは `export const { GET, POST } = toNextHandler(config);` で終わるため、Better Auth の一部のプラグインが使う `PUT`、`PATCH`、`DELETE` には `405` が返ります。応答させるには、末尾の 2 文を上記のように書き換えてください。
 
 以下は CLI が警告を表示して処理を続けるケースです。
 
@@ -175,7 +177,7 @@ import { toNextJsHandler } from 'better-auth/next-js';
 
 import { auth } from '../../../../auth';
 
-export const { GET, POST } = toNextJsHandler(auth);
+export const { GET, POST, PUT, PATCH, DELETE } = toNextJsHandler(auth);
 ```
 
 ```ts title="auth-client.ts"
@@ -189,13 +191,13 @@ export const authClient = createAuthClient({ basePath: '/api/auth' });
 ```ts
 import { toNextHandler } from '@stayingupwind/auth/next';
 
-function toNextHandler(config: Record<string, unknown>): {
-  readonly GET: (request: Request) => Promise<Response>;
-  readonly POST: (request: Request) => Promise<Response>;
-};
+type RouteHandler = (request: Request) => Promise<Response>;
+function toNextHandler(
+  config: Record<string, unknown>,
+): Readonly<Record<'DELETE' | 'GET' | 'PATCH' | 'POST' | 'PUT', RouteHandler>>;
 ```
 
-認証設定モジュールの名前空間を受け取り、`GET` と `POST` のハンドラーを返します。リクエストごとに次の処理を順番に行います。
+認証設定モジュールの名前空間を受け取り、1 つのハンドラーを各メソッドの名前で返します。:badge[次のリリース]{tone="next"} `PUT`、`PATCH`、`DELETE` も含まれます。0.8.0 までは `GET` と `POST` だけです。ハンドラーはリクエストごとに次の処理を順番に行います。
 
 | 手順 | 確認内容                                                                                                                                    | 失敗時の応答                                                                                                                                                                                                                                                  |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
