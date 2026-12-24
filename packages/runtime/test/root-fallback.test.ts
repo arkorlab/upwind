@@ -2,7 +2,9 @@ import type { Prerender } from '@stayingupwind/core/bundle';
 import {
   type CachePolicy,
   deriveEntry,
+  hostTagOf,
   IMPLICIT_TAG_PREFIX,
+  MAX_TAG_LENGTH,
   packBodyDigests,
   policyFromBuild,
   policyFromCacheControl,
@@ -894,6 +896,16 @@ describe("a member the build left to its first request, of full-segment-emission
       expect(tagsDelta).not.toHaveBeenCalled();
     },
   );
+
+  it('is rendered first once this isolate knows its path was revalidated, however long', async () => {
+    const { runtime, ask } = built();
+    const long = `${member}-${'a'.repeat(MAX_TAG_LENGTH)}`;
+    const tag = await hostTagOf(`${IMPLICIT_TAG_PREFIX}${long}`);
+    runtime.tags.applyLocal([tag], { staleAt: NOW, hardExpireAt: null });
+
+    await expect(ask(long)).resolves.toBe('RENDERED');
+    await expect(ask(`${long}-2`)).resolves.toBe('BUILD');
+  });
 
   it('is rendered first where its entry is shared with members whose tags are not its own', async () => {
     const { runtime, ask } = scenario(['nxtPlang'], SUBSET, 'app-page', STATIC_FALLBACK);

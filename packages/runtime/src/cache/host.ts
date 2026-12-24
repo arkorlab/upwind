@@ -126,7 +126,11 @@ export interface CacheHost {
   /** Store one value of the data cache. */
   setData(request: DataWriteRequest): Promise<DataWritten>;
 
-  /** The invalidations recorded against these tags, whatever their age. */
+  /**
+   * The invalidations recorded against these tags, whatever their age. No tag the runtime names to a
+   * host, here or in any other call, is longer than `MAX_TAG_LENGTH`: it names a longer one of
+   * Next.js's by its digest (`longTagName`), as the build's seeds do.
+   */
   getTags(tags: readonly string[]): Promise<TagInvalidations>;
 
   /**

@@ -130,13 +130,16 @@ An invalidation that takes effect at once is also listed on the response, in `x-
 
 ### Limits
 
-| Limit                                                             | Value          | Source                                |
-| ----------------------------------------------------------------- | -------------- | ------------------------------------- |
-| Length of one tag                                                 | 256 characters | Next.js's `NEXT_CACHE_TAG_MAX_LENGTH` |
-| Tags in one call (`cacheTag`, a `fetch`'s tags, one invalidation) | 128            | Next.js's `NEXT_CACHE_TAG_MAX_ITEMS`  |
-| Tags on one entry, including a page's accumulated tags            | 1,024          | Upwind                                |
+| Limit                                                             | Value            | Source                                     |
+| ----------------------------------------------------------------- | ---------------- | ------------------------------------------ |
+| Length of a tag you give                                          | 256 characters   | Next.js's `NEXT_CACHE_TAG_MAX_LENGTH`      |
+| Length of a path given to `revalidatePath`                        | 1,024 characters | Next.js's `NEXT_CACHE_SOFT_TAG_MAX_LENGTH` |
+| Tags in one call (`cacheTag`, a `fetch`'s tags, one invalidation) | 128              | Next.js's `NEXT_CACHE_TAG_MAX_ITEMS`       |
+| Tags on one entry, including a page's accumulated tags            | 1,024            | Upwind                                     |
 
 A page with twenty tagged `fetch` calls passes 128 tags without any one call coming near it, which is why the per-entry limit is higher.
+
+The tag Next.js derives from a pathname is as long as the pathname, percent-encoded: a slug of about 28 Japanese characters makes one longer than 256. :badge[Next release]{tone="next"} Upwind keeps such a tag under a digest of it, so a page with a long pathname is cached and revalidated as any other is. Up to 0.8.0, the cache refuses it, and every call that names it: a page the build prerendered at such a pathname is served as built until the next deployment, any other is rendered again for each request and finds none of the values it reads in the cache, and an invalidation that names the pathname is not recorded, nor are the other tags of the same call.
 
 ## Cache keys and scopes
 
