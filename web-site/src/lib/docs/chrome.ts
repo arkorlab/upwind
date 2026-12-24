@@ -112,7 +112,7 @@ const en: DocsChrome = {
   openInAgentNote:
     'The prompt is filled in, and nothing runs until you send it. Codex needs its desktop app; if nothing opens, copy the prompt.',
   promptByReference: (markdownUrl, title) =>
-    `Read ${markdownUrl} and do what its prompt for coding agents titled "${title}" says, in this project. Show me that prompt before you start.`,
+    `Read ${markdownUrl} and do what its prompt for coding agents titled "${title}" says, in this project. Show me that prompt first, and wait for me to agree before you start.`,
   promptEyebrow: 'Hand this to your coding agent',
   promptDefaultDescription:
     'Paste into Claude Code, Codex, Cursor or any coding agent working in your project.',
@@ -186,7 +186,7 @@ const ja: DocsChrome = {
   openInAgentNote:
     'プロンプトが入力された状態で開き、送信するまで何も実行されません。Codex で開くにはデスクトップアプリが必要です。何も開かないときは、プロンプトをコピーしてください。',
   promptByReference: (markdownUrl, title) =>
-    `${markdownUrl} を開き、コーディングエージェント向けのプロンプト「${title}」の内容を、このプロジェクトで実行してください。始める前に、そのプロンプトを見せてください。`,
+    `${markdownUrl} を開き、コーディングエージェント向けのプロンプト「${title}」の内容を、このプロジェクトで実行してください。先にそのプロンプトを見せ、私が同意するまで始めないでください。`,
   promptEyebrow: 'コーディングエージェントに任せる',
   promptDefaultDescription:
     'Claude Code、Codex、Cursor など、プロジェクトで動いているコーディングエージェントに貼り付けてください。',

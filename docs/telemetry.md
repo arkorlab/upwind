@@ -70,10 +70,10 @@ Each command records `command started` and `command completed`. The latter adds:
 
 - **The command** (`dev`, `build`, `create`…; `version` for `--version`, and `unknown` for a word that
   is no command), the **names** of the flags it was given (`--port`, never `3000`; `--message`, never
-  the message), and how many arguments there were. Only flags on a fixed list are named. Any other
-  is counted: one the command does not define, and also `--json` and `--apply`, which are not on it.
+  the message), and how many arguments there were. Only flags `upwind` defines are named. Any other
+  is counted. Up to 0.8.0, `--json` and `--apply` are counted too.
 - **How it ended**: its exit code, how long it ran, whether it was a usage error, and the kind of
-  error it failed with.
+  error it failed with. Where `upwind` summarizes a failure, also the stage it names there (after 0.8.0).
 - **What it did**, by counts and switches:
   - `build`: the target it was asked for (`default` when none was) and the one it produced (a Workers
     bundle or a Node.js artifact); whether it was a deploy's build or one on Vercel; how long
@@ -94,8 +94,12 @@ Each command records `command started` and `command completed`. The latter adds:
     secrets, storage bindings, hostnames and cron jobs; the Next.js version of the build; and how
     many paths `--check` asked, how many failed and how many it skipped, and how many of
     `deploy.checks` there were and failed.
-  - `inspect`: the number of `--env-file`s.
-  - `migrate` and `init`: whether `--dry-run` or `--apply` was given.
+  - `inspect`: the number of `--env-file`s; after 0.8.0, how many of its two requests were answered and how many
+    were not; and the class of each status (`2xx`, `5xx`).
+  - `migrate` and `init`: whether `--dry-run` or `--apply` was given; after 0.8.0, whether the app's Next.js and
+    this Node.js are supported, unsupported or unknown; whether the app has OpenNext; the number of
+    files it would change and of steps left to you; and whether it applied its changes, and to how
+    many files.
   - `deploy`: which of its options were given, with the number for `--keep`; whether it had
     credentials; whether the project has an Upwind configuration file; whether `workers.dev`,
     Cloudflare Images, logs and a CSP nonce (and in which mode) are on; how many deployments it

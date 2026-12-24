@@ -3,7 +3,7 @@ import { rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 
-import { ciOf } from '@stayingupwind/telemetry';
+import { ciOf, note } from '@stayingupwind/telemetry';
 
 import { recordStage } from '../diagnostics.ts';
 import { ownVersion } from '../manifest.ts';
@@ -271,6 +271,7 @@ async function applyEdits(projectDir: string, edits: readonly FileEdit[]): Promi
       `upwind: ${why}; ${done}, and the rest is as it was — run upwind migrate again once it can be`,
     );
     setJson({ applied: false, written });
+    note({ written_count: written.length });
     return 1;
   };
   for (const edit of edits) {
@@ -289,6 +290,7 @@ async function applyEdits(projectDir: string, edits: readonly FileEdit[]): Promi
     written.push(edit.file);
   }
   setJson({ applied: true, written });
+  note({ applied: true, written_count: written.length });
   say(`upwind: wrote ${written.join(', ')}`);
   return 0;
 }
@@ -334,6 +336,14 @@ export async function runMigrate(options: MigrateOptions, io: MigrateIo = {}): P
       gitignore: undefined,
     }),
   });
+  // What was found and what was done, not only which flags asked for it: `--apply` on an app that
+  // needs no change applies nothing, and one that is blocked neither.
+  note({
+    applied: false,
+    next_support: facts.next.support,
+    node_support: facts.node.support,
+    has_open_next: facts.openNext.dependency || facts.openNext.config !== undefined,
+  });
   const blocked = blockerOf(facts);
   if (blocked !== undefined) {
     recordStage('not-migratable');
@@ -361,6 +371,7 @@ export async function runMigrate(options: MigrateOptions, io: MigrateIo = {}): P
   const builds = await pnpmBuildsStep(options.projectDir, facts);
   const left = [...(builds === undefined ? [] : [builds]), ...remaining(facts, plan, wrangler)];
   const manager = facts.manager.name;
+  note({ change_count: plan.edits.length, manual_count: left.length });
   setJson({
     wrangler: toJson(wrangler ?? null),
     changes: toJson(

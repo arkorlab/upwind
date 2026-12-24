@@ -99,6 +99,8 @@ async function concluded(
       error,
       next,
     });
+    // Where it stopped, which is a word of this CLI's own (`recordStage`).
+    note({ failure_stage: diagnostics.stage });
     console.error(describeDiagnostics(diagnostics));
     setJson({ diagnostics: toJson(diagnostics) });
   }

@@ -4,7 +4,7 @@ import {
   type StackOptions,
   BROWSER_NAVIGATION,
 } from '@stayingupwind/local';
-import { ciOf } from '@stayingupwind/telemetry';
+import { ciOf, note } from '@stayingupwind/telemetry';
 
 import { readSecrets, reservedNames } from '../deploy/env.ts';
 import { BUNDLE_PATH } from '../deploy/preflight.ts';
@@ -15,7 +15,13 @@ import { readBuild, storageOf } from '../preview/command.ts';
 import { drawsInPlace, type Progress, startProgress } from '../preview/progress.ts';
 import { readPreviewSettings } from '../preview/settings.ts';
 import { printable } from '../printable.ts';
-import { answerOf, describeAnswer, type InspectedAnswer, refusalOfPath } from './answer.ts';
+import {
+  answerOf,
+  answerProperties,
+  describeAnswer,
+  type InspectedAnswer,
+  refusalOfPath,
+} from './answer.ts';
 import type { InspectOptions } from './args.ts';
 import { send } from './send.ts';
 
@@ -166,6 +172,7 @@ export async function runInspect(options: InspectOptions, io: InspectIo = {}): P
         answers.map((answer) => (typeof answer === 'string' ? { error: answer } : answer)),
       ),
     });
+    note(answerProperties(answers));
     const unanswered = answers.some((answer) => typeof answer === 'string');
     if (unanswered) {
       recordStage('unanswered');
