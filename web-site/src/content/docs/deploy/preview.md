@@ -207,6 +207,8 @@ A preview says what it would serve differently from your project, instead of lea
 | `the project signs users in, and none of AUTH_SECRET, BETTER_AUTH_SECRET, BETTER_AUTH_SECRETS is among the secrets with a value…`                             | The build has no key to sign sessions with, unless your auth configuration names one itself, so signing in will fail. Set one of them in the environment or an env file.                                                                 |
 | `PORT is among the secrets, and a preview gives its Functions the port it serves on instead`                                                                  | Remove `PORT` from the secrets.                                                                                                                                                                                                          |
 
+**A `distDir` of your own.** :badge[Next release]{tone="next"} The directory Next.js writes to is not counted, whatever `distDir` names. In 0.8.0 and earlier only `.next` is left out, so with another `distDir` the first warning is printed right after a build too.
+
 ## How a preview differs from a deployment
 
 - **Storage is empty and temporary.** Nothing persists across runs.

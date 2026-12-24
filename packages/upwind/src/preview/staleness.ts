@@ -27,6 +27,13 @@ const WRITTEN_DIRECTORIES = new Set([
   'out',
   path.dirname(BUNDLE_PATH),
 ]);
+/**
+ * What Next.js writes at the top of its output, a build and the dev server alike. The directory that
+ * holds them all is skipped wherever it is, since a project's `distDir` may name any: Next.js goes on
+ * writing there (`trace`) once the bundle is written, which would make every build older than the
+ * project.
+ */
+const NEXT_OUTPUT_FILES = ['prerender-manifest.json', 'routes-manifest.json'];
 /** What is skipped wherever it is: the dependencies. */
 const DEPENDENCIES = 'node_modules';
 /** Files a build or a tool rewrites as it runs, wherever they are. */
@@ -64,6 +71,12 @@ function skipped(entry: Dirent, top: boolean): boolean {
   return WRITTEN_FILES.has(entry.name) || entry.name.endsWith(WRITTEN_SUFFIX);
 }
 
+/** Whether the directory these are the entries of is the one Next.js writes its output to. */
+function isNextOutput(entries: readonly Dirent[]): boolean {
+  const names = new Set(entries.map((entry) => entry.name));
+  return NEXT_OUTPUT_FILES.every((name) => names.has(name));
+}
+
 /** As many of a directory's entries as `budget` allows; none where it cannot be read. */
 async function entriesOf(directory: string, budget: number): Promise<Dirent[]> {
   const read: Dirent[] = [];
@@ -85,6 +98,9 @@ async function entriesOf(directory: string, budget: number): Promise<Dirent[]> {
 /** A directory's entries, relative to the project, within the budget left. */
 async function listing(projectDir: string, relative: string, budget: number): Promise<Listing> {
   const read = await entriesOf(path.join(projectDir, relative), budget);
+  if (relative !== '' && isNextOutput(read)) {
+    return { entries: read.length, directories: [], files: [] };
+  }
   const sorted = read.toSorted((a, b) => compareCodeUnits(a.name, b.name));
   const counted = sorted.filter((entry) => !skipped(entry, relative === ''));
   const named = (entry: Dirent): string =>
