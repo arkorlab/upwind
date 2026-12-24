@@ -11,7 +11,9 @@ Upwind plugs into the official Next.js Adapter API. The app keeps its own Next.j
 
 Work on **the user's Next.js app**, not on the Upwind repository: do not clone Upwind, run its examples, or create a new app when the user already has one.
 
-This file is all you need: there is nothing to sign up for, and no skill to install first. If the user wants to keep it in a project, `npx skills add arkorlab/upwind` installs it there; do not do that unasked.
+This file is all you need: there is nothing to sign up for, and no skill to install first. If the user asks to keep it in a project they trust, `npx skills add arkorlab/upwind` installs it there; do not do that unasked.
+
+npx, npm and the other package managers obey the `.npmrc` of the project they are started in, which can name another registry to download from. Until the user has said that they trust the project, start none of them in it: step 1 runs from an empty directory for that reason.
 
 Pick the task:
 
@@ -31,8 +33,6 @@ app="$PWD"
   npx --yes upwind@latest migrate "$app" --dry-run --json
 )
 ```
-
-It runs in an empty directory because npm obeys the `.npmrc` of the project it is started in, which can name another registry to download `upwind` from. Nobody has said yet that the project is to be trusted.
 
 On an older Node.js the CLI can stop with a bare `SyntaxError`. This line in place of the `npx` one above runs it on Node.js 24 without changing the machine:
 

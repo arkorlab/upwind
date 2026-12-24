@@ -65,7 +65,7 @@ It does not upgrade Next.js or Node.js. On a version Upwind does not support, it
 It ends with what is left to you and the checks that show the migration is complete: install, then `upwind build`, `upwind preview --check` and `upwind deploy --dry-run`, each with your package manager. A successful build alone does not mean the migration is done. With pnpm, where `pnpm-workspace.yaml` does not already answer the build scripts `upwind` brings, the first step left to you is to add `esbuild: true` and `workerd: false` under `allowBuilds`: pnpm 11 and later stop the install otherwise (see [`ERR_PNPM_IGNORED_BUILDS`](/docs/resources/troubleshooting#pnpm-stops-at-err_pnpm_ignored_builds)). Where that file cannot be read as settings — a syntax error, a key said twice, anything but a mapping at the top — the step says so, and what the file has to say.
 
 :::prompt{title="Migrate this app with upwind migrate" description="Paste into a coding agent working in the app's directory. It runs the diagnosis, shows you the changes and writes them only when you agree."}
-Run `npx upwind@latest migrate --dry-run` in this Next.js app, whichever package manager it uses. Do not edit any file yourself, and do not install anything yet.
+I trust this project. Run `npx upwind@latest migrate --dry-run` in this Next.js app, whichever package manager it uses. Do not edit any file yourself, and do not install anything yet.
 
 1. Report what it printed under "project", every Wrangler item it marked manual or not supported, and the change it shows for each file.
 2. If it says it changed nothing because of the Next.js or Node.js version, or because this is a workspace root, stop and tell me what it said.

@@ -16,7 +16,7 @@ https://www.stayingupwind.com/SKILL.md をセットアップして、このプ�
 
 [`SKILL.md`](https://www.stayingupwind.com/SKILL.md)（英語）は短い [Agent Skill](https://agentskills.io) です。何もインストールしなくても、URL を渡すだけで使えます。エージェントはまず、何も書き込まない `upwind migrate --dry-run --json` を実行し、アプリが条件に合わなければそこで止まります。合う場合は、最後のコミットの使い捨てコピーをビルドし、ローカルの Workers ランタイムで実際のページを確認して、動いたものと未検証のものを報告します。プロジェクト、Vercel の設定、DNS は変わりません。デプロイは依頼したときだけ行います。
 
-最初に試した後もプロジェクトで使い続けるには、次のコマンドで追加します。
+最初に試した後も信頼できるプロジェクトで使い続けるには、次のコマンドで追加します。npx は、プロジェクトの `.npmrc` が指定するレジストリーからダウンロードします。
 
 ```sh
 npx skills add arkorlab/upwind

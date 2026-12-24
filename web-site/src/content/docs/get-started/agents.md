@@ -16,7 +16,7 @@ Set up https://www.stayingupwind.com/SKILL.md and try Upwind on this project.
 
 [`SKILL.md`](https://www.stayingupwind.com/SKILL.md) is a short [Agent Skill](https://agentskills.io) that works from its address, with nothing installed. It has the agent run `upwind migrate --dry-run --json`, which writes nothing, and stop where the app does not fit. It then builds a disposable copy of your last commit, checks real pages in the local Workers runtime, and reports what worked and what is untested. Your project, its Vercel settings and its DNS stay as they are, and it deploys only when you ask.
 
-To keep it in a project, for work after the first try:
+To keep it in a project you trust, for work after the first try (npx downloads from the registry that the project's `.npmrc` names):
 
 ```sh
 npx skills add arkorlab/upwind

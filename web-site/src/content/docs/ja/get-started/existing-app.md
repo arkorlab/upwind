@@ -65,7 +65,7 @@ Next.js や Node.js は更新しません。Upwind が対応しないバージ�
 最後に、自分で行う作業と、移行の完了を確かめるチェックを示します。インストールしてから、`upwind build`、`upwind preview --check`、`upwind deploy --dry-run` をそれぞれプロジェクトのパッケージマネージャーで実行します。ビルドが成功しただけでは移行は完了していません。pnpm を使っていて、`upwind` が持ち込むビルドスクリプトを実行するかどうかを `pnpm-workspace.yaml` がまだ指定していない場合、自分で行う最初の手順は `allowBuilds` に `esbuild: true` と `workerd: false` を追加することです。pnpm 11 以降は、これがないとインストールを中断します（[`ERR_PNPM_IGNORED_BUILDS`](/docs/resources/troubleshooting#pnpm-stops-at-err_pnpm_ignored_builds) を参照）。このファイルを設定として読み取れない場合（構文エラー、キーの重複、最上位がマッピングでない場合など）は、そのことと、ファイルに必要な内容を示します。
 
 :::prompt{title="upwind migrate でこのアプリを移行する" description="アプリのディレクトリーで作業するコーディングエージェントに貼り付けてください。診断を実行して変更内容を示し、同意したときだけ書き込みます。"}
-この Next.js アプリで `npx upwind@latest migrate --dry-run` を実行してください（プロジェクトのパッケージマネージャーが何であっても、このコマンドを使ってください）。ファイルを自分で編集したり、まだ何かをインストールしたりしないでください。
+このプロジェクトは信頼できるものです。この Next.js アプリで `npx upwind@latest migrate --dry-run` を実行してください（プロジェクトのパッケージマネージャーが何であっても、このコマンドを使ってください）。ファイルを自分で編集したり、まだ何かをインストールしたりしないでください。
 
 1. 「project」の下に表示された内容、manual または not supported と示された Wrangler の項目すべて、各ファイルについて示された変更を報告してください。
 2. Next.js や Node.js のバージョン、またはワークスペースのルートであることを理由に何も変更しなかったと表示された場合は、作業を止めて表示内容を知らせてください。
