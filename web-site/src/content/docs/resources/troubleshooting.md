@@ -114,7 +114,7 @@ This is not an error. `upwind` and `create-upwind` send anonymous usage data fro
 upwind: Unexpected identifier 'handle'
 ```
 
-**Cause.** `upwind` runs on Node.js 24.10 or later, and this machine runs an older one. npm and npx only warn (`EBADENGINE`) and run the command anyway, so 0.7.0 fails on syntax the older Node.js cannot parse. :badge[Next release]{tone="next"} It then says so instead: `upwind <version> runs on Node.js 24.10 and later, and this is 22.24.0`, with the command below, and the stage is `unsupported-node`.
+**Cause.** `upwind` runs on Node.js 24.10 or later, and this machine runs an older one. npm and npx only warn (`EBADENGINE`) and run the command anyway, so 0.7.0 and 0.8.0 fail on syntax the older Node.js cannot parse. :badge[Next release]{tone="next"} Versions after 0.8.0 say so instead: `upwind <version> runs on Node.js 24.10 and later, and this is 22.24.0`, with the command below, and the stage is `unsupported-node`.
 
 **Fix.** Switch to Node.js 24.10 or later, or let npx bring one for a single run, which changes nothing installed on the machine:
 

@@ -68,7 +68,8 @@ function bindingsSnippet(items: readonly WranglerItem[]): string[] {
 function contextStep(files: readonly string[]): string {
   return [
     `replace OpenNext's getCloudflareContext() in ${files.join(', ')}, which finds no context on upwind:`,
-    "a KV namespace, R2 bucket or D1 database with `kv('NAME')`, `blob('NAME')` or `d1('NAME')` from @stayingupwind/sdk, and deploy.storage to make it — new and empty;",
+    "a KV namespace, R2 bucket or D1 database with the default import of '@stayingupwind/sdk/kv', '/blob' or '/db', which finds the only one of its kind in `upwind dev` and once deployed, and deploy.storage to make it — new and empty;",
+    "several of a kind by name, with `kv('NAME')`, `blob('NAME')` or `d1('NAME')`: `upwind dev` and `upwind build` have only UPWIND_KV, UPWIND_R2 and UPWIND_D1, and any other name is undefined there;",
     "a binding of deploy.bindings with `const { env } = await import(/* turbopackIgnore: true */ 'cloudflare:workers')` inside the handler, which works once deployed, not in `upwind dev` or a preview;",
     'a variable with process.env',
   ].join('\n     ');
