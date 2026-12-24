@@ -15,6 +15,7 @@ import {
 } from '@stayingupwind/core/request';
 import { compareCodeUnits } from '@stayingupwind/core/util';
 
+import { sentAs, sentPairs } from './cookie-jar.ts';
 import { classifiedReads, routedReads } from './routing-reads.ts';
 
 /**
@@ -390,15 +391,16 @@ function lacking(type: Slot, key: string, request: Made): Made {
         : { headers: Object.fromEntries(kept), url };
     }
     case 'cookie': {
-      const pairs = (headers['cookie'] ?? '').split(/;\s*/u).filter((pair) => pair !== '');
-      const kept = pairs.filter((pair) => !pair.startsWith(`${key}=`));
+      const pairs = sentPairs(headers['cookie']);
+      const kept = pairs.filter(({ name }) => name !== key);
       if (kept.length === pairs.length) {
         return request;
       }
       const others: Record<string, string> = Object.fromEntries(
         Object.entries(headers).filter(([name]) => name !== 'cookie'),
       );
-      return { headers: kept.length === 0 ? others : { ...others, cookie: kept.join('; ') }, url };
+      const cookie = kept.map((pair) => sentAs(pair)).join('; ');
+      return { headers: kept.length === 0 ? others : { ...others, cookie }, url };
     }
     case 'query': {
       if (!url.searchParams.has(key)) {
