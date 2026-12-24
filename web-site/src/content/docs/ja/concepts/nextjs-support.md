@@ -77,9 +77,9 @@ $ jq -r .nextVersion .arkor/bundle.json
 - **クライアント参照マニフェストがないときの値**は 16.4 より前では `{}`、16.4 以降では `undefined` です。`load-manifest` パッチは Next.js が `node:vm` でマニフェストを評価する処理を置き換え、各リリースの戻り値を維持します。
 - **静的エクスポートの不変アセット。** 16.4 より前の Next.js では、静的エクスポート時にアダプターが `supportsImmutableAssets` を要求しても、後で無効化されます。その場合、アダプターはビルド時のルーティングルールから不変アセットを判別します。
 - **エージェント用ファイル。** 16.4 以降は Next.js が `CLAUDE.md` を生成しなくなりました。`upwind dev` は 16.4 の `syncAgentRulesForDev` を `next dev` と同様に呼び出します。エージェントの実行中だけルールのブロックを書き込み、`agentRules` が `false` のときは取り除きます。
-- **16.4.5** が 0.6.0 のセキュリティー修正の基準です。この修正が提供された 16.x は当時このリリースだけで、16.3 や 16.2 向けの修正版はありません。次のリリースの基準は 16.5 系のリリースです。[セキュリティーリリース](#security-releases)をご覧ください。
+- **16.4.5** は以前のセキュリティーリリースで、Upwind 0.6.0 のセキュリティー修正の基準でした。現在の基準は 16.5 系のリリースです。[セキュリティーリリース](#security-releases)をご覧ください。
 - **16.4.2** では Pages Router の API テンプレートがルートモジュールを非公開にしています。`external-pages-api-dist` パッチが、`distDir` がプロジェクトディレクトリーの外にあるビルドでこれに対応します。
-- **ネイティブ Function** は、Node.js のネイティブアドオンが必要な Function を Node.js コンテナーで実行します。対応するのは公開されたままの Next.js 16.4.3〜16.4.6、16.5.0、16.5.1 のみです。それ以外は `Unproved Next.js client manifest version or package identity; refusing native publication` で拒否されます。
+- **ネイティブ Function** は、Node.js のネイティブアドオンが必要な Function を Node.js コンテナーで実行します。対応するのは公開されたままの Next.js 16.4.3〜16.4.6 と 16.5.0〜16.5.3 のみです。それ以外は `Unproved Next.js client manifest version or package identity; refusing native publication` で拒否されます。
 
 ### 16.5
 
@@ -91,9 +91,10 @@ $ jq -r .nextVersion .arkor/bundle.json
   @stayingupwind/adapter: Next.js bypasses a prerender for the GET method, which every prerender is served for; only a method that is never served one can be left out (supportsPrerenderMethodBypass)
   ```
 
+- **HTML 制限付きボットへのプリレンダリング結果の配信。** 16.5 より前のビルドは、部分的にプリレンダリングされたページに、`htmlLimitedBots` のクローラーではプリレンダリング結果を使わないという条件を付けます。該当するクローラーには毎回ページ全体をレンダリングして返します。16.5 以降、アダプターは代わりに `supportsHtmlLimitedBotPrerenders` を宣言できます。Upwind は、`cacheComponents` が有効で、一覧が 4,096 バイト以下かつエッジで実行できる場合に宣言します。該当するクローラーには、メタデータが欠けている場合を除いて保存済みのページを配信します。[クローラー](/docs/concepts/requests#crawlers)をご覧ください。
 - **エージェント用ファイル。** 16.5 の `next dev` は、Next.js が表示するアップグレード時の注意事項に従うようエージェントに指示する 2 つ目の管理ブロックも維持します。`upwind dev` は `syncAgentUpgradeForDev` を `syncAgentRulesForDev` の後に呼び出します。`next dev` と同じ順序です。
-- **16.5.2** が次のリリースのセキュリティー修正の基準で、この修正を含む最初の 16.x リリースです。16.4、16.3、16.2 向けの修正版はありません。
-- **canary。** 0.6.0 は 16.5 の canary に `16.5.0-canary.39` を基準として適用します。次のリリースでは 16.5 の canary すべてに 16.5.2 を、16.6 の canary に `16.6.0-canary.21` を基準として適用します。
+- **16.5.2** がセキュリティー修正の基準で、この修正を含む最初の 16.x リリースです。16.4、16.3、16.2 向けの修正版はありません。
+- **canary。** 16.5 の canary にはすべて 16.5.2 を、16.6 の canary には `16.6.0-canary.21` を基準として適用します。
 - リポジトリーでは 16.5.3 でビルドとテストを実行しています。
 
 ## 16.3 より前のビルドに含まれないもの
@@ -136,28 +137,31 @@ next 15.5.0 is outside the versions deployed (>=16.2.0 <17.0.0)
 
 ## 配信できるもの
 
-| 機能                                                                       | 配信方法                                                                                                                                  |
-| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| App Router の Server Components、ストリーミング、Server Actions            | app Function で処理                                                                                                                       |
-| Partial Prerendering、Cache Components                                     | シェルはストレージから、残りは Function から配信                                                                                          |
-| `"use cache"`、ISR、`revalidateTag`／`updateTag`、キャッシュ対象の `fetch` | ビルド時に指定したホストのキャッシュモジュールで保持。`upwind build` では Upwind のものを指定。[キャッシュ](/docs/concepts/caching)を参照 |
-| 独自の `cacheHandler`／`cacheHandlers`                                     | Function に同梱。静的エクスポートでは同梱先の Function がない                                                                             |
-| Pages Router の `getStaticProps`、`getServerSideProps`、API ルート         | クライアントルーターが要求する `_next/data` 出力も含む                                                                                    |
-| `proxy.ts` と非推奨の `middleware.ts`                                      | エッジがアプリの起動前に実行できるよう、専用の Function にも同梱                                                                          |
-| `export const runtime = 'edge'` を指定したルート                           | ビルド時の出力を配信するか、リクエストごとに全体をレンダリング。[ランタイム](/docs/develop/runtimes)を参照                                |
-| `next/image`                                                               | エッジで最適化                                                                                                                            |
-| `next/og`                                                                  | ビルド時に描画。動的ルートの場合は Function が描画                                                                                        |
-| WebAssembly                                                                | アップロード時に 1 回だけコンパイル                                                                                                       |
-| `instrumentation.ts`、ドラフトモード                                       |                                                                                                                                           |
-| `basePath`, `trailingSlash`, `i18n`                                        |                                                                                                                                           |
-| 静的エクスポート（`output: 'export'`）                                     | 通常と同じバンドルでサーバー関連の部分が空。[静的エクスポート](/docs/develop/static-export)を参照                                         |
-| cron ジョブ                                                                | `upwind.config.ts` または `vercel.json` で宣言し、ビルド時に検査。[スケジュール実行](/docs/storage/scheduled-work)を参照                  |
-| Workflow SDK（`"use workflow"`、`workflow` 5.x）                           | フロールートを専用の Function として実行。World はホストが提供。[ワークフロー](/docs/storage/workflows)を参照                             |
-| WebSocket ルートハンドラー（`GET` に `101` と `webSocket` を返す）         | [WebSocket](/docs/develop/websockets) を参照                                                                                              |
-| Rust ルートハンドラー（`app/**/route.rs`）                                 | [Rust](/docs/develop/rust) を参照                                                                                                         |
-| Go ルートハンドラー（`app/**/route.go`、実験的）                           | WebAssembly にコンパイル。Next.js 16.5 と `experimental.goRoutes` が必要                                                                  |
-| Go プロキシー（`proxy.go`、実験的）                                        | 専用の Worker。Next.js 16.5 と `experimental.goRoutes` が必要                                                                             |
-| Webpack ビルド（実験的）                                                   | [バンドラー](#bundlers)を参照                                                                                                             |
+| 機能                                                                               | 配信方法                                                                                                                                     |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| App Router の Server Components、ストリーミング、Server Actions                    | app Function で処理                                                                                                                          |
+| Partial Prerendering、Cache Components                                             | シェルはストレージから、残りは Function から配信                                                                                             |
+| `"use cache"`、ISR、`revalidateTag`／`updateTag`、キャッシュ対象の `fetch`         | ビルド時に指定したホストのキャッシュモジュールで保持。`upwind build` では Upwind のものを指定。[キャッシュ](/docs/concepts/caching)を参照    |
+| 独自の `cacheHandler`／`cacheHandlers`                                             | Function に同梱。静的エクスポートでは同梱先の Function がない                                                                                |
+| Pages Router の `getStaticProps`、`getServerSideProps`、API ルート                 | クライアントルーターが要求する `_next/data` 出力も含む                                                                                       |
+| `proxy.ts` と非推奨の `middleware.ts`                                              | エッジがアプリの起動前に実行できるよう、専用の Function にも同梱                                                                             |
+| `export const runtime = 'edge'` を指定したルート                                   | ビルド時の出力を配信するか、リクエストごとに全体をレンダリング。[ランタイム](/docs/develop/runtimes)を参照                                   |
+| `next/image`                                                                       | エッジで最適化                                                                                                                               |
+| `next/og`                                                                          | ビルド時に描画。動的ルートの場合は Function が描画                                                                                           |
+| WebAssembly                                                                        | アップロード時に 1 回だけコンパイル                                                                                                          |
+| `instrumentation.ts`、ドラフトモード                                               |                                                                                                                                              |
+| `basePath`, `trailingSlash`, `i18n`                                                |                                                                                                                                              |
+| 静的エクスポート（`output: 'export'`）                                             | 通常と同じバンドルでサーバー関連の部分が空。[静的エクスポート](/docs/develop/static-export)を参照                                            |
+| cron ジョブ                                                                        | `upwind.config.ts` または `vercel.json` で宣言し、ビルド時に検査。[スケジュール実行](/docs/storage/scheduled-work)を参照                     |
+| Workflow SDK（`"use workflow"`、`workflow` 5.x）                                   | フロールートを専用の Function として実行。World はホストが提供。[ワークフロー](/docs/storage/workflows)を参照                                |
+| WebSocket ルートハンドラー（`GET` に `101` と `webSocket` を返す）                 | [WebSocket](/docs/develop/websockets) を参照                                                                                                 |
+| Rust ルートハンドラー（`app/**/route.rs`）                                         | [Rust](/docs/develop/rust) を参照                                                                                                            |
+| Go ルートハンドラー（`app/**/route.go`、実験的）                                   | WebAssembly にコンパイル。Next.js 16.5 と `experimental.goRoutes` が必要                                                                     |
+| Go プロキシー（`proxy.go`、実験的）                                                | 専用の Worker。Next.js 16.5 と `experimental.goRoutes` が必要                                                                                |
+| Python Functions（`api/**/*.py`、実験的）                                          | ホストが動かすコンテナーで実行。`upwind deploy` ではコンテナーを使えない。[Python Functions](/docs/develop/runtimes#python-functions) を参照 |
+| モジュールスコープで作成する PostgreSQL クライアント（`postgres`、`pg` の `Pool`） | リクエストごとに 1 つずつ使用。[PostgreSQL](/docs/storage/database#postgresql) を参照                                                        |
+| MCP のルートハンドラー（`@next/mcp`）                                              | ツールのスキーマは、コードを生成しない MCP SDK の Workers 向けバリデーターで検証                                                             |
+| Webpack ビルド（実験的）                                                           | [バンドラー](#bundlers)を参照                                                                                                                |
 
 これらの機能を使うために Upwind から何かをインポートする必要はありません。コードは Next.js のままです。Upwind を外すときに置き換えるのは `@stayingupwind/sdk` 経由のストレージと `upwind.config.*` の cron ジョブだけです。
 
@@ -200,30 +204,24 @@ webpack ではネイティブ Function（`Webpack server builds with native Node
 
 対応範囲の下限は Adapter API の構造に基づくため、既知の脆弱性がある Next.js リリースも範囲内に含まれます。16.2 にとどまる必要があるプロジェクトでも、バージョンの問題を把握したうえでビルドしてデプロイできるように、Upwind は警告を出して続行します。
 
-警告には**セキュリティー修正の基準バージョン**を使います。これは使用中の Upwind が把握している、セキュリティー修正を含む最新の Next.js リリースです。
-
-|                          | 0.6.0                                                    | 次のリリース                                             |
-| ------------------------ | -------------------------------------------------------- | -------------------------------------------------------- |
-| 基準バージョン           | 16.4.5                                                   | 16.5.2                                                   |
-| canary の基準            | `16.5.0-canary.39`                                       | `16.6.0-canary.21`                                       |
-| 案内されるアドバイザリー | `https://nextjs.org/blog/november-2026-security-release` | `https://nextjs.org/blog/december-2026-security-release` |
+警告には**セキュリティー修正の基準バージョン**を使います。これは使用中の Upwind が把握している、セキュリティー修正を含む最新の Next.js リリースです。Upwind 0.7.0 では **16.5.2**、canary では `16.6.0-canary.21` です。警告には[そのリリースのアドバイザリー](https://nextjs.org/blog/december-2026-security-release)へのリンクが付きます。
 
 バージョンの判定方法は次のとおりです。
 
 - 基準より古い正式版には警告が出ます。
-- canary の基準と同じリリースの canary（0.6.0 では `16.5.0-canary.N`、次のリリースでは `16.6.0-canary.N`）には、canary 用の基準を適用します。番号が基準より先でも、修正後にビルドされたとは限りません。
+- canary の基準と同じリリースの canary（`16.6.0-canary.N`）には、canary 用の基準を適用します。番号が基準より先でも、修正後にビルドされたとは限りません。
 - それ以外のプレリリースは、番号が示す正式版として判定します。`16.4.0-canary.N` は 16.4.5 より前、`16.5.0-canary.N` は 16.5.2 より前です。
 - Upwind が解釈できないバージョンには警告が出ません。
 
 警告は次の場所に表示されます。
 
-- **ビルドの最後**に、アダプターが表示します。次のリリースでは次のとおりです。
+- **ビルドの最後**に、アダプターが表示します。
 
   ```txt
   @stayingupwind/adapter: Next.js 16.5.1 is older than 16.5.2, the first release with the newest Next.js security fixes that this adapter knows of. What answers a request is the Next.js this project installed: where a Server Action's redirect takes the request's headers, and whether a HEAD request ends the stream a Route Handler began, travel into the Function, and which origin a link is prefetched from travels to the browser. Nothing here stands in for them. Upgrade and build again — https://nextjs.org/blog/december-2026-security-release
   ```
 
-  0.6.0 では 16.4.5 を基準に同じ警告を出しますが、Next.js のサーバーコードを含まない静的エクスポートには出しません。次のリリースでは静的エクスポートにも警告を出します。16.5.2 の修正の 1 つが、エクスポートに含まれるクライアントコードにあるためです。`//` で始まるパスをプリフェッチすると、サイトのオリジンの外にアクセスしていました（[GHSA-v7pf-f7p7-pj9g](https://github.com/vercel/next.js/security/advisories/GHSA-v7pf-f7p7-pj9g)）。
+  静的エクスポートは Next.js のサーバーコードを含みませんが、専用の文面で警告を出します。16.5.2 の修正の 1 つが、エクスポートに含まれるクライアントコードにあるためです。`//` で始まるパスをプリフェッチすると、サイトのオリジンの外にアクセスしていました（[GHSA-v7pf-f7p7-pj9g](https://github.com/vercel/next.js/security/advisories/GHSA-v7pf-f7p7-pj9g)）。
 
 - **`upwind dev` では**、バナーの `✓ Next.js <version> ready` の次の行に出ます。開発時は `/_next/image` の最適化を Next.js 自身が行います。デプロイ先では Next.js を介さずにこのパスに応答するため、開発時はその分だけ注意すべきアドバイザリーの種類が増えます。
 
@@ -231,7 +229,12 @@ webpack ではネイティブ Function（`Webpack server builds with native Node
   upwind: Next.js 16.5.1 is older than 16.5.2, the first release with the newest security fixes that upwind knows of, and a development run is the one that optimizes images itself — https://nextjs.org/blog/december-2026-security-release
   ```
 
-デプロイに影響する修正は、Function とブラウザーにそのまま届く Next.js 自身のコードの中にあります。パッチで補うことはできません。Next.js を更新してください。
+警告に挙げている修正は 3 つで、いずれも Next.js 自身のコードの中にあります。警告の文面では代わりになるものはないとしていますが、次の 2 つは、インストールした Next.js のバージョンにかかわらず、Upwind のランタイムが独自に対処します。
+
+- **Server Action のリダイレクト**は、アプリ自身のオリジン内でだけたどります。リクエストのヘッダーが別のオリジンに送られることはありません（[GHSA-4f2j-f7g9-g3gf](https://github.com/vercel/next.js/security/advisories/GHSA-4f2j-f7g9-g3gf)）。
+- **ルートハンドラーへの `HEAD` リクエスト**では、ハンドラーが開始したストリームを終了します（[GHSA-88fg-wmqf-r2vf](https://github.com/vercel/next.js/security/advisories/GHSA-88fg-wmqf-r2vf)）。
+
+残る 1 つは前述のプリフェッチの問題です。ブラウザーで動くコードの中にあるため、Upwind では補えません。修正を取り込むには Next.js を更新してください。
 
 基準は Next.js のセキュリティーリリースに合わせて変わりますが、反映されるのは新しい Upwind リリースだけです。ビルド時にはより新しいセキュリティーリリースの存在を把握できないため、警告がなくても最新とは限りません。
 
@@ -240,6 +243,8 @@ webpack ではネイティブ Function（`Webpack server builds with native Node
 デプロイ先のリクエストをルーティングするのは Upwind のエッジと、同梱の `@next/routing` を使うランタイムです。Next.js 独自のサーバーは使わず、Next.js のルーターの修正はデプロイ先で実行されないため、インストールした Next.js のバージョンにかかわらず、ルーティングの問題は Upwind のランタイム側で修正します。
 
 [GHSA-492v-c6pp-mqqv](https://github.com/vercel/next.js/security/advisories/GHSA-492v-c6pp-mqqv) がその一例です。Next.js のサーバーでラップされていないハンドラーは、パスとの照合結果よりも、ルーティングが書き込むクエリーキー（`nxtP…` と、インターセプト用マーカーの `nxtI…`）を優先してルートパラメーターを取得します。Upwind のランタイムはミドルウェア実行やルーティングの前に、クライアントが送信したこうしたキーをすべて取り除きます。したがって、どちらのルーターのページにもパスから照合したパラメーターだけが届きます。
+
+[GHSA-v3w4-h9c5-whmh](https://github.com/vercel/next.js/security/advisories/GHSA-v3w4-h9c5-whmh) も同様です。リクエストでは同じクエリーキーを繰り返せるため、`proxy.ts` のマッチャーがそのキーに `has` や `missing` の条件を付けている場合は、すべての値を調べる必要があります。調べないと、ルートを保護するミドルウェアを迂回できてしまいます。Upwind では、いずれかの値が一致すれば `has` を満たし、すべての値が一致したときだけ `missing` のキーがあるとみなします。空の値はどちらにも一致しません。
 
 ## Upwind が Next.js の変更に追従する仕組み
 
@@ -329,7 +334,7 @@ $ jq -r '.app.patches[].patch' .arkor/dependencies.json | sort | uniq -c
 1. **エラーを読みます。** 末尾が `this Next.js version is not supported` のメッセージは、パッチまたは Next.js の require フックをたどるバンドラーが出しています。パッチ名（またはモジュール名）とファイル名が表示されます。アプリの不具合ではありません。
 2. **最後にビルドできたバージョンに固定します。** 以前使っていた Next.js とまったく同じバージョンをインストールして再ビルドします。バージョンはロックファイルの履歴で確認できます。
 3. **マトリクスを確認します。** [Next.js matrix](https://github.com/arkorlab/upwind/actions/workflows/next-matrix.yaml) ワークフローで、そのリリースがすでに失敗しているか確認できます。
-4. **未報告なら [GitHub Issues](https://github.com/arkorlab/upwind/issues/new) で報告します。** Next.js のバージョン、`next.config`、エラー全文を添えてください。セキュリティーの問題は security@arkor.ai に連絡してください。
+4. **未報告なら [GitHub Issues](https://github.com/arkorlab/upwind/issues/new) で報告します。** Next.js のバージョン、`next.config`、エラー全文を添えてください。セキュリティーの問題は公開せず、[`SECURITY.md`](https://github.com/arkorlab/upwind/blob/main/SECURITY.md)（英語）の手順に従って報告してください。
 5. **リリース前の修正を試します。** `main` に修正があれば、[コントリビューション](/docs/resources/contributing)に従って Upwind をソースからビルドしてください。npm からインストールできるのは次のリリースからです。
 
 問題を避けるには、`next` を特定のバージョンに固定し、意図的に更新して、そのたびにビルドしてください。`^` を使った範囲指定では、新規インストール時にまだビルドしたことのないリリースに変わる可能性があります。
@@ -340,7 +345,7 @@ $ jq -r '.app.patches[].patch' .arkor/dependencies.json | sort | uniq -c
 1. ロックファイル（pnpm-lock.yaml、package-lock.json、yarn.lock、bun.lock）からパッケージマネージャーを特定し、すべてのコマンドでそれを使ってください。
 2. 現在のバージョンを記録してください。パッケージマネージャー経由で `next --version` を実行し、package.json の `next` の指定も控えてください。
 3. `upwind` と `@stayingupwind/adapter` が devDependencies にあることを確認してください。対応範囲は `>=16.2.0 <17` です。Next.js 17 や canary はインストールしないでください。
-4. 最新の 16.x（`next@16`）をインストールしてください。ただし `@stayingupwind/adapter` が 0.4.0 の場合は作業を止め、先に Upwind を更新するよう伝えてください。0.4.0 では 16.5 をビルドできません。ビルドにネイティブ Function（Node.js のネイティブアドオンを読み込む Function）がある場合は、その対応バージョンだけをインストールしてください。0.5.0 では 16.4.3〜16.4.6 または 16.5.0、0.6.0 ではこれに加えて 16.5.1 です。プロジェクトに Go プロキシー（`proxy.go`）がある場合は、0.5.0 と 0.6.0 でビルドできる最新版の 16.5.1 をインストールしてください。プロジェクトに `eslint-config-next` やほかの `@next/*` パッケージがあれば同じバージョンにそろえてください。Next.js の peer dependencies が新しい `react` と `react-dom` を要求する場合は、指定に合わせて更新してください。package.json では Next.js のバージョンを `^` や `~` なしで固定してください。
+4. 最新の 16.x（`next@16`）をインストールしてください。ただし `@stayingupwind/adapter` が 0.4.0 の場合は作業を止め、先に Upwind を更新するよう伝えてください。0.4.0 では 16.5 をビルドできません。ビルドにネイティブ Function（Node.js のネイティブアドオンを読み込む Function）がある場合は、その対応バージョンだけをインストールしてください。0.5.0 では 16.4.3〜16.4.6 または 16.5.0、0.6.0 ではこれに加えて 16.5.1、0.7.0 ではさらに 16.5.2 と 16.5.3 です。プロジェクトに Go プロキシー（`proxy.go`）がある場合も、ビルドできるバージョンだけをインストールしてください。最新は 0.5.0 と 0.6.0 では 16.5.1、0.7.0 では 16.5.3 です。プロジェクトに `eslint-config-next` やほかの `@next/*` パッケージがあれば同じバージョンにそろえてください。Next.js の peer dependencies が新しい `react` と `react-dom` を要求する場合は、指定に合わせて更新してください。package.json では Next.js のバージョンを `^` や `~` なしで固定してください。
 5. プロジェクトのビルドスクリプト（通常は `upwind build`）を実行し、エラーなく完了することを確認してください。
 6. ビルド出力の中から `@stayingupwind/adapter:` で始まる警告を探してください。セキュリティー修正の基準についての警告（「is older than … the first release with the newest Next.js security fixes」）と「does not classify its prerenders」という警告があれば報告してください。
 7. `jq -r .nextVersion .arkor/bundle.json` を実行し、新しいバージョンが表示されることを確認してください。

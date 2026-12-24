@@ -182,6 +182,13 @@ describe('project', () => {
         'github.com/acme/site',
       );
       expect(normalizeRemote('ssh://git@github.com/acme/site')).toBe('github.com/acme/site');
+      expect(normalizeRemote('https://github.com/Acme/Site.GIT')).toBe('github.com/acme/site');
+      expect(normalizeRemote('git@github.com:Acme/Site.GIT')).toBe('github.com/acme/site');
+
+      const greek = normalizeRemote('https://git.example/team/ΟΣ');
+
+      expect(normalizeRemote('https://git.example/team/ΟΣ.git')).toBe(greek);
+      expect(normalizeRemote('https://git.example/team/ΟΣ.GIT')).toBe(greek);
     });
   });
 });

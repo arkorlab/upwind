@@ -13,7 +13,10 @@ type LogLevel = 'info' | 'warn' | 'error';
 function emit(level: LogLevel, base: LogFields, message: string, fields?: LogFields): void {
   // What a line is, its method and its message say, and what it is of, the logger's base: first in
   // the line, as they always were, and a field of the same name changes none of them.
-  const record: LogFields = { level, msg: message, component: base['component'] ?? 'cache' };
+  const record = Object.create(null) as LogFields;
+  record['level'] = level;
+  record['msg'] = message;
+  record['component'] = base['component'] ?? 'cache';
   const given = Object.entries({ ...base, ...fields });
   for (const [name, value] of given) {
     if (!Object.hasOwn(record, name)) {

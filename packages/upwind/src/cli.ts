@@ -12,6 +12,7 @@ import type { DevRequest } from './args.ts';
 import type { BuildRequest } from './build/args.ts';
 import type { Answer } from './command-args.ts';
 import { commandOf } from './commands.ts';
+import type { CloudflareCredentials, EnvironmentCredentials } from './deploy/credentials.ts';
 import { WORKER_ENV, WORKER_PORT_ENV } from './dev/worker-env.ts';
 import { describeDiagnostics, diagnosticsOf } from './diagnostics.ts';
 import { helpText, unknownCommandMessage, usageErrorMessage } from './help.ts';
@@ -229,13 +230,51 @@ async function inspect(rest: readonly string[]): Promise<void> {
   process.exit(exitCode);
 }
 
+/** The credentials the environment held, for a run that looks for no login. */
+function environmentOnly(taken: EnvironmentCredentials): CloudflareCredentials | undefined {
+  return taken.apiToken === undefined
+    ? undefined
+    : { apiToken: taken.apiToken, accountId: taken.accountId };
+}
+
+/**
+ * The credentials of a command that reaches the account: `CLOUDFLARE_API_TOKEN` where the
+ * environment held one, and a login of `cf` or Wrangler where it did not (`deploy/login.ts`). Read
+ * once the arguments name the project, whose directory can select a CLI's profile, and before
+ * anything of the project's runs. Nothing where there are none.
+ *
+ * Holding a login's token here gives the project's code nothing it does not have already. That code
+ * — its `upwind.config.ts` and the adapter in its `node_modules`, both evaluated in this process,
+ * and its build below it — runs as the user the login belongs to, and can read the login itself
+ * where its CLI keeps it: the file, or the keychain through the same `security` or `secret-tool`
+ * the CLI reads it with, along with the refresh token this process never hands on. Guarding the
+ * token in this process (keeping `fetch` aside, say) would not change that, and could not hold
+ * against code that can change any of this process's built-ins. As with a token from the
+ * environment (`deploy/credentials.ts`), a project deployed is code run as its deployer.
+ */
+async function credentialsFor(
+  taken: EnvironmentCredentials,
+  projectDir: string,
+): Promise<CloudflareCredentials | undefined> {
+  if (taken.apiToken !== undefined) {
+    return environmentOnly(taken);
+  }
+  const { describeLogin, loginCredentials } = await import('./deploy/login.ts');
+  const credentials = await loginCredentials({ cwd: projectDir, accountId: taken.accountId });
+  if (credentials?.login !== undefined) {
+    console.error(`upwind: reaching the account with ${describeLogin(credentials.login)}`);
+  }
+  return credentials;
+}
+
 /**
  * `upwind deploy`. The credentials come out of the environment first, before anything of the
- * project's runs — its configuration and its build both do (`deploy/credentials.ts`).
+ * project's runs — its configuration and its build both do (`deploy/credentials.ts`). A build for a
+ * later deploy reaches no account, so it looks for no login.
  */
 async function deploy(rest: readonly string[]): Promise<void> {
-  const { takeCredentials } = await import('./deploy/credentials.ts');
-  const credentials = takeCredentials();
+  const { takeEnvironmentCredentials } = await import('./deploy/credentials.ts');
+  const taken = takeEnvironmentCredentials();
   const { parseDeployRequest } = await import('./deploy/args.ts');
   const request = await orFail('deploy', () => parseDeployRequest(rest), rest);
   if (request.answer !== undefined) {
@@ -246,6 +285,9 @@ async function deploy(rest: readonly string[]): Promise<void> {
   if (options.json === true) {
     startJsonOutput('deploy');
   }
+  const credentials = options.buildOnly
+    ? environmentOnly(taken)
+    : await credentialsFor(taken, options.projectDir);
   noteProject(options.projectDir);
   note({
     has_credentials: credentials !== undefined,
@@ -304,8 +346,8 @@ async function deploy(rest: readonly string[]): Promise<void> {
 
 /** `upwind deployments`, with the credentials taken out of the environment as `deploy` takes them. */
 async function deployments(rest: readonly string[]): Promise<void> {
-  const { takeCredentials } = await import('./deploy/credentials.ts');
-  const credentials = takeCredentials();
+  const { takeEnvironmentCredentials } = await import('./deploy/credentials.ts');
+  const taken = takeEnvironmentCredentials();
   const { parseDeploymentsRequest } = await import('./deploy/args.ts');
   const request = await orFail('deployments', () => parseDeploymentsRequest(rest), rest);
   if (request.answer !== undefined) {
@@ -315,6 +357,7 @@ async function deployments(rest: readonly string[]): Promise<void> {
   if (request.options.json === true) {
     startJsonOutput('deployments');
   }
+  const credentials = await credentialsFor(taken, request.options.projectDir);
   noteProject(request.options.projectDir);
   note({ has_credentials: credentials !== undefined });
   const { runDeployments } = await import('./deploy/deployments.ts');
@@ -323,14 +366,15 @@ async function deployments(rest: readonly string[]): Promise<void> {
 
 /** `upwind rollback`, with the credentials taken out of the environment as `deploy` takes them. */
 async function rollback(rest: readonly string[]): Promise<void> {
-  const { takeCredentials } = await import('./deploy/credentials.ts');
-  const credentials = takeCredentials();
+  const { takeEnvironmentCredentials } = await import('./deploy/credentials.ts');
+  const taken = takeEnvironmentCredentials();
   const { parseRollbackRequest } = await import('./deploy/args.ts');
   const request = await orFail('rollback', () => parseRollbackRequest(rest), rest);
   if (request.answer !== undefined) {
     await answer(request.answer, 'rollback');
     return;
   }
+  const credentials = await credentialsFor(taken, request.options.projectDir);
   noteProject(request.options.projectDir);
   note({
     has_credentials: credentials !== undefined,
@@ -341,16 +385,23 @@ async function rollback(rest: readonly string[]): Promise<void> {
   await concluded('rollback', await runRollback(request.options, credentials));
 }
 
-/** `upwind destroy`, with the credentials taken out of the environment as `deploy` takes them. */
+/**
+ * `upwind destroy`, with the credentials taken out of the environment as `deploy` takes them. One
+ * not confirmed with `--yes` is refused before the account is reached, so it looks for no login:
+ * reading one can renew its token.
+ */
 async function destroy(rest: readonly string[]): Promise<void> {
-  const { takeCredentials } = await import('./deploy/credentials.ts');
-  const credentials = takeCredentials();
+  const { takeEnvironmentCredentials } = await import('./deploy/credentials.ts');
+  const taken = takeEnvironmentCredentials();
   const { parseDestroyRequest } = await import('./deploy/args.ts');
   const request = await orFail('destroy', () => parseDestroyRequest(rest), rest);
   if (request.answer !== undefined) {
     await answer(request.answer, 'destroy');
     return;
   }
+  const credentials = request.options.yes
+    ? await credentialsFor(taken, request.options.projectDir)
+    : environmentOnly(taken);
   noteProject(request.options.projectDir);
   note({
     has_credentials: credentials !== undefined,

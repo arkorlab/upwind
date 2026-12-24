@@ -9,7 +9,7 @@ sidebar: デプロイの管理とロールバック
 ## 始める前に
 
 - **`upwind deploy` でデプロイ済みのプロジェクト**。各コマンドはアカウント上のプロジェクト名ですべてを特定するので、同じ `deploy.name` を使い、プロジェクトディレクトリーで実行するか、そのディレクトリーを引数で指定します。
-- **デプロイ時と同じ API トークン**を `CLOUDFLARE_API_TOKEN` に設定します。トークンが複数のアカウントにアクセスできる場合は `CLOUDFLARE_ACCOUNT_ID` も設定します。[API トークンを作成する](/docs/deploy/cloudflare#create-an-api-token) を参照してください。
+- **デプロイ時と同じ API トークン**を `CLOUDFLARE_API_TOKEN` に設定します。トークンが複数のアカウントにアクセスできる場合は `CLOUDFLARE_ACCOUNT_ID` も設定します。[API トークンを作成する](/docs/deploy/cloudflare#create-an-api-token) を参照してください。:badge[次のリリース]{tone="next"} 手元のマシンでは、[`cf` または Wrangler のログイン](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login)でも代わりになります。
 - **プロジェクトの依存パッケージ**をインストールしておきます。各コマンドはプロジェクトの `@stayingupwind/adapter` を介して Upwind の設定を読みます。CLI と同じバージョンが必要です。
 
 ## デプロイを一覧表示する
@@ -39,6 +39,8 @@ upwind: shop, 4 deployments on shop-edge
 `upwind deployments` は Workers API を読み取るだけで、**何も変更しません**。ロックも取得しないので、デプロイ中でも実行できます。バケットやランタイムキャッシュを読まないため、`kept` と表示されても、バンドルがバケットから消えていたり、中断した整理処理でキャッシュのスコープが廃止されていたりして、ロールバックできない場合があります。その場合はロールバック時に理由が表示されます。
 
 デプロイがないプロジェクトでは `upwind: shop has no deployments on the account` と表示し、終了コード 0 を返します。
+
+スクリプトから使う場合は、`upwind deployments --json` で JSON オブジェクトを 1 つ標準出力に出力できます。`project` と `deployments` 配列が含まれ、配列の各要素には `deploymentId`、`status`、`versionId`、`number`、`message` があります。
 
 ## 保持するデプロイ数
 
@@ -130,7 +132,7 @@ upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV is live at https://shop-edge.example.workers.d
 | ------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--to <deployment>` | 1 つ前 | 戻り先のデプロイ。`dpl_` に 21 文字が続く形式でない場合は `--to takes a deployment's id, dpl_ and 21 more, and was given …` と表示して拒否します。 |
 | `--env-file <file>` | なし   | 環境変数以外の `CRON_SECRET` の取得元。複数回指定できます。ファイル内の他の値は使いません。                                                        |
-| `-h`、`--help`      |        | 使い方を表示します。                                                                                                                               |
+| `-h`、`--help`      |        | `upwind rollback` のヘルプを表示します。`--help-all` では、ここで省かれたフラグも表示します。                                                      |
 | `-v`、`--version`   |        | Upwind のバージョンを表示します。                                                                                                                  |
 
 終了コードはデプロイと同じです。`0` は公開済み、`1` は拒否またはチェック失敗（`failed its checks, and nothing was switched`）、`3` は切り替えたものの時間内に確認できなかった場合です。Cron Triggers を設定できなかった場合はデプロイを公開したまま終了コード 1 を返します。
@@ -198,7 +200,7 @@ upwind: the application's storage is left as it is, and shop-artifacts with the 
 | `deploy.storage` の R2 バケット                   | 保持                                                             | 空なら削除。オブジェクトが残っている場合は保持し、`which still holds objects: empty it, and run this again` と表示 |
 | `<name>-artifacts`                                | 残したストレージの記録だけを保持。残ったストレージがなければ削除 | ストレージが残った場合を除き削除                                                                                   |
 
-`destroy` は Upwind が作成したもの以外には手を加えず、`<name>-artifacts was not made by upwind deploy for <name>, so nothing of it is destroyed` と表示します。プロジェクト名の付いた Worker があるのにバケットがない場合は `the account has Workers named for <name> and no <name>-artifacts saying they are its; delete them by hand if they are` と表示します。
+`deploy.bindings` に指定したリソースは、`--include-storage` の有無にかかわらず削除されません。`destroy` は Upwind が作成したもの以外には手を加えず、`<name>-artifacts was not made by upwind deploy for <name>, so nothing of it is destroyed` と表示します。プロジェクト名の付いた Worker があるのにバケットがない場合は `the account has Workers named for <name> and no <name>-artifacts saying they are its; delete them by hand if they are` と表示します。
 
 削除が途中で止まっても、再実行すると残りを検出します。デプロイと同様にプロジェクトのロックを取得します。
 
@@ -209,20 +211,20 @@ upwind: the application's storage is left as it is, and shop-artifacts with the 
 
 ## トラブルシューティング
 
-| メッセージ                                                                                                                           | 対処法                                                                                                       |
-| ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `deployments reads the account with CLOUDFLARE_API_TOKEN, which is not set`（または `rollback reaches…`、`destroy reaches…`）        | `CLOUDFLARE_API_TOKEN` を設定してください。                                                                  |
-| `<name>-edge serves no deployment, so there is nothing to roll back`                                                                 | 何もデプロイされていません。                                                                                 |
-| `<deployment> is the deployment the edge serves`                                                                                     | `--to` で公開中のデプロイを指定しています。別のものを指定してください。                                      |
-| `no version of <name>-edge serves <deployment>`                                                                                      | `--to` で指定したデプロイに対応するバージョンがエッジにありません。`upwind deployments` を確認してください。 |
-| `<name>-edge's live version <id> is not one upwind deploy made, so which deployment came before it is not known; name one with --to` | エッジが別の方法でデプロイされています。`--to` でデプロイを指定してください。                                |
-| `<deployment> was deployed before <name>-cache's key was reset…; deploy its build again instead`                                     | `key reset` の状態です。該当コミットをチェックアウトして再デプロイしてください。                             |
-| `<name>-artifacts keeps no bundle of <deployment>…; deploy its build again instead`                                                  | バンドルがありません。そのビルドを再デプロイしてください。                                                   |
-| `the owner mark in <name>-artifacts records none of the project's namespaces; deploy again before rolling back`                      | 古い Upwind でデプロイされたプロジェクトです。まず現在のバージョンで一度デプロイしてください。               |
-| `the edge's traffic is split (…); a deploy switches from one version that takes all of it`                                           | ダッシュボードで 1 バージョンに 100% を割り当ててから再実行してください。                                    |
-| `could not acquire the project lock …`                                                                                               | [一度に実行できるのは 1 コマンド](#one-command-at-a-time) を参照してください。                               |
-| `the account has no workers.dev subdomain, where the agent that empties the bucket is reached…`                                      | ダッシュボードの Workers の設定で `workers.dev` サブドメインを選んでから、削除を再実行してください。         |
-| `warning: CRON_SECRET is in neither the environment nor an --env-file…`                                                              | 戻り先が別の値でデプロイされていた場合は、その値を `CRON_SECRET` に指定してください。                        |
+| メッセージ                                                                                                                                                                                                                                                                               | 対処法                                                                                                                                                               |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ``deployments reads the account with CLOUDFLARE_API_TOKEN, which is not set; set it in the environment, as for `upwind deploy` ``、`rollback reaches the account with CLOUDFLARE_API_TOKEN, which is not set`、`destroy reaches the account with CLOUDFLARE_API_TOKEN, which is not set` | `CLOUDFLARE_API_TOKEN` を設定してください。次のリリースからは [`cf` または Wrangler のログイン](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login) でも構いません。 |
+| `<name>-edge serves no deployment, so there is nothing to roll back`                                                                                                                                                                                                                     | 何もデプロイされていません。                                                                                                                                         |
+| `<deployment> is the deployment the edge serves`                                                                                                                                                                                                                                         | `--to` で公開中のデプロイを指定しています。別のものを指定してください。                                                                                              |
+| `no version of <name>-edge serves <deployment>`                                                                                                                                                                                                                                          | `--to` で指定したデプロイに対応するバージョンがエッジにありません。`upwind deployments` を確認してください。                                                         |
+| `<name>-edge's live version <id> is not one upwind deploy made, so which deployment came before it is not known; name one with --to`                                                                                                                                                     | エッジが別の方法でデプロイされています。`--to` でデプロイを指定してください。                                                                                        |
+| `<deployment> was deployed before <name>-cache's key was reset…; deploy its build again instead`                                                                                                                                                                                         | `key reset` の状態です。該当コミットをチェックアウトして再デプロイしてください。                                                                                     |
+| `<name>-artifacts keeps no bundle of <deployment>…; deploy its build again instead`                                                                                                                                                                                                      | バンドルがありません。そのビルドを再デプロイしてください。                                                                                                           |
+| `the owner mark in <name>-artifacts records none of the project's namespaces; deploy again before rolling back`                                                                                                                                                                          | 古い Upwind でデプロイされたプロジェクトです。まず現在のバージョンで一度デプロイしてください。                                                                       |
+| `the edge's traffic is split (…); a deploy switches from one version that takes all of it`                                                                                                                                                                                               | ダッシュボードで 1 バージョンに 100% を割り当ててから再実行してください。                                                                                            |
+| `could not acquire the project lock …`                                                                                                                                                                                                                                                   | [一度に実行できるのは 1 コマンド](#one-command-at-a-time) を参照してください。                                                                                       |
+| `the account has no workers.dev subdomain, where the agent that empties the bucket is reached…`                                                                                                                                                                                          | ダッシュボードの Workers の設定で `workers.dev` サブドメインを選んでから、削除を再実行してください。                                                                 |
+| `warning: CRON_SECRET is in neither the environment nor an --env-file…`                                                                                                                                                                                                                  | 戻り先が別の値でデプロイされていた場合は、その値を `CRON_SECRET` に指定してください。                                                                                |
 
 ## 関連ページ
 

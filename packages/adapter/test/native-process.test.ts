@@ -3,9 +3,27 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { rolldown, type OutputChunk } from 'rolldown';
+import { parseAst } from 'rolldown/parseAst';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { nativeBindings, walk } from '../src/native-ast.ts';
 import { nativeLoadsPlugin } from '../src/native-loads.ts';
+import { isNativeOperation, mayUseNativeOperation } from '../src/native-operations.ts';
+
+describe('native load analysis for ordinary process uses', () => {
+  it.each([
+    "if (process.env.NODE_ENV === 'production') run();",
+    "process.env.MODE = 'test'; process.nextTick(() => run());",
+    "const env = process['env']; console.log(env, process.versions.node);",
+  ])('can skip binding resolution for %s', (source) => {
+    const program = parseAst(source);
+    const tree = walk(program);
+    const bindings = nativeBindings(program);
+
+    expect(tree.some((node) => mayUseNativeOperation(node))).toBe(false);
+    expect(tree.some((node) => isNativeOperation(node, bindings))).toBe(false);
+  });
+});
 
 describe('native process loader origins', () => {
   let directory: string;
@@ -44,6 +62,9 @@ describe('native process loader origins', () => {
   }
 
   it.each([
+    "const path=require('node:path'); const proc=process; proc.dlopen(module,path.join(__dirname,'addon.node'));",
+    "const path=require('node:path'); const {dlopen:open}=process; open(module,path.join(__dirname,'addon.node'));",
+    String.raw`const path=require('node:path'); process['dl\x6fpen'](module,path.join(__dirname,'addon.node'));`,
     "const proc=require('node:process'); const path=require('node:path'); proc.dlopen(module,path.join(__dirname,'addon.node'));\n",
     "const proc=require('process'); const path=require('node:path'); const open=proc.dlopen; open(module,path.join(__dirname,'addon.node'));\n",
     "const {dlopen:open}=require('node:process'); const path=require('node:path'); open(module,path.join(__dirname,'addon.node'));\n",
@@ -82,6 +103,9 @@ describe('native process loader origins', () => {
   });
 
   it.each([
+    'module.exports = (name) => process[name](module, name);',
+    'const alias = process; module.exports = (name) => alias[name](module, name);',
+    'const {[key]: open} = process; module.exports = () => open(module, key);',
     "let proc=require('node:process'); proc=globalThis.custom; proc.dlopen(module,'./addon.node');\n",
     "const proc=require('node:process'); let open=proc.dlopen; open=globalThis.custom; open(module,'./addon.node');\n",
     "const proc=require('node:process'); module.exports=(name)=>proc[name](module,'./addon.node');\n",
