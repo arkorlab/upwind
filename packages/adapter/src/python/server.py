@@ -108,6 +108,10 @@ LIFESPAN_SHUTDOWN_SECONDS = 10.0
 # declares a body and withholds it, or stops reading the response, holds its threads no longer
 # than this: the time Node.js's own server gives a request to arrive.
 IDLE_SECONDS = 300.0
+# The connections the kernel keeps until the server takes them. `socketserver` asks for 5: one past
+# them is dropped in a burst, and its client tries again a second later. The kernel caps it at its
+# own limit without an error (`net.core.somaxconn`: 4096, and 128 before Linux 5.4).
+BACKLOG = 2048
 CHUNK = 65536
 # Only a chunked request for a handler class needs replay storage. Keep small requests in
 # memory and allow up to the larger request size supported by Vercel's Python runtime.
@@ -1202,6 +1206,7 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
     daemon_threads = True
     allow_reuse_address = True
+    request_queue_size = BACKLOG
 
     def __init__(self, address: tuple[str, int], root: str, entries: dict[str, str], token: str) -> None:
         super().__init__(address, Request)

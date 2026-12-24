@@ -1006,7 +1006,9 @@ stop the server taking requests (503), wait up to 30 seconds for those in flight
 none is left in flight, every ASGI lifespan is ended first, all at once, within 10 seconds (one
 still ending then is cancelled); with requests still in flight after 30 seconds, none is, so a host
 cannot count on every lifespan's shutdown. Each connection carries one request, the response ending when the server
-ends its side of the connection, and requests are served concurrently, each on a thread of its own.
+ends its side of the connection, and requests are served concurrently, each on a thread of its own. The
+server asks the kernel to keep 2,048 connections it has not taken yet, so that none of a burst is
+dropped; Linux keeps no more than `net.core.somaxconn` (4,096, and 128 before Linux 5.4).
 
 A function's module is imported on its first request and kept, once for every pathname of its
 file, as any module is: under the name Vercel gives it (`api/x.py` is `api.x`), so a function that

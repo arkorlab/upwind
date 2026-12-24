@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import http.client
 import json
 import os
@@ -1274,6 +1275,15 @@ class ServerTest(unittest.TestCase):
             if time.monotonic() > deadline:
                 self.fail(f"no {name}")
             time.sleep(0.02)
+
+    def test_keeps_the_connections_of_a_burst_until_it_takes_them(self) -> None:
+        # Not serving yet, as in a burst that comes faster than connections are taken: the kernel
+        # holds them. One it has no room for connects once its client tries again, a second later.
+        instance = server.Server(("127.0.0.1", 0), self.root, {}, TOKEN)
+        with contextlib.ExitStack() as opened:
+            opened.callback(instance.server_close)
+            for _ in range(100):
+                opened.enter_context(socket.create_connection(instance.server_address, timeout=0.5))
 
     def test_serves_requests_in_parallel(self) -> None:
         results: list[int] = []
