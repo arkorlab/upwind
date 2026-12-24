@@ -62,7 +62,8 @@ An install and a build run the project's code. Go on when the user asked you to 
 root="$(git rev-parse --show-toplevel)"
 # Submodules, from the user's checkout at the commits the app records: a clone leaves them empty.
 fill() (
-  git -C "$1" ls-tree -rz "$2" | tr '\0' '\n' | while IFS="$(printf '\t')" read -r entry dir; do
+  list="$(mktemp "$tmp/list.XXXXXX")" && git -C "$1" ls-tree -rz "$2" >"$list" || exit 1
+  tr '\0' '\n' <"$list" | while IFS="$(printf '\t')" read -r entry dir; do
     case "$entry" in 160000*) ;; *) continue ;; esac
     (
       # The checkout lends its objects, and neither its index nor its files are used or changed.
@@ -77,7 +78,7 @@ tmp="$(mktemp -d)" && copy="$tmp/app" && git clone --quiet "$root" "$copy" \
   && git -C "$copy" remote remove origin && fill "$root" "$(git -C "$copy" rev-parse HEAD)" "$copy" && echo "$copy"
 ```
 
-It prints the copy's path at the end. If it does not, stop there: do not go on in the user's project. Start every command of step 3 in the app's directory inside that path, since a new shell does not keep `$copy`. The copy is the last commit: uncommitted changes and untracked files, `.env` files among them, are not in it. Tell the user if `git status` shows changes. Do not copy production secrets into it, and run nothing in it from a shell that has them exported: the build and the preview read the environment too. If the build needs a variable, use a test value or report its name.
+It prints the copy's path at the end. If it does not, stop there: do not go on in the user's project. Start every command of step 3 in the app's directory inside that path, since a new shell does not keep `$copy`. The copy is the last commit: uncommitted changes and untracked files are not in it. Tell the user if `git status` shows changes. A `.env` file that the repository tracks is in it, and Next.js loads it: before you run anything, list them with `find . -name '.env*'` at the copy's root, look at the names of their variables without printing the values, and replace each credential that may be live with a test value. Do not copy production secrets into it, and run nothing in it from a shell that has them exported: the build and the preview read the environment too. If the build needs a variable, use a test value or report its name.
 
 ## 3. Build it and check it, in the copy
 
