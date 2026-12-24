@@ -68,6 +68,9 @@ const ROUTES: readonly (readonly [string, RegExp])[] = [
   ['src/pages', /\.(?:[cm]?[jt]sx?|mdx?)$/u],
 ];
 
+/** A file named for the one it tests or shows, `sitemap.test.ts`: no proof of a route. */
+const BESIDE_ROUTES = /\.(?:test|spec|stories)\.[^.]+$/u;
+
 /**
  * Whether a route is in a folder or below it. A package there has routes of its own, not its
  * parent's: one with a name or dependencies, as a `package.json` may only say how modules are read.
@@ -83,7 +86,8 @@ async function holdsRoute(at: string, route: RegExp): Promise<boolean> {
   } catch {
     return false;
   }
-  if (entries.some((entry) => entry.isFile() && route.test(entry.name))) {
+  const isRoute = ({ name }: Dirent): boolean => route.test(name) && !BESIDE_ROUTES.test(name);
+  if (entries.some((entry) => entry.isFile() && isRoute(entry))) {
     return true;
   }
   for (const entry of entries) {
