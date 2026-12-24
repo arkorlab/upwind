@@ -60,7 +60,9 @@ function commandsIn(skill) {
       const words = line.trim().split(' ');
       const at = words.findLastIndex((word) => word === NAME || word.startsWith(`${NAME}@`));
       const command = words[at + 1] ?? '';
-      if (at === -1 || words[at - 1] === 'create' || !/^[a-z]+$/u.test(command)) {
+      // The name alone, `<command>` and `--help` name no command. Anything else is held to be one, so
+      // that a misspelt command is reported and not passed over.
+      if (at === -1 || words[at - 1] === 'create' || /^(?:$|<|--)/u.test(command)) {
         return [];
       }
       const options = words.slice(at + 2).filter((word) => word.startsWith('--'));
@@ -86,9 +88,13 @@ function publishedProblems(skill) {
     if (!commands.has(command)) {
       return [`the published upwind has no command \`${command}\``];
     }
-    const page = help(command, '--help-all');
+    // The lines that declare an option, and not the examples and notes that mention one.
+    const declared = help(command, '--help-all').matchAll(
+      /^ +(?:-\w, )?--(?:\[no-\])?([a-z][\w-]*)/gmu,
+    );
+    const taken = new Set([...declared].map((match) => match[1]));
     return options
-      .filter((option) => !new RegExp(String.raw`--(?:\[no-\])?${option}\b`, 'u').test(page))
+      .filter((option) => !taken.has(option))
       .map((option) => `the published \`upwind ${command}\` does not take --${option}`);
   });
 }

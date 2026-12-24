@@ -40,7 +40,9 @@ function commandLines(): { command: string; options: string[] }[] {
       const words = line.trim().split(' ');
       const at = words.findLastIndex((word) => word === 'upwind' || word.startsWith('upwind@'));
       const command = words[at + 1] ?? '';
-      if (at === -1 || words[at - 1] === 'create' || !/^[a-z]+$/u.test(command)) {
+      // The name alone, `<command>` and `--help` name no command. Anything else is held to be one, so
+      // that a misspelt command is reported and not passed over.
+      if (at === -1 || words[at - 1] === 'create' || /^(?:$|<|--)/u.test(command)) {
         return [];
       }
       const options = words.slice(at + 2).filter((word) => word.startsWith('--'));

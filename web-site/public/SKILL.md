@@ -64,13 +64,16 @@ root="$(git rev-parse --show-toplevel)"
 fill() (
   git -C "$1" ls-tree -rz "$2" | tr '\0' '\n' | while IFS="$(printf '\t')" read -r entry dir; do
     case "$entry" in 160000*) ;; *) continue ;; esac
-    mkdir -p "$3/$dir"
-    git -C "$1/$dir" archive "${entry##* }" | (cd "$3/$dir" && tar -x) || exit 1
+    (
+      # An index of its own, so that the checkout it reads from keeps the one it has.
+      cd "$1/$dir" && export GIT_INDEX_FILE="$tmp/index" \
+        && git read-tree "${entry##* }" && git checkout-index -a --prefix="$3/$dir/"
+    ) || exit 1
     fill "$1/$dir" "${entry##* }" "$3/$dir" || exit 1
   done
 )
 tmp="$(mktemp -d)" && copy="$tmp/app" && git clone --quiet "$root" "$copy" \
-  && git -C "$copy" remote remove origin && fill "$root" HEAD "$copy" && echo "$copy"
+  && git -C "$copy" remote remove origin && fill "$root" "$(git -C "$copy" rev-parse HEAD)" "$copy" && echo "$copy"
 ```
 
 It prints the copy's path at the end. If it does not, stop there: do not go on in the user's project. Start every command of step 3 in the app's directory inside that path, since a new shell does not keep `$copy`. The copy is the last commit: uncommitted changes and untracked files, `.env` files among them, are not in it. Tell the user if `git status` shows changes. Do not copy production secrets into it, and run nothing in it from a shell that has them exported: the build and the preview read the environment too. If the build needs a variable, use a test value or report its name.
