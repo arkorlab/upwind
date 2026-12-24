@@ -8,6 +8,8 @@ on:
 permissions:
   contents: read
 
+# A run that a push cancels must be over before the next one queues anything. The jobs that sum up
+# others therefore ask for `!cancelled()`: under `always()` each would still wait for a runner first.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -130,7 +132,7 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=8192
 
   lint:
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs: [lint-shards]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -186,7 +188,7 @@ jobs:
 
   # Preserve the existing check name and require success from every independent gate.
   check:
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs: [actions-lockfile, check-static, lint, check-contracts, deploy-hook-contracts]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -286,7 +288,7 @@ jobs:
           npm exec -- tsc --noEmit
 
   test:
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs: [unit-tests, integration]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -481,7 +483,7 @@ jobs:
 
   local-check:
     name: local stack (next-local)
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs: [local-check-shards]
     runs-on: ubuntu-latest
     timeout-minutes: 5
