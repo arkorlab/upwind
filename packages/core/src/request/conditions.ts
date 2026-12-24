@@ -1,5 +1,6 @@
 import type { RouteHas } from '../bundle/carried.ts';
 import { ROUTER_REQUEST_HEADERS } from './constants.ts';
+import { trimOptionalWhitespace } from './cookies.ts';
 import { assertAffordable } from './pattern-budget.ts';
 
 /**
@@ -45,7 +46,12 @@ function cookieValue(header: string | null, key: string | undefined): string | u
   let found: string | undefined;
   const parts = header.split(';');
   for (const part of parts) {
-    const [name, ...value] = part.trim().split('=');
+    // Read a name exactly as `parseCookieHeader` does — trimming only SP and HTAB, not the wider
+    // set `String.prototype.trim` strips. Were this to fold a no-break space the way that does, a
+    // `<NBSP>__Host-session` a sibling host set on a shared apex would read as `__Host-session`
+    // here while the access layer kept it distinct, so a `missing`-cookie matcher would skip
+    // middleware the request should have been held by. Matcher and parser must agree.
+    const [name, ...value] = trimOptionalWhitespace(part).split('=');
     if (name !== '' && name === key) {
       found = value.join('=');
     }

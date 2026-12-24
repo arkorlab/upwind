@@ -86,6 +86,14 @@ describe('route conditions', () => {
       matches: false,
     },
     { condition: { type: 'cookie', key: 'role' }, cookie: 'role =admin', matches: false },
+    // A no-break space is not whitespace to a cookie parser, so `\u00a0session` is its own name:
+    // a sibling cannot satisfy a `has: session` matcher (nor escape a `missing: session` one, so
+    // the middleware still runs) by prefixing one. The matcher must read this as the parser does.
+    {
+      condition: { type: 'cookie', key: 'session' },
+      cookie: '\u00a0session=forged',
+      matches: false,
+    },
     {
       condition: { type: 'cookie', key: 'token', value: '^a=b$' },
       cookie: 'token=a=b',

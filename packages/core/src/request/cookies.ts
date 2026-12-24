@@ -14,7 +14,7 @@ export interface CookiePair {
  * set such a name and collapse a victim's `__Host-` session cookie, logging them out of every
  * protected preview. Match the browser instead and leave every other character in place.
  */
-function trimOptionalWhitespace(text: string): string {
+export function trimOptionalWhitespace(text: string): string {
   let start = 0;
   let end = text.length;
   while (start < end && (text[start] === ' ' || text[start] === '\t')) start += 1;
