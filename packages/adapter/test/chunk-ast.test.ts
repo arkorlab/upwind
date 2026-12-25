@@ -38,10 +38,7 @@ function pastTheLongestString(): Error {
 }
 
 /** The options a raw-transfer parse is asked with: `parseAst`'s own, and the buffer. */
-const RAW_TRANSFER = { experimentalRawTransfer: true, lang: 'js', preserveParens: false } as const;
-
-/** Statements in one body past what raw transfer's deserializer takes (`body.push(...)`). */
-const STATEMENTS_PAST_RAW_TRANSFER = 200_000;
+const RAW_TRANSFER = { rawTransfer: true, lang: 'js', preserveParens: false } as const;
 
 /** What a bundled chunk holds: the forms whose nodes the two parsers could have told apart. */
 const CHUNKS = {
@@ -99,19 +96,33 @@ describe('a whole chunk’s syntax tree', () => {
     },
   );
 
-  it.skipIf(!RAW_TRANSFER_SUPPORTED)(
-    'refuses with parseAst’s error a chunk raw transfer cannot read either',
-    () => {
-      // Raw transfer spreads a body's statements into one call, which 200,000 are past.
-      const code = `function f() {\n${'a;\n'.repeat(STATEMENTS_PAST_RAW_TRANSFER)}}`;
-      vi.mocked(parseAst).mockImplementationOnce(() => {
-        throw pastTheLongestString();
-      });
+  it.skipIf(!RAW_TRANSFER_SUPPORTED)('reads a large function body through raw transfer', () => {
+    // Older Oxc releases spread all statements into one call, exceeding V8's argument limit.
+    const count = 200_000;
+    const code = `function f() {\n${'a;\n'.repeat(count)}}`;
+    vi.mocked(parseAst).mockImplementationOnce(() => {
+      throw pastTheLongestString();
+    });
 
-      expect(() => parseChunk(code)).toThrow(/napi/u);
-      expect(parseSync).toHaveBeenCalledExactlyOnceWith('file.js', code, RAW_TRANSFER);
-    },
-  );
+    const [fn] = parseChunk(code).body;
+    expect(fn?.type === 'FunctionDeclaration' && fn.body?.body.length).toBe(count);
+    expect(parseSync).toHaveBeenCalledExactlyOnceWith('file.js', code, RAW_TRANSFER);
+  });
+
+  it('preserves parseAst’s error when raw transfer throws', () => {
+    const code = CHUNKS.parenthesized;
+    const error = pastTheLongestString();
+    vi.mocked(parseAst).mockImplementationOnce(() => {
+      throw error;
+    });
+    vi.mocked(rawTransferSupported).mockReturnValueOnce(true);
+    vi.mocked(parseSync).mockImplementationOnce(() => {
+      throw new RangeError('raw transfer failed');
+    });
+
+    expect(() => parseChunk(code)).toThrow(error);
+    expect(parseSync).toHaveBeenCalledExactlyOnceWith('file.js', code, RAW_TRANSFER);
+  });
 
   it('refuses a chunk that does not parse as parseAst does', () => {
     const code = 'const a = ;';
