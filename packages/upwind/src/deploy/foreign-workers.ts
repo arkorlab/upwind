@@ -2,6 +2,7 @@ import { unlessMissing } from './cloudflare/client.ts';
 import {
   type AccountScope,
   lastDeployed,
+  listAllVersions,
   listVersions,
   type WorkerVersion,
 } from './cloudflare/workers.ts';
@@ -22,8 +23,9 @@ import { OWN_TAG } from './uploads.ts';
  * somebody else's.
  *
  * Any version Cloudflare lists will do, not the newest alone: a secret set, or a setting changed by
- * hand, is a version of its own that carries no tag. The agent went without one before 0.7.0, and is
- * known by what those uploads say in their message.
+ * hand, is a version of its own that carries no tag. A Worker is refused only once every one of them
+ * has been read, past the hundred a deployment can choose among, which so many changes would fill.
+ * The agent went without a tag before 0.7.0, and is known by what those uploads say in their message.
  *
  * A Worker nothing was ever uploaded to is taken up. A run makes each Worker before its first upload
  * (`ensureWorker`), so one that stopped in between leaves it so, and there is nothing in it to lose.
@@ -45,9 +47,13 @@ function uploadedByDeploy(version: WorkerVersion): boolean {
 
 async function madeByDeploy(scope: AccountScope, name: string): Promise<boolean> {
   const versions = (await unlessMissing(listVersions(scope, name))) ?? [];
-  return versions.length > 0
-    ? versions.some((version) => uploadedByDeploy(version))
-    : (await lastDeployed(scope, name)) === undefined;
+  if (versions.length === 0) {
+    return (await lastDeployed(scope, name)) === undefined;
+  }
+  return (
+    versions.some((version) => uploadedByDeploy(version)) ||
+    (await listAllVersions(scope, name)).some((version) => uploadedByDeploy(version))
+  );
 }
 
 /** Those of these Workers, each of them on the account, that no deploy made. */

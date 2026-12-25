@@ -66,6 +66,16 @@ describe('telling the Workers a deploy made from others under its names', () => 
     await expect(foreignWorkers(scopeOf(fake), [NAME])).resolves.toStrictEqual([]);
   });
 
+  it('knows one by a version older than those a deployment can choose among', async () => {
+    const fake = fakeCloudflare();
+    worker(fake, [
+      { 'workers/tag': infraTag('a script', {}) },
+      ...Array.from({ length: 100 }, () => ({ 'workers/triggered_by': 'secret' })),
+    ]);
+
+    await expect(foreignWorkers(scopeOf(fake), [NAME])).resolves.toStrictEqual([]);
+  });
+
   it.each([
     ['nothing', {}],
     ['a tag of its own', { 'workers/tag': 'v1.2.0', 'workers/message': 'upwind deploy' }],
