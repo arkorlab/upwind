@@ -137,6 +137,14 @@ const PARAMS_NEVER_SHOWN = inOrder(
 
 /** `stream-cancel`'s cases. */
 const STREAM_CANCEL = 'streaming responses cancel inner stream after disconnect';
+/** Those that leave a stream stalled: the chunks each expects of it, and the line it asks at. */
+const STALLED_STREAMS = [
+  { title: 'cancels stalled stream', chunks: '1', line: '67' },
+  { title: 'cancels stream that never sent data', chunks: '0', line: '76' },
+] as const;
+/** The routes each is run on, those of the edge runtime first. */
+const EDGE_STREAM_ROUTES = new Set(['edge app route handler', 'edge pages api', 'middleware']);
+const STREAM_ROUTES = [...EDGE_STREAM_ROUTES, 'node app route handler', 'node pages api'];
 /**
  * How a request that waits for the stream of an abandoned one fails its case: it waits until the case
  * times out, or workerd refuses what it waits for and the route answers 500, on an edge route alone.
@@ -145,16 +153,12 @@ const STREAM_WAITED_FOR = inOrder(
   'Exceeded timeout of 2500 ms for a test.',
   'stream-cancel.test.ts:',
 );
-const STREAM_REFUSED = inOrder('Received: "Internal Server Error', 'stream-cancel.test.ts:');
-const ON_AN_EDGE_ROUTE = anyOf(STREAM_REFUSED, STREAM_WAITED_FOR);
-/** The routes each of `stream-cancel`'s cases is run on, and how a stalled stream fails on each. */
-const STREAM_ROUTES: Readonly<Record<string, Symptom>> = {
-  middleware: ON_AN_EDGE_ROUTE,
-  'edge app route handler': ON_AN_EDGE_ROUTE,
-  'node app route handler': STREAM_WAITED_FOR,
-  'edge pages api': ON_AN_EDGE_ROUTE,
-  'node pages api': STREAM_WAITED_FOR,
-};
+function streamRefused(chunks: string, line: string): Symptom {
+  return inOrder(
+    `Expected: "${chunks}"\nReceived: "Internal Server Error`,
+    `stream-cancel.test.ts:${line}:`,
+  );
+}
 
 /** Where Vercel registers instrumentation for these cases: in the route handler's own Function. */
 const REGISTERED_IN_THE_ROUTE_HANDLER = [
@@ -513,20 +517,21 @@ const AT_16_4_3: readonly Group[] = [
     },
   },
   // A stalled stream on each route, read only where the same route's progressing stream passed.
-  ...Object.entries(STREAM_ROUTES).map(([route, symptom]): Group => {
-    return {
-      reading: 'environment',
-      record: 'a-disconnect-on-cloudflare',
-      targets: ['cloudflare'],
-      symptom,
-      beside: [`${STREAM_CANCEL} ${route} cancels stream making progress`],
-      cases: {
-        'test/e2e/cancel-request/stream-cancel.test.ts': [
-          `${STREAM_CANCEL} ${route} cancels stalled stream`,
-          `${STREAM_CANCEL} ${route} cancels stream that never sent data`,
-        ],
-      },
-    };
+  ...STREAM_ROUTES.flatMap((route) => {
+    return STALLED_STREAMS.map(({ title, chunks, line }): Group => {
+      return {
+        reading: 'environment',
+        record: 'a-disconnect-on-cloudflare',
+        targets: ['cloudflare'],
+        symptom: EDGE_STREAM_ROUTES.has(route)
+          ? anyOf(STREAM_WAITED_FOR, streamRefused(chunks, line))
+          : STREAM_WAITED_FOR,
+        beside: [`${STREAM_CANCEL} ${route} cancels stream making progress`],
+        cases: {
+          'test/e2e/cancel-request/stream-cancel.test.ts': [`${STREAM_CANCEL} ${route} ${title}`],
+        },
+      };
+    });
   }),
 ];
 

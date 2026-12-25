@@ -4,7 +4,8 @@ on:
   pull_request:
     # What these jobs build and run, and what installs it: for a pull request that changed none of
     # it they repeat what `main` answered. A merge to `main` runs them whatever it changed, so an
-    # input this list misses is still met there.
+    # input this list misses is still met there. `packages/cache` is none: the worker of it that the
+    # adapter compiles is for the output hosted on Node.js, which `native-runtime.yaml` runs.
     paths:
       - '.github/workflows/native-addon-functions.yaml'
       - 'packages/adapter/**'

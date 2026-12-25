@@ -1353,6 +1353,14 @@ describe('a reading that needs another case to have passed beside it', () => {
     expect(verdict.unexplained).toHaveLength(1);
   });
 
+  it('reads no 500 but where the case asks how much of its own stream was written', () => {
+    const progressing = jestCase(PROGRESSING, 'passed');
+
+    for (const message of [streamRefusedAt(65, '1'), streamRefusedAt(67, '0')]) {
+      expect(streamCancelVerdict('middleware', message, progressing).unexplained).toHaveLength(1);
+    }
+  });
+
   /** workerd refuses the promise on the edge routes alone: a 500 on another is a failure of its own. */
   it('reads no 500 of a Node.js route', () => {
     const route = 'node app route handler';
