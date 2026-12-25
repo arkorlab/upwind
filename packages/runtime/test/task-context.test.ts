@@ -18,8 +18,13 @@ const SCHEDULER = fileURLToPath(new URL('../src/tasks.ts', import.meta.url));
 
 /** A real request owns its timers and request body, even when its response starts early. */
 const WORKER = `
-import { installTaskScheduler, runWithTaskScheduler } from ${JSON.stringify(SCHEDULER)};
+import {
+  CLIENT_LEFT, installTaskScheduler, runWithTaskScheduler,
+} from ${JSON.stringify(SCHEDULER)};
 const scheduler = installTaskScheduler();
+// The renders told that their client left, and every request whose client did.
+const told = [];
+const gone = [];
 let immediateRan = false;
 let retained;
 // Set once a request other than the streaming one has entered: a plain flag, not a promise one
@@ -48,10 +53,36 @@ function readOnceOverlapped(request) {
   });
 }
 
+/**
+ * An answer whose body never ends, from a render that asks to be told once its client has left:
+ * written on and on, since it is a write that finds the client gone.
+ */
+function streamed(pathname) {
+  globalThis[CLIENT_LEFT](() => { told.push(pathname); });
+  return new Response(new ReadableStream({
+    start(controller) {
+      const write = () => {
+        controller.enqueue(new TextEncoder().encode('SHELL'));
+        setTimeout(write, 20);
+      };
+      write();
+    },
+  }));
+}
+
 export default {
   fetch(request) {
+    const { pathname } = new URL(request.url);
+    if (pathname === '/gone') return Response.json({ gone, told });
+    if (pathname.startsWith('/visited')) {
+      request.signal.addEventListener('abort', () => { gone.push(pathname); });
+      return runWithTaskScheduler(async () => streamed(pathname), request.signal);
+    }
+    if (pathname === '/background') {
+      request.signal.addEventListener('abort', () => { gone.push(pathname); });
+      return runWithTaskScheduler(async () => streamed(pathname));
+    }
     return runWithTaskScheduler(async () => {
-      const pathname = new URL(request.url).pathname;
       if (pathname === '/orphan') {
         retained = setImmediate(() => { immediateRan = true; });
         return Response.json({ pending: scheduler.pendingImmediates() });
@@ -172,6 +203,29 @@ describe('task scheduling across Worker requests', () => {
     const cleared = await request('/clear');
 
     await expect(cleared.text()).resolves.toBe('cleared');
+  });
+
+  /** Ask for an answer that goes on, and leave once some of it has come. */
+  async function leave(path: string): Promise<void> {
+    const leaving = new AbortController();
+    const answer = await fetch(new URL(path, origin), { signal: leaving.signal });
+    await answer.body!.getReader().read();
+    leaving.abort();
+  }
+
+  it('tells a render that its client left, and none that goes on without one', async () => {
+    await leave('/background');
+    await leave('/visited');
+
+    await vi.waitFor(
+      async () => {
+        const seen = (await (await request('/gone')).json()) as Record<'gone' | 'told', string[]>;
+
+        expect(new Set(seen.gone)).toStrictEqual(new Set(['/background', '/visited']));
+        expect(seen.told).toStrictEqual(['/visited']);
+      },
+      { timeout: 20_000, interval: 100 },
+    );
   });
 
   it('runs a deadline after the tasks scheduled before it, unless one cancels it', async () => {

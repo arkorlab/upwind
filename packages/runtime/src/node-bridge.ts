@@ -110,7 +110,7 @@ async function invoke(
       return run(() =>
         input.handler(req, res, { waitUntil: input.waitUntil, requestMeta: input.requestMeta }),
       );
-    });
+    }, input.request.signal);
     if (input.expectNoResponse === true && !res.headersSent && !res.writableEnded) {
       res.statusCode = HTTP_NO_CONTENT;
       res.end();
