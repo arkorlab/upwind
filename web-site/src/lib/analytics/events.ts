@@ -210,6 +210,12 @@ export interface AnalyticsEvents {
     readonly prompt_title: string;
     readonly is_success: boolean;
   };
+  /** The form for a question about a client's project came on screen. */
+  'docs:client_question_view': Readonly<Record<string, never>>;
+  /** A question was sent from that form, and whether the server said it was received. */
+  'docs:client_question_send': {
+    readonly is_success: boolean;
+  };
   /** A heading's link was copied. */
   'docs:heading_link_copy': {
     readonly heading_id: string;

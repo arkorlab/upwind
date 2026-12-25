@@ -65,6 +65,7 @@ export function CopyButton({
   className,
   tracking,
   textId,
+  leading,
 }: {
   readonly value: string;
   readonly labels: CopyLabels;
@@ -73,6 +74,8 @@ export function CopyButton({
   readonly iconOnly?: boolean;
   readonly variant?: ButtonVariant;
   readonly size?: ButtonSize;
+  /** What stands before the word in place of the copy icon: who the text is for, say. */
+  readonly leading?: ReactNode;
   readonly className?: string;
 }): ReactNode {
   const { status, copy } = useCopyFeedback();
@@ -105,7 +108,7 @@ export function CopyButton({
         className,
       )}
     >
-      <Icon name={icon} />
+      {leading === undefined || status === 'copied' ? <Icon name={icon} /> : leading}
       {iconOnly ? (
         <span aria-live="polite" className="sr-only">
           {status === 'idle' ? '' : word}

@@ -43,7 +43,7 @@ export function Command({
         });
       }}
       className={cx(
-        'inline-flex min-h-13 max-w-full cursor-pointer items-center gap-5 border px-5 py-2 text-left font-mono text-ui-body font-medium tracking-normal transition-colors',
+        'inline-flex min-h-14 max-w-full cursor-pointer items-center gap-5 border px-5 py-2 text-left font-mono text-ui-body font-medium tracking-normal transition-colors',
         onField
           ? 'border-on-field hover:bg-on-field hover:text-field'
           : 'border-frame hover:bg-inverse-bg hover:text-inverse-fg',

@@ -1,6 +1,7 @@
 import { type ReactNode, useId } from 'react';
 
 import { AgentLinks } from '@/components/agent-links.tsx';
+import { AgentMarks } from '@/components/landing/agent-mark.tsx';
 import { agentLink, AGENTS, LINK_LIMIT } from '@/lib/agent-links.ts';
 
 import { CopyButton } from './copy-button.tsx';
@@ -69,6 +70,7 @@ export function PromptCard({
           variant="primary"
           size="md"
           textId={textId}
+          leading={<AgentMarks className="gap-1.5 [&>svg]:size-4" />}
           labels={{ copy: labels.copyPrompt, copied: labels.copied, failed: labels.failed }}
           tracking={{ event: 'docs:prompt_copy', properties: { prompt_title: title } }}
         />

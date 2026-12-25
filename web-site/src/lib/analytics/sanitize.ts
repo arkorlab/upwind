@@ -54,6 +54,8 @@ const SITE_EVENTS: Readonly<Record<AnalyticsEventName, true>> = {
   'docs:page_actions_view': true,
   'docs:code_block_copy': true,
   'docs:prompt_copy': true,
+  'docs:client_question_view': true,
+  'docs:client_question_send': true,
   'docs:heading_link_copy': true,
   'docs:tab_click': true,
   'docs:mobile_nav_view': true,

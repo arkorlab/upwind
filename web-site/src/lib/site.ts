@@ -34,6 +34,9 @@ export const NPM_URL = 'https://www.npmjs.com/package/upwind';
  * Hunt draws for it. Both URLs, and the alt text, are Product Hunt's embed code as it gave them —
  * the badge's words are English on either page, because they are the words in the image.
  */
+/** The nightly runs of Next.js's own deployment tests against what Upwind builds. */
+export const DAILY_RUNS_URL = `${REPOSITORY_URL}/actions/workflows/deploy-tests.yaml`;
+
 export const PRODUCT_HUNT_URL =
   'https://www.producthunt.com/products/upwind?embed=true&utm_source=badge-featured&utm_medium=badge&utm_campaign=badge-upwind';
 export const PRODUCT_HUNT_BADGE_URL =

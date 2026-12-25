@@ -90,6 +90,17 @@ const posthog = createServer(async (request, response) => {
   );
 });
 
+/** Where the site is told to send a question about a client's project: what arrives is kept here. */
+const questions = [];
+const mailbox = createServer(async (request, response) => {
+  const chunks = [];
+  for await (const chunk of request) {
+    chunks.push(chunk);
+  }
+  questions.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+  response.writeHead(204).end();
+});
+
 function events() {
   // A body that is not JSON fails here: one this cannot read is one it cannot vouch for.
   return requests
@@ -159,13 +170,6 @@ async function handOff(page, origin) {
   await hero.getByText('Paste it into your agent').waitFor();
   await arrived('landing:agent_prompt_copy');
 
-  // What is linked and what is copied are one text.
-  const link = (name) => hero.getByRole('link', { name: `Open in ${name}` });
-  const target = async (name) => new URL(await link(name).getAttribute('href')).searchParams;
-  assert.equal((await target('Claude Code')).get('q'), first);
-  assert.equal((await target('Codex')).get('prompt'), first);
-  assert.equal((await target('Cursor')).get('text'), first);
-
   // The prompts, one job each: the first is the same text, folded away until it is asked for.
   const section = page.locator('#content section[data-track-section="agents"]');
   const prompt = section.locator('pre');
@@ -210,10 +214,6 @@ async function handOff(page, origin) {
   // The Agent Skill the prompt names.
   assert.match(first, /https:\/\/www\.stayingupwind\.com\/SKILL\.md/u);
 
-  await link('Claude Code').click();
-  await link('Cursor').click();
-  await until('two links to agents', () => agentLinks().length === 2);
-
   // The guide the chosen prompt is told to read.
   await section.getByRole('link', { name: 'Read the guide' }).click();
   await page.waitForURL('**/docs/deploy/vercel');
@@ -233,31 +233,49 @@ async function handOff(page, origin) {
     await card.getByRole('button').first().click();
     return card.locator('details[open] pre').isVisible();
   });
+  // A page's prompt can be opened in an agent too; the landing page's is only copied.
+  await card.getByRole('link', { name: 'Claude Code' }).click();
+  await card.getByRole('link', { name: 'Cursor' }).click();
+  await until('two links to agents', () => agentLinks().length === 2);
   // Last: the browser asks whether to open the app, and takes no other click until it is answered.
   await card.getByRole('link', { name: 'Codex' }).click();
   await until('a third link to an agent', () => agentLinks().length === 3);
 }
 
-/** Without JavaScript: the first prompt is on the page whole, with its links, and no control takes a choice it cannot use. */
+/** Without JavaScript: the first prompt is on the page whole, and no control takes a choice it cannot use. */
 async function withoutScript(browser, origin) {
   const page = await browser.newPage({ javaScriptEnabled: false });
   await page.goto(origin);
   const section = page.locator('#content section[data-track-section="agents"]');
   const shown = await section.locator('pre').textContent();
   assert.match(shown, /migrate --dry-run --json/u);
-  for (const part of ['hero', 'agents']) {
-    const link = await page
-      .locator(`#content section[data-track-section="${part}"]`)
-      .getByRole('link', { name: 'Open in Claude Code' })
-      .getAttribute('href');
-    assert.equal(new URL(link).searchParams.get('q'), shown);
-  }
   const controls = await section.locator('input').all();
   assert.equal(controls.length, 6);
   for (const control of controls) {
     assert.ok(await control.isDisabled(), 'a control that does nothing is disabled');
   }
   await page.close();
+}
+
+/** A question about a client's project: it reaches where the host keeps them, and no event holds a word of it. */
+async function ask(page, origin) {
+  await page.goto(`${origin}/docs/get-started/client-projects`);
+  const form = page.locator('form:has(textarea[name="question"])');
+  await form.scrollIntoViewIfNeeded();
+  await arrived('docs:client_question_view');
+  const question = { email: `${SECRET}@example.com`, question: `Our client ${SECRET} uses AWS.` };
+  await form.getByLabel('Email for the reply').fill(question.email);
+  await form.getByLabel('Your question').fill(question.question);
+  await form.getByRole('button', { name: 'Send question' }).click();
+  await until('the question to be received', () => questions.length > 0);
+  await page.getByText('Sent. We will reply').waitFor();
+  assert.deepEqual(questions, [{ ...question, locale: 'en' }]);
+  await until('the send to be counted', () =>
+    events().some(
+      ({ event, properties }) =>
+        event === 'docs:client_question_send' && properties.is_success === true,
+    ),
+  );
 }
 
 const agentLinks = () => events().filter(({ event }) => event === 'site:agent_link_click');
@@ -357,6 +375,8 @@ async function visit(origin) {
     await arrived('$web_vitals');
 
     await withoutScript(browser, origin);
+    // Before the hand-off, whose last click leaves the browser asking a question of its own.
+    await ask(page, origin);
     await handOff(page, origin);
     await page.goto(`${origin}/docs/${SECRET}?x=${SECRET}`);
     await arrived('site:not_found_view');
@@ -375,6 +395,7 @@ async function visit(origin) {
 }
 
 await new Promise((resolve) => posthog.listen(0, '127.0.0.1', resolve));
+await new Promise((resolve) => mailbox.listen(0, '127.0.0.1', resolve));
 const port = await freePort();
 const origin = `http://127.0.0.1:${port}`;
 const server = spawn(
@@ -386,6 +407,7 @@ const server = spawn(
       ...process.env,
       NEXT_PUBLIC_POSTHOG_HOST: `http://127.0.0.1:${posthog.address().port}`,
       NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_check',
+      CLIENT_QUESTIONS_URL: `http://127.0.0.1:${mailbox.address().port}/`,
       NEXT_TELEMETRY_DISABLED: '1',
       UPWIND_TELEMETRY_DISABLED: '1',
     },
@@ -412,6 +434,8 @@ try {
   await stopped;
   posthog.closeAllConnections();
   posthog.close();
+  mailbox.closeAllConnections();
+  mailbox.close();
 }
 
 for (const { url, body } of requests) {
@@ -449,8 +473,7 @@ const missing = all.find(({ event }) => event === 'site:not_found_view');
 assert.equal(missing.properties.$pathname, '/docs/(unknown)');
 const [claude, cursor, docs] = agentLinks().map(({ properties }) => properties);
 assert.equal(claude.agent_name, 'claude_code');
-assert.equal(claude.goal_name, 'check_app');
-assert.equal(claude.link_placement, 'hero');
+assert.equal(claude.prompt_title, 'Make this Upwind project deploy on Vercel');
 assert.equal(cursor.agent_name, 'cursor');
 assert.equal(docs.agent_name, 'codex');
 assert.equal(docs.prompt_title, 'Make this Upwind project deploy on Vercel');

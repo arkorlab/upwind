@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 
 import { ArticleEndView } from '@/components/analytics/article-end-view.tsx';
 import { Label } from '@/components/brand/label.tsx';
+import { ClientQuestionForm } from '@/components/docs/client-question.tsx';
 import {
   Breadcrumbs,
   COLUMN,
@@ -21,6 +22,7 @@ import { Toc } from '@/components/docs/toc.tsx';
 import { JsonLd } from '@/components/json-ld.tsx';
 import { dictionary } from '@/content/dictionary.ts';
 import { resolveLocale } from '@/i18n/resolve-locale.ts';
+import { CLIENT_QUESTION_COPY, clientQuestionsUrl } from '@/lib/client-questions.ts';
 import { type DocsChrome, docsChrome } from '@/lib/docs/chrome.ts';
 import { DOCS_NAV, DOCS_ORDER, docsGroupOf } from '@/lib/docs/nav.ts';
 import {
@@ -36,6 +38,9 @@ import type { DocsPage } from '@/lib/docs/types.ts';
 import { buildPageMetadata } from '@/lib/metadata.ts';
 import { ISSUES_URL } from '@/lib/site.ts';
 import { docsStructuredData } from '@/lib/structured-data.ts';
+
+/** The page for agencies, which ends in a form where this host takes questions. */
+const CLIENT_PROJECTS = 'get-started/client-projects';
 
 /**
  * A documentation page: the frame (header, sidebar, "On this page"), the page's own Markdown, and
@@ -249,6 +254,20 @@ export default async function DocsPageRoute(props: DocsParams): Promise<ReactNod
             <div data-track-placement="docs_content" className="min-w-0">
               <MarkdownBody tree={page.tree} locale={locale} chrome={chrome} />
             </div>
+            {key === CLIENT_PROJECTS && clientQuestionsUrl() !== undefined ? (
+              <section aria-labelledby="ask" data-track-placement="docs_content">
+                <h2
+                  id="ask"
+                  className="mt-18 mb-5 scroll-mt-24 text-subheading font-semibold tracking-[-0.045em]"
+                >
+                  {CLIENT_QUESTION_COPY[locale].title}
+                </h2>
+                <p className="max-w-2xl text-reading text-pretty">
+                  {CLIENT_QUESTION_COPY[locale].body}
+                </p>
+                <ClientQuestionForm locale={locale} copy={CLIENT_QUESTION_COPY[locale]} />
+              </section>
+            ) : null}
             <ArticleEndView slug={key} />
             <div
               data-track-placement="docs_page_footer"

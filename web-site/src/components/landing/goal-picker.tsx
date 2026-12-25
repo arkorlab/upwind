@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { type ReactNode, useId, useState, useSyncExternalStore } from 'react';
 
+import { buttonClasses } from '@/components/docs/button.ts';
 import { cx } from '@/components/docs/cx.ts';
 import { Icon } from '@/components/docs/icon.tsx';
 import { AGENT_GOALS, type AgentGoal } from '@/lib/analytics/events.ts';
@@ -27,21 +28,26 @@ function useInteractive(): boolean {
  *
  * The prompt itself is folded away, because most readers send it unread; whoever wants to read what
  * would be sent opens it, and a copy the clipboard refused opens it for them. Without the page's
- * script the first prompt is still here, to open and to follow into an agent; the choice of another
- * is disabled, since it would change nothing.
+ * script the first prompt is still here, to open and to copy by hand; the choice of another is
+ * disabled, since it would change nothing.
  */
 export function GoalPicker({
   goals,
   guides,
+  allAgents,
   labels,
 }: {
   readonly goals: Readonly<Record<AgentGoal, { readonly label: string; readonly prompt: string }>>;
   /** Where each goal's guide is. */
   readonly guides: Readonly<Record<AgentGoal, string>>;
+  /** The page about working with a coding agent. */
+  readonly allAgents: string;
   readonly labels: AgentButtonLabels & {
     readonly choose: string;
     readonly show: string;
     readonly guide: string;
+    readonly setup: string;
+    readonly allAgents: string;
   };
 }): ReactNode {
   const id = useId();
@@ -51,10 +57,10 @@ export function GoalPicker({
   const textId = `${id}prompt`;
   return (
     <>
-      <fieldset className="flex flex-wrap gap-2">
+      <fieldset className="grid gap-x-8 sm:grid-cols-2">
         <legend className="sr-only">{labels.choose}</legend>
         {AGENT_GOALS.map((name) => (
-          <label key={name} className="cursor-pointer">
+          <label key={name} className="group flex min-h-11 cursor-pointer items-center gap-3">
             <input
               type="radio"
               name={`${id}goal`}
@@ -65,7 +71,12 @@ export function GoalPicker({
               }}
               className="peer sr-only"
             />
-            <span className="flex min-h-11 items-center border border-control-border px-4 text-ui-title font-medium transition-colors peer-checked:border-inverse-bg peer-checked:bg-inverse-bg peer-checked:text-inverse-fg peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 hover:border-frame">
+            {/* The mark of the one chosen: filled, where the others are an outline. */}
+            <span
+              aria-hidden="true"
+              className="size-2.5 shrink-0 border border-current opacity-45 peer-checked:bg-current peer-checked:opacity-100"
+            />
+            <span className="text-ui-title font-medium text-muted underline-offset-4 group-hover:text-fg peer-checked:font-semibold peer-checked:text-fg peer-focus-visible:underline">
               {goals[name].label}
             </span>
           </label>
@@ -90,7 +101,7 @@ export function GoalPicker({
         onToggle={(event) => {
           setOpen(event.currentTarget.open);
         }}
-        className="group mt-4"
+        className="group mt-5"
       >
         <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 text-ui-body font-medium hover:underline [&::-webkit-details-marker]:hidden">
           <Icon name="chevron-right" className="size-4 group-open:rotate-90" />
@@ -99,13 +110,21 @@ export function GoalPicker({
         <pre id={textId} tabIndex={0} className={cx(styles['prompt'], 'mt-3')}>
           {goals[goal].prompt}
         </pre>
+        <p className="mt-3 text-ui-body">
+          <Link
+            href={guides[goal]}
+            className="inline-flex items-center gap-1.5 font-medium hover:underline"
+          >
+            {labels.guide}
+            <Icon name="arrow-right" className="size-4" />
+          </Link>
+        </p>
       </details>
-      <p className="mt-3 text-ui-body">
-        <Link
-          href={guides[goal]}
-          className="inline-flex items-center gap-1.5 font-medium hover:underline"
-        >
-          {labels.guide}
+      {/* Every agent's own setup, for a reader whose agent is not one of the marks. */}
+      <p className="mt-8 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 text-ui-title font-medium">
+        {labels.setup}
+        <Link href={allAgents} className={buttonClasses({ variant: 'secondary', size: 'md' })}>
+          {labels.allAgents}
           <Icon name="arrow-right" className="size-4" />
         </Link>
       </p>

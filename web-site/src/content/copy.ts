@@ -68,6 +68,8 @@ export interface Copy {
     readonly notedPass: string;
     readonly notedFail: string;
     readonly report: string;
+    /** What is run every day, beside what was measured once. */
+    readonly daily: { readonly title: string; readonly body: string; readonly runs: string };
   };
   /** The prompts for a coding agent. */
   readonly agent: {
@@ -78,13 +80,16 @@ export interface Copy {
     /** Names the choice of a goal, for a reader who cannot see the choices. */
     readonly choose: string;
     readonly copyPrompt: string;
+    /** Said on the button while the copy is fresh. */
+    readonly promptCopied: string;
     /** Said under the button once the clipboard took the prompt: where it goes next. */
     readonly copied: string;
     readonly copyFailed: string;
-    /** Names a link that opens an agent, where `{agent}` is the agent's name. */
-    readonly openIn: string;
     readonly showPrompt: string;
     readonly guide: string;
+    /** Names the page about working with a coding agent, and the button to it. */
+    readonly setup: string;
+    readonly allAgents: string;
     readonly copyCommand: string;
     readonly commandCopied: string;
   };

@@ -103,6 +103,11 @@ measures nothing, and with them its visitors would only be marked as internal tr
 | `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` | The project's `phc_…` token (public by design: it can only send)       |
 | `NEXT_PUBLIC_POSTHOG_HOST`          | `https://us.i.posthog.com` (the default) or `https://eu.i.posthog.com` |
 
+**Questions from the page for agencies.** `/docs/get-started/client-projects` ends in a form only
+where the build and the server are given `CLIENT_QUESTIONS_URL`: an address that takes a JSON `POST`
+of `{ email, question, locale }` and answers 2xx once it has it. `src/app/ask.json/route.ts` sends a
+question there and nowhere else, and no event holds a word of one. Unset, the page has no form.
+
 How it is wired:
 
 - **A reverse proxy.** The browser sends everything to this site's own `/wind/…`, and

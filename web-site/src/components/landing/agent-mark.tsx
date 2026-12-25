@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react';
 
 import { cx } from '@/components/docs/cx.ts';
-import type { Agent } from '@/lib/agent-links.ts';
+import { type Agent, AGENTS } from '@/lib/agent-links.ts';
 
 /*
- * The marks of the agents a prompt can be opened in, so that a link to one is found by its look.
- * Each is its owner's trademark, drawn as the Simple Icons project publishes it (CC0), and used only
- * to name the product the link opens: this site is not theirs, and says nowhere that it is.
+ * The marks of the agents a prompt is written for, so that the button that copies one is known by
+ * its look. Each is its owner's trademark, drawn as the Simple Icons project publishes it (CC0), and
+ * used only to name the product: this site is not theirs, and says nowhere that it is.
  */
 const MARKS: Readonly<Record<Agent, string>> = {
   claude_code:
@@ -35,5 +35,16 @@ export function AgentMark({
     >
       <path d={MARKS[agent]} />
     </svg>
+  );
+}
+
+/** The agents' marks in a row, as the leading part of a button: they say who the prompt is for. */
+export function AgentMarks({ className }: { readonly className?: string }): ReactNode {
+  return (
+    <span aria-hidden="true" className={cx('flex shrink-0 items-center gap-2', className)}>
+      {AGENTS.map((agent) => (
+        <AgentMark key={agent} agent={agent} />
+      ))}
+    </span>
   );
 }

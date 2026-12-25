@@ -41,6 +41,7 @@ import {
   LICENSE_MIT_URL,
   PRODUCT_HUNT_BADGE_ALT,
   PRODUCT_HUNT_BADGE_URL,
+  DAILY_RUNS_URL,
   PRODUCT_HUNT_URL,
   REPOSITORY_URL,
   SUPPORTED_NEXT_RANGE,
@@ -81,12 +82,12 @@ function FirstStep({ copy }: { readonly copy: Copy }): ReactNode {
         tone="field"
         labels={{
           copy: copy.hero.copyPrompt,
+          done: copy.agent.promptCopied,
           copied: copy.agent.copied,
           failed: copy.agent.copyFailed,
-          openIn: copy.agent.openIn,
         }}
       />
-      <p className="mt-4 max-w-[30em] text-ui-body text-on-field-muted">{copy.hero.reassurance}</p>
+      <p className="mt-4 text-ui-body text-pretty text-on-field-muted">{copy.hero.reassurance}</p>
     </>
   );
 }
@@ -203,13 +204,27 @@ function Proof({ copy }: { readonly copy: Copy }): ReactNode {
           ))}
         </tbody>
       </table>
-      <p className={styles['note']}>
-        {NOTES['noted-pass']} {proof.notedPass} {NOTES['noted-fail']} {proof.notedFail}{' '}
-        <span translate="no">{PROOF_SUBJECT.versions}.</span>
-      </p>
-      <p className="mt-5 text-ui-body">
+      <ul className={styles['note']}>
+        <li>
+          {NOTES['noted-pass']} {proof.notedPass}
+        </li>
+        <li>
+          {NOTES['noted-fail']} {proof.notedFail}
+        </li>
+        <li translate="no">{PROOF_SUBJECT.versions}</li>
+      </ul>
+      <p className="mt-5 text-ui-title">
         <a href={PROOF_SUBJECT.report} className={LINK}>
           {proof.report}
+          <Arrow />
+        </a>
+      </p>
+      {/* What is run every day, beside what was measured once: the dated table alone would age. */}
+      <h3 className={cx(styles['term'], 'mt-10 wide:mt-[3cqw]')}>{proof.daily.title}</h3>
+      <p className={cx(styles['body'], 'mt-1 text-on-field-muted')}>{proof.daily.body}</p>
+      <p className="mt-4 text-ui-title">
+        <a href={DAILY_RUNS_URL} className={LINK}>
+          {proof.daily.runs}
           <Arrow />
         </a>
       </p>
@@ -225,14 +240,17 @@ function Agents({ locale, copy }: { readonly locale: Locale; readonly copy: Copy
     <GoalPicker
       goals={copy.agent.goals}
       guides={guides}
+      allAgents={docsHref(locale, 'get-started/agents')}
       labels={{
         choose: copy.agent.choose,
         copy: copy.agent.copyPrompt,
+        done: copy.agent.promptCopied,
         copied: copy.agent.copied,
         failed: copy.agent.copyFailed,
-        openIn: copy.agent.openIn,
         show: copy.agent.showPrompt,
         guide: copy.agent.guide,
+        setup: copy.agent.setup,
+        allAgents: copy.agent.allAgents,
       }}
     />
   );
@@ -354,9 +372,9 @@ function Supported({ locale, copy }: { readonly locale: Locale; readonly copy: C
       <p className={styles['note']}>
         <Prose>{supported.note}</Prose>
       </p>
-      <div className="mt-12 grid gap-x-12 gap-y-10 wide:mt-16 wide:grid-cols-[5fr_4fr_3fr]">
+      <div className={cx(styles['columns'], 'mt-12 wide:mt-16')}>
         {SERVED_GROUPS.map((group) => (
-          <div key={group.id}>
+          <div key={group.id} className={group.id === 'next' ? 'wide:col-span-2' : undefined}>
             <h3 className="mb-4 flex flex-wrap items-baseline gap-x-3 text-ui-body text-muted">
               {supported.groups[group.id]}
               {group.id === 'next' ? (
@@ -392,7 +410,7 @@ function Commands({ locale, copy }: { readonly locale: Locale; readonly copy: Co
   const reference = docsHref(locale, 'reference/cli');
   return (
     <Ledger name="commands" title={copy.commands.title}>
-      <ol data-rows className="grid gap-x-10 gap-y-8 sm:grid-cols-2 wide:grid-cols-4">
+      <ol data-rows className={styles['columns']}>
         {COMMANDS.map((command) => (
           <li key={command}>
             <Link href={`${reference}#upwind-${command}`} className="group block">
@@ -419,51 +437,59 @@ function Commands({ locale, copy }: { readonly locale: Locale; readonly copy: Co
   );
 }
 
+/**
+ * The end of the page, as one picture: the paper comes down into the field, and the mascot stands on
+ * the crest between them, beside the ask that matters most to the project, a star.
+ */
 function Open({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }): ReactNode {
   const { licence } = copy.open;
-  const secondary = cx(buttonClasses({ variant: 'secondary', size: 'md' }), '-ml-px');
+  const secondary = cx(buttonClasses({ variant: 'secondary', size: 'md' }), '-ml-px grow');
   return (
     <Ledger name="open" title={copy.open.title}>
-      <p className="-mt-3 mb-8 max-w-[38em] text-reading text-pretty">{copy.open.body}</p>
-      <a
-        href={REPOSITORY_URL}
-        className="inline-flex h-16 items-center gap-4 border border-inverse-bg bg-inverse-bg px-8 text-[1.25rem] font-semibold whitespace-nowrap text-inverse-fg transition-colors hover:bg-bg hover:text-fg"
-      >
-        <GitHubMark className="size-7" />
-        {copy.open.star}
-      </a>
-      {/* One control of four parts: each shares a rule with the next. */}
-      <div className="mt-4 grid w-fit grid-cols-2 gap-y-0 pl-px sm:flex [&>*]:-mt-px sm:[&>*]:mt-0">
-        <a href={CONTRIBUTING_URL} className={secondary}>
-          {copy.open.contributing}
-        </a>
-        <a href={ISSUES_URL} className={secondary}>
-          {copy.open.issues}
-        </a>
-        <Link href={docsHref(locale, 'resources/release-status')} className={secondary}>
-          {copy.open.releases}
-        </Link>
-        <Link href={docsHref(locale, 'reference/packages')} className={secondary}>
-          {copy.open.packages}
-        </Link>
+      <div className="wide:max-w-[calc(50%-1.25rem)]">
+        <p className="-mt-3 mb-8 text-reading text-pretty">{copy.open.body}</p>
+        {/* The star and what else a visitor can do there, as one block with one left and right edge. */}
+        <div className="w-fit max-w-full">
+          <a
+            href={REPOSITORY_URL}
+            className="flex h-16 items-center justify-center gap-4 border border-inverse-bg bg-inverse-bg px-8 text-[1.25rem] font-semibold whitespace-nowrap text-inverse-fg transition-colors hover:bg-bg hover:text-fg"
+          >
+            <GitHubMark className="size-7" />
+            {copy.open.star}
+          </a>
+          <div className="mt-3 grid grid-cols-2 pl-px sm:flex [&>*]:-mt-px sm:[&>*]:mt-0">
+            <a href={CONTRIBUTING_URL} className={secondary}>
+              {copy.open.contributing}
+            </a>
+            <a href={ISSUES_URL} className={secondary}>
+              {copy.open.issues}
+            </a>
+            <Link href={docsHref(locale, 'resources/release-status')} className={secondary}>
+              {copy.open.releases}
+            </Link>
+            <Link href={docsHref(locale, 'reference/packages')} className={secondary}>
+              {copy.open.packages}
+            </Link>
+          </div>
+        </div>
+        <p className="mt-6 text-ui-body text-muted">
+          {licence.label}:{' '}
+          <a href={LICENSE_MIT_URL} className="underline-offset-4 hover:underline">
+            MIT
+          </a>{' '}
+          {licence.conjunction}{' '}
+          <a href={LICENSE_APACHE_URL} className="underline-offset-4 hover:underline">
+            Apache-2.0
+          </a>
+        </p>
       </div>
-      <p className="mt-6 text-ui-body text-muted">
-        {licence.label}:{' '}
-        <a href={LICENSE_MIT_URL} className="underline-offset-4 hover:underline">
-          MIT
-        </a>{' '}
-        {licence.conjunction}{' '}
-        <a href={LICENSE_APACHE_URL} className="underline-offset-4 hover:underline">
-          Apache-2.0
-        </a>
-      </p>
     </Ledger>
   );
 }
 
 function Start({ copy }: { readonly copy: Copy }): ReactNode {
   return (
-    <div className="mt-[38cqw] bg-field wide:mt-[12cqw]">
+    <div className="mt-[44cqw] bg-field wide:mt-[3cqw]">
       <div className="relative">
         <Crest from="bg" seed={5} />
         {/* eslint-disable-next-line @next/next/no-img-element -- drawn once, at one size */}
@@ -473,7 +499,7 @@ function Start({ copy }: { readonly copy: Copy }): ReactNode {
           width={oddphin.width}
           height={oddphin.height}
           loading="lazy"
-          className="absolute right-[7cqw] bottom-[calc(100%-4.2cqw)] h-auto w-[26cqw] wide:w-[15cqw]"
+          className="absolute right-[8cqw] bottom-[calc(100%-6cqw)] h-auto w-[36cqw] wide:right-[11cqw] wide:bottom-[calc(100%-10.5cqw)] wide:w-[25cqw]"
         />
       </div>
       <section
@@ -485,18 +511,27 @@ function Start({ copy }: { readonly copy: Copy }): ReactNode {
         <h2 id="start-title" className={cx(styles['title'], 'mb-7')}>
           {copy.start.title}
         </h2>
-        <FirstStep copy={copy} />
-        <h3 className="mt-12 mb-3 text-ui-body text-on-field-muted">{copy.start.newApp}</h3>
-        <Command
-          command={CREATE_COMMAND}
-          goal="new_app"
-          onField
-          labels={{
-            copy: copy.agent.copyCommand,
-            copied: copy.agent.commandCopied,
-            failed: copy.agent.copyFailed,
-          }}
-        />
+        {/* The two ways in, side by side on the columns the sections above are set on. */}
+        <div className={styles['columns']}>
+          <div className="wide:col-span-2">
+            <FirstStep copy={copy} />
+          </div>
+          <div className="wide:col-span-2">
+            <Command
+              command={CREATE_COMMAND}
+              goal="new_app"
+              onField
+              labels={{
+                copy: copy.agent.copyCommand,
+                copied: copy.agent.commandCopied,
+                failed: copy.agent.copyFailed,
+              }}
+            />
+            <h3 className="mt-4 max-w-[30em] text-ui-body font-normal text-balance text-on-field-muted">
+              {copy.start.newApp}
+            </h3>
+          </div>
+        </div>
         <a
           href={PRODUCT_HUNT_URL}
           target="_blank"
