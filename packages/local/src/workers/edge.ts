@@ -29,6 +29,7 @@ import { WorkerEntrypoint } from 'cloudflare:workers';
 
 import { frontLineCf } from '../front-line-cf.ts';
 import { answeredBeforeDeployed } from './awaited-deployment.ts';
+import { answerOf, type FunctionService, isFunctionService } from './function-answer.ts';
 import { GenerationEvidence, watchedGenerationMemory } from './generation-evidence.ts';
 import {
   BACKSTAGE_ROUTES,
@@ -109,14 +110,6 @@ function register(trace: string, own: string | null): void {
   registered.delete(trace);
   registered.set(trace, own);
   bound(registered);
-}
-
-interface FunctionService {
-  fetch(request: Request): Promise<Response>;
-}
-
-function isFunctionService(value: unknown): value is FunctionService {
-  return typeof value === 'object' && value !== null && 'fetch' in value;
 }
 
 /**
@@ -204,7 +197,7 @@ function servedFrom(
       if (trace !== undefined && regenerated !== undefined) {
         keep(trace, { regenerated });
       }
-      const response = await service.fetch(addressed(origin, forwarded, originalCf));
+      const response = await answerOf(service, addressed(origin, forwarded, originalCf));
       // The edge marks its own ask of the middleware (`x-arkor-middleware`, set on every such ask by
       // `middleware.ts` in the edge), which is how it is told from a request the edge forwards to a
       // Function to answer.
