@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { type ReactNode, useId, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 import { cx } from '@/components/docs/cx.ts';
 import { Icon } from '@/components/docs/icon.tsx';
@@ -50,10 +50,20 @@ export function CheckPanel({
   const cli = mode === 'cli';
   const text = cli ? CHECK_COMMANDS : prompt;
   const muted = field ? 'text-on-field-muted' : 'text-muted';
+  const shown = useRef(text);
+  useEffect(() => {
+    shown.current = text;
+  }, [text]);
 
   function press(): void {
     const page = currentPage();
+    const asked = text;
     copyText(text, (copied) => {
+      // The reader switched to the other text while the clipboard was answering: what comes back
+      // is about the text that is no longer shown, and is not said of this one.
+      if (shown.current !== asked) {
+        return;
+      }
       setOutcome(copied ? 'copied' : 'refused');
       if (!copied) {
         selectText(textId);

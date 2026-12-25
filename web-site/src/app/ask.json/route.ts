@@ -22,6 +22,32 @@ function answer(status: number, problem?: string): Response {
   });
 }
 
+/**
+ * The body as text, or nothing once it passes `BODY_LIMIT`: it is counted as it arrives, so that a
+ * large upload is dropped at the limit and not held whole in memory first.
+ */
+async function readLimited(request: Request): Promise<string | undefined> {
+  const reader = request.body?.getReader();
+  if (reader === undefined) {
+    return '';
+  }
+  const decoder = new TextDecoder();
+  let size = 0;
+  let text = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      return text + decoder.decode();
+    }
+    size += value.byteLength;
+    if (size > BODY_LIMIT) {
+      await reader.cancel();
+      return undefined;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
 export async function POST(request: Request): Promise<Response> {
   const destination = clientQuestionsUrl();
   if (destination === undefined) {
@@ -32,8 +58,8 @@ export async function POST(request: Request): Promise<Response> {
   if (origin === null || host === null || new URL(origin).host !== host) {
     return answer(403, 'origin');
   }
-  const raw = await request.text();
-  if (raw.length > BODY_LIMIT) {
+  const raw = await readLimited(request);
+  if (raw === undefined) {
     return answer(413, 'invalid');
   }
   let body: unknown;

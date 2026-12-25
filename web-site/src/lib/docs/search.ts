@@ -126,12 +126,17 @@ const INTENTS: readonly {
   },
   {
     phrases: [
-      'client',
+      // Not `client` alone: "client-side navigation" is no question about agency work.
+      'client project',
+      'client work',
+      'for a client',
+      'for clients',
       'agency',
       'agencies',
       'contractor',
       '受託',
-      'クライアント',
+      'クライアント案件',
+      'クライアントワーク',
       '発注',
       '制作会社',
     ],

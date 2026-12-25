@@ -139,3 +139,17 @@ test('the first results are different pages', () => {
     assert.equal(new Set(pages).size, pages.length, `${locale} "${query}": ${pages.join(', ')}`);
   }
 });
+
+test('a technical use of "client" is not taken for a question about agency work', () => {
+  finds('get-started/client-projects', [['en', 'client project']]);
+  for (const [locale, query] of [
+    ['en', 'client-side navigation'],
+    ['ja', 'クライアントサイド'],
+  ]) {
+    assert.notEqual(
+      top(locale, query)[0],
+      'get-started/client-projects',
+      `${locale} "${query}" should not lead with the page for agencies`,
+    );
+  }
+});
