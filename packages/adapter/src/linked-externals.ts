@@ -12,6 +12,9 @@ import { carryEmbeddedWasm } from './embedded-wasm.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
 import { gunzipAtLoadPlugin } from './gunzip-at-load.ts';
 import { mcpServerPlugin } from './mcp-server.ts';
+import type { PackageFiles } from './package-files.ts';
+import { packagePlacePlugin } from './package-place.ts';
+import { packageVmPlugin } from './package-vm.ts';
 import { externalsPlugin } from './patches/index.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from './throwing-globals.ts';
 import type { TracedFile } from './traced-files.ts';
@@ -209,6 +212,9 @@ function entriesOf(ids: readonly string[]): Map<string, string> {
 export interface LinkedExternals {
   /** Each module the Function carries: the name it is imported by, and the file it was written to. */
   readonly modules: readonly { readonly name: string; readonly file: string }[];
+  readonly chunks: readonly OutputChunk[];
+  /** The packages that import `node:vm` (`package-vm.ts`). */
+  readonly vmImporters: ReadonlySet<string>;
   readonly trace: BundleTrace;
 }
 
@@ -225,6 +231,8 @@ export async function bundleLinkedExternals(input: {
   readonly kind: string;
   readonly ids: Iterable<string>;
   readonly wasm: WasmCollector;
+  /** The packages whose own files the Function carries, and where (`package-files.ts`). */
+  readonly packageFiles?: PackageFiles | undefined;
 }): Promise<LinkedExternals | undefined> {
   const named = new Set(input.ids);
   const linked: string[] = [];
@@ -238,6 +246,7 @@ export async function bundleLinkedExternals(input: {
   }
   const externals = new Set<string>();
   const unresolved = new Set<string>();
+  const vmImporters = new Set<string>();
   const outDir = path.join(input.workDir, `${input.kind}-linked`);
   await using bundle = await rolldown({
     // Where the runtime that imports them lives: Node.js resolves the name from there, up to the
@@ -253,6 +262,8 @@ export async function bundleLinkedExternals(input: {
       mcpServerPlugin(),
       typescriptVfsPlugin(input),
       gunzipAtLoadPlugin(),
+      ...(input.packageFiles === undefined ? [] : [packagePlacePlugin(input.packageFiles)]),
+      packageVmPlugin((name) => vmImporters.add(name)),
       externalsPlugin((specifier) => externals.add(specifier)),
       linkedModuleURLsPlugin(),
     ],
@@ -292,6 +303,8 @@ export async function bundleLinkedExternals(input: {
   const embedded = await carryEmbeddedWasm(chunks, input.wasm);
   return {
     modules: await modulesOf(outDir, chunks),
+    chunks,
+    vmImporters,
     trace: {
       inputs: chunks.flatMap((chunk) =>
         Object.entries(chunk.modules).map(([file, module]) => bundled(file, module)),

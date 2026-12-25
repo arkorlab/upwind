@@ -7,6 +7,9 @@ import { linkedImportsPlugin } from './linked-externals.ts';
 import { manglePackagesPlugin } from './mangle-packages.ts';
 import { mcpServerPlugin } from './mcp-server.ts';
 import { otelChunksPlugin } from './otel-chunks.ts';
+import type { PackageFiles } from './package-files.ts';
+import { packagePlacePlugin } from './package-place.ts';
+import { packageVmPlugin } from './package-vm.ts';
 import { type PageRuntimeRequire, pageRuntimeReactPlugin } from './page-runtime-react.ts';
 import {
   type AppliedPatch,
@@ -30,6 +33,8 @@ export interface AppBundleContext {
   readonly nativeCapabilities?: RolldownPlugin | undefined;
   readonly patch: PatchContext;
   readonly wasm: WasmCollector;
+  /** The packages whose own files the Function carries, and where (`package-files.ts`). */
+  readonly packageFiles?: PackageFiles | undefined;
   /** Compose the maps the build already wrote through into this bundle's own. */
   readonly sourceMaps?: boolean | undefined;
   /** Where to find a chunk's map that a hook took away (`kept-maps.ts`). */
@@ -58,6 +63,8 @@ export interface AppBundleSinks {
   readonly wasm: string[];
   /** The names the chunks import packages linked under `.next/node_modules` by (`linked-externals.ts`). */
   readonly linked: Set<string>;
+  /** The packages that import `node:vm` (`package-vm.ts`). */
+  readonly vmImporters: Set<string>;
 }
 
 /**
@@ -77,6 +84,7 @@ export function appBundlePlugins(
   context: AppBundleContext,
   sinks: AppBundleSinks,
 ): RolldownPlugin[] {
+  const { packageFiles } = context;
   return [
     ...(context.nativeCapabilities === undefined ? [] : [context.nativeCapabilities]),
     globalObjectPlugin(),
@@ -93,6 +101,7 @@ export function appBundlePlugins(
     // the tail of every file the bundle loads for a comment nothing would use.
     ...(context.sourceMaps === true ? [sourceMapsPlugin(context.keptMaps)] : []),
     constExportSettersPlugin(),
+    packageVmPlugin((name) => sinks.vmImporters.add(name)),
     stubPlugin(
       (specifier) => {
         sinks.stubs.push(specifier);
@@ -111,6 +120,10 @@ export function appBundlePlugins(
     styledJsxPlugin(context.patch.projectDir),
     externalsPlugin((specifier) => sinks.externals.add(specifier)),
     linkedImportsPlugin(context.patch.distDir, (id) => sinks.linked.add(id)),
+    // Left out where no package reads a file of its own, as in most Functions.
+    ...(packageFiles === undefined || packageFiles.packages.length === 0
+      ? []
+      : [packagePlacePlugin(packageFiles)]),
     // Last, so that every plugin above reads a module as it was written (`manglePackagesPlugin`).
     manglePackagesPlugin(context.patch.distDir),
   ];

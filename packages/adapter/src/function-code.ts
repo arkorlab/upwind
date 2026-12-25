@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { FunctionModule, SourceMapRef } from '@stayingupwind/core/bundle';
@@ -17,10 +17,12 @@ import type { BuildFunctionInput } from './function.ts';
 import { APP_MODULE } from './generated-modules.ts';
 import { bundleLinkedExternals, type LinkedExternals } from './linked-externals.ts';
 import { type NativeLoad, nativeLoadsPlugin } from './native-loads.ts';
+import { carriedFiles, packageFiles, type PackageFiles } from './package-files.ts';
 import { type PageRuntimeRequire, withPageRuntimeAsReact } from './page-runtime-react.ts';
 import { auditExternalPagesApiDist } from './patches/external-pages-api-dist.ts';
 import { FUNCTION_BANNER } from './patches/index.ts';
 import { carriesMaps, codeModules, functionSourceMaps, sourcemapOutput } from './source-maps.ts';
+import type { TracedFile } from './traced-files.ts';
 import { WASM_ENTRY_MODULE, type WasmCollector, wasmEntrySource, wasmModuleName } from './wasm.ts';
 
 /**
@@ -53,6 +55,10 @@ export interface FunctionCode {
   readonly native: readonly NativeLoad[];
   /** The WebAssembly its bundles read, after the module that publishes it to them. */
   readonly wasm: readonly FunctionModule[];
+  /** What the packages in it read beside their code (`package-files.ts`). */
+  readonly packageFiles: readonly TracedFile[];
+  /** The packages in it that import `node:vm` (`package-vm.ts`). */
+  readonly vmImporters: readonly string[];
   readonly sourceMaps: SourceMapRef[];
 }
 
@@ -82,10 +88,13 @@ export function nameOf(input: Pick<BuildFunctionInput, 'kind' | 'name'>): string
 async function bundleApp(
   input: FunctionCodeInput,
   workDir: string,
+  packages: PackageFiles,
 ): Promise<{
   outFile: string;
+  chunk: OutputChunk;
   trace: BundleTrace;
   linked: ReadonlySet<string>;
+  vmImporters: ReadonlySet<string>;
   native: readonly NativeLoad[];
 }> {
   const entryFile = path.join(workDir, `${nameOf(input)}-entry.cjs`);
@@ -104,15 +113,18 @@ async function bundleApp(
           return writeAppBundle(input, entryFile, outFile, {
             reactOnly,
             nativeCapabilities: native.plugin,
+            packages,
           });
         }, input.patch.chunks)
       : await writeAppBundle(input, entryFile, outFile, {
           reactOnly: false,
           nativeCapabilities: native.plugin,
+          packages,
         });
   const embedded = await carryEmbeddedWasm([chunk], input.wasm);
   return {
     outFile,
+    chunk,
     trace: {
       inputs: Object.entries(chunk.modules).map(([file, module]) => bundled(file, module)),
       externals: [...sinks.externals],
@@ -124,6 +136,7 @@ async function bundleApp(
       forbidden: forbiddenInChunks([chunk]),
     },
     linked: sinks.linked,
+    vmImporters: sinks.vmImporters,
     native: await native.retained(chunk),
   };
 }
@@ -136,19 +149,24 @@ async function writeAppBundle(
   input: FunctionCodeInput,
   entryFile: string,
   outFile: string,
-  options: { readonly reactOnly: boolean; readonly nativeCapabilities: Plugin },
+  options: {
+    readonly reactOnly: boolean;
+    readonly nativeCapabilities: Plugin;
+    readonly packages: PackageFiles;
+  },
 ): Promise<{
   readonly chunk: OutputChunk;
   readonly sinks: AppBundleSinks;
   readonly pageRuntime: readonly PageRuntimeRequire[];
 }> {
-  const { reactOnly, nativeCapabilities } = options;
+  const { reactOnly, nativeCapabilities, packages } = options;
   const sinks: AppBundleSinks = {
     patches: [],
     stubs: [],
     externals: new Set(),
     wasm: [],
     linked: new Set(),
+    vmImporters: new Set(),
   };
   const pageRuntime: PageRuntimeRequire[] = [];
   await using bundle = await rolldown(
@@ -159,6 +177,7 @@ async function writeAppBundle(
         patch: input.patch,
         nativeCapabilities,
         wasm: input.wasm,
+        packageFiles: packages,
         ...(carriesMaps(input.sourceMaps) && { sourceMaps: true, keptMaps: input.keptMaps }),
         ...(input.kind === 'workflow' && { workflowFunction: true }),
         ...(input.previewData === false && { previewData: false }),
@@ -237,6 +256,18 @@ async function wasmModules(blobStore: BlobStore, wasm: WasmCollector): Promise<F
   return modules;
 }
 
+/**
+ * The WebAssembly among the files packages read, which they read to compile: carried compiled as well,
+ * since a request may not compile bytes (`embedded-wasm.ts`).
+ */
+async function compileCarried(files: readonly TracedFile[], wasm: WasmCollector): Promise<void> {
+  for (const { filePath } of files) {
+    if (path.extname(filePath) !== '.wasm') continue;
+    const bytes = new Uint8Array(await readFile(filePath));
+    if (WebAssembly.validate(bytes)) await wasm.embed(bytes);
+  }
+}
+
 /** The maps of a Function's own code, as the host asked for them: none, whole, or the project's. */
 async function builtSourceMaps(
   input: FunctionCodeInput,
@@ -267,8 +298,9 @@ async function bundleCode(input: FunctionCodeInput, workDir: string): Promise<Fu
   const { distDir } = input.patch;
   const name = nameOf(input);
   const names = codeModules(name);
+  const packages = packageFiles(input.entryTraces ?? [], input.projectDir);
   const [app, edge] = await Promise.all([
-    bundleApp(input, workDir),
+    bundleApp(input, workDir, packages),
     input.edgeEntries.length === 0
       ? undefined
       : bundleEdge({
@@ -292,7 +324,10 @@ async function bundleCode(input: FunctionCodeInput, workDir: string): Promise<Fu
     kind: name,
     ids: app.linked,
     wasm: input.wasm,
+    packageFiles: packages,
   });
+  const carried = carriedFiles(packages, [app.chunk, ...(linked?.chunks ?? [])]);
+  await compileCarried(carried, input.wasm);
   const registered = async (
     module: string,
     bundle: { readonly outFile: string; readonly trace: BundleTrace },
@@ -308,6 +343,8 @@ async function bundleCode(input: FunctionCodeInput, workDir: string): Promise<Fu
         ? undefined
         : { modules: await linkedModules(blobStore, linked), trace: linked.trace },
     native: app.native,
+    packageFiles: carried,
+    vmImporters: [...app.vmImporters, ...(linked?.vmImporters ?? [])],
     wasm: await wasmModules(blobStore, input.wasm),
     // A Function whose routes go to a Container instead is uploaded nowhere, and has no use for maps.
     sourceMaps:

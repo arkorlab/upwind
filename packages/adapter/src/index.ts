@@ -52,7 +52,7 @@ import {
 import type { EdgeEntry } from './edge.ts';
 import { ensureStaticRoutes } from './ensure-static.ts';
 import { environmentOptions } from './environment-options.ts';
-import { dependencyRecord } from './function-report.ts';
+import { dependencyRecord, reportNotices } from './function-report.ts';
 import { middlewareManifest } from './function.ts';
 import { declaredGates } from './gates.ts';
 import {
@@ -432,6 +432,7 @@ async function onBuildComplete(
   );
   reportWhatTravels(bundle, edgeEntries, ctx.nextVersion, exported);
   reportSplit(functions.built);
+  reportNotices(functions.built);
   warnOfNoWorld(workflow, options.workflowWorldModule);
   warnOfCronsNotRead(projectConfig, 'workers');
 }

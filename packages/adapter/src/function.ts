@@ -23,6 +23,7 @@ import {
   type FunctionDependencies,
   functionDependencies,
   type FunctionWeight,
+  MAX_FUNCTION_BYTES,
   outputNameOf,
 } from './dependencies.ts';
 import type { EdgeInstrumentation } from './edge-instrumentation.ts';
@@ -39,6 +40,7 @@ import type { KeptMaps } from './kept-maps.ts';
 import type { TextModule } from './manifests.ts';
 import { auditNativeFunction, type NativeAddonEntryTrace } from './native-addons.ts';
 import { NativeFunctionRequiredError } from './native-loads.ts';
+import { vmNotice } from './package-vm.ts';
 import {
   type AppliedPatch,
   OG_FONT_FILE,
@@ -212,6 +214,8 @@ export interface BuiltFunction {
   readonly spec: WorkerFunctionSpec;
   /** Without what it compresses to, where the Function was only weighed (`deferSizeAudit`). */
   readonly dependencies: FunctionDependencies<FunctionWeight>;
+  /** What the build says of it once it is written (`reportNotices`). */
+  readonly notices?: readonly string[] | undefined;
   /** The maps of this Function's own modules; empty unless the host asked for them. */
   readonly sourceMaps: SourceMapRef[];
   /**
@@ -322,6 +326,46 @@ async function addFunctionData(
 }
 
 /**
+ * What the packages in the Function read beside their code (`package-files.ts`), as far as Cloudflare's
+ * limit leaves room for it. A route that reads what was left out fails, as every such route did when
+ * no package's file travelled; refused instead, a build that is good for all its other routes would
+ * not be deployed at all. Answers with the names left out.
+ */
+async function addPackageFiles(
+  input: BuildFunctionInput,
+  modules: FunctionModule[],
+  files: readonly TracedFile[],
+): Promise<string[]> {
+  const taken = new Set(modules.map((module) => module.name));
+  let left = MAX_FUNCTION_BYTES - uncompressedBytes(modules);
+  const leftOut: string[] = [];
+  for (const file of files) {
+    if (taken.has(file.name)) continue;
+    const blob = await input.blobStore.putFile(file.filePath, contentTypeFor(file.filePath));
+    if (blob.byteLength > left) {
+      leftOut.push(file.name);
+      continue;
+    }
+    left -= blob.byteLength;
+    modules.push({ name: file.name, type: 'data', blob });
+  }
+  return leftOut;
+}
+
+/** What the build is to say of a Function that was made, but may not do all it was asked for. */
+function noticesOf(name: string, code: FunctionCode, leftOut: readonly string[]): string[] {
+  const vm = vmNotice(code.vmImporters);
+  return [
+    ...(leftOut.length === 0
+      ? []
+      : [
+          `@stayingupwind/adapter: the ${name} Function has no room for ${leftOut.join(', ')}: a request that reads one fails`,
+        ]),
+    ...(vm === undefined ? [] : [vm]),
+  ];
+}
+
+/**
  * Bundle one Function and register its modules as blobs: the upload specification, and the record
  * of what went into it — audited, so a Function that would not run fails the build.
  */
@@ -356,6 +400,7 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
     ...(linked?.modules ?? []),
   ];
   await addFunctionData(input, modules, code);
+  const leftOut = await addPackageFiles(input, modules, code.packageFiles);
   const size: FunctionWeight =
     input.deferSizeAudit === true
       ? { bytes: uncompressedBytes(modules) }
@@ -406,6 +451,7 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
       ],
     },
     dependencies,
+    notices: noticesOf(name, code, leftOut),
     sourceMaps: code.sourceMaps,
     inputs: [
       ...app.trace.inputs,

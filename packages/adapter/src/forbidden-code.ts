@@ -3,14 +3,17 @@ import type { OutputChunk } from 'rolldown';
 import { parseAst } from 'rolldown/parseAst';
 
 import { isNode } from './load-visits.ts';
+import { mayImportVm } from './package-vm.ts';
+
+const USES_VM = 'a use of node:vm';
 
 /**
  * What must not survive in a bundled app: each is a Function that fails to start or to serve. The
  * audit (`auditFunction`) looks for them in a bundle's source, and refuses one a module of it uses.
  */
 export const FORBIDDEN_IN_APP: readonly (readonly [RegExp, string])[] = [
-  [/require\(["'`](?:node:)?vm["'`]\)/u, 'a use of node:vm'],
-  [/runInNewContext/u, 'a use of node:vm'],
+  [/require\(["'`](?:node:)?vm["'`]\)/u, USES_VM],
+  [/runInNewContext/u, USES_VM],
   [/require\(["'`](?:require|import)-in-the-middle/u, 'a module-loader hook'],
   [/path\.resolve\(RUNTIME_ROOT,\s*chunkPath\)/u, 'a chunk loader that resolves paths'],
 ];
@@ -94,11 +97,14 @@ export function forbiddenInChunks(chunks: readonly OutputChunk[]): string[] {
   return [...found];
 }
 
-/** The same for one module: the patterns its code matches, as `forbidden` in the record names them. */
+/**
+ * The same for one module: the patterns its code matches, as `forbidden` in the record names them. A
+ * package's `node:vm` is not among them, which is a module that loads (`package-vm.ts`).
+ */
 function forbiddenIn(file: string, code: string): string[] {
-  const matched = FORBIDDEN_IN_APP.map(
-    ([pattern]) => [String(pattern), matchesOf(pattern, code)] as const,
-  ).filter(([, positions]) => positions.length > 0);
+  const matched = FORBIDDEN_IN_APP.filter(([, what]) => what !== USES_VM || !mayImportVm(file))
+    .map(([pattern]) => [String(pattern), matchesOf(pattern, code)] as const)
+    .filter(([, positions]) => positions.length > 0);
   if (matched.length === 0) {
     return [];
   }

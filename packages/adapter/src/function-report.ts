@@ -12,3 +12,11 @@ export function dependencyRecord(
     ...(functions.plan !== undefined && { plan: functions.plan }),
   };
 }
+
+/** Said once a build is written, and each thing once: what its app Functions may not do. */
+export function reportNotices(built: AppFunctions<unknown>['built']): void {
+  const notices = new Set(
+    built.flatMap(({ built: one }) => ('notices' in one ? (one.notices ?? []) : [])),
+  );
+  for (const notice of notices) console.warn(notice);
+}

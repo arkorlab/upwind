@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appFunctionsOf, type FunctionsContext } from '../src/app-functions.ts';
 import { BlobStore } from '../src/blobs.ts';
 import type { BuildContext, ShippedBlob } from '../src/collect.ts';
+import { MAX_FUNCTION_BYTES } from '../src/dependencies.ts';
 import type { BundledCode } from '../src/function-code.ts';
 import { buildFunction, type BuildFunctionInput, type EntryModule } from '../src/function.ts';
 import type { RuntimeBundleInput } from '../src/runtime-bundle.ts';
@@ -190,6 +191,43 @@ describe('the code of a Function', () => {
       expect(again).toStrictEqual(first);
     },
   );
+
+  it('carries what its packages read, as far as there is room, and says what it cannot do', async () => {
+    const names = ['data/courier.afm', 'data/every-font.dat', 'engine.wasm', 'index.js'];
+    const [metrics, every, engine, code] = names.map((name) =>
+      path.join(projectDir, 'node_modules/metrics', name),
+    ) as [string, string, string, string];
+    await mkdir(path.dirname(metrics), { recursive: true });
+    await writeFile(metrics, 'the widths of Courier');
+    await writeFile(every, '');
+    await truncate(every, MAX_FUNCTION_BYTES);
+    await writeFile(engine, HELD_WASM);
+    await writeFile(code, "exports.vm = require('vm'); exports.directory = __dirname;\n");
+    await writeFile(one.filePath, "module.exports = require('metrics');\n");
+    const assets = Object.fromEntries([metrics, every, engine, code].map((file) => [file, file]));
+    const { notices, spec } = await buildFunction(
+      await functionOf({
+        entryTraces: [{ id: one.id, assets }],
+        sourceMaps: undefined,
+        wasm: new WasmCollector(),
+      }),
+    );
+    const carried = spec.modules.filter(({ name }) => name.startsWith('node_modules/'));
+    const compiled = spec.modules.filter(({ type }) => type === 'wasm');
+    const app = spec.modules.find(({ name }) => name === 'app.cjs');
+
+    expect(carried.map(({ name, type }) => [name, type])).toStrictEqual([
+      ['node_modules/metrics/data/courier.afm', 'data'],
+      ['node_modules/metrics/engine.wasm', 'data'],
+    ]);
+    // Compiled as well: a request that reads its bytes may not compile them.
+    expect(compiled.map(({ blob }) => blob.sha256)).toStrictEqual([carried[1]?.blob.sha256]);
+    expect(app && blobStore.text(app.blob)).toContain('/bundle/node_modules/metrics`');
+    expect(notices).toStrictEqual([
+      '@stayingupwind/adapter: the app Function has no room for node_modules/metrics/data/every-font.dat: a request that reads one fails',
+      expect.stringContaining('metrics imports node:vm'),
+    ]);
+  });
 
   it('carries the WebAssembly it holds, which the runtime was bundled without knowing of', async () => {
     const digest = createHash('sha256').update(HELD_WASM).digest('hex');

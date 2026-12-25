@@ -161,6 +161,7 @@ function emptySinks(): AppBundleSinks {
     externals: new Set(),
     wasm: [],
     linked: new Set(),
+    vmImporters: new Set(),
   };
 }
 

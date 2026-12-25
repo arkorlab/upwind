@@ -57,6 +57,7 @@ describe('native proof through the production app bundle pipeline', () => {
       externals: new Set(),
       wasm: [],
       linked: new Set(),
+      vmImporters: new Set(),
     };
     await using build = await rolldown(
       appBundleOptions(
