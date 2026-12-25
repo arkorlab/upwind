@@ -145,9 +145,9 @@ Next.js は自身の場所を基準に `adapterPath` を解決します。pnpm �
 
 ## Windows で動きますか？
 
-ビルドには Upwind 0.8.0 以降が必要です。0.7.0 では失敗します。0.8.0 はこれまでに報告された不具合を修正していますが、Windows ではまだ十分に試されていません。[その他のよくある質問](/docs/resources/common-questions#does-it-work-on-windows)をご覧ください。
+Windows で報告された不具合を修正した Upwind 0.8.0 以降をお使いください。[その他のよくある質問](/docs/resources/common-questions#does-it-work-on-windows)をご覧ください。
 
-`create-upwind` は Windows に対応しています。シェル経由でパッケージマネージャーを起動し、シェルに合わせてパスを引用符で囲み、次の手順に PowerShell の `Set-Location -LiteralPath` を表示します。リポジトリーのチェックは Linux で実行しています。Windows でも実行するのは Node.js ターゲットの HTTP サーバーのテストだけで、アプリをビルドするチェックはありません。
+`create-upwind` は Windows に対応しています。シェル経由でパッケージマネージャーを起動し、シェルに合わせてパスを引用符で囲み、次の手順に PowerShell の `Set-Location -LiteralPath` を表示します。
 
 ## Upwind をアップグレードするには？
 

@@ -145,9 +145,9 @@ Yes. Run `upwind dev` and `upwind build` from the app's directory, or pass it: `
 
 ## Does it work on Windows?
 
-A build needs Upwind 0.8.0 or later: with 0.7.0 it fails. 0.8.0 fixes the faults reported so far, and has had little testing on Windows. See [Common questions](/docs/resources/common-questions#does-it-work-on-windows).
+Use Upwind 0.8.0 or later, which fixes the faults reported on Windows. See [Common questions](/docs/resources/common-questions#does-it-work-on-windows).
 
-`create-upwind` handles Windows: it starts package managers through the shell there, quotes paths for it, and prints PowerShell's `Set-Location -LiteralPath` in the next steps. The repository's checks run on Linux. Only the tests of the Node.js target's HTTP server also run on Windows, and none builds an app there.
+`create-upwind` handles Windows: it starts package managers through the shell there, quotes paths for it, and prints PowerShell's `Set-Location -LiteralPath` in the next steps.
 
 ## How do I upgrade Upwind?
 

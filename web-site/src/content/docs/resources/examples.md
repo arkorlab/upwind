@@ -171,7 +171,7 @@ pnpm build
 pnpm preview   # then, in another terminal: pnpm verify
 ```
 
-[Cache Components on Workers](/docs/deploy/cache-components) explains what the result shows and what it does not.
+[Cache Components on Workers](/docs/deploy/cache-components) explains the result, and how to check your own app.
 
 ## This website
 
