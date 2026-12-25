@@ -25,7 +25,12 @@ import {
   tagsLetGoThrough,
 } from './tag-history.ts';
 
-export { type CondemnationQuery, type Weighed, weighInvalidations } from './invalidation-weight.ts';
+export {
+  type CondemnationQuery,
+  missedInvalidations,
+  type Weighed,
+  weighInvalidations,
+} from './invalidation-weight.ts';
 
 /**
  * Tags, exact and case-sensitive, and what the last invalidation of each did. `entry_tags` names

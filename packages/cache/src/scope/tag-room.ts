@@ -25,8 +25,10 @@ import { dropTagRows, heldTags } from './tags.ts';
  *   begun before them and comes in after.
  *
  * What is lost is the delta's word of it, to a reader that stands behind the tag's last invalidation
- * (`tagsLetGoThrough`): the delta tells it so (`floor`), and a render whose view of the tags may have
- * missed one is judged as if it held none (`applyCommit`).
+ * (`tagsLetGoThrough`). The delta tells it so (`floor`), and a Function's commit says how far its
+ * render knew of each tag: one that knew less of a tag than the ledger does is judged by what it
+ * missed (`missedInvalidations`), as KV may have answered it with the tag's record from before. And a
+ * render begun before the tag was let go of is judged as if its view held none.
  */
 
 /** How many tags one invalidation lets go of at the most: a table past its ceiling comes back to it. */

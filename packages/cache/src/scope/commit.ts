@@ -40,11 +40,13 @@ import { runtimeStaticPageOutputsOf } from './static-page-privacy.ts';
 import { tagsLetGoThrough } from './tag-history.ts';
 import {
   condemnationOf,
+  missedInvalidations,
   replaceEntryTags,
   type TagRef,
   tagRefsFor,
   viewHeld,
   weighInvalidations,
+  type Weighed,
 } from './tags.ts';
 import { type Apply, inChunks, record, type TxInput } from './tx.ts';
 
@@ -412,16 +414,25 @@ export function advancePreparedCommit(
 }
 
 /**
- * What the renderer's view of the tags held (`viewHeld`), of a render whose reads may be `behind`.
- * Nothing where the scope has let go of a tag invalidated since then (`tag-room.ts`): no delta the
- * view pulled after named that one, and what it says it held of its tags does not say so.
+ * The invalidations a render begun at the revision `behind` is judged by: those recorded since, less
+ * the ones its view of the tags held (`viewHeld`), and those from before that its view says it may
+ * have missed (`missedInvalidations`).
+ *
+ * None since is held where the scope has let go of a tag invalidated since (`tag-room.ts`): no delta
+ * the view pulled after that named the tag, and a runtime that does not read the delta's `floor`
+ * says it held the tag through it all the same.
  */
-function viewHeldThrough(
-  { sql }: TxInput,
-  plan: CommitPlan,
-  behind: number,
-): ReturnType<typeof viewHeld> {
-  return behind < tagsLetGoThrough(sql) ? undefined : viewHeld(plan.request, plan.tagRefs);
+function weigh({ sql, now }: TxInput, plan: CommitPlan, entryId: string, behind: number): Weighed {
+  const said = viewHeld(plan.request, plan.tagRefs);
+  const { condemning, heldThrough } = weighInvalidations(sql, {
+    entryId,
+    tagIds: plan.tagRefs.map((ref) => ref.tagId),
+    held: behind < tagsLetGoThrough(sql) ? undefined : said,
+    afterRevision: behind,
+  });
+  const missed =
+    said === undefined ? [] : missedInvalidations(sql, { held: said, through: behind, now });
+  return { condemning: [...condemning, ...missed], heldThrough };
 }
 
 function applyCommit(input: TxInput, plan: CommitPlan): CommitOutcome | Refusal | RepairPending {
@@ -492,7 +503,6 @@ function applyCommit(input: TxInput, plan: CommitPlan): CommitOutcome | Refusal 
   }
   const tagIds = plan.tagRefs.map((ref) => ref.tagId);
   const behind = Math.min(attempt.dependency_revision, plan.request.observedTagRevision);
-  const held = viewHeldThrough(input, plan, behind);
   const floor = controlFenceFloorInvalidations(sql, { tagIds, afterRevision: behind });
   if (floor.length > 0) return refuseStale(input, attempt, entry, floor);
   // A tag's invalidation at or before what the renderer's view held of the tag (`viewHeld`) is one
@@ -505,7 +515,8 @@ function applyCommit(input: TxInput, plan: CommitPlan): CommitOutcome | Refusal 
   // reads may have been answered stale under it. What the view held of each tag is the runtime's to
   // say, and a commit that says nothing of it is judged as one whose view held none: the revision
   // the view was brought up to does not say it of a tag the view let go of, a read under which was
-  // judged by a copy of the tags that may be behind.
+  // judged by a copy of the tags that may be behind. One that says it held a tag through less than
+  // either revision is weighed against what it may have missed of the tag before them as well.
   //
   // The lease's revision says when the render was allowed to start; the request's says what the
   // renderer's view of the tags was synced to, which a hold window leaves behind by up to its
@@ -515,12 +526,7 @@ function applyCommit(input: TxInput, plan: CommitPlan): CommitOutcome | Refusal 
   // sound, and only the next one of it can say. An immediate one refuses it: published, it would be
   // expired on arrival, its hard deadline the invalidation's, in the place of the generation before
   // it, which the invalidation may not have reached.
-  const { condemning: invalidations, heldThrough } = weighInvalidations(sql, {
-    entryId: entry.entry_id,
-    tagIds,
-    held,
-    afterRevision: behind,
-  });
+  const { condemning: invalidations, heldThrough } = weigh(input, plan, entry.entry_id, behind);
   if (invalidations.some((row) => row.meaning === 'immediate')) {
     return refuseStale(input, attempt, entry, invalidations);
   }

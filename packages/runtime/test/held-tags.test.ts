@@ -20,6 +20,8 @@ const HOLD_MS = 5000;
 const TAG = 'product-1';
 /** A tag of the generation no read was judged under. */
 const UNREAD = 'listing';
+/** A tag a host that has let go of `TAG` still lists the invalidation of. */
+const LISTED = 'news';
 /** The revision `TAG` was invalidated at, at once, and when that took effect. */
 const INVALIDATED = 5;
 const INVALIDATED_AT = 1000;
@@ -56,6 +58,26 @@ function hostOf(later: number, copies: readonly TagInvalidation[] = []): TagHost
   };
 }
 
+/**
+ * A host that has let go of `TAG`, invalidated at `floor`: its deltas name it no more, and say so.
+ * They bring an invalidation of `LISTED` alone.
+ */
+function hostLettingGo(floor: number, copies: readonly TagInvalidation[] = []): TagHost {
+  const { getTags } = hostOf(0, copies);
+  return {
+    getTags,
+    tagsDelta: (since) => {
+      const listed = { value: LISTED, staleAt: 900, hardExpireAt: null, revision: 8 };
+      return Promise.resolve({
+        revision: REVISION,
+        floor,
+        truncated: false,
+        tags: since < listed.revision ? [listed] : [],
+      });
+    },
+  };
+}
+
 /** What the host's copy says of `TAG`: an invalidation at `revision`, at once from `at`. */
 function copyOf(revision: number, at: number): TagInvalidation {
   return { value: TAG, staleAt: at, hardExpireAt: at, revision };
@@ -78,8 +100,8 @@ describe('what a regeneration says its render held of its tags', () => {
   /**
    * The view stands past the invalidation, but its mark went with the tags the same pull brought
    * after it, and the host's copy says nothing of it yet: the read passes the entry the invalidation
-   * reached as fresh, and the commit says nothing of the tag — where the revision the view stands at
-   * would have vouched for the invalidation.
+   * reached as fresh, and the commit says the read knew nothing of the tag — where the revision the
+   * view stands at would have vouched for the invalidation.
    */
   it('vouches for no invalidation of a tag the view let go of, whatever revision the view is at', async () => {
     const host = hostOf(TAGS_HELD);
@@ -92,7 +114,7 @@ describe('what a regeneration says its render held of its tags', () => {
     expect(state.revision).toBe(REVISION);
     expect(state.knownRevisionOf(TAG)).toBe(0);
     expect(state.heldRevisionOf(TAG)).toBe(0);
-    expect(held.of([TAG, UNREAD], state.revision)).toStrictEqual({ [UNREAD]: REVISION });
+    expect(held.of([TAG, UNREAD], state.revision)).toStrictEqual({ [TAG]: 0, [UNREAD]: REVISION });
   });
 
   /**
@@ -148,7 +170,7 @@ describe('what a regeneration says its render held of its tags', () => {
     });
 
     expect([first, second]).toStrictEqual(['expired', 'fresh']);
-    expect(held.of([TAG], state.revision)).toStrictEqual({});
+    expect(held.of([TAG], state.revision)).toStrictEqual({ [TAG]: 0 });
   });
 
   it('notes what asking when the tags were last invalidated knew', async () => {
@@ -166,7 +188,7 @@ describe('what a regeneration says its render held of its tags', () => {
 
     expect(staleAts).toStrictEqual([INVALIDATED_AT, 0]);
     expect(keptHeld.of([TAG], REVISION)).toStrictEqual({ [TAG]: REVISION });
-    expect(lostHeld.of([TAG], REVISION)).toStrictEqual({});
+    expect(lostHeld.of([TAG], REVISION)).toStrictEqual({ [TAG]: 0 });
   });
 
   /** A read of another request of the isolate, or of another regeneration, is not this render's. */
@@ -180,12 +202,12 @@ describe('what a regeneration says its render held of its tags', () => {
     await readUnder(state, host);
 
     expect(held.of([TAG], REVISION)).toStrictEqual({ [TAG]: REVISION });
-    expect(other.of([TAG], REVISION)).toStrictEqual({});
+    expect(other.of([TAG], REVISION)).toStrictEqual({ [TAG]: 0 });
   });
 
   /**
    * Past as many tags as a generation may carry, a tag not noted may be one a read was judged
-   * under: it is said to have been held through no revision, and a tag noted keeps what it was.
+   * under: nothing is said of it, and a tag noted keeps what it was.
    */
   it('vouches for no tag it did not note once more were judged under than it keeps', async () => {
     const host = hostOf(TAGS_HELD - 1);
@@ -201,6 +223,45 @@ describe('what a regeneration says its render held of its tags', () => {
       [TAG]: REVISION,
       [UNREAD]: REVISION,
     });
+  });
+});
+
+/**
+ * A host keeps so many tags too, and its deltas name none it has let go of. They say how far such
+ * tags reach (`TagDelta.floor`): a view asked for from before that may have missed an invalidation
+ * of any tag it knows nothing later of.
+ */
+describe('a view of the tags of a host that has let go of some', () => {
+  it('vouches for no tag it may never have been told the invalidation of', async () => {
+    const host = hostLettingGo(INVALIDATED);
+    const state = await viewOf(host);
+    const held = new HeldTags();
+
+    const validity = await held.run(() => readUnder(state, host));
+
+    expect(validity).toBe('fresh');
+    expect(state.revision).toBe(REVISION);
+    expect([TAG, LISTED].map((tag) => state.holdsWhole(tag))).toStrictEqual([false, true]);
+    expect(held.of([TAG, UNREAD], state.revision)).toStrictEqual({ [TAG]: 0, [UNREAD]: REVISION });
+  });
+
+  it('holds one its own copy says the invalidation of', async () => {
+    const host = hostLettingGo(INVALIDATED, [copyOf(INVALIDATED, INVALIDATED_AT)]);
+    const state = await viewOf(host);
+    const held = new HeldTags();
+
+    const validity = await held.run(() => readUnder(state, host));
+
+    expect(validity).toBe('expired');
+    expect(held.of([TAG], state.revision)).toStrictEqual({ [TAG]: REVISION });
+  });
+
+  it('missed nothing of one let go of from before where it stood', async () => {
+    const state = await viewOf(hostOf(0));
+
+    await state.sync(hostLettingGo(REVISION), NOW, { force: true });
+
+    expect(state.holdsWhole(UNREAD)).toBe(true);
   });
 });
 

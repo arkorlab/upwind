@@ -116,18 +116,21 @@ function kept(scope: FullScope) {
   });
 }
 
-/** A render of the page, begun: its commit says what its view of the tags held, or says nothing. */
+/**
+ * A render of the page, begun: its commit says what its view of the tags held of the first, or says
+ * nothing, and the revision that view was brought up to, which is as far where it is left out.
+ */
 async function beginRender(scope: FullScope) {
   const made = Date.now();
   const lease = await scope.stub.startAttempt({ entry: PAGE, reason: 'stale' }, made);
   if (isRefusal(lease) || lease.kind !== 'leased') throw new Error('the render must hold a lease');
   const { attemptId, fencingToken, dependencyRevision } = lease;
-  return async (heldAt?: number): Promise<string> => {
+  return async (heldAt?: number, observedAt = heldAt ?? dependencyRevision): Promise<string> => {
     const committed = await scope.stub.commit(
       attemptId,
       commitRequestSchema.parse({
         fencingToken,
-        observedTagRevision: heldAt ?? dependencyRevision,
+        observedTagRevision: observedAt,
         ...(heldAt !== undefined && { heldTagRevisions: { [FIRST]: heldAt } }),
         generation: {
           cacheTimestamp: made,
@@ -286,6 +289,57 @@ describe('a scope that keeps a row of as many tags as it may', () => {
         await expect(commit(heldAt)).resolves.toBe(comesTo);
       },
     );
+
+    /**
+     * The render is begun after the invalidation, against a view brought up past it, which was told
+     * of it by neither the delta nor the tag's record: the runtime says how far it knew of the tag.
+     */
+    it('refuses a render that says its reads knew of nothing as late as its invalidation', async () => {
+      const scope = await fullScope({ tagsPerScope: 3 });
+      const first = await invalidate(scope, [FIRST]);
+      const again = await invalidate(scope, [FIRST]);
+      await invalidateEach(scope, posts(2, 3));
+      const observedAt = await scope.sql((sql) => readRevision(sql));
+
+      expect(observedAt).toBeGreaterThan(again.revision);
+
+      const comesTo: string[] = [];
+      for (const heldAt of [0, first.revision, again.revision]) {
+        const commit = await beginRender(scope);
+        comesTo.push(await commit(heldAt, observedAt));
+      }
+
+      expect(comesTo).toStrictEqual(['stale-dependencies', 'stale-dependencies', 'published']);
+      await expect(found(scope)).resolves.toBe('fresh');
+    });
+
+    it('publishes such a render stale where the invalidation left a window', async () => {
+      const scope = await fullScope({ tagsPerScope: 3 });
+      await invalidate(scope, [FIRST], { expire: ONE_HOUR });
+      await invalidateEach(scope, posts(2, 3));
+      const commit = await beginRender(scope);
+      const observedAt = await scope.sql((sql) => readRevision(sql));
+
+      await expect(commit(0, observedAt)).resolves.toBe('published');
+      await expect(found(scope)).resolves.toBe('stale');
+    });
+
+    /** A record KV never took would have every render of the page refused. */
+    it('takes one of longer ago than a record may be behind for one its reads knew of', async () => {
+      const scope = await fullScope({ tagsPerScope: 3 });
+      await invalidateEach(scope, posts(1, 4));
+      await scope.sql((sql) => {
+        sql.exec(
+          `UPDATE invalidations SET recorded_at = recorded_at - ? WHERE target_value = ?`,
+          RECENT_INVALIDATIONS_MS + 1,
+          FIRST,
+        );
+      });
+      const commit = await beginRender(scope);
+      const observedAt = await scope.sql((sql) => readRevision(sql));
+
+      await expect(commit(0, observedAt)).resolves.toBe('published');
+    });
 
     it('condemns a value of the data cache made before its invalidation, and none after', async () => {
       const scope = await fullScope({ tagsPerScope: 3 });

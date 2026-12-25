@@ -326,13 +326,14 @@ export interface CommitRequest {
    * What the render's view held of each of the generation's tags, by value: the revision of the
    * scope through which what the view knew of the tag was whole as the render's reads were judged
    * under it — the view's own, unless it had let go of a mark of the tag past what it knew of it
-   * then, and that otherwise — the least of those; `observedTagRevision` of a tag no read of the
-   * render was judged under, while the reads noted no more tags than a generation may carry
-   * (`MAX_TAGS_PER_ENTRY`), and nothing of it once they noted more; nothing of one the view held
-   * nothing of; and never past `observedTagRevision` (`cache/held-tags.ts`). An invalidation of a
-   * tag at or before what this says of it is one every read under the tag was judged against.
-   * `observedTagRevision` alone does not say it: the view keeps so many tags, and its revision
-   * stays where it was as it lets one go.
+   * then, or may never have been told of one (`TagDelta.floor`), and that otherwise — the least of
+   * those, 0 where it knew nothing; `observedTagRevision` of a tag no read of the render was judged
+   * under, while the reads noted no more tags than a generation may carry (`MAX_TAGS_PER_ENTRY`),
+   * and nothing of it once they noted more; and never past `observedTagRevision`
+   * (`cache/held-tags.ts`). An invalidation of a tag at or before what this says of it is one every
+   * read under the tag was judged against, and one after it is one a read may have missed, though
+   * the lease was taken after it. `observedTagRevision` alone does not say it: the view keeps so
+   * many tags, and its revision stays where it was as it lets one go.
    */
   readonly heldTagRevisions: Readonly<Record<string, number>>;
   readonly generation: CommitGeneration;
@@ -457,6 +458,12 @@ export interface TagDelta extends TagInvalidations {
   readonly revision: number;
   /** Set when more remains past what this answer holds. */
   readonly truncated: boolean;
+  /**
+   * The latest revision of a tag the host's deltas name no more, from a host that keeps so many tags
+   * and lets one go for another. A `since` before it may be from before an invalidation of such a
+   * tag, which `getTags` alone still says.
+   */
+  readonly floor?: number | undefined;
 }
 
 export interface InvalidateRequest {
