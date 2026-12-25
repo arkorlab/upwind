@@ -45,7 +45,10 @@ export const en = {
   },
   hero: {
     title: ['The open-source', 'Next.js adapter.'],
-    body: 'Keep your own `next build`. Upwind uses the Next.js Adapter API to build your app for Cloudflare Workers or Node.js.',
+    body: [
+      'Build your app for Cloudflare Workers or Node.js with the official Next.js Adapter API.',
+      'Zero code changes: your existing `next build` works as it is.',
+    ],
     badge: 'Compatibility checked daily against Next.js’s official tests',
   },
   why: {

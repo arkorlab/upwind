@@ -92,7 +92,15 @@ function Hero({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }
       </h1>
       <div className={cx(styles['intro'], 'on-field max-wide:mt-5')}>
         <p className={styles['body']}>
-          <Prose>{copy.hero.body}</Prose>
+          {copy.hero.body.map((line, index) => (
+            <span
+              key={line}
+              className="block text-pretty [word-break:auto-phrase] [&_code]:whitespace-nowrap"
+            >
+              {index === 0 ? '' : ' '}
+              <Prose>{line}</Prose>
+            </span>
+          ))}
         </p>
         {/* The one button, before any picture on a phone; what it copies opens under it. */}
         <CheckPanel

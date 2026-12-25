@@ -39,7 +39,10 @@ export const ja = {
   },
   hero: {
     title: ['オープンソースの', 'Next.jsアダプター。'],
-    body: 'いつもの `next build` をそのままに。UpwindはNext.jsのAdapter APIを使って、Cloudflare WorkersやNode.js向けにアプリをビルドします。',
+    body: [
+      'Next.jsの公式Adapter APIを使って、Cloudflare WorkersやNode.js向けにアプリをビルドします。',
+      'コード変更ゼロで、既存の `next build` がそのまま動きます。',
+    ],
     badge: 'Next.js公式テストで毎日互換性を検証しています',
   },
   why: {
