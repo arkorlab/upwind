@@ -6,7 +6,7 @@
       "type": "skill-md",
       "description": "Try, adopt or operate Upwind, the open-source Next.js deployment adapter by Arkor (github.com/arkorlab/upwind), which runs an app's own `next build` on Cloudflare Workers or Node.js. Use when the user gives the Upwind repository or site, asks whether their Next.js app can run on Cloudflare Workers while keeping `next build`, Cache Components or their Vercel deployment, wants to move a Next.js app from Vercel or OpenNext to their own Cloudflare account, or works in a project that depends on `upwind`. Not for Upwind Security, for apps that do not use Next.js, or for projects staying on OpenNext or vinext.",
       "url": "/SKILL.md",
-      "digest": "sha256:daa68816dc0ef59c842d5496de5383e4cddde5a20bf6e331924c7a093274c92e"
+      "digest": "sha256:3a82d5df030e52b275c23c62909da45829d3e4f75e2e277b0d4718b64c01d69a"
     }
   ]
 }

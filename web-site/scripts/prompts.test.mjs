@@ -129,6 +129,9 @@ for (const relative of ['get-started/client-projects.md', 'ja/get-started/client
       '`--env-file',
       '`--keep`',
       '`copy`',
+      // A config that names the adapter whatever VERCEL says, as the guide writes it, keeps it in.
+      'VERCEL=1 ./node_modules/.bin/next build',
+      '`adapterPath`',
       '`notVerified`',
     );
   });
@@ -162,6 +165,9 @@ test('the Agent Skill keeps a check apart from a trial', async () => {
     '--ignore-scripts',
     'commit it in the clone',
     '`--keep`',
+    // A config that names the adapter whatever VERCEL says, as the guide writes it, keeps it in.
+    'VERCEL=1 ./node_modules/.bin/next build',
+    '`adapterPath`',
   );
   // The copy the site serves is the source, word for word.
   assert.equal(await readFile(path.join(SITE, 'public/SKILL.md'), 'utf8'), skill);
