@@ -6,6 +6,7 @@ import type { DeploymentBundle, Route } from '@stayingupwind/core/bundle';
 
 import type { BuildContext } from './collect.ts';
 import { exists } from './fs.ts';
+import { withOptionalSlashes } from './optional-parameters.ts';
 import { escapeRegExp } from './static-files.ts';
 
 /**
@@ -321,8 +322,7 @@ export async function rulesAsRead<T extends Routing>(
         rule !== undefined && rule.source === route.source && hasOtherNames(rule)
           ? convertedAgain(route, rule, converters())
           : route;
-      const reached = outsideNextPaths(named, ctx.config.basePath);
-      const settled = withoutTrailingSlash(withoutInternalLocale(reached), ctx.config);
+      const settled = withoutTrailingSlash(withoutInternalLocale(named), ctx.config);
       return withLocationEscaped(settled);
     });
   };
@@ -333,6 +333,25 @@ export async function rulesAsRead<T extends Routing>(
     afterFiles: read('afterFiles'),
     fallback: read('fallback'),
   };
+}
+
+/**
+ * The rules, as read, in the patterns a request is matched by.
+ *
+ * Which paths a rule claims is settled last. The slash of a parameter a request leaves out is found by
+ * the pattern the build wrote for the rule's source (`withOptionalSlashes`): a redirect of `/:path*`
+ * held off `/_next` before that was no longer known by it, and sent its client to `/posts/`.
+ */
+export function rulesAsMatched<T extends Pick<BuildContext['routing'], 'onMatch'> & Routing>(
+  rules: T,
+  ctx: Pick<BuildContext, 'config' | 'projectDir'>,
+): T {
+  const { config } = ctx;
+  const slashed = withOptionalSlashes(rules, ctx);
+  const beforeMiddleware = slashed.beforeMiddleware.map((route) =>
+    outsideNextPaths(route, config.basePath),
+  );
+  return rulesWithCase({ ...slashed, beforeMiddleware }, config);
 }
 
 /**

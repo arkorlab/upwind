@@ -14,8 +14,7 @@ import {
 import { normalizeRepeatedSlashes } from 'next/dist/shared/lib/utils.js';
 
 import { routingRoutes } from '../../runtime/src/routing-routes.ts';
-import { withOptionalSlashes } from '../src/optional-parameters.ts';
-import { rulesAsRead, rulesWithCase } from '../src/routing-rules.ts';
+import { rulesAsMatched, rulesAsRead } from '../src/routing-rules.ts';
 
 /**
  * The rules of `next.config` in a build made here as `build-complete.ts` makes one, what the router
@@ -94,7 +93,8 @@ export interface Settings {
 /** The tables of a build of these rules, as the bundle holds them. */
 export async function tablesOf(rules: Rules, settings: Settings = {}): Promise<Tables> {
   const { basePath = '', caseSensitiveRoutes, trailingSlash, skipTrailingSlashRedirect } = settings;
-  const config = { basePath, trailingSlash, skipTrailingSlashRedirect };
+  const experimental = { caseSensitiveRoutes };
+  const config = { basePath, experimental, trailingSlash, skipTrailingSlashRedirect };
   const { headers = [], redirects = [], rewrites = [] } = rules;
   const distDir = await mkdtemp(path.join(tmpdir(), 'upwind-routing-rules-'));
   await writeFile(
@@ -105,7 +105,7 @@ export async function tablesOf(rules: Rules, settings: Settings = {}): Promise<T
       rewrites: { beforeFiles: rewrites, afterFiles: [], fallback: [] },
     }),
   );
-  const routing: Tables = {
+  const routing = {
     beforeMiddleware: [
       ...headers.map((rule) => handed('headers', rule)),
       ...redirects.map((rule) => handed('redirects', rule)),
@@ -113,11 +113,11 @@ export async function tablesOf(rules: Rules, settings: Settings = {}): Promise<T
     beforeFiles: rewrites.map((rule) => handed('rewrites', rule)),
     afterFiles: [],
     fallback: [],
+    onMatch: [],
   };
   const ctx = { config, distDir, projectDir } as unknown as Parameters<typeof rulesAsRead>[1];
-  const handedOver = routing as unknown as Parameters<typeof rulesAsRead>[0];
-  const read = withOptionalSlashes(await rulesAsRead(handedOver, ctx), ctx);
-  return rulesWithCase({ ...read, onMatch: [] }, { experimental: { caseSensitiveRoutes } });
+  const read = await rulesAsRead(routing as unknown as Parameters<typeof rulesAsMatched>[0], ctx);
+  return rulesAsMatched(read, ctx);
 }
 
 export interface Asked {
@@ -173,6 +173,8 @@ export function sentByNext(rule: Written, asked: Asked, redirect: boolean): Sent
   const params = getPathMatch(rule.source, {
     strict: true,
     removeUnnamedParams: true,
+    // As `buildCustomRoute` does for a rule of `next.config`'s own (`router-utils/filesystem.ts`).
+    regexModifier: (regex) => modifyRouteRegex(regex, redirect ? ['/_next'] : undefined),
     sensitive: false,
   })(url.pathname);
   const cookies = Object.fromEntries(

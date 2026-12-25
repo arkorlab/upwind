@@ -87,6 +87,27 @@ describe('a parameter a request may leave out', () => {
     expect(externalRewrite?.href).toBe(expected);
   });
 
+  /** A redirect that could hold of a path under `/_next` is held off it, in front of its pattern. */
+  it.each([
+    ['/:path*', '/to/:path*', '/', '/to'],
+    ['/:path*', '/to/:path*', '/a/b', '/to/a/b'],
+    ['/:lang(en|ja)/news/:path*', '/:lang/posts/:path*', '/ja/news', '/ja/posts'],
+    ['/:lang(en|ja)/news/:path*', '/:lang/posts/:path*', '/ja/news/7', '/ja/posts/7'],
+    ['/:lang(en|ja)/kept/:path*', '/:lang/:path*', '/en/kept', '/en'],
+    ['/:any*/then/:path*', '/:any*/:path*', '/then', '/'],
+  ])('%s to %s sends %s to %s', async (source, destination, path, expected) => {
+    const rule: Written = { source, destination, permanent: false };
+    const { resolvedHeaders } = await routed({ redirects: [rule] }, { path });
+    const { resolvedHeaders: ofNext } = await routed(
+      { redirects: [rule] },
+      { path: `/_next/${path}` },
+    );
+
+    expect(resolvedHeaders?.get('location')).toBe(expected);
+    expect(sentByNext(rule, { path }, true).pathname || '/').toBe(expected);
+    expect(ofNext?.has('location')).toBe(false);
+  });
+
   it('is counted as before anywhere but in the path', async () => {
     const rule: Written = {
       source: '/opt/:path*/:id(\\d+)',
@@ -116,6 +137,20 @@ describe('a parameter a request may leave out', () => {
 
     expect(longest[0]).toBeGreaterThan(0);
     expect(longest[1]).toBe(longest[0]);
+  });
+
+  /** The lookahead that holds a redirect off `/_next` is one of a rule that takes no slash as well. */
+  it('is tested so in a redirect held off the paths of the build', async () => {
+    const sources = ['/:lang(en|ja)/news/:path*', '/:any*/then/:path*'];
+    const longestOf = async (destination: string): Promise<number[]> => {
+      const redirects = sources.map((source) => ({ source, destination, permanent: false }));
+      const { beforeMiddleware } = await tablesOf({ redirects });
+      return beforeMiddleware.map(({ sourceRegex }) =>
+        longestAffordable(patternCost(sourceRegex, 'i', true)),
+      );
+    };
+
+    await expect(longestOf('/posts/:path*')).resolves.toStrictEqual(await longestOf('/posts'));
   });
 
   it('leaves a rule with none as it came, and one its path does not take', async () => {
