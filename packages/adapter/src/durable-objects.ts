@@ -49,6 +49,8 @@ import { wasmModuleName } from './wasm.ts';
 const OBJECT_MODULE = 'durable-object.mjs';
 /** The id a class module's generated entry is bundled under: no file is read for it. */
 const ENTRY_PREFIX = '\0upwind-durable-object:';
+/** The id of the module the entry imports before any other: no file is read for it. */
+const ENVIRONMENT_MODULE = '\0upwind-class-environment';
 /**
  * What an import is tried with: Rolldown's own extensions, and a stylesheet's, which a module the
  * class shares with the application's pages may import (`moduleTypes`, below).
@@ -170,8 +172,24 @@ function entryPlugin(id: string, source: string, read: Set<string>): Plugin {
 }
 
 /**
+ * The Worker's `NODE_ENV`, in its `process.env`, which workerd fills from the Worker's bindings
+ * alone: what a package finds there that does not read it as the expression `define` replaces. The
+ * application's Function says the same (`@stayingupwind/runtime`, `environment.ts`), and has to: a
+ * class may import what the application does, and Better Auth, which reads it so, looks for a
+ * session under another cookie's name in production than it does out of it.
+ */
+function environmentPlugin(nodeEnv: string): Plugin {
+  const source = `Reflect.set(process.env, "NODE_ENV", ${nodeEnv});`;
+  return {
+    name: 'upwind-class-environment',
+    resolveId: (specifier) => (specifier === ENVIRONMENT_MODULE ? specifier : null),
+    load: (loaded) => (loaded === ENVIRONMENT_MODULE ? source : null),
+  };
+}
+
+/**
  * One class module, bundled by Rolldown into one ES module of the class code alone — and, ahead of
- * it, the host's modules where it named any (`hostModules`).
+ * it, its environment and the host's modules where it named any (`hostModules`).
  */
 export async function bundleWorkerClass(
   projectDir: string,
@@ -194,8 +212,9 @@ export async function bundleWorkerClass(
   const nodeEnv = jsLiteral(options.mode ?? 'production');
   const entryId = `${ENTRY_PREFIX}${declaration.name}`;
   const prelude = hostPrelude(entryId, hosts, { kind: kind.label, name: declaration.name });
-  // The host's prelude goes first, so that it has run before anything of the class has.
-  const entrySource = `${prelude?.statement ?? ''}export { ${declaration.className} as ${kind.exportName} } from ${jsLiteral(module)};\nexport default {};`;
+  // The environment goes first and the host's prelude next, so that both have run before anything of
+  // the class has.
+  const entrySource = `import ${jsLiteral(ENVIRONMENT_MODULE)};\n${prelude?.statement ?? ''}export { ${declaration.className} as ${kind.exportName} } from ${jsLiteral(module)};\nexport default {};`;
   const read = new Set<string>();
   const wasm = objectWasm(beforeRead);
   const unresolved: string[] = [];
@@ -217,6 +236,7 @@ export async function bundleWorkerClass(
     plugins: [
       globalObjectPlugin(),
       entryPlugin(entryId, entrySource, read),
+      environmentPlugin(nodeEnv),
       ...(prelude === undefined ? [] : [prelude.plugin]),
       serverOnlyPlugin(),
       // After those above, so that what they answer for — the global object injected into every
