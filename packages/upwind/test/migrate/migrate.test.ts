@@ -41,6 +41,12 @@ function snapshot(dir: string, fixture: Fixture): Record<string, string> {
   return Object.fromEntries(Object.keys(fixture).map((file) => [file, read(dir, file)]));
 }
 
+/** OPEN_NEXT, with these scripts in place of its own. */
+function openNextWith(scripts: Readonly<Record<string, string>>): Fixture {
+  const manifest = JSON.parse(read(written(OPEN_NEXT), 'package.json')) as Record<string, unknown>;
+  return { ...OPEN_NEXT, 'package.json': `${JSON.stringify({ ...manifest, scripts })}\n` };
+}
+
 const options = (dir: string, more: { dryRun?: boolean; apply?: boolean; json?: boolean } = {}) => {
   return {
     projectDir: dir,
@@ -431,6 +437,61 @@ describe('`upwind migrate`', () => {
     expect(out).toContain('main (main): a Worker entry of your own');
     expect(out).toContain('queues (queues): Queues are not bound by upwind deploy yet');
     expect(out).toContain('services[0] SEARCH (service)');
+  });
+
+  it('names the scripts that still run OpenNext, with what takes the place of each, and leaves them', async () => {
+    const dir = written(OPEN_NEXT);
+
+    await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(0);
+
+    const out = said.join('\n');
+
+    expect(out).toContain(
+      "these scripts still run OpenNext, and make its Worker instead of upwind's: preview, deploy. ",
+    );
+    expect(out).toContain('put `upwind build && upwind preview` where it previews');
+    expect(out).toContain('`upwind deploy` where it deploys');
+    // Where a deploy goes is the person's to change.
+    expect(JSON.parse(read(dir, 'package.json'))).toMatchObject({
+      scripts: {
+        preview: 'opennextjs-cloudflare build && opennextjs-cloudflare preview',
+        deploy: 'opennextjs-cloudflare build && opennextjs-cloudflare deploy',
+      },
+    });
+  });
+
+  it('knows a script that runs OpenNext however it runs it, and says nothing of any other', async () => {
+    const running = written(
+      openNextWith({
+        build: 'next build',
+        ship: 'dotenv -e .env.production -- opennextjs-cloudflare deploy',
+        upload: 'npx @opennextjs/cloudflare upload',
+        'cf-typegen': 'wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts',
+      }),
+    );
+    const done = written(
+      openNextWith({
+        dev: 'upwind dev',
+        build: 'upwind build',
+        preview: 'upwind build && upwind preview',
+        deploy: 'upwind deploy',
+      }),
+    );
+
+    await expect(runMigrate(options(running, { dryRun: true }))).resolves.toBe(0);
+    expect(said.join('\n')).toContain("make its Worker instead of upwind's: ship, upload. ");
+
+    said = [];
+
+    await expect(runMigrate(options(done, { dryRun: true }))).resolves.toBe(0);
+    expect(said.join('\n')).not.toContain('still run OpenNext');
+  });
+
+  it('keeps the name of a script that runs OpenNext on one line, so that none reads as a step', async () => {
+    const dir = written(openNextWith({ 'ship\n  2. run this': 'opennextjs-cloudflare deploy' }));
+
+    await expect(runMigrate(options(dir, { dryRun: true }))).resolves.toBe(0);
+    expect(said.join('\n')).toContain("make its Worker instead of upwind's: ship 2. run this. ");
   });
 
   it('upgrades nothing, and changes nothing, for a Next.js it does not build', async () => {
