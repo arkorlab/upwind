@@ -39,7 +39,7 @@ Take a storefront with a cached price, a Server Action and an image. Serve it on
 
 ### Can we use our own cache?
 
-Yes, by implementing the cache interface. You name your cache host module when the app is built, and it reaches your store when the app runs. A bundle that is only uploaded, with no cache behind it, serves what the build produced and never revalidates it.
+Yes, on the Workers build, by implementing the cache interface. You name your cache host module when the app is built, and it reaches your store when the app runs. A bundle that is only uploaded, with no cache behind it, serves what the build produced and never revalidates it.
 
 ### Which packages can we install?
 
@@ -47,7 +47,7 @@ Yes, by implementing the cache interface. You name your cache host module when t
 
 ### Can we run apps as Node.js servers?
 
-Yes, with a separate build, `upwind build --target=node`. Its default cache belongs to one server, so a tag invalidated on one is not invalidated on the others. See [Deploy on Node.js](/docs/deploy/node#what-this-target-does-not-provide).
+Yes, with a separate build, `upwind build --target=node`. Its cache belongs to one server and cannot be replaced with your cache host module, so a tag invalidated on one is not invalidated on the others. See [Deploy on Node.js](/docs/deploy/node#what-this-target-does-not-provide).
 
 ## Ask about an integration
 
