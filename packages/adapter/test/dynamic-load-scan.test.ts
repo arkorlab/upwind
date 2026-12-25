@@ -152,6 +152,14 @@ const BOUND: readonly (readonly [string, string])[] = [
     'export function load() { use(require); if (flag) { var require = other; } }',
   ],
   ['a constant', 'export function load() { const require = other; return require(name); }'],
+  [
+    'a constant a call gives its value',
+    "const require = options.require.split(','); export const has = (name) => require.includes(name);",
+  ],
+  [
+    'a variable given its value after its declaration',
+    'let require; if (flag) require = other; export const load = (name) => require(name);',
+  ],
   ['a constant taken apart', 'export function load() { const { require } = other; use(require); }'],
   [
     'the variable of a loop',
@@ -176,7 +184,7 @@ const BOUND: readonly (readonly [string, string])[] = [
   ['its main module', 'export const load = (require) => require.main.require(name);'],
 ];
 
-/** A `require` the module binds that may be a loader it made, which the bundler does not follow. */
+/** A `require` the module binds that is a loader it made, which the bundler does not follow. */
 const MADE: readonly (readonly [string, string])[] = [
   [
     'by `createRequire`',
@@ -191,8 +199,20 @@ const MADE: readonly (readonly [string, string])[] = [
     'const require = globalThis.require ?? createRequire(import.meta.url); export const load = (name) => require(name);',
   ],
   [
+    'by a method of `node:module`',
+    'const require = (0, nodeModule.createRequire)(file); export const load = (name) => require(name);',
+  ],
+  [
     'after its declaration',
     'let require; if (flag) require = createRequire(import.meta.url); export const load = (name) => require(name);',
+  ],
+  [
+    'in a function, over the value it had',
+    'let require = null; const start = () => { require = createRequire(file); }; export const load = (name) => require(name);',
+  ],
+  [
+    'in a function whose parameter it stands over',
+    'export function load(require) { { const require = createRequire(file); return require(name); } }',
   ],
   [
     'as the default of a parameter',
