@@ -18,6 +18,7 @@ const RELEASES = [
   { label: 'Next', root: nextRoot },
   { label: 'Next 16.4', root: dirname(require.resolve('next-16-4-5/package.json')) },
   { label: 'the Next 16.6 canaries', root: nextRoot, reshape: asCanary },
+  { label: 'the Next 16.6 canaries from 35', root: nextRoot, reshape: asCanary35 },
 ];
 
 interface NodeResponse {
@@ -50,6 +51,30 @@ function asCanary(source: string): string {
       'const statusText = response.statusText;\n        res.statusMessage = statusText;',
     )
     .replace(body, "const body = response.body;\n        if (body && req.method !== 'HEAD') {");
+}
+
+/**
+ * The same from canary 35: `originalResponse` is taken first, for a fast path that copies the status of
+ * a response it holds without a stream, and answers it there.
+ */
+function asCanary35(source: string): string {
+  const canary = asCanary(source);
+  const status = 'res.statusCode = response.status;';
+  const taken = 'const { originalResponse } = res;';
+
+  expect(canary).toContain(status);
+  expect(canary).toContain(taken);
+
+  const fastPath = `${taken}
+        const fast = response[Symbol.for('next.response.fastSend')]?.call(response);
+        if (fast !== undefined) {
+            res.statusCode = fast.status;
+            res.statusMessage = fast.statusText;
+            originalResponse.end(fast.rawBody);
+            return;
+        }
+        `;
+  return canary.replace(taken, '').replace(status, () => fastPath + status);
 }
 
 function serializer(root = nextRoot, reshape = (source: string): string => source): Send {
@@ -137,6 +162,29 @@ describe('next WebSocket response transport', () => {
     ].join('');
 
     expect(webSocketResponseBridge(minified).edits).toBe(1);
+  });
+
+  it('takes the one after the fast path of canary 35 minified, and leaves the fast path alone', () => {
+    const fast = [
+      'async function f(e,t,r,n){let{originalResponse:a}=t,o=r[k]?.call(r);if(void 0!==o){',
+      'if(t.statusCode=o.status,t.statusMessage=o.statusText,"HEAD"===e.method){a.end();return}',
+      'return void a.end(o.rawBody)}',
+    ].join('');
+    const merged = [
+      't.statusCode=r.status;let l=r.statusText;t.statusMessage=l,r.headers.forEach((r,n)=>{h(e,t,n,r)});',
+      '["x-middleware-set-cookie","proxy-authenticate"].forEach(e=>{t.removeHeader(e)});',
+    ].join('');
+    const send = 'let c=r.body;if(!c||"HEAD"===e.method)return void a.end();await p(c,a,n)}';
+    // The same names in the next function of the file, whose body is no answer of Next.js's.
+    const next = 'function g(o){let c=o.body;return c}';
+
+    const { contents, edits } = webSocketResponseBridge(`${fast}${merged}${send}${next}`);
+
+    expect(edits).toBe(1);
+    expect(contents.startsWith(`${fast}${merged}if(r.status===101&&r.webSocket!=null){`)).toBe(
+      true,
+    );
+    expect(contents.endsWith(`return send(r);}${send}${next}`)).toBe(true);
   });
 
   it('refuses a changed serializer or cookie merge instead of silently losing a socket', () => {

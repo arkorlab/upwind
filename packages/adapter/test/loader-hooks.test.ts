@@ -343,6 +343,45 @@ describe("workerd's require, under the Function's compatibility date and flags",
   }, 20_000);
 });
 
+/** What Next.js 16.6 puts in place of the global `Response` under Node.js, as it asks for it. */
+const FAST_RESPONSE = 'node-environment-extensions/fast-response.external';
+
+describe("next.js's own response, which reads what workerd's does not have", () => {
+  afterEach(async () => {
+    for (const runtime of runtimes.splice(0)) await runtime.dispose();
+    await removeRoots();
+  });
+
+  it('is left out however it is asked for, and the helpers beside it are not', () => {
+    const helpers = FAST_RESPONSE.replace('.external', '-helpers.external');
+
+    // As `server/node-environment.js` asks for it, and as the compiled server runtime does.
+    expect(isStubbedModule(`./${FAST_RESPONSE}`)).toBe(true);
+    expect(isStubbedModule(`next/dist/server/${FAST_RESPONSE}.js`)).toBe(true);
+    expect(isStubbedModule(`next-10f02c336b0cb774/dist/server/${FAST_RESPONSE}.js`)).toBe(true);
+    expect(isStubbedModule(`next/dist/server/${helpers}.js`)).toBe(false);
+    expect(isStubbedModule('an-sdk/fast-response.external')).toBe(false);
+  });
+
+  /** Where the first of these loads, workerd has the accessor and the module can be carried again. */
+  it('would throw as it is loaded, and does not', async () => {
+    const reading = await bundledCjs(
+      "export const { get } = Object.getOwnPropertyDescriptor(Response.prototype, 'body');\n",
+      [],
+    );
+    const stubbed = await bundledCjs(
+      `import './${FAST_RESPONSE}';\nexport const native = Response.name;\n`,
+      [stubPlugin()],
+    );
+    const loaded = await loadedInWorkerd({ 'reading.cjs': reading, 'stubbed.cjs': stubbed });
+
+    expect(loaded).toStrictEqual({
+      'reading.cjs': { error: expect.stringContaining('undefined') as string },
+      'stubbed.cjs': { native: 'Response' },
+    });
+  }, 20_000);
+});
+
 /** The preview-data library Next.js compiles in: jsonwebtoken, fast-jwt from 16.4.4. */
 type PreviewDataLibrary = 'jsonwebtoken' | 'fast-jwt';
 const PREVIEW_DATA_LIBRARIES: readonly PreviewDataLibrary[] = ['jsonwebtoken', 'fast-jwt'];
