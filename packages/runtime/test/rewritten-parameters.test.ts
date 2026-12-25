@@ -176,7 +176,7 @@ async function rendered(app: App, path: string, middlewareRewrite?: string) {
     requestBody: new ReadableStream(),
     pathnames: store.pathnames,
     ...(app.i18n !== undefined && { i18n: routingI18n(app.i18n) }),
-    routes: routingTables(store, false, url, false),
+    routes: routingTables(store, url, { skipMiddleware: false, skipHeaderRules: false }),
     invokeMiddleware: () => Promise.resolve({}),
   });
   if (routed.resolvedPathname === undefined || routed.invocationTarget === undefined) {

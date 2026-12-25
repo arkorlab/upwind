@@ -12,7 +12,7 @@ import {
   MIDDLEWARE_ONLY_HEADER,
   middlewareRuns,
   type MiddlewareResult,
-  withoutRewriteSlash,
+  spelledRewrite,
 } from '@stayingupwind/core/paas';
 import {
   dataRequestHeaders,
@@ -116,6 +116,12 @@ export interface MiddlewareContinued extends Extract<
    * rules that run on a match it judges itself, on the request as it is finally matched.
    */
   readonly judgedRules?: ConfiguredHeaders | undefined;
+  /**
+   * That the redirects of `next.config` were asked of the request before the middleware ran, and
+   * none claimed it (`afterRedirects`). Next.js asks none of what the middleware made of it, and a
+   * Function the request is handed on to is told to ask none (`REDIRECTS_JUDGED_HEADER`).
+   */
+  readonly redirectsJudged?: true | undefined;
   /** A deny-only local signal retained before transport filtering removes privacy fields. */
   readonly routeBodyPrivate?: true | undefined;
 }
@@ -517,8 +523,9 @@ async function runMiddlewareIn(
   if (result.kind !== 'responded') {
     releaseStream(response.body, 'middleware');
   }
-  const settled = edge.looksWithoutSlash === true ? withoutRewriteSlash(result, asked) : result;
-  return { ...decided(settled, response), middlewareMs };
+  const { pageSlash } = edge;
+  const spelled = pageSlash === undefined ? result : spelledRewrite(result, asked, pageSlash);
+  return { ...decided(spelled, response), middlewareMs };
 }
 
 type ExternalRewrite = Extract<MiddlewareResult, { kind: 'external-rewrite' }>;

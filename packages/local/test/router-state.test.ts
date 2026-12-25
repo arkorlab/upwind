@@ -90,6 +90,13 @@ function behindMiddleware(
   };
 }
 
+/** A stack whose middleware runs behind a redirect of `next.config`, which is asked first. */
+function redirecting(rule: MiddlewareMatcher): StateStack {
+  const base = behindMiddleware('reserved', rule);
+  const reservedRoutes = [{ ...rule, beforeFiles: true as const, beforeMiddleware: true as const }];
+  return { ...base, manifest: { ...base.manifest, reservedRoutes } };
+}
+
 function continued(headers: Record<string, string>) {
   const decided = readMiddlewareResponse(
     new Response(null, { headers }),
@@ -365,6 +372,15 @@ describe('router-state rules that can affect the requested payload', () => {
       expect(stateTreeUnproved(stack, PAGE, HEADERS)).toContain('a rule of next.config asks');
     },
   );
+
+  /** A redirect of `next.config` is asked of the request as the client sent it alone. */
+  it('excludes a redirect answered ahead of the middleware by the path and headers sent', () => {
+    const other = redirecting({ sourceRegex: '^/private$', has: [TREE] });
+    const own = redirecting({ sourceRegex: '^/about$', has: [TREE] });
+
+    expect(stateTreeUnproved(other, PAGE, HEADERS)).toBeUndefined();
+    expect(stateTreeUnproved(own, PAGE, HEADERS)).toContain('a rule of next.config asks');
+  });
 
   it.each(['headers', 'middleware'] as const)(
     'keeps the known conditions of a pre-middleware %s rule',

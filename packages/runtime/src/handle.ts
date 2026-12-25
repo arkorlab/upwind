@@ -50,6 +50,7 @@ import {
 import { openImageCache } from './image-cache.ts';
 import { imageCacheInputOf, imageFallback, imageSource, sourceResponse } from './image-fallback.ts';
 import {
+  edgeJudgedRedirects,
   edgeJudgesHeaderRules,
   edgeRewriteStatusOf,
   hasBody,
@@ -258,7 +259,8 @@ async function serveImageSource(
  * says where it left out the header rules ahead of the middleware for the edge to lay
  * (`withHeaderRulesLeft`) — the Function that handed a request over left them out of the routing it
  * hands over, as the same request's headers told it to — and a redirect ahead of routing carries
- * none to leave out.
+ * none to leave out. None is made of a request the edge asked the redirects of before it ran the
+ * middleware (`edgeJudgedRedirects`).
  *
  * Its query goes on without the keys Next.js reads a route parameter from, which only routing
  * writes (`withoutRouteParameterKeys`): nothing after this — the middleware, routing, a handler — is
@@ -277,8 +279,11 @@ async function handleFull(given: RoutedInput, store: Store): Promise<Response> {
     return withHeaderRulesLeft(input.request, await serveHandedOff(input, store, url, handedOff));
   }
   const headers = routedHeaders(input.request, url, store.manifest.config.basePath);
+  const redirected = edgeJudgedRedirects(input.request.headers)
+    ? undefined
+    : await redirectedBeforeRouting(store, url, headers);
   return (
-    (await redirectedBeforeRouting(store, url, headers)) ??
+    redirected ??
     withHeaderRulesLeft(input.request, await routeAndServe(input, store, url, headers))
   );
 }
@@ -325,6 +330,7 @@ async function routeAndServe(
     body: bodies.routing,
     skipMiddleware,
     skipHeaderRules: edgeJudgesHeaderRules(request.headers),
+    skipRedirects: edgeJudgedRedirects(request.headers),
     trace,
   });
   const asked = askedOf(request, input.initURL, url, trace.rewrite);

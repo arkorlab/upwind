@@ -1,7 +1,7 @@
 import { sha256Hex } from '@stayingupwind/core/artifact';
 import type { ImagesConfig } from '@stayingupwind/core/images';
 import type { ProjectManifest, ReservedRoute, StaticFileEntry } from '@stayingupwind/core/manifest';
-import { MIDDLEWARE_DONE_HEADER } from '@stayingupwind/core/paas';
+import { MIDDLEWARE_DONE_HEADER, REDIRECTS_JUDGED_HEADER } from '@stayingupwind/core/paas';
 import { concatBytes, encodeUtf8 } from '@stayingupwind/core/util';
 import { DEFAULT_DELIVERY_POLICY } from '@stayingupwind/host/delivery';
 import { blobObjectKey } from '@stayingupwind/host/storage';
@@ -175,6 +175,11 @@ function claiming(pathname: string): readonly ReservedRoute[] {
   return [{ sourceRegex: `^${escaped(pathname)}$`, beforeFiles: true }];
 }
 
+/** The same of a redirect, which Next.js asks before the middleware alone. */
+function redirecting(pathname: string): readonly ReservedRoute[] {
+  return claiming(pathname).map((rule) => ({ ...rule, beforeMiddleware: true }));
+}
+
 /** Claims the source's path for a request carrying `x-variant: b`, before the filesystem. */
 function claimedForVariant(paths: { readonly source: string }): readonly ReservedRoute[] {
   return [
@@ -187,6 +192,29 @@ function claimedForVariant(paths: { readonly source: string }): readonly Reserve
 }
 
 describe('a shipped image source the middleware changed', () => {
+  it('is the file it was rewritten to, whatever redirect claims the path of that', async () => {
+    const result = await optimized({
+      middleware: rewritingTo,
+      reserved: (paths) => redirecting(paths.target),
+    });
+
+    expect(result.response.status).toBe(200);
+    expect(result.body).toStrictEqual(result.stored.target);
+    expect(result.worker).toHaveLength(0);
+  });
+
+  /** Asked of the Worker, which is told that the redirects are not its to ask of that path. */
+  it('is the Worker’s for a rewrite of next.config, told the redirects were asked', async () => {
+    const result = await optimized({
+      middleware: rewritingTo,
+      reserved: (paths) => [...redirecting(paths.target), ...claiming(paths.target)],
+    });
+
+    expect(result.body).toStrictEqual(result.fromWorker);
+    expect(result.worker).toHaveLength(1);
+    expect(result.worker[0]?.headers.get(REDIRECTS_JUDGED_HEADER)).toBe('1');
+  });
+
   it('asks the Worker for a path it rewrote the source to that a rule claims', async () => {
     const result = await optimized({
       middleware: rewritingTo,

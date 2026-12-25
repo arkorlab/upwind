@@ -4,6 +4,7 @@ import {
   builtNameOf,
   encodedNameOf,
   isPageFile,
+  namesNoFile,
   pagePathOf,
   type SpelledPrefix,
   spellsPrefixOf,
@@ -176,11 +177,35 @@ function namedBy(
  * then what it asks for (`asksFor`), a page of its own ahead of a member: `/docs/a%2fb` is
  * `/docs/a%2Fb`, the member `a/b`, and never the page `/docs/a/b`. `undefined` where the spelling
  * names itself, or nothing. A path that writes a file's name unescaped spells the file as well, once
- * nothing is found by decoding it (`unescapedFileOf`).
+ * nothing is found by decoding it (`unescapedFileOf`), and so does one with a slash after the name
+ * (`slashedNameOf`).
  */
 export function escapedNameOf(store: Store, pathname: string): string | undefined {
   const decoded = pathname.includes('%') ? decodedNameOf(store, pathname) : undefined;
-  return decoded ?? unescapedFileOf(store, pathname);
+  return decoded ?? unescapedFileOf(store, pathname) ?? slashedNameOf(store, pathname);
+}
+
+/** Whether a path is a name with an extension, and a slash after it. */
+function isSlashedFileName(pathname: string): boolean {
+  const bare = withoutTrailingSlash(pathname);
+  return bare !== pathname && !bare.endsWith('/') && !namesNoFile(bare);
+}
+
+/**
+ * What a pathname names by a name with an extension and a slash after it, `/hello.txt/` for the file
+ * `/hello.txt`: Next.js's filesystem check takes one slash off whatever it looks for (`getItem`), and
+ * the router is handed that spelling of the other names alone (`slashSpellings`). Only where a request
+ * reaches routing with one: in an application that keeps its pages behind a slash, or has no redirect
+ * take one off. The edge finds each the same (`slashedFileKey`, `pageKeyOf`), and with it the gate a
+ * page is behind.
+ */
+function slashedNameOf(store: Store, pathname: string): string | undefined {
+  const { skipTrailingSlashRedirect, trailingSlash } = store.manifest.config;
+  if (!(trailingSlash || skipTrailingSlashRedirect) || !isSlashedFileName(pathname)) {
+    return undefined;
+  }
+  const name = withoutTrailingSlash(pathname);
+  return store.pathnames.includes(name) ? name : escapedNameOf(store, name);
 }
 
 /**
@@ -407,10 +432,11 @@ function spellingsOf(store: Store, name: string): string[] {
 
 /**
  * The path of each rewrite whose path is written out in full — on this origin, nothing of the request
- * put in it (`$1`, `$slug`) — where it holds an escape: as the router sets it on the URL it rewrites
- * (`applyDestination`), and so as it compares it with each name — a fragment included, which the
- * router sets in the path escaped (`%23`). A path a request's values are put in is spelled by the
- * request, and is offered the encoders' spellings alone (`spellingsOf`).
+ * put in it (`$1`, `$slug`) — where it holds an escape, or a slash after a name with an extension: as
+ * the router sets it on the URL it rewrites (`applyDestination`), and so as it compares it with each
+ * name — a fragment included, which the router sets in the path escaped (`%23`). A path a request's
+ * values are put in is spelled by the request, and is offered the encoders' spellings alone
+ * (`spellingsOf`).
  */
 function writtenDestinations(store: Store): string[] {
   const { routing } = store.manifest;
@@ -429,7 +455,7 @@ function writtenDestinations(store: Store): string[] {
       // The path alone, as the router takes it: a request's values put in the query alone
       // (`?from=$slug`) leave the path as it is written.
       const [path = ''] = destination.split('?', 1);
-      if (path.includes('%') && !path.includes('$')) {
+      if ((path.includes('%') || isSlashedFileName(path)) && !path.includes('$')) {
         const url = new URL(SPELLING_BASE);
         url.pathname = path;
         written.push(url.pathname);
@@ -440,7 +466,7 @@ function writtenDestinations(store: Store): string[] {
 }
 
 /** `path` decoded once, or `undefined` where an escape in it is no escape. */
-function decodedOnce(path: string): string | undefined {
+export function decodedOnce(path: string): string | undefined {
   try {
     return decodeURIComponent(path);
   } catch {

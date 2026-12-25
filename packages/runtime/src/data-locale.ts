@@ -12,10 +12,60 @@ const INDEX = '/index';
 const DYNAMIC_SEGMENT = /\/\[[^/]+\](?=\/|$)/u;
 
 /** What of the manifest says whether and how a data request is localized. */
-type DataManifest = Pick<Store['manifest'], 'buildId'> & {
-  readonly config: Pick<Store['manifest']['config'], 'basePath'>;
+type DataManifest = NamedData & {
   readonly routing: Pick<Store['manifest']['routing'], 'middlewareMatchers'>;
 };
+
+/** What of the manifest a data request's path is told by. */
+type NamedData = Pick<Store['manifest'], 'buildId'> & {
+  readonly config: Pick<Store['manifest']['config'], 'basePath'>;
+};
+
+/** What of the manifest says how the path of a data request's page is written. */
+type PagesOfData = NamedData & {
+  readonly config: Pick<Store['manifest']['config'], 'skipProxyUrlNormalize' | 'trailingSlash'>;
+};
+
+/**
+ * What a data request's path begins with, spelled as the router reads one (`normalizeNextDataUrl`):
+ * the base path as it is configured, against the path as it came.
+ */
+function dataPrefixOf({ buildId, config }: NamedData): string {
+  return `${config.basePath}/_next/data/${buildId}/`;
+}
+
+/** Whether the router reads a request as one for the data of a page of this build. */
+export function isDataRequest(manifest: NamedData, { pathname }: URL): boolean {
+  return pathname.startsWith(dataPrefixOf(manifest));
+}
+
+/** The page a data request names (`dataPagePathOf`), without the base path. */
+function namedPageOf(manifest: NamedData, { pathname }: URL): string | undefined {
+  const prefix = dataPrefixOf(manifest);
+  return pathname.startsWith(prefix) && pathname.endsWith(DATA_SUFFIX)
+    ? dataPagePathOf(pathname.slice(prefix.length, -DATA_SUFFIX.length))
+    : undefined;
+}
+
+/**
+ * The URL of the page a data request is for, as Next.js's router has it from where it judges the
+ * matchers of a middleware on (`middleware_next_data`, `server/lib/router-utils/resolve-routes.js`):
+ * `/_next/data/<id>/about.json` is `/about`, and `/about/` where the application keeps its pages behind
+ * a slash, but for one that asks for its paths as they came (`maybeAddTrailingSlash`). `undefined` for
+ * any other request.
+ */
+export function dataPageUrl(manifest: PagesOfData, url: URL): URL | undefined {
+  const page = namedPageOf(manifest, url);
+  if (page === undefined) {
+    return undefined;
+  }
+  const { basePath, skipProxyUrlNormalize, trailingSlash } = manifest.config;
+  const pathname = page === '/' ? basePath || '/' : `${basePath}${page}`;
+  const slashed = trailingSlash && skipProxyUrlNormalize !== true && !pathname.endsWith('/');
+  const named = new URL(url);
+  named.pathname = slashed ? `${pathname}/` : pathname;
+  return named;
+}
 
 /**
  * A Pages Router data request that names no locale, given the default one, as Next.js's router
@@ -33,23 +83,20 @@ export function localizedDataUrl(manifest: DataManifest, i18n: RoutingI18n, url:
   if (manifest.routing.middlewareMatchers.length === 0) {
     return url;
   }
-  // Spelled as the router reads a data request (`normalizeNextDataUrl`): the base path as it is
-  // configured, against the path as it came. A request it does not read as data is not localized.
-  const prefix = `${manifest.config.basePath}/_next/data/${manifest.buildId}/`;
-  const { pathname } = url;
-  if (!pathname.startsWith(prefix) || !pathname.endsWith(DATA_SUFFIX)) {
-    return url;
-  }
-  const page = dataPagePathOf(pathname.slice(prefix.length, -DATA_SUFFIX.length));
-  const named = normalizeLocalePath(page, i18n.locales).detectedLocale;
-  if (named !== undefined || page.startsWith('/_next/')) {
+  // A request the router does not read as data is not localized.
+  const page = namedPageOf(manifest, url);
+  if (
+    page === undefined ||
+    page.startsWith('/_next/') ||
+    normalizeLocalePath(page, i18n.locales).detectedLocale !== undefined
+  ) {
     return url;
   }
   const defaultLocale =
     detectDomainLocale(i18n.domains, url.hostname)?.defaultLocale ?? i18n.defaultLocale;
   const localized = new URL(url);
   const rest = page === '/' ? defaultLocale : `${defaultLocale}${page}`;
-  localized.pathname = `${prefix}${rest}${DATA_SUFFIX}`;
+  localized.pathname = `${dataPrefixOf(manifest)}${rest}${DATA_SUFFIX}`;
   return localized;
 }
 

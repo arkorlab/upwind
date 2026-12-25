@@ -19,10 +19,11 @@ import {
   type RequestHeaderRules,
 } from './configured-headers.ts';
 import { applyHeaderSet, fillingOf, NO_CAPTURES } from './header-references.ts';
-import { findRouteEntry, namesNoFile, withoutAssetPrefix } from './manifest.ts';
+import { findRouteEntry, withoutAssetPrefix } from './manifest.ts';
 import { pageKeyOf } from './page-keys.ts';
 import { pathIsReserved } from './reserved.ts';
 import type { DynamicRoute, MemberRoute, ProjectManifest, RouteEntry } from './schema.ts';
+import { withTrailingSlash } from './trailing-slash.ts';
 
 /**
  * Serving a dynamic route's shell to a pathname no exact route names.
@@ -35,23 +36,6 @@ import type { DynamicRoute, MemberRoute, ProjectManifest, RouteEntry } from './s
  * and the edge does not go looking for a later class that happens to match too. A member of a page
  * with no shell may still be answered from the record its first render left (`memberRouteFor`).
  */
-
-/** A path that begins with the name the trailing-slash redirect leaves alone, in any case. */
-const WELL_KNOWN = /^\/\.well-known/iu;
-
-/**
- * The spelling a request asks for a pathname by, in an application that keeps its pages behind a
- * trailing slash (`trailingSlash`): with the slash, which Next.js redirects the pathname without it
- * to, and which it takes off again before it looks the page up. A last segment that names a file
- * keeps none — Next.js redirects the other way there — and neither does the root, which is a slash.
- */
-export function withTrailingSlash(pathname: string): string {
-  // The redirect leaves a path that begins `/.well-known` alone, whatever follows — at the root of
-  // the path only: under a base path, `/docs/.well-known/…` gains the slash like any other. In any
-  // case, too: Next.js's router matches its rules without regard to case (`sensitive: false`), and
-  // the redirect's exemption with them, so `/.WELL-KNOWN/acme` keeps no slash either.
-  return namesNoFile(pathname) && !WELL_KNOWN.test(pathname) ? `${pathname}/` : pathname;
-}
 
 /**
  * Pathnames the edge leaves alone before it looks at any pattern. Next.js's own server normalizes

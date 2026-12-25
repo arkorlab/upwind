@@ -1,4 +1,9 @@
-import { isReserved, type StaticFileEntry, staticFileKey } from '@stayingupwind/core/manifest';
+import {
+  isReserved,
+  manifestAfterMiddleware,
+  type StaticFileEntry,
+  staticFileKey,
+} from '@stayingupwind/core/manifest';
 import type { MiddlewareResult } from '@stayingupwind/core/paas';
 
 import {
@@ -78,8 +83,8 @@ export function handedOnAtHeaders(status: number, headers: Reading['headers']): 
  * Whether the middleware changed a request for a file — rewrote it, or handed it on with other
  * headers — into one a rule ahead of the filesystem claims as it left it, which the edge hands on
  * for the Function to follow (`claimedAsLeft` in the edge, greptile): Next.js's router runs its
- * `beforeFiles` rewrites after the middleware, on what the middleware left. A request it left as it
- * came was judged before it ran, and is no such request.
+ * `beforeFiles` rewrites after the middleware, on what the middleware left, and asks its redirects
+ * before it alone. A request it left as it came was judged before it ran, and is no such request.
  */
 export function claimedAsMoved(
   stack: CheckedStack,
@@ -94,7 +99,7 @@ export function claimedAsMoved(
     return false;
   }
   const routed = handedReads(url, asked.sent, middleware.requestHeaders);
-  return isReserved(stack.manifest, middleware.url, routed, true);
+  return isReserved(manifestAfterMiddleware(stack.manifest), middleware.url, routed, true);
 }
 
 /** The middleware's decision where it let the request on, rewritten or not; none otherwise. */

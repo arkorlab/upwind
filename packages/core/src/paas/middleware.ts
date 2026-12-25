@@ -1,5 +1,10 @@
 import type { MiddlewareMatcher } from '../manifest/schema.ts';
 import {
+  namesNoFile,
+  withoutTrailingSlash,
+  withTrailingSlash,
+} from '../manifest/trailing-slash.ts';
+import {
   type CompiledRule,
   compiledRules,
   type PatternFlags,
@@ -69,6 +74,12 @@ export type MiddlewareResult =
       readonly kind: 'continue';
       readonly url: URL;
       readonly rewritten: boolean;
+      /**
+       * The rewrite as a Function the request is handed on to is asked for it, where that is not
+       * `url`: `url` spells the slash after its path as the deployment names its pages
+       * (`spelledRewrite`).
+       */
+      readonly written?: URL | undefined;
       readonly requestHeaders: Headers;
       readonly responseHeaders: Headers;
       readonly setCookie: string | undefined;
@@ -183,30 +194,73 @@ export function onLoopbackOrigin(target: URL, request: URL): URL | undefined {
   return moved;
 }
 
-/**
- * Where a middleware rewrote a request to on its own origin, with no slash after the path. Next.js
- * takes one off before it looks for what is there (`getItem`, `server/lib/router-utils/
- * filesystem.ts`), so a rewrite to `/news/` is the page `/news`. Asked only where an application's
- * pages are under their names alone: one that keeps them behind the slash, or has no redirect take
- * it off, has them under both spellings.
- */
-export function withoutTargetSlash(target: URL): URL {
-  if (target.pathname === '/' || !target.pathname.endsWith('/')) {
-    return target;
-  }
-  const settled = new URL(target);
-  settled.pathname = target.pathname.slice(0, -1);
-  return settled;
+/** How a deployment's router finds a page by the slash after its path. */
+export interface PageSlash {
+  /** The application keeps its pages behind the slash (`trailingSlash`), and names them with it. */
+  readonly kept: boolean;
+  /**
+   * Its router finds a page with the slash and without it: where it keeps them behind one, and
+   * where no redirect takes one off (`skipTrailingSlashRedirect`).
+   */
+  readonly either: boolean;
 }
 
-/** `result` with a rewrite on the request's own origin read so (`withoutTargetSlash`). */
-export function withoutRewriteSlash(result: MiddlewareResult, requested: URL): MiddlewareResult {
+/** `target` at another path. */
+function movedTo(target: URL, pathname: string): URL {
+  if (target.pathname === pathname) {
+    return target;
+  }
+  const moved = new URL(target);
+  moved.pathname = pathname;
+  return moved;
+}
+
+/**
+ * Where a middleware rewrote a request to on its own origin, as the deployment's router is asked for
+ * it. Next.js takes one slash off before it looks for what is there (`getItem`, `server/lib/
+ * router-utils/filesystem.ts`), whatever the path's last segment reads like: a rewrite to `/news/` is
+ * the page `/news`, and one to `/hello.txt/` the file `/hello.txt`. So is it taken off here, where
+ * the deployment's router does not. One that finds a page by either spelling (`PageSlash.either`) is
+ * asked as the middleware wrote it, which a handler may tell apart — but for a path whose last
+ * segment names a file, which it knows without the slash alone. One that ends in two slashes is no
+ * page's name with either of them gone.
+ */
+export function routedTarget(target: URL, either: boolean): URL {
+  const bare = withoutTrailingSlash(target.pathname);
+  return either && (bare.endsWith('/') || namesNoFile(bare)) ? target : movedTo(target, bare);
+}
+
+/** `target` at the name the deployment gives a page there, by its slash; the root has one name. */
+function namedTarget(target: URL, kept: boolean): URL {
+  const bare = withoutTrailingSlash(target.pathname);
+  if (bare.endsWith('/')) {
+    return target;
+  }
+  return movedTo(target, kept ? withTrailingSlash(bare) : bare);
+}
+
+/**
+ * `result` with a rewrite on the request's own origin spelled as the deployment names what is there,
+ * which is how the edge looks for it: with no slash after the path, or, in an application that keeps
+ * its pages behind one, with it — `NextResponse.rewrite(new URL('/en/about', request.url))` is the
+ * page `/en/about/` there. A Function the request is handed on to is asked for it as it was written
+ * where it finds either (`written`, `routedTarget`).
+ */
+export function spelledRewrite(
+  result: MiddlewareResult,
+  requested: URL,
+  slash: PageSlash,
+): MiddlewareResult {
   if (result.kind !== 'continue' || !result.rewritten) {
     return result;
   }
-  const url = withoutTargetSlash(result.url);
+  const routed = routedTarget(result.url, slash.either);
+  const url = slash.either ? namedTarget(routed, slash.kept) : routed;
+  if (url === result.url) {
+    return result;
+  }
   const rewritten = url.pathname !== requested.pathname || url.search !== requested.search;
-  return url === result.url ? result : { ...result, url, rewritten };
+  return { ...result, url, rewritten, ...(rewritten && url !== routed && { written: routed }) };
 }
 
 /**

@@ -5,7 +5,7 @@ import { releaseStream } from '@stayingupwind/core/util';
 import { afterBody } from './after-body.ts';
 import { keptToTheirHosts } from './destination-hosts.ts';
 import { outcomeOn } from './generations.ts';
-import { edgeJudgesHeaderRules } from './incoming.ts';
+import { edgeJudgedRedirects, edgeJudgesHeaderRules } from './incoming.ts';
 import { answeredItself, middlewareInvoker, type MiddlewareTrace } from './middleware-invoke.ts';
 import { withLocationSettled } from './redirect-locations.ts';
 import { withExternalQueryPassed, withRequestQueryPassed } from './redirect-query.ts';
@@ -14,6 +14,7 @@ import { askedOf } from './resolved.ts';
 import { queryAhead, settleRewrites } from './rewritten-path.ts';
 import { routerAsk } from './router-ask.ts';
 import { withRoutingHeaders, withRoutingHeadersOverProxied } from './routing-headers.ts';
+import type { LeftOut } from './routing-tables.ts';
 import {
   noteLaterHeaderRules,
   parametersDecode,
@@ -33,18 +34,10 @@ import { routingAnswer } from './unrouted.ts';
  */
 
 /** What routing is asked about a request: where it is, the headers the router is handed, its body. */
-export interface RoutingAsk {
+export interface RoutingAsk extends LeftOut {
   readonly url: URL;
   readonly headers: Headers;
   readonly body: ReadableStream<Uint8Array> | null | undefined;
-  /** Leave the middleware out: one the edge has run, or none this Function holds. */
-  readonly skipMiddleware: boolean;
-  /**
-   * Leave the header rules ahead of the middleware out: the edge judged them on the request as the
-   * client sent it, before the middleware it ran, and lays them on the answer itself
-   * (`edgeJudgesHeaderRules`).
-   */
-  readonly skipHeaderRules: boolean;
   readonly trace: MiddlewareTrace;
 }
 
@@ -74,11 +67,12 @@ export async function routingOf(
   store: Store,
   asked: RoutingAsk,
 ): Promise<ResolveRoutesResult> {
-  const { skipHeaderRules, skipMiddleware, trace } = asked;
+  const { skipHeaderRules, skipMiddleware, skipRedirects, trace } = asked;
   const { request, initURL } = input;
   const edge = askedOf(request, initURL, asked.url, undefined);
   const askedBy = edge.rewrite === undefined ? undefined : edge.url;
-  const ask = routerAsk(store, { url: asked.url, askedBy, skipHeaderRules, skipMiddleware });
+  const leftOut = { skipHeaderRules, skipMiddleware, skipRedirects };
+  const ask = routerAsk(store, { url: asked.url, askedBy, ...leftOut });
   const { url, i18n, routes } = ask.handed;
   const routed = await resolveRoutes({
     ...ask.handed,
@@ -168,7 +162,8 @@ async function exitAnswer(
  * answer, a rule's status, which a request it finds no route for comes back with — answered so, as
  * the usual path answers it (`routeAndServe`, `unrouted`), the render let go (`exitAnswer`). Where
  * the edge judged the header rules ahead of the middleware it ran, routing leaves them out, as the
- * usual path does, and what routing answered says so (`withHeaderRulesLeft`).
+ * usual path does, and what routing answered says so (`withHeaderRulesLeft`); and so it does the
+ * redirects the edge asked then (`edgeJudgedRedirects`).
  */
 export async function withRoutingOf(
   input: RoutedInput,
@@ -177,7 +172,8 @@ export async function withRoutingOf(
 ): Promise<Response> {
   const url = new URL(input.request.url);
   const headers = routedHeaders(input.request, url, store.manifest.config.basePath);
-  const before = await redirectedBeforeRouting(store, url, headers);
+  const skipRedirects = edgeJudgedRedirects(input.request.headers);
+  const before = skipRedirects ? undefined : await redirectedBeforeRouting(store, url, headers);
   if (before !== undefined) {
     return exitAnswer(input, answer, () => before);
   }
@@ -187,6 +183,7 @@ export async function withRoutingOf(
     body: undefined,
     skipMiddleware: true,
     skipHeaderRules: edgeJudgesHeaderRules(input.request.headers),
+    skipRedirects,
     trace: untraced(),
   });
   noteLaterHeaderRules(routed, edgeJudgesHeaderRules(input.request.headers));

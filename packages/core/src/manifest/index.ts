@@ -24,7 +24,6 @@ export {
   type RequestHeaderRules,
   requestHeaderRulesFor,
   validationPathnameFor,
-  withTrailingSlash,
 } from './dynamic.ts';
 export {
   type BuildProjectManifestInput,
@@ -46,9 +45,14 @@ export {
   serializeManifest,
 } from './manifest.ts';
 export { isPageEntry } from './file-keys.ts';
+export {
+  judgesRedirectsAhead,
+  manifestAfterMiddleware,
+  redirectedAhead,
+} from './middleware-order.ts';
 export { functionFor, functionScript } from './functions.ts';
 export { gateFor, type RouteGate } from './gates.ts';
-export { documentRewriteEntry, looksWithoutSlash } from './page-keys.ts';
+export { documentRewriteEntry, pageSlashOf } from './page-keys.ts';
 export { parsePreloads, serializePreloads } from './preloads.ts';
 export { literalDocumentPath, literalDocumentRequestPath } from './rewrite-path.ts';
 export {
@@ -104,6 +108,7 @@ export {
 export type { ReservedRules } from './reserved.ts';
 export { spellsPrefixOf } from './spelled-prefix.ts';
 export { compactManifestForStorage, fromStoredManifest } from './stored.ts';
+export { namesNoFile, withTrailingSlash } from './trailing-slash.ts';
 
 export { findRouteBody } from './route-bodies.ts';
 

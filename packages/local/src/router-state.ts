@@ -152,11 +152,20 @@ export function stateTreeUnproved(
     return undefined;
   }
   const { manifest } = stack;
-  const before = [...(manifest.headerRules ?? []), ...(manifest.middleware?.matchers ?? [])];
-  const after = [...(manifest.reservedRoutes ?? []), ...(manifest.dynamicRoutes ?? [])];
+  const reserved = manifest.reservedRoutes ?? [];
+  const before = [
+    ...(manifest.headerRules ?? []),
+    ...(manifest.middleware?.matchers ?? []),
+    ...reserved.filter((rule) => rule.beforeMiddleware === true),
+  ];
+  const after = [
+    ...reserved.filter((rule) => rule.beforeMiddleware !== true),
+    ...(manifest.dynamicRoutes ?? []),
+  ];
   const middleware = middlewareCouldRun(stack, url, handed);
-  // Headers are selected before middleware. Routing is judged again after it, against a URL and
-  // request fields it can replace: browser-side path and companion conditions cannot exclude it.
+  // Headers are selected before middleware, and redirects answered. Routing is judged again after
+  // it, against a URL and request fields it can replace: browser-side path and companion conditions
+  // cannot exclude it.
   const ruled =
     before.some((rule) => readsState(rule) && ruleCouldApply(stack, rule, url, handed)) ||
     after.some((rule) => {

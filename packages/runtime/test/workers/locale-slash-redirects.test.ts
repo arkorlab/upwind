@@ -1,6 +1,10 @@
 import { resolveRoutes } from '@next/routing';
 import type { Route } from '@stayingupwind/core/bundle';
-import { CACHE_OUTCOME_HEADER } from '@stayingupwind/core/paas';
+import {
+  CACHE_OUTCOME_HEADER,
+  MIDDLEWARE_DONE_HEADER,
+  REDIRECTS_JUDGED_HEADER,
+} from '@stayingupwind/core/paas';
 import { describe, expect, it } from 'vitest';
 
 import { internalPathname, routingI18n } from '../../src/locale-paths.ts';
@@ -25,6 +29,9 @@ import { routerDynamicRoutes, routerPathnames, type Store } from '../../src/stor
 
 const LOCALES = ['en-US', 'fr', 'nl'];
 const I18N = { defaultLocale: 'en-US', locales: LOCALES };
+
+/** What the router is not asked where the edge ran the middleware. */
+const WITHOUT_MIDDLEWARE = { skipMiddleware: true, skipHeaderRules: false };
 
 /** The rules `next build` writes itself, as the routing it hands an adapter carries them. */
 const WITHOUT_SLASH: Route = {
@@ -139,7 +146,7 @@ async function answered(store: Store, path: string) {
     headers,
     pathnames: store.pathnames,
     ...(i18n !== null && i18n !== undefined && { i18n: routingI18n(i18n) }),
-    routes: routingTables(store, true, url, false),
+    routes: routingTables(store, url, WITHOUT_MIDDLEWARE),
     invokeMiddleware: () => Promise.resolve({}),
   });
   if (routed.resolvedPathname === undefined || routed.invocationTarget === undefined) {
@@ -249,8 +256,8 @@ describe('a request to an application with i18n, answered', () => {
     const about = new URL('https://app.example/about/');
 
     await expect(internalRedirect(plain, about, new Headers())).resolves.toBeUndefined();
-    expect(routingTables(plain, true, about, false).beforeMiddleware).toHaveLength(1);
-    expect(routingTables(store, true, about, false).beforeMiddleware).toHaveLength(0);
+    expect(routingTables(plain, about, WITHOUT_MIDDLEWARE).beforeMiddleware).toHaveLength(1);
+    expect(routingTables(store, about, WITHOUT_MIDDLEWARE).beforeMiddleware).toHaveLength(0);
   });
 
   /** A header rule `next build` writes itself is no redirect, and stays with the router. */
@@ -272,9 +279,15 @@ describe('a request to an application with i18n, answered', () => {
       },
     } as unknown as Store;
 
-    expect(
-      routingTables(withHeader, true, new URL('https://app.example/'), false).beforeMiddleware,
-    ).toStrictEqual([{ sourceRegex: serviceWorker.sourceRegex, headers: serviceWorker.headers }]);
+    const { beforeMiddleware } = routingTables(
+      withHeader,
+      new URL('https://app.example/'),
+      WITHOUT_MIDDLEWARE,
+    );
+
+    expect(beforeMiddleware).toStrictEqual([
+      { sourceRegex: serviceWorker.sourceRegex, headers: serviceWorker.headers },
+    ]);
   });
 });
 
@@ -291,6 +304,21 @@ describe('a page regenerated in the foreground, in an application with i18n', ()
     expect(answer.status).toBe(308);
     expect(answer.headers.get('location')).toBe('/about');
     expect(answer.headers.get(CACHE_OUTCOME_HEADER)).toBe('accepted');
+  });
+
+  /** The path is what the edge's middleware rewrote the request to, which no redirect is asked of. */
+  it('is answered with the page where the edge asked the redirects before its middleware', async () => {
+    const request = new Request('https://app.example/about/', {
+      headers: { [MIDDLEWARE_DONE_HEADER]: '1', [REDIRECTS_JUDGED_HEADER]: '1' },
+    });
+    const input = { request, initURL: 'https://app.example/' } as unknown as RoutedInput;
+    const render = new Response('<!doctype html><html><body>About</body></html>', {
+      headers: { 'content-type': 'text/html', [CACHE_OUTCOME_HEADER]: 'accepted' },
+    });
+    const answer = await withRoutingOf(input, storeOf({ trailingSlash: true }), render);
+
+    expect(answer.status).toBe(200);
+    await expect(answer.text()).resolves.toContain('About');
   });
 
   it('says what the regeneration came to over a rule of next.config naming the same header', async () => {

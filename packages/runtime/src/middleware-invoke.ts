@@ -6,7 +6,7 @@ import {
 import {
   MIDDLEWARE_SET_COOKIE_HEADER,
   onLoopbackOrigin,
-  withoutTargetSlash,
+  routedTarget,
 } from '@stayingupwind/core/paas';
 import {
   PLATFORM_HEADER_PREFIX,
@@ -15,7 +15,7 @@ import {
   urlAt,
 } from '@stayingupwind/core/request';
 
-import { dataPagePathOf } from './data-locale.ts';
+import { dataPageUrl, isDataRequest } from './data-locale.ts';
 import { keepNonce } from './document-mark.ts';
 import { middlewareHandler } from './entries.ts';
 import { hasBody } from './incoming.ts';
@@ -34,8 +34,6 @@ import { sentUnsized } from './upload-length.ts';
 
 export const MIDDLEWARE_ENTRY_ID = '/_middleware';
 const HTTP_OK = 200;
-/** What a Pages Router data URL ends in. */
-const DATA_SUFFIX = '.json';
 const REWRITE_HEADER = 'x-middleware-rewrite';
 /** What a middleware that lets the request continue answers with (`NextResponse.next`). */
 const NEXT_HEADER = 'x-middleware-next';
@@ -200,8 +198,8 @@ export interface MiddlewareTrace {
 }
 
 /**
- * The URL a middleware is handed: for a data request, the page it is for, read as routing reads it
- * (`dataPagePathOf`): `index/about.json` is `/about`'s.
+ * The URL a middleware is handed: for a data request, the page it is for, with the trailing slash the
+ * application keeps its pages behind (`dataPageUrl`).
  *
  * Next.js hands a middleware the page a `_next/data` request asks for, with the query, and the
  * request's `x-nextjs-data` says what it is (`runMiddleware`, `server/next-server.ts`); only
@@ -210,22 +208,8 @@ export interface MiddlewareTrace {
  * was handed, so a redirect of `/_next/data/<id>/es/old-home.json` came back as the data URL of
  * `/es/new-home` where the client's router is answered with the page (`server/web/adapter.ts`).
  */
-function middlewareUrl(url: URL, store: Store): URL {
-  const { basePath, skipProxyUrlNormalize, trailingSlash } = store.manifest.config;
-  const prefix = `${basePath}/_next/data/${store.manifest.buildId}/`;
-  if (
-    skipProxyUrlNormalize === true ||
-    !url.pathname.startsWith(prefix) ||
-    !url.pathname.endsWith(DATA_SUFFIX)
-  ) {
-    return url;
-  }
-  const page = dataPagePathOf(url.pathname.slice(prefix.length, -DATA_SUFFIX.length));
-  const normalized = new URL(url);
-  const pathname = page === '/' ? basePath || '/' : `${basePath}${page}`;
-  // With the trailing slash the application keeps its pages under (`maybeAddTrailingSlash`).
-  normalized.pathname = trailingSlash && !pathname.endsWith('/') ? `${pathname}/` : pathname;
-  return normalized;
+function middlewareUrl(url: URL, { manifest }: Store): URL {
+  return manifest.config.skipProxyUrlNormalize === true ? url : (dataPageUrl(manifest, url) ?? url);
 }
 
 /**
@@ -264,13 +248,22 @@ function keptOnLoopback(result: MiddlewareResult, url: URL): void {
 
 /**
  * Where the middleware rewrote the request to on its own origin, read with no slash after the path
- * (`withoutTargetSlash`), where the application's pages are under their names alone: routed with it,
- * `/news/` was no page, and answered 404. What the client is told of the rewrite stays as said.
+ * where the names the router is handed have none with it (`routedTarget`): routed with it, `/news/`
+ * was no page, and answered 404 — nor was `/hello.txt/` the file it names, which is what a
+ * middleware that clones the URL of a page kept behind a slash rewrites to. What the client is told
+ * of the rewrite stays as said.
+ *
+ * With none in any application for a data request (`url`, as routing asks for it): the router writes
+ * the name of the page's data after the path as it is (`denormalizeNextDataUrl`), and
+ * `/_next/data/<id>/news/.json` is no page's. A page's props were a 404 wherever a middleware rewrote
+ * to it in an application with `trailingSlash`, and the client's router showed the 404 page.
  */
-function routedWithoutSlash(result: MiddlewareResult, url: URL, store: Store): void {
-  const { skipTrailingSlashRedirect, trailingSlash } = store.manifest.config;
-  if (!trailingSlash && !skipTrailingSlashRedirect && result.rewrite?.origin === url.origin) {
-    result.rewrite = withoutTargetSlash(result.rewrite);
+function routedWithoutSlash(result: MiddlewareResult, url: URL, { manifest }: Store): void {
+  const { skipTrailingSlashRedirect, trailingSlash } = manifest.config;
+  const { rewrite } = result;
+  if (rewrite?.origin === url.origin) {
+    const either = trailingSlash || skipTrailingSlashRedirect;
+    result.rewrite = routedTarget(rewrite, either && !isDataRequest(manifest, url));
   }
 }
 

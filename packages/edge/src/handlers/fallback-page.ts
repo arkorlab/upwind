@@ -450,7 +450,7 @@ export function routeHostedFallbackPage(input: FallbackPageInput): Promise<Respo
     serve: (middleware, dispatches, configured) => {
       return middleware === undefined
         ? serve(input, configured, dispatches)
-        : input.passthrough(PRIVATE_PAGE, middleware);
+        : input.passthrough(PRIVATE_PAGE, withJudgedRules(middleware, configured, input.manifest));
     },
     rewritten: (middleware, _dispatches, configured) => {
       return input.passthrough(

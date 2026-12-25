@@ -74,9 +74,13 @@ async function rewritten(target: string, slashes: Slashes) {
 }
 
 describe('a middleware rewrite to a page written with a slash after it', () => {
-  it('is served the page from its shell', async () => {
-    const plain = await rewritten(PAGE, { routesAsWritten: true });
-    const { status, body, asked, shell } = await rewritten(`${PAGE}/`, { routesAsWritten: true });
+  /** Where a redirect takes the slash off a visitor's path, and where none does. */
+  it.each<[string, Slashes]>([
+    ['under its name alone', { routesAsWritten: true }],
+    ['under both spellings', { routesAsWritten: true, staticFileTrailingSlash: true }],
+  ])('is served a page found %s from its shell', async (_, slashes) => {
+    const plain = await rewritten(PAGE, slashes);
+    const { status, body, asked, shell } = await rewritten(`${PAGE}/`, slashes);
 
     expect(status).toBe(200);
     expect(body).toContain(shell);
@@ -85,16 +89,9 @@ describe('a middleware rewrite to a page written with a slash after it', () => {
     expect(asked).toStrictEqual(['site-middleware /', `site-app ${PAGE}`]);
   });
 
-  /**
-   * An application that keeps its pages behind the slash, or has no redirect take it off, has the
-   * page under both spellings; and a deployment from before its Functions took the slash off routes
-   * the path as it is handed one.
-   */
-  it.each<[string, Slashes]>([
-    ['with pages under both spellings', { routesAsWritten: true, staticFileTrailingSlash: true }],
-    ['from before', {}],
-  ])('is handed on as written for a deployment %s', async (_, slashes) => {
-    const { asked } = await rewritten(`${PAGE}/`, slashes);
+  /** A deployment from before its Functions took the slash off routes the path as it is handed one. */
+  it('is handed on as written for a deployment from before', async () => {
+    const { asked } = await rewritten(`${PAGE}/`, {});
 
     expect(asked).toStrictEqual(['site-middleware /', `site-app ${PAGE}/`]);
   });

@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest';
 import {
   mergeMiddlewareResponseHeaders,
   middlewareApplies,
+  type PageSlash,
   readMiddlewareResponse,
-  withoutRewriteSlash,
+  routedTarget,
+  spelledRewrite,
 } from '../src/paas/middleware.ts';
 import { routeFlagsOf } from '../src/request/index.ts';
 
@@ -203,41 +205,100 @@ describe('readMiddlewareResponse', () => {
   });
 });
 
-/** Where a middleware's rewrite to `target` is looked for, and whether it is one. */
-function lookedForAt(target: string) {
+/** An application whose pages are under their names alone. */
+const BARE: PageSlash = { kept: false, either: false };
+/** One that keeps them behind a slash (`trailingSlash`). */
+const KEPT: PageSlash = { kept: true, either: true };
+/** One that has no redirect take a slash off (`skipTrailingSlashRedirect`). */
+const EITHER: PageSlash = { kept: false, either: true };
+
+/** Where a middleware's rewrite to `target` is looked for, and what a Function is asked for it at. */
+function lookedForAt(target: string, slash: PageSlash) {
   const result = read({ 'x-middleware-rewrite': target });
-  const { url, rewritten } = withoutRewriteSlash(result, REQUEST_URL) as Extract<
-    typeof result,
-    { kind: 'continue' }
-  >;
-  return { target: `${url.pathname}${url.search}`, rewritten };
+  const spelled = spelledRewrite(result, REQUEST_URL, slash);
+
+  expect(spelled).toHaveProperty('rewritten', true);
+
+  const { url, written = url } = spelled as Extract<typeof result, { kind: 'continue' }>;
+  return [url, written].map((at) => `${at.pathname}${at.search}`);
 }
 
-describe('withoutRewriteSlash', () => {
+describe('spelledRewrite', () => {
+  /** Next.js takes one slash off before it looks for what is there, whatever the name reads like. */
   it.each([
     ['/news/', '/news'],
     ['/news/?page=2', '/news?page=2'],
     ['/news', '/news'],
     ['/news//', '/news/'],
+    ['/hello.txt/', '/hello.txt'],
     ['/', '/'],
-  ])('looks for %s at %s', (target, expected) => {
-    expect(lookedForAt(target)).toStrictEqual({ target: expected, rewritten: true });
+  ])('looks for %s at %s where pages are under their names alone', (target, expected) => {
+    expect(lookedForAt(target, BARE)).toStrictEqual([expected, expected]);
+  });
+
+  /**
+   * A page is named with its slash there, and one a middleware rewrites to without it is the same
+   * page: the Function is asked at the path as the middleware wrote it, which `useSearchParams` and a
+   * handler's `request.url` read, and which its router finds by either spelling.
+   */
+  it.each([
+    ['/en/about', '/en/about/', '/en/about'],
+    ['/en/about?x=1', '/en/about/?x=1', '/en/about?x=1'],
+    ['/en/about/', '/en/about/', '/en/about/'],
+    ['/hello.txt/', '/hello.txt', '/hello.txt'],
+    ['/hello.txt', '/hello.txt', '/hello.txt'],
+    ['/.well-known/acme', '/.well-known/acme', '/.well-known/acme'],
+    // Next.js takes one slash off, and finds no page by what is left.
+    ['/news//', '/news//', '/news//'],
+    ['/', '/', '/'],
+  ])('looks for %s at %s, and asks the Function at %s, behind a slash', (target, at, asked) => {
+    expect(lookedForAt(target, KEPT)).toStrictEqual([at, asked]);
+  });
+
+  it.each([
+    ['/news/', '/news', '/news/'],
+    ['/news', '/news', '/news'],
+    ['/hello.txt/', '/hello.txt', '/hello.txt'],
+    ['/news//', '/news//', '/news//'],
+  ])('looks for %s at %s, and asks at %s, where no redirect takes one off', (target, at, asked) => {
+    expect(lookedForAt(target, EITHER)).toStrictEqual([at, asked]);
   });
 
   it('is no rewrite where the request’s own path is left', () => {
     const own = new URL('https://app.example.app/news?page=2');
     const answer = new Response(null, { headers: { 'x-middleware-rewrite': '/news/?page=2' } });
-    const result = withoutRewriteSlash(readMiddlewareResponse(answer, own, new Headers()), own);
+    const result = spelledRewrite(readMiddlewareResponse(answer, own, new Headers()), own, BARE);
 
     expect(result).toMatchObject({ kind: 'continue', rewritten: false, url: own });
+    expect(result).not.toHaveProperty('written');
   });
 
   it('leaves another origin’s path, and a request the middleware let on', () => {
     const away = read({ 'x-middleware-rewrite': 'https://api.example.com/v1/' });
     const on = read({ 'x-middleware-next': '1' });
 
-    expect(withoutRewriteSlash(away, REQUEST_URL)).toBe(away);
-    expect(withoutRewriteSlash(on, REQUEST_URL)).toBe(on);
+    expect(spelledRewrite(away, REQUEST_URL, KEPT)).toBe(away);
+    expect(spelledRewrite(on, REQUEST_URL, KEPT)).toBe(on);
+  });
+
+  /** A rewrite spelled as the deployment names the page costs no copy of it. */
+  it('hands back the very result it was given where the path is spelled so already', () => {
+    const result = read({ 'x-middleware-rewrite': '/news' });
+
+    expect(spelledRewrite(result, REQUEST_URL, BARE)).toBe(result);
+    expect(spelledRewrite(result, REQUEST_URL, EITHER)).toBe(result);
+  });
+});
+
+describe('routedTarget', () => {
+  it('leaves the slash to a router that finds a page either way, but for a file’s name', () => {
+    const page = new URL('https://app.example.app/news/?page=2');
+    const file = new URL('https://app.example.app/notes/v1.2/');
+
+    expect(routedTarget(page, true)).toBe(page);
+    expect(routedTarget(page, false).href).toBe('https://app.example.app/news?page=2');
+    expect(routedTarget(file, true).href).toBe('https://app.example.app/notes/v1.2');
+    expect(file.pathname).toBe('/notes/v1.2/');
   });
 });
 

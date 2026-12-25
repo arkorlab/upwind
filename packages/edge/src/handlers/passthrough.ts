@@ -1,4 +1,9 @@
-import type { AppRuntime, ConfiguredHeaders, ProjectManifest } from '@stayingupwind/core/manifest';
+import {
+  type AppRuntime,
+  type ConfiguredHeaders,
+  manifestAfterMiddleware,
+  type ProjectManifest,
+} from '@stayingupwind/core/manifest';
 import {
   HEADER_RULES_JUDGED_HEADER,
   HEADER_RULES_LEFT_HEADER,
@@ -8,6 +13,7 @@ import {
   MIDDLEWARE_SET_COOKIE_HEADER,
   type MiddlewareResult,
   ORIGINAL_URL_HEADER,
+  REDIRECTS_JUDGED_HEADER,
 } from '@stayingupwind/core/paas';
 import {
   EDGE_DEBUG_HEADER,
@@ -226,12 +232,14 @@ export interface PassthroughInput {
   /**
    * What the application's middleware decided, when the edge ran it and then found nothing to
    * serve itself: the request goes on as the middleware left it, and the runtime is told so — and
-   * that the edge lays the header rules it judged before it (`judgedRules`), where it did.
+   * that the edge lays the header rules it judged before it (`judgedRules`), and asked the redirects
+   * then (`redirectsJudged`), where it did.
    */
   readonly middleware?:
     | (MiddlewareContinue & {
         readonly rewriteStatus?: number | undefined;
         readonly judgedRules?: ConfiguredHeaders | undefined;
+        readonly redirectsJudged?: true | undefined;
       })
     | undefined;
   /** What the edge tells the runtime beside the request, set after the forwarding headers. */
@@ -346,9 +354,9 @@ function reportPassthrough(
   }
 }
 
-/** The request as the middleware left it: its URL and its headers. */
+/** The request as the middleware left it: its URL, as the runtime is asked for it, and its headers. */
 function afterMiddleware(client: Request, middleware: MiddlewareContinue): Request {
-  return new Request(middleware.url.href, {
+  return new Request((middleware.written ?? middleware.url).href, {
     ...requestInit(client),
     headers: middleware.requestHeaders,
   });
@@ -369,6 +377,11 @@ function markMiddlewareDone(
   // lays on the answer itself where the runtime says it left them off (`HEADER_RULES_LEFT_HEADER`).
   if (middleware.judgedRules !== undefined) {
     request.headers.set(HEADER_RULES_JUDGED_HEADER, '1');
+  }
+  // And its redirects, asked of that request before the middleware ran, which claim nothing of what
+  // the middleware made of it.
+  if (middleware.redirectsJudged === true) {
+    request.headers.set(REDIRECTS_JUDGED_HEADER, '1');
   }
   // The status the middleware gave its rewrite, which the runtime answers the route under as one it
   // ran the middleware for itself.
@@ -632,12 +645,29 @@ function functionRequest(
   return { request: originRequest, offered };
 }
 
+/**
+ * The app Function to ask: the one the caller names, else the one the tables place the route in,
+ * read off the request as the Worker is handed it — the forwarding headers, and the headers the
+ * middleware left, where the edge ran it, at the URL it left, by the rules asked of that.
+ */
+function functionToAsk(input: PassthroughInput, asked: Request): string | undefined {
+  const { app, manifest, middleware, reason } = input;
+  if (manifest === undefined || input.function !== undefined || app?.functions === undefined) {
+    return input.function;
+  }
+  return middleware === undefined
+    ? functionOfRequest(app, manifest, asked, reason)
+    : functionOfRequest(
+        app,
+        manifestAfterMiddleware(manifest),
+        { url: middleware.url.href, headers: asked.headers, method: asked.method },
+        reason,
+      );
+}
+
 async function forwardPassthrough(input: PassthroughInput, signal: AbortSignal): Promise<Response> {
   const { request: originRequest, offered } = functionRequest(input, signal);
-  // Read off the request as the Worker is handed it: the middleware's URL and headers, where the
-  // edge ran it, and the forwarding headers.
-  const fn =
-    input.function ?? functionOfRequest(input.app, input.manifest, originRequest, input.reason);
+  const fn = functionToAsk(input, originRequest);
   const startedAt = input.runtime.now();
   const pending = fetchUpstream(input.runtime, input.app, originRequest, {
     function: fn,

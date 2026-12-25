@@ -175,7 +175,7 @@ async function settledFor(
     requestBody: new ReadableStream(),
     headers: request,
     pathnames: store.pathnames,
-    routes: routingTables(store, false, url, false),
+    routes: routingTables(store, url, { skipMiddleware: false, skipHeaderRules: false }),
     invokeMiddleware: async (context) => {
       const answer = await middleware(context.url);
       ({ rewrite } = answer);

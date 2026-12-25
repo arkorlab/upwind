@@ -49,6 +49,7 @@ import {
 } from './schema.ts';
 import { staticPageFields } from './static-pages.ts';
 import { fromStoredManifest, headersFlag, readManifestJson, toStoredManifest } from './stored.ts';
+import { namesNoFile } from './trailing-slash.ts';
 
 const PAGES_FALLBACK_PRIVACY = 3;
 const DEFAULT_FIRST_BYTE_TIMEOUT_MS = 15_000;
@@ -634,15 +635,6 @@ export function routeRequestPathOf(manifest: RouteLookup, key: string): string |
 }
 
 /**
- * Whether a pathname's last segment names no file: nothing in it Next.js reads as an extension. A
- * dynamic segment's own brackets and dots (`[...slug]`) say nothing of the member it stands for.
- */
-export function namesNoFile(pathname: string): boolean {
-  const last = pathname.slice(pathname.lastIndexOf('/') + 1);
-  return last !== '' && !last.replaceAll(/\[[^[\]]*\]/gu, '').includes('.');
-}
-
-/**
  * The file a pathname names as spelled or decoded (`keyOf`), or by the slash (`slashedFileKey`):
  * decoded, where it writes `prefix` as the router reads it.
  */
@@ -659,12 +651,14 @@ function namedFileKey(
 }
 
 /**
- * A file whose last segment names no file, in an application with `trailingSlash`, by the spelling
- * the router finds it by (`staticFileTrailingSlash`): Next.js redirects `/manual` to `/manual/`
- * and answers the file there, so `/manual/` is the file `/manual` (`routerSpellings`) — and where
- * `skipTrailingSlashRedirect` leaves the redirect out, with `trailingSlash` or without it, the
- * router still finds the file so. A name with an extension has no such spelling: the redirect
- * takes the slash off it.
+ * A file by its name with a slash after it, in an application with `trailingSlash`, or where no
+ * redirect takes a slash off (`skipTrailingSlashRedirect`): the router finds one so
+ * (`staticFileTrailingSlash`). Next.js redirects `/manual` to `/manual/` and answers the file there,
+ * and it takes one slash off whatever it looks for (`getItem`, `server/lib/router-utils/
+ * filesystem.ts`), a name with an extension among them: `/manual.txt/` is the file `/manual.txt`,
+ * but for a visitor a redirect sends on to the name without the slash, which claims the path before
+ * the file is served. A deployment from before its Functions read a path as Next.js does
+ * (`routesAsWritten`) finds only a name without an extension so.
  */
 function slashedFileKey(
   manifest: FileLookup,
@@ -676,10 +670,11 @@ function slashedFileKey(
     return undefined;
   }
   // Judged on the file's own name, which the runtime makes the alias of: a request may escape the
-  // dot that makes a name a file's (`/manual%2Etxt/`), and the file it decodes to takes no slash.
-  // Nor does one whose name has a bracket in it, which the runtime reads as a template's.
+  // dot that makes a name a file's (`/manual%2Etxt/`). A name with a bracket in it takes no slash,
+  // which the runtime reads as a template's.
   const key = keyOf(staticFiles, pathname.slice(0, -1), prefix, manifest);
-  return key !== undefined && namesNoFile(key) && !key.includes('[') ? key : undefined;
+  const taken = key !== undefined && (manifest.routesAsWritten === true || namesNoFile(key));
+  return taken && !key.includes('[') ? key : undefined;
 }
 
 /** The file shipped under a pathname a request names (`staticFileKey`). */

@@ -1,18 +1,18 @@
 import { type DeploymentBundle, localeRoutingOf } from '@stayingupwind/core/bundle';
 import { kvGenerationKey } from '@stayingupwind/core/cache';
-import { looksWithoutSlash } from '@stayingupwind/core/manifest';
+import { pageSlashOf, redirectedAhead } from '@stayingupwind/core/manifest';
 import {
   MIDDLEWARE_ONLY_HEADER,
   type MiddlewareMatching,
   type MiddlewareResult,
   middlewareRuns,
-  withoutRewriteSlash,
+  spelledRewrite,
 } from '@stayingupwind/core/paas';
 import { type CookieHostContext, rewriteSetCookieForPreview } from '@stayingupwind/core/request';
 import { readMiddlewareAnswer } from '@stayingupwind/edge/handlers/responses';
 
 import { read, type ReadOptions, type Reading } from './reading.ts';
-import { edgeReads, middlewareReads, routedReads } from './routing-reads.ts';
+import { classifiedReads, edgeReads, middlewareReads, routedReads } from './routing-reads.ts';
 import type { CspNonceSetting, LocalStack } from './stack.ts';
 import {
   BACKSTAGE_ROUTES,
@@ -252,7 +252,8 @@ export function middlewareMatchingOf(bundle: DeploymentBundle): MiddlewareMatchi
 /**
  * Whether the application's middleware covers a request, by what the build says of it — its
  * matchers (`bundle.middleware`), not the manifest under check, and the Function the stack runs it
- * in — as the edge decides it (`middlewareRuns`).
+ * in — as the edge decides it (`middlewareRuns`). Not a request a redirect of `next.config` claims,
+ * which Next.js answers ahead of any middleware (`redirectedAhead`).
  */
 export function middlewareCovers(
   stack: LocalStack,
@@ -266,7 +267,8 @@ export function middlewareCovers(
       middlewareMatchingOf(stack.bundle),
       url,
       middlewareReads(stack.manifest, url, headers),
-    )
+    ) &&
+    !redirectedAhead(stack.manifest, url, classifiedReads(stack.manifest, url, headers))
   );
 }
 
@@ -496,7 +498,8 @@ export async function keptOf(
   const handed = routedReads(url, headers);
   handed.set(MIDDLEWARE_ONLY_HEADER, '1');
   const said = readMiddlewareAnswer(answered, url, client, handed);
-  const decided = looksWithoutSlash(stack.manifest) ? withoutRewriteSlash(said, url) : said;
+  const slash = pageSlashOf(stack.manifest);
+  const decided = slash === undefined ? said : spelledRewrite(said, url, slash);
   return {
     ...kept,
     decided:

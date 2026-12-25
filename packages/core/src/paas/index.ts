@@ -32,9 +32,10 @@ export {
   mergeMiddlewareResponseHeaders,
   type MiddlewareResult,
   onLoopbackOrigin,
+  type PageSlash,
   readMiddlewareResponse,
-  withoutRewriteSlash,
-  withoutTargetSlash,
+  routedTarget,
+  spelledRewrite,
 } from './middleware.ts';
 export { type MiddlewareMatching, middlewareRuns } from './middleware-runs.ts';
 export {
@@ -83,6 +84,7 @@ export {
   PLATFORM_REQUEST_HEADERS,
   PROXIED_ANSWER_HEADER,
   PROXIED_ANSWER_VALUE,
+  REDIRECTS_JUDGED_HEADER,
   REGENERATE_HEADER,
   REGENERATE_MODES,
   type RegenerateMode,

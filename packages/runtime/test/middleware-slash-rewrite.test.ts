@@ -22,6 +22,8 @@ vi.mock(import('../src/node-bridge.ts'), () => {
 });
 
 const PAGE = '/news';
+/** A page whose name reads as a file's, which no spelling with a slash after it stands for. */
+const VERSION = '/notes/v1.2';
 const NOT_FOUND = '/_not-found';
 const MIDDLEWARE = '/_middleware';
 
@@ -43,10 +45,11 @@ function deployment(config: Record<string, unknown> = {}): Store {
       },
       entrypoints: [
         { id: PAGE, kind: 'app-page', pathname: PAGE },
+        { id: VERSION, kind: 'app-page', pathname: VERSION },
         { id: NOT_FOUND, kind: 'app-page', pathname: NOT_FOUND },
       ],
     },
-    pathnames: [PAGE, NOT_FOUND],
+    pathnames: [PAGE, VERSION, NOT_FOUND],
     slashSpellings: new Map(),
     dynamicRoutes: [],
     staticFiles: new Map(),
@@ -69,6 +72,7 @@ function rewrittenTo(to: string, config?: Record<string, unknown>): Promise<Resp
     entries: {
       [MIDDLEWARE]: () => ({ handler: middleware }),
       [PAGE]: () => ({ handler: page }),
+      [VERSION]: () => ({ handler: page }),
       [NOT_FOUND]: () => ({ handler: page }),
     },
   };
@@ -110,6 +114,20 @@ describe('a middleware rewrite to a path with a slash after it', () => {
       const response = await rewrittenTo('https://app.test/news/', config);
 
       expect(response.status).toBe(404);
+    },
+  );
+
+  /**
+   * But not one after a name with an extension, which is under that name alone in every application:
+   * `request.nextUrl.clone()` keeps the slash the request's own path had, whatever is put before it.
+   */
+  it.each([{}, { trailingSlash: true }, { skipTrailingSlashRedirect: true }])(
+    'renders a page named as a file is, without the slash, under %j',
+    async (config) => {
+      const response = await rewrittenTo(`https://app.test${VERSION}/`, config);
+
+      expect(response.status).toBe(200);
+      await expect(response.text()).resolves.toBe('rendered');
     },
   );
 

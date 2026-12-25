@@ -86,7 +86,7 @@ async function routed(application: Application, path: string) {
     headers: new Headers(),
     pathnames: store.pathnames,
     ...(application.i18n !== undefined && { i18n: routingI18n(application.i18n) }),
-    routes: routingTables(store, true, url, false),
+    routes: routingTables(store, url, { skipMiddleware: true, skipHeaderRules: false }),
     invokeMiddleware: () => Promise.resolve({}),
   });
   const resolved = result.resolvedPathname;

@@ -68,6 +68,18 @@ export const HEADER_RULES_AFTER_COOKIE_COUNT_HEADER = 'x-arkor-header-rules-afte
  */
 export const PROXIED_ANSWER_HEADER = 'x-arkor-proxied-answer';
 export const PROXIED_ANSWER_VALUE = '1';
+/**
+ * Beside `MIDDLEWARE_DONE_HEADER`: the edge judged the redirects of `next.config` on the request as
+ * the client sent it, before the middleware it ran, and none of them claimed it — so the runtime
+ * routes the request without them.
+ *
+ * Next.js answers a redirect ahead of the middleware, and asks none of what the middleware made of
+ * the request. The edge hands the request on as the middleware left it, and judged on that, a rewrite
+ * onto a path a redirect claims was answered with the redirect, to the path the client had asked for.
+ * Sent only where the manifest says which of its rules those are (`judgesRedirectsAhead`); a request
+ * without it is routed as before, and a runtime from before it judges them as it did.
+ */
+export const REDIRECTS_JUDGED_HEADER = 'x-arkor-redirects-judged';
 /** Resume this prerender: render only what its postponed state left out. */
 export const RESUME_PRERENDER_HEADER = 'x-arkor-prerender';
 /** The same, escaped where a header cannot carry it as it is (`pathHeaders`). */
@@ -181,6 +193,7 @@ export const PLATFORM_REQUEST_HEADERS: readonly string[] = [
   MIDDLEWARE_DONE_HEADER,
   MIDDLEWARE_REWRITE_STATUS_HEADER,
   HEADER_RULES_JUDGED_HEADER,
+  REDIRECTS_JUDGED_HEADER,
   RESUME_PRERENDER_HEADER,
   RESUME_PRERENDER_ESCAPED_HEADER,
   ORIGINAL_URL_HEADER,

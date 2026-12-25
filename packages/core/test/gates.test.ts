@@ -1465,6 +1465,31 @@ describe('the gate a request is asked of', () => {
     });
   });
 
+  /**
+   * The Function finds a page whose name reads as a file's by a slash after it, where no redirect
+   * takes one off (`escapedNameOf`): the page's gate is asked of that path as well.
+   */
+  it('is the page’s behind a slash after a name with an extension', () => {
+    const release = '/notes/v1.2';
+    const bundleWith = (config: Partial<DeploymentBundle['config']>): DeploymentBundle => {
+      const bundle = bundleOf();
+      return bundleOf({
+        gates: { [release]: 'checker' },
+        routesAsWritten: 1,
+        config: { ...bundle.config, ...config },
+        entrypoints: [...bundle.entrypoints, { id: release, kind: 'app-page', pathname: release }],
+      });
+    };
+    const gateAt = (config: Partial<DeploymentBundle['config']>, path: string) =>
+      gateOf(manifestOf(bundleWith(config), { routesAsWritten: true }), path);
+    const gate = { route: release, name: 'checker' };
+
+    expect(gateAt({}, release)).toStrictEqual(gate);
+    expect(gateAt({ skipTrailingSlashRedirect: true }, `${release}/`)).toStrictEqual(gate);
+    expect(gateAt({ trailingSlash: true }, `${release}/`)).toStrictEqual(gate);
+    expect(gateAt({ skipTrailingSlashRedirect: true }, `${release}//`)).toBeUndefined();
+  });
+
   /** The base path's own root takes the slash whatever its last segment reads like (`/docs.v1/`). */
   it('is the base path root’s behind a slash no redirect takes off, a dotted one too', () => {
     for (const basePath of ['/docs', '/docs.v1']) {

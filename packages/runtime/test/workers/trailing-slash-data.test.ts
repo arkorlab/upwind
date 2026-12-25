@@ -84,7 +84,7 @@ async function routed(path: string, headers: Record<string, string> = {}) {
     requestBody: new ReadableStream(),
     headers: new Headers(headers),
     pathnames: store.pathnames,
-    routes: routingTables(store, true, url, false),
+    routes: routingTables(store, url, { skipMiddleware: true, skipHeaderRules: false }),
     invokeMiddleware: () => Promise.resolve({}),
   });
   return {

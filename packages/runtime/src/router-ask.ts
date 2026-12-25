@@ -3,19 +3,17 @@ import { urlAt } from '@stayingupwind/core/request';
 
 import { namesFor, readBack } from './locale-names.ts';
 import { routedAt, routingI18n } from './locale-paths.ts';
-import { casedRoutes, routingTables } from './routing-tables.ts';
+import { casedRoutes, type LeftOut, routingTables } from './routing-tables.ts';
 import { pathnamesFor } from './routing.ts';
 import type { Store } from './store.ts';
 
 /** What `@next/routing` is asked about a request's path, and how its answer is read. */
 
 /** A request's path, as routing is asked for it. */
-export interface AskedOfRouter {
+export interface AskedOfRouter extends LeftOut {
   readonly url: URL;
   /** The URL the client asked by, where a middleware the edge ran rewrote the request to `url`. */
   readonly askedBy?: URL | undefined;
-  readonly skipMiddleware: boolean;
-  readonly skipHeaderRules: boolean;
 }
 
 /** How the middleware routing invokes is asked, where that is not at the URL the router has. */
@@ -48,9 +46,9 @@ export interface RouterAsk {
 export function routerAsk(store: Store, asked: AskedOfRouter): RouterAsk {
   const { buildId, config } = store.manifest;
   const { basePath, i18n } = config;
-  const { askedBy, skipHeaderRules, skipMiddleware, url } = asked;
+  const { askedBy, url } = asked;
   if (i18n === null || i18n === undefined) {
-    const routes = routingTables(store, skipMiddleware, url, skipHeaderRules);
+    const routes = routingTables(store, url, asked);
     return {
       handed: { url, buildId, basePath, pathnames: pathnamesFor(store, url), routes },
       from: url,
@@ -69,7 +67,7 @@ export function routerAsk(store: Store, asked: AskedOfRouter): RouterAsk {
   let { at, names } = begin(url, askedBy !== undefined);
   const { from } = at;
   const routes = {
-    ...routingTables(store, skipMiddleware, at.url, skipHeaderRules),
+    ...routingTables(store, at.url, asked),
     dynamicRoutes: casedRoutes(names.dynamicRoutes),
   };
   // The request's own, where a middleware may have the names of another path put in it.

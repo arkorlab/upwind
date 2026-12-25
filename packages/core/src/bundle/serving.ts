@@ -91,19 +91,21 @@ function ruledPathname(rule: Route, pathnames: RulePathnames): string {
 }
 
 /**
+ * The rules ahead of the middleware that claim a request: the redirects of `next.config`. One that
+ * neither answers nor rewrites is a header rule, and claims nothing.
+ */
+function claimingAheadOfMiddleware({ routing }: Pick<ServingBundle, 'routing'>): Route[] {
+  return routing.beforeMiddleware.filter(
+    (route) => route.status !== undefined || route.destination !== undefined,
+  );
+}
+
+/**
  * The phases Next.js evaluates before it looks at the filesystem: the redirects and the rewrites
  * of `next.config` that claim a path outright, whatever the build wrote under it.
  */
 export function beforeFilesPhases(bundle: ServingBundle): Route[] {
-  const { routing } = bundle;
-  return [
-    // A `beforeMiddleware` rule that neither answers nor rewrites is a header rule and claims
-    // nothing, which is how `dynamicRouting` reads the same list.
-    ...routing.beforeMiddleware.filter(
-      (route) => route.status !== undefined || route.destination !== undefined,
-    ),
-    ...routing.beforeFiles,
-  ];
+  return [...claimingAheadOfMiddleware(bundle), ...bundle.routing.beforeFiles];
 }
 
 /**
@@ -539,13 +541,26 @@ function writtenByNext(bundle: ServingBundle, route: Route): Pick<HeaderRule, 'i
     : {};
 }
 
-/** A redirect or a rewrite as the manifest carries it, and whether it runs ahead of the filesystem. */
-function reservedRoute(bundle: ServingBundle, route: Route, beforeFiles: boolean): ReservedRoute {
+/**
+ * Where Next.js judges a rule that claims a request: ahead of the middleware, ahead of the
+ * filesystem, or after both.
+ */
+type Judged = 'afterFiles' | 'beforeFiles' | 'beforeMiddleware';
+
+/**
+ * A redirect or a rewrite as the manifest carries it, and where the router judges it. That one is
+ * judged ahead of the middleware is said of a build that has one, and whose Functions read a path as
+ * Next.js does (`routesAsWritten`), which know to ask no redirect of what the middleware left
+ * (`REDIRECTS_JUDGED_HEADER`). Those of an earlier adapter ask it of that too, and so does the edge.
+ */
+function reservedRoute(bundle: ServingBundle, route: Route, judged: Judged): ReservedRoute {
+  const said = bundle.middleware !== undefined && bundle.routesAsWritten !== undefined;
   return {
     sourceRegex: route.sourceRegex,
     ...conditionsOf(route),
     ...writtenByNext(bundle, route),
-    ...(beforeFiles && { beforeFiles: true as const }),
+    ...(judged !== 'afterFiles' && { beforeFiles: true as const }),
+    ...(judged === 'beforeMiddleware' && said && { beforeMiddleware: true as const }),
   };
 }
 
@@ -563,10 +578,13 @@ type ManifestRouting = DynamicRouting & {
  */
 function rulesAheadOfFiles(bundle: ServingBundle): Pick<ManifestRouting, 'reservedRoutes'> {
   const prefixed = assetPrefixRewrite(bundle);
-  const claiming = beforeFilesPhases(bundle).filter((route) => route !== prefixed);
-  return claiming.length === 0
-    ? {}
-    : { reservedRoutes: claiming.map((route) => reservedRoute(bundle, route, true)) };
+  const redirects = claimingAheadOfMiddleware(bundle);
+  const rewrites = bundle.routing.beforeFiles.filter((route) => route !== prefixed);
+  const reservedRoutes = [
+    ...redirects.map((route) => reservedRoute(bundle, route, 'beforeMiddleware')),
+    ...rewrites.map((route) => reservedRoute(bundle, route, 'beforeFiles')),
+  ];
+  return reservedRoutes.length === 0 ? {} : { reservedRoutes };
 }
 
 /**
@@ -618,13 +636,13 @@ export function dynamicRouting(
   // ahead of the filesystem, of a shipped file too.
   const reserved = (
     routes: readonly Route[],
-    beforeFiles: boolean,
+    judged: Judged,
     splitAfterFiles = false,
   ): ReservedRoute[] => {
     return routes.map((route) => {
       const destination = splitAfterFiles ? dispatchDestination(route) : undefined;
       return {
-        ...reservedRoute(bundle, route, beforeFiles),
+        ...reservedRoute(bundle, route, judged),
         ...(destination !== undefined && { dispatchDestination: destination }),
       };
     });
@@ -640,18 +658,13 @@ export function dynamicRouting(
   // claims from the dynamic routes, for the router to rewrite.
   const prefixed = assetPrefixRewrite(bundle);
   const reservedRoutes: ReservedRoute[] = [
-    ...reserved(
-      routing.beforeMiddleware.filter(
-        (route) => route.status !== undefined || route.destination !== undefined,
-      ),
-      true,
-    ),
+    ...reserved(claimingAheadOfMiddleware(bundle), 'beforeMiddleware'),
     ...reserved(
       routing.beforeFiles.filter((route) => !servedHere.has(route) && route !== prefixed),
-      true,
+      'beforeFiles',
     ),
-    ...reserved(prefixed === undefined ? [] : [prefixed], false),
-    ...reserved(routing.afterFiles, false, isSplitBundle(bundle)),
+    ...reserved(prefixed === undefined ? [] : [prefixed], 'afterFiles'),
+    ...reserved(routing.afterFiles, 'afterFiles', isSplitBundle(bundle)),
     ...nextNamespaceRoutes(bundle),
   ];
   // Pathnames Next.js resolves exactly, ahead of its dynamic routes, that have no shell — under

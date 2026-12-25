@@ -17,6 +17,7 @@ import {
   MIDDLEWARE_REWRITE_STATUS_HEADER,
   MIDDLEWARE_SET_COOKIE_HEADER,
   ORIGINAL_URL_HEADER,
+  REDIRECTS_JUDGED_HEADER,
 } from '@stayingupwind/core/paas';
 import { sanitizePassthroughHeaders } from '@stayingupwind/core/request';
 import { isDeadlineError, releaseStream } from '@stayingupwind/core/util';
@@ -24,7 +25,7 @@ import { withoutHostCredentials } from '@stayingupwind/host/credentials';
 
 import { logWarn } from '../observability/logger.ts';
 import type { EdgeContext } from '../strategies/context.ts';
-import { headersAfterMiddleware } from './hosted-route.ts';
+import { afterRedirects, headersAfterMiddleware, manifestAsLeft } from './hosted-route.ts';
 import { withImagePatternRequests } from './image-pattern-requests.ts';
 import { sourceRefusedUnder } from './image-source-identity.ts';
 import { fetchRemote, type Followed } from './image-source-remote.ts';
@@ -260,13 +261,20 @@ function rewrittenRequest(
   );
   headers.set(MIDDLEWARE_DONE_HEADER, '1');
   headers.set(ORIGINAL_URL_HEADER, original.url);
+  if (middleware.redirectsJudged === true) {
+    headers.set(REDIRECTS_JUDGED_HEADER, '1');
+  }
   if (middleware.rewriteStatus !== undefined) {
     headers.set(MIDDLEWARE_REWRITE_STATUS_HEADER, String(middleware.rewriteStatus));
   }
   if (middleware.setCookie !== undefined) {
     headers.set(MIDDLEWARE_SET_COOKIE_HEADER, middleware.setCookie);
   }
-  return new Request(middleware.url.href, { headers, redirect: 'manual', signal: original.signal });
+  return new Request((middleware.written ?? middleware.url).href, {
+    headers,
+    redirect: 'manual',
+    signal: original.signal,
+  });
 }
 
 /** What a source of the application's own is fetched with. */
@@ -413,7 +421,8 @@ async function readBlob(
  * a path the rewrite names no file at, or a request the middleware changed, by its path or by its
  * headers, that a rule ahead of the filesystem claims as it left it (greptile): Next.js's router
  * runs its `beforeFiles` rewrites after the middleware, as a document's route is looked up after
- * it (`hostedEntry`). A request it left as it came was judged by the gate already (`blobGate`).
+ * it (`hostedEntry`). A request it left as it came was judged by the gate already (`blobGate`), and
+ * the redirects by that alone (`manifestAsLeft`).
  */
 function shippedAfterMiddleware(
   local: LocalContext,
@@ -422,7 +431,8 @@ function shippedAfterMiddleware(
   middleware: MiddlewareContinued,
 ): StaticFileEntry | undefined {
   const routed = headersAfterMiddleware({ request, edge: local.edge }, middleware);
-  if (routed !== undefined && isReserved(local.manifest, middleware.url, routed, true)) {
+  const rules = manifestAsLeft(local.manifest, middleware);
+  if (routed !== undefined && isReserved(rules, middleware.url, routed, true)) {
     return undefined;
   }
   return middleware.rewritten ? shippedSourceAt(local.manifest, middleware.url) : source.file;
@@ -459,8 +469,9 @@ async function fetchBlob(
   if (source.gate === 'none') {
     return readBlob(local, source.file, earlier);
   }
-  const { outcome, dispatches } = await decideMiddleware(edge, request, local.deadline);
-  const requests = earlier + dispatches;
+  const decided = await decideMiddleware(edge, request, local.deadline);
+  const outcome = afterRedirects(decided.outcome, local.manifest);
+  const requests = earlier + decided.dispatches;
   switch (outcome.kind) {
     case 'skipped': {
       return readBlob(local, source.file, requests);
@@ -469,7 +480,8 @@ async function fetchBlob(
       const ship = () => shippedAfterMiddleware(local, source, request, outcome);
       const shipped = withImagePatternRequests(requests, ship);
       if (shipped === undefined) {
-        return fetchLocal(local, rewrittenRequest(edge, request, outcome), requests);
+        const asked = { ...local, manifest: manifestAsLeft(local.manifest, outcome) };
+        return fetchLocal(asked, rewrittenRequest(edge, request, outcome), requests);
       }
       return readBlob(
         local,

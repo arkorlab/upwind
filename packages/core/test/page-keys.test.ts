@@ -265,6 +265,65 @@ describe('the page a path names, of a deployment that reads it as written', () =
   });
 });
 
+/**
+ * Next.js takes one slash off whatever it looks for. What the build resolves by name is listed with
+ * the slash as well where a request may ask for it so (`routerSpellings`), but for a name that reads
+ * as a file's, which is found by it here: in an application that keeps its pages behind a slash, or
+ * has no redirect take one off.
+ */
+describe('a path with a slash after a name with an extension', () => {
+  const names = ['/notes/v1.2', '/café/v1.2', '/docs/next.js', '/notes', '/docs.v1/'];
+  const slashed = {
+    ...WRITTEN,
+    routes: Object.fromEntries(names.map((name) => [name, true])),
+    filesystemPages: { '/notes/v1.2': true as const, '/café/v1.2': true as const },
+    staticFileTrailingSlash: true as const,
+    staticFiles: { '/manual.txt': FILE, '/manual': FILE, '/日本.txt': FILE },
+  };
+  const pageAt = (path: string): string | undefined => pageKeyOf(slashed.routes, path, slashed);
+
+  it.each([
+    ['/notes/v1.2/', '/notes/v1.2'],
+    ['/caf%C3%A9/v1.2/', '/café/v1.2'],
+    ['/docs/n%65xt.js/', '/docs/next.js'],
+  ])('finds the page %s names', (path, page) => {
+    expect(pageAt(path)).toBe(page);
+  });
+
+  it.each([
+    ['/notes/v1.2//', 'one slash is taken off, and no more'],
+    ['/notes/v1%2E2/', 'a page of its own is found by its name as a URL writes it'],
+    ['/notes/', 'a name with no extension is listed with its slash where it has one'],
+    ['/docs.v1//', 'so is the base path’s own root'],
+    ['/notes/v1.3/', 'nothing is named so'],
+    ['/', 'the root has one name'],
+  ])('finds none at %s: %s', (path) => {
+    expect(pageAt(path)).toBeUndefined();
+  });
+
+  it('finds the file it names', () => {
+    expect(staticFileKey(slashed, '/manual.txt/')).toBe('/manual.txt');
+    expect(staticFileKey(slashed, '/manual/')).toBe('/manual');
+    expect(staticFileKey(slashed, '/%E6%97%A5%E6%9C%AC.txt/')).toBe('/日本.txt');
+    expect(staticFileKey(slashed, '/manual.txt//')).toBeUndefined();
+  });
+
+  it('finds nothing where a redirect takes the slash off, nor in a build from before', () => {
+    const { staticFileTrailingSlash, ...redirected } = slashed;
+    const { routesAsWritten, ...before } = slashed;
+
+    expect([staticFileTrailingSlash, routesAsWritten]).toStrictEqual([true, true]);
+
+    for (const manifest of [redirected, before]) {
+      expect(pageKeyOf(slashed.routes, '/notes/v1.2/', manifest)).toBeUndefined();
+      expect(staticFileKey(manifest, '/manual.txt/')).toBeUndefined();
+    }
+
+    // Which finds a name without an extension so, as it always did.
+    expect(staticFileKey(before, '/manual/')).toBe('/manual');
+  });
+});
+
 /** A page the build wrote as a file is found as a page is, and a file of `public/` decoded. */
 describe('the file a path names, of a deployment that reads it as written', () => {
   const html = { ...FILE, contentType: 'text/html; charset=utf-8' };

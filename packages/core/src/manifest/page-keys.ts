@@ -1,9 +1,11 @@
+import type { PageSlash } from '../paas/middleware.ts';
 import { compiledRules, patternOf } from '../request/compiled-patterns.ts';
 import { testWithin } from '../request/pattern-budget.ts';
 import { builtNameOf, pagePathOf } from './built-names.ts';
 import { literalDocumentPath } from './rewrite-path.ts';
 import type { DynamicRoute, ProjectManifest, RouteEntry } from './schema.ts';
 import { spellsPrefixOf } from './spelled-prefix.ts';
+import { namesNoFile, withoutTrailingSlash } from './trailing-slash.ts';
 
 /**
  * What of a manifest tells a page of its own from a member of a dynamic route, and what its router
@@ -11,7 +13,11 @@ import { spellsPrefixOf } from './spelled-prefix.ts';
  */
 type PagesOfTheirOwn = Pick<
   ProjectManifest,
-  'dynamicRoutes' | 'filesystemPages' | 'routesAsWritten' | 'spelledPrefix'
+  | 'dynamicRoutes'
+  | 'filesystemPages'
+  | 'routesAsWritten'
+  | 'spelledPrefix'
+  | 'staticFileTrailingSlash'
 >;
 
 /**
@@ -21,16 +27,20 @@ type PagesOfTheirOwn = Pick<
  */
 
 /**
- * Whether the deployment's Functions look for the path a middleware rewrites to with no slash after
- * it (`withoutTargetSlash`), so that the edge looks for it so: their pages are under their names
- * alone, where the application neither keeps them behind the slash nor leaves out the redirect that
- * takes it off (`staticFileTrailingSlash`). A deployment from before they read a path as Next.js does
- * (`routesAsWritten`) routes the path as the middleware wrote it.
+ * How the deployment's Functions find a page by the slash after its path, for the edge to look for
+ * the one a middleware rewrites to by its name (`spelledRewrite`). `undefined` for a deployment from
+ * before they read a path as Next.js does (`routesAsWritten`), which routes the path as the
+ * middleware wrote it.
  */
-export function looksWithoutSlash(
-  manifest: Pick<ProjectManifest, 'routesAsWritten' | 'staticFileTrailingSlash'>,
-): boolean {
-  return manifest.routesAsWritten === true && manifest.staticFileTrailingSlash !== true;
+export function pageSlashOf(
+  manifest: Pick<ProjectManifest, 'routesAsWritten' | 'staticFileTrailingSlash' | 'trailingSlash'>,
+): PageSlash | undefined {
+  return manifest.routesAsWritten === true
+    ? {
+        kept: manifest.trailingSlash === true,
+        either: manifest.staticFileTrailingSlash === true,
+      }
+    : undefined;
 }
 
 /** `pathname` decoded whole, or `undefined` where an escape in it is no escape. */
@@ -104,6 +114,37 @@ function isOwnPage(manifest: PagesOfTheirOwn, key: string): boolean {
  * `/en/about` for it.
  */
 export function pageKeyOf(
+  record: Readonly<Record<string, unknown>>,
+  pathname: string,
+  manifest: PagesOfTheirOwn,
+): string | undefined {
+  return spelledKeyOf(record, pathname, manifest) ?? slashedKeyOf(record, pathname, manifest);
+}
+
+/**
+ * The key of a page whose name reads as a file's, by that name with a slash after it: `/notes/v1.2/`
+ * for `/notes/v1.2`, in an application that keeps its pages behind a slash, or has no redirect take
+ * one off (`staticFileTrailingSlash`). Next.js takes one slash off whatever it looks for (`getItem`),
+ * and a record lists the spelling with one of the other names alone (`routerSpellings`). Not of a
+ * deployment from before its Functions read a path as Next.js does (`routesAsWritten`), which find
+ * none so. A redirect that takes the slash off claims a visitor's own path before any page is looked
+ * for.
+ */
+function slashedKeyOf(
+  record: Readonly<Record<string, unknown>>,
+  pathname: string,
+  manifest: PagesOfTheirOwn,
+): string | undefined {
+  if (manifest.routesAsWritten !== true || manifest.staticFileTrailingSlash !== true) {
+    return undefined;
+  }
+  const bare = withoutTrailingSlash(pathname);
+  const key = bare === pathname ? undefined : spelledKeyOf(record, bare, manifest);
+  return key === undefined || namesNoFile(key) || key.endsWith('/') ? undefined : key;
+}
+
+/** The key `pageKeyOf` finds a pathname under as it stands, its slash with it. */
+function spelledKeyOf(
   record: Readonly<Record<string, unknown>>,
   pathname: string,
   manifest: PagesOfTheirOwn,

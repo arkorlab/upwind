@@ -551,6 +551,14 @@ export type DynamicRoute = z.infer<typeof dynamicRouteSchema>;
 const reservedRouteSchema = middlewareMatcherSchema.extend({
   ...internalRule,
   beforeFiles: z.literal(true).optional(),
+  /**
+   * That Next.js judges the rule ahead of the middleware, once, on the request as the client sent it:
+   * a redirect (`manifestAfterMiddleware`). Said only of a deployment that has a middleware, and
+   * whose Functions know it (`reservedRoute` in the bundle). A reader that does not know the field
+   * drops it, and asks the rule of what the middleware made of a request as well, as every reader did
+   * before the field existed — so no schema version turns on it.
+   */
+  beforeMiddleware: z.literal(true).optional(),
   /** An internal afterFiles destination used only to select the first split Function to ask. */
   dispatchDestination: z.string().startsWith('/').optional(),
 });

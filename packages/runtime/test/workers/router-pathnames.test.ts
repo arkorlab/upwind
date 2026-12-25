@@ -324,6 +324,20 @@ function escapedSlashStore(): Store {
 }
 
 /** The names the router is offered for a request for `path`. */
+/** A deployment with a page and a route handler whose names hold an extension, as a file's does. */
+function dottedStore(trailingSlash: boolean, skipTrailingSlashRedirect = false): Store {
+  const manifest = manifestOf(trailingSlash);
+  return storeOf({
+    ...manifest,
+    config: { ...manifest.config, skipTrailingSlashRedirect },
+    entrypoints: [
+      ...manifest.entrypoints,
+      { id: 'notes', kind: 'app-page', pathname: '/docs/notes/v1.2' },
+      { id: 'feed', kind: 'app-route', pathname: '/docs/feed.xml' },
+    ],
+  });
+}
+
 function offeredTo(store: Store, path: string): string[] {
   return pathnamesFor(store, new URL(`https://docs.example${path}`));
 }
@@ -1246,6 +1260,39 @@ describe('what a resolved route is looked up as', () => {
       expect(offeredTo(kept, '/docs/files%2Frobots.txt/')).toContain('/docs/files%2Frobots.txt/');
       expect(lookedUpIn(kept, '/docs/files%2Frobots.txt/')).toBe('/docs/files/robots.txt');
     }
+  });
+
+  /**
+   * Next.js takes one slash off whatever it looks for, and only one. A name with an extension has no
+   * spelling with a slash among the names the router is handed (`slashSpellings`), so it is found
+   * where a path asks for it so: in an application that keeps its pages behind a slash, whose
+   * middleware may rewrite to such a path, or has no redirect take one off.
+   */
+  it.each([
+    ['a file of public/', '/docs/robots.txt'],
+    ['a page', '/docs/notes/v1.2'],
+    ['a route handler', '/docs/feed.xml'],
+  ])('finds %s named with an extension by a slash after its name', (_label, name) => {
+    for (const slashed of [dottedStore(true), dottedStore(false, true)]) {
+      expect(offeredTo(slashed, `${name}/`)).toContain(`${name}/`);
+      expect(lookedUpIn(slashed, `${name}/`)).toBe(name);
+      expect(offeredTo(slashed, `${name}//`)).not.toContain(`${name}//`);
+    }
+
+    expect(offeredTo(dottedStore(false), `${name}/`)).not.toContain(`${name}/`);
+  });
+
+  it('offers a rewrite’s path with a slash after a name with an extension', () => {
+    const rewrites = [
+      { sourceRegex: '^/docs/robots/$', destination: '/docs/robots.txt/?from=rewrite' },
+      { sourceRegex: '^/docs/none/$', destination: '/docs/none.txt/' },
+    ];
+    const [kept = [], bare = []] = [true, false].map((trailingSlash) =>
+      offeredTo(storeOf(manifestOf(trailingSlash), rewrites), '/docs/other/'),
+    );
+
+    expect(kept.filter((name) => name.endsWith('.txt/'))).toStrictEqual(['/docs/robots.txt/']);
+    expect(bare.filter((name) => name.endsWith('.txt/'))).toStrictEqual([]);
   });
 
   /**
