@@ -19,17 +19,21 @@ const REQUEST_TIMEOUT_MS = 10_000;
 /**
  * A Worker that binds its functions as a library does while it loads: once, within the first
  * request, each way Node.js has to bind one. Every request after it calls what the first one bound,
- * inside a store of its own. `/shape` asks what a bound function is, apart from where it runs.
+ * inside a store of its own. Each is answered with the application's store, and the request the
+ * runtime says is being served. `/shape` asks what a bound function is, apart from where it runs.
  */
 const WORKER = `
 import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks';
 import { EventEmitterAsyncResource } from 'node:events';
 import { installBoundFunctions } from ${JSON.stringify(`${RUNTIME_SOURCES}bound-functions.ts`)};
+import { installRequestContext, requestEntry, withRequestContext } from ${JSON.stringify(`${RUNTIME_SOURCES}request-context.ts`)};
 
-if (INSTALL) installBoundFunctions();
+installRequestContext();
+if (INSTALL) installBoundFunctions(requestEntry);
 
 const store = new AsyncLocalStorage();
-const read = () => store.getStore() ?? null;
+const served = () => globalThis[Symbol.for('@vercel/request-context')].get()?.url ?? null;
+const read = () => [store.getStore() ?? null, served()];
 let bound;
 
 function bindAll() {
@@ -68,6 +72,7 @@ function shape() {
     onInstance: resource.bind(add, { name: 'given' }).call(target, 1, 2),
     inScope: resource.runInAsyncScope(add, { name: 'scope' }, 1, 2),
     length: [target.add.length, resource.bind(add).length, AsyncLocalStorage.bind(add).length],
+    resource: [resource.bind(add).asyncResource === resource, target.add.asyncResource instanceof AsyncResource],
     failed: attempt(failing),
     runs,
     notFunction: attempt(() => AsyncResource.bind('a string')),
@@ -77,13 +82,15 @@ function shape() {
 export default {
   fetch(request) {
     const { pathname } = new URL(request.url);
-    return store.run(pathname, () => {
+    const answer = () => {
       if (pathname === '/shape') return Response.json(shape());
       bound ??= bindAll();
       return Response.json(
         Object.fromEntries(Object.entries(bound).map(([name, call]) => [name, attempt(call)])),
       );
-    });
+    };
+    if (pathname === '/unserved') return store.run(pathname, answer);
+    return withRequestContext({ url: pathname }, async () => store.run(pathname, answer));
   },
 };
 `;
@@ -169,14 +176,16 @@ describe('functions bound to an async context, under workerd', () => {
   }
 
   it('run where they were bound in the request that bound them, and in no store in any other', async () => {
-    await expect(ask('installed', '/one')).resolves.toStrictEqual(each('/one'));
-    // Neither the first request's store nor the caller's own.
-    await expect(ask('installed', '/two')).resolves.toStrictEqual(each(null));
-    await expect(ask('installed', '/three')).resolves.toStrictEqual(each(null));
+    await expect(ask('installed', '/one')).resolves.toStrictEqual(each(['/one', '/one']));
+    // In neither the first request's store nor the caller's own, and for the caller's request.
+    await expect(ask('installed', '/two')).resolves.toStrictEqual(each([null, '/two']));
+    await expect(ask('installed', '/three')).resolves.toStrictEqual(each([null, '/three']));
+    // Called where the runtime serves no request, as in a Durable Object.
+    await expect(ask('installed', '/unserved')).resolves.toStrictEqual(each([null, null]));
   });
 
   it('are refused by workerd itself in any other request, which is what this is for', async () => {
-    await expect(ask('native', '/one')).resolves.toStrictEqual(each('/one'));
+    await expect(ask('native', '/one')).resolves.toStrictEqual(each(['/one', '/one']));
     await expect(ask('native', '/two')).resolves.toStrictEqual(
       each(expect.stringContaining('outside of the request in which it was created')),
     );
@@ -189,6 +198,7 @@ describe('functions bound to an async context, under workerd', () => {
       onInstance: ['given', 1, 2],
       inScope: ['scope', 1, 2],
       length: [2, 2, 2],
+      resource: [true, true],
       failed: 'RangeError: the function failed',
       runs: 1,
       notFunction: 'TypeError: The "fn" argument must be of type function',

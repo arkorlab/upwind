@@ -49,8 +49,8 @@ function firstCommand(text: string): { command: string[]; length: number } | und
   return { command, length: at };
 }
 
-/** Listen on a free port of the loopback interface. */
-export async function startRedisWire(): Promise<RedisWire> {
+/** Listen on a port of the loopback interface: a free one, unless it is given. */
+export async function startRedisWire(port = 0): Promise<RedisWire> {
   const commands: RecordedCommand[] = [];
   const strings = new Map<string, string>();
   const sockets = new Set<Socket>();
@@ -99,7 +99,7 @@ export async function startRedisWire(): Promise<RedisWire> {
     });
   });
   await new Promise<void>((resolve) => {
-    server.listen(0, '127.0.0.1', resolve);
+    server.listen(port, '127.0.0.1', resolve);
   });
   const address = server.address();
   if (address === null || typeof address === 'string') throw new Error('no port');

@@ -1,3 +1,5 @@
+import type { VercelRequestContext } from './request-context.ts';
+
 /**
  * Which client a request is served by, where an application keeps one for the process: a request's
  * own, since workerd ties a connection to the request that opened it (`database-pools.ts`,
@@ -15,18 +17,24 @@ interface RequestContextHolder {
   readonly get: () => unknown;
 }
 
-interface RequestContext {
-  readonly waitUntil?: (work: Promise<unknown>) => void;
-}
-
 /** The request being served, as the object its context is; `undefined` outside one. */
-function servedRequest(): RequestContext | undefined {
+function servedRequest(): WeakKey | undefined {
   const holder: unknown = Reflect.get(globalThis, REQUEST_CONTEXT);
   if (typeof holder !== 'object' || holder === null) return undefined;
   const { get } = holder as Partial<RequestContextHolder>;
   if (typeof get !== 'function') return undefined;
   const context = get();
   return typeof context === 'object' && context !== null ? context : undefined;
+}
+
+/** Keeps the request being served going until `work` has settled, where it is answered before. */
+export function holdRequest(work: Promise<unknown>): void {
+  const request = servedRequest() as Partial<VercelRequestContext> | undefined;
+  try {
+    request?.waitUntil?.(work);
+  } catch {
+    // The request has ended already, and what it left undone with it.
+  }
 }
 
 /**
@@ -70,10 +78,6 @@ async function settled(work: Promise<unknown>): Promise<void> {
  * whose visitor leaves.
  */
 export function heldForOthers<T>(work: Promise<T>): Promise<T> {
-  try {
-    servedRequest()?.waitUntil?.(settled(work));
-  } catch {
-    // A request too far gone to hold anything, whose work is then its own.
-  }
+  holdRequest(settled(work));
   return work;
 }

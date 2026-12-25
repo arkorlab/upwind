@@ -660,7 +660,9 @@ export async function redis() {
 }
 ```
 
-- **A request's connection is its own.** It opens when the request first uses the client, and closes when the request and its `after()` work are done. A client your code has connected in one request is open in the next ones too, and its listeners hear the events of every request's connection.
+- **A request's connection is its own.** It opens when the request first uses the client, and closes when the request and its `after()` work are done.
+- **To your code it stays one client.** What one request does to it, the next ones find done: `connect()`, `close()`, `select()`, a listener, a method of your own.
+- **Your app can go on without Redis:** `client.isReady` says when it is down, and when it is back.
 - **What `createClient` and `createClientPool` make** is served so, from `redis` 4.1 on and from `@redis/client`, which `@keyv/redis` and other packages are made on.
 - **Clusters and sentinels are left as they are:** make them inside the request.
 - **`redis` and `@redis/client` are left out of the server chunks**, on the same terms as `postgres`.

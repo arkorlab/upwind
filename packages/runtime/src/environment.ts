@@ -5,6 +5,7 @@ import { installFetchCacheModes } from './fetch-cache-mode.ts';
 import { installFetchCacheWrites } from './fetch-cache-writes.ts';
 import { installHeadersIterator } from './headers-iterator.ts';
 import { installRandomSafeContext } from './random-safe-context.ts';
+import { requestEntry } from './request-context.ts';
 import { installResources } from './resources.ts';
 import { installTaskScheduler } from './tasks.ts';
 import { installWorkflowSdk } from './workflow.ts';
@@ -26,7 +27,7 @@ import { installWorkflowSdk } from './workflow.ts';
 
 installHeadersIterator();
 installBuiltinArguments();
-installBoundFunctions();
+installBoundFunctions(requestEntry);
 installTaskScheduler();
 installFetchCacheModes();
 installActionRedirects();

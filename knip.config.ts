@@ -36,6 +36,7 @@ const config: KnipConfig = {
         'postgres',
         'redis',
         'redis-4',
+        'redis-5',
         'ioredis',
         'mariadb',
         'mongodb',

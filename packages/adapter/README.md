@@ -908,12 +908,26 @@ In a Function, its second request fails as a pooled PostgreSQL connection's does
   hands whatever imports it the package with those two functions replaced (`scopedRedis`).
 
 `packages/runtime/src/redis-clients.ts` serves them. A request's client is a duplicate of the
-application's, made the first time the request uses it. Where the application has connected its
-own, in whichever request, the duplicate is connected as it is made, and `isReady` is true of it
-from then on, since what is sent before the connection is there waits for it. Closed in one request,
-the client is closed in the next ones, until the application connects it again. What a request's
-client emits, the application's emits, since the listeners are on that one. A view of a client
-(`withTypeMapping()`, `legacy()`, …), a `duplicate()` and a `createPool()` are served the same way.
+application's, made the first time the request uses it. What one request does to the client, the
+next ones find done:
+
+- **Connected or closed.** Where the application has connected its client, in whichever request, a
+  request's own is connected as it is made. Closed in one, it is closed in the next ones, until the
+  application connects it again.
+- **On another database**, once the application has selected one.
+- **With what the application added**, such as a method of its own.
+- **Listened to.** What a request's client emits, the application's emits, since the listeners are
+  on that one. Each is called on the client the application holds.
+
+A view of a client (`withTypeMapping()`, `legacy()`, `v4`, …), a module's commands (`client.json`), a
+`duplicate()` and a `createPool()` are served the same way.
+
+The application did not ask for a request's connection, and cannot wait for it. So what is sent
+first waits, even under `disableOfflineQueue`, and `isReady` is true from the start. While Redis is
+down, both are what they would be on a server: `isReady` is false, and commands are refused under
+`disableOfflineQueue`. The request that finds Redis gone has what waits refused too, where the
+application relied on either. A request that is answered without Redis goes on for a second at most,
+to learn whether it is back.
 
 Two options are not as the application's client has them. Client-side caching is off in a request's
 client: what makes an entry stale is told to the connection that read it, which ends with the
@@ -923,8 +937,8 @@ the server's name up over DNS before it asks for them, and does not connect wher
 This holds from `redis` 4.1, the first release made on `@redis/client`. `createCluster` and
 `createSentinel` are left as they are. As with `postgres`, webpack bundles a copy that the project
 directory does not resolve into the chunks, where it is served as it is: the one `@keyv/redis`
-brings, under pnpm. The same suite runs 4.7 and 6.4 in workerd against a Redis wire server in the
-test process.
+brings, under pnpm, unless the project depends on `@redis/client` as well. The same suite runs 4.7,
+5.12 and 6.4 in workerd against a Redis wire server in the test process.
 
 A client that is connected as its module is loaded — `export default client.connect()` — is held by the
 request that loaded it until the connection is made (`heldForOthers`, as for the clients below), since

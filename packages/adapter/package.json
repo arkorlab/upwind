@@ -82,6 +82,7 @@
     "postgres": "catalog:",
     "redis": "catalog:",
     "redis-4": "npm:redis@4.7.1",
+    "redis-5": "npm:redis@5.12.5",
     "sequelize-pool": "catalog:",
     "tarn": "catalog:",
     "typescript": "catalog:",

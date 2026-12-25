@@ -381,13 +381,16 @@ export async function redis() {
 }
 ```
 
-- **接続はリクエストごとに独立しています。** リクエストが初めてクライアントを使うときに開き、リクエストと `after()` の処理が終わると閉じます。あるリクエストで `connect()` を呼んだクライアントは、以降のリクエストでも接続済みです。`client.on()` で登録したリスナーは、すべてのリクエストの接続のイベントを受け取ります。
-- **対象は `createClient` と `createClientPool` で作ったものです。** `redis` 4.1 以降と `@redis/client` に対応しています。`@keyv/redis` のように、これらを使うパッケージも動きます。
+- **接続はリクエストごとに独立しています。** リクエストが初めてクライアントを使うときに開き、リクエストと `after()` の処理が終わると閉じます。
+- **コードから見ると、クライアントは 1 つのままです。** `connect()`、`close()`、`select()`、`client.on()` でのリスナーの登録、独自のメソッドの追加など、あるリクエストで行ったことは、以降のリクエストにも引き継がれます。
+- **Redis が止まっていても、アプリは応答を続けられます。** `client.isReady` を確かめるアプリは、Redis が止まっている間は Redis なしで応答し、復旧すると再び使います。
+- **Pub/Sub はリクエストの処理中に使えます。** チャンネルのメッセージをブラウザーにストリーミングする Route Handler などです。購読用のクライアントは、その中で `client.duplicate()` を使って作ってください。
+- **対象は `createClient` と `createClientPool` で作ったものです。** `redis` 4.1 以降と `@redis/client` に対応しています。`@keyv/redis` のように、これらを使うパッケージも動きます。クライアントサイドキャッシュ（`clientSideCache`）は、接続がリクエストごとに閉じるため、オフになります。
 - **次のものは対象外です。** `createCluster` と `createSentinel` は、リクエストの処理中に作ってください。`ioredis` のクライアントも、リクエストごとに用意されます。[MySQL、MongoDB、そのほかのサーバー](#mysql-mongodb-and-other-servers)をご覧ください。
-- **`redis` と `@redis/client` はビルド時に `serverExternalPackages` に追加されます。** `transpilePackages` には指定しないでください。指定すると、リクエストごとのクライアントは用意されません。`next build --webpack` で、プロジェクト自身からは解決できないもの（pnpm で `@keyv/redis` が持つ `@redis/client` など）がチャンクにバンドルされる場合も同じです。
+- **`redis` と `@redis/client` はビルド時に `serverExternalPackages` に追加されます。** `transpilePackages` には指定しないでください。指定すると、リクエストごとのクライアントは用意されません。pnpm と `next build --webpack` を使っていて、`@redis/client` を `@keyv/redis` などのパッケージだけが使う場合は、`@redis/client` をプロジェクト自身の依存関係にも追加してください。
 - **`next dev`、プリレンダリング、Node.js ターゲット**では、パッケージをそのまま使います。
 
-0.9.0 までは、`redis` 5.9 以降を使うとビルドに失敗します。それより前の `redis` ではビルドは成功しますが、モジュールスコープで作ったクライアントは 2 つ目のリクエストから失敗します。
+0.9.0 では、`ioredis` を使うか、`redis` 5.8 以前のクライアントをリクエストごとに作ってください。
 
 ## MySQL、MongoDB、そのほかのサーバー
 
