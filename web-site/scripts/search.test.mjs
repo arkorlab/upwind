@@ -13,7 +13,7 @@ import { compileDocsPage, docsFile } from './docs/compile.mjs';
  */
 
 const CONTENT = path.join(import.meta.dirname, '../src/content/docs');
-const SITE_URL = 'https://www.stayingupwind.com';
+const SITE_URL = 'https://upwind.surf';
 
 async function walk(directory) {
   const found = [];

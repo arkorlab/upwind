@@ -50,7 +50,7 @@ const cliWithStorage =
 const DOCS_LOADER = {
   loader: fileURLToPath(new URL('scripts/docs/loader.cjs', import.meta.url)),
   options: {
-    siteUrl: 'https://www.stayingupwind.com',
+    siteUrl: 'https://upwind.surf',
     contentDir: fileURLToPath(new URL('src/content/docs', import.meta.url)),
     repositoryPath: 'web-site/src/content/docs',
   },

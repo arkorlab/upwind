@@ -14,7 +14,7 @@ import { compileDocsPage, docsFile } from './docs/compile.mjs';
  */
 
 const SITE = path.join(import.meta.dirname, '..');
-const SITE_URL = 'https://www.stayingupwind.com';
+const SITE_URL = 'https://upwind.surf';
 
 /** The text of every `:::prompt` of a page, as it is copied. */
 async function prompts(relative) {
@@ -73,7 +73,7 @@ for (const relative of ['get-started/client-projects.md', 'ja/get-started/client
     assert.ok(guide.includes(footer.replace('get-started/client-projects', '<slug>')));
     // It forbids the network, so the one fetch it asks for has to be said to be allowed.
     assert.match(prompt, /one exception|例外は/u);
-    assert.equal((prompt.match(/https:\/\/www\.stayingupwind\.com/gu) ?? []).length, 1);
+    assert.equal((prompt.match(/https:\/\/upwind\.surf/gu) ?? []).length, 1);
 
     const reference = docsChrome(locale).promptByReference(markdownUrl, title);
     assert.ok(markdown.includes(` — ${title}**`));

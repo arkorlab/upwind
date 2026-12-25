@@ -21,17 +21,17 @@ the local Workers runtime. None of this needs a Cloudflare account. **For a new 
 **With a coding agent**, tell it:
 
 ```text
-Set up https://www.stayingupwind.com/SKILL.md and try Upwind on this project.
+Set up https://upwind.surf/SKILL.md and try Upwind on this project.
 ```
 
-Agents: read [SKILL.md](https://www.stayingupwind.com/SKILL.md) before the first command. Until the user
+Agents: read [SKILL.md](https://upwind.surf/SKILL.md) before the first command. Until the user
 agrees to more, try it on a copy with `upwind try`, ask which app when there are several, do not upgrade
 Next.js, and run nothing with `deploy` in it, `--dry-run` included.
 
-[Documentation](https://www.stayingupwind.com/docs) ·
-[Add Upwind to an existing app](https://www.stayingupwind.com/docs/get-started/existing-app) ·
-[Commands](https://www.stayingupwind.com/docs/reference/cli) ·
-[Release status](https://www.stayingupwind.com/docs/resources/release-status)
+[Documentation](https://upwind.surf/docs) ·
+[Add Upwind to an existing app](https://upwind.surf/docs/get-started/existing-app) ·
+[Commands](https://upwind.surf/docs/reference/cli) ·
+[Release status](https://upwind.surf/docs/resources/release-status)
 
 ## `upwind dev`
 
@@ -651,7 +651,7 @@ Options
   -v, --version  Show upwind's version
 
 Run `upwind <command> --help` for a command's options.
-Docs: https://www.stayingupwind.com/docs/reference/cli
+Docs: https://upwind.surf/docs/reference/cli
 All options: upwind <command> --help-all
 ```
 

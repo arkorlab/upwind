@@ -11,10 +11,10 @@ Claude Code、Codex、Cursor などのコーディングエージェントは、
 既存のアプリで Upwind を試すには、エージェントに次のように頼みます。
 
 ```text
-https://www.stayingupwind.com/SKILL.md をセットアップして、このプロジェクトで Upwind を試して。
+https://upwind.surf/SKILL.md をセットアップして、このプロジェクトで Upwind を試して。
 ```
 
-[`SKILL.md`](https://www.stayingupwind.com/SKILL.md)（英語）は短い [Agent Skill](https://agentskills.io) です。何もインストールしなくても、URL を渡すだけで使えます。エージェントは [`upwind try`](/docs/reference/cli#upwind-try) を実行します。最後のコミットの一時的なコピーをビルドし、ローカルの Workers ランタイムで実際のページを確認して、コピーを削除するコマンドです。その結果をもとに、応答したページと、変更が必要な点があればその内容を報告します。アプリが条件に合うかどうかだけを尋ねた場合は、アプリを読み取るだけでビルドはしない `upwind migrate --dry-run --json` を実行します。プロジェクト、Vercel の設定、DNS は変わりません。デプロイは依頼したときだけ行います。
+[`SKILL.md`](https://upwind.surf/SKILL.md)（英語）は短い [Agent Skill](https://agentskills.io) です。何もインストールしなくても、URL を渡すだけで使えます。エージェントは [`upwind try`](/docs/reference/cli#upwind-try) を実行します。最後のコミットの一時的なコピーをビルドし、ローカルの Workers ランタイムで実際のページを確認して、コピーを削除するコマンドです。その結果をもとに、応答したページと、変更が必要な点があればその内容を報告します。アプリが条件に合うかどうかだけを尋ねた場合は、アプリを読み取るだけでビルドはしない `upwind migrate --dry-run --json` を実行します。プロジェクト、Vercel の設定、DNS は変わりません。デプロイは依頼したときだけ行います。
 
 最初に試した後もプロジェクトで使い続けるには、次のコマンドで追加します。
 
@@ -195,11 +195,11 @@ $ curl -s localhost:3000/__upwind
 
 日本語のページ `/ja/docs/<slug>` は、先頭の `/ja` を外して末尾に `.ja.md` を付けると、プレーンな Markdown で取得できます。概要ページには `index` を使います。
 
-| ページ                                                     | Markdown 版                                                   |
-| ---------------------------------------------------------- | ------------------------------------------------------------- |
-| `https://www.stayingupwind.com/ja/docs`                    | `https://www.stayingupwind.com/docs/index.ja.md`              |
-| `https://www.stayingupwind.com/ja/docs/get-started/agents` | `https://www.stayingupwind.com/docs/get-started/agents.ja.md` |
-| `https://www.stayingupwind.com/ja/docs/<slug>`             | `https://www.stayingupwind.com/docs/<slug>.ja.md`             |
+| ページ                                           | Markdown 版                                         |
+| ------------------------------------------------ | --------------------------------------------------- |
+| `https://upwind.surf/ja/docs`                    | `https://upwind.surf/docs/index.ja.md`              |
+| `https://upwind.surf/ja/docs/get-started/agents` | `https://upwind.surf/docs/get-started/agents.ja.md` |
+| `https://upwind.surf/ja/docs/<slug>`             | `https://upwind.surf/docs/<slug>.ja.md`             |
 
 Markdown 版は `text/markdown` で配信され、ページの内容を省かず、テキストだけで読めるように整えています。
 
@@ -213,8 +213,8 @@ Markdown 版は `text/markdown` で配信され、ページの内容を省かず
 
 ### `/llms.ja.txt` と `/llms-full.ja.txt`
 
-- **[`/llms.ja.txt`](https://www.stayingupwind.com/llms.ja.txt)** は [llmstxt.org](https://llmstxt.org) 形式のドキュメント索引です。Upwind の概要と 4 つの注意事項に続き、サイドバーのグループごとに各ページの Markdown 版へのリンクと 1 行の説明を載せています。npm リリースにまだ含まれない機能のページには「次のリリース」が付きます。最後の `## Optional` セクションに全文ファイルへのリンクがあります。読み込める量が限られている場合、クライアントはこのセクションを省略できます。
-- **[`/llms-full.ja.txt`](https://www.stayingupwind.com/llms-full.ja.txt)** は全ページの Markdown をサイドバー順に 1 ファイルにまとめたものです。各ページは `---` の行と、Markdown 版のアドレスを示す HTML コメント `<!-- https://www.stayingupwind.com/docs/<slug>.ja.md -->` で始まります。
+- **[`/llms.ja.txt`](https://upwind.surf/llms.ja.txt)** は [llmstxt.org](https://llmstxt.org) 形式のドキュメント索引です。Upwind の概要と 4 つの注意事項に続き、サイドバーのグループごとに各ページの Markdown 版へのリンクと 1 行の説明を載せています。npm リリースにまだ含まれない機能のページには「次のリリース」が付きます。最後の `## Optional` セクションに全文ファイルへのリンクがあります。読み込める量が限られている場合、クライアントはこのセクションを省略できます。
+- **[`/llms-full.ja.txt`](https://upwind.surf/llms-full.ja.txt)** は全ページの Markdown をサイドバー順に 1 ファイルにまとめたものです。各ページは `---` の行と、Markdown 版のアドレスを示す HTML コメント `<!-- https://upwind.surf/docs/<slug>.ja.md -->` で始まります。
 
 必要なページをエージェント自身に探させるときは `/llms.ja.txt`、すべて一度に読ませるときは `/llms-full.ja.txt` を渡してください。英語版の索引と全文はそれぞれ `/llms.txt` と `/llms-full.txt` です。
 
@@ -237,7 +237,7 @@ Markdown 版は `text/markdown` で配信され、ページの内容を省かず
 プロンプトには、このページの Markdown 版の URL が 1 回だけ入ります。本文に URL がない場合は、末尾に次の 1 行が加わります。
 
 ```text nocopy
-ガイドの全文が手元にない場合は、作業を始める前に https://www.stayingupwind.com/docs/<slug>.ja.md を読んでください。
+ガイドの全文が手元にない場合は、作業を始める前に https://upwind.surf/docs/<slug>.ja.md を読んでください。
 ```
 
 エージェントは手順と一緒に注意点や制限も確認できます。Markdown 版にあるプロンプト、カードの**プロンプトを表示**で読める内容、ボタンでコピーされる内容は同じです。ブラウザーがクリップボードへの書き込みを拒否した場合は、その旨を表示し、手動でコピーできるようにプロンプトを開いて選択します。
@@ -254,7 +254,7 @@ Markdown 版は `text/markdown` で配信され、ページの内容を省かず
 
 ### 目的別のプロンプト
 
-[トップページ](https://www.stayingupwind.com/ja)には、既存のアプリを確認する、Vercel を残したまま試す、OpenNext から移行する、Cache Components を使う、エラーを調べる、新しいアプリを作る、という目的ごとのプロンプトがあります。最後の 2 つを除き、何も書き込まない `upwind migrate --dry-run` から始まり、その先へ進む前に確認を求めます。
+[トップページ](https://upwind.surf/ja)には、既存のアプリを確認する、Vercel を残したまま試す、OpenNext から移行する、Cache Components を使う、エラーを調べる、新しいアプリを作る、という目的ごとのプロンプトがあります。最後の 2 つを除き、何も書き込まない `upwind migrate --dry-run` から始まり、その先へ進む前に確認を求めます。
 
 目的を選んでプロンプトをコピーし、アプリのプロジェクトを開いているエージェントに貼り付けてください。ページにアプリの情報を入力する欄はありません。プロンプトは誰に対しても同じ文面で、エージェントは実行された場所からプロジェクトを把握します。
 
@@ -263,12 +263,12 @@ Markdown 版は `text/markdown` で配信され、ページの内容を省かず
 このドキュメントの場所を知っていれば、エージェントは Next.js の記憶を頼りに推測せずに調べられます。次の内容を一度渡すか、`AGENTS.md` にセクションを追加してもらってください。
 
 :::prompt{title="プロジェクトのエージェントに Upwind ドキュメントの場所を伝える" description="Upwind プロジェクトで作業するコーディングエージェントに貼り付けてください。AGENTS.md の Next.js が管理するブロックの外に短いセクションを追加します。"}
-このプロジェクトは Upwind（ https://www.stayingupwind.com/ja/docs ）を使う Next.js アプリです。`upwind dev` と `upwind build` はプロジェクトの Next.js を実行し、next.config で指定した `@stayingupwind/adapter` が `.arkor/` にデプロイ用バンドルを書き出します。
+このプロジェクトは Upwind（ https://upwind.surf/ja/docs ）を使う Next.js アプリです。`upwind dev` と `upwind build` はプロジェクトの Next.js を実行し、next.config で指定した `@stayingupwind/adapter` が `.arkor/` にデプロイ用バンドルを書き出します。
 
 プロジェクトのルートの AGENTS.md に「Upwind」というセクションを追加してください。既存の内容の後ろ、すべての `<!-- BEGIN:… -->` / `<!-- END:… -->` ブロックの外側に置いてください（これらは Next.js が管理するため編集しないでください）。ファイルがなければ作成してください。次の内容を数行にまとめてください。
 
-- Upwind の日本語ドキュメントは https://www.stayingupwind.com/ja/docs にあります。各ページの Markdown 版は `https://www.stayingupwind.com/docs/<slug>.ja.md` です（概要は https://www.stayingupwind.com/docs/index.ja.md ）。全ページの索引は https://www.stayingupwind.com/llms.ja.txt 、全文をまとめたファイルは https://www.stayingupwind.com/llms-full.ja.txt です。アプリの実行、ビルド、設定、デプロイ、ストレージの読み取り方法を変える前に関連ページを読んでください。
-- コマンド、フラグ、SDK のエントリーポイントを使う前に https://www.stayingupwind.com/docs/resources/release-status.ja.md を確認してください。「次のリリース」とある機能は、このプロジェクトがインストールした npm リリースには含まれていません。package.json の `upwind` のバージョンと照合してください。
+- Upwind の日本語ドキュメントは https://upwind.surf/ja/docs にあります。各ページの Markdown 版は `https://upwind.surf/docs/<slug>.ja.md` です（概要は https://upwind.surf/docs/index.ja.md ）。全ページの索引は https://upwind.surf/llms.ja.txt 、全文をまとめたファイルは https://upwind.surf/llms-full.ja.txt です。アプリの実行、ビルド、設定、デプロイ、ストレージの読み取り方法を変える前に関連ページを読んでください。
+- コマンド、フラグ、SDK のエントリーポイントを使う前に https://upwind.surf/docs/resources/release-status.ja.md を確認してください。「次のリリース」とある機能は、このプロジェクトがインストールした npm リリースには含まれていません。package.json の `upwind` のバージョンと照合してください。
 - 開発サーバーは `next dev` を直接実行せず、プロジェクトの `dev` スクリプト（`upwind dev`）で起動してください。`http://localhost:<port>/__upwind/health` が 200 を返すまで待ってからリクエストを送ってください。`/__upwind` でアドレス、バージョン、プロジェクトディレクトリーを確認できます。プロジェクトごとに開発サーバーは 1 つだけにし、ビルドスクリプトを実行する前に停止してください。
 - `.arkor/`（ビルド出力）と `.upwind/`（ローカルストレージのデータ）は編集しないでください。`.upwind/` はローカルデータのリセットを依頼された場合だけ削除してください。
 - `upwind` と `@stayingupwind/adapter`（あれば `@stayingupwind/sdk` と `@stayingupwind/auth` も）のバージョンを揃えてください。
@@ -296,7 +296,7 @@ Markdown 版は `text/markdown` で配信され、ページの内容を省かず
 これは Upwind を使う Next.js アプリです。次に依頼する作業を始める前に、以下を確認してください。
 
 1. AGENTS.md と、そこで案内されている node_modules/next/dist/docs/ 内の Next.js ドキュメントのうち、変更箇所に関係するものを読んでください。
-2. https://www.stayingupwind.com/llms.ja.txt を読み、作業に関連する Upwind のページの Markdown 版を取得してください。https://www.stayingupwind.com/docs/resources/release-status.ja.md を確認し、「次のリリース」とあるコマンド、フラグ、SDK のエントリーポイントは、インストール済みの `upwind` に含まれていない限り使わないでください。
+2. https://upwind.surf/llms.ja.txt を読み、作業に関連する Upwind のページの Markdown 版を取得してください。https://upwind.surf/docs/resources/release-status.ja.md を確認し、「次のリリース」とあるコマンド、フラグ、SDK のエントリーポイントは、インストール済みの `upwind` に含まれていない限り使わないでください。
 3. ロックファイルに対応したパッケージマネージャーを使い、プロジェクトの `dev` スクリプト（`upwind dev` を実行）でアプリを起動してください。開発サーバーのポートで `/__upwind/health` が 200 を返すまで待ってからテストしてください。開発サーバーは一度に 1 つだけ実行し、ビルド前に停止してください。
 4. ストレージの読み書きには `@stayingupwind/sdk`（`@stayingupwind/sdk/db`、`/kv`、`/blob`）だけを使ってください。データベースクライアント、wrangler の設定、Cloudflare の認証情報を追加しないでください。
 5. next.config の `adapterPath`、`dev` と `build` の各スクリプト、`.arkor/`、`.upwind/`、AGENTS.md 内の Next.js のブロックを変更しないでください。

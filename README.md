@@ -13,7 +13,7 @@ Upwind turns the `next build` you already run into one self-contained deployment
 
 **Already have a Next.js app?** In its directory, with Node.js 24.10 or later, `npx upwind@latest try` says whether it works with Upwind. It builds and checks a temporary copy, changes nothing in your app, and needs no Cloudflare account. [Then add Upwind to it](#add-upwind-to-an-existing-app). **Starting a new one?** `pnpm create upwind`
 
-**Working with a coding agent?** Tell it `Set up https://www.stayingupwind.com/SKILL.md and try Upwind on this project`. Agents: read [SKILL.md](skills/upwind/SKILL.md) before the first command, and work in the user's app, not in this repository. Until the user agrees to more, try it on a copy with `upwind try`, ask which app when there are several, do not upgrade Next.js, and run nothing with `deploy` in it, `--dry-run` included.
+**Working with a coding agent?** Tell it `Set up https://upwind.surf/SKILL.md and try Upwind on this project`. Agents: read [SKILL.md](skills/upwind/SKILL.md) before the first command, and work in the user's app, not in this repository. Until the user agrees to more, try it on a copy with `upwind try`, ask which app when there are several, do not upgrade Next.js, and run nothing with `deploy` in it, `--dry-run` included.
 
 [![npm](https://img.shields.io/npm/v/upwind?logo=npm&logoColor=white&label=npm&color=0a0a0a)](https://www.npmjs.com/package/upwind)
 [![Next.js](https://img.shields.io/npm/dependency-version/@stayingupwind/adapter/peer/next?logo=nextdotjs&logoColor=white&label=Next.js&color=0a0a0a)](#which-nextjs)
@@ -24,7 +24,7 @@ Upwind turns the `next build` you already run into one self-contained deployment
 
 <a href="https://www.producthunt.com/products/upwind?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-upwind" target="_blank" rel="noopener noreferrer"><img alt="Upwind - Open-source Next.js runtime for Cloudflare Workers | Product Hunt" width="250" height="54" src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1364693&amp;theme=light&amp;t=1797762491661"></a>
 
-**[Documentation](https://www.stayingupwind.com/docs)** · [Quick start](#quick-start) · [Deploy](#deploy) · [What it serves](#what-it-serves) · [Packages](#packages) · [FAQ](#faq)
+**[Documentation](https://upwind.surf/docs)** · [Quick start](#quick-start) · [Deploy](#deploy) · [What it serves](#what-it-serves) · [Packages](#packages) · [FAQ](#faq)
 
 **English** · [日本語](README.ja.md)
 
@@ -51,14 +51,14 @@ What you do day to day barely changes:
 
 Your pages import nothing from Upwind, unless you choose its storage SDK, and leaving takes one diff.
 
-**Check a build before you deploy.** Run `upwind build`, then `upwind preview --check`. It serves the build locally the way a deployment serves it, asks every prerendered route, every file of the build and every app Function, plus any paths in `deploy.checks`, and exits 1 if anything did not answer as deployed. → [Preview a build](https://www.stayingupwind.com/docs/deploy/preview)
+**Check a build before you deploy.** Run `upwind build`, then `upwind preview --check`. It serves the build locally the way a deployment serves it, asks every prerendered route, every file of the build and every app Function, plus any paths in `deploy.checks`, and exits 1 if anything did not answer as deployed. → [Preview a build](https://upwind.surf/docs/deploy/preview)
 
 Don't want to run it yourself? [Try managed Arkor hosting on your own arkor.app URL →](https://www.arkor.dev/hosting)
 
 <a id="status"></a>
 
 > [!NOTE]
-> **Upwind is before 1.0.** The deployment bundle carries a version of its own, and its shape is expected to change before it settles; no release keeps a compatibility layer for the previous minor version. **The npm release is 0.9.0**, with twelve commands: `upwind dev`, `build`, `preview`, `inspect`, `start`, `deploy`, `deployments`, `rollback`, `destroy`, `try`, `migrate` and `telemetry`. [Release status](https://www.stayingupwind.com/docs/resources/release-status) says what each release holds and how versions work before 1.0. The most useful thing you can send is a build we have never seen: [tell us](https://github.com/arkorlab/upwind/issues/new) what your app does that Upwind does not serve yet.
+> **Upwind is before 1.0.** The deployment bundle carries a version of its own, and its shape is expected to change before it settles; no release keeps a compatibility layer for the previous minor version. **The npm release is 0.9.0**, with twelve commands: `upwind dev`, `build`, `preview`, `inspect`, `start`, `deploy`, `deployments`, `rollback`, `destroy`, `try`, `migrate` and `telemetry`. [Release status](https://upwind.surf/docs/resources/release-status) says what each release holds and how versions work before 1.0. The most useful thing you can send is a build we have never seen: [tell us](https://github.com/arkorlab/upwind/issues/new) what your app does that Upwind does not serve yet.
 
 ## How it works
 
@@ -115,16 +115,16 @@ flowchart TB
 
 ## Documentation
 
-Everything below is covered in depth, with copyable commands and a prompt to hand each task to your coding agent, at **[stayingupwind.com/docs](https://www.stayingupwind.com/docs)**:
+Everything below is covered in depth, with copyable commands and a prompt to hand each task to your coding agent, at **[upwind.surf/docs](https://upwind.surf/docs)**:
 
-| Start here                                                                                   | Go deeper                                                                    | Look up                                                                       |
-| -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| [What is Upwind?](https://www.stayingupwind.com/docs/get-started/what-is-upwind)             | [How it works](https://www.stayingupwind.com/docs/concepts/how-it-works)     | [CLI](https://www.stayingupwind.com/docs/reference/cli)                       |
-| [Quick start](https://www.stayingupwind.com/docs/get-started/quick-start)                    | [Build output](https://www.stayingupwind.com/docs/concepts/build-output)     | [Configuration](https://www.stayingupwind.com/docs/reference/configuration)   |
-| [Add Upwind to an existing app](https://www.stayingupwind.com/docs/get-started/existing-app) | [Storage and services](https://www.stayingupwind.com/docs/storage/overview)  | [SDK](https://www.stayingupwind.com/docs/reference/sdk)                       |
-| [Use Upwind with coding agents](https://www.stayingupwind.com/docs/get-started/agents)       | [Deploy to Cloudflare](https://www.stayingupwind.com/docs/deploy/cloudflare) | [Release status](https://www.stayingupwind.com/docs/resources/release-status) |
+| Start here                                                                         | Go deeper                                                          | Look up                                                             |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| [What is Upwind?](https://upwind.surf/docs/get-started/what-is-upwind)             | [How it works](https://upwind.surf/docs/concepts/how-it-works)     | [CLI](https://upwind.surf/docs/reference/cli)                       |
+| [Quick start](https://upwind.surf/docs/get-started/quick-start)                    | [Build output](https://upwind.surf/docs/concepts/build-output)     | [Configuration](https://upwind.surf/docs/reference/configuration)   |
+| [Add Upwind to an existing app](https://upwind.surf/docs/get-started/existing-app) | [Storage and services](https://upwind.surf/docs/storage/overview)  | [SDK](https://upwind.surf/docs/reference/sdk)                       |
+| [Use Upwind with coding agents](https://upwind.surf/docs/get-started/agents)       | [Deploy to Cloudflare](https://upwind.surf/docs/deploy/cloudflare) | [Release status](https://upwind.surf/docs/resources/release-status) |
 
-Coding agents can read the whole documentation as Markdown from [`/llms.txt`](https://www.stayingupwind.com/llms.txt).
+Coding agents can read the whole documentation as Markdown from [`/llms.txt`](https://upwind.surf/llms.txt).
 
 ## Quick start
 
@@ -267,13 +267,13 @@ To use Webpack, configure `adapterPath` as shown above and run `pnpm exec next b
 
 ## Deploy
 
-A build is one directory, `.arkor/`. Upwind can deploy it to Cloudflare, build the app as a Node.js server instead, or leave the directory to a host. [The documentation](https://www.stayingupwind.com/docs/deploy/cloudflare) has every step, setting and flag.
+A build is one directory, `.arkor/`. Upwind can deploy it to Cloudflare, build the app as a Node.js server instead, or leave the directory to a host. [The documentation](https://upwind.surf/docs/deploy/cloudflare) has every step, setting and flag.
 
 ### To Cloudflare
 
 `upwind deploy` deploys to a Cloudflare account of your own. It builds the app, uploads `.arkor/`, puts the edge in front of its Functions and the runtime cache behind them, and switches the site to the new deployment once it answers. It also schedules the app's [cron jobs](#scheduled-work). Attaching a custom domain is left to you.
 
-What it can refuse without a build, such as a missing token or an adapter of another version, it refuses before one. `--dry-run` shows the plan and changes nothing, and `--json` prints the result as one JSON object. To use resources your account already has (Hyperdrive, another Worker, a Durable Object namespace another Worker owns, a Secrets Store secret, or Images), name them in [`deploy.bindings`](https://www.stayingupwind.com/docs/reference/configuration): a deploy binds them, and never creates, changes or deletes them.
+What it can refuse without a build, such as a missing token or an adapter of another version, it refuses before one. `--dry-run` shows the plan and changes nothing, and `--json` prints the result as one JSON object. To use resources your account already has (Hyperdrive, another Worker, a Durable Object namespace another Worker owns, a Secrets Store secret, or Images), name them in [`deploy.bindings`](https://upwind.surf/docs/reference/configuration): a deploy binds them, and never creates, changes or deletes them.
 
 - `upwind preview` serves a build the same way on your machine, and deploys nothing.
 - `upwind deployments` lists what is deployed.

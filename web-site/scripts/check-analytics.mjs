@@ -222,7 +222,7 @@ async function handOff(page, origin) {
   await arrived('landing:agent_command_copy');
 
   // The Agent Skill the prompt names.
-  assert.match(first, /https:\/\/www\.stayingupwind\.com\/SKILL\.md/u);
+  assert.match(first, /https:\/\/upwind\.surf\/SKILL\.md/u);
 
   // The guide the chosen prompt is told to read.
   await section.getByRole('link', { name: 'Read the guide' }).click();

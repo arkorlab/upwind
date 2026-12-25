@@ -90,7 +90,7 @@ To find out why something failed, or to look at pages yourself, run it once more
 
 The copy does not keep the `--env-file`: give `inspect` and `preview` the same one, and a build the variables themselves. In a workspace, `node_modules/.bin` can be at the root of the copy instead. When you are done, delete the `upwind-try-` directory that holds the copy, and stop nothing that you did not start.
 
-Look a message that starts with `upwind:` or `@stayingupwind/adapter:` up in [Troubleshooting](https://www.stayingupwind.com/docs/resources/troubleshooting.md). Do not rewrite application code to get past an error.
+Look a message that starts with `upwind:` or `@stayingupwind/adapter:` up in [Troubleshooting](https://upwind.surf/docs/resources/troubleshooting.md). Do not rewrite application code to get past an error.
 
 ## 4. Report
 
@@ -111,7 +111,7 @@ The `dev` and `build` scripts then need Node.js 24.10 or later on every machine 
 
 Do not touch `AGENTS.md`, `CLAUDE.md` or the hosting configuration, and do not commit or push unless asked.
 
-Deploy only when the user asks for a deployment. It needs a Cloudflare account on Workers Paid and the user's credentials, an API token or a login that `cf` or Wrangler has on this machine, and it creates resources there. Read [Deploy to Cloudflare](https://www.stayingupwind.com/docs/deploy/cloudflare.md) first, show the plan from `upwind deploy --dry-run`, and wait for a yes. For a Node.js server, which needs no Cloudflare account, read [Deploy to Node.js](https://www.stayingupwind.com/docs/deploy/node.md).
+Deploy only when the user asks for a deployment. It needs a Cloudflare account on Workers Paid and the user's credentials, an API token or a login that `cf` or Wrangler has on this machine, and it creates resources there. Read [Deploy to Cloudflare](https://upwind.surf/docs/deploy/cloudflare.md) first, show the plan from `upwind deploy --dry-run`, and wait for a yes. For a Node.js server, which needs no Cloudflare account, read [Deploy to Node.js](https://upwind.surf/docs/deploy/node.md).
 
 ## Everyday use
 
@@ -119,16 +119,16 @@ Use the version the project installed: `upwind --help` and `upwind <command> --h
 
 Every documentation page is Markdown at its address plus `.md`. Read only what the task needs:
 
-- Whether a Next.js feature is served: https://www.stayingupwind.com/docs/concepts/nextjs-support.md
-- Existing app, by hand; monorepos; removing Upwind: https://www.stayingupwind.com/docs/get-started/existing-app.md
-- Vercel beside Upwind: https://www.stayingupwind.com/docs/deploy/vercel.md
-- Cache Components and revalidation: https://www.stayingupwind.com/docs/concepts/caching.md
-- Bindings and `upwind.config.ts`: https://www.stayingupwind.com/docs/reference/configuration.md
-- Environment variables: https://www.stayingupwind.com/docs/develop/environment-variables.md
-- Deployments and rollback: https://www.stayingupwind.com/docs/deploy/deployments.md
-- Logs and errors in production: https://www.stayingupwind.com/docs/develop/observability.md
-- Commands and flags: https://www.stayingupwind.com/docs/reference/cli.md
-- Which release has what: https://www.stayingupwind.com/docs/resources/release-status.md
-- Everything else: https://www.stayingupwind.com/llms.txt
+- Whether a Next.js feature is served: https://upwind.surf/docs/concepts/nextjs-support.md
+- Existing app, by hand; monorepos; removing Upwind: https://upwind.surf/docs/get-started/existing-app.md
+- Vercel beside Upwind: https://upwind.surf/docs/deploy/vercel.md
+- Cache Components and revalidation: https://upwind.surf/docs/concepts/caching.md
+- Bindings and `upwind.config.ts`: https://upwind.surf/docs/reference/configuration.md
+- Environment variables: https://upwind.surf/docs/develop/environment-variables.md
+- Deployments and rollback: https://upwind.surf/docs/deploy/deployments.md
+- Logs and errors in production: https://upwind.surf/docs/develop/observability.md
+- Commands and flags: https://upwind.surf/docs/reference/cli.md
+- Which release has what: https://upwind.surf/docs/resources/release-status.md
+- Everything else: https://upwind.surf/llms.txt
 
 The documentation can describe a feature marked "Next release" that the installed version does not have. The installed `--help` decides.

@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { knownPath, safeUrl, sanitize } from '../src/lib/analytics/sanitize.ts';
 
-const ORIGIN = 'https://www.stayingupwind.com';
+const ORIGIN = 'https://upwind.surf';
 
 function sent(event, properties, rest = {}) {
   return sanitize({ uuid: 'id', event, properties, ...rest }, ORIGIN);

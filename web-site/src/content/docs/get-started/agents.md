@@ -11,10 +11,10 @@ Coding agents — Claude Code, Codex, Cursor and the rest — are trained on an 
 To have an agent try Upwind on an existing app, tell it:
 
 ```text
-Set up https://www.stayingupwind.com/SKILL.md and try Upwind on this project.
+Set up https://upwind.surf/SKILL.md and try Upwind on this project.
 ```
 
-[`SKILL.md`](https://www.stayingupwind.com/SKILL.md) is a short [Agent Skill](https://agentskills.io) that works from its address, with nothing installed. It has the agent run [`upwind try`](/docs/reference/cli#upwind-try), which builds a temporary copy of your last commit, asks real pages of it in the local Workers runtime and deletes it, then report which pages answered and what, if anything, has to change. If you only ask whether the app fits, it runs `upwind migrate --dry-run --json`, which reads the app and builds nothing. Your project, its Vercel settings and its DNS stay as they are, and it deploys only when you ask.
+[`SKILL.md`](https://upwind.surf/SKILL.md) is a short [Agent Skill](https://agentskills.io) that works from its address, with nothing installed. It has the agent run [`upwind try`](/docs/reference/cli#upwind-try), which builds a temporary copy of your last commit, asks real pages of it in the local Workers runtime and deletes it, then report which pages answered and what, if anything, has to change. If you only ask whether the app fits, it runs `upwind migrate --dry-run --json`, which reads the app and builds nothing. Your project, its Vercel settings and its DNS stay as they are, and it deploys only when you ask.
 
 To keep it in your project, for work after the first try:
 
@@ -195,11 +195,11 @@ Every part of this site has a form an agent can read without a browser.
 
 Every page is also served as plain Markdown, at the page's address with `.md` added. The overview, `/docs`, is `/docs/index.md`:
 
-| Page                                                    | Markdown                                                   |
-| ------------------------------------------------------- | ---------------------------------------------------------- |
-| `https://www.stayingupwind.com/docs`                    | `https://www.stayingupwind.com/docs/index.md`              |
-| `https://www.stayingupwind.com/docs/get-started/agents` | `https://www.stayingupwind.com/docs/get-started/agents.md` |
-| `https://www.stayingupwind.com/docs/<slug>`             | `https://www.stayingupwind.com/docs/<slug>.md`             |
+| Page                                          | Markdown                                         |
+| --------------------------------------------- | ------------------------------------------------ |
+| `https://upwind.surf/docs`                    | `https://upwind.surf/docs/index.md`              |
+| `https://upwind.surf/docs/get-started/agents` | `https://upwind.surf/docs/get-started/agents.md` |
+| `https://upwind.surf/docs/<slug>`             | `https://upwind.surf/docs/<slug>.md`             |
 
 The Markdown copy is served as `text/markdown` and is the page with nothing left out, written for a reader that sees only text:
 
@@ -213,8 +213,8 @@ Japanese pages under `/ja/docs/` have their own Markdown at `/docs/<slug>.ja.md`
 
 ### `/llms.txt` and `/llms-full.txt`
 
-- **[`/llms.txt`](https://www.stayingupwind.com/llms.txt)** is the index of the documentation in the [llmstxt.org](https://llmstxt.org) format: a summary of Upwind, four notes, then one section per sidebar group with a link to each page's Markdown and its one-line description. A page about a feature that is not in the npm release yet is marked `(next release)`. Its last section, "Optional", links the full file.
-- **[`/llms-full.txt`](https://www.stayingupwind.com/llms-full.txt)** is every page's Markdown in one file, in sidebar order. Each page starts with a `---` line and an HTML comment naming its Markdown address, `<!-- https://www.stayingupwind.com/docs/<slug>.md -->`.
+- **[`/llms.txt`](https://upwind.surf/llms.txt)** is the index of the documentation in the [llmstxt.org](https://llmstxt.org) format: a summary of Upwind, four notes, then one section per sidebar group with a link to each page's Markdown and its one-line description. A page about a feature that is not in the npm release yet is marked `(next release)`. Its last section, "Optional", links the full file.
+- **[`/llms-full.txt`](https://upwind.surf/llms-full.txt)** is every page's Markdown in one file, in sidebar order. Each page starts with a `---` line and an HTML comment naming its Markdown address, `<!-- https://upwind.surf/docs/<slug>.md -->`.
 
 Point an agent at `/llms.txt` when it should find its own way to the page it needs, and at `/llms-full.txt` when it should read everything at once.
 
@@ -237,7 +237,7 @@ Every page where you are about to do something — install, configure, deploy �
 Each prompt names the Markdown page once. If the instructions do not already give its address, the prompt ends with this line.
 
 ```text nocopy
-If you do not already have the full guide, read https://www.stayingupwind.com/docs/<slug>.md before you start.
+If you do not already have the full guide, read https://upwind.surf/docs/<slug>.md before you start.
 ```
 
 This gives the agent the page's caveats and limits alongside the steps. The prompt in the Markdown, the text under **Show the prompt** and what **Copy prompt** copies are the same. If the browser refuses the clipboard, the card says so, opens the prompt and selects it for you to copy.
@@ -254,7 +254,7 @@ The prompt is part of the link, so following one gives the prompt to that agent'
 
 ### Prompts by goal
 
-The [home page](https://www.stayingupwind.com/) has a prompt for each thing you may have come to do: check an existing app, try Upwind and keep Vercel, move from OpenNext, use Cache Components, look into an error, or create an app. All but the last two start with `upwind migrate --dry-run`, which writes nothing, and ask before anything else is done.
+The [home page](https://upwind.surf/) has a prompt for each thing you may have come to do: check an existing app, try Upwind and keep Vercel, move from OpenNext, use Cache Components, look into an error, or create an app. All but the last two start with `upwind migrate --dry-run`, which writes nothing, and ask before anything else is done.
 
 Choose what you came to do, copy its prompt, and paste it into an agent that has your app's project open. Nothing about your app is entered on the page: the prompt is the same text for every reader, and the agent learns about the project from where it runs.
 
@@ -263,12 +263,12 @@ Choose what you came to do, copy its prompt, and paste it into an agent that has
 An agent that knows where this documentation is will look things up instead of guessing from what it remembers of Next.js. Hand it this once, or let it add a section to your `AGENTS.md`:
 
 :::prompt{title="Teach this project's agent where Upwind's documentation is" description="Paste into a coding agent working in an Upwind project. It adds a short section to AGENTS.md, outside Next.js's managed blocks."}
-This project is a Next.js app that uses Upwind (https://www.stayingupwind.com/docs): `upwind dev` and `upwind build` run the project's own Next.js, and the `@stayingupwind/adapter` named in next.config writes a deployment bundle to `.arkor/`.
+This project is a Next.js app that uses Upwind (https://upwind.surf/docs): `upwind dev` and `upwind build` run the project's own Next.js, and the `@stayingupwind/adapter` named in next.config writes a deployment bundle to `.arkor/`.
 
 Add a section named "Upwind" to AGENTS.md at the project root, after any existing content and outside every `<!-- BEGIN:… -->` / `<!-- END:… -->` block (those blocks belong to Next.js; do not edit them). Create the file if it does not exist. The section should say, in a few lines:
 
-- Upwind's documentation is at https://www.stayingupwind.com/docs. Every page has a plain Markdown copy at the same address with `.md` added (the overview is https://www.stayingupwind.com/docs/index.md). https://www.stayingupwind.com/llms.txt indexes every page; https://www.stayingupwind.com/llms-full.txt is all of them in one file. Read the relevant page before changing how the app is run, built, configured or deployed, or how it reads storage.
-- Check https://www.stayingupwind.com/docs/resources/release-status.md before using a command, flag or SDK entry point: features marked "Next release" are not in the npm release this project installed. Compare with the `upwind` version in package.json.
+- Upwind's documentation is at https://upwind.surf/docs. Every page has a plain Markdown copy at the same address with `.md` added (the overview is https://upwind.surf/docs/index.md). https://upwind.surf/llms.txt indexes every page; https://upwind.surf/llms-full.txt is all of them in one file. Read the relevant page before changing how the app is run, built, configured or deployed, or how it reads storage.
+- Check https://upwind.surf/docs/resources/release-status.md before using a command, flag or SDK entry point: features marked "Next release" are not in the npm release this project installed. Compare with the `upwind` version in package.json.
 - Run the dev server with the project's `dev` script (`upwind dev`), not `next dev`. Wait for `http://localhost:<port>/__upwind/health` to answer 200 before sending requests; `/__upwind` reports the address, versions and project directory. Run only one dev server per project, and stop it before running the build script.
 - Do not edit `.arkor/` (build output) or `.upwind/` (local storage data); delete `.upwind/` only when asked to reset local data.
 - Keep `upwind` and `@stayingupwind/adapter` (and `@stayingupwind/sdk`, `@stayingupwind/auth` if present) at the same version.
@@ -296,7 +296,7 @@ A prompt to start a working session with, which carries all of the above:
 This is a Next.js app that uses Upwind. Before you start the task I give you next:
 
 1. Read AGENTS.md, and the Next.js docs it points to in node_modules/next/dist/docs/ for anything you change.
-2. Read https://www.stayingupwind.com/llms.txt and fetch the Markdown of any Upwind page relevant to the task. Check https://www.stayingupwind.com/docs/resources/release-status.md, and do not use a command, flag or SDK entry point marked "Next release" unless the installed `upwind` version has it.
+2. Read https://upwind.surf/llms.txt and fetch the Markdown of any Upwind page relevant to the task. Check https://upwind.surf/docs/resources/release-status.md, and do not use a command, flag or SDK entry point marked "Next release" unless the installed `upwind` version has it.
 3. Run the app with the project's `dev` script (it runs `upwind dev`), with the package manager the lockfile belongs to. Wait until `/__upwind/health` on the dev server's port answers 200 before testing. Run one dev server at a time, and stop it before you build.
 4. Read and write storage only through `@stayingupwind/sdk` (`@stayingupwind/sdk/db`, `/kv`, `/blob`). Do not add a database client, a wrangler config or Cloudflare credentials.
 5. Do not change `adapterPath` in next.config, the `dev` and `build` scripts, `.arkor/`, `.upwind/`, or the Next.js blocks in AGENTS.md.

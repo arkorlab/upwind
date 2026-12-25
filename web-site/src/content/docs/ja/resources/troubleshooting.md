@@ -18,7 +18,7 @@ Upwind を使っているこの Next.js プロジェクトで問題が起きて�
 
 1. `node_modules` 以下にある各 `package.json` から、インストール済みの `upwind`、`@stayingupwind/adapter`、`next`、その他すべての `@stayingupwind/*` パッケージのバージョンを記録してください。Upwind パッケージのバージョンが揃っていなければ、それが原因の可能性が高いので最初に報告してください。
 2. プロジェクトのスクリプトとパッケージマネージャーを使って問題を再現し、出力をすべて記録してください（`dev` スクリプトは `upwind dev`、`build` スクリプトは `upwind build` を実行します）。このプロジェクトで同時に実行する開発サーバーは 1 つだけにし、ビルド前に停止してください。
-3. `create-upwind:`、`upwind:`、`@stayingupwind/adapter:` で始まる行と `@stayingupwind/sdk` に言及するエラーをすべて探してください。各メッセージを実際の文面どおりに掲載している https://www.stayingupwind.com/docs/resources/troubleshooting.ja.md と照合し、記載の対処法を適用してください。
+3. `create-upwind:`、`upwind:`、`@stayingupwind/adapter:` で始まる行と `@stayingupwind/sdk` に言及するエラーをすべて探してください。各メッセージを実際の文面どおりに掲載している https://upwind.surf/docs/resources/troubleshooting.ja.md と照合し、記載の対処法を適用してください。
 4. 同じコマンドを再実行してメッセージが消えたことを示してください。ビルドの場合は `.arkor/bundle.json` が書き出されたことも確認してください。
 
 `.upwind/` にはプロジェクトのローカルデータがあります。対処法に削除の指示があり、かつ私に事前に伝えた場合に限り削除してください。私に確認せずにパッケージをアップグレードまたはダウングレードしたり、next.config の `adapterPath` を変更したり、`node_modules` 以下を編集したりしないでください。原因、変更内容、修正を確認できる出力を報告してください。

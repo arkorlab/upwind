@@ -18,7 +18,7 @@ This Next.js project uses Upwind, and something fails. Find the cause and fix it
 
 1. Record the installed versions of `upwind`, `@stayingupwind/adapter`, `next`, and any other `@stayingupwind/*` package, from their `package.json` files under `node_modules`. If the Upwind packages are not all on the same version, report that first; it is the likely cause.
 2. Reproduce the failure with the project's own scripts and package manager (the `dev` script runs `upwind dev`, the `build` script runs `upwind build`). Capture the complete output. Run only one dev server for this project at a time, and stop it before building.
-3. Find every line starting with `create-upwind:`, `upwind:` or `@stayingupwind/adapter:`, and any error naming `@stayingupwind/sdk`. Match each against https://www.stayingupwind.com/docs/resources/troubleshooting.md, which quotes the messages exactly, and apply the fix it gives.
+3. Find every line starting with `create-upwind:`, `upwind:` or `@stayingupwind/adapter:`, and any error naming `@stayingupwind/sdk`. Match each against https://upwind.surf/docs/resources/troubleshooting.md, which quotes the messages exactly, and apply the fix it gives.
 4. Verify: run the same command again and show that the message is gone. For a build, confirm that `.arkor/bundle.json` was written.
 
 Do not delete `.upwind/` (it holds the project's local data) unless the fix says to and you have told me first. Do not upgrade or downgrade packages, change `adapterPath` in next.config, or edit anything under `node_modules` without asking me. Report the cause, the change you made, and the output that shows it is fixed.
