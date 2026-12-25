@@ -8,6 +8,7 @@ import {
 } from '../bundle/carried.ts';
 import type { DeploymentFingerprint } from '../deployment/fingerprint.ts';
 import type { ImagesConfig } from '../images/config.ts';
+import type { LocaleRouting } from '../request/locale-routing.ts';
 import { compareCodeUnits } from '../util/bytes.ts';
 import {
   escapedPathOf,
@@ -28,6 +29,7 @@ import {
   type HeaderRule,
   type ContinuationConfig,
   type DynamicRoute,
+  LOCALE_ROUTING_SCHEMA_VERSION,
   MANIFEST_SCHEMA_VERSION,
   PAGES_FALLBACK_SCHEMA_VERSION,
   type ManifestCache,
@@ -96,6 +98,8 @@ export interface BuildProjectManifestInput {
   /** Whether they read a path as Next.js's own router does, as its bundle says. */
   readonly routesAsWritten?: boolean | undefined;
   readonly foldedHeaderRules?: readonly HeaderRule[] | undefined;
+  /** Which path the rules of a build with `i18n` are matched on (`localeRoutingOf`). */
+  readonly localeRouting?: LocaleRouting | undefined;
   readonly images?: ImagesConfig | undefined;
   /** The application's `htmlLimitedBots`, as the build recorded it. */
   readonly htmlLimitedBots?: string | undefined;
@@ -271,6 +275,9 @@ function gateFields(
 
 /** Version-three Pages authority requires its reader; unrelated builds keep their format. */
 function schemaVersionFor(input: BuildProjectManifestInput): ProjectManifest['schemaVersion'] {
+  if (input.localeRouting !== undefined) {
+    return LOCALE_ROUTING_SCHEMA_VERSION;
+  }
   if (
     (input.pagesFallbacks?.length ?? 0) > 0 ||
     input.staticPages?.some((page) => page.staticPagePrivacy === PAGES_FALLBACK_PRIVACY) === true
@@ -279,6 +286,17 @@ function schemaVersionFor(input: BuildProjectManifestInput): ProjectManifest['sc
   return input.staticFileRequestKeys === true
     ? REQUEST_FILE_KEYS_SCHEMA_VERSION
     : MANIFEST_SCHEMA_VERSION;
+}
+
+/** The rules of `next.config` that set headers, and what they are matched and filled in by. */
+function headerRuleFields(input: BuildProjectManifestInput): Partial<ProjectManifest> {
+  const { foldedHeaderRules, headerRules, localeRouting, routerReferences } = input;
+  return {
+    ...(headerRules !== undefined && { headerRules: [...headerRules] }),
+    ...(routerReferences !== undefined && { routerReferences }),
+    ...(foldedHeaderRules !== undefined && { foldedHeaderRules: [...foldedHeaderRules] }),
+    ...(localeRouting !== undefined && { localeRouting }),
+  };
 }
 
 /** Assemble a manifest from a build's routes; validates the result against the schema. */
@@ -318,10 +336,8 @@ export function buildProjectManifest(input: BuildProjectManifestInput): ProjectM
     ...routeBodyFields(input, routes),
     ...staticPageFields(input, routes),
     ...(input.exactFunctions !== undefined && { exactFunctions: input.exactFunctions }),
-    ...(input.headerRules !== undefined && { headerRules: input.headerRules }),
-    ...(input.routerReferences !== undefined && { routerReferences: input.routerReferences }),
+    ...headerRuleFields(input),
     ...(input.routesAsWritten === true && { routesAsWritten: true as const }),
-    ...(input.foldedHeaderRules !== undefined && { foldedHeaderRules: input.foldedHeaderRules }),
     ...(input.images !== undefined && { images: input.images }),
     ...crawlerFields(input),
     ...staticFileFields(input),

@@ -26,26 +26,31 @@ const CAPTURED_CASES: readonly {
   readonly label: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly deferred: string;
-  readonly folded: boolean;
+  readonly localized: boolean;
 }[] = [
-  { label: 'captured name', headers: { $1: "script-src 'none'" }, deferred: '$1', folded: false },
+  {
+    label: 'captured name',
+    headers: { $1: "script-src 'none'" },
+    deferred: '$1',
+    localized: false,
+  },
   {
     label: 'captured CSP value',
     headers: { 'Content-Security-Policy': 'script-src $1' },
     deferred: 'Content-Security-Policy',
-    folded: false,
+    localized: false,
   },
   {
     label: 'legacy named CSP capture',
     headers: { 'content-security-policy': 'script-src :policy' },
     deferred: 'content-security-policy',
-    folded: false,
+    localized: false,
   },
   {
-    label: 'folded captured policy',
+    label: 'captured policy in an application with i18n',
     headers: { 'content-security-policy': 'script-src $1' },
     deferred: 'content-security-policy',
-    folded: true,
+    localized: true,
   },
 ];
 
@@ -114,7 +119,7 @@ function sourceRule(rule: HeaderRule): DeploymentBundle['routing']['beforeMiddle
   };
 }
 
-async function deployed(pathname: string, rules: readonly HeaderRule[], folded = false) {
+async function deployed(pathname: string, rules: readonly HeaderRule[], localized = false) {
   const directory = await mkdtemp(path.join(tmpdir(), 'held-policy-'));
   directories.push(directory);
   await mkdir(path.join(directory, 'blobs'));
@@ -143,7 +148,7 @@ async function deployed(pathname: string, rules: readonly HeaderRule[], folded =
       trailingSlash: false,
       skipTrailingSlashRedirect: true,
       poweredByHeader: false,
-      ...(folded && { i18n: { defaultLocale: 'en', locales: ['en'] } }),
+      ...(localized && { i18n: { defaultLocale: 'en', locales: ['en'] } }),
     },
     routing: {
       beforeMiddleware: rules.map((rule) => sourceRule(rule)),
@@ -263,11 +268,9 @@ describe('held header rules retain document capture preparation', () => {
     const { stack, recovery } = await deployed(
       '/about',
       [{ sourceRegex: '^/(.*)$', headers: example.headers }],
-      example.folded,
+      example.localized,
     );
-    const prepared = (
-      example.folded ? stack.manifest.foldedHeaderRules : stack.manifest.headerRules
-    )?.[0];
+    const prepared = stack.manifest.headerRules?.[0];
 
     expect(prepared?.documentRecoverySources).toStrictEqual({ [example.deferred]: recovery });
     expect(prepared?.documentHeaders).toBeUndefined();

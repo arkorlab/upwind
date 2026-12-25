@@ -1,8 +1,9 @@
-import type {
-  ConfiguredHeaders,
-  ProjectManifest,
-  StaticFileAssetPrefix,
-  StaticFileEntry,
+import {
+  type ConfiguredHeaders,
+  judgesEveryHeaderRule,
+  type ProjectManifest,
+  type StaticFileAssetPrefix,
+  type StaticFileEntry,
 } from '@stayingupwind/core/manifest';
 import {
   HEADER_RULES_AFTER_COOKIE_COUNT_HEADER,
@@ -436,16 +437,6 @@ export function layConfiguredOver(
     }
     layDeferredField(headers, name, value, scope);
   }
-}
-
-/**
- * Whether the rules a manifest carries are every rule of `next.config` that sets a header: a build
- * whose routing the edge reproduces publishes them all, and its dynamic routes, an empty list
- * included. One it does not — with `i18n` — publishes only the rules `next build` writes itself, and
- * folds its others into its routes' headers (`foldedHeaderRules`), which no request is judged by.
- */
-function judgesEveryHeaderRule(manifest: ProjectManifest): boolean {
-  return manifest.dynamicRoutes !== undefined && manifest.foldedHeaderRules === undefined;
 }
 
 /**

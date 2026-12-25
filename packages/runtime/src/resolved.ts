@@ -1,8 +1,9 @@
 import { normalizeLocalePath, type ResolveRoutesResult } from '@next/routing';
 import { isPagesDataRequestPath } from '@stayingupwind/core/bundle';
 import { ORIGINAL_URL_HEADER } from '@stayingupwind/core/paas';
+import { withoutPathPrefix, withPathPrefix } from '@stayingupwind/core/request';
 
-import { routedPathname, withoutPrefix, withPrefix } from './locale-paths.ts';
+import { routedPathname } from './locale-paths.ts';
 import { escapedNameOf, prerenderedName, withoutTrailingSlash } from './name-spellings.ts';
 import type { Resolved } from './outputs.ts';
 import { renderQuery, sameQuery, withRouteParameters } from './render-query.ts';
@@ -140,13 +141,13 @@ function inLocaleOf(store: Store, asked: string, target: string): string {
     return asked;
   }
   const bare = (pathname: string): string =>
-    basePath === '' ? pathname : withoutPrefix(pathname, basePath);
+    basePath === '' ? pathname : withoutPathPrefix(pathname, basePath);
   const { detectedLocale } = normalizeLocalePath(bare(target), i18n.locales);
   if (detectedLocale === undefined) {
     return asked;
   }
   const rest = normalizeLocalePath(bare(asked), i18n.locales).pathname;
-  return withPrefix(`/${detectedLocale}${rest === '/' ? '' : rest}`, basePath);
+  return withPathPrefix(`/${detectedLocale}${rest === '/' ? '' : rest}`, basePath);
 }
 
 /** The URL a request was asked by, and the one a middleware rewrote it to, if it did. */

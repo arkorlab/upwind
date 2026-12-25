@@ -45,6 +45,20 @@ export { anyConditionHolds, ruleValuePattern, wholeValuePattern } from './condit
 export { listsTag } from './entity-tags.ts';
 export { httpDateMs } from './http-date.ts';
 export {
+  defaultLocaleOn,
+  hasPathPrefix,
+  type LocaleRouting,
+  localeOfPath,
+  type RulePathnames,
+  routedPathnameUnder,
+  rulePathname,
+  rulePathnamesOf,
+  rulePathnamesUnder,
+  urlAt,
+  withoutPathPrefix,
+  withPathPrefix,
+} from './locale-routing.ts';
+export {
   type ByteRange,
   clientHolds,
   preconditionFails,

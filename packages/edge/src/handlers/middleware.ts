@@ -10,7 +10,7 @@ import {
 import {
   mergeMiddlewareResponseHeaders,
   MIDDLEWARE_ONLY_HEADER,
-  middlewareApplies,
+  middlewareRuns,
   type MiddlewareResult,
   withoutRewriteSlash,
 } from '@stayingupwind/core/paas';
@@ -19,7 +19,6 @@ import {
   EDGE_DEBUG_HEADER,
   sanitizePassthroughHeaders,
   keptByNobody,
-  routeFlagsOf,
   unsharedUnlessPublic,
   connectionRefusesSharing,
 } from '@stayingupwind/core/request';
@@ -283,15 +282,12 @@ export function middlewareMatches(
   if (edge.app?.middlewareScriptName === undefined || manifest.middleware === undefined) {
     return false;
   }
-  const { matchers } = manifest.middleware;
-  const flags = routeFlagsOf(manifest);
-  if (!rulesReadHeaders(matchers)) {
-    return middlewareApplies(matchers, flags, url, headers);
+  if (!rulesReadHeaders(manifest.middleware.matchers)) {
+    return middlewareRuns(manifest, url, headers);
   }
   const handed = handedHeaders(edge, headers);
-  return middlewareApplies(
-    matchers,
-    flags,
+  return middlewareRuns(
+    manifest,
     url,
     isPagesDataRequestPath(manifest.pagesDataBasePath ?? '', url.pathname)
       ? dataRequestHeaders(handed)

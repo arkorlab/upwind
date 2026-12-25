@@ -54,7 +54,7 @@ export function keyOf(
  * Whether the entry under `key` is a file Next.js finds by a path that escapes it otherwise than its
  * name does: no page of the build, and no rewrite's source, which only the paths its rule matches
  * ask for (`/download%40latest`, never `/download@latest`). The entry of a rewrite always says its
- * status, 200 included (`staticFilesWithoutHeadersOf`), and a file's says one only for an error
+ * status, 200 included (`staticFilesOf`), and a file's says one only for an error
  * document, a page.
  */
 function isFile(key: string, entry: StaticFileEntry | undefined): boolean {

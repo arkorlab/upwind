@@ -3,8 +3,8 @@ import {
   dynamicRouting,
   edgeServableRouteBodies,
   edgeServableStaticPages,
-  foldedHeaderRulesOf,
   headerRulesOf,
+  localeRoutingOf,
   type Prerender,
   spelledPrefixOf,
   staticFallbackPagesOf,
@@ -229,8 +229,8 @@ function middlewareOf(bundle: DeploymentBundle): ProjectManifest['middleware'] {
 
 /**
  * The header rules a deploy carries (`assembleManifest`): in their order, with what each lays on a
- * document; those folded into the routes of a build the edge does not route; and how a header's
- * `$` references are filled.
+ * document; the paths they are matched on in an application with `i18n`; and how a header's `$`
+ * references are filled.
  */
 async function headerFields(stack: CheckedStack): Promise<Held[]> {
   const { bundle, manifest } = stack;
@@ -244,9 +244,9 @@ async function headerFields(stack: CheckedStack): Promise<Held[]> {
       ordered: true,
     },
     {
-      name: 'foldedHeaderRules',
-      held: manifest.foldedHeaderRules,
-      built: foldedHeaderRulesOf(bundle)?.map((rule) => forDocuments(rule, recovery)),
+      name: 'localeRouting',
+      held: manifest.localeRouting,
+      built: localeRoutingOf(bundle),
       ordered: true,
     },
     {

@@ -4,12 +4,14 @@ import {
   type BuildPatternMatcher,
   type DeploymentBundle,
   functionOfPrerender,
+  matcherPathnames,
   partialFallbackUpgradeOf,
   prefetchSegments,
   type Prerender,
   prerenderResponseHeaders,
   PRIMARY_FUNCTION,
   routePathnameOf,
+  ruledPathnames,
   type ServableOptions,
   shellHeaders,
 } from '@stayingupwind/core/bundle';
@@ -24,6 +26,7 @@ import {
   allowRecoveryScript,
   permitsAnyInlineScript,
   routeFlagsOf,
+  rulePathname,
   sandboxBlocksRecovery,
 } from '@stayingupwind/core/request';
 import { BuildTagBudget, bundleGeneratedAtMs, seedRouteFor } from '@stayingupwind/host/bundle';
@@ -77,11 +80,14 @@ function middlewareCovers(
   if (isTemplate(pathname)) {
     return matchers.length > 0;
   }
-  // The flags `middlewareApplies` runs them under at the edge, without the unicode flag, as Next.js
-  // compiled them. A route this read as uncovered and the edge reads as covered is a route with
-  // hints nothing there will use.
+  // The paths and the flags `middlewareRuns` matches them on and under at the edge, without the
+  // unicode flag, as Next.js compiled them. A route this read as uncovered and the edge reads as
+  // covered is a route with hints nothing there will use.
   const flags = routeFlagsOf(bundle);
-  return matchers.some((matcher) => patterns.test(matcher.sourceRegex, flags, pathname));
+  const asked = matcherPathnames(bundle, pathname);
+  return matchers.some((matcher) =>
+    asked.some((path) => patterns.test(matcher.sourceRegex, flags, path)),
+  );
 }
 
 /**
@@ -90,18 +96,20 @@ function middlewareCovers(
  * any at all for a class shell, judged by the company it keeps as for a middleware's matchers.
  */
 function policyRulesCovering(
-  rules: readonly HeaderRule[],
+  context: Pick<ManifestContext, 'bundle' | 'policyRules'>,
   pathname: string,
   patterns: BuildPatternMatcher,
 ): readonly HeaderRule[] {
+  const { bundle, policyRules } = context;
   if (isTemplate(pathname)) {
-    return rules;
+    return policyRules;
   }
-  return rules.filter((rule) => {
+  const pathnames = ruledPathnames(bundle, pathname);
+  return policyRules.filter((rule) => {
     // A concrete page already folds unconditional rules in order, including later overrides.
     if (rule.has === undefined && rule.missing === undefined) return false;
     // As the edge judges them (`documentHeaderRulesFor`): case-insensitive, without the unicode flag.
-    return patterns.test(rule.sourceRegex, 'i', pathname);
+    return patterns.test(rule.sourceRegex, 'i', rulePathname(rule, pathnames));
   });
 }
 
@@ -183,7 +191,13 @@ function policyHeadersOf(
         ...bundle,
         routing: {
           ...bundle.routing,
-          beforeMiddleware: [{ sourceRegex: rule.sourceRegex, headers: rule.headers }],
+          beforeMiddleware: [
+            {
+              sourceRegex: rule.sourceRegex,
+              headers: rule.headers,
+              ...(rule.internal === true && { priority: true }),
+            },
+          ],
           afterFiles: [],
           onMatch: [],
         },
@@ -207,8 +221,8 @@ function withoutRuledOut(
 ): string[] {
   let kept = [...hints];
   const rules = policyRulesCovering(
-    context.policyRules,
-    routePathnameOf(context.bundle, prerender),
+    context,
+    prerender.pathname,
     context.patterns ?? new BuildPatternBudget(),
   );
   for (const rule of rules) {
@@ -338,9 +352,9 @@ export function routeEntryOf(
   // against the header the request finally gets would mean reading a `Link` on the serving path,
   // which is the one thing this design does not do: the hints are joined and sent, never parsed.
   // The spelling a request asks for the page by, behind the slash where the application keeps its
-  // pages there; a class shell under its template. The matchers are asked about that request.
+  // pages there; a class shell under its template.
   const pathname = routePathnameOf(bundle, prerender);
-  const named = middlewareCovers(context, pathname, context.patterns)
+  const named = middlewareCovers(context, prerender.pathname, context.patterns)
     ? []
     : (context.preloads[prerender.body.sha256] ?? []);
   // And what the route's own policies forbid or quieten goes out with it: a hint replayed as a

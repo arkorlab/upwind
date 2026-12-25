@@ -1,7 +1,13 @@
 import { type CompiledRule, compiledRules, patternOf } from '../request/compiled-patterns.ts';
 import { conditionsHold } from '../request/conditions.ts';
+import { rulePathname, rulePathnamesOf } from '../request/locale-routing.ts';
 import { testWithin } from '../request/pattern-budget.ts';
-import type { ReservedRoute } from './schema.ts';
+import type { ProjectManifest, ReservedRoute } from './schema.ts';
+
+/** The rules that claim a path, and what says which path the router matches them on. */
+export type ReservedRules = Pick<ProjectManifest, 'localeRouting' | 'reservedRoutes'>;
+
+const NO_RULES: readonly ReservedRoute[] = [];
 
 /**
  * Whether a redirect or a rewrite from `next.config` claims a pathname before the edge could:
@@ -13,7 +19,7 @@ import type { ReservedRoute } from './schema.ts';
  * serve from storage must not be validated as though it would.
  */
 export function pathIsReserved(
-  reserved: readonly ReservedRoute[],
+  reserved: ReservedRules,
   url: URL,
   headers: Headers,
   beforeFilesOnly: boolean,
@@ -21,18 +27,23 @@ export function pathIsReserved(
   return firstReservedRule(reserved, url, headers, beforeFilesOnly) !== undefined;
 }
 
-/** Keep the first match in routing order, including rules with no placement information. */
+/**
+ * Keep the first match in routing order, including rules with no placement information. Each is
+ * matched on the path the router matches it on, which with `i18n` is not the one asked for
+ * (`rulePathnamesOf`).
+ */
 export function firstReservedRule(
-  reserved: readonly ReservedRoute[],
+  reserved: ReservedRules,
   url: URL,
   headers: Headers,
   beforeFilesOnly: boolean,
 ): CompiledRule<ReservedRoute> | undefined {
-  return compiledRules(reserved, 'i').find((compiled) => {
+  const pathnames = rulePathnamesOf(reserved.localeRouting, url);
+  return compiledRules(reserved.reservedRoutes ?? NO_RULES, 'i').find((compiled) => {
     const { rule } = compiled;
     return (
       (!beforeFilesOnly || rule.beforeFiles === true) &&
-      testWithin(patternOf(compiled), url.pathname) &&
+      testWithin(patternOf(compiled), rulePathname(rule, pathnames)) &&
       conditionsHold(rule, url, headers)
     );
   });

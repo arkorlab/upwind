@@ -79,12 +79,14 @@ export interface SiteOptions {
   readonly segments?: Readonly<Record<string, string>> | undefined;
   /** The rules of `next.config` `headers()`, in Next.js's order; none, absent. */
   readonly headerRules?: readonly HeaderRule[] | undefined;
+  /** The application's locales, where it has `i18n` (`localeRouting`); none, absent. */
+  readonly localeRouting?: ProjectManifest['localeRouting'];
   /**
-   * The unconditional rules a build with `i18n` folds into its routes' headers rather than publish
-   * for the edge to judge (`foldedHeaderRules`); none, absent.
+   * The unconditional rules a manifest of a build with `i18n` folded into its routes' headers
+   * before it had `localeRouting` for the edge to judge them by (`foldedHeaderRules`); none, absent.
    */
   readonly foldedHeaderRules?: readonly HeaderRule[] | undefined;
-  /** What such a build stores on a file of `files`, by its pathname (`StaticFileEntry.headers`). */
+  /** What such a manifest stored on a file of `files`, by its pathname (`StaticFileEntry.headers`). */
   readonly fileHeaders?: Readonly<Record<string, Readonly<Record<string, string>>>> | undefined;
   /** What it stores for a file's spelling under the asset prefix (`assetPrefixHeaders`). */
   readonly filePrefixedHeaders?:
@@ -219,6 +221,7 @@ export async function seedSite(options: SiteOptions): Promise<Site> {
     }),
     ...(options.dynamicRoutes !== undefined && { dynamicRoutes: [...options.dynamicRoutes] }),
     ...(options.reservedRoutes !== undefined && { reservedRoutes: options.reservedRoutes }),
+    localeRouting: options.localeRouting,
     gates: options.gates,
     gatedPathnames: options.gatedPathnames,
     crawlersStreamed: true,

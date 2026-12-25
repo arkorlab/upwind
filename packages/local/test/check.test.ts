@@ -15,8 +15,8 @@ import { brotliCompressSync, gzipSync, zstdCompressSync } from 'node:zlib';
 import {
   type DeploymentBundle,
   dynamicRouting,
-  foldedHeaderRulesOf,
   headerRulesOf,
+  localeRoutingOf,
   pagesDataPathnameUnder,
   type Prerender,
   type RouteHas,
@@ -1805,7 +1805,7 @@ type HeldOtherwise = {
   readonly [
     Field in
       | 'headerRules'
-      | 'foldedHeaderRules'
+      | 'localeRouting'
       | 'reservedRoutes'
       | 'dynamicRoutes'
       | 'staticFileLocales'
@@ -1920,7 +1920,7 @@ function stackOf(
       : [...routes];
   const routing = dynamicRouting(bundle, new Set(held.map((route) => route.pathname)));
   const headerRules = headerRulesOf(bundle).map((rule) => laidOnDocuments(rule));
-  const folded = foldedHeaderRulesOf(bundle)?.map((rule) => laidOnDocuments(rule));
+  const localeRouting = localeRoutingOf(bundle);
   const locales = staticFileLocalesOf(bundle);
   const spelledPrefix = spelledPrefixOf(bundle);
   const derived = buildProjectManifest({
@@ -1952,7 +1952,7 @@ function stackOf(
       pagesDataUnder: { basePath: '', buildId: bundle.buildId },
     }),
     ...(headerRules.length > 0 && { headerRules }),
-    ...(folded !== undefined && { foldedHeaderRules: folded }),
+    ...(localeRouting !== undefined && { localeRouting }),
     ...(options.assetPrefix !== undefined && {
       staticFileAssetPrefix: { basePath: '', assetPrefix: options.assetPrefix },
     }),
@@ -7786,7 +7786,7 @@ describe('what the check makes of the middleware', () => {
       ]);
     });
 
-    it('holds a generation the edge served whole to the policy a folded rule sets as the application set it', async () => {
+    it('holds a generation the edge served whole to the policy a rule sets as the application set it', async () => {
       const policy = "script-src 'self'";
       const laid = permitted(policy);
       const rendered = '<!doctype html><html><head><title>Front, again</title></head><body>';
@@ -7814,7 +7814,7 @@ describe('what the check makes of the middleware', () => {
       };
       // The whole HEAD reads this complete generation; the later resumed HEAD reads it partial.
       capturedHeadRecords.set('/en', { [headKey]: headRecord });
-      // A build the edge does not route publishes its unconditional rules apart (`foldedHeaderRules`).
+      // An application with `i18n` has its rules judged on the path behind the locale.
       const i18n = { defaultLocale: 'en', locales: ['en'] };
       const stack = stackOf(routes, {}, { headerRules: [rule], i18n });
       answers.set('/en', servedUnder('none', policy));
@@ -7825,8 +7825,9 @@ describe('what the check makes of the middleware', () => {
       answers.set('/en', servedUnder('resume', laid));
       const resumedPermitted = await checkStack(stack);
 
-      expect(stack.manifest.foldedHeaderRules).toStrictEqual([
+      expect(stack.manifest.headerRules).toStrictEqual([
         {
+          phase: 'beforeMiddleware',
           sourceRegex: '^/en$',
           headers: { 'Content-Security-Policy': policy },
           documentHeaders: { 'Content-Security-Policy': laid },

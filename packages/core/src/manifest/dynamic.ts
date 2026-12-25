@@ -7,6 +7,7 @@ import {
   routeFlagsOf,
 } from '../request/compiled-patterns.ts';
 import { conditionsHold } from '../request/conditions.ts';
+import { rulePathname, rulePathnamesOf } from '../request/locale-routing.ts';
 import { execWithin, testWithin } from '../request/pattern-budget.ts';
 import { requiresLiteral } from '../request/required-literal.ts';
 import {
@@ -339,11 +340,11 @@ export function isReserved(
   if (manifest.reservedRoutes === undefined) {
     return false;
   }
-  if (pathIsReserved(manifest.reservedRoutes, url, headers, beforeFilesOnly)) {
+  if (pathIsReserved(manifest, url, headers, beforeFilesOnly)) {
     return true;
   }
   const landed = beforeFilesOnly ? assetPrefixLanding(manifest, url) : undefined;
-  return landed !== undefined && pathIsReserved(manifest.reservedRoutes, landed, headers, true);
+  return landed !== undefined && pathIsReserved(manifest, landed, headers, true);
 }
 
 /**
@@ -362,18 +363,28 @@ export function isExactPathname(manifest: ProjectManifest, pathname: string): bo
 export type { ConfiguredHeaders, RequestHeaderRules } from './configured-headers.ts';
 export { pathIsReserved } from './reserved.ts';
 
+/**
+ * The rules that set headers, how the router fills them in, and what says which path it matches
+ * them on.
+ */
+export type HeaderRules = Pick<
+  ProjectManifest,
+  'headerRules' | 'localeRouting' | 'routerReferences'
+>;
+
 function configuredHeaders(
-  manifest: Pick<ProjectManifest, 'headerRules' | 'routerReferences'>,
+  manifest: HeaderRules,
   url: URL,
   headers: Headers,
   forDocument: boolean,
 ): ConfiguredHeaders {
   const rules = manifest.headerRules ?? NO_HEADER_RULES;
+  const pathnames = rulePathnamesOf(manifest.localeRouting, url);
   const all = gathered();
   const ahead = everyRulePhased(rules) ? gathered() : undefined;
   for (const compiled of compiledRules(rules, 'i')) {
     const { rule } = compiled;
-    const match = patternMatch(compiled, url.pathname);
+    const match = patternMatch(compiled, rulePathname(rule, pathnames));
     if (match === null || !conditionsHold(rule, url, headers)) {
       continue;
     }
@@ -396,7 +407,7 @@ function configuredHeaders(
  * Nothing for a manifest that carries no rule.
  */
 export function headerRulesFor(
-  manifest: Pick<ProjectManifest, 'headerRules' | 'routerReferences'>,
+  manifest: HeaderRules,
   url: URL,
   headers: Headers,
 ): ConfiguredHeaders {
@@ -416,13 +427,14 @@ export function requestHeaderRulesFor(
   headers: Headers,
 ): RequestHeaderRules {
   const rules = manifest.headerRules ?? NO_HEADER_RULES;
+  const pathnames = rulePathnamesOf(manifest.localeRouting, url);
   const response = gathered();
   const document = gathered();
   const phased = everyRulePhased(rules);
   const ahead = phased ? { response: gathered(), document: gathered() } : undefined;
   for (const compiled of compiledRules(rules, 'i')) {
     const { rule } = compiled;
-    const match = patternMatch(compiled, url.pathname);
+    const match = patternMatch(compiled, rulePathname(rule, pathnames));
     if (match === null || !conditionsHold(rule, url, headers)) {
       continue;
     }

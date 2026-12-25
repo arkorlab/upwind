@@ -7,11 +7,13 @@ export {
   requestPathOf,
 } from './built-names.ts';
 export { completedPathname, keyedParameters, memberEntryPathname } from './completion.ts';
+export { judgesEveryHeaderRule } from './configured-headers.ts';
 export {
   type ConfiguredHeaders,
   documentHeaderRulesFor,
   dynamicRouteFor,
   foldedHeadersFor,
+  type HeaderRules,
   headerRulesFor,
   isExactPathname,
   isReserved,
@@ -61,6 +63,7 @@ export {
   continuationConfigSchema,
   COMPACT_TABLES_SCHEMA_VERSION,
   EXACT_ROUTING_SCHEMA_VERSION,
+  LOCALE_ROUTING_SCHEMA_VERSION,
   type DynamicRoute,
   dynamicRouteSchema,
   MANIFEST_SCHEMA_VERSION,
@@ -97,6 +100,7 @@ export {
   staticFileEntrySchema,
   type StaticFileLocales,
 } from './schema.ts';
+export type { ReservedRules } from './reserved.ts';
 export { spellsPrefixOf } from './spelled-prefix.ts';
 export { compactManifestForStorage, fromStoredManifest } from './stored.ts';
 

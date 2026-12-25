@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import type { DeploymentBundle } from '../src/bundle/schema.ts';
+import { localeRoutingOf } from '../src/bundle/ruled-paths.ts';
+import type { DeploymentBundle, Route } from '../src/bundle/schema.ts';
 import {
   dynamicRouting,
   edgeServablePrerenders,
-  foldedHeaderRulesOf,
   headerRulesOf,
   shellHeaders,
 } from '../src/bundle/serving.ts';
@@ -12,6 +12,7 @@ import { routePathnameOf } from '../src/bundle/spelling.ts';
 import {
   documentHeaderRulesFor,
   headerRulesFor,
+  isReserved,
   matchDynamicRoute,
   validationPathnameFor,
 } from '../src/manifest/dynamic.ts';
@@ -60,7 +61,7 @@ function publishedManifest(bundle: DeploymentBundle): ProjectManifest {
   const routes = routeEntries(bundle);
   const routeKeys = new Set(routes.map((route) => route.pathname));
   const headerRules = headerRulesOf(bundle);
-  const foldedHeaderRules = foldedHeaderRulesOf(bundle);
+  const localeRouting = localeRoutingOf(bundle);
   return buildProjectManifest({
     projectId: 'routing',
     runId: 'run',
@@ -72,7 +73,7 @@ function publishedManifest(bundle: DeploymentBundle): ProjectManifest {
     staticFiles: staticFilesOf(bundle),
     ...dynamicRouting(bundle, routeKeys),
     ...(headerRules.length > 0 && { headerRules }),
-    ...(foldedHeaderRules !== undefined && { foldedHeaderRules }),
+    ...(localeRouting !== undefined && { localeRouting }),
   });
 }
 
@@ -93,6 +94,11 @@ function servedAt(
     return classified.entry.pathname;
   }
   return classified.kind === 'passthrough' ? `passthrough: ${classified.reason}` : classified.kind;
+}
+
+/** Whether a rule ahead of the filesystem claims `path` from a request that carries nothing. */
+function claimedIn(manifest: ProjectManifest, path: string): boolean {
+  return isReserved(manifest, new URL(`https://site.example${path}`), new Headers(), true);
 }
 
 const RSC_REQUEST = { rsc: '1' };
@@ -157,7 +163,7 @@ describe('a build with a base path', () => {
     const url = new URL('https://site.example/docs/items/abc');
     const chunk = new URL('https://site.example/docs/_next/static/chunks/main-abc123.js');
 
-    expect(manifest.foldedHeaderRules).toBeUndefined();
+    expect(manifest.localeRouting).toBeUndefined();
     expect(documentHeaderRulesFor(manifest, url, new Headers()).headers).toStrictEqual({});
     expect(headerRulesFor(manifest, url, new Headers(RSC_REQUEST)).headers).toStrictEqual({
       'x-nextjs-deployment-id': bundle.deploymentId,
@@ -228,9 +234,20 @@ describe('the namespace Next.js keeps under a base path', () => {
   });
 });
 
+/** A rule of `next.config` for `path`, as `next build` writes one with `i18n`: a locale before it. */
+function localized(path: string, rule: Omit<Route, 'source' | 'sourceRegex'>): Route {
+  const escaped = path.replaceAll(/[/.]/gu, String.raw`\$&`);
+  return {
+    source: `/:nextInternalLocale(en|fr)${path}`,
+    sourceRegex: String.raw`^(?:\/(en|fr))${escaped}(?:\/)?$`,
+    ...rule,
+  };
+}
+
 /**
- * With `i18n` Next.js matches a request that names no locale under the default one, which the edge
- * does not: such a build is served its exact pages, and its dynamic routes are the Function's.
+ * With `i18n` Next.js matches a request that names no locale under the default one: a page is found
+ * there by its exact name, and a dynamic route is the Function's to pick. The rules of `next.config`
+ * the edge judges as it judges any build's, on the path the router matches them on.
  */
 describe('a build with i18n', () => {
   const manifest = publishedManifest(fixtureBundle({ i18n: true, redirects: slashRedirects('') }));
@@ -240,6 +257,64 @@ describe('a build with i18n', () => {
     expect(servedAt(manifest, '/static')).toBe('/static');
     expect(servedAt(manifest, '/items/abc')).toBe('passthrough: route-not-proved');
     expect(manifest.dynamicRoutes).toBeUndefined();
+  });
+
+  /**
+   * A redirect with a condition, and one of a file's own path: a manifest that carried neither had
+   * the edge serve the page and the file to whoever they send elsewhere.
+   */
+  it("leaves what a rule ahead of the filesystem claims to the Function, by the rule's own conditions", () => {
+    const signedOut = { missing: [{ type: 'cookie' as const, key: 'session' }] };
+    const ruled = publishedManifest(
+      fixtureBundle({
+        i18n: true,
+        redirects: [
+          ...slashRedirects(''),
+          localized('/static', { headers: { Location: '/$1/login' }, status: 307, ...signedOut }),
+          localized('/hello.txt', { headers: { Location: '/$1/about' }, status: 307 }),
+        ],
+        beforeFiles: [
+          localized('/_next/static/chunks/main-abc123.js', { destination: '/$1/other' }),
+        ],
+      }),
+    );
+
+    expect(servedAt(ruled, '/static')).toBe('passthrough: route-not-proved');
+    expect(servedAt(ruled, '/static', { cookie: 'session=1' })).toBe('/static');
+    // A file the edge asks about before it sends it (`handleStaticFile`).
+    expect(claimedIn(manifest, '/hello.txt')).toBe(false);
+    expect(claimedIn(ruled, '/hello.txt')).toBe(true);
+    // No locale is put in front of a file under `_next/`, so no rule written behind one claims it.
+    expect(claimedIn(ruled, '/_next/static/chunks/main-abc123.js')).toBe(false);
+  });
+
+  /**
+   * The rule `next build` writes for a path that ends in a slash is matched with the default locale
+   * taken out again: behind it, it would claim the root of every visit (`/en/`).
+   */
+  it('matches a rule of the build itself without the default locale', () => {
+    const [slashRedirect] = slashRedirects('');
+
+    expect(manifest.reservedRoutes).toStrictEqual([
+      { sourceRegex: slashRedirect?.sourceRegex, internal: true, beforeFiles: true },
+    ]);
+    expect(servedAt(manifest, '/')).toBe('/');
+    expect(servedAt(manifest, '/static/')).toBe('passthrough: route-not-proved');
+  });
+
+  /** The rewrite `next build` writes for an asset prefix lands a file on the one the edge finds. */
+  it("does not let the asset prefix's own rewrite claim the build's files", () => {
+    const prefix: Route = {
+      source: '/assets/_next/:path+',
+      sourceRegex: String.raw`^\/assets\/_next(?:\/((?:[^\/]+?)(?:\/(?:[^\/]+?))*))(?:\/)?$`,
+      destination: '/_next/$1',
+      priority: true,
+    };
+    const bundle = fixtureBundle({ i18n: true, beforeFiles: [prefix] });
+    const prefixed = { ...bundle, config: { ...bundle.config, assetPrefix: '/assets' } };
+
+    expect(publishedManifest(prefixed).reservedRoutes).toBeUndefined();
+    expect(publishedManifest(bundle).reservedRoutes).toHaveLength(1);
   });
 });
 

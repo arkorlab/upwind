@@ -36,6 +36,7 @@ export {
   withoutRewriteSlash,
   withoutTargetSlash,
 } from './middleware.ts';
+export { type MiddlewareMatching, middlewareRuns } from './middleware-runs.ts';
 export {
   CACHE_ENTRY_HEADER,
   CACHE_OUTCOME_HEADER,

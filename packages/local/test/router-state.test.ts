@@ -15,9 +15,9 @@ import { describe, expect, it } from 'vitest';
 import { stateTreeOf, stateTreeUnproved } from '../src/router-state.ts';
 
 type StateStack = Parameters<typeof stateTreeUnproved>[0];
-type Kind = 'reserved' | 'headers' | 'folded' | 'dynamic' | 'middleware';
+type Kind = 'reserved' | 'headers' | 'dynamic' | 'middleware';
 
-const KINDS: readonly Kind[] = ['reserved', 'headers', 'folded', 'dynamic', 'middleware'];
+const KINDS: readonly Kind[] = ['reserved', 'headers', 'dynamic', 'middleware'];
 const TREE: RouteHas = {
   type: 'header',
   key: NEXT_ROUTER_STATE_TREE_HEADER,
@@ -46,9 +46,6 @@ function withRule(kind: Kind, rule: MiddlewareMatcher): StateStack {
     }
     case 'headers': {
       return { ...base, manifest: { headerRules: [{ ...rule, headers: {} }] } };
-    }
-    case 'folded': {
-      return { ...base, manifest: { foldedHeaderRules: [{ ...rule, headers: {} }] } };
     }
     case 'dynamic': {
       return { ...base, manifest: { dynamicRoutes: [{ ...rule, route: '/[...slug]' }] } };
@@ -369,7 +366,7 @@ describe('router-state rules that can affect the requested payload', () => {
     },
   );
 
-  it.each(['headers', 'folded', 'middleware'] as const)(
+  it.each(['headers', 'middleware'] as const)(
     'keeps the known conditions of a pre-middleware %s rule',
     (kind) => {
       const stack = behindMiddleware(kind, {

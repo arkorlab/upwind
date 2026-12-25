@@ -9,7 +9,7 @@ import { NEXT_DATA_HEADER, NULL_BODY_STATUSES, redirectAnswer } from '@stayingup
 import { releaseStream } from '@stayingupwind/core/util';
 
 import { edgeJudgesHeaderRules, isRouteParameterKey, stripPlatformHeaders } from './incoming.ts';
-import { internalPathname, routingI18n } from './locale-paths.ts';
+import { internalPathname } from './locale-paths.ts';
 import { escapedNameOf, namesWithSpellings, withoutTrailingSlash } from './name-spellings.ts';
 import { misdirectedTo } from './placement.ts';
 import { isInternal } from './redirects-ahead.ts';
@@ -181,7 +181,7 @@ export async function internalRedirect(
   if (internal.length === 0) {
     return undefined;
   }
-  const pathname = internalPathname(config, routingI18n(i18n), url);
+  const pathname = internalPathname(config, url);
   const routed = await resolveRoutes({
     url: new URL(`${pathname}${url.search}`, url),
     buildId,

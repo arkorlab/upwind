@@ -1,8 +1,8 @@
 import { PRIMARY_FUNCTION } from '../bundle/function-name.ts';
 import { pageOfPagesData } from '../bundle/pages-data.ts';
 import { isImageOptimizerPath } from '../images/optimizer-path.ts';
-import { middlewareApplies } from '../paas/middleware.ts';
-import { type CompiledRule, patternOf, routeFlagsOf } from '../request/compiled-patterns.ts';
+import { middlewareRuns } from '../paas/middleware-runs.ts';
+import { type CompiledRule, patternOf } from '../request/compiled-patterns.ts';
 import { execWithin } from '../request/pattern-budget.ts';
 import {
   casedDynamicRouteFor,
@@ -61,10 +61,7 @@ export function functionFor(
   // wherever no redirect takes the slash off. Any redirect that would was asked above.
   if (manifest.dynamicRoutes === undefined || !isCanonicalPathname(pathname, true))
     return undefined;
-  const reserved =
-    manifest.reservedRoutes === undefined
-      ? undefined
-      : firstReservedRule(manifest.reservedRoutes, url, headers, false);
+  const reserved = firstReservedRule(manifest, url, headers, false);
   if (reserved !== undefined) {
     return method === 'GET' ? rewriteFunction(manifest, url, headers, reserved) : undefined;
   }
@@ -107,10 +104,7 @@ function rewriteFunction(
   if (destination === undefined || staticFileKey(manifest, url.pathname) !== undefined) {
     return undefined;
   }
-  if (
-    manifest.middleware !== undefined &&
-    middlewareApplies(manifest.middleware.matchers, routeFlagsOf(manifest), url, headers)
-  ) {
+  if (middlewareRuns(manifest, url, headers)) {
     return undefined;
   }
   let pathname = destination;

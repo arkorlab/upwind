@@ -126,8 +126,9 @@ export {
   standsForClass,
 } from './spelling.ts';
 export { documentPrerenders, primaryPrerenders } from './documents.ts';
+export { localeRoutingOf, matcherPathnames, ruledPathnames } from './ruled-paths.ts';
 export {
-  foldedHeaderRulesOf,
+  headerRuleSetOf,
   headerRulesOf,
   routeHandlerPrerenders,
   type ServableOptions,
@@ -136,7 +137,6 @@ export {
 } from './serving.ts';
 export { ROOT_GROUP, SLASHED_GROUP } from './slashed-groups.ts';
 export { spelledPrefixOf } from './spelled-prefix.ts';
-export { type ShippedFileHeaders, shippedFileHeadersOf } from './file-headers.ts';
 export {
   staticFileAssetPrefixOf,
   staticFileLocalesOf,

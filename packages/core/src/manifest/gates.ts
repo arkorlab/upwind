@@ -135,7 +135,7 @@ function propsPageOf(manifest: ProjectManifest, url: URL, headers: Headers): str
 }
 
 /** Each manifest's rules as its router has them (`routerRules`), by its reserved routes. */
-const routerRulesOf = new WeakMap<readonly ReservedRoute[], readonly ReservedRoute[]>();
+const routerRulesOf = new WeakMap<readonly ReservedRoute[], ReservedRoute[]>();
 
 /**
  * The rules of `next.config` a manifest reserves its dynamic routes from, as the router has them:
@@ -143,7 +143,7 @@ const routerRulesOf = new WeakMap<readonly ReservedRoute[], readonly ReservedRou
  * (`nextNamespacePattern`), which keeps the edge from handing out a class's shell there. The router
  * routes `<basePath>/_next/…` to a catch-all as it does any other path.
  */
-function routerRules(manifest: ProjectManifest): readonly ReservedRoute[] {
+function routerRules(manifest: ProjectManifest): ReservedRoute[] {
   const reserved = manifest.reservedRoutes ?? NO_RULES;
   let rules = routerRulesOf.get(reserved);
   if (rules === undefined) {
@@ -183,7 +183,8 @@ function gatedRouteOf(manifest: ProjectManifest, url: URL, headers: Headers): st
   if (named !== undefined) {
     return named.gated;
   }
-  return pathIsReserved(routerRules(manifest), url, routed, false)
+  const rules = { localeRouting: manifest.localeRouting, reservedRoutes: routerRules(manifest) };
+  return pathIsReserved(rules, url, routed, false)
     ? undefined
     : routedDynamicRouteFor(manifest, url, routed)?.gated;
 }

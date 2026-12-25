@@ -3,7 +3,7 @@ import { staticFileKey } from '@stayingupwind/core/manifest';
 import { describe, expect, it } from 'vitest';
 
 import { fixtureBundle } from '../../core/test/fixtures/bundle.ts';
-import { staticFilesWithoutHeadersOf } from '../src/static-files.ts';
+import { staticFilesOf } from '../src/static-files.ts';
 
 /** Too large to travel with the Function, so the edge answers a rewrite to it. */
 const LARGE = 100_000_000;
@@ -25,7 +25,7 @@ describe('the files of a manifest, asked for by a name written unescaped', () =>
         destination: '/icon@2x.png',
       },
     ];
-    const manifest = { staticFiles: staticFilesWithoutHeadersOf(bundle, undefined) };
+    const manifest = { staticFiles: staticFilesOf(bundle, undefined) };
 
     expect(staticFileKey(manifest, '/icon@2x.png')).toBe('/icon%402x.png');
     expect(staticFileKey(manifest, '/download%40latest')).toBe('/download%40latest');

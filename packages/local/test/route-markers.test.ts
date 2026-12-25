@@ -85,7 +85,6 @@ describe('the route spelling the edge writes in its diagnostic account', () => {
     expect(servedGeneration(answering(account), route)).toStrictEqual({
       seq: 2,
       member: true,
-      whole: true,
     });
   });
 

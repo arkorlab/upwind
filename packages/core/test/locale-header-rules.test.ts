@@ -1,17 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { shippedFileHeadersOf } from '../src/bundle/file-headers.ts';
-import { BuildPatternBudget } from '../src/bundle/pattern-budget.ts';
-import type { Route } from '../src/bundle/schema.ts';
+import type { DeploymentBundle, Route } from '../src/bundle/schema.ts';
+import { headerRuleSetOf } from '../src/bundle/serving.ts';
 import { headerRulesFor } from '../src/manifest/dynamic.ts';
 import { type FixtureBundleOptions, fixtureBundle } from './fixtures/bundle.ts';
 
 /**
- * What the rules of `next.config` with no condition set on a file the build shipped, for a build
- * with `i18n` — whose rules the edge does not judge on each request — as `next start` sets them:
- * its router matches a `public/` file with the default locale put in front of the path and a file
- * under `_next/` as it is (`resolve-routes.js`), and a rule `next build` writes itself with the
- * default locale taken out again (`handleRoute`).
+ * What the header rules of `next.config` set on a request, for a build with `i18n`, as `next start`
+ * sets them: its router matches a `public/` file and a page with the default locale put in front of
+ * the path and a file under `_next/` as it is (`resolve-routes.js`), and a rule `next build` writes
+ * itself with the default locale taken out again (`handleRoute`).
  *
  * The rules are written as Next.js 16.4.6 hands them to an adapter for `i18n` with `en` and `fr`
  * (`loadCustomRoutes`, then `buildRouteFromHeader` in `build-complete.js`): a source the locale is
@@ -49,19 +47,26 @@ function unlocalized(source: string, headers: Record<string, string>, basePath =
   };
 }
 
-/** What the build's files are given, by their pathnames: `undefined` where nothing is stored. */
-function storedOn(
-  options: FixtureBundleOptions,
-  ...pathnames: readonly string[]
-): (Readonly<Record<string, string>> | undefined)[] {
-  const headersOf = shippedFileHeadersOf(fixtureBundle(options), new BuildPatternBudget());
-  if (headersOf === undefined) {
-    throw new Error('the build stores no headers on its files');
-  }
-  return pathnames.map((pathname) => headersOf(pathname));
+/** What a request for each of the paths is given, asked as `host` with `headers`. */
+function setIn(
+  bundle: DeploymentBundle,
+  paths: readonly string[],
+  { host = 'site.example', headers = {} }: { host?: string; headers?: HeadersInit } = {},
+): Record<string, string>[] {
+  const rules = headerRuleSetOf(bundle);
+  return paths.map(
+    (path) => headerRulesFor(rules, new URL(path, `https://${host}`), new Headers(headers)).headers,
+  );
 }
 
-describe('the headers a shipped file of an i18n build is stored with', () => {
+function setOn(
+  options: FixtureBundleOptions,
+  ...paths: readonly string[]
+): Record<string, string>[] {
+  return setIn(fixtureBundle(options), paths);
+}
+
+describe('the headers a request to an application with i18n is given', () => {
   it('gives a public file the rules that match it behind the default locale', () => {
     const headerRules = [
       everyLocalizedPath({ 'X-Content-Type-Options': 'nosniff' }),
@@ -71,7 +76,7 @@ describe('the headers a shipped file of an i18n build is stored with', () => {
       everyLocalizedPath({ 'X-Locale': '$1' }),
     ];
 
-    expect(storedOn({ i18n: true, headerRules }, PUBLIC_FILE)).toStrictEqual([
+    expect(setOn({ i18n: true, headerRules }, PUBLIC_FILE)).toStrictEqual([
       { 'x-content-type-options': 'nosniff', 'content-language': 'en', 'x-locale': 'en' },
     ]);
   });
@@ -87,7 +92,7 @@ describe('the headers a shipped file of an i18n build is stored with', () => {
       unlocalized('/_next/static/:path*', { 'Cross-Origin-Resource-Policy': 'same-origin' }),
     ];
 
-    expect(storedOn({ i18n: true, headerRules }, CHUNK)).toStrictEqual([
+    expect(setOn({ i18n: true, headerRules }, CHUNK)).toStrictEqual([
       { 'cross-origin-resource-policy': 'same-origin', 'cache-control': IMMUTABLE },
     ]);
   });
@@ -95,7 +100,7 @@ describe('the headers a shipped file of an i18n build is stored with', () => {
   it('gives a rule with locale: false every file it matches as written', () => {
     const headerRules = [unlocalized('/:path*', { 'X-Frame-Options': 'DENY' })];
 
-    expect(storedOn({ i18n: true, headerRules }, PUBLIC_FILE, CHUNK)).toStrictEqual([
+    expect(setOn({ i18n: true, headerRules }, PUBLIC_FILE, CHUNK)).toStrictEqual([
       { 'x-frame-options': 'DENY' },
       { 'x-frame-options': 'DENY', 'cache-control': IMMUTABLE },
     ]);
@@ -113,7 +118,7 @@ describe('the headers a shipped file of an i18n build is stored with', () => {
     ];
 
     expect(
-      storedOn(
+      setOn(
         { basePath, i18n: true, headerRules },
         `${basePath}${PUBLIC_FILE}`,
         `${basePath}${CHUNK}`,
@@ -124,8 +129,11 @@ describe('the headers a shipped file of an i18n build is stored with', () => {
     ]);
   });
 
-  /** A rule with `has` or `missing` sets its headers on some requests and not others. */
-  it('stores no rule with a condition', () => {
+  /**
+   * A rule with `has` or `missing` sets its headers on some requests and not others, on a file as on
+   * a page. Published for no build with `i18n` once, such a rule held of nothing the edge answered.
+   */
+  it('gives a rule with a condition to the requests it holds for', () => {
     const headerRules = [
       { ...everyLocalizedPath({ 'X-Beta': '1' }), has: [{ type: 'cookie' as const, key: 'beta' }] },
       {
@@ -134,90 +142,76 @@ describe('the headers a shipped file of an i18n build is stored with', () => {
       },
       everyLocalizedPath({ 'X-Content-Type-Options': 'nosniff' }),
     ];
+    const bundle = fixtureBundle({ i18n: true, headerRules });
+    const asked = [PUBLIC_FILE, '/fr/about'];
 
-    // Nor the deployment id `next build` puts on a response to the client's router, whose rule
-    // holds only for a request with `rsc: 1`.
-    expect(storedOn({ i18n: true, headerRules }, PUBLIC_FILE, '/_next/data/a.json')).toStrictEqual([
+    expect(setIn(bundle, asked, { headers: { 'x-gamma': '1' } })).toStrictEqual([
       { 'x-content-type-options': 'nosniff' },
-      { 'x-nextjs-deployment-id': 'dpl_4Fixture2Minima1AppXy' },
+      { 'x-content-type-options': 'nosniff' },
+    ]);
+    expect(setIn(bundle, asked, { headers: { cookie: 'beta=yes' } })).toStrictEqual([
+      { 'x-beta': '1', 'x-gamma': '1', 'x-content-type-options': 'nosniff' },
+      { 'x-beta': '1', 'x-gamma': '1', 'x-content-type-options': 'nosniff' },
+    ]);
+  });
+
+  /** The deployment id `next build` puts on a response to the client's router, and on its data. */
+  it('gives a response to the client’s router the rule next build writes for it', () => {
+    const deployment = { 'x-nextjs-deployment-id': 'dpl_4Fixture2Minima1AppXy' };
+    const bundle = fixtureBundle({ i18n: true });
+    const asked = ['/about', '/fr/about', '/_next/data/a.json'];
+
+    expect(setIn(bundle, asked)).toStrictEqual([{}, {}, deployment]);
+    expect(setIn(bundle, asked, { headers: { rsc: '1' } })).toStrictEqual([
+      deployment,
+      deployment,
+      deployment,
     ]);
   });
 
   /**
    * With `i18n.domains` Next.js puts the default locale of the host a request is asked on in front
-   * of the path, which a file named by its path alone cannot tell apart: a header the hosts would
-   * be answered with differently — present on one, absent or another value on another — is stored
-   * for none of them, rather than a value one of them would not have been given.
+   * of the path: the same path is given other headers on another host.
    */
-  it('stores nothing a domain of its own would be answered with otherwise', () => {
+  it('gives a path the rules of the default locale of its host', () => {
     const headerRules = [
       everyLocalizedPath({ 'X-Content-Type-Options': 'nosniff' }),
       unlocalized('/en/:path*', { 'Content-Language': 'en' }),
       everyLocalizedPath({ 'X-Locale': '$1' }),
       unlocalized('/_next/static/:path*', { 'Cross-Origin-Resource-Policy': 'same-origin' }),
     ];
+    const bundle = fixtureBundle({ i18n: true, localeDomains: true, headerRules });
+    const chunk = { 'cross-origin-resource-policy': 'same-origin', 'cache-control': IMMUTABLE };
+    const everywhere = { 'x-content-type-options': 'nosniff' };
 
-    expect(
-      storedOn({ i18n: true, localeDomains: true, headerRules }, PUBLIC_FILE, CHUNK),
-    ).toStrictEqual([
-      { 'x-content-type-options': 'nosniff' },
-      { 'cross-origin-resource-policy': 'same-origin', 'cache-control': IMMUTABLE },
+    expect(setIn(bundle, [PUBLIC_FILE, CHUNK])).toStrictEqual([
+      { ...everywhere, 'content-language': 'en', 'x-locale': 'en' },
+      chunk,
     ]);
-  });
-
-  /**
-   * What describes the bytes on the wire is the edge's own account of what it sends from storage,
-   * which a rule judged on the request does not replace either (`SHIPPED_FILE_ENTITY_HEADERS`): their
-   * length, range and entity. Their type a rule may set, as Next.js's file server lets one — it sets
-   * a type only where none is — which is how an extensionless `public/` file is given one; and their
-   * coding, which is all that says a file was compressed before the build.
-   */
-  it('stores the type and the coding a rule sets, and nothing else that describes the bytes', () => {
-    const headerRules = [
-      unlocalized('/en/.well-known/apple-app-site-association', {
-        'Content-Type': 'application/json',
-      }),
-      everyLocalizedPath({
-        'Content-Length': '1',
-        'Content-Encoding': 'gzip',
-        'Content-Range': 'bytes 0-0/1',
-        'Accept-Ranges': 'none',
-        ETag: '"other"',
-        'X-Content-Type-Options': 'nosniff',
-      }),
-    ];
-
-    expect(
-      storedOn({ i18n: true, headerRules }, '/.well-known/apple-app-site-association', PUBLIC_FILE),
-    ).toStrictEqual([
-      {
-        'content-type': 'application/json',
-        'content-encoding': 'gzip',
-        'x-content-type-options': 'nosniff',
-      },
-      { 'content-encoding': 'gzip', 'x-content-type-options': 'nosniff' },
+    expect(setIn(bundle, [PUBLIC_FILE, CHUNK], { host: 'example.fr' })).toStrictEqual([
+      { ...everywhere, 'x-locale': 'fr' },
+      chunk,
     ]);
   });
 
   /**
    * Next.js sends the cookie of every rule that matches (`resolve-routes.js`); the edge keeps one
-   * value a header, the later rule's, for a rule it judges on the request (`headerRulesFor`) — and
-   * what is stored is what it would lay, so the stored path keeps the later as well.
+   * value a header, the later rule's.
    */
-  it("keeps the later rule's cookie, as the rules judged on the request do", () => {
+  it("keeps the later rule's cookie, as for any other build", () => {
     const cookies = ['first=1; Path=/', 'second=2; Path=/'];
     const { sourceRegex } = unlocalized('/:path*', {});
-    const rules = cookies.map((cookie) => ({ sourceRegex, headers: { 'Set-Cookie': cookie } }));
-    const judged = headerRulesFor(
-      { headerRules: rules },
-      new URL(`https://site.example${PUBLIC_FILE}`),
-      new Headers(),
-    );
+    const headerRules = cookies.map((cookie) => {
+      return {
+        source: '/:path*',
+        sourceRegex,
+        headers: { 'Set-Cookie': cookie },
+      };
+    });
+    const later = { 'set-cookie': 'second=2; Path=/' };
 
-    expect(judged.headers['set-cookie']).toBe('second=2; Path=/');
-    expect(storedOn({ i18n: true, headerRules: rules }, PUBLIC_FILE)).toStrictEqual([
-      { 'set-cookie': 'second=2; Path=/' },
-    ]);
+    expect(setOn({ headerRules }, PUBLIC_FILE)).toStrictEqual([later]);
+    expect(setOn({ i18n: true, headerRules }, PUBLIC_FILE)).toStrictEqual([later]);
   });
 
   /**
@@ -232,7 +226,7 @@ describe('the headers a shipped file of an i18n build is stored with', () => {
       { ...literal, headers: { 'X-Application': 'yes' } },
     ];
 
-    expect(storedOn({ i18n: true, headerRules }, PUBLIC_FILE)).toStrictEqual([
+    expect(setOn({ i18n: true, headerRules }, PUBLIC_FILE)).toStrictEqual([
       { 'x-internal': 'yes' },
     ]);
   });
@@ -247,37 +241,9 @@ describe('the headers a shipped file of an i18n build is stored with', () => {
       },
     ];
 
-    expect(
-      storedOn({ i18n: true, headerRules }, '/_next/static/service-worker/sw.js'),
-    ).toStrictEqual([{ 'service-worker-allowed': '/' }]);
-  });
-
-  /** A redirect claims the path from the file (`isReserved`): its `Location` is no file's header. */
-  it('stores no redirect', () => {
-    const redirects = [
-      {
-        source: PUBLIC_FILE,
-        sourceRegex: String.raw`^(?:\/(en|fr))\/hello\.txt(?:\/)?$`,
-        headers: { Location: '/elsewhere' },
-        status: 308,
-      },
-    ];
-
-    expect(storedOn({ i18n: true, redirects }, PUBLIC_FILE)).toStrictEqual([undefined]);
-  });
-
-  it('stores nothing on a file no rule sets anything on, and one object for equal headers', () => {
-    const headerRules = [everyLocalizedPath({ 'X-Content-Type-Options': 'nosniff' })];
-    const [unhashed, one, other] = storedOn(
-      { i18n: true, headerRules },
-      '/_next/static/unhashed.js',
-      PUBLIC_FILE,
-      '/robots.txt',
-    );
-
-    expect(unhashed).toBeUndefined();
-    expect(one).toStrictEqual({ 'x-content-type-options': 'nosniff' });
-    expect(other).toBe(one);
+    expect(setOn({ i18n: true, headerRules }, '/_next/static/service-worker/sw.js')).toStrictEqual([
+      { 'service-worker-allowed': '/' },
+    ]);
   });
 
   /**
@@ -293,29 +259,10 @@ describe('the headers a shipped file of an i18n build is stored with', () => {
       unlocalized('/assets/_next/static/:path*', { 'X-Prefixed': 'yes' }),
     ];
     const bundle = fixtureBundle({ i18n: true, headerRules });
-    const headersOf = shippedFileHeadersOf(
-      { ...bundle, config: { ...bundle.config, assetPrefix: '/assets' } },
-      new BuildPatternBudget(),
-    );
+    const prefixed = { ...bundle, config: { ...bundle.config, assetPrefix: '/assets' } };
 
-    expect(headersOf?.(`/assets${CHUNK}`)).toStrictEqual({
-      'x-prefixed': 'yes',
-      'cache-control': IMMUTABLE,
-    });
-  });
-
-  /** A build whose rules the edge judges on each request has every file's judged there. */
-  it('is nothing for a build without i18n', () => {
-    const headerRules = [unlocalized('/:path*', { 'X-Frame-Options': 'DENY' })];
-
-    expect(
-      shippedFileHeadersOf(fixtureBundle({ headerRules }), new BuildPatternBudget()),
-    ).toBeUndefined();
-    expect(
-      shippedFileHeadersOf(
-        fixtureBundle({ basePath: '/docs', headerRules }),
-        new BuildPatternBudget(),
-      ),
-    ).toBeUndefined();
+    expect(setIn(prefixed, [`/assets${CHUNK}`])).toStrictEqual([
+      { 'x-prefixed': 'yes', 'cache-control': IMMUTABLE },
+    ]);
   });
 });

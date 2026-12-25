@@ -1,4 +1,4 @@
-import type { HeaderRule } from './schema.ts';
+import type { HeaderRule, ProjectManifest } from './schema.ts';
 
 /**
  * What tells the rules of a manifest ahead of the middleware from the others (`HeaderRule.phase`),
@@ -48,6 +48,23 @@ export function everyRulePhased(rules: readonly HeaderRule[]): boolean {
     phasedLists.set(rules, phased);
   }
   return phased;
+}
+
+/**
+ * Whether the rules a manifest carries are every rule of `next.config` that sets a header, for a
+ * request to be judged by: of a build whose dynamic routes the edge picks, which lists them, an
+ * empty list included; and of one with `i18n`, which says which path its rules are matched on
+ * (`localeRouting`). One of such a build from before that carries the rules `next build` writes
+ * itself alone, and has the others in its routes' headers, where they were folded as it was
+ * published: named apart as well (`foldedHeaderRules`), or from before that nowhere else.
+ */
+export function judgesEveryHeaderRule(
+  manifest: Pick<ProjectManifest, 'dynamicRoutes' | 'foldedHeaderRules' | 'localeRouting'>,
+): boolean {
+  const { dynamicRoutes, foldedHeaderRules, localeRouting } = manifest;
+  return (
+    localeRouting !== undefined || (dynamicRoutes !== undefined && foldedHeaderRules === undefined)
+  );
 }
 
 /** A form of a request's configured headers as it is gathered, rule by matched rule. */

@@ -6,10 +6,8 @@ import type { ServingBundle } from './serving.ts';
 
 /**
  * The header rules of `next.config` as the router applies them to a path, from the pathname alone:
- * what a page's document is answered with when the manifest folds them into its route
- * (`applicableHeaders`, in `serving.ts`), and what a shipped file is when they are stored on its
- * entry (`shippedFileHeadersOf`) — one matcher for both, so the two cannot disagree on what a rule
- * sets on a path.
+ * what a page's document is answered with whatever its request carries (`applicableHeaders`, in
+ * `serving.ts`).
  */
 
 /** The phases `headerPhases` reads, each named as the manifest records a rule's (`HeaderRule.phase`). */

@@ -166,7 +166,7 @@ describe('the path Next.js matches its own redirects against, with i18n', () => 
   ])('is $expected for $path', ({ path, expected }) => {
     const { config } = storeOf().manifest;
 
-    expect(internalPathname(config, I18N, new URL(`https://app.example${path}`))).toBe(expected);
+    expect(internalPathname(config, new URL(`https://app.example${path}`))).toBe(expected);
   });
 
   it.each([
@@ -179,7 +179,7 @@ describe('the path Next.js matches its own redirects against, with i18n', () => 
   ])('is $expected for $path under a base path', ({ path, expected }) => {
     const { config } = storeOf({ basePath: '/docs' }).manifest;
 
-    expect(internalPathname(config, I18N, new URL(`https://app.example${path}`))).toBe(expected);
+    expect(internalPathname(config, new URL(`https://app.example${path}`))).toBe(expected);
   });
 
   it.each([
@@ -190,17 +190,15 @@ describe('the path Next.js matches its own redirects against, with i18n', () => 
   ])('is $expected for $path where the application keeps the slash', ({ path, expected }) => {
     const { config } = storeOf({ trailingSlash: true }).manifest;
 
-    expect(internalPathname(config, I18N, new URL(`https://app.example${path}`))).toBe(expected);
+    expect(internalPathname(config, new URL(`https://app.example${path}`))).toBe(expected);
   });
 
   it("takes out the domain's own default locale", () => {
     const i18n = { ...I18N, domains: [{ domain: 'example.fr', defaultLocale: 'fr' }] };
     const { config } = storeOf({ i18n }).manifest;
 
-    expect(internalPathname(config, i18n, new URL('https://example.fr/fr/about/'))).toBe('/about/');
-    expect(internalPathname(config, i18n, new URL('https://app.example/fr/about/'))).toBe(
-      '/fr/about/',
-    );
+    expect(internalPathname(config, new URL('https://example.fr/fr/about/'))).toBe('/about/');
+    expect(internalPathname(config, new URL('https://app.example/fr/about/'))).toBe('/fr/about/');
   });
 });
 

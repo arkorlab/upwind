@@ -3,6 +3,7 @@ import {
   type ConfiguredHeaders,
   documentHeaderRulesFor,
   headerRulesFor,
+  judgesEveryHeaderRule,
   type ProjectManifest,
   type RequestHeaderRules,
   type RouteEntry,
@@ -473,18 +474,6 @@ function noContinuation(): Promise<Upstream> {
 }
 
 /**
- * Whether a manifest from before the folded rules travelled apart (`foldedHeaderRules`) has them
- * only in its routes' headers: a build whose routing the edge does not reproduce — one with `i18n`,
- * or one with a `basePath` from before the edge routed it — publishes no dynamic routes
- * (`dynamicRouting`); any other publishes them, an empty list included. Not its header rules: such
- * a build publishes the ones `next build` writes itself (`headerRulesOf`), and its others are still
- * only in its routes' headers.
- */
-function foldsHeaderRules(manifest: ProjectManifest): boolean {
-  return manifest.dynamicRoutes === undefined;
-}
-
-/**
  * The headers recorded with what is served: the generation's own when the runtime cache answers,
  * since a regeneration may answer with headers the build's did not, and the route's as the
  * manifest recorded them otherwise. Both were read with the bytes they go out with; neither is
@@ -493,13 +482,13 @@ function foldsHeaderRules(manifest: ProjectManifest): boolean {
  * itself keeps the policy its render set.
  *
  * A generation's record holds only what its render set; the rules of `next.config` are added over
- * it. The edge judges them on each request when the manifest carries them. A build whose routing
- * the edge does not reproduce publishes its unconditional ones apart instead, judged here against
- * the route's own pathname as the deployment judged them, and laid over the generation's — the
- * rule wins, as everywhere else. On a manifest from before they travelled apart they are only in
- * the route's headers (`foldsHeaderRules`), and the generation's go over those: a regenerated
- * page keeps the policy its build went out with, though a header its build's render set and a
- * regeneration's did not stays with it, and a render's header wins over a rule's. Over a
+ * it. The edge judges them on each request when the manifest carries them all
+ * (`judgesEveryHeaderRule`). One of a build with `i18n` from before it did has its unconditional
+ * ones apart instead, judged here against the route's own pathname as the deployment judged them,
+ * and laid over the generation's — the rule wins, as everywhere else. On a manifest from before
+ * they travelled apart they are only in the route's headers, and the generation's go over those: a
+ * regenerated page keeps the policy its build went out with, though a header its build's render set
+ * and a regeneration's did not stays with it, and a render's header wins over a rule's. Over a
  * generation complete in itself they go as the application set them (`foldedAsSet`), as the rules
  * judged on each request do (`documentRules`).
  */
@@ -514,7 +503,7 @@ function recordedHeaders(input: DocumentInput): Readonly<Record<string, string>>
   if (folded !== undefined) {
     return { ...own, ...folded };
   }
-  return foldsHeaderRules(manifest) ? { ...entry.headers, ...own } : own;
+  return judgesEveryHeaderRule(manifest) ? own : { ...entry.headers, ...own };
 }
 
 /**

@@ -204,7 +204,9 @@ describe('buildProjectManifest', () => {
   it.each(READ_MANIFEST_SCHEMA_VERSIONS)(
     'reads a manifest of schema version %s',
     (schemaVersion) => {
-      const written = { ...build(), schemaVersion };
+      // Read at a later version alone, which says how the paths of a build with `i18n` are read.
+      const localeRouting = { basePath: '', locales: ['en'], defaultLocale: 'en' };
+      const written = { ...build(), localeRouting, schemaVersion };
 
       expect(parseProjectManifest(JSON.stringify(written)).schemaVersion).toBe(schemaVersion);
     },

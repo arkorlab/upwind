@@ -3,9 +3,7 @@ import {
   completedPathname,
   type ConfiguredHeaders,
   documentHeaderRulesFor,
-  foldedHeadersFor,
   headerRulesFor,
-  type ProjectManifest,
   type RouteEntry,
 } from '@stayingupwind/core/manifest';
 import type { MiddlewareResult } from '@stayingupwind/core/paas';
@@ -51,11 +49,6 @@ export interface ServedGeneration {
   readonly seq: number;
   /** Whether it is a member's own record beside its class shell's. */
   readonly member: boolean;
-  /**
-   * Whether the edge served the document whole from it (`cont=none`): a generation complete in
-   * itself, with no resume behind it, over which the rules go as the application set them.
-   */
-  readonly whole: boolean;
 }
 
 /** What the edge's account says after a route's name of the generation it served it from. */
@@ -97,8 +90,7 @@ export function servedWhole(answered: string): boolean {
 
 /**
  * The generation of the route's record the edge says it served a document from, if one did: its
- * sequence, whether it is a member's own record beside its class shell's (`member=1`), and whether
- * the document went out whole from it (`cont=none`).
+ * sequence, and whether it is a member's own record beside its class shell's (`member=1`).
  */
 export function servedGeneration(answer: Reading, route: RouteEntry): ServedGeneration | undefined {
   // Read only after the route's whole name, which may itself hold what reads like a marker.
@@ -107,10 +99,7 @@ export function servedGeneration(answer: Reading, route: RouteEntry): ServedGene
     generationAfter(answered, routeDebugValue(route.pathname)) ??
     generationAfter(answered, route.pathname);
   const seq = Number(generation?.[1]);
-  const whole = servedWhole(answered);
-  return Number.isSafeInteger(seq)
-    ? { seq, member: generation?.[2] !== undefined, whole }
-    : undefined;
+  return Number.isSafeInteger(seq) ? { seq, member: generation?.[2] !== undefined } : undefined;
 }
 
 /** Whether `names` holds `header`, in any case. */
@@ -264,28 +253,13 @@ function laidHeadersFailure(answer: Reading, laid: Headers): string | undefined 
 }
 
 /**
- * `manifest` with its folded rules as the application set them, as the edge lays them over a
- * generation it serves whole (`foldedAsSet` in the edge): each its pattern and its headers, without
- * the form a deploy lays beside them for a document a resume completes (`documentHeaders`).
- */
-function foldedAsSet(manifest: ProjectManifest): ProjectManifest {
-  const rules = manifest.foldedHeaderRules;
-  return rules === undefined
-    ? manifest
-    : {
-        ...manifest,
-        foldedHeaderRules: rules.map(({ sourceRegex, headers }) => ({ sourceRegex, headers })),
-      };
-}
-
-/**
  * The headers the edge sent a document of `route` with as its application recorded them
  * (`recordedHeaders` in the edge): the route's own as the manifest has them — or, where a
  * generation of its record served the document, the ones that generation was recorded with, which
- * a render since the build's may have set otherwise, with the rules of `next.config` folded over
- * them as the edge folds them: as the application set them over a generation served whole
- * (`foldedAsSet`). A failure where the stack's edge never read the generation it says it served.
- * `pathname` is where the middleware left the request: a member's own record is kept under it.
+ * a render since the build's may have set otherwise. The rules of `next.config` the edge lays over
+ * either on each request. A failure where the stack's edge never read the generation it says it
+ * served. `pathname` is where the middleware left the request: a member's own record is kept under
+ * it.
  */
 export async function recordedOf(
   stack: CheckedStack,
@@ -327,15 +301,7 @@ export async function recordedOf(
   }
   const { partial } =
     (await recordedGenerationsOf(stack, { scopeId, entryId })).get(generation.seq) ?? {};
-  if (manifest.foldedHeaderRules !== undefined) {
-    const judged = generation.whole ? foldedAsSet(manifest) : manifest;
-    return { headers: { ...own, ...foldedHeadersFor(judged, route.pathname) }, partial };
-  }
-  // A manifest that publishes no dynamic routes has its rules only in its routes' headers.
-  return {
-    headers: manifest.dynamicRoutes === undefined ? { ...route.headers, ...own } : own,
-    partial,
-  };
+  return { headers: own, partial };
 }
 
 /**

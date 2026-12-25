@@ -7,9 +7,9 @@ import {
   type DocumentRewriteHint,
   dynamicRouting,
   edgeServablePrerenders,
-  foldedHeaderRulesOf,
   gatedPathnamesOf,
   headerRulesOf,
+  localeRoutingOf,
   placedRoutes,
   type Prerender,
   resumablePrerenders,
@@ -59,11 +59,7 @@ import {
   routePrerendersOf,
   routeSegmentsOf,
 } from './routes.ts';
-import {
-  type FileHeadersOutcome,
-  staticFileRequestKeysOf,
-  staticFilesWithHeadersOf,
-} from './static-files.ts';
+import { staticFileRequestKeysOf, staticFilesOf } from './static-files.ts';
 import { pagesFallbacksOf, staticPagesOf } from './static-pages.ts';
 
 export { oversizedManifest } from './manifest-size.ts';
@@ -155,74 +151,6 @@ export function fitBuildTags(
     : storedForPublication(fitted, compactManifestTables, compactExactPaths);
 }
 
-/** A manifest as it is published, and whether its files' headers were left out to fit it. */
-interface FittedManifest {
-  readonly manifest: ProjectManifest;
-  readonly serialized: string;
-  readonly leftOut: boolean;
-}
-
-/**
- * What the files of the manifest published come to, and what became of their headers: the ones the
- * build stored, unless fitting the manifest left them out (`fitFileHeaders`), which is said too.
- */
-function filesAsPublished(
-  fitted: FittedManifest,
-  staticFiles: Readonly<Record<string, StaticFileEntry>>,
-  fileHeaders: FileHeadersOutcome,
-): Pick<Extract<AssembledManifest, { readonly kind: 'assembled' }>, 'fileHeaders' | 'staticFiles'> {
-  return fitted.leftOut
-    ? {
-        staticFiles: fitted.manifest.staticFiles ?? {},
-        fileHeaders: { kind: 'left-out', reason: 'size' },
-      }
-    : { staticFiles, fileHeaders };
-}
-
-/** The manifest with no file storing headers, nor saying any does (`staticFileHeaders`). */
-function withoutFileHeaders(manifest: ProjectManifest): ProjectManifest {
-  const staticFiles: Record<string, StaticFileEntry> = {};
-  const files = Object.entries(manifest.staticFiles ?? {});
-  for (const [pathname, file] of files) {
-    if (file.headers === undefined && file.assetPrefixHeaders === undefined) {
-      staticFiles[pathname] = file;
-      continue;
-    }
-    const plain = { ...file };
-    delete plain.headers;
-    delete plain.assetPrefixHeaders;
-    staticFiles[pathname] = plain;
-  }
-  const unsaid = { ...manifest, staticFiles };
-  delete unsaid.staticFileHeaders;
-  return unsaid;
-}
-
-/**
- * The manifest as it is published (`fitBuildTags`), with the headers its files store where they fit:
- * what those take — their sets once each, and a place on every file that names one — is an
- * improvement the edge serves without, as it served every file of such a build before them, so it
- * is never what refuses a deployment. One they would take past either budget is published as it
- * would have been without them, build tags and all, and says so (`leftOut`).
- */
-export function fitFileHeaders(
-  built: ProjectManifest,
-  compactManifestTables = false,
-  compactExactPaths = false,
-): FittedManifest {
-  if (built.staticFileHeaders !== true) {
-    return { ...fitBuildTags(built, compactManifestTables, compactExactPaths), leftOut: false };
-  }
-  const bounded = boundedBuildTags(built);
-  const stored = storedForPublication(bounded, compactManifestTables, compactExactPaths);
-  return oversizedManifest(stored.manifest, stored.serialized) === undefined
-    ? { ...stored, leftOut: false }
-    : {
-        ...fitBuildTags(withoutFileHeaders(built), compactManifestTables, compactExactPaths),
-        leftOut: true,
-      };
-}
-
 /**
  * The pages a deployment's manifest routes, asked of the build as its servability is
  * (`ServableOptions`): every page the edge serves where the deployment has a runtime cache, and
@@ -290,12 +218,6 @@ export type AssembledManifest =
       readonly staticFiles: Readonly<Record<string, StaticFileEntry>>;
       /** The rules the manifest publishes for the edge to route by (`dynamicRouting`). */
       readonly routing: ReturnType<typeof dynamicRouting>;
-      /**
-       * Whether the files store the headers the rules set on them (`FileHeadersOutcome`) — and,
-       * where they were left out, why: what the deployer is told, the deployment published all the
-       * same.
-       */
-      readonly fileHeaders: FileHeadersOutcome;
     }
   /**
    * Not to publish — too large (`oversizedManifest`), fingerprinted as another bundle, naming
@@ -530,16 +452,7 @@ async function assembleWithin(
   // script, nor does a document the edge serves complete, and each keeps the policy the
   // application set.
   const headerRules = rules.map((rule) => documentHeaderRule(rule, context.recoverySource));
-  // A build the edge does not route folds its unconditional rules into its routes' headers; they
-  // travel apart as well, widened the same way, to be laid over a regenerated page's own headers.
-  const foldedHeaderRules = foldedHeaderRulesOf(bundle)?.map((rule) =>
-    documentHeaderRule(rule, context.recoverySource),
-  );
-  const { files: staticFiles, fileHeaders } = staticFilesWithHeadersOf(
-    bundle,
-    input.previous,
-    patterns,
-  );
+  const staticFiles = staticFilesOf(bundle, input.previous, patterns);
   const staticFileLocales = staticFileLocalesOf(bundle);
   const staticFileAssetPrefix = staticFileAssetPrefixOf(bundle);
   // What the router reads of a path as written, which no page or file is found by decoding.
@@ -563,7 +476,8 @@ async function assembleWithin(
     documentRewriteHint: bundle.documentRewriteHint,
     documentRewriteHints: bundle.documentRewriteHints,
     ...(headerRules.length > 0 && { headerRules }),
-    ...(foldedHeaderRules !== undefined && { foldedHeaderRules }),
+    // Which path a build with `i18n` has its rules and its middleware's matchers matched on.
+    localeRouting: localeRoutingOf(bundle),
     // How the deployment's Functions fill a header's `$` references, which is how the edge fills
     // them for it. A bundle an earlier adapter wrote says nothing, and is filled as it always was.
     ...(bundle.routerReferences !== undefined && { routerReferences: bundle.routerReferences }),
@@ -596,8 +510,11 @@ async function assembleWithin(
     ...(cached && { cache: { keySchemaVersion: KEY_SCHEMA_VERSION, scopeId: input.deploymentId } }),
   });
   checkDocumentRewriteHints(built);
-  const fitted = fitFileHeaders(built, input.compactManifestTables, input.compactExactPaths);
-  const { manifest, serialized } = fitted;
+  const { manifest, serialized } = fitBuildTags(
+    built,
+    input.compactManifestTables,
+    input.compactExactPaths,
+  );
   const refused = oversizedManifest(manifest, serialized);
   if (refused !== undefined) {
     return { kind: 'refused', reason: refused };
@@ -609,7 +526,7 @@ async function assembleWithin(
     manifestId: await sha256HexOfText(serialized),
     serialized,
     routes: routes.map((route) => manifest.routes[route.pathname] ?? route),
+    staticFiles,
     routing,
-    ...filesAsPublished(fitted, staticFiles, fileHeaders),
   };
 }

@@ -5,14 +5,14 @@ import {
   routeRequestPathOf,
   validationPathnameFor,
 } from '@stayingupwind/core/manifest';
-import { middlewareApplies } from '@stayingupwind/core/paas';
-import { routeFlagsOf } from '@stayingupwind/core/request';
+import { middlewareRuns } from '@stayingupwind/core/paas';
 
 import {
   answerTo,
   type CheckedStack,
   failed,
   forwarded,
+  middlewareMatchingOf,
   skipped,
   type Verdict,
 } from './answers.ts';
@@ -165,14 +165,10 @@ function pathnameFor(stack: CheckedStack, prover: string): string | undefined {
   const spelled = matchers.flatMap((matcher) => spelledBy(matcher.source, bundle.config));
   const candidates = ['/', ...pages, ...files, ...spelled].filter((each) => each !== undefined);
   const headers = proverNavigation(prover);
+  const matching = middlewareMatchingOf(bundle);
   return candidates.find((pathname) => {
     const url = new URL(pathname, stack.site);
-    return middlewareApplies(
-      matchers,
-      routeFlagsOf(bundle),
-      url,
-      middlewareReads(manifest, url, headers),
-    );
+    return middlewareRuns(matching, url, middlewareReads(manifest, url, headers));
   });
 }
 
