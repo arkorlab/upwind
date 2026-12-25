@@ -96,6 +96,8 @@ const inter = await readFile(
 - **`.wasm` ファイル**は、コンパイル済みのモジュールとしても同梱されます。バイト列を読み込んでコンパイルするパッケージやルートがそのまま動きます。
 - **サイズ上限の範囲で同梱します。** Function が [64 MiB](#size-limit) を超えるファイルは同梱せず、`the app Function has no room for node_modules/…: a request that reads one fails` とビルド時に知らせます。
 
+:badge[次のリリース]{tone="next"} **PDF の文字を読み取るには**、`pdfjs-dist` か `pdf-parse` 2 を使い、`serverExternalPackages` に追加してください。追加しないと `next start` でも失敗します。0.8.1 以前では、どちらもビルドが止まります。ページを画像として描画するには canvas が必要ですが、これは[ネイティブアドオン](#native-nodejs-addons)です。
+
 ### Function に同梱する型宣言
 
 Twoslash、ドキュメントのレンダラー、プレイグラウンドなど、応答時に TypeScript を実行するサーバーコードではリクエスト時に `.d.ts` ファイルが必要です。`outputFileTracingIncludes` でトレースした型宣言は、各パッケージのトレース済み `package.json` とともに、TypeScript が `/bundle` から検索するときの名前で同梱されます。

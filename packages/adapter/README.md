@@ -920,7 +920,8 @@ longer matches fails.
 
 `package-fixes.ts` changes single lines of three packages, each of which fails on Workers as it is:
 `mysql2` compiles its row parser from text unless told not to, `http2-wrapper` reads a class off the
-inside of a TLS socket, and `pdfjs-dist` imports its worker by a path it computes.
+inside of a TLS socket, and `pdfjs-dist` imports its worker by a path it computes and, in version 5,
+makes a `DOMMatrix` as it is loaded, though reading a document's text needs none.
 
 ## MCP route handlers
 

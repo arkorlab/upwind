@@ -11,8 +11,8 @@ import { type Plugin, RolldownMagicString } from 'rolldown';
 interface PackageFix {
   readonly name: string;
   readonly line: RegExp;
-  /** What goes in its place in `file`; `undefined` where it is to stay as it is there. */
-  readonly instead: (file: string) => string | undefined;
+  /** What goes in its place in `file`, whose source it is in; `undefined` where it is to stay. */
+  readonly instead: (file: string, source: string) => string | undefined;
 }
 
 /** The end of a statement or of one of the many a minifier joins by commas. */
@@ -47,10 +47,22 @@ const FIXES: readonly PackageFix[] = [
       return own === null ? undefined : `import("./pdf.worker${own.groups?.['min'] ?? ''}.mjs")`;
     },
   },
+  {
+    // Version 5 of it, and `pdf-parse` 2 on it, make a matrix as they are loaded, for the patterns of
+    // a page they draw: `DOMMatrix is not defined`, where the class is only a browser's or a native
+    // canvas's. Reading a document's text or its data asks for none, and drawing a page stops at the
+    // canvas it needs all the same. Told from an application's own line by the library's warning.
+    name: 'pdfjs-dist',
+    line: /(?<!\?)=\s*new DOMMatrix(?:\(\))?(?=[,;\n])/gu,
+    instead: (_file, source) => {
+      const isLibrary = source.includes('Cannot polyfill `DOMMatrix`');
+      return isLibrary ? '=globalThis.DOMMatrix&&new DOMMatrix()' : undefined;
+    },
+  },
 ];
 
 /** What one of the lines has in it, asked before any is looked for. */
-const WORDS = /this\.disableEval|\._parentWrap\.|this\.workerSrc/u;
+const WORDS = /this\.disableEval|\._parentWrap\.|this\.workerSrc|new DOMMatrix\b/u;
 
 /** `source`, of `file`, with what Workers cannot run of it replaced; `undefined` where it has none. */
 export function withPackageFixes(source: string, file: string): RolldownMagicString | undefined {
@@ -58,7 +70,7 @@ export function withPackageFixes(source: string, file: string): RolldownMagicStr
   let found = false;
   for (const { line, instead } of FIXES) {
     for (const { 0: text, index } of source.matchAll(line)) {
-      const replacement = instead(file);
+      const replacement = instead(file, source);
       if (replacement === undefined) continue;
       found = true;
       rewritten.overwrite(index, index + text.length, replacement);

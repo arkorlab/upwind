@@ -147,6 +147,28 @@ describe('withPackageFixes', () => {
     // In a chunk there is no file beside it.
     expect(withPackageFixes(line, '/app/.next/server/chunks/1.js')).toBeUndefined();
   });
+
+  it('loads pdfjs-dist 5 where there is no DOMMatrix, which reading a text needs none of', () => {
+    const chunk = '/app/.next/server/chunks/1.js';
+    const warns = 'warn("Cannot polyfill `DOMMatrix`, rendering may be broken.");';
+
+    // As it is published, and as a minifier leaves it.
+    expect(
+      withPackageFixes(`${warns}\nconst SCALE_MATRIX = new DOMMatrix();`, chunk)?.toString(),
+    ).toBe(`${warns}\nconst SCALE_MATRIX =globalThis.DOMMatrix&&new DOMMatrix();`);
+    expect(withPackageFixes(`${warns}const a=16,b=new DOMMatrix,c=1;`, chunk)?.toString()).toBe(
+      `${warns}const a=16,b=globalThis.DOMMatrix&&new DOMMatrix(),c=1;`,
+    );
+    // What it makes as it draws, which is after the canvas it would have stopped at.
+    expect(
+      withPackageFixes(
+        `${warns}let m = new DOMMatrix(matrix); this.#m ??= new DOMMatrix();`,
+        chunk,
+      ),
+    ).toBeUndefined();
+    // The application's own, which is to fail where there is none.
+    expect(withPackageFixes('const own = new DOMMatrix();', chunk)).toBeUndefined();
+  });
 });
 
 /**

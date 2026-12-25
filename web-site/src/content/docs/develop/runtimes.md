@@ -96,6 +96,8 @@ Such a file travels under its package's name, at `/bundle/node_modules/<name>/â€
 - **A `.wasm` file** is carried compiled as well, so a package or a route that reads its bytes and compiles them works.
 - **Within the size limit.** A file that would put the Function over [64 MiB](#size-limit) is left out, and the build says which: `the app Function has no room for node_modules/â€¦: a request that reads one fails`.
 
+:badge[Next release]{tone="next"} **To read the text of a PDF**, use `pdfjs-dist` or `pdf-parse` 2, and add it to `serverExternalPackages`; without it, `next start` fails on them as well. In 0.8.1 and earlier, both stop the build. Drawing a page as an image needs a canvas, which is a [native addon](#native-nodejs-addons).
+
 ### Type declarations a Function carries
 
 Some server code runs TypeScript while it answers: Twoslash, a documentation renderer, a playground. It needs `.d.ts` files at request time. Declarations you trace with `outputFileTracingIncludes` travel too, with the traced `package.json` of each package, under the name TypeScript looks for them by from `/bundle`:
