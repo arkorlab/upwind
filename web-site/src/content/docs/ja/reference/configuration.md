@@ -18,7 +18,7 @@ Upwind が必要とする情報のほとんどは Next.js のビルドから得�
 | —    | ホスト独自の名前   | ホストが `createAdapter` に `hostConfigFiles` として渡すもの | 全キー           |
 | 4    | `vercel.json`      | 厳密な JSON                                                  | **`crons` のみ** |
 
-`vercel.json` からは `crons` だけを読み取ります。その他の項目は Vercel のデプロイ設定なので、意味の異なる `functions` も含めて無視します。`upwind.json` と `vercel.json` が両方ある場合は `upwind.json` だけを使用します。そのファイルに `crons` キーがなく、`vercel.json` に cron ジョブがある場合、ビルドはそれらがデプロイに含まれないことを警告します。ジョブをコピーするか、実行しない場合は `crons: []` と書いてください。
+`vercel.json` からは `crons` だけを読み取ります。その他の項目は Vercel のデプロイ設定なので、意味の異なる `functions` も含めて無視します。`upwind.json` と `vercel.json` が両方ある場合は `upwind.json` だけを使用します。0.9.0 以降、そのファイルに `crons` キーがなく、`vercel.json` に cron ジョブがある場合、ビルドはそれらがデプロイに含まれないことを警告します。ジョブをコピーするか、実行しない場合は `crons: []` と書いてください。
 
 ファイルがなければ設定は空です。cron ジョブやヒントはなく、以下のデフォルト値が適用されます。
 

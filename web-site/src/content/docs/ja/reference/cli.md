@@ -58,7 +58,7 @@ upwind telemetry [status | enable | disable]
 | 不正なオプション                | 標準エラー出力に `upwind: <message>` と、そのコマンドのヘルプの参照方法を表示                                                                                                                                                                                                          | `1`        |
 | その他の未捕捉エラー            | 標準エラー出力に `upwind: <message>` と、次に説明する要約を表示                                                                                                                                                                                                                        | `1`        |
 
-24.10 より古い Node.js では、どのコマンドもプロジェクトを読む前に停止し、必要な Node.js と、npx がその実行用に用意する Node.js で同じコマンドを実行する方法を表示します。終了コードは `1`、stage は `unsupported-node` で、`--json` のオブジェクトにも同じ内容が入ります。0.7.0 と 0.8.0 は、原因を示さない構文エラーで失敗します（[トラブルシューティング](/docs/resources/troubleshooting#nodejs-is-too-old)）。
+24.10 より古い Node.js では、0.7.0 と 0.8.0 は原因を示さない構文エラーで失敗します（[トラブルシューティング](/docs/resources/troubleshooting#nodejs-is-too-old)）。0.8.1 以降は、どのコマンドもプロジェクトを読む前に停止し、必要な Node.js と、npx がその実行用に用意する Node.js で同じコマンドを実行する方法を表示します。終了コードは `1`、stage は `unsupported-node` で、`--json` のオブジェクトにも同じ内容が入ります。
 
 **失敗時の要約。** `preview`、`inspect`、`try`、`migrate`、`deploy`、`deployments`、`rollback`、`destroy` は、失敗した実行の最後に、Issue にそのまま貼り付けられる要約を表示します。ほかのコマンドも、未捕捉のエラーの後に表示します。内容は、upwind と Node.js のバージョン、OS、コマンド、どの段階まで進んだか、エラーの識別子、次に実行するコマンドです。エラーメッセージ自体は含みません。未知のコマンドや、使えない引数のエラーでは表示しません。
 
@@ -70,7 +70,7 @@ upwind: summary of this failure, with no secrets, paths, account or log in it �
 
 ## `upwind try`
 
-アプリのコピーで Upwind を試します。元のアプリは変更しません。現在のコミットを一時ディレクトリーにコピーし、[`upwind migrate`](#upwind-migrate) と同じ変更を加え、インストール、`upwind build`、`upwind preview --check`、トップページへのリクエストを順に行います。最後に結果を報告し、コピーを削除します。
+アプリのコピーで Upwind を試します。元のアプリは変更しません。このコマンドは 0.9.0 以降で使えます。現在のコミットを一時ディレクトリーにコピーし、[`upwind migrate`](#upwind-migrate) と同じ変更を加え、インストール、`upwind build`、`upwind preview --check`、トップページへのリクエストを順に行います。最後に結果を報告し、コピーを削除します。
 
 ```console nocopy
 upwind try [directory] [--path <path>]... [--env-file <file>]... [--keep] [--json]
@@ -135,7 +135,7 @@ upwind migrate [directory] [--dry-run | --apply] [--json]
 
 アプリに Upwind を導入できるかを知るには前者を、ビルドできるようになってからは後者を使います。
 
-JSON のレポートには次に何をするかも含まれるので、スクリプトやコーディングエージェントが表示文を解釈する必要はありません。
+0.8.1 以降、JSON のレポートには次に何をするかも含まれるので、スクリプトやコーディングエージェントが表示文を解釈する必要はありません。
 
 - `next` は、次に実行するコマンドを順番に並べた配列です。同じシェルで順に実行してください。診断が終わった場合は、インストール、`upwind build`、`upwind preview --check` が入り、アプリが別のディレクトリーにあればその前に `cd` が入ります。どれもアカウントを必要としません。停止した場合でも、下の階層にアプリが 1 つだけあれば `npx upwind@<version> migrate <app>` が入ります。次の手順を人が選ぶ必要がある場合は空です。
 - `deployPlan` には、最初のデプロイの前にアプリのディレクトリーで実行する `command` と、そのコマンドが何を読み取るかを示す `note` が入ります。`next` には含まれません。
@@ -393,11 +393,9 @@ upwind inspect <path> [directory] [--env-file <file>]... [--json]
 
 各応答について、次の内容を表示します。ステータス、エッジの背後にある Next.js 自身のキャッシュを示す `x-nextjs-cache`、エッジの判断（`shell`、`static-page`、`static`、`passthrough` など）とその理由、読み取り元のキャッシュ（いずれもエッジの `x-arkor-edge` ヘッダーから取得）、存在する場合は `cache-control`、`age`、`server-timing`、リダイレクトの `location`、ヘッダーと最後のバイトが届くまでの時間です。どのヘッダーからも得られない項目は `unknown` になります。`x-nextjs-cache: HIT` を、エッジがストレージから配信したという意味には解釈しません。ページに静的シェルがあるか、どの部分が動的か、Cache Components が何をしたかを推測することもありません。
 
-`path` は `/` で始まり、`//` で始まらない必要があります。URL や別のホストのパスは、何かを起動する前に拒否します。リダイレクトはたどらず、Cookie や認証情報も送りません。デプロイは行わず、アカウントも読み取りません。`--json` を指定すると、`path`、`deploymentId`、`answers` 配列を含む JSON オブジェクトを 1 つ標準出力に出力します。
+`path` は `/` で始まり、`//` で始まらない必要があります。URL や別のホストのパスは、何かを起動する前に拒否します。リダイレクトはたどらず、Cookie や認証情報も送りません。デプロイは行わず、アカウントも読み取りません。`--json` を指定すると、`path`、`deploymentId`、`answers` 配列を含む JSON オブジェクトを 1 つ標準出力に出力します。0.8.1 までは、両方のリクエストに応答があればステータスにかかわらず `0` で、それ以外は `1` で終了します。
 
-応答が得られなかった場合、応答が 5xx の場合、ページが最後まで完成しなかった場合は `1` で終了します。Next.js は最初のバイトと一緒にステータスを送るため、その後で失敗したページも `200` になります。それ以外は `0` で終了します。4xx でも `0` なので、ページが動作していると判断する前に `outcome` を確認してください。0.8.1 までは、応答があればステータスにかかわらず `0` で終了します。
-
-`--json` の各応答には `outcome` が付きます。値は `answered`、`redirect`、`refused`（401 または 403）、`not-found`（404 または 410）、`client-error`、`server-error`、`incomplete` のいずれかで、`incomplete` の場合は `why` に理由が入ります。`bytes` は送信された本文の長さです。応答が得られなかったリクエストには `error` だけが入り、その理由を示します。`warnings` には、ビルドがプロジェクトより古いことを示す内容が入ります。
+0.9.0 以降は、応答が 5xx の場合と、ページが最後まで完成しなかった場合も `1` で終了します。Next.js は最初のバイトと一緒にステータスを送るため、その後で失敗したページも `200` になるからです。`--json` の各応答には `outcome` が付きます。値は `answered`、`redirect`、`refused`（401 または 403）、`not-found`（404 または 410）、`client-error`、`server-error`、`incomplete` のいずれかで、`incomplete` の場合は `why` に理由が入ります。`bytes` は送信された本文の長さです。応答が得られなかったリクエストには `error` だけが入り、その理由を示します。4xx だけなら `0` で終了するため、ページが動作していると判断する前に `outcome` を確認してください。`warnings` には、ビルドがプロジェクトより古いことを示す内容が入ります。
 
 ```console nocopy
 upwind: / of dpl_4fJq8ZrT2mKx9WbN3cYhV, as this machine serves the build — nothing deployed was asked

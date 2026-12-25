@@ -114,9 +114,9 @@ https://github.com/arkorlab/upwind/blob/main/docs/telemetry.md
 upwind: Unexpected identifier 'handle'
 ```
 
-**原因。** `upwind` には Node.js 24.10 以降が必要ですが、それより古い Node.js で実行しています。npm と npx は警告（`EBADENGINE`）を出すだけでコマンドを実行するため、0.7.0 と 0.8.0 は古い Node.js が解釈できない構文で失敗します。0.8.1 からは、代わりに `upwind <version> runs on Node.js 24.10 and later, and this is 22.24.0` と下記のコマンドを表示し、stage は `unsupported-node` になります。
+**原因。** `upwind` には Node.js 24.10 以降が必要ですが、それより古い Node.js で実行しています。npm と npx は警告（`EBADENGINE`）を出すだけでコマンドを実行するため、0.7.0 と 0.8.0 は古い Node.js が解釈できない構文で失敗します。0.8.0 より後のバージョンでは、代わりに `upwind <version> runs on Node.js 24.10 and later, and this is 22.24.0` と下記のコマンドを表示し、stage は `unsupported-node` になります。
 
-`next.config` でアダプターを指定している場合は、素の `next build` も `SyntaxError: Unexpected identifier 'bundle'` で失敗します。Next.js がアダプターを直接読み込むためです。0.9.0 からは、`@stayingupwind/adapter <version> runs on Node.js 24 and later, and this build runs on 22.24.0` と表示して終了します。
+`next.config` でアダプターを指定している場合は、素の `next build` も `SyntaxError: Unexpected identifier 'bundle'` で失敗します。Next.js がアダプターを直接読み込むためです。0.9.0 以降は、`@stayingupwind/adapter <version> runs on Node.js 24 and later, and this build runs on 22.24.0` と表示して終了します。
 
 **対処。** Node.js 24.10 以降に切り替えるか、その実行だけで使う Node.js を npx に用意させてください。後者はマシンにインストール済みのものを変更しません。
 
