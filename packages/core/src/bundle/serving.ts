@@ -293,18 +293,19 @@ function applicableHeaders(
  * navigates away, a `clear-site-data` that empties the browser's storage, a
  * `content-disposition` that downloads the page instead of rendering it.
  *
- * None of those is replayed with a shell (`SHELL_RESPONSE_HEADER_ALLOWLIST`), and for a shell
+ * None of those is recorded with a shell (`SHELL_RESPONSE_HEADER_ALLOWLIST`), and for a shell
  * that is caught at request time: the continuation carries the header, the edge sees it and
  * condemns the route. A document the build finished starts no continuation, so nothing would
- * ever see it — the page would quietly lose the header for as long as the deployment lives.
- * It stays with the Function, which answers it as the application wrote it.
+ * ever see what its render set — the page would quietly lose the header for as long as the
+ * deployment lives. It stays with the Function, which answers it as the application wrote it.
  *
- * A rule with conditions counts here as one without. The edge does judge those per request
- * (`headerRulesFor`), but what it judges them for is a header it may replay, and these are not:
- * the request that meets the condition would be answered without the header and nothing would
- * notice. One rule takes the page off the edge for every request, which is the safe way round
- * for a header whose whole purpose is to change what the response does. Save a rule no document
- * meets: no request the edge answers with this page can be answered with the header.
+ * So does a page that a rule of `next.config` sets one on, with conditions or without. The edge lays
+ * all of a rule on a document (`requestHeaderRulesFor`), but one from before it did lays only what a
+ * shell may be recorded with, and it may be the one that reads this deployment's manifest: the
+ * document would go out without the header, and nothing would notice. One rule takes the page off
+ * the edge for every request, which is the safe way round for a header whose whole purpose is to
+ * change what the response does. Save a rule no document meets: no request the edge answers with
+ * this page can be answered with the header.
  */
 function actsThroughHeaders(
   bundle: ServingBundle,

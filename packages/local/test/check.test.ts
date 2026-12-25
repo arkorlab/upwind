@@ -7788,6 +7788,45 @@ describe('what the check makes of the middleware', () => {
       ]);
     });
 
+    it('holds a page the edge composed to all that a rule sets, but what the edge keeps to itself', async () => {
+      const rule: HeaderRule = {
+        sourceRegex: '^/$',
+        headers: {
+          'X-Custom': 'yes',
+          'Set-Cookie': 'theme=dark; Path=/',
+          'Content-Type': 'text/plain; charset=utf-8',
+          ETag: '"rule"',
+          'Content-Length': '5',
+        },
+      };
+      const composed = documentAnswer(FRONT, 'mw=miss;route=/');
+      const custom = { 'x-custom': 'yes' };
+      const cookie = { 'set-cookie': 'theme=dark; Path=/' };
+      const type = { 'content-type': 'text/plain; charset=utf-8' };
+      const stack = stackOf([await routeOf('/', FRONT)], {}, { headerRules: [rule] });
+      const checkedWith = (...laid: OutgoingHttpHeaders[]): ReturnType<typeof checkStack> => {
+        const headers = Object.assign({ ...composed.headers }, ...laid) as OutgoingHttpHeaders;
+        answers.set('/', { ...composed, headers });
+        return checkStack(stack);
+      };
+      const whole = await checkedWith(custom, cookie, type);
+      const unnamed = await checkedWith(cookie, type);
+      const uncookied = await checkedWith(custom, type);
+      const untyped = await checkedWith(custom, cookie);
+
+      expect(whole).toStrictEqual({ checked: 1, failures: [], skipped: [] });
+      expect([unnamed, uncookied, untyped].map(({ failures }) => failures)).toStrictEqual([
+        [{ path: '/', reason: 'answered with x-custom none, not the yes the application set' }],
+        [
+          {
+            path: '/',
+            reason: 'answered without the cookie theme=dark; Path=/ the application set',
+          },
+        ],
+        [{ path: '/', reason: `answered as ${HTML}, not text/plain; charset=utf-8` }],
+      ]);
+    });
+
     it('holds a generation the edge served whole to the policy a folded rule sets as the application set it', async () => {
       const policy = "script-src 'self'";
       const laid = permitted(policy);
