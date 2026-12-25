@@ -172,6 +172,13 @@ async function handOff(page, origin) {
   await hero.getByText('Copied. Paste it into your agent with your app open.').waitFor();
   await arrived('landing:agent_prompt_copy');
 
+  // The panel's switch to the commands and back, and a question opened: each is its own event.
+  await hero.getByRole('button', { name: 'Use the CLI' }).click();
+  await arrived('site:check_mode_switch');
+  await hero.locator('#check button[aria-pressed]').click();
+  await page.locator('#faq-compare summary').click();
+  await arrived('landing:faq_toggle');
+
   // The prompts, one job each: the first is the same text, folded away until it is asked for.
   const section = page.locator('#content section[data-track-section="agents"]');
   const prompt = section.locator('pre');
@@ -185,6 +192,7 @@ async function handOff(page, origin) {
 
   // Another goal's prompt; refused, it never says "Copied", opens, and is the text selected.
   await section.getByText('Try it and keep Vercel').click();
+  await arrived('landing:agent_goal_select');
   await clipboard(page, false);
   await section.getByRole('button', { name: 'Copy prompt' }).click();
   await section.getByText(/^Not copied/u).waitFor();

@@ -91,6 +91,10 @@ export function CheckPanel({
           type="button"
           aria-pressed={cli}
           onClick={() => {
+            track('site:check_mode_switch', {
+              check_mode: cli ? 'prompt' : 'cli',
+              check_surface: surface,
+            });
             setMode(cli ? 'prompt' : 'cli');
             // What was said of the other text is not true of this one.
             setOutcome(undefined);

@@ -115,6 +115,20 @@ export interface AnalyticsEvents {
    * more: nothing tells this site whether an app opened, or whether the prompt was sent. The link
    * itself holds the prompt, and is not sent; `site:outbound_link_click` leaves these links alone.
    */
+  /** A goal was chosen in the list of prompts: which jobs readers come with. */
+  'landing:agent_goal_select': {
+    readonly goal_name: AgentGoal;
+  };
+  /** A question on the landing page was opened or closed. `question_id` is one of the fixed ids. */
+  'landing:faq_toggle': {
+    readonly question_id: string;
+    readonly is_open: boolean;
+  };
+  /** The check panel was switched between the prompt and the commands, on either page it is on. */
+  'site:check_mode_switch': {
+    readonly check_mode: 'prompt' | 'cli';
+    readonly check_surface: 'landing' | 'docs';
+  };
   'site:agent_link_click': {
     readonly agent_name: Agent;
     readonly link_placement: LinkPlacement;

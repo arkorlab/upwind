@@ -6,6 +6,7 @@ import { type ReactNode, useId, useState, useSyncExternalStore } from 'react';
 import { cx } from '@/components/docs/cx.ts';
 import { Icon } from '@/components/docs/icon.tsx';
 import { Prose } from '@/components/prose.tsx';
+import { track } from '@/lib/analytics/client.ts';
 import { AGENT_GOALS, type AgentGoal } from '@/lib/analytics/events.ts';
 
 import { AgentButton, type AgentButtonLabels } from './agent-button.tsx';
@@ -68,6 +69,7 @@ export function GoalPicker({
               checked={goal === name}
               disabled={!interactive}
               onChange={() => {
+                track('landing:agent_goal_select', { goal_name: name });
                 setGoal(name);
               }}
               className="peer sr-only"

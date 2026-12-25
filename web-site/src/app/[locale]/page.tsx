@@ -4,6 +4,7 @@ import type { CSSProperties, ReactNode } from 'react';
 
 import { pageField, stepCentre } from '@/brand/upwind/boundary.ts';
 import greatWave from '@/brand/upwind/prints/great-wave.webp';
+import { FaqToggles } from '@/components/analytics/faq-toggles.tsx';
 import { LandingSectionViews } from '@/components/analytics/landing-section-views.tsx';
 import { PrintSand } from '@/components/brand/print.tsx';
 import { Crest, PageDust, Ripples } from '@/components/brand/sand.tsx';
@@ -462,6 +463,7 @@ function Questions({ locale }: { readonly locale: Locale }): ReactNode {
   const words = FAQ_COPY[locale];
   return (
     <Ledger name="faq" title={words.title}>
+      <FaqToggles ids={LANDING_ANSWERS} />
       <div className="max-w-[52rem] border-b border-frame">
         {LANDING_ANSWERS.map((id) => {
           const { guide, text } = ANSWERS[id];
