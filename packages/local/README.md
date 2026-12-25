@@ -32,6 +32,11 @@ What the check finds no request for — a value it cannot make up from a conditi
 a browser may keep in more ways than it follows — is in `skipped`, beside the verdict on the rest of
 that path: it says nothing against the build.
 
+A redirect of `next.config`, or a page prerendered as one, fails where it leads a browser round for
+ever, the cookies set on the way kept. Where each leads is read off the build, and only one that goes
+round there is asked for. A rule that asks of the host is followed under the hostnames of the stack
+and those the rules name; one that goes round under another is in `skipped`.
+
 The build is the directory `next build` left with the deployment adapter. For the runtime cache,
 build with the cache's preset, which bundles the cache's client into the Functions:
 `NEXT_ADAPTER_PATH` set to `@stayingupwind/cache`'s `./adapter`. Set `NEXT_DEPLOYMENT_ID` as a

@@ -41,6 +41,7 @@ import { type Ask, askEach, settled } from './in-order.ts';
 import { exactRouteAt, servedOtherThan } from './landings.ts';
 import { middlewareProbeVerdict } from './middleware-probe.ts';
 import { missOf, probeVerdict } from './probe.ts';
+import { checkRedirects } from './redirect-loops.ts';
 import { routeFollowUpFailure } from './route-follow-ups.ts';
 import { assertCheckShard, type CheckShard, keysInShard } from './sharding.ts';
 import { headBytesOf } from './shells.ts';
@@ -66,7 +67,8 @@ const UNREACHED = 'no request reaches it';
  * A route or a file whose pathname a redirect or rewrite of `next.config` claims, and one the
  * application's middleware answers itself or moves elsewhere, are the application's to answer, and
  * are skipped: validation skips the first, and asks past the middleware, which a stack's edge
- * cannot. What an application answers beyond that is its own, and is not looked at.
+ * cannot. What an application answers beyond that is its own, and is not looked at, but for a
+ * redirect that leads a browser round for ever (`redirect-loops.ts`).
  */
 
 /**
@@ -707,6 +709,7 @@ export async function checkStack(
   const tally = new Tally(options.progress);
   tally.begin('rules');
   await misheldRules(checked, tally);
+  await checkRedirects(checked, tally, { prover, shard: options.shard });
   tally.begin('routes');
   await checkRoutes(checked, tally, prover, options.shard);
   tally.begin('files');

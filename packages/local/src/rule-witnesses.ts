@@ -128,7 +128,7 @@ interface Asking {
 }
 
 /** The requests like an ordinary one that a rule selects, by each value the check finds for it. */
-function* requestsSelecting(stack: CheckedStack, asking: Asking): Generator<RuleRequest> {
+export function* requestsSelecting(stack: CheckedStack, asking: Asking): Generator<RuleRequest> {
   const { rule, url, sent, requestClass } = asking;
   // Fixed conditions already hold for this request class. Only movable fields need changing;
   // asking lackingEach to remove a protocol field would reject even one already absent.

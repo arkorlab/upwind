@@ -222,7 +222,7 @@ function nextMatches(pattern: string, value: string): boolean {
 const GROUPED = /^\((?:\?(?::|<\w+>))?([^()]*)\)$/u;
 
 /** The literals a pattern spells: whole, its anchors taken off, or each of its alternatives. */
-function literalsOf(pattern: string): string[] {
+export function literalsOf(pattern: string): string[] {
   const bare = pattern.replace(/^\^/u, '').replace(/\$$/u, '');
   const ungrouped = GROUPED.exec(bare)?.[1] ?? bare;
   return [bare, ...ungrouped.split('|')].map((each) => each.replaceAll(/\\(.)/gu, '$1'));

@@ -116,7 +116,7 @@ export function redirectHeaders(status: number, headers: Reading['headers']): bo
 }
 
 /** The most redirects a browser's fetch follows before it fails (`fetch`, step 7 of HTTP-redirect fetch). */
-const MAX_REDIRECTS = 20;
+export const MAX_REDIRECTS = 20;
 /**
  * As often as Next.js's router asks again, with its own `_rsc`, a URL a redirect left without it
  * (`createFetch`): as Chrome follows redirects.
@@ -297,6 +297,8 @@ function onwardFrom(
     readonly url: URL;
     readonly replay: string | undefined;
     readonly fetchedRsc: string | null;
+    /** Whether a redirect to another origin is one of the site's to follow (`redirectsFrom`). */
+    readonly elsewhere: boolean;
   },
   counted: Readonly<Counted>,
 ): Onward {
@@ -307,7 +309,7 @@ function onwardFrom(
     if (next === undefined) {
       return { kind: 'failed', failure: 'redirected to a Location no browser can read' };
     }
-    if (next.origin !== url.origin) {
+    if (next.origin !== url.origin && !at.elsewhere) {
       return { kind: 'left' };
     }
     return counted.hops === MAX_REDIRECTS
@@ -415,6 +417,19 @@ async function hopAnswered(
 }
 
 /**
+ * `next` as a browser sends it, with `cookie` alone of its cookies — and as `onward` has it made,
+ * where the check is told what of a site's redirects to follow (`redirectsFrom`).
+ */
+function sentOnward(
+  next: Sent,
+  cookie: string | undefined,
+  onward: ((next: Sent) => Sent | undefined) | undefined,
+): Sent | undefined {
+  const sent = { url: next.url, headers: cookieOn(uncookied(next.headers), cookie) };
+  return onward === undefined ? sent : onward(sent);
+}
+
+/**
  * What the redirects a browser's fetch follows from `answered` did to the cookies it keeps, each in
  * order: to a URL of the site's own `Location` names, asked again as it was asked, with the cookies
  * the browser then holds for it — those of `jar` once each answer before set theirs, which may be
@@ -443,6 +458,12 @@ export async function redirectsFrom(
     readonly whole?: boolean | undefined;
     /** Read a known part once and retain a verdict for the response a fetch finally adopts. */
     readonly partAnswer?: ((sent: Sent) => Promise<Answered | string | undefined>) | undefined;
+    /**
+     * The request a redirect leads to, on whatever origin, as it is to be made — or none, where it
+     * is followed no further — for one who follows no more than some of a site's redirects
+     * (`redirect-loops.ts`). Each on the origin first asked, where this is left out.
+     */
+    readonly onward?: ((next: Sent) => Sent | undefined) | undefined;
   },
   known: Map<string, Answered>,
 ): Promise<Followed> {
@@ -455,7 +476,10 @@ export async function redirectsFrom(
   // The referrer policy each redirect leaves the next request under: the page's, where none set one.
   let policy = answered.referrerPolicy;
   for (;;) {
-    const onward = onwardFrom({ answered, url, replay: from.replay, fetchedRsc }, counted);
+    const onward = onwardFrom(
+      { answered, url, replay: from.replay, fetchedRsc, elsewhere: from.onward !== undefined },
+      counted,
+    );
     if (onward.kind !== 'hop' && onward.kind !== 'replay') {
       const at = { steps, landed: { url, headers }, last: answered, page: answered.page };
       return followedTo(onward, at);
@@ -469,7 +493,11 @@ export async function redirectsFrom(
     const next = onward.url;
     const referred = headersOnward(from.headers, headers, onward, policy);
     const cookie = cookieFor(jar, next, { crossSite: from.crossSite === true });
-    headers = cookieOn(uncookied(referred), cookie);
+    const sent = sentOnward({ url: next, headers: referred }, cookie, from.onward);
+    if (sent === undefined) {
+      return { steps };
+    }
+    ({ headers } = sent);
     // With the cookies the browser holds for it, and the router's state, where the check proves
     // which those are: it follows the fetch no further else, as one that left the site.
     const unproved = unprovedHolding(jar) ?? stateTreeUnproved(stack, next, headers);

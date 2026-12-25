@@ -1783,6 +1783,8 @@ interface StackOptions {
   readonly htmlLimitedBotPrerenders?: boolean;
   /** The headers the build's `next.config` sets, as a deploy carries its rules. */
   readonly headerRules?: readonly HeaderRule[];
+  /** The redirects of the build's `next.config`, as the build routes them. */
+  readonly redirects?: DeploymentBundle['routing']['beforeMiddleware'];
   /** The deployment's id, as its documents name it (Skew Protection's `?dpl=`). */
   readonly dplId?: string;
   /** The files the build wrote, as its bundle names them. */
@@ -2070,7 +2072,10 @@ function routingFor(
   const reserved = options.reservedRoutes ?? [];
   return {
     ...built,
-    beforeMiddleware: (options.headerRules ?? []).map((rule) => routeOfHeaders(rule)),
+    beforeMiddleware: [
+      ...(options.headerRules ?? []).map((rule) => routeOfHeaders(rule)),
+      ...(options.redirects ?? []),
+    ],
     // The rewrite `next build` writes from the asset prefix, first, ahead of the build's own.
     beforeFiles: [
       ...(options.assetPrefix === undefined ? [] : [assetPrefixRoute(options.assetPrefix)]),
@@ -2198,6 +2203,15 @@ function partAnswer(kind: string, body: string, headers: OutgoingHttpHeaders = {
       ...headers,
     },
     body,
+  };
+}
+
+/** A redirect to `location`, as the edge accounts for one the middleware answers with. */
+function redirectedByMiddleware(location: string): Answer {
+  return {
+    status: 307,
+    headers: { location, 'x-arkor-edge': 'passthrough;reason=middleware;mw=hit' },
+    body: '',
   };
 }
 
@@ -2528,6 +2542,35 @@ describe('what the check makes of the middleware', () => {
     });
   });
 
+  it('fails a redirect of next.config that leads a browser round for ever', async () => {
+    const onto = { status: 307, headers: { location: '/about' }, body: '' };
+    answers.set('/About', onto);
+    answers.set('/about', onto);
+    const redirects = [
+      {
+        source: '/About',
+        sourceRegex: String.raw`^\/About(?:\/)?$`,
+        headers: { Location: '/about' },
+        status: 307,
+      },
+    ];
+    const stack = stackOf([], {}, { redirects });
+    const elsewhere = await checkStack(stack, { shard: { index: 2, total: 2 } });
+
+    await expect(checkStack(stack)).resolves.toStrictEqual({
+      checked: 1,
+      failures: [
+        {
+          path: '/About',
+          reason:
+            "the redirect of next.config from /About (/About → /about → /about), redirected past the 20 redirects a browser's fetch follows, where it fails",
+        },
+      ],
+      skipped: [],
+    });
+    expect(elsewhere).toStrictEqual({ checked: 0, failures: [], skipped: [] });
+  });
+
   describe('a check that asks as one visitor', () => {
     const file = '/_next/static/chunk.js';
     const shipped: Answer = {
@@ -2624,6 +2667,28 @@ describe('what the check makes of the middleware', () => {
         failures: [],
         skipped: [
           { path: '/a.txt', reason: "the application's middleware rewrote it onto /b.txt" },
+        ],
+      });
+    });
+
+    it('fails where the middleware redirects it for ever, and is skipped where it leads somewhere', async () => {
+      answers.set('/a.txt', redirectedByMiddleware('/a.txt'));
+      answers.set('/b.txt', redirectedByMiddleware('/login'));
+
+      await expect(checkStack(stackOf([], files))).resolves.toStrictEqual({
+        checked: 1,
+        failures: [
+          {
+            path: '/a.txt',
+            reason: "redirected past the 20 redirects a browser's fetch follows, where it fails",
+          },
+        ],
+        skipped: [
+          {
+            path: '/b.txt',
+            reason:
+              "answered by the application's middleware (passthrough;reason=middleware;mw=hit)",
+          },
         ],
       });
     });

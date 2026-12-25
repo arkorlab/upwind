@@ -20,6 +20,7 @@ import {
 } from './answers.ts';
 import { RANGE_BYTES } from './asked-again.ts';
 import { fileRequestsFor, type Sampled } from './browsers.ts';
+import { jarOf } from './cookie-jar.ts';
 import {
   CHANGED_SELECTION,
   CLAIMED_AS_LEFT,
@@ -42,6 +43,7 @@ import {
 } from './file-expectations.ts';
 import { followUpFailure } from './follow-ups.ts';
 import type { Reading } from './reading.ts';
+import { type Answered, COOKIE, documentRedirects, type Sent } from './redirects.ts';
 
 /**
  * A file of the build, as the check asks for it (`check.ts`): answered with the bytes its digest
@@ -221,7 +223,8 @@ async function fileSampleVerdict(
   }
   const middleware = middlewareAnswered(answer);
   if (middleware !== undefined) {
-    return skipped(middleware);
+    const unreached = await redirectedFailure(stack, answer, { url, headers: sampled.headers });
+    return unreached === undefined ? skipped(middleware) : failed(unreached);
   }
   // A file of the build the Function answered instead — the same bytes, even — is one the edge
   // failed to serve, and a Function run every request pays for.
@@ -248,6 +251,25 @@ async function fileSampleVerdict(
     followUps: asking.followUps,
   };
   return await servedVerdict(stack, url, read);
+}
+
+/** Each redirect of a file the check followed, by the request, as it read it once of a stack. */
+const followed = new WeakMap<CheckedStack, Map<string, Answered>>();
+
+/**
+ * Why a browser the middleware redirects from a file gets nowhere, following it with the cookies it
+ * is set on the way: led round for ever, say. Where it gets to is the middleware's to choose.
+ */
+async function redirectedFailure(
+  stack: CheckedStack,
+  answer: Reading,
+  { url, headers }: Sent,
+): Promise<string | undefined> {
+  const known = followed.get(stack) ?? new Map<string, Answered>();
+  followed.set(stack, known);
+  const jar = jarOf(headers[COOKIE], { document: url });
+  const { failure } = await documentRedirects(stack, { answer, url, headers, jar }, known);
+  return failure;
 }
 
 /**
