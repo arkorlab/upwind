@@ -180,6 +180,43 @@ describe('a request a redirect claims ahead of the middleware', () => {
   });
 });
 
+/** Next.js answers it ahead of every rule there is (`getLocaleRedirect`, `router-server.ts`). */
+describe('a request sent to the locale its visitor prefers, ahead of the middleware', () => {
+  const FRENCH = { 'accept-language': 'fr' };
+  const bundle = fixtureBundle({ i18n: true, detectsLocale: true });
+  const manifest = manifestOf({ ...bundle, routesAsWritten: 1, middleware: PROXY });
+
+  it.each([
+    ['/', FRENCH, true],
+    ['/?q=1', { cookie: 'NEXT_LOCALE=fr' }, true],
+    ['/', {}, false],
+    ['/', { ...FRENCH, cookie: 'NEXT_LOCALE=en' }, false],
+    ['/en', FRENCH, false],
+    ['/about', FRENCH, false],
+  ])('is one of %s, sent with %o: %s', (path, headers, claimed) => {
+    expect(redirectedAhead(manifest, at(path), new Headers(headers))).toBe(claimed);
+  });
+
+  /** No rule stands for it, and the application may have none. */
+  it('is judged ahead in an application with no redirect of its own', () => {
+    expect(saidAhead(manifest)).toStrictEqual([]);
+    expect(judgesRedirectsAhead(manifest)).toBe(true);
+    // What the middleware rewrites to the root is not sent to another locale any more.
+    expect(judgesRedirectsAhead(manifestAfterMiddleware(manifest))).toBe(true);
+  });
+
+  it('is none where the application detects no locale', () => {
+    const fixed = manifestOf({
+      ...fixtureBundle({ i18n: true }),
+      routesAsWritten: 1,
+      middleware: PROXY,
+    });
+
+    expect(redirectedAhead(fixed, at('/'), new Headers(FRENCH))).toBe(false);
+    expect(judgesRedirectsAhead(fixed)).toBe(false);
+  });
+});
+
 describe('the manifest a request is judged by once the middleware let it on', () => {
   const manifest = manifestOf(bundleOf());
   const after = manifestAfterMiddleware(manifest);

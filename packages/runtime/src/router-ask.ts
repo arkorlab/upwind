@@ -28,8 +28,6 @@ export interface MiddlewareAsk {
 export interface RouterAsk {
   /** What `resolveRoutes` is handed for the request's path. */
   readonly handed: Omit<ResolveRoutesParams, 'headers' | 'invokeMiddleware' | 'requestBody'>;
-  /** The URL Next.js's own router begins at. */
-  readonly from: URL;
   /** In an application with `i18n` alone. */
   readonly middleware?: MiddlewareAsk;
   /** What the router came to, as the build names it. */
@@ -51,7 +49,6 @@ export function routerAsk(store: Store, asked: AskedOfRouter): RouterAsk {
     const routes = routingTables(store, url, asked);
     return {
       handed: { url, buildId, basePath, pathnames: pathnamesFor(store, url), routes },
-      from: url,
       readBack: (routed) => routed,
     };
   }
@@ -65,7 +62,6 @@ export function routerAsk(store: Store, asked: AskedOfRouter): RouterAsk {
     return { at, names: namesFor(store, i18n, at, named) };
   };
   let { at, names } = begin(url, askedBy !== undefined);
-  const { from } = at;
   const routes = {
     ...routingTables(store, at.url, asked),
     dynamicRoutes: casedRoutes(names.dynamicRoutes),
@@ -75,9 +71,8 @@ export function routerAsk(store: Store, asked: AskedOfRouter): RouterAsk {
     routes.middlewareMatchers?.length === 0 ? names.pathnames : [...names.pathnames];
   return {
     handed: { url: at.url, buildId, basePath, i18n: locales, pathnames, routes },
-    from,
     middleware: {
-      invokedAt: at.began,
+      invokedAt: at.url.pathname,
       asked: url,
       rewritten: (to) => {
         if (to.origin !== url.origin) {
@@ -87,8 +82,8 @@ export function routerAsk(store: Store, asked: AskedOfRouter): RouterAsk {
         pathnames.length = 0;
         for (const name of names.pathnames) pathnames.push(name);
         routes.dynamicRoutes = casedRoutes(names.dynamicRoutes);
-        // The root's locale as well, which the router puts there only as it begins.
-        return urlAt(to, at.began);
+        // The locale as well, which the router puts there only as it begins.
+        return urlAt(to, at.url.pathname);
       },
     },
     readBack: (routed) => readBack(store, names, at, routed),

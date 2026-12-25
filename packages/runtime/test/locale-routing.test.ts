@@ -27,6 +27,7 @@ const DYNAMIC = [
   '/api/old/[id]',
   '/dyn/[id]',
   '/legacy/[slug]',
+  '/written/[id]',
   '/[lang]/about',
 ];
 
@@ -63,6 +64,11 @@ function dynamicRoute(page: string, basePath: string): Route {
   };
 }
 
+function fileAt(pathname: string, contentType: string): Store['manifest']['staticFiles'][number] {
+  const blob = { sha256: 'a'.repeat(64), byteLength: 1, contentType };
+  return { pathname, blob, immutable: false };
+}
+
 /** An application with `i18n`, and in it pages and handlers of both routers and files. */
 function deployment(built: Built = {}): Store {
   const { basePath = '' } = built;
@@ -83,10 +89,13 @@ function deployment(built: Built = {}): Store {
     '/ja/legacy/[slug]': 'pages',
   };
   const named = (page: string): string => (page === '/' ? basePath || '/' : `${basePath}${page}`);
-  const files = ['/hello.txt', '/foo%20bar.txt', '/_next/static/chunks/a.js'].map((path) => {
-    const contentType = 'text/plain';
-    return { pathname: named(path), blob: { sha256: 'a'.repeat(64), byteLength: 1, contentType } };
-  });
+  const files = [
+    ...['/hello.txt', '/foo%20bar.txt', '/_next/static/chunks/a.js'].map((path) =>
+      fileAt(named(path), 'text/plain'),
+    ),
+    // A page of the Pages Router written out at build, once for every path it answers in a locale.
+    ...['/en/written/[id]', '/ja/written/[id]'].map((path) => fileAt(named(path), 'text/html')),
+  ];
   const prerenders = [
     { pathname: named('/dyn/日本'), route: named('/dyn/[id]') },
     { pathname: named('/en/about'), route: named('/[lang]/about') },
@@ -275,9 +284,47 @@ describe('a Pages Router page of an application with i18n', () => {
     ['/JA/gssp', '/ja/gssp at /ja/gssp'],
     ['/legacy/a', '/en/legacy/[slug] at /en/legacy/a'],
     ['/JA/legacy/a', '/ja/legacy/[slug] at /ja/legacy/a'],
+    ['/written/5', '/en/written/[id] at /en/written/5'],
+    ['/en/written/5', '/en/written/[id] at /en/written/5'],
+    ['/ja/written/5', '/ja/written/[id] at /ja/written/5'],
     ['/_next/data/b/gssp.json', 'none'],
   ])('is found behind each: %s', async (path, at) => {
     await expect(landing(path)).resolves.toBe(at);
+  });
+});
+
+/**
+ * The root is the locale alone to Next.js's router, with a slash after it only where the application
+ * keeps its pages behind one, and `@next/routing` reads it as `/en/`: a rule or a matcher of `/(.*)`,
+ * which asks for a slash after the locale, held of a root it does not hold of there.
+ */
+describe('the root of an application with i18n, for the rules of next.config', () => {
+  const EVERYTHING_BEHIND_A_SLASH: Route = {
+    source: '/:nextInternalLocale(en|ja)/(.*)',
+    sourceRegex: String.raw`^(?:\/(en|ja))(?:\/(.*))(?:\/)?$`,
+    headers: { 'x-behind-a-slash': 'yes' },
+  };
+  const EVERYTHING: Route = {
+    source: '/:nextInternalLocale(en|ja)/:path*',
+    sourceRegex: String.raw`^(?:\/(en|ja))(?:\/((?:[^\/]+?)(?:\/(?:[^\/]+?))*))?(?:\/)?$`,
+    headers: { 'x-everything': 'yes' },
+  };
+
+  it.each([
+    ['/', false, false],
+    ['/ja', false, false],
+    ['/page', false, true],
+    ['/', true, true],
+    ['/ja/', true, true],
+  ])('is read as %s, under trailingSlash %j', async (path, trailingSlash, behindASlash) => {
+    const store = deployment({
+      config: { trailingSlash },
+      beforeMiddleware: [EVERYTHING_BEHIND_A_SLASH, EVERYTHING],
+    });
+    const { resolvedHeaders } = await routedFor(path, { store });
+
+    expect(resolvedHeaders?.has('x-everything')).toBe(true);
+    expect(resolvedHeaders?.has('x-behind-a-slash')).toBe(behindASlash);
   });
 });
 
@@ -343,6 +390,7 @@ describe('a rewrite of an application with i18n', () => {
       rewrite('/r-old/([^/]+?)', '/api/old/$2'),
       rewrite('/r-about', '/about'),
       rewrite('/r-gssp', '/gssp'),
+      rewrite('/r-written/([^/]+?)', '/written/$2'),
       rewriteAsWritten('/en/lit', '/en/about'),
       rewriteAsWritten('/ja/lit', '/ja/about'),
       rewriteAsWritten('/en/bare', '/page'),
@@ -361,6 +409,8 @@ describe('a rewrite of an application with i18n', () => {
     ['/ja/r-about', '/[lang]/about at /ja/about'],
     ['/r-gssp', '/en/gssp at /en/gssp'],
     ['/ja/r-gssp', '/ja/gssp at /ja/gssp'],
+    ['/r-written/5', '/en/written/[id] at /en/written/5'],
+    ['/ja/r-written/5', '/ja/written/[id] at /ja/written/5'],
     ['/lit', '/[lang]/about at /en/about'],
     ['/ja/lit', '/[lang]/about at /ja/about'],
     ['/bare', '/page at /page'],

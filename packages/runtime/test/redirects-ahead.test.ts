@@ -1,4 +1,9 @@
 import type { Route } from '@stayingupwind/core/bundle';
+import {
+  MIDDLEWARE_DONE_HEADER,
+  ORIGINAL_URL_HEADER,
+  REDIRECTS_JUDGED_HEADER,
+} from '@stayingupwind/core/paas';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AppModule, NodeHandler, WebHandler } from '../src/app-module.ts';
@@ -41,17 +46,22 @@ const REDIRECT: Route = {
 
 interface Options {
   readonly shouldNormalizeNextData?: boolean;
-  readonly i18n?: { readonly defaultLocale: string; readonly locales: string[] };
+  readonly i18n?: {
+    readonly defaultLocale: string;
+    readonly locales: string[];
+    readonly localeDetection?: false;
+  };
+  readonly trailingSlash?: boolean;
 }
 
 /** The router runs for real, ahead of a middleware that covers every path and a dynamic page. */
 function deployment(beforeMiddleware: Route[], options: Options = {}): Store {
-  const { shouldNormalizeNextData = false, i18n } = options;
+  const { shouldNormalizeNextData = false, i18n, trailingSlash = false } = options;
   const dynamic = { sourceRegex: '^/order/(?<nxtPslug>[^/]+?)(?:/)?$', destination: PAGE };
   return {
     manifest: {
       buildId: BUILD_ID,
-      config: { basePath: '', ...(i18n !== undefined && { i18n }) },
+      config: { basePath: '', trailingSlash, ...(i18n !== undefined && { i18n }) },
       routing: {
         beforeMiddleware,
         middlewareMatchers: [{ sourceRegex: '^/.*$' }],
@@ -312,6 +322,79 @@ describe('a redirect of next.config ahead of the middleware', () => {
     expect(proxy).toHaveBeenCalledTimes(1);
     expect(invokeNodeHandler).not.toHaveBeenCalled();
   });
+});
+
+/**
+ * The one redirect Next.js answers ahead of every rule there is (`router-server.ts`): a visitor of the
+ * root of an application with `i18n`, sent to the locale they prefer. `@next/routing` sends it once the
+ * middleware has run, with a slash after the locale whatever the application keeps its pages behind.
+ */
+describe('the redirect of the root to the locale a visitor prefers', () => {
+  const I18N = { defaultLocale: 'en', locales: ['en', 'ja'] };
+  const JAPANESE = { 'accept-language': 'ja' };
+
+  beforeEach(() => {
+    vi.stubGlobal('__ARKOR_FUNCTION_KIND__', 'app');
+    vi.mocked(getStore).mockReturnValue(deployment([PHASE_RULE], { i18n: I18N }));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ['/', JAPANESE, '/ja'],
+    ['/?q=1', JAPANESE, '/ja?q=1'],
+    ['/', { ...JAPANESE, cookie: 'NEXT_LOCALE=en' }, null],
+    ['/', { cookie: 'NEXT_LOCALE=ja' }, '/ja'],
+    ['/order/a', JAPANESE, null],
+    ['/en', JAPANESE, null],
+  ])('answers %s, sent with %o, before the middleware runs: %s', async (path, headers, to) => {
+    const response = await handle(path, headers);
+
+    expect(response.status).toBe(to === null ? 202 : 307);
+    expect(response.headers.get('location')).toBe(to);
+    // No rule was asked yet, and none lays its headers on it.
+    expect(response.headers.has('x-contract-phase')).toBe(to === null);
+    expect(proxy).toHaveBeenCalledTimes(to === null ? 1 : 0);
+  });
+
+  it('has the slash the application keeps its pages behind', async () => {
+    vi.mocked(getStore).mockReturnValue(deployment([], { i18n: I18N, trailingSlash: true }));
+
+    const response = await handle('/', JAPANESE);
+
+    expect(response.headers.get('location')).toBe('/ja/');
+  });
+
+  it('is none where the application detects no locale', async () => {
+    const i18n = { ...I18N, localeDetection: false as const };
+    vi.mocked(getStore).mockReturnValue(deployment([], { i18n }));
+
+    const response = await handle('/', JAPANESE);
+
+    expect(response.status).toBe(202);
+  });
+
+  /** An edge from before it judged this redirect says only that it ran the middleware. */
+  it.each([
+    ['/order/a', { [ORIGINAL_URL_HEADER]: 'https://app.test/' }, '/ja'],
+    ['/', { [ORIGINAL_URL_HEADER]: 'https://app.test/order/a' }, null],
+    ['/', { [ORIGINAL_URL_HEADER]: 'https://app.test/', [REDIRECTS_JUDGED_HEADER]: '1' }, null],
+  ])(
+    'is judged on the URL the client asked for, and once: %s, sent with %o',
+    async (path, headers, to) => {
+      const response = await handle(path, {
+        ...JAPANESE,
+        [MIDDLEWARE_DONE_HEADER]: '1',
+        ...headers,
+      });
+
+      expect(response.headers.get('location')).toBe(to);
+      expect(proxy).not.toHaveBeenCalled();
+    },
+  );
 });
 
 /**

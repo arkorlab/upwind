@@ -21,10 +21,12 @@ export function localeRoutingOf(
   if (i18n === null || i18n === undefined) {
     return undefined;
   }
-  const domains = (i18n.domains ?? []).map(({ defaultLocale, domain }) => {
+  const domains = (i18n.domains ?? []).map(({ defaultLocale, domain, http, locales }) => {
     return {
       defaultLocale,
       domain,
+      ...(locales !== undefined && { locales }),
+      ...(http === true && { http }),
     };
   });
   return {
@@ -35,6 +37,7 @@ export function localeRoutingOf(
     ...(domains.length > 0 && { domains }),
     // `skipProxyUrlNormalize` leaves a path as the request wrote it, slash or none.
     ...(trailingSlash && skipProxyUrlNormalize !== true && { trailingSlash: true as const }),
+    ...(i18n.localeDetection !== false && { detectsLocale: true as const }),
   };
 }
 

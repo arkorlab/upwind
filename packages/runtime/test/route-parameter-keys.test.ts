@@ -108,7 +108,7 @@ function deployment(localized: boolean): Store {
     manifest,
     pathnames: [PAGE, APP_PAGE, IMAGE_PATH],
     slashSpellings: new Map(),
-    dynamicRoutes: routerDynamicRoutes(manifest as unknown as Store['manifest']),
+    dynamicRoutes: routerDynamicRoutes(manifest),
     staticFiles: new Map(),
     shellsByRoute: new Map(),
     prerendersById: new Map(),

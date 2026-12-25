@@ -80,6 +80,8 @@ const knownOf = new WeakMap<Store, Known>();
 /** What `next build` puts in front of a dynamic route's pattern, and of the page it leads to. */
 const LOCALE_PATTERN = `[/]?(?<${LOCALE_GROUP}>[^/]{1,})`;
 const LOCALE_DESTINATION = `/$${LOCALE_GROUP}`;
+/** What the pattern of the route a page's props are asked for by has in it, and no page's own. */
+const DATA_PATTERN = '/_next/data/';
 /** And of a rule's source and destination, which says that it carries the locale on. */
 const LOCALE_SOURCE = '/:nextInternalLocale(';
 const LOCALE_CARRIED = '/$1';
@@ -170,7 +172,7 @@ function known(store: Store): Known {
   return made;
 }
 
-/** A name behind a locale, and for the root, which the router asks for with a slash as well, both. */
+/** A name behind a locale, and for the root, which an application may keep behind a slash, both. */
 function pathsBehind(basePath: string, locale: string, name: string): readonly string[] {
   if (!hasPathPrefix(name, basePath)) {
     return [];
@@ -209,16 +211,21 @@ function withoutLocaleGroup(route: Route): Route {
 /**
  * Whether a dynamic route leads to a page or a handler of the App Router: to an entrypoint of one,
  * or to a class of its members the build keeps a shell for (`/en/docs/[[...slug]]`), which is no
- * entrypoint, and which the Pages Router has none of.
+ * entrypoint. Nor is a page the Pages Router wrote out at build, whose file is named behind each
+ * locale, or the props of one, whose route no page is asked for by: taken for one of these, neither
+ * is found behind a locale.
  */
 function isAppRoute(store: Store, i18n: I18n, route: Route): boolean {
+  if (route.sourceRegex.includes(DATA_PATTERN)) {
+    return false;
+  }
   const { kinds } = known(store);
   const { basePath } = store.manifest.config;
   const { source = '' } = route;
   const page = source.endsWith(RSC_SUFFIX) ? source.slice(0, -RSC_SUFFIX.length) : source;
-  const kind =
-    kinds.get(`${basePath}${page}`) ?? kinds.get(`${basePath}/${i18n.defaultLocale}${page}`);
-  return kind !== 'pages' && kind !== 'pages-api';
+  const behind = `${basePath}/${i18n.defaultLocale}${page}`;
+  const kind = kinds.get(`${basePath}${page}`) ?? kinds.get(behind);
+  return kind !== 'pages' && kind !== 'pages-api' && !store.staticFiles.has(behind);
 }
 
 /** The dynamic routes for a path of one standing. */
@@ -295,7 +302,7 @@ function standingOf(store: Store, at: RoutedAt, rewritten: boolean): Standing {
   if (rewritten) {
     return 'none';
   }
-  return known(store).unlocalizing.some((pattern) => pattern.test(at.began))
+  return known(store).unlocalizing.some((pattern) => pattern.test(at.url.pathname))
     ? 'either'
     : 'inferred';
 }
@@ -322,7 +329,8 @@ function withoutItself(names: NamesBehind, pathname: string): NamesBehind {
 /** The names, and the path itself where it spells one of them otherwise (`pathnamesFor`). */
 function withItself(store: Store, names: NamesBehind, at: RoutedAt): NamesBehind {
   const { basePath } = store.manifest.config;
-  const { began: pathname, locale } = at;
+  const { locale, url } = at;
+  const { pathname } = url;
   if (names.nameOf(pathname) !== undefined) {
     return names;
   }
@@ -357,13 +365,13 @@ export function namesFor(store: Store, i18n: I18n, at: RoutedAt, named: Named): 
     names = madeFor(store, i18n, standing);
     made.set(standing, names);
   }
-  const { inferred, locale, began } = at;
+  const { inferred, locale, url } = at;
   const isLocaleApi =
     !inferred &&
     locale !== undefined &&
     named.asked === named.pathname &&
-    hasPathPrefix(began, `${basePath}/${locale}${API_PREFIX}`);
-  return isLocaleApi ? withoutItself(names, began) : withItself(store, names, at);
+    hasPathPrefix(url.pathname, `${basePath}/${locale}${API_PREFIX}`);
+  return isLocaleApi ? withoutItself(names, url.pathname) : withItself(store, names, at);
 }
 
 /** `pathname` without the locale it begins with, under the base path; the root is the root. */
@@ -399,7 +407,7 @@ export function readBack(
     return routed;
   }
   const pathname =
-    at.inferred && invocationTarget.pathname === at.began
+    at.inferred && invocationTarget.pathname === at.url.pathname
       ? at.pathname
       : withoutLocale(store.manifest.config.basePath, invocationTarget.pathname);
   return {

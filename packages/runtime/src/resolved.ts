@@ -139,7 +139,7 @@ function routedPathname(store: Store, kind: EntrypointKind, url: URL): string {
   const { i18n } = store.manifest.config;
   return kind !== 'pages' || i18n === null || i18n === undefined
     ? url.pathname
-    : routedAt(store, routingI18n(i18n), url).began;
+    : routedAt(store, routingI18n(i18n), url).url.pathname;
 }
 
 /**

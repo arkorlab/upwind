@@ -80,7 +80,11 @@ describe('the manifest of a build with i18n', () => {
       assetPrefix: '/assets',
       locales: ['en', 'pt-BR'],
       defaultLocale: 'en',
-      domains: [{ domain: 'example.br', defaultLocale: 'pt-BR' }],
+      domains: [
+        { domain: 'example.br', defaultLocale: 'pt-BR' },
+        { domain: 'example.test', defaultLocale: 'en', locales: ['en-GB'], http: true },
+      ],
+      detectsLocale: true,
       trailingSlash: true,
     },
   ])('is read as it was written', (localeRouting) => {
@@ -141,9 +145,27 @@ describe('what a build says of its locales', () => {
       domains: [{ domain: 'example.fr', defaultLocale: 'fr' }],
       trailingSlash: true,
     });
+    // Next.js sends a visitor of the root to the locale they prefer, unless told not to.
+    expect(localeRoutingOf(fixtureBundle({ i18n: true, detectsLocale: true }))).toStrictEqual({
+      basePath: '',
+      locales: ['en', 'fr'],
+      defaultLocale: 'en',
+      detectsLocale: true,
+    });
     // The router leaves a path's slash as it came where the application says so.
     expect(
       localeRoutingOf({ config: { ...prefixed, skipProxyUrlNormalize: true } }),
     ).not.toHaveProperty('trailingSlash');
+  });
+
+  it('is what it says of each domain', () => {
+    const { config } = fixtureBundle({ i18n: true });
+    const domains = [
+      { domain: 'example.fr', defaultLocale: 'fr', locales: ['fr-CA'], http: true as const },
+      { domain: 'example.com', defaultLocale: 'en' },
+    ];
+    const i18n = { defaultLocale: 'en', locales: ['en', 'fr'], domains };
+
+    expect(localeRoutingOf({ config: { ...config, i18n } })?.domains).toStrictEqual(domains);
   });
 });

@@ -47,6 +47,7 @@ export { anyConditionHolds, ruleValuePattern, wholeValuePattern } from './condit
 export { type DocumentLoad, documentLoadOf } from './document-load.ts';
 export { listsTag } from './entity-tags.ts';
 export { httpDateMs } from './http-date.ts';
+export { localeRedirectOf } from './locale-redirect.ts';
 export {
   defaultLocaleOn,
   hasPathPrefix,

@@ -4,6 +4,7 @@ import {
   defaultLocaleOn,
   hasPathPrefix,
   localeOfPath,
+  localeRedirectOf,
   type LocaleRouting,
   routedPathnameUnder,
   type RulePathnames,
@@ -55,14 +56,26 @@ export function internalPathname(config: Config, url: URL): string {
   return pathnamesOf(config, url).internal;
 }
 
+/**
+ * Where a visitor of the root is sent for the locale they prefer, by the URL they asked for and not by
+ * one a middleware made of it: Next.js answers so ahead of any middleware (`localeRedirectOf`).
+ */
+export function localeRedirectFor(
+  store: Store,
+  asked: string,
+  headers: Headers,
+): string | undefined {
+  const { config } = store.manifest;
+  const routing = localeRoutingOf({ config });
+  return routing?.detectsLocale === true
+    ? localeRedirectOf({ ...routing, trailingSlash: config.trailingSlash }, new URL(asked), headers)
+    : undefined;
+}
+
 /** Where the router of an application with `i18n` is handed a request. */
 export interface RoutedAt {
-  /** The URL it is handed (`routedAt`). */
+  /** The URL it is handed, which is the one Next.js's own router begins at. */
   readonly url: URL;
-  /** The path it begins at: that URL's, but for the root, which it puts a locale in front of itself. */
-  readonly began: string;
-  /** The URL Next.js's own router begins at, whose root has no slash after its locale. */
-  readonly from: URL;
   /** The locale the path is behind; none for a path under `_next/`, a data request's among them. */
   readonly locale: string | undefined;
   /** Whether that is the default one of the request's host. */
@@ -73,14 +86,7 @@ export interface RoutedAt {
 
 /** A path under `_next/`, which has no locale, or one of its own further in. */
 function asItCame(url: URL): RoutedAt {
-  return {
-    url,
-    began: url.pathname,
-    from: url,
-    locale: undefined,
-    isDefault: false,
-    inferred: false,
-  };
+  return { url, locale: undefined, isDefault: false, inferred: false };
 }
 
 /**
@@ -102,11 +108,13 @@ function behindAssetPrefix(routing: LocaleRouting, pathname: string): string | u
  * the configuration spells that one, and behind the default locale of its host where it names none.
  *
  * Next.js's own router puts that locale in front of every such path before it reads the first rule
- * (`resolve-routes.ts`). `@next/routing` does it for all but one kind: it leaves a path under `/api/`
+ * (`resolve-routes.ts`). `@next/routing` does it for all but two kinds. It leaves a path under `/api/`
  * as it came, where the rules of `next.config` and the matchers of a middleware, which `next build`
- * writes to match behind a locale, hold of nothing. A middleware that guards `/api/:path*` was not
- * asked, and no redirect, rewrite or header rule of an API route's path held. The root alone is
- * handed over as it came: which locale it is answered in is the router's to pick (`detectLocale`).
+ * writes to match behind a locale, hold of nothing: a middleware that guards `/api/:path*` was not
+ * asked, and no redirect, rewrite or header rule of an API route's path held. And it reads the root as
+ * `/en/`, which is `/en` to Next.js: a rule or a matcher of `/(.*)`, which there needs a path after the
+ * locale, held of the root. The locale a visitor of the root prefers was asked for before
+ * (`localeRedirectOf`), and one in the path keeps the router from asking again.
  *
  * `kept` is the locale of the request, for the URL a middleware rewrote it to: one that names none
  * stays in it.
@@ -136,10 +144,6 @@ export function routedAt(store: Store, i18n: RoutingI18n, url: URL, kept?: strin
     return asItCame(url);
   }
   const locale = kept ?? own;
-  const from = urlAt(url, routedPathnameUnder(routing, locale, pathname));
-  const inferred = { ...asItCame(from), locale, isDefault: locale === own, inferred: true };
-  // Under the base path alone: outside of it, `@next/routing` would take the root for the application's.
-  return base === basePath && (bare === '' || bare === '/')
-    ? { ...inferred, url, began: `${basePath}/${locale}/` }
-    : inferred;
+  const behind = urlAt(url, routedPathnameUnder(routing, locale, pathname));
+  return { url: behind, locale, isDefault: locale === own, inferred: true };
 }

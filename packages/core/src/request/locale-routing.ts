@@ -15,6 +15,9 @@
 interface LocaleDomain {
   readonly domain: string;
   readonly defaultLocale: string;
+  /** The other locales it answers for, and whether it is reached without TLS: for `localeRedirectOf`. */
+  readonly locales?: readonly string[] | undefined;
+  readonly http?: true | undefined;
 }
 
 /** What of `next.config` says which path a request is routed by. */
@@ -27,6 +30,8 @@ export interface LocaleRouting {
   readonly domains?: readonly LocaleDomain[] | undefined;
   /** Whether the router keeps the slash of a path it writes anew (`maybeAddTrailingSlash`). */
   readonly trailingSlash?: boolean | undefined;
+  /** Whether the root sends a visitor to the locale they prefer (`localeRedirectOf`): `localeDetection`. */
+  readonly detectsLocale?: true | undefined;
 }
 
 /** What a rule is matched on: the routed path, and for one `next build` writes itself, the other. */
@@ -75,19 +80,26 @@ function slashed(routing: LocaleRouting, pathname: string): string {
   return routing.trailingSlash === true && !pathname.endsWith('/') ? `${pathname}/` : pathname;
 }
 
+/** The domain of `i18n.domains` a host is (`detectDomainLocale`, which leaves a domain's port out). */
+export function domainOn(
+  routing: Pick<LocaleRouting, 'domains'>,
+  hostname: string,
+): LocaleDomain | undefined {
+  const host = hostname.toLowerCase();
+  return routing.domains?.find(
+    (candidate) => candidate.domain.split(':', 1)[0]?.toLowerCase() === host,
+  );
+}
+
 /**
  * The locale a request that names none is routed under: its domain's own, and the application's on
- * any other host (`detectDomainLocale`, which leaves a domain's port out).
+ * any other host.
  */
 export function defaultLocaleOn(
   routing: Pick<LocaleRouting, 'defaultLocale' | 'domains'>,
   hostname: string,
 ): string {
-  const host = hostname.toLowerCase();
-  const domain = routing.domains?.find(
-    (candidate) => candidate.domain.split(':', 1)[0]?.toLowerCase() === host,
-  );
-  return domain?.defaultLocale ?? routing.defaultLocale;
+  return domainOn(routing, hostname)?.defaultLocale ?? routing.defaultLocale;
 }
 
 /**

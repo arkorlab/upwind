@@ -87,7 +87,7 @@ export async function routingOf(
   settleRewrites(kept, asked.headers, {
     basePath: ask.handed.basePath,
     asked: askedOf(request, initURL, asked.url, trace.rewrite).url,
-    from: ask.from,
+    from: url,
     rewrite: trace.rewrite,
   });
   return kept;
@@ -173,7 +173,9 @@ export async function withRoutingOf(
   const url = new URL(input.request.url);
   const headers = routedHeaders(input.request, url, store.manifest.config.basePath);
   const skipRedirects = edgeJudgedRedirects(input.request.headers);
-  const before = skipRedirects ? undefined : await redirectedBeforeRouting(store, url, headers);
+  const before = skipRedirects
+    ? undefined
+    : await redirectedBeforeRouting(store, { initURL: input.initURL, url }, headers);
   if (before !== undefined) {
     return exitAnswer(input, answer, () => before);
   }

@@ -281,7 +281,7 @@ async function handleFull(given: RoutedInput, store: Store): Promise<Response> {
   const headers = routedHeaders(input.request, url, store.manifest.config.basePath);
   const redirected = edgeJudgedRedirects(input.request.headers)
     ? undefined
-    : await redirectedBeforeRouting(store, url, headers);
+    : await redirectedBeforeRouting(store, { initURL: input.initURL, url }, headers);
   return (
     redirected ??
     withHeaderRulesLeft(input.request, await routeAndServe(input, store, url, headers))

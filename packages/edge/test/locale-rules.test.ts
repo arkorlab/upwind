@@ -26,6 +26,8 @@ const MATCHERS = [
   { sourceRegex: String.raw`${MATCHER_LOCALE}\/members\.txt(\.json)?[\/#\?]?$` },
   { sourceRegex: String.raw`${MATCHER_LOCALE}\/pic\.png(\.json)?[\/#\?]?$` },
 ];
+/** The default one of a middleware that names none. */
+const EVERY_PATH = [{ sourceRegex: '^/.*$' }];
 const SESSION = { type: 'cookie' as const, key: 'session' };
 const BETA = { type: 'cookie' as const, key: 'beta' };
 
@@ -47,8 +49,20 @@ const IMAGES: ImagesConfig = {
   contentDispositionType: 'attachment',
 };
 
+/** An application that sends a visitor of the root to the locale they prefer, as by default. */
+const DETECTING = { matchers: EVERY_PATH, detectsLocale: true as const };
+
+interface Application {
+  readonly matchers?: NonNullable<ProjectManifest['middleware']>['matchers'];
+  readonly detectsLocale?: true;
+}
+
 /** What the site answers, and which of its Workers the edge asked for it. */
-async function asked(path: string, headers: Readonly<Record<string, string>> = {}) {
+async function asked(
+  path: string,
+  headers: Readonly<Record<string, string>> = {},
+  { matchers = MATCHERS, ...detection }: Application = {},
+) {
   const document = pprDocument();
   const site = await seedSite({
     document,
@@ -60,7 +74,7 @@ async function asked(path: string, headers: Readonly<Record<string, string>> = {
       '/report.txt': 'a report',
       '/open.txt': 'for anyone',
     },
-    localeRouting: { basePath: '', locales: ['en', 'ja'], defaultLocale: 'en' },
+    localeRouting: { basePath: '', locales: ['en', 'ja'], defaultLocale: 'en', ...detection },
     reservedRoutes: [
       {
         sourceRegex: String.raw`^${LOCALE}\/members(?:\/)?$`,
@@ -77,7 +91,7 @@ async function asked(path: string, headers: Readonly<Record<string, string>> = {
       },
     ],
   });
-  const manifest: ProjectManifest = { ...site.manifest, middleware: { matchers: MATCHERS } };
+  const manifest: ProjectManifest = { ...site.manifest, middleware: { matchers } };
   const dispatched: string[] = [];
   const request: IncomingRequest = path.startsWith('/_next/image')
     ? new Request(`https://site.example${path}`, { headers: { accept: 'image/webp', ...headers } })
@@ -177,5 +191,23 @@ describe('a site whose application has i18n', () => {
 
     expect(signedOut.debug).toContain('passthrough');
     expect(signedIn.debug).toContain('shell');
+  });
+
+  /** Next.js answers the redirect to it before it runs anything, and the Function does. */
+  it.each([
+    { path: '/', headers: { 'accept-language': 'ja' }, workers: ['site-app'] },
+    { path: '/', headers: { cookie: 'NEXT_LOCALE=ja' }, workers: ['site-app'] },
+    { path: '/', headers: { 'accept-language': 'en' }, workers: ['site-middleware'] },
+    { path: '/ja', headers: { 'accept-language': 'en' }, workers: ['site-middleware'] },
+  ])('asks $workers for $path, sent with $headers', async ({ path, headers, workers }) => {
+    const { dispatched } = await asked(path, headers, DETECTING);
+
+    expect(dispatched).toStrictEqual(workers);
+  });
+
+  it('asks its middleware for the root where the application detects no locale', async () => {
+    const { dispatched } = await asked('/', { 'accept-language': 'ja' }, { matchers: EVERY_PATH });
+
+    expect(dispatched).toStrictEqual(['site-middleware']);
   });
 });

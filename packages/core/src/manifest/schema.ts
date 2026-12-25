@@ -639,9 +639,14 @@ export type SpelledPrefix = z.infer<typeof spelledPrefixSchema>;
 const localeDomainSchema = z.object({
   domain: z.string().min(1),
   defaultLocale: z.string().min(1),
+  locales: z.array(z.string().min(1)).optional(),
+  http: z.literal(true).optional(),
 });
 
-/** What `rulePathnamesOf` reads the path a rule is matched on by (`LocaleRouting`). */
+/**
+ * What `rulePathnamesOf` reads the path a rule is matched on by, and `localeRedirectOf` whether the
+ * root sends a visitor elsewhere (`LocaleRouting`).
+ */
 const localeRoutingSchema = z.object({
   basePath: z.string(),
   assetPrefix: z.string().min(1).optional(),
@@ -649,6 +654,7 @@ const localeRoutingSchema = z.object({
   defaultLocale: z.string().min(1),
   domains: z.array(localeDomainSchema).min(1).optional(),
   trailingSlash: z.literal(true).optional(),
+  detectsLocale: z.literal(true).optional(),
 });
 
 const manifestFields = {

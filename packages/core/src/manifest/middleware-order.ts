@@ -1,3 +1,4 @@
+import { localeRedirectOf } from '../request/locale-redirect.ts';
 import { pathIsReserved, type ReservedRules } from './reserved.ts';
 import type { ProjectManifest } from './schema.ts';
 
@@ -11,10 +12,13 @@ import type { ProjectManifest } from './schema.ts';
  * `/en/:path*` to `/:path*` and has its middleware rewrite `/about` to `/en/about` sent a visitor of
  * `/about` to `/about` for ever; and one with `trailingSlash` answered a rewrite to `/docs/about` with
  * the redirect that gives a visitor's own path its slash.
+ *
+ * With `i18n`, the redirect of the root to the locale a visitor prefers (`localeRedirectOf`) is one of
+ * them, which no rule of the manifest stands for.
  */
 
 interface Ordered {
-  /** The rules ahead of the middleware; `undefined` for a manifest that says it of none. */
+  /** The redirects ahead of the middleware; `undefined` for a manifest that says it of none. */
   readonly ahead: ReservedRules | undefined;
   /** The manifest without them. */
   readonly after: ProjectManifest;
@@ -29,7 +33,7 @@ function ordered(manifest: ProjectManifest): Ordered {
     const ahead = reservedRoutes.filter((rule) => rule.beforeMiddleware === true);
     const after = reservedRoutes.filter((rule) => rule.beforeMiddleware !== true);
     known =
-      ahead.length === 0
+      ahead.length === 0 && localeRouting?.detectsLocale !== true
         ? { ahead: undefined, after: manifest }
         : {
             ahead: { localeRouting, reservedRoutes: ahead },
@@ -56,7 +60,14 @@ export function judgesRedirectsAhead(manifest: ProjectManifest): boolean {
  */
 export function redirectedAhead(manifest: ProjectManifest, url: URL, headers: Headers): boolean {
   const { ahead } = ordered(manifest);
-  return ahead !== undefined && pathIsReserved(ahead, url, headers, true);
+  if (ahead === undefined) {
+    return false;
+  }
+  const { localeRouting } = ahead;
+  return (
+    (localeRouting !== undefined && localeRedirectOf(localeRouting, url, headers) !== undefined) ||
+    pathIsReserved(ahead, url, headers, true)
+  );
 }
 
 /**
