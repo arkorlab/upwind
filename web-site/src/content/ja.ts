@@ -32,7 +32,7 @@ export const ja = {
   },
   nav: {
     skipToContent: '本文へ',
-    docs: 'ドキュメント',
+    docs: 'Docs',
     repository: 'GitHub',
     stars: 'スター {count} 件',
     npm: 'npm',

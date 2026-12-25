@@ -322,7 +322,10 @@ async function run(origin) {
     for (const [locale, width] of [
       ['en', 320],
       ['en', 402],
+      ['en', 390],
+      ['ja', 320],
       ['ja', 375],
+      ['ja', 390],
       ['ja', 402],
     ]) {
       await check(`${locale} ${width}px: the bar with the repository in it is one line`, () =>

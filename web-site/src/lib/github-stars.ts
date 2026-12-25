@@ -2,8 +2,13 @@ import { REPOSITORY_URL } from './site.ts';
 
 /** How long one answer is shown before GitHub is asked again. */
 const AN_HOUR = 3600;
-/** GitHub is not waited on for longer than this: the page is worth more than the number. */
-const PATIENCE = 3000;
+/**
+ * How long one request may take, and how many are made. No visitor waits for them: the page is made
+ * by the build, or behind an answer already given. At 3 seconds and one try, a busy build left the
+ * count out of one language and not the other, for an hour.
+ */
+const PATIENCE = 10_000;
+const TRIES = 2;
 
 /**
  * How many stars the repository has, or nothing when GitHub did not say.
@@ -14,6 +19,16 @@ const PATIENCE = 3000;
  * mark alone. A number that is wrong is worse than none.
  */
 export async function repositoryStars(): Promise<number | undefined> {
+  for (let attempt = 0; attempt < TRIES; attempt += 1) {
+    const stars = await askForStars();
+    if (stars !== undefined) {
+      return stars;
+    }
+  }
+  return undefined;
+}
+
+async function askForStars(): Promise<number | undefined> {
   const { pathname } = new URL(REPOSITORY_URL);
   try {
     const response = await fetch(`https://api.github.com/repos${pathname}`, {

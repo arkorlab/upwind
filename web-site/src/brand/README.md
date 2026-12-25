@@ -53,7 +53,7 @@ Most readers hand the work to a coding agent, and read as little as they can. A 
 ## Building a page
 
 - **Landing page.** The route is a list, `STEPS` in `app/[locale]/page.tsx`. Its field, its sand and where each step stands follow from the list. Below it, `Ledger` sections stand on plain paper: a heading and what a reader looks up under it.
-- **The bar.** The repository is GitHub's mark and how many have starred it, with no frame (`lib/github-stars.ts` asks GitHub from the server, once an hour; with no answer the mark stands alone). On a phone the count gives way before the bar breaks into two lines.
+- **The bar.** The repository is GitHub's mark and how many have starred it, with no frame (`lib/github-stars.ts` asks GitHub from the server, once an hour; with no answer the mark stands alone). The bar says “Docs” in both languages, so that the count fits on a Japanese phone too; below 360px it gives way before the bar breaks into two lines.
 - **Documentation.** The sidebar's field has the boundary but no sand, because a reader works beside it all day. The one picture on a page is the link to the next page.
 - **Narrow screens.** Fields are stacked and joined by `Crest`. Where there is no room beside the words, drop the picture, not the words.
 - **Dark.** The field stays the darkest thing on the page. Over ripples its sand is black; over plain dark paper it is light, and there is less of it. Light sand is an outline, so it never lies along a straight line between two sections: under a stacked field it comes up with the field's depth, and ripples under a black field come up from the line.

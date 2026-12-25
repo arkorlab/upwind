@@ -15,17 +15,10 @@ import { ThemeSwitcher } from './docs/theme-switcher.tsx';
 import { LanguageSwitcher } from './language-switcher.tsx';
 
 const NAV_LINK =
-  'flex min-h-11 items-center px-3 underline-offset-4 hover:underline max-[24rem]:px-1';
+  'flex min-h-11 items-center px-3 underline-offset-4 hover:underline max-[25rem]:px-2 max-[24rem]:px-1';
 
-/**
- * Below these widths the bar would break into two lines with the count in it, so the mark stands
- * alone. Japanese needs more room: its word for the documentation is twice as long.
- */
-const COUNT_FITS: Readonly<Record<Locale, string>> = {
-  en: 'max-[22.5rem]:hidden',
-  ja: 'max-[27rem]:hidden',
-};
-const TIGHT: Readonly<Record<Locale, string>> = { en: '', ja: 'max-[27rem]:px-1.5' };
+/** Below this width the bar would break into two lines with the count in it: the mark stands alone. */
+const COUNT_FITS = 'max-[22.5rem]:hidden';
 
 /**
  * The bar above the landing page: the name on the black field; the documentation, the two places the
@@ -58,7 +51,7 @@ export async function SiteHeader({
         <Wordmark />
       </Link>
       <nav className="-mr-3 ml-auto flex items-center text-ui-label font-medium wide:mr-0 wide:bg-bg wide:px-1 wide:text-fg wide:[&_:focus-visible]:outline-fg">
-        <Link href={docsHref(locale, '')} className={`${NAV_LINK} ${TIGHT[locale]}`}>
+        <Link href={docsHref(locale, '')} className={NAV_LINK}>
           {copy.nav.docs}
         </Link>
         {/* The repository, as its mark and how many have starred it; the mark alone when GitHub did not say. */}
@@ -69,11 +62,11 @@ export async function SiteHeader({
               ? copy.nav.repository
               : `${copy.nav.repository}: ${copy.nav.stars.replace('{count}', stars.toLocaleString(locale))}`
           }
-          className={`${NAV_LINK} ${TIGHT[locale]} gap-2 hover:no-underline hover:opacity-70`}
+          className={`${NAV_LINK} gap-2 hover:no-underline hover:opacity-70`}
         >
           <GitHubMark className="size-5" />
           {stars === undefined ? null : (
-            <span aria-hidden="true" className={COUNT_FITS[locale]}>
+            <span aria-hidden="true" className={COUNT_FITS}>
               {shortCount(stars)}
             </span>
           )}
@@ -81,10 +74,7 @@ export async function SiteHeader({
         <a href={NPM_URL} className={`${NAV_LINK} max-wide:hidden`}>
           {copy.nav.npm}
         </a>
-        <LanguageSwitcher
-          locale={locale}
-          className={`${NAV_LINK} ${TIGHT[locale]} cursor-pointer`}
-        />
+        <LanguageSwitcher locale={locale} className={`${NAV_LINK} cursor-pointer`} />
         <ThemeSwitcher
           label={docsChrome(locale).theme}
           className="grid size-11 shrink-0 cursor-pointer place-items-center"
