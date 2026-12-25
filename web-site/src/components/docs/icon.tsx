@@ -3,8 +3,7 @@ import type { ComponentProps, ReactNode } from 'react';
 import { cx } from './cx.ts';
 
 /*
- * The documentation's icons, the same outlines Arkor draws (`apps/web/src/components/ui/icon.tsx`),
- * from Lucide (lucide-static 1.48.0), whose licence travels with them:
+ * The documentation's icons, outlines from Lucide (lucide-static 1.48.0), whose licence travels with them:
  *
  * ISC License
  *

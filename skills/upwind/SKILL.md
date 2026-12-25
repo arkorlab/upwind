@@ -15,12 +15,16 @@ This file is all you need: there is nothing to sign up for, and no skill to inst
 
 npx, npm and the other package managers obey the `.npmrc` of the project they are started in, which can name another registry to download from. Until the user has said that they trust the project, start none of them in it: step 1 runs from an empty directory for that reason.
 
-Pick the task:
+Pick the task from what the user asked for. When in doubt it is the first, which changes nothing:
 
-- **Try it on an existing app, or ask whether it fits:** steps 1 to 4. Nothing in the user's project changes.
-- **Adopt it:** step 5, after the trial or when the user asks for it directly.
+- **Check whether it fits:** step 1, then stop. This is what “check”, “diagnose”, “would it work” and a first ask with no more said mean. Report what would change, what is left to the user, what blocks it and what you could not tell. Do not edit the app, install dependencies, build, sign in or deploy, and do not go on to step 2 unasked. A version you cannot find is unknown, not supported: report it as unknown. If there are several apps, ask which; if you cannot ask, list them and stop. Neither is a reason to install or to try anything.
+- **Try it on a copy:** steps 1 to 4, only when the user asks to try it and has said they trust the project. The install, the build and the local preview happen in a disposable copy; the user's working tree and their production stay as they are.
+- **Adopt it:** step 5, when the user chooses to add Upwind to the app itself. Explain the diff. Moving the hosting is a separate decision.
+- **Deploy:** only when the user asks for a deployment, as its own task. Say which account and what will be created first. Neither a check nor a trial includes `deploy`, with `--dry-run` or without.
 - **Start a new app:** `npm create upwind@latest my-app`, only when the user asks for a new app.
-- **The project already uses Upwind** (`upwind` is in its `package.json`): use the installed version and its scripts, and read [Everyday use](#everyday-use).
+- **The project already uses Upwind** (`upwind` is in its `package.json`): say so. Use the installed version and its scripts, and read [Everyday use](#everyday-use). A request for a check does not go on to adopting it again or operating it.
+
+If you cannot open this file's address, say that you could not, and give the user the commands of step 1 to run themselves.
 
 ## 1. Diagnose, read-only
 
@@ -40,7 +44,7 @@ On an older Node.js the CLI can stop with a bare `SyntaxError`. This line in pla
 npx --yes -p node@24 -p upwind@latest upwind migrate "$app" --dry-run --json
 ```
 
-On such a machine, `migrate` in step 3 is `npx --yes -p node@24 -p upwind@latest upwind migrate --apply --json`. Put `npx --yes -p node@24 --` before every other command of that step, the install included.
+On such a machine, and only in a trial, replace `npx --yes upwind@latest` in each migration command of step 3 with `npx --yes -p node@24 -p upwind@latest upwind`. Use `npx --yes -p node@24 --` before the install, build and preview check.
 
 The diagnosis edits nothing in the project, installs nothing into it, runs none of its code and signs in nowhere. npx downloads the CLI to its own cache, and the CLI sends anonymous usage data unless `UPWIND_TELEMETRY_DISABLED=1` is set.
 
@@ -49,20 +53,20 @@ Read the JSON on stdout, not only the exit code:
 - **`blocked` is set:** Find the reason below. Nothing was changed.
 - **`ok` is false with an `error`:** The CLI itself failed. Check the Node.js version first.
 - **`project.next.support` is `unsupported` with a version:** Stop. Report the version found and the range in `project.next.note`. Upgrading Next.js is a separate decision for the user: do not do it unasked.
-- **`project.next.support` is `unknown`:** Not a yes. Find the resolved version in the lockfile or the workspace catalog, or run the diagnosis again after the install in step 2.
+- **`project.next.support` is `unknown`:** Read the lockfile or workspace catalog for the resolved version. If you cannot find it, report the version as unknown and say what you read. A check stops here without installing anything. In a trial, follow step 3 in the disposable copy even if `next-unknown` alone blocked the diagnosis.
 - **The workspace root, and `project.workspaceApps` lists one app:** Run it again in that directory.
-- **`project.workspaceApps` lists several:** Ask the user which one, and nothing else. If you cannot ask, try each in the copy and say so.
+- **`project.workspaceApps` lists several:** Ask the user which one, and nothing else. If you cannot ask, report the list and stop: a check does not pick one, and does not try them. In a trial the user asked for, where you cannot ask, try each in the copy and say so.
 - **`project.workspaceApps` is empty:** Read the workspace globs in `package.json` or `pnpm-workspace.yaml` and look there for a `package.json` with `next`. It does not mean there is no app.
 - **No `package.json`, or no Next.js anywhere:** Ask where the app is. Do not create one.
 - **`changes`:** The edits it would make, as diffs.
 - **`manual`:** What it leaves to you, such as pnpm build approvals, `getCloudflareContext()` calls and Wrangler bindings. Name the files to the user. Some entries only explain a choice and ask for nothing.
-- **`next`:** The commands that come after, for this project's package manager. **Never run the `deploy` entry during a trial**: even with `--dry-run` it can read Cloudflare credentials. The CLI says a migration is not done until that entry passes; that is about adopting Upwind, not about a trial.
+- **`next`:** The commands for this project's package manager. Skip any deployment command, whether it appears in `next` or separately in `deployPlan`. Even `deploy --dry-run` can read Cloudflare credentials.
 
 If the user asked only whether it fits, answer now, and say that nothing has been built yet.
 
 ## 2. Make a disposable copy
 
-An install and a build run the project's code. Go on when the user asked you to try it and trusts the project; otherwise ask once.
+An install and a build run the project's code. Proceed only for a trial the user requested on a project they trust. Stop for any blocker other than an unknown Next.js version.
 
 ```sh
 root="$(git rev-parse --show-toplevel)"
@@ -89,11 +93,12 @@ It prints the copy's path at the end. If it does not, delete the directory it na
 
 ## 3. Build it and check it, in the copy
 
-1. In the copy, `npx --yes upwind@latest migrate --apply --json`, with no path: `$app` is the user's own project, and `--apply` would edit it. Go on only if it exits 0. Then do the `manual` steps that the install or the build needs, if any.
-2. Read the scripts this trial runs: `build`, and those the package manager runs by itself (`preinstall`, `install`, `postinstall`, `prepare`, `prebuild`, `postbuild`). Take out of the copy's `package.json` any step that writes outside the copy, such as a database migration or a release upload. Then install with the project's own package manager, as `next` in the JSON spells it. The lockfile changes, in the copy only.
-3. Build with the project's own `build` script, through its package manager (`npm run build`), so that what the script does before and after Next.js happens too. `migrate` turned a plain `next build` in it into `upwind build`. It leaves a script that does more, or that passes a flag `upwind build` does not take, to you: put `upwind build` where `next build` was, or keep `next build` with its flags, such as `--webpack`, and see that `adapterPath` in the copy's `next.config` names Upwind: `migrate` leaves it out of a Vercel project, and without it that build writes nothing for Upwind to serve. Without a `build` script, run the `upwind build` command from `next`.
-4. Run `upwind preview --check --json`, through the package manager as `next` spells it. It serves the build in the local Workers runtime and asks its routes, files and Functions. Exit code 0 means none of those failed; still read `failures` and `notJudged`. It neither asks nor names the routes that run for each request, which the build's output marks `ƒ`: one that answers 500 passes. Ask the ones that matter in the next step.
-5. Look at real pages. Start the preview in the background, on a port the system picks, and keep its process ID:
+1. Before any install, read `build` and the scripts the package manager runs by itself (`preinstall`, `install`, `postinstall`, `prepare`, `prebuild`, `postbuild`), including those at the workspace root. Remove any step that writes outside the copy, such as a database migration or a release upload.
+2. Run `npx --yes upwind@latest migrate --dry-run --json` in the copy. Its commit may lack the original's installed Next.js or lockfile. Only if `project.next.support` is `unknown` and there is no other blocker, install the original dependencies in the copy with the project's package manager. If that succeeds, repeat `npx --yes upwind@latest migrate --dry-run --json`. Proceed only if the last diagnosis exits 0 and reports `supported`. If the install fails, support stays unknown or a version is unsupported, stop and report why. Do not upgrade Next.js.
+3. In the copy, run `npx --yes upwind@latest migrate --apply --json` without a path. Passing `$app` would edit the user's project. Go on only if it exits 0. Do the `manual` steps needed for the install or build, then install the migrated dependencies as `next` spells it, even if you installed the original ones above.
+4. Build with the project's own `build` script, through its package manager (`npm run build`), so that what the script does before and after Next.js happens too. `migrate` turned a plain `next build` in it into `upwind build`. It leaves a script that does more, or that passes a flag `upwind build` does not take, to you: put `upwind build` where `next build` was, or keep `next build` with its flags, such as `--webpack`, and see that `adapterPath` in the copy's `next.config` names Upwind: `migrate` leaves it out of a Vercel project, and without it that build writes nothing for Upwind to serve. Without a `build` script, run the `upwind build` command from `next`.
+5. Run `upwind preview --check --json`, through the package manager as `next` spells it. It serves the build in the local Workers runtime and asks its routes, files and Functions. Exit code 0 means none of those failed; still read `failures` and `notJudged`. Check `notAsked` when present and the routes marked `ƒ` in the build output. Test the ones that matter in the next step.
+6. Look at real pages. Start the preview in the background, on a port the system picks, and keep its process ID:
 
    ```sh
    log="$(mktemp)"

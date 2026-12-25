@@ -9,8 +9,8 @@
  * (a recording, a flags request, one to a host it does not name in `ELSEWHERE`), or when an event the site relies on did not arrive: a check that
  * nothing leaks passes trivially where nothing is sent.
  *
- * What the site hands a coding agent is checked on the way (`handOff`): the prompt, the repository in
- * it and the links are a visitor's words too, and the page must say what became of a copy.
+ * What the site hands a coding agent is checked on the way (`handOff`): the prompt that is copied is
+ * the one that is linked and shown, and the page must say what became of a copy.
  *
  * The browser is the machine's own Chrome, or the one `CHROME_PATH` names.
  */
@@ -90,6 +90,17 @@ const posthog = createServer(async (request, response) => {
   );
 });
 
+/** Where the site is told to send a question about a client's project: what arrives is kept here. */
+const questions = [];
+const mailbox = createServer(async (request, response) => {
+  const chunks = [];
+  for await (const chunk of request) {
+    chunks.push(chunk);
+  }
+  questions.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+  response.writeHead(204).end();
+});
+
 function events() {
   // A body that is not JSON fails here: one this cannot read is one it cannot vouch for.
   return requests
@@ -142,112 +153,85 @@ function clipboard(page, allows) {
   }, allows);
 }
 
-/** The landing page's prompts and a documentation page's, by keyboard, copied, refused and linked. */
+/** The landing page's prompts and a documentation page's, copied, refused and linked. */
 async function handOff(page, origin) {
-  const repository = `${SECRET}/app`;
   await page.goto(origin);
-  const section = page.locator('#content section[data-track-section="agent"]');
-  const prompt = section.getByRole('region', { name: 'The prompt' });
-  const field = section.getByRole('textbox');
-  const first = await prompt.textContent();
-  assert.match(first, /migrate --dry-run --json/u);
+  const copied = () => page.evaluate(() => globalThis.copiedText);
 
-  // Typed a letter at a time; the page must be interactive before the first of them.
-  const asked = [];
-  page.on('request', (request) => asked.push(request.url()));
+  // The page's one filled button copies the diagnosis's prompt, with nothing chosen or typed first.
+  const hero = page.locator('#content section[data-track-section="hero"]');
   await until('the page to be interactive', async () => {
-    await field.fill('');
-    await field.fill(`https://user:${SECRET}@github.com/${repository}?token=${SECRET}`);
-    return (await prompt.textContent()).includes(`GitHub repository ${repository}.`);
+    await clipboard(page, true);
+    await hero.getByRole('button', { name: 'Copy prompt' }).click();
+    await sleep(200);
+    return /run only the read-only check in step 1/u.test((await copied()) ?? '');
   });
-  assert.ok(!(await prompt.textContent()).includes('token='), 'only the owner and name are kept');
-  assert.ok(!asked.some((url) => url.includes(SECRET)), 'nothing is fetched for a repository');
-  assert.ok(!page.url().includes(SECRET), "the page's own address does not take the repository");
-
-  // What is linked, what is copied and what is shown are one text.
-  const shown = await prompt.textContent();
-  const link = (name) => section.getByRole('link', { name });
-  const target = async (name) => new URL(await link(name).getAttribute('href')).searchParams;
-  assert.equal((await target('Claude Code')).get('q'), shown);
-  assert.equal((await target('Claude Code')).get('repo'), repository);
-  assert.equal((await target('Codex')).get('prompt'), shown);
-  assert.equal((await target('Cursor')).get('text'), shown);
-  await clipboard(page, true);
-  await section.getByRole('button', { name: 'Copy prompt' }).click();
-  await section.getByRole('button', { name: 'Copied', exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => globalThis.copiedText), shown);
-  // Said of the text that was copied, and not of the next one.
-  await field.fill(`${repository}2`);
-  assert.equal(await section.getByRole('button', { name: 'Copied', exact: true }).count(), 0);
+  const first = await copied();
+  // What is copied is what the panel shows, to the character.
+  assert.equal(await hero.locator('#check pre').textContent(), first);
+  await hero.getByText('Copied. Paste it into your agent with your app open.').waitFor();
   await arrived('landing:agent_prompt_copy');
 
-  // By keyboard: the next goal, and a field that says what is wrong once it is left.
-  await section.getByRole('radio').first().focus();
-  await page.keyboard.press('ArrowDown');
-  assert.match(await prompt.textContent(), /deploy\/vercel\.md/u);
-  await arrived('landing:agent_goal_click');
-  await field.fill('arkorlab/upwind');
-  await field.press('Tab');
-  await section.getByText('That is Upwind’s own repository').waitFor();
-  assert.ok(!(await prompt.textContent()).includes('GitHub repository arkorlab/upwind'));
-  await field.fill(repository);
+  // The panel's switch to the commands and back, and a question opened: each is its own event.
+  await hero.getByRole('button', { name: 'Use the CLI' }).click();
+  await arrived('site:check_mode_switch');
+  await hero.locator('#check button[aria-pressed]').click();
+  await page.locator('#faq-compare summary').click();
+  await arrived('landing:faq_toggle');
 
-  // Refused: it never says "Copied", and the whole prompt is selected for the reader to copy.
+  // The prompts, one job each: the first is the same text, folded away until it is asked for.
+  const section = page.locator('#content section[data-track-section="agents"]');
+  const prompt = section.locator('pre');
+  assert.ok(!(await prompt.isVisible()), 'a prompt is folded away until it is asked for');
+  assert.equal(await prompt.textContent(), first);
+  await page.evaluate(() => {
+    globalThis.copiedText = undefined;
+  });
+  await section.getByRole('button', { name: 'Copy prompt' }).click();
+  await until('the copy of the chosen prompt', async () => (await copied()) === first);
+
+  // Another goal's prompt; refused, it never says "Copied", opens, and is the text selected.
+  await section.getByText('Try it and keep Vercel').click();
+  await arrived('landing:agent_goal_select');
   await clipboard(page, false);
   await section.getByRole('button', { name: 'Copy prompt' }).click();
-  await section.getByRole('button', { name: /^Not copied/u }).waitFor();
-  const selected = await page.evaluate(() => getSelection()?.toString());
-  assert.equal(selected, await prompt.textContent());
-  // Refused only once the goal has changed: the next goal's prompt is not selected in its place.
-  await page.evaluate(() => {
-    getSelection()?.removeAllRanges();
-    navigator.clipboard.writeText = () =>
-      new Promise((_, reject) => {
-        globalThis.refuse = () => reject(new Error('refused'));
-      });
-  });
-  await section.getByRole('button', { name: /^(?:Copy prompt|Not copied)/u }).click();
-  await section.getByRole('radio').last().check();
-  await page.evaluate(() => globalThis.refuse());
-  // Captured after the prompt would have been selected; the refusal before it was of the same goal.
+  await section.getByText(/^Not copied/u).waitFor();
+  await until('the refused prompt to open', () => prompt.isVisible());
+  const other = await prompt.textContent();
+  assert.match(other, /deploy\/vercel\.md/u);
   await until(
-    'the late refusal',
-    () =>
-      events().filter(
-        ({ event, properties }) =>
-          event === 'landing:agent_prompt_copy' && properties.goal_name === 'keep_vercel',
-      ).length === 2,
+    'the refused prompt to be selected',
+    async () => (await page.evaluate(() => getSelection()?.toString())) === other,
   );
-  assert.equal(await page.evaluate(() => getSelection()?.toString()), '');
-  assert.ok(
-    await section
-      .getByRole('radio')
-      .last()
-      .evaluate((radio) => radio === document.activeElement),
-  );
-
-  await section.getByRole('radio').nth(1).check();
-  await clipboard(page, false);
-  await section.getByRole('button', { name: 'Copy command' }).click();
-  await arrived('landing:agent_command_copy');
-
-  await link('Claude Code').click();
-  await link('Cursor').click();
-  await until('two links to agents', () => agentLinks().length === 2);
-
-  // The Agent Skill the prompts name, and only where the prompt names it: a repository's name is not that.
-  await section.getByRole('radio', { name: 'Look into an error' }).check();
-  await field.fill(`${SECRET}/SKILL.md`);
-  assert.ok((await prompt.textContent()).includes(`${SECRET}/SKILL.md`));
-  assert.equal(await section.locator('a[href="/SKILL.md"]').count(), 0);
-  await section.getByRole('radio').first().check();
-  assert.match(await prompt.textContent(), /https:\/\/upwind\.surf\/SKILL\.md/u);
-  await section.locator('a[href="/SKILL.md"]').click();
-  await page.waitForURL('**/SKILL.md');
-  await until('the link to the Skill', () =>
+  await until('the refusal of the other goal', () =>
     events().some(
       ({ event, properties }) =>
-        event === 'site:internal_link_click' && properties.destination_path === '/SKILL.md',
+        event === 'landing:agent_prompt_copy' &&
+        properties.goal_name === 'keep_vercel' &&
+        properties.is_success === false,
+    ),
+  );
+  await hero.getByRole('button', { name: 'Copy prompt' }).click();
+  await hero.getByText('Copy failed. Copy the selected prompt manually.').waitFor();
+
+  // The command that does the first goal's work without an agent.
+  await page
+    .locator('#content section[data-track-section="supported"]')
+    .getByRole('button', { name: /upwind@latest migrate/u })
+    .click();
+  await arrived('landing:agent_command_copy');
+
+  // The Agent Skill the prompt names.
+  assert.match(first, /https:\/\/upwind\.surf\/SKILL\.md/u);
+
+  // The guide the chosen prompt is told to read.
+  await section.getByRole('link', { name: 'Read the guide' }).click();
+  await page.waitForURL('**/docs/deploy/vercel');
+  await until('the link to the guide', () =>
+    events().some(
+      ({ event, properties }) =>
+        event === 'site:internal_link_click' &&
+        properties.destination_path === '/docs/deploy/vercel',
     ),
   );
 
@@ -259,24 +243,72 @@ async function handOff(page, origin) {
     await card.getByRole('button').first().click();
     return card.locator('details[open] pre').isVisible();
   });
+  // A page's prompt can be opened in an agent too; the landing page's is only copied.
+  await card.getByRole('link', { name: 'Claude Code' }).click();
+  await card.getByRole('link', { name: 'Cursor' }).click();
+  await until('two links to agents', () => agentLinks().length === 2);
   // Last: the browser asks whether to open the app, and takes no other click until it is answered.
   await card.getByRole('link', { name: 'Codex' }).click();
   await until('a third link to an agent', () => agentLinks().length === 3);
 }
 
-/** Without JavaScript: the first goal's prompt and its links, and no way to pick a goal they are not for. */
+/** Without JavaScript: the first prompt is on the page whole, and no control takes a choice it cannot use. */
 async function withoutScript(browser, origin) {
   const page = await browser.newPage({ javaScriptEnabled: false });
   await page.goto(origin);
-  const section = page.locator('#content section[data-track-section="agent"]');
-  const shown = await section.getByRole('region', { name: 'The prompt' }).textContent();
-  const link = await section.getByRole('link', { name: 'Claude Code' }).getAttribute('href');
-  assert.equal(new URL(link).searchParams.get('q'), shown);
-  assert.ok(await section.getByRole('radio').first().isChecked());
-  for (const control of await section.locator('input').all()) {
+  const section = page.locator('#content section[data-track-section="agents"]');
+  const shown = await section.locator('pre').textContent();
+  assert.match(shown, /run only the read-only check in step 1/u);
+  const controls = await section.locator('input').all();
+  assert.equal(controls.length, 6);
+  for (const control of controls) {
     assert.ok(await control.isDisabled(), 'a control that does nothing is disabled');
   }
   await page.close();
+}
+
+/** A question about a client's project: it reaches where the host keeps them, and no event holds a word of it. */
+async function ask(page, origin) {
+  await page.goto(`${origin}/docs/get-started/client-projects`);
+  const form = page.locator('form:has(textarea[name="question"])');
+  await form.scrollIntoViewIfNeeded();
+  await arrived('docs:client_question_view');
+  const question = { email: `${SECRET}@example.com`, question: `Our client ${SECRET} uses AWS.` };
+  await form.getByLabel('Email for the reply').fill(question.email);
+  await form.getByLabel('Your question').fill(question.question);
+  // A choice is sent as its id, and none of the others is.
+  await form.getByText('AWS', { exact: true }).click();
+  // A correction made while the first request is pending would be lost on a successful reply.
+  // Hold the response, check the controls, then fail once and retry through the real local route.
+  const send = form.getByRole('button', { name: 'Send question' });
+  const pending = Promise.withResolvers();
+  await page.route(
+    '**/ask.json',
+    async (route) => {
+      await pending.promise;
+      await route.fulfill({ status: 502, json: { problem: 'unavailable' } });
+    },
+    { times: 1 },
+  );
+  await send.click();
+  await form.getByRole('button', { name: 'Sending' }).waitFor();
+  assert.equal(await form.locator('input:enabled, textarea:enabled, button:enabled').count(), 0);
+  pending.resolve();
+  await form.getByText('Not sent.').waitFor();
+  assert.equal(await form.getByLabel('Email for the reply').inputValue(), question.email);
+  assert.equal(await form.getByLabel('Your question').inputValue(), question.question);
+  assert.equal(await form.locator('input[type=checkbox]:checked:enabled').count(), 1);
+  assert.equal(await form.locator('input[type=email]:enabled, textarea:enabled').count(), 2);
+  await send.click();
+  await until('the question to be received', () => questions.length > 0);
+  await page.getByText('Sent. We will reply').waitFor();
+  assert.deepEqual(questions, [{ ...question, locale: 'en', stack: ['aws'] }]);
+  await until('the send to be counted', () =>
+    events().some(
+      ({ event, properties }) =>
+        event === 'docs:client_question_send' && properties.is_success === true,
+    ),
+  );
 }
 
 const agentLinks = () => events().filter(({ event }) => event === 'site:agent_link_click');
@@ -309,6 +341,8 @@ async function visit(origin) {
     const page = await context.newPage();
     const query = `?repo=${SECRET}/app&token=${SECRET}&utm_source=newsletter&utm_campaign=https://${SECRET}.example&utm_content=${SECRET}&utm_term=${SECRET}`;
     await page.goto(`${origin}/docs/get-started/existing-app${query}#${SECRET}`, {
+      // The first request compiles the docs on a cold dev server.
+      timeout: START_MS,
       referer: `https://github.com/${SECRET}/app?q=${SECRET}`,
     });
     await arrived('$pageview');
@@ -376,6 +410,8 @@ async function visit(origin) {
     await arrived('$web_vitals');
 
     await withoutScript(browser, origin);
+    // Before the hand-off, whose last click leaves the browser asking a question of its own.
+    await ask(page, origin);
     await handOff(page, origin);
     await page.goto(`${origin}/docs/${SECRET}?x=${SECRET}`);
     await arrived('site:not_found_view');
@@ -394,6 +430,7 @@ async function visit(origin) {
 }
 
 await new Promise((resolve) => posthog.listen(0, '127.0.0.1', resolve));
+await new Promise((resolve) => mailbox.listen(0, '127.0.0.1', resolve));
 const port = await freePort();
 const origin = `http://127.0.0.1:${port}`;
 const server = spawn(
@@ -405,6 +442,7 @@ const server = spawn(
       ...process.env,
       NEXT_PUBLIC_POSTHOG_HOST: `http://127.0.0.1:${posthog.address().port}`,
       NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_check',
+      CLIENT_QUESTIONS_URL: `http://127.0.0.1:${mailbox.address().port}/`,
       NEXT_TELEMETRY_DISABLED: '1',
       UPWIND_TELEMETRY_DISABLED: '1',
     },
@@ -431,6 +469,8 @@ try {
   await stopped;
   posthog.closeAllConnections();
   posthog.close();
+  mailbox.closeAllConnections();
+  mailbox.close();
 }
 
 for (const { url, body } of requests) {
@@ -468,15 +508,14 @@ const missing = all.find(({ event }) => event === 'site:not_found_view');
 assert.equal(missing.properties.$pathname, '/docs/(unknown)');
 const [claude, cursor, docs] = agentLinks().map(({ properties }) => properties);
 assert.equal(claude.agent_name, 'claude_code');
-assert.equal(claude.goal_name, 'keep_vercel');
-assert.equal(claude.link_placement, 'agent');
+assert.equal(claude.prompt_title, 'Make this Upwind project deploy on Vercel');
 assert.equal(cursor.agent_name, 'cursor');
 assert.equal(docs.agent_name, 'codex');
 assert.equal(docs.prompt_title, 'Make this Upwind project deploy on Vercel');
 const copies = all.filter(({ event }) => event === 'landing:agent_prompt_copy');
 assert.deepEqual(
   copies.map(({ properties }) => properties.is_success),
-  [true, false, false],
+  [true, true, false, false],
 );
 assert.ok(
   all.some(({ event, $set }) => event === '$set' && $set?.$internal_or_test_user === true) ||

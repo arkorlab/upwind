@@ -4,14 +4,18 @@ sidebar: 概要
 description: 今ある Next.js アプリを、いつもの `next build` でビルドして Cloudflare や Node.js で配信できます。Next.js のフォークもアプリの書き換えも不要です。
 ---
 
-Upwind は、Next.js 公式の Adapter API に接続するオープンソースのアダプターと、ビルドしたアプリを配信するランタイムです。いつもの `next build` で、デプロイ用バンドルが 1 つのディレクトリー `.arkor/` にまとまります。このバンドルは Cloudflare Workers や通常の Node.js サーバーのほか、公開スキーマを実装した任意のホストで動きます。アプリは通常の Next.js のままです。ページ内で Upwind をインポートする必要はありません。
+Upwind はオープンソースの Next.js アダプターです。いつもの `next build` の出力を Next.js 公式の Adapter API から受け取り、Cloudflare Workers や Node.js 向けにビルドします。
+
+:::actions
+::button[既存のアプリに Upwind を追加する]{href="/docs/get-started/existing-app" variant="primary"}
+::button[新しいアプリを作成する]{href="/docs/get-started/quick-start"}
+:::
+
+**しくみ。** Upwind は、Next.js 公式の Adapter API に接続するオープンソースのアダプターと、ビルドしたアプリを配信するランタイムです。いつもの `next build` で、デプロイ用バンドル `.arkor/` ができます。Cloudflare Workers 向けのほか、`upwind build --target=node` で Node.js サーバー向けにもビルドできます。バンドルの公開スキーマを実装したホストでも配信できます。アプリは通常の Next.js のままです。ページ内で Upwind をインポートする必要はありません。
 
 ::pm{type="create" pkg="upwind" args="my-app"}
 
-:::actions
-::button[初めてのアプリを作成する]{href="/docs/get-started/quick-start" variant="primary"}
-::button[既存のアプリに Upwind を追加する]{href="/docs/get-started/existing-app"}
-:::
+**クライアント案件での利用を検討中ですか？** [クライアント案件で Upwind を評価する](/docs/get-started/client-projects)に、エージェントに渡す読み取り専用の依頼文と、発注元に見せる 1 ページのメモがあります。
 
 **デプロイの前にビルドを確認しましょう。** `upwind build` を実行してから `upwind preview --check` を実行してください。デプロイと同じ方法でビルドを手元で配信し、プリレンダリングしたすべてのルート、ビルドのすべてのファイル、すべてのアプリ用 Function に加えて `deploy.checks` のパスにリクエストします。デプロイ時と同じように応答しなかったものが 1 つでもあれば終了コード 1 で終了します。確認するのはルートとファイルが応答するかどうかです。ページの内容、isolate をまたぐキャッシュの無効化、バインディング内のデータは確認しません。→ [ビルドをプレビューする](/docs/deploy/preview)
 
@@ -20,7 +24,7 @@ Upwind は、Next.js 公式の Adapter API に接続するオープンソース�
 :::prompt{title="このプロジェクトに Upwind を設定する" description="Claude Code、Codex、Cursor などのコーディングエージェントに貼り付けてください。作業ディレクトリーにある Next.js アプリに Upwind を追加します。アプリがなければ新しく作成します。"}
 このディレクトリーの Next.js アプリに Upwind（ https://upwind.surf/ja/docs ）を設定してください。
 
-1. まずプロジェクトを確認してください。Next.js 16.2〜16.5 のアプリと Node.js 24.10 以降が必要です。Next.js アプリがなければ、`pnpm create upwind <name>`（または `npm create upwind@latest`、`yarn create upwind`、`bun create upwind`）で作成し、そこで作業を終了してください。作成時に設定が済んでいます。
+1. まずプロジェクトを確認してください。Next.js 16.2 以降の 16.x のアプリと Node.js 24.10 以降が必要です。公開版が受け付ける範囲は `npm view upwind peerDependencies.next` で確認できます。インストールされている Next.js が、その公開版の時点で最新だったリリースより新しい場合は、対応済みと判断せず、その旨を報告してください。Next.js アプリがなければ、`pnpm create upwind <name>`（または `npm create upwind@latest`、`yarn create upwind`、`bun create upwind`）で作成し、そこで作業を終了してください。作成時に設定が済んでいます。
 2. プロジェクトで使っているパッケージマネージャーで、CLI とアダプター（`upwind` と `@stayingupwind/adapter`）を開発依存関係に追加してください。
 3. `build` スクリプトを `upwind build` に、`dev` スクリプトを `upwind dev` に変更してください。他のスクリプトには手を加えないでください。
 4. `next.config.ts` に `adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter')` を設定してください（`createRequire` は `node:module` からインポートします）。Vercel にもデプロイするアプリでは、`process.env.VERCEL` が未設定のときだけ有効にしてください。

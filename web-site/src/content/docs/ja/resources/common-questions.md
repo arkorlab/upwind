@@ -7,13 +7,13 @@ Upwind の公開後に寄せられた質問にお答えします。アカウン�
 
 ## OpenNext や vinext とどう違いますか？
 
-Upwind はアプリ自身の `next build` を実行し、その出力を Adapter API を通じて Next.js から直接受け取ります。OpenNext も `next build` を実行しますが、その standalone 出力を後から Worker に変換します。vinext は `next build` を実行せず、Next.js の API を Vite 上で再実装しています。Cloudflare が推奨しているのは vinext で、3 つにはそれぞれ適したアプリがあります。対応バージョン、測定結果、Upwind を選ばないほうがよい場合は、[Upwind、OpenNext、vinext の比較](/docs/resources/comparison)をご覧ください。
+Upwind はアプリ自身の `next build` を実行し、その出力を Adapter API を通じて Next.js から直接受け取ります。OpenNext も `next build` を実行しますが、その standalone 出力を後から Worker に変換します。vinext は `next build` を実行せず、Next.js の API を Vite 上で再実装しています。Next.js 自身のデプロイ用テストでは、Upwind の失敗は 0 件、OpenNext は 1,109 件、vinext は 1,147 件でした。この結果と対応バージョン、選び方は、[Upwind、OpenNext、vinext の比較](/docs/resources/comparison)をご覧ください。
 
 ## Next.js のデプロイアダプターとは何ですか？
 
 `next build` の実行中に Next.js が読み込み、ビルドの出力をプラットフォームが配信できる形に変えるモジュールです。[Adapter API](https://nextjs.org/docs/app/api-reference/adapters) は Next.js 16.2 で安定版になり、誰でもアダプターを作れます。Upwind のアダプターは `@stayingupwind/adapter` です。Cloudflare Workers 用のバンドルか、Node.js サーバーを書き出します。
 
-Upwind は公式の API を使いますが、**[Verified Adapter](https://nextjs.org/docs/app/getting-started/deploying#verified-adapters) ではありません**。これは Next.js が管理する一覧で、Next.js のテストスイート全体を実行し、Next.js の GitHub organization に置かれたアダプターが載ります。
+Next.js は [Verified Adapter](https://nextjs.org/docs/app/getting-started/deploying#verified-adapters) の一覧も管理しています。Next.js のテストスイート全体を実行し、Next.js の GitHub organization に置かれたアダプターが載るもので、Upwind は載っていません。
 
 ## Vercel を使い続けたまま Cloudflare Workers を試せますか？
 
@@ -23,7 +23,7 @@ Upwind は公式の API を使いますが、**[Verified Adapter](https://nextjs
 
 ## Upwind には Cloudflare の Workers Paid が必要ですか？
 
-`upwind deploy` でご自身のアカウントにデプロイする場合は必要です。Workers Paid の上限を前提にしており、1 つのデプロイが複数の Worker で構成されるためです。ビルドとプレビューには不要で、アカウントも要りません。[Node.js 向けのターゲット](/docs/deploy/node)にも不要です。Upwind 自体は無料のオープンソースです。Cloudflare に支払う金額はトラフィックによって変わり、現在の費用より安くなるとはお約束できません。
+`upwind deploy` でご自身のアカウントにデプロイする場合は必要です。Workers Paid の上限を前提にしており、1 つのデプロイが複数の Worker で構成されるためです。ビルドとプレビューには不要で、アカウントも要りません。[Node.js 向けのターゲット](/docs/deploy/node)にも不要です。Upwind 自体は無料のオープンソースです。Workers Paid はアカウント全体で[月 5 ドルから](https://developers.cloudflare.com/workers/platform/pricing/)で、データ転送は課金されません。
 
 ## ビルドは成功するのに Workers で動かないのはなぜですか？
 
@@ -41,9 +41,11 @@ Upwind はビルド中にこうした問題を調べ、見つかった場合は�
 
 ## Windows で動きますか？
 
-Upwind 0.7.0 以前では動きません。0.8.0 では、Windows でこれまでに報告された不具合を修正しています。「a use of node:vm survived bundling」でビルドが拒否される不具合（Issue [#784](https://github.com/arkorlab/upwind/issues/784)）と、その後にビルドが `pathname: Invalid string: must start with "/"` で止まる不具合（プルリクエスト [#796](https://github.com/arkorlab/upwind/pull/796)）です。
+はい、Upwind 0.8.0 以降で動きます。2026-12-25 に Upwind 0.9.0 を [Windows](https://github.com/arkorlab/upwind/actions/runs/51794038648) で実行し、`create-upwind` で作成した新しいアプリと、[Cache Components のサンプル](/docs/deploy/cache-components)の両方がビルドでき、`upwind preview --check` のすべての確認を通過しました。
 
-リポジトリーのチェックはまだ Windows でアプリをビルドしていないため、Windows のビルドは macOS や Linux ほど多くのアプリでは試されていません。失敗した場合は [Issue を作成してください](https://github.com/arkorlab/upwind/issues/new)。
+Upwind 0.7.0 以前では、Windows でビルドできません。0.8.0 で次の 2 つの不具合を修正しました。「a use of node:vm survived bundling」でビルドが拒否される不具合（Issue [#784](https://github.com/arkorlab/upwind/issues/784)）と、その後にビルドが `pathname: Invalid string: must start with "/"` で止まる不具合（プルリクエスト [#796](https://github.com/arkorlab/upwind/pull/796)）です。
+
+Windows でビルドに失敗した場合は [Issue を作成してください](https://github.com/arkorlab/upwind/issues/new)。
 
 ## Bun で動きますか？
 
@@ -76,6 +78,28 @@ export default createAdapter({
 ```
 
 [大規模アプリケーション](/docs/develop/large-apps#what-the-host-sets)をご覧ください。
+
+## Hyperdrive の接続や Service Binding は、そのまま使えますか？
+
+使えます。既存の Hyperdrive の設定や、別の Worker への Service Binding は、`deploy.bindings` で指定します。既存の KV 名前空間、R2 バケット、D1 データベースは扱いが異なります。切り替える前に、[今使っている KV・R2・D1 をそのまま接続できますか？](/docs/resources/faq#can-i-connect-my-existing-kv-namespace-r2-bucket-or-d1-database)を確認してください。バインドできるものは、[アカウントにすでにあるリソース](/docs/deploy/cloudflare#resources-already-on-your-account)にまとめています。
+
+## Hono など、Next.js の手前で動かしているコードはどうなりますか？
+
+自前の Worker エントリーがそのまま引き継がれるとは考えないでください。Upwind は、Next.js アプリから Worker をビルドします。そのコードの役割を、Route Handler や `proxy.ts` で動かせるものと、別のパスで別の Worker として動かすものに分けてください。ストリーミングのレスポンスと大きなアップロードは、切り替える前に[プレビュー](/docs/deploy/preview)で確認してください。
+
+## 自分の Durable Object クラスをデプロイできますか？
+
+`upwind deploy` では、まだできません。別の Worker が持つ名前空間は、`deploy.bindings` でバインドできます。アプリ自身が定義するクラスがある場合、デプロイはその旨を示して止まります。[Cloudflare のガイド](/docs/deploy/cloudflare)を参照してください。
+
+## `next/image` は、最初から画像を最適化しますか？
+
+既定ではしません。`upwind deploy` は、元の画像をそのまま配信します。Cloudflare Images で変換するには、`deploy.images` を `true` にし、Images のプランの内容を確認してください。[デプロイの設定](/docs/deploy/cloudflare)を参照してください。
+
+## Arkor Hosting は必要ですか？ Node.js サーバーを複数台で動かせますか？
+
+Arkor Hosting は必要ありません。自分の Cloudflare アカウントにデプロイするか、[Node.js 向けのビルド](/docs/deploy/node)を好きなサーバーやコンテナで動かせます。このサイトは、Upwind でビルドして Arkor で配信している一例です。
+
+ロードバランサーの後ろに Node.js サーバーを複数台置くと、キャッシュはサーバーごとに別々です。1 台でタグを無効化しても、ほかのサーバーには伝わりません。更新を全台へ同時に反映する必要があるアプリでは、まずこの点を確認してください。
 
 ## 関連ページ
 

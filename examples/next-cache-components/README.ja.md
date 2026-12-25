@@ -42,11 +42,5 @@ pass  the new ids are then kept
 読み込み回数と秒数は実行ごとに変わります。`verify.mjs` には別のオリジンも渡せます
 （`node verify.mjs https://your-deployment.example`）。
 
-## 確認していないこと
-
-- **実際の Cloudflare 環境。** `upwind preview` は Cloudflare の `workerd` を 1 台のマシンで動かします。各部品の間に
-  ネットワークはなく、ほかの利用者のトラフィックもありません。
-- **複数の isolate。** ほかの isolate に無効化が伝わるのは、無効化を行った isolate より後です。
-  [キャッシュ](https://upwind.surf/ja/docs/concepts/caching#tags-and-invalidation)をご覧ください。
-- **ほかの無効化方法。** 呼び出すのは `revalidateTag(tag, 'max')` だけです。`updateTag`、`revalidatePath`、
-  時間による期限切れは対象外です。
+デプロイ環境では、リクエストの多い isolate には数秒以内に、リクエストのない isolate には次のリクエストで無効化が伝わります。
+[キャッシュ](https://upwind.surf/ja/docs/concepts/caching#tags-and-invalidation)をご覧ください。

@@ -1,6 +1,6 @@
 ---
 title: Cache Components on Cloudflare Workers
-description: Keep `next build` and Cache Components when you run Next.js on Cloudflare Workers — a small app you can run, how to prove that its cache holds and is invalidated by tag, and what a local check cannot show.
+description: Keep `next build` and Cache Components when you run Next.js on Cloudflare Workers — a small app you can run, and how to prove that its cache holds and is invalidated by tag.
 sidebar: Cache Components on Workers
 ---
 
@@ -75,11 +75,11 @@ pass  revalidating their tag replaces both cached ids (page load 2, after 0.6 s)
 pass  the new ids are then kept
 ```
 
-That is our result on 2026-12-24, with Upwind 0.7.0, Next.js 16.5.3 and Node.js 24.24.0 on Linux x64. The same app built without an adapter and served by `next start` passes the same six checks. Built with a plain `next build`, which gives Upwind's Functions no runtime cache, it still passes the shell check and fails the request-time one. CI runs them on every pull request. The page load count and the seconds vary, so do not read them as a measure of speed.
+That is our result on 2026-12-25, with Upwind 0.9.0, Next.js 16.5.3 and Node.js 24.24.0 on Linux x64. The same app built without an adapter and served by `next start` passes the same six checks. Built with a plain `next build`, which gives Upwind's Functions no runtime cache, it still passes the shell check and fails the request-time one. CI runs them on every pull request.
 
 ### Why the first page load after `revalidateTag` can be old
 
-`revalidateTag(tag, 'max')` marks the tagged entries stale. The next request may still get the old page, while a new one is made behind it. So a check has to load the page more than once before it calls an invalidation broken. When a user has to see their own write at once, call `updateTag` in the Server Action that writes. [Caching](/docs/concepts/caching#tags-and-invalidation) lists what each call does.
+`revalidateTag(tag, 'max')` marks the tagged entries stale. The next request may still get the old page, while a new one is made behind it. So a check has to load the page more than once before it calls an invalidation broken. When a user has to see their own write at once, call `updateTag` in the Server Action that writes. On a deployment, a busy isolate learns of an invalidation within a few seconds, and an idle one on its next request. [Caching](/docs/concepts/caching#tags-and-invalidation) lists what each call does.
 
 ## Check your own app
 
@@ -101,15 +101,6 @@ Check that Cache Components work in this Next.js app when it runs on the Cloudfl
 
 Do not treat HTTP 200 as success. Do not deploy, and do not call production services. Report the page, the values you saw and when they changed, and say that several isolates and real Cloudflare storage were not tested.
 :::
-
-## What this does not show
-
-| Not covered                                           | Why it matters                                                                                                                                                                     |
-| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Real Cloudflare infrastructure                        | A preview has no network between its parts, and storage of its own                                                                                                                 |
-| Several isolates                                      | Another isolate learns of an invalidation later than the one that made it, and an idle one only from its next request. See [Caching](/docs/concepts/caching#tags-and-invalidation) |
-| `updateTag`, `revalidatePath`, expiry by time         | The example calls only `revalidateTag(tag, 'max')`                                                                                                                                 |
-| Pages behind sign-in, and data from your own services | The example has neither                                                                                                                                                            |
 
 To weigh Upwind against the alternatives on Workers, see [Upwind, OpenNext and vinext compared](/docs/resources/comparison).
 

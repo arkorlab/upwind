@@ -12,8 +12,8 @@ import { Icon } from './icon.tsx';
 
 /**
  * `:::steps` around an ordered list: each item is a numbered step, its first line the step's name,
- * joined to the next by a line — the connector of a diagram, which Arkor tells apart from a
- * border that decorates. The numbers are the list's own, drawn by `globals.css`.
+ * joined to the next by a line — a connector, as in a diagram, not a border that
+ * decorates. The numbers are the list's own, drawn by `globals.css`.
  */
 export function Steps({ children }: { readonly children?: ReactNode }): ReactNode {
   return (
@@ -58,7 +58,7 @@ export function Card({
     </>
   );
   const classes =
-    'group/card flex min-w-0 flex-col rounded-ui border-ui border-line bg-bg p-ui-card no-underline transition-colors hover:border-control-border hover:bg-surface';
+    'group/card flex min-w-0 flex-col rounded-ui border-ui border-frame bg-bg p-ui-card no-underline transition-colors hover:bg-surface';
   return external ? (
     <a href={href} className={classes}>
       {inner}
@@ -79,17 +79,15 @@ export function Details({
   readonly children?: ReactNode;
 }): ReactNode {
   return (
-    <details className="group/details my-6 min-w-0 rounded-ui border-ui border-line bg-bg">
-      <summary className="flex cursor-pointer list-none items-center gap-ui-inline px-ui-stack py-ui-related text-ui-label font-medium hover:bg-surface [&::-webkit-details-marker]:hidden">
+    <details className="group/details my-6 min-w-0 border-y-ui border-frame">
+      <summary className="flex cursor-pointer list-none items-center gap-ui-inline py-4 text-ui-title font-semibold [&::-webkit-details-marker]:hidden">
         <Icon
           name="chevron-right"
           className="size-4 text-muted transition-transform group-open/details:rotate-90"
         />
         {summary}
       </summary>
-      <div className="border-t-ui border-line px-ui-stack pb-ui-stack [&>:first-child]:mt-ui-stack [&>:last-child]:mb-0">
-        {children}
-      </div>
+      <div className="pb-ui-stack pl-6 [&>:first-child]:mt-0 [&>:last-child]:mb-0">{children}</div>
     </details>
   );
 }
@@ -124,7 +122,12 @@ export function Badge({
 
 /** `:::actions` — a row of `::button` links: what to do next, where the reader is ready to do it. */
 export function Actions({ children }: { readonly children?: ReactNode }): ReactNode {
-  return <div className="my-6 flex flex-wrap items-center gap-ui-related">{children}</div>;
+  // A long label may wrap on the narrowest phones, where one line of it is wider than the page.
+  return (
+    <div className="my-6 flex flex-wrap items-center gap-ui-related max-[22.5rem]:[&_a]:h-auto max-[22.5rem]:[&_a]:min-h-9 max-[22.5rem]:[&_a]:py-1.5 max-[22.5rem]:[&_a]:whitespace-normal">
+      {children}
+    </div>
+  );
 }
 
 /** `::button[Create your first app]{href="…" variant="primary"}` — a link drawn as a button. */
