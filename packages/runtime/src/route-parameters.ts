@@ -500,11 +500,12 @@ function metadataParametersOf(
   const page = entrypoint?.kind === 'app-page';
   if (
     entrypoint === undefined ||
-    // The Pages Router's query holds every other value as it is (`routingParameters`).
-    (reading.spelled !== true && !page && entrypoint.kind !== 'app-route') ||
-    // EdgeRouteModuleWrapper reads route-handler parameters only from the query, even though
-    // the web adapter attaches requestMeta. Preserve its existing prefixed query protocol.
-    (!page && entrypoint.runtime === 'edge')
+    (!page &&
+      // EdgeRouteModuleWrapper reads route-handler parameters only from the query, even though
+      // the web adapter attaches requestMeta. Preserve its existing prefixed query protocol.
+      (entrypoint.runtime === 'edge' ||
+        // The Pages Router's query holds every other value as it is (`routingParameters`).
+        (reading.spelled !== true && entrypoint.kind !== 'app-route')))
   ) {
     return undefined;
   }

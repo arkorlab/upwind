@@ -110,12 +110,11 @@ function loaded(type: 'before_files_rewrite' | 'redirect', rules: readonly Rule[
 
 /** A query as a page reads it: of a key given more than once, every value of it. */
 function read(query: Readonly<Record<string, unknown>>): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(query).map(([key, value]) => [
-      key,
-      Array.isArray(value) ? value.join(' & ') : String(value),
-    ]),
-  );
+  const values = Object.entries(query).map(([key, value]) => {
+    const text = Array.isArray(value) ? value.join(' & ') : String(value);
+    return [key, text] as const;
+  });
+  return Object.fromEntries(values);
 }
 
 /** A path as a page reads its parameter out of it (`getRouteMatcher`). */
