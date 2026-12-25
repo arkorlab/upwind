@@ -139,7 +139,7 @@ upwind: something answers on port 3000 already; serve on another with --port
 
 ```console nocopy
 upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV: 42 of 42 answered as deployed; 2 of 2 deploy.checks answered
-  the build's routes, files and Functions: 42 requests judged — 42 passed, 0 failed; 3 not judged, as the application's own to answer
+  the build's routes, files and Functions: 42 requests judged — 42 passed, 0 failed; 3 not judged, for the reasons above
   deploy.checks: / 200, expected below 500 — passed; /checkout 200, expected 200 — passed
   what the build lists was asked, in 71 s; no link was followed
 ```
@@ -156,6 +156,8 @@ upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV: 42 of 42 answered as deployed; 2 of 2 deploy.
 **終了時**には要約行に続けて、ビルドのリクエストのうち判定した数、合格した数、失敗した数、判定しなかったもの、`deploy.checks` の各項目のステータスと期待値を表示します。リクエストを送るのはビルドに含まれるもの（ルート、ファイル、Function、ブラウザーと同じ形で再度リクエストする一部のルート）だけです。アプリ自身が応答するルートは除外し、判定しなかったものとして数えます。サイトをクロールしたり、リンクをたどったりはしません。
 
 **リクエストの送り方** :badge[次のリリース]{tone="next"} 1 人の訪問者として、最大 8 件のページまたはファイルに同時にリクエストを送ります。ページは、ブラウザーと同じ形での再リクエストと、クライアントルーターが取得するパーツも確認します。ファイルは、範囲を指定したリクエストとエンティティタグ付きのリクエストも確認します。0.8.0 以前では、これを想定する全ブラウザーと多数の遷移元ページの組み合わせで 1 件ずつ繰り返します。そのため、ミドルウェアがあるプロジェクトや応答の遅いページが多いプロジェクトでは数分から数時間かかり、長い間 `0 judged` のままになることがあります。
+
+**リクエストを作れないもの** :badge[次のリリース]{tone="next"} ビルドの内容には、確認用のリクエストを作れないものがあります。`has` が求める値をパターン（`[0-9]{4}` など）から割り出せない `headers()` のルールや、ブラウザーでの残り方の組み合わせが多すぎる Cookie です。その部分は判定しなかったものとして表示し、パスの残りの部分は判定します。0.8.0 では、このようなパスは失敗になります。`has` や `missing` の異なる `headers()` のルールが 2 つ以上当てはまるパスも、すべて失敗になります。
 
 `--check` と併用した **`--json`** は、標準出力に JSON オブジェクトを 1 つ出力します。内容は `command`、`ok`、`exitCode`、`deploymentId`、`elapsedMs`、`build`（`judged`、`passed`、`failed`、`notJudged`）、`failures`、`notJudged`、`deployChecks`（`path`、`expect`、`status`、`ok`、失敗した項目では `reason` も）です。チェックに失敗した場合は `diagnostics` も含まれます。進行状況とその他の行はすべて標準エラー出力に送ります。:badge[次のリリース]{tone="next"} `warnings` には[警告](#warnings)が配列で入ります。
 

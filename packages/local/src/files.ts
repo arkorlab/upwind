@@ -114,8 +114,7 @@ function typesOf(stack: CheckedStack, url: URL, file: StaticFileEntry): string[]
   const { headerRules = [] } = stack.manifest;
   const setting = headerRules.flatMap((rule) => {
     // Collect possible types by pathname alone; conditions are deliberately left out here.
-    const ruled = { sourceRegex: rule.sourceRegex, headers: rule.headers };
-    const manifest = { ...stack.manifest, headerRules: [ruled] };
+    const manifest = { ...stack.manifest, headerRules: [{ ...rule, has: [], missing: [] }] };
     const configured = headerRulesFor(manifest, url, edgeReads({}));
     const headers = new Headers();
     layStoredConfiguredOver(headers, configured, cookieScopeOf(stack), new Set<string>());
@@ -200,7 +199,7 @@ async function fileSampleVerdict(
     return skipped(CLAIMED);
   }
   if (sampled.kind === 'unproved') {
-    return failed(sampled.reason);
+    return skipped(sampled.reason);
   }
   // With the query it carries where a rule claims a request without it (`escaping`).
   const url = new URL(at);

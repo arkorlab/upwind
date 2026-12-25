@@ -69,9 +69,15 @@ const UNREACHED = 'no request reaches it';
  * cannot. What an application answers beyond that is its own, and is not looked at.
  */
 
-/** Why a page is skipped that the edge hands Next.js to render for every request the check makes. */
-const BYPASSED_FOR_EVERY =
-  "its route's bypassFor holds for every request the check could make, which Next.js renders itself";
+/**
+ * Why a page is skipped where every navigation of the check's is claimed, or is one the edge hands
+ * Next.js to render (`Navigation`).
+ */
+const UNASKED = {
+  claimed: CLAIMED,
+  bypassed:
+    "its route's bypassFor holds for every request the check could make, which Next.js renders itself",
+};
 
 export interface CheckFailure {
   readonly path: string;
@@ -84,7 +90,8 @@ export interface CheckResult {
   readonly failures: readonly CheckFailure[];
   /**
    * What was not judged, and why: what `next.config` or the middleware answers is the
-   * application's.
+   * application's, and what the check finds no request to judge by (`unjudged.ts`) says nothing of
+   * the build, a path the rest of which was judged among them.
    */
   readonly skipped: readonly CheckFailure[];
 }
@@ -215,7 +222,8 @@ interface RouteAsked {
  * A route as validation asks for it (`navigationFor`), judged as the edge answers it, then asked for
  * again — in each coding, and for its parts — unless it failed as it is: what the application takes
  * of one request, as its middleware may, it may leave the edge of another. One whose every
- * navigation the application answers is the application's, but for those.
+ * navigation the application answers is the application's, but for those; one no navigation the
+ * check makes proves is not judged, but for those.
  */
 async function routeOutcome(stack: CheckedStack, at: RouteAsked): Promise<[string, Verdict]> {
   const { key, route, requested, shown, headBytes } = at;
@@ -227,17 +235,14 @@ async function routeOutcome(stack: CheckedStack, at: RouteAsked): Promise<[strin
   const exact = exactRouteAt(manifest, url.pathname, key);
   const page = { manifest, route, url, exact, prover: at.prover };
   const navigation = navigationFor(page);
-  if (navigation.kind === 'unproved') {
-    return [shown, failed(navigation.reason)];
-  }
-  if (navigation.kind === 'claimed' || navigation.kind === 'bypassed') {
+  if (navigation.kind !== 'asked') {
     // The application's as it is asked — but asked again in each coding, which the rules or its
     // bypassFor may not take, and for its parts, which a rule that claims its documents may leave
     // to the edge (`missing: rsc`).
     const headers = forwarded(url, proverNavigation(at.prover));
     const asked = { key, requested, route, headers, exact };
     const followed = await routeFollowUpFailure(stack, headBytes, asked);
-    const why = navigation.kind === 'claimed' ? CLAIMED : BYPASSED_FOR_EVERY;
+    const why = navigation.kind === 'unproved' ? navigation.reason : UNASKED[navigation.kind];
     return [shown, followed === undefined ? skipped(why) : failed(followed)];
   }
   // With the query it carries where a rule claims a request without it (`escaping`).

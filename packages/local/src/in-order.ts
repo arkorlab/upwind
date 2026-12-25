@@ -1,4 +1,5 @@
-import type { CheckedStack, Verdict } from './answers.ts';
+import { type CheckedStack, skipped, type Verdict } from './answers.ts';
+import { withUnjudged } from './unjudged.ts';
 
 /** How many routes, or files, a check that asks as one visitor asks for at once. */
 const ASKED_AT_ONCE = 8;
@@ -51,7 +52,8 @@ export function settled(at: string, verdict: Verdict): Ask {
 
 /**
  * Each of `asks`, told to `tally` in their order: one asked at a time, or several where the check
- * asks as one visitor (`CheckOptions.visitors`).
+ * asks as one visitor (`CheckOptions.visitors`) — its verdict, then each thing of it the check found
+ * no request to judge by (`unjudged.ts`), as not judged.
  */
 export async function askEach(
   stack: CheckedStack,
@@ -62,9 +64,16 @@ export async function askEach(
   await inOrder(
     asks,
     atOnce,
-    (ask) => ask(),
-    ([at, verdict]) => {
+    (ask) => withUnjudged(ask),
+    ({ result, told }) => {
+      const [at, verdict] = result;
       tally.add(at, verdict);
+      for (const [reason, said] of told) {
+        // What the whole of it is not judged for is not said again of its parts.
+        if (verdict.kind !== 'skipped' || verdict.reason !== reason) {
+          tally.add(at, skipped(said));
+        }
+      }
     },
   );
 }

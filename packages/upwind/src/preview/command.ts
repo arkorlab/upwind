@@ -299,11 +299,12 @@ function sayChecked(input: {
     console.error(`upwind: ${asked}: ${reason}`);
   }
   const took = Math.round(input.progress.elapsedMs() / MS_PER_SECOND);
+  const why = skipped.length === 0 ? '' : ', for the reasons above';
   console.log(
     `upwind: ${input.deploymentId}: ${String(checked - failures.length)} of ${String(checked)} answered as deployed; ${String(paths.filter((result) => result.ok).length)} of ${String(paths.length)} deploy.checks answered`,
   );
   console.log(
-    `  the build's routes, files and Functions: ${plural(checked, 'request', 'requests')} judged — ${String(checked - failures.length)} passed, ${String(failures.length)} failed; ${String(skipped.length)} not judged, as the application's own to answer`,
+    `  the build's routes, files and Functions: ${plural(checked, 'request', 'requests')} judged — ${String(checked - failures.length)} passed, ${String(failures.length)} failed; ${String(skipped.length)} not judged${why}`,
   );
   if (paths.length > 0) {
     console.log(`  deploy.checks: ${paths.map((result) => describeResult(result)).join('; ')}`);

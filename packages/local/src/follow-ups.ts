@@ -22,6 +22,7 @@ import {
 } from './ranges.ts';
 import type { Reading } from './reading.ts';
 import { requestsForRules, type RuleRequests } from './rule-witnesses.ts';
+import { unjudged } from './unjudged.ts';
 
 /** The status of an answer to a request on a validator its holder already has. */
 const NOT_MODIFIED_STATUS = 304;
@@ -336,8 +337,8 @@ async function ruleFailure(
     readonly whole: Reading;
   },
 ): Promise<string | undefined> {
-  const { requests: ruleRequests, unproved } = ruleRequestsOf(stack, url, asked.headers);
-  if (unproved !== undefined) return unproved;
+  const { requests: ruleRequests, unproved = [] } = ruleRequestsOf(stack, url, asked.headers);
+  for (const reason of unproved) unjudged(reason);
   for (const typed of ruleRequests) {
     const again = await askedAgain(stack, typed.url, { sent: typed.headers, what: typed.what });
     if (again.kind === 'failed') {

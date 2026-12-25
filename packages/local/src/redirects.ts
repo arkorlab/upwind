@@ -20,6 +20,7 @@ import {
 import { pagesHeadersOnly } from './pages-handoffs.ts';
 import type { Reading } from './reading.ts';
 import { stateTreeUnproved } from './router-state.ts';
+import { unjudged } from './unjudged.ts';
 
 /**
  * What a browser's fetch does with the redirects an answer makes (`redirectsFrom`): follows each to
@@ -377,10 +378,6 @@ async function hopAnswered(
   known: Map<string, Answered>,
 ): Promise<Answered | string> {
   const { url, headers, method } = sent;
-  const unproved = stateTreeUnproved(stack, url, headers);
-  if (unproved !== undefined) {
-    return unproved;
-  }
   // A request for its headers alone is another request than a GET of the same.
   const key = method === undefined ? askKey(url, headers) : `${method} ${askKey(url, headers)}`;
   const kept = known.get(key);
@@ -423,7 +420,8 @@ async function hopAnswered(
  * the browser then holds for it — those of `jar` once each answer before set theirs, which may be
  * other than those it held for the URL first asked — read for its headers alone (`hopAnswered`); for
  * a router's request (`replay`, the `_rsc` it carries), with each URL it lands on asked again as
- * Next.js's router asks it (`onwardFrom`) — and where they came to (`Followed`).
+ * Next.js's router asks it (`onwardFrom`) — and where they came to (`Followed`): nowhere of the
+ * site's where no request of the check's proves the next, which is told (`unjudged`).
  */
 export async function redirectsFrom(
   stack: CheckedStack,
@@ -469,14 +467,16 @@ export async function redirectsFrom(
     // A fetch of the router's own goes under its page's policy again.
     policy = onward.kind === 'replay' ? undefined : policy;
     const next = onward.url;
-    // With the cookies the browser holds for it, where the check proves which those are.
-    const held = unprovedHolding(jar);
-    if (held !== undefined) {
-      return { steps, failure: `redirected to ${next.pathname}, ${held}` };
-    }
     const referred = headersOnward(from.headers, headers, onward, policy);
     const cookie = cookieFor(jar, next, { crossSite: from.crossSite === true });
     headers = cookieOn(uncookied(referred), cookie);
+    // With the cookies the browser holds for it, and the router's state, where the check proves
+    // which those are: it follows the fetch no further else, as one that left the site.
+    const unproved = unprovedHolding(jar) ?? stateTreeUnproved(stack, next, headers);
+    if (unproved !== undefined) {
+      unjudged(unproved, `redirected to ${next.pathname}`);
+      return { steps };
+    }
     const asked = {
       url: next,
       headers,

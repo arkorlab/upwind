@@ -24,10 +24,13 @@ connection it opens — to a PostgreSQL server, say — goes out to the network 
 each file of the build and each app Function, as a browser and the router ask for them. It names
 every answer that is not what a deployment would give.
 
-Conditioned document header rules have their own requests checked, with the response's cookies
-carried into the router checks that follow. Distinct conditioned selectors whose branches the
-check cannot distinguish are reported as unproved. Identical selectors and a condition paired
-with its `missing` complement are recognized; other disjoint patterns may still be unproved.
+Each `headers()` rule with a `has` or a `missing` is asked for by a request of its own: one that
+selects the rule and shows what it sets, past the later rules that set the same headers. The cookies
+a document so asked for sets are carried into the router checks that follow.
+
+What the check finds no request for — a value it cannot make up from a condition's pattern, cookies
+a browser may keep in more ways than it follows — is in `skipped`, beside the verdict on the rest of
+that path: it says nothing against the build.
 
 The build is the directory `next build` left with the deployment adapter. For the runtime cache,
 build with the cache's preset, which bundles the cache's client into the Functions:

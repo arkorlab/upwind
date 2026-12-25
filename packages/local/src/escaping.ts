@@ -107,6 +107,8 @@ function claimedByRule(target: Target, headers: Headers, rule: ReservedRoute, ur
 /** What a request carries to escape a rule that claims it for what it lacks. */
 interface Carried {
   readonly requestClass: WitnessClass;
+  /** Which of the values a pattern matches it carries (`witnessOf`). */
+  readonly nth: number;
   readonly headers: Record<string, string>;
   readonly search: URLSearchParams;
   /**
@@ -216,28 +218,29 @@ function nextMatches(pattern: string, value: string): boolean {
   }
 }
 
+/** A group about the whole of a pattern: a plain one, one that captures nothing, or one it names. */
+const GROUPED = /^\((?:\?(?::|<\w+>))?([^()]*)\)$/u;
+
 /** The literals a pattern spells: whole, its anchors taken off, or each of its alternatives. */
 function literalsOf(pattern: string): string[] {
   const bare = pattern.replace(/^\^/u, '').replace(/\$$/u, '');
-  const ungrouped = /^\((?:\?:)?([^()]*)\)$/u.exec(bare)?.[1] ?? bare;
+  const ungrouped = GROUPED.exec(bare)?.[1] ?? bare;
   return [bare, ...ungrouped.split('|')].map((each) => each.replaceAll(/\\(.)/gu, '$1'));
 }
 
 /**
- * A value a request can carry that each of `patterns` matches as Next.js matches it: any, where
- * they name none; else the first of a few plain values, or of the literals they spell
- * (`literalsOf`), that every one of them matches. None where none does: a pattern copied into a
+ * A value a request can carry that each of `patterns` matches as Next.js matches it: of a few plain
+ * values and the literals they spell (`literalsOf`), the `nth` that every one of them matches,
+ * counted from the first again past the last. None where none does: a pattern copied into a
  * request matches nothing Next.js judges by it, and two patterns no literal of either both match
  * leave no value the check knows to pass both over.
  */
-function witnessOf(patterns: readonly (string | undefined)[]): string | undefined {
+function witnessOf(patterns: readonly (string | undefined)[], nth: number): string | undefined {
   const named = patterns.filter((pattern) => pattern !== undefined);
-  if (named.length === 0) {
-    return '1';
-  }
   const tried = [...PLAIN_WITNESSES, ...named.flatMap((pattern) => literalsOf(pattern))];
   const matchesEach = (value: string): boolean => named.every((each) => nextMatches(each, value));
-  return tried.find((candidate) => candidate !== '' && matchesEach(candidate));
+  const matching = [...new Set(tried.filter((value) => value !== '' && matchesEach(value)))];
+  return matching[nth % matching.length];
 }
 
 /** The slot a condition is carried in: a header (in any case), a cookie or a query parameter. */
@@ -279,7 +282,7 @@ function carry(condition: RouteHas, carried: Carried): Carrying {
   }
   const slot = slotOf({ ...condition, key });
   const patterns = [...(carried.patterns.get(slot) ?? []), condition.value];
-  const value = witnessOf(patterns);
+  const value = witnessOf(patterns, carried.nth);
   if (value === undefined || NOT_IN_A_HEADER.test(value)) {
     return UNWITNESSED;
   }
@@ -304,18 +307,20 @@ function carry(condition: RouteHas, carried: Carried): Carrying {
  * parameter, with a value its pattern matches — and what it came to carry, in a verdict's words.
  * A host is the site's own, which nothing carries. None where one of them is what no request of the
  * site's can carry — what would make it another class of request — or a pattern the check finds no
- * value of.
+ * value of. Of several values a pattern matches it carries the `nth` (`witnessOf`), the first unless
+ * told.
  */
 export function carryingEach(
   sample: Readonly<Record<string, string>>,
   url: URL,
   conditions: readonly RouteHas[],
-  requestClass: WitnessClass = 'document',
+  how: { readonly requestClass?: WitnessClass; readonly nth?: number } = {},
 ):
   | { readonly headers: Record<string, string>; readonly url: URL; readonly carried: string }
   | undefined {
   const carried: Carried = {
-    requestClass,
+    requestClass: how.requestClass ?? 'document',
+    nth: how.nth ?? 0,
     headers: { ...sample },
     search: new URLSearchParams(url.search),
     patterns: new Map(),
@@ -460,6 +465,7 @@ function carriedOf(carried: Carried, sample: Readonly<Record<string, string>>, u
 function carrying(carried: Carried, conditions: readonly RouteHas[]): Carried {
   const way: Carried = {
     requestClass: carried.requestClass,
+    nth: carried.nth,
     headers: { ...carried.headers },
     search: new URLSearchParams(carried.search),
     patterns: new Map(carried.patterns),
@@ -579,6 +585,7 @@ export function escaping(
   const pending: Carried[] = [
     {
       requestClass: target.requestClass ?? 'document',
+      nth: 0,
       headers: { ...sample },
       search: new URLSearchParams(target.url.search),
       patterns: new Map(),

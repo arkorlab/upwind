@@ -302,12 +302,29 @@ describe('a preview around its stack', () => {
     // What it judged, and what it did not, apart; and never that it followed a link.
     expect(out.slice(summary, summary + 4)).toStrictEqual([
       'log: upwind: dpl_previewed: 3 of 3 answered as deployed; 1 of 1 deploy.checks answered',
-      "log:   the build's routes, files and Functions: 3 requests judged — 3 passed, 0 failed; 0 not judged, as the application's own to answer",
+      "log:   the build's routes, files and Functions: 3 requests judged — 3 passed, 0 failed; 0 not judged",
       'log:   deploy.checks: / 200, expected below 500 — passed',
       expect.stringMatching(
         /^log: {3}what the build lists was asked, in \d+ s; no link was followed$/u,
       ),
     ]);
+  });
+
+  it('says what a check did not judge, and why, without failing it', async () => {
+    local.check = () => {
+      return Promise.resolve({
+        checked: 3,
+        failures: [],
+        skipped: [{ path: '/blog', reason: 'its 5 cookies: no request proves them' }],
+      });
+    };
+    const dir = await project({ file: undefined });
+
+    await expect(runPreview(checking(dir))).resolves.toBe(0);
+    expect(out).toContain('log: upwind: /blog: not judged, its 5 cookies: no request proves them');
+    expect(out).toContain(
+      "log:   the build's routes, files and Functions: 3 requests judged — 3 passed, 0 failed; 1 not judged, for the reasons above",
+    );
   });
 
   it('ends with 1 where a route answers otherwise than deployed', async () => {

@@ -10,6 +10,7 @@ import { type AnsweredAsks, flowFailure } from '../src/part-flows.ts';
 import type { Part } from '../src/part-marks.ts';
 import { type Answered, askKey, cookieOn, redirectsFrom } from '../src/redirects.ts';
 import { stateTreeOf } from '../src/router-state.ts';
+import { withUnjudged } from '../src/unjudged.ts';
 
 const SITE = new URL('https://site.example');
 const AT = '2026-10-19T00:00:00.000Z';
@@ -161,14 +162,11 @@ describe('state-sensitive rules with actual flow cookies and redirected URLs', (
     const part = payload('/about');
     const known = answers();
     keep(known.judged, part, undefined);
-    const result = await flowFailure(
-      stack,
-      [part],
-      { jar: emptyJar(), referred: 'page', as: '' },
-      known,
+    const judged = await withUnjudged(() =>
+      flowFailure(stack, [part], { jar: emptyJar(), referred: 'page', as: '' }, known),
     );
 
-    expect(result).toBeUndefined();
+    expect(judged).toStrictEqual({ result: undefined, told: new Map() });
   });
 
   it('checks navigation cookies before reusing an already-judged answer', async () => {
@@ -177,10 +175,15 @@ describe('state-sensitive rules with actual flow cookies and redirected URLs', (
     const jar = storedAfter(emptyJar(), SET_COOKIE, at('/about'));
     const known = answers();
     keep(known.judged, part, COOKIE);
-    const result = await flowFailure(stack, [part], { jar, referred: 'page', as: '' }, known);
+    const { result, told } = await withUnjudged(() =>
+      flowFailure(stack, [part], { jar, referred: 'page', as: '' }, known),
+    );
 
     expect(cookieFor(jar, part.url)).toBe(COOKIE);
-    expect(result).toContain('a rule of next.config asks of the router state');
+    expect(result).toBeUndefined();
+    expect([...told.values()]).toStrictEqual([
+      expect.stringContaining('payload /about, a rule of next.config asks of the router state'),
+    ]);
   });
 
   it('rechecks after an earlier part leaves a different cookie jar', async () => {
@@ -193,15 +196,16 @@ describe('state-sensitive rules with actual flow cookies and redirected URLs', (
     keep(known.judged, seed, COOKIE, setting);
     keep(known.judged, part, undefined);
     keep(known.judged, part, COOKIE);
-    const result = await flowFailure(
-      stack,
-      [seed, part],
-      { jar: emptyJar(), referred: 'page', as: '' },
-      known,
+    const { result, told } = await withUnjudged(() =>
+      flowFailure(stack, [seed, part], { jar: emptyJar(), referred: 'page', as: '' }, known),
     );
 
-    expect(result).toContain('with the cookies set by payload /seed');
-    expect(result).toContain('a rule of next.config asks of the router state');
+    expect(result).toBeUndefined();
+    expect([...told.values()]).toStrictEqual([
+      expect.stringMatching(
+        /with the cookies set by payload \/seed, a rule of next\.config asks of the router state/u,
+      ),
+    ]);
   });
 
   it('uses cookies set by the redirect before considering its landing irrelevant', async () => {
@@ -210,19 +214,24 @@ describe('state-sensitive rules with actual flow cookies and redirected URLs', (
     const known = new Map<string, Answered>([
       [askKey(at('/login'), cookieOn(part.headers, COOKIE)), QUIET],
     ]);
-    const result = await redirectsFrom(
-      stack,
-      {
-        answered: onward('/login', SET_COOKIE),
-        url: part.url,
-        headers: part.headers,
-        jar: emptyJar(),
-      },
-      known,
-    );
+    const { result, told } = await withUnjudged(() => {
+      return redirectsFrom(
+        stack,
+        {
+          answered: onward('/login', SET_COOKIE),
+          url: part.url,
+          headers: part.headers,
+          jar: emptyJar(),
+        },
+        known,
+      );
+    });
 
-    expect(result.failure).toContain('redirected to /login, a rule of next.config asks');
-    expect(result.steps).toHaveLength(0);
+    // Followed no further than the check can say what a browser sends.
+    expect(result).toStrictEqual({ steps: [] });
+    expect([...told.values()]).toStrictEqual([
+      expect.stringContaining('redirected to /login, a rule of next.config asks'),
+    ]);
   });
 
   it('checks an intermediate redirect even when the final landing has no state-sensitive rule', async () => {
@@ -233,14 +242,20 @@ describe('state-sensitive rules with actual flow cookies and redirected URLs', (
       [askKey(at('/first'), part.headers), onward('/middle')],
       [askKey(at('/middle'), part.headers), onward('/finish')],
     ]);
-    const result = await redirectsFrom(
-      stack,
-      { answered: onward('/first'), url: part.url, headers: part.headers, jar: emptyJar() },
-      known,
-    );
+    const { result, told } = await withUnjudged(() => {
+      return redirectsFrom(
+        stack,
+        { answered: onward('/first'), url: part.url, headers: part.headers, jar: emptyJar() },
+        known,
+      );
+    });
 
-    expect(result.failure).toContain('redirected to /middle, a rule of next.config asks');
+    expect(result.failure).toBeUndefined();
+    expect(result.landed).toBeUndefined();
     expect(result.steps).toHaveLength(1);
+    expect([...told.values()]).toStrictEqual([
+      expect.stringContaining('redirected to /middle, a rule of next.config asks'),
+    ]);
   });
 
   it('continues through redirects whose actual paths do not match the state-sensitive rule', async () => {

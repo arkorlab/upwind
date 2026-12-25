@@ -45,6 +45,8 @@ const CONDITIONS: readonly RouteHas[] = [
   { type: 'header', key: 'x-release', value: String.raw`release\-candidate` },
   { type: 'cookie', key: 'release', value: String.raw`release\-candidate` },
   { type: 'query', key: 'release', value: String.raw`release\-candidate` },
+  // As Next.js's documentation names a group of a condition's, for a header's value to refer to.
+  { type: 'query', key: 'release', value: String.raw`(?<release>release\-candidate)` },
 ];
 
 describe('condition witnesses preserve the shared routing contract', () => {
@@ -115,6 +117,120 @@ describe('condition witnesses preserve the shared routing contract', () => {
   });
 });
 
+/** Rules that set one header on a page, each for a request its `asked` holds for. */
+function rulesOver(...each: readonly (Pick<HeaderRule, 'has' | 'missing'> & { as: string })[]) {
+  return each.map(({ as, ...asked }): HeaderRule => ({
+    sourceRegex: '^/about$',
+    ...asked,
+    headers: { 'X-Witness': as },
+  }));
+}
+
+/** What each request made for `rules` sets on the page, and what of them no request proves. */
+function witnessesOf(rules: HeaderRule[]) {
+  const stack = { manifest: { ...MANIFEST, headerRules: rules } } as CheckedStack;
+  const { requests, unproved } = requestsForRules(
+    stack,
+    URL_OF_DOCUMENT,
+    NAVIGATION_REQUEST_HEADERS,
+    rules,
+  );
+  const shown = requests.map(({ url, headers, what }) => {
+    const set = headerRulesFor(stack.manifest, url, new Headers(headers)).headers;
+    return `${what}: ${String(set['x-witness'])}`;
+  });
+  return { shown, unproved };
+}
+
+// The later of two rules that set one header wins, so a request both select shows the later alone.
+describe('rules that set one header for requests either may hold for', () => {
+  it('asks for each by a value the other does not hold for', () => {
+    const rules = rulesOver(
+      { has: [{ type: 'header', key: 'x-mode', value: 'dark|dim' }], as: 'either' },
+      { has: [{ type: 'header', key: 'x-mode', value: 'dark' }], as: 'dark' },
+    );
+
+    expect(witnessesOf(rules)).toStrictEqual({
+      shown: ['x-mode: dim: either', 'x-mode: dark: dark'],
+      unproved: undefined,
+    });
+  });
+
+  it('asks for one past another that holds for what a request lacks', () => {
+    const rules = rulesOver(
+      { has: [{ type: 'header', key: 'x-add-header' }], as: 'added' },
+      { missing: [{ type: 'header', key: 'x-no-header' }], as: 'lacking' },
+      { has: [{ type: 'cookie', key: 'authorized', value: 'yes|true' }], as: 'authorized' },
+    );
+
+    // An ordinary request lacks the second's header, and is judged by it.
+    expect(witnessesOf(rules)).toStrictEqual({
+      shown: ['x-add-header: 1, x-no-header: 1: added', 'the cookie authorized=true: authorized'],
+      unproved: undefined,
+    });
+  });
+
+  it('says that one is not proved where each request it finds for it is set over', () => {
+    const rules = rulesOver(
+      { has: [{ type: 'header', key: 'x-mode', value: '[a-z]+' }], as: 'any' },
+      { has: [{ type: 'header', key: 'x-mode', value: 'a' }], as: 'a' },
+    );
+
+    expect(witnessesOf(rules)).toStrictEqual({
+      shown: ['x-mode: true: any', 'x-mode: a: a'],
+      unproved: undefined,
+    });
+
+    const narrow = rulesOver(
+      { has: [{ type: 'header', key: 'x-mode', value: '[a-c]' }], as: 'any' },
+      { has: [{ type: 'header', key: 'x-mode', value: 'a' }], as: 'a' },
+    );
+
+    expect(witnessesOf(narrow)).toStrictEqual({
+      shown: ['x-mode: a: a', 'x-mode: a: a'],
+      unproved: [
+        'a conditioned header rule applies to this path (the header x-mode as [a-c]), but each request the check finds selecting it selects another that sets the same headers: no request proves it',
+      ],
+    });
+  });
+
+  it('says nothing of one every request of which another sets the header of', () => {
+    const rules = rulesOver(
+      {
+        has: [
+          { type: 'header', key: 'x-mode', value: 'dark' },
+          { type: 'query', key: 'preview' },
+        ],
+        as: 'previewed',
+      },
+      { has: [{ type: 'header', key: 'X-Mode', value: 'dark' }], as: 'dark' },
+    );
+
+    expect(witnessesOf(rules)).toStrictEqual({
+      shown: ['x-mode: dark, ?preview=1: dark', 'x-mode: dark: dark'],
+      unproved: undefined,
+    });
+  });
+
+  it('goes on past one it finds no request for, naming what it asks for', () => {
+    const rules = rulesOver(
+      {
+        has: [{ type: 'cookie', key: 'tier', value: '[0-9]{4}' }],
+        missing: [{ type: 'query', key: 'preview' }],
+        as: 'tiered',
+      },
+      { has: [{ type: 'header', key: 'x-mode', value: 'dark' }], as: 'dark' },
+    );
+
+    expect(witnessesOf(rules)).toStrictEqual({
+      shown: ['x-mode: dark: dark'],
+      unproved: [
+        'a conditioned header rule applies to this path (the cookie tier as [0-9]{4}, without the query parameter preview), but the check finds no request selecting it: no request proves it',
+      ],
+    });
+  });
+});
+
 const URL_OF_FILE = new URL('https://site.example/a.txt');
 
 /** A file's type set over `foo` and `bar` by its deployment header, and over `foo` again after. */
@@ -149,15 +265,16 @@ function fileStackFor(rules: readonly HeaderRule[]): CheckedStack {
 
 // A file's request carries any deployment header, which a document's cannot (greptile).
 describe('overlapping rules read as the class of request that selects them', () => {
-  it("does not prove a file's rules over one deployment header by one request each", () => {
+  it("asks for each of a file's rules over one deployment header by a value that shows it", () => {
     const stack = fileStackFor(DEPLOYMENT_TYPED);
     const result = requestsForRules(stack, URL_OF_FILE, {}, DEPLOYMENT_TYPED);
 
-    expect(result).toStrictEqual({
-      requests: [],
-      unproved:
-        'distinct conditioned header rules are not proved disjoint, and the check does not cover every overlapping branch: no request proves them',
-    });
+    // `foo` selects both, and the later rule sets the type over the first one's.
+    expect(result.unproved).toBeUndefined();
+    expect(result.requests.map((request) => request.headers['x-deployment-id'])).toStrictEqual([
+      'bar',
+      'foo',
+    ]);
   });
 
   it("asks a file for a lone rule's branch by the deployment header", () => {

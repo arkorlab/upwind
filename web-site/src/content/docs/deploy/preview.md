@@ -139,7 +139,7 @@ An empty `PORT` names no port. A value that is not a whole number from 0 to 6553
 
 ```console nocopy
 upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV: 42 of 42 answered as deployed; 2 of 2 deploy.checks answered
-  the build's routes, files and Functions: 42 requests judged — 42 passed, 0 failed; 3 not judged, as the application's own to answer
+  the build's routes, files and Functions: 42 requests judged — 42 passed, 0 failed; 3 not judged, for the reasons above
   deploy.checks: / 200, expected below 500 — passed; /checkout 200, expected 200 — passed
   what the build lists was asked, in 71 s; no link was followed
 ```
@@ -156,6 +156,8 @@ Each failure is printed with its path and reason, then the summary. If the stack
 **When it ends**, it prints the summary line and then the build's requests judged, passed and failed, the ones not judged, and each of `deploy.checks` with its status and what was expected. It asks what the build lists — its routes, files and Functions, and some routes again as a browser would ask them — and leaves out a route the application answers itself, which is counted as not judged. It does not crawl the site or follow links.
 
 **How it asks.** :badge[Next release]{tone="next"} It asks as one visitor, up to eight pages or files at a time. Each page is asked for again as a browser asks for it, and for the parts the client router fetches; each file, for a range of it and on its entity tag. In 0.8.0 and earlier it repeats this as every browser it knows and from many pages, one request at a time, so a project with middleware or many slow pages can take minutes to hours, with the count at `0 judged` for much of it.
+
+**What it finds no request for.** :badge[Next release]{tone="next"} Some of what a build holds, the check cannot make a request to show: a `headers()` rule whose `has` asks for a value it cannot work out from the pattern, such as `[0-9]{4}`, or cookies a browser may keep in more ways than the check follows. It prints that as not judged, and judges the rest of the path. 0.8.0 fails such a path, and every path that two `headers()` rules with different `has` or `missing` apply to.
 
 **`--json`**, with `--check`, prints one JSON object on stdout: `command`, `ok`, `exitCode`, `deploymentId`, `elapsedMs`, `build` (`judged`, `passed`, `failed`, `notJudged`), `failures`, `notJudged` and `deployChecks` (`path`, `expect`, `status`, `ok`, and the `reason` where one failed). A failed check adds `diagnostics`. The progress and every other line go to stderr. :badge[Next release]{tone="next"} `warnings` has the [warnings](#warnings) as an array.
 
