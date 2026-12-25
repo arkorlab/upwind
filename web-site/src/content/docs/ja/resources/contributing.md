@@ -37,7 +37,7 @@ Upwind は [github.com/arkorlab/upwind](https://github.com/arkorlab/upwind) で�
 | **pnpm 12**    | 自分でインストールする必要はありません。ルートの `package.json` の `packageManager` が正確なバージョンを指定し、Corepack が取得します。Node.js 26 では Corepack を別途インストールし、マシンごとに一度だけ有効にします |
 | **Git**        | クローンとプルリクエストの送信に使います                                                                                                                                                                               |
 
-一部のチェックには追加の準備が要ります。`pnpm check:matrix` はビルドに使う Next.js の各バージョンをダウンロードし、Rust と Go のフィクスチャーにはそれぞれのツールチェーン、`pnpm lint` には大きなヒープが必要です。通常の変更でこれらが支障になることはありません。
+一部のチェックには追加の準備が要ります。`pnpm check:matrix` はビルドに使う Next.js の各バージョンをダウンロードし、Rust と Go のフィクスチャーにはそれぞれのツールチェーン、`pnpm lint` には 10 分以上の時間と最大 8 GB のメモリが必要です。通常の変更でこれらが支障になることはありません。
 
 :::prompt{title="Upwind リポジトリーをセットアップしてチェックを実行する" description="エージェントが Upwind をクローンし、適切なツールチェーンでインストールして CI と同じチェックを実行し、合格した項目を報告します。"}
 Upwind（ https://github.com/arkorlab/upwind ）の開発用チェックアウトを用意して、CI で行うチェックを実行してください。
@@ -45,7 +45,7 @@ Upwind（ https://github.com/arkorlab/upwind ）の開発用チェックアウ�
 1. `node --version` を確認してください。リポジトリーは Node.js 26（指定は 26.15.1）を使います。このマシンのメジャーバージョンが古ければ、Node.js をインストールせず、作業を止めて知らせてください。
 2. `pnpm` が使えなければ `npm install -g corepack@latest` に続けて `corepack enable` を実行してください。ほかの方法で pnpm をインストールしないでください。リポジトリーの `packageManager` フィールドで Corepack が取得するバージョンを厳密に指定しています。
 3. 既存のチェックアウトを私が指定した場合を除き、https://github.com/arkorlab/upwind.git をクローンしてください。`cd` でそのディレクトリーに移動し、`pnpm install` を実行してください。
-4. 次の順で実行し、最初に失敗したところで止めてください。`pnpm build`、`pnpm typecheck`、`NODE_OPTIONS=--max-old-space-size=8192 pnpm lint`、`pnpm format`、`pnpm knip`、`pnpm check:patches`、`pnpm check:deploy-tests`、`pnpm check:durable-objects`、`pnpm check:cloudflare-workflows`、`pnpm check:ai`、`pnpm check:agent-rules`、`pnpm check:vocabulary`、最後に `pnpm test` です。
+4. 次の順で実行し、最初に失敗したところで止めてください。`pnpm build`、`pnpm typecheck`、`pnpm lint`、`pnpm format`、`pnpm knip`、`pnpm check:patches`、`pnpm check:deploy-tests`、`pnpm check:durable-objects`、`pnpm check:cloudflare-workflows`、`pnpm check:ai`、`pnpm check:agent-rules`、`pnpm check:vocabulary`、最後に `pnpm test` です。
 
 ファイルの変更、コミット、プッシュは行わないでください。`pnpm check:matrix`、`pnpm test:deploy`、リリースや公開のためのコマンドも実行しないでください。Node.js と pnpm のバージョン、各コマンドの成否、失敗したものは出力の末尾を報告してください。
 :::
@@ -112,7 +112,7 @@ CI はリポジトリーとサイト両方のロックファイルに対して `
 実行時に知っておきたい点をまとめます。
 
 - **`pnpm build` は必ず最初に実行します。** アプリ自身のバンドラーが `@stayingupwind/sdk` と `@stayingupwind/auth` を読むため、ビルド済みの `dist` を参照します。これらをインポートするパッケージが参照する型宣言は、`build` が終わるまで存在しません。
-- **`pnpm lint` には Node.js のデフォルトより大きなヒープが必要です。** CI は `NODE_OPTIONS=--max-old-space-size=8192 pnpm lint` で 8 GB を割り当てます。
+- **`pnpm lint` には時間がかかります。** ワークスペース全体は 1 つのプロセスに収まらないため、最大 8 GB のヒープを使う 3 つのプロセスで順に実行します。変更した部分だけなら `pnpm exec eslint packages/<name>` で確認できます。
 - **テストスイートは各パッケージの `test/` 以下に `*.test.ts` として置きます。** ほかの場所にあるスイートは実行されないため、`pnpm test` はそれを見つけるとエラーで止まります。1 つのパッケージだけを実行するには `pnpm test packages/adapter` のように指定します。
 
 ### Next.js 本体を使ったチェック

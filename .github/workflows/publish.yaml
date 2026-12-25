@@ -294,23 +294,9 @@ jobs:
       # pull request does is a release that can publish what a pull request would have stopped.
       - run: pnpm build
       - run: pnpm typecheck
-      # In `ci.yaml`'s three partitions, and not as one `pnpm lint`: type-aware linting of the whole
-      # tree in one process outgrew an 8 GB heap, and the 0.5.0 release died here of it, ten minutes
-      # in, with nothing published. The two prefixes and the complementary scan cover every target.
-      - run: pnpm exec eslint packages/adapter packages/runtime --max-warnings 0
-        env:
-          NODE_OPTIONS: --max-old-space-size=8192
-      - run: pnpm exec eslint packages/cache packages/local --max-warnings 0
-        env:
-          NODE_OPTIONS: --max-old-space-size=8192
-      - run: >-
-          pnpm lint
-          --ignore-pattern 'packages/adapter/**'
-          --ignore-pattern 'packages/runtime/**'
-          --ignore-pattern 'packages/cache/**'
-          --ignore-pattern 'packages/local/**'
-        env:
-          NODE_OPTIONS: --max-old-space-size=8192
+      # Three processes, one after another: type-aware linting of the whole tree in one outgrew an 8 GB
+      # heap, and the 0.5.0 release died here of it, ten minutes in, with nothing published.
+      - run: pnpm lint
       - run: pnpm format
       - run: pnpm knip
       # A patch that no longer applies to the Next.js being released against is a Function that runs

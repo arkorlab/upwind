@@ -37,7 +37,7 @@ To work on the code you need:
 | **pnpm 12**    | You do not install it yourself: the root `package.json`'s `packageManager` names the exact version, and Corepack fetches it. On Node.js 26, Corepack is installed separately and enabled once per machine |
 | **Git**        | To clone and to send a pull request                                                                                                                                                                       |
 
-Some checks need more: `pnpm check:matrix` downloads every Next.js version it builds with, the Rust and Go fixtures need their toolchains, and `pnpm lint` needs a large heap. None is in your way on an ordinary change.
+Some checks need more: `pnpm check:matrix` downloads every Next.js version it builds with, the Rust and Go fixtures need their toolchains, and `pnpm lint` takes more than ten minutes and up to 8 GB of memory. None is in your way on an ordinary change.
 
 :::prompt{title="Set up the Upwind repository and run its checks" description="An agent clones Upwind, installs it with the right toolchain, and runs the checks CI runs, reporting what passed."}
 Set up a development checkout of Upwind (https://github.com/arkorlab/upwind) and run the checks its CI runs.
@@ -45,7 +45,7 @@ Set up a development checkout of Upwind (https://github.com/arkorlab/upwind) and
 1. Check `node --version`. The repository uses Node.js 26 (it names 26.15.1). If this machine has an older major version, stop and tell me instead of installing Node.js.
 2. If `pnpm` is not available, run `npm install -g corepack@latest` and then `corepack enable`. Do not install pnpm any other way: the repository's `packageManager` field names the exact version Corepack fetches.
 3. Clone https://github.com/arkorlab/upwind.git (unless I point you to an existing checkout), `cd` into it, and run `pnpm install`.
-4. Run, in this order, stopping at the first failure: `pnpm build`, `pnpm typecheck`, `NODE_OPTIONS=--max-old-space-size=8192 pnpm lint`, `pnpm format`, `pnpm knip`, `pnpm check:patches`, `pnpm check:deploy-tests`, `pnpm check:durable-objects`, `pnpm check:cloudflare-workflows`, `pnpm check:ai`, `pnpm check:agent-rules`, `pnpm check:vocabulary`, then `pnpm test`.
+4. Run, in this order, stopping at the first failure: `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm format`, `pnpm knip`, `pnpm check:patches`, `pnpm check:deploy-tests`, `pnpm check:durable-objects`, `pnpm check:cloudflare-workflows`, `pnpm check:ai`, `pnpm check:agent-rules`, `pnpm check:vocabulary`, then `pnpm test`.
 
 Do not change any file, commit, or push. Do not run `pnpm check:matrix`, `pnpm test:deploy`, or any release or publish command. Report the Node.js and pnpm versions, and for each command whether it passed, with the end of its output if it failed.
 :::
@@ -112,7 +112,7 @@ CI also runs `pnpm audit --audit-level low` over both lockfiles — the reposito
 What to know when you run them:
 
 - **`pnpm build` comes first, and the order matters.** `@stayingupwind/sdk` and `@stayingupwind/auth` are read through their built `dist`, because an app's own bundler reads them. A package that imports one resolves to declarations that do not exist until `build` has run.
-- **`pnpm lint` needs a larger heap** than Node.js's default. CI gives it 8 GB: `NODE_OPTIONS=--max-old-space-size=8192 pnpm lint`.
+- **`pnpm lint` is slow**: it lints in three processes, one after another, each with a heap of up to 8 GB, because the whole workspace does not fit in one. Lint what you changed with `pnpm exec eslint packages/<name>`.
 - **A suite lives under its package's `test/`**, as `*.test.ts`. `pnpm test` stops at one kept anywhere else, which nothing would run. `pnpm test packages/adapter` runs one package's suites.
 
 ### Checks against Next.js itself
