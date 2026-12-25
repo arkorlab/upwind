@@ -355,7 +355,11 @@ describe('the values a prerendered route holds, whatever its parameter', () => {
     expect(resolved.url).toBe('/manual?nxtPslug=');
   });
 
-  it('names a member’s value spelled as its own placeholder, which the build says is a page', () => {
+  /**
+   * Next.js takes such a value in the query for a parameter left unresolved, and puts it over the one
+   * it has: the metadata holds the values, and the query none of them.
+   */
+  it('gives a member’s value spelled as its own placeholder, which the build says is a page', () => {
     const manifest = manifestOf('/blog/[post]', []);
     const store = storeFrom({
       ...manifest,
@@ -369,10 +373,11 @@ describe('the values a prerendered route holds, whatever its parameter', () => {
       { url: new URL('/alias', ORIGIN), rewrite: new URL('/blog/%5Bpost%5D', ORIGIN) },
     );
 
-    expect(resolved.url).toBe('/alias?nxtPpost=%5Bpost%5D');
+    expect(resolved.url).toBe('/alias');
+    expect(resolved.parameters).toStrictEqual({ params: { post: '[post]' }, query: {} });
   });
 
-  it('names nothing a class holds the placeholder of, though its entries do not vary on it', () => {
+  it('gives a value spelled as a placeholder a class holds, though its entries do not vary on it', () => {
     const template = '/[lang]/[region]/posts/[id]';
     const store = storeFrom({
       ...manifestOf(template, []),
@@ -386,7 +391,11 @@ describe('the values a prerendered route holds, whatever its parameter', () => {
       { url: new URL('/alias', ORIGIN), rewrite: new URL('/de/fr/posts/[id]', ORIGIN) },
     );
 
-    expect(resolved.url).toBe('/alias?nxtPlang=de&nxtPregion=fr');
+    expect(resolved.url).toBe('/alias');
+    expect(resolved.parameters).toStrictEqual({
+      params: { lang: 'de', region: 'fr', id: '[id]' },
+      query: {},
+    });
   });
 
   it('names nothing of a route whose static segments are not its template’s', () => {

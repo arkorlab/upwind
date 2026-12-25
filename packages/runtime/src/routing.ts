@@ -39,6 +39,7 @@ import {
 } from './rewritten-path.ts';
 import {
   appRouteParameters,
+  isReadOffPath,
   readsAsUnresolved,
   resolvedParams,
   routeQuery,
@@ -617,7 +618,10 @@ type Target = NonNullable<ResolveRoutesResult['invocationTarget']> & { separated
 function handlerUrl(store: Store, route: string, target: Target, asked: Asked): string {
   // A catch-all with an escaped slash is handed over as metadata, preserving its segment
   // boundaries. A prefixed query would override those arrays after decoding and splitting them
-  // (RouteModule.prepare), so no route parameter is duplicated there for this render.
+  // (RouteModule.prepare), so no route parameter is duplicated there for this render. Nor is one
+  // of a path with a value spelled as its own placeholder, which the handler reads off the path or
+  // the metadata: Next.js takes the query's for parameters left unresolved, and puts each over the
+  // value it has — a catch-all's string over its array, whose page then failed to `join` it.
   const targetQuery =
     target.separated === true
       ? Object.fromEntries(
@@ -733,7 +737,7 @@ export function resolvedOf(
   const url = handlerUrl(
     store,
     page,
-    params === undefined ? target : { ...target, separated: true },
+    params === undefined && spelled === undefined ? target : { ...target, separated: true },
     asked,
   );
   // A handler reads its parameters off the path it is handed, which behind a rewrite is the one the
@@ -753,7 +757,7 @@ export function resolvedOf(
       parameters: {
         params: unresolved ? resolvedParams(spelled) : spelled,
         query: renderQuery(target.query),
-        ...(!unresolved && holdsThem && { resumeOnly: true }),
+        ...(!unresolved && holdsThem && isReadOffPath(spelled) && { resumeOnly: true }),
       },
     }),
   };

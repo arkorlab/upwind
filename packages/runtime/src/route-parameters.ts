@@ -489,6 +489,20 @@ export function spelledParameters(
     : undefined;
 }
 
+/**
+ * Whether a handler handed the path that holds `params`, a value of which is spelled as its own
+ * placeholder, reads them all there. It does not where that is an optional catch-all's
+ * (`/docs/[[...slug]]`): the parameter is valid without a value too, and with none in the query
+ * Next.js takes the path for one that leaves it out.
+ */
+export function isReadOffPath(
+  params: Readonly<Record<string, string | readonly string[]>>,
+): boolean {
+  return Object.entries(params).every(
+    ([name, value]) => typeof value === 'string' || value[0] !== `[[...${name}]]`,
+  );
+}
+
 function metadataParametersOf(
   store: Store,
   route: string,
