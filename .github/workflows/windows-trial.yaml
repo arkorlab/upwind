@@ -59,9 +59,9 @@ jobs:
         with:
           node-version: 24.24.0
       - run: npm install -g pnpm@12.18.0
-      - run: pnpm create upwind@latest trial --yes
+      - run: pnpm create upwind@latest trial
         working-directory: ${{ runner.temp }}
-      - run: pnpm install --no-frozen-lockfile
+      - run: pnpm install
         working-directory: ${{ runner.temp }}/trial
       - run: pnpm build
         working-directory: ${{ runner.temp }}/trial
