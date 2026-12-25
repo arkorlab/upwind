@@ -30,6 +30,7 @@ import type { AttemptReason } from './cache/host.ts';
 import { answeringAtOnce } from './cache/publishing.ts';
 import { regenerate, type RegenerationOutcome } from './cache/regenerate.ts';
 import { offeredOncePublished, standingShared } from './delivery.ts';
+import { markPage } from './document-mark.ts';
 import { foundDynamic, rememberingDynamic } from './dynamic-misses.ts';
 import { nodeHandlerOf } from './entries.ts';
 import {
@@ -318,7 +319,11 @@ export async function handleForeground(
     releaseStream(response.body, 'the generation it would have replaced answers instead');
     return { response: undefined, outcome: outcome.kind, usual: failed };
   }
-  return { response, outcome: outcome.kind, usual: { regenerated } };
+  return {
+    response: response && markPage(store, regenerated.route, response, input.request),
+    outcome: outcome.kind,
+    usual: { regenerated },
+  };
 }
 
 export function outcomeOn(response: Response, outcome: string): Response {

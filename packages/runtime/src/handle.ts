@@ -1,5 +1,6 @@
 import { isPagesDataPathname } from '@stayingupwind/core/bundle';
 import { type ImagesConfig, isImageOptimizerName } from '@stayingupwind/core/images';
+import { isPageFile } from '@stayingupwind/core/manifest';
 import {
   MIDDLEWARE_DONE_HEADER,
   MIDDLEWARE_ONLY_HEADER,
@@ -17,6 +18,7 @@ import { type RequestContext, requestContextFor } from './cache/context.ts';
 import { catchUpWithScope } from './cache/pulls.ts';
 import { asksForCapture, handleCapture, keptByNobody } from './capture-invoke.ts';
 import { decidedApart, delivered, handedOn } from './delivery.ts';
+import { markPage, markStored } from './document-mark.ts';
 import {
   blockingMetadataFirst,
   crawlerWantsWholePage,
@@ -28,7 +30,7 @@ import {
   afterRouting,
   staticFileResponse,
 } from './documents.ts';
-import { deferredEntryFor, entryFor, hasEntry } from './entries.ts';
+import { deferredEntryFor, type Entry, entryFor, hasEntry } from './entries.ts';
 import { servedOrOtherwise } from './generation-fallback.ts';
 import {
   handleDetached,
@@ -171,7 +173,16 @@ async function serveDocument(input: RoutedInput, store: Store, asked: Resolved):
   if (rendered === undefined) {
     return notFound(input, store, new URL(input.request.url));
   }
-  const { entry, resolved } = rendered;
+  // A handler of `pages/api` comes here too, whose answer is none of a page's (`markPage`).
+  const answer = await documentOf(input, store, rendered);
+  return markPage(store, rendered.resolved.route, answer, input.request);
+}
+
+async function documentOf(
+  input: RoutedInput,
+  store: Store,
+  { entry, resolved }: { readonly entry: Entry; readonly resolved: Resolved },
+): Promise<Response> {
   const shell = findShell(store, resolved.route, resolved.pathname);
   // A partially prerendered page streams its metadata after the shell. Next.js bypasses the shell
   // for a visitor it sends blocking metadata to and renders the page whole
@@ -505,6 +516,9 @@ async function serveResolved(
     const status = fileStatusOf(store, resolved.route);
     const answer = await staticFileResponse(input, store, file, status);
     if (answer !== undefined) {
+      if (isPageFile(file.pathname, file.blob.contentType)) {
+        markStored(answer.headers);
+      }
       return decidedApart(answer);
     }
   }

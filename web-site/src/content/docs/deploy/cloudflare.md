@@ -235,7 +235,7 @@ The `deploy` object is strict: a key it does not know is an error, so a typo fai
 | `images`     | boolean                                                                                     | `false`                      | Binds Cloudflare Images to the edge, so `next/image` transforms images. Without it, each image is served as it is.                                                |
 | `bindings`   | object: binding name → an existing resource, at most 64                                     | `{}`                         | Resources already on the account, bound to every Function and never made or deleted. See [Resources already on your account](#resources-already-on-your-account). |
 | `checks`     | array of paths or `{ path, expect }`, 1–20                                                  | `['/']`                      | What a new deployment is asked for before it takes the traffic. A path, or `{ path, expect: [200] }` to require a status.                                         |
-| `cspNonce`   | `{ mode?: 'enforce' \| 'report-only', strictDynamic?: boolean }`                            | off                          | Has the edge mint a nonce for each document. See [Content Security Policy nonces](#content-security-policy-nonces).                                               |
+| `cspNonce`   | `{ mode?: 'enforce' \| 'report-only', strictDynamic?: boolean }`                            | off                          | Has the edge mint a nonce for each page. See [Content Security Policy nonces](#content-security-policy-nonces).                                                   |
 | `logs`       | boolean                                                                                     | `false`                      | Turns on Workers Logs for each Function, so Cloudflare keeps their logs.                                                                                          |
 
 Rules for the values:
@@ -586,7 +586,7 @@ The cron jobs your project declares (`crons` in the Upwind config, or in `vercel
 
 ## Content Security Policy nonces
 
-`deploy.cspNonce` has the edge mint a fresh 128-bit nonce for each document whose response carries a Content Security Policy (or a report-only one) that accepts a nonce. The edge stamps it on every `<script>` and script preload, and hands it to Next.js's render.
+`deploy.cspNonce` has the edge mint a fresh 128-bit nonce for each page whose response carries a Content Security Policy (or a report-only one) that accepts a nonce, and add it to that policy. Set the policy as in any Next.js app: with `headers()` in `next.config`, or in `proxy.ts`.
 
 | Field           | Values                       | Default     | What it does                                                                                                                     |
 | --------------- | ---------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------- |
@@ -601,6 +601,57 @@ export default {
   },
 };
 ```
+
+### Which scripts carry it
+
+Who wrote a script decides what names it. :badge[Next release]{tone="next"}
+
+| What is answered                                                                                                                         | Scripts that carry the nonce                                                                      |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Stored before the request: a prerendered or ISR page, the shell of a page with Cache Components, the build's not-found page              | All of them, yours included, and every script preload. The edge stamps them as the page goes out. |
+| Rendered for the request: a dynamic page, `getServerSideProps`, the first visit to a path that was not prerendered, what follows a shell | Those Next.js writes. It names them as it renders, with the nonce the edge puts on the request.   |
+| HTML that is no page: a file of `public/`, the answer of a route handler or an API route                                                 | None.                                                                                             |
+
+In 0.8.0 and earlier, only the pages the edge serves itself, and what follows their shells, carry one. A page rendered whole for the request, a page of the Pages Router and a not-found or error page do not, so under `script-src 'self'` their inline scripts are blocked.
+
+**Name your own scripts in what is rendered for the request.** The edge leaves them alone, because that part of a page can repeat what a visitor sent. Read the nonce from the policy on the request:
+
+```tsx title="app/dashboard/page.tsx"
+import { headers } from 'next/headers';
+
+export default async function Page() {
+  const policy = (await headers()).get('content-security-policy') ?? '';
+  const nonce = /'nonce-([^']+)'/.exec(policy)?.[1];
+  return <script nonce={nonce} dangerouslySetInnerHTML={{ __html: 'start()' }} />;
+}
+```
+
+**Give it to an inline `next/script` as well.** The browser creates that script once the page has loaded, so neither Next.js nor the edge can name it: pass the nonce as its `nonce` prop. A page stored before the request has no nonce to pass, so write a plain `<script>` there, which the edge names.
+
+**Pass it on in a `pages/_document` of your own.** Next.js hands the nonce to the component as a prop. The `_document` that `create-next-app` writes does not use it, so add it to `Head` and `NextScript`:
+
+```tsx title="pages/_document.tsx"
+import { type DocumentProps, Head, Html, Main, NextScript } from 'next/document';
+
+export default function Document({ nonce }: DocumentProps) {
+  return (
+    <Html lang="en">
+      <Head nonce={nonce} />
+      <body>
+        <Main />
+        <NextScript nonce={nonce} />
+      </body>
+    </Html>
+  );
+}
+```
+
+### What it changes in your policy
+
+- **`'unsafe-inline'`** is ignored by browsers beside a nonce. A page stored before the request gets the nonce all the same, so a script nothing names no longer runs there. On a page rendered whole for the request, a policy with `'unsafe-inline'` stays as you wrote it.
+- **A policy that lets no script run**, such as `script-src 'none'`, gets no nonce. Neither does one with neither `script-src` nor `default-src`.
+- **A proxy that makes nonces of its own**, as Next.js's guide shows, keeps them on the pages rendered for the request. On a page stored before it, the edge's takes their place.
+- **Every visit loads the page whole.** A page with a nonce is `private` and has no `ETag`, so neither a shared cache nor the browser's own copy can bring back the scripts of an earlier visit.
 
 ## Resetting the cache key
 

@@ -4,6 +4,7 @@ import { Writable } from 'node:stream';
 import { releaseStream } from '@stayingupwind/core/util';
 
 import { isRegeneration, type RequestContext, requestContext } from './cache/context.ts';
+import { markStored } from './document-mark.ts';
 import { invokeEdgeHandler } from './edge-invoke.ts';
 import { type Entry, entryFor, nodeHandlerOf } from './entries.ts';
 import { initUrlOf, stripPlatformHeaders } from './incoming.ts';
@@ -42,11 +43,13 @@ const LAST_WORDS = 'This page could not be found';
 /** What Next.js sends its error page with: the page is about this request alone. */
 export const NEVER_STORED = 'private, no-cache, no-store, max-age=0, must-revalidate';
 
+interface WrittenPage {
+  readonly bytes: Uint8Array<ArrayBuffer>;
+  readonly contentType: string;
+}
+
 /** The page the build wrote for `page`, as bytes: the file, else the page it prerendered. */
-function documentOf(
-  store: Store,
-  page: string,
-): { bytes: Uint8Array<ArrayBuffer>; contentType: string } | undefined {
+function documentOf(store: Store, page: string): WrittenPage | undefined {
   const pathname = `${store.manifest.config.basePath}${page}`;
   const file = rustStatusFiles?.[pathname] ?? store.staticFiles.get(pathname);
   if (file !== undefined) {
@@ -60,6 +63,17 @@ function documentOf(
     };
   }
   return undefined;
+}
+
+/** A page the build wrote, as the whole of what `response` has to say. */
+function sendWritten(response: ServerResponse, { bytes, contentType }: WrittenPage): void {
+  response.setHeader(CONTENT_TYPE, contentType);
+  markStored({
+    set: (name, value) => {
+      response.setHeader(name, value);
+    },
+  });
+  response.end(bytes);
 }
 
 /**
@@ -237,8 +251,7 @@ export async function render404(request: IncomingMessage, response: ServerRespon
   }
   const document = documentOf(store, NOT_FOUND_PAGE);
   if (document !== undefined) {
-    response.setHeader(CONTENT_TYPE, document.contentType);
-    response.end(document.bytes);
+    sendWritten(response, document);
     return;
   }
   // The not-found page, else the page every status falls back to, as Next.js's own server picks
@@ -264,8 +277,7 @@ async function renderServerError(
   response.setHeader('cache-control', NEVER_STORED);
   const document = documentOf(getStore(), SERVER_ERROR_PAGE);
   if (document !== undefined) {
-    response.setHeader(CONTENT_TYPE, document.contentType);
-    response.end(document.bytes);
+    sendWritten(response, document);
     return;
   }
   await renderedPage(SERVER_ERROR_PAGE, request, response);

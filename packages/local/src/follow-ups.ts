@@ -1,7 +1,7 @@
 import type { StaticFileEntry } from '@stayingupwind/core/manifest';
 import { listsTag } from '@stayingupwind/core/request';
 
-import { type CheckedStack, HTTP_OK } from './answers.ts';
+import type { CheckedStack } from './answers.ts';
 import { askedAgain, opaqueTag, said, type Subject, subjectOf } from './asked-again.ts';
 import { type ByteRange, requestedRange } from './byte-ranges.ts';
 import {
@@ -73,9 +73,10 @@ async function conditionalFailure(
   const { answer } = again;
   // Under the tag the request's own answer would carry, which the edge compares the validator
   // with (`unmodified`): a file of an error's status is answered whole whatever it carries.
-  const expected = expectationOf(stack, url, subject.file, { ...again, headers: sent });
-  if ((subject.file.status ?? HTTP_OK) !== HTTP_OK || !sameEntity(expected.etag, etag)) {
-    const whole = fileFailure(subject.file, answer, expected);
+  const expected = await expectationOf(stack, url, subject.file, { ...again, headers: sent });
+  const own = expected.ranges === 'none' ? undefined : expected.etag;
+  if (own === undefined || !sameEntity(own, etag)) {
+    const whole = fileFailure(answer, expected);
     return said(subject, whole === undefined ? undefined : `asked for on ${condition}, ${whole}`);
   }
   return said(subject, notModifiedFailure(answer, expected, condition));
@@ -157,7 +158,8 @@ function selectedBy(
   sent: Readonly<Record<string, string>>,
   expected: FileExpectation,
 ): Selection {
-  if ((file.status ?? HTTP_OK) !== HTTP_OK) {
+  const { etag } = expected;
+  if (etag === undefined || expected.ranges === 'none') {
     return WHOLE;
   }
   const headers = new Headers(sent);
@@ -167,7 +169,7 @@ function selectedBy(
   const fails =
     ifMatch === null || ifMatch === ''
       ? unmodifiedSince !== undefined && modified !== undefined && modified > unmodifiedSince
-      : !listsTag(ifMatch, expected.etag);
+      : !listsTag(ifMatch, etag);
   if (fails) {
     return PRECONDITION_FAILED;
   }
@@ -178,10 +180,10 @@ function selectedBy(
     if (since !== undefined && modified !== undefined && modified <= since) {
       return notModified(`If-Modified-Since ${String(ifModifiedSince)}`);
     }
-  } else if (listsTag(ifNoneMatch, expected.etag)) {
+  } else if (listsTag(ifNoneMatch, etag)) {
     return notModified(`If-None-Match ${ifNoneMatch}`);
   }
-  return rangeSelected(file, headers, expected);
+  return rangeSelected(file, headers, etag);
 }
 
 /**
@@ -189,13 +191,9 @@ function selectedBy(
  * the part it names, `416` for one no byte of the file satisfies, and the whole file for none it can
  * answer as one range (Codex).
  */
-function rangeSelected(
-  file: StaticFileEntry,
-  headers: Headers,
-  expected: FileExpectation,
-): Selection {
+function rangeSelected(file: StaticFileEntry, headers: Headers, etag: string): Selection {
   const value = headers.get('range');
-  const range = requestedRange(headers, expected.etag, file.byteLength);
+  const range = requestedRange(headers, etag, file.byteLength);
   if (value === null || range === undefined) {
     return WHOLE;
   }
@@ -244,7 +242,7 @@ async function selectedFailure(
       return unsatisfiedFailure(selected.what, { file, answer, expected: read.expected });
     }
     case 'whole': {
-      return fileFailure(file, answer, read.expected);
+      return fileFailure(answer, read.expected);
     }
   }
 }
@@ -274,9 +272,9 @@ async function headFailure(
     return again.kind === 'failed' ? again.reason : undefined;
   }
   const subject = subjectOf(stack, again, asked);
-  const { file } = subject;
-  const expected = expectationOf(stack, url, file, { ...again, headers });
-  return said(subject, fileHeadFailure(file, again.answer, expected));
+  const asHead = { ...again, headers, head: true };
+  const expected = await expectationOf(stack, url, subject.file, asHead);
+  return said(subject, fileHeadFailure(again.answer, expected));
 }
 
 /** The header a rule of `next.config` sets a file's type by. */
@@ -348,7 +346,7 @@ async function ruleFailure(
       continue;
     }
     const subject = subjectOf(stack, again, asked);
-    const expected = expectationOf(stack, typed.url, subject.file, {
+    const expected = await expectationOf(stack, typed.url, subject.file, {
       ...again,
       headers: typed.headers,
     });

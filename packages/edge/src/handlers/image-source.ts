@@ -47,7 +47,7 @@ import {
 import { atSite, siteHostnameOf } from './image-source-site.ts';
 import { imageWithin, releaseLateSource } from './image-stream.ts';
 import { decideMiddleware, type MiddlewareContinued, middlewareMatches } from './middleware.ts';
-import { readStaticFileStream, type StoredStream } from './static-file.ts';
+import { readStaticFileStream, type StoredStream } from './static-file-read.ts';
 import { dispatchesMade, dispatchesOf, fetchUpstream, functionOfRequest } from './upstream.ts';
 
 export { imageSourceId } from './image-source-identity.ts';

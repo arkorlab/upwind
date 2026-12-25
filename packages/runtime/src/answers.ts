@@ -11,6 +11,7 @@ import {
   renderCaptured,
 } from './cache/capture.ts';
 import { servable } from './cache/servable.ts';
+import { markStored } from './document-mark.ts';
 import { foundDynamic } from './dynamic-misses.ts';
 import type { GenerationSource } from './generation-source.ts';
 import { type Withheld, withheldFrom } from './incoming.ts';
@@ -60,6 +61,11 @@ export interface Want {
    * segment. Absent where no stored document is withheld from anyone.
    */
   readonly withheld?: Withheld | undefined;
+  /**
+   * Whether the answer is a render made for this visitor alone, with the headers they sent, and so
+   * is none this deployment stores (`markStored`).
+   */
+  readonly visitorsOwn?: true | undefined;
 }
 
 /**
@@ -93,6 +99,10 @@ export function answerWith(input: RoutedInput, handler: NodeHandler, answer: Ans
   const headers = answerHeaders(answer.representation, answer.headers, answer.partial);
   if (answer.postponed === undefined) {
     headers.set(NEXT_CACHE_HEADER, answer.cache);
+  }
+  if (answer.representation === 'html' && answer.visitorsOwn === undefined) {
+    // The shell alone was stored where a resume, rendered for this request, follows it.
+    markStored(headers, answer.postponed === undefined ? undefined : answer.body.byteLength);
   }
   const { status } = answer;
   // A `204` a handler answered is kept with the empty body it was captured as, and a `Response`
@@ -241,6 +251,7 @@ export async function renderDocumentForVisitor(
   return answerWith(input, handler, {
     representation: 'html',
     url,
+    visitorsOwn: true,
     body: render.html,
     postponed: render.postponed,
     partial: render.postponed !== undefined,
@@ -343,7 +354,8 @@ export async function renderForVisitor(
     return undefined;
   }
   // Only the static capture may fall back: a visitor's failing resume keeps its own error.
-  return render === undefined ? undefined : answerFromRender(input, target.handler, render, want);
+  const own: Want = { ...want, visitorsOwn: true };
+  return render === undefined ? undefined : answerFromRender(input, target.handler, render, own);
 }
 
 /**

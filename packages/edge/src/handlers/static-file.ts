@@ -1,5 +1,6 @@
 import {
   type ConfiguredHeaders,
+  isPageEntry,
   staticFileStatus,
   type StaticFileEntry,
 } from '@stayingupwind/core/manifest';
@@ -20,22 +21,22 @@ import {
   GATED_CACHE_CONTROL,
   REVALIDATE_CACHE_CONTROL,
   SHIPPED_FILE_ENTITY_HEADERS,
+  unsharedUnlessPublic,
 } from '@stayingupwind/core/request';
-import { releaseStream } from '@stayingupwind/core/util';
 
 import { logWarn } from '../observability/logger.ts';
 import type { EdgeMetric } from '../observability/metrics.ts';
-import { inEdgeSpan } from '../observability/spans.ts';
-import {
-  asksBlobWorker,
-  type BlobRange,
-  type FileBody,
-  type FileReadProgress,
-  readShippedBucket,
-  readShippedFile,
-} from '../preview/blobs.ts';
+import { asksBlobWorker, type BlobRange, type FileBody } from '../preview/blobs.ts';
 import type { StaticFileContext } from '../strategies/context.ts';
 import { layStoredConfiguredOver } from './configured-headers.ts';
+import {
+  acceptsNonce,
+  applyNonceToHeaders,
+  cspMarkers,
+  mintCspNonce,
+  rewriteDocumentNonces,
+  withoutRepresentation,
+} from './csp-nonce.ts';
 import { applyCspReporting } from './csp-reporting-headers.ts';
 import { observeRequestMetric } from './observer.ts';
 import {
@@ -43,6 +44,14 @@ import {
   safeDiagnosticField,
   serviceUnavailableResponse,
 } from './responses.ts';
+import {
+  abandonFileRead,
+  beginFileRead,
+  type EarlyFileRead,
+  type FileRead,
+  readFor,
+  requestsOf,
+} from './static-file-read.ts';
 
 /**
  * A file the build shipped, served from storage without asking anyone.
@@ -79,6 +88,8 @@ export interface StaticFileInput {
   readonly middlewareMs?: number | undefined;
   /** What `next.config`'s header rules set on this request, as the application would have. */
   readonly configured?: ConfiguredHeaders | undefined;
+  /** The nonce a page Next.js wrote as a file goes out with (`withPageNonce`). */
+  readonly nonce?: string | undefined;
 }
 
 /**
@@ -214,9 +225,46 @@ function applicationHeaders(input: StaticFileInput, headers: Headers): void {
   }
 }
 
+/**
+ * `input` with the nonce it goes out with, where the file is a page Next.js wrote as one — a page of
+ * the Pages Router that asks for no data, an error page — of a project that handed nonces over, and
+ * its policy has somewhere for one: its scripts are the build's, as a prerendered document's are,
+ * and a policy that asks for a nonce runs none of them without. HTML of `public/` is the project's
+ * own, whoever wrote it, and goes out as it is; so do bytes in a coding, which hold no tag to name.
+ */
+function withPageNonce(input: StaticFileInput): StaticFileInput {
+  const { edge, file, pathname } = input;
+  if (!edge.cspNonce || !isPageEntry(pathname, file)) {
+    return input;
+  }
+  const headers = new Headers();
+  applicationHeaders(input, headers);
+  return acceptsNonce(headers) && !headers.has(CONTENT_ENCODING)
+    ? { ...input, nonce: mintCspNonce() }
+    : input;
+}
+
+/**
+ * A page's headers given its nonce, and rid of what names the bytes in storage, which are not the
+ * ones that go out. It is one visitor's from here on, whatever a rule or the middleware said of
+ * keeping it; and a `HEAD` of it is kept by nobody, since it could refresh the headers of a page a
+ * browser keeps, whose scripts carry another answer's nonce.
+ */
+function layPageNonce(input: StaticFileInput, nonce: string, headers: Headers): void {
+  const { edge, request } = input;
+  applyNonceToHeaders(headers, nonce, edge.cspNonceMode, edge.cspStrictDynamic);
+  withoutRepresentation(headers);
+  unsharedUnlessPublic(headers, false);
+  if (request.method === 'HEAD') {
+    keptByNobody(headers);
+  }
+}
+
 function fileHeaders(input: StaticFileInput, source: string): Headers {
-  const { file, edge } = input;
+  const { file, edge, nonce } = input;
   const middleware = input.middleware === undefined ? '' : ';mw=hit';
+  const csp =
+    nonce === undefined ? '' : cspMarkers(nonce, edge.cspNonceMode, edge.cspStrictDynamic);
   const headers = new Headers({
     'content-type': file.contentType,
     [CONTENT_LENGTH]: String(file.byteLength),
@@ -239,7 +287,7 @@ function fileHeaders(input: StaticFileInput, source: string): Headers {
   // else happened to the response.
   headers.set(
     EDGE_DEBUG_HEADER,
-    `static;src=${source};project=${safeDiagnosticField(edge.projectId)};policy=${safeDiagnosticField(edge.policy.id)};m=${manifestIdPrefix(edge.manifestId)}${middleware}`,
+    `static;src=${source};project=${safeDiagnosticField(edge.projectId)};policy=${safeDiagnosticField(edge.policy.id)};m=${manifestIdPrefix(edge.manifestId)}${middleware}${csp}`,
   );
   // Only an accepted validation header produces this, and validation is the only thing that reads
   // it: a candidate's own files are then told apart from the active pointer's answer, as a
@@ -263,6 +311,9 @@ function fileHeaders(input: StaticFileInput, source: string): Headers {
   // `cache-control` keeps what it said beside it.
   if (overriding?.unshared === true) {
     removeSharedCacheOverrides(headers);
+  }
+  if (nonce !== undefined) {
+    layPageNonce(input, nonce, headers);
   }
   applyCspReporting(headers, edge.cspReportingPath);
   return headers;
@@ -389,132 +440,13 @@ function errorDetail(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** What a read of storage came to: the file's bytes, if storage holds them, and what it took. */
-interface FileRead {
-  readonly file: FileBody | undefined;
-  /** Requests it made: the blob Worker's, the bucket's, or both, one each that was asked. */
-  readonly requests: number;
-}
-
-/** The part of a whole file a range asks for; the rest of the stream is let go. */
-function sliceStream(
-  body: ReadableStream<Uint8Array>,
-  range: BlobRange,
-): ReadableStream<Uint8Array> {
-  let position = 0;
-  // Terminated at the requested end rather than read to the end of the object: a one-byte range of
-  // a megabyte otherwise pulls the whole of it through the isolate to throw it away.
-  return body.pipeThrough(
-    new TransformStream<Uint8Array, Uint8Array>({
-      transform(chunk, controller) {
-        const chunkStart = position;
-        position += chunk.byteLength;
-        const from = Math.max(range.start, chunkStart) - chunkStart;
-        const to = Math.min(range.end + 1, position) - chunkStart;
-        if (from < to) {
-          controller.enqueue(chunk.subarray(from, to));
-        }
-        if (position > range.end) {
-          controller.terminate();
-        }
-      },
-    }),
-  );
-}
-
-/**
- * The file's bytes, or the one range of them asked for: through the blob Worker, whose tiered
- * cache is what a data center reads a file from once any data center has; from the bucket where
- * that Worker is not bound or does not answer with them. Both stream, and nothing is copied on the
- * way: the cache that keeps a file is the blob Worker's.
- */
-function readFile(
-  edge: Pick<StaticFileContext, 'env' | 'runtime'>,
-  file: StaticFileEntry,
-  range: BlobRange | undefined,
-  progress?: FileReadProgress,
-): Promise<FileRead> {
-  return inEdgeSpan(edge.runtime, 'edge.static_file', () =>
-    readFileBytes(edge, file, range, progress),
-  );
-}
-
-async function readFileBytes(
-  edge: Pick<StaticFileContext, 'env' | 'runtime'>,
-  file: StaticFileEntry,
-  range: BlobRange | undefined,
-  progress?: FileReadProgress,
-): Promise<FileRead> {
-  const read = await readShippedFile(edge.runtime.blobWorker, file, range, progress);
-  if (read.kind !== 'bytes') {
-    if (progress !== undefined) {
-      progress.signal.throwIfAborted();
-      progress.requests += 1;
-    }
-    const asked = read.kind === 'unanswered' ? 1 : 0;
-    return {
-      file: await readShippedBucket(edge.env.ARTIFACTS, file, range, progress),
-      requests: asked + 1,
-    };
-  }
-  // The whole file, to a request for a range: the Worker was reached without its cache in front.
-  const body = range === undefined || read.partial ? read.body : sliceStream(read.body, range);
-  return { file: { body, source: 'blob', cache: read.cache }, requests: 1 };
-}
-
-/** A shipped file's bytes as a stream, and the requests storage took to answer. */
-export interface StoredStream extends Pick<FileRead, 'requests'> {
-  /** `undefined` when storage does not hold the file. */
-  readonly body: ReadableStream<Uint8Array> | undefined;
-}
-
-/** A shipped file's bytes, for something the edge derives from the file rather than serves as it is. */
-export async function readStaticFileStream(
-  edge: Pick<StaticFileContext, 'env' | 'runtime'>,
-  file: StaticFileEntry,
-  progress?: FileReadProgress,
-): Promise<StoredStream> {
-  const read = await readFile(edge, file, undefined, progress);
-  return { body: read.file?.body, requests: read.requests };
-}
-
-/** A read that has begun: what it came to, or what failed — never a rejection. */
-type SettledRead =
-  | { readonly kind: 'read'; readonly read: FileRead }
-  | { readonly kind: 'failed'; readonly error: unknown };
-
-/**
- * Observe a read from the moment it starts: the answer that takes it may not come for a while,
- * or at all, and a rejection meanwhile must not go unhandled.
- */
-async function settle(read: Promise<FileRead>): Promise<SettledRead> {
-  try {
-    return { kind: 'read', read: await read };
-  } catch (error) {
-    return { kind: 'failed', error };
-  }
-}
-
-/**
- * A read of the file a request asks for, started while the application's middleware decides
- * whether it may be answered at all (`hosted-gate.ts`): taken by the answer when the middleware
- * lets the request through to the same bytes, and let go otherwise.
- */
-export interface EarlyFileRead {
-  /** What was asked of storage: the one range, or the whole file. */
-  readonly range: BlobRange | undefined;
-  readonly read: Promise<SettledRead>;
-  /** The request's context, which a read let go of is finished under. */
-  readonly ctx: ExecutionContext;
-  /** Whether the blob Worker was asked before the bucket, which a read that failed does not say. */
-  readonly askedBlobWorker: boolean;
-}
-
 /**
  * Start reading the file as the request stands, before the middleware has run; `undefined` for a
  * request the manifest answers alone, or that no byte of the file satisfies.
  */
-export function startFileRead(input: StaticFileInput): EarlyFileRead | undefined {
+export function startFileRead(asked: StaticFileInput): EarlyFileRead | undefined {
+  // A page that goes out with a nonce is read whole, whatever the request holds it to.
+  const input = withPageNonce(asked);
   if (answeredFromManifest(input)) {
     return undefined;
   }
@@ -522,62 +454,7 @@ export function startFileRead(input: StaticFileInput): EarlyFileRead | undefined
   if (range === null) {
     return undefined;
   }
-  return {
-    range,
-    read: settle(readFile(input.edge, input.file, range)),
-    ctx: input.edge.ctx,
-    askedBlobWorker: asksBlobWorker(input.edge.runtime.blobWorker, input.file),
-  };
-}
-
-async function release(early: EarlyFileRead): Promise<void> {
-  const settled = await early.read;
-  if (settled.kind === 'read') {
-    releaseStream(settled.read.file?.body, 'static file read abandoned');
-  }
-}
-
-/**
- * Let a read go that no answer is taking: its bytes are released as soon as they arrive, which may
- * be after the answer that let it go has gone out.
- */
-export function abandonFileRead(early: EarlyFileRead | undefined): void {
-  if (early !== undefined) {
-    early.ctx.waitUntil(release(early));
-  }
-}
-
-function sameRange(a: BlobRange | undefined, b: BlobRange | undefined): boolean {
-  return a === undefined || b === undefined ? a === b : a.start === b.start && a.end === b.end;
-}
-
-/**
- * The read this answer needs: the one started early when it asked for the same bytes — the
- * middleware may have taken a `Range` away, or set a tag an `If-Range` no longer names — or a new
- * one, with the early one let go, and returned as such for its requests to be counted.
- */
-function readFor(
-  input: StaticFileInput,
-  range: BlobRange | undefined,
-  early: EarlyFileRead | undefined,
-): { readonly read: Promise<SettledRead>; readonly abandoned: EarlyFileRead | undefined } {
-  if (early !== undefined && sameRange(early.range, range)) {
-    return { read: early.read, abandoned: undefined };
-  }
-  abandonFileRead(early);
-  return { read: settle(readFile(input.edge, input.file, range)), abandoned: early };
-}
-
-/**
- * The requests a read made, once it has come to something. One that failed failed at the bucket,
- * which is read last, after the blob Worker if the Worker was asked.
- */
-export async function requestsOf(early: EarlyFileRead): Promise<number> {
-  const settled = await early.read;
-  if (settled.kind === 'read') {
-    return settled.read.requests;
-  }
-  return (early.askedBlobWorker ? 1 : 0) + 1;
+  return beginFileRead(input.edge, input.file, range);
 }
 
 /** What `x-arkor-edge` says the bytes came from: `src=blob;cache=hit`, `src=r2`. */
@@ -586,12 +463,13 @@ function sourceOf(read: FileBody): string {
 }
 
 export async function handleStaticFile(
-  input: StaticFileInput,
+  asked: StaticFileInput,
   early?: EarlyFileRead,
   /** The read of the file a middleware rewrite moved the request from, let go and counted here. */
   replaced?: EarlyFileRead,
 ): Promise<Response> {
-  const { edge } = input;
+  const input = withPageNonce(asked);
+  const { edge, nonce } = input;
   const startedAt = edge.runtime.now();
   // The immutable manifest already names the entity and its length. A response with no body
   // needs no read of storage, after the caller has applied the middleware gate.
@@ -645,11 +523,12 @@ export async function handleStaticFile(
       encodeBody: STORED_CODING,
     });
   }
-  return new Response(read.body, {
+  const whole = new Response(read.body, {
     status: statusOf(input),
     headers,
     encodeBody: STORED_CODING,
   });
+  return nonce === undefined ? whole : rewriteDocumentNonces(whole, nonce);
 }
 
 /**
@@ -659,7 +538,7 @@ export async function handleStaticFile(
  */
 function wholeFileSent(input: StaticFileInput): number {
   const status = input.middleware?.rewriteStatus;
-  return status !== undefined && NULL_BODY_STATUSES.has(status) && answersAsItself(input)
+  return status !== undefined && NULL_BODY_STATUSES.has(status) && statusOf(input) === HTTP_OK
     ? 0
     : input.file.byteLength;
 }
@@ -762,7 +641,10 @@ function statusOf(input: Pick<StaticFileInput, 'file' | 'pathname'>): number {
  * range only when it would be a 200 (§14.2). `/404` asked with `If-None-Match` or `Range` is still
  * a 404 with the whole page — not a 304 that tells a cache to keep whatever it holds for the URL,
  * nor a 206 slice of an error page a media element would take for the file it wanted.
+ *
+ * Nor is a page that goes out with a nonce the bytes a validator or a range names: a 304 would have
+ * the browser run a page stamped with another answer's nonce under this one's policy.
  */
-function answersAsItself(input: Pick<StaticFileInput, 'file' | 'pathname'>): boolean {
-  return statusOf(input) === HTTP_OK;
+function answersAsItself(input: Pick<StaticFileInput, 'file' | 'pathname' | 'nonce'>): boolean {
+  return statusOf(input) === HTTP_OK && input.nonce === undefined;
 }

@@ -2,28 +2,22 @@ import type { AppRuntime, ConfiguredHeaders, ProjectManifest } from '@stayingupw
 import {
   HEADER_RULES_JUDGED_HEADER,
   HEADER_RULES_LEFT_HEADER,
-  INVALIDATED_REVISION_HEADER,
-  INVALIDATED_TAGS_HEADER,
   MIDDLEWARE_DONE_HEADER,
   mergeMiddlewareResponseHeaders,
   MIDDLEWARE_REWRITE_STATUS_HEADER,
   MIDDLEWARE_SET_COOKIE_HEADER,
   type MiddlewareResult,
   ORIGINAL_URL_HEADER,
-  WINDOWED_REVISION_HEADER,
-  WINDOWED_TAGS_HEADER,
 } from '@stayingupwind/core/paas';
 import {
   EDGE_DEBUG_HEADER,
   EDGE_VALIDATED_HEADER,
   type ForwardingContext,
   NEXT_ROUTER_PREFETCH_HEADER,
-  type RequestClass,
   keptByNobody,
   unsharedUnlessPublic,
 } from '@stayingupwind/core/request';
 
-import { takeInvalidation, takeWindowedInvalidation } from '../cache/condemned.ts';
 import type { DetachedRegeneration } from '../cache/regenerate.ts';
 import type { EdgeHost } from '../edge-host.ts';
 import type { EdgeRuntime } from '../edge-runtime.ts';
@@ -40,9 +34,18 @@ import {
   standingOverRules,
   takeLaterRuleCookies,
 } from './configured-headers.ts';
+import { cspMarkers, type NonceSetting } from './csp-nonce.ts';
 import { applyCspReporting } from './csp-reporting-headers.ts';
 import { type AbandonedShellReads, observeMetric, observeRequestMetric } from './observer.ts';
+import { takeResponseInvalidation } from './passthrough-invalidation.ts';
 import { detachedLifetime, mutationSettled, outlivesClient } from './passthrough-lifetime.ts';
+import {
+  type AnsweredNonce,
+  answeredNonce,
+  type OfferedNonce,
+  offerNonce,
+  withScriptsNamed,
+} from './passthrough-nonce.ts';
 import { keptFromCaches, markPassthrough } from './passthrough-response.ts';
 import { layMiddlewareOverProxied, settledRewrite, standingOnProxied } from './proxied-answer.ts';
 import {
@@ -62,34 +65,6 @@ import {
   functionOfRequest,
   MisroutedError,
 } from './upstream.ts';
-
-const ASSET_CLASS = 'immutable-asset-candidate';
-const STATIC_FILE_CLASS = 'static-file';
-
-/** What `x-arkor-edge` says a request was proxied for: the class that sent it, or its own reason. */
-export function passthroughReason(classification: RequestClass): string {
-  switch (classification.kind) {
-    case 'passthrough': {
-      return classification.reason;
-    }
-    case 'rsc':
-    case 'rsc-payload':
-    case 'pages-data':
-    case 'pages-fallback':
-    case 'segment-prefetch':
-    case 'action':
-    case ASSET_CLASS:
-    case STATIC_FILE_CLASS:
-    case 'route-body':
-    case 'static-page':
-    case 'document': {
-      return classification.kind;
-    }
-    default: {
-      return 'unknown';
-    }
-  }
-}
 
 /** A middleware answer the edge already has, so the runtime must not run the middleware again. */
 export type MiddlewareContinue = Extract<MiddlewareResult, { kind: 'continue' }>;
@@ -213,6 +188,12 @@ export interface PassthroughInput {
   /** The hosted application to dispatch to; `undefined` proxies to the network origin. */
   readonly app: AppRuntime | undefined;
   readonly cspReportingPath?: string | undefined;
+  /**
+   * How a nonce goes into the policies of the document the Function answers with, for a project that
+   * handed nonces over (`passthrough-nonce.ts`). Only where the answer is the visitor's: not on a
+   * request whose render is kept, or is another's to answer with.
+   */
+  readonly cspNonce?: NonceSetting | undefined;
   /**
    * The app Worker to send it to, for a deployment split across several, where the caller knows — a
    * shell's route names its own. Otherwise read off the request with `manifest`'s tables
@@ -423,14 +404,22 @@ function diagnosticIdentity(value: string): string {
  * across app Workers, which one it asked first — what a probe of each is judged by, and what an
  * edge that does not know the probe's claim never says.
  */
-function passthroughDebug(input: PassthroughInput, answer: Response): string {
+function passthroughDebug(
+  input: PassthroughInput,
+  answer: Response,
+  nonce: AnsweredNonce | undefined,
+): string {
   // Foreground regeneration must identify the already selected deployment and its loaded policy.
   // This only extends the existing header; dispatch and the original response stream are unchanged.
   const identity =
     input.reason === 'regenerate' && input.metrics !== undefined && input.app !== undefined
       ? `;m=${diagnosticIdentity(input.metrics.manifestId)};policy=${input.metrics.policyId};scope=${diagnosticIdentity(input.app.deploymentId)}`
       : '';
-  const debug = `passthrough;reason=${input.reason}${identity}`;
+  const csp =
+    nonce === undefined
+      ? ''
+      : cspMarkers(nonce.value, nonce.setting.mode, nonce.setting.strictDynamic);
+  const debug = `passthrough;reason=${input.reason}${identity}${csp}`;
   const dispatched = input.validated === true ? dispatchedOf(answer) : undefined;
   return dispatched === undefined ? debug : `${debug};fn=${dispatched.asked}`;
 }
@@ -462,44 +451,6 @@ async function answeredAgain(
       detail: retryError instanceof Error ? retryError.message : String(retryError),
     });
     return undefined;
-  }
-}
-
-/** What a response says its request invalidated one way: the tags, and the revision beside them. */
-function invalidatedUnder(
-  response: Response,
-  tagsHeader: string,
-  revisionHeader: string,
-): { readonly value: string; readonly bound: string | null } | undefined {
-  const value = response.headers.get(tagsHeader);
-  return value === null ? undefined : { value, bound: response.headers.get(revisionHeader) };
-}
-
-/**
- * Keep a mutation's next navigation from seeing a generation older than its invalidation: expired,
- * where it invalidated at once (`takeInvalidation`), and stale, to be regenerated behind that
- * navigation rather than served as the fresh record this isolate read, where it gave a window
- * (`takeWindowedInvalidation`). A Function from before the second header says only the first.
- */
-function takeResponseInvalidation(input: PassthroughInput, response: Response): void {
-  const atOnce = invalidatedUnder(response, INVALIDATED_TAGS_HEADER, INVALIDATED_REVISION_HEADER);
-  const windowed = invalidatedUnder(response, WINDOWED_TAGS_HEADER, WINDOWED_REVISION_HEADER);
-  if (atOnce === undefined && windowed === undefined) {
-    return;
-  }
-  // Without a target or manifest, the deployment id is the provisional scope, as `fetchUpstream`
-  // tells the Function (`withScopeRevision`). A cold manifest must not let an Action's next navigation
-  // serve an older generation while its lookup is still out. A validated target supplies its
-  // scope; otherwise prefer the manifest's, and let the deferred observer take a provisional
-  // deployment receipt there once that lookup lands.
-  const scopeId = input.scopeId ?? input.manifest?.cache?.scopeId ?? input.app?.deploymentId;
-  if (scopeId !== undefined) {
-    const { memory } = input.runtime;
-    if (atOnce !== undefined) takeInvalidation(memory, scopeId, atOnce);
-    if (windowed !== undefined) takeWindowedInvalidation(memory, scopeId, windowed);
-  }
-  if (input.manifest === undefined) {
-    input.observeInvalidation?.();
   }
 }
 
@@ -643,7 +594,11 @@ function forwardedHeaders(input: PassthroughInput): Headers {
   );
 }
 
-async function forwardPassthrough(input: PassthroughInput, signal: AbortSignal): Promise<Response> {
+/** The request the Function is handed, and the nonce its document may be given (`offerNonce`). */
+function functionRequest(
+  input: PassthroughInput,
+  signal: AbortSignal,
+): { readonly request: Request; readonly offered: OfferedNonce | undefined } {
   const client = new Request(input.request, {
     headers: stripEdgeHeaders(input.request.headers),
     // Dispatch starts synchronously below. Do not detach a request already aborted at entry.
@@ -668,6 +623,17 @@ async function forwardPassthrough(input: PassthroughInput, signal: AbortSignal):
       originRequest.headers.set(name, value);
     }
   }
+  const offered = offerNonce(originRequest, {
+    // Another origin than the application's Function would be asked in vain.
+    setting: input.app === undefined ? undefined : input.cspNonce,
+    client: client.headers,
+    middleware: input.middleware?.requestHeaders,
+  });
+  return { request: originRequest, offered };
+}
+
+async function forwardPassthrough(input: PassthroughInput, signal: AbortSignal): Promise<Response> {
+  const { request: originRequest, offered } = functionRequest(input, signal);
   // Read off the request as the Worker is handed it: the middleware's URL and headers, where the
   // edge ran it, and the forwarding headers.
   const fn =
@@ -700,16 +666,39 @@ async function forwardPassthrough(input: PassthroughInput, signal: AbortSignal):
   // Read before the header goes with every other the edge's protocol reserves, below.
   takeResponseInvalidation(input, originResponse);
   input.onAnswered?.(originResponse);
+  const response = passedOn(input, originResponse, offered);
+  // After the response exists, so nothing the client waits for is behind it.
+  reportPassthrough(input, input.reason, startedAt, pending);
+  return response;
+}
+
+/**
+ * The Function's answer as the client is to have it: without the edge's protocol, under what the
+ * edge judged and the middleware set, kept by no cache it is not for, and a document with its nonce
+ * (`answeredNonce`).
+ */
+function passedOn(
+  input: PassthroughInput,
+  originResponse: Response,
+  offered: OfferedNonce | undefined,
+): Response {
   const response = forwardedResponse(originResponse, input.forwarding, input.request.method);
   const headers = response.headers;
   if (input.middleware !== undefined) {
     layAfterMiddleware(headers, originResponse, input.middleware, input);
   }
-  unsharedUnlessPublic(headers, anonymous(input));
-  if (keptFromCaches(input.privateDelivery, originResponse)) {
+  const nonce = answeredNonce(originResponse, headers, offered);
+  // A document with a nonce is one visitor's, whatever it says of itself: a shared cache would hand
+  // every visitor after them the same nonce, which a nonce may never be.
+  unsharedUnlessPublic(headers, nonce === undefined && anonymous(input));
+  if (
+    keptFromCaches(input.privateDelivery, originResponse) ||
+    // A HEAD can refresh a kept GET's headers, whose body carries another response's nonce.
+    (nonce !== undefined && input.request.method === 'HEAD')
+  ) {
     keptByNobody(headers);
   }
-  headers.set(EDGE_DEBUG_HEADER, passthroughDebug(input, originResponse));
+  headers.set(EDGE_DEBUG_HEADER, passthroughDebug(input, originResponse, nonce));
   // Ordinary passthroughs do not name a manifest; foreground regeneration names its selected
   // deployment above. Whether the validation header was accepted is only the edge's to say. Taken
   // off first: an upstream's own is stripped with every other platform header above, and a
@@ -721,7 +710,5 @@ async function forwardPassthrough(input: PassthroughInput, signal: AbortSignal):
     headers.set(EDGE_VALIDATED_HEADER, '1');
   }
   applyCspReporting(headers, input.app === undefined ? undefined : input.cspReportingPath);
-  // After the response exists, so nothing the client waits for is behind it.
-  reportPassthrough(input, input.reason, startedAt, pending);
-  return markPassthrough(response, input.pointerReason ?? input.reason);
+  return markPassthrough(withScriptsNamed(response, nonce), input.pointerReason ?? input.reason);
 }

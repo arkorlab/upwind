@@ -16,6 +16,7 @@ import {
 } from '@stayingupwind/core/request';
 
 import { dataPagePathOf } from './data-locale.ts';
+import { keepNonce } from './document-mark.ts';
 import { middlewareHandler } from './entries.ts';
 import { hasBody } from './incoming.ts';
 import { claimedAhead, type RoutedWith } from './redirects-ahead.ts';
@@ -341,6 +342,7 @@ export function middlewareInvoker(
     const terminalLocation =
       location !== null && location !== '' && !REDIRECT_STATUSES.has(response.status);
     const result = responseToMiddlewareResult(response, ctx.headers, ctx.url);
+    keepNonce(result.requestHeaders);
     keptOnLoopback(result, ctx.url);
     routedWithoutSlash(result, ctx.url, store);
     // The routing helper passes a non-redirect Location through but leaves bodySent unset.

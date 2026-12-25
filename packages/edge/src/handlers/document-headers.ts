@@ -268,31 +268,24 @@ function takesNonce(
 }
 
 /** What of a document says whether the edge mints it a nonce, and whether its policy takes one. */
-type Stamped = Pick<DocumentInput, 'edge' | 'entry' | 'generation' | 'middleware'>;
+type Stamped = Pick<DocumentInput, 'edge' | 'middleware'>;
 
 /**
- * Whether a document is one the edge may stamp a nonce into; see `documentNonce` below.
+ * The nonce a document goes out with, where its project handed nonces over and the policy it goes
+ * out under has somewhere for one (`takesNonce`): minted before its resume is dispatched, which is
+ * handed it to render with (`continuationRequest`). That policy is known by then — the build's,
+ * narrowed by the rules `next.config` matched on this request, and replaced where the middleware set
+ * one of its own — and minting is a draw of sixteen random bytes, which puts nothing in front of the
+ * shell: it was drawn ahead of the first byte all along.
  *
- * Only a route the runtime cache has an entry for — for a hosted build, nearly every prerender —
- * and so the build's own shell of such a route as well, validation included: a validation
- * compares a document of a project that opted in with the nonces taken out. A route without an
- * entry goes out as its build wrote it, opt-in or no. And a gate's shell, whatever entry serves
- * it (`gatedEntryOf`): a render every visitor is answered, whose nonce would be every visitor's.
- */
-function mintsNonce({ edge, entry, generation }: Stamped): boolean {
-  return edge.cspNonce && (entry.cache !== undefined || generation?.gate !== undefined);
-}
-
-/**
- * The nonce a document goes out with, where it is one the edge stamps (`mintsNonce`) and the policy
- * it goes out under has somewhere for one (`takesNonce`): minted before its resume is dispatched,
- * which is handed it to render with (`continuationRequest`). That policy is known by then — the
- * build's, narrowed by the rules `next.config` matched on this request, and replaced where the
- * middleware set one of its own — and minting is a draw of sixteen random bytes, which puts nothing
- * in front of the shell: it was drawn ahead of the first byte all along.
+ * Every document the edge composes: whether the runtime cache keeps an entry for its route says
+ * nothing of its scripts, and one that went out as its build wrote it ran none of them under a
+ * policy that asks for a nonce. The build's own shell, validation included, which compares the
+ * document with the nonces taken out; and a gate's: a render every visitor is answered, whose nonce
+ * would be every visitor's.
  */
 export function documentNonce(input: Stamped, headers: Headers): string | undefined {
-  if (!mintsNonce(input)) {
+  if (!input.edge.cspNonce) {
     return undefined;
   }
   const middleware = input.middleware?.kind === 'continue' ? input.middleware : undefined;

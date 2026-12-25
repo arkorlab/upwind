@@ -45,6 +45,7 @@ export {
   routeRequestPathOf,
   serializeManifest,
 } from './manifest.ts';
+export { isPageEntry } from './file-keys.ts';
 export { functionFor, functionScript } from './functions.ts';
 export { gateFor, type RouteGate } from './gates.ts';
 export { documentRewriteEntry, looksWithoutSlash } from './page-keys.ts';

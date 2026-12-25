@@ -124,6 +124,20 @@ export const SHIPPED_FILE_ENTITY_HEADERS: ReadonlySet<string> = new Set([
   'etag',
 ]);
 
+/**
+ * What names the bytes a document was kept as — its validators, its length and its digests — which
+ * a nonce stamped in them leaves true of no answer.
+ */
+export const REPRESENTATION_HEADERS: readonly string[] = [
+  'etag',
+  'last-modified',
+  CONTENT_LENGTH_HEADER,
+  'content-digest',
+  'content-md5',
+  'repr-digest',
+  'digest',
+];
+
 /** Request headers that must never be forwarded from clients to the origin. */
 export const HOP_BY_HOP_HEADERS: readonly string[] = [
   'connection',

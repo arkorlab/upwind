@@ -40,6 +40,7 @@ import {
   SKEW_PROTECTION_COOKIE,
 } from './constants.ts';
 import { parseCookieHeader } from './cookies.ts';
+import { prefetchAsResource } from './document-load.ts';
 import { dataRequestHeaders } from './headers.ts';
 import { fallbackPagesRequest } from './pages-fallback.ts';
 import { hasRouteBodyControlHeader } from './route-bodies.ts';
@@ -296,29 +297,6 @@ function crawlerFetch(headers: Headers): boolean {
     !headers.has(FETCH_DEST_HEADER) &&
     !headers.has(FETCH_MODE_HEADER) &&
     isBotUserAgent(userAgent)
-  );
-}
-
-/** What a resource fetched with no CORS says of itself: what a page's prefetch says, in Firefox. */
-const RESOURCE_FETCH_DESTINATION = 'empty';
-const NO_CORS_FETCH_MODE = 'no-cors';
-const PREFETCH_PURPOSE = 'prefetch';
-
-/**
- * A page prefetched with the metadata of a resource rather than a navigation's: it says it is a
- * prefetch (`PREFETCH_HINT_HEADERS`), with `sec-fetch-dest: empty` and `sec-fetch-mode: no-cors`.
- * Firefox sends a speculation rule's prefetch so (Mozilla bug 2074629: the specification has it
- * say `document` and `navigate`), as browsers send a `<link rel=prefetch>`. A browser adopts either
- * as the navigation the visitor then makes, so it is taken for that navigation; whether it is for
- * a document at all is still for the accept header to say.
- */
-function prefetchAsResource(headers: Headers): boolean {
-  return (
-    headers.get(FETCH_DEST_HEADER) === RESOURCE_FETCH_DESTINATION &&
-    headers.get(FETCH_MODE_HEADER) === NO_CORS_FETCH_MODE &&
-    PREFETCH_HINT_HEADERS.some(
-      (name) => headers.get(name)?.toLowerCase().includes(PREFETCH_PURPOSE) === true,
-    )
   );
 }
 

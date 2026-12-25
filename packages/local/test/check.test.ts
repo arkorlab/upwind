@@ -1300,7 +1300,8 @@ const server = createServer((request, response) => {
   const served = String(answer.headers['x-arkor-edge'] ?? '').startsWith('static;');
   const tagged = served ? servedFileHeaders(answer) : {};
   const fileHeaders = { ...answer.headers, ...tagged };
-  if (answeredApart(request, { answer, served, headers: fileHeaders }, response)) {
+  const selectable = served && !isNonced(answer);
+  if (answeredApart(request, { answer, served: selectable, headers: fileHeaders }, response)) {
     return;
   }
   if (answeredCoded(request, answer, response)) {
@@ -1328,12 +1329,22 @@ function storedBehindMiddleware(body: string): Answer {
   };
 }
 
+/** Whether the test's edge says a nonce went into the answer (`csp=nonce`). */
+function isNonced(answer: Answer): boolean {
+  return String(answer.headers['x-arkor-edge'] ?? '')
+    .split(';')
+    .includes('csp=nonce');
+}
+
 /**
  * The headers the test's edge serves a file from storage under, as `fileHeaders` has it: its
  * digest's tag, its length said, and whether a range of it is asked for — all where the test gives
- * none of its own.
+ * none of its own. Of a page a nonce went into, none but the last: its bytes are the answer's own.
  */
 function servedFileHeaders(answer: Answer): OutgoingHttpHeaders {
+  if (isNonced(answer)) {
+    return { 'accept-ranges': 'none', ...answer.headers };
+  }
   return {
     etag: `"${sha256Of(answer.body)}"`,
     ...(answer.lengthless !== true && {
@@ -3046,6 +3057,133 @@ describe('what the check makes of the middleware', () => {
 
       expect(result.failures).toHaveLength(1);
       expect(result.failures[0]?.reason).toMatch(/^rewritten onto \/b\.txt, and answered 206/u);
+    });
+  });
+
+  describe('a page Next.js wrote as a file, of a site that asks for nonces', () => {
+    const PAGE =
+      '<!doctype html><html><head><script src="/_next/static/main.js"></script></head></html>';
+    const POLICY = "script-src 'self'";
+    const policed: HeaderRule = {
+      sourceRegex: '^/.*$',
+      headers: { 'content-security-policy': POLICY },
+    };
+    const enforce = { mode: 'enforce', strictDynamic: false } as const;
+    const plain: OutgoingHttpHeaders = {
+      'content-type': HTML,
+      'cache-control': REVALIDATE,
+      'content-security-policy': POLICY,
+      'x-arkor-edge': FILE_EDGE,
+    };
+    const named: OutgoingHttpHeaders = {
+      ...plain,
+      'cache-control': GATED,
+      'content-security-policy': `${POLICY} 'nonce-n0nce'`,
+      'x-arkor-edge': `${FILE_EDGE};csp=nonce`,
+    };
+    const nonced: Answer = {
+      headers: named,
+      onHead: { ...named, 'accept-ranges': 'none', 'cache-control': NO_STORE_CACHE_CONTROL },
+      body: stampedWith(PAGE, 'n0nce'),
+    };
+
+    /** The page the build wrote at `pathname`, answered with `answer`, as the check judges it. */
+    async function checkedAt(
+      pathname: string,
+      answer: Answer,
+      { cspNonce = enforce }: { readonly cspNonce?: CspNonceSetting | null } = {},
+    ): Promise<CheckResult> {
+      const page = fileOf(PAGE, HTML);
+      await writeFile(path.join(blobsOf(), page.sha256), PAGE);
+      answers.set(pathname, answer);
+      const site = { headerRules: [policed], ...(cspNonce !== null && { cspNonce }) };
+      return await checkStack(stackOf([], { [pathname]: page }, site));
+    }
+
+    it('is its bytes with the nonce its policy names, whatever range or validator it is asked on', async () => {
+      await expect(checkedAt('/about', nonced)).resolves.toStrictEqual({
+        checked: 1,
+        failures: [],
+        skipped: [],
+      });
+      expect(askedHeadersEach.get('/about')?.map((asked) => asked.range)).toContain('bytes=1-64');
+    });
+
+    it.each<[string, Answer, string]>([
+      [
+        'its scripts name no nonce',
+        { ...nonced, body: PAGE },
+        `answered ${PAGE.length} bytes other than its own ${stampedWith(PAGE, 'n0nce').length}`,
+      ],
+      [
+        'it goes out as it is stored',
+        { headers: plain, body: PAGE },
+        'stamped no nonce, though the site asks for one and its policies have somewhere for it',
+      ],
+      [
+        'it goes out under an entity tag',
+        { ...nonced, headers: { ...named, etag: '"kept"' } },
+        'answered under the entity tag "kept", not none',
+      ],
+      [
+        'it says how long it is',
+        { ...nonced, headers: { ...named, 'content-length': nonced.body.length } },
+        `answered with Content-Length ${nonced.body.length}, not none, as a page a nonce goes into`,
+      ],
+      [
+        'it says when its stored bytes changed',
+        { ...nonced, headers: { ...named, 'last-modified': 'Fri, 01 Jan 2027 00:00:00 GMT' } },
+        'answered with last-modified, which names the bytes in storage, though it goes out with a nonce in them',
+      ],
+      [
+        'a shared cache may keep it',
+        { ...nonced, headers: { ...named, 'cache-control': REVALIDATE } },
+        "answered for shared caches to keep, though the answer is one visitor's",
+      ],
+      [
+        'a browser that kept it is told it still holds it',
+        { ...nonced, when: { test: (asked) => asked['if-none-match'] !== undefined, status: 304 } },
+        `asked for on If-None-Match "${sha256Of(PAGE)}", answered 304, not 200`,
+      ],
+      [
+        'its headers alone may be kept',
+        { ...nonced, onHead: { ...named, 'accept-ranges': 'none' } },
+        `asked for with HEAD, not kept by nobody (${NO_STORE_CACHE_CONTROL}), but ${GATED}`,
+      ],
+    ])('fails where %s', async (_what, answer, reason) => {
+      const result = await checkedAt('/about', answer);
+
+      expect(result.failures).toStrictEqual([{ path: '/about', reason }]);
+    });
+
+    it('is one like any other for a site that asks for none', async () => {
+      const stored: Answer = { headers: plain, body: PAGE };
+      const plainly = await checkedAt('/about', stored, { cspNonce: null });
+      const stamped = await checkedAt('/about', nonced, { cspNonce: null });
+
+      expect(plainly).toStrictEqual({ checked: 1, failures: [], skipped: [] });
+      expect(stamped.failures).toStrictEqual([
+        {
+          path: '/about',
+          reason:
+            'stamped a nonce, though the site asks for none or its policies have nowhere for it',
+        },
+      ]);
+    });
+
+    /** Whoever wrote HTML of `public/` wrote its scripts, and no nonce vouches for them. */
+    it('is no HTML of public/, which goes out as it is', async () => {
+      const kept = await checkedAt('/embed.html', { headers: plain, body: PAGE });
+      const stamped = await checkedAt('/embed.html', nonced);
+
+      expect(kept).toStrictEqual({ checked: 1, failures: [], skipped: [] });
+      expect(stamped.failures).toStrictEqual([
+        {
+          path: '/embed.html',
+          reason:
+            'stamped a nonce, though the site asks for none or its policies have nowhere for it',
+        },
+      ]);
     });
   });
 
@@ -5619,6 +5757,25 @@ describe('what the check makes of the middleware', () => {
         path: dmg,
         reason: `held by the manifest the edge serves by with type ${TEXT}, not the application/octet-stream the build wrote`,
       });
+    });
+
+    it('fails where the file a rewrite names is held as no page, though it is one', async () => {
+      // Too large for the Function to carry, which leaves the edge to answer the rewrite.
+      const page = { ...fileOf('a page', HTML), byteLength: 100_000_000 };
+      const { sha256, byteLength, contentType } = page;
+      const written = [
+        { pathname: '/about', blob: { sha256, byteLength, contentType }, immutable: false },
+      ];
+      const beforeFiles = [{ source: '/who', sourceRegex: '^/who$', destination: '/about' }];
+      const heldAs = (alias: StaticFileEntry): Promise<CheckResult> =>
+        checkStack(stackOf([], { '/about': page, '/who': alias }, { written, beforeFiles }));
+      const unsaid = await heldAs({ ...page, status: 200 });
+      const said = await heldAs({ ...page, status: 200, page: true });
+      const reason =
+        'held by the manifest the edge serves by with page false, not the true the build wrote';
+
+      expect(unsaid.failures).toContainEqual({ path: '/who', reason });
+      expect(said.failures.map((failure) => failure.reason)).not.toContain(reason);
     });
 
     it('is asked under the asset prefix its pages load it by, too', async () => {
@@ -15495,20 +15652,20 @@ describe('what the check makes of the middleware', () => {
         });
         return readMiddlewareResponse(response, url, new Headers(asked));
       };
-      const withoutRsc = expectationOf(stack, url, file, {
+      const withoutRsc = await expectationOf(stack, url, file, {
         headers: asked,
         answer,
         middleware: decidedFor('0'),
       });
-      const withRsc = expectationOf(stack, url, file, {
+      const withRsc = await expectationOf(stack, url, file, {
         headers: asked,
         answer,
         middleware: decidedFor('1'),
       });
 
       expect(answer.headers.vary).toBe('Origin');
-      expect(fileFailure(file, answer, withoutRsc)).toBeUndefined();
-      expect(fileFailure(file, answer, withRsc)).toBe(
+      expect(fileFailure(answer, withoutRsc)).toBeUndefined();
+      expect(fileFailure(answer, withRsc)).toBe(
         `answered with vary Origin, not the Origin, ${RSC_VARY} the application set`,
       );
     });
@@ -16316,8 +16473,10 @@ describe('what the check makes of the middleware', () => {
       expect(answer).toHaveLength(0);
       expect(answer.headers['content-length']).toBe('1');
       expect(
-        fileHeadFailure(file, answer, {
+        fileHeadFailure(answer, {
           status: 205,
+          bytes: { sha256: file.sha256, byteLength: file.byteLength, said: '10' },
+          misnonced: undefined,
           ranges: 'bytes',
           bodylessRewrite: true,
           type: TEXT,

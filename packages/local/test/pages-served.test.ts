@@ -1,10 +1,14 @@
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
 import { deriveEntry, kvGenerationKey } from '@stayingupwind/core/cache';
 import { buildProjectManifest, type RouteEntry } from '@stayingupwind/core/manifest';
 import { NAVIGATION_REQUEST_HEADERS } from '@stayingupwind/core/request';
+import { DEFAULT_DELIVERY_POLICY } from '@stayingupwind/host/delivery';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { CheckedStack } from '../src/answers.ts';
@@ -109,6 +113,8 @@ const MANIFEST = buildProjectManifest({
  */
 const fixture = {
   origin: new URL('http://127.0.0.1'),
+  /** Where the build wrote what the pages are, by the digest of each. */
+  bundleDir: '',
   answers: new Map<string, { account: string; body: string; headers?: Record<string, string> }>(),
   generations: new Map<string, Readonly<Record<string, RecordedGeneration>>>(),
   now: new Map<string, Readonly<Record<string, RecordedGeneration>>>(),
@@ -184,19 +190,21 @@ const server = createServer((request, response) => {
   response.end(request.method === 'HEAD' ? undefined : answer.body);
 });
 
-function stackOf(): CheckedStack {
+function stackOf(cspNonce?: CheckedStack['cspNonce']): CheckedStack {
   return {
     url: fixture.origin,
     site: SITE,
     backstage: new URL('/_backstage/', fixture.origin),
     manifest: MANIFEST,
+    bundleDir: fixture.bundleDir,
     bundle: { config: {} },
-    cspNonce: undefined,
+    policy: { ...DEFAULT_DELIVERY_POLICY, id: 'default' },
+    cspNonce,
   } as CheckedStack;
 }
 
-function verdictAt(requested: string, route: RouteEntry) {
-  return routeVerdict(stackOf(), 64, {
+function verdictAt(requested: string, route: RouteEntry, stack = stackOf()) {
+  return routeVerdict(stack, 64, {
     key: route.pathname,
     requested,
     route,
@@ -228,6 +236,9 @@ function propsAnswer(body: string) {
 
 describe('pages the edge serves itself', () => {
   beforeAll(async () => {
+    fixture.bundleDir = await mkdtemp(path.join(tmpdir(), 'upwind-pages-served-'));
+    await mkdir(path.join(fixture.bundleDir, 'blobs'));
+    await writeFile(path.join(fixture.bundleDir, 'blobs', shellOf(ABOUT).sha256), ABOUT);
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     const address = server.address();
@@ -245,6 +256,7 @@ describe('pages the edge serves itself', () => {
     server.closeAllConnections();
     server.close();
     await once(server, 'close');
+    await rm(fixture.bundleDir, { recursive: true });
   });
 
   it.each([
@@ -272,6 +284,26 @@ describe('pages the edge serves itself', () => {
     const verdict = await verdictAt(example.requested, example.route);
 
     expect(verdict).toStrictEqual({ kind: 'ok' });
+  });
+
+  /** No answer with a nonce in it is the same to every visitor. */
+  it('has a static page answered as a document for a site that asks for nonces', async () => {
+    const minting = stackOf({ mode: 'enforce', strictDynamic: false });
+    fixture.answers.set('/about', { account: 'static-page;src=kv;m=12345678', body: ABOUT });
+    const shared = await verdictAt('/about', ABOUT_ROUTE, minting);
+    fixture.answers.set('/about', {
+      account:
+        'shell;strategy=edge;src=kv;m=12345678;policy=default;cont=none;mw=miss;route=/about',
+      body: ABOUT,
+      headers: { 'content-type': 'text/html', 'cache-control': 'private, no-store' },
+    });
+    const composed = await verdictAt('/about', ABOUT_ROUTE, minting);
+
+    expect(shared).toStrictEqual({
+      kind: 'failed',
+      reason: 'Pages answer static-page does not match the shared request classification none',
+    });
+    expect(composed).toStrictEqual({ kind: 'ok' });
   });
 
   it.each([

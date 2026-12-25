@@ -274,6 +274,8 @@ Cloudflare では、訪問者の IP アドレスがリクエストヘッダー `
 | `x-arkor-routed`                                                                             | app → エッジ → app  | 転送先を誤ったリクエストで処理済みのルーティング情報                                                   |
 | `x-arkor-cache-outcome`                                                                      | app → エッジ        | メトリクス用の再生成結果                                                                               |
 | `x-arkor-kept`                                                                               | app → エッジ        | 再生成に失敗したため、期限切れの世代で応答したことを示す                                               |
+| `x-arkor-document-asked` :badge[次のリリース]{tone="next"}                                   | エッジ → app        | エッジがページ用の nonce を持っていることを示し、ページの作られ方を尋ねる                              |
+| `x-arkor-document-made` :badge[次のリリース]{tone="next"}                                    | app → エッジ        | ページの全体または一部がリクエストより前に保存されたものか、リクエストのためのレンダリングかを示す     |
 | `x-arkor-invalidated-tags`、`x-arkor-invalidated-revision`                                   | app → エッジ        | リクエストが即時に無効化したタグ                                                                       |
 | `x-arkor-windowed-tags`、`x-arkor-windowed-revision`                                         | app → エッジ        | リクエストが猶予期間付きで無効化したタグ                                                               |
 | `x-arkor-function`                                                                           | app → エッジ        | `421` とともに、ルートを持つ Function を指定                                                           |

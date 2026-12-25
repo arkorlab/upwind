@@ -6,6 +6,7 @@ import {
   staticFileAssetPrefixOf,
 } from '@stayingupwind/core/bundle';
 import {
+  isPageFile,
   type StaticFileAssetPrefix,
   type StaticFileEntry,
   staticFileStatus,
@@ -307,7 +308,12 @@ export function staticFilesOf(
     // tells a rewrite's source from a file's name by it (`isFoundEscaped`).
     // And never immutable, whatever the file it names is: the name is the rewrite's, not a hash of
     // the bytes, and a later deployment's rewrite may answer it with others.
-    files[served.pathname] = { ...entry, immutable: false, status: entry.status ?? HTTP_OK };
+    files[served.pathname] = {
+      ...entry,
+      immutable: false,
+      status: entry.status ?? HTTP_OK,
+      ...(isPageFile(served.file.pathname, entry.contentType) && { page: true as const }),
+    };
   }
   if (previous === undefined) {
     return files;

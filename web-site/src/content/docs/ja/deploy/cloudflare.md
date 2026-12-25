@@ -235,7 +235,7 @@ export default {
 | `images`     | 真偽値                                                                       | `false`                           | エッジに Cloudflare Images をバインドし、`next/image` で画像を変換します。無効な場合は各画像をそのまま配信します。                                                              |
 | `bindings`   | バインディング名を既存のリソースに対応付けるオブジェクト、最大 64 件         | `{}`                              | アカウントにすでにあるリソース。すべての Function にバインドし、作成も削除もしません。[アカウントにある既存のリソース](#resources-already-on-your-account) を参照してください。 |
 | `checks`     | パスまたは `{ path, expect }` の配列、1～20 件                               | `['/']`                           | トラフィックを切り替える前に新しいデプロイにリクエストするパスです。各要素はパスか、ステータスを指定する `{ path, expect: [200] }` です。                                       |
-| `cspNonce`   | `{ mode?: 'enforce' \| 'report-only', strictDynamic?: boolean }`             | 無効                              | エッジがドキュメントごとに nonce を発行します。[Content Security Policy の nonce](#content-security-policy-nonces) を参照してください。                                         |
+| `cspNonce`   | `{ mode?: 'enforce' \| 'report-only', strictDynamic?: boolean }`             | 無効                              | エッジがページごとに nonce を発行します。[Content Security Policy の nonce](#content-security-policy-nonces) を参照してください。                                               |
 | `logs`       | 真偽値                                                                       | `false`                           | 各 Function で Workers Logs を有効にし、Cloudflare にログを保存します。                                                                                                         |
 
 値には次の制約があります。
@@ -586,7 +586,7 @@ export async function GET() {
 
 ## Content Security Policy の nonce
 
-`deploy.cspNonce` を設定すると、nonce を受け付ける Content Security Policy（報告専用を含む）がレスポンスにある場合、エッジがドキュメントごとに新しい 128 ビットの nonce を発行します。すべての `<script>` とスクリプトのプリロードに付与し、Next.js のレンダリングにも渡します。
+`deploy.cspNonce` を設定すると、nonce を受け付ける Content Security Policy（報告専用を含む）がレスポンスにあるページごとに、エッジが新しい 128 ビットの nonce を発行し、そのポリシーに追加します。ポリシー自体は通常の Next.js アプリと同じように、`next.config` の `headers()` か `proxy.ts` で設定します。
 
 | フィールド      | 値                           | 既定値      | 役割                                                                                                        |
 | --------------- | ---------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------- |
@@ -601,6 +601,57 @@ export default {
   },
 };
 ```
+
+### nonce が付くスクリプト
+
+スクリプトに nonce を付けるのが何かは、そのスクリプトを書いたものによって決まります。:badge[次のリリース]{tone="next"}
+
+| 応答の内容                                                                                                                                      | nonce が付くスクリプト                                                                                          |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| リクエストより前に保存されたもの: プリレンダリングされたページや ISR のページ、Cache Components を使うページのシェル、ビルドの not-found ページ | 自分で書いたものを含むすべてのスクリプトと、スクリプトのプリロード。送り出すときにエッジが付けます。            |
+| リクエストのためにレンダリングされたもの: 動的なページ、`getServerSideProps`、プリレンダリングされていないパスへの最初の訪問、シェルに続く部分  | Next.js が書き出すスクリプト。エッジがリクエストに付けた nonce を使い、Next.js がレンダリングしながら付けます。 |
+| ページではない HTML: `public/` のファイル、ルートハンドラーや API ルートの応答                                                                  | なし                                                                                                            |
+
+0.8.0 までは、エッジが自ら配信するページと、そのシェルに続く部分にだけ付きます。リクエストのために全体がレンダリングされたページ、Pages Router のページ、not-found ページ、エラーページには付かないため、`script-src 'self'` の下ではインラインスクリプトがブロックされます。
+
+**リクエストのためにレンダリングされる部分では、自分のスクリプトに自分で nonce を付けてください。** この部分には訪問者が送った内容が含まれることがあるため、エッジは手を加えません。nonce はリクエストのポリシーから読み取ります。
+
+```tsx title="app/dashboard/page.tsx"
+import { headers } from 'next/headers';
+
+export default async function Page() {
+  const policy = (await headers()).get('content-security-policy') ?? '';
+  const nonce = /'nonce-([^']+)'/.exec(policy)?.[1];
+  return <script nonce={nonce} dangerouslySetInnerHTML={{ __html: 'start()' }} />;
+}
+```
+
+**インラインの `next/script` にも渡してください。** このスクリプトはページの読み込み後にブラウザーが作るため、Next.js もエッジも nonce を付けられません。`nonce` prop で渡します。リクエストより前に保存されたページには渡せる nonce がないので、そこでは普通の `<script>` を書いてください。こちらにはエッジが付けます。
+
+**独自の `pages/_document` では nonce を引き渡してください。** Next.js は nonce をコンポーネントの prop として渡します。`create-next-app` が作る `_document` はこれを使わないため、`Head` と `NextScript` に追加します。
+
+```tsx title="pages/_document.tsx"
+import { type DocumentProps, Head, Html, Main, NextScript } from 'next/document';
+
+export default function Document({ nonce }: DocumentProps) {
+  return (
+    <Html lang="en">
+      <Head nonce={nonce} />
+      <body>
+        <Main />
+        <NextScript nonce={nonce} />
+      </body>
+    </Html>
+  );
+}
+```
+
+### ポリシーの変化
+
+- **`'unsafe-inline'`** は、nonce と並ぶとブラウザーに無視されます。リクエストより前に保存されたページにも nonce は付くため、そこでは nonce のないスクリプトは実行されなくなります。リクエストのために全体がレンダリングされたページでは、`'unsafe-inline'` を含むポリシーは書いたままです。
+- **スクリプトを一切実行させないポリシー**（`script-src 'none'` など）には nonce を追加しません。`script-src` も `default-src` もないポリシーも同じです。
+- **自分で nonce を発行する proxy**（Next.js のガイドにある方法）の nonce は、リクエストのためにレンダリングされたページでそのまま使われます。リクエストより前に保存されたページでは、エッジの nonce に置き換わります。
+- **ページは訪問のたびに全体が読み込まれます。** nonce の付いたページは `private` で、`ETag` もありません。そのため、共有キャッシュやブラウザー自身のコピーから以前の訪問のスクリプトが戻ることはありません。
 
 ## キャッシュの鍵をリセットする
 

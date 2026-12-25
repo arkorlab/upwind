@@ -203,12 +203,12 @@ export function gateShellEntry(
     classified,
     request,
     url,
-    validated,
+    project,
   }: {
     readonly classified: Headers;
     readonly request: { readonly method: string; readonly headers: Headers };
     readonly url: URL;
-    readonly validated: boolean;
+    readonly project: Parameters<typeof manifestForClassification>[1];
   },
   route: string,
 ): RouteEntry | undefined {
@@ -216,7 +216,7 @@ export function gateShellEntry(
     method: request.method,
     url,
     headers: classified,
-    manifest: manifestForClassification(manifest, validated),
+    manifest: manifestForClassification(manifest, project),
     deployment: manifest.deployment,
   });
   const unproved = classification.kind === 'passthrough' ? classification.reason : undefined;

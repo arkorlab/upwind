@@ -408,6 +408,13 @@ export const staticFileEntrySchema = staticFileBytesSchema
      * know the `basePath`, cannot tell from a `public/` file's.
      */
     status: z.number().int().positive().optional(),
+    /**
+     * That the file is a page Next.js wrote as one (`isPageFile`), where the name it is held under
+     * does not say so: a rewrite's source, which may lead to a page or to HTML of `public/`
+     * (`isPageEntry`). A reader that does not know the field serves the page as it did before the
+     * field existed, with no nonce of the project's in it, which is why it is no schema version.
+     */
+    page: z.literal(true).optional(),
     /** The deployment that built the file, when it is not the manifest's own. */
     deploymentId: z.string().min(1).optional(),
     /**

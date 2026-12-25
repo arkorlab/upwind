@@ -318,7 +318,7 @@ async function movedPartVerdict(
     const file = onto === undefined ? undefined : staticFileKey(stack.manifest, onto.pathname);
     return file === undefined
       ? failed(`answered as a file, though the middleware moved it onto none of the build's`)
-      : rewrittenOnto(stack, file, {
+      : await rewrittenOnto(stack, file, {
           url: part.url,
           headers: read.asked,
           answer,

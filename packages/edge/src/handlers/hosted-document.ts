@@ -28,6 +28,7 @@ import type { GenerationKey } from '../cache/generation-loader.ts';
 import type { MemberRead } from '../cache/member.ts';
 import { partialFallbackInHand } from '../cache/partial-fallback.ts';
 import { allowAnotherAsk, shouldAsk } from '../cache/regenerate.ts';
+import { passthroughReason } from '../classification.ts';
 import {
   MAX_REMEMBERED_PATHNAME_CHARS,
   memberEntryKey,
@@ -67,7 +68,7 @@ import {
   runMiddleware,
 } from './middleware.ts';
 import { withShellAccounting } from './observer.ts';
-import { PATTERN_BUDGET, type PassthroughWait, passthroughReason } from './passthrough.ts';
+import { PATTERN_BUDGET, type PassthroughWait } from './passthrough.ts';
 
 export interface HostedDocumentInput {
   /** Header rules already selected on the original request, before middleware could change it. */

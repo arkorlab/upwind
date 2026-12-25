@@ -17,9 +17,11 @@ export {
 } from './blocking-metadata.ts';
 export {
   acceptsCspNonce,
+  addCspNonce,
   allowRecoveryScript,
   applyCspNonce,
   hasCspNoncePlaceholder,
+  renderedNonceOf,
   permitsAnyInlineScript,
   permitsSameOriginFetch,
   type PolicyDestination,
@@ -42,6 +44,7 @@ export {
 } from './cache-control.ts';
 export { type PatternFlags, routeFlagsOf } from './compiled-patterns.ts';
 export { anyConditionHolds, ruleValuePattern, wholeValuePattern } from './conditions.ts';
+export { type DocumentLoad, documentLoadOf } from './document-load.ts';
 export { listsTag } from './entity-tags.ts';
 export { httpDateMs } from './http-date.ts';
 export {

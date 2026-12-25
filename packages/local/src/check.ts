@@ -7,6 +7,7 @@ import {
 import {
   escapedPathOf,
   fileRequestPathOf,
+  isPageFile,
   type ProjectManifest,
   requestPathOf,
   type RouteEntry,
@@ -320,12 +321,13 @@ const UNWRITTEN_FILE =
 /**
  * Why a file of the build is not held by the manifest as a deploy holds it at its pathname: as the
  * bytes the build wrote, described as the build described them — their type and length, whether
- * they are immutable — under the status it serves them with (`staticFileStatus`).
+ * they are immutable — under the status it serves them with (`staticFileStatus`), and, at the
+ * source of a rewrite onto a page, as a page (`page`), which that name does not say.
  */
 function heldFailure(
   held: StaticFileEntry | undefined,
   file: WrittenFile,
-  status: number,
+  expected: { readonly status: number; readonly page: boolean },
 ): string | undefined {
   if (held === undefined) {
     return 'held by no entry of the manifest the edge serves by';
@@ -342,7 +344,8 @@ function heldFailure(
     ['type', held.contentType, file.blob.contentType],
     ['length', held.byteLength, file.blob.byteLength],
     ['immutable', held.immutable, file.immutable],
-    ['status', held.status ?? HTTP_OK, status],
+    ['status', held.status ?? HTTP_OK, expected.status],
+    ['page', held.page === true, expected.page],
   ];
   const differing = described.find(([, heldAs, written]) => heldAs !== written);
   return differing === undefined
@@ -423,7 +426,8 @@ function unheldFiles(stack: CheckedStack, tally: Tally): void {
     // A rewrite's name is no hash of the bytes it answers with, whatever the file it names is.
     const written = rewritten ? { ...file, immutable: false } : file;
     const status = staticFileStatus(file.pathname, basePath, i18n?.locales);
-    const failure = heldFailure(held, written, status);
+    const page = rewritten && isPageFile(file.pathname, file.blob.contentType);
+    const failure = heldFailure(held, written, { status, page });
     if (failure !== undefined) {
       const named = rewritten
         ? 'named by an unconditional rewrite of the build onto a file'

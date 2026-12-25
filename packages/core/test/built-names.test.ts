@@ -4,13 +4,16 @@ import {
   builtNameOf,
   builtSegment,
   escapedPathOf,
+  isPageFile,
   memberValuesOf,
   readablePathOf,
   requestPathOf,
   spellingReaching,
   spellingsOf,
 } from '../src/manifest/built-names.ts';
+import { isPageEntry } from '../src/manifest/file-keys.ts';
 import { fileRequestPathOf, staticFileKey } from '../src/manifest/manifest.ts';
+import type { StaticFileEntry } from '../src/manifest/schema.ts';
 
 /**
  * The path a request asks for a page by (`requestPathOf`), and for a file by (`escapedPathOf`): each
@@ -357,6 +360,35 @@ describe('the spellings of a path', () => {
     for (const spelling of spellingsOf(['', 'a b', '%'])) {
       expect(decodeURIComponent(spelling)).toBe('/a b/%');
     }
+  });
+});
+
+/** A page Next.js wrote as a file, told from a file the application put in `public/`. */
+describe('a file that is a page', () => {
+  it.each([
+    ['/about', 'text/html; charset=utf-8', true],
+    // A page's name may hold a dot, and is no file's extension for it.
+    ['/docs/v1.0', 'text/html', true],
+    ['/embed.html', 'text/html; charset=utf-8', false],
+    ['/EMBED.HTML', 'text/html; charset=utf-8', false],
+    ['/robots.txt', 'text/plain; charset=utf-8', false],
+    ['/LICENSE', 'application/octet-stream', false],
+  ])('is told by its name and its type: %s, %s', (name, contentType, page) => {
+    expect(isPageFile(name, contentType)).toBe(page);
+  });
+
+  /** A rewrite's source, whose entry alone says a status of 200, is named by whoever wrote it. */
+  it.each<[string, Partial<StaticFileEntry>, boolean]>([
+    ['/about', {}, true],
+    ['/404', { status: 404 }, true],
+    ['/embed.html', {}, false],
+    ['/welcome', { status: 200 }, false],
+    ['/welcome', { status: 200, page: true }, true],
+    ['/welcome.html', { status: 200, page: true }, true],
+  ])('is told by its entry of a manifest: %s, %o', (key, described, page) => {
+    const bytes = { sha256: 'a'.repeat(64), byteLength: 1, contentType: 'text/html' };
+
+    expect(isPageEntry(key, { ...bytes, immutable: false, ...described })).toBe(page);
   });
 });
 

@@ -38,6 +38,14 @@ export {
 } from './middleware.ts';
 export { type MiddlewareMatching, middlewareRuns } from './middleware-runs.ts';
 export {
+  DOCUMENT_ASKED_HEADER,
+  DOCUMENT_ASKED_VALUE,
+  DOCUMENT_MADE_HEADER,
+  type DocumentMade,
+  documentMadeValue,
+  parseDocumentMade,
+} from './document-made.ts';
+export {
   CACHE_ENTRY_HEADER,
   CACHE_OUTCOME_HEADER,
   CACHE_ROUTE_ESCAPED_HEADER,

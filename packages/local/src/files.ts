@@ -67,7 +67,7 @@ const FILE_SAMPLES_AT_ONCE = 16;
  * skipped, as the middleware's to choose, where it is answered as the edge answers with that file
  * — whole, or, to a `HEAD`, its headers alone.
  */
-export function rewrittenOnto(
+export async function rewrittenOnto(
   stack: CheckedStack,
   onto: string,
   read: {
@@ -79,7 +79,7 @@ export function rewrittenOnto(
     /** Whether it asked for the headers alone (`HEAD`), which the edge answers from the manifest. */
     readonly head?: boolean;
   },
-): Verdict {
+): Promise<Verdict> {
   const target = stack.manifest.staticFiles?.[onto];
   if (target === undefined) {
     return failed(`rewritten onto ${onto}, which is no file of the build`);
@@ -95,11 +95,11 @@ export function rewrittenOnto(
   }
   // Served as that file — its bytes, its status, its type — under the rules the request it was
   // asked as selects, and held as the middleware chose, as the edge serves a rewrite onto a file.
-  const expected = expectationOf(stack, read.url, target, { ...read, middleware });
+  const expected = await expectationOf(stack, read.url, target, { ...read, middleware });
   const failure =
     read.head === true
-      ? fileHeadFailure(target, read.answer, expected)
-      : fileFailure(target, read.answer, expected);
+      ? fileHeadFailure(read.answer, expected)
+      : fileFailure(read.answer, expected);
   return failure === undefined
     ? skipped(`the application's middleware rewrote it onto ${onto}`)
     : failed(`rewritten onto ${onto}, and ${failure}`);
@@ -320,7 +320,12 @@ async function servedVerdict(
   const onto = ontoAnotherFile(stack, url, decided);
   if (onto !== undefined) {
     const middleware = decided === DID_NOT_RUN ? undefined : decided;
-    return rewrittenOnto(stack, onto.pathname, { url, headers: read.headers, answer, middleware });
+    return await rewrittenOnto(stack, onto.pathname, {
+      url,
+      headers: read.headers,
+      answer,
+      middleware,
+    });
   }
   // Onto no file of the build, of which the edge serves nothing from storage: the file asked for,
   // served all the same, is the rewrite ignored.
@@ -331,8 +336,8 @@ async function servedVerdict(
   if (selectionChanged(read.headers, decided)) {
     return skipped(CHANGED_SELECTION);
   }
-  const expected = expectationOf(stack, url, file, read);
-  const failure = fileFailure(file, answer, expected);
+  const expected = await expectationOf(stack, url, file, read);
+  const failure = fileFailure(answer, expected);
   if (failure !== undefined) {
     return failed(failure);
   }
@@ -346,7 +351,9 @@ async function servedVerdict(
       file,
       headers: read.headers,
       answer,
-      etag: expected.etag,
+      // Of a page that goes out with a nonce, the tag a browser keeps it under from before the site
+      // asked for one: still answered whole.
+      etag: expected.etag ?? `"${file.sha256}"`,
     }),
   );
 }

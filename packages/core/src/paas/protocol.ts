@@ -1,3 +1,4 @@
+import { DOCUMENT_ASKED_HEADER } from './document-made.ts';
 import { LOG_CORRELATION_HEADER } from './log-context.ts';
 
 /**
@@ -199,6 +200,7 @@ export const PLATFORM_REQUEST_HEADERS: readonly string[] = [
   ROUTED_HEADER,
   SCOPE_REVISION_HEADER,
   METADATA_WITHHELD_HEADER,
+  DOCUMENT_ASKED_HEADER,
 ];
 /**
  * What the runtime says about the regeneration a request asked for, on its response: for the

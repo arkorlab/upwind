@@ -7,6 +7,8 @@ import {
 } from './schema.ts';
 import { spellsPrefixOf } from './spelled-prefix.ts';
 
+const HTTP_OK = 200;
+
 /** What of a manifest finds a file the build shipped (`staticFileKey`). */
 export type FileLookup = Pick<
   ProjectManifest,
@@ -59,6 +61,15 @@ export function keyOf(
  */
 function isFile(key: string, entry: StaticFileEntry | undefined): boolean {
   return entry !== undefined && entry.status === undefined && !isPageFile(key, entry.contentType);
+}
+
+/**
+ * Whether the entry under `key` is a page Next.js wrote as a file, which a project's nonces go into
+ * as they go into a document. The entry of a rewrite, which alone says a status of 200, is under a
+ * name that says nothing of the file it leads to: it says itself that the file is a page (`page`).
+ */
+export function isPageEntry(key: string, entry: StaticFileEntry): boolean {
+  return entry.page === true || (entry.status !== HTTP_OK && isPageFile(key, entry.contentType));
 }
 
 /**

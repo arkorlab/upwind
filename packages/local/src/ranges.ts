@@ -44,7 +44,7 @@ export function unsatisfiedFailure(
   read: {
     readonly file: StaticFileEntry;
     readonly answer: Reading;
-    readonly expected: ReturnType<typeof expectationOf>;
+    readonly expected: FileExpectation;
   },
 ): string | undefined {
   const { file, answer } = read;
@@ -67,18 +67,18 @@ export function unsatisfiedFailure(
  * What a request asked again selects of the file it is answered as — the one the middleware rewrote
  * it onto, where it did — read as the edge reads it (`requestedRange`): the part it names; `null`
  * for one no byte of that file satisfies, answered `416`; none for one the edge answers whole, on a
- * validator other than the file's own tag (`If-Range`), or of a file of an error's status, which
- * answers no range. The file's own length decides where the range falls (Codex): a range a longer
+ * validator other than the file's own tag (`If-Range`), or of a file that answers no range
+ * (`FileExpectation.ranges`). The file's own length decides where the range falls (Codex): a range a longer
  * file asked for holds may start past the end of a shorter one it was rewritten onto.
  */
 function selectionOf(
   file: StaticFileEntry,
   sent: Readonly<Record<string, string>>,
-  tag: string,
+  expected: FileExpectation,
 ): ByteRange | null | undefined {
-  return (file.status ?? HTTP_OK) === HTTP_OK
-    ? requestedRange(new Headers(sent), tag, file.byteLength)
-    : undefined;
+  return expected.ranges === 'none' || expected.etag === undefined
+    ? undefined
+    : requestedRange(new Headers(sent), expected.etag, file.byteLength);
 }
 
 /**
@@ -88,7 +88,7 @@ function selectionOf(
  * `Content-Length`) with the whole file's headers; a file no byte past its first satisfies the range
  * of, `416`; and one of an error's status, or asked on a validator it is not served under, whole.
  */
-function partFailure(
+async function partFailure(
   stack: CheckedStack,
   url: URL,
   read: {
@@ -98,16 +98,16 @@ function partFailure(
     /** The range asked for, and the validator it was asked on, in a verdict's words. */
     readonly what: string;
   },
-): string | undefined {
+): Promise<string | undefined> {
   const { subject, again, sent } = read;
   const { file } = subject;
   const { answer } = again;
   const range = read.what;
   // As the request for the range selects the rules, as the edge applies them to it.
-  const expected = expectationOf(stack, url, file, { ...again, headers: sent });
-  const selected = selectionOf(file, sent, expected.etag);
+  const expected = await expectationOf(stack, url, file, { ...again, headers: sent });
+  const selected = selectionOf(file, sent, expected);
   if (selected === undefined) {
-    const whole = fileFailure(file, answer, expected);
+    const whole = fileFailure(answer, expected);
     return whole === undefined ? undefined : `asked for ${range}, ${whole}`;
   }
   if (selected === null) {
@@ -172,7 +172,7 @@ export async function rangeFailure(
     return again.kind === 'failed' ? again.reason : undefined;
   }
   const subject = subjectOf(stack, again, { file, head: asked.answer.head });
-  return said(subject, partFailure(stack, url, { subject, again, sent, what }));
+  return said(subject, await partFailure(stack, url, { subject, again, sent, what }));
 }
 
 /**
@@ -292,8 +292,8 @@ export async function staleRangeFailure(
     return again.kind === 'failed' ? again.reason : undefined;
   }
   const subject = subjectOf(stack, again, asked);
-  const expected = expectationOf(stack, url, subject.file, { ...again, headers: sent });
-  const whole = fileFailure(subject.file, again.answer, expected);
+  const expected = await expectationOf(stack, url, subject.file, { ...again, headers: sent });
+  const whole = fileFailure(again.answer, expected);
   return said(subject, whole === undefined ? undefined : `asked for ${what}, ${whole}`);
 }
 
@@ -367,10 +367,10 @@ async function formFailure(
   const { range, subject, again, sent } = read;
   const { file } = subject;
   const { answer } = again;
-  const expected = expectationOf(stack, url, file, { ...again, headers: sent });
-  const selected = selectionOf(file, sent, expected.etag);
+  const expected = await expectationOf(stack, url, file, { ...again, headers: sent });
+  const selected = selectionOf(file, sent, expected);
   if (selected === undefined) {
-    const whole = fileFailure(file, answer, expected);
+    const whole = fileFailure(answer, expected);
     return whole === undefined ? undefined : `asked for ${range}, ${whole}`;
   }
   if (selected === null) {
