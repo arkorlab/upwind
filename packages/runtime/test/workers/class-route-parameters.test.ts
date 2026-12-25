@@ -442,7 +442,8 @@ describe('a locale’s prerender, in an application with i18n', () => {
   /**
    * `i18n` puts no locale in front of an App Router route, and an application part way from one
    * router to the other has both: its `[locale]` segment is the App Router's own, and read without
-   * `en` the class lined up with nothing, and the locale was named nowhere again.
+   * `en` the class lined up with nothing, and the locale was named nowhere again. Nor does its
+   * handler read a locale off the path it is handed: the one asked for is what the page says it is at.
    */
   it('reads an App Router class as it is, beside it', () => {
     const manifest = manifestOf(PAGE, ['/en/docs/[[...slug]]']);
@@ -458,6 +459,6 @@ describe('a locale’s prerender, in an application with i18n', () => {
       { url: new URL('/docs', ORIGIN), rewrite: new URL('/en/docs', ORIGIN) },
     );
 
-    expect(resolved.url).toBe('/en/docs?nxtPslug=&nxtPlocale=en');
+    expect(resolved.url).toBe('/docs?nxtPslug=&nxtPlocale=en');
   });
 });

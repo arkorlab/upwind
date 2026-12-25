@@ -190,7 +190,7 @@ function unescapedFileOf(store: Store, pathname: string): string | undefined {
 }
 
 /** Whether a name is a file of the build that is no page: no prerender, and none written as a file. */
-function isPublicFile(store: Store, name: string): boolean {
+export function isPublicFile(store: Store, name: string): boolean {
   const file = store.staticFiles.get(store.slashSpellings.get(name) ?? name);
   return (
     file !== undefined && isFile(store, name) && !isPageFile(file.pathname, file.blob.contentType)

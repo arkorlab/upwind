@@ -239,6 +239,17 @@ export async function GET() {
 - **`trailingSlash`** と **`skipTrailingSlashRedirect`** は末尾のスラッシュに関するリダイレクトを制御します。ルーティングルールとして処理するのでレンダリングは不要です。静的エクスポートでは `trailingSlash` が各ファイルの配信 URL を決めます。
 - **`i18n`** のロケール検出とロケールプレフィックスは Next.js と同様にルーティングで処理します。`i18n` を使うビルドでは[ルートゲート](/docs/develop/route-gates)を利用できません。
 
+### `i18n` と App Router の併用
+
+:badge[次のリリース]{tone="next"} Next.js の `i18n` は Pages Router 向けの機能で、ロケールを持つのは Pages Router のページだけです。`app/` のページとルートハンドラー、API ルート、`public/` のファイルはロケールを持たず、Upwind は Next.js と同じ場所で見つけます。
+
+- **パスは書いたとおりです。** `app/dash/page.tsx` は `/dash` で、`/fr/dash` というページはありません。
+- **たどり着き方は問いません。** `redirects`、`headers`、`rewrites` は Pages Router のページと同じように効き、`proxy.ts` や `next.config` のリライト先にもできます。
+- **すべてのドメインで見つかります。** `domains` を使うと、既定のロケールがアプリ全体の既定と異なるドメインの `/dash` に Next.js は `404` を返します。Upwind はどのドメインでもページを返します。
+- **`proxy.ts` のリライト先はパスだけで判断します。** 既定のロケールを付けたのがミドルウェアか Next.js 自身かを、Next.js は区別できます。Upwind が読むのはパスだけなので、`/en/dash` と書いたリライトは `app/dash` に届きます。Next.js は `404` を返します。
+
+0.8.0 までは、`i18n` を使うアプリで、動的セグメントのない `app/` のページを Function がレンダリングしようとすると `404` になり、エッジが保存しているページには `next.config` のルールが効きませんでした。
+
 ## 複数の Function への分割
 
 ホストが許可し、アプリがホストのサイズ上限を超える場合、ビルド時にアプリのルートを複数の app Function（`app`、`app-2`、…）に分割します。各 Function がルートテーブル全体を持ちます。担当外のルートへのリクエストを受けた Function は、リクエスト本文を読まずに `421 Misdirected Request` を返し、`x-arkor-function` に担当する Function を、`x-arkor-routed` に処理済みのルーティング情報を指定します。エッジは 1 回だけ転送し、2 回目の `421` はたどりません。[大規模なアプリ](/docs/develop/large-apps)をご覧ください。

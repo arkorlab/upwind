@@ -136,7 +136,7 @@ export {
   type ServingBundle,
 } from './serving.ts';
 export { spelledPrefixOf } from './spelled-prefix.ts';
-export { manifestI18nOf, routedPathsIn } from './ruled-paths.ts';
+export { manifestI18nOf, routedPathsIn, routedPathsUnder } from './ruled-paths.ts';
 export { type ShippedFileHeaders, shippedFileHeadersOf } from './file-headers.ts';
 export {
   staticFileAssetPrefixOf,

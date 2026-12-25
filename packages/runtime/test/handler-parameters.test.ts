@@ -99,7 +99,7 @@ function deployment({ route, kind, runtime, rewrites = [] }: Built): Store {
     shellsByRoute: new Map(),
     staticFiles: new Map(),
     ...routerPathnames(manifest as never),
-    dynamicRoutes: routerDynamicRoutes(manifest as never),
+    dynamicRoutes: routerDynamicRoutes(manifest),
   } as unknown as Store;
 }
 

@@ -136,9 +136,9 @@ function followed(
  * each rewrite compared with the path routing had handed it: the one it began with, or where the
  * rewrite before it, or the middleware's, left it. As in Next.js, a rewrite of the query alone says
  * nothing of the path, and nothing is said of a request rewritten to another origin — Next.js says
- * it for one its `clientParamParsingOrigins` admits, which this does not read. The locale `i18n` puts
- * in front of a path before any rule, which no client router's request of the App Router has, is not
- * taken off the path routing began with.
+ * it for one its `clientParamParsingOrigins` admits, which this does not read. In an application with
+ * `i18n` a rule is written behind a locale, and `routedFrom` is the path with one in front of it
+ * (`handedToRouter`): what is said has it too, as Next.js says it (`/en/dash`).
  */
 export function settleRewrittenPath(
   headers: Headers | undefined,

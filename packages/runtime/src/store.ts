@@ -29,14 +29,7 @@ import { ByteLru } from '@stayingupwind/core/util';
 const BUNDLE_ROOT =
   typeof __ARKOR_BUNDLE_ROOT__ === 'undefined' ? '/bundle' : __ARKOR_BUNDLE_ROOT__;
 const RUNTIME_MANIFEST = 'runtime.json';
-/** What `next build` puts in front of a dynamic route's pattern in an application with `i18n`. */
-const LOCALE_PATTERN = '[/]?(?<nextLocale>[^/]{1,})';
-/** And in front of the page the route's destination names. */
-const LOCALE_DESTINATION = '/$nextLocale';
-const API_PREFIX = '/api/';
 const NAMED_GROUP = /\(\?<([A-Za-z_$][\w$]*)>/gu;
-/** A destination's reference to a group by its place, as 16.4 writes the one to a page's suffix. */
-const POSITIONAL_REFERENCE = /\$(\d+)/gu;
 /** What a named group is renamed to, before its index (`withDistinctGroups`). */
 const RENAMED_GROUP = 'arkorG';
 const RENAMED_GROUP_DIGITS = 3;
@@ -127,7 +120,8 @@ export interface Store {
   tryReadBlob(sha256: string): Uint8Array<ArrayBuffer> | undefined;
 }
 
-function escapeRegex(text: string): string {
+/** `text` as a pattern that matches it alone, outside a class. */
+export function escapeRegex(text: string): string {
   return text.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
 }
 
@@ -261,22 +255,15 @@ export const routerPathnames: (
 ) => Pick<Store, 'pathnames' | 'slashSpellings'> = namedExactly;
 
 /**
- * The dynamic routes as the router is handed them: the build's, with an API route of an
- * application with `i18n` matched without a locale in front of it.
- *
- * `next build` writes every dynamic route of such an application to match behind a locale
- * (`build/adapter/build-complete.ts`), since Next.js's router puts the default one in front of a
- * path that names none. It takes the locale out again before it matches an API route, and matches
- * none for an API path asked for behind one (`checkLocaleApi`, `resolve-routes.ts`).
- * `@next/routing` puts no locale in front of an `/api/` path, so the build's pattern matched
- * `/en/api/blog/first` and never `/api/blog/first`: every request to a dynamic API route of such an
- * application answered 404 (`i18n-api-support`). 16.3.6 and 16.4.0-canary.41 route alike.
+ * The dynamic routes as the router is handed them: the build's, each filled in as it should be
+ * (`withDistinctGroups`). In an application with `i18n` these are what a path under `/_next/` is
+ * matched among, which no locale is put in front of; any other path is matched among them as its
+ * locale is read (`localizedRoutes`).
  */
 export function routerDynamicRoutes(manifest: {
-  readonly config: RuntimeManifest['config'];
   readonly routing: Pick<RuntimeManifest['routing'], 'dynamicRoutes'>;
 }): readonly Route[] {
-  return unlocalizedApiRoutes(manifest).map((route) => withDistinctGroups(route));
+  return manifest.routing.dynamicRoutes.map((route) => withDistinctGroups(route));
 }
 
 /**
@@ -286,17 +273,25 @@ export function routerDynamicRoutes(manifest: {
  * `nxtPid` in `nxtPid2`, for `[id]/[id2]` — replaced the start of the other's as well: `/a/b`
  * rendered with an `id2` of `a2` (`use-params`), as would `[team]/[teamId]`. Such a route's groups
  * are renamed alike, in its pattern and its destination, to names of one length, none of which can
- * begin another; any other route is handed over as the build wrote it.
+ * begin another; any other route is handed over as the build wrote it. A group the destination takes
+ * nothing of keeps its name, which what routing came to is read by (`LOCALE_GROUP`).
  */
-function withDistinctGroups(route: Route): Route {
-  const names = [...route.sourceRegex.matchAll(NAMED_GROUP)].map((match) => match[1] ?? '');
+export function withDistinctGroups(route: Route): Route {
+  const written = route.destination;
+  if (written === undefined) {
+    return route;
+  }
+  const names = [...route.sourceRegex.matchAll(NAMED_GROUP)]
+    .map((match) => match[1] ?? '')
+    .filter((name) => written.includes(`$${name}`));
   const clashes = names.some((name) =>
     names.some((other) => other !== name && other.startsWith(name)),
   );
-  if (!clashes || route.destination === undefined) {
+  if (!clashes) {
     return route;
   }
-  let { sourceRegex, destination } = route;
+  let { sourceRegex } = route;
+  let destination = written;
   // The longest first, so no name is renamed inside a longer one that begins with it.
   const renames = names
     .map((name, index) => {
@@ -312,50 +307,6 @@ function withDistinctGroups(route: Route): Route {
     destination = destination.replaceAll(`$${name}`, () => `$${renamed}`);
   }
   return { ...route, sourceRegex, destination };
-}
-
-/** The build's dynamic routes, with an i18n application's API routes matched without a locale. */
-function unlocalizedApiRoutes(manifest: {
-  readonly config: RuntimeManifest['config'];
-  readonly routing: Pick<RuntimeManifest['routing'], 'dynamicRoutes'>;
-}): readonly Route[] {
-  const { config, routing } = manifest;
-  if (config.i18n === null || config.i18n === undefined) {
-    return routing.dynamicRoutes;
-  }
-  const localizedPattern = `^${config.basePath}${LOCALE_PATTERN}`;
-  const localizedDestination = `${config.basePath}${LOCALE_DESTINATION}`;
-  return routing.dynamicRoutes.map((route) => {
-    const { destination } = route;
-    if (
-      route.source?.startsWith(API_PREFIX) !== true ||
-      !route.sourceRegex.startsWith(localizedPattern) ||
-      destination?.startsWith(`${localizedDestination}/`) !== true
-    ) {
-      return route;
-    }
-    return {
-      ...route,
-      sourceRegex: `^${config.basePath}${route.sourceRegex.slice(localizedPattern.length)}`,
-      destination: withoutLocaleGroup(
-        `${config.basePath}${destination.slice(localizedDestination.length)}`,
-      ),
-    };
-  });
-}
-
-/**
- * A destination with every reference to a group by its place moved down one, for a pattern that
- * has lost the locale's group, its first. 16.4 names the group that captures a page's `.rsc` or
- * segment suffix by its place (`/api/[id]$3`), and collapses the route table by default, so that
- * reference is on the entry that answers the API route itself. Left as it was, it named a group
- * past the last, which the router leaves in the destination: the page it named was `/api/[id]$3`,
- * which no build has, and the request matched no route at all.
- */
-function withoutLocaleGroup(destination: string): string {
-  return destination.replaceAll(POSITIONAL_REFERENCE, (reference: string, place: string) =>
-    Number(place) > 1 ? `$${String(Number(place) - 1)}` : reference,
-  );
 }
 
 /** The manifest this isolate read, and the store built over it: each made once, on first use. */

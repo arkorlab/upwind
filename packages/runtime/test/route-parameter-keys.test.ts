@@ -85,8 +85,12 @@ const IMAGES: ImagesConfig = {
   contentDispositionType: 'attachment',
 };
 
-/** The deployment, as much of it as routing a request to either page, or to an image of one, reads. */
+/**
+ * The deployment, as much of it as routing a request to either page, or to an image of one, reads.
+ * With `i18n`, `next build` names a page of the Pages Router for each locale as well.
+ */
 function deployment(localized: boolean): Store {
+  const pages = localized ? [PAGE, ...I18N.locales.map((locale) => `/${locale}${PAGE}`)] : [PAGE];
   const manifest = {
     buildId: 'build',
     config: { basePath: '', i18n: localized ? I18N : null, images: IMAGES },
@@ -101,15 +105,15 @@ function deployment(localized: boolean): Store {
       shouldNormalizeNextData: false,
     },
     entrypoints: [
-      { id: PAGE, kind: 'pages', pathname: PAGE },
+      ...pages.map((pathname) => ({ id: pathname, kind: 'pages', pathname })),
       { id: APP_PAGE, kind: 'app-page', pathname: APP_PAGE },
     ],
   };
   return {
     manifest,
-    pathnames: [PAGE, APP_PAGE, IMAGE_PATH],
+    pathnames: [...pages, APP_PAGE, IMAGE_PATH],
     slashSpellings: new Map(),
-    dynamicRoutes: routerDynamicRoutes(manifest as unknown as Store['manifest']),
+    dynamicRoutes: routerDynamicRoutes(manifest),
     staticFiles: new Map(),
     shellsByRoute: new Map(),
     prerendersById: new Map(),
@@ -121,7 +125,11 @@ function deployment(localized: boolean): Store {
 
 const page: NodeHandler = () => Promise.resolve();
 const APP: AppModule = {
-  entries: { [PAGE]: () => ({ handler: page }), [APP_PAGE]: () => ({ handler: page }) },
+  entries: {
+    [PAGE]: () => ({ handler: page }),
+    [`/en${PAGE}`]: () => ({ handler: page }),
+    [APP_PAGE]: () => ({ handler: page }),
+  },
 };
 
 /** The URL the page `path` routes to is handed, in an application with `i18n` or without. */

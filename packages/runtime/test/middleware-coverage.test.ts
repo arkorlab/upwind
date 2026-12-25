@@ -295,6 +295,12 @@ const DATA = [
   '/en/api/keys.json',
 ];
 
+/**
+ * The home page's data: `@next/routing` puts the default locale in front of `/`, and a matcher that
+ * takes any path behind a locale covers it there, but in front of no request for its data.
+ */
+const HOME_DATA = `/_next/data/${BUILD_ID}/index.json`;
+
 describe('the requests the middleware runs for', () => {
   beforeEach(() => {
     vi.stubGlobal('__ARKOR_FUNCTION_KIND__', 'app');
@@ -318,8 +324,10 @@ describe('the requests the middleware runs for', () => {
       const differ = [];
       for (const path of paths) {
         const url = new URL(path, 'https://app.example');
+        // A page's data is covered with the page.
+        const page = path.endsWith(HOME_DATA) ? new URL(basePath || '/', url) : url;
         const either =
-          (await nextRuns(matchers, config, url)) || (await routerRuns(matchers, config, url));
+          (await nextRuns(matchers, config, url)) || (await routerRuns(matchers, config, page));
         const ours = await functionRuns(matchers, config, url);
         const edge = edgeRuns(matchers, config, url);
         // The edge hands on a data request it finds uncovered, and the Function judges it.

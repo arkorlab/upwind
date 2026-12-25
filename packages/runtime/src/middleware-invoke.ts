@@ -206,11 +206,10 @@ function matchedPaths(url: URL, store: Store): readonly string[] {
 
 /**
  * Whether the middleware covers the request routing is about to hand it at `handed`, read as the
- * edge reads it (`middlewareApplies`): on the URL routing was handed as well, since the router has
- * put a default locale in front of a page's path by then, and of no `/api` route's; and on `handed`
- * itself, where a rule ahead of the middleware moved the request. `@next/routing` would judge the
- * matchers on that one alone, with case ignored, and pass the middleware over for each request that
- * reading does not cover.
+ * edge reads it (`middlewareApplies`): on the URL it came at, since routing has a default locale in
+ * front of the path by then; and on `handed` itself, where a rule ahead of the middleware moved the
+ * request. `@next/routing` would judge the matchers on that one alone, with case ignored, and pass
+ * the middleware over for each request that reading does not cover.
  */
 function coveredBy(store: Store, at: RoutedAt, handed: URL, headers: Headers): boolean {
   const { config, routing } = store.manifest;
@@ -223,10 +222,10 @@ function coveredBy(store: Store, at: RoutedAt, handed: URL, headers: Headers): b
     }
     return middlewareApplies(routing.middlewareMatchers, url, headers, locales);
   };
-  const routed = matchedPaths(at.url, store);
+  const came = matchedPaths(at.localized?.asked ?? at.url, store);
   return (
-    routed.some((pathname) => covers(pathname)) ||
-    matchedPaths(handed, store).some((pathname) => !routed.includes(pathname) && covers(pathname))
+    came.some((pathname) => covers(pathname)) ||
+    matchedPaths(handed, store).some((pathname) => !came.includes(pathname) && covers(pathname))
   );
 }
 
@@ -253,23 +252,25 @@ function middlewareUrl(url: URL, store: Store): URL {
 }
 
 /**
- * A data request routed under the default locale it did not name (`localizedDataUrl`): the URL it
- * was routed at, and the URL it came at.
+ * A request routed under the default locale it did not name (`handedToRouter`): the URL it was
+ * routed at, and the URL it came at.
  */
-export interface LocalizedData {
+export interface LocalizedRequest {
   readonly routed: URL;
   readonly asked: URL;
 }
 
 /**
- * The URL a middleware is handed for `url`, the one routing invokes it at: a data request routed
- * under the default locale it did not name is handed as it came, which is what Next.js hands it
- * (`initURL`, where `skipProxyUrlNormalize` hands the URL as it came) — the locale is the route's,
- * put in front of it for matching alone (`middleware_next_data`). Handed the routed URL, a
+ * The URL a middleware is handed for `url`, the one routing invokes it at: a request routed under
+ * the default locale it did not name is handed as it came. For a data request that is what Next.js
+ * hands it (`initURL`, where `skipProxyUrlNormalize` hands the URL as it came) — the locale is the
+ * route's, put in front of it for matching alone (`middleware_next_data`). Handed the routed URL, a
  * middleware that rewrites by the path it is handed sent the request to a path with the locale in
- * it (`skip-trailing-slash-redirect`).
+ * it (`skip-trailing-slash-redirect`). For a page's Next.js puts the locale in front, and the
+ * middleware's `NextURL` takes it off again: handed as it came, a middleware without one reads the
+ * same path here as where the edge runs it.
  */
-function asked(url: URL, localized: LocalizedData | undefined): URL {
+function asked(url: URL, localized: LocalizedRequest | undefined): URL {
   if (url.pathname !== localized?.routed.pathname) {
     return url;
   }
@@ -303,19 +304,29 @@ function keptOnLoopback(result: MiddlewareResult, url: URL): void {
 /**
  * The middleware's rewrite as routing goes on with it: on the server the request was asked of
  * (`keptOnLoopback`), and with none of a route's parameters in its query, as none is left in the one
- * the edge sends a request its middleware rewrote on by.
+ * the edge sends a request its middleware rewrote on by. Whoever follows the request is told of it.
  */
-function settleRewrite(result: MiddlewareResult, url: URL): void {
+function settleRewrite(
+  result: MiddlewareResult,
+  url: URL,
+  { rewrittenTo }: Pick<RoutedAt, 'rewrittenTo'>,
+): void {
   keptOnLoopback(result, url);
   if (result.rewrite?.origin === url.origin) {
     dropRouteParameterKeys(result.rewrite);
+    rewrittenTo?.(result.rewrite);
   }
 }
 
 /** What routing was handed for the request it may invoke the middleware for (`middlewareInvoker`). */
 export interface RoutedAt extends RoutedWith {
-  /** A data request routed under the default locale it did not name (`localizedDataUrl`). */
-  readonly localized?: LocalizedData | undefined;
+  /** A request routed under the default locale it did not name. */
+  readonly localized?: LocalizedRequest | undefined;
+  /**
+   * Told where on its own origin the middleware rewrote the request to, before routing goes on from
+   * there: it may put a locale in front of the path, as Next.js does (`rewriteReading`).
+   */
+  readonly rewrittenTo?: ((to: URL) => void) | undefined;
 }
 
 /**
@@ -365,7 +376,7 @@ export function middlewareInvoker(
     const terminalLocation =
       location !== null && location !== '' && !REDIRECT_STATUSES.has(response.status);
     const result = responseToMiddlewareResult(response, ctx.headers, ctx.url);
-    settleRewrite(result, ctx.url);
+    settleRewrite(result, ctx.url, at);
     // The routing helper passes a non-redirect Location through but leaves bodySent unset.
     // Next.js finishes with that response's body and status (resolve-routes.ts), before a
     // same-origin rewrite or next can continue. An external rewrite still takes precedence.

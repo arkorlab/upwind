@@ -111,9 +111,10 @@ function loaded(type: 'before_files_rewrite' | 'redirect', rules: readonly Rule[
 /** A query as a page reads it: of a key given more than once, every value of it. */
 function read(query: Readonly<Record<string, unknown>>): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(query).map(([key, value]) => {
-      return [key, Array.isArray(value) ? value.join(' & ') : String(value)];
-    }),
+    Object.entries(query).map(([key, value]) => [
+      key,
+      Array.isArray(value) ? value.join(' & ') : String(value),
+    ]),
   );
 }
 
@@ -215,7 +216,7 @@ function deployment({ rewrites = [], redirects = [] }: Config): Store {
     prerendersByPathname: new Map(),
     staticFiles: new Map(),
     ...routerPathnames(manifest as never),
-    dynamicRoutes: routerDynamicRoutes(manifest as never),
+    dynamicRoutes: routerDynamicRoutes(manifest),
   } as unknown as Store;
 }
 

@@ -239,6 +239,17 @@ These are in the bundle's `config` and routing, and both halves read them:
 - **`trailingSlash`** and **`skipTrailingSlashRedirect`.** The trailing-slash redirect is a routing rule, answered without rendering anything. In a static export, `trailingSlash` decides which URL each exported file is served at.
 - **`i18n`.** Locale detection and locale prefixes are routing, as in Next.js. A build with `i18n` cannot use [route gates](/docs/develop/route-gates).
 
+### `i18n` beside the App Router
+
+:badge[Next release]{tone="next"} Next.js's `i18n` is for the Pages Router: only its pages have a locale. A page or a Route Handler in `app/`, an API route and a file in `public/` have none, and Upwind finds them where Next.js does:
+
+- **Under the path you gave them.** `app/dash/page.tsx` is `/dash`, and `/fr/dash` is no page.
+- **Whatever led there.** `redirects`, `headers` and `rewrites` hold for them as for a page of the Pages Router, and a rewrite from `proxy.ts` or `next.config` may lead to one.
+- **On every domain.** With `domains`, Next.js answers `404` for `/dash` on a domain whose default locale is not the app's own. Upwind answers with the page, on every domain.
+- **After a rewrite from `proxy.ts`, by its path.** Next.js knows whether your middleware or Next.js itself put the default locale in front of the path. Upwind reads the path alone: a rewrite you wrote as `/en/dash` leads to `app/dash`, where Next.js answers `404`.
+
+Up to 0.8.0, in an app with `i18n`, a page in `app/` without a dynamic segment answered `404` whenever a Function had to render it, and a rule of `next.config` did not hold for a page the edge had stored.
+
 ## Splitting across Functions
 
 When a host allows it and an app is past the host's size budget, the build splits the app's routes across several app Functions (`app`, `app-2`, …). Every one of them carries the whole route table. A Function handed a request for a route it does not hold answers `421 Misdirected Request` with `x-arkor-function` naming the Function that does, the request's own body unread, and `x-arkor-routed` with the routing it already did. The edge sends the request on once. A second `421` is not followed. See [Large apps](/docs/develop/large-apps).

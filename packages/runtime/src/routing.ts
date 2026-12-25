@@ -1,12 +1,16 @@
 import {
-  detectDomainLocale,
   normalizeLocalePath,
   type ResolveRoutesParams,
   type ResolveRoutesResult,
   type Route as RoutingRoute,
   resolveRoutes,
 } from '@next/routing';
-import { type Entrypoint, isPagesDataRequestPath, type Route } from '@stayingupwind/core/bundle';
+import {
+  type Entrypoint,
+  isPagesDataRequestPath,
+  type Route,
+  routedPathsUnder,
+} from '@stayingupwind/core/bundle';
 import {
   HEADER_RULES_AFTER_COOKIE_COUNT_HEADER,
   HEADER_RULES_AFTER_HEADER,
@@ -16,6 +20,7 @@ import {
 import { NEXT_DATA_HEADER, NULL_BODY_STATUSES, redirectAnswer } from '@stayingupwind/core/request';
 import { releaseStream } from '@stayingupwind/core/util';
 
+import { defaultLocaleAt, type RoutingI18n } from './data-locale.ts';
 import { markedDestinations } from './destination-hosts.ts';
 import { keepingParameters, keepingValues } from './destination-values.ts';
 import { edgeJudgesHeaderRules, isRouteParameterKey, stripPlatformHeaders } from './incoming.ts';
@@ -75,8 +80,6 @@ const SUBRESOURCE_DESTINATIONS: ReadonlySet<string> = new Set([
 
 export type RoutingTables = ResolveRoutesParams['routes'];
 export type MiddlewareInvoker = ResolveRoutesParams['invokeMiddleware'];
-
-type RoutingI18n = NonNullable<Parameters<typeof resolveRoutes>[0]['i18n']>;
 
 export function routingI18n(i18n: NonNullable<Store['manifest']['config']['i18n']>): RoutingI18n {
   const out: RoutingI18n = { defaultLocale: i18n.defaultLocale, locales: i18n.locales };
@@ -158,6 +161,27 @@ function made(
   return rules;
 }
 
+/** The locale of a rule's source, as `next build` adds it to the query of the rule's destination. */
+const LOCALE_PARAMETER = /^nextInternalLocale=\$(?:1|nextInternalLocale)$/u;
+
+/**
+ * A rule without the locale of its source in the query of its destination, where `next build` adds
+ * each capture that names no parameter of the destination's path: `/old`, rewritten to `/new`, goes to
+ * `/en/new?nextInternalLocale=en`, and a handler told the query routing ended on would read the
+ * client asked with it. Next.js's router adds every one but that (`prepareDestination`).
+ */
+function withoutLocaleParameter(route: Route): Route {
+  const { destination = '' } = route;
+  const queryAt = destination.indexOf('?');
+  const written = queryAt === -1 ? [] : destination.slice(queryAt + 1).split('&');
+  const kept = written.filter((pair) => !LOCALE_PARAMETER.test(pair));
+  if (kept.length === written.length) {
+    return route;
+  }
+  const path = destination.slice(0, queryAt);
+  return { ...route, destination: kept.length === 0 ? path : `${path}?${kept.join('&')}` };
+}
+
 /**
  * A table's rules in the shape `@next/routing` takes, each filling its destination in with the values
  * it captured as they are (`keepingValues`), and carrying the platform's marks: where a rewrite went
@@ -165,7 +189,9 @@ function made(
  * (`markedDestinations`).
  */
 function marked(routes: readonly Route[], table: number): RoutingRoute[] {
-  const rules = routingRoutes(routes).map((route) => keepingValues(route));
+  const rules = routingRoutes(routes.map((route) => withoutLocaleParameter(route))).map((route) =>
+    keepingValues(route),
+  );
   return markedDestinations(markedRewrites(rules, table), table);
 }
 
@@ -333,66 +359,13 @@ function withoutPrefix(pathname: string, prefix: string): string {
   return rest.startsWith('/') ? rest : `/${rest}`;
 }
 
-/** Next.js's `addPathPrefix`, for a pathname. */
-function withPrefix(pathname: string, prefix: string): string {
-  return prefix !== '' && pathname.startsWith('/') ? `${prefix}${pathname}` : pathname;
-}
-
-/** A path given the trailing slash where the application keeps one (`maybeAddTrailingSlash`). */
-function slashed(config: Config, pathname: string): string {
-  return config.trailingSlash && config.skipProxyUrlNormalize !== true && !pathname.endsWith('/')
-    ? `${pathname}/`
-    : pathname;
-}
-
-/**
- * The path Next.js's router routes in an application with `i18n`: the path asked for, with the
- * default locale put in front of it when it names no locale (`resolve-routes.ts`).
- */
-function localizedPathname(
-  config: Config,
-  locales: string[],
-  defaultLocale: string,
-  path: string,
-): string {
-  const { basePath } = config;
-  const underBase = hasPrefix(path, basePath);
-  const initial = normalizeLocalePath(
-    basePath !== '' && underBase ? withoutPrefix(path, basePath) : path,
-    locales,
-  );
-  if (initial.detectedLocale !== undefined || initial.pathname.startsWith('/_next/')) {
-    return path;
-  }
-  const locale = `/${defaultLocale}`;
-  const localized = withPrefix(
-    initial.pathname === '/' ? locale : `${locale}${initial.pathname}`,
-    underBase ? basePath : '',
-  );
-  return path.endsWith('/') ? slashed(config, localized) : localized;
-}
-
 /**
  * The path Next.js's router matches a rule it marks `internal` against, in an application with
  * `i18n` (`handleRoute`): the path it routes, with the default locale taken out again. `/about/`
  * and `/en-US/about/` are both `/about/`, and the root is the root.
  */
 export function internalPathname(config: Config, i18n: RoutingI18n, url: URL): string {
-  const { basePath } = config;
-  const defaultLocale =
-    detectDomainLocale(i18n.domains, url.hostname)?.defaultLocale ?? i18n.defaultLocale;
-  const routed = localizedPathname(config, i18n.locales, defaultLocale, url.pathname);
-  const bare = basePath === '' ? routed : withoutPrefix(routed, basePath);
-  // The base path the routed path was under, which comes back once the locale is out.
-  const base = bare === routed ? '' : basePath;
-  const { pathname, detectedLocale } = normalizeLocalePath(bare, i18n.locales);
-  const isDefault = detectedLocale === defaultLocale;
-  if (!isDefault && base === '') {
-    return routed;
-  }
-  const rest = isDefault ? pathname : bare;
-  const matched = rest === '/' && base !== '' ? base : withPrefix(rest, base);
-  return routed.endsWith('/') ? slashed(config, matched) : matched;
+  return routedPathsUnder(config, defaultLocaleAt(i18n, url), url.pathname).internal;
 }
 
 /**
@@ -631,8 +604,10 @@ export function landedRoute(
  * the URL passed to the function" (`middleware-rewrites`). A route handler or an API route on the
  * edge runtime applies no rewrite, and Next.js's own server hands it the query routing ended on
  * (`runEdgeFunction`): told only what the client asked, one behind a rewrite that sets
- * `?role=viewer` was told whatever `role` the client had written instead. A data request's URL is
- * the build's to name (`servePagesData`).
+ * `?role=viewer` was told whatever `role` the client had written instead. Nor does a handler of the
+ * App Router in an application with `i18n`, which has no locale to read off a path and tries the
+ * rewrites, written behind one, on the path without (`RouteModule.prepare` hands it no `i18n`). A
+ * data request's URL is the build's to name (`servePagesData`).
  *
  * A member of a route the build closed resolves by its own name, which names no entrypoint: the
  * route it was built from does, and that is the page whose handler is asked.
@@ -650,11 +625,12 @@ function handlerUrl(store: Store, route: string, target: Target, asked: Asked): 
         )
       : target.query;
   const { url } = asked;
+  const { basePath, i18n } = store.manifest.config;
   const entrypoint = answeringEntrypoint(store, route);
   if (
     entrypoint === undefined ||
     url.pathname === target.pathname ||
-    isPagesDataRequestPath(store.manifest.config.basePath, url.pathname)
+    isPagesDataRequestPath(basePath, url.pathname)
   ) {
     return `${target.pathname}${queryString(handlerQuery(targetQuery, entrypoint?.runtime))}`;
   }
@@ -665,19 +641,24 @@ function handlerUrl(store: Store, route: string, target: Target, asked: Asked): 
       : routeQuery(store, route, target, withoutTrailingSlash(target.pathname)),
     runtime,
   );
+  const app = kind === 'app-page' || kind === 'app-route';
   if (asked.rewrite !== undefined) {
-    return `${inLocaleOf(store, url.pathname, target.pathname)}${queryString(query)}`;
+    const pathname = app ? url.pathname : inLocaleOf(store, url.pathname, target.pathname);
+    return `${pathname}${queryString(query)}`;
   }
-  return runtime === 'edge' && (kind === 'app-route' || kind === 'pages-api')
+  const appliesNone =
+    (runtime === 'edge' && (kind === 'app-route' || kind === 'pages-api')) ||
+    (app && i18n !== null && i18n !== undefined);
+  return appliesNone
     ? `${url.pathname}${queryString(query)}`
     : `${url.pathname}${withRouteParameters(url.search, query)}`;
 }
 
 /**
- * The path asked for, in the locale a middleware rewrote it to. The handler reads the locale off
- * the path it is handed (`RouteModule.prepare`), and a rewrite into another one — `url.locale =
- * 'es'` — rendered in the locale the client asked in (`middleware-rewrites`, "should allow to
- * rewrite to a different locale").
+ * The path asked for, in the locale a middleware rewrote it to. A handler of the Pages Router reads
+ * the locale off the path it is handed (`RouteModule.prepare`), and a rewrite into another one —
+ * `url.locale = 'es'` — rendered in the locale the client asked in (`middleware-rewrites`, "should
+ * allow to rewrite to a different locale").
  */
 function inLocaleOf(store: Store, asked: string, target: string): string {
   const { i18n, basePath } = store.manifest.config;
@@ -691,7 +672,7 @@ function inLocaleOf(store: Store, asked: string, target: string): string {
     return asked;
   }
   const rest = normalizeLocalePath(bare(asked), i18n.locales).pathname;
-  return withPrefix(`/${detectedLocale}${rest === '/' ? '' : rest}`, basePath);
+  return `${basePath}/${detectedLocale}${rest === '/' ? '' : rest}`;
 }
 
 /** The URL a request was asked by, and the one a middleware rewrote it to, if it did. */

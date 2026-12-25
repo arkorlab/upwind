@@ -109,12 +109,9 @@ async function landing(
   requestHeaders: HeadersInit = {},
 ): Promise<string | undefined> {
   const url = new URL(path, 'https://app.test');
-  const headers = routedHeaders(
-    new Request(url, { headers: requestHeaders }),
-    url,
-    store.manifest.config.basePath,
-  );
-  const { resolvedPathname, invocationTarget } = await routingOf({} as never, store, {
+  const request = new Request(url, { headers: requestHeaders });
+  const headers = routedHeaders(request, url, store.manifest.config.basePath);
+  const { resolvedPathname, invocationTarget } = await routingOf({ request } as never, store, {
     url,
     headers,
     body: undefined,
