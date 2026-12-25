@@ -109,5 +109,11 @@ export const POSTHOG_DEFAULTS = '2026-08-30';
  * deployment's own address — is marked as an internal or test user when the SDK starts
  * (`internal_or_test_user_hostname`, which `posthog-js` tests against `location.hostname`), and
  * every insight's "Filter out internal and test users" leaves them out.
+ *
+ * The site's own are `upwind.surf` and `stayingupwind.com`, the domain it had before, each with and
+ * without `www`. Only the first is what the site calls itself (`SITE_URL` in `lib/site.ts`); the
+ * rest are here because a reader who still arrives by one of them is a reader, and marking them
+ * internal would take them out of every insight for as long as those names answer.
+ * `scripts/analytics-config.test.mjs` holds this to each name, and to hosts that only look like one.
  */
-export const TEST_HOSTNAME = /^(?!(?:www\.)?stayingupwind\.com$)/u;
+export const TEST_HOSTNAME = /^(?!(?:www\.)?(?:upwind\.surf|stayingupwind\.com)$)/u;
