@@ -1,4 +1,4 @@
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -49,7 +49,7 @@ import { bundleRuntimeModule } from './runtime-bundle.ts';
 import type { RustStatusFiles } from './rust-routes/status-files.ts';
 import { codeModules, type SourceMapsOption } from './source-maps.ts';
 import type { TracedFile } from './traced-files.ts';
-import type { WasmCollector } from './wasm.ts';
+import { WASM_ENTRY_MODULE, type WasmCollector } from './wasm.ts';
 
 /**
  * The runtime the user Function is uploaded against. Pinned rather than following the platform's own
@@ -173,6 +173,16 @@ export function middlewareManifest<T extends Readonly<Record<keyof ManifestHead,
 
 function runtimeEntry(): string {
   return fileURLToPath(import.meta.resolve('@stayingupwind/runtime/function'));
+}
+
+/**
+ * The runtime, made to import `wasm.mjs`: for a Function whose only WebAssembly is what its code turned
+ * out to hold (`embedded-wasm.ts`), once the runtime was bundled beside that code with nothing to
+ * import. First, where the runtime's own import of it is: before the code that asks for a module.
+ */
+async function importWasm(runtimeFile: string): Promise<void> {
+  const source = await readFile(runtimeFile, 'utf8');
+  await writeFile(runtimeFile, `import"./${WASM_ENTRY_MODULE}";${source}`);
 }
 
 async function bundleRuntime(input: BuildFunctionInput, workDir: string): Promise<string> {
@@ -319,10 +329,15 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
   const workDir = path.join(input.outDir, 'work');
   await mkdir(workDir, { recursive: true });
   const name = nameOf(input);
+  // Asked before the code is bundled, as the runtime's bundle asks it.
+  const importsWasm = input.wasm.hasCandidates;
   const [code, runtimeFile] = await Promise.all([
     functionCode(input, workDir),
     bundleRuntime(input, workDir),
   ]);
+  if (!importsWasm && code.wasm.length > 0) {
+    await importWasm(runtimeFile);
+  }
   const { app, edge, linked } = code;
   const { distDir } = input.patch;
   const modules: FunctionModule[] = [

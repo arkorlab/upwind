@@ -227,6 +227,7 @@ async function viaLinkedModules(
     workDir: path.join(root, 'work'),
     kind: 'app',
     ids: Object.values(LINKED),
+    wasm: new WasmCollector(),
   });
   if (drivers === undefined) throw new Error('nothing linked');
 

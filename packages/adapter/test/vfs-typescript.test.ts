@@ -29,6 +29,7 @@ import { FUNCTION_COMPATIBILITY_DATE, FUNCTION_COMPATIBILITY_FLAGS } from '../sr
 import { bundleLinkedExternals, linkedModuleName } from '../src/linked-externals.ts';
 import { type TracedFile, tracedFiles } from '../src/traced-files.ts';
 import { replaceTypescriptLibDirectory, typescriptLibDirectory } from '../src/vfs-typescript.ts';
+import { WasmCollector } from '../src/wasm.ts';
 
 const DIRECTORY = '/bundle/node_modules/typescript/lib';
 const SOURCE = `var requirePath = function requirePath() {
@@ -339,6 +340,7 @@ describe('vfs TypeScript peer library resolution', () => {
         workDir: setup.root,
         kind: 'app',
         ids: [LINKED],
+        wasm: new WasmCollector(),
       }),
     ).rejects.toThrow('unsupported free TypeScript resolver');
   });
@@ -506,6 +508,7 @@ describe('vfs TypeScript peer library resolution', () => {
         workDir: setup.root,
         kind: 'app',
         ids: [LINKED],
+        wasm: new WasmCollector(),
       });
       assert.ok(linked !== undefined);
       const modules = await Promise.all(

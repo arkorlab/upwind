@@ -200,6 +200,7 @@ async function viaLinkedModules(root: string): Promise<string> {
     workDir: path.join(root, 'work'),
     kind: 'app',
     ids: [LINKED, `${LINKED}/validators/ajv`, OTHER],
+    wasm: new WasmCollector(),
   });
   if (linked === undefined) throw new Error('nothing linked');
 

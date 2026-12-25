@@ -21,7 +21,7 @@ export interface DependencyInput {
 }
 
 /** A source file carried as a native compiled module, without a published global. */
-interface CompiledWasmModule {
+export interface CompiledWasmModule {
   readonly file: string;
   readonly module: string;
 }
@@ -86,7 +86,10 @@ export interface BundleDependencies {
    * `patches` instead, as the `wasm-loader` patch's table.
    */
   readonly wasmModules: readonly string[];
-  /** Native compiled modules imported directly by name rather than through a global. */
+  /**
+   * Native compiled modules read without a global: imported directly by name, or answered to code
+   * that holds the bytes of one and compiles them (`embedded-wasm.ts`).
+   */
   readonly compiledWasmModules?: readonly CompiledWasmModule[];
 }
 

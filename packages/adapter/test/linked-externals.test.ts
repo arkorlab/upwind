@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
+import { gzipSync } from 'node:zlib';
 
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
 import { afterEach, assert, describe, expect, it } from 'vitest';
@@ -15,6 +16,7 @@ import {
   linkedModuleBanner,
   linkedModuleName,
 } from '../src/linked-externals.ts';
+import { WasmCollector } from '../src/wasm.ts';
 
 const IDS = ['@scope/linked-one-1111111111111111', '@scope/linked-two-2222222222222222'];
 const roots: string[] = [];
@@ -34,6 +36,7 @@ async function carried(root: string, ids: readonly string[]) {
     workDir: root,
     kind: 'app',
     ids,
+    wasm: new WasmCollector(),
   });
   assert.ok(result !== undefined);
   const files = await Promise.all(
@@ -344,6 +347,53 @@ describe('a package imported whole and by a subpath', () => {
   }, 20_000);
 });
 
+/** A package that begins to inflate what it carries as it is loaded, as Shiki's engine does. */
+const INFLATING = 'inflating-package-4444444444444444';
+
+describe('a package that inflates what it carries at its top level', () => {
+  afterEach(disposed);
+
+  it('is loaded, though workerd reads no stream where a module is evaluated', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'upwind-linked-inflating-'));
+    roots.push(root);
+    const directory = path.join(root, '.next', 'node_modules', INFLATING);
+    await mkdir(path.join(root, '.next', 'server', 'chunks'), { recursive: true });
+    await mkdir(directory, { recursive: true });
+    await writeFile(
+      path.join(directory, 'package.json'),
+      JSON.stringify({ name: 'inflating-package', type: 'module', exports: './index.js' }),
+    );
+    const packed = gzipSync('日本語 😀').toString('base64');
+    await writeFile(
+      path.join(directory, 'index.js'),
+      `var binary = Uint8Array.from(atob("${packed}"), c => c.charCodeAt(0));
+
+const inflated = new Response(
+  new Blob([binary]).stream().pipeThrough(new DecompressionStream("gzip"))
+).bytes();
+export const read = async () => new TextDecoder().decode(await inflated);
+// Read by a request, a stream is left as it is.
+export const later = (bytes, format) => new Response(
+  new Blob([bytes]).stream().pipeThrough(new DecompressionStream(format))
+).text();
+export { binary };
+`,
+    );
+
+    const files = await carried(root, [INFLATING]);
+    const specifier = specifierOf(linkedModuleName(INFLATING));
+
+    await expect(
+      served(
+        files,
+        true,
+        `const { binary, later, read } = await import(${specifier});
+        return Response.json([await read(), await later(binary, 'gzip')]);`,
+      ),
+    ).resolves.toStrictEqual(['日本語 😀', '日本語 😀']);
+  }, 20_000);
+});
+
 /**
  * A package the build leaves to the runtime as an ES module, as `esm-externals` has one: linked
  * under `.next/node_modules` by its name and a hash, with an `import` export the runtime loads and
@@ -399,6 +449,7 @@ describe('a package the build links for the runtime to import', () => {
       workDir: path.join(dir, 'work'),
       kind: 'app',
       ids: [ID, 'unlinked-0123456789abcdef/entry'],
+      wasm: new WasmCollector(),
     });
 
     expect(linked?.modules.map((module) => module.name)).toStrictEqual([ID]);
@@ -436,6 +487,7 @@ export function Auth({ method, require = null, load }) {
       workDir: path.join(dir, 'work'),
       kind: 'app',
       ids: [ID],
+      wasm: new WasmCollector(),
     });
 
     // The one load it makes is still told.
@@ -453,6 +505,7 @@ export function Auth({ method, require = null, load }) {
         workDir: path.join(dir, 'work'),
         kind: 'app',
         ids: ['unlinked-0123456789abcdef/entry'],
+        wasm: new WasmCollector(),
       }),
     ).resolves.toBeUndefined();
   });

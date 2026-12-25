@@ -8,12 +8,15 @@ import { jsLiteral } from './codegen.ts';
 import { databasePoolsPlugin } from './database-pools.ts';
 import { bundled, type BundleTrace } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
+import { carryEmbeddedWasm } from './embedded-wasm.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
+import { gunzipAtLoadPlugin } from './gunzip-at-load.ts';
 import { mcpServerPlugin } from './mcp-server.ts';
 import { externalsPlugin } from './patches/index.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from './throwing-globals.ts';
 import type { TracedFile } from './traced-files.ts';
 import { typescriptVfsPlugin } from './vfs-typescript.ts';
+import type { WasmCollector } from './wasm.ts';
 
 /**
  * The packages a build leaves to the runtime as ES modules, carried as modules of the Function's own.
@@ -221,6 +224,7 @@ export async function bundleLinkedExternals(input: {
   readonly workDir: string;
   readonly kind: string;
   readonly ids: Iterable<string>;
+  readonly wasm: WasmCollector;
 }): Promise<LinkedExternals | undefined> {
   const named = new Set(input.ids);
   const linked: string[] = [];
@@ -248,6 +252,7 @@ export async function bundleLinkedExternals(input: {
       // And the MCP server's validator (`mcp-server.ts`).
       mcpServerPlugin(),
       typescriptVfsPlugin(input),
+      gunzipAtLoadPlugin(),
       externalsPlugin((specifier) => externals.add(specifier)),
       linkedModuleURLsPlugin(),
     ],
@@ -284,6 +289,7 @@ export async function bundleLinkedExternals(input: {
     sourcemap: false,
   });
   const chunks = output.filter((item): item is OutputChunk => item.type === 'chunk');
+  const embedded = await carryEmbeddedWasm(chunks, input.wasm);
   return {
     modules: await modulesOf(outDir, chunks),
     trace: {
@@ -295,6 +301,7 @@ export async function bundleLinkedExternals(input: {
       patches: [],
       stubs: [],
       wasmModules: [],
+      ...(embedded.length > 0 && { compiledWasmModules: embedded }),
       dynamicLoads: chunks.flatMap((chunk) => dynamicLoadsInChunk(chunk)),
       forbidden: forbiddenInChunks(chunks),
     },

@@ -29,6 +29,10 @@ import { webpackRustAssetDigest } from './rust-routes/webpack-assets.ts';
  *   file off disk, and the `wasm-loader` patch turns that read into this global — and for a
  *   `?module` import the app bundler resolved itself (`@vercel/og`'s, for one).
  *
+ * A module a package holds the bytes of in its own source (`embedded-wasm.ts`) is read from neither:
+ * the package asks `WebAssembly` to compile those bytes, and `wasm.mjs` answers it with the module
+ * they are of.
+ *
  * The same bytes reached twice are one module with two names: the file is content-addressed, so
  * two outputs that bundle the same WebAssembly ship it once.
  */
@@ -44,6 +48,8 @@ export interface WasmModule {
   readonly bytes: Uint8Array;
   /** Every global the Function publishes the compiled module under, in the order they were asked. */
   readonly globals: readonly string[];
+  /** Whether the code holds the bytes too, and compiles them as it runs (`embedded-wasm.ts`). */
+  readonly embedded?: boolean | undefined;
 }
 
 /** The name `wasm.mjs` publishes a module under for the Node.js runtime and for `?module`. */
@@ -76,7 +82,7 @@ export interface WasmChunk {
  * read, never what a trace merely mentioned.
  */
 export class WasmCollector {
-  readonly #bySha = new Map<string, { bytes: Uint8Array; globals: string[] }>();
+  readonly #bySha = new Map<string, { bytes: Uint8Array; globals: string[]; embedded?: true }>();
   readonly #byFile = new Map<string, string>();
 
   /** Read `filePath` and remember its bytes; the digest names it everywhere from here on. */
@@ -119,6 +125,19 @@ export class WasmCollector {
     }
   }
 
+  /**
+   * Carry a module the code holds the bytes of (`embedded-wasm.ts`). It is read under no name: what
+   * asks for it is what compiles those bytes.
+   */
+  async embed(bytes: Uint8Array): Promise<string> {
+    const sha256 = await this.offerBytes(bytes);
+    const entry = this.#bySha.get(sha256);
+    if (entry !== undefined) {
+      entry.embedded = true;
+    }
+    return sha256;
+  }
+
   /** The digest of a file already offered; `undefined` when no trace ever named it. */
   shaFor(filePath: string): string | undefined {
     return this.#byFile.get(path.resolve(filePath));
@@ -127,8 +146,15 @@ export class WasmCollector {
   /** The modules that ship: every one something reads, in a stable order. */
   get modules(): WasmModule[] {
     return [...this.#bySha]
-      .filter(([, entry]) => entry.globals.length > 0)
-      .map(([sha256, entry]) => ({ sha256, bytes: entry.bytes, globals: [...entry.globals] }))
+      .filter(([, entry]) => entry.globals.length > 0 || entry.embedded === true)
+      .map(([sha256, { bytes, globals, embedded }]) => {
+        return {
+          sha256,
+          bytes,
+          globals: [...globals],
+          ...(embedded === true && { embedded }),
+        };
+      })
       .toSorted((left, right) => compareCodeUnits(left.sha256, right.sha256));
   }
 
@@ -143,19 +169,67 @@ export class WasmCollector {
 }
 
 /**
- * `wasm.mjs`: one import per module, and one assignment per name that reads it.
+ * What answers for the modules whose bytes the code holds (`embedded-wasm.ts`): `WebAssembly`'s own
+ * functions, given bytes, look them up by their digest, and a module that was carried is the answer.
+ * Anything else goes to the function as it was, which in a request is to be refused.
+ *
+ * Only bytes as long as a carried module are digested. A proxy for the constructor, so that its
+ * statics, its prototype and `instanceof` are what they were. `WebAssembly.instantiate` answers
+ * bytes with the module and its instance, and a module with the instance alone.
+ */
+function answersForBytes(carried: readonly { sha256: string; bytes: number; local: string }[]) {
+  return [
+    'const compiled = new Map([',
+    ...carried.map(({ sha256, local }) => `  ['${sha256}', ${local}],`),
+    ']);',
+    `const lengths = new Set([${[...new Set(carried.map(({ bytes }) => bytes))].join(', ')}]);`,
+    'const { Module, compile, instantiate } = WebAssembly;',
+    'function compiledOf(source) {',
+    '  if (!lengths.has(source?.byteLength)) return undefined;',
+    '  const bytes = ArrayBuffer.isView(source)',
+    '    ? new Uint8Array(source.buffer, source.byteOffset, source.byteLength)',
+    '    : new Uint8Array(source);',
+    "  return compiled.get(createHash('sha256').update(bytes).digest('hex'));",
+    '}',
+    'WebAssembly.Module = new Proxy(Module, {',
+    '  construct(target, args, newTarget) {',
+    '    return compiledOf(args[0]) ?? Reflect.construct(target, args, newTarget);',
+    '  },',
+    '});',
+    'WebAssembly.compile = async (source, ...rest) =>',
+    '  compiledOf(source) ?? Reflect.apply(compile, WebAssembly, [source, ...rest]);',
+    'WebAssembly.instantiate = async (source, ...rest) => {',
+    '  const module = compiledOf(source);',
+    '  const result = await Reflect.apply(instantiate, WebAssembly, [module ?? source, ...rest]);',
+    '  return module === undefined ? result : { module, instance: result };',
+    '};',
+  ];
+}
+
+/**
+ * `wasm.mjs`: one import per module, and one assignment per name that reads it; and, for a module
+ * whose bytes the code holds as well, what answers with it where those bytes are compiled.
  *
  * `??=` rather than `=` so that a module evaluated twice — which workerd does not do, but a test
  * harness might — does not replace a module a route already closed over.
  */
 export function wasmEntrySource(modules: readonly WasmModule[]): string {
-  const lines = modules.flatMap((module, index) => {
-    const local = `wasm${index}`;
+  const named = modules.map((module, index) => ({ ...module, local: `wasm${index}` }));
+  const lines = named.flatMap(({ sha256, globals, local }) => {
     return [
-      `import ${local} from './${wasmModuleName(module.sha256)}';`,
-      ...module.globals.map((global) => `globalThis.${global} ??= ${local};`),
+      `import ${local} from './${wasmModuleName(sha256)}';`,
+      ...globals.map((global) => `globalThis.${global} ??= ${local};`),
     ];
   });
+  const embedded = named.filter((module) => module.embedded === true);
+  if (embedded.length > 0) {
+    lines.unshift("import { createHash } from 'node:crypto';");
+    lines.push(
+      ...answersForBytes(
+        embedded.map(({ sha256, bytes, local }) => ({ sha256, bytes: bytes.byteLength, local })),
+      ),
+    );
+  }
   return [
     '// Generated by @stayingupwind/adapter: the WebAssembly this deployment carries.',
     '//',

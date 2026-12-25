@@ -36,6 +36,8 @@ vi.mock(import('../src/runtime-bundle.ts'), () => {
 const KIB = 1024;
 /** The least a module of WebAssembly can be: its magic number and its version. */
 const EMPTY_WASM = Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0);
+/** One of the size a package holds in its own source: the same, and a section nothing reads. */
+const HELD_WASM = Uint8Array.of(...EMPTY_WASM, 0, 130, 8, 1, 112, ...new Uint8Array(KIB));
 
 function body(character: string, byteLength: number): ShippedBlob {
   const bytes = Buffer.alloc(byteLength, character);
@@ -188,6 +190,36 @@ describe('the code of a Function', () => {
       expect(again).toStrictEqual(first);
     },
   );
+
+  it('carries the WebAssembly it holds, which the runtime was bundled without knowing of', async () => {
+    const digest = createHash('sha256').update(HELD_WASM).digest('hex');
+    const text = Buffer.from(HELD_WASM).toString('base64');
+    const bundled: BundledCode = new Map();
+    /** The names of a Function's modules of WebAssembly, and whether its runtime imports them. */
+    const built = async (): Promise<{ wasm: string[]; imported: boolean }> => {
+      const { spec } = await buildFunction(
+        await functionOf({ bundled, sourceMaps: undefined, wasm: new WasmCollector() }),
+      );
+      const [runtime] = spec.modules;
+      return {
+        wasm: spec.modules.map(({ name }) => name).filter((name) => name.startsWith('wasm')),
+        imported:
+          runtime !== undefined &&
+          blobStore.text(runtime.blob).startsWith('import"./wasm.mjs";export default'),
+      };
+    };
+    const carrying = { wasm: ['wasm.mjs', `wasm/${digest}.wasm`], imported: true };
+    await writeFile(one.filePath, `module.exports = { engine: "${text}" };\n`);
+
+    await expect(built()).resolves.toStrictEqual(carrying);
+    // Built again with other data, from the code there is: that this one holds any was found out then.
+    await expect(built()).resolves.toStrictEqual(carrying);
+
+    bundled.clear();
+    await writeFile(one.filePath, 'module.exports = { engine: "none" };\n');
+
+    await expect(built()).resolves.toStrictEqual({ wasm: [], imported: false });
+  });
 
   it('is bundled once where page bodies are left out to fit the limit', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(vi.fn());

@@ -11,6 +11,7 @@ import { buildPaths } from './build-paths.ts';
 import { bundled, type BundleTrace } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import { bundleEdge } from './edge.ts';
+import { carryEmbeddedWasm } from './embedded-wasm.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
 import type { BuildFunctionInput } from './function.ts';
 import { APP_MODULE } from './generated-modules.ts';
@@ -109,6 +110,7 @@ async function bundleApp(
           reactOnly: false,
           nativeCapabilities: native.plugin,
         });
+  const embedded = await carryEmbeddedWasm([chunk], input.wasm);
   return {
     outFile,
     trace: {
@@ -117,6 +119,7 @@ async function bundleApp(
       patches: sinks.patches,
       stubs: sinks.stubs,
       wasmModules: sinks.wasm,
+      ...(embedded.length > 0 && { compiledWasmModules: embedded }),
       dynamicLoads: dynamicLoadsInChunk(chunk),
       forbidden: forbiddenInChunks([chunk]),
     },
@@ -288,6 +291,7 @@ async function bundleCode(input: FunctionCodeInput, workDir: string): Promise<Fu
     workDir,
     kind: name,
     ids: app.linked,
+    wasm: input.wasm,
   });
   const registered = async (
     module: string,
