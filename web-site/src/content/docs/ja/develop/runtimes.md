@@ -241,6 +241,7 @@ class handler(BaseHTTPRequestHandler):
 外部モジュールとして残すもの（バンドルせず実行時にインポートするもの）は、ランタイムが提供すると確認できている以下のモジュールに限られます。
 
 - **Node.js 組み込みモジュール**（`node:` の有無は問いません）。`assert`、`assert/strict`、`async_hooks`、`buffer`、`child_process`、`console`、`constants`、`crypto`、`dgram`、`diagnostics_channel`、`dns`、`events`、`fs`、`fs/promises`、`http`、`http2`、`https`、`inspector`、`module`、`net`、`os`、`path`、`path/posix`、`perf_hooks`、`punycode`、`querystring`、`readline`、`sqlite`、`stream`、`stream/promises`、`stream/web`、`string_decoder`、`timers`、`timers/promises`、`tls`、`tty`、`url`、`util`、`util/types`、`worker_threads`、`zlib`。
+- :badge[次のリリース]{tone="next"} **追加の Node.js 組み込みモジュール**。`cluster`、`dns/promises`、`domain`、`path/win32`、`stream/consumers`、`v8`。0.9.0 までは、これらが残るとビルドに失敗します。`redis` 5.9 以降、`superagent`、`formidable`、`rate-limiter-flexible`、`prom-client` など、これらをインポートするパッケージも使えません。
 - **Cloudflare のモジュール**。`cloudflare:email`、`cloudflare:node`、`cloudflare:sockets`、`cloudflare:workers`、`cloudflare:workflows`。
 
 それ以外は `X is imported but not known to be provided by the deployment runtime` で失敗します。この一覧は、実際に使われる箇所で動作を確認できたものです。新たなインポートはリクエストが失敗する前にビルド時に確認できます。
