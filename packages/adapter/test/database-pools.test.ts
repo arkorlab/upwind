@@ -47,6 +47,7 @@ import { drizzle as drizzlePostgres } from 'drizzle-orm/postgres-js';
 import { drizzle as drizzlePg } from 'drizzle-orm/node-postgres';
 import redis from 'redis';
 import redis4 from 'redis-4';
+import redis5 from 'redis-5';
 import { afterResponse, installRequestContext, withRequestContext } from ${JSON.stringify(REQUEST_CONTEXT)};
 
 installRequestContext();
@@ -73,8 +74,10 @@ const pgDb = drizzlePg(pool);
  * which workerd refuses outside a request.
  */
 async function redisClients() {
-  const { BasicClientSideCache, createClient, createClientPool, RESP_TYPES } = redis;
+  const { BasicClientSideCache, BasicPooledClientSideCache } = redis;
+  const { createClient, createClientPool, RESP_TYPES } = redis;
   const errors = [];
+  const greetings = [];
   const listening = (client) => client.on('error', (error) => errors.push(error.code));
   // Connected here, as with a top-level \`await\`, and by no request after that.
   const kept = await listening(
@@ -84,31 +87,70 @@ async function redisClients() {
     errors,
     '/redis': kept,
     '/redis-4': listening(redis4.createClient({ url: __REDIS_URL__ })),
+    '/redis-5': listening(redis5.createClient({ url: __REDIS_URL__ })),
     '/redis-duplicate': listening(kept.duplicate()),
     '/redis-pool': listening(createClientPool({ url: __REDIS_URL__ }, { maximum: 1 })),
     '/redis-pool-of-client': listening(kept.createPool({ maximum: 1 })),
     // The first one again: answering with bytes, and by callback.
     bytes: kept.withTypeMapping({ [RESP_TYPES.BLOB_STRING]: Buffer }),
     legacy: kept.legacy(),
-    cached: listening(
+    // Commands kept apart from their client: a module's, and those \`legacyMode\` moves aside.
+    json: kept.json,
+    v4: (await listening(redis4.createClient({ url: __REDIS_URL__, legacyMode: true })).connect()).v4,
+    // On a database other than the one its URL names, and with a method of the application's.
+    selected: Object.assign(await selecting(listening(createClient({ url: __REDIS_URL__ + '/1' }))), {
+      async getTwice(key) {
+        return [await this.get(key), await this.get(key)];
+      },
+    }),
+    '/redis-cached': listening(
       createClient({ url: __REDIS_URL__, clientSideCache: new BasicClientSideCache({}) }),
     ),
+    '/redis-cached-pool': listening(
+      kept.createPool({ maximum: 1, clientSideCache: new BasicPooledClientSideCache({}) }),
+    ),
     reopened: listening(createClient({ url: __REDIS_URL__ })),
+    closed: listening(createClient({ url: __REDIS_URL__ })),
+    late: listening(createClient({ url: __REDIS_URL__ })),
     // Told of a connection, each writes to it: to a listener, \`this\` is the client.
+    greetings,
     greeting: listening(createClient({ url: __REDIS_URL__ }))
       .once('ready', function () {
-        this.greeted = [this.set('/redis-listeners:once', 'ready')];
+        greetings.push(this.set('/redis-listeners:once', 'ready'));
       })
       .on('ready', function () {
-        this.greeted = [...(this.greeted ?? []), this.set('/redis-listeners:on', 'ready')];
+        greetings.push(this.set('/redis-listeners:on', 'ready'));
       }),
     refused: listening(
       createClient({ url: 'redis://127.0.0.1:1', socket: { reconnectStrategy: false } }),
     ),
+    // The application goes on without these while Redis is down: it asks the one whether it is
+    // ready, and has the other refuse its commands.
+    asked: connecting(createClient({ url: __OPTIONAL_REDIS_URL__ })),
+    refusing: connecting(createClient({ url: __OPTIONAL_REDIS_URL__, disableOfflineQueue: true })),
   };
 }
 
+function connecting(client) {
+  client.on('error', () => {}).connect().catch(() => {});
+  return client;
+}
+
+async function selecting(client) {
+  await client.connect();
+  await client.select(2);
+  return client;
+}
+
+/** Waits for what another request, or the connection, does: for half a second at most. */
+async function until(condition) {
+  for (let turn = 0; turn < 100 && !condition(); turn += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
 let madeClients;
+const lateClient = { asked: false, opened: false };
 
 async function askRedis(client, key) {
   afterResponse(async () => {
@@ -129,9 +171,43 @@ async function redisRoute(pathname) {
       });
       return { bytes: Buffer.isBuffer(bytes), values: [String(bytes), legacy] };
     }
-    case '/redis-cached': {
-      if (!clients.cached.isOpen) await clients.cached.connect();
-      return await clients.cached.get(pathname);
+    case '/redis-commands': {
+      const release5 = clients['/redis-5'];
+      if (!release5.isOpen) await release5.connect();
+      return [
+        await release5.json.set(pathname, '$', 5),
+        await clients.json.set(pathname, '$', 6),
+        await clients.v4.set(pathname, 4),
+      ];
+    }
+    case '/redis-selected':
+      return await clients.selected.getTwice(pathname);
+    case '/redis-cached':
+    case '/redis-cached-pool': {
+      const cached = clients[pathname];
+      if (!cached.isOpen) await cached.connect();
+      return await cached.get(pathname);
+    }
+    case '/redis-closed': {
+      // Opened by one request, and closed by the next, which sends nothing.
+      const { closed } = clients;
+      const { isOpen } = closed;
+      await (isOpen ? closed.close() : closed.connect());
+      return isOpen;
+    }
+    case '/redis-late': {
+      // Asked of before it is open, and used once another request has opened it.
+      const { late } = clients;
+      const before = late.isOpen;
+      lateClient.asked = true;
+      await until(() => lateClient.opened);
+      return [before, late.isOpen, await askRedis(late, pathname)];
+    }
+    case '/redis-late-open': {
+      await until(() => lateClient.asked);
+      await clients.late.connect();
+      lateClient.opened = true;
+      return await askRedis(clients.late, pathname);
     }
     case '/redis-reopened': {
       const { reopened } = clients;
@@ -142,14 +218,20 @@ async function redisRoute(pathname) {
       return { answer, isOpen: [before, reopened.isOpen] };
     }
     case '/redis-listeners': {
-      const { greeting } = clients;
+      const { greeting, greetings } = clients;
       if (!greeting.isOpen) await greeting.connect();
       await greeting.ping();
       // An answer to a command that waited for the connection can come before the event does.
-      for (let turn = 0; turn < 100 && greeting.greeted === undefined; turn += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 5));
-      }
-      return await Promise.all(greeting.greeted ?? []);
+      await until(() => greetings.length > 0);
+      return await Promise.all(greetings.splice(0));
+    }
+    case '/redis-optional': {
+      const { asked, refusing } = clients;
+      const refused = (error) => error.code ?? error.message;
+      return Promise.all([
+        asked.isReady ? asked.set(pathname, 1).catch(refused) : 'not ready',
+        refusing.set(pathname, 1).catch(refused),
+      ]);
     }
     case '/redis-refused': {
       const { errors, refused } = clients;
@@ -252,9 +334,10 @@ const LINKED: Readonly<Record<string, string>> = {
   pg: 'pg-0123456789abcdef',
   redis: 'redis-0123456789abcdef',
   'redis-4': 'redis-4-0123456789abcdef',
+  'redis-5': 'redis-5-0123456789abcdef',
 };
 
-/** Where the servers are, as the application has it: `__DATABASE_URL__` and `__REDIS_URL__`. */
+/** Where the servers are, as the application has it: `__DATABASE_URL__`, `__REDIS_URL__`. */
 type Servers = Readonly<Record<`__${string}_URL__`, string>>;
 
 interface WorkerModule {
@@ -568,6 +651,8 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
     let root: string | undefined;
     let wire: PostgresWire | undefined;
     let redis: RedisWire | undefined;
+    /** One that goes away and comes back. */
+    let optionalRedis: RedisWire | undefined;
     let runtime: Miniflare | undefined;
 
     beforeAll(async () => {
@@ -577,10 +662,12 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
       const started = await startPostgresWire();
       wire = started;
       redis = await startRedisWire();
+      optionalRedis = await startRedisWire();
       const modules = await bundled(directory, pipeline, {
         __DATABASE_URL__: JSON.stringify(`postgres://app@127.0.0.1:${String(started.port)}/app`),
         // By name, which `redis` would look up over DNS to hear of its server's maintenance.
         __REDIS_URL__: JSON.stringify(`redis://localhost:${String(redis.port)}`),
+        __OPTIONAL_REDIS_URL__: JSON.stringify(`redis://127.0.0.1:${String(optionalRedis.port)}`),
       });
       const [application] = modules;
       if (application === undefined) throw new Error('no application');
@@ -619,7 +706,7 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
         await runtime?.dispose();
       } finally {
         try {
-          await Promise.all([wire?.close(), redis?.close()]);
+          await Promise.all([wire?.close(), redis?.close(), optionalRedis?.close()]);
         } finally {
           if (root !== undefined) await rm(root, { recursive: true, force: true });
         }
@@ -634,6 +721,16 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
     function redisServer(): RedisWire {
       if (redis === undefined) throw new Error('no server');
       return redis;
+    }
+
+    /** Stops the server that goes away and comes back, and says how to start it again. */
+    async function stopOptionalRedis(): Promise<() => Promise<void>> {
+      if (optionalRedis === undefined) throw new Error('no server');
+      const { port } = optionalRedis;
+      await optionalRedis.close();
+      return async () => {
+        optionalRedis = await startRedisWire(port);
+      };
     }
 
     /** The connections that sent `command`, in the order they did. */
@@ -796,7 +893,14 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
       });
     });
 
-    it.each(['/redis', '/redis-4', '/redis-duplicate', '/redis-pool', '/redis-pool-of-client'])(
+    it.each([
+      '/redis',
+      '/redis-4',
+      '/redis-5',
+      '/redis-duplicate',
+      '/redis-pool',
+      '/redis-pool-of-client',
+    ])(
       'serves every request from a Redis connection of its own, one client kept open: %s',
       async (key) => {
         const expected = {
@@ -846,13 +950,62 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
       expect(new Set(redisConnections('PING')).size).toBe(7);
     });
 
-    it('answers no request from what another one cached of Redis', async () => {
-      // What tells a cache that a value changed is told to the connection that read it.
-      for (const value of ['first', 'second', 'third']) {
-        redisServer().strings.set('/redis-cached', value);
-
-        await expect(get('/redis-cached')).resolves.toStrictEqual({ status: 200, body: value });
+    it("serves a Redis module's commands, and those kept apart from their client", async () => {
+      for (let index = 0; index < 3; index += 1) {
+        await expect(get('/redis-commands')).resolves.toStrictEqual({
+          status: 200,
+          body: ['OK', 'OK', 'OK'],
+        });
       }
+
+      expect(new Set(redisConnections('JSON.SET', '/redis-commands', '$', '5')).size).toBe(3);
+      expect(new Set(redisConnections('JSON.SET', '/redis-commands', '$', '6')).size).toBe(3);
+      expect(new Set(redisConnections('SET', '/redis-commands', '4')).size).toBe(3);
+    });
+
+    it('keeps what the application did to its Redis client: a database selected, a method added', async () => {
+      redisServer().strings.set('/redis-selected', 'a value');
+      for (let index = 0; index < 3; index += 1) {
+        await expect(get('/redis-selected')).resolves.toStrictEqual({
+          status: 200,
+          body: ['a value', 'a value'],
+        });
+      }
+      const connections = new Set(redisConnections('GET', '/redis-selected'));
+      // What each connection selected last: the URL names another.
+      const databases = [...connections].map((connection) => {
+        return redisServer().commands.findLast(
+          (sent) => sent.connection === connection && sent.command[0] === 'SELECT',
+        )?.command[1];
+      });
+
+      expect(databases).toStrictEqual(['2', '2', '2']);
+    });
+
+    it.each(['/redis-cached', '/redis-cached-pool'])(
+      'answers no request from what another one cached of Redis: %s',
+      async (key) => {
+        // What tells a cache that a value changed is told to the connection that read it.
+        for (const value of ['first', 'second', 'third']) {
+          redisServer().strings.set(key, value);
+
+          await expect(get(key)).resolves.toStrictEqual({ status: 200, body: value });
+        }
+      },
+    );
+
+    it('finds a Redis client as the requests before left it: opened, or closed', async () => {
+      for (const body of [false, true, false, true]) {
+        await expect(get('/redis-closed')).resolves.toStrictEqual({ status: 200, body });
+      }
+
+      // At once: the one asks whether the client is open before the other opens it.
+      await expect(
+        Promise.all([get('/redis-late'), get('/redis-late-open')]),
+      ).resolves.toStrictEqual([
+        { status: 200, body: [false, true, 'the value of /redis-late'] },
+        { status: 200, body: 'the value of /redis-late-open' },
+      ]);
     });
 
     it("calls the client's listeners on the client of the request the event is of", async () => {
@@ -868,6 +1021,34 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
       expect(redisConnections('SET', '/redis-listeners:once', 'ready')).toStrictEqual(
         asked.slice(0, 1),
       );
+    });
+
+    it('lets an application go on without Redis while it is down, and use it once it is back', async () => {
+      const withRedis = { status: 200, body: ['OK', 'OK'] };
+      const withoutRedis = { status: 200, body: ['not ready', 'The client is offline'] };
+
+      // An application that has only just begun to connect is not connected yet.
+      await expect
+        .poll(() => get('/redis-optional'), { timeout: REQUEST_TIMEOUT_MS })
+        .toStrictEqual(withRedis);
+
+      const startAgain = await stopOptionalRedis();
+
+      // The request that finds it gone does not wait for it to come back, and tells the others.
+      await expect(get('/redis-optional')).resolves.toStrictEqual({
+        status: 200,
+        body: ['ECONNREFUSED', 'ECONNREFUSED'],
+      });
+      await expect(get('/redis-optional')).resolves.toStrictEqual(withoutRedis);
+      await expect(get('/redis-optional')).resolves.toStrictEqual(withoutRedis);
+
+      await startAgain();
+
+      // One that is answered without it learns that it is back.
+      await expect
+        .poll(() => get('/redis-optional'), { timeout: REQUEST_TIMEOUT_MS })
+        .toStrictEqual(withRedis);
+      await expect(get('/redis-optional')).resolves.toStrictEqual(withRedis);
     });
 
     it('fails the command, and tells the client, where Redis cannot be reached', async () => {

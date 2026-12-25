@@ -28,7 +28,7 @@ const config: KnipConfig = {
         'src/rust-routes/webpack-wasm-loader.mjs',
         'test/published-types.ts',
       ],
-      ignoreDependencies: ['arkor', 'drizzle-orm', 'pg', 'postgres', 'redis', 'redis-4'],
+      ignoreDependencies: ['arkor', 'drizzle-orm', 'pg', 'postgres', 'redis', 'redis-4', 'redis-5'],
     },
     // Three entry points, and `exports` names the `dist` they are built into — the same arrangement
     // as the SDK below, and named here for the same reason.

@@ -1,3 +1,5 @@
+import type { VercelRequestContext } from './request-context.ts';
+
 /**
  * Which client a request is served by, where an application keeps one for the process: a request's
  * own, since workerd ties a connection to the request that opened it (`database-pools.ts`,
@@ -23,6 +25,16 @@ function servedRequest(): WeakKey | undefined {
   if (typeof get !== 'function') return undefined;
   const context = get();
   return typeof context === 'object' && context !== null ? context : undefined;
+}
+
+/** Keeps the request being served going until `work` has settled, where it is answered before. */
+export function holdRequest(work: Promise<unknown>): void {
+  const request = servedRequest() as Partial<VercelRequestContext> | undefined;
+  try {
+    request?.waitUntil?.(work);
+  } catch {
+    // The request has ended already, and what it left undone with it.
+  }
 }
 
 /**

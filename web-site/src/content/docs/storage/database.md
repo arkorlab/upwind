@@ -381,13 +381,16 @@ export async function redis() {
 }
 ```
 
-- **A request's connection is its own.** It opens when the request first uses the client, and closes once the request and the work `after()` runs are done. A client your code has connected in one request is open in the next ones too, and a listener you add with `client.on()` hears the events of every request's connection.
-- **Served this way:** what `createClient` and `createClientPool` make, from `redis` 4.1 and later or from `@redis/client`. A package that uses either, such as `@keyv/redis`, works too.
+- **A request's connection is its own.** It opens when the request first uses the client, and closes once the request and the work `after()` runs are done.
+- **To your code it stays one client.** What one request does to it, the next ones find done: `connect()`, `close()`, `select()`, a listener added with `client.on()`, a method of your own.
+- **Your app can go on without Redis.** One that checks `client.isReady` answers without Redis while it is down, and uses it again once it is back.
+- **Pub/Sub works within a request,** such as in a Route Handler that streams a channel's messages to the browser. Make the subscriber there, with `client.duplicate()`.
+- **Served this way:** what `createClient` and `createClientPool` make, from `redis` 4.1 and later or from `@redis/client`. A package that uses either, such as `@keyv/redis`, works too. Client-side caching (`clientSideCache`) is off, since each connection ends with its request.
 - **Left as they are:** `createCluster` and `createSentinel`. Make those inside the request. An `ioredis` client made at module scope works, but connects again in every request, after a short wait; one made inside the request is faster.
-- **`redis` and `@redis/client` are added to `serverExternalPackages`** by the build. Do not list them in `transpilePackages`: their clients are then not served per request. Nor are those of a copy that `next build --webpack` bundles because the project itself does not resolve it, such as the one `@keyv/redis` brings under pnpm.
+- **`redis` and `@redis/client` are added to `serverExternalPackages`** by the build. Do not list them in `transpilePackages`: their clients are then not served per request. With pnpm and `next build --webpack`, add `@redis/client` to your own dependencies where only a package of yours, such as `@keyv/redis`, uses it.
 - **`next dev`, prerendering and the Node.js target** use the package as it is.
 
-Up to 0.9.0, a build fails with `redis` 5.9 or later. With an earlier `redis` it succeeds, and a client made at module scope fails from the second request on.
+With 0.9.0, use `ioredis`, or `redis` 5.8 or earlier with a client made inside each request.
 
 ## Limits
 
