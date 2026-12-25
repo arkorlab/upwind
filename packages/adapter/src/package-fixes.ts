@@ -15,8 +15,13 @@ interface PackageFix {
   readonly instead: (file: string, source: string) => string | undefined;
 }
 
-/** The end of a statement or of one of the many a minifier joins by commas. */
-const VALUE = String.raw`[^,;\n]+`;
+/**
+ * What a statement assigns, to its end or to that of one of the many a minifier joins by commas. No
+ * further: the last statement of a constructor ends at the brace that closes it, and a value read past
+ * that brace took the next method's first words with it. One that is written in another way than a
+ * name, a call of one or a few operators is left as it is.
+ */
+const VALUE = String.raw`(?:[^,;\n(){}]|\([^()]*\))+(?=[^\S\n]*(?:[,;})\n]|$))`;
 
 const FIXES: readonly PackageFix[] = [
   {

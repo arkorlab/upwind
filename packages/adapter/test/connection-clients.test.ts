@@ -149,6 +149,26 @@ describe('withPackageFixes', () => {
     );
   });
 
+  it.each([
+    [
+      'this.disableEval=!!e.disableEval}static mergeFlags(e,t){',
+      'this.disableEval=!0}static mergeFlags(e,t){',
+    ],
+    ['this.disableEval = options.disableEval ?? false\n  }', 'this.disableEval=!0\n  }'],
+    [
+      '(this.typeCast=e.typeCast,this.disableEval=!!e.disableEval)',
+      '(this.typeCast=e.typeCast,this.disableEval=!0)',
+    ],
+  ])('ends mysql2’s option where its statement does: %s', (source, fixed) => {
+    expect(withPackageFixes(source, 'chunk.js')?.toString()).toBe(fixed);
+  });
+
+  it('leaves mysql2’s option alone where its value is more than it reads', () => {
+    expect(
+      withPackageFixes('this.disableEval = Boolean(parse(options.disableEval));', 'chunk.js'),
+    ).toBeUndefined();
+  });
+
   it('loads http2-wrapper where a TLS socket has none of what Node.js keeps in one', () => {
     const line =
       'module.exports = new TLSSocket(new PassThrough())._handle._parentWrap.constructor;';
