@@ -27,7 +27,7 @@ In the app's directory:
 npx upwind@latest migrate --dry-run
 ```
 
-It writes nothing. It lists the files that call `getCloudflareContext`, marks each binding in your Wrangler configuration as ready, manual, unsupported or not needed, and shows the change to each file. :badge[Next release]{tone="next"} It also names the scripts that still run OpenNext, often `preview` and `deploy`, and what to put in their place.
+It writes nothing. It lists the files that call `getCloudflareContext`, marks each binding in your Wrangler configuration as ready, manual, unsupported or not needed, and shows the change to each file. From 0.9.0, it also names the scripts that still run OpenNext, often `preview` and `deploy`, and what to put in their place.
 
 :::caution[Two suggestions to skip, up to 0.8.0]
 - It suggests replacing `getCloudflareContext()` with `import { env } from 'cloudflare:workers'`. In a Next.js route, that import fails the build. Use the SDK, as [below](#replace-getcloudflarecontext).

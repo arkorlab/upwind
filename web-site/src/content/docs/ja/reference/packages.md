@@ -29,7 +29,7 @@ description: 'Upwind リポジトリー内の全パッケージについて、�
 
 ## バージョン
 
-すべてのパッケージのバージョンは **0.8.0** です。バージョンは一括で更新します。1 つのプルリクエストですべて同じバージョンに上げ、`main` に `v` とそのバージョン番号を組み合わせた署名付きタグを 1 つ付けると、一斉にリリースされます。公開には npm の Trusted Publishing を使い、来歴情報（provenance）を付けます。`upwind`、`@stayingupwind/adapter`、`@stayingupwind/sdk`、`@stayingupwind/auth` は同じリリースのものをインストールしてください。アダプターと `upwind` のバージョンが異なる場合、`upwind build` は警告を出し、ランタイムキャッシュのホストを含めずに Function をビルドします（[アダプターリファレンス](/docs/reference/adapter#the-default-export)を参照）。
+すべてのパッケージのバージョンは **0.9.0** です。バージョンは一括で更新します。1 つのプルリクエストですべて同じバージョンに上げ、`main` に `v` とそのバージョン番号を組み合わせた署名付きタグを 1 つ付けると、一斉にリリースされます。公開には npm の Trusted Publishing を使い、来歴情報（provenance）を付けます。`upwind`、`@stayingupwind/adapter`、`@stayingupwind/sdk`、`@stayingupwind/auth` は同じリリースのものをインストールしてください。アダプターと `upwind` のバージョンが異なる場合、`upwind build` は警告を出し、ランタイムキャッシュのホストを含めずに Function をビルドします（[アダプターリファレンス](/docs/reference/adapter#the-default-export)を参照）。
 
 非公開パッケージは初回公開の準備が整うまでリリース対象から外れます。
 

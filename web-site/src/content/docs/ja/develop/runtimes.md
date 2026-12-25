@@ -162,7 +162,7 @@ Node Container 用の成果物には Containers を実行できるホストが�
 
 判定は厳密です。`.node` の直接読み込み、既知のファイルを指定した `process.dlopen`、`bindings` と `node-gyp-build` のローダーを認識し、不明な動的読み込みは拒否します。成果物の対象は glibc を使う Linux x64 です。Next.js は 16.4.3〜16.4.6 と 16.5.0〜16.5.3、ビルドマシンの Node.js は 24.22.1、24.22.3、24.24.0、26.13.0、26.13.1、26.15.0、26.15.1 に限られます。詳細なルールは [native-functions.md](https://github.com/arkorlab/upwind/blob/main/docs/native-functions.md) をご覧ください。
 
-**アプリのコードで使う `sharp` は検出されません。** `sharp` は自身で作った `require` からアドオンを読み込むためです。ビルドは成功しますが、`sharp` をインポートするルートは 500 を返し、ログには `Could not load the "sharp" module using the linuxnull-x64 runtime` と表示されます。:badge[次のリリース]{tone="next"} [`upwind preview --check`](/docs/deploy/preview#check-a-build) は、このような Route Handler を失敗として報告します。
+**アプリのコードで使う `sharp` は検出されません。** `sharp` は自身で作った `require` からアドオンを読み込むためです。ビルドは成功しますが、`sharp` をインポートするルートは 500 を返し、ログには `Could not load the "sharp" module using the linuxnull-x64 runtime` と表示されます。0.9.0 以降の [`upwind preview --check`](/docs/deploy/preview#check-a-build) は、このような Route Handler を失敗として報告します。
 
 **現時点でネイティブアドオンに依存するアプリには Node.js ターゲットを使ってください。** `upwind build --target=node` は通常の Node.js サーバーを `.arkor/node/` に書き出し、`upwind start` が配信します。この場合、ネイティブアドオンはサーバーの OS、アーキテクチャー、Node.js ABI に合わせるだけで使えます。[Node.js にデプロイする](/docs/deploy/node)をご覧ください。
 

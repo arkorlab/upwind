@@ -19,7 +19,7 @@ const copy = {
     notes: [
       `To try Upwind on an existing Next.js app, follow ${SITE_URL}/SKILL.md: a read-only diagnosis first, then a build of a disposable copy.`,
       'Every page below is plain Markdown; the same page with navigation is at the URL without `.md`.',
-      'Features marked "Next release" are in the repository but not in the npm release (Upwind 0.8.0) yet.',
+      'Features marked "Next release" are in the repository but not in the npm release (Upwind 0.9.0) yet.',
       `It needs Next.js ${SUPPORTED_NEXT_RANGE}, and is before 1.0. Compared with OpenNext and vinext, and how to choose: ${docsMarkdownUrl('resources/comparison', 'en')}`,
       'Commands use pnpm. With npm, Yarn or Bun, see the package-manager notes on each page.',
     ],
@@ -34,7 +34,7 @@ const copy = {
     notes: [
       `既存の Next.js アプリで Upwind を試すには、${SITE_URL}/SKILL.md（英語）に従ってください。最初の診断は何も書き込まず、その後は使い捨てのコピーをビルドします。`,
       '以下の各ページはプレーンな Markdown です。ナビゲーション付きで開くには、URL の `/docs/` を `/ja/docs/` に置き換え、末尾の `.ja.md` を外してください。概要は `/ja/docs` です。',
-      '「次のリリース」とある機能はリポジトリーにありますが、npm のリリース（Upwind 0.8.0）にはまだ含まれていません。',
+      '「次のリリース」とある機能はリポジトリーにありますが、npm のリリース（Upwind 0.9.0）にはまだ含まれていません。',
       `Next.js ${SUPPORTED_NEXT_RANGE} が必要です。1.0 より前のソフトウェアです。OpenNext、vinext との比較と選び方: ${docsMarkdownUrl('resources/comparison', 'ja')}`,
       'コマンド例は pnpm を使います。npm、Yarn、Bun を使う場合は各ページのパッケージマネージャーに関する注記をご覧ください。',
     ],

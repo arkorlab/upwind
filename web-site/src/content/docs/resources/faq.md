@@ -3,7 +3,7 @@ title: FAQ
 description: Short answers to the questions people ask about Upwind first — accounts, `next dev` and `next build`, the missing start script, `/__upwind`, `AGENTS.md`, local data, versions, and what is released.
 ---
 
-Short answers, each with a link to the page that has the whole story. They describe the npm release, 0.8.0; [Release status](/docs/resources/release-status#what-changed-from-070) says what changed from 0.7.0.
+Short answers, each with a link to the page that has the whole story. They describe the npm release, 0.9.0; [Release status](/docs/resources/release-status#what-changed-from-080) says what changed from 0.8.0.
 
 For how Upwind differs from OpenNext and vinext, how to check an app after moving it, and whether invalidations reach other isolates, see [Common questions](/docs/resources/common-questions).
 
@@ -58,7 +58,7 @@ The peer range of `upwind`, `@stayingupwind/adapter` and `@stayingupwind/auth` i
 - **16.2 to 16.5 build.** A project made by `create-upwind` asks for `^16.5.3`. A project still on Upwind 0.4.0 cannot build 16.5 — see [Upgrading from 0.4.0](/docs/resources/release-status#upgrading-from-040).
 - **16.2** works, with one thing missing: it does not classify its prerenders, so the build turns `/_next/static/immutable/*` off and says so.
 - **16.3** is the first with agent rules in `AGENTS.md`, and with client instrumentation for hosts.
-- **Upwind warns** when your Next.js is older than the newest security release it knows of: 16.5.2 in 0.8.0. The warning does not stop anything.
+- **Upwind warns** when your Next.js is older than the newest security release it knows of: 16.5.2 in 0.9.0. The warning does not stop anything.
 
 Where the Adapter API is not enough, the adapter patches Next.js's output, and every patch is checked against each Next.js release in the range daily. See [Next.js support](/docs/concepts/nextjs-support).
 
