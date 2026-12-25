@@ -44,6 +44,7 @@ const config: KnipConfig = {
         'nodemailer',
         'sequelize-pool',
         'tarn',
+        'undici',
       ],
     },
     // Three entry points, and `exports` names the `dist` they are built into — the same arrangement

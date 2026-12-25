@@ -1,7 +1,7 @@
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
-import type { IncomingMessage } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { createServer, type IncomingMessage, type Server } from 'node:http';
+import type { AddressInfo, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,10 +13,11 @@ import { WebSocketServer } from 'ws';
 
 import { appBundleOptions } from '../src/app-bundle.ts';
 import { withClientsPerRequest } from '../src/connection-clients.ts';
+import { carryEmbeddedWasm } from '../src/embedded-wasm.ts';
 import { FUNCTION_COMPATIBILITY_DATE, FUNCTION_COMPATIBILITY_FLAGS } from '../src/function.ts';
 import { withPackageFixes } from '../src/package-fixes.ts';
 import { FUNCTION_BANNER } from '../src/patches/banner.ts';
-import { WasmCollector } from '../src/wasm.ts';
+import { WASM_ENTRY_MODULE, WasmCollector, wasmEntrySource, wasmModuleName } from '../src/wasm.ts';
 import { type RedisWire, startRedisWire } from './redis-wire.ts';
 
 const ADAPTER_MODULES = fileURLToPath(new URL('../node_modules', import.meta.url));
@@ -24,6 +25,7 @@ const REQUEST_CONTEXT = fileURLToPath(
   new URL('../../runtime/src/request-context.ts', import.meta.url),
 );
 const RUNTIME = '/runtime/connection-clients.ts';
+const RUNTIME_CALL = `require(${JSON.stringify(RUNTIME)})`;
 const CALL = /require\("\/runtime\/connection-clients\.ts"\)\.(?<name>\w+)/gu;
 const REQUEST_TIMEOUT_MS = 10_000;
 
@@ -31,6 +33,26 @@ const REQUEST_TIMEOUT_MS = 10_000;
 function callsIn(source: string): (string | undefined)[] {
   const served = withClientsPerRequest(source, RUNTIME)?.toString() ?? '';
   return [...served.matchAll(CALL)].map((match) => match.groups?.['name']);
+}
+
+/** The name `source` has for the field its client of undici keeps its pipelining under. */
+function pipeliningField(source: string): string | undefined {
+  return /get pipelining\s*\(\)\s*\{\s*return this\[(?<kept>[\w$]+)\]/u.exec(source)?.groups?.[
+    'kept'
+  ];
+}
+
+/**
+ * What the build gives the class of undici's client, its pipelining kept under `field`: the class
+ * says what it is, hands each request to the runtime, and asks it for its pipelining.
+ */
+function clientServed(field: string | undefined): string {
+  return [
+    `static{${RUNTIME_CALL}.undiciClientKind(this)}`,
+    `dispatch(opts,handler){return ${RUNTIME_CALL}.undiciClientPerRequest(this,[opts,handler],()=>super.dispatch(opts,handler))}`,
+    `get[${String(field)}](){return ${RUNTIME_CALL}.undiciPipelining(this)}`,
+    `set[${String(field)}](value){${RUNTIME_CALL}.undiciPipelining(this,value)}`,
+  ].join('');
 }
 
 /** `file`, as a minified chunk has it: everything it imports left out. */
@@ -57,12 +79,100 @@ describe('withClientsPerRequest', () => {
     ['nodemailer', 'dist/cjs/smtp-pool/index.js', ['statePerRequest']],
     ['sequelize-pool', 'lib/Pool.js', ['statePerRequest']],
     ['tarn', 'dist/Pool.js', ['statePerRequest']],
+    [
+      'undici',
+      'lib/dispatcher/client.js',
+      [
+        'undiciClientMade',
+        'undiciClientKind',
+        'undiciClientPerRequest',
+        'undiciPipelining',
+        'undiciPipelining',
+      ],
+    ],
+    ['undici', 'lib/dispatcher/pool.js', ['undiciPoolPerRequest']],
+    ['undici', 'lib/dispatcher/round-robin-pool.js', ['undiciPoolPerRequest']],
     ['ws', 'lib/websocket.js', ['upgradeRequest']],
   ])('finds the client of %s in %s, as it is published and minified', async (name, file, calls) => {
     const source = path.join(ADAPTER_MODULES, name, file);
 
     expect(callsIn(await readFile(source, 'utf8'))).toStrictEqual(calls);
     expect(callsIn(await minified(source))).toStrictEqual(calls);
+  });
+
+  it('has the client of undici served by the runtime, as it is published and minified', async () => {
+    const source = path.join(ADAPTER_MODULES, 'undici/lib/dispatcher/client.js');
+    const published = await readFile(source, 'utf8');
+    const chunk = await minified(source);
+
+    expect(pipeliningField(published)).toBe('kPipelining');
+    expect(withClientsPerRequest(published, RUNTIME)?.toString()).toContain(
+      `${clientServed('kPipelining')}get pipelining`,
+    );
+    expect(withClientsPerRequest(chunk, RUNTIME)?.toString()).toContain(
+      `${clientServed(pipeliningField(chunk))}get pipelining`,
+    );
+    // And told what each is made with, as the first thing its constructor does of its own.
+    expect(withClientsPerRequest(published, RUNTIME)?.toString()).toContain(
+      `this[kUrl]=util.parseOrigin((${RUNTIME_CALL}.undiciClientMade(this,arguments),url))`,
+    );
+  });
+
+  it.each(['lib/dispatcher/agent.js', 'lib/dispatcher/proxy-agent.js'])(
+    'leaves %s of undici as it is: what an agent reaches an origin through is served per request',
+    async (file) => {
+      const source = path.join(ADAPTER_MODULES, 'undici', file);
+
+      expect(withClientsPerRequest(await readFile(source, 'utf8'), RUNTIME)).toBeUndefined();
+    },
+  );
+
+  it.each([
+    [
+      'undici 5 and 6, whose setter goes on in another way',
+      `get pipelining () {
+    return this[kPipelining]
+  }
+
+  set pipelining (value) {
+    this[kPipelining] = value
+    resume(this, true)
+  }`,
+      'kPipelining',
+    ],
+    [
+      'undici 8 in a chunk Turbopack minified',
+      'get pipelining(){return this[H]}set pipelining(a){this[H]=a,this[_](!0)}',
+      'H',
+    ],
+  ])('gives that of %s the same', (_release, source, field) => {
+    expect(pipeliningField(source)).toBe(field);
+    expect(withClientsPerRequest(source, RUNTIME)?.toString()).toBe(
+      `${clientServed(field)}${source}`,
+    );
+  });
+
+  it.each([
+    [
+      'undici 5 to 8',
+      `throw new InvalidArgumentError('unsupported keepAlive, use pipelining=0 instead')
+    }
+    this[kUrl] = util.parseOrigin(url)
+    this[kConnector] = connect`,
+      'this[kUrl] = util.parseOrigin(url)',
+      `this[kUrl]=util.parseOrigin((${RUNTIME_CALL}.undiciClientMade(this,arguments),url))`,
+    ],
+    [
+      'undici 8 in a chunk Turbopack minified',
+      'if(void 0!==k)throw new f("unsupported keepAlive, use pipelining=0 instead");this[p]=g.parseOrigin(a),this[$]=b',
+      'this[p]=g.parseOrigin(a)',
+      `this[p]=g.parseOrigin((${RUNTIME_CALL}.undiciClientMade(this,arguments),a))`,
+    ],
+  ])('tells the runtime what a client of %s is made with', (_release, source, origin, told) => {
+    expect(source).toContain(origin);
+    expect(withClientsPerRequest(source, RUNTIME)?.toString()).toBe(
+      source.replace(origin, () => told),
+    );
   });
 
   it.each([
@@ -132,6 +242,18 @@ describe('withClientsPerRequest', () => {
     'const store = { isInitialized: false, async initialize() { if (this.isInitialized) return; this.isInitialized = true; } };',
     // What sends an ordinary request, and picks how as `ws` does.
     "headers['Sec-WebSocket-Key'] = key; const request = isHttps ? https.request : http.request;",
+    // A setting of the same name in a class of an application's own: kept in a field it names
+    // outright, read with nothing after it that sets it, and set under another key than it is read by.
+    'class Queue { get pipelining() { return this._pipelining; } set pipelining(value) { this._pipelining = value; } }',
+    'class Queue { get pipelining() { return this[kDepth]; } }',
+    'class Queue { get pipelining() { return this[kDepth]; } set pipelining(value) { this[kOther] = value; } }',
+    // A class of an application's own that is made as undici's pool is, with nothing beside it that
+    // undici says of its own.
+    'class Store { constructor(name, { connections, timeout }) { this.connections = connections; } }',
+    // An origin read as undici's client reads its own, with nothing of undici beside it; and beside
+    // what its client says, kept in no field.
+    'class Upstream { constructor(url) { this[kOrigin] = urls.parseOrigin(url); } }',
+    "if (keepAlive) throw new Error('unsupported keepAlive, use pipelining=0 instead'); const origin = util.parseOrigin(url);",
   ])('leaves alone what is none of them: %s', (source) => {
     expect(withClientsPerRequest(source, RUNTIME)).toBeUndefined();
   });
@@ -476,5 +598,306 @@ describe('module-scope clients in workerd', { timeout: 60_000 }, () => {
       'chat,/two Bearer two,text,100000,1000,done',
       'Error: Unexpected server response: 401',
     ]);
+  });
+});
+
+/**
+ * An application that asks another server through `undici`: by the pool undici keeps for every caller,
+ * by one of the application's own, by a pool and an agent it allows a single connection, by a client
+ * it made itself, and by one of a class it made from undici's. Each is made once, and so is one
+ * object for every visit.
+ */
+const ASKS_BY_UNDICI = `
+import { Agent, Client, Pool, request } from 'undici';
+import { afterResponse, installRequestContext, withRequestContext } from ${JSON.stringify(REQUEST_CONTEXT)};
+
+installRequestContext();
+const pool = new Pool(__ORIGIN__);
+const narrow = new Pool(__ORIGIN__, { connections: 1 });
+const agent = new Agent({ connections: 1 });
+const client = new Client(__ORIGIN__);
+let connected = 0;
+client.on('connect', () => { connected += 1; });
+class Mine extends Client {}
+const mine = new Mine(__ORIGIN__);
+const text = async (answer) => (await answer).body.text();
+const get = (key) => ({ path: '/' + key, method: 'GET' });
+const ask = {
+  shared: (key) => text(request(__ORIGIN__ + '/' + key)),
+  // With how many connections the pool was found, which earlier visits would have left it.
+  own: async (key) => {
+    const found = pool.stats.connected;
+    return (await text(pool.request(get(key)))) + ', found ' + found;
+  },
+  narrow: (key) => text(narrow.request(get(key))),
+  agent: (key) => text(request(__ORIGIN__ + '/' + key, { dispatcher: agent })),
+  client: (key) => text(client.request(get(key))),
+  // And how often the client the application made has said that it connected.
+  heard: async (key) => (await ask.client(key)) + ', heard ' + connected,
+  mine: (key) => text(mine.request(get(key))),
+  // Several in one visit, each a while after the one before was answered: undici frees a connection
+  // a turn of the event loop after its answer.
+  async inTurn(key) {
+    const answers = [];
+    for (const count of [1, 2, 3, 4]) {
+      answers.push(await ask.shared(key + '-' + count));
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    return answers.join(' ');
+  },
+  // And several at once, through the pool that has one connection for them.
+  atOnce: async (key) => (await Promise.all([1, 2, 3].map((count) => ask.narrow(key + '-' + count)))).join(' '),
+};
+
+export async function handle(visit, ctx) {
+  const { by, key } = Object.fromEntries(new URL(visit.url).searchParams);
+  const context = { headers: {}, url: visit.url, afterResponse, waitUntil: (work) => ctx.waitUntil(work) };
+  try {
+    return await withRequestContext(context, async () => new Response(await ask[by](key)));
+  } catch (error) {
+    return new Response(String(error?.stack ?? error), { status: 500 });
+  }
+}
+`;
+
+/** How long the server takes over an answer it is asked to be slow with. */
+const SLOW_MS = 50;
+
+/** What a server was asked: for what, over which of its connections, and to keep that one or not. */
+interface Asked {
+  readonly url: string | undefined;
+  readonly connection: number | undefined;
+  readonly keep: string | undefined;
+}
+
+/** A server that answers with what it was asked for, and remembers how each request came. */
+async function startAnswering(): Promise<{
+  readonly server: Server;
+  readonly origin: string;
+  readonly asked: Asked[];
+}> {
+  const connections = new Map<Socket, number>();
+  const asked: Asked[] = [];
+  const server = createServer((request, response) => {
+    asked.push({
+      url: request.url,
+      connection: connections.get(request.socket),
+      keep: request.headers.connection,
+    });
+    // One that is slow to answer is still being answered when the next request arrives.
+    setTimeout(
+      () => response.end(`asked ${request.url ?? ''}`),
+      request.url?.startsWith('/slow') === true ? SLOW_MS : 0,
+    );
+  });
+  server.on('connection', (socket) => connections.set(socket, connections.size));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address() as AddressInfo;
+  return { server, origin: `http://127.0.0.1:${String(port)}`, asked };
+}
+
+describe('undici in workerd', { timeout: 60_000 }, () => {
+  let root: string | undefined;
+  let answering: Awaited<ReturnType<typeof startAnswering>> | undefined;
+  let runtime: Miniflare | undefined;
+
+  beforeAll(async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'upwind-undici-'));
+    root = directory;
+    await symlink(ADAPTER_MODULES, path.join(directory, 'node_modules'), 'dir');
+    const entry = path.join(directory, 'application.mjs');
+    await writeFile(entry, ASKS_BY_UNDICI);
+    const started = await startAnswering();
+    answering = started;
+    const wasm = new WasmCollector();
+    const options = appBundleOptions(
+      directory,
+      entry,
+      {
+        patch: {
+          projectDir: directory,
+          distDir: path.join(directory, '.next'),
+          chunks: [],
+          instrumentation: undefined,
+          wasm: [],
+        },
+        wasm,
+      },
+      {
+        patches: [],
+        stubs: [],
+        externals: new Set(),
+        unresolved: new Set(),
+        wasm: [],
+        linked: new Set(),
+        vmImporters: new Set(),
+      },
+    );
+    await using bundle = await rolldown({
+      ...options,
+      transform: {
+        ...options.transform,
+        define: { ...options.transform?.define, __ORIGIN__: JSON.stringify(started.origin) },
+      },
+    });
+    const { output } = await bundle.generate({
+      format: 'cjs',
+      codeSplitting: false,
+      banner: FUNCTION_BANNER,
+    });
+    // undici holds its HTTP parser as WebAssembly, which is carried as a Function carries it.
+    await carryEmbeddedWasm([output[0]], wasm);
+    runtime = new Miniflare(
+      convertV4MiniflareOptions({
+        name: 'undici',
+        compatibilityDate: FUNCTION_COMPATIBILITY_DATE,
+        compatibilityFlags: [...FUNCTION_COMPATIBILITY_FLAGS],
+        modulesRoot: '/bundle',
+        modules: [
+          {
+            type: 'ESModule',
+            path: '/bundle/main.mjs',
+            contents: `import './${WASM_ENTRY_MODULE}';\nimport application from './application.cjs';\nexport default { fetch: (request, env, ctx) => application.handle(request, ctx) };\n`,
+          },
+          { type: 'CommonJS', path: '/bundle/application.cjs', contents: output[0].code },
+          {
+            type: 'ESModule',
+            path: `/bundle/${WASM_ENTRY_MODULE}`,
+            contents: wasmEntrySource(wasm.modules),
+          },
+          ...wasm.modules.map(({ sha256, bytes }) => {
+            return {
+              type: 'CompiledWasm' as const,
+              path: `/bundle/${wasmModuleName(sha256)}`,
+              contents: Uint8Array.from(bytes),
+            };
+          }),
+        ],
+        cf: false,
+        telemetry: { enabled: false },
+        log: new Log(LogLevel.NONE),
+      }),
+    );
+  });
+
+  afterAll(async () => {
+    try {
+      await runtime?.dispose();
+    } finally {
+      answering?.server.close();
+      if (root !== undefined) await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  async function visit(by: string, key: string): Promise<string> {
+    if (runtime === undefined) throw new Error('no runtime');
+    const query = new URLSearchParams({ by, key });
+    const response = await runtime.dispatchFetch(`https://app.test/?${query}`, {
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    return response.text();
+  }
+
+  /** What the server has been asked since it had been asked `before` times. */
+  function askedSince(before: number): Asked[] {
+    if (answering === undefined) throw new Error('no server');
+    return answering.asked.slice(before);
+  }
+
+  it('asks over connections the request that asks opened, and leaves the next none', async () => {
+    // One visit after another, through the pool undici keeps for every caller; then several at once.
+    for (const key of ['first', 'second', 'third']) {
+      await expect(visit('shared', key)).resolves.toBe(`asked /${key}`);
+    }
+    const together = ['a', 'b', 'c', 'd'].map((letter) => `together-${letter}`);
+
+    await expect(
+      Promise.all(together.map(async (key) => visit('shared', key))),
+    ).resolves.toStrictEqual(together.map((key) => `asked /${key}`));
+
+    // A pool the application made once, which each visit finds with no connection left in it.
+    for (const key of ['own-first', 'own-second']) {
+      await expect(visit('own', key)).resolves.toBe(`asked /${key}, found 0`);
+    }
+    const asked = askedSince(0);
+
+    // No two visits came over the same connection, and each kept its own while it lasted.
+    expect(asked).toHaveLength(9);
+    expect(new Set(asked.map(({ connection }) => connection)).size).toBe(asked.length);
+    expect(asked.map(({ keep }) => keep)).toStrictEqual(asked.map(() => 'keep-alive'));
+  });
+
+  it('uses a connection again for what the request that opened it asks next', async () => {
+    const before = askedSince(0).length;
+
+    await expect(visit('inTurn', 'turn')).resolves.toBe(
+      'asked /turn-1 asked /turn-2 asked /turn-3 asked /turn-4',
+    );
+
+    const inTurn = askedSince(before);
+
+    expect(inTurn).toHaveLength(4);
+    expect(new Set(inTurn.map(({ connection }) => connection)).size).toBe(1);
+
+    // What waits for the one connection of a pool is sent over it, by the request it waits in.
+    await expect(visit('atOnce', 'once')).resolves.toBe(
+      'asked /once-1 asked /once-2 asked /once-3',
+    );
+
+    const atOnce = askedSince(before + inTurn.length);
+
+    expect(atOnce).toHaveLength(3);
+    expect(new Set(atOnce.map(({ connection }) => connection)).size).toBe(1);
+  });
+
+  it.each(['narrow', 'agent', 'client'])(
+    'has no request wait for the connection of another, through a %s of one connection',
+    async (by) => {
+      // More at once than the pool has connections, each answered slowly: on Node.js the others wait
+      // for the first, which here is a connection of a request that is gone when it is free.
+      const keys = ['a', 'b', 'c', 'd', 'e'].map((letter) => `slow-${by}-${letter}`);
+      const before = askedSince(0).length;
+
+      await expect(Promise.all(keys.map(async (key) => visit(by, key)))).resolves.toStrictEqual(
+        keys.map((key) => `asked /${key}`),
+      );
+
+      // And each over a connection of its own request.
+      expect(new Set(askedSince(before).map(({ connection }) => connection)).size).toBe(
+        keys.length,
+      );
+    },
+  );
+
+  it('serves each request by a client of its own where the application made one', async () => {
+    const keys = ['client-first', 'client-second', 'client-third'];
+    const before = askedSince(0).length;
+    const heard = [];
+    for (const key of keys) heard.push(await visit('heard', key));
+    const asked = askedSince(before);
+
+    // What each said of its connection, the one the application made was heard to say.
+    expect(heard.map((answer) => answer.replace(/^.*heard /u, ''))).toHaveLength(keys.length);
+    expect(new Set(heard.map((answer) => answer.replace(/^.*heard /u, ''))).size).toBe(keys.length);
+    expect(heard.map((answer) => answer.replace(/, heard .*$/u, ''))).toStrictEqual(
+      keys.map((key) => `asked /${key}`),
+    );
+    expect(asked.map(({ keep }) => keep)).toStrictEqual(keys.map(() => 'keep-alive'));
+    expect(new Set(asked.map(({ connection }) => connection)).size).toBe(keys.length);
+  });
+
+  it('keeps no connection in a client of a class made from that of undici', async () => {
+    // What its constructor takes is its own, so it is not made again: one object for every request.
+    const keys = ['mine-first', 'mine-second', 'mine-third'];
+    const before = askedSince(0).length;
+    for (const key of keys) {
+      await expect(visit('mine', key)).resolves.toBe(`asked /${key}`);
+    }
+    const asked = askedSince(before);
+
+    // The next visit would be given a connection of a request that is gone.
+    expect(asked.map(({ keep }) => keep)).toStrictEqual(keys.map(() => 'close'));
+    expect(new Set(asked.map(({ connection }) => connection)).size).toBe(keys.length);
   });
 });

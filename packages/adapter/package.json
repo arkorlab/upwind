@@ -86,6 +86,7 @@
     "sequelize-pool": "catalog:",
     "tarn": "catalog:",
     "typescript": "catalog:",
+    "undici": "catalog:",
     "vitest": "catalog:",
     "ws": "catalog:"
   },

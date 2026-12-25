@@ -411,12 +411,14 @@ export default client.connect();
 | Redis, with `ioredis`      | `ioredis` 4.x to 6.x. So a `bullmq` queue. For `redis`, see [Redis](#redis)                                                       |
 | Any of them, or PostgreSQL | `knex` 3.x, `sequelize` 6.x and `typeorm`, over one of these drivers or `pg`                                                      |
 | An SMTP server             | `nodemailer` 6.x to 11.x, made with `pool: true`                                                                                  |
+| Another HTTP server        | `undici` 5.x to 8.x: `request`, its `fetch`, a `Pool`, an `Agent`, a `Client`. The `fetch` of Workers needs none of this          |
 
 - **A request's connections are its own**, and close when it is done. Where the server limits connections, reach it through a pooler.
 - **What is not a connection is shared**: options, listeners, models, and what the MongoDB driver knows of a replica set.
 - **Any request may wait for the client you connect at module scope**, whether or not the request that first loaded the module waited for it.
-- **Left as they are:** a single connection you open yourself (`mysql.createConnection()`), and `ioredis`'s `Cluster`. Make those inside the request. A `bullmq` `Worker` waits for jobs as long as it lives, which no request does: run it on a server of your own.
-- **In 0.9.0 and earlier**, the first request to use such a client is answered, and later ones fail with a `502`. An `ioredis` client connects again and answers most of them, and fails some that arrive at once. Make the client inside the request there.
+- **`undici` uses a connection again within the request that opened it**, over `http:` and `https:`. `connections` limits what one request opens. It speaks HTTP/1.1: `allowH2` changes nothing.
+- **Left as they are:** a single connection you open yourself (`mysql.createConnection()`), `ioredis`'s `Cluster`, and a client of a class you extend from `undici`'s `Client`. Make those inside the request. A `bullmq` `Worker` waits for jobs as long as it lives, which no request does: run it on a server of your own.
+- **In 0.9.0 and earlier**, the first request to use such a client is answered, and later ones fail with a `502`. An `ioredis` client connects again and answers most of them, and fails some that arrive at once. Make the client inside the request there. `undici` does not run there at all; see [WebAssembly inside a package's JavaScript](/docs/develop/runtimes#webassembly-inside-a-packages-javascript).
 
 ## Limits
 

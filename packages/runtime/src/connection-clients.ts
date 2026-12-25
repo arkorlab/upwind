@@ -66,6 +66,199 @@ export function statePerRequest(client: Client, fields: readonly PropertyKey[]):
   return () => state() !== template;
 }
 
+/** A value made again as it was first made: empty, for what holds others. */
+function madeAgain(held: unknown): unknown {
+  const { constructor: Kind } = held as Constructed;
+  return new Kind();
+}
+
+/**
+ * What a pool of undici holds of its connections, by the description of the symbol each is kept
+ * under, and what each begins as: the clients it opened, the requests that wait for one and how many
+ * they are, whether it is to say when it can take more, the clients it is closing and, where a pool
+ * first asks a server which protocol it speaks, the answer and the client that asks.
+ */
+const UNDICI_POOL: ReadonlyMap<string | undefined, (held: unknown) => unknown> = new Map([
+  ['clients', (): unknown => []],
+  ['needDrain', (): unknown => false],
+  ['protocol', (): unknown => null],
+  ['protocol probe', (): unknown => null],
+  ['queue', madeAgain],
+  ['queued', (): unknown => 0],
+  ['retiring clients', madeAgain],
+]);
+
+/** A pool served so: how many fields it had when it was last read, and the state of whoever asks. */
+interface ServedPool {
+  fields: number;
+  readonly state: () => Map<symbol, unknown>;
+}
+
+const undiciPools = new WeakMap<Client, ServedPool>();
+
+/**
+ * Have the fields of `pool` that are of its connections, and that it still holds itself, held once
+ * for each request. What one holds when it is found is of the request that is using the pool: as its
+ * constructor left it, for the request it is first used in, or as that request has just set it.
+ */
+function poolFieldsPerRequest(pool: Client): void {
+  const symbols = Object.getOwnPropertySymbols(pool);
+  const served = undiciPools.get(pool) ?? {
+    fields: 0,
+    state: perRequest(new Map<symbol, unknown>(), () => new Map<symbol, unknown>()),
+  };
+  if (served.fields === symbols.length) return;
+  served.fields = symbols.length;
+  undiciPools.set(pool, served);
+  for (const symbol of symbols) {
+    const begin = UNDICI_POOL.get(symbol.description);
+    const held = Object.getOwnPropertyDescriptor(pool, symbol);
+    if (begin === undefined || held === undefined || !('value' in held)) continue;
+    const made: unknown = held.value;
+    served.state().set(symbol, made);
+    Object.defineProperty(pool, symbol, {
+      configurable: true,
+      enumerable: held.enumerable ?? true,
+      get: () => {
+        const own = served.state();
+        if (!own.has(symbol)) own.set(symbol, begin(made));
+        return own.get(symbol);
+      },
+      set: (value: unknown) => {
+        served.state().set(symbol, value);
+      },
+    });
+  }
+}
+
+/**
+ * Keep what a pool of undici holds of its connections once for each request, as `statePerRequest`
+ * does for the clients above: a request opens clients of its own, and what it cannot send yet waits
+ * for those and no others.
+ *
+ * A pool shared between requests has a request wait for a client another request opened: where the
+ * application gave the pool fewer connections than requests arrive at once, and, from undici 8 on,
+ * at every server reached over TLS, which a pool first asks for its protocol through one client while
+ * every other request waits. What waits is sent from the request that client belongs to, over a
+ * connection opened there, which is gone when that request has answered: the request that waited
+ * never hears, and is ended with `your Worker's code had hung` and a 502.
+ *
+ * Called by the pool itself around each request it is given (`dispatch` gives it), since its fields
+ * are under symbols of its own: they are known by their descriptions, read before the request, and
+ * again after it for one a release first sets while it takes a request (`needDrain`, before undici 8),
+ * which is then that request's, every other beginning with it unset.
+ */
+export function undiciPoolPerRequest<Answer>(pool: Client, dispatch: () => Answer): Answer {
+  poolFieldsPerRequest(pool);
+  try {
+    return dispatch();
+  } finally {
+    poolFieldsPerRequest(pool);
+  }
+}
+
+/** A client of undici, as far as this module asks one. */
+interface UndiciDispatcher extends Client {
+  readonly closed?: boolean;
+  readonly destroyed?: boolean;
+  readonly dispatch: (options: unknown, handler: unknown) => boolean;
+  readonly emit: (event: string, ...said: unknown[]) => boolean;
+  readonly on: (event: string, listener: (...said: unknown[]) => void) => unknown;
+}
+
+/** What is known of a client of undici. */
+interface UndiciClient {
+  /** What its constructor or its setter told it of pipelining. */
+  pipelining?: unknown;
+  /** Which client serves the request that asks: itself where it was made, or one made as it was. */
+  own?: () => UndiciDispatcher;
+  /** Whether it has been given a request as one that serves the request it was made in alone. */
+  served: boolean;
+}
+
+const undiciClients = new WeakMap<Client, UndiciClient>();
+
+/** What is known of `client`, which is first asked for by its constructor. */
+function knownClient(client: Client): UndiciClient {
+  const known = undiciClients.get(client) ?? { served: false };
+  undiciClients.set(client, known);
+  return known;
+}
+
+/** The classes of undici's client, which say so as they are defined: what one is made again by. */
+const undiciKinds = new WeakSet();
+
+/** `kind` is a class of undici's client: one of its own is made again with what it was made with. */
+export function undiciClientKind(kind: WeakKey): void {
+  undiciKinds.add(kind);
+}
+
+/** What a client says of its connection, which an application hears from the one it made. */
+const SAID_BY_CLIENT = ['connect', 'connectionError', 'disconnect', 'drain'];
+
+/**
+ * `client` has just been made with `given`: the request it is made in is served by it, and each
+ * other by one made in the same way, the first time that request gives it something to send.
+ *
+ * A client is one connection, and what waits for it. An application that makes one at module scope,
+ * as undici's documentation has it, shares it between the requests an isolate serves at once: a
+ * request waits behind another's, and is sent from the request the connection belongs to, which is
+ * gone when that request has answered: the one that waited never hears, and is ended with `your
+ * Worker's code had hung` and a 502. So is one an agent keeps for an origin.
+ *
+ * Called by the client's constructor. A class an application made from undici's is left as it is:
+ * what its own constructor takes is not what it hands on.
+ */
+export function undiciClientMade(client: UndiciDispatcher, given: Iterable<unknown>): void {
+  const Kind = client.constructor as new (...made: unknown[]) => UndiciDispatcher;
+  if (!undiciKinds.has(Kind)) return;
+  const made = [...given];
+  knownClient(client).own = perRequest(client, () => {
+    const again = new Kind(...made);
+    for (const event of SAID_BY_CLIENT) again.on(event, (...said) => client.emit(event, ...said));
+    return again;
+  });
+}
+
+/**
+ * Give `client` a request, `dispatch` doing so: by the client that serves the request being served.
+ * One that is closed or destroyed says so itself. Called by the client, for each request it is given.
+ */
+export function undiciClientPerRequest(
+  client: UndiciDispatcher,
+  [options, handler]: readonly [unknown, unknown],
+  dispatch: () => boolean,
+): boolean {
+  const known = knownClient(client);
+  if (known.own === undefined || client.closed === true || client.destroyed === true) {
+    return dispatch();
+  }
+  known.served = true;
+  const own = known.own();
+  return own === client ? dispatch() : own.dispatch(options, handler);
+}
+
+/**
+ * The pipelining of a client of undici — how many requests it may have under way over its connection,
+ * and none to say it keeps no connection once its answer is read: what it was told, for a client that
+ * serves one request alone, and none for any other. `told` is what its constructor or its setter
+ * assigns.
+ *
+ * A client that is made again for each request keeps a connection that request alone uses again.
+ * Any other is one object for every request: a client of a class made from undici's, or one in code
+ * of a shape this does not know. undici frees its connection a turn of the event
+ * loop after the answer, when the request is mostly gone and the client stays as busy as it was, and
+ * a request that lasts the turn longer leaves the next one a connection it cannot write to:
+ * `Cannot perform I/O on behalf of a different request`, and a 500. Keeping none, it opens one for
+ * each request it is given.
+ */
+export function undiciPipelining(client: Client, ...told: readonly unknown[]): unknown {
+  const known = knownClient(client);
+  if (told.length === 0) return known.served ? known.pipelining : 0;
+  known.pipelining = told[0];
+  return undefined;
+}
+
 /** A MongoDB driver's monitor of one server, as far as this module touches it. */
 interface MongoMonitor extends Client {
   readonly s: { readonly state: string };

@@ -8,7 +8,8 @@ import { jsLiteral } from './codegen.ts';
  * The clients beside PostgreSQL's and those of `redis` (`database-pools.ts`) that an application makes
  * once, at module scope, each made to serve every request from connections of its own: `mysql2`'s pool,
  * `mariadb`'s, the MongoDB driver's — and so `mongoose`'s —, `tarn`, which `knex` and `mssql` keep
- * their connections in, `sequelize-pool`, `ioredis` — and so `bullmq` — and `nodemailer`'s pool.
+ * their connections in, `sequelize-pool`, `ioredis` — and so `bullmq` — and `nodemailer`'s pool. And
+ * `undici`'s pools and clients.
  *
  * On Workers a connection belongs to the request that opened it, and what a client hands the next one
  * is a connection it can neither write to nor close: the query is never answered, and the request ends
@@ -28,6 +29,8 @@ interface ClientCode {
     runtime: string,
     groups: Readonly<Record<string, string>>,
   ) => string;
+  /** What the file has besides, where the line alone could be another package's. */
+  readonly beside?: RegExp;
 }
 
 const NEW = String.raw`\s*=\s*new\s+[\w$.]+(?:\(\s*\))?`;
@@ -88,6 +91,11 @@ const IOREDIS_STATE = jsLiteral([
   '_autoPipelines',
   '_runningAutoPipelines',
 ]);
+
+/** `get pipelining () { return this[kPipelining] }`: how undici's client says the setting it has. */
+const PIPELINING_READ = String.raw`get pipelining\s*\(\)\s*\{\s*return this\[(?<kept>[\w$]+)\];?\s*\}`;
+/** And how it goes on, taking another: the same field, given what the setter is given. */
+const PIPELINING_SET = String.raw`\s*set pipelining\s*\((?<given>[\w$]+)\)\s*\{\s*this\[\k<kept>\]\s*=\s*\k<given>\b`;
 
 /** What `line`'s last group begins, kept going for the requests that wait for it. */
 function heldFor(line: string): ClientCode {
@@ -197,11 +205,51 @@ const CLIENTS: readonly ClientCode[] = [
   requestSentBy('request', 'upgradeRequest'),
   // `ws` 7 has the request ended as it is made.
   requestSentBy('get', 'upgradeGet'),
+  {
+    // undici 5 to 8, in its client's class, ahead of `get pipelining () { return this[kPipelining] }`.
+    // The class says that it is undici's client, and gives each request to the runtime, which has it
+    // sent by a client of the request being served (`undiciClientMade` says what fails without).
+    // And its pipelining, a field under a symbol, is given an accessor that asks the runtime
+    // (`undiciPipelining`): what the client was told where it serves one request alone, and none for
+    // any other, which so keeps no connection once its answer is read. It is the setting of
+    // HTTP/1.1, and undici speaks nothing else here: workerd's `node:tls` never says which protocol
+    // a server agreed to, and HTTP/2 is spoken to one that agreed to it.
+    // eslint-disable-next-line security/detect-non-literal-regexp -- the two literals above.
+    line: new RegExp(`${PIPELINING_READ}(?=${PIPELINING_SET})`, 'gu'),
+    served: (line, runtime, { kept }) => {
+      return [
+        `static{${runtime}.undiciClientKind(this)}`,
+        `dispatch(opts,handler){return ${runtime}.undiciClientPerRequest(this,[opts,handler],()=>super.dispatch(opts,handler))}`,
+        `get[${kept}](){return ${runtime}.undiciPipelining(this)}`,
+        `set[${kept}](value){${runtime}.undiciPipelining(this,value)}`,
+        line,
+      ].join('');
+    },
+  },
+  {
+    // And in its constructor, `this[kUrl] = util.parseOrigin(url)`: the runtime is told what the
+    // client is being made with, before the origin is read. A pool sets its origin in the same
+    // words, and the runtime knows it for no client.
+    line: /this\[(?<url>[\w$]+)\]\s*=\s*(?<parse>[\w$.]+\.parseOrigin)\((?<origin>[\w$]+)\)/gu,
+    beside: /unsupported keepAlive, use pipelining=0 instead/u,
+    served: (_line, runtime, { url, parse, origin }) =>
+      `this[${url}]=${parse}((${runtime}.undiciClientMade(this,arguments),${origin}))`,
+  },
+  {
+    // undici's pools: what one holds of its connections is kept once for each request, which the
+    // pool has the runtime see to around each request it is given (`undiciPoolPerRequest` says what
+    // fails without). `constructor (origin, { connections, …`: the class is given a `dispatch`
+    // ahead of it.
+    line: /constructor(?=\s*\(\s*[\w$]+\s*,\s*\{\s*connections\b)/gu,
+    beside: /invalid connections/u,
+    served: (line, runtime) =>
+      `dispatch(opts,handler){return ${runtime}.undiciPoolPerRequest(this,()=>super.dispatch(opts,handler))}${line}`,
+  },
 ];
 
 /** What each of them has in it somewhere, asked before any is looked for. */
 const WORDS =
-  /_connectionQueue|_removeIdleScheduled|pendingRetryTimers|[pP]rocessingWaitQueue|[mM]onitorId|connectionLock|this\.initializing|isInitialized|_connectionCounter|lazyConnect|validateSize|Sec-WebSocket-Key/u;
+  /_connectionQueue|_removeIdleScheduled|pendingRetryTimers|[pP]rocessingWaitQueue|[mM]onitorId|connectionLock|this\.initializing|isInitialized|_connectionCounter|lazyConnect|validateSize|Sec-WebSocket-Key|get pipelining|invalid connections/u;
 
 /** `source`, the clients in it calling `runtime`; `undefined` where it has none. */
 export function withClientsPerRequest(
@@ -210,7 +258,8 @@ export function withClientsPerRequest(
 ): RolldownMagicString | undefined {
   const rewritten = new RolldownMagicString(source);
   let found = false;
-  for (const { line, served } of CLIENTS) {
+  for (const { line, served, beside } of CLIENTS) {
+    if (beside?.test(source) === false) continue;
     for (const match of source.matchAll(line)) {
       const [text] = match;
       found = true;
