@@ -15,7 +15,7 @@ import {
 } from '../../../tools/native-pages-handler-profile/options.mts';
 
 const INPUTS = new URL('../../../tools/native-pages-handler-profile/', import.meta.url);
-const DEFAULT_FIXTURE = '2527f3cdc79784d6a1fd003332682d651f2b1b3bce5859eb2731e4f71b7a12d4';
+const DEFAULT_FIXTURE = 'bd7dafac1f1b10a2535635fa7d57ab6e672a6d731efa711f2af8b07906d71381';
 const INTEGRITY = /(integrity: )sha512-[\w+/]+=*/u;
 /** The releases a run asks for by name. */
 const LATER = ['16.4.4', '16.4.5', '16.4.6', '16.5.0', '16.5.1', '16.5.2', '16.5.3'] as const;
@@ -45,7 +45,6 @@ const ADDED_16_5 = [
   /^sharp@0\.35\.6$/u,
   /^@img\/sharp-(?!libvips)[\w-]+@0\.35\.6$/u,
   /^@img\/sharp-libvips-[\w-]+@1\.3\.5$/u,
-  /^semver@7\.8\.6$/u,
 ];
 
 /** The package manager's own document of a lock, before the lock document. */
@@ -299,7 +298,7 @@ describe('fixed public Pages producer input selection without running the produc
     expect(added).toContain('@next/safe-image-optimization@0.0.5');
     expect(
       removed.every((key) =>
-        /^(?:next|@next\/[\w-]+|@swc\/helpers|sharp|@img\/sharp-[\w-]+|semver)@/u.test(key),
+        /^(?:next|@next\/[\w-]+|@swc\/helpers|sharp|@img\/sharp-[\w-]+)@/u.test(key),
       ),
     ).toBe(true);
     expect(after.size).toBe(before.size + added.length - removed.length);
