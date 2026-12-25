@@ -6,6 +6,10 @@
  * the first time the dialog opens, and for the search to be a scan rather than a library: every
  * word of the query has to appear in a section (its page title, heading or text), and a section
  * ranks by where the words were found.
+ *
+ * Three things a scan alone gets wrong are said here as data: a word a reader uses that the pages do
+ * not (`SYNONYMS`), a question whose answer is one page whatever words it shares with others
+ * (`INTENTS`), and a short name that is also the inside of a longer word (`aws` in "draws").
  */
 
 export interface SearchIndexSection {
@@ -39,11 +43,167 @@ export interface SearchResult {
 const SNIPPET_RADIUS = 70;
 const LIMIT = 30;
 
+/**
+ * Words a reader types for a thing the pages call something else, most of them a product's name in
+ * katakana. A term matches where it or any of these is found.
+ */
+const SYNONYMS: Readonly<Record<string, readonly string[]>> = {
+  キャッシュコンポーネント: ['cache components'],
+  オープンネクスト: ['opennext'],
+  ヴィネクスト: ['vinext'],
+  バーセル: ['vercel'],
+  クラウドフレア: ['cloudflare'],
+  ワーカーズ: ['workers'],
+  ミドルウェア: ['middleware', 'proxy.ts'],
+  ロールバック: ['rollback'],
+  websocket: ['websockets'],
+};
+
+/**
+ * Questions with one page for an answer. A query that holds any of the phrases puts that page first,
+ * found or not: "pricing" is asked of Upwind far more often than the one page that happens to use
+ * the word, of a log's price, is wanted. `unless` is what makes the question another one.
+ */
+const INTENTS: readonly {
+  readonly phrases: readonly string[];
+  readonly unless?: readonly string[];
+  readonly slug: string;
+  /** The section that answers, where it is not the whole page. */
+  readonly id?: string;
+}[] = [
+  {
+    phrases: [
+      'pricing',
+      'price',
+      'cost',
+      'free tier',
+      'workers free',
+      'free plan',
+      '料金',
+      '無料枠',
+      '費用',
+      '価格',
+      '無料プラン',
+    ],
+    unless: ['log', 'logs', 'logging', 'ログ'],
+    slug: 'resources/faq',
+    id: 'what-does-it-cost',
+  },
+  {
+    phrases: [
+      'pricing',
+      'price',
+      'cost',
+      'free tier',
+      'workers free',
+      'free plan',
+      'workers paid',
+      '料金',
+      '無料枠',
+      '費用',
+      '価格',
+      '無料プラン',
+    ],
+    unless: ['log', 'logs', 'logging', 'ログ'],
+    slug: 'resources/common-questions',
+    id: 'does-upwind-need-cloudflare-workers-paid',
+  },
+  {
+    phrases: [
+      'vercel 併用',
+      'vercel を残',
+      'vercelを残',
+      'vercel 移行',
+      'vercel から',
+      'vercelから',
+      'migration from vercel',
+      'migrate from vercel',
+      'alongside vercel',
+      'keep vercel',
+      'leave vercel',
+    ],
+    slug: 'deploy/vercel',
+  },
+  {
+    phrases: [
+      // Not `client` alone: "client-side navigation" is no question about agency work.
+      'client project',
+      'client work',
+      'for a client',
+      'for clients',
+      'agency',
+      'agencies',
+      'contractor',
+      '受託',
+      'クライアント案件',
+      'クライアントワーク',
+      '発注',
+      '制作会社',
+    ],
+    slug: 'get-started/client-projects',
+  },
+  {
+    phrases: ['opennext', 'オープンネクスト', 'open next'],
+    slug: 'get-started/from-opennext',
+  },
+  {
+    phrases: ['cache components', 'キャッシュコンポーネント', 'use cache'],
+    slug: 'deploy/cache-components',
+  },
+  {
+    phrases: ['vinext', 'ヴィネクスト', 'compare', 'comparison', 'versus', '比較', '違い'],
+    slug: 'resources/comparison',
+  },
+  {
+    phrases: ['aws', 'lambda', 'ec2', 'docker', 'self host', 'self-host', 'セルフホスト'],
+    slug: 'deploy/node',
+  },
+];
+
+/** What an intent adds: more than any count of words found can. */
+const INTENT_SCORE = 100;
+
+/** Pages to offer where nothing was found: where the answer most often is. */
+export const FALLBACK_SLUGS: readonly string[] = [
+  'resources/comparison',
+  'concepts/nextjs-support',
+  'resources/faq',
+  'resources/troubleshooting',
+];
+
+/** The query as it is compared: one case, full-width letters and digits as plain ones, single spaces. */
+function normalize(query: string): string {
+  return query.normalize('NFKC').toLowerCase().trim().replace(/\s+/gu, ' ');
+}
+
 export function searchTerms(query: string): string[] {
-  return query
-    .toLowerCase()
-    .split(/\s+/u)
+  return normalize(query)
+    .split(' ')
     .filter((term) => term !== '');
+}
+
+/**
+ * Whether a word is in a text. A name of three letters or digits or fewer (`aws`, `kv`, `r2`, `d1`)
+ * has to stand as a word: it is otherwise found inside "draws" and "level". Longer words, and
+ * Japanese, are found anywhere, which is what finds "deployment" for "deploy".
+ */
+function matcher(word: string): (text: string) => boolean {
+  if (!/^[a-z0-9]{1,3}$/u.test(word)) {
+    return (text) => text.includes(word);
+  }
+  const whole = new RegExp(`(?<![a-z0-9])${word}(?![a-z0-9])`, 'u');
+  return (text) => whole.test(text);
+}
+
+/**
+ * Whether a term, or a word that means the same, is in a text. `Object.hasOwn`, because a visitor
+ * may type any word: `SYNONYMS['constructor']` is the function every object inherits, and spreading
+ * it threw while the dialog rendered, which took the whole page down.
+ */
+function finder(term: string): (text: string) => boolean {
+  const same = Object.hasOwn(SYNONYMS, term) ? (SYNONYMS[term] ?? []) : [];
+  const tests = [term, ...same].map((word) => matcher(word));
+  return (text) => tests.some((test) => test(text));
 }
 
 function snippet(text: string, terms: readonly string[]): string {
@@ -66,6 +226,14 @@ export function search(index: SearchIndex, query: string): SearchResult[] {
     return [];
   }
   const phrase = terms.join(' ');
+  const finders = terms.map((term) => finder(term));
+  const whole = matcher(phrase);
+  const intents = INTENTS.filter(
+    (intent) =>
+      // By the same rule as the text: "draws" asks nothing about AWS.
+      intent.phrases.some((item) => matcher(item)(phrase)) &&
+      !(intent.unless ?? []).some((item) => matcher(item)(phrase)),
+  );
   const results: SearchResult[] = [];
   for (const page of index.pages) {
     const title = page.title.toLowerCase();
@@ -73,24 +241,20 @@ export function search(index: SearchIndex, query: string): SearchResult[] {
       const heading = section.heading.toLowerCase();
       const text = section.id === '' ? `${page.description} ${section.text}` : section.text;
       const body = text.toLowerCase();
-      if (
-        !terms.every(
-          (term) => title.includes(term) || heading.includes(term) || body.includes(term),
-        )
-      ) {
+      const asked = intents.some(
+        (intent) => intent.slug === page.slug && (intent.id ?? '') === section.id,
+      );
+      if (!asked && !finders.every((found) => found(title) || found(heading) || found(body))) {
         continue;
       }
-      let score = 0;
-      for (const term of terms) {
-        score +=
-          (title.includes(term) ? 10 : 0) +
-          (heading.includes(term) ? 6 : 0) +
-          (body.includes(term) ? 1 : 0);
+      let score = asked ? INTENT_SCORE : 0;
+      for (const found of finders) {
+        score += (found(title) ? 10 : 0) + (found(heading) ? 6 : 0) + (found(body) ? 1 : 0);
       }
-      if (title.includes(phrase)) {
+      if (whole(title)) {
         score += 8;
       }
-      if (heading.includes(phrase)) {
+      if (whole(heading)) {
         score += 5;
       }
       if (section.id === '') {
@@ -107,5 +271,14 @@ export function search(index: SearchIndex, query: string): SearchResult[] {
       });
     }
   }
-  return results.toSorted((a, b) => b.score - a.score).slice(0, LIMIT);
+  // The best section of each page first, then the rest: one long page does not fill the list.
+  const ranked = results.toSorted((a, b) => b.score - a.score);
+  const seen = new Set<string>();
+  const first: SearchResult[] = [];
+  const rest: SearchResult[] = [];
+  for (const result of ranked) {
+    (seen.has(result.slug) ? rest : first).push(result);
+    seen.add(result.slug);
+  }
+  return [...first, ...rest].slice(0, LIMIT);
 }

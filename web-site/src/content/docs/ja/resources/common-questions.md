@@ -41,7 +41,9 @@ Upwind はビルド中にこうした問題を調べ、見つかった場合は�
 
 ## Windows で動きますか？
 
-Upwind 0.8.0 以降をお使いください。0.8.0 で、Windows で報告された次の不具合を修正しました。「a use of node:vm survived bundling」でビルドが拒否される不具合（Issue [#784](https://github.com/arkorlab/upwind/issues/784)）と、その後にビルドが `pathname: Invalid string: must start with "/"` で止まる不具合（プルリクエスト [#796](https://github.com/arkorlab/upwind/pull/796)）です。
+はい、Upwind 0.8.0 以降で動きます。2026-12-25 に Upwind 0.9.0 を [Windows](https://github.com/arkorlab/upwind/actions/runs/51794038648) で実行し、`create-upwind` で作成した新しいアプリと、[Cache Components のサンプル](/docs/deploy/cache-components)の両方がビルドでき、`upwind preview --check` のすべての確認を通過しました。
+
+Upwind 0.7.0 以前では、Windows でビルドできません。0.8.0 で次の 2 つの不具合を修正しました。「a use of node:vm survived bundling」でビルドが拒否される不具合（Issue [#784](https://github.com/arkorlab/upwind/issues/784)）と、その後にビルドが `pathname: Invalid string: must start with "/"` で止まる不具合（プルリクエスト [#796](https://github.com/arkorlab/upwind/pull/796)）です。
 
 Windows でビルドに失敗した場合は [Issue を作成してください](https://github.com/arkorlab/upwind/issues/new)。
 
@@ -76,6 +78,28 @@ export default createAdapter({
 ```
 
 [大規模アプリケーション](/docs/develop/large-apps#what-the-host-sets)をご覧ください。
+
+## Hyperdrive の接続や Service Binding は、そのまま使えますか？
+
+使えます。既存の Hyperdrive の設定や、別の Worker への Service Binding は、`deploy.bindings` で指定します。既存の KV 名前空間、R2 バケット、D1 データベースは扱いが異なります。切り替える前に、[今使っている KV・R2・D1 をそのまま接続できますか？](/docs/resources/faq#can-i-connect-my-existing-kv-namespace-r2-bucket-or-d1-database)を確認してください。バインドできるものは、[アカウントにすでにあるリソース](/docs/deploy/cloudflare#resources-already-on-your-account)にまとめています。
+
+## Hono など、Next.js の手前で動かしているコードはどうなりますか？
+
+自前の Worker エントリーがそのまま引き継がれるとは考えないでください。Upwind は、Next.js アプリから Worker をビルドします。そのコードの役割を、Route Handler や `proxy.ts` で動かせるものと、別のパスで別の Worker として動かすものに分けてください。ストリーミングのレスポンスと大きなアップロードは、切り替える前に[プレビュー](/docs/deploy/preview)で確認してください。
+
+## 自分の Durable Object クラスをデプロイできますか？
+
+`upwind deploy` では、まだできません。別の Worker が持つ名前空間は、`deploy.bindings` でバインドできます。アプリ自身が定義するクラスがある場合、デプロイはその旨を示して止まります。[Cloudflare のガイド](/docs/deploy/cloudflare)を参照してください。
+
+## `next/image` は、最初から画像を最適化しますか？
+
+既定ではしません。`upwind deploy` は、元の画像をそのまま配信します。Cloudflare Images で変換するには、`deploy.images` を `true` にし、Images のプランの内容を確認してください。[デプロイの設定](/docs/deploy/cloudflare)を参照してください。
+
+## Arkor Hosting は必要ですか？ Node.js サーバーを複数台で動かせますか？
+
+Arkor Hosting は必要ありません。自分の Cloudflare アカウントにデプロイするか、[Node.js 向けのビルド](/docs/deploy/node)を好きなサーバーやコンテナで動かせます。このサイトは、Upwind でビルドして Arkor で配信している一例です。
+
+ロードバランサーの後ろに Node.js サーバーを複数台置くと、キャッシュはサーバーごとに別々です。1 台でタグを無効化しても、ほかのサーバーには伝わりません。更新を全台へ同時に反映する必要があるアプリでは、まずこの点を確認してください。
 
 ## 関連ページ
 

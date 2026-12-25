@@ -75,7 +75,7 @@ pass  revalidating their tag replaces both cached ids (page load 2, after 0.6 s)
 pass  the new ids are then kept
 ```
 
-That is our result on 2026-12-24, with Upwind 0.7.0, Next.js 16.5.3 and Node.js 24.24.0 on Linux x64. The same app built without an adapter and served by `next start` passes the same six checks. Built with a plain `next build`, which gives Upwind's Functions no runtime cache, it still passes the shell check and fails the request-time one. CI runs them on every pull request.
+That is our result on 2026-12-25, with Upwind 0.9.0, Next.js 16.5.3 and Node.js 24.24.0 on Linux x64. The same app built without an adapter and served by `next start` passes the same six checks. Built with a plain `next build`, which gives Upwind's Functions no runtime cache, it still passes the shell check and fails the request-time one. CI runs them on every pull request.
 
 ### Why the first page load after `revalidateTag` can be old
 

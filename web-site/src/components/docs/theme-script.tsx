@@ -2,7 +2,7 @@
 
 import { type ReactNode, useLayoutEffect, useSyncExternalStore } from 'react';
 
-import { applyChoice, storedChoice, THEME_CHANGED, THEME_SCRIPT } from './theme.ts';
+import { applyChoice, storedChoice, THEME_SCRIPT } from './theme.ts';
 
 function subscribeNever(): () => void {
   return () => undefined;
@@ -26,7 +26,6 @@ export function ThemeScript(): ReactNode {
   );
   useLayoutEffect(() => {
     applyChoice(storedChoice());
-    dispatchEvent(new Event(THEME_CHANGED));
   }, []);
   // eslint-disable-next-line react/no-danger -- a fixed string of this module's, not content.
   return serverDocument ? <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} /> : null;

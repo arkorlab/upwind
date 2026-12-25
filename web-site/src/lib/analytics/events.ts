@@ -31,18 +31,20 @@ import type { Agent } from '../agent-links.ts';
 /** The landing page's sections, top to bottom: the order a reader meets them in. */
 export const LANDING_SECTIONS = [
   'hero',
-  'agent',
-  'bundle',
-  'dev',
-  'serves',
-  'packages',
-  'status',
+  'why',
+  'proof',
+  'agents',
+  'supported',
+  'commands',
+  'faq',
+  'open',
+  'start',
 ] as const;
 export type LandingSection = (typeof LANDING_SECTIONS)[number];
 
 /** What a reader of the landing page hands an agent, in the order they are offered. */
 export const AGENT_GOALS = [
-  'try_app',
+  'check_app',
   'keep_vercel',
   'opennext',
   'cache_components',
@@ -88,9 +90,9 @@ export interface AnalyticsEvents {
   /**
    * A landing-page section was reached: it, or a section below it, crossed the middle of the
    * window or was half on screen. Once per section per page view, always top to bottom, so a funnel
-   * of them in order shows where readers stop.
+   * of all of them in order shows where readers stop.
    */
-  'landing:section_view': {
+  'landing:section_view_v2': {
     readonly section_name: LandingSection;
     /** 1-based, top to bottom. */
     readonly section_index: number;
@@ -98,10 +100,6 @@ export interface AnalyticsEvents {
   };
   /** The `pnpm create upwind` command was copied: the landing page's activation step. */
   'landing:create_command_copy': Readonly<Record<string, never>>;
-  /** A goal was chosen for the prompt. The one that is chosen as the page opens sends nothing. */
-  'landing:agent_goal_click': {
-    readonly goal_name: AgentGoal;
-  };
   /** The prompt for a goal was copied, by its button. Never the prompt, nor the repository in it. */
   'landing:agent_prompt_copy': {
     readonly goal_name: AgentGoal;
@@ -117,6 +115,20 @@ export interface AnalyticsEvents {
    * more: nothing tells this site whether an app opened, or whether the prompt was sent. The link
    * itself holds the prompt, and is not sent; `site:outbound_link_click` leaves these links alone.
    */
+  /** A goal was chosen in the list of prompts: which jobs readers come with. */
+  'landing:agent_goal_select': {
+    readonly goal_name: AgentGoal;
+  };
+  /** A question on the landing page was opened or closed. `question_id` is one of the fixed ids. */
+  'landing:faq_toggle': {
+    readonly question_id: string;
+    readonly is_open: boolean;
+  };
+  /** The check panel was switched between the prompt and the commands, on either page it is on. */
+  'site:check_mode_switch': {
+    readonly check_mode: 'prompt' | 'cli';
+    readonly check_surface: 'landing' | 'docs';
+  };
   'site:agent_link_click': {
     readonly agent_name: Agent;
     readonly link_placement: LinkPlacement;
@@ -211,6 +223,12 @@ export interface AnalyticsEvents {
   /** A prompt card's prompt was copied, to paste into a coding agent. */
   'docs:prompt_copy': {
     readonly prompt_title: string;
+    readonly is_success: boolean;
+  };
+  /** The form for a question about a client's project came on screen. */
+  'docs:client_question_view': Readonly<Record<string, never>>;
+  /** A question was sent from that form, and whether the server said it was received. */
+  'docs:client_question_send': {
     readonly is_success: boolean;
   };
   /** A heading's link was copied. */

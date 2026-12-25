@@ -166,6 +166,27 @@ Each failure is printed with its path and reason, then the summary. If the stack
 `--check` serves nothing to a browser and listens on a free port, so it can run next to a dev server or another preview. Give `--port` only if your CI needs a fixed one.
 :::
 
+### What a passing check does not show
+
+A check judges how each path was answered, not what the page says. A product page that answers `200` with the wrong price passes. Before you send visitors to a deployment, look at what a status cannot tell you:
+
+| Look at                             | Where                                                                                                       |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| The content of a dynamic page       | The preview. Add the page to `deploy.checks` so that every check and deploy asks it, then read it yourself. |
+| A page before and after signing in  | The preview for the redirect or the `401`; a deployment for the session, which needs your real secrets.     |
+| A value after it is revalidated     | A deployment: a preview is one machine, and its storage starts empty.                                       |
+| Going back to the deployment before | A deployment, with [`upwind rollback`](/docs/deploy/deployments). A rollback never rolls storage data back. |
+
+A dynamic page is checked by naming one real address of it:
+
+```ts title="upwind.config.ts"
+export default {
+  deploy: {
+    checks: ['/', { path: '/products/blue-shirt', expect: [200] }],
+  },
+};
+```
+
 ## Cron jobs
 
 A serving preview fires no cron jobs unless you pass `--crons`. A preview next to a deployment of the same project would otherwise run every job twice, against whatever both of them reach. Without `--crons`, a build with jobs prints:
