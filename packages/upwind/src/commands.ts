@@ -13,7 +13,7 @@ import type { OptionSpec } from './help/options.ts';
  * nothing of how. How is the documentation's, which each page links to.
  */
 
-const DOCS = 'https://www.stayingupwind.com/docs';
+const DOCS = 'https://upwind.surf/docs';
 
 export interface VariableSpec {
   readonly name: string;

@@ -10,7 +10,7 @@ The Upwind repository holds three kinds of real application: three **examples** 
 | [`examples/next-go`](https://github.com/arkorlab/upwind/tree/main/examples/next-go)                             | Identicons drawn by a Go Route Handler, languages chosen by a Go Proxy                             |
 | [`examples/next-rust`](https://github.com/arkorlab/upwind/tree/main/examples/next-rust)                         | A color palette drawn by a Rust Route Handler, built with the adapter in your checkout             |
 | [`examples/next-cache-components`](https://github.com/arkorlab/upwind/tree/main/examples/next-cache-components) | Cache Components, with a script that checks the cache holds and is invalidated, on the npm release |
-| [`web-site`](https://github.com/arkorlab/upwind/tree/main/web-site)                                             | www.stayingupwind.com, these docs included, on the npm release                                     |
+| [`web-site`](https://github.com/arkorlab/upwind/tree/main/web-site)                                             | [upwind.surf](https://upwind.surf), these docs included, on the npm release                        |
 | [`fixtures/`](https://github.com/arkorlab/upwind/tree/main/fixtures)                                            | One small app per feature or patch, for the test matrix, built with the checkout                   |
 
 To start an app of your own instead, see the [Quick start](/docs/get-started/quick-start).
@@ -175,7 +175,7 @@ pnpm preview   # then, in another terminal: pnpm verify
 
 ## This website
 
-[www.stayingupwind.com](https://www.stayingupwind.com) — the home page and every page of these docs — is an Upwind app in [`web-site/`](https://github.com/arkorlab/upwind/tree/main/web-site). It was written by `create-upwind`, and it is built by `upwind build` and served from the bundle that build writes.
+[upwind.surf](https://upwind.surf) — the home page and every page of these docs — is an Upwind app in [`web-site/`](https://github.com/arkorlab/upwind/tree/main/web-site). It was written by `create-upwind`, and it is built by `upwind build` and served from the bundle that build writes.
 
 It is the example to read for an app on the **npm release**. Unlike the rest of the repository, it depends on the published packages, not the code beside it:
 
@@ -186,8 +186,8 @@ It is the example to read for an app on the **npm release**. Unlike the rest of 
     "build": "upwind build"
   },
   "devDependencies": {
-    "@stayingupwind/adapter": "^0.8.0",
-    "upwind": "^0.8.0"
+    "@stayingupwind/adapter": "^0.9.0",
+    "upwind": "^0.9.0"
   }
 }
 ```

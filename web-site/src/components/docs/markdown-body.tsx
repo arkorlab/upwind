@@ -41,6 +41,17 @@ function isExternal(href: string): boolean {
 /** Inline code longer than this, in characters, may wrap inside a table cell. */
 const LONG_CODE = 32;
 
+/**
+ * Whether inline code is the address of a page: a scheme, a host and a path. One may wrap inside a
+ * table cell at any length, because its length is its host's as much as its own: under a host as
+ * short as `upwind.surf` the shortest addresses in a column fall within `LONG_CODE`, and kept on one
+ * line they leave the column beside them a few characters wide on a narrow screen. A host on its
+ * own, such as `http://localhost:3000`, is still a name.
+ */
+function isPageAddress(code: string): boolean {
+  return /^https?:\/\/[^\s/]+\/\S/u.test(code);
+}
+
 export function MarkdownBody({
   tree,
   locale,
@@ -129,8 +140,13 @@ export function MarkdownBody({
     },
     code: ({ children }: Props<'code'>) => (
       <code
-        // A table keeps a name — a flag, a header — on one line; a quoted message wraps like text.
-        data-long={typeof children === 'string' && children.length > LONG_CODE ? '' : undefined}
+        // A table keeps a name — a flag, a header — on one line; a quoted message wraps like text,
+        // and so does the address of a page.
+        data-long={
+          typeof children === 'string' && (children.length > LONG_CODE || isPageAddress(children))
+            ? ''
+            : undefined
+        }
         className="bg-surface px-1 py-px font-mono text-code-inline tracking-normal [overflow-wrap:anywhere]"
       >
         {children}

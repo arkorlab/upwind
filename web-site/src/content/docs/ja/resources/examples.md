@@ -10,7 +10,7 @@ Upwind リポジトリーには実際に動くアプリが 3 種類あります�
 | [`examples/next-go`](https://github.com/arkorlab/upwind/tree/main/examples/next-go)                             | Go の Route Handler が描くアイコンと Go Proxy による言語選択                        |
 | [`examples/next-rust`](https://github.com/arkorlab/upwind/tree/main/examples/next-rust)                         | Rust の Route Handler が描く配色パレット。手元のリポジトリーのアダプターでビルド    |
 | [`examples/next-cache-components`](https://github.com/arkorlab/upwind/tree/main/examples/next-cache-components) | Cache Components と、キャッシュの保持と無効化を確認するスクリプト。npm 公開版を使用 |
-| [`web-site`](https://github.com/arkorlab/upwind/tree/main/web-site)                                             | このドキュメントを含む www.stayingupwind.com 。npm 公開版を使用                     |
+| [`web-site`](https://github.com/arkorlab/upwind/tree/main/web-site)                                             | このドキュメントを含む [upwind.surf](https://upwind.surf)。npm 公開版を使用         |
 | [`fixtures/`](https://github.com/arkorlab/upwind/tree/main/fixtures)                                            | テストマトリクスで使う、機能やパッチごとの小さなアプリ。手元のコードでビルド        |
 
 自分のアプリを作り始める場合は[クイックスタート](/docs/get-started/quick-start)をご覧ください。
@@ -175,7 +175,7 @@ pnpm preview   # 別のターミナルで pnpm verify を実行
 
 ## このサイト
 
-[www.stayingupwind.com](https://www.stayingupwind.com) のトップページとこのドキュメントの全ページは、[`web-site/`](https://github.com/arkorlab/upwind/tree/main/web-site) にある Upwind アプリです。`create-upwind` で作成し、`upwind build` でビルドして、そのバンドルから配信しています。
+[upwind.surf](https://upwind.surf) のトップページとこのドキュメントの全ページは、[`web-site/`](https://github.com/arkorlab/upwind/tree/main/web-site) にある Upwind アプリです。`create-upwind` で作成し、`upwind build` でビルドして、そのバンドルから配信しています。
 
 **npm 公開版**を使ったアプリの例として参考になります。リポジトリーのほかの部分と違い、隣にあるコードを参照せず、公開済みのパッケージに依存します。
 
@@ -186,8 +186,8 @@ pnpm preview   # 別のターミナルで pnpm verify を実行
     "build": "upwind build"
   },
   "devDependencies": {
-    "@stayingupwind/adapter": "^0.8.0",
-    "upwind": "^0.8.0"
+    "@stayingupwind/adapter": "^0.9.0",
+    "upwind": "^0.9.0"
   }
 }
 ```

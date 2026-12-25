@@ -1,6 +1,6 @@
 # web-site
 
-[www.stayingupwind.com](https://www.stayingupwind.com) serves the homepage and documentation
+[upwind.surf](https://upwind.surf) serves the homepage and documentation
 in English at `/` and `/docs`, and in Japanese at `/ja` and `/ja/docs`.
 
 A Next.js application of its own: written by `create-upwind`, built by `upwind build`, and served
@@ -94,7 +94,7 @@ else, except under `upwind dev`. The relay asks again on every request it would 
 forwards nothing on a build without the variables below.
 
 **Unset, it measures nothing.** It needs two variables at build time — `NEXT_PUBLIC_*` values are
-written into the code by `next build` — on the host that serves `www.stayingupwind.com`, which is
+written into the code by `next build` — on the host that serves `upwind.surf`, which is
 Arkor. A build anywhere else, such as Vercel's of the same commit, needs neither: without them it
 measures nothing, and with them its visitors would only be marked as internal traffic.
 
@@ -118,7 +118,9 @@ How it is wired:
   leaves `/wind` alone.
 - **One anonymous identity per visitor.** The site has no sign-in, so nothing calls `identify`,
   `alias` or `reset`; the visitor keeps the ID the SDK gave them, in the first-party cookie shared
-  across `stayingupwind.com`. Events are anonymous (`person_profiles: 'identified_only'`).
+  across `upwind.surf`. Events are anonymous (`person_profiles: 'identified_only'`). A cookie stays
+  with its domain, and nothing here carries the ID from one to another: someone who read the site
+  at `stayingupwind.com`, where it was before, is a new visitor at this one.
 - **Fixed event names**, `category:object_action` (`src/lib/analytics/events.ts`, which describes
   each one). Links are measured by region (`data-track-placement`) rather than one by one: a link
   added to the header, a landing section, the sidebar or the pager is measured with nothing to add.
@@ -131,8 +133,12 @@ How it is wired:
   feature flags and remote settings are off, whatever the project's settings say.
   `scripts/check-analytics.mjs` runs the real SDK in a real browser, with a marked word everywhere a
   visitor's text can be, and fails if it arrives.
-- **Internal traffic is marked.** A visitor on any host but `www.stayingupwind.com` — `localhost`,
+- **Internal traffic is marked.** A visitor on any host but the site's own — `localhost`,
   a preview — is an internal or test user, which "Filter out internal and test users" leaves out.
+  The site's own are `upwind.surf` and `stayingupwind.com`, the domain it had before, each with and
+  without `www` (`TEST_HOSTNAME` in `src/lib/analytics/config.ts`): a reader who still arrives by
+  an old address is a reader. That is only who is counted, and no word on which address is the
+  site's (`src/lib/site.ts`).
 
 What is captured:
 
@@ -179,8 +185,10 @@ bundle storage. Both languages together exceed the Function size limit, so a bui
 is past it leaves out of the Function as many page bodies of 128 KiB to 32 MiB as it takes to fit.
 Run `pnpm exec upwind preview --check` to test the resulting bundle locally.
 
-The canonical host is `www.stayingupwind.com` and the apex redirects to it, so every absolute URL the
-site emits — canonical, hreflang, the sitemap, the Open Graph card — names `www` (`src/lib/site.ts`).
+The canonical host is `upwind.surf`, without `www`, so every absolute URL the site emits —
+canonical, hreflang, the sitemap, the Open Graph card — names it (`src/lib/site.ts`). Sending the
+site's other names there — `www.upwind.surf`, and `stayingupwind.com`, where it was before — is the
+host's to do: nothing in this application redirects by host name.
 
 ### And on Vercel
 

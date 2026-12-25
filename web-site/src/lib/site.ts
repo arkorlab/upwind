@@ -4,11 +4,12 @@
  *
  * The origin is written out rather than read from the environment. There is one deployment of this
  * site and one name for it, and a canonical URL assembled from a variable is a canonical URL that
- * can be wrong in an environment nobody checked. `www` is the name: the apex redirects to it, so
- * every absolute URL this site emits — canonical, hreflang, the sitemap, the Open Graph card —
- * names the host a visitor ends up on.
+ * can be wrong in an environment nobody checked. The bare domain is the name, without `www`: every
+ * absolute URL this site emits — canonical, hreflang, the sitemap, the Open Graph card — names it,
+ * whichever of the site's other names a request came in by: `www.upwind.surf`, or
+ * `stayingupwind.com`, where the site was before.
  */
-export const SITE_URL = 'https://www.stayingupwind.com';
+export const SITE_URL = 'https://upwind.surf';
 
 export const REPOSITORY_URL = 'https://github.com/arkorlab/upwind';
 /** Who makes Upwind. The footer names them, and so does the structured data (`structured-data.ts`). */
