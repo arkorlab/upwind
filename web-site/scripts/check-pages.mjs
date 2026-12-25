@@ -308,6 +308,13 @@ async function run(origin) {
           await page.locator('[data-check-panel="cli"]').waitFor();
           assert.equal(await page.locator('#check details').count(), 0);
           assert.equal(await page.locator('#check pre').isVisible(), true);
+          // The switch is another button in each mode: the focus goes with it, both ways.
+          const onSwitch = () =>
+            page.evaluate(() => document.activeElement?.matches('#check button[aria-pressed]'));
+          assert.equal(await onSwitch(), true);
+          await page.keyboard.press('Enter');
+          await page.locator('[data-check-panel="prompt"]').waitFor();
+          assert.equal(await onSwitch(), true);
         }),
     );
 
