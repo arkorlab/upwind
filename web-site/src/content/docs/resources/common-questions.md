@@ -41,7 +41,9 @@ Other isolates learn of an invalidation through their reads of the tags. Busy is
 
 ## Does it work on Windows?
 
-Use Upwind 0.8.0 or later. It fixes the faults reported on Windows: a build refused with "a use of node:vm survived bundling" (issue [#784](https://github.com/arkorlab/upwind/issues/784)), and one that then stopped at `pathname: Invalid string: must start with "/"` (PR [#796](https://github.com/arkorlab/upwind/pull/796)).
+Yes, from Upwind 0.8.0. On 2026-12-25 we ran Upwind 0.9.0 on [Windows](https://github.com/arkorlab/upwind/actions/runs/51794038648): a new app from `create-upwind` and the [Cache Components example](/docs/deploy/cache-components) both built, and passed every check of `upwind preview --check`.
+
+Upwind 0.7.0 and older do not build there. 0.8.0 fixed two faults: a build refused with "a use of node:vm survived bundling" (issue [#784](https://github.com/arkorlab/upwind/issues/784)), and one that then stopped at `pathname: Invalid string: must start with "/"` (PR [#796](https://github.com/arkorlab/upwind/pull/796)).
 
 If a build fails on Windows, [open an issue](https://github.com/arkorlab/upwind/issues/new).
 
