@@ -635,7 +635,7 @@ async function packument(name) {
   let failure;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      const response = await fetch(`https://registry.npmjs.org/${name.replace('/', '%2f')}`, {
+      const response = await fetch(`https://registry.npmjs.org/${encodeURIComponent(name)}`, {
         signal: AbortSignal.timeout(15_000),
       });
       if (response.status === 404) {
