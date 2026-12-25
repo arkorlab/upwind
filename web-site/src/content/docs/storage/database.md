@@ -390,7 +390,7 @@ export async function redis() {
 - **`redis` and `@redis/client` are added to `serverExternalPackages`** by the build. Do not list them in `transpilePackages`: their clients are then not served per request. With pnpm and `next build --webpack`, add `@redis/client` to your own dependencies where only a package of yours, such as `@keyv/redis`, uses it.
 - **`next dev`, prerendering and the Node.js target** use the package as it is.
 
-With 0.9.0, use `ioredis`, or `redis` 5.8 or earlier with a client made inside each request.
+With 0.9.0, make the client inside each request, with `ioredis` or with `redis` 5.8 or earlier.
 
 ## MySQL, MongoDB and other servers
 
@@ -416,7 +416,7 @@ export default client.connect();
 - **What is not a connection is shared**: options, listeners, models, and what the MongoDB driver knows of a replica set.
 - **Any request may wait for the client you connect at module scope**, whether or not the request that first loaded the module waited for it.
 - **Left as they are:** a single connection you open yourself (`mysql.createConnection()`), and `ioredis`'s `Cluster`. Make those inside the request. A `bullmq` `Worker` waits for jobs as long as it lives, which no request does: run it on a server of your own.
-- **In 0.9.0 and earlier**, the first request to use such a client is answered, and later ones fail with a `502`. Make the client inside the request there.
+- **In 0.9.0 and earlier**, the first request to use such a client is answered, and later ones fail with a `502`. An `ioredis` client connects again and answers most of them, and fails some that arrive at once. Make the client inside the request there.
 
 ## Limits
 
