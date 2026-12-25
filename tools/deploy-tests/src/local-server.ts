@@ -136,7 +136,7 @@ async function commandOf(
 }
 
 /** The environment a server process starts with: what it needs to run, and the application's own. */
-function serverEnvironment(
+export function serverEnvironment(
   target: LocalTarget,
   application: Readonly<Record<string, string>>,
 ): NodeJS.ProcessEnv {
