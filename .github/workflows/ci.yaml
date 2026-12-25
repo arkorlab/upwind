@@ -615,10 +615,10 @@ jobs:
           cache: pnpm
           cache-dependency-path: web-site/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - name: Website adapter selection, analytics and agent link rules
+      - name: Website adapter selection, analytics, agent link and search rules
         timeout-minutes: 2
         run: |
-          node --test scripts/agent-links.test.mjs scripts/check-adapter-config.test.mjs scripts/sanitize.test.mjs
+          node --test scripts/agent-links.test.mjs scripts/check-adapter-config.test.mjs scripts/sanitize.test.mjs scripts/search.test.mjs
           node scripts/check-adapter-config.mjs "$RUNNER_TEMP/website-adapter-config-check.json"
       - name: Documentation links, and the Agent Skill against the published CLI
         timeout-minutes: 2

@@ -125,6 +125,16 @@ upwind migrate [directory] [--dry-run | --apply] [--json]
 
 Without `--dry-run` or `--apply`, it asks `[y/N]` on a terminal and writes nothing anywhere else. It exits `1`, having changed nothing, for an unsupported Next.js or Node.js, a workspace root with no Next.js of its own, a Wrangler file it cannot read (a symbolic link among them), or a file that changed before it wrote. It reads only regular files of the project and follows no symbolic link, so a link in a checkout cannot bring a file from elsewhere on the machine into what it prints. See [Add Upwind to an existing app](/docs/get-started/existing-app#let-upwind-migrate-do-it).
 
+`upwind deploy --dry-run` is another check, for later. The two differ in what they run and touch:
+
+|                       | `upwind migrate --dry-run` | [`upwind deploy --dry-run`](#upwind-deploy)                |
+| --------------------- | -------------------------- | ---------------------------------------------------------- |
+| Runs the app's code   | No                         | Yes: it builds, unless `--prebuilt`                        |
+| Writes to the project | Nothing                    | The build, in `.arkor/`                                    |
+| Reads your account    | No                         | Only where a token or a login is found; it changes nothing |
+
+Ask for the first to learn whether an app can take Upwind, and the second once it builds.
+
 :badge[Next release]{tone="next"} The JSON report says what follows, so that a script or a coding agent does not have to read the text:
 
 - `next` is an array of commands to run in one shell, in order. After a diagnosis they are the install, `upwind build` and `upwind preview --check`, after a `cd` where the app is in another directory; none of them needs an account. Where it stopped and one app is below, it is `npx upwind@<version> migrate <app>`. It is empty where the next step is someone's choice.

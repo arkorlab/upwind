@@ -6,7 +6,7 @@ import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from '
 import type { Locale } from '@/i18n/locales.ts';
 import { track } from '@/lib/analytics/client.ts';
 import { docsHref } from '@/lib/docs/paths.ts';
-import { search, type SearchIndex, searchTerms } from '@/lib/docs/search.ts';
+import { FALLBACK_SLUGS, search, type SearchIndex, searchTerms } from '@/lib/docs/search.ts';
 
 import { cx } from './cx.ts';
 import { Icon } from './icon.tsx';
@@ -312,9 +312,24 @@ export function DocsSearch({
             <p className="p-ui-stack text-ui-body text-danger">{labels.failed}</p>
           ) : null}
           {state.status === 'ready' && terms.length > 0 && results.length === 0 ? (
-            <p className="p-ui-stack text-ui-body text-muted">
-              {labels.noResults.replace('{query}', query.trim())}
-            </p>
+            <div className="p-ui-stack text-ui-body">
+              <p className="text-muted">{labels.noResults.replace('{query}', query.trim())}</p>
+              {/* Where the answer most often is, so that nothing found is not the end of the search. */}
+              <ul className="mt-3 space-y-2 font-medium">
+                {state.index.pages
+                  .filter((page) => FALLBACK_SLUGS.includes(page.slug))
+                  .map((page) => (
+                    <li key={page.slug}>
+                      <a
+                        href={docsHref(locale, page.slug)}
+                        className="underline underline-offset-4 hover:no-underline"
+                      >
+                        {page.title}
+                      </a>
+                    </li>
+                  ))}
+              </ul>
+            </div>
           ) : null}
           {terms.length === 0 ? (
             <p className="p-ui-stack text-ui-caption text-muted">{labels.hint}</p>

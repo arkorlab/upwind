@@ -38,16 +38,6 @@ Find out whether this Next.js app runs on Upwind (the Next.js deployment adapter
 Report the versions, which pages answered and with what, every failure and manual step with its file, and what stays untested, such as sign-in, revalidation and real bindings. Do not call anything working that you did not see work.
 :::
 
-## Try it on a copy first
-
-:badge[Next release]{tone="next"} `upwind try` answers whether your app works with Upwind before you change it:
-
-```sh
-npx upwind@latest try
-```
-
-It copies your current commit to a temporary directory, sets Upwind up there, installs, builds, checks every route the build lists and deletes the copy. Your files stay as they are, nothing is deployed, and no account is needed. The report says what was verified and what was not: uncommitted changes, `.env` values, dynamic pages you did not name with `--path`, and the deployment itself. See [`upwind try`](/docs/reference/cli#upwind-try) for what the copy gets and leaves out.
-
 ## Let `upwind migrate` do it
 
 `upwind migrate` (also `upwind init`) reads your app and says what it would change before it changes anything:
@@ -84,6 +74,18 @@ From a new empty directory outside this project, so that npm does not read the p
 5. If this app deploys to Vercel and has no `vercel.json` or `.vercel/`, tell me before you keep an `adapterPath` in next.config: it has to be conditional on the `VERCEL` environment variable.
 6. Do not change application code to make a check pass unless I ask.
 :::
+
+## Try it on a copy
+
+:badge[Next release]{tone="next"} `upwind try` answers whether your app works with Upwind before you change it:
+
+```sh nocopy
+npx upwind@latest try
+```
+
+It copies your current commit to a temporary directory, sets Upwind up there, installs, builds, checks every route the build lists and deletes the copy. Your files stay as they are, nothing is deployed, and no account is needed. The report says what was verified and what was not: uncommitted changes, `.env` values, dynamic pages you did not name with `--path`, and the deployment itself. See [`upwind try`](/docs/reference/cli#upwind-try) for what the copy gets and leaves out.
+
+The command is not in a published release yet. Until it is, the prompt under [Before you begin](#before-you-begin) does the same with `upwind migrate`.
 
 ## Add Upwind
 

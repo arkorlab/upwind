@@ -33,7 +33,7 @@ Upwind のリポジトリーのクローンではなく、私のアプリで作�
 :::prompt{title="このプロジェクトに Upwind を設定する" description="Claude Code、Codex、Cursor などのコーディングエージェントに貼り付けてください。作業ディレクトリーにある Next.js アプリに Upwind を追加します。アプリがなければ新しく作成します。"}
 このディレクトリーの Next.js アプリに Upwind（ https://www.stayingupwind.com/ja/docs ）を設定してください。
 
-1. まずプロジェクトを確認してください。Next.js 16.2〜16.5 のアプリと Node.js 24.10 以降が必要です。Next.js アプリがなければ、`pnpm create upwind <name>`（または `npm create upwind@latest`、`yarn create upwind`、`bun create upwind`）で作成し、そこで作業を終了してください。作成時に設定が済んでいます。
+1. まずプロジェクトを確認してください。Next.js 16.2 以降の 16.x のアプリと Node.js 24.10 以降が必要です。公開版が受け付ける範囲は `npm view upwind peerDependencies.next` で確認できます。インストールされている Next.js が、その公開版の時点で最新だったリリースより新しい場合は、対応済みと判断せず、その旨を報告してください。Next.js アプリがなければ、`pnpm create upwind <name>`（または `npm create upwind@latest`、`yarn create upwind`、`bun create upwind`）で作成し、そこで作業を終了してください。作成時に設定が済んでいます。
 2. プロジェクトで使っているパッケージマネージャーで、CLI とアダプター（`upwind` と `@stayingupwind/adapter`）を開発依存関係に追加してください。
 3. `build` スクリプトを `upwind build` に、`dev` スクリプトを `upwind dev` に変更してください。他のスクリプトには手を加えないでください。
 4. `next.config.ts` に `adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter')` を設定してください（`createRequire` は `node:module` からインポートします）。Vercel にもデプロイするアプリでは、`process.env.VERCEL` が未設定のときだけ有効にしてください。

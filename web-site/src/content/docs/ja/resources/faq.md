@@ -171,6 +171,12 @@ Next.js は自身の場所を基準に `adapterPath` を解決します。pnpm �
 
 Upwind は MIT License と Apache License 2.0 のいずれかを選べるオープンソースで、無料です。費用がかかるのは実行環境です。Cloudflare アカウントの利用料、自分のサーバーの費用、利用するホストの料金などが該当します。
 
+- **インストール、ビルド、プレビュー**にアカウントは要らず、費用もかかりません。
+- **自分の Cloudflare アカウントへの `upwind deploy`** は、Workers Paid を前提にしています。プランの料金と従量分は、Cloudflare の[料金ページ](https://developers.cloudflare.com/workers/platform/pricing/)にあります。[デプロイに必要なもの](/docs/deploy/cloudflare#before-you-begin)も参照してください。
+- **[Node.js ターゲット](/docs/deploy/node)**に Cloudflare アカウントは要りません。費用は、動かすサーバーの分だけです。
+
+詳しくは [Upwind には Cloudflare Workers Paid が必要ですか？](/docs/resources/common-questions#does-upwind-need-cloudflare-workers-paid)にあります。
+
 ## 誰が Upwind を開発していますか？
 
 Arkor とコントリビューターが [github.com/arkorlab/upwind](https://github.com/arkorlab/upwind) で開発を進めており、議論や変更内容は誰でも確認できます。[Arkor](https://www.arkor.dev/) も Upwind バンドルを配信するホストの 1 つですが、Upwind は Arkor に依存しません。バンドル形式とエッジと Function 間のプロトコルは [`@stayingupwind/core`](/docs/reference/protocol) に公開されているため、どのホストでも配信できます。
