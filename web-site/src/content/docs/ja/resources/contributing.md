@@ -138,7 +138,7 @@ Next.js のコードを文字列で照合する処理は、Next.js が変わる�
 すべてのワークフローのアクションへの直接・間接の依存関係を、`.github/workflows/actions.lock` で完全なコミット SHA に固定しています。ワークフローの追加や削除、アクション参照の変更を行う場合、既存の SHA 参照とバージョンコメントは残し、公式の GitHub CLI 拡張でロックファイルを再生成してください。
 
 ```sh
-gh extension install github/gh-actions-lock --pin v0.4.1
+gh extension install github/gh-actions-lock --pin v0.5.1
 gh actions-lock --no-interactive --no-narrow
 gh actions-lock --verify
 ```

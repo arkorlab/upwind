@@ -187,7 +187,7 @@ extension. Install the [GitHub CLI](https://cli.github.com/) and authenticate wi
 before running these commands:
 
 ```bash
-gh extension install github/gh-actions-lock --pin v0.4.1
+gh extension install github/gh-actions-lock --pin v0.5.1
 gh actions-lock --no-interactive --no-narrow
 gh actions-lock --verify
 ```
