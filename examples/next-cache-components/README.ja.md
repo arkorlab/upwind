@@ -43,4 +43,4 @@ pass  the new ids are then kept
 （`node verify.mjs https://your-deployment.example`）。
 
 デプロイ環境では、リクエストの多い isolate には数秒以内に、リクエストのない isolate には次のリクエストで無効化が伝わります。
-[キャッシュ](https://www.stayingupwind.com/ja/docs/concepts/caching#tags-and-invalidation)をご覧ください。
+[キャッシュ](https://upwind.surf/ja/docs/concepts/caching#tags-and-invalidation)をご覧ください。
