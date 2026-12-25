@@ -41,6 +41,10 @@ describe('graphManifestsPatch', () => {
     ['in single quotes', "const a = Symbol.for('next.server.manifests');"],
     ['after text the parser counts otherwise', `const a = 'マニフェスト🗂️'; const b = ${CALL};`],
     ['beside an import of its own', `const a = import("./other.js"); const b = ${CALL};`],
+    [
+      'beside a string that spells the key by an escape',
+      String.raw`const a = "next\x2eserver.manifests"; const b = ${CALL};`,
+    ],
     // What the parser first takes for the parameters of an arrow function, and reads again.
     ['in a list in parentheses', `let a; const b = (a = ${CALL}, () => a);`],
     ['in parentheses in parentheses', `let a, b; const c = (b = (a = ${CALL}, () => a), () => b);`],
@@ -88,6 +92,11 @@ describe('graphManifestsPatch', () => {
   it.each([
     ['with a space', 'const a = Symbol.for( "next.server.manifests" );'],
     ['with a comment', 'const a = Symbol.for(/* key */ "next.server.manifests");'],
+    // The same key to the parser, which no look at the text finds.
+    ['with an escape', String.raw`const a = Symbol.for("next\x2eserver.manifests");`],
+    ['with an escape in braces', String.raw`const a = Symbol.for("\u{6e}ext.server.manifests");`],
+    ['with an idle escape', String.raw`const a = Symbol.for("next\.server.manifests");`],
+    ['over two lines', 'const a = Symbol.for("next.server.\\\nmanifests");'],
   ])('fails the build over a copy it cannot rewrite, written %s', (_, source) => {
     expect(() => graphManifestsPatch.apply(`const own = ${CALL};\n${source}`, CHUNK, CTX)).toThrow(
       /expected the key of the manifests singleton 2 time\(s\), found 1/u,

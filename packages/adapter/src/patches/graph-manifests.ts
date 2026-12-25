@@ -2,6 +2,7 @@ import { parseAst } from 'rolldown/parseAst';
 import { parseSync } from 'rolldown/utils';
 
 import { jsLiteral } from '../codegen.ts';
+import { spellsByEscape, withoutIdleEscapes } from '../escaped-text.ts';
 import { occurrencesOf, type Patch, Rewrite } from './types.ts';
 
 /**
@@ -46,6 +47,8 @@ const SHARED_KEY = /Symbol\.for\((["'])next\.server\.manifests\1\)/gu;
 const NODE_KEY = 'Symbol.for("arkor.next.server.manifests.node")';
 const LEFTOVERS = [/Symbol\.for\((["'])next\.server\.manifests\1\)/u];
 const KEY = 'next.server.manifests';
+/** The characters the key is written with, any of which an escape could stand for. */
+const KEY_CHARACTERS = /[a-z.]/u;
 
 /** A node of the tree `parseAst` reads, as far as this looks at one. */
 interface Node {
@@ -118,12 +121,19 @@ const ASKED = '"arkor:manifests-key"';
  * is handed over as text, built again as objects and walked, on every build, for each chunk that
  * holds a copy. What reads like the call is given to the parser as an `import()`, the one
  * expression it lists by itself, and it lists none that is in a string, a comment or a regular
- * expression. The tree still tells where the key is written in any other way, where the parser will
- * not have an `import()`, and where it lists one twice: it does each time it goes back over what it
- * took for the parameters of an arrow function, `(a = import(…), () => a)`.
+ * expression.
+ *
+ * The tree still tells where the text cannot: where the key is written in any other way, an escape
+ * included (`"next\x2eserver.manifests"` is the same key, and a call with it that went uncounted
+ * would go on addressing the edge graph's object), where the parser will not have an `import()`,
+ * and where it lists one twice: it does each time it goes back over what it took for the parameters
+ * of an arrow function, `(a = import(…), () => a)`.
  */
 function keyCalls(source: string): number {
-  if (occurrencesOf(source, KEY) === occurrencesOf(source, SHARED_KEY)) {
+  if (
+    !spellsByEscape(source, KEY_CHARACTERS) &&
+    occurrencesOf(withoutIdleEscapes(source), KEY) === occurrencesOf(source, SHARED_KEY)
+  ) {
     const asked = source.replaceAll(SHARED_KEY, () => `import(${ASKED})`);
     const { errors, module } = parseSync('chunk.js', asked, { lang: 'js' });
     const calls = module.dynamicImports
