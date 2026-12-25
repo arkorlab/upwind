@@ -217,7 +217,7 @@ async function handOff(page, origin) {
   // The command that does the first goal's work without an agent.
   await page
     .locator('#content section[data-track-section="supported"]')
-    .getByRole('button', { name: /migrate --dry-run/u })
+    .getByRole('button', { name: /upwind@latest migrate/u })
     .click();
   await arrived('landing:agent_command_copy');
 
