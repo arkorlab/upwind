@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import type { EnvEntry } from '../client.ts';
@@ -60,6 +60,22 @@ export function writeConfig(
   writeFileSync(path.join(appDir, 'wrangler.jsonc'), `${JSON.stringify(config, undefined, 2)}\n`);
 }
 
+/**
+ * The headers its guide has a project give what a build names by its content, where the application
+ * has none of its own.
+ */
+const ASSET_HEADERS = `/_next/static/*
+  Cache-Control: public,max-age=31536000,immutable
+`;
+
+function writeAssetHeaders(appDir: string): void {
+  const file = path.join(appDir, 'public', '_headers');
+  if (!existsSync(file)) {
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, ASSET_HEADERS);
+  }
+}
+
 /** What both of its clients of Cloudflare's API are told: wrangler's name for the address, and its own. */
 export function cloudflareVariables(api: string): Variables {
   return {
@@ -88,12 +104,15 @@ async function build(
   );
   // Read by the build as well, for the date and the flags; the name is the deployment's to give.
   writeConfig(appDir, 'dt', [], images);
+  writeAssetHeaders(appDir);
   const options = { cwd: appDir, env: applicationEnv(), deadline };
   await run('pnpm', ['install', '--no-frozen-lockfile', '--prod=false'], options);
   // It runs `pnpm build`: the script the harness wrote, and the application's own `prebuild` before
   // it, which `applicationEnv` sees to.
   await run('pnpm', ['exec', 'opennextjs-cloudflare', 'build'], options);
-  return { buildId: readFileSync(path.join(appDir, ASSETS, 'BUILD_ID'), 'utf8').trim() };
+  // Where Next.js wrote it, which is where OpenNext reads it as well. Its own copy, among the assets,
+  // is below the application's base path.
+  return { buildId: readFileSync(path.join(appDir, '.next', 'BUILD_ID'), 'utf8').trim() };
 }
 
 async function deploy(deployment: Deployment): Promise<Deployed> {
