@@ -97,6 +97,15 @@ async function run(origin) {
       if (css !== undefined) {
         await page.addStyleTag({ content: css });
       }
+      // The Japanese face is asked for by the page's script. Before its stylesheet is there,
+      // `fonts.ready` is about the other faces: a button measured then grew when this one arrived.
+      if (/^\/ja(?:\/|$)/u.test(url)) {
+        await page.waitForFunction(() =>
+          [...document.fonts].some(({ family }) => family.includes('Noto Sans JP')),
+        );
+        // Laying the page out in it is what asks for its files.
+        await page.evaluate(() => document.body.getBoundingClientRect().height);
+      }
       await page.evaluate(() => document.fonts.ready);
       // Until the page's script runs: the picker's choices are disabled before it does.
       if (/^\/(?:ja|en)$/u.test(url)) {
