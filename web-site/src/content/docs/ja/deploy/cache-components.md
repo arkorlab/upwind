@@ -75,7 +75,7 @@ pass  revalidating their tag replaces both cached ids (page load 2, after 0.6 s)
 pass  the new ids are then kept
 ```
 
-これは 2026-12-24 に、Linux x64 上の Upwind 0.7.0、Next.js 16.5.3、Node.js 24.24.0 で得た結果です。同じアプリをアダプターなしでビルドして `next start` で配信した場合も、同じ 6 項目を通過します。通常の `next build` でビルドすると、Upwind の Function にランタイムキャッシュが組み込まれません。この場合もシェルの項目は通過しますが、リクエスト時の項目は失敗します。CI ではプルリクエストごとに実行しています。
+これは 2026-12-25 に、Linux x64 上の Upwind 0.9.0、Next.js 16.5.3、Node.js 24.24.0 で得た結果です。同じアプリをアダプターなしでビルドして `next start` で配信した場合も、同じ 6 項目を通過します。通常の `next build` でビルドすると、Upwind の Function にランタイムキャッシュが組み込まれません。この場合もシェルの項目は通過しますが、リクエスト時の項目は失敗します。CI ではプルリクエストごとに実行しています。
 
 ### `revalidateTag` の直後に古いページが返る理由
 
