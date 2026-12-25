@@ -6,10 +6,10 @@ import {
   documentHeaderRulesFor,
   foldedHeadersFor,
   headerRulesFor,
-  interpolateHeader,
   isReserved,
   matchDynamicRoute,
 } from '../src/manifest/dynamic.ts';
+import { interpolateHeader } from '../src/manifest/header-references.ts';
 import type {
   DynamicRoute,
   MiddlewareMatcher,

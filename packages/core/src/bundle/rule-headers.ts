@@ -1,4 +1,4 @@
-import { interpolateHeader } from '../manifest/dynamic.ts';
+import { interpolateHeader } from '../manifest/header-references.ts';
 import type { HeaderRule } from '../manifest/schema.ts';
 import type { BuildPatternMatcher } from './pattern-matcher.ts';
 import type { Route, RouterReferences } from './schema.ts';

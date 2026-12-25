@@ -1,6 +1,11 @@
 import type { RouteHas } from '../bundle/carried.ts';
 import { ROUTER_REQUEST_HEADERS } from './constants.ts';
-import { assertAffordable, PatternBudgetExceededError, testsBounded } from './pattern-budget.ts';
+import {
+  assertAffordable,
+  execWithin,
+  PatternBudgetExceededError,
+  testsBounded,
+} from './pattern-budget.ts';
 
 /**
  * The `has` / `missing` conditions Next.js attaches to a route or a middleware matcher, evaluated
@@ -208,6 +213,51 @@ function ruleConditionHolds(condition: RouteHas, url: URL, headers: Headers): bo
     throw new PatternBudgetExceededError({ source: value, valueLength: value.length });
   }
   return false;
+}
+
+/**
+ * What a condition's pattern matched of a value it holds for. Nothing where it has no pattern, or one
+ * that does not compile, which is compared as text (`ruleConditionHolds`): the value is what it took.
+ */
+function matchIn(condition: RouteHas, value: string): RegExpExecArray | undefined {
+  const { whole, part }: Partial<ConditionPatterns> =
+    condition.value === undefined ? {} : patternsOf(condition, condition.value);
+  return whole === undefined || part === undefined
+    ? undefined
+    : (execWithin(whole, value) ?? execWithin(part, value) ?? undefined);
+}
+
+/** What `next build` leaves of a condition's key in a reference to it (`collectHasSegments`). */
+const NOT_A_LETTER = /[^A-Za-z]/gu;
+
+/**
+ * What the `has` conditions of a rule that holds took of the request, by the name a reference spells,
+ * as `@next/routing` has it (`checkHasConditions`): what each group a pattern names matched, where it
+ * matched anything, and what the pattern itself did, by the letters of the condition's key — a host
+ * has none. Of two of one name, the later stands.
+ */
+export function conditionCaptures(
+  has: readonly RouteHas[],
+  url: URL,
+  headers: Headers,
+): ReadonlyMap<string, string> {
+  const captures = new Map<string, string>();
+  for (const condition of has) {
+    const value = conditionValue(condition, url, headers) ?? '';
+    const match = matchIn(condition, value);
+    // Optional named groups can be undefined even though RegExpExecArray types them as strings.
+    const groups: Record<string, string | undefined> = match?.groups ?? {};
+    for (const [name, captured = ''] of Object.entries(groups)) {
+      if (captured !== '') {
+        captures.set(name, captured);
+      }
+    }
+    const key = condition.key?.replaceAll(NOT_A_LETTER, '') ?? '';
+    if (key !== '' && condition.type !== 'host') {
+      captures.set(key, match?.[0] ?? value);
+    }
+  }
+  return captures;
 }
 
 /** Every value the request gives a condition's query key, in order, the empty ones included. */
