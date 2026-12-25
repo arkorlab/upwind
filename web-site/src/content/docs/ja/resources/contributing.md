@@ -81,11 +81,11 @@ pnpm build
 | `packages/host/`, `deploy/`, `cache/`, `edge/`, `local/` | エッジ、ランタイムキャッシュ、デプロイ、1 台のマシンでのビルド結果の配信を担当。非公開で、npm では未公開       |
 | `fixtures/`                                              | 対応するすべての Next.js でビルドする機能別のアプリ。[サンプルアプリ](/docs/resources/examples#fixtures)を参照 |
 | `examples/`                                              | 読んで動かすためのアプリ                                                                                       |
-| `web-site/`                                              | このドキュメントを含む www.stayingupwind.com                                                                   |
+| `web-site/`                                              | このドキュメントを含む [upwind.surf](https://upwind.surf)                                                      |
 | `tools/`                                                 | Next.js のテストマトリクス、デプロイテスト、用語チェック、ベンチマーク、CI 用のスクリプト                      |
 | `docs/`                                                  | [Node.js 26](#nodejs-26) など特定のパッケージに属さないメモ                                                    |
 
-`fixtures/`、`examples/`、`web-site/` は意図的に pnpm ワークスペースの外に置いています。フィクスチャーはワークスペースと異なるバージョンの Next.js でもビルドできる必要があります。また、stayingupwind.com をリリース版で配信するため、サイトは**公開済み**のパッケージに依存します。依存関係はそれぞれ個別にインストールします。
+`fixtures/`、`examples/`、`web-site/` は意図的に pnpm ワークスペースの外に置いています。フィクスチャーはワークスペースと異なるバージョンの Next.js でもビルドできる必要があります。また、upwind.surf をリリース版で配信するため、サイトは**公開済み**のパッケージに依存します。依存関係はそれぞれ個別にインストールします。
 
 ## チェックの実行
 

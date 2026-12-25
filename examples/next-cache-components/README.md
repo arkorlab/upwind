@@ -45,4 +45,4 @@ The number of page loads and the seconds vary from run to run. `verify.mjs` take
 its argument: `node verify.mjs https://your-deployment.example`.
 
 On a deployment, a busy isolate learns of an invalidation within a few seconds, and an idle one on its
-next request: see [Caching](https://www.stayingupwind.com/docs/concepts/caching#tags-and-invalidation).
+next request: see [Caching](https://upwind.surf/docs/concepts/caching#tags-and-invalidation).

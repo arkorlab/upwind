@@ -9,8 +9,8 @@ import type { Locale } from '@/i18n/locales.ts';
  * added to it out of the reader's sight.
  */
 export const CHECK_PROMPT: Readonly<Record<Locale, string>> = {
-  en: 'Read https://www.stayingupwind.com/SKILL.md and run only the read-only check in step 1 on my Next.js app. Report proposed changes, blockers and unknowns. Then stop.',
-  ja: 'https://www.stayingupwind.com/SKILL.md を読み、今のNext.jsアプリで手順1の読み取り専用の診断だけを実行してください。変更候補、移行を妨げる条件、未確認の点を報告して止めてください。',
+  en: 'Read https://upwind.surf/SKILL.md and run only the read-only check in step 1 on my Next.js app. Report proposed changes, blockers and unknowns. Then stop.',
+  ja: 'https://upwind.surf/SKILL.md を読み、今のNext.jsアプリで手順1の読み取り専用の診断だけを実行してください。変更候補、移行を妨げる条件、未確認の点を報告して止めてください。',
 };
 
 /**

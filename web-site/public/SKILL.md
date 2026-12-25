@@ -115,7 +115,7 @@ What these do not mean:
 - A `deployChecks` entry with no `expect` passes on any status below 500, so a 404 passes.
 - A 200 does not show that caching, revalidation, sign-in or real Cloudflare bindings work. Call those untested unless you saw them work.
 
-When a step fails, read its message, which starts with `upwind:` or `@stayingupwind/adapter:`, and look it up in [Troubleshooting](https://www.stayingupwind.com/docs/resources/troubleshooting.md). To find out whether the problem is the app's own, make a second copy the same way, without `migrate`: take out the same steps that write outside it, install from its own lockfile, and run its original `build` script. `next build` in the migrated copy does not tell you: it can run Upwind's adapter too. If this second copy fails the same way, the problem is the app's own; if you could not run it, say that the cause is not known. Do not repeat a command without changing something, and do not rewrite application code to get past an error. The check can take many minutes where pages take a second or more to finish. If you end it, report it as unfinished, neither passed nor failed, and still look at the real pages.
+When a step fails, read its message, which starts with `upwind:` or `@stayingupwind/adapter:`, and look it up in [Troubleshooting](https://upwind.surf/docs/resources/troubleshooting.md). To find out whether the problem is the app's own, make a second copy the same way, without `migrate`: take out the same steps that write outside it, install from its own lockfile, and run its original `build` script. `next build` in the migrated copy does not tell you: it can run Upwind's adapter too. If this second copy fails the same way, the problem is the app's own; if you could not run it, say that the cause is not known. Do not repeat a command without changing something, and do not rewrite application code to get past an error. The check can take many minutes where pages take a second or more to finish. If you end it, report it as unfinished, neither passed nor failed, and still look at the real pages.
 
 ## 4. Report, then clean up
 
@@ -133,11 +133,11 @@ Delete the copies you made and nothing else. Then offer one next step.
 
 Run `migrate --apply --json` in the user's own project, on a branch if they use branches, do its `manual` steps, and repeat the install, the build and the checks of step 3 there. Take nothing out of the project's scripts: that was for the copy. If one of them writes outside the project, such as a database migration, ask before you run it. The `dev` and `build` scripts then need Node.js 24.10 or later on every machine and in CI: if the user's Node.js is older, say so before you change anything. Keep the Vercel setup: on Vercel, `upwind build` runs a plain `next build`.
 
-`migrate` knows of Vercel only from a `vercel.json` or a `.vercel/` directory. With neither, it can add an `adapterPath` to `next.config` that also applies on Vercel, where it takes the build over. So if the app deploys to Vercel, or you cannot tell, leave `adapterPath` out or make it conditional on `VERCEL`, as [Deploy on Vercel](https://www.stayingupwind.com/docs/deploy/vercel.md) shows.
+`migrate` knows of Vercel only from a `vercel.json` or a `.vercel/` directory. With neither, it can add an `adapterPath` to `next.config` that also applies on Vercel, where it takes the build over. So if the app deploys to Vercel, or you cannot tell, leave `adapterPath` out or make it conditional on `VERCEL`, as [Deploy on Vercel](https://upwind.surf/docs/deploy/vercel.md) shows.
 
 Do not touch `AGENTS.md`, `CLAUDE.md` or the hosting configuration, and do not commit or push unless asked.
 
-Deploy only when the user asks for a deployment. It needs a Cloudflare account on Workers Paid and the user's credentials, an API token or a login that `cf` or Wrangler has on this machine, and it creates resources there. Read [Deploy to Cloudflare](https://www.stayingupwind.com/docs/deploy/cloudflare.md) first, show the plan from `upwind deploy --dry-run`, and wait for a yes. For a Node.js server, which needs no Cloudflare account, read [Deploy to Node.js](https://www.stayingupwind.com/docs/deploy/node.md).
+Deploy only when the user asks for a deployment. It needs a Cloudflare account on Workers Paid and the user's credentials, an API token or a login that `cf` or Wrangler has on this machine, and it creates resources there. Read [Deploy to Cloudflare](https://upwind.surf/docs/deploy/cloudflare.md) first, show the plan from `upwind deploy --dry-run`, and wait for a yes. For a Node.js server, which needs no Cloudflare account, read [Deploy to Node.js](https://upwind.surf/docs/deploy/node.md).
 
 ## Everyday use
 
@@ -145,16 +145,16 @@ Use the version the project installed: `upwind --help` and `upwind <command> --h
 
 Every documentation page is Markdown at its address plus `.md`. Read only what the task needs:
 
-- Whether a Next.js feature is served: https://www.stayingupwind.com/docs/concepts/nextjs-support.md
-- Existing app, by hand; monorepos; removing Upwind: https://www.stayingupwind.com/docs/get-started/existing-app.md
-- Vercel beside Upwind: https://www.stayingupwind.com/docs/deploy/vercel.md
-- Cache Components and revalidation: https://www.stayingupwind.com/docs/concepts/caching.md
-- Bindings and `upwind.config.ts`: https://www.stayingupwind.com/docs/reference/configuration.md
-- Environment variables: https://www.stayingupwind.com/docs/develop/environment-variables.md
-- Deployments and rollback: https://www.stayingupwind.com/docs/deploy/deployments.md
-- Logs and errors in production: https://www.stayingupwind.com/docs/develop/observability.md
-- Commands and flags: https://www.stayingupwind.com/docs/reference/cli.md
-- Which release has what: https://www.stayingupwind.com/docs/resources/release-status.md
-- Everything else: https://www.stayingupwind.com/llms.txt
+- Whether a Next.js feature is served: https://upwind.surf/docs/concepts/nextjs-support.md
+- Existing app, by hand; monorepos; removing Upwind: https://upwind.surf/docs/get-started/existing-app.md
+- Vercel beside Upwind: https://upwind.surf/docs/deploy/vercel.md
+- Cache Components and revalidation: https://upwind.surf/docs/concepts/caching.md
+- Bindings and `upwind.config.ts`: https://upwind.surf/docs/reference/configuration.md
+- Environment variables: https://upwind.surf/docs/develop/environment-variables.md
+- Deployments and rollback: https://upwind.surf/docs/deploy/deployments.md
+- Logs and errors in production: https://upwind.surf/docs/develop/observability.md
+- Commands and flags: https://upwind.surf/docs/reference/cli.md
+- Which release has what: https://upwind.surf/docs/resources/release-status.md
+- Everything else: https://upwind.surf/llms.txt
 
 The documentation can describe a feature marked "Next release" that the installed version does not have. The installed `--help` decides.
