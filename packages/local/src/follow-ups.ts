@@ -1,9 +1,8 @@
 import type { StaticFileEntry } from '@stayingupwind/core/manifest';
-import { listsTag } from '@stayingupwind/core/request';
+import { type ByteRange, httpDateMs, listsTag, requestedRange } from '@stayingupwind/core/request';
 
 import { type CheckedStack, HTTP_OK } from './answers.ts';
 import { askedAgain, opaqueTag, said, type Subject, subjectOf } from './asked-again.ts';
-import { type ByteRange, requestedRange } from './byte-ranges.ts';
 import {
   describedFailure,
   expectationOf,
@@ -11,7 +10,6 @@ import {
   fileFailure,
   fileHeadFailure,
 } from './file-expectations.ts';
-import { httpDateMs } from './http-dates.ts';
 import {
   rangeFailure,
   rangeFormsFailure,
@@ -147,9 +145,8 @@ function instantOf(value: string | null): number | undefined {
  * without one, an `If-Modified-Since` no earlier than its date — answered `304` (`condition` says
  * which); then a range it asks (`rangeSelected`); the file, whole, otherwise. A file of another
  * status than 200 is judged by none of them
- * (`answersAsItself`). The edge's judgement is mirrored here, not called, and so is its reading of a
- * date (`httpDateMs`); a list of tags is read with the edge's own reader (`listsTag`), a leaf of no
- * import.
+ * (`answersAsItself`). The edge's judgement is mirrored here, not called; a date, a list of tags and
+ * a range are read with the edge's own readers (`httpDateMs`, `listsTag`, `requestedRange`).
  */
 function selectedBy(
   file: StaticFileEntry,
@@ -194,7 +191,7 @@ function rangeSelected(
   expected: FileExpectation,
 ): Selection {
   const value = headers.get('range');
-  const range = requestedRange(headers, expected.etag, file.byteLength);
+  const range = requestedRange({ method: 'GET', headers }, expected.etag, file.byteLength);
   if (value === null || range === undefined) {
     return WHOLE;
   }
