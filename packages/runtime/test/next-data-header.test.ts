@@ -1,3 +1,4 @@
+import { pagesDataPathnameUnder, type Prerender } from '@stayingupwind/core/bundle';
 import { MIDDLEWARE_ONLY_HEADER } from '@stayingupwind/core/paas';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -323,6 +324,72 @@ describe('a data request, as the middleware is told of it', () => {
       });
 
       expect(response.headers.get('x-middleware-skip')).toBe('1');
+      expect(response.headers.get('x-nextjs-matched-path')).toBe(matched);
+    },
+  );
+
+  /**
+   * The props of a prerendered page name it as well. The client's router goes by the name where a
+   * rewrite of `next.config` holds on what a browser does not show it, such as an `HttpOnly` cookie:
+   * with none, it loaded the whole document.
+   */
+  it.each([
+    { route: '/article/[slug]', member: '/article/first', matched: '/article/[slug]' },
+    { route: '/', member: '/', matched: '/' },
+    {
+      basePath: '/docs',
+      route: '/docs/article/[slug]',
+      member: '/docs/article/first',
+      matched: '/article/[slug]',
+    },
+    { basePath: '/docs', route: '/docs', member: '/docs', matched: '/' },
+    {
+      locales: ['en', 'ja'],
+      route: '/article/[slug]',
+      member: '/ja/article/first',
+      matched: '/ja/article/[slug]',
+    },
+    { locales: ['en', 'ja'], route: '/', member: '/ja', matched: '/ja' },
+    { locales: ['en', 'ja'], route: '/ja/props', member: '/ja/props', matched: '/ja/props' },
+    {
+      basePath: '/docs',
+      locales: ['en', 'ja'],
+      route: '/docs/article/[slug]',
+      member: '/docs/en/article/first',
+      matched: '/en/article/[slug]',
+    },
+  ])(
+    'names the page the props of $member are of as Next.js does: $matched',
+    async ({ basePath = '', locales, route, member, matched }) => {
+      const i18n = locales === undefined ? null : { defaultLocale: 'en', locales };
+      const data = pagesDataPathnameUnder(BUILD_ID, basePath, member);
+      const props: Prerender = {
+        id: data,
+        pathname: data,
+        route,
+        parentOutputId: route,
+        groupId: 1,
+        body: { sha256: 'props', byteLength: 2, contentType: 'application/json' },
+      };
+      const store: Store = {
+        ...deployment(basePath, undefined, false, i18n),
+        prerendersByPathname: new Map([[data, props]]),
+        slashSpellings: new Map(),
+        readBlob: () => new TextEncoder().encode('{}'),
+      };
+      const input = {
+        app: { entries: { [route]: unrendered } },
+        edge: { entries: {} },
+        request: new Request(`https://app.test${data}`),
+      } as unknown as RoutedInput;
+
+      const response = await servePagesData(input, store, {
+        route: data,
+        pathname: data,
+        url: data,
+      });
+
+      await expect(response.text()).resolves.toBe('{}');
       expect(response.headers.get('x-nextjs-matched-path')).toBe(matched);
     },
   );

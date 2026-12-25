@@ -3,6 +3,8 @@ import { isPagesDataPathname } from '@stayingupwind/core/bundle';
 import { releaseStream } from '@stayingupwind/core/util';
 
 import { afterRouting, notFound } from './documents.ts';
+import { noProps, pageWithoutProps } from './matched-page.ts';
+import { isRead } from './methods.ts';
 import { notFoundData } from './pages-not-found.ts';
 import { withRoutingHeaders } from './routing-headers.ts';
 import { missesInPlainText, redirectResponse } from './routing.ts';
@@ -61,12 +63,16 @@ export async function unrouted(
   // A data request is answered in its own terms. The client router parses what comes back as the
   // page's props, and a document under a 404 would be parsed as those — Next.js answers its own
   // `notFound` on a data request with exactly this, and so does the platform for a page that is
-  // not there at all.
+  // not there at all. One that is there, and has no props, has no name the router could find.
   if (
     isPagesDataPathname(store.manifest.config.basePath, new URL(forwarded.request.url).pathname)
   ) {
     releaseStream(forwarded.request.body, 'pages data not found: handler body unused');
-    return withRoutingHeaders(notFoundData(), routed.resolvedHeaders);
+    const page = isRead(forwarded.request.method) ? pageWithoutProps(store, at) : undefined;
+    return withRoutingHeaders(
+      page === undefined ? notFoundData() : noProps(store, forwarded.request, page),
+      routed.resolvedHeaders,
+    );
   }
   if (missesInPlainText(forwarded.request, at, store.manifest.config)) {
     releaseStream(forwarded.request.body, 'plain not found: handler body unused');

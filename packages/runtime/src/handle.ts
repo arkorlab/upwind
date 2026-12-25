@@ -1,6 +1,4 @@
-import { isPagesDataPathname } from '@stayingupwind/core/bundle';
 import { type ImagesConfig, isImageOptimizerName } from '@stayingupwind/core/images';
-import { isPageFile } from '@stayingupwind/core/manifest';
 import {
   MIDDLEWARE_DONE_HEADER,
   MIDDLEWARE_ONLY_HEADER,
@@ -18,7 +16,7 @@ import { type RequestContext, requestContextFor } from './cache/context.ts';
 import { catchUpWithScope } from './cache/pulls.ts';
 import { asksForCapture, handleCapture, keptByNobody } from './capture-invoke.ts';
 import { decidedApart, delivered, handedOn } from './delivery.ts';
-import { markPage, markStored } from './document-mark.ts';
+import { markPage } from './document-mark.ts';
 import {
   blockingMetadataFirst,
   crawlerWantsWholePage,
@@ -28,7 +26,6 @@ import {
   postponedOf,
   renderWhole,
   afterRouting,
-  staticFileResponse,
 } from './documents.ts';
 import { deferredEntryFor, type Entry, entryFor, hasEntry } from './entries.ts';
 import { servedOrOtherwise } from './generation-fallback.ts';
@@ -57,9 +54,16 @@ import {
   isRscRequest,
   withoutRouteParameterKeys,
 } from './incoming.ts';
-import { isRead, methodNotAllowed, readsOnly } from './methods.ts';
+import { noProps } from './matched-page.ts';
+import { methodNotAllowed, readsOnly } from './methods.ts';
 import { answerMiddlewareOnly, MIDDLEWARE_ENTRY_ID } from './middleware-invoke.ts';
-import { type Resolved, servePagesData, serveRouteHandler, serveRsc } from './outputs.ts';
+import {
+  propsAsked,
+  type Resolved,
+  servePagesData,
+  serveRouteHandler,
+  serveRsc,
+} from './outputs.ts';
 import { documentGenerationSource } from './pages-fallback.ts';
 import {
   misdirected,
@@ -101,7 +105,7 @@ import {
   withWritesLanded,
 } from './serve.ts';
 import { sourceInput } from './source-input.ts';
-import { fileStatusOf } from './status-pages.ts';
+import { serveShippedFile } from './shipped-file.ts';
 import { entrypointKindOf, findShell, getStore, type Store } from './store.ts';
 import { foundRoute, unrouted } from './unrouted.ts';
 import { renderedBy, serveWithBody } from './with-body.ts';
@@ -512,21 +516,13 @@ async function serveResolved(
   asked: URL,
 ): Promise<Response> {
   const { request } = input;
-  const file = store.staticFiles.get(resolved.route);
-  if (file !== undefined) {
-    // A file answers a read and nothing else; the edge sends every other method here. Refused
-    // before anything is read.
-    if (!isRead(request.method)) {
-      return methodNotAllowed();
-    }
-    const status = fileStatusOf(store, resolved.route);
-    const answer = await staticFileResponse(input, store, file, status);
-    if (answer !== undefined) {
-      if (isPageFile(file.pathname, file.blob.contentType)) {
-        markStored(answer.headers);
-      }
-      return decidedApart(answer);
-    }
+  const props = propsAsked(store, request, resolved, asked);
+  if (props === 'none') {
+    return noProps(store, request, resolved.route);
+  }
+  const shipped = await serveShippedFile(input, store, resolved.route);
+  if (shipped !== undefined) {
+    return shipped;
   }
   if (hasBody(request.method)) {
     if (readsOnly(store, resolved, request)) {
@@ -534,15 +530,7 @@ async function serveResolved(
     }
     return (await serveWithBody(input, store, resolved)) ?? methodNotAllowed();
   }
-  // Read off the route when routing resolved to a data output of the build, and off the pathname
-  // the client asked for otherwise: a data URL the build left no output for is normalized to its
-  // page before the dynamic matchers run, and the page is all the router hands back. The request
-  // still says `_next/data`, and that is what the answer has to be.
-  const { basePath } = store.manifest.config;
-  if (
-    isPagesDataPathname(basePath, resolved.route) ||
-    isPagesDataPathname(basePath, asked.pathname)
-  ) {
+  if (props === 'some') {
     return servePagesData(input, store, resolved);
   }
   if (entrypointKindOf(store, resolved.route) === 'app-route') {
