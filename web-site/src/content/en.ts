@@ -83,6 +83,8 @@ export const en = {
     },
     pass: 'pass',
     fail: 'fail',
+    legend:
+      '“fail” means the check did not pass under these conditions, not that the tool lacks the feature. On a plain app with a static page, a cookie-dependent page and an Open Graph image, all three passed every check.',
     notedPass: 'Only with a setting that OpenNext’s setup guide does not mention.',
     notedFail: 'vinext renders the shell on request, not in the build.',
     report: 'See details',
@@ -185,6 +187,13 @@ Do not sign in anywhere or deploy.`,
       rust: 'Rust',
       go: 'Go',
     },
+    conditions: {
+      images: 'transforms need a setting',
+      database: 'new per project',
+      kv: 'new per project',
+      blob: 'new per project',
+    },
+    clients: 'Building for a client: hosts and existing data',
     more: 'Everything Upwind supports',
   },
   commands: {

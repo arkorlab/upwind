@@ -22,15 +22,15 @@ Return three items.
 
 ## What decides it
 
-| The client's constraint          | What Upwind does today                                                                                                                                   | Read                                                                                            |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| **The client names the cloud**   | It deploys to Cloudflare Workers on an account the client owns, or builds for a Node.js server on any cloud.                                             | [Cloudflare](/docs/deploy/cloudflare), [Node.js](/docs/deploy/node)                             |
-| **More than one Node.js server** | Each server keeps its own cache, and a tag invalidated on one is not invalidated on the others. Do not cache what every visitor must see change at once. | [What the Node.js target does not provide](/docs/deploy/node#what-this-target-does-not-provide) |
-| **Data already in KV, R2 or D1** | `upwind deploy` creates new, empty stores and does not adopt existing ones.                                                                              | [Compared with OpenNext and vinext](/docs/resources/comparison)                                 |
-| **A promise of stability**       | Upwind is before 1.0, and its bundle format can change between minor versions. Pin the version you tested.                                               | [Release status](/docs/resources/release-status)                                                |
-| **The client takes over**        | The app stays plain Next.js. Removing Upwind is the setup's diff in reverse, and the app then builds with `next build` alone.                            | [Remove Upwind](/docs/get-started/existing-app#remove-upwind)                                   |
-| **Going back after a release**   | `upwind rollback` switches to the deployment before. It never rolls storage data back.                                                                   | [Deployments and rollback](/docs/deploy/deployments)                                            |
-| **Cost**                         | Upwind is free. The client pays for where it runs, and `upwind deploy` to Cloudflare is written for Workers Paid.                                        | [What does it cost?](/docs/resources/faq#what-does-it-cost)                                     |
+| The client's constraint          | What Upwind does today                                                                                                                                   | Read                                                                                                          |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| **The client names the cloud**   | It deploys to Cloudflare Workers on an account the client owns, or builds for a Node.js server on any cloud.                                             | [Cloudflare](/docs/deploy/cloudflare), [Node.js](/docs/deploy/node)                                           |
+| **More than one Node.js server** | Each server keeps its own cache, and a tag invalidated on one is not invalidated on the others. Do not cache what every visitor must see change at once. | [What the Node.js target does not provide](/docs/deploy/node#what-this-target-does-not-provide)               |
+| **Data already in KV, R2 or D1** | `upwind deploy` creates new, empty stores and does not adopt existing ones.                                                                              | [Existing KV, R2 and D1](/docs/resources/faq#can-i-connect-my-existing-kv-namespace-r2-bucket-or-d1-database) |
+| **A promise of stability**       | Upwind is before 1.0, and its bundle format can change between minor versions. Pin the version you tested.                                               | [Release status](/docs/resources/release-status)                                                              |
+| **The client takes over**        | The app stays plain Next.js. Removing Upwind is the setup's diff in reverse, and the app then builds with `next build` alone.                            | [Remove Upwind](/docs/get-started/existing-app#remove-upwind)                                                 |
+| **Going back after a release**   | `upwind rollback` switches to the deployment before. It never rolls storage data back.                                                                   | [Deployments and rollback](/docs/deploy/deployments)                                                          |
+| **Cost**                         | Upwind is free. The client pays for where it runs, and `upwind deploy` to Cloudflare is written for Workers Paid.                                        | [What does it cost?](/docs/resources/faq#what-does-it-cost)                                                   |
 
 ## Try it before you propose it
 
@@ -61,12 +61,22 @@ One page, in the client's terms. Copy it, fill in what you tested, and leave wha
 
 ## Conditions and results
 
-| Subject       | Passes when                                    | Result and evidence                | Not tested yet, and who will       |
-| ------------- | ---------------------------------------------- | ---------------------------------- | ---------------------------------- |
-| Main journeys | [e.g. a signed-in visitor can buy]             | [pass or fail, test record]        | [next check, owner]                |
-| Updates       | [everyone sees the same value within how long] | [each server's answer, time taken] | [conditions for a retest]          |
-| Going back    | [the old setup serves again within how long]   | [time taken, any data lost]        | [steps, who does them]             |
-| Handover      | [the client can change and redeploy it]        | [who did it, where the runbook is] | [access, what still depends on us] |
+- **Main journeys**
+  - Passes when: [e.g. a signed-in visitor can buy]
+  - Result and evidence: [pass or fail, test record]
+  - Not tested yet, and who will: [next check, owner]
+- **Updates**
+  - Passes when: [everyone sees the same value within how long]
+  - Result and evidence: [each server's answer, time taken]
+  - Not tested yet, and who will: [conditions for a retest]
+- **Going back**
+  - Passes when: [the old setup serves again within how long]
+  - Result and evidence: [time taken, any data lost]
+  - Not tested yet, and who will: [steps, who does them]
+- **Handover**
+  - Passes when: [the client can change and redeploy it]
+  - Result and evidence: [who did it, where the runbook is]
+  - Not tested yet, and who will: [access, what still depends on us]
 
 ## Cost and responsibilities
 

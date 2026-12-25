@@ -63,6 +63,8 @@ export interface Copy {
     readonly pass: string;
     readonly fail: string;
     /** The footnotes of the results that carry one. */
+    /** What a fail means and does not: these conditions only, and the plain app passed everywhere. */
+    readonly legend: string;
     readonly notedPass: string;
     readonly notedFail: string;
     readonly report: string;
@@ -97,6 +99,10 @@ export interface Copy {
     readonly groups: Readonly<Record<ServedGroup, string>>;
     /** What a build may be made of, each a name and no more: the page links each to its guide. */
     readonly items: Readonly<Record<Served, string>>;
+    /** The condition a name alone would hide, beside the name. */
+    readonly conditions: Readonly<Partial<Record<string, string>>>;
+    /** To the page for agencies: where a client's app is delivered, and its existing data. */
+    readonly clients: string;
     readonly more: string;
   };
   /** The four commands, in the order they are run. */

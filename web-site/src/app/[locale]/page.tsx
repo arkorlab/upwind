@@ -204,6 +204,7 @@ function Proof({ copy }: { readonly copy: Copy }): ReactNode {
         </tbody>
       </table>
       <ul className={styles['note']}>
+        <li>{proof.legend}</li>
         <li>
           {NOTES['noted-pass']} {proof.notedPass}
         </li>
@@ -393,15 +394,24 @@ function Supported({ locale, copy }: { readonly locale: Locale; readonly copy: C
                     {isMarkedLanguage(id) ? <LanguageMark language={id} /> : null}
                     <Prose>{supported.items[id]}</Prose>
                   </Link>
+                  {id in supported.conditions ? (
+                    <span className="ml-2.5 text-ui-body font-normal text-muted">
+                      {supported.conditions[id as keyof typeof supported.conditions]}
+                    </span>
+                  ) : null}
                 </li>
               ))}
             </ul>
           </div>
         ))}
       </div>
-      <p className="mt-10 text-ui-title">
+      <p className="mt-10 flex flex-wrap gap-x-8 gap-y-3 text-ui-title">
         <Link href={docsHref(locale, 'concepts/nextjs-support')} className={LINK}>
           {supported.more}
+          <Arrow />
+        </Link>
+        <Link href={docsHref(locale, 'get-started/client-projects')} className={LINK}>
+          {supported.clients}
           <Arrow />
         </Link>
       </p>
