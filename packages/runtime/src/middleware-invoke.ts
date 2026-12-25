@@ -12,6 +12,7 @@ import {
   PLATFORM_HEADER_PREFIX,
   REDIRECT_STATUSES,
   redirectAnswer,
+  urlAt,
 } from '@stayingupwind/core/request';
 
 import { dataPagePathOf } from './data-locale.ts';
@@ -19,6 +20,7 @@ import { middlewareHandler } from './entries.ts';
 import { hasBody } from './incoming.ts';
 import { claimedAhead, type RoutedWith } from './redirects-ahead.ts';
 import { withHeadersChanged } from './reframe.ts';
+import type { MiddlewareAsk } from './router-ask.ts';
 import { type MiddlewareInvoker, routedHeaders } from './routing.ts';
 import type { HandleInput, RoutedInput } from './serve.ts';
 import { deploymentConfig, type Store } from './store.ts';
@@ -226,29 +228,15 @@ function middlewareUrl(url: URL, store: Store): URL {
 }
 
 /**
- * A data request routed under the default locale it did not name (`localizedDataUrl`): the URL it
- * was routed at, and the URL it came at.
- */
-export interface LocalizedData {
-  readonly routed: URL;
-  readonly asked: URL;
-}
-
-/**
- * The URL a middleware is handed for `url`, the one routing invokes it at: a data request routed
- * under the default locale it did not name is handed as it came, which is what Next.js hands it
+ * The URL a middleware is handed for `url`, the one routing invokes it at: a request routed behind
+ * the default locale, which it did not name, is handed as it came, which is what Next.js hands it
  * (`initURL`, where `skipProxyUrlNormalize` hands the URL as it came) — the locale is the route's,
- * put in front of it for matching alone (`middleware_next_data`). Handed the routed URL, a
- * middleware that rewrites by the path it is handed sent the request to a path with the locale in
- * it (`skip-trailing-slash-redirect`).
+ * put in front of it for matching alone. Handed the routed URL, a middleware that rewrites by the
+ * path it is handed sent the request to a path with the locale in it
+ * (`skip-trailing-slash-redirect`).
  */
-function asked(url: URL, localized: LocalizedData | undefined): URL {
-  if (url.pathname !== localized?.routed.pathname) {
-    return url;
-  }
-  const original = new URL(url);
-  original.pathname = localized.asked.pathname;
-  return original;
+function asked(url: URL, ask: MiddlewareAsk | undefined): URL {
+  return ask?.invokedAt === url.pathname ? urlAt(url, ask.asked.pathname) : url;
 }
 
 /**
@@ -303,8 +291,8 @@ function sentToGoProxy(
 
 /** What routing was handed for the request it may invoke the middleware for (`middlewareInvoker`). */
 export interface RoutedAt extends RoutedWith {
-  /** A data request routed under the default locale it did not name (`localizedDataUrl`). */
-  readonly localized?: LocalizedData | undefined;
+  /** How the middleware is asked, in an application with `i18n` (`routerAsk`). */
+  readonly ask?: MiddlewareAsk | undefined;
 }
 
 /**
@@ -326,14 +314,14 @@ export function middlewareInvoker(
   trace: MiddlewareTrace,
   at: RoutedAt,
 ): MiddlewareInvoker {
-  const { localized } = at;
+  const { ask } = at;
   return async (ctx) => {
     if (await claimedAhead(store, at, ctx.url, ctx.headers)) {
       return {};
     }
     trace.invoked = true;
     const { method } = input.request;
-    const handed = middlewareUrl(asked(ctx.url, localized), store);
+    const handed = middlewareUrl(asked(ctx.url, ask), store);
     const upload = hasBody(method) ? ctx.requestBody : undefined;
     const response = await runMiddleware(
       input,
@@ -370,16 +358,23 @@ export function middlewareInvoker(
     if (trace.response !== undefined) {
       return { rewrite: new URL(ANSWERED) };
     }
-    trace.requestHeaders = result.requestHeaders;
-    trace.responseHeaders = result.responseHeaders;
-    trace.rewrite = result.rewrite;
-    trace.located =
-      result.redirect !== undefined || result.responseHeaders?.has('location') === true;
-    if (result.rewrite !== undefined && response.status !== HTTP_OK) {
-      trace.status = response.status;
+    if (result.rewrite !== undefined) {
+      result.rewrite = ask?.rewritten(result.rewrite) ?? result.rewrite;
     }
+    keepDecision(trace, result, response.status);
     return result;
   };
+}
+
+/** Keep what a middleware decided for the router to go on by, which answered the request nothing itself. */
+function keepDecision(trace: MiddlewareTrace, result: MiddlewareResult, status: number): void {
+  trace.requestHeaders = result.requestHeaders;
+  trace.responseHeaders = result.responseHeaders;
+  trace.rewrite = result.rewrite;
+  trace.located = result.redirect !== undefined || result.responseHeaders?.has('location') === true;
+  if (status !== HTTP_OK && result.rewrite !== undefined) {
+    trace.status = status;
+  }
 }
 
 /**

@@ -61,7 +61,8 @@ const beforeFiles = markedAs(BEFORE_FILES);
 const afterFiles = markedAs(AFTER_FILES);
 const fallback = markedAs(FALLBACK);
 const matchers = onceForEach(matcherRoutes);
-const cased = onceForEach(dynamicRoutes);
+/** The dynamic routes as the router takes them (`dynamicRoutes`). */
+export const casedRoutes = onceForEach(dynamicRoutes);
 const unmarked = onceForEach(routingRoutes);
 
 /** The rules ahead of the middleware with some of them left out, for each way of leaving them. */
@@ -128,7 +129,7 @@ export function routingTables(
     middlewareMatchers: skipMiddleware ? [] : matchers(routing.middlewareMatchers),
     beforeFiles: beforeFiles(routing.beforeFiles),
     afterFiles: afterFiles(routing.afterFiles),
-    dynamicRoutes: cased(store.dynamicRoutes),
+    dynamicRoutes: casedRoutes(store.dynamicRoutes),
     onMatch: unmarked(routing.onMatch),
     fallback: fallback(routing.fallback),
     shouldNormalizeNextData: routing.shouldNormalizeNextData,

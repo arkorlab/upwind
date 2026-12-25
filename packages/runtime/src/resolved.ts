@@ -1,9 +1,9 @@
 import { normalizeLocalePath, type ResolveRoutesResult } from '@next/routing';
-import { isPagesDataRequestPath } from '@stayingupwind/core/bundle';
+import { type EntrypointKind, isPagesDataRequestPath } from '@stayingupwind/core/bundle';
 import { ORIGINAL_URL_HEADER } from '@stayingupwind/core/paas';
 import { withoutPathPrefix, withPathPrefix } from '@stayingupwind/core/request';
 
-import { routedPathname } from './locale-paths.ts';
+import { routedAt, routingI18n } from './locale-paths.ts';
 import { escapedNameOf, prerenderedName, withoutTrailingSlash } from './name-spellings.ts';
 import type { Resolved } from './outputs.ts';
 import { renderQuery, sameQuery, withRouteParameters } from './render-query.ts';
@@ -77,7 +77,9 @@ function handlerUrl(
     ? routeQuery(store, route, target, withoutTrailingSlash(target.pathname))
     : targetQuery;
   if (asked.rewrite !== undefined) {
-    return `${inLocaleOf(store, url.pathname, target.pathname)}${queryString(query)}`;
+    const pathname =
+      kind === 'pages' ? inLocaleOf(store, url.pathname, target.pathname) : url.pathname;
+    return `${pathname}${queryString(query)}`;
   }
   return `${url.pathname}${withRouteParameters(url.search, query)}`;
 }
@@ -116,10 +118,7 @@ function rewrittenParameters(
     return undefined;
   }
   const query = renderQuery(target.query);
-  if (
-    routedPathname(store.manifest.config, url) === target.pathname &&
-    sameQuery(url.searchParams, query)
-  ) {
+  if (routedPathname(store, kind, url) === target.pathname && sameQuery(url.searchParams, query)) {
     return undefined;
   }
   const pathname = withoutTrailingSlash(target.pathname);
@@ -130,10 +129,22 @@ function rewrittenParameters(
 }
 
 /**
- * The path asked for, in the locale a middleware rewrote it to. The handler reads the locale off
- * the path it is handed (`RouteModule.prepare`), and a rewrite into another one — `url.locale =
- * 'es'` — rendered in the locale the client asked in (`middleware-rewrites`, "should allow to
- * rewrite to a different locale").
+ * The path a route of one kind is routed by where nothing rewrites the request: the one asked for,
+ * and for a page of the Pages Router in an application with `i18n`, that path behind its locale,
+ * which the router leaves in front of no other route's (`readBack`, in `locale-names.ts`).
+ */
+function routedPathname(store: Store, kind: EntrypointKind, url: URL): string {
+  const { i18n } = store.manifest.config;
+  return kind !== 'pages' || i18n === null || i18n === undefined
+    ? url.pathname
+    : routedAt(store, routingI18n(i18n), url).began;
+}
+
+/**
+ * The path asked for, in the locale a middleware rewrote it to. A page of the Pages Router reads the
+ * locale off the path it is handed (`RouteModule.prepare`), and a rewrite into another one —
+ * `url.locale = 'es'` — rendered in the locale the client asked in (`middleware-rewrites`, "should
+ * allow to rewrite to a different locale").
  */
 function inLocaleOf(store: Store, asked: string, target: string): string {
   const { i18n, basePath } = store.manifest.config;

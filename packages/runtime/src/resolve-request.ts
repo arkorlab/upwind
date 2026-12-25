@@ -3,23 +3,20 @@ import { CACHE_OUTCOME_HEADER } from '@stayingupwind/core/paas';
 import { releaseStream } from '@stayingupwind/core/util';
 
 import { afterBody } from './after-body.ts';
-import { localizedDataUrl } from './data-locale.ts';
 import { keptToTheirHosts } from './destination-hosts.ts';
 import { outcomeOn } from './generations.ts';
 import { edgeJudgesHeaderRules } from './incoming.ts';
-import { routingI18n } from './locale-paths.ts';
 import { answeredItself, middlewareInvoker, type MiddlewareTrace } from './middleware-invoke.ts';
 import { withLocationSettled } from './redirect-locations.ts';
 import { withExternalQueryPassed, withRequestQueryPassed } from './redirect-query.ts';
 import { endedBody } from './request-body.ts';
 import { askedOf } from './resolved.ts';
 import { queryAhead, settleRewrites } from './rewritten-path.ts';
+import { routerAsk } from './router-ask.ts';
 import { withRoutingHeaders, withRoutingHeadersOverProxied } from './routing-headers.ts';
-import { routingTables } from './routing-tables.ts';
 import {
   noteLaterHeaderRules,
   parametersDecode,
-  pathnamesFor,
   redirectedBeforeRouting,
   redirectResponse,
   routedHeaders,
@@ -68,43 +65,46 @@ export function untraced(): MiddlewareTrace {
  * A request routed as Next.js's router routes it, by this deployment's tables, and never to a host a
  * rule does not name (`keptToTheirHosts`, `withLocationSettled`); a rule's redirect, and its rewrite
  * to another origin, with the request's query passed through to it (`withRequestQueryPassed`,
- * `withExternalQueryPassed`). Where the middleware answered the request itself, its answer, under
- * what routing collected ahead of it, is all routing comes to (`answeredItself`).
+ * `withExternalQueryPassed`), and what is said of the rewrites it applied settled
+ * (`settleRewrites`). Where the middleware answered the request itself, its answer, under what
+ * routing collected ahead of it, is all routing comes to (`answeredItself`).
  */
 export async function routingOf(
   input: RoutedInput,
   store: Store,
   asked: RoutingAsk,
 ): Promise<ResolveRoutesResult> {
-  const { config, buildId } = store.manifest;
-  const { basePath, i18n } = config;
-  const routingI18nOf = i18n === null || i18n === undefined ? undefined : routingI18n(i18n);
-  // A data request with no locale is routed as Next.js routes it, under the default one.
-  const url =
-    routingI18nOf === undefined
-      ? asked.url
-      : localizedDataUrl(store.manifest, routingI18nOf, asked.url);
-  const routes = routingTables(store, asked.skipMiddleware, url, asked.skipHeaderRules);
+  const { skipHeaderRules, skipMiddleware, trace } = asked;
+  const { request, initURL } = input;
+  const edge = askedOf(request, initURL, asked.url, undefined);
+  const askedBy = edge.rewrite === undefined ? undefined : edge.url;
+  const ask = routerAsk(store, { url: asked.url, askedBy, skipHeaderRules, skipMiddleware });
+  const { url, i18n, routes } = ask.handed;
   const routed = await resolveRoutes({
-    url,
-    buildId,
-    basePath,
+    ...ask.handed,
     requestBody: asked.body ?? endedBody(),
     headers: asked.headers,
-    pathnames: pathnamesFor(store, url),
-    ...(routingI18nOf !== undefined && { i18n: routingI18nOf }),
-    routes,
-    invokeMiddleware: middlewareInvoker(input, store, asked.trace, {
-      url,
-      i18n: routingI18nOf,
-      localized: url === asked.url ? undefined : { routed: url, asked: asked.url },
-    }),
+    invokeMiddleware: middlewareInvoker(input, store, trace, { url, i18n, ask: ask.middleware }),
   });
-  if (asked.trace.response !== undefined) {
-    return answeredItself(asked.trace, routed);
+  if (trace.response !== undefined) {
+    return answeredItself(trace, routed);
   }
-  const kept = keptToTheirHosts(routed, routes, url);
-  const { rewrite, located } = asked.trace;
+  const kept = queryPassed(keptToTheirHosts(ask.readBack(routed), routes, url), trace, url);
+  settleRewrites(kept, asked.headers, {
+    basePath: ask.handed.basePath,
+    asked: askedOf(request, initURL, asked.url, trace.rewrite).url,
+    from: ask.from,
+    rewrite: trace.rewrite,
+  });
+  return kept;
+}
+
+/** What routing came to, with the request's query passed on where a rule sends the client or the request. */
+function queryPassed(
+  kept: ResolveRoutesResult,
+  { rewrite, located }: MiddlewareTrace,
+  url: URL,
+): ResolveRoutesResult {
   if (kept.externalRewrite === undefined) {
     return withRequestQueryPassed(withLocationSettled(kept, located), url, located);
   }
@@ -189,8 +189,6 @@ export async function withRoutingOf(
     skipHeaderRules: edgeJudgesHeaderRules(input.request.headers),
     trace: untraced(),
   });
-  const { url: askedFor } = askedOf(input.request, input.initURL, url, undefined);
-  settleRewrites(routed, headers, { asked: askedFor, from: url, rewrite: undefined });
   noteLaterHeaderRules(routed, edgeJudgesHeaderRules(input.request.headers));
   const exit = routingExitOf(routed);
   if (exit instanceof URL) {

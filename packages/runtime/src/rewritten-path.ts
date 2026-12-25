@@ -1,5 +1,5 @@
 import type { ResolveRoutesResult, Route as RoutingRoute } from '@next/routing';
-import { RSC_CACHE_BUSTING_QUERY } from '@stayingupwind/core/request';
+import { RSC_CACHE_BUSTING_QUERY, withoutPathPrefix } from '@stayingupwind/core/request';
 
 import { withQueryPassed } from './redirect-query.ts';
 import { queryPairs, renderQuery, sameQuery } from './render-query.ts';
@@ -182,18 +182,21 @@ function followed(
  * middleware's path, not its own (`interception-dynamic-segment-middleware`).
  *
  * Read off the marks the rewrites carry (`markedRewrites`), which are taken out whatever the request,
- * each rewrite compared with the path routing had handed it: the one it began with, or where the
+ * each rewrite compared with the path routing had handed it: the one it began with — behind its
+ * locale in an application with `i18n`, where every rule leads to a path behind one — or where the
  * rewrite before it, or the middleware's, left it. As in Next.js, a rewrite of the query alone says
  * nothing of the path, and nothing is said of a request rewritten to another origin — Next.js says
- * it for one its `clientParamParsingOrigins` admits, which this does not read. The locale `i18n` puts
- * in front of a path before any rule, which no client router's request of the App Router has, is not
- * taken off the path routing began with.
+ * it for one its `clientParamParsingOrigins` admits, which this does not read.
+ *
+ * What is said is the page's own path, as a middleware's rewrite says it: without the base path, and
+ * without a locale the page's path does not hold. Next.js's own server says a rule's destination
+ * with both, and its client, which counts the segments of what it is told (`getRenderedPathname`),
+ * took `dyn` for the `id` of `/docs/dyn/5` until the page's own render came.
  */
 function settleRewrittenPath(
-  headers: Headers | undefined,
+  { resolvedHeaders: headers, invocationTarget }: ResolveRoutesResult,
   request: Headers,
-  routedFrom: URL,
-  middlewareRewrite: URL | undefined,
+  { basePath, from: routedFrom, rewrite: middlewareRewrite }: Rewriting,
 ): void {
   if (headers === undefined) {
     return;
@@ -228,23 +231,30 @@ function settleRewrittenPath(
     heldOver,
   );
   if (after?.said !== undefined) {
-    headers.set(REWRITTEN_PATH_HEADER, after.said);
+    const landed = invocationTarget?.pathname ?? after.said;
+    headers.set(REWRITTEN_PATH_HEADER, withoutPathPrefix(landed, basePath));
   }
+}
+
+/** Where a request was, for what is said of the rewrites routing applied to it (`settleRewrites`). */
+interface Rewriting {
+  readonly basePath: string;
+  /** The URL the client asked for. */
+  readonly asked: URL;
+  /** The URL routing began with. */
+  readonly from: URL;
+  /** The one a middleware rewrote it to. */
+  readonly rewrite: URL | undefined;
 }
 
 /**
  * What routing came to, with what it says of the rewrites it applied settled
  * (`settleRewrittenPath`, `settleRewrittenQuery`), and nothing said of a request it sends to another
- * origin, whose own answer says what that origin rendered. `asked` is the URL the client asked for,
- * `from` the one routing began with, and `rewrite` the one a middleware rewrote it to.
+ * origin, whose own answer says what that origin rendered.
  */
-export function settleRewrites(
-  routed: ResolveRoutesResult,
-  request: Headers,
-  at: { readonly asked: URL; readonly from: URL; readonly rewrite: URL | undefined },
-): void {
+export function settleRewrites(routed: ResolveRoutesResult, request: Headers, at: Rewriting): void {
   const { resolvedHeaders, externalRewrite } = routed;
-  settleRewrittenPath(resolvedHeaders, request, at.from, at.rewrite);
+  settleRewrittenPath(routed, request, at);
   if (externalRewrite === undefined) {
     settleRewrittenQuery(routed, request, at.asked);
   } else {

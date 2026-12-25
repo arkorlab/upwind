@@ -69,7 +69,6 @@ import { pythonUploadLength } from './python-route.ts';
 import { DEFAULT_PROXY_BODY_LIMIT, splitBody } from './request-body.ts';
 import { routingOf, untraced, withRoutingOf } from './resolve-request.ts';
 import { askedOf, resolvedOf } from './resolved.ts';
-import { settleRewrites } from './rewritten-path.ts';
 import { resumeParametersOf, resumeUrlOf } from './route-parameters.ts';
 import { withRoutingHeaders, withRoutingHeadersOverProxied } from './routing-headers.ts';
 import {
@@ -318,7 +317,6 @@ async function routeAndServe(
     trace,
   });
   const asked = askedOf(request, input.initURL, url, trace.rewrite);
-  settleRewrites(routed, requestHeaders, { asked: asked.url, from: url, rewrite: trace.rewrite });
   noteLaterHeaderRules(routed, edgeJudgesHeaderRules(input.request.headers));
   if (routed.middlewareResponded === true && trace.response !== undefined) {
     // The middleware's own answer may be streaming its side of the body back: that side stays.

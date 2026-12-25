@@ -75,6 +75,12 @@ const ASKED: Route = {
 /** The same page under another path, with nothing said of the query. */
 const PLAIN: Route = { sourceRegex: '^/plain$', destination: '/user' };
 
+/** A page under the base path, which no segment of its own path is. */
+const UNDER_BASE: Route = {
+  sourceRegex: '^/docs/r/(?<nxtPid>[^/]+?)$',
+  destination: '/docs/item/$nxtPid',
+};
+
 function storeOf(): Store {
   const manifest = {
     buildId: BUILD_ID,
@@ -89,7 +95,7 @@ function storeOf(): Store {
       beforeMiddleware: [REDIRECT, AHEAD, AHEAD_OF_QUERY, AHEAD_OF_AWAY],
       middlewareMatchers: [{ sourceRegex: '^/foo(?:/.*)?$' }],
       beforeFiles: [INTERCEPTION, QUERY_ONLY, THERE, BACK, ELSEWHERE, ABROAD, FOUND, PREVIEWED],
-      afterFiles: [USER, FIRST, SECOND, ASKED, PLAIN],
+      afterFiles: [USER, FIRST, SECOND, ASKED, PLAIN, UNDER_BASE],
       dynamicRoutes: [],
       onMatch: [],
       fallback: [],
@@ -153,7 +159,11 @@ function carriesMark(headers: Headers): boolean {
 }
 
 /** The response headers routing settles on for a request. */
-async function settledFor(path: string, headers: Record<string, string>): Promise<Headers> {
+async function settledFor(
+  path: string,
+  headers: Record<string, string>,
+  basePath = '',
+): Promise<Headers> {
   const store = storeOf();
   const url = new URL(path, ORIGIN);
   const request = new Headers(headers);
@@ -161,7 +171,7 @@ async function settledFor(path: string, headers: Record<string, string>): Promis
   const result = await resolveRoutes({
     url,
     buildId: BUILD_ID,
-    basePath: '',
+    basePath,
     requestBody: new ReadableStream(),
     headers: request,
     pathnames: store.pathnames,
@@ -172,7 +182,7 @@ async function settledFor(path: string, headers: Record<string, string>): Promis
       return answer;
     },
   });
-  settleRewrites(result, request, { asked: url, from: url, rewrite });
+  settleRewrites(result, request, { basePath, asked: url, from: url, rewrite });
   return result.resolvedHeaders ?? new Headers();
 }
 
@@ -250,6 +260,12 @@ describe('the path a rewritten payload was rendered for', () => {
       path: undefined,
       marked: false,
     });
+  });
+
+  it('is said without the base path, which the client counts for a segment of the page’s', async () => {
+    const settled = await settledFor('/docs/r/5', { rsc: '1' }, '/docs');
+
+    expect(settled.get(PATH_HEADER)).toBe('/item/5');
   });
 
   it('is not said of a request rewritten to another origin', async () => {

@@ -386,18 +386,15 @@ export function appRouteParameters(
  * The parameters an App Router page a rewrite led to holds in the path routing ended on, for the
  * metadata its render is handed beside the query (`rewrittenParameters` in `routing.ts`): the page
  * reads neither off the URL the client asked for. `undefined` for a route with none, and where the
- * path does not line up with the route, whose parameters the query then names itself: one an
- * application with `i18n` routes under a locale the route does not have, an intercepted segment.
+ * path does not line up with the route, whose parameters the query then names itself: an
+ * intercepted segment.
  */
 export function landedParameters(
   store: Store,
   route: string,
   pathname: string,
 ): Record<string, string | string[]> | undefined {
-  const { i18n } = store.manifest.config;
-  return i18n === null || i18n === undefined
-    ? metadataParametersOf(store, route, pathname, { all: true })
-    : undefined;
+  return metadataParametersOf(store, route, pathname, { all: true });
 }
 
 /**

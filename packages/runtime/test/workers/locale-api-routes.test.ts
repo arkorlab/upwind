@@ -2,8 +2,7 @@ import { resolveRoutes } from '@next/routing';
 import type { Route } from '@stayingupwind/core/bundle';
 import { describe, expect, it } from 'vitest';
 
-import { routingI18n } from '../../src/locale-paths.ts';
-import { routingTables } from '../../src/routing-tables.ts';
+import { routerAsk } from '../../src/router-ask.ts';
 import { landedRoute } from '../../src/routing.ts';
 import { routerDynamicRoutes, routerPathnames, type Store } from '../../src/store.ts';
 
@@ -12,8 +11,8 @@ import { routerDynamicRoutes, routerPathnames, type Store } from '../../src/stor
  *
  * `next build` writes every dynamic route of such an application to match behind a locale, and
  * `@next/routing` puts none in front of an `/api/` path: `/api/blog/first` matched nothing and
- * answered 404. Next.js's router takes the locale out before it matches an API route, and matches
- * none for an API path asked for behind one.
+ * answered 404. Next.js's router puts the default one there as anywhere, takes it out again of the
+ * API route it finds, and finds none for an API path asked for behind one.
  */
 
 const I18N = { defaultLocale: 'en', locales: ['en', 'fr'] };
@@ -77,18 +76,16 @@ function storeOf(basePath = '', i18n: typeof I18N | null = I18N): Store {
 
 /** The route a request resolves to and the query its handler is handed, or that it resolves to none. */
 async function resolvedFor(store: Store, path: string) {
-  const { basePath, i18n } = store.manifest.config;
-  const routed = await resolveRoutes({
-    url: new URL(`https://app.example${path}`),
-    buildId: 'b',
-    basePath,
-    requestBody: new ReadableStream(),
-    headers: new Headers(),
-    pathnames: store.pathnames,
-    ...(i18n !== null && i18n !== undefined && { i18n: routingI18n(i18n) }),
-    routes: routingTables(store, true, new URL(`https://app.example${path}`), false),
-    invokeMiddleware: () => Promise.resolve({}),
-  });
+  const url = new URL(`https://app.example${path}`);
+  const ask = routerAsk(store, { url, skipMiddleware: true, skipHeaderRules: false });
+  const routed = ask.readBack(
+    await resolveRoutes({
+      ...ask.handed,
+      requestBody: new ReadableStream(),
+      headers: new Headers(),
+      invokeMiddleware: () => Promise.resolve({}),
+    }),
+  );
   if (routed.resolvedPathname === undefined || routed.invocationTarget === undefined) {
     return 'unrouted';
   }
@@ -132,27 +129,50 @@ describe('a dynamic API route of an application with i18n', () => {
   /**
    * 16.4 collapses a dynamic route and its `.rsc` and segment forms into one entry wherever the
    * application has an App Router page, an API route's among them, and names the suffix's group by
-   * its place: `$3`, behind the locale's group and the parameter's. Matched without the locale, the
-   * group is the second; left as `$3`, the reference named no group and the router kept it, so the
-   * page it named was `/api/blog/[slug]$3`, which the build has none of, and nothing matched.
+   * its place: `$3`, behind the locale's group and the parameter's. Matched without the locale's
+   * group, as a page whose own path the locale is a segment of has to be, the group is one down; left
+   * as it was, the reference named no group and the router kept it, so the page it named was
+   * `/[lang]/about$3`, which the build has none of, and nothing matched.
    */
-  it("is matched without a locale where 16.4 collapsed it with its data's forms", async () => {
+  it("is matched where 16.4 collapsed it with its data's forms, as a page with the locale in its path is", async () => {
     const store = storeOf();
-    const collapsed: Route = {
-      source: '/api/blog/[slug]',
-      sourceRegex: String.raw`^[/]?(?<nextLocale>[^/]{1,})/api/blog/(?<nxtPslug>[^/]+?)(\.rsc|\.segments/.+\.segment\.rsc|)(?:/)?$`,
-      destination: '/$nextLocale/api/blog/[slug]$3?nxtPslug=$nxtPslug',
-    };
+    const suffix = String.raw`(\.rsc|\.segments/.+\.segment\.rsc|)(?:/)?$`;
     const manifest = {
       ...store.manifest,
-      routing: { ...store.manifest.routing, dynamicRoutes: [collapsed] },
+      routing: {
+        ...store.manifest.routing,
+        dynamicRoutes: [
+          {
+            source: '/api/blog/[slug]',
+            sourceRegex: `^[/]?(?<nextLocale>[^/]{1,})/api/blog/(?<nxtPslug>[^/]+?)${suffix}`,
+            destination: '/$nextLocale/api/blog/[slug]$3?nxtPslug=$nxtPslug',
+          },
+          {
+            source: '/[lang]/about',
+            sourceRegex: `^[/]?(?<nextLocale>[^/]{1,})/(?<nxtPlang>[^/]+?)/about${suffix}`,
+            destination: '/$nextLocale/[lang]/about$3?nxtPlang=$nxtPlang',
+          },
+        ],
+      },
+      entrypoints: [
+        ...store.manifest.entrypoints,
+        { id: '/[lang]/about', kind: 'app-page' as const, pathname: '/[lang]/about' },
+      ],
     };
-    const routed = { ...store, manifest, dynamicRoutes: routerDynamicRoutes(manifest) } as Store;
+    const routed = {
+      ...store,
+      manifest,
+      ...routerPathnames(manifest),
+      dynamicRoutes: routerDynamicRoutes(manifest),
+    } as unknown as Store;
 
-    expect(routed.dynamicRoutes[0]?.destination).toBe('/api/blog/[slug]$2?nxtPslug=$nxtPslug');
     await expect(resolvedFor(routed, '/api/blog/first')).resolves.toStrictEqual({
       route: '/api/blog/[slug]',
       query: { nxtPslug: 'first' },
+    });
+    await expect(resolvedFor(routed, '/fr/about')).resolves.toStrictEqual({
+      route: '/[lang]/about',
+      query: { nxtPlang: 'fr' },
     });
   });
 });

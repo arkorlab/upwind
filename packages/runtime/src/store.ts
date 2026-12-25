@@ -32,14 +32,13 @@ import { escapeRegex } from './escape-regex.ts';
 const BUNDLE_ROOT =
   typeof __ARKOR_BUNDLE_ROOT__ === 'undefined' ? '/bundle' : __ARKOR_BUNDLE_ROOT__;
 const RUNTIME_MANIFEST = 'runtime.json';
-/** What `next build` puts in front of a dynamic route's pattern in an application with `i18n`. */
-const LOCALE_PATTERN = '[/]?(?<nextLocale>[^/]{1,})';
-/** And in front of the page the route's destination names. */
-const LOCALE_DESTINATION = '/$nextLocale';
-const API_PREFIX = '/api/';
+/**
+ * The group `next build` captures the locale with in a dynamic route of an application with `i18n`.
+ * No parameter's name begins it or begins with it (`nxtP…`, `nxtI…`), so it keeps its own, which
+ * says of a match that the path was behind a locale (`readBack`, in `locale-names.ts`).
+ */
+export const LOCALE_GROUP = 'nextLocale';
 const NAMED_GROUP = /\(\?<([A-Za-z_$][\w$]*)>/gu;
-/** A destination's reference to a group by its place, as 16.4 writes the one to a page's suffix. */
-const POSITIONAL_REFERENCE = /\$(\d+)/gu;
 /** What a named group is renamed to, before its index (`withDistinctGroups`). */
 const RENAMED_GROUP = 'arkorG';
 const RENAMED_GROUP_DIGITS = 3;
@@ -108,7 +107,10 @@ export interface Store {
    * it is, so each spelling is among `pathnames` too, and this finds the page it resolved to.
    */
   readonly slashSpellings: ReadonlyMap<string, string>;
-  /** The dynamic routes as the router is handed them (`routerDynamicRoutes`). */
+  /**
+   * The dynamic routes as the router is handed them (`routerDynamicRoutes`): in an application with
+   * `i18n`, for a path the router itself put a locale in front of (`locale-names.ts`).
+   */
   readonly dynamicRoutes: readonly Route[];
   /**
    * What the build rendered, which Next.js answers only reads of (`readsOnly`, in `methods.ts`): each
@@ -260,23 +262,11 @@ export const routerPathnames: (
   manifest: Pick<RuntimeManifest, 'config' | 'entrypoints' | 'prerenders' | 'staticFiles'>,
 ) => Pick<Store, 'pathnames' | 'slashSpellings'> = namedExactly;
 
-/**
- * The dynamic routes as the router is handed them: the build's, with an API route of an
- * application with `i18n` matched without a locale in front of it.
- *
- * `next build` writes every dynamic route of such an application to match behind a locale
- * (`build/adapter/build-complete.ts`), since Next.js's router puts the default one in front of a
- * path that names none. It takes the locale out again before it matches an API route, and matches
- * none for an API path asked for behind one (`checkLocaleApi`, `resolve-routes.ts`).
- * `@next/routing` puts no locale in front of an `/api/` path, so the build's pattern matched
- * `/en/api/blog/first` and never `/api/blog/first`: every request to a dynamic API route of such an
- * application answered 404 (`i18n-api-support`). 16.3.6 and 16.4.0-canary.41 route alike.
- */
+/** The dynamic routes as the router is handed them: the build's, their groups told apart. */
 export function routerDynamicRoutes(manifest: {
-  readonly config: RuntimeManifest['config'];
   readonly routing: Pick<RuntimeManifest['routing'], 'dynamicRoutes'>;
 }): readonly Route[] {
-  return unlocalizedApiRoutes(manifest).map((route) => withDistinctGroups(route));
+  return manifest.routing.dynamicRoutes.map((route) => withDistinctGroups(route));
 }
 
 /**
@@ -289,7 +279,9 @@ export function routerDynamicRoutes(manifest: {
  * begin another; any other route is handed over as the build wrote it.
  */
 function withDistinctGroups(route: Route): Route {
-  const names = [...route.sourceRegex.matchAll(NAMED_GROUP)].map((match) => match[1] ?? '');
+  const names = [...route.sourceRegex.matchAll(NAMED_GROUP)]
+    .map((match) => match[1] ?? '')
+    .filter((name) => name !== LOCALE_GROUP);
   const clashes = names.some((name) =>
     names.some((other) => other !== name && other.startsWith(name)),
   );
@@ -312,50 +304,6 @@ function withDistinctGroups(route: Route): Route {
     destination = destination.replaceAll(`$${name}`, () => `$${renamed}`);
   }
   return { ...route, sourceRegex, destination };
-}
-
-/** The build's dynamic routes, with an i18n application's API routes matched without a locale. */
-function unlocalizedApiRoutes(manifest: {
-  readonly config: RuntimeManifest['config'];
-  readonly routing: Pick<RuntimeManifest['routing'], 'dynamicRoutes'>;
-}): readonly Route[] {
-  const { config, routing } = manifest;
-  if (config.i18n === null || config.i18n === undefined) {
-    return routing.dynamicRoutes;
-  }
-  const localizedPattern = `^${config.basePath}${LOCALE_PATTERN}`;
-  const localizedDestination = `${config.basePath}${LOCALE_DESTINATION}`;
-  return routing.dynamicRoutes.map((route) => {
-    const { destination } = route;
-    if (
-      route.source?.startsWith(API_PREFIX) !== true ||
-      !route.sourceRegex.startsWith(localizedPattern) ||
-      destination?.startsWith(`${localizedDestination}/`) !== true
-    ) {
-      return route;
-    }
-    return {
-      ...route,
-      sourceRegex: `^${config.basePath}${route.sourceRegex.slice(localizedPattern.length)}`,
-      destination: withoutLocaleGroup(
-        `${config.basePath}${destination.slice(localizedDestination.length)}`,
-      ),
-    };
-  });
-}
-
-/**
- * A destination with every reference to a group by its place moved down one, for a pattern that
- * has lost the locale's group, its first. 16.4 names the group that captures a page's `.rsc` or
- * segment suffix by its place (`/api/[id]$3`), and collapses the route table by default, so that
- * reference is on the entry that answers the API route itself. Left as it was, it named a group
- * past the last, which the router leaves in the destination: the page it named was `/api/[id]$3`,
- * which no build has, and the request matched no route at all.
- */
-function withoutLocaleGroup(destination: string): string {
-  return destination.replaceAll(POSITIONAL_REFERENCE, (reference: string, place: string) =>
-    Number(place) > 1 ? `$${String(Number(place) - 1)}` : reference,
-  );
 }
 
 /** The manifest this isolate read, and the store built over it: each made once, on first use. */

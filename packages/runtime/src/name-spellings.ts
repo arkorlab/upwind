@@ -201,7 +201,7 @@ function unescapedFileOf(store: Store, pathname: string): string | undefined {
 }
 
 /** Whether a name is a file of the build that is no page: no prerender, and none written as a file. */
-function isPublicFile(store: Store, name: string): boolean {
+export function isPublicFile(store: Store, name: string): boolean {
   const file = store.staticFiles.get(store.slashSpellings.get(name) ?? name);
   return (
     file !== undefined && isFile(store, name) && !isPageFile(file.pathname, file.blob.contentType)
@@ -229,11 +229,15 @@ interface Named {
 
 /**
  * The names of `public/`'s files written unescaped, those a path can write so — where a URL keeps
- * every character of one (`/icon@2x.png` for `/icon%402x.png`) — and `unescapedFileOf` takes back.
+ * every character of one (`/icon@2x.png` for `/icon%402x.png`) — and `unescapedFileOf` takes back:
+ * each to the name it spells.
  */
-function unescapedFileNames(store: Store, entrypoints: ReadonlySet<string>): string[] {
+function unescapedFileNames(
+  store: Store,
+  entrypoints: ReadonlySet<string>,
+): (readonly [spelling: string, name: string])[] {
   const basePath = routerPrefix(store)?.basePath ?? '';
-  const names: string[] = [];
+  const names: (readonly [string, string])[] = [];
   for (const name of store.pathnames) {
     const base = name.startsWith(`${basePath}/`) ? basePath : '';
     const decoded = name.includes('%') ? decodedOnce(name.slice(base.length)) : undefined;
@@ -250,7 +254,7 @@ function unescapedFileNames(store: Store, entrypoints: ReadonlySet<string>): str
       !entrypoints.has(withoutTrailingSlash(name)) &&
       isPublicFile(store, name)
     ) {
-      names.push(unescaped);
+      names.push([unescaped, name]);
     }
   }
   return names;
@@ -260,7 +264,7 @@ function unescapedFileNames(store: Store, entrypoints: ReadonlySet<string>): str
 const spelledNames = new WeakMap<Store, string[]>();
 
 /**
- * The store's names, each followed by the spellings of it that a path is written in escaped: what
+ * The store's names, each with the spellings of it that a path is written in escaped: what
  * a URL makes of a name with a character a path cannot carry as it is, and the name with each
  * segment escaped, which is how a rewrite's destination names one (`/en/closed/hello%20world`,
  * `/en/closed/100%25`) — and each rewrite's path written out in full that spells one, as it is
@@ -274,9 +278,17 @@ export function namesWithSpellings(store: Store): string[] {
   if (known !== undefined) {
     return known;
   }
-  const offered = new Set(store.pathnames);
-  // Counted before anything is added: the store's own array may name a page twice.
-  const counted = offered.size;
+  const spelled = [...nameOfEach(store)];
+  const names = spelled.every(([spelling, name]) => spelling === name)
+    ? store.pathnames
+    : spelled.map(([spelling]) => spelling);
+  spelledNames.set(store, names);
+  return names;
+}
+
+/** Each of the router's names and their escaped spellings (`namesWithSpellings`), to the name it spells. */
+export function nameOfEach(store: Store): ReadonlyMap<string, string> {
+  const offered = new Map(store.pathnames.map((name) => [name, name] as const));
   // A dynamic route's own name — its entrypoint's, `[` and all — is no path anything is asked for
   // or rewritten to. A page whose value holds a bracket (`/blog/[post3]`, which `getStaticPaths`
   // and `generateStaticParams` may name) is a name like any other, and so is one whose value is
@@ -299,6 +311,9 @@ export function namesWithSpellings(store: Store): string[] {
   // classified by those spellings alone (`imageOptimizerNames`), and an escape of one names nothing.
   const { config } = store.manifest;
   const spelled = new Set<string>();
+  const offer = (spelling: string, name: string): void => {
+    if (!offered.has(spelling)) offered.set(spelling, name);
+  };
   for (const name of store.pathnames) {
     // A file of `public/` is named as a URL spells it already (`/foo%20bar.txt`), and an escape of
     // that spelling (`/foo%2520bar.txt`) is the file's name escaped twice, which names no file.
@@ -311,11 +326,11 @@ export function namesWithSpellings(store: Store): string[] {
     }
     spelled.add(name);
     for (const spelling of spellingsOf(store, name)) {
-      offered.add(spelling);
+      offer(spelling, name);
     }
   }
-  for (const name of unescapedFileNames(store, entrypoints)) {
-    offered.add(name);
+  for (const [spelling, name] of unescapedFileNames(store, entrypoints)) {
+    offer(spelling, name);
   }
   // A rewrite's path written out in full is a spelling as it is written, whatever case its escapes
   // are in and whatever they escape (`/docs/%e8%A8%98%E4%BA%8B`, `/docs/caf%65`), and no encoder's
@@ -325,12 +340,10 @@ export function namesWithSpellings(store: Store): string[] {
   for (const path of writtenDestinations(store)) {
     const name = escapedNameOf(store, path);
     if (name !== undefined && spelled.has(name)) {
-      offered.add(path);
+      offer(path, name);
     }
   }
-  const names = offered.size === counted ? store.pathnames : [...offered];
-  spelledNames.set(store, names);
-  return names;
+  return offered;
 }
 
 /** What a URL writes as it is, and no encoder escapes: a name of these alone is spelled one way. */
@@ -340,9 +353,11 @@ const UNRESERVED = /^[\w./~-]*$/u;
 function encodingsOf(segment: string, asUrl: string): string[] {
   const escaped = encodeURIComponent(segment);
   const strictly = escaped.replaceAll(SUB_DELIMITERS, (character) => percentOf(character));
-  return [asUrl, escaped, strictly].flatMap((written) => {
-    return [written, written.replaceAll(UPPERCASE_ESCAPE, (escape) => escape.toLowerCase())];
-  });
+  const written = [asUrl, escaped, strictly];
+  const lowered = written.map((way) =>
+    way.replaceAll(UPPERCASE_ESCAPE, (escape) => escape.toLowerCase()),
+  );
+  return [...written, ...lowered];
 }
 
 /**

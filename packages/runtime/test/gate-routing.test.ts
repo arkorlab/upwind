@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { escapedNameOf } from '../src/name-spellings.ts';
 import { routingOf, untraced } from '../src/resolve-request.ts';
 import { landedRoute, pathnamesFor, routedHeaders } from '../src/routing.ts';
+import type { RoutedInput } from '../src/serve.ts';
 import { routerDynamicRoutes, routerPathnames, type Store } from '../src/store.ts';
 
 /**
@@ -114,12 +115,10 @@ async function landing(
   requestHeaders: HeadersInit = {},
 ): Promise<string | undefined> {
   const url = new URL(path, 'https://app.test');
-  const headers = routedHeaders(
-    new Request(url, { headers: requestHeaders }),
-    url,
-    store.manifest.config.basePath,
-  );
-  const { resolvedPathname, invocationTarget } = await routingOf({} as never, store, {
+  const request = new Request(url, { headers: requestHeaders });
+  const headers = routedHeaders(request, url, store.manifest.config.basePath);
+  const input = { request, initURL: url.href } as RoutedInput;
+  const { resolvedPathname, invocationTarget } = await routingOf(input, store, {
     url,
     headers,
     body: undefined,
