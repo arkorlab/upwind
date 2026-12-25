@@ -135,8 +135,11 @@ export function stubPlugin(
   };
 }
 
-/** A module Turbopack wrote for the server: the application's own code and what it bundled. */
-const SERVER_CHUNK = /[/\\]server[/\\]chunks[/\\]/u;
+/**
+ * A module the build wrote for the server: the application's own code and what it bundled. Webpack
+ * keeps in a route's own file, under `server/app/`, what no other route has.
+ */
+const SERVER_MODULE = /[/\\]server[/\\](?:app|chunks)[/\\]/u;
 
 /**
  * `node:vm`, as the server chunks import it — stubbed (`NODE_VM_SOURCE` in `loader-hooks.ts`) in
@@ -147,7 +150,7 @@ const SERVER_CHUNK = /[/\\]server[/\\]chunks[/\\]/u;
  * Next.js's own modules reaching for it anywhere.
  */
 function isWorkflowVmImport(source: string, importer: string | undefined): boolean {
-  return importer !== undefined && NODE_VM_MODULE.test(source) && SERVER_CHUNK.test(importer);
+  return importer !== undefined && NODE_VM_MODULE.test(source) && SERVER_MODULE.test(importer);
 }
 
 /**

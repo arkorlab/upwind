@@ -191,6 +191,7 @@ Upwind は Cloudflare Workers 向けに webpack 出力のビルドに実験的�
 - 静的エクスポート。
 - Next.js の既定の Node.js ルートランタイム上の SSR と Partial Prerendering のページ。プリレンダリング済みシェルの配信と動的部分の再開も含みます。
 - Rust ルートハンドラー。
+- [Workflow SDK](/docs/storage/workflows)。:badge[次のリリース]{tone="next"}
 
 使うには `adapterPath` を通常どおり設定し、`next build --webpack` を直接実行してください。`upwind build` は `--webpack` を受け付けません。通常の `next build` では `upwind build` がビルドの前後に加える処理が行われない点に注意してください。[キャッシュ](/docs/concepts/caching#a-plain-next-build)をご覧ください。
 
@@ -199,6 +200,8 @@ webpack のサーバー用 `output.chunkFilename` をカスタマイズする場
 ```txt
 @stayingupwind/adapter: cannot bundle Webpack server chunk "<name>". Set output.chunkFilename to a relative .js filename under server/chunks without "." or ".." segments.
 ```
+
+webpack の設定の `externals` でバンドルから除外したパッケージは、読み込む側のコードがそれなしでも動くなら、インストールされていなくてもかまいません。`bufferutil` がなくても動く `ws` がその例です。Function でも、その `require` は Node.js と同じように失敗します。:badge[次のリリース]{tone="next"} 0.8.0 以前では、このようなビルドは `bufferutil is imported but not known to be provided by the deployment runtime` で失敗します。
 
 webpack ではネイティブ Function（`Webpack server builds with native Node Functions are not supported`）、Turbopack が必要な Go ルートハンドラーと Go プロキシーは使えません。サーバーランタイムが Turbopack と webpack のどちらのものでもないビルドは `no supported Turbopack or Webpack server runtime found` で失敗します。
 

@@ -23,6 +23,7 @@ import {
 import { sourceMapsPlugin } from './source-maps.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from './throwing-globals.ts';
 import type { WasmCollector } from './wasm.ts';
+import { webpackExternalsPlugin } from './webpack-externals.ts';
 
 /** What the app bundle is built against: the rewrites it applies, and what it may resolve. */
 export interface AppBundleContext {
@@ -109,6 +110,13 @@ export function appBundlePlugins(
     vendoredOtelPlugin(),
     sharedRuntimePlugin(),
     styledJsxPlugin(context.patch.projectDir),
+    ...(context.patch.bundler === 'webpack'
+      ? [
+          webpackExternalsPlugin(context.patch.distDir, (specifier) => {
+            sinks.stubs.push(specifier);
+          }),
+        ]
+      : []),
     externalsPlugin((specifier) => sinks.externals.add(specifier)),
     linkedImportsPlugin(context.patch.distDir, (id) => sinks.linked.add(id)),
     // Last, so that every plugin above reads a module as it was written (`manglePackagesPlugin`).

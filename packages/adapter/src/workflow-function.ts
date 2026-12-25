@@ -168,7 +168,10 @@ export async function buildWorkflowFunction(
   };
   const wasm = await collectWasm(ctx.distDir, [...entry.wasm, ...context.hook.wasm], []);
   const patch = await patchFor(context, entry.chunks, wasm);
-  await assertEngineShips(patch, build.sdk);
+  // Webpack keeps in the route's own file what no other route has, the state the engine is handed
+  // over in among it.
+  const files = [...patch.chunks, ...entry.modules.map((module) => module.filePath)];
+  await assertEngineShips({ ...patch, chunks: files }, build.sdk);
   return buildFunction({
     kind: 'workflow',
     projectDir: ctx.projectDir,

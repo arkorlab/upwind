@@ -7,10 +7,16 @@ import { createContext, runInContext } from 'node:vm';
 import type { AdapterOutput } from 'next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { FunctionsContext } from '../src/app-functions.ts';
+import { buildFunction } from '../src/function.ts';
 import type { PatchContext } from '../src/patches/types.ts';
 import { workflowQuickjsWasmPatch } from '../src/patches/workflow-quickjs.ts';
 import { arkorWasmGlobal, WasmCollector } from '../src/wasm.ts';
-import { warnOfNoWorld, type WorkflowBuild } from '../src/workflow-function.ts';
+import {
+  buildWorkflowFunction,
+  warnOfNoWorld,
+  type WorkflowBuild,
+} from '../src/workflow-function.ts';
 import {
   assertEngineShips,
   flowRouteOf,
@@ -18,6 +24,11 @@ import {
   NEWEST_PROVEN_SDK,
   offerEngineWasm,
 } from '../src/workflow.ts';
+
+vi.mock(import('../src/function.ts'), async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, buildFunction: vi.fn<typeof actual.buildFunction>() };
+});
 
 /**
  * The Workflow SDK's QuickJS engine, taken out of a build as the modules a Function carries. Two
@@ -228,6 +239,38 @@ describe('the engine of the Workflow SDK', () => {
     );
     // Files it names, and nothing that reads the modules they are handed over as.
     await expect(ships(naming)).rejects.toThrow('does not know how `workflow` 9.9.9');
+  });
+
+  it('is looked for in the flow route’s own file too, where webpack keeps the state', async () => {
+    await installSdk();
+    const assets = { 'server/chunks/assets.js': await chunkOf(namingChunk()) };
+    const filePath = path.join(projectDir, '.next', 'server', 'route.js');
+    const flow = { ...route('/.well-known/workflow/v1/flow'), sourcePage: '', filePath, assets };
+    // As much of the build as this Function is made from.
+    const context = {
+      ctx: { projectDir, distDir: path.join(projectDir, '.next'), outputs: {} },
+      hook: { chunks: [], wasm: [] },
+    } as unknown as FunctionsContext;
+    const built = async (source: string): Promise<unknown> => {
+      await writeFile(filePath, source);
+      return buildWorkflowFunction(
+        { flow, sdk: '9.9.9', outputs: {} as never, hosts: [] },
+        context,
+        {
+          runtimeManifest: { routing: {} },
+          files: [],
+        },
+      );
+    };
+
+    await expect(built('module.exports = {};')).rejects.toThrow('does not know how `workflow`');
+    expect(buildFunction).not.toHaveBeenCalled();
+
+    await built(STATE_CHUNK);
+
+    expect(buildFunction).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ kind: 'workflow', entries: [{ id: flow.id, filePath }] }),
+    );
   });
 
   it('points to the release the matrix completes a run with', async () => {

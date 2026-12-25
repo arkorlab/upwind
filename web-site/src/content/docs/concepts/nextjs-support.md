@@ -191,6 +191,7 @@ Upwind builds webpack output for Cloudflare Workers, experimentally. What it cov
 - Static exports.
 - SSR and Partial Prerendering pages on Next.js's default Node.js route runtime, including serving a prerendered shell and resuming its dynamic part.
 - Rust Route Handlers.
+- [The Workflow SDK](/docs/storage/workflows). :badge[Next release]{tone="next"}
 
 To use it, configure `adapterPath` as usual and run `next build --webpack` yourself. `upwind build` does not take `--webpack`. Note that a plain `next build` does not do what `upwind build` adds around the build; see [Caching](/docs/concepts/caching#a-plain-next-build).
 
@@ -199,6 +200,8 @@ If you customize webpack's server `output.chunkFilename`, it must produce a rela
 ```txt
 @stayingupwind/adapter: cannot bundle Webpack server chunk "<name>". Set output.chunkFilename to a relative .js filename under server/chunks without "." or ".." segments.
 ```
+
+A package your webpack config leaves out (`externals`) does not have to be installed if the code that asks for it can do without it, as `ws` can without `bufferutil`: its `require` fails in the Function as it does under Node.js. :badge[Next release]{tone="next"} In 0.8.0 and earlier, such a build fails with `bufferutil is imported but not known to be provided by the deployment runtime`.
 
 Not supported with webpack: Native Functions (`Webpack server builds with native Node Functions are not supported`), and Go Route Handlers and the Go Proxy, which need Turbopack. A build whose server runtime is neither Turbopack's nor webpack's fails with `no supported Turbopack or Webpack server runtime found`.
 

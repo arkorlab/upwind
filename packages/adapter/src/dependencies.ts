@@ -444,8 +444,9 @@ const ALLOWED_DYNAMIC_LOADS: readonly RegExp[] = [
   // `@workflow/core`'s `runtime/world.ts`), which turns a path into a `file://` URL to import. It is
   // reached only when no World was registered, and a deployment that carries the SDK has its host's
   // registered before any route runs (`workflowWorldModule`); in a Function it could only fail, as
-  // there is no file to import. Turbopack puts the SDK in whichever chunk it likes.
-  /^\.next\/server\/chunks\/[^:]+:\d+: import\(function\([\w$]+\) \{\s*if \([\w$]+\.startsWith\("file:\/\/"\)\) return [\w$]+;/u,
+  // there is no file to import. Turbopack puts the SDK in whichever chunk it likes, and webpack in
+  // the route's own file where a single route has it.
+  /^\.next\/server\/(?:app|chunks)\/[^:]+:\d+: import\(function\([\w$]+\) \{\s*if \([\w$]+\.startsWith\("file:\/\/"\)\) return [\w$]+;/u,
   /^\.next\/server\/chunks\/(?:ssr\/)?\[turbopack\]_runtime\.js:\d+: (?:import\(|require\.resolve\(|contextPrototype\.t = typeof require )/u,
   /^\.next\/server\/edge\/chunks\/(?:ssr\/)?[^/]+_next_dist_esm_build_templates_edge-wrapper_[^/]+\.js:\d+: (?:import\(|require\.resolve\(|\w+\.t = "function" == typeof require \? require :|contextPrototype\.t = typeof require === "function" \? require :)/u,
   /^next\/dist\/compiled\/next-server\/[\w-]+\.runtime\.prod\.js:\d+: import\(/u,
