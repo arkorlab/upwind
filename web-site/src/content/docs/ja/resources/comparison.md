@@ -76,7 +76,7 @@ Upwind と OpenNext の差を Upwind の優位と読まないでください。O
 
 これらの数値は、デプロイしたアプリの応答速度を示すものではありません。デプロイは行っていません。
 
-**Next.js 自身のテスト。** 2026-12-25 に、Next.js 16.5.3 のデプロイ用テストスイートを 3 つすべてで実行しました。テストファイルは 1,288 個で、Next.js 自身がデプロイ環境ではスキップするものを除くと 4,905 ケースです。各アプリをそれぞれのツールでビルドし、Node.js 24 と workerd を使って、各ツールのローカルの実行環境で配信しました。Cloudflare アカウントは使っていません。
+**Next.js 自身のテスト。** 2026-12-25 に、Next.js 16.5.3 のデプロイ用テストスイートを 3 つすべてで実行しました。テストファイルは 1,288 個で、Next.js 自身がデプロイ環境ではスキップするものを除くと 4,905 ケースです。それぞれのツールでビルドできたアプリを、Node.js 24 と workerd を使って、そのツールのローカルの実行環境で配信しました。Cloudflare アカウントは使っていません。
 
 | ケースの結果       | Upwind | OpenNext 1.21.2 | vinext 1.4.9 |
 | ------------------ | ------ | --------------- | ------------ |
@@ -90,6 +90,7 @@ Upwind と OpenNext の差を Upwind の優位と読まないでください。O
 - **測っているのは、`next build` と Vercel へのデプロイの挙動に、細部までどれだけ近いかです。** `next build` が出力するメッセージを調べるケースもありますが、vinext は `next build` を実行しません。1 つの挙動を何十通りにも試すテストもあります。失敗があるツールでも、アプリが問題なく動くことはあります。
 - **失敗はいくつかの領域に集中しています。** OpenNext は [Edge ランタイムにまだ対応していません](https://opennext.js.org/cloudflare/get-started)。また、ツールがビルドまたは配信できなかったアプリでは、そのアプリのケースがすべて失敗します。これに当たるテストファイルは、OpenNext で 108 個、vinext で 38 個ありました。どちらのツールでも、Cache Components とプリフェッチの失敗が多くあります。vinext の README は Cache Components を未完成としています。
 - **「どちらにも数えない」は私たちの判断です。** Vercel のインフラだけが行うことを求めるケースや、環境またはテスト自体が原因で成功しないケースです。[理由を付けた一覧](https://github.com/arkorlab/upwind/blob/main/tools/deploy-tests/REVIEWED.md)は Upwind のテスト中に作ったもので、ほかのツールには、同じ形で失敗した場合にだけ適用しています。
+- **「成功」には、Next.js がデプロイ環境では失敗すると見込んでいるケースも少し含まれます。** 見込みに反して最後まで通ったものを、成功に数えています。Upwind で 10 件、OpenNext で 6 件、vinext で 7 件です。
 - **Cloudflare のネットワークでは実行していません。** 複数の拠点での動作、実際の KV、R2、D1、速度は、ローカルの実行ではわかりません。
 
 実行結果は公開しています。[Upwind](https://github.com/arkorlab/upwind/actions/runs/51758240320)（0.8.1 より後のソース [`96e79f1`](https://github.com/arkorlab/upwind/commit/96e79f1c) からビルド）、[OpenNext](https://github.com/arkorlab/upwind/actions/runs/51734164043)、[vinext](https://github.com/arkorlab/upwind/actions/runs/51748103096)。[実行に使ったツール](https://github.com/arkorlab/upwind/tree/main/tools/deploy-tests#to-compare-with)はリポジトリーにあります。Upwind の結果は[専用のページ](https://www.arkor.dev/adapter-api)でも公開しています。

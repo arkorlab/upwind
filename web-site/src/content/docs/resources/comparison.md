@@ -76,7 +76,7 @@ Do not read the gap between Upwind and OpenNext as a win: it is about as large a
 
 None of this says how fast a deployed app answers. Nothing was deployed.
 
-**Next.js's own tests.** On 2026-12-25 we ran the deployment test suite of Next.js 16.5.3 against all three: 1,288 test files, 4,905 cases once those that Next.js itself skips for deployments are left out. Each app was built with the tool and served by its own local runtime, on Node.js 24 and workerd, with no Cloudflare account.
+**Next.js's own tests.** On 2026-12-25 we ran the deployment test suite of Next.js 16.5.3 against all three: 1,288 test files, 4,905 cases once those that Next.js itself skips for deployments are left out. Where a tool could build the app, its own local runtime served it, on Node.js 24 and workerd, with no Cloudflare account.
 
 | Result of a case      | Upwind | OpenNext 1.21.2 | vinext 1.4.9 |
 | --------------------- | ------ | --------------- | ------------ |
@@ -90,6 +90,7 @@ Before you read it as a ranking:
 - **It measures likeness to `next build` and Vercel's deployment, in detail.** Some cases read the messages `next build` prints, which vinext never runs, and some test one behavior in dozens of variations. An app can work well on a tool that fails them.
 - **The failures gather in a few places.** OpenNext [does not support the Edge runtime yet](https://opennext.js.org/cloudflare/get-started), and an app that a tool cannot build or serve fails every case written for it: that happened to 108 test files with OpenNext and 38 with vinext. For both, many are Cache Components and prefetching, which vinext's README calls incomplete.
 - **"Not counted" is our reading.** Those cases ask for something only Vercel's infrastructure does, or that the environment or the test itself prevents. [The list, with reasons](https://github.com/arkorlab/upwind/blob/main/tools/deploy-tests/REVIEWED.md), was written while testing Upwind, and applies to another tool only where it fails in the same way.
+- **"Passed" includes a few that Next.js marks as expected to fail when deployed.** Where such a case completes all the same, we count it as passed: 10 for Upwind, 6 for OpenNext and 7 for vinext.
 - **Nothing ran on Cloudflare's network.** Local runs do not show several locations, real KV, R2 or D1, or speed.
 
 The runs are public: [Upwind](https://github.com/arkorlab/upwind/actions/runs/51758240320) (built from source, [`96e79f1`](https://github.com/arkorlab/upwind/commit/96e79f1c), after 0.8.1), [OpenNext](https://github.com/arkorlab/upwind/actions/runs/51734164043) and [vinext](https://github.com/arkorlab/upwind/actions/runs/51748103096). [The tool that ran them](https://github.com/arkorlab/upwind/tree/main/tools/deploy-tests#to-compare-with) is in our repository, and [the results we publish for Upwind](https://www.arkor.dev/adapter-api) have a page of their own.
