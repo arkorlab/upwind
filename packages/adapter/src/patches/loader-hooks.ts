@@ -106,7 +106,7 @@ function previewDataSource(library: string | undefined): string {
  * prototype above: loading it failed every request. workerd's own `Response` makes no undici stream.
  */
 const FAST_RESPONSE_MODULE =
-  /(?:^\.|^next(?:-[0-9a-f]+)?\/dist\/server)\/node-environment-extensions\/fast-response\.external(?:\.js)?$/u;
+  /^next(?:-[0-9a-f]+)?\/dist\/server\/node-environment-extensions\/fast-response\.external(?:\.js)?$/u;
 
 /**
  * What both packages export: the `Hook` constructor itself, named as well, with the rest of

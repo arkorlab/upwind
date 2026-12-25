@@ -223,13 +223,19 @@ function functionRequire(builtin: ModuleLike): (id: string) => unknown {
   };
 }
 
-async function bundledCjs(entry: string, plugins: readonly Plugin[]): Promise<string> {
+async function bundledCjs(
+  entry: string,
+  plugins: readonly Plugin[],
+  file = 'entry.mjs',
+): Promise<string> {
   const dir = await mkdtemp(path.join(tmpdir(), 'adapter-create-require-'));
   roots.push(dir);
-  await writeFile(path.join(dir, 'entry.mjs'), entry);
+  const input = path.join(dir, file);
+  await mkdir(path.dirname(input), { recursive: true });
+  await writeFile(input, entry);
   await using build = await rolldown({
     cwd: dir,
-    input: path.join(dir, 'entry.mjs'),
+    input,
     platform: 'node',
     logLevel: 'silent',
     plugins: [...plugins],
@@ -343,8 +349,9 @@ describe("workerd's require, under the Function's compatibility date and flags",
   }, 20_000);
 });
 
-/** What Next.js 16.6 puts in place of the global `Response` under Node.js, as it asks for it. */
+/** What Next.js 16.6 puts in place of the global `Response` under Node.js, and what asks for it. */
 const FAST_RESPONSE = 'node-environment-extensions/fast-response.external';
+const NODE_ENVIRONMENT = 'node_modules/next/dist/server/node-environment.js';
 
 describe("next.js's own response, which reads what workerd's does not have", () => {
   afterEach(async () => {
@@ -352,15 +359,37 @@ describe("next.js's own response, which reads what workerd's does not have", () 
     await removeRoots();
   });
 
-  it('is left out however it is asked for, and the helpers beside it are not', () => {
+  it('is left out under the name the compiled server runtime has for it, and nothing else is', () => {
     const helpers = FAST_RESPONSE.replace('.external', '-helpers.external');
 
-    // As `server/node-environment.js` asks for it, and as the compiled server runtime does.
-    expect(isStubbedModule(`./${FAST_RESPONSE}`)).toBe(true);
     expect(isStubbedModule(`next/dist/server/${FAST_RESPONSE}.js`)).toBe(true);
     expect(isStubbedModule(`next-10f02c336b0cb774/dist/server/${FAST_RESPONSE}.js`)).toBe(true);
     expect(isStubbedModule(`next/dist/server/${helpers}.js`)).toBe(false);
     expect(isStubbedModule('an-sdk/fast-response.external')).toBe(false);
+  });
+
+  it.each([
+    { importer: NODE_ENVIRONMENT, stubs: [`next/dist/server/${FAST_RESPONSE}`] },
+    {
+      importer: NODE_ENVIRONMENT.replace('/dist', '/dist/esm'),
+      stubs: [`next/dist/server/${FAST_RESPONSE}`],
+    },
+    { importer: 'node_modules/an-sdk/server/node-environment.js', stubs: [] },
+  ])('is told by its path from $importer', async ({ importer, stubs }) => {
+    const stubbed: string[] = [];
+    await bundledCjs(
+      `import './${FAST_RESPONSE}';\n`,
+      [
+        stubPlugin((specifier) => {
+          stubbed.push(specifier);
+        }),
+        // What another package has under the same name is its own.
+        { name: 'own', resolveId: (id) => (id.startsWith('./') ? { id, external: true } : null) },
+      ],
+      importer,
+    );
+
+    expect(stubbed).toStrictEqual(stubs);
   });
 
   /** Where the first of these loads, workerd has the accessor and the module can be carried again. */
@@ -372,6 +401,7 @@ describe("next.js's own response, which reads what workerd's does not have", () 
     const stubbed = await bundledCjs(
       `import './${FAST_RESPONSE}';\nexport const native = Response.name;\n`,
       [stubPlugin()],
+      NODE_ENVIRONMENT,
     );
     const loaded = await loadedInWorkerd({ 'reading.cjs': reading, 'stubbed.cjs': stubbed });
 
