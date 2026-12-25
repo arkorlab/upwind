@@ -8,11 +8,12 @@ import {
   type Adapter,
   type AdapterName,
   adapterName,
+  type BuildOptions,
   type Built,
-  type Readiness,
 } from './adapter.ts';
 import { relayClient, relayUrl } from './client.ts';
 import { opennext } from './opennext.ts';
+import { served } from './served.ts';
 import { upwind } from './upwind.ts';
 import { vinext } from './vinext.ts';
 
@@ -34,49 +35,18 @@ export const MARKERS_FILE = '.adapter-build-markers.log';
 
 /** How long a route may take to be there: longer than any took to be, and far inside the hook. */
 const SERVED_MS = 300_000;
-const POLL_MS = 1000;
-const ASK_MS = 10_000;
-/**
- * How many answers in a row make it served. A route and a new Worker reach a location machine by
- * machine, and the first right answer is only the first of them.
- */
-const ANSWERS = 5;
-
-/** Whether the hostname answers as the application does, asked for what renders nothing of it. */
-async function answers(url: URL, ready: Readiness): Promise<boolean> {
-  try {
-    const response = await fetch(url, {
-      headers: { 'cache-control': 'no-cache' },
-      redirect: 'manual',
-      signal: AbortSignal.timeout(ASK_MS),
-    });
-    const text = await response.text();
-    return response.ok && text.includes(ready.holds);
-  } catch {
-    return false;
-  }
-}
-
-async function served(host: string, ready: Readiness, deadline: number | undefined): Promise<void> {
-  const url = new URL(ready.path, `https://${host}`);
-  const until = withinHook(Date.now() + SERVED_MS, deadline);
-  let inRow = 0;
-  while (inRow < ANSWERS) {
-    if (Date.now() >= until) {
-      throw new Error('the application was deployed, and its hostname does not answer as it');
-    }
-    inRow = (await answers(url, ready)) ? inRow + 1 : 0;
-    await sleep(POLL_MS);
-  }
-}
 
 /** Install and build an application, for the adapters whose build is not the hook's own. */
-export async function buildForAccount(appDir: string, deadline: number | undefined): Promise<void> {
-  const { build } = ADAPTERS[adapterName()];
+export async function buildWith(
+  name: AdapterName,
+  appDir: string,
+  options: BuildOptions,
+): Promise<void> {
+  const { build } = ADAPTERS[name];
   if (build === undefined) {
-    throw new Error(`${adapterName()} is built by the hook itself`);
+    throw new Error(`${name} is built by the hook itself`);
   }
-  const { buildId }: Built = await build(appDir, deadline);
+  const { buildId }: Built = await build(appDir, options);
   if (buildId === '') {
     throw new Error('the build names no build id');
   }
@@ -85,6 +55,10 @@ export async function buildForAccount(appDir: string, deadline: number | undefin
     path.join(appDir, MARKERS_FILE),
     `BUILD_ID: ${buildId}\nDEPLOYMENT_ID: ${process.env['NEXT_DEPLOYMENT_ID'] ?? ''}\nNEXT_SUPPORTS_IMMUTABLE_ASSETS: 0\n`,
   );
+}
+
+export async function buildForAccount(appDir: string, deadline: number | undefined): Promise<void> {
+  await buildWith(adapterName(), appDir, { deadline, images: false });
 }
 
 export async function deployToAccount(options: {
@@ -110,7 +84,14 @@ export async function deployToAccount(options: {
       deadline,
     });
     await relay.route(name, script);
-    await served(host, ready, deadline);
+    await served({
+      url: new URL(ready.path, `https://${host}`),
+      ready,
+      until: withinHook(Date.now() + SERVED_MS, deadline),
+      fetch,
+      wait: sleep,
+      now: Date.now,
+    });
   } catch (error) {
     // The tests never run, so the cleanup hook the harness would have called is not coming.
     await releaseFromAccount(appDir);

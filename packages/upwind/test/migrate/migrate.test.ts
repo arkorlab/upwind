@@ -10,6 +10,8 @@ import { ownVersion } from '../../src/manifest.ts';
 import { parseMigrateRequest } from '../../src/migrate/args.ts';
 import { runMigrate } from '../../src/migrate/command.ts';
 import { rewriteScript } from '../../src/migrate/edits.ts';
+import { readProject } from '../../src/migrate/project.ts';
+import { namesSecret } from '../../src/migrate/upwind-config.ts';
 import { readWrangler } from '../../src/migrate/wrangler.ts';
 import {
   COMPLEX,
@@ -37,6 +39,12 @@ function read(dir: string, file: string): string {
 /** Every file of the fixture as the directory holds it now. */
 function snapshot(dir: string, fixture: Fixture): Record<string, string> {
   return Object.fromEntries(Object.keys(fixture).map((file) => [file, read(dir, file)]));
+}
+
+/** OPEN_NEXT, with these scripts in place of its own. */
+function openNextWith(scripts: Readonly<Record<string, string>>): Fixture {
+  const manifest = JSON.parse(read(written(OPEN_NEXT), 'package.json')) as Record<string, unknown>;
+  return { ...OPEN_NEXT, 'package.json': `${JSON.stringify({ ...manifest, scripts })}\n` };
 }
 
 const options = (dir: string, more: { dryRun?: boolean; apply?: boolean; json?: boolean } = {}) => {
@@ -114,7 +122,7 @@ describe('`upwind migrate`', () => {
     expect(read(dir, 'next.config.ts')).toBe(
       `import { createRequire } from 'node:module';\n${String(PLAIN['next.config.ts']).replace(
         'const nextConfig: NextConfig = {\n',
-        "const nextConfig: NextConfig = {\n  adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter'),\n",
+        "const nextConfig: NextConfig = {\n  ...(process.env.VERCEL ? {} : { adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter') }),\n",
       )}`,
     );
     expect(read(dir, '.gitignore')).toContain('/.arkor/');
@@ -248,6 +256,49 @@ describe('`upwind migrate`', () => {
     expect(out).toContain('npx upwind preview --check');
   });
 
+  it('leaves the secret of the cron routes to the person, unless the project names it already', async () => {
+    const guarded: Fixture = {
+      ...VERCEL,
+      'app/api/nightly/route.ts': 'if (secret !== process.env.CRON_SECRET) return refused;',
+    };
+    const step = "give the cron jobs' CRON_SECRET, which app/api/nightly/route.ts reads";
+
+    await runMigrate(options(written(guarded), { dryRun: true }));
+
+    expect(said.join('\n')).toContain(step);
+    expect(said.join('\n')).toContain('copy `crons` into it');
+
+    said.length = 0;
+    await runMigrate(options(written(VERCEL), { dryRun: true }));
+
+    expect(said.join('\n')).not.toContain('CRON_SECRET');
+  });
+
+  it.each([
+    ['upwind.jsonc', '{ "deploy": { "secrets": ["CRON_SECRET"], }, } // ours', true],
+    [
+      'upwind.config.ts',
+      "export default defineConfig({ deploy: { secrets: ['CRON_SECRET'] } });",
+      true,
+    ],
+    [
+      'upwind.config.ts',
+      '// TODO: add CRON_SECRET\nexport default { deploy: { secrets: [] } };',
+      false,
+    ],
+    ['upwind.config.ts', "export default { crons: 'CRON_SECRET' };", false],
+    ['upwind.json', '{ "deploy": CRON_SECRET', false],
+  ])('takes %s to give the cron secret only where it lists it: %s', (file, text, named) => {
+    expect(namesSecret(file, text, 'CRON_SECRET')).toBe(named);
+  });
+
+  it('leaves the text of upwind’s configuration out of the facts a report has', async () => {
+    const dir = written({ ...VERCEL, 'upwind.json': '{ "name": "private-name" }' });
+    const { upwindConfig } = await readProject(dir);
+
+    expect(upwindConfig).toStrictEqual({ file: 'upwind.json', namesCronSecret: false });
+  });
+
   it('sorts an OpenNext app’s Wrangler configuration by what upwind deploy can bind, and shows no value', async () => {
     const dir = written(OPEN_NEXT);
 
@@ -273,13 +324,13 @@ describe('`upwind migrate`', () => {
       ready: [
         'hyperdrive[0] HYPERDRIVE',
         'services[0] IMAGES_API',
-        'services[1] SELF',
         'durable_objects.bindings[0] REPOS',
         'secrets_store_secrets[0] STRIPE_KEY',
         'images IMAGES',
       ],
       manual: [
         'triggers.crons',
+        'services[1] SELF',
         'kv_namespaces[0] CACHE',
         'vars PUBLIC_ORIGIN',
         'env.staging.hyperdrive[0] HYPERDRIVE',
@@ -303,6 +354,56 @@ describe('`upwind migrate`', () => {
     expect(out).toContain('getCloudflareContext() in app/api/repos/route.ts');
     expect(out).toContain('bunx upwind deploy --dry-run');
     expect(snapshot(dir, OPEN_NEXT)).toStrictEqual(OPEN_NEXT);
+  });
+
+  it('needs none of OpenNext’s own bindings, and imports cloudflare:workers where a build can', async () => {
+    const dir = written({
+      ...OPEN_NEXT,
+      'components/account.tsx': "import { getCloudflareContext } from '@opennextjs/cloudflare';\n",
+      '.open-next/worker.js': 'getCloudflareContext();\n',
+      'wrangler.jsonc': `{
+  "name": "forge",
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "forge" }],
+  "r2_buckets": [{ "binding": "NEXT_INC_CACHE_R2_BUCKET", "bucket_name": "cache" }],
+  "d1_databases": [{ "binding": "NEXT_TAG_CACHE_D1", "database_id": "x" }, { "binding": "DB", "database_id": "y" }],
+  "durable_objects": { "bindings": [{ "name": "NEXT_CACHE_DO_QUEUE", "class_name": "DOQueueHandler" }] },
+}
+`,
+    });
+
+    await expect(runMigrate(options(dir, { dryRun: true }))).resolves.toBe(0);
+
+    const report = await readWrangler(dir, true);
+    const items = report === undefined || 'why' in report ? [] : report.report.items;
+
+    expect(items.map(({ name, readiness }) => [name, readiness])).toStrictEqual([
+      ['WORKER_SELF_REFERENCE', 'not-needed'],
+      ['NEXT_CACHE_DO_QUEUE', 'not-needed'],
+      ['NEXT_INC_CACHE_R2_BUCKET', 'not-needed'],
+      ['NEXT_TAG_CACHE_D1', 'not-needed'],
+      ['DB', 'manual'],
+    ]);
+
+    const out = said.join('\n');
+
+    expect(out).toContain(
+      'getCloudflareContext() in app/api/repos/route.ts, components/account.tsx, which',
+    );
+    expect(out).toContain("await import(/* turbopackIgnore: true */ 'cloudflare:workers')");
+    expect(out).not.toContain("import { env } from 'cloudflare:workers'");
+    expect(out).toContain('next.config.ts calls initOpenNextCloudflareForDev()');
+  });
+
+  it('says how to add the SDK that takes the place of a store, and what it finds locally', async () => {
+    const given = options(written(OPEN_NEXT), { dryRun: true });
+
+    await expect(runMigrate(given)).resolves.toBe(0);
+
+    const out = said.join('\n');
+
+    expect(out).toContain("the default import of '@stayingupwind/sdk/kv', '/blob' or '/db'");
+    expect(out).toContain('only UPWIND_KV, UPWIND_R2 and UPWIND_D1');
+    expect(out).toMatch(/`bun add @stayingupwind\/sdk@\d[^`]*`, in the app's directory/u);
   });
 
   it('says ready only of the kinds deploy.bindings binds', async () => {
@@ -338,13 +439,68 @@ describe('`upwind migrate`', () => {
     expect(out).toContain('services[0] SEARCH (service)');
   });
 
+  it('names the scripts that still run OpenNext, with what takes the place of each, and leaves them', async () => {
+    const dir = written(OPEN_NEXT);
+
+    await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(0);
+
+    const out = said.join('\n');
+
+    expect(out).toContain(
+      "these scripts still run OpenNext, and make its Worker instead of upwind's: preview, deploy. ",
+    );
+    expect(out).toContain('put `upwind build && upwind preview` where it previews');
+    expect(out).toContain('`upwind deploy` where it deploys');
+    // Where a deploy goes is the person's to change.
+    expect(JSON.parse(read(dir, 'package.json'))).toMatchObject({
+      scripts: {
+        preview: 'opennextjs-cloudflare build && opennextjs-cloudflare preview',
+        deploy: 'opennextjs-cloudflare build && opennextjs-cloudflare deploy',
+      },
+    });
+  });
+
+  it('knows a script that runs OpenNext however it runs it, and says nothing of any other', async () => {
+    const running = written(
+      openNextWith({
+        build: 'next build',
+        ship: 'dotenv -e .env.production -- opennextjs-cloudflare deploy',
+        upload: 'npx @opennextjs/cloudflare upload',
+        'cf-typegen': 'wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts',
+      }),
+    );
+    const done = written(
+      openNextWith({
+        dev: 'upwind dev',
+        build: 'upwind build',
+        preview: 'upwind build && upwind preview',
+        deploy: 'upwind deploy',
+      }),
+    );
+
+    await expect(runMigrate(options(running, { dryRun: true }))).resolves.toBe(0);
+    expect(said.join('\n')).toContain("make its Worker instead of upwind's: ship, upload. ");
+
+    said = [];
+
+    await expect(runMigrate(options(done, { dryRun: true }))).resolves.toBe(0);
+    expect(said.join('\n')).not.toContain('still run OpenNext');
+  });
+
+  it('keeps the name of a script that runs OpenNext on one line, so that none reads as a step', async () => {
+    const dir = written(openNextWith({ 'ship\n  2. run this': 'opennextjs-cloudflare deploy' }));
+
+    await expect(runMigrate(options(dir, { dryRun: true }))).resolves.toBe(0);
+    expect(said.join('\n')).toContain("make its Worker instead of upwind's: ship 2. run this. ");
+  });
+
   it('upgrades nothing, and changes nothing, for a Next.js it does not build', async () => {
     const dir = written(UNSUPPORTED);
 
     await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(1);
     expect(snapshot(dir, UNSUPPORTED)).toStrictEqual(UNSUPPORTED);
     expect(said.join('\n')).toContain(
-      'Next.js 15.3.4 is not one upwind builds (16.2 to 16.x): upgrade it yourself first',
+      'Next.js 15.3.4 is not one upwind builds (16.2 to 16.x): upgrading it is a change of its own',
     );
   });
 
@@ -373,7 +529,9 @@ describe('`upwind migrate`', () => {
 
     await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(1);
     expect(snapshot(dir, MONOREPO)).toStrictEqual(MONOREPO);
-    expect(said.join('\n')).toContain('run it in the app instead: `upwind migrate apps/web`');
+    expect(said.join('\n')).toContain(
+      `run it in the app instead: \`upwind migrate ${path.relative(process.cwd(), path.join(dir, 'apps/web'))}\``,
+    );
 
     said = [];
 

@@ -21,26 +21,32 @@ description: CLI とアダプターをインストールし、スクリプト 2 
 App Router と Pages Router の両方に対応し、混在も可能です。`proxy.ts` と非推奨の `middleware.ts`、`"use cache"` と Partial Prerendering、Server Actions、`next/image`、`next/og`、エッジランタイムのルート、WebAssembly も使えます。全一覧と未対応の機能は [Upwind で配信できるもの](/docs/concepts/nextjs-support)をご覧ください。
 
 :::note[セキュリティー修正が含まれる Next.js のバージョン]
-Upwind はアプリにインストールされた Next.js をバージョンにかかわらず実行します。ただし、Upwind が把握しているセキュリティー修正を含む最新リリース（0.7.0 のパッケージでは 16.5.2）より古い場合は、`upwind dev` とアダプターがどちらもアドバイザリーへのリンク付きで警告します。警告が出たら Next.js を更新してください。
+Upwind はアプリにインストールされた Next.js をバージョンにかかわらず実行します。ただし、Upwind が把握しているセキュリティー修正を含む最新リリース（0.8.0 のパッケージでは 16.5.2）より古い場合は、`upwind dev` とアダプターがどちらもアドバイザリーへのリンク付きで警告します。警告が出たら Next.js を更新してください。
 :::
 
-:::prompt{title="この Next.js アプリに Upwind を追加する" description="アプリのディレクトリーで作業するコーディングエージェントに貼り付けてください。Upwind のインストール、スクリプトと next.config の設定、バンドル生成の確認を行います。"}
-このディレクトリーの Next.js アプリに Upwind（Next.js 用デプロイアダプター）を追加してください。ページ、ルート、コンポーネント、スタイルは一切変更しないでください。Upwind の導入には不要です。
+:::prompt{title="このアプリで Upwind を試す（コピーを使用）" description="アプリのディレクトリーで作業するコーディングエージェントに貼り付けてください。アプリを診断し、使い捨てのコピーをビルドして実際のページを確認します。元のプロジェクトは変更しません。"}
+この Next.js アプリが Upwind（Next.js 用デプロイアダプター、https://github.com/arkorlab/upwind）で動くかどうかを、使い捨てのコピーで試して調べてください。このプロジェクトの変更、ログイン、デプロイ、push はしないでください。
 
-1. プロジェクトを確認してください。`next` がこのアプリの依存関係に含まれ、インストール済みのバージョンが 16.2 以降の 16.x であること、Node.js が 24.10 以降であることが条件です。満たさなければ作業を止めて知らせてください。
-2. ロックファイルからプロジェクトのパッケージマネージャーを確認し、それを使って `upwind` と `@stayingupwind/adapter` を同じバージョンで開発依存関係に追加してください。
-3. package.json の `dev` スクリプトを `upwind dev` に、`build` スクリプトを `upwind build` に設定してください。元のスクリプトに `-p`/`--port` または `-H`/`--hostname` があれば `upwind dev` に引き継いでください。Turbopack はすでにデフォルトなので `--turbopack` は削除してください。他のフラグ（`--webpack`、`--experimental-https`、`--inspect`、`--debug`、`--profile`、`--no-lint`）があれば、削除せず作業を止めて知らせてください。他のスクリプトは変更しないでください。
-4. Next.js の設定ファイルに `adapterPath` を追加してください。
-   - next.config.ts または next.config.mjs の場合は `import { createRequire } from 'node:module';` と `adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter')`。
-   - CommonJS の next.config.js の場合は `adapterPath: require.resolve('@stayingupwind/adapter')`。
-   - Vercel にもデプロイする場合（vercel.json や .vercel ディレクトリーがある、または README に記載がある場合）は、`process.env.VERCEL` が未設定または空のときだけ設定してください。
-     既存のオプションはすべてそのまま残してください。
-5. .gitignore に `.arkor/` と `.upwind/` がなければ追加してください。
-6. dev スクリプトをバックグラウンドで起動し、`http://localhost:3000/__upwind/health` が 200 を返すまで待ってください（ポートはスクリプトに合わせてください）。`/__upwind` を取得し、`adapter` フィールドが null でないことを確認してください。次に `/` を取得し、以前と同じように応答することを確認して開発サーバーを停止してください。
-7. build スクリプトを実行し、`.arkor/bundle.json` があることを確認してください。
+1. `node -v` を実行してください。次に、npm がプロジェクトの `.npmrc` を読まないよう、プロジェクトの外の新しい空のディレクトリーから `npx --yes upwind@latest migrate <アプリのディレクトリー> --dry-run --json` を実行してください。何も書き込みません。Node.js が 24.10 より古い場合は、代わりに `npx --yes -p node@24 -p upwind@latest upwind migrate <アプリのディレクトリー> --dry-run --json` を実行し、以降のコマンドの前に `npx --yes -p node@24 --` を付けてください。
+2. JSON を読んでください。`project.workspaceApps` にアプリが 1 つあれば、そのディレクトリーを指定して実行し直してください。複数あれば、どれを試すか私に聞いてください。それ以外で `blocked` があるか、`project.next.support` が `unsupported` なら、作業を止めて理由を知らせてください。Next.js は更新しないでください。`unknown` の場合は、インストールされるバージョンを確かめるまで対応済みと判断しないでください。
+3. リポジトリーの最後のコミットを新しい一時ディレクトリーに clone し、clone の `origin` を削除して、その中の同じサブディレクトリーで作業してください。未コミットの変更はコピーに入らないので、あれば知らせてください。clone できるコミットがなければ、元のプロジェクトでは試さず、止めて知らせてください。シークレットはコピーしないでください。ビルドとプレビューは環境変数も読むので、本番のシークレットを設定したシェルからコピー内のコマンドを実行しないでください。リポジトリーが `.env` ファイルを追跡している場合は clone にも入ります。何かを実行する前に、本番で有効な可能性がある認証情報をすべてテスト用の値に置き換えてください。サブモジュールは clone では空になるので、あれば私のチェックアウトから、clone したコミットに記録されているコミットの内容を入れてください。
+4. コピーの中のアプリのディレクトリーで、パスを付けずに `npx --yes upwind@latest migrate --apply --json` を実行してください（Node.js が古い場合は `npx --yes -p node@24 -p upwind@latest upwind migrate --apply --json`）。元のプロジェクトではなくコピーを変更するためです。`manual` のうちインストールやビルドに必要な手順を行い、`next` のコマンドを順番に実行してください。`deploy` を含むものは実行しないでください。プロジェクトに `build` スクリプトがあれば、ほかの処理やフラグも確認できるように、`upwind build` の代わりにそのスクリプトを実行してください。スクリプトに `next build` が残っている場合は、先に `upwind build` に置き換えてください。`--webpack` のように `upwind build` が受け付けないフラグが付いている場合は、そのまま残し、https://www.stayingupwind.com/docs/get-started/existing-app.ja.md のとおりにコピーの `next.config` でアダプターを指定してください。インストールの前に、`build` と、`postinstall` や `postbuild` のようにパッケージマネージャーが自動で実行するスクリプトを読み、データベースのマイグレーションなど、コピーの外に書き込む処理をコピーから取り除いてください。`upwind preview --check` には `--json` を付けてください。
+5. バックグラウンドで `./node_modules/.bin/upwind preview --port 0`（ワークスペースでは、コマンドがルートの `node_modules/.bin` にある場合もあります）を実行してコピーを配信し、表示されたアドレスに対して、動的なページを含む実際のページをいくつかリクエストしてください。ステータス、本文が最後まで届いたこと、想定したテキストが含まれることを確認してください。終わったらプロセス ID を指定してサーバーを停止し、自分で起動していないものは停止しないでください。`npx` や `pnpm exec` から起動すると、そのコマンドを終了してもサーバーが動き続けます。そのため、Node.js が古い場合も、このコマンドの前には `npx --yes -p node@24 --` を付けないでください。代わりに `npx --yes -p node@24 -- node -p process.execPath` を実行し、表示されたパスのディレクトリーを `PATH` の先頭に追加してください。Yarn Plug'n'Play には `node_modules/.bin` がないため、`yarn upwind preview --port 0` で起動し、`upwind preview` のプロセス自体を停止してください。ポートで待ち受けているプロセスだけを停止しても、再び起動されます。
+6. ビルドに失敗した場合は、`migrate` を実行していない 2 つ目のコピーから同じ処理を取り除き、インストールして元の `build` スクリプトを実行し、Upwind なしでビルドできるかを確かめてください。
+7. コピーをすべて削除してください。
 
-変更したファイル、インストールしたバージョン、ビルド出力のうち `upwind:` または `@stayingupwind/adapter:` で始まるすべての行を報告してください。ローカルビルドで NEXT_DEPLOYMENT_ID が未設定という警告が出るのは正常です。
+バージョン、応答したページとその内容、失敗と手作業の手順（ファイル名付き）、ログイン、再検証、実際のバインディングなど未検証の項目を報告してください。動作を確認していないものを、動くと報告しないでください。
 :::
+
+## 先にコピーで試す
+
+:badge[次のリリース]{tone="next"} `upwind try` を使うと、アプリを変更する前に、Upwind で動作するかどうかを確かめられます。
+
+```sh
+npx upwind@latest try
+```
+
+現在のコミットを一時ディレクトリーにコピーし、そこで Upwind の設定、インストール、ビルド、ビルドに含まれる全ルートのチェックを行い、最後にコピーを削除します。元のファイルは変更せず、デプロイも行わず、アカウントも必要ありません。レポートには、確認できたものと、確認していないものが表示されます。コミットしていない変更、`.env` の値、`--path` で指定しなかった動的ページ、デプロイそのものは確認の対象外です。コピーに含めるものと除外するものは [`upwind try`](/docs/reference/cli#upwind-try) を参照してください。
 
 ## `upwind migrate` に任せる
 
@@ -52,6 +58,8 @@ npx upwind@latest migrate --dry-run
 
 `npx` は Node.js に付属しており、アプリがどのパッケージマネージャーを使っていても実行できます。`pnpm dlx` と `bunx` でも実行できます。`yarn dlx` は使わないでください。デフォルトの Plug'n'Play では、`migrate` がアプリの `package.json` を読み取れません。
 
+npx は、実行したディレクトリーの `.npmrc` が指定するレジストリーからダウンロードします。まだ信頼できないチェックアウトを調べるときは、その外にある空のディレクトリーからアプリのパスを渡して実行してください（`npx upwind@latest migrate /path/to/app --dry-run`）。
+
 報告する内容は、アプリが求める Node.js と Next.js、インストールに使われているパッケージマネージャー、ワークスペース内のアプリかワークスペースのルートか、`dev` と `build` のスクリプト、Vercel、OpenNext、Wrangler から引き継ぐものです。`wrangler.json`、`wrangler.jsonc`、`wrangler.toml` の各部分には、**ready**（`deploy.bindings` でそのままバインドできる）、**manual**（自分で行う手順がある）、**not supported**（`upwind deploy` がまだ対応していない）、**not needed**（Upwind では不要）のいずれかが付きます。各項目にはバインディングの名前と種類が示されます。値、ID、接続文字列は表示せず、プロジェクトから読み取って表示する内容の制御文字はエスケープします。最後に、各ファイルへの変更を差分で示します。
 
 `--dry-run` は何も書き込まず、何もインストールせず、アプリのコードを一切実行せず、アカウントにも接続しません。フラグを付けない場合、ターミナルでは `Apply these changes to N files? [y/N]` と尋ね、`y` と答えたときだけ書き込みます。ターミナル以外や CI では何も書き込みません。`--apply` は確認せずに書き込み、`--json` はレポートを 1 つの JSON オブジェクトとして出力します。
@@ -59,20 +67,22 @@ npx upwind@latest migrate --dry-run
 変更するのは次のものだけで、それ以外はコメントや書式も含めてそのまま残します。
 
 - `package.json` では、`upwind` と `@stayingupwind/adapter` を CLI と同じバージョンで厳密に指定して追加し、`dev` と `build` スクリプトの `next dev` と `next build` を置き換えます。`upwind` が受け付けないフラグ、ラッパー（`dotenv -- next dev`）、2 つ目のコマンドを含むスクリプトは変更せず、必要な手順を示します。
-- `next.config.*` では、[`next.config` の設定](#configure-nextconfig)にある `adapterPath` の行を追加します。対象は、設定がファイルの最上位にある 1 つのオブジェクトとして見つかる場合です。`export default { … }`、`module.exports = { … }`、または 1 つのオブジェクトとして宣言してエクスポートした `const` が該当します。ラップされた設定、計算で作られた設定、別のオブジェクトを展開している設定（展開元の `adapterPath` が優先されます）は変更せず、追加すべき行を示します。`vercel.json` や `.vercel/` がある場合は、Vercel が従来どおりにビルドできるよう、この行を追加しません。
+- `next.config.*` では、[`next.config` の設定](#configure-nextconfig)にある `adapterPath` の行を追加します。対象は、設定がファイルの最上位にある 1 つのオブジェクトとして見つかる場合です。`export default { … }`、`module.exports = { … }`、または 1 つのオブジェクトとして宣言してエクスポートした `const` が該当します。ラップされた設定、計算で作られた設定、別のオブジェクトを展開している設定（展開元の `adapterPath` が優先されます）は変更せず、追加すべき行を示します。`{` と同じ行に設定を書いているオブジェクトも同様です。0.8.0 は空の `{}` も変更しませんが、:badge[次のリリース]{tone="next"} それより後では空の `{}` にも行を追加します。`vercel.json` や `.vercel/` がある場合は、Vercel が従来どおりにビルドできるよう、この行を追加しません。:badge[次のリリース]{tone="next"} 追加する場合も、[Vercel にもデプロイする](#deploy-on-vercel-too)と同じく、`VERCEL` が未設定のときだけアダプターを指定する形にします。Vercel の設定をすべてダッシュボードで行っているプロジェクトには、どちらのファイルもないためです。
 - `.gitignore` には `/.arkor/` と `/.upwind/` を追加します。
 
-Next.js や Node.js は更新しません。Upwind が対応しないバージョンであればその旨を示し、何も変更しません。独自の Next.js を持たないワークスペースのルートで実行すると、実行すべきアプリを示します。確認を求めている間に変更されたファイルには書き込みません。書き込みが途中で失敗した場合は書き込み済みのファイルを示すので、もう一度実行して完了させてください。変更後のプロジェクトでもう一度実行しても、何も変更しません。
+Next.js や Node.js は更新しません。Upwind が対応しないバージョンであればその旨を示し、何も変更しません。独自の Next.js を持たないワークスペースのルートで実行すると、実行すべきアプリを示します。:badge[次のリリース]{tone="next"} アプリはフォルダー名に関係なく 4 階層下まで探し、ワークスペースではないフォルダーの下にあるアプリも見つけます。インストール前は、Next.js のバージョンをロックファイル（npm、pnpm、Yarn、Bun）から読み取り、`catalog:` はロックファイルまたはカタログから解決します。ロックファイルがない状態の `latest` のように判断できないバージョンは、対応しているとは見なしません。先にインストールするよう示して停止します。確認を求めている間に変更されたファイルには書き込みません。書き込みが途中で失敗した場合は書き込み済みのファイルを示すので、もう一度実行して完了させてください。変更後のプロジェクトでもう一度実行しても、何も変更しません。
 
-最後に、自分で行う作業と、移行の完了を確かめるチェックを示します。インストールしてから、`upwind build`、`upwind preview --check`、`upwind deploy --dry-run` をそれぞれプロジェクトのパッケージマネージャーで実行します。ビルドが成功しただけでは移行は完了していません。pnpm を使っていて、`upwind` が持ち込むビルドスクリプトを実行するかどうかを `pnpm-workspace.yaml` がまだ指定していない場合、自分で行う最初の手順は `allowBuilds` に `esbuild: true` と `workerd: false` を追加することです。pnpm 11 以降は、これがないとインストールを中断します（[`ERR_PNPM_IGNORED_BUILDS`](/docs/resources/troubleshooting#pnpm-stops-at-err_pnpm_ignored_builds) を参照）。:badge[次のリリース]{tone="next"} このファイルを設定として読み取れない場合（構文エラー、キーの重複、最上位がマッピングでない場合など）は、そのことと、ファイルに必要な内容を示します。
+最後に、自分で行う作業と、移行の完了を確かめるチェックを示します。インストールしてから、`upwind build`、`upwind preview --check`、`upwind deploy --dry-run` をそれぞれプロジェクトのパッケージマネージャーで実行します。ビルドが成功しただけでは移行は完了していません。:badge[次のリリース]{tone="next"} `upwind deploy --dry-run` はチェックに含めず、最初のデプロイの前に行う手順として別に示します。マシンにある Cloudflare のトークンや Wrangler のログイン情報を読み取るためです。`vercel.json` に cron ジョブがあり、ルートが `CRON_SECRET` を読み取る場合は、プレビューとデプロイにその値を渡す方法も手順に含めます。pnpm を使っていて、`upwind` が持ち込むビルドスクリプトを実行するかどうかを `pnpm-workspace.yaml` がまだ指定していない場合、自分で行う最初の手順は `allowBuilds` に `esbuild: true` と `workerd: false` を追加することです。pnpm 11 以降は、これがないとインストールを中断します（[`ERR_PNPM_IGNORED_BUILDS`](/docs/resources/troubleshooting#pnpm-stops-at-err_pnpm_ignored_builds) を参照）。このファイルを設定として読み取れない場合（構文エラー、キーの重複、最上位がマッピングでない場合など）は、そのことと、ファイルに必要な内容を示します。
 
 :::prompt{title="upwind migrate でこのアプリを移行する" description="アプリのディレクトリーで作業するコーディングエージェントに貼り付けてください。診断を実行して変更内容を示し、同意したときだけ書き込みます。"}
-この Next.js アプリで `npx upwind@latest migrate --dry-run` を実行してください（プロジェクトのパッケージマネージャーが何であっても、このコマンドを使ってください）。ファイルを自分で編集したり、まだ何かをインストールしたりしないでください。
+npm がプロジェクトの `.npmrc` を読み取らないように、プロジェクトの外に新しく作った空のディレクトリーから `npx upwind@latest migrate <アプリのディレクトリー> --dry-run` を実行してください（アプリのパッケージマネージャーが何であっても、このコマンドを使ってください）。ファイルを自分で編集したり、まだ何かをインストールしたりしないでください。
 
 1. 「project」の下に表示された内容、manual または not supported と示された Wrangler の項目すべて、各ファイルについて示された変更を報告してください。
 2. Next.js や Node.js のバージョン、またはワークスペースのルートであることを理由に何も変更しなかったと表示された場合は、作業を止めて表示内容を知らせてください。
-3. `--apply` を付けて再実行する前に私に確認してください。コマンドの質問に自分で答えないでください。
-4. 私が同意して変更が書き込まれたら、最後に示されたチェックを順番に実行し、それぞれの結果を報告してください。私が依頼しない限り、チェックを通すためにアプリのコードを変更しないでください。
+3. 同じ空のディレクトリーから `--dry-run` の代わりに `--apply` を付けて再実行する前に、私に確認してください。コマンドの質問に自分で答えないでください。このプロジェクトを信頼しているかどうかも私に確認してください。その後のインストールとチェックは、プロジェクトの `.npmrc` を使い、プロジェクトのコードを実行するためです。
+4. 私が両方に同意し、変更が書き込まれたら、残された手順のうちインストールやビルドに必要なものを行い、最後に示されたチェックを順番に実行して、それぞれの結果を報告してください。`upwind deploy --dry-run` は Cloudflare の認証情報を読み取ることがあるため、私がデプロイを依頼しない限り実行しないでください。
+5. このアプリを Vercel にデプロイしていて `vercel.json` も `.vercel/` もない場合は、next.config に `adapterPath` を残す前に知らせてください。環境変数 `VERCEL` による条件付きにする必要があります。
+6. 私が依頼しない限り、チェックを通すためにアプリのコードを変更しないでください。
 :::
 
 ## Upwind を追加する
@@ -99,7 +109,7 @@ Next.js や Node.js は更新しません。Upwind が対応しないバージ�
 
    - **`upwind dev`** はフロントドアの後ろでプロジェクトの Next.js 開発サーバーを起動します。`next dev` と同じ `-p, --port` と `-H, --hostname`、ディレクトリー、[Workers AI](/docs/storage/ai) 用の `--remote-ai` を受け付けます。その他の `next dev` のフラグ（`--turbopack`、`--webpack`、`--experimental-https`、`--inspect`）を指定するとエラーになります。Next.js 16 は Turbopack がデフォルトなので、`next dev --turbopack` は `upwind dev` だけで十分です。
    - **`upwind build`** はアダプターを指定してプロジェクトの `next build` を実行します。受け付けるのはディレクトリーと `--target` だけです。`next build` 固有のフラグ（`--debug`、`--profile`、`--no-lint`、`--webpack`）は転送されず、エラーになります。必要なら `next build` を直接実行します。手順 3 で `adapterPath` を設定すれば同じバンドルが生成されます。
-   - **他のスクリプトはそのまま残します。** Upwind に `start` スクリプトは不要です。理由と Node.js サーバー用の設定は [start スクリプトがないのはなぜですか？](/docs/resources/faq#why-is-there-no-start-script)で説明します。
+   - **他のスクリプトはそのまま残します。** Upwind に `start` スクリプトは不要です。理由と Node.js サーバー用の設定は [start スクリプトがないのはなぜですか？](/docs/resources/faq#why-is-there-no-start-script)で説明します。OpenNext を実行するスクリプトは例外です。[OpenNext から移行する](/docs/get-started/from-opennext)をご覧ください。
 
    | 変更前                          | 変更後                                                                             |
    | ------------------------------- | ---------------------------------------------------------------------------------- |
@@ -175,7 +185,7 @@ Next.js や Node.js は更新しません。Upwind が対応しないバージ�
    ::pm{type="run" script="dev"}
 
    ```console nocopy
-     upwind 0.7.0 dev
+     upwind 0.8.0 dev
      - Local:     http://127.0.0.1:3000
      - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -208,7 +218,7 @@ until curl -sf http://localhost:3000/__upwind/health; do sleep 1; done
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.7.0",
+  "upwind": "0.8.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",

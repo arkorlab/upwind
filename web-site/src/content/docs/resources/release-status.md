@@ -1,27 +1,27 @@
 ---
 title: Release status
-description: What is in the npm release, Upwind 0.7.0, what changed from 0.6.0 and 0.5.0, what changed from 0.4.0 area by area, how versions work before 1.0, how a release is made and verified, and how to try `main` before the next one.
+description: What is in the npm release, Upwind 0.8.0, what changed from 0.7.0, 0.6.0 and 0.5.0, what changed from 0.4.0 area by area, how versions work before 1.0, how a release is made and verified, and how to try `main` before the next one.
 ---
 
 Upwind is developed in the open on `main`, and released to npm from it. This page tells you what `npm install` gives you today, what changed from the release before it, and how to tell which version a project has, so you can tell whether a page, a README section or an agent's suggestion applies to it.
 
-Throughout this documentation, anything that is on `main` but not in the npm release is marked :badge[Next release]{tone="next"}: a whole page in its header and in the sidebar, one section at the end of its heading, one flag or option in a sentence beside it. What lands on `main` after 0.7.0 is marked that way until the release that ships it, and everything else this documentation describes is in 0.7.0.
+Throughout this documentation, anything that is on `main` but not in the npm release is marked :badge[Next release]{tone="next"}: a whole page in its header and in the sidebar, one section at the end of its heading, one flag or option in a sentence beside it. What lands on `main` after 0.8.0 is marked that way until the release that ships it, and everything else this documentation describes is in 0.8.0.
 
 ## The current release
 
 | Package                  | npm version | Published  |
 | ------------------------ | ----------- | ---------- |
-| `upwind`                 | `0.7.0`     | 2026-12-21 |
-| `create-upwind`          | `0.7.0`     | 2026-12-21 |
-| `@stayingupwind/adapter` | `0.7.0`     | 2026-12-21 |
-| `@stayingupwind/runtime` | `0.7.0`     | 2026-12-21 |
-| `@stayingupwind/core`    | `0.7.0`     | 2026-12-21 |
-| `@stayingupwind/sdk`     | `0.7.0`     | 2026-12-21 |
-| `@stayingupwind/auth`    | `0.7.0`     | 2026-12-21 |
+| `upwind`                 | `0.8.0`     | 2026-12-24 |
+| `create-upwind`          | `0.8.0`     | 2026-12-24 |
+| `@stayingupwind/adapter` | `0.8.0`     | 2026-12-24 |
+| `@stayingupwind/runtime` | `0.8.0`     | 2026-12-24 |
+| `@stayingupwind/core`    | `0.8.0`     | 2026-12-24 |
+| `@stayingupwind/sdk`     | `0.8.0`     | 2026-12-24 |
+| `@stayingupwind/auth`    | `0.8.0`     | 2026-12-24 |
 
 Six more packages live in the repository and are **not published**: `@stayingupwind/cache`, `@stayingupwind/deploy`, `@stayingupwind/edge`, `@stayingupwind/host`, `@stayingupwind/local` and `@stayingupwind/telemetry`. Their manifests say `private`, and a release leaves them out until each is ready to be published for the first time. The `upwind` CLI bundles what it needs of them, so `upwind preview` and `upwind deploy` will not ask you to install them. See [Packages](/docs/reference/packages) for what each one does.
 
-The version in the repository's `package.json` files reads `0.7.0`. It moves when a release is cut, not when a feature lands, so on `main` it does not tell you whether `main` is ahead of npm.
+The version in the repository's `package.json` files reads `0.8.0`. It moves when a release is cut, not when a feature lands, so on `main` it does not tell you whether `main` is ahead of npm.
 
 ## Check what you have
 
@@ -29,18 +29,18 @@ Ask the CLI:
 
 ::pm{type="exec" cmd="upwind --version"}
 
-It prints the bare version, `0.7.0`. A running dev server says the same in the `upwind` field of `/__upwind`, beside the Next.js version:
+It prints the bare version, `0.8.0`. A running dev server says the same in the `upwind` field of `/__upwind`, beside the Next.js version:
 
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.7.0",
+  "upwind": "0.8.0",
   "next": "16.5.3",
   ...
 }
 ```
 
-`upwind --help` lists the commands your version has: eleven on 0.7.0, eight on 0.5.0 and 0.6.0, and on 0.4.0 only two, `upwind dev [directory]` and `upwind build [directory]`.
+`upwind --help` lists the commands your version has: eleven on 0.7.0 and 0.8.0, eight on 0.5.0 and 0.6.0, and on 0.4.0 only two, `upwind dev [directory]` and `upwind build [directory]`.
 
 :::prompt{title="Check this project against Upwind's release status" description="An agent reads the installed versions and tells you what in the project, or in a plan, needs a newer Upwind than it has."}
 This Next.js project uses Upwind. Find out which Upwind features it can use with what it has installed.
@@ -50,10 +50,38 @@ This Next.js project uses Upwind. Find out which Upwind features it can use with
 3. If the installed version is older than 0.5.0, search the project for anything that needs 0.5.0: scripts in package.json that run `upwind preview`, `upwind deploy`, `upwind deployments`, `upwind rollback`, `upwind destroy`, `upwind start` or `upwind build --target=node`; imports of `@stayingupwind/sdk/workflow`, `/service`, `/logs`, `/errors` or `/websocket`, or of `upwind/websocket-dev` or `@stayingupwind/adapter/project-config`; a `deploy` section in `upwind.config.ts`, `upwind.jsonc` or `upwind.json`; `app/**/route.rs`, `app/**/route.go` or `proxy.go` files.
    If it is older than 0.6.0, also search for what 0.6.0 added: an import of `setErrorFilter` from `@stayingupwind/sdk/errors`, or `captureException` called with a second argument or from server code. And look for rewrites to another origin, in `next.config`, `proxy.ts` or `middleware.ts`: from 0.6.0 such a page keeps the target's own headers where the app names the same ones, so say which rewritten pages rely on the app's own `Content-Security-Policy` or `X-Frame-Options`.
    If it is older than 0.7.0, also search for what 0.7.0 added: scripts or CI steps that run `upwind migrate`, `upwind init`, `upwind inspect` or `upwind telemetry`, or pass `--json` to any `upwind` command; `deploy.bindings`, an entry of `deploy.checks` written as an object, or `documentRewriteHints` in `upwind.config.ts`, `upwind.jsonc` or `upwind.json`. And check two things that change on 0.7.0: whether `distDir` in `next.config` is `public` or inside it, which 0.7.0 refuses to build, and whether the installed `next` is older than 16.5.2, which 0.7.0 warns about.
-4. For each finding, say what it is, where it is, and whether it needs Upwind 0.5.0, 0.6.0 or 0.7.0.
+   If it is older than 0.8.0, also search for what 0.8.0 added or changed: a TypeScript import from `@stayingupwind/adapter`, such as `import type { UpwindConfig }`, which has no declarations before it; `CLOUDFLARE_AUTH_PROFILE`, or a deploy script that sets no `CLOUDFLARE_API_TOKEN` and relies on a `cf` or Wrangler login; and `deploy.bindings` in a project built with `upwind build --target=node`, which 0.8.0 refuses.
+4. For each finding, say what it is, where it is, and whether it needs Upwind 0.5.0, 0.6.0, 0.7.0 or 0.8.0.
 
 Do not install, upgrade or remove anything, and do not change any file. Report the versions and the list of findings.
 :::
+
+## What changed from 0.7.0
+
+0.8.0 keeps 0.7.0's bundle versions and manifest schema versions. Upgrade every Upwind package together, as [Versioning](#versioning) says, and build again. [Every change since 0.7.0](https://github.com/arkorlab/upwind/compare/v0.7.0...v0.8.0) is on GitHub.
+
+### Read this before you upgrade to 0.8.0
+
+- **Without `CLOUDFLARE_API_TOKEN`, a command can now reach your account.** `upwind deploy`, `deployments`, `rollback` and `destroy` use a login of `cf` or Wrangler where they find one, and say so. Up to 0.7.0 they stopped. `upwind deploy --dry-run` reads the account with it too, and changes nothing. A token that is set still comes first — [Use a cf or Wrangler login](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login).
+- **`deploy.bindings` fails a `--target=node` build.** It was ignored, and the code that read a binding found nothing at run time — [Deploy on Node.js](/docs/deploy/node).
+- **Some packages imported by two paths now fail the build.** A package the build leaves out of the server chunks cannot be imported both as `pkg/core` and as `pkg/core/deep`, because `workerd` cannot serve the result. The build names the two modules — [Troubleshooting](/docs/resources/troubleshooting).
+
+### Also in 0.8.0
+
+| Area             | What changed                                                                                                                                                                                                                                                                                |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Building         | Upwind's own part of `next build` does less work: it parses only the modules that could load a native file, and keeps two of its answers in `.next/cache/upwind` between builds. The [pull request](https://github.com/arkorlab/upwind/pull/801) has measurements, taken before the release |
+| Deploying        | The five Workers that every deployment shares are uploaded minified, with their names kept: 1.51 MB in place of 2.75 MB. `upwind deploy --dry-run` previews [Durable Objects of your own](/docs/storage/durable-objects#where-they-run); a deploy still refuses them                        |
+| Types            | `@stayingupwind/adapter` declares its main entry, so `satisfies UpwindConfig` checks `upwind.config.ts` — [Check the file with TypeScript](/docs/develop/configuration#check-the-file-with-typescript)                                                                                      |
+| Caching          | After `revalidateTag(tag, 'max')`, the edge that served the request starts the regeneration on the next request for the page. Up to 0.7.0 it could take about two seconds to hear of the invalidation                                                                                       |
+| Static files     | 34 more extensions are served with their own type, `.csv`, `.md`, `.vtt` and `.zip` among them — [Blobs](/docs/concepts/build-output#blobs)                                                                                                                                                 |
+| Packages         | An app that imports a package both whole and by a subpath, such as `shiki` and `shiki/core`, no longer fails each server-rendered request on Cloudflare. A package left to the runtime as an ES module may import `node:process` — [Runtimes](/docs/develop/runtimes)                       |
+| `upwind migrate` | Reads `pnpm-workspace.yaml` as pnpm does, and says so when the file cannot be read                                                                                                                                                                                                          |
+| `upwind dev`     | A changed lockfile rebuilds local Workflows and Durable Objects in a pnpm workspace whose root has no `package.json` too                                                                                                                                                                    |
+| `upwind preview` | Holds a request that arrives before the build is deployed. It answered such a request with 404                                                                                                                                                                                              |
+| `create-upwind`  | Ctrl-C at the question cancels, and writes nothing — [create-upwind](/docs/reference/create-upwind)                                                                                                                                                                                         |
+| Windows          | The two faults that stopped a build on 0.7.0 are fixed — [Does it work on Windows?](/docs/resources/common-questions#does-it-work-on-windows)                                                                                                                                               |
+| For hosts        | A Function tells the edge what a request invalidated with a window, in `x-arkor-windowed-tags` and `x-arkor-windowed-revision`. An edge that does not know them behaves as before — [Protocol](/docs/reference/protocol)                                                                    |
 
 ## What changed from 0.6.0
 
@@ -103,7 +131,7 @@ Do not install, upgrade or remove anything, and do not change any file. Report t
 
 ## What changed from 0.4.0
 
-Each table below is one area. **0.5.0** is the release that followed **0.4.0**. What the 0.5.0 column says holds for 0.6.0 and 0.7.0 too, except where [What changed from 0.5.0](#what-changed-from-050) and [What changed from 0.6.0](#what-changed-from-060) say otherwise, and that each `create-upwind` writes its own version of the Upwind packages. Read them before you upgrade a project from 0.4.0, together with [Upgrading from 0.4.0](#upgrading-from-040) below.
+Each table below is one area. **0.5.0** is the release that followed **0.4.0**. What the 0.5.0 column says holds for 0.6.0, 0.7.0 and 0.8.0 too, except where [What changed from 0.5.0](#what-changed-from-050), [from 0.6.0](#what-changed-from-060) and [from 0.7.0](#what-changed-from-070) say otherwise, and that each `create-upwind` writes its own version of the Upwind packages. Read them before you upgrade a project from 0.4.0, together with [Upgrading from 0.4.0](#upgrading-from-040) below.
 
 ### Commands
 
@@ -221,13 +249,13 @@ See [Coding agents](/docs/get-started/agents#agentsmd-in-your-project) for what 
 
 ### Requirements and limits
 
-| Requirement                                   | 0.4.0                                                                                                                                              | 0.5.0                                                                         |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Next.js (peer range)                          | `>=16.2.0 <17`                                                                                                                                     | `>=16.2.0 <17`                                                                |
-| Next.js that builds                           | **16.2 to 16.4.** 16.5 fails with a patch error                                                                                                    | 16.2 to 16.5; the repository builds against 16.5.1                            |
-| Node.js (`engines`)                           | `>=24` for every package that declares one (`@stayingupwind/sdk` and `@stayingupwind/core` declare none). Nothing refuses an older one at run time | `>=24.10` for `upwind`; `>=24` for the others that declare one                |
-| Oldest Next.js without known security issues  | `16.4.1` ([advisory](https://nextjs.org/blog/nextjs-security-update-october-14-2026))                                                              | `16.4.5` ([advisory](https://nextjs.org/blog/november-2026-security-release)) |
-| `better-auth` (peer of `@stayingupwind/auth`) | `>=1.7.0 <2`                                                                                                                                       | `>=1.7.0 <2`                                                                  |
+| Requirement                                   | 0.4.0                                                                                                                                                                                                                      | 0.5.0                                                                         |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Next.js (peer range)                          | `>=16.2.0 <17`                                                                                                                                                                                                             | `>=16.2.0 <17`                                                                |
+| Next.js that builds                           | **16.2 to 16.4.** 16.5 fails with a patch error                                                                                                                                                                            | 16.2 to 16.5; the repository builds against 16.5.1                            |
+| Node.js (`engines`)                           | `>=24` for every package that declares one (`@stayingupwind/sdk` and `@stayingupwind/core` declare none). Up to 0.8.0, `upwind` does not check it; the next release refuses an older one :badge[Next release]{tone="next"} | `>=24.10` for `upwind`; `>=24` for the others that declare one                |
+| Oldest Next.js without known security issues  | `16.4.1` ([advisory](https://nextjs.org/blog/nextjs-security-update-october-14-2026))                                                                                                                                      | `16.4.5` ([advisory](https://nextjs.org/blog/november-2026-security-release)) |
+| `better-auth` (peer of `@stayingupwind/auth`) | `>=1.7.0 <2`                                                                                                                                                                                                               | `>=1.7.0 <2`                                                                  |
 
 The security floor is not a requirement. A build or dev run on an older Next.js still works, and warns, naming the release with the fixes and the advisory. The newer floor in 0.5.0 means an app on 16.4.1 to 16.4.4 starts seeing that warning once it upgrades Upwind.
 
@@ -279,7 +307,7 @@ The bundle's own version is what a host reads to know the shape it is serving; s
 
   The version numbers here are an example.
 
-`create-upwind` writes `upwind` and `@stayingupwind/adapter` with caret ranges of its own version, `^0.7.0`. Before 1.0, npm reads `^0.7.0` as `>=0.7.0 <0.8.0`, so an install never moves a project to the next minor version on its own; you upgrade on purpose. When you do, upgrade every `upwind` and `@stayingupwind/*` package in the project together:
+`create-upwind` writes `upwind` and `@stayingupwind/adapter` with caret ranges of its own version, `^0.8.0`. Before 1.0, npm reads `^0.8.0` as `>=0.8.0 <0.9.0`, so an install never moves a project to the next minor version on its own; you upgrade on purpose. When you do, upgrade every `upwind` and `@stayingupwind/*` package in the project together:
 
 ::pm{type="install" pkg="upwind@latest @stayingupwind/adapter@latest" dev}
 
@@ -305,8 +333,8 @@ Releases are made by maintainers, and every step is in the repository: [`CONTRIB
 2. **A maintainer pushes a signed tag** named `v` and the version, from `main`:
 
    ```sh
-   git -c gpg.format=openpgp tag -s v0.7.0 -m v0.7.0
-   git push origin v0.7.0
+   git -c gpg.format=openpgp tag -s v0.8.0 -m v0.8.0
+   git push origin v0.8.0
    ```
 
 3. **The workflow verifies the tag.** It checks the signature against the [OpenPGP keys](https://github.com/arkorlab/upwind/blob/main/.github/release-signers.asc) approved on `main`. The tag must point to a commit on `main` and name the version every package carries. The workflow also refuses a tag whose packages include a name npm has never seen, because publishing a new name needs a one-time procedure that `CONTRIBUTING.md` describes.
@@ -333,7 +361,7 @@ Because every version is published with provenance, you can check that what you 
   npm audit signatures
   ```
 
-- **Against the GitHub Release.** The release for a tag attaches the same tarballs and both SBOMs, so you can compare a tarball's digest, or audit the dependency closure, without installing anything.
+- **Against the GitHub Release.** The release for a tag attaches the same tarballs and both SBOMs, so you can compare a tarball's digest, or audit the dependency closure, without installing anything. The release for 0.7.0 is the exception: it was published without them, and a published release cannot be changed.
 
 ## Try `main` before the release
 

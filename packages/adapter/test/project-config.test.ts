@@ -258,6 +258,18 @@ describe('readProjectConfig', () => {
     });
   });
 
+  it('counts the crons of a vercel.json that a file of ours without any leaves unread', async () => {
+    const vercel = JSON.stringify({ crons: [CRON, CRON] });
+    const beside = async (own: unknown): Promise<number | undefined> => {
+      const dir = await projectDir({ 'upwind.json': JSON.stringify(own), 'vercel.json': vercel });
+      return (await readProjectConfig(dir)).cronsNotRead;
+    };
+
+    await expect(beside({ deploy: { name: 'shop' } })).resolves.toBe(2);
+    await expect(beside({ crons: [] })).resolves.toBeUndefined();
+    await expect(beside({ crons: [CRON] })).resolves.toBeUndefined();
+  });
+
   it('reads an upwind.json', async () => {
     const dir = await projectDir({ 'upwind.json': JSON.stringify({ crons: [CRON] }) });
 

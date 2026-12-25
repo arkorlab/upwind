@@ -200,7 +200,7 @@ export function MarkdownBody({
         {children}
       </Callout>
     ),
-    'docs-prompt': ({ title, description, prompt }: Record<string, unknown>) => (
+    'docs-prompt': ({ title, description, prompt, markdown }: Record<string, unknown>) => (
       <PromptCard
         title={String(title ?? '')}
         description={
@@ -209,13 +209,16 @@ export function MarkdownBody({
           )
         }
         prompt={String(prompt ?? '')}
+        shortPrompt={chrome.promptByReference(String(markdown ?? ''), String(title ?? ''))}
         labels={{
           eyebrow: chrome.promptEyebrow,
           defaultDescription: chrome.promptDefaultDescription,
           copyPrompt: chrome.copyPrompt,
           copied: chrome.promptCopied,
-          failed: chrome.copyFailed,
+          failed: chrome.promptCopyFailed,
           showPrompt: chrome.showPrompt,
+          openIn: chrome.openInAgent,
+          openInNote: chrome.openInAgentNote,
         }}
       />
     ),

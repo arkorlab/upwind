@@ -17,6 +17,8 @@ export {
   type CheckResult,
   checkStack,
 } from './check.ts';
+/** A body undone of its codings, for a command that reads a document an application answers coded. */
+export { decodedBody } from './decoding.ts';
 export {
   deploymentFunctions,
   type DeploymentFunctions,

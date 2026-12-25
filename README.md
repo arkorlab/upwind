@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.png">
-  <img src=".github/assets/banner-light.png" width="100%" alt="Upwind: Next.js on your own heading. A black field breaking into sand over wind ripples">
+  <img src=".github/assets/banner-light.png" width="100%" alt="Upwind: Next.js on Cloudflare Workers. A black field breaking into sand over wind ripples">
 </picture>
 
 # Upwind
@@ -10,6 +10,10 @@
 **Run your Next.js app on your own Cloudflare account, or on any Node.js server.**
 
 Upwind turns the `next build` you already run into one self-contained deployment, and serves it. No fork of Next.js, no rewrite of your app.
+
+**Already have a Next.js app?** In its directory, with Node.js 24.10 or later, `npx upwind@latest migrate --dry-run` says whether it fits and what would change, and writes nothing. [Then try it locally](#add-upwind-to-an-existing-app), with no Cloudflare account. **Starting a new one?** `pnpm create upwind`
+
+**Working with a coding agent?** Tell it `Set up https://www.stayingupwind.com/SKILL.md and try Upwind on this project`. Agents: read [SKILL.md](skills/upwind/SKILL.md) before the first command, and work in the user's app, not in this repository. Until the user agrees to more, try it in a disposable copy, ask which app when there are several, do not upgrade Next.js, and run nothing with `deploy` in it, `--dry-run` included.
 
 [![npm](https://img.shields.io/npm/v/upwind?logo=npm&logoColor=white&label=npm&color=0a0a0a)](https://www.npmjs.com/package/upwind)
 [![Next.js](https://img.shields.io/npm/dependency-version/@stayingupwind/adapter/peer/next?logo=nextdotjs&logoColor=white&label=Next.js&color=0a0a0a)](#which-nextjs)
@@ -54,7 +58,7 @@ Don't want to run it yourself? [Try managed Arkor hosting on your own arkor.app 
 <a id="status"></a>
 
 > [!NOTE]
-> **Upwind is before 1.0.** The deployment bundle carries a version of its own, and its shape is expected to change before it settles; no release keeps a compatibility layer for the previous minor version. **The npm release is 0.7.0**, with eleven commands: `upwind dev`, `build`, `preview`, `inspect`, `start`, `deploy`, `deployments`, `rollback`, `destroy`, `migrate` and `telemetry`. [Release status](https://www.stayingupwind.com/docs/resources/release-status) says what each release holds and how versions work before 1.0. The most useful thing you can send is a build we have never seen: [tell us](https://github.com/arkorlab/upwind/issues/new) what your app does that Upwind does not serve yet.
+> **Upwind is before 1.0.** The deployment bundle carries a version of its own, and its shape is expected to change before it settles; no release keeps a compatibility layer for the previous minor version. **The npm release is 0.8.0**, with eleven commands: `upwind dev`, `build`, `preview`, `inspect`, `start`, `deploy`, `deployments`, `rollback`, `destroy`, `migrate` and `telemetry`. [Release status](https://www.stayingupwind.com/docs/resources/release-status) says what each release holds and how versions work before 1.0. The most useful thing you can send is a build we have never seen: [tell us](https://github.com/arkorlab/upwind/issues/new) what your app does that Upwind does not serve yet.
 
 ## How it works
 
@@ -133,7 +137,7 @@ pnpm dev
 ```
 
 ```console
-  upwind 0.8.0 dev
+  upwind 0.8.1 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -201,6 +205,20 @@ npx upwind@latest migrate
 ```
 
 It reads the project, shows the changes it would make to each file and what is left for you, and writes nothing until you answer yes. `--dry-run` only shows them, and `--apply` writes them without asking. `upwind init` is the same command.
+
+npx downloads from the registry that the directory's `.npmrc` names. For a checkout you do not trust yet, run it from an empty directory outside it and pass the app's path: `npx upwind@latest migrate /path/to/app --dry-run`.
+
+Then install with your package manager, build, and check the build in the local Workers runtime. None of it needs a Cloudflare account:
+
+```bash
+pnpm install
+pnpm upwind build
+pnpm upwind preview --check   # asks every route and file of the build, and exits 1 if any fails
+pnpm upwind preview           # serves it at http://localhost:3000, to look at your own pages
+```
+
+- **To leave your project as it is while you try**, do all of this in a second clone of it. [The Agent Skill](skills/upwind/SKILL.md) has a coding agent do exactly that, and `npx skills add arkorlab/upwind` keeps the Skill in your project.
+- **If the app stays on Vercel**, it can: on Vercel, `upwind build` runs your plain `next build`. Do not let `next.config` name the adapter there, as step 3 below says; `migrate` leaves it out where it finds a `vercel.json` or `.vercel/`.
 
 To make the changes yourself instead:
 
@@ -290,7 +308,7 @@ A host of another kind can take `.arkor/` instead, and provide the scheduling. W
 - **Answers when nothing else does.** `/__upwind` is answered by the front door, not by your application, so it responds while the app compiles — and while its compile fails.
 - **Releases you can verify.** Every release is published by CI from a signed tag on `main`, and every package carries an [npm provenance](https://www.npmjs.com/package/upwind#provenance) attestation.
 - **Storage with nothing to configure.** A D1 database, a KV namespace and an R2 bucket, run locally on the runtime a deployment uses and read with `import db from '@stayingupwind/sdk/db'`. [More below](#storage).
-- **Ready for coding agents.** New projects get Next.js's own `AGENTS.md`, and `upwind dev` keeps it current the way `next dev` does. [More in the FAQ](#faq).
+- **Ready for coding agents.** [An Agent Skill](skills/upwind/SKILL.md) takes one from a read-only diagnosis of your app to a checked local build. New projects get Next.js's own `AGENTS.md`, and `upwind dev` keeps it current the way `next dev` does. [More in the FAQ](#faq).
 
 ## Upwind and Next.js
 

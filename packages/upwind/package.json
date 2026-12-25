@@ -1,7 +1,19 @@
 {
   "name": "upwind",
-  "version": "0.8.0",
-  "description": "The upwind CLI: `upwind dev` runs a Next.js development server behind upwind's own front door, which answers `/__upwind` itself; `upwind build` writes the deployment bundle, `upwind preview` serves it on this machine as it is served deployed, and `upwind deploy` deploys it to a Cloudflare account of your own.",
+  "version": "0.8.1",
+  "description": "Open-source Next.js deployment adapter for Cloudflare Workers and Node.js, by Arkor. This is the CLI: `upwind dev`, `upwind build`, `upwind preview` and `upwind deploy` run your own `next build` and serve or deploy what it writes.",
+  "keywords": [
+    "adapter",
+    "cache-components",
+    "cli",
+    "cloudflare",
+    "cloudflare-workers",
+    "deployment",
+    "next.js",
+    "nextjs",
+    "self-hosting"
+  ],
+  "homepage": "https://www.stayingupwind.com",
   "license": "MIT OR Apache-2.0",
   "repository": {
     "type": "git",

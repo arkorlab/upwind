@@ -27,6 +27,9 @@ const ACTED_ON: readonly (readonly [string, string])[] = [
   ['an imported native file', "import addon from './addon.node'; export default addon;"],
   ['a native file imported for effect', "import './addon.node';"],
   ['a dynamically imported native file', "export const addon = import('./addon.node');"],
+  ['a native file imported deferred', "export const addon = () => import.defer('./addon.node');"],
+  ['a native file imported as source', "export const addon = () => import.source('./addon.node');"],
+  ['a deferred import over lines', "export const addon = () => import\n  .defer('./addon.node');"],
   ['a re-exported native file', "export * from './addon.node';"],
   ['the bindings loader', "module.exports = require('bindings')('addon');"],
   ['node-gyp-build', "module.exports = require('node-gyp-build')(__dirname);"],
@@ -179,24 +182,28 @@ describe('the scan against the analysis it stands in front of', () => {
     await rm(directory, { recursive: true, force: true });
   });
 
-  /**
-   * What the analysis makes of a source when nothing stands in front of it: rewritten, refused, or
-   * left as it is. The comment appended is a mark the scan cannot rule out and the analysis does
-   * not read, so the source reaches the analysis whatever the scan thinks of it.
-   */
-  async function analysed(source: string, nodeTarget: boolean, extension = 'js'): Promise<string> {
+  /** What the plugin makes of a source, the scan in front of it: rewritten, refused, or left. */
+  async function built(source: string, nodeTarget: boolean, extension = 'js'): Promise<string> {
     const entry = path.join(directory, `entry.${extension}`);
-    const forced = `${source}\n/* dlopen */\n`;
-    await writeFile(entry, forced);
+    await writeFile(entry, source);
     const { plugin } = nativeLoadsPlugin([{ id: '/native', assets: { entry, binary } }], {
       nodeTarget,
     });
     const transform = plugin.transform as (code: string, id: string) => Promise<unknown>;
     try {
-      return (await transform(forced, entry)) === null ? 'left' : 'rewritten';
+      return (await transform(source, entry)) === null ? 'left' : 'rewritten';
     } catch {
       return 'refused';
     }
+  }
+
+  /**
+   * What the analysis makes of it when nothing stands in front. The comment appended is a mark the
+   * scan cannot rule out and the analysis does not read, so the source reaches the analysis
+   * whatever the scan thinks of it.
+   */
+  async function analysed(source: string, nodeTarget: boolean, extension = 'js'): Promise<string> {
+    return await built(`${source}\n/* dlopen */\n`, nodeTarget, extension);
   }
 
   it.each(LEFT_ALONE)(
@@ -208,7 +215,7 @@ describe('the scan against the analysis it stands in front of', () => {
   );
 
   // Every way of writing `process` here, in every place it is used: whichever of them the analysis
-  // acts on, the scan has to have handed over. TypeScript is scanned as it was written.
+  // acts on, the scan has to have handed over.
   it.each([
     ['js', WRITTEN],
     ['ts', [...WRITTEN, ...WRITTEN_IN_TYPESCRIPT]],
@@ -226,6 +233,34 @@ describe('the scan against the analysis it stands in front of', () => {
 
     expect(outcomes.filter(({ acted }) => acted).length).toBeGreaterThan(sources.length / 2);
     expect(outcomes.filter(({ acted, handedOver }) => acted && !handedOver)).toStrictEqual([]);
+  });
+
+  // Lowering works out what an `enum` holds, and writes it where the member was read: the name is
+  // in the code the analysis parses, and nowhere in the text the module was written in.
+  it.each([
+    ['an enum', 'ts', 'enum E { A = "./addon.no" + "de" }'],
+    ['a constant enum', 'ts', 'const enum E { A = "./addon.no" + "de" }'],
+    ['an enum member named by another', 'mts', 'enum E { B = "./addon.no", A = B + "de" }'],
+    // eslint-disable-next-line no-template-curly-in-string -- the source under test is a template.
+    ['an enum and a template', 'tsx', 'enum E { B = "no", A = `./addon.${B}de` }'],
+  ])('sees a native file that lowering spells: %s', async (_name, extension, declared) => {
+    const source = `${declared}\nexport const addon = require(E.A);`;
+
+    await expect(built(source, false, extension)).resolves.toBe('rewritten');
+    await expect(built(source, true, extension)).resolves.toBe('rewritten');
+  });
+
+  it('sees a native file spelled with an escape, where nothing else in the module is native', async () => {
+    const source = String.raw`module.exports = require('./addon.n\x6fde');`;
+
+    await expect(built(source, false)).resolves.toBe('rewritten');
+    await expect(built(source, true)).resolves.toBe('rewritten');
+  });
+
+  it('refuses a marker the application spelled, where nothing else in the module is native', async () => {
+    await expect(built('module.exports = __UPWIND_NATIVE_CAPABILITY__("0");', false)).resolves.toBe(
+      'refused',
+    );
   });
 
   it('is not vacuous: the analysis does act on sources the scan hands it', async () => {

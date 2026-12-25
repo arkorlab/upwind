@@ -251,6 +251,7 @@ Every header between the edge and a Function starts with `x-arkor-`. The runtime
 | `x-arkor-cache-outcome`                                                                      | app → edge        | What happened to a regeneration, for metrics                                                  |
 | `x-arkor-kept`                                                                               | app → edge        | The answer is an expired generation, kept because its regeneration failed                     |
 | `x-arkor-invalidated-tags`, `x-arkor-invalidated-revision`                                   | app → edge        | Tags the request invalidated at once                                                          |
+| `x-arkor-windowed-tags`, `x-arkor-windowed-revision`                                         | app → edge        | Tags the request invalidated with a window                                                    |
 | `x-arkor-function`                                                                           | app → edge        | With `421`: the Function that holds the route                                                 |
 | `x-arkor-ip-country`                                                                         | edge → app        | The visitor's country, left for your app to read                                              |
 

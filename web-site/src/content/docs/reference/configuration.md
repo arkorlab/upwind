@@ -18,7 +18,7 @@ Four names are looked for directly in the project directory, in this order. **Th
 | —     | a host's own names | Whatever the host passes as `hostConfigFiles` to `createAdapter` | every key        |
 | 4     | `vercel.json`      | Strict JSON                                                      | **`crons` only** |
 
-`vercel.json` is read only for `crons`. Everything else in it is Vercel's deployment configuration and is ignored, including its `functions`, which means something different there. A project that has both an `upwind.json` and a `vercel.json` gets only the `upwind.json`.
+`vercel.json` is read only for `crons`. Everything else in it is Vercel's deployment configuration and is ignored, including its `functions`, which means something different there. A project that has both an `upwind.json` and a `vercel.json` gets only the `upwind.json`. :badge[Next release]{tone="next"} When that file has no `crons` key and `vercel.json` has cron jobs, the build warns that they are not in the deployment. Copy them over, or write `crons: []` if they are not to run.
 
 If no file exists, the configuration is empty: no cron jobs, no hints, and the defaults below.
 
@@ -43,9 +43,9 @@ export default async () => ({
 
 ### Type checking the file
 
-There is no type to check the file against from npm in 0.7.0. The adapter's source defines `UpwindConfig` (the input shape of the schema below) and `DeployConfig` (the `deploy` block), but the 0.7.0 package ships no declarations for its `.` entry, so `import type { UpwindConfig } from '@stayingupwind/adapter'` fails with `TS7016` (no declaration file). :badge[Next release]{tone="next"} The main entry declares both.
+From 0.8.0, `@stayingupwind/adapter` declares `UpwindConfig` (the input shape of the schema below) and `DeployConfig` (the `deploy` block). Write `import type { UpwindConfig } from '@stayingupwind/adapter'`, and put `satisfies UpwindConfig` after the exported object: [Check the file with TypeScript](/docs/develop/configuration#check-the-file-with-typescript) has an example, and what `moduleResolution` it needs. On 0.7.0 and earlier the import fails with `TS7016` (no declaration file), so export a plain object, as above.
 
-Write a plain exported object, as above, or use `upwind.jsonc`. The build validates every key it reads either way, with the errors listed under [Validation errors](#validation-errors), so a mistake fails the build rather than the deployment.
+The build validates every key it reads either way, with the errors listed under [Validation errors](#validation-errors), so a mistake fails the build rather than the deployment.
 
 ### upwind.jsonc and upwind.json
 

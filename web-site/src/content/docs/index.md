@@ -6,12 +6,25 @@ description: Deploy the Next.js app you already have — built by your own `next
 
 Upwind is the open-source adapter that plugs into Next.js's official Adapter API, and the runtime that serves what it builds. Your `next build` writes one deployment bundle, `.arkor/`, and that bundle runs on Cloudflare Workers, on a plain Node.js server, or on any host that implements its published schema. Your app stays plain Next.js: nothing in your pages imports Upwind.
 
-::pm{type="create" pkg="upwind" args="my-app"}
+:::prompt{title="Check what would change in your app" description="Paste into a coding agent working in your app. It runs the read-only diagnosis and stops: it edits nothing and needs no Cloudflare account."}
+Check what would change if my existing Next.js app ran on Cloudflare Workers with Upwind, an open-source Next.js adapter (https://github.com/arkorlab/upwind). Diagnose only.
+
+Work on my own app, not on a clone of Upwind's repository. If this workspace has more than one Next.js app, ask me which one.
+
+1. Read https://www.stayingupwind.com/SKILL.md and do its step 1, the read-only diagnosis (`upwind migrate --dry-run --json`), on the app, with the command given there: it starts from an empty directory, not from the app's. It writes nothing to the app, installs nothing into it and runs none of its code.
+2. From that output, not from memory, tell me: the Next.js and Node.js versions it found and whether Upwind supports them, what it would change in each file, and every step it leaves to me.
+
+Do not edit a file, upgrade Next.js, sign in anywhere or deploy. Say what you could not check, and do not call the app ready because one command succeeded.
+
+Then offer to try it in a disposable copy of the app, as steps 2 to 4 of SKILL.md say. Wait for my answer before you do.
+:::
 
 :::actions
-::button[Create your first app]{href="/docs/get-started/quick-start" variant="primary"}
-::button[Add Upwind to an existing app]{href="/docs/get-started/existing-app"}
+::button[Add Upwind to an existing app]{href="/docs/get-started/existing-app" variant="primary"}
+::button[Create a new app]{href="/docs/get-started/quick-start"}
 :::
+
+::pm{type="create" pkg="upwind" args="my-app"}
 
 **Check a build before you deploy.** Run `upwind build`, then `upwind preview --check`. It serves the build locally the way a deployment serves it, asks every prerendered route, every file of the build and every app Function, plus any paths in `deploy.checks`, and exits 1 if anything did not answer as deployed. It checks that routes and files respond; it does not check page content, cache invalidation across isolates, or your data in bindings. → [Preview a build](/docs/deploy/preview)
 

@@ -23,6 +23,14 @@ import { explicitLocalePath } from '@/lib/routes.ts';
  * either way; this is the same answer said twice, and a language change is a whole new document
  * regardless — `<html lang>` and every word inside it.
  */
+/** The ways back to what a reader was doing: the front page, then where most broken links were going. */
+const LINKS = [
+  { key: 'home', path: '' },
+  { key: 'docs', path: '/docs' },
+  { key: 'existingApp', path: '/docs/get-started/existing-app' },
+  { key: 'troubleshooting', path: '/docs/resources/troubleshooting' },
+] as const;
+
 export function NotFoundCard(): ReactNode {
   return (
     <main
@@ -40,24 +48,34 @@ export function NotFoundCard(): ReactNode {
           {en.notFound.title}
         </h1>
         <p className="mt-4 text-reading text-on-field-muted">{en.notFound.body}</p>
-        <a
-          href={explicitLocalePath('en')}
-          className="mt-3 inline-block text-ui-title font-medium underline underline-offset-4"
-        >
-          {en.notFound.home}
-        </a>
+        <p className="mt-5 flex flex-wrap gap-x-7 gap-y-3 text-ui-title font-medium">
+          {LINKS.map(({ key, path }) => (
+            <a
+              key={key}
+              href={`${explicitLocalePath('en')}${path}`}
+              className="underline underline-offset-4 hover:no-underline"
+            >
+              {en.notFound[key]}
+            </a>
+          ))}
+        </p>
       </div>
       <div lang="ja">
         <h2 className="text-[clamp(2.75rem,8vw,7rem)]/[1.05] font-[650] tracking-[-0.035em]">
           {ja.notFound.title}
         </h2>
         <p className="mt-4 text-reading text-on-field-muted">{ja.notFound.body}</p>
-        <a
-          href={explicitLocalePath('ja')}
-          className="mt-3 inline-block text-ui-title font-medium underline underline-offset-4"
-        >
-          {ja.notFound.home}
-        </a>
+        <p className="mt-5 flex flex-wrap gap-x-7 gap-y-3 text-ui-title font-medium">
+          {LINKS.map(({ key, path }) => (
+            <a
+              key={key}
+              href={`${explicitLocalePath('ja')}${path}`}
+              className="underline underline-offset-4 hover:no-underline"
+            >
+              {ja.notFound[key]}
+            </a>
+          ))}
+        </p>
       </div>
     </main>
   );

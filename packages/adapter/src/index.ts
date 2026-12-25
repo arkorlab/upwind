@@ -42,6 +42,7 @@ import {
   middlewareMatchers,
   middlewareOutput,
 } from './collect.ts';
+import { warnOfCronsNotRead } from './crons-not-read.ts';
 import { externalizeDatabaseDrivers } from './database-pools.ts';
 import { reserveUpwindPrefix } from './dev-prefix.ts';
 import {
@@ -70,6 +71,7 @@ import { checkPageBodyHost, type UnshippedPrerenderBodies } from './page-bodies.
 import { collectPageBodies } from './page-body-layout.ts';
 import { readProjectConfig } from './project-config.ts';
 import { projectDirOf } from './project-dir.ts';
+import { proxyRegistration } from './proxy-registration.ts';
 import { pythonBuildOf, refusePythonOnNode, withPythonRoutes } from './python-build.ts';
 import { configureRustRoutes } from './rust-routes/development.ts';
 import { rustStatusFilesOf } from './rust-routes/status-files.ts';
@@ -249,6 +251,7 @@ async function onBuildComplete(
     outDir,
     distDir: ctx.distDir,
     bypassToken,
+    registration: proxyRegistration(ctx, instrumentation.file),
   });
   const edgeInstrumentation = await edgeInstrumentationOf({
     distDir: ctx.distDir,
@@ -430,6 +433,7 @@ async function onBuildComplete(
   reportWhatTravels(bundle, edgeEntries, ctx.nextVersion, exported);
   reportSplit(functions.built);
   warnOfNoWorld(workflow, options.workflowWorldModule);
+  warnOfCronsNotRead(projectConfig, 'workers');
 }
 
 /**

@@ -4,7 +4,25 @@ sidebar: Coding agents
 description: How an Upwind project tells a coding agent what it needs to know, how an agent can wait on and inspect the dev server, and how this documentation serves agents — Markdown pages, `llms.txt`, and a prompt for every task.
 ---
 
-Coding agents — Claude Code, Codex, Cursor and the rest — are trained on an older Next.js than the one your project runs, and know nothing of Upwind unless something tells them. This page covers the three things that do: the `AGENTS.md` file in your project, the dev server's `/__upwind` endpoints an agent can wait on and read, and this documentation, which every agent can read as plain Markdown. It ends with prompts to hand an agent working on an Upwind app.
+Coding agents — Claude Code, Codex, Cursor and the rest — are trained on an older Next.js than the one your project runs, and know nothing of Upwind unless something tells them. This page covers the four things that do: an Agent Skill for trying Upwind on an app you have, the `AGENTS.md` file in your project, the dev server's `/__upwind` endpoints an agent can wait on and read, and this documentation, which every agent can read as plain Markdown. It ends with prompts to hand an agent working on an Upwind app.
+
+## The Agent Skill
+
+To have an agent try Upwind on an existing app, tell it:
+
+```text
+Set up https://www.stayingupwind.com/SKILL.md and try Upwind on this project.
+```
+
+[`SKILL.md`](https://www.stayingupwind.com/SKILL.md) is a short [Agent Skill](https://agentskills.io) that works from its address, with nothing installed. It has the agent run `upwind migrate --dry-run --json`, which writes nothing, and stop where the app does not fit. It then builds a disposable copy of your last commit, checks real pages in the local Workers runtime, and reports what worked and what is untested. Your project, its Vercel settings and its DNS stay as they are, and it deploys only when you ask.
+
+To keep it in a project you trust, for work after the first try (npx downloads from the registry that the project's `.npmrc` names):
+
+```sh
+npx skills add arkorlab/upwind
+```
+
+It is written for the release on npm. From the first release after 0.8.0, the `upwind` package also carries the Skill of its own version, in `node_modules/upwind/dist/skills/upwind/SKILL.md`; `npx skills sync` links the Skills of a project's direct dependencies, so that one changes when you upgrade.
 
 ## `AGENTS.md` in your project
 
@@ -139,7 +157,7 @@ until curl -sf http://localhost:3000/__upwind/health > /dev/null; do sleep 1; do
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.7.0",
+  "upwind": "0.8.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
@@ -195,7 +213,7 @@ Japanese pages under `/ja/docs/` have their own Markdown at `/docs/<slug>.ja.md`
 
 ### `/llms.txt` and `/llms-full.txt`
 
-- **[`/llms.txt`](https://www.stayingupwind.com/llms.txt)** is the index of the documentation in the [llmstxt.org](https://llmstxt.org) format: a summary of Upwind, three notes, then one section per sidebar group with a link to each page's Markdown and its one-line description. A page about a feature that is not in the npm release yet is marked `(next release)`. Its last section, "Optional", links the full file.
+- **[`/llms.txt`](https://www.stayingupwind.com/llms.txt)** is the index of the documentation in the [llmstxt.org](https://llmstxt.org) format: a summary of Upwind, four notes, then one section per sidebar group with a link to each page's Markdown and its one-line description. A page about a feature that is not in the npm release yet is marked `(next release)`. Its last section, "Optional", links the full file.
 - **[`/llms-full.txt`](https://www.stayingupwind.com/llms-full.txt)** is every page's Markdown in one file, in sidebar order. Each page starts with a `---` line and an HTML comment naming its Markdown address, `<!-- https://www.stayingupwind.com/docs/<slug>.md -->`.
 
 Point an agent at `/llms.txt` when it should find its own way to the page it needs, and at `/llms-full.txt` when it should read everything at once.
@@ -222,7 +240,23 @@ Every page where you are about to do something — install, configure, deploy �
 Read https://www.stayingupwind.com/docs/<slug>.md for the full documentation of this step before you start.
 ```
 
-That line sends the agent to the page's Markdown before it starts, so the caveats, limits and troubleshooting on the page reach it as well as the steps. The page's Markdown copy gives the prompt without the line; on the page, **Show the prompt** under the card shows exactly what the button copies, line included.
+That line sends the agent to the page's Markdown before it starts, so the caveats, limits and troubleshooting on the page reach it as well as the steps. The page's Markdown copy gives the prompt without the line; on the page, **Show the prompt** under the card shows exactly what the button copies, line included. If the browser refuses the clipboard, the card says so, opens the prompt and selects it for you to copy.
+
+**Open in Claude Code**, **Codex** and **Cursor** open the agent with the same prompt filled in. Nothing runs until you read it and send it.
+
+| Link            | Opens                                                                                                                       | Which project it works in                                            |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| **Claude Code** | [claude.ai/code](https://support.claude.com/en/articles/14898120-open-the-claude-mobile-app-with-a-link), or the Claude app | The repository you pick there, from the GitHub account you connected |
+| **Codex**       | The [Codex desktop app](https://developers.openai.com/codex/app/commands). Without the app, nothing opens                   | The project that is open in the app                                  |
+| **Cursor**      | A page on cursor.com that opens the [editor](https://cursor.com/docs/integrations/deeplinks)                                | The folder that is open in the editor                                |
+
+The prompt is part of the link, so following one gives the prompt to that agent's maker. A prompt too long for a link is replaced by one line that tells the agent which page to read it on. Codex and Cursor need the project to be on your machine already.
+
+### Prompts by goal
+
+The [home page](https://www.stayingupwind.com/) has a prompt for each thing you may have come to do: check an existing app, try Upwind and keep Vercel, move from OpenNext, use Cache Components, look into an error, or create an app. All but the last two start with `upwind migrate --dry-run`, which writes nothing, and ask before anything else is done.
+
+You can name your app's GitHub repository there. It is optional, and is added to the prompt and to the links. This site fetches nothing from it, and records neither the name nor the prompt.
 
 ## Tell your agent about these docs
 

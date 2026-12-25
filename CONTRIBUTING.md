@@ -47,10 +47,14 @@ upwind/
 │   └── create-upwind/
 │                   # create-upwind — `pnpm create upwind`, and the application it writes
 ├── fixtures/      # applications built against each supported Next.js, one per feature
-├── examples/      # applications written to be read and run: Route Handlers in Go and in Rust
+├── examples/      # applications written to be read and run: Cache Components, Route Handlers in Go and in Rust
+├── AGENTS.md      # what a coding agent working on this repository needs first; CLAUDE.md imports it
+├── skills/        # the Agent Skill a coding agent follows to try Upwind on someone's app: shipped in
+│                   #   the CLI, and served at www.stayingupwind.com/SKILL.md
 ├── web-site/      # www.stayingupwind.com — the project's own site, in English and Japanese,
 │                   #   written by create-upwind and built by the released upwind
 ├── tools/
+│   ├── agent-eval/    # applications a coding agent is asked to try upwind on, and what it left changed
 │   ├── next-matrix/   # builds those fixtures with each Next.js and checks what came out
 │   ├── deploy-tests/  # deploys Next.js's own deploy-mode applications for its suite to run
 │   ├── vocabulary/    # holds the packages that serve and deploy a deployment to words any host uses
@@ -150,6 +154,14 @@ to exercise local KV in a real prerender thread and verify storage cleanup on sh
 `test/`, each in the environment its `vitest.config.mts` names, and stops with the file's name at a
 suite kept anywhere else, which nothing would run. `pnpm test packages/adapter` runs one package's.
 
+**The Agent Skill has one source,** [`skills/upwind/SKILL.md`](skills/upwind/SKILL.md). `pnpm build`
+copies it into the CLI's `dist/skills/`. The site serves a committed copy, since it is built from its
+own directory: after a change, run `node web-site/scripts/skill.mjs`. The CLI's suite holds the Skill
+to the commands and options in this repository, and the site's CI job holds it to the _published_
+CLI, because an agent runs `upwind@latest`. So a new command goes into the Skill after the release
+that has it, not with the change that adds it: once Dependabot has moved `upwind` in `web-site/`, or
+after `pnpm update upwind @stayingupwind/adapter --latest` there.
+
 What this repository matched against Next.js by text — the adapter's rewrites of Next.js's own
 output, and the agent rules `create-upwind` copies from it — is checked against Next.js itself,
 because text goes stale silently:
@@ -223,8 +235,8 @@ Once the bump and signer are on `main`:
 ```bash
 git switch main && git pull
 # The name is `v` and the version every package now says — nothing else is accepted.
-git -c gpg.format=openpgp tag -s v0.8.0 -m v0.8.0
-git push origin v0.8.0
+git -c gpg.format=openpgp tag -s v0.8.1 -m v0.8.1
+git push origin v0.8.1
 ```
 
 Pushing the tag is the whole of a release, for every release that publishes no new name. `verify`

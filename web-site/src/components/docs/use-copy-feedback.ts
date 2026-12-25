@@ -2,7 +2,8 @@
 
 import { useEffect, useState, useTransition } from 'react';
 
-const RESET_MS = 2000;
+/** A refusal stays for longer: it says what is left to do, where a success only confirms. */
+const RESET_MS = { copied: 2000, failed: 10_000 } as const;
 
 export type CopyStatus = 'idle' | 'copied' | 'failed';
 
@@ -13,6 +14,23 @@ export interface CopyFeedback {
    * the outcome too, once: whether the clipboard took the text.
    */
   readonly copy: (text: string, onDone?: (copied: boolean) => void) => void;
+}
+
+/**
+ * Shows a text that could not be copied and selects all of it, so that the reader's own copy — a key
+ * press, or a phone's menu — is the one step left. Opens the `<details>` it is in.
+ */
+export function selectText(id: string): void {
+  const element = document.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
+  if (element === null) {
+    return;
+  }
+  const details = element.closest('details');
+  if (details !== null) {
+    details.open = true;
+  }
+  element.focus();
+  getSelection()?.selectAllChildren(element);
 }
 
 /**
@@ -30,7 +48,7 @@ export function useCopyFeedback(): CopyFeedback {
     }
     const timer = setTimeout(() => {
       setStatus('idle');
-    }, RESET_MS);
+    }, RESET_MS[status]);
     return () => {
       clearTimeout(timer);
     };

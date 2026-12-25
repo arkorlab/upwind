@@ -54,16 +54,18 @@ export function DocsHeader({
           </MobileNav>
         </div>
         <div className={`${COLUMN} on-field text-on-field`}>
-          <Link
-            href={docsHref(locale, '')}
-            className="flex w-max items-end gap-2"
-            aria-label={`Upwind ${chrome.docs}`}
-          >
-            <Wordmark />
-            <span className="text-ui-title/none text-on-field-muted max-sm:hidden [&:lang(ja)]:text-[0.875rem]/[1.25]">
+          {/* Two links: the name goes to the product's front page, "Docs" to the documentation's. */}
+          <p className="flex w-max items-end gap-2">
+            <Link href={localePath(locale)} aria-label={chrome.home}>
+              <Wordmark />
+            </Link>
+            <Link
+              href={docsHref(locale, '')}
+              className="text-ui-title/none text-on-field-muted underline-offset-4 hover:underline max-sm:hidden [&:lang(ja)]:text-[0.875rem]/[1.25]"
+            >
               {chrome.docs}
-            </span>
-          </Link>
+            </Link>
+          </p>
         </div>
         <div className="flex h-full flex-1 items-center justify-end gap-ui-related lg:bg-bg lg:pl-ui-gutter-desktop">
           <DocsSearch

@@ -27,6 +27,7 @@ Run it through a package script (`"dev": "upwind dev"`) or with your package man
 ## Synopsis
 
 ```console nocopy
+upwind try [directory] [options]
 upwind migrate [directory] [options]
 upwind dev [directory] [options]
 upwind build [directory] [options]
@@ -57,13 +58,56 @@ upwind telemetry [status | enable | disable]
 | A malformed option              | `upwind: <message>` and where that command's help is, on stderr.                                                                                                                                                                                                                | `1`  |
 | Any other uncaught error        | `upwind: <message>` on stderr, then the summary below.                                                                                                                                                                                                                          | `1`  |
 
-**The summary of a failure.** `preview`, `inspect`, `migrate`, `deploy`, `deployments`, `rollback` and `destroy` end every run that failed with a summary you can paste into an issue. Every other command prints it after an uncaught error. It says which versions of upwind and Node.js ran, on which system, which command, how far it got, a code for the error, and what to run next. It leaves out the message itself. An unknown command, or arguments a command cannot use, get no summary.
+On a Node.js older than 24.10, 0.7.0 and 0.8.0 fail with a syntax error that does not name the cause ([Troubleshooting](/docs/resources/troubleshooting#nodejs-is-too-old)). :badge[Next release]{tone="next"} After 0.8.0, every command stops before it reads the project, names the Node.js it needs, and gives the same run with a Node.js npx brings for it: exit `1`, stage `unsupported-node`, and the same in the one object of `--json`.
+
+**The summary of a failure.** `preview`, `inspect`, `try`, `migrate`, `deploy`, `deployments`, `rollback` and `destroy` end every run that failed with a summary you can paste into an issue. Every other command prints it after an uncaught error. It says which versions of upwind and Node.js ran, on which system, which command, how far it got, a code for the error, and what to run next. It leaves out the message itself. An unknown command, or arguments a command cannot use, get no summary.
 
 ```console nocopy
 upwind: summary of this failure, with no secrets, paths, account or log in it — yours to share if you choose:
-  upwind 0.7.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
+  upwind 0.8.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
   next: upwind deploy --dry-run
 ```
+
+## `upwind try`
+
+:badge[Next release]{tone="next"} Tries Upwind on a copy of your app, and leaves the app as it is. It copies the current commit to a temporary directory, makes the changes [`upwind migrate`](#upwind-migrate) would make, installs, runs `upwind build` and `upwind preview --check`, asks the home page, reports, and deletes the copy.
+
+```console nocopy
+upwind try [directory] [--path <path>]... [--env-file <file>]... [--keep] [--json]
+```
+
+| Option              | What it does                                                                                                                                                                                                                |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--path <path>`     | Asks this page too, such as `/blog/hello` for a dynamic route. It has to be there: a 404 or another error makes the verdict `fails`. A redirect, a 401 or a 403 does not: the page is listed under `notVerified`. Up to 20. |
+| `--env-file <file>` | Gives the build and the pages the variables in the file. Use values made for a test.                                                                                                                                        |
+| `--keep`            | Keeps the copy and says where it is, with the logs beside it.                                                                                                                                                               |
+| `--json`            | One JSON report on stdout.                                                                                                                                                                                                  |
+
+**What it copies.** The whole repository at its current commit, so a workspace keeps its other packages and its lockfile. Uncommitted changes are not in the copy, and the report names them. A project that is in no commit is copied file by file, without what Git ignores. Either way it needs Git on your machine. In a directory with one Next.js app below it, it tries that app. With several, it stops and lists them.
+
+**What it leaves out.** No `.env` file is copied, committed or not, and the report names the ones left out. So are Git submodules, and links that lead out of the project. The programs it runs get only the variables a program needs to run, such as `PATH`, `HOME` and the proxy settings: no other variable of your shell, and no Cloudflare credential. This is not a sandbox. The install and the build run your project's code as your user, as they would in the project. On Windows, a process that a step leaves running in the background after it ends is not stopped.
+
+**How it installs.** With your package manager, at the version the project pins. pnpm is run with `--config.strictDepBuilds=false`, so that a build script nobody has answered for is left unrun. Where one was, the report says that a plain `pnpm install` stops there in pnpm 11 and later, and the step left to you says what to set. What the install itself writes into the package manager's settings, such as pnpm's `minimumReleaseAgeExclude`, is listed with the changes.
+
+**What it does not do.** It deploys nothing and needs no account. It upgrades no version, tries no second setting after a failure, and runs `upwind build` alone: a `prebuild` script, or a `build` script that does more than `next build`, is named in the report and not run.
+
+It exits `0` only when the install and the build end well, everything asked of the build is answered as it should be, and at least one answer shows that the app works. It exits `130` after Ctrl+C, once it has stopped what it started and deleted the copy.
+
+**`--json`.** The object has, besides `command`, `ok` and `exitCode`:
+
+| Field                               | What it says                                                                                                                                                                                                           |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `verdict`                           | `works`, `fails`, or `stopped` when the run did not get far enough to say either.                                                                                                                                      |
+| `stage`                             | `finished`, or where it stopped: `not-migratable`, `copy-failed`, `install-failed`, `build-failed`, `check-unfinished`, `checks-failed`, `nothing-judged` or `interrupted`.                                            |
+| `source`                            | `from` (`commit` or `files`), `commit`, `uncommitted` and `envFilesLeftOut`.                                                                                                                                           |
+| `changes`, `manual`                 | What was changed in the copy, with diffs, and the steps left to you.                                                                                                                                                   |
+| `writtenByInstall`                  | What the install wrote into the package manager's settings, in the same form as `changes`.                                                                                                                             |
+| `steps`, `check`, `pages`           | Each command with its time, what `preview --check` found, and each page asked.                                                                                                                                         |
+| `verified`, `notVerified`           | What was seen to work, and what was not looked at or could not be, with why. A deployment is always in `notVerified`.                                                                                                  |
+| `originalUnchanged`                 | Whether the project is as it was before the run.                                                                                                                                                                       |
+| `next`, `needsDecision`, `decision` | The commands that follow, and what the app's owner has to decide first.                                                                                                                                                |
+| `retryable`, `error`                | Whether the same run may pass later with nothing changed; and `message`, with a `code`, a `hint` and the last lines of the `log` where there are any. The values of `--env-file` are replaced by their names in `log`. |
+| `blockers`                          | Where it is `not-migratable`: the same as [`upwind migrate`](#upwind-migrate)'s.                                                                                                                                       |
 
 ## `upwind migrate`
 
@@ -80,6 +124,21 @@ upwind migrate [directory] [--dry-run | --apply] [--json]
 | `--json`    | One JSON report on stdout. Writes only with `--apply`.                                               |
 
 Without `--dry-run` or `--apply`, it asks `[y/N]` on a terminal and writes nothing anywhere else. It exits `1`, having changed nothing, for an unsupported Next.js or Node.js, a workspace root with no Next.js of its own, a Wrangler file it cannot read (a symbolic link among them), or a file that changed before it wrote. It reads only regular files of the project and follows no symbolic link, so a link in a checkout cannot bring a file from elsewhere on the machine into what it prints. See [Add Upwind to an existing app](/docs/get-started/existing-app#let-upwind-migrate-do-it).
+
+:badge[Next release]{tone="next"} The JSON report says what follows, so that a script or a coding agent does not have to read the text:
+
+- `next` is an array of commands to run in one shell, in order. After a diagnosis they are the install, `upwind build` and `upwind preview --check`, after a `cd` where the app is in another directory; none of them needs an account. Where it stopped and one app is below, it is `npx upwind@<version> migrate <app>`. It is empty where the next step is someone's choice.
+- `deployPlan` has the `command` to run in the app's directory before a first deploy, and a `note` on what it reads. It is not part of `next`.
+- `manual` lists the steps left to you, and `changes` each file with its diff. `applied` says whether anything was written.
+- `blockers` is there only when it stopped, with every reason at once. Each has a `code`, a `message` and `needsDecision`, which is `true` where the app's owner has to choose. `found`, `supported`, `apps` and `next` are there where they apply.
+
+| `code`                 | It stopped because                                                                            |
+| ---------------------- | --------------------------------------------------------------------------------------------- |
+| `not-an-app`           | The directory declares no Next.js. `apps` lists the apps below it.                            |
+| `next-unsupported`     | The Next.js version is one Upwind does not build. It upgrades nothing.                        |
+| `next-unknown`         | The version cannot be told before an install.                                                 |
+| `node-pin-unsupported` | The project asks for a Node.js too old for Upwind, in `.nvmrc` or `engines.node` for example. |
+| `wrangler-unreadable`  | The Wrangler file cannot be read.                                                             |
 
 ## `upwind dev`
 
@@ -113,7 +172,7 @@ A value that is not all digits, or is above `65535`, is an error: ``a port has t
 ### What it prints
 
 ```console nocopy
-  upwind 0.7.0 dev
+  upwind 0.8.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -316,6 +375,8 @@ upwind preview --crons --env-file .env.local
 
 Asks one path of the build `upwind build` left, served on your machine as `upwind preview` serves it, and says how each answer was served. It asks twice: once as an anonymous `GET`, and once as a desktop browser's navigation to the page.
 
+Each request sends only its own headers. The navigation sends the Fetch Metadata a browser sends (`sec-fetch-dest: document`, `sec-fetch-mode: navigate`), and the anonymous `GET` sends none. The edge decides by these headers (see [Requests](/docs/concepts/requests)), so the two answers can differ: for a prerendered App Router page, the navigation is composed from the stored shell and the anonymous `GET` goes to the Function. :badge[Next release]{tone="next"} The navigation arrives with `sec-fetch-mode: navigate`. Up to 0.8.0, `inspect` sends it as `cors`, so it reports `passthrough` with the reason `sec-fetch-mode` for a page a browser is served from the shell.
+
 ```console nocopy
 upwind inspect <path> [directory] [--env-file <file>]... [--json]
 ```
@@ -324,15 +385,22 @@ For each answer it prints the status; `x-nextjs-cache`, which is Next.js's own c
 
 `path` must start with `/` and must not start with `//`. A URL, or a path of any other host, is refused before anything starts. Redirects are not followed, and no cookie or credential is sent. Nothing is deployed and no account is read. `--json` prints one JSON object on stdout with `path`, `deploymentId` and an `answers` array. It exits `0` when both requests are answered, whatever their status, and `1` otherwise.
 
+:badge[Next release]{tone="next"} It also exits `1` when an answer is a 5xx, or a page that did not finish: Next.js sends the status with the first byte, so a page that fails later is still a `200`. Each answer in `--json` has an `outcome`: `answered`, `redirect`, `refused` (401 or 403), `not-found` (404 or 410), `client-error`, `server-error` or `incomplete`, with a `why` for the last. It also has `bytes`, the length of the body as sent. A request that got no answer has only `error`, which says why. A 4xx alone exits `0`, so read `outcome` before you call a page working. `warnings` lists what makes the build older than the project.
+
 ```console nocopy
-upwind: /blog of dpl_4fJq8ZrT2mKx9WbN3cYhV, as this machine serves the build — nothing deployed was asked
+upwind: / of dpl_4fJq8ZrT2mKx9WbN3cYhV, as this machine serves the build — nothing deployed was asked
 anonymous GET: 200
-  Next.js cache (x-nextjs-cache): unknown
+  Next.js cache (x-nextjs-cache): HIT
+  Upwind edge: passthrough — handed the request to the Function, and passed its answer on
+  edge reason: sec-fetch-dest
+  edge cache source: unknown
+  cache-control: private, no-store
+  time: 21 ms to the headers, 21 ms to the last byte, asked on this machine
+browser navigation GET: 200
+  Next.js cache (x-nextjs-cache): HIT
   Upwind edge: shell — composed the page from the build's stored shell
   edge reason: unknown
-  edge cache source: kv
-  time: 18 ms to the headers, 22 ms to the last byte, asked on this machine
-browser navigation GET: 200
+  edge cache source: gen-kv
   …
 ```
 
@@ -346,7 +414,7 @@ upwind deploy [directory] [--dry-run] [--build-only | --prebuilt] [--env-file <f
 
 | Option              | Type                       | Default                      | Description                                                                                                                                                                                              |
 | ------------------- | -------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--dry-run`         | boolean                    | off                          | Build (unless `--prebuilt`), print the plan and change nothing on the account. Works without `CLOUDFLARE_API_TOKEN`; the account is then not read.                                                       |
+| `--dry-run`         | boolean                    | off                          | Build (unless `--prebuilt`), print the plan and change nothing on the account. Works without `CLOUDFLARE_API_TOKEN` or a `cf` or Wrangler login; the account is then not read.                           |
 | `--build-only`      | boolean                    | off                          | Build for a deploy and stop. It needs no token, reads no account, and does not read `deploy.secrets`. Prints `upwind: built <id> for a deploy; the account was not read, and nothing on it was checked`. |
 | `--prebuilt`        | boolean                    | off                          | Deploy what `--build-only` or `--dry-run` built, without building again.                                                                                                                                 |
 | `--env-file <file>` | path, repeatable           | none                         | Every variable in the file becomes a secret of every Function. A later file wins.                                                                                                                        |
@@ -361,7 +429,7 @@ Argument errors:
 - `--message is N characters, over the 200 kept`
 - `--prebuilt deploys a build and --build-only stops before deploying; give one`
 
-**Credentials.** `deploy` reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, trimmed, and then deletes every Cloudflare credential variable from the environment before the project's code runs. These are `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_API_KEY`, `CLOUDFLARE_API_USER_SERVICE_KEY`, `CLOUDFLARE_EMAIL`, `CF_ACCOUNT_ID`, `CF_API_KEY`, `CF_API_TOKEN` and `CF_EMAIL`. Without an account ID, the token must reach exactly one account. Otherwise the deploy stops: `the API token reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`, or `the API token reaches no account; give it access to the one to deploy to`. The token needs **Workers Scripts Edit**, **Workers KV Storage Edit** and **Workers R2 Storage Edit**, plus **D1 Edit** when `deploy.storage` names a database. :badge[Next release]{tone="next"} Without `CLOUDFLARE_API_TOKEN`, `deploy` (but not `--build-only`), `deployments`, `rollback` and `destroy` use the login `cf auth login` left, or else the one `wrangler login` left, of the profile that CLI uses in the project's directory, and say `upwind: reaching the account with the cf login`; the account messages then name the login (`the cf login reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`). See [Use a cf or Wrangler login](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login).
+**Credentials.** `deploy` reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, trimmed, and then deletes every Cloudflare credential variable from the environment before the project's code runs. These are `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_API_KEY`, `CLOUDFLARE_API_USER_SERVICE_KEY`, `CLOUDFLARE_EMAIL`, `CF_ACCOUNT_ID`, `CF_API_KEY`, `CF_API_TOKEN` and `CF_EMAIL`. Without an account ID, the token must reach exactly one account. Otherwise the deploy stops: `the API token reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`, or `the API token reaches no account; give it access to the one to deploy to`. The token needs **Workers Scripts Edit**, **Workers KV Storage Edit** and **Workers R2 Storage Edit**, plus **D1 Edit** when `deploy.storage` names a database. Without `CLOUDFLARE_API_TOKEN`, `deploy` (but not `--build-only`), `deployments`, `rollback` and `destroy` use the login `cf auth login` left, or else the one `wrangler login` left, of the profile that CLI uses in the project's directory, and say `upwind: reaching the account with the cf login`; the account messages then name the login (`the cf login reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`). See [Use a cf or Wrangler login](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login).
 
 **Secrets.** Each name in `deploy.secrets` is read from this process's environment and wins over the env files. A name listed there but set nowhere stops the deploy. These secrets are refused:
 
@@ -396,14 +464,14 @@ upwind: 2 things stop this deployment:
   - …
 ```
 
-| Exit  | When                                                                                                                                                                                                  |
-| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`   | Deployed, or live already; or `--dry-run` with no problems; or `--build-only` finished.                                                                                                               |
-| `1`   | Any problem: no token without `--dry-run` or `--build-only`; `--prebuilt` with nothing built; a bundle that is not the one the build note names; a failed check; Cron Triggers that could not be set. |
-| `3`   | The edge was switched to the new deployment, and it was not confirmed in time.                                                                                                                        |
-| other | The exit code of a failed build.                                                                                                                                                                      |
+| Exit  | When                                                                                                                                                                                                                   |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`   | Deployed, or live already; or `--dry-run` with no problems; or `--build-only` finished.                                                                                                                                |
+| `1`   | Any problem: no token or usable login, without `--dry-run` or `--build-only`; `--prebuilt` with nothing built; a bundle that is not the one the build note names; a failed check; Cron Triggers that could not be set. |
+| `3`   | The edge was switched to the new deployment, and it was not confirmed in time.                                                                                                                                         |
+| other | The exit code of a failed build.                                                                                                                                                                                       |
 
-**Before the build.** A deploy stops before it builds when `CLOUDFLARE_API_TOKEN` is not set (except with `--dry-run` or `--build-only`), when the adapter is missing or of another version, and when the `deploy` settings or `deploy.secrets` cannot be used. `--build-only` reads no secret: they are read by the `--prebuilt` deploy that takes its build. It prints each problem with its `fix:`, then `then run:`, and exits `1`. :badge[Next release]{tone="next"} A usable `cf` or Wrangler login is enough where the token is not set.
+**Before the build.** A deploy stops before it builds when `CLOUDFLARE_API_TOKEN` is not set and there is no usable `cf` or Wrangler login (except with `--dry-run` or `--build-only`), when the adapter is missing or of another version, and when the `deploy` settings or `deploy.secrets` cannot be used. `--build-only` reads no secret: they are read by the `--prebuilt` deploy that takes its build. It prints each problem with its `fix:`, then `then run:`, and exits `1`.
 
 **The result.** A successful run prints the URL first, then the time it took, each check's status and what the cleanup did. A failed run ends with [the summary of the failure](#global-behaviour). See [What a deploy prints](/docs/deploy/cloudflare#what-a-deploy-prints).
 
@@ -462,7 +530,7 @@ Lists the deployments `upwind deploy` made of the project, newest first.
 upwind deployments [directory] [--json]
 ```
 
-`--json` prints one JSON object on stdout with `project` and a `deployments` array (`deploymentId`, `status`, `versionId`, `number`, `message`). It takes no other option of its own. It needs `CLOUDFLARE_API_TOKEN`. Without it, it prints ``upwind: deployments reads the account with CLOUDFLARE_API_TOKEN, which is not set; set it in the environment, as for `upwind deploy` `` and exits `1`. :badge[Next release]{tone="next"} A `cf` or Wrangler login is enough where the token is not set. Each line shows the deployment ID, its status, its version ID, its number and its message:
+`--json` prints one JSON object on stdout with `project` and a `deployments` array (`deploymentId`, `status`, `versionId`, `number`, `message`). It takes no other option of its own. It needs `CLOUDFLARE_API_TOKEN` or a `cf` or Wrangler login. Without either, it prints ``upwind: deployments reads the account with CLOUDFLARE_API_TOKEN or a cf or wrangler login, and CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used; set the token in the environment or log in, as for `upwind deploy` `` and exits `1`. Each line shows the deployment ID, its status, its version ID, its number and its message:
 
 ```console nocopy
 upwind: shop, 3 deployments on shop-edge
@@ -484,7 +552,7 @@ upwind rollback [directory] [--to <deployment>] [--env-file <file>]...
 | `--to <deployment>` | deployment ID    | the one before the live one | The deployment to switch to: `dpl_` followed by 21 characters.   |
 | `--env-file <file>` | path, repeatable | none                        | Where `CRON_SECRET` comes from, if it is not in the environment. |
 
-A malformed `--to` is an error: `--to takes a deployment's id, dpl_ and 21 more, and was given X`. Without `CRON_SECRET` from either place, rollback warns: `upwind: warning: CRON_SECRET is in neither the environment nor an --env-file, so the cron jobs are sent with the one the edge's newest version holds, if it holds one`. It needs `CLOUDFLARE_API_TOKEN` (`upwind: rollback reaches the account with CLOUDFLARE_API_TOKEN, which is not set`) or, from the next release, a `cf` or Wrangler login. It exits as `deploy` does: `0` when the earlier deployment is live and confirmed, `3` when the edge was switched and it was not confirmed in time, and `1` otherwise.
+A malformed `--to` is an error: `--to takes a deployment's id, dpl_ and 21 more, and was given X`. Without `CRON_SECRET` from either place, rollback warns: `upwind: warning: CRON_SECRET is in neither the environment nor an --env-file, so the cron jobs are sent with the one the edge's newest version holds, if it holds one`. It needs `CLOUDFLARE_API_TOKEN` or a `cf` or Wrangler login (`upwind: rollback reaches the account with CLOUDFLARE_API_TOKEN or a cf or wrangler login, and CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used`). It exits as `deploy` does: `0` when the earlier deployment is live and confirmed, `3` when the edge was switched and it was not confirmed in time, and `1` otherwise.
 
 ```sh
 upwind rollback
@@ -508,7 +576,7 @@ upwind destroy [directory] --yes [--include-storage]
 `upwind destroy --yes --include-storage` deletes your D1 databases, KV namespaces and R2 buckets along with their data. There is no undo.
 :::
 
-It needs `CLOUDFLARE_API_TOKEN` (`upwind: destroy reaches the account with CLOUDFLARE_API_TOKEN, which is not set`) or, from the next release, a `cf` or Wrangler login. It exits `0` or `1`.
+It needs `CLOUDFLARE_API_TOKEN` or a `cf` or Wrangler login (`upwind: destroy reaches the account with CLOUDFLARE_API_TOKEN or a cf or wrangler login, and CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used`). It exits `0` or `1`.
 
 ## `upwind telemetry`
 
@@ -559,22 +627,23 @@ Every page has the same layout: a sentence on what the command is for, **Usage**
 
 `upwind --help`, the commands' pages and each command's parser are built from one definition. An option a command's `--help-all` does not show is one its parser does not take.
 
-| Option                                                                                | Commands                                                 |
-| ------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `-p`, `--port`                                                                        | `dev`, `preview`, `start`                                |
-| `-H`, `--hostname`                                                                    | `dev`, `start`                                           |
-| `--target`                                                                            | `build`                                                  |
-| `--origin`, `--cache-dir`, `--keepAliveTimeout`                                       | `start`                                                  |
-| `--remote-ai`                                                                         | `dev`                                                    |
-| `--check`, `--crons`                                                                  | `preview`                                                |
-| `--dry-run`, `--build-only`, `--prebuilt`, `--keep`, `--message`, `--reset-cache-key` | `deploy`                                                 |
-| `--json`                                                                              | `preview`, `inspect`, `deploy`, `deployments`, `migrate` |
-| `--env-file`                                                                          | `deploy`, `preview`, `inspect`, `start`, `rollback`      |
-| `--to`                                                                                | `rollback`                                               |
-| `--yes`, `--include-storage`                                                          | `destroy`                                                |
-| `--dry-run`, `--apply`                                                                | `migrate`                                                |
-| `-h`/`--help`, `--help-all`, `-v`/`--version`                                         | all                                                      |
-| `--`                                                                                  | all except `telemetry`                                   |
+| Option                                                                                | Commands                                                        |
+| ------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `-p`, `--port`                                                                        | `dev`, `preview`, `start`                                       |
+| `-H`, `--hostname`                                                                    | `dev`, `start`                                                  |
+| `--target`                                                                            | `build`                                                         |
+| `--origin`, `--cache-dir`, `--keepAliveTimeout`                                       | `start`                                                         |
+| `--remote-ai`                                                                         | `dev`                                                           |
+| `--check`, `--crons`                                                                  | `preview`                                                       |
+| `--dry-run`, `--build-only`, `--prebuilt`, `--keep`, `--message`, `--reset-cache-key` | `deploy`                                                        |
+| `--json`                                                                              | `preview`, `inspect`, `deploy`, `deployments`, `migrate`, `try` |
+| `--env-file`                                                                          | `deploy`, `preview`, `inspect`, `start`, `rollback`, `try`      |
+| `--to`                                                                                | `rollback`                                                      |
+| `--yes`, `--include-storage`                                                          | `destroy`                                                       |
+| `--dry-run`, `--apply`                                                                | `migrate`                                                       |
+| `--path`, `--keep`                                                                    | `try`                                                           |
+| `-h`/`--help`, `--help-all`, `-v`/`--version`                                         | all                                                             |
+| `--`                                                                                  | all except `telemetry`                                          |
 
 The CLI's source is [`packages/upwind/src/cli.ts`](https://github.com/arkorlab/upwind/blob/main/packages/upwind/src/cli.ts).
 

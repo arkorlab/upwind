@@ -18,7 +18,7 @@ Upwind が必要とする情報のほとんどは Next.js のビルドから得�
 | —    | ホスト独自の名前   | ホストが `createAdapter` に `hostConfigFiles` として渡すもの | 全キー           |
 | 4    | `vercel.json`      | 厳密な JSON                                                  | **`crons` のみ** |
 
-`vercel.json` からは `crons` だけを読み取ります。その他の項目は Vercel のデプロイ設定なので、意味の異なる `functions` も含めて無視します。`upwind.json` と `vercel.json` が両方ある場合は `upwind.json` だけを使用します。
+`vercel.json` からは `crons` だけを読み取ります。その他の項目は Vercel のデプロイ設定なので、意味の異なる `functions` も含めて無視します。`upwind.json` と `vercel.json` が両方ある場合は `upwind.json` だけを使用します。:badge[次のリリース]{tone="next"} そのファイルに `crons` キーがなく、`vercel.json` に cron ジョブがある場合、ビルドはそれらがデプロイに含まれないことを警告します。ジョブをコピーするか、実行しない場合は `crons: []` と書いてください。
 
 ファイルがなければ設定は空です。cron ジョブやヒントはなく、以下のデフォルト値が適用されます。
 
@@ -43,7 +43,7 @@ export default async () => ({
 
 ### ファイルの型チェック
 
-0.7.0 の npm パッケージにはこのファイルのチェックに使える型がありません。アダプターのソースは `UpwindConfig`（以下のスキーマの入力形式）と `DeployConfig`（`deploy` ブロック）を定義していますが、0.7.0 のパッケージの `.` エントリーに型宣言は付属しません。そのため `import type { UpwindConfig } from '@stayingupwind/adapter'` は `TS7016`（宣言ファイルなし）で失敗します。:badge[次のリリース]{tone="next"} メインエントリーが両方を宣言します。
+0.8.0 から、`@stayingupwind/adapter` は `UpwindConfig`（以下のスキーマの入力形式）と `DeployConfig`（`deploy` ブロック）の型を宣言しています。`import type { UpwindConfig } from '@stayingupwind/adapter'` と書き、エクスポートするオブジェクトの後ろに `satisfies UpwindConfig` を付けてください。例と必要な `moduleResolution` は [TypeScript でファイルをチェックする](/docs/develop/configuration#check-the-file-with-typescript)にあります。0.7.0 以前ではこのインポートが `TS7016`（宣言ファイルなし）で失敗するため、上の例のように通常のオブジェクトをエクスポートしてください。
 
 上の例のように通常のオブジェクトをエクスポートするか、`upwind.jsonc` を使ってください。どちらでもビルドが読み取る全キーを検証し、誤りは[検証エラー](#validation-errors)に示すとおり、デプロイに進む前にビルド時点で検出されます。
 

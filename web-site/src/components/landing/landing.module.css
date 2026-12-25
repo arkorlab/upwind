@@ -86,17 +86,14 @@
 }
 
 .title {
-  font-size: 10cqw;
-  font-weight: 650;
-  line-height: 0.98;
-  letter-spacing: var(--tracking-display);
-}
-
-.sentence {
   font-size: 9.6cqw;
+  font-weight: 650;
+  line-height: 1.02;
+  letter-spacing: var(--tracking-display);
+  text-wrap: balance;
 }
 
-.sentence:lang(ja) {
+.title:lang(ja) {
   font-size: 8.4cqw;
   font-weight: 700;
   line-height: 1.16;
@@ -109,14 +106,40 @@
   font-weight: 600;
 }
 
-.sample {
-  overflow-x: auto;
+/* A prompt, whole: it scrolls in its own box, so a long one does not push the next step away. */
+.prompt {
+  max-height: 15rem;
+  padding: 0.875rem 1rem;
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
   font-family: var(--font-mono);
   font-size: 0.8125rem;
-  line-height: 1.75;
+  line-height: 1.7;
   letter-spacing: 0;
   white-space: pre-wrap;
-  opacity: 0.75;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  max-width: 44em;
+  margin-top: 0.625rem;
+  font-size: var(--text-reading-caption);
+  line-height: var(--text-reading-caption--line-height);
+  opacity: 0.72;
+}
+
+/* A goal: its name opens its prompt. The buttons beside the name are the row's, not this element's. */
+.goal > summary {
+  min-height: 2.25rem;
+  font-size: var(--text-ui-title);
+  font-weight: 600;
+  line-height: 2.25rem;
+  cursor: pointer;
+}
+
+.goal > .prompt {
+  max-height: 11rem;
+  margin-top: 0.625rem;
 }
 
 .close {
@@ -125,7 +148,7 @@
   padding: 2rem var(--gutter) 4rem;
 }
 
-@container (min-width: 56.25rem) {
+@container (min-width: 64rem) {
   .route {
     height: calc(var(--u) * (var(--length) - 6));
   }
@@ -164,19 +187,19 @@
 
   .headline {
     position: absolute;
-    top: calc(var(--u) * 10.5);
+    top: calc(var(--u) * 8.5);
     left: var(--gutter);
     z-index: 3;
-    font-size: calc(var(--u) * 8.5);
+    font-size: calc(var(--u) * 8.2);
   }
 
   .headline:lang(ja) {
-    font-size: calc(var(--u) * 7);
+    font-size: calc(var(--u) * 6.4);
   }
 
   .intro {
     position: absolute;
-    top: calc(var(--u) * 39);
+    top: calc(var(--u) * 34.5);
     left: var(--gutter);
     z-index: 3;
     width: calc(var(--u) * 31);
@@ -216,25 +239,26 @@
   }
 
   .title {
-    font-size: calc(var(--u) * 6.2);
-    white-space: nowrap;
+    font-size: calc(var(--u) * 4.6);
   }
 
-  .sentence {
-    font-size: calc(var(--u) * 5.4);
-    white-space: normal;
-  }
-
-  .sentence:lang(ja) {
-    font-size: calc(var(--u) * 4.5);
+  .title:lang(ja) {
+    font-size: calc(var(--u) * 3.9);
   }
 
   .label {
     font-size: clamp(1.625rem, calc(var(--u) * 3), 3.125rem);
   }
 
-  .sample {
-    white-space: pre;
-    font-size: clamp(0.8125rem, calc(var(--u) * 1), 1rem);
+  .prompt {
+    max-height: calc(var(--u) * 11);
+  }
+
+  .goal > summary {
+    padding-right: 10rem;
+  }
+
+  .goal > .prompt {
+    max-height: calc(var(--u) * 7);
   }
 }

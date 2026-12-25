@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-ja-dark.png">
-  <img src=".github/assets/banner-ja-light.png" width="100%" alt="Upwind: Next.jsを、自分の針路で。黒い面が砂になり、風紋へ消えていく絵">
+  <img src=".github/assets/banner-ja-light.png" width="100%" alt="Upwind: Next.jsをCloudflareで動かす。黒い面が砂になり、風紋へ消えていく絵">
 </picture>
 
 # Upwind
@@ -10,6 +10,10 @@
 **Next.js アプリを、自分の Cloudflare アカウントや、ふつうの Node.js サーバーで動かす。**
 
 いつもの `next build` の出力を、そのまま持ち運べる 1 つのデプロイにまとめて配信します。Next.js のフォークも、アプリの書き換えもいりません。
+
+**すでに Next.js アプリがあるなら**、そのディレクトリーで、Node.js 24.10 以降を使って `npx upwind@latest migrate --dry-run` を実行してください。使えるかどうかと、何が変わるかがわかります。ファイルは書き換えません。[続けてローカルで試す](#既存のアプリに-upwind-を入れる)ときも、Cloudflare アカウントは不要です。**新しく作るなら** `pnpm create upwind`
+
+**コーディングエージェントを使うなら**、「`https://www.stayingupwind.com/SKILL.md` をセットアップして、このプロジェクトで Upwind を試して」と頼んでください。エージェントは、最初のコマンドの前に [SKILL.md](skills/upwind/SKILL.md) を読み、このリポジトリーではなくユーザーのアプリを対象に作業してください。ユーザーの同意を得るまでは、使い捨てのコピーで試し、アプリが複数あればどれかを尋ね、Next.js は更新せず、`deploy` を含むコマンドは `--dry-run` 付きでも実行しないでください。
 
 [![npm](https://img.shields.io/npm/v/upwind?logo=npm&logoColor=white&label=npm&color=0a0a0a)](https://www.npmjs.com/package/upwind)
 [![Next.js](https://img.shields.io/npm/dependency-version/@stayingupwind/adapter/peer/next?logo=nextdotjs&logoColor=white&label=Next.js&color=0a0a0a)](#対応する-nextjs)
@@ -54,7 +58,7 @@ Next.js を Vercel にデプロイすると、何もしなくても動きます�
 <a id="status"></a>
 
 > [!NOTE]
-> **Upwind は 1.0 リリース前です。** デプロイ用バンドルには独自のバージョンがあり、形式が安定するまでは変更されることがあります。どのリリースにも、直前のマイナーバージョンとの互換レイヤーは含まれません。**npm で公開中のリリースは 0.7.0** で、`upwind dev`、`build`、`preview`、`inspect`、`start`、`deploy`、`deployments`、`rollback`、`destroy`、`migrate`、`telemetry` の 11 個のコマンドが使えます。各リリースの内容と 1.0 までのバージョンの扱いは、[リリース状況](https://www.stayingupwind.com/ja/docs/resources/release-status)に記載しています。開発チームが把握していないビルドの事例が、特に参考になります。アプリで使っている機能のうち、Upwind ではまだ配信できないものがあれば、[教えてください](https://github.com/arkorlab/upwind/issues/new)。
+> **Upwind は 1.0 リリース前です。** デプロイ用バンドルには独自のバージョンがあり、形式が安定するまでは変更されることがあります。どのリリースにも、直前のマイナーバージョンとの互換レイヤーは含まれません。**npm で公開中のリリースは 0.8.0** で、`upwind dev`、`build`、`preview`、`inspect`、`start`、`deploy`、`deployments`、`rollback`、`destroy`、`migrate`、`telemetry` の 11 個のコマンドが使えます。各リリースの内容と 1.0 までのバージョンの扱いは、[リリース状況](https://www.stayingupwind.com/ja/docs/resources/release-status)に記載しています。開発チームが把握していないビルドの事例が、特に参考になります。アプリで使っている機能のうち、Upwind ではまだ配信できないものがあれば、[教えてください](https://github.com/arkorlab/upwind/issues/new)。
 
 ## 仕組み
 
@@ -133,7 +137,7 @@ pnpm dev
 ```
 
 ```console
-  upwind 0.8.0 dev
+  upwind 0.8.1 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -201,6 +205,20 @@ npx upwind@latest migrate
 ```
 
 プロジェクトを調べ、各ファイルに加える変更と、手作業で残る項目を表示します。確認に yes と答えるまでは何も書き込みません。`--dry-run` は表示だけを行い、`--apply` は確認せずに書き込みます。`upwind init` も同じコマンドです。
+
+npx は、実行したディレクトリーの `.npmrc` が指定するレジストリーからダウンロードします。まだ信頼できないチェックアウトを調べるときは、その外にある空のディレクトリーからアプリのパスを渡して実行してください（`npx upwind@latest migrate /path/to/app --dry-run`）。
+
+続けて、使っているパッケージマネージャーでインストールし、ビルドして、ローカルの Workers ランタイムで確認します。ここまで Cloudflare アカウントは不要です。
+
+```bash
+pnpm install
+pnpm upwind build
+pnpm upwind preview --check   # ビルドの全ルートと全ファイルに応答を求め、1 つでも失敗すれば 1 で終了
+pnpm upwind preview           # http://localhost:3000 で配信し、自分のページを確認
+```
+
+- **今のプロジェクトを変えずに試すなら**、別の場所に clone して、そこで行ってください。[Agent Skill](skills/upwind/SKILL.md)（英語）を使えば、エージェントがこの手順で試します。`npx skills add arkorlab/upwind` で Skill をプロジェクトに入れておけます。
+- **Vercel へのデプロイも続けられます。** Vercel 上の `upwind build` は、いつもの `next build` を実行します。ただし、下の手順 3 のとおり、Vercel では `next.config` でアダプターを指定しないでください。`migrate` は、`vercel.json` か `.vercel/` があれば指定を加えません。
 
 自分で変更する場合は、次の手順で進めます。
 
@@ -290,7 +308,7 @@ Cloudflare 以外でも、ホストが `.arkor/` を受け入れ、スケジュ�
 - **アプリの起動前でも応答。** `/__upwind` には Upwind が直接応答するため、アプリのコンパイル中やコンパイルに失敗した場合でも利用できます。
 - **検証可能なリリース。** すべてのリリースを CI で `main` 上の署名付きタグから公開し、各パッケージに [npm の provenance](https://www.npmjs.com/package/upwind#provenance) を付与しています。
 - **設定のいらないストレージ。** D1 データベース、KV 名前空間、R2 バケットを、デプロイ先と同じランタイムでローカルでも利用できます。たとえば、`import db from '@stayingupwind/sdk/db'` で D1 にアクセスできます。[ストレージの詳細](#ストレージ)を参照してください。
-- **コーディングエージェントに対応。** 新しいプロジェクトには Next.js 自身の `AGENTS.md` が入り、`next dev` と同じように最新の状態に保たれます。[詳しくはよくある質問へ](#よくある質問)。
+- **コーディングエージェントに対応。** [Agent Skill](skills/upwind/SKILL.md)（英語）に従えば、エージェントがアプリの診断からローカルでのビルドの確認まで進めます。診断ではファイルを書き換えません。新しいプロジェクトには Next.js 自身の `AGENTS.md` が入り、`next dev` と同じように最新の状態に保たれます。[詳しくはよくある質問へ](#よくある質問)。
 
 ## Next.js 単体との違い
 

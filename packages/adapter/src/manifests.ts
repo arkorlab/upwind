@@ -179,6 +179,13 @@ function moduleName(paths: BuildPaths, file: string): string {
 }
 
 /**
+ * What a route's share of `prerender-manifest.json` ends with. The 16.6 canaries write one for each
+ * route under `server/manifests`, and its module reads that in place of the build's whole manifest,
+ * without a fallback; releases before them have neither the files nor the directory.
+ */
+const ROUTE_PRERENDER_MANIFEST_SUFFIX = '_prerender-manifest.json';
+
+/**
  * A route's own manifests: what its module reads next to itself, by the module's page and no other
  * (`loadManifests`, `server/route-modules/route-module.ts`).
  */
@@ -188,7 +195,10 @@ async function routeManifestModule(
   deploymentId: string,
   evaluation: ManifestEvaluation,
 ): Promise<TextModule | undefined> {
-  if (file.endsWith('react-loadable-manifest.json')) {
+  if (
+    file.endsWith('react-loadable-manifest.json') ||
+    file.endsWith(ROUTE_PRERENDER_MANIFEST_SUFFIX)
+  ) {
     return {
       name: moduleName(paths, file),
       contents: await readFile(file, 'utf8'),
@@ -231,7 +241,7 @@ export async function collectManifests(
   for (const file of files) {
     modules.push({ name: moduleName(paths, file), contents: await readFile(file, 'utf8') });
   }
-  const routeDirs = [path.join(distDir, 'server', 'app'), path.join(distDir, 'server', 'pages')];
+  const routeDirs = ['app', 'pages', 'manifests'].map((dir) => path.join(distDir, 'server', dir));
   for (const routeDir of routeDirs) {
     if (!(await exists(routeDir))) {
       continue;

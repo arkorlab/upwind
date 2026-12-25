@@ -6,12 +6,25 @@ description: 今ある Next.js アプリを、いつもの `next build` でビ�
 
 Upwind は、Next.js 公式の Adapter API に接続するオープンソースのアダプターと、ビルドしたアプリを配信するランタイムです。いつもの `next build` で、デプロイ用バンドルが 1 つのディレクトリー `.arkor/` にまとまります。このバンドルは Cloudflare Workers や通常の Node.js サーバーのほか、公開スキーマを実装した任意のホストで動きます。アプリは通常の Next.js のままです。ページ内で Upwind をインポートする必要はありません。
 
-::pm{type="create" pkg="upwind" args="my-app"}
+:::prompt{title="アプリの何が変わるかを診断する" description="アプリを開いたコーディングエージェントに貼り付けてください。読み取り専用の診断だけを実行して止まります。アプリは書き換えず、Cloudflare アカウントも要りません。"}
+私の Next.js アプリを、オープンソースの Next.js アダプター Upwind（https://github.com/arkorlab/upwind）で Cloudflare Workers に載せると何が変わるか、診断だけしてください。
+
+Upwind のリポジトリーのクローンではなく、私のアプリで作業してください。このワークスペースに Next.js アプリが複数ある場合は、どれを対象にするか私に確認してください。
+
+1. https://www.stayingupwind.com/SKILL.md（英語）を読み、その手順 1 の読み取り専用の診断（`upwind migrate --dry-run --json`）を、そこに書かれたコマンドでアプリに対して実行してください。コマンドはアプリのディレクトリーではなく、空のディレクトリーから始めます。アプリには何も書き込まず、何もインストールせず、アプリのコードも実行しません。
+2. 記憶ではなくその出力をもとに、検出された Next.js と Node.js のバージョンと Upwind の対応状況、各ファイルの変更内容、私に残される手順をすべて報告してください。
+
+ファイルの編集、Next.js のアップグレード、サインイン、デプロイはしないでください。確認できなかったことも伝えてください。コマンドが 1 つ成功しただけで、アプリが動くと判断しないでください。
+
+報告のあと、SKILL.md の手順 2 から 4 に沿って、アプリの使い捨てのコピーで試すことを提案してください。始める前に私の返事を待ってください。
+:::
 
 :::actions
-::button[初めてのアプリを作成する]{href="/docs/get-started/quick-start" variant="primary"}
-::button[既存のアプリに Upwind を追加する]{href="/docs/get-started/existing-app"}
+::button[既存のアプリに Upwind を追加する]{href="/docs/get-started/existing-app" variant="primary"}
+::button[新しいアプリを作成する]{href="/docs/get-started/quick-start"}
 :::
+
+::pm{type="create" pkg="upwind" args="my-app"}
 
 **デプロイの前にビルドを確認しましょう。** `upwind build` を実行してから `upwind preview --check` を実行してください。デプロイと同じ方法でビルドを手元で配信し、プリレンダリングしたすべてのルート、ビルドのすべてのファイル、すべてのアプリ用 Function に加えて `deploy.checks` のパスにリクエストします。デプロイ時と同じように応答しなかったものが 1 つでもあれば終了コード 1 で終了します。確認するのはルートとファイルが応答するかどうかです。ページの内容、isolate をまたぐキャッシュの無効化、バインディング内のデータは確認しません。→ [ビルドをプレビューする](/docs/deploy/preview)
 

@@ -41,10 +41,12 @@ import type { ScopeInvalidations } from '../memory/invalidations.ts';
  * asking for no regeneration, until the isolate heard of the window from the authority — a couple
  * of seconds on where nothing purges its copies (`cache/scope-signal.ts`) — and only the request
  * after that began the regeneration. Told on the response, the isolate lets go of what it holds
- * that the window reached, and keeps the window as it keeps one the authority tells of
+ * that the window reached, and judges a record by the window as by one the authority tells of
  * (`takeWindowedInvalidation`): the next request reads the record again, and is served the
  * authority's rewrite of it, stale and regenerated behind, or — where KV still answers with the
- * record from before — is handed to the Function, which serves it so.
+ * record from before — is handed to the Function, which serves it so. The window is kept for less
+ * than the authority's, though: no longer than what else was told of the scope, and only while the
+ * scope has room to list it. Past that the isolate hears of it from the authority, as it did before.
  */
 
 /** In a header upwind's `invalidatedTagsValue` wrote, of either kind: every tag. */

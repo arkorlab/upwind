@@ -27,6 +27,7 @@ CLI のパッケージ名は `upwind`、実行ファイル名は `upwind` です
 ## 書式
 
 ```console nocopy
+upwind try [directory] [options]
 upwind migrate [directory] [options]
 upwind dev [directory] [options]
 upwind build [directory] [options]
@@ -57,13 +58,56 @@ upwind telemetry [status | enable | disable]
 | 不正なオプション                | 標準エラー出力に `upwind: <message>` と、そのコマンドのヘルプの参照方法を表示                                                                                                                                                                                                          | `1`        |
 | その他の未捕捉エラー            | 標準エラー出力に `upwind: <message>` と、次に説明する要約を表示                                                                                                                                                                                                                        | `1`        |
 
-**失敗時の要約。** `preview`、`inspect`、`migrate`、`deploy`、`deployments`、`rollback`、`destroy` は、失敗した実行の最後に、Issue にそのまま貼り付けられる要約を表示します。ほかのコマンドも、未捕捉のエラーの後に表示します。内容は、upwind と Node.js のバージョン、OS、コマンド、どの段階まで進んだか、エラーの識別子、次に実行するコマンドです。エラーメッセージ自体は含みません。未知のコマンドや、使えない引数のエラーでは表示しません。
+24.10 より古い Node.js では、0.7.0 と 0.8.0 は原因を示さない構文エラーで失敗します（[トラブルシューティング](/docs/resources/troubleshooting#nodejs-is-too-old)）。:badge[次のリリース]{tone="next"} 0.8.0 より後では、どのコマンドもプロジェクトを読む前に停止し、必要な Node.js と、npx がその実行用に用意する Node.js で同じコマンドを実行する方法を表示します。終了コードは `1`、stage は `unsupported-node` で、`--json` のオブジェクトにも同じ内容が入ります。
+
+**失敗時の要約。** `preview`、`inspect`、`try`、`migrate`、`deploy`、`deployments`、`rollback`、`destroy` は、失敗した実行の最後に、Issue にそのまま貼り付けられる要約を表示します。ほかのコマンドも、未捕捉のエラーの後に表示します。内容は、upwind と Node.js のバージョン、OS、コマンド、どの段階まで進んだか、エラーの識別子、次に実行するコマンドです。エラーメッセージ自体は含みません。未知のコマンドや、使えない引数のエラーでは表示しません。
 
 ```console nocopy
 upwind: summary of this failure, with no secrets, paths, account or log in it — yours to share if you choose:
-  upwind 0.7.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
+  upwind 0.8.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
   next: upwind deploy --dry-run
 ```
+
+## `upwind try`
+
+:badge[次のリリース]{tone="next"} アプリのコピーで Upwind を試します。元のアプリは変更しません。現在のコミットを一時ディレクトリーにコピーし、[`upwind migrate`](#upwind-migrate) と同じ変更を加え、インストール、`upwind build`、`upwind preview --check`、トップページへのリクエストを順に行います。最後に結果を報告し、コピーを削除します。
+
+```console nocopy
+upwind try [directory] [--path <path>]... [--env-file <file>]... [--keep] [--json]
+```
+
+| オプション          | 動作                                                                                                                                                                                                                         |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--path <path>`     | 指定したページにもリクエストする。動的ルートなら `/blog/hello` のように指定。存在するページであること。404 などのエラーになると、結果は `fails` になる。リダイレクト、401、403 は失敗とせず、`notVerified` に入る。20 個まで |
+| `--env-file <file>` | ファイルの変数をビルドとページに渡す。テスト用の値を使うこと                                                                                                                                                                 |
+| `--keep`            | コピーを残し、その場所を表示する。ログも同じ場所に残る                                                                                                                                                                       |
+| `--json`            | 標準出力に JSON のレポートを 1 つ出力                                                                                                                                                                                        |
+
+**コピーするもの。** リポジトリ全体の現在のコミットです。ワークスペースのほかのパッケージとロックファイルもそのまま含まれます。コミットしていない変更は含まれず、レポートに名前が表示されます。どのコミットにも含まれないプロジェクトは、Git が無視するファイルを除いて 1 つずつコピーします。どちらの場合も Git が必要です。下の階層に Next.js アプリが 1 つだけあれば、そのアプリを試します。複数ある場合は一覧を表示して停止します。
+
+**含めないもの。** `.env` ファイルは、コミット済みかどうかにかかわらずコピーせず、除外したファイル名をレポートに表示します。Git サブモジュールと、プロジェクトの外を指すシンボリックリンクも同じ扱いです。実行するプログラムに渡すのは、`PATH`、`HOME`、プロキシの設定など、動作に必要な変数だけです。シェルのほかの変数や Cloudflare の認証情報は渡しません。ただし、サンドボックスではありません。インストールとビルドは、元のプロジェクトで実行する場合と同じく、あなたのユーザー権限でプロジェクトのコードを実行します。Windows では、終了した処理がバックグラウンドに残したプロセスは止めません。
+
+**インストールの方法。** プロジェクトのパッケージマネージャーを、プロジェクトが固定しているバージョンで使います。pnpm には `--config.strictDepBuilds=false` を付け、実行するかどうかが未設定のビルドスクリプトは実行せずに進めます。該当するスクリプトがあった場合は、pnpm 11 以降では通常の `pnpm install` がそこで停止することをレポートに示し、設定する内容を自分で行う手順に含めます。pnpm の `minimumReleaseAgeExclude` のように、インストール自体がパッケージマネージャーの設定に書き込んだ内容も、変更として表示します。
+
+**行わないこと。** デプロイは行わず、アカウントも必要ありません。バージョンのアップグレードや、失敗後に別の設定で試すこともしません。ビルドで実行するのは `upwind build` だけです。`prebuild` スクリプトや、`next build` 以外の処理も行う `build` スクリプトは実行せず、レポートに表示します。
+
+`0` で終了するのは、インストールとビルドが成功し、ビルドへのリクエストすべてに正しい応答があり、アプリの動作を示す応答が 1 つ以上あった場合だけです。Ctrl+C を押すと、起動したプログラムを止めてコピーを削除し、`130` で終了します。
+
+**`--json`。** `command`、`ok`、`exitCode` のほかに、次の項目が含まれます。
+
+| 項目                                | 内容                                                                                                                                                                                                       |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `verdict`                           | `works`、`fails`、またはどちらとも判断できる段階まで進まなかった場合の `stopped`                                                                                                                           |
+| `stage`                             | `finished`、または停止した段階。`not-migratable`、`copy-failed`、`install-failed`、`build-failed`、`check-unfinished`、`checks-failed`、`nothing-judged`、`interrupted` のいずれか                         |
+| `source`                            | `from`（`commit` または `files`）、`commit`、`uncommitted`、`envFilesLeftOut`                                                                                                                              |
+| `changes`、`manual`                 | コピーに加えた変更とその差分、自分で行う手順                                                                                                                                                               |
+| `writtenByInstall`                  | インストールがパッケージマネージャーの設定に書き込んだ内容。形式は `changes` と同じ                                                                                                                        |
+| `steps`、`check`、`pages`           | 各コマンドと所要時間、`preview --check` の結果、リクエストした各ページの結果                                                                                                                               |
+| `verified`、`notVerified`           | 動作を確認できたものと、確認していないもの、できなかったもの、その理由。デプロイは常に `notVerified` に入る                                                                                                |
+| `originalUnchanged`                 | 元のプロジェクトが実行前と同じ状態かどうか                                                                                                                                                                 |
+| `next`、`needsDecision`、`decision` | 次に実行するコマンドと、その前にアプリの所有者が決めること                                                                                                                                                 |
+| `retryable`、`error`                | 何も変えずに後で実行し直せば成功する可能性があるかどうか。`error` には `message` のほか、該当する場合は `code`、`hint`、`log` の最後の数十行が入る。`log` に含まれる `--env-file` の値は変数名に置き換える |
+| `blockers`                          | `not-migratable` の場合のみ。内容は [`upwind migrate`](#upwind-migrate) と同じ                                                                                                                             |
 
 ## `upwind migrate`
 
@@ -80,6 +124,21 @@ upwind migrate [directory] [--dry-run | --apply] [--json]
 | `--json`    | 標準出力に JSON のレポートを 1 つ出力。書き込むのは `--apply` を指定した場合のみ                               |
 
 `--dry-run` も `--apply` も指定しない場合、ターミナルでは `[y/N]` で確認し、それ以外の環境では何も書き込みません。Next.js や Node.js が対応していないバージョンの場合、Next.js を持たないワークスペースのルートで実行した場合、読み取れない Wrangler ファイル（シンボリックリンクになっているものを含む）がある場合、書き込む前にファイルが変更された場合は、何も変更せずに `1` で終了します。読み取るのはプロジェクト内の通常のファイルだけで、シンボリックリンクはたどりません。そのため、チェックアウトに含まれるリンクを通じて、マシン上の別の場所にあるファイルが表示内容に入り込むことはありません。[既存のアプリに Upwind を追加する](/docs/get-started/existing-app#let-upwind-migrate-do-it)を参照してください。
+
+:badge[次のリリース]{tone="next"} JSON のレポートには次に何をするかも含まれるので、スクリプトやコーディングエージェントが表示文を解釈する必要はありません。
+
+- `next` は、次に実行するコマンドを順番に並べた配列です。同じシェルで順に実行してください。診断が終わった場合は、インストール、`upwind build`、`upwind preview --check` が入り、アプリが別のディレクトリーにあればその前に `cd` が入ります。どれもアカウントを必要としません。停止した場合でも、下の階層にアプリが 1 つだけあれば `npx upwind@<version> migrate <app>` が入ります。次の手順を人が選ぶ必要がある場合は空です。
+- `deployPlan` には、最初のデプロイの前にアプリのディレクトリーで実行する `command` と、そのコマンドが何を読み取るかを示す `note` が入ります。`next` には含まれません。
+- `manual` は自分で行う手順、`changes` は各ファイルとその差分です。`applied` は書き込みを行ったかどうかを示します。
+- `blockers` は停止した場合だけ含まれ、すべての理由をまとめて示します。それぞれに `code`、`message`、`needsDecision` があり、アプリの所有者が決める必要がある場合、`needsDecision` は `true` です。`found`、`supported`、`apps`、`next` は該当する場合だけ付きます。
+
+| `code`                 | 停止した理由                                                                  |
+| ---------------------- | ----------------------------------------------------------------------------- |
+| `not-an-app`           | ディレクトリーに Next.js の宣言がない。下の階層にあるアプリは `apps` に入る   |
+| `next-unsupported`     | Upwind がビルドできない Next.js のバージョン。アップグレードは行わない        |
+| `next-unknown`         | インストールするまで Next.js のバージョンを判断できない                       |
+| `node-pin-unsupported` | `.nvmrc` や `engines.node` などで、Upwind には古すぎる Node.js を指定している |
+| `wrangler-unreadable`  | Wrangler ファイルを読み取れない                                               |
 
 ## `upwind dev`
 
@@ -113,7 +172,7 @@ upwind dev [directory] [-p <port>] [-H <host>] [--remote-ai]
 ### 表示内容
 
 ```console nocopy
-  upwind 0.7.0 dev
+  upwind 0.8.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -316,6 +375,8 @@ upwind preview --crons --env-file .env.local
 
 `upwind build` が残したビルドを `upwind preview` と同じ方法で手元のマシンから配信し、指定した 1 つのパスにリクエストして、各応答がどのように配信されたかを示します。リクエストは 2 回送ります。1 回は匿名の `GET`、もう 1 回はデスクトップのブラウザーによるページへのナビゲーションです。
 
+各リクエストは、それぞれのヘッダーだけを送ります。ナビゲーションはブラウザーと同じ Fetch Metadata（`sec-fetch-dest: document`、`sec-fetch-mode: navigate`）を送り、匿名の `GET` はこれを送りません。エッジはこれらのヘッダーで判断する（[リクエスト](/docs/concepts/requests)を参照）ため、2 つの応答は異なることがあります。たとえばプリレンダリングされた App Router のページでは、ナビゲーションには保存されたシェルから組み立てたページを返し、匿名の `GET` は Function に渡します。 :badge[次のリリース]{tone="next"} ナビゲーションは `sec-fetch-mode: navigate` のまま届きます。0.8.0 までの `inspect` は `cors` として送るため、ブラウザーにはシェルから返すページでも、`passthrough`（理由は `sec-fetch-mode`）と表示します。
+
 ```console nocopy
 upwind inspect <path> [directory] [--env-file <file>]... [--json]
 ```
@@ -324,15 +385,22 @@ upwind inspect <path> [directory] [--env-file <file>]... [--json]
 
 `path` は `/` で始まり、`//` で始まらない必要があります。URL や別のホストのパスは、何かを起動する前に拒否します。リダイレクトはたどらず、Cookie や認証情報も送りません。デプロイは行わず、アカウントも読み取りません。`--json` を指定すると、`path`、`deploymentId`、`answers` 配列を含む JSON オブジェクトを 1 つ標準出力に出力します。両方のリクエストに応答があればステータスにかかわらず `0` で、それ以外は `1` で終了します。
 
+:badge[次のリリース]{tone="next"} 応答が 5xx の場合と、ページが最後まで完成しなかった場合も `1` で終了します。Next.js は最初のバイトと一緒にステータスを送るため、その後で失敗したページも `200` になるからです。`--json` の各応答には `outcome` が付きます。値は `answered`、`redirect`、`refused`（401 または 403）、`not-found`（404 または 410）、`client-error`、`server-error`、`incomplete` のいずれかで、`incomplete` の場合は `why` に理由が入ります。`bytes` は送信された本文の長さです。応答が得られなかったリクエストには `error` だけが入り、その理由を示します。4xx だけなら `0` で終了するため、ページが動作していると判断する前に `outcome` を確認してください。`warnings` には、ビルドがプロジェクトより古いことを示す内容が入ります。
+
 ```console nocopy
-upwind: /blog of dpl_4fJq8ZrT2mKx9WbN3cYhV, as this machine serves the build — nothing deployed was asked
+upwind: / of dpl_4fJq8ZrT2mKx9WbN3cYhV, as this machine serves the build — nothing deployed was asked
 anonymous GET: 200
-  Next.js cache (x-nextjs-cache): unknown
+  Next.js cache (x-nextjs-cache): HIT
+  Upwind edge: passthrough — handed the request to the Function, and passed its answer on
+  edge reason: sec-fetch-dest
+  edge cache source: unknown
+  cache-control: private, no-store
+  time: 21 ms to the headers, 21 ms to the last byte, asked on this machine
+browser navigation GET: 200
+  Next.js cache (x-nextjs-cache): HIT
   Upwind edge: shell — composed the page from the build's stored shell
   edge reason: unknown
-  edge cache source: kv
-  time: 18 ms to the headers, 22 ms to the last byte, asked on this machine
-browser navigation GET: 200
+  edge cache source: gen-kv
   …
 ```
 
@@ -346,7 +414,7 @@ upwind deploy [directory] [--dry-run] [--build-only | --prebuilt] [--env-file <f
 
 | オプション          | 型                                   | デフォルト                   | 説明                                                                                                                                                                                              |
 | ------------------- | ------------------------------------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--dry-run`         | boolean                              | オフ                         | ビルドし（`--prebuilt` の場合は省略）、計画を表示。アカウントは変更しない。`CLOUDFLARE_API_TOKEN` がなくても動作し、その場合アカウントを読み取らない                                              |
+| `--dry-run`         | boolean                              | オフ                         | ビルドし（`--prebuilt` の場合は省略）、計画を表示。アカウントは変更しない。`CLOUDFLARE_API_TOKEN` も `cf` または Wrangler のログインもなくても動作し、その場合アカウントを読み取らない            |
 | `--build-only`      | boolean                              | オフ                         | デプロイ用にビルドして停止。トークンは不要で、アカウントも `deploy.secrets` の値も読み取らない。`upwind: built <id> for a deploy; the account was not read, and nothing on it was checked` と表示 |
 | `--prebuilt`        | boolean                              | オフ                         | `--build-only` または `--dry-run` でビルドしたものを再ビルドせずデプロイ                                                                                                                          |
 | `--env-file <file>` | パス、複数指定可                     | なし                         | ファイル内の全変数を全 Function のシークレットに設定。後のファイルが優先                                                                                                                          |
@@ -361,7 +429,7 @@ upwind deploy [directory] [--dry-run] [--build-only | --prebuilt] [--env-file <f
 - `--message is N characters, over the 200 kept`
 - `--prebuilt deploys a build and --build-only stops before deploying; give one`
 
-**認証情報。** `deploy` は `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` の前後の空白を取り除いて読み込み、プロジェクトのコードを実行する前に Cloudflare の認証情報を含む環境変数をすべて削除します。対象は `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_API_KEY`、`CLOUDFLARE_API_USER_SERVICE_KEY`、`CLOUDFLARE_EMAIL`、`CF_ACCOUNT_ID`、`CF_API_KEY`、`CF_API_TOKEN`、`CF_EMAIL` です。アカウント ID を指定しない場合、トークンでアクセスできるアカウントは 1 つに限られている必要があります。それ以外では `the API token reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID` または `the API token reaches no account; give it access to the one to deploy to` と表示してデプロイを停止します。トークンには **Workers Scripts Edit**、**Workers KV Storage Edit**、**Workers R2 Storage Edit** が必要で、`deploy.storage` にデータベースを指定した場合は **D1 Edit** も必要です。:badge[次のリリース]{tone="next"} `CLOUDFLARE_API_TOKEN` がない場合、`deploy`（`--build-only` を除く）、`deployments`、`rollback`、`destroy` は、その CLI がプロジェクトのディレクトリーで使うプロファイルについて、`cf auth login` のログイン、なければ `wrangler login` のログインを使い、`upwind: reaching the account with the cf login` と表示します。このときアカウントに関するメッセージではログインを名指しします（`the cf login reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`）。[cf または Wrangler のログインを使う](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login) を参照してください。
+**認証情報。** `deploy` は `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` の前後の空白を取り除いて読み込み、プロジェクトのコードを実行する前に Cloudflare の認証情報を含む環境変数をすべて削除します。対象は `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_API_KEY`、`CLOUDFLARE_API_USER_SERVICE_KEY`、`CLOUDFLARE_EMAIL`、`CF_ACCOUNT_ID`、`CF_API_KEY`、`CF_API_TOKEN`、`CF_EMAIL` です。アカウント ID を指定しない場合、トークンでアクセスできるアカウントは 1 つに限られている必要があります。それ以外では `the API token reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID` または `the API token reaches no account; give it access to the one to deploy to` と表示してデプロイを停止します。トークンには **Workers Scripts Edit**、**Workers KV Storage Edit**、**Workers R2 Storage Edit** が必要で、`deploy.storage` にデータベースを指定した場合は **D1 Edit** も必要です。`CLOUDFLARE_API_TOKEN` がない場合、`deploy`（`--build-only` を除く）、`deployments`、`rollback`、`destroy` は、その CLI がプロジェクトのディレクトリーで使うプロファイルについて、`cf auth login` のログイン、なければ `wrangler login` のログインを使い、`upwind: reaching the account with the cf login` と表示します。このときアカウントに関するメッセージではログインを名指しします（`the cf login reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`）。[cf または Wrangler のログインを使う](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login) を参照してください。
 
 **シークレット。** `deploy.secrets` の各名前に対応する値をこのプロセスの環境から読み取ります。環境変数は env ファイルに優先します。記載した名前の値がどこにもなければデプロイを停止します。次のシークレットは拒否されます。
 
@@ -396,14 +464,14 @@ upwind: 2 things stop this deployment:
   - …
 ```
 
-| 終了コード | タイミング                                                                                                                                                                                             |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `0`        | デプロイ成功またはすでに公開中、`--dry-run` で問題なし、または `--build-only` が完了                                                                                                                   |
-| `1`        | 何らかの問題。`--dry-run` も `--build-only` もなしでトークンが未設定、ビルド結果がない状態で `--prebuilt` を指定、バンドルがビルド記録と不一致、チェックに失敗、Cron Triggers を設定できなかった、など |
-| `3`        | エッジを新しいデプロイに切り替えたが、時間内に確認できなかった                                                                                                                                         |
-| その他     | 失敗したビルドの終了コード                                                                                                                                                                             |
+| 終了コード | タイミング                                                                                                                                                                                                           |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`        | デプロイ成功またはすでに公開中、`--dry-run` で問題なし、または `--build-only` が完了                                                                                                                                 |
+| `1`        | 何らかの問題。`--dry-run` も `--build-only` もなしでトークンも使えるログインもない、ビルド結果がない状態で `--prebuilt` を指定、バンドルがビルド記録と不一致、チェックに失敗、Cron Triggers を設定できなかった、など |
+| `3`        | エッジを新しいデプロイに切り替えたが、時間内に確認できなかった                                                                                                                                                       |
+| その他     | 失敗したビルドの終了コード                                                                                                                                                                                           |
 
-**ビルドの前。** 次の場合、デプロイはビルドの前に停止します。`CLOUDFLARE_API_TOKEN` が未設定の場合（`--dry-run` と `--build-only` を除く）、アダプターがないかバージョンが異なる場合、`deploy` の設定や `deploy.secrets` を使えない場合です。`--build-only` はシークレットを読み取りません。シークレットを読み取るのは、そのビルドを使う `--prebuilt` のデプロイです。問題ごとに `fix:` を付けて表示し、続けて `then run:` を表示して `1` で終了します。:badge[次のリリース]{tone="next"} トークンが未設定でも、使える `cf` または Wrangler のログインがあればデプロイできます。
+**ビルドの前。** 次の場合、デプロイはビルドの前に停止します。`CLOUDFLARE_API_TOKEN` が未設定で、使える `cf` または Wrangler のログインもない場合（`--dry-run` と `--build-only` を除く）、アダプターがないかバージョンが異なる場合、`deploy` の設定や `deploy.secrets` を使えない場合です。`--build-only` はシークレットを読み取りません。シークレットを読み取るのは、そのビルドを使う `--prebuilt` のデプロイです。問題ごとに `fix:` を付けて表示し、続けて `then run:` を表示して `1` で終了します。
 
 **結果。** 成功した実行では、最初に URL を、続けてかかった時間、各チェックのステータス、整理の内容を表示します。失敗した実行は[失敗時の要約](#global-behaviour)で終わります。[デプロイ時の表示](/docs/deploy/cloudflare#what-a-deploy-prints)を参照してください。
 
@@ -462,7 +530,7 @@ upwind deploy --prebuilt
 upwind deployments [directory] [--json]
 ```
 
-`--json` を指定すると、`project` と `deployments` 配列（`deploymentId`、`status`、`versionId`、`number`、`message`）を含む JSON オブジェクトを 1 つ標準出力に出力します。このコマンド固有のオプションはほかにありません。`CLOUDFLARE_API_TOKEN` が必要で、なければ ``upwind: deployments reads the account with CLOUDFLARE_API_TOKEN, which is not set; set it in the environment, as for `upwind deploy` `` と表示して `1` で終了します。:badge[次のリリース]{tone="next"} トークンが未設定でも、`cf` または Wrangler のログインがあれば実行できます。各行にデプロイ ID、ステータス、バージョン ID、番号、メッセージを表示します。
+`--json` を指定すると、`project` と `deployments` 配列（`deploymentId`、`status`、`versionId`、`number`、`message`）を含む JSON オブジェクトを 1 つ標準出力に出力します。このコマンド固有のオプションはほかにありません。`CLOUDFLARE_API_TOKEN` か、`cf` または Wrangler のログインが必要です。どちらもなければ ``upwind: deployments reads the account with CLOUDFLARE_API_TOKEN or a cf or wrangler login, and CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used; set the token in the environment or log in, as for `upwind deploy` `` と表示して `1` で終了します。各行にデプロイ ID、ステータス、バージョン ID、番号、メッセージを表示します。
 
 ```console nocopy
 upwind: shop, 3 deployments on shop-edge
@@ -484,7 +552,7 @@ upwind rollback [directory] [--to <deployment>] [--env-file <file>]...
 | `--to <deployment>` | デプロイ ID      | 稼働中の 1 つ前 | 切り替え先のデプロイ。`dpl_` に続けて 21 文字を指定 |
 | `--env-file <file>` | パス、複数指定可 | なし            | 環境変数にない場合の `CRON_SECRET` の取得元         |
 
-`--to` の形式が不正だと `--to takes a deployment's id, dpl_ and 21 more, and was given X` というエラーになります。どちらにも `CRON_SECRET` がないとロールバック時に `upwind: warning: CRON_SECRET is in neither the environment nor an --env-file, so the cron jobs are sent with the one the edge's newest version holds, if it holds one` という警告を出します。`CLOUDFLARE_API_TOKEN`（次のリリースからは `cf` または Wrangler のログインでも可）が必要です（`upwind: rollback reaches the account with CLOUDFLARE_API_TOKEN, which is not set`）。終了コードは `deploy` と同じです。過去のデプロイが公開され確認できた場合は `0`、エッジを切り替えたものの時間内に確認できなかった場合は `3`、それ以外は `1` です。
+`--to` の形式が不正だと `--to takes a deployment's id, dpl_ and 21 more, and was given X` というエラーになります。どちらにも `CRON_SECRET` がないとロールバック時に `upwind: warning: CRON_SECRET is in neither the environment nor an --env-file, so the cron jobs are sent with the one the edge's newest version holds, if it holds one` という警告を出します。`CLOUDFLARE_API_TOKEN` か、`cf` または Wrangler のログインが必要です（`upwind: rollback reaches the account with CLOUDFLARE_API_TOKEN or a cf or wrangler login, and CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used`）。終了コードは `deploy` と同じです。過去のデプロイが公開され確認できた場合は `0`、エッジを切り替えたものの時間内に確認できなかった場合は `3`、それ以外は `1` です。
 
 ```sh
 upwind rollback
@@ -508,7 +576,7 @@ upwind destroy [directory] --yes [--include-storage]
 `upwind destroy --yes --include-storage` は D1 データベース、KV 名前空間、R2 バケットをデータごと削除します。元に戻せません。
 :::
 
-`CLOUDFLARE_API_TOKEN`（次のリリースからは `cf` または Wrangler のログインでも可）が必要です（`upwind: destroy reaches the account with CLOUDFLARE_API_TOKEN, which is not set`）。終了コードは `0` または `1` です。
+`CLOUDFLARE_API_TOKEN` か、`cf` または Wrangler のログインが必要です（`upwind: destroy reaches the account with CLOUDFLARE_API_TOKEN or a cf or wrangler login, and CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used`）。終了コードは `0` または `1` です。
 
 ## `upwind telemetry`
 
@@ -559,22 +627,23 @@ The choice is kept in /home/you/.config/upwind/choice.json. Read what is collect
 
 `upwind --help`、各コマンドのページ、各コマンドのパーサーは 1 つの定義から作られています。コマンドの `--help-all` に表示されないオプションは、そのコマンドのパーサーも受け付けません。
 
-| オプション                                                                            | コマンド                                                 |
-| ------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `-p`, `--port`                                                                        | `dev`, `preview`, `start`                                |
-| `-H`, `--hostname`                                                                    | `dev`, `start`                                           |
-| `--target`                                                                            | `build`                                                  |
-| `--origin`, `--cache-dir`, `--keepAliveTimeout`                                       | `start`                                                  |
-| `--remote-ai`                                                                         | `dev`                                                    |
-| `--check`, `--crons`                                                                  | `preview`                                                |
-| `--dry-run`, `--build-only`, `--prebuilt`, `--keep`, `--message`, `--reset-cache-key` | `deploy`                                                 |
-| `--json`                                                                              | `preview`, `inspect`, `deploy`, `deployments`, `migrate` |
-| `--env-file`                                                                          | `deploy`, `preview`, `inspect`, `start`, `rollback`      |
-| `--to`                                                                                | `rollback`                                               |
-| `--yes`, `--include-storage`                                                          | `destroy`                                                |
-| `--dry-run`, `--apply`                                                                | `migrate`                                                |
-| `-h`/`--help`, `--help-all`, `-v`/`--version`                                         | すべて                                                   |
-| `--`                                                                                  | `telemetry` 以外のすべて                                 |
+| オプション                                                                            | コマンド                                                        |
+| ------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `-p`, `--port`                                                                        | `dev`, `preview`, `start`                                       |
+| `-H`, `--hostname`                                                                    | `dev`, `start`                                                  |
+| `--target`                                                                            | `build`                                                         |
+| `--origin`, `--cache-dir`, `--keepAliveTimeout`                                       | `start`                                                         |
+| `--remote-ai`                                                                         | `dev`                                                           |
+| `--check`, `--crons`                                                                  | `preview`                                                       |
+| `--dry-run`, `--build-only`, `--prebuilt`, `--keep`, `--message`, `--reset-cache-key` | `deploy`                                                        |
+| `--json`                                                                              | `preview`, `inspect`, `deploy`, `deployments`, `migrate`, `try` |
+| `--env-file`                                                                          | `deploy`, `preview`, `inspect`, `start`, `rollback`, `try`      |
+| `--to`                                                                                | `rollback`                                                      |
+| `--yes`, `--include-storage`                                                          | `destroy`                                                       |
+| `--dry-run`, `--apply`                                                                | `migrate`                                                       |
+| `--path`, `--keep`                                                                    | `try`                                                           |
+| `-h`/`--help`, `--help-all`, `-v`/`--version`                                         | すべて                                                          |
+| `--`                                                                                  | `telemetry` 以外のすべて                                        |
 
 CLI のソースコードは [`packages/upwind/src/cli.ts`](https://github.com/arkorlab/upwind/blob/main/packages/upwind/src/cli.ts) にあります。
 

@@ -72,6 +72,8 @@ interface ProjectConfig {
   /** The file the configuration came from, relative to the project directory. */
   readonly file: string | undefined;
   readonly crons: readonly { path: string; schedule: string }[];
+  /** How many cron jobs a `vercel.json` declares that are not read, where `file` names no `crons`. */
+  readonly cronsNotRead?: number | undefined;
   readonly rootRewriteHint?: string | undefined;
   readonly documentRewriteHint?: { fromPrefix: string; toPrefix: string } | undefined;
   readonly documentRewriteHints?: { fromPrefix: string; toPrefix: string }[] | undefined;

@@ -719,6 +719,7 @@ export async function compileDocsPage(
           hProperties: {
             title: attributes.title,
             prompt,
+            markdown: markdownUrl,
             description: attributes.description ?? '',
           },
           hChildren: [],

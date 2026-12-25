@@ -202,6 +202,14 @@ class Scheduler implements TaskScheduler {
         scope.clearImmediate(handle);
         return;
       }
+      // The deadline of a Route Handler's body is a task here (`task-timers` patch), and Next.js
+      // cancels it as the immediate it takes it for.
+      const task = handle as unknown as Task;
+      const owner = typeof handle === 'object' ? this.#tasks.get(task) : undefined;
+      if (owner !== undefined) {
+        owner.clearTask(task);
+        return;
+      }
       clearImmediate(handle);
     });
     Reflect.set(globalThis, 'clearTimeout', (handle: TimeoutHandle | Task) => {

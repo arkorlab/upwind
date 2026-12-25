@@ -28,9 +28,19 @@ import {
   snapshotDiffers,
   type Symptom,
 } from './symptoms.ts';
+import type { LocalTarget } from './target.ts';
 
 /** The targets on this machine (`target.ts`), which this record is for. */
 export type RunnerTarget = 'cloudflare' | 'node';
+
+/**
+ * Where a target of this machine's runs, as the record names it: another adapter's runs on
+ * Cloudflare's runtime (`target.ts`), so what was read there holds for it on the same terms — a case
+ * that asks what only Vercel does asks it of every adapter — and only where it fails the same way.
+ */
+export function runsOn(target: LocalTarget): RunnerTarget {
+  return target === 'node' ? 'node' : 'cloudflare';
+}
 
 /** The Node.js versions a run builds and serves the applications under (its lanes), by major. */
 export type NodeLine = '24' | '26';

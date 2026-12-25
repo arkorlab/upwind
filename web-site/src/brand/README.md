@@ -36,6 +36,17 @@ A black field that breaks into sand. The rest is quiet, so that one thing is see
 | Choose a picture about wind or water                                   | Make people or scenery with no link to Upwind the main thing      | The picture competes with what the page says              |
 | Rule rows off with a hairline; frame what holds something with 1px ink | Add a grey box, a tint, a gradient or a shadow to separate things | Space and lines already do it                             |
 
+## Who a page is for
+
+Most readers hand the work to a coding agent, and read as little as they can. A page is built for that, and is still a page a person can judge at a glance.
+
+- **The first screen says what Upwind is.** A Next.js adapter, and where the app runs. No slogan in its place: a reader who cannot tell what it is leaves.
+- **One filled button to a screen**, and it hands the page's task to the reader's agent: it copies a prompt. Running it by hand is a text link beside it.
+- **A prompt says where to stop.** What to read, what to run, what to report, and what not to touch. The first prompt for an existing app diagnoses and edits nothing. The whole prompt is on the page, readable before it is copied and without JavaScript.
+- **Nothing on the page pretends to be a result.** A copy is a copy: the page says where to paste it, and never "checked" or "ready". A sample of a reply is labelled as its shape.
+- **Order is the explanation.** What matters most comes first and largest; a section that needs a label to be understood needs restructuring instead. Details live in the documentation, and every list on the landing page links there (`lib/landing.ts`).
+- **Write short and straight.** One fact to a sentence, the verb in it. In Japanese, end a sentence with its verb: a noun left hanging at the end of a line reads as a slogan. The same for both languages: say what happens after a click.
+
 ## Building a page
 
 - **Landing page.** The route is a list, `STEPS` in `app/[locale]/page.tsx`. Its field, its sand and where each step stands follow from the list. Below it, `Ledger` sections stand on plain paper: label, heading, one paragraph, ruled rows.
