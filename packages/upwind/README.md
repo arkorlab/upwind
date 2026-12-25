@@ -51,7 +51,7 @@ routes were tested with Bun 1.4.5 on Next.js 16.4.6 and 16.5.1.
 arrangement below as well, where the prefix is reserved inside Next.js's own routing.
 
 ```
-  upwind 0.8.1 dev
+  upwind 0.9.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -144,7 +144,7 @@ is not working.
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.8.1",
+  "upwind": "0.9.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
@@ -606,8 +606,8 @@ CLOUDFLARE_API_TOKEN=… pnpm upwind rollback [--to dpl_…]
   commit after its caller stops waiting. A caught cleanup error cannot silently release this lock.
   A `500` to an upload or a cache seed is handled apart. A first deploy can be answered one where the
   Workers and stores it just made are not there yet, and these leave the same made twice as once, so
-  each is made again for up to two minutes, or 30 seconds where the agent answered the `500` itself.
-  Once it is taken the lock is released as usual; if it never is, the lock is kept.
+  each is made again for up to two minutes. Once it is taken the lock is released as usual; if it never
+  is, the lock is kept.
   First stop every deploy, rollback and destroy of this project on every host, including CI jobs
   that may resume. For an uncertain write, confirm its provider-side outcome has settled; a negative
   read alone does not prove an old operation finished. Then confirm the named bucket is empty and delete
