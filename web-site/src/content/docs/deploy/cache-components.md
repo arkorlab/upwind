@@ -99,7 +99,7 @@ Check that Cache Components work in this Next.js app when it runs on the Cloudfl
 5. If the app has a way to revalidate that tag that is safe to call with test data, call it. Then load the page every 250 ms, for up to 30 seconds, until the value changes. The first load may still show the old value.
 6. Stop the preview.
 
-Do not treat HTTP 200 as success. Do not deploy, and do not call production services. Report the page, the values you saw and when they changed, and say that several isolates and real Cloudflare storage were not tested.
+Do not treat HTTP 200 as success. Do not deploy, and do not call production services. Report the page, the values you saw and when they changed.
 :::
 
 To weigh Upwind against the alternatives on Workers, see [Upwind, OpenNext and vinext compared](/docs/resources/comparison).

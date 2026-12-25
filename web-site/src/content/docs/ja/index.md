@@ -13,7 +13,7 @@ Upwind は、Next.js 公式の Adapter API に接続するオープンソース�
 ::button[既存のアプリに Upwind を追加する]{href="/docs/get-started/existing-app"}
 :::
 
-**デプロイの前にビルドを確認しましょう。** `upwind build` を実行してから `upwind preview --check` を実行してください。デプロイと同じ方法でビルドを手元で配信し、プリレンダリングしたすべてのルート、ビルドのすべてのファイル、すべてのアプリ用 Function に加えて `deploy.checks` のパスにリクエストします。デプロイ時と同じように応答しなかったものが 1 つでもあれば終了コード 1 で終了します。確認するのはルートとファイルが応答するかどうかです。ページの内容、isolate をまたぐキャッシュの無効化、バインディング内のデータは確認しません。→ [ビルドをプレビューする](/docs/deploy/preview)
+**デプロイの前にビルドを確認しましょう。** `upwind build` を実行してから `upwind preview --check` を実行してください。デプロイと同じ方法でビルドを手元で配信し、プリレンダリングしたすべてのルート、ビルドのすべてのファイル、すべてのアプリ用 Function に加えて `deploy.checks` のパスにリクエストします。デプロイ時と同じように応答しなかったものが 1 つでもあれば終了コード 1 で終了します。→ [ビルドをプレビューする](/docs/deploy/preview)
 
 自分で運用したくない場合は、[自分の arkor.app の URL で使えるマネージドな Arkor ホスティングをお試しください →](https://www.arkor.dev/hosting)
 

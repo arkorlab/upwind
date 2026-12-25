@@ -7,16 +7,16 @@ on Cloudflare Workers in your own account or on a Node.js server. This package i
 **On an app you already have**, in its directory, with Node.js 24.10 or later:
 
 ```bash
-npx upwind@latest migrate --dry-run   # says whether it fits and what would change; writes nothing
+npx upwind@latest try                 # builds and checks a temporary copy, and says whether it works
+npx upwind@latest migrate --dry-run   # says what would change in the app itself; writes nothing
 npx upwind@latest migrate             # shows the changes, and asks before it writes them
 ```
 
-npx downloads from the registry that the directory's `.npmrc` names. For a checkout you do not trust yet,
-run it from an empty directory outside it and pass the app's path:
-`npx upwind@latest migrate /path/to/app --dry-run`.
+To look at a checkout you do not trust yet, run `npx upwind@latest migrate /path/to/app --dry-run` from
+an empty directory outside it. It reads the app and runs none of its code.
 
-Then install, and run `upwind build` and `upwind preview --check`, which checks the build in the local
-Workers runtime. None of this needs a Cloudflare account. **For a new app**, `pnpm create upwind`.
+After `migrate`, install, and run `upwind build` and `upwind preview --check`, which checks the build in
+the local Workers runtime. None of this needs a Cloudflare account. **For a new app**, `pnpm create upwind`.
 
 **With a coding agent**, tell it:
 
@@ -25,7 +25,7 @@ Set up https://www.stayingupwind.com/SKILL.md and try Upwind on this project.
 ```
 
 Agents: read [SKILL.md](https://www.stayingupwind.com/SKILL.md) before the first command. Until the user
-agrees to more, try it in a disposable copy, ask which app when there are several, do not upgrade
+agrees to more, try it on a copy with `upwind try`, ask which app when there are several, do not upgrade
 Next.js, and run nothing with `deploy` in it, `--dry-run` included.
 
 [Documentation](https://www.stayingupwind.com/docs) ·

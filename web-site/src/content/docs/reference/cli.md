@@ -58,19 +58,19 @@ upwind telemetry [status | enable | disable]
 | A malformed option              | `upwind: <message>` and where that command's help is, on stderr.                                                                                                                                                                                                                | `1`  |
 | Any other uncaught error        | `upwind: <message>` on stderr, then the summary below.                                                                                                                                                                                                                          | `1`  |
 
-On a Node.js older than 24.10, 0.7.0 and 0.8.0 fail with a syntax error that does not name the cause ([Troubleshooting](/docs/resources/troubleshooting#nodejs-is-too-old)). :badge[Next release]{tone="next"} After 0.8.0, every command stops before it reads the project, names the Node.js it needs, and gives the same run with a Node.js npx brings for it: exit `1`, stage `unsupported-node`, and the same in the one object of `--json`.
+On a Node.js older than 24.10, every command stops before it reads the project, names the Node.js it needs, and gives the same run with a Node.js npx brings for it: exit `1`, stage `unsupported-node`, and the same in the one object of `--json`. 0.7.0 and 0.8.0 fail with a syntax error that does not name the cause ([Troubleshooting](/docs/resources/troubleshooting#nodejs-is-too-old)).
 
 **The summary of a failure.** `preview`, `inspect`, `try`, `migrate`, `deploy`, `deployments`, `rollback` and `destroy` end every run that failed with a summary you can paste into an issue. Every other command prints it after an uncaught error. It says which versions of upwind and Node.js ran, on which system, which command, how far it got, a code for the error, and what to run next. It leaves out the message itself. An unknown command, or arguments a command cannot use, get no summary.
 
 ```console nocopy
 upwind: summary of this failure, with no secrets, paths, account or log in it — yours to share if you choose:
-  upwind 0.8.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
+  upwind 0.9.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
   next: upwind deploy --dry-run
 ```
 
 ## `upwind try`
 
-:badge[Next release]{tone="next"} Tries Upwind on a copy of your app, and leaves the app as it is. It copies the current commit to a temporary directory, makes the changes [`upwind migrate`](#upwind-migrate) would make, installs, runs `upwind build` and `upwind preview --check`, asks the home page, reports, and deletes the copy.
+Tries Upwind on a copy of your app, and leaves the app as it is. It copies the current commit to a temporary directory, makes the changes [`upwind migrate`](#upwind-migrate) would make, installs, runs `upwind build` and `upwind preview --check`, asks the home page, reports, and deletes the copy.
 
 ```console nocopy
 upwind try [directory] [--path <path>]... [--env-file <file>]... [--keep] [--json]
@@ -125,7 +125,7 @@ upwind migrate [directory] [--dry-run | --apply] [--json]
 
 Without `--dry-run` or `--apply`, it asks `[y/N]` on a terminal and writes nothing anywhere else. It exits `1`, having changed nothing, for an unsupported Next.js or Node.js, a workspace root with no Next.js of its own, a Wrangler file it cannot read (a symbolic link among them), or a file that changed before it wrote. It reads only regular files of the project and follows no symbolic link, so a link in a checkout cannot bring a file from elsewhere on the machine into what it prints. See [Add Upwind to an existing app](/docs/get-started/existing-app#let-upwind-migrate-do-it).
 
-:badge[Next release]{tone="next"} The JSON report says what follows, so that a script or a coding agent does not have to read the text:
+The JSON report says what follows, so that a script or a coding agent does not have to read the text:
 
 - `next` is an array of commands to run in one shell, in order. After a diagnosis they are the install, `upwind build` and `upwind preview --check`, after a `cd` where the app is in another directory; none of them needs an account. Where it stopped and one app is below, it is `npx upwind@<version> migrate <app>`. It is empty where the next step is someone's choice.
 - `deployPlan` has the `command` to run in the app's directory before a first deploy, and a `note` on what it reads. It is not part of `next`.
@@ -172,7 +172,7 @@ A value that is not all digits, or is above `65535`, is an error: ``a port has t
 ### What it prints
 
 ```console nocopy
-  upwind 0.8.0 dev
+  upwind 0.9.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -375,7 +375,7 @@ upwind preview --crons --env-file .env.local
 
 Asks one path of the build `upwind build` left, served on your machine as `upwind preview` serves it, and says how each answer was served. It asks twice: once as an anonymous `GET`, and once as a desktop browser's navigation to the page.
 
-Each request sends only its own headers. The navigation sends the Fetch Metadata a browser sends (`sec-fetch-dest: document`, `sec-fetch-mode: navigate`), and the anonymous `GET` sends none. The edge decides by these headers (see [Requests](/docs/concepts/requests)), so the two answers can differ: for a prerendered App Router page, the navigation is composed from the stored shell and the anonymous `GET` goes to the Function. :badge[Next release]{tone="next"} The navigation arrives with `sec-fetch-mode: navigate`. Up to 0.8.0, `inspect` sends it as `cors`, so it reports `passthrough` with the reason `sec-fetch-mode` for a page a browser is served from the shell.
+Each request sends only its own headers. The navigation sends the Fetch Metadata a browser sends (`sec-fetch-dest: document`, `sec-fetch-mode: navigate`), and the anonymous `GET` sends none. The edge decides by these headers (see [Requests](/docs/concepts/requests)), so the two answers can differ: for a prerendered App Router page, the navigation is composed from the stored shell and the anonymous `GET` goes to the Function. The navigation arrives with `sec-fetch-mode: navigate`. Up to 0.8.0, `inspect` sends it as `cors`, so it reports `passthrough` with the reason `sec-fetch-mode` for a page a browser is served from the shell.
 
 ```console nocopy
 upwind inspect <path> [directory] [--env-file <file>]... [--json]
@@ -383,9 +383,11 @@ upwind inspect <path> [directory] [--env-file <file>]... [--json]
 
 For each answer it prints the status; `x-nextjs-cache`, which is Next.js's own cache behind the edge; the edge's decision (`shell`, `static-page`, `static`, `passthrough` and others), its reason and the cache it read from, from the edge's `x-arkor-edge` header; `cache-control`, `age` and `server-timing` where present; a redirect's `location`; and the time to the headers and to the last byte. A field that no header gives is `unknown`. `x-nextjs-cache: HIT` is not read as the edge serving from storage. It does not guess whether a page has a static shell, which parts are dynamic, or what Cache Components did.
 
-`path` must start with `/` and must not start with `//`. A URL, or a path of any other host, is refused before anything starts. Redirects are not followed, and no cookie or credential is sent. Nothing is deployed and no account is read. `--json` prints one JSON object on stdout with `path`, `deploymentId` and an `answers` array. It exits `0` when both requests are answered, whatever their status, and `1` otherwise.
+`path` must start with `/` and must not start with `//`. A URL, or a path of any other host, is refused before anything starts. Redirects are not followed, and no cookie or credential is sent. Nothing is deployed and no account is read. `--json` prints one JSON object on stdout with `path`, `deploymentId` and an `answers` array.
 
-:badge[Next release]{tone="next"} It also exits `1` when an answer is a 5xx, or a page that did not finish: Next.js sends the status with the first byte, so a page that fails later is still a `200`. Each answer in `--json` has an `outcome`: `answered`, `redirect`, `refused` (401 or 403), `not-found` (404 or 410), `client-error`, `server-error` or `incomplete`, with a `why` for the last. It also has `bytes`, the length of the body as sent. A request that got no answer has only `error`, which says why. A 4xx alone exits `0`, so read `outcome` before you call a page working. `warnings` lists what makes the build older than the project.
+It exits `1` when a request gets no answer, when an answer is a 5xx, and when a page did not finish: Next.js sends the status with the first byte, so a page that fails later is still a `200`. Otherwise it exits `0`, for a 4xx too, so read `outcome` before you call a page working. Up to 0.8.1, it exits `0` for every answer, whatever its status.
+
+Each answer in `--json` has an `outcome`: `answered`, `redirect`, `refused` (401 or 403), `not-found` (404 or 410), `client-error`, `server-error` or `incomplete`, with a `why` for the last. It also has `bytes`, the length of the body as sent. A request that got no answer has only `error`, which says why. `warnings` lists what makes the build older than the project.
 
 ```console nocopy
 upwind: / of dpl_4fJq8ZrT2mKx9WbN3cYhV, as this machine serves the build — nothing deployed was asked

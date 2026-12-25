@@ -14,15 +14,15 @@ Claude Code、Codex、Cursor などのコーディングエージェントは、
 https://www.stayingupwind.com/SKILL.md をセットアップして、このプロジェクトで Upwind を試して。
 ```
 
-[`SKILL.md`](https://www.stayingupwind.com/SKILL.md)（英語）は短い [Agent Skill](https://agentskills.io) です。何もインストールしなくても、URL を渡すだけで使えます。エージェントはまず、何も書き込まない `upwind migrate --dry-run --json` を実行し、アプリが条件に合わなければそこで止まります。合う場合は、最後のコミットの使い捨てコピーをビルドし、ローカルの Workers ランタイムで実際のページを確認して、動いたものと未検証のものを報告します。プロジェクト、Vercel の設定、DNS は変わりません。デプロイは依頼したときだけ行います。
+[`SKILL.md`](https://www.stayingupwind.com/SKILL.md)（英語）は短い [Agent Skill](https://agentskills.io) です。何もインストールしなくても、URL を渡すだけで使えます。エージェントは [`upwind try`](/docs/reference/cli#upwind-try) を実行します。最後のコミットの一時的なコピーをビルドし、ローカルの Workers ランタイムで実際のページを確認して、コピーを削除するコマンドです。その結果をもとに、応答したページと、変更が必要な点があればその内容を報告します。アプリが条件に合うかどうかだけを尋ねた場合は、アプリを読み取るだけでビルドはしない `upwind migrate --dry-run --json` を実行します。プロジェクト、Vercel の設定、DNS は変わりません。デプロイは依頼したときだけ行います。
 
-最初に試した後も信頼できるプロジェクトで使い続けるには、次のコマンドで追加します。npx は、プロジェクトの `.npmrc` が指定するレジストリーからダウンロードします。
+最初に試した後もプロジェクトで使い続けるには、次のコマンドで追加します。
 
 ```sh
 npx skills add arkorlab/upwind
 ```
 
-内容は npm で公開中のリリースに合わせています。0.8.0 より後の最初のリリースからは、`upwind` パッケージにも同じバージョンの Skill が `node_modules/upwind/dist/skills/upwind/SKILL.md` として入ります。`npx skills sync` はプロジェクトの直接の依存関係にある Skill をリンクするので、Upwind を更新すると Skill も変わります。
+内容は npm で公開中のリリースに合わせています。0.9.0 からは、`upwind` パッケージにも同じバージョンの Skill が `node_modules/upwind/dist/skills/upwind/SKILL.md` として入ります。`npx skills sync` はプロジェクトの直接の依存関係にある Skill をリンクするので、Upwind を更新すると Skill も変わります。
 
 ## プロジェクトの `AGENTS.md`
 
@@ -157,7 +157,7 @@ until curl -sf http://localhost:3000/__upwind/health > /dev/null; do sleep 1; do
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.8.0",
+  "upwind": "0.9.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",

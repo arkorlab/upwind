@@ -204,7 +204,7 @@ webpack ではネイティブ Function（`Webpack server builds with native Node
 
 対応範囲の下限は Adapter API の構造に基づくため、既知の脆弱性がある Next.js リリースも範囲内に含まれます。16.2 にとどまる必要があるプロジェクトでも、バージョンの問題を把握したうえでビルドしてデプロイできるように、Upwind は警告を出して続行します。
 
-警告には**セキュリティー修正の基準バージョン**を使います。これは使用中の Upwind が把握している、セキュリティー修正を含む最新の Next.js リリースです。Upwind 0.8.0 では **16.5.2**、canary では `16.6.0-canary.21` です。警告には[そのリリースのアドバイザリー](https://nextjs.org/blog/december-2026-security-release)へのリンクが付きます。
+警告には**セキュリティー修正の基準バージョン**を使います。これは使用中の Upwind が把握している、セキュリティー修正を含む最新の Next.js リリースです。Upwind 0.9.0 では **16.5.2**、canary では `16.6.0-canary.21` です。警告には[そのリリースのアドバイザリー](https://nextjs.org/blog/december-2026-security-release)へのリンクが付きます。
 
 バージョンの判定方法は次のとおりです。
 

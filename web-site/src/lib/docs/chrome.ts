@@ -121,7 +121,7 @@ const en: DocsChrome = {
     'next-release': {
       label: 'Next release',
       description:
-        'In the repository, not yet in the npm release (Upwind 0.8.0). It ships with the next release.',
+        'In the repository, not yet in the npm release (Upwind 0.9.0). It ships with the next release.',
     },
     experimental: {
       label: 'Experimental',
@@ -195,7 +195,7 @@ const ja: DocsChrome = {
     'next-release': {
       label: '次のリリース',
       description:
-        'リポジトリーにはありますが、npm のリリース（Upwind 0.8.0）にはまだ含まれていません。次のリリースで利用できるようになります。',
+        'リポジトリーにはありますが、npm のリリース（Upwind 0.9.0）にはまだ含まれていません。次のリリースで利用できるようになります。',
     },
     experimental: {
       label: '実験的',

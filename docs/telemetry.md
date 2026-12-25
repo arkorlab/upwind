@@ -73,7 +73,7 @@ Each command records `command started` and `command completed`. The latter adds:
   the message), and how many arguments there were. Only flags `upwind` defines are named. Any other
   is counted. Up to 0.8.0, `--json` and `--apply` are counted too.
 - **How it ended**: its exit code, how long it ran, whether it was a usage error, and the kind of
-  error it failed with. Where `upwind` summarizes a failure, also the stage it names there (after 0.8.0).
+  error it failed with. Where `upwind` summarizes a failure, also the stage it names there (from 0.8.1).
 - **What it did**, by counts and switches:
   - `build`: the target it was asked for (`default` when none was) and the one it produced (a Workers
     bundle or a Node.js artifact); whether it was a deploy's build or one on Vercel; how long
@@ -94,12 +94,12 @@ Each command records `command started` and `command completed`. The latter adds:
     secrets, storage bindings, hostnames and cron jobs; the Next.js version of the build; and how
     many paths `--check` asked, how many failed and how many it skipped, and how many of
     `deploy.checks` there were and failed.
-  - `inspect`: the number of `--env-file`s; after 0.8.0, how many of its two requests were answered and how many
+  - `inspect`: the number of `--env-file`s; from 0.8.1, how many of its two requests were answered and how many
     were not; and the class of each status (`2xx`, `5xx`).
-  - `try`, after 0.8.0: the number of `--path`s and `--env-file`s, never what they name; whether `--keep` was given;
+  - `try`, from 0.9.0: the number of `--path`s and `--env-file`s, never what they name; whether `--keep` was given;
     the step it stopped at, with the reasons `migrate` counts where it could not begin; and whether
     the app worked, failed or was not judged. The commands it runs in its copy report nothing.
-  - `migrate` and `init`: whether `--dry-run` or `--apply` was given; after 0.8.0, whether the app's Next.js and
+  - `migrate` and `init`: whether `--dry-run` or `--apply` was given; from 0.8.1, whether the app's Next.js and
     this Node.js are supported, unsupported or unknown; whether the app has OpenNext; the number of
     files it would change and of steps left to you; whether it applied its changes, and to how many
     files; and where it stopped before a plan, which of its own fixed reasons it gave
