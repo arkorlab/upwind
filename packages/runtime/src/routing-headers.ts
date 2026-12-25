@@ -3,6 +3,7 @@ import {
   layLinkAhead,
   MIDDLEWARE_DONE_HEADER,
   MIDDLEWARE_SET_COOKIE_HEADER,
+  unhandedCookies,
   unsentCookies,
 } from '@stayingupwind/core/paas';
 
@@ -164,6 +165,21 @@ function layRoutingCookies(
   for (const cookie of own) headers.append(SET_COOKIE, cookie);
   // Not one less for a cookie the handler set as well: the edge counts this block from the end.
   for (const cookie of last) headers.append(SET_COOKIE, cookie);
+}
+
+/**
+ * Take off what routing collected the cookies of the rules that give way to the middleware's, where
+ * the edge ran it: the ones under a name it set (`handed`, its `x-middleware-set-cookie`). The edge
+ * sends the middleware's ahead of all this Function answers with, a rule's and the handler's own,
+ * which it cannot tell apart (`layOwnCookiesLast`): a rule's left here would outlast them.
+ */
+export function giveWayToMiddleware(added: Headers | undefined, handed: string | null): void {
+  const ruled = added?.getSetCookie() ?? [];
+  if (added === undefined || handed === null || ruled.length === 0) {
+    return;
+  }
+  added.delete(SET_COOKIE);
+  for (const cookie of unhandedCookies(ruled, handed)) added.append(SET_COOKIE, cookie);
 }
 
 /**

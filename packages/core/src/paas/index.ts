@@ -29,7 +29,7 @@ export {
   onLoopbackOrigin,
   readMiddlewareResponse,
 } from './middleware.ts';
-export { unsentCookieNames, unsentCookies } from './middleware-cookies.ts';
+export { unhandedCookies, unsentCookieNames, unsentCookies } from './middleware-cookies.ts';
 export {
   CACHE_ENTRY_HEADER,
   CACHE_OUTCOME_HEADER,

@@ -316,6 +316,16 @@ export function unsentCookies(
   });
 }
 
+/**
+ * The cookies among `set` under no name the middleware set one by, as it `handed` those on: what is
+ * left of the ones a rule of `next.config` sets, in whose place Next.js's router puts the
+ * middleware's (`resolve-routes.ts`).
+ */
+export function unhandedCookies(set: readonly string[], handed: string): string[] {
+  const names = new Set([...handedCookies(handed)].map((setCookie) => nameOf(setCookie)));
+  return set.filter((setCookie) => !names.has(nameOf(setCookie)));
+}
+
 /** The names of the same (`unsentCookies`), for what a resume that set one is reported as. */
 export function unsentCookieNames(...asked: Parameters<typeof unsentCookies>): string[] {
   return unsentCookies(...asked).map((setCookie) => nameOf(setCookie));
