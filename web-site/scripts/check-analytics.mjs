@@ -241,7 +241,7 @@ async function handOff(page, origin) {
   assert.ok((await prompt.textContent()).includes(`${SECRET}/SKILL.md`));
   assert.equal(await section.locator('a[href="/SKILL.md"]').count(), 0);
   await section.getByRole('radio').first().check();
-  assert.match(await prompt.textContent(), /https:\/\/www\.stayingupwind\.com\/SKILL\.md/u);
+  assert.match(await prompt.textContent(), /https:\/\/upwind\.surf\/SKILL\.md/u);
   await section.locator('a[href="/SKILL.md"]').click();
   await page.waitForURL('**/SKILL.md');
   await until('the link to the Skill', () =>

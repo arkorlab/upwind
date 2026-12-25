@@ -70,7 +70,7 @@ export default function Image(): ImageResponse {
         {en.hero.tagline}
       </div>
       <div style={{ display: 'flex', fontFamily: MONO, fontSize: 30, color: MUTED }}>
-        www.stayingupwind.com
+        upwind.surf
       </div>
     </div>,
     size,

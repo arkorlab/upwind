@@ -194,7 +194,7 @@ export function DocsFooter({
         <p>{chrome.footer}</p>
         <p className="flex flex-wrap gap-x-ui-stack gap-y-1">
           <Link href={localePath(locale)} className={link}>
-            stayingupwind.com
+            upwind.surf
           </Link>
           <a href={REPOSITORY_URL} className={link}>
             GitHub

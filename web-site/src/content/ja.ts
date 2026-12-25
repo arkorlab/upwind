@@ -1,7 +1,7 @@
 import type { Copy } from './copy.ts';
 
-const DOCS = 'https://www.stayingupwind.com/docs';
-const SKILL = 'https://www.stayingupwind.com/SKILL.md';
+const DOCS = 'https://upwind.surf/docs';
+const SKILL = 'https://upwind.surf/SKILL.md';
 
 /* コーディングエージェントに渡すプロンプト。構成は `en.ts` と同じ。 */
 const CHECK = `Upwind のリポジトリーのクローンではなく、私のアプリで作業してください。このワークスペースに Next.js アプリが複数ある場合は、どれを対象にするか私に確認してください。

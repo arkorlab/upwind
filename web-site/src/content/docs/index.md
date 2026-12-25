@@ -18,7 +18,7 @@ Upwind is the open-source adapter that plugs into Next.js's official Adapter API
 Don't want to run it yourself? [Try managed Arkor hosting on your own arkor.app URL →](https://www.arkor.dev/hosting)
 
 :::prompt{title="Set up Upwind in this project" description="Paste into Claude Code, Codex, Cursor or any coding agent. It adds Upwind to the Next.js app in your working directory, or creates one if there is none."}
-Set up Upwind (https://www.stayingupwind.com/docs) for the Next.js app in this directory.
+Set up Upwind (https://upwind.surf/docs) for the Next.js app in this directory.
 
 1. Check the project first: it must be a Next.js app on Next.js 16.2 to 16.5, and Node.js must be 24.10 or later. If there is no Next.js app here, create one with `pnpm create upwind <name>` (or `npm create upwind@latest`, `yarn create upwind`, `bun create upwind`) and stop there: it comes set up.
 2. Install the CLI and the adapter as dev dependencies with the package manager this project already uses: `upwind` and `@stayingupwind/adapter`.

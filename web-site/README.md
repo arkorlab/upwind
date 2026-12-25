@@ -1,6 +1,6 @@
 # web-site
 
-[www.stayingupwind.com](https://www.stayingupwind.com) serves the homepage and documentation
+[upwind.surf](https://upwind.surf) serves the homepage and documentation
 in English at `/` and `/docs`, and in Japanese at `/ja` and `/ja/docs`.
 
 A Next.js application of its own: written by `create-upwind`, built by `upwind build`, and served
@@ -93,7 +93,7 @@ else, except under `upwind dev`. The relay asks again on every request it would 
 forwards nothing on a build without the variables below.
 
 **Unset, it measures nothing.** It needs two variables at build time — `NEXT_PUBLIC_*` values are
-written into the code by `next build` — on the host that serves `www.stayingupwind.com`, which is
+written into the code by `next build` — on the host that serves `upwind.surf`, which is
 Arkor. A build anywhere else, such as Vercel's of the same commit, needs neither: without them it
 measures nothing, and with them its visitors would only be marked as internal traffic.
 
@@ -168,8 +168,10 @@ bundle storage. Both languages together exceed the Function size limit, so a bui
 is past it leaves out of the Function as many page bodies of 128 KiB to 32 MiB as it takes to fit.
 Run `pnpm exec upwind preview --check` to test the resulting bundle locally.
 
-The canonical host is `www.stayingupwind.com` and the apex redirects to it, so every absolute URL the
-site emits — canonical, hreflang, the sitemap, the Open Graph card — names `www` (`src/lib/site.ts`).
+The canonical host is `upwind.surf`, without `www`, so every absolute URL the site emits —
+canonical, hreflang, the sitemap, the Open Graph card — names it (`src/lib/site.ts`). Sending the
+site's other names there — `www.upwind.surf`, and `stayingupwind.com`, where it was before — is the
+host's to do: nothing in this application redirects by host name.
 
 ### And on Vercel
 

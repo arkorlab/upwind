@@ -1,7 +1,7 @@
 import type { Copy } from './copy.ts';
 
-const DOCS = 'https://www.stayingupwind.com/docs';
-const SKILL = 'https://www.stayingupwind.com/SKILL.md';
+const DOCS = 'https://upwind.surf/docs';
+const SKILL = 'https://upwind.surf/SKILL.md';
 
 /*
  * The prompts for a coding agent. Each is read by an agent that sees nothing else of this page, and

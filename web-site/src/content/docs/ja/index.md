@@ -18,7 +18,7 @@ Upwind は、Next.js 公式の Adapter API に接続するオープンソース�
 自分で運用したくない場合は、[自分の arkor.app の URL で使えるマネージドな Arkor ホスティングをお試しください →](https://www.arkor.dev/hosting)
 
 :::prompt{title="このプロジェクトに Upwind を設定する" description="Claude Code、Codex、Cursor などのコーディングエージェントに貼り付けてください。作業ディレクトリーにある Next.js アプリに Upwind を追加します。アプリがなければ新しく作成します。"}
-このディレクトリーの Next.js アプリに Upwind（ https://www.stayingupwind.com/ja/docs ）を設定してください。
+このディレクトリーの Next.js アプリに Upwind（ https://upwind.surf/ja/docs ）を設定してください。
 
 1. まずプロジェクトを確認してください。Next.js 16.2〜16.5 のアプリと Node.js 24.10 以降が必要です。Next.js アプリがなければ、`pnpm create upwind <name>`（または `npm create upwind@latest`、`yarn create upwind`、`bun create upwind`）で作成し、そこで作業を終了してください。作成時に設定が済んでいます。
 2. プロジェクトで使っているパッケージマネージャーで、CLI とアダプター（`upwind` と `@stayingupwind/adapter`）を開発依存関係に追加してください。
