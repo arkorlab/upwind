@@ -15,22 +15,24 @@ interface PackageFix {
   readonly instead: (file: string, source: string) => string | undefined;
 }
 
-/**
- * What a statement assigns, to its end or to that of one of the many a minifier joins by commas. No
- * further: the last statement of a constructor ends at the brace that closes it, and a value read past
- * that brace took the next method's first words with it. One that is written in another way than a
- * name, a call of one or a few operators is left as it is.
- */
-const VALUE = String.raw`(?:[^,;\n(){}]|\([^()]*\))+(?=[^\S\n]*(?:[,;})\n]|$))`;
-
 const FIXES: readonly PackageFix[] = [
   {
     // `mysql2` makes a parser for each query's columns out of text: `EvalError: Code generation from
     // strings disallowed for this context`, on the first query. The option it documents for Workers
     // has it read rows without, and nothing on Workers can do without the option.
     name: 'mysql2',
-    // eslint-disable-next-line security/detect-non-literal-regexp -- built from the literal above.
-    line: new RegExp(String.raw`this\.disableEval\s*=\s*${VALUE}`, 'gu'),
+    // Its line alone: the option of the same name out of what it was given, made a boolean, and
+    // the statement ended there. Any other use of a field of this name is somebody else's and
+    // stays: read as "an assignment and whatever follows", a comparison with the field became an
+    // assignment, and a value with a `;` in a string, or one inside `[…]` or `… ? … : …`, was cut
+    // where it left code that does not parse.
+    line: /this\.disableEval\s*=\s*Boolean\(\s*[\w$.]+(?<=\.disableEval)\s*\)(?=\s*(?:[,;})]|$))/gu,
+    instead: () => 'this.disableEval=!0',
+  },
+  {
+    // The same line as a minifier writes it.
+    name: 'mysql2',
+    line: /this\.disableEval\s*=\s*!!\s*[\w$.]+(?<=\.disableEval)(?=\s*(?:[,;})]|$))/gu,
     instead: () => 'this.disableEval=!0',
   },
   {

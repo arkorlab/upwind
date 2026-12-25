@@ -154,19 +154,34 @@ describe('withPackageFixes', () => {
       'this.disableEval=!!e.disableEval}static mergeFlags(e,t){',
       'this.disableEval=!0}static mergeFlags(e,t){',
     ],
-    ['this.disableEval = options.disableEval ?? false\n  }', 'this.disableEval=!0\n  }'],
     [
       '(this.typeCast=e.typeCast,this.disableEval=!!e.disableEval)',
       '(this.typeCast=e.typeCast,this.disableEval=!0)',
     ],
+    ['this.disableEval = Boolean(\n  options.disableEval\n)\n  }', 'this.disableEval=!0\n  }'],
   ])('ends mysql2’s option where its statement does: %s', (source, fixed) => {
     expect(withPackageFixes(source, 'chunk.js')?.toString()).toBe(fixed);
   });
 
-  it('leaves mysql2’s option alone where its value is more than it reads', () => {
-    expect(
-      withPackageFixes('this.disableEval = Boolean(parse(options.disableEval));', 'chunk.js'),
-    ).toBeUndefined();
+  it.each([
+    // A comparison with a field of the name, which is no assignment to it.
+    'if (this.disableEval === true) return;',
+    'if (this.disableEval == other.disableEval) return;',
+    // A value that is more than the option made a boolean, or another's option.
+    'this.disableEval = Boolean(parse(options.disableEval));',
+    'this.disableEval = Boolean(options.disableEval) || fallback;',
+    'this.disableEval = options.disableEval ?? false\n  }',
+    'this.disableEval = Boolean(options.noEval);',
+    'this.disableEval = on ? strict : loose;',
+    // Where cutting the value at the first `;`, `:` or `]` left code that does not parse.
+    "this.disableEval = options['a;b'];",
+    'ok ? this.disableEval = !!options.disableEval : rest;',
+    'list = [this.disableEval = on];',
+    // A statement that no `;` ends, which the next line may go on with.
+    'this.disableEval = !!options.disableEval\n  this.next = 1',
+    'this.disableEval = first\n  ? second : third',
+  ])('leaves alone a field of the name that is not written as mysql2’s is: %s', (source) => {
+    expect(withPackageFixes(source, 'chunk.js')).toBeUndefined();
   });
 
   it('loads http2-wrapper where a TLS socket has none of what Node.js keeps in one', () => {
