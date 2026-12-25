@@ -401,7 +401,7 @@ On 0.4.0, a `next build --webpack` with server-rendered routes fails with `only 
 | `<module> is imported but not known to be provided by the deployment runtime` | A module left out of the bundle that the Worker runtime does not provide         |
 | `a load the bundler could not follow: <expression>`                           | A `require()` of a computed name, which the bundler cannot resolve ahead of time |
 
-**Fix.** Find which dependency brings the code in, and replace or avoid it — often a server-only package meant for a long-running Node.js server. A dependency that loads files by computed path usually has an option to import them statically instead.
+**Fix.** Find which dependency brings the code in, and replace or avoid it — often a server-only package meant for a long-running Node.js server. A dependency that loads files by computed path usually has an option to import them statically instead. :badge[Next release]{tone="next"} If a package imports `node:vm` without your route needing it, add the package to [`serverExternalPackages`](https://nextjs.org/docs/app/api-reference/config/next-config-js/serverExternalPackages): the build then goes on with a warning. See [`vm` and loader hooks](/docs/develop/runtimes#vm-and-loader-hooks).
 
 ### The Function is too large
 

@@ -290,6 +290,7 @@ Each Function is audited before the bundle is written. A failure ends the build.
 
 - The 64 MiB limit is the only size limit. Cloudflare removed the 3 MB and 10 MB compressed limits on 2026-09-04, so gzip figures in `dependencies.json` are informational. A bundle well inside the limit can still start slowly; the audit does not measure start-up time.
 - A guarded load (a `require` or `import()` inside a `try` whose `catch` is plain code) passes. It fails at run time into its own `catch`, as it does under Node.js with the module missing.
+- :badge[Next release]{tone="next"} A package outside Next.js's bundle may import `node:vm`: the build warns that whatever calls it fails, and goes on.
 - The audits read the bundle, not what runs. They do not prove that code reached through `eval`, a dynamic `import()` of a URL, or a native addon actually works. A Node.js `.node` addon kept in a server entry cannot load in Workers. When the graph audit fails, it also names server entries whose traces include native addons, as context only.
 - A cache handler's own `node:fs` reads at run time are not traced and not carried.
 

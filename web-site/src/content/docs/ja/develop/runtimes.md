@@ -45,8 +45,8 @@ Cloudflare にデプロイすると、アプリのサーバーコードは Node.
 ### ランタイムが提供しないもの
 
 - **ネイティブアドオン。** Worker は `.node` ファイルを `process.dlopen` で読み込めません。[Node.js のネイティブアドオン](#native-nodejs-addons)をご覧ください。
-- **文字列からのコード生成。** Workers は `eval()` と `new Function()` を拒否し、`node:vm` も動きません。バンドルに `vm` が残っているとビルドは失敗します。[ビルド時の検査](#the-build-time-audits)をご覧ください。`eval()` と `new Function()` はビルド時には拒否されません。`firebase-admin/firestore` のように読み込み時に使うパッケージでは、ビルドは成功し、ルートが 500 を返します。`@next/mcp` で作った MCP サーバーは動きます。`upwind build` が Function に MCP SDK の Workers 用バリデーターを組み込み、`new Function()` なしでツールのスキーマを検証するためです。
-- **リクエスト時のバイト列からの WebAssembly コンパイル。** `.wasm` をインポートして同梱してください。[WebAssembly](#webassembly) をご覧ください。
+- **文字列からのコード生成。** Workers は `eval()` と `new Function()` を拒否し、`node:vm` も動きません。バンドルに `vm` が残っているとビルドは失敗します。[ビルド時の検査](#the-build-time-audits)をご覧ください。:badge[次のリリース]{tone="next"} `node:vm` をインポートするパッケージは、警告を表示したうえでビルドできます。[`vm` とローダーフック](#vm-and-loader-hooks)をご覧ください。`eval()` と `new Function()` はビルド時には拒否されません。`firebase-admin/firestore` のように読み込み時に使うパッケージでは、ビルドは成功し、ルートが 500 を返します。`@next/mcp` で作った MCP サーバーは動きます。`upwind build` が Function に MCP SDK の Workers 用バリデーターを組み込み、`new Function()` なしでツールのスキーマを検証するためです。
+- **リクエスト時のバイト列からの WebAssembly コンパイル。** `.wasm` をインポートして同梱してください。パッケージが自身の JavaScript に埋め込んだものは自動で処理します。[WebAssembly](#webassembly) をご覧ください。
 - **常駐プロセス。** 1 つの isolate が同時に多数のリクエストを処理し、リクエストの合間に破棄されることもあります。モジュール内のメモリーは isolate ごとに独立しており、共有されません。接続は、それを開いたリクエストだけのものです。[モジュールスコープで作った PostgreSQL クライアント](/docs/storage/database#postgresql)はリクエストごとに用意されるため、そのまま動きます。
 - **待ち受けソケット。** Function 内から `listen()` を呼び出すことはできません。
 
@@ -76,8 +76,25 @@ export default function Terms() {
 `next build` はこの読み取りをトレースし、`content/terms.md` をページのファイル一覧に追加します。アダプターはこのファイルを Function とともに `/bundle/content/terms.md` にアップロードします。ここは `process.cwd()` を起点とするパスです。`new URL('./data.json', import.meta.url)` で参照するファイルも同様に同梱されます。
 
 - **トレースされたファイルだけが同梱されます。** Next.js が静的に特定できないパスはトレースされません。`outputFileTracingIncludes` を `next.config` に指定して追加してください。
-- **コードファイルはデータとして同梱されません**（`.js`、`.ts`、`.mjs`、`.wasm`、`.node`、`.map` など）。パッケージ内のファイルと `next build` が生成したファイルも同様です。
+- **コードファイルはデータとして同梱されません**（`.js`、`.ts`、`.mjs`、`.wasm`、`.node`、`.map` など）。`next build` が生成したファイルも同様です。
 - **モジュール名とファイル名が衝突する場合**、ビルドは次のエラーで失敗します。`@stayingupwind/adapter: the application reads X, which the app Function carries a module of its own under; rename the file`
+
+### パッケージが読むファイル
+
+:badge[次のリリース]{tone="next"} 実行中に自身のファイルを読むパッケージがあります。PDFKit はフォントの寸法情報、`@react-pdf/renderer` は改行位置を決める表、`jsdom` は既定のスタイルシートを読みます。画像に使うフォントのように、アプリのコードから読むこともあります。
+
+```ts title="app/opengraph-image.tsx"
+const inter = await readFile(
+  path.join(process.cwd(), 'node_modules/@fontsource/inter/files/inter-latin-700-normal.woff'),
+);
+```
+
+こうしたファイルは、パッケージ名を付けた `/bundle/node_modules/<name>/…` に同梱されます。パッケージ自身も `__dirname` や `import.meta.url` からこの場所を見つけます。設定は不要です。0.8.1 以前で同梱されるのはパッケージの[型宣言](#type-declarations-a-function-carries)だけで、ほかのファイルを読むと `no such file or directory` で失敗します。
+
+- **対象はトレースされたファイルだけです。** パッケージが読むファイルを Next.js がトレースするのは、そのパッケージが[外部パッケージ](https://nextjs.org/docs/app/api-reference/config/next-config-js/serverExternalPackages)の場合です。`jsdom` や `@react-pdf/renderer` などは Next.js が自動で外部パッケージとして扱います。`pdfkit` などは `serverExternalPackages` に追加してください。追加しないと `next start` でも失敗します。
+- **対象はデータだけです。** パッケージのコードはバンドルされます。README、ライセンス、テストは同梱されません。ネイティブアドオンを含むパッケージのファイルも同梱されません。
+- **`.wasm` ファイル**は、コンパイル済みのモジュールとしても同梱されます。バイト列を読み込んでコンパイルするパッケージやルートがそのまま動きます。
+- **サイズ上限の範囲で同梱します。** Function が [64 MiB](#size-limit) を超えるファイルは同梱せず、`the app Function has no room for node_modules/…: a request that reads one fails` とビルド時に知らせます。
 
 ### Function に同梱する型宣言
 
@@ -146,7 +163,11 @@ declare module '*.wasm?module' {
 - **モジュール名はハッシュで決まります**（`wasm/<sha256>.wasm`）。いくつのルートでインポートしても、同じファイルは 1 つのモジュールになります。
 - **トレースされるだけで読み込まれない `.wasm` は同梱されません。** `@vercel/og` は Next.js のメタデータをインポートする全ページのトレースに 1.4 MiB の WebAssembly を追加しますが、同梱されるのは画像を描画する場合だけです。
 
-`.wasm` のバイト列をデータとして同梱して `WebAssembly.compile()` を呼び出す方法は使えません。Workers はモジュールとしてアップロードされていない WebAssembly のコンパイルを拒否します。
+### パッケージの JavaScript に埋め込まれた WebAssembly
+
+:badge[次のリリース]{tone="next"} WebAssembly を文字列として自身の JavaScript に埋め込み、実行時にコンパイルするパッケージがあります。Prisma のクエリーコンパイラー、Shiki、`yoga-layout`、`hash-wasm`、`libsodium-wrappers`、undici などです。Workers はバイト列のコンパイルを拒否します。そこで、ビルド時にバンドルから各モジュールを見つけ、コンパイルできる形でアップロードします。パッケージがそのバイト列をコンパイルしようとすると、Function が代わりにこのモジュールを渡します。設定は不要です。0.8.1 以前では `Wasm code generation disallowed by embedder` で失敗します。
+
+ダウンロードした WebAssembly や、実行中に組み立てた WebAssembly は、ビルド時に見つけられないため失敗します。
 
 ## Node.js のネイティブアドオン
 
@@ -257,6 +278,14 @@ class handler(BaseHTTPRequestHandler):
 | `require-in-the-middle`, `import-in-the-middle`          | `a module-loader hook survived bundling` |
 
 対象はコードだけです。本文や例の中でこれらの名前に言及するページはビルドできます。0.5.0 以前では拒否されます。
+
+:badge[次のリリース]{tone="next"} **パッケージは `node:vm` をインポートできます。** `jsdom` はページ内のスクリプトを実行するために `node:vm` をインポートしますが、HTML の解析や無害化では呼び出しません。ビルドは続行し、該当するパッケージを警告で知らせます。
+
+```text nocopy
+@stayingupwind/adapter: jsdom imports node:vm, which runs code from text, as Cloudflare Workers do not. Whatever calls it there fails when a request reaches it; the rest works.
+```
+
+対象は、`jsdom` のように Next.js がバンドルせずに残すパッケージです。Next.js がサーバーコードにバンドルするパッケージは、アプリ自身のコードと同じく拒否されます。`serverExternalPackages` に追加してください。
 
 ローダーフックの多くは APM やトレース SDK の Node.js 自動計測に由来します。`instrumentation.ts` で手動設定かエッジ対応の設定を使ってください。[ログとエラー](/docs/develop/observability)をご覧ください。
 

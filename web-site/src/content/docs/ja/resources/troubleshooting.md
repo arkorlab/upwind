@@ -401,7 +401,7 @@ PatchError: @stayingupwind/adapter: load-manifest could not patch /home/you/app/
 | `<module> is imported but not known to be provided by the deployment runtime` | バンドルから除外され、Worker ランタイムでも提供されないモジュールです                                 |
 | `a load the bundler could not follow: <expression>`                           | 計算で決まる名前を `require()` に渡しているため、バンドラーが事前に解決できません                     |
 
-**対処法。** どの依存関係がそのコードを取り込むか特定し、置き換えるか利用を避けてください。常駐する Node.js サーバー向けのサーバー専用パッケージであることが多く、計算したパスでファイルを読み込む依存関係には、通常、静的インポートに切り替えるオプションがあります。
+**対処法。** どの依存関係がそのコードを取り込むか特定し、置き換えるか利用を避けてください。常駐する Node.js サーバー向けのサーバー専用パッケージであることが多く、計算したパスでファイルを読み込む依存関係には、通常、静的インポートに切り替えるオプションがあります。:badge[次のリリース]{tone="next"} `node:vm` をインポートするだけで、ルートの処理には使わないパッケージは、[`serverExternalPackages`](https://nextjs.org/docs/app/api-reference/config/next-config-js/serverExternalPackages) に追加してください。警告を表示したうえでビルドできます。[`vm` とローダーフック](/docs/develop/runtimes#vm-and-loader-hooks)をご覧ください。
 
 ### Function が大きすぎる
 

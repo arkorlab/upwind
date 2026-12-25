@@ -45,8 +45,8 @@ The flag applies to the whole zone: every `fetch()` to any hostname on your zone
 ### What it does not provide
 
 - **No native addons.** A Worker cannot load a `.node` file through `process.dlopen`. See [Native Node.js addons](#native-nodejs-addons).
-- **No code generation from strings.** `eval()` and `new Function()` are refused by Workers, and `node:vm` does not work. The build refuses `vm` in a bundle; see [The build-time audits](#the-build-time-audits). It does not refuse the other two: a package that uses one as it loads, as `firebase-admin/firestore` does, builds, and its route answers 500. An MCP server made with `@next/mcp` works: `upwind build` gives its Function the MCP SDK's Workers validator, which checks the tools' schemas without `new Function()`.
-- **No compiling WebAssembly from bytes at request time.** Ship `.wasm` as an import instead; see [WebAssembly](#webassembly).
+- **No code generation from strings.** `eval()` and `new Function()` are refused by Workers, and `node:vm` does not work. The build refuses `vm` in a bundle; see [The build-time audits](#the-build-time-audits). :badge[Next release]{tone="next"} A package that imports `node:vm` is built all the same, with a warning; see [`vm` and loader hooks](#vm-and-loader-hooks). The build does not refuse the other two: a package that uses one as it loads, as `firebase-admin/firestore` does, builds, and its route answers 500. An MCP server made with `@next/mcp` works: `upwind build` gives its Function the MCP SDK's Workers validator, which checks the tools' schemas without `new Function()`.
+- **No compiling WebAssembly from bytes at request time.** Ship `.wasm` as an import instead. What a package carries in its own JavaScript is taken care of; see [WebAssembly](#webassembly).
 - **No long-lived process.** An isolate serves many requests at once and can be discarded between them. Memory you keep in a module is per isolate, not shared. A connection belongs to the request that opened it; a [PostgreSQL client made at module scope](/docs/storage/database#postgresql) is served per request, so it works unchanged.
 - **No listening sockets.** Nothing in a Function can `listen()`.
 
@@ -76,8 +76,25 @@ export default function Terms() {
 `next build` traces that read and lists `content/terms.md` among the page's files. The adapter uploads it with the Function, at `/bundle/content/terms.md`, where `process.cwd()` points. A file `new URL('./data.json', import.meta.url)` refers to travels the same way.
 
 - **Only traced files travel.** A path Next.js cannot see statically is not traced. Add it with `outputFileTracingIncludes` in `next.config`.
-- **Code files never travel as data** (`.js`, `.ts`, `.mjs`, `.wasm`, `.node`, `.map` and the like). Neither do files inside packages, nor files `next build` wrote.
+- **Code files never travel as data** (`.js`, `.ts`, `.mjs`, `.wasm`, `.node`, `.map` and the like). Neither do files `next build` wrote.
 - **A file that clashes with a module name** fails the build: `@stayingupwind/adapter: the application reads X, which the app Function carries a module of its own under; rename the file`.
+
+### Files a package reads
+
+:badge[Next release]{tone="next"} Some packages read files of their own as they run: PDFKit its font metrics, `@react-pdf/renderer` its line-breaking tables, `jsdom` its default stylesheet. Your code may read one too, such as a font for an image:
+
+```ts title="app/opengraph-image.tsx"
+const inter = await readFile(
+  path.join(process.cwd(), 'node_modules/@fontsource/inter/files/inter-latin-700-normal.woff'),
+);
+```
+
+Such a file travels under its package's name, at `/bundle/node_modules/<name>/…`, and the package finds it there through its own `__dirname` or `import.meta.url`. There is nothing to configure. In 0.8.1 and earlier, only a package's [type declarations](#type-declarations-a-function-carries) travel, and reading another of its files fails with `no such file or directory`.
+
+- **Traced files only**, as above. Next.js traces what a package reads when the package is [external](https://nextjs.org/docs/app/api-reference/config/next-config-js/serverExternalPackages). It leaves some out of the bundle by itself, `jsdom` and `@react-pdf/renderer` among them. Add others to `serverExternalPackages`, such as `pdfkit`; without it, `next start` fails on them as well.
+- **Data only.** A package's code is bundled. Its readme, its licence and its tests stay behind, and so does everything in a package with a native addon.
+- **A `.wasm` file** is carried compiled as well, so a package or a route that reads its bytes and compiles them works.
+- **Within the size limit.** A file that would put the Function over [64 MiB](#size-limit) is left out, and the build says which: `the app Function has no room for node_modules/…: a request that reads one fails`.
 
 ### Type declarations a Function carries
 
@@ -146,7 +163,11 @@ declare module '*.wasm?module' {
 - **Each module is named by its hash** (`wasm/<sha256>.wasm`), so the same file is one module however many routes import it.
 - **A `.wasm` that is only traced, never read, does not travel.** `@vercel/og` puts 1.4 MiB of WebAssembly in the trace of every page that imports Next.js's metadata; it ships only where an image is drawn.
 
-Do not ship `.wasm` bytes as data and call `WebAssembly.compile()` on them: Workers refuse to compile WebAssembly that was not uploaded as a module.
+### WebAssembly inside a package's JavaScript
+
+:badge[Next release]{tone="next"} Some packages carry their WebAssembly as text in their own JavaScript, and compile it as they run: Prisma's query compiler, Shiki, `yoga-layout`, `hash-wasm`, `libsodium-wrappers`, undici. Workers refuse to compile bytes. So the build finds each module in the bundle and uploads it compiled, and the Function hands it over when the package compiles those bytes. There is nothing to configure. In 0.8.1 and earlier, these packages fail with `Wasm code generation disallowed by embedder`.
+
+What the build cannot see still fails: WebAssembly your code downloads, or puts together while it runs.
 
 ## Native Node.js addons
 
@@ -257,6 +278,14 @@ These must not survive bundling, because each one is a Function that fails to st
 | `require-in-the-middle`, `import-in-the-middle`          | `a module-loader hook survived bundling` |
 
 Only code counts. A page that names one of these in its text or in an example builds. 0.5.0 and earlier refuse it.
+
+:badge[Next release]{tone="next"} **A package may import `node:vm`.** `jsdom` does, for a page whose scripts are to be run, and never calls it to read or clean HTML. The build goes on, and names the package in a warning:
+
+```text nocopy
+@stayingupwind/adapter: jsdom imports node:vm, which runs code from text, as Cloudflare Workers do not. Whatever calls it there fails when a request reaches it; the rest works.
+```
+
+This is for packages Next.js leaves out of its bundle, as it does `jsdom`. One it bundles into your server code is refused as your own code is; add it to `serverExternalPackages`.
 
 Loader hooks usually come from an APM or tracing SDK's Node.js auto-instrumentation. Use its manual or edge-compatible setup in `instrumentation.ts` instead; see [Logs and errors](/docs/develop/observability).
 

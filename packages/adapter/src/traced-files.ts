@@ -29,8 +29,9 @@ import {
  * So each such file goes up as a module named by its path in the project, which is where the
  * application's own path to it lands. Code is not among them — it is bundled — nor is anything a
  * package carries (except explicitly traced declarations, and the manifest of a package held under
- * a link, below), nor anything `next build` wrote, with one further exception: those reach the
- * Function the ways they always have, or not at all.
+ * a link, below): the data a package reads is found once the bundle says which packages run there
+ * (`package-files.ts`). Nor is anything `next build` wrote, with one further exception: those reach
+ * the Function the ways they always have, or not at all.
  *
  * The exception is a file a server module refers to by URL — `new URL('./data.json',
  * import.meta.url)` — which Turbopack copies into the build output's `server/assets` and lists
