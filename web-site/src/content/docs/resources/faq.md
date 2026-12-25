@@ -3,7 +3,7 @@ title: FAQ
 description: Short answers to the questions people ask about Upwind first — accounts, `next dev` and `next build`, the missing start script, `/__upwind`, `AGENTS.md`, local data, versions, and what is released.
 ---
 
-Short answers, each with a link to the page that has the whole story. They describe the npm release, 0.9.0; [Release status](/docs/resources/release-status#what-changed-from-080) says what changed from 0.7.0.
+Short answers, each with a link to the page that has the whole story. They describe the npm release, 0.9.0; [Release status](/docs/resources/release-status#what-changed-from-080) says what changed from 0.8.0.
 
 For how Upwind differs from OpenNext and vinext, how to check an app after moving it, and whether invalidations reach other isolates, see [Common questions](/docs/resources/common-questions).
 
