@@ -143,6 +143,15 @@ it: no lease, no upload, no record, no value of the data cache, no invalidation.
 within the request, so what the application reads of the request for itself — its headers, through
 the request context below — is that request's own.
 
+## Functions bound to an async context
+
+workerd ties a function bound with `AsyncResource`, or with `bind` and `snapshot` of
+`AsyncLocalStorage`, to the request that bound it, and refuses it in any other. A library that binds
+one as it loads, as `redis` 6.4 does for its command timeouts, loads within a request here, and
+would answer that request alone. The runtime wraps what binds a function (`bound-functions.ts`): one
+that workerd refuses runs where the isolate started instead, outside the stores of every request,
+and never in those of the request that bound it.
+
 ## What libraries find on the global
 
 Two things an application's libraries look for on the global, answered from the request being
