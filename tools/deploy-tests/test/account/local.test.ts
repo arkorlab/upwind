@@ -48,6 +48,12 @@ describe('an application another adapter previews on this machine', () => {
     });
   });
 
+  it('has no inspector where the plugin was given no options, as for the Pages Router', () => {
+    expect(withoutInspector('plugins: [vinext(), cloudflare()]')).toBe(
+      'plugins: [vinext(), cloudflare({ inspectorPort: false })]',
+    );
+  });
+
   it('has no preview of a Vite configuration whose plugin it cannot tell of the inspector', () => {
     expect(() => withoutInspector('export default {};')).toThrow('no Cloudflare plugin');
   });

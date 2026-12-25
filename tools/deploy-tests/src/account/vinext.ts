@@ -191,7 +191,8 @@ export function nameOutput(appDir: string, name: string, env: readonly EnvEntry[
   writeFileSync(file, JSON.stringify(namedOutput(config, name, env)));
 }
 
-const PLUGIN = 'cloudflare({';
+/** The plugin as `vinext init` writes it: with options for the App Router, and with none for Pages. */
+const PLUGIN = /\bcloudflare\((?:\{|(?=\)))/u;
 
 /** The project's Vite configuration, by either name `build` leaves it. */
 export function viteConfig(appDir: string): string {
@@ -204,10 +205,12 @@ export function viteConfig(appDir: string): string {
  * machine, and of two previews that start together the second ended as the first took it.
  */
 export function withoutInspector(config: string): string {
-  if (!config.includes(PLUGIN)) {
+  if (!PLUGIN.test(config)) {
     throw new Error("vinext init wrote no Cloudflare plugin into the project's Vite configuration");
   }
-  return config.replace(PLUGIN, () => `${PLUGIN}\n      inspectorPort: false,`);
+  return config.replace(PLUGIN, (call) =>
+    call.endsWith('{') ? `${call}\n      inspectorPort: false,` : `${call}{ inspectorPort: false }`,
+  );
 }
 
 async function deploy(deployment: Deployment): Promise<Deployed> {
