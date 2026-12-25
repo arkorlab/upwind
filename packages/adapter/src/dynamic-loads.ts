@@ -5,12 +5,14 @@ import { parseAst } from 'rolldown/parseAst';
 import { mayHoldDynamicLoad } from './dynamic-load-scan.ts';
 import {
   type DynamicLoad,
+  FUNCTION_TYPES,
   type Visit,
   describeDynamicLoad,
   isNode,
   isStatement,
   pushChildren,
 } from './load-visits.ts';
+import { isWithin, scopeBoundIn } from './require-bindings.ts';
 
 export type { DynamicLoad } from './load-visits.ts';
 
@@ -20,22 +22,21 @@ export type { DynamicLoad } from './load-visits.ts';
  *
  * In the rendered module, a `require` of a module bundled has become a call of that module's
  * function, one of a Node built-in a `require` of its name, and every `require` left with a
- * name of its own is the Function's: Rolldown reserves the name for it and renames any binding a
- * module called `require` out of its way — a parameter, say — so the call of such a binding is
- * not mistaken for a load. What is left of the name is what the Function will do with the loader
- * at run time, against modules it does not have, and that is what is reported: a call of it
- * with anything but one module's name, whatever the spelling was (`(0, require)(name)` is
- * rendered `require(name)`); a method of it called — `require.resolve`, which resolves, and
- * `require.call` or `require.apply`, which load — or kept, as `require.bind` or the resolver
- * taken as a value; and the loader itself kept — assigned to a name, passed on, returned,
- * stored — for a call the record cannot see, through the name it was given. A look at the
- * loader (`typeof require`) and a property read off it that resolves nothing (`require.main`,
- * `require.cache`) are not. A module object's own loader — `module.require`, and the main
- * module's through `require.main` or `process.mainModule` — is reported called with any
- * argument, and kept: the object a module gets in the bundle has no loader on it, so the call
- * throws where the file it was written in would have loaded. An `import()` of anything but one
- * module's name is a load the bundler could not follow too. A module the chunk does not carry
- * is not looked at.
+ * name of its own is the Function's — except where a scope of the module binds the name to
+ * something else, a parameter say, and it is that scope's (`require-bindings.ts`). What is left
+ * of the name is what the Function will do with the loader at run time, against modules it does
+ * not have, and that is what is reported: a call of it with anything but one module's name,
+ * whatever the spelling was (`(0, require)(name)` is rendered `require(name)`); a method of it
+ * called — `require.resolve`, which resolves, and `require.call` or `require.apply`, which load —
+ * or kept, as `require.bind` or the resolver taken as a value; and the loader itself kept —
+ * assigned to a name, passed on, returned, stored — for a call the record cannot see, through the
+ * name it was given. A look at the loader (`typeof require`) and a property read off it that
+ * resolves nothing (`require.main`, `require.cache`) are not. A module object's own loader —
+ * `module.require`, and the main module's through `require.main` or `process.mainModule` — is
+ * reported called with any argument, and kept: the object a module gets in the bundle has no
+ * loader on it, so the call throws where the file it was written in would have loaded. An
+ * `import()` of anything but one module's name is a load the bundler could not follow too. A
+ * module the chunk does not carry is not looked at.
  *
  * A use is *guarded* where the code handles its failure itself: a call of the loader, or of a
  * method of it that loads, in the block of a `try` whose `catch` and `finally` are plain code — no
@@ -164,13 +165,6 @@ function keeperOf(visit: Visit): Node {
   }
   return visit.statement;
 }
-
-/** A function's body runs when the function is called: later, unless it is called at once. */
-const FUNCTION_TYPES: ReadonlySet<string> = new Set([
-  'ArrowFunctionExpression',
-  'FunctionDeclaration',
-  'FunctionExpression',
-]);
 
 /** The methods of a function that call it: `(function () { … }).call(this)` runs it at once. */
 const CALLING_METHODS: ReadonlySet<string> = new Set(['apply', 'call']);
@@ -664,6 +658,10 @@ function awaitOf(visit: Visit): Visit | undefined {
   return at?.up;
 }
 
+function isNamedRequire(node: Node): boolean {
+  return node.type === 'Identifier' && node.name === 'require';
+}
+
 /** A use of the loader, of a module object's, or an `import()`, that `visit` is. */
 function useAt(visit: Visit): Use | undefined {
   const { node } = visit;
@@ -674,29 +672,45 @@ function useAt(visit: Visit): Use | undefined {
     const guarded = (awaited !== undefined && inGuardedBlock(awaited)) || handledInChain(visit);
     return namesOneModule(node.source) ? undefined : { node, text: node, guarded };
   }
-  if (node.type !== 'Identifier' || node.name !== 'require') {
-    return undefined;
-  }
-  return useOfModuleLoader(visit) ?? useOfLoader(visit);
+  return isNamedRequire(node) ? (useOfModuleLoader(visit) ?? useOfLoader(visit)) : undefined;
 }
 
-/** Put every node under `visit` — each field that is one, or a list of them — on `pending`. */
+/**
+ * Whether a use at `visit` reaches the loader by the name `require`, which a scope can bind to
+ * something else: the reference itself, and `require.main.require`, but not `module.require`.
+ */
+function goesByName({ node, up, key }: Visit): boolean {
+  const member = key === 'property' ? up?.node : undefined;
+  const object = member?.type === 'MemberExpression' && !member.computed ? member.object : node;
+  const root = object.type === 'MemberExpression' ? object.object : object;
+  return isNamedRequire(root);
+}
+
 /**
  * The uses of the loader in `program` the bundler could not follow, in source order. Walked
  * with a stack of its own: a module of Next.js's runtime is megabytes of syntax, and a
  * recursion — a generator's above all — costs each node its depth.
  */
 function usesIn(program: Program): Use[] {
-  const found: Use[] = [];
+  const found: { readonly use: Use; readonly visit: Visit }[] = [];
+  // Where `require` is a value of the module's own. A binding may come after what it covers.
+  const bound = new Set<Node>();
   const pending: Visit[] = [{ node: program, up: undefined, key: undefined, statement: program }];
   for (let visit = pending.pop(); visit !== undefined; visit = pending.pop()) {
     const use = useAt(visit);
     if (use !== undefined) {
-      found.push(use);
+      found.push({ use, visit });
+    }
+    const scope = isNamedRequire(visit.node) ? scopeBoundIn(visit) : undefined;
+    if (scope !== undefined) {
+      bound.add(scope);
     }
     pushChildren(visit, pending);
   }
-  return found.toSorted((a, b) => a.node.start - b.node.start);
+  return found
+    .filter(({ visit }) => !goesByName(visit) || !isWithin(visit, bound))
+    .map(({ use }) => use)
+    .toSorted((a, b) => a.node.start - b.node.start);
 }
 
 /** The uses in one module as rendered; JavaScript by then, whatever the module was written in. */
