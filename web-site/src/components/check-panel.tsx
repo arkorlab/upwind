@@ -56,6 +56,16 @@ export function CheckPanel({
   const text = cli ? CHECK_COMMANDS : prompt;
   const refused = cli ? copy.cliRefused : copy.refused;
   const muted = field ? 'text-on-field-muted' : 'text-muted';
+  // The switch stands in another place in each mode, so a press replaces the button that had the
+  // focus: it is given to the one that took its place, or a keyboard reader is back at the top.
+  const switchRef = useRef<HTMLButtonElement>(null);
+  const switched = useRef(false);
+  useEffect(() => {
+    if (switched.current) {
+      switched.current = false;
+      switchRef.current?.focus();
+    }
+  }, [mode]);
   const shown = useRef(text);
   useEffect(() => {
     shown.current = text;
@@ -115,12 +125,14 @@ export function CheckPanel({
   const modeSwitch = (
     <button
       type="button"
+      ref={switchRef}
       aria-pressed={cli}
       onClick={() => {
         track('site:check_mode_switch', {
           check_mode: cli ? 'prompt' : 'cli',
           check_surface: surface,
         });
+        switched.current = true;
         setMode(cli ? 'prompt' : 'cli');
         // What was said of the other text is not true of this one.
         setOutcome(undefined);
