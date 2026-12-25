@@ -87,7 +87,7 @@ export function applySeedScope(input: TxInput, seed: SeedScopeInput): SeedScopeR
     // word, which another project's bundle can carry: taken for the same deployment seeded again,
     // it would be handed the token to a cache that is not its own.
     if (!ownedBy(existing, scope)) {
-      const reason = 'the scope belongs to another organization, project or environment';
+      const reason = 'the scope belongs to another organization or project, or to production';
       return { kind: 'conflict', reason };
     }
     // Retirement is for good: a seed that finds the scope retired, retention about to erase it

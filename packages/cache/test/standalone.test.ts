@@ -176,9 +176,20 @@ describe('a standalone cache', () => {
       exports.CacheControl.seedScope({ ...seed, scope: { ...seed.scope, ...owner } }),
     ).resolves.toStrictEqual({
       kind: 'conflict',
-      reason: 'the scope belongs to another organization, project or environment',
+      reason: 'the scope belongs to another organization or project, or to production',
     });
     await expect(exports.CacheControl.seedScope(seed)).resolves.toMatchObject({
+      kind: 'already-seeded',
+    });
+  });
+
+  it('hands a preview seeded again for production its token, as a promotion does', async () => {
+    const seed = seedInput(createId(DEPLOYMENT_ID_PREFIX));
+    const preview = { ...seed, scope: { ...seed.scope, environmentId: 'preview' as const } };
+    const first = await exports.CacheControl.seedScope(preview);
+
+    await expect(exports.CacheControl.seedScope(seed)).resolves.toStrictEqual({
+      ...first,
       kind: 'already-seeded',
     });
   });

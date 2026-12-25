@@ -44,12 +44,16 @@ export function requireActiveScope(sql: SqlStorage): ScopeRow | Refusal {
   return scope;
 }
 
-/** Whether the scope was seeded for whom a seed is of, as the host names its owners. */
+/**
+ * Whether a scope is a seed's to have again: the same project's, and not production's where the seed
+ * is of a preview, whose build may be of a change nobody has reviewed. A preview's is production's to
+ * have: a host that promotes a deployment stages the same one again.
+ */
 export function ownedBy(existing: ScopeRow, scope: SeedScopeInput['scope']): boolean {
   return (
     existing.organization_id === scope.organizationId &&
     existing.project_id === scope.projectId &&
-    existing.environment_id === scope.environmentId
+    (existing.environment_id === scope.environmentId || scope.environmentId === 'production')
   );
 }
 
