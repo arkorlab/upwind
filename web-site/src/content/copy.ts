@@ -74,7 +74,11 @@ export interface Copy {
   /** The prompts for a coding agent. */
   readonly agent: {
     readonly goals: Readonly<
-      Record<AgentGoal, { readonly label: string; readonly prompt: string }>
+      Record<
+        AgentGoal,
+        /** `summary`: what the agent does with this prompt and what comes back, shown for the goal chosen. */
+        { readonly label: string; readonly summary: string; readonly prompt: string }
+      >
     >;
     readonly title: string;
     /** Names the choice of a goal, for a reader who cannot see the choices. */

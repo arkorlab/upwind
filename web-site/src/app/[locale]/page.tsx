@@ -100,7 +100,7 @@ function Hero({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }
           tone="field"
           surface="landing"
           cliGuide={docsHref(locale, 'get-started/existing-app')}
-          className="mt-6 wide:mt-[1.8cqw]"
+          className="mt-6 max-[22.5rem]:mt-0 wide:mt-[1.8cqw]"
         />
         {/* What backs the line above, in a few words, on a link to the page that shows it. */}
         <Link

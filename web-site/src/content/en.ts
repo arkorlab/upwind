@@ -98,10 +98,14 @@ export const en = {
     goals: {
       check_app: {
         label: 'Check my existing app',
+        summary:
+          'Reads your app and stops. You get the proposed changes, the blockers and what still needs testing.',
         prompt: CHECK_PROMPT.en,
       },
       keep_vercel: {
         label: 'Try it and keep Vercel',
+        summary:
+          'Checks what building for Workers would take while Vercel keeps deploying. You get a report before anything changes.',
         prompt: `My Next.js app is deployed on Vercel and must keep deploying there. Check what it would take to also build it for Cloudflare Workers with Upwind, a Next.js deployment adapter (https://github.com/arkorlab/upwind).
 
 ${CHECK}
@@ -112,6 +116,8 @@ Leave \`vercel.json\`, \`.vercel/\` and the Vercel project's settings as they ar
       },
       opennext: {
         label: 'Move from OpenNext',
+        summary:
+          'Checks whether the app can move from OpenNext. You get each `getCloudflareContext` call and binding with what replaces it, and the running deployment stays as it is.',
         prompt: `My Next.js app runs on Cloudflare with OpenNext. Check whether it can move to Upwind, a Next.js deployment adapter (https://github.com/arkorlab/upwind).
 
 ${CHECK}
@@ -122,6 +128,8 @@ Leave the deployment that runs now as it is. ${LIMITS}`,
       },
       cache_components: {
         label: 'Use Cache Components',
+        summary:
+          'Reads where your app uses Cache Components. You get what invalidates each entry, and how to test an invalidation.',
         prompt: `I want to use Next.js Cache Components in my app and run it on Cloudflare Workers with Upwind, a Next.js deployment adapter (https://github.com/arkorlab/upwind).
 
 ${CHECK}
@@ -132,6 +140,8 @@ ${LIMITS}`,
       },
       debug: {
         label: 'Look into an error',
+        summary:
+          'Reproduces the failure once and looks it up. You get the cause, what shows it and the smallest fix.',
         prompt: `Something fails in my Next.js app that uses Upwind, a Next.js deployment adapter (https://github.com/arkorlab/upwind). Find the cause. If I have not told you which command or page fails, and how, ask me first.
 
 1. Work on my own app, not on a clone of Upwind's repository. Reproduce the failure once and keep the whole output.
@@ -143,6 +153,7 @@ Do not run the same command again without a reason to expect another result. Do 
       },
       new_app: {
         label: 'Create a new app',
+        summary: 'Asks for a name, then creates a new Next.js app with Upwind.',
         prompt: `Create a new Next.js app with Upwind, a Next.js deployment adapter (https://github.com/arkorlab/upwind). Ask me for its name first.
 
 1. Read ${DOCS}/get-started/quick-start.md. Node.js must be 24.10 or later; if it is not, stop and tell me.

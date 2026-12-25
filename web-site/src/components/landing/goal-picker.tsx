@@ -5,6 +5,7 @@ import { type ReactNode, useId, useState, useSyncExternalStore } from 'react';
 
 import { cx } from '@/components/docs/cx.ts';
 import { Icon } from '@/components/docs/icon.tsx';
+import { Prose } from '@/components/prose.tsx';
 import { AGENT_GOALS, type AgentGoal } from '@/lib/analytics/events.ts';
 
 import { AgentButton, type AgentButtonLabels } from './agent-button.tsx';
@@ -36,7 +37,9 @@ export function GoalPicker({
   allAgents,
   labels,
 }: {
-  readonly goals: Readonly<Record<AgentGoal, { readonly label: string; readonly prompt: string }>>;
+  readonly goals: Readonly<
+    Record<AgentGoal, { readonly label: string; readonly summary: string; readonly prompt: string }>
+  >;
   /** Where each goal's guide is. */
   readonly guides: Readonly<Record<AgentGoal, string>>;
   /** The page about working with a coding agent. */
@@ -80,6 +83,10 @@ export function GoalPicker({
           </label>
         ))}
       </fieldset>
+      {/* What the chosen prompt does and brings back: it changes with the choice, as the prompt does. */}
+      <p aria-live="polite" className="mt-5 max-w-[34em] text-ui-title text-pretty text-muted">
+        <Prose>{goals[goal].summary}</Prose>
+      </p>
       <div className="mt-6">
         {/* Keyed by its goal: a "Copied" is said of that prompt, and not of the next one. */}
         <AgentButton

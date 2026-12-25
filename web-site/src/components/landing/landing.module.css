@@ -63,6 +63,24 @@
   text-wrap: pretty;
 }
 
+/* On the narrowest phones (320 by 568) the sentence under the title pushed the one button off the
+   first screen: there it follows the panel, and the words stay as they are. */
+@media (max-width: 22.5rem) {
+  .intro {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .intro > .body {
+    order: 1;
+    margin-top: 1.5rem;
+  }
+
+  .intro > a {
+    order: 2;
+  }
+}
+
 .body:lang(ja) {
   line-height: 1.85;
 }

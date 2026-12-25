@@ -92,10 +92,13 @@ export const ja = {
     goals: {
       check_app: {
         label: '今のアプリを診断する',
+        summary: 'アプリを読むだけで止まります。変更候補、移行を妨げる条件、未検証の点が返ります。',
         prompt: CHECK_PROMPT.ja,
       },
       keep_vercel: {
         label: 'Vercel を残したまま試す',
+        summary:
+          'Vercel へのデプロイを残したまま、Workers 向けにビルドするには何が必要かを調べます。変更の前に報告が返ります。',
         prompt: `私の Next.js アプリは Vercel にデプロイしており、今後も Vercel へのデプロイを続けます。Next.js のデプロイ用アダプター Upwind（https://github.com/arkorlab/upwind）を使って、Cloudflare Workers 向けにもビルドするには何が必要か確認してください。
 
 ${CHECK}
@@ -106,6 +109,8 @@ ${CHECK}
       },
       opennext: {
         label: 'OpenNext から移行する',
+        summary:
+          'OpenNext から移せるかを調べます。`getCloudflareContext` の呼び出しとバインディングごとに、置き換え先が返ります。今のデプロイはそのままです。',
         prompt: `私の Next.js アプリは OpenNext を使って Cloudflare で動いています。Next.js のデプロイ用アダプター Upwind（https://github.com/arkorlab/upwind）に移行できるか確認してください。
 
 ${CHECK}
@@ -116,6 +121,8 @@ ${CHECK}
       },
       cache_components: {
         label: 'Cache Components を使う',
+        summary:
+          'アプリが Cache Components を使っている場所を読みます。各エントリーを無効化するものと、無効化の試し方が返ります。',
         prompt: `私のアプリで Next.js の Cache Components を使い、Next.js のデプロイ用アダプター Upwind（https://github.com/arkorlab/upwind）を使って Cloudflare Workers で動かしたいと考えています。
 
 ${CHECK}
@@ -126,6 +133,7 @@ ${LIMITS}`,
       },
       debug: {
         label: 'エラーを調べる',
+        summary: '失敗を一度再現して調べます。原因、その根拠、最小の修正が返ります。',
         prompt: `Next.js のデプロイ用アダプター Upwind（https://github.com/arkorlab/upwind）を使っている私の Next.js アプリで問題が起きています。原因を調べてください。どのコマンドまたはページが、どのように失敗するのかを私が伝えていない場合は、先に確認してください。
 
 1. Upwind のリポジトリーのクローンではなく、私のアプリで作業してください。問題を一度再現し、出力をすべて残してください。
@@ -137,6 +145,7 @@ ${LIMITS}`,
       },
       new_app: {
         label: '新しいアプリを作る',
+        summary: '名前を尋ねてから、Upwind を使う新しい Next.js アプリを作ります。',
         prompt: `Next.js のデプロイ用アダプター Upwind（https://github.com/arkorlab/upwind）を使って、新しい Next.js アプリを作成してください。先にアプリの名前を私に確認してください。
 
 1. ${DOCS}/get-started/quick-start.ja.md を読んでください。Node.js は 24.10 以降が必要です。満たしていない場合は、作業を止めて伝えてください。

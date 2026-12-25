@@ -636,7 +636,9 @@ export async function compileDocsPage(
   let headingIndex = 0;
   const slugger = new GithubSlugger();
   const toc = [];
-  const sections = [{ id: '', heading: '', text: [] }];
+  // `code` is the section's code blocks, kept apart so that they come after its sentences: a search
+  // result then quotes the explanation, and not a sample log or a long id, wherever both match.
+  const sections = [{ id: '', heading: '', text: [], code: [] }];
   for (const node of bodyNodes) {
     if (node.type === 'heading' && node.depth >= 2 && node.depth <= 4) {
       // A `:badge[…]` on a heading is a label beside it, not part of its name: it stays out of the
@@ -647,13 +649,13 @@ export async function compileDocsPage(
       if (node.depth <= 3) {
         toc.push({ depth: node.depth, id, text });
       }
-      sections.push({ id, heading: text, text: [] });
+      sections.push({ id, heading: text, text: [], code: [] });
       continue;
     }
     if (node.type === 'heading' && node.depth === 1) {
       fail(file, node, "the title is the frontmatter's; start the body at ##");
     }
-    sections.at(-1).text.push(plainText(node));
+    sections.at(-1)[node.type === 'code' ? 'code' : 'text'].push(plainText(node));
   }
 
   // Code blocks and directives, which need async work (highlighting), are collected first.
@@ -871,7 +873,7 @@ export async function compileDocsPage(
       .map((section) => ({
         id: section.id,
         heading: section.heading,
-        text: section.text.join(' ').replaceAll(/\s+/gu, ' ').trim(),
+        text: [...section.text, ...section.code].join(' ').replaceAll(/\s+/gu, ' ').trim(),
       }))
       .filter((section) => section.heading !== '' || section.text !== ''),
     markdown,
