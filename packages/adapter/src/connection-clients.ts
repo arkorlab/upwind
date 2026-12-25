@@ -167,10 +167,14 @@ const CLIENTS: readonly ClientCode[] = [
   // bullmq's own connection, which its queues wait for before they use the `ioredis` client in it
   heldFor(String.raw`(?<field>this\.initializing)\s*=\s*(?<begun>this\.init\(\))`),
   {
-    // typeorm 0.3 and 1, whose data source is of no use to anyone once half of this is done
-    line: /async initialize\(\)\s*\{(?=\s*if\s*\(this\.isInitialized\b)/gu,
+    // typeorm 0.3 and 1, whose data source is of no use to anyone once half of this is done. It is
+    // found by the error only it throws: `async initialize() { if (this.isInitialized) return; … }`
+    // is an application's code too, in a class that has an `_initialize()` of its own, which would
+    // have been called in place of this one, and in an object literal, where a second method written
+    // after the first is no syntax at all. The method it goes on in has a name nothing else has.
+    line: /async initialize\(\)\s*\{(?=\s*if\s*\(this\.isInitialized\b[^)]*\)\s*throw new [\w$.]*\bCannotConnectAlreadyConnectedError\b)/gu,
     served: (_line, runtime) =>
-      `initialize(){return ${runtime}.heldForOthers(this._initialize())}async _initialize(){`,
+      `initialize(){return ${runtime}.heldForOthers(this.upwindInitialize())}async upwindInitialize(){`,
   },
   // nodemailer 6 to 11, asked for a `pool`
   stateAfter(

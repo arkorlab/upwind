@@ -92,6 +92,25 @@ describe('withClientsPerRequest', () => {
       '();return require("/runtime/connection-clients.ts").mariadbPool(this,this.opts);\n  }',
     ],
     [
+      'typeorm 0.3',
+      `async initialize() {
+        if (this.isInitialized)
+            throw new error_1.CannotConnectAlreadyConnectedError(this.name);`,
+      `initialize(){return require("/runtime/connection-clients.ts").heldForOthers(this.upwindInitialize())}async upwindInitialize(){
+        if (this.isInitialized)
+            throw new error_1.CannotConnectAlreadyConnectedError(this.name);`,
+    ],
+    [
+      'typeorm 1, minified',
+      'async initialize(){if(this.isInitialized||this.isInitializing)throw new e.CannotConnectAlreadyConnectedError;this.isInitializing=!0;',
+      'initialize(){return require("/runtime/connection-clients.ts").heldForOthers(this.upwindInitialize())}async upwindInitialize(){if(this.isInitialized||this.isInitializing)throw new e.CannotConnectAlreadyConnectedError;this.isInitializing=!0;',
+    ],
+    [
+      'bullmq 5 and 6',
+      'this.initializing = this.init();',
+      'this.initializing=require("/runtime/connection-clients.ts").heldForOthers(this.init());',
+    ],
+    [
       'ws 7, which has the request it makes end itself',
       `opts.headers = { 'Sec-WebSocket-Key': key };const key = randomBytes(16).toString('base64');
   const get = isSecure ? https.get : http.get;`,
@@ -107,6 +126,10 @@ describe('withClientsPerRequest', () => {
     'this._connectionCounter = 0; this._waiting = []; this.idling = true;',
     // The options ioredis documents.
     'const redis = new Redis({ lazyConnect: true });',
+    // An application's own `initialize()`, which begins as typeorm's does: in a class that has an
+    // `_initialize()` already, and in an object literal, where no second method can follow the first.
+    'class Store { async initialize() { if (this.isInitialized) return; await this._initialize(); } async _initialize() {} }',
+    'const store = { isInitialized: false, async initialize() { if (this.isInitialized) return; this.isInitialized = true; } };',
     // What sends an ordinary request, and picks how as `ws` does.
     "headers['Sec-WebSocket-Key'] = key; const request = isHttps ? https.request : http.request;",
   ])('leaves alone what is none of them: %s', (source) => {
