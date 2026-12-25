@@ -5,6 +5,7 @@ import type { FunctionModule } from '@stayingupwind/core/bundle';
 
 import type { DynamicLoad } from './dynamic-loads.ts';
 import { FORBIDDEN_IN_APP } from './forbidden-code.ts';
+import { NODE_MODULES, packageLoads, packageOf } from './package-limits.ts';
 import type { AppliedPatch } from './patches/index.ts';
 
 /**
@@ -45,9 +46,8 @@ export interface BundleDependencies {
   /** Specifiers left for the Function's own resolver: Node built-ins. */
   readonly externals: readonly string[];
   /**
-   * Specifiers no module was found for, in a bundle of packages the runtime imports lazily
-   * (`linked-externals.ts`): an import that fails in the Function as it would under Node.js, when it
-   * runs. Recorded, not refused.
+   * Specifiers no module was found for that a package asks for (`package-limits.ts`): a load that fails
+   * in the Function as it would under Node.js, when it runs. Recorded, not refused.
    */
   readonly unresolved?: readonly string[];
   /** Specifiers resolved to an empty module. */
@@ -75,6 +75,11 @@ export interface BundleDependencies {
    * `dynamicRequires`; absent where there are none.
    */
   readonly guardedRequires?: readonly string[];
+  /**
+   * Of those, the loads packages make of a name they work out as they run (`packageLoads`): recorded
+   * and told of (`package-limits.ts`), not refused. One entry per load; absent where there are none.
+   */
+  readonly packageRequires?: readonly string[];
   /**
    * The patterns of `FORBIDDEN_IN_APP` a module's code matches (`forbiddenInChunks`), which refuse the
    * Function; absent where there are none.
@@ -147,25 +152,6 @@ export interface BundleTrace {
   readonly dynamicLoads: readonly DynamicLoad[];
   /** The patterns a Worker's Function may not match, matched by the code of a module bundled. */
   readonly forbidden: readonly string[];
-}
-
-const NODE_MODULES = `${path.sep}node_modules${path.sep}`;
-
-/**
- * The package a `node_modules` path belongs to: the innermost `node_modules/<name>`, which in pnpm's
- * store (`node_modules/.pnpm/<name>@<version>/node_modules/<name>/…`) is the package's own as well.
- */
-export function packageOf(file: string): string | undefined {
-  const at = file.lastIndexOf(NODE_MODULES);
-  if (at === -1) {
-    return undefined;
-  }
-  const inside = file.slice(at + NODE_MODULES.length).split(path.sep);
-  const [head, second] = inside;
-  if (head === undefined) {
-    return undefined;
-  }
-  return second !== undefined && head.startsWith('@') ? `${head}/${second}` : head;
 }
 
 /**
@@ -266,6 +252,7 @@ export function bundleDependencies(
   const guarded = trace.dynamicLoads
     .filter((load) => load.guarded)
     .map((load) => describeLoad(projectDir, load));
+  const byPackages = packageLoads(trace.dynamicLoads).map((load) => describeLoad(projectDir, load));
   return {
     buildOutput: buildOutput.toSorted((a, b) => a.file.localeCompare(b.file)),
     packages: Object.fromEntries(
@@ -287,6 +274,7 @@ export function bundleDependencies(
     }),
     dynamicRequires: trace.dynamicLoads.map((load) => describeLoad(projectDir, load)),
     ...(guarded.length > 0 && { guardedRequires: guarded }),
+    ...(byPackages.length > 0 && { packageRequires: byPackages }),
     ...(trace.forbidden.length > 0 && { forbidden: trace.forbidden }),
     wasmModules: [...new Set(trace.wasmModules)]
       .map((entry) => {
@@ -312,14 +300,18 @@ function moduleRecord(module: FunctionModule): { name: string; type: string; byt
 }
 
 /**
- * The Node built-ins a Function may import, with or without the `node:` prefix: what the bundled
- * Next.js — and what an application bundles beside it, an error reporter say — reaches for today. Under `nodejs_compat` every built-in
- * import resolves — the ones workerd does not implement are stubs that throw when used — so
- * this is not what starts the Function but what is known to be reached only where it works, by
- * the runtime tests. A new one is a question — does workerd implement it, and is it called? —
- * asked here, at build time, rather than by a request that fails.
+ * The Node built-ins a Function may import, with or without the `node:` prefix: every one workerd
+ * resolves under the Function's compatibility date and flags (`package-limits.test.ts` loads each
+ * there), but for `vm`, which runs code from text (`FORBIDDEN_IN_APP`). What workerd does not
+ * implement of them is there all the same, and throws when it is called.
+ *
+ * An import is not a call. Most of those below that throw are imported by a package for something
+ * no request asks of it — `cluster` to tell a worker from its primary, `domain` for the one a
+ * callback may have been made in — and which of its functions an application uses, only the
+ * application knows. Refused one by one until somebody asked for each, they kept whole applications
+ * from being built: `redis` imports `dns/promises`, `formidable` and `superagent` reach `domain`.
  */
-const ALLOWED_BUILTINS: ReadonlySet<string> = new Set([
+export const PROVIDED_BUILTINS: ReadonlySet<string> = new Set([
   'assert',
   // workerd provides these four natively (`src/node/` in workerd); the Workflow SDK's runtime
   // imports each of them, and the match is exact, so each subpath needs a line of its own.
@@ -328,6 +320,8 @@ const ALLOWED_BUILTINS: ReadonlySet<string> = new Set([
   'buffer',
   // Imported by Sentry's Node SDK and never called from a Function: a stub in workerd.
   'child_process',
+  // A stub, but for `isPrimary` and `isWorker`, which is what a logger or a metrics client asks.
+  'cluster',
   'console',
   // workerd implements it with the real values — `O_RDONLY`, `SIGTERM` and the rest — rather than a
   // stub. Required by `graceful-fs`, so by `fs-extra` and everything built on it.
@@ -339,6 +333,10 @@ const ALLOWED_BUILTINS: ReadonlySet<string> = new Set([
   'diagnostics_channel',
   // workerd provides it natively. Imported by OpenTelemetry's Node.js SDK.
   'dns',
+  // Native as well. Imported by the `redis` client, to look up what a server name stands for.
+  'dns/promises',
+  // Reached by `asap`, so by `formidable` and `superagent`, for the domain a callback was made in: none.
+  'domain',
   'events',
   'fs',
   'fs/promises',
@@ -347,12 +345,14 @@ const ALLOWED_BUILTINS: ReadonlySet<string> = new Set([
   'http2',
   'https',
   'inspector',
+  'inspector/promises',
   'module',
   'net',
   'os',
   'path',
   // workerd provides it natively; the match is exact, so the subpath needs a line of its own.
   'path/posix',
+  'path/win32',
   'perf_hooks',
   // workerd implements it in full, encoding and decoding both. Deprecated in Node.js and still
   // imported by `tough-cookie`, so by `request` and the HTTP clients that kept its cookie jar.
@@ -360,19 +360,29 @@ const ALLOWED_BUILTINS: ReadonlySet<string> = new Set([
   'querystring',
   // Imported by Sentry's context-lines integration, never called from a Function: a stub in workerd.
   'readline',
+  'readline/promises',
+  'repl',
   // Imported by better-auth's Kysely adapter for the SQLite it can drive; not the one here.
   'sqlite',
   'stream',
+  // workerd provides it natively.
+  'stream/consumers',
   'stream/promises',
   'stream/web',
   'string_decoder',
+  // `util` under its old name.
+  'sys',
   'timers',
   'timers/promises',
   'tls',
+  'trace_events',
   'tty',
   'url',
   'util',
   'util/types',
+  // `getHeapStatistics` answers; `serialize` and the rest throw.
+  'v8',
+  'wasi',
   'worker_threads',
   'zlib',
 ]);
@@ -387,12 +397,12 @@ function isAllowedExternal(specifier: string, native = false): boolean {
       'cloudflare:workers',
       'cloudflare:workflows',
     ].includes(specifier) ||
-    (isBuiltin(specifier) && ALLOWED_BUILTINS.has(specifier.replace(/^node:/u, '')))
+    (isBuiltin(specifier) && PROVIDED_BUILTINS.has(specifier.replace(/^node:/u, '')))
   );
 }
 
 /**
- * The built-ins the linked ES modules (`linked-externals.ts`) may import beyond `ALLOWED_BUILTINS`.
+ * The built-ins the linked ES modules (`linked-externals.ts`) may import beyond `PROVIDED_BUILTINS`.
  * `process` is not in that list because the app bundle never leaves it external: `stubPlugin`
  * answers every `import` and `require` of it with the global (`PROCESS_SOURCE` in
  * `loader-hooks.ts`). The linked modules are bundled without that plugin, so there it stays
@@ -630,16 +640,16 @@ function problemsIn(
   }
   // Counted rather than looked up: two loads on one line of a minified module read the same, and
   // one of them being guarded says nothing of the other.
-  const guarded = new Map<string, number>();
-  if (bundle.guardedRequires !== undefined) {
-    for (const load of bundle.guardedRequires) {
-      guarded.set(load, (guarded.get(load) ?? 0) + 1);
-    }
+  const tolerated = new Map<string, number>();
+  const { guardedRequires = [], packageRequires = [] } = bundle;
+  // eslint-disable-next-line unicorn/prefer-iterator-concat -- The supported Node.js 24 runtime does not provide Iterator.concat.
+  for (const load of [...guardedRequires, ...packageRequires]) {
+    tolerated.set(load, (tolerated.get(load) ?? 0) + 1);
   }
   for (const dynamic of bundle.dynamicRequires) {
-    const left = guarded.get(dynamic) ?? 0;
+    const left = tolerated.get(dynamic) ?? 0;
     if (mode !== 'node' && left > 0) {
-      guarded.set(dynamic, left - 1);
+      tolerated.set(dynamic, left - 1);
     } else if (!isAllowedDynamicLoad(dynamic, output)) {
       problems.push(`a load the bundler could not follow: ${dynamic}`);
     }

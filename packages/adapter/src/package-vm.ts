@@ -1,6 +1,6 @@
 import type { Plugin } from 'rolldown';
 
-import { packageOf } from './dependencies.ts';
+import { packageOf } from './package-limits.ts';
 import { NODE_VM_MODULE } from './patches/loader-hooks.ts';
 
 /**
@@ -22,11 +22,10 @@ const VM_MODULE = '\0upwind:package-vm';
 const VM_SOURCE = `const unavailable = (name) => function () {
   throw new Error("node:vm's " + name + " runs code from text, which Cloudflare Workers do not");
 };
-const Script = class Script {
-  constructor() {
-    unavailable("Script")();
-  }
-};
+const Script = class Script {};
+for (const name of ["runInContext", "runInNewContext", "runInThisContext", "createCachedData"]) {
+  Script.prototype[name] = unavailable("Script." + name);
+}
 module.exports = {
   Script,
   compileFunction: unavailable("compileFunction"),

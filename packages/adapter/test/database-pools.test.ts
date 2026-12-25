@@ -159,6 +159,7 @@ function emptySinks(): AppBundleSinks {
     patches: [],
     stubs: [],
     externals: new Set(),
+    unresolved: new Set(),
     wasm: [],
     linked: new Set(),
     vmImporters: new Set(),

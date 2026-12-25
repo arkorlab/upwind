@@ -293,6 +293,7 @@ interface BundleDependencies {
   }[];
   readonly dynamicRequires: readonly string[];
   readonly guardedRequires?: readonly string[];
+  readonly packageRequires?: readonly string[];
   readonly forbidden?: readonly string[];
   readonly wasmModules: readonly string[];
   readonly compiledWasmModules?: readonly { readonly file: string; readonly module: string }[];

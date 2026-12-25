@@ -55,6 +55,7 @@ describe('native proof through the production app bundle pipeline', () => {
       patches: [],
       stubs: [],
       externals: new Set(),
+      unresolved: new Set(),
       wasm: [],
       linked: new Set(),
       vmImporters: new Set(),

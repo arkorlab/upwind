@@ -188,6 +188,7 @@ async function viaAppBundle(root: string, code: string): Promise<string> {
       patches: [],
       stubs: [],
       externals: new Set(),
+      unresolved: new Set(),
       wasm: [],
       linked: new Set(),
       vmImporters: new Set(),

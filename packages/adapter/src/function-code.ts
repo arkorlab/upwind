@@ -128,6 +128,7 @@ async function bundleApp(
     trace: {
       inputs: Object.entries(chunk.modules).map(([file, module]) => bundled(file, module)),
       externals: [...sinks.externals],
+      ...(sinks.unresolved.size > 0 && { unresolved: [...sinks.unresolved] }),
       patches: sinks.patches,
       stubs: sinks.stubs,
       wasmModules: sinks.wasm,
@@ -164,6 +165,7 @@ async function writeAppBundle(
     patches: [],
     stubs: [],
     externals: new Set(),
+    unresolved: new Set(),
     wasm: [],
     linked: new Set(),
     vmImporters: new Set(),

@@ -169,8 +169,8 @@ describe('linked ES module process import audit', () => {
 
   it('still refuses other disallowed built-ins in linked ES modules', () => {
     expect(() => {
-      auditFunction('app', { app: '', linked: '' }, dependencies([], { linked: ['node:v8'] }));
-    }).toThrow('node:v8 is imported but not known to be provided');
+      auditFunction('app', { app: '', linked: '' }, dependencies([], { linked: ['node:test'] }));
+    }).toThrow('node:test is imported but not known to be provided');
   });
 
   it('loads linked ESM imports of CJS dependencies requiring process in workerd', async () => {

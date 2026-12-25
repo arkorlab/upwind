@@ -86,7 +86,13 @@ describe('a package that imports node:vm', () => {
     expect(documents.title('<title>Read</title>')).toBe('Read');
     expect(documents.isContext({})).toBe(false);
     expect(() => documents.run('1')).toThrow("node:vm's runInNewContext runs code from text");
-    expect(() => documents.compile('1')).toThrow("node:vm's Script runs code from text");
+
+    // Made as Node.js makes one, and not run: `happy-dom` makes one as it is loaded.
+    const script = documents.compile('1') as { runInThisContext: () => unknown };
+
+    expect(() => script.runInThisContext()).toThrow(
+      "node:vm's Script.runInThisContext runs code from text",
+    );
   });
 
   it.each([

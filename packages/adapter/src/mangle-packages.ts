@@ -4,8 +4,8 @@ import type { ExistingRawSourceMap, Plugin } from 'rolldown';
 import { minifySync, parseSync } from 'rolldown/utils';
 
 import { type BuildCache, buildCache, NO_CACHE } from './build-cache.ts';
-import { packageOf } from './dependencies.ts';
 import { isUnder } from './fs.ts';
+import { packageOf } from './package-limits.ts';
 
 /**
  * The CommonJS modules a Function bundles from Next.js's and React's own files — Next.js's server

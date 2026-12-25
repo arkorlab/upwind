@@ -40,6 +40,7 @@ import type { KeptMaps } from './kept-maps.ts';
 import type { TextModule } from './manifests.ts';
 import { auditNativeFunction, type NativeAddonEntryTrace } from './native-addons.ts';
 import { NativeFunctionRequiredError } from './native-loads.ts';
+import { loadNotice } from './package-limits.ts';
 import { vmNotice } from './package-vm.ts';
 import {
   type AppliedPatch,
@@ -354,14 +355,17 @@ async function addPackageFiles(
 
 /** What the build is to say of a Function that was made, but may not do all it was asked for. */
 function noticesOf(name: string, code: FunctionCode, leftOut: readonly string[]): string[] {
-  const vm = vmNotice(code.vmImporters);
+  const told = [
+    vmNotice(code.vmImporters),
+    loadNotice([...code.app.trace.dynamicLoads, ...(code.linked?.trace.dynamicLoads ?? [])]),
+  ];
   return [
     ...(leftOut.length === 0
       ? []
       : [
           `@stayingupwind/adapter: the ${name} Function has no room for ${leftOut.join(', ')}: a request that reads one fails`,
         ]),
-    ...(vm === undefined ? [] : [vm]),
+    ...told.filter((notice) => notice !== undefined),
   ];
 }
 

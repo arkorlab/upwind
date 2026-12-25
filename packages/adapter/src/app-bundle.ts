@@ -8,6 +8,7 @@ import { manglePackagesPlugin } from './mangle-packages.ts';
 import { mcpServerPlugin } from './mcp-server.ts';
 import { otelChunksPlugin } from './otel-chunks.ts';
 import type { PackageFiles } from './package-files.ts';
+import { isInstalledPackage } from './package-limits.ts';
 import { packagePlacePlugin } from './package-place.ts';
 import { packageVmPlugin } from './package-vm.ts';
 import { type PageRuntimeRequire, pageRuntimeReactPlugin } from './page-runtime-react.ts';
@@ -59,6 +60,8 @@ export interface AppBundleSinks {
   readonly patches: AppliedPatch[];
   readonly stubs: string[];
   readonly externals: Set<string>;
+  /** What packages ask for and nobody installed (`package-limits.ts`). */
+  readonly unresolved: Set<string>;
   /** `.wasm` files the bundler resolved itself, as `<file> -> <global>`. */
   readonly wasm: string[];
   /** The names the chunks import packages linked under `.next/node_modules` by (`linked-externals.ts`). */
@@ -133,8 +136,8 @@ export function appBundlePlugins(
  * How the app Function's code is bundled: with the plugins above, and everything left to the
  * Function's own resolver reported — a module Rolldown cannot resolve, which it leaves to the
  * Function as it would a built-in, with a log, is recorded as an external too, for the audit to
- * refuse, which is what esbuild's refusal to build came to. Nothing else Rolldown has to say
- * reaches the build's output.
+ * refuse, which is what esbuild's refusal to build came to, unless it is a package that asks for it
+ * (`package-limits.ts`). Nothing else Rolldown has to say reaches the build's output.
  */
 export function appBundleOptions(
   projectDir: string,
@@ -160,7 +163,8 @@ export function appBundleOptions(
     },
     onLog(_level, log) {
       if (log.code === 'UNRESOLVED_IMPORT' && log.exporter !== undefined) {
-        sinks.externals.add(log.exporter);
+        const asked = isInstalledPackage(log.id) ? sinks.unresolved : sinks.externals;
+        asked.add(log.exporter);
       }
     },
   };
