@@ -51,7 +51,7 @@ $ curl -s localhost:3000/__upwind
    0.6.0 より古い場合は、0.6.0 で追加されたものも検索してください。対象は `@stayingupwind/sdk/errors` からの `setErrorFilter` のインポート、第 2 引数を指定した `captureException` の呼び出し、またはサーバーコードからの呼び出しです。また、`next.config`、`proxy.ts`、`middleware.ts` にある別のオリジンへのリライトも探してください。0.6.0 以降、そのようなページではアプリが同じヘッダーを指定していてもリライト先のヘッダーが使われるため、アプリ自身の `Content-Security-Policy` や `X-Frame-Options` に依存しているリライト先のページを報告してください。
    0.7.0 より古い場合は、0.7.0 で追加されたものも検索してください。対象は、`upwind migrate`、`upwind init`、`upwind inspect`、`upwind telemetry` を実行するか、いずれかの `upwind` コマンドに `--json` を渡すスクリプトや CI のステップと、`upwind.config.ts`、`upwind.jsonc`、`upwind.json` にある `deploy.bindings`、オブジェクトで書いた `deploy.checks` の項目、`documentRewriteHints` です。また、0.7.0 で動作が変わる 2 点も確認してください。`next.config` の `distDir` が `public` またはその中を指していないか（0.7.0 ではビルドが失敗します）、インストール済みの `next` が 16.5.2 より古くないか（0.7.0 では警告が出ます）です。
    0.8.0 より古い場合は、0.8.0 で追加または変更されたものも検索してください。対象は、`import type { UpwindConfig }` のような `@stayingupwind/adapter` からの TypeScript のインポート（それより前には型宣言がありません）、`CLOUDFLARE_AUTH_PROFILE`、`CLOUDFLARE_API_TOKEN` を設定せずに `cf` または Wrangler のログインを前提とするデプロイ用スクリプト、`upwind build --target=node` でビルドするプロジェクトの `deploy.bindings`（0.8.0 ではビルドが失敗します）です。
-   0.9.0 より古い場合は、0.8.1 と 0.9.0 で追加または変更されたものも検索してください。対象は、0.9.0 で追加された `upwind try`、`upwind inspect` または `upwind preview --check` の終了コードを読むスクリプト（0.9.0 では、これまで成功していた応答でも失敗することがあります）、`upwind migrate --json` の `next` から `upwind deploy --dry-run` を取り出すスクリプト（0.8.1 からは `deployPlan.command` にあります）、`.nvmrc`、`engines.node`、CI ワークフローで指定された 24.10 より古い Node.js（0.8.1 からは、どのコマンドも停止します）です。
+   0.9.0 より古い場合は、0.8.1 と 0.9.0 で追加または変更されたものも検索してください。対象は、0.9.0 で追加された `upwind try`、`upwind inspect` または `upwind preview --check` の終了コードを読むスクリプト（0.9.0 では、これまで成功していた応答でも失敗することがあります）、`upwind migrate --json` の `next` から `upwind deploy --dry-run` を取り出すスクリプト（0.8.1 からは `deployPlan.command` にあります）、`.nvmrc`、`engines.node`、CI ワークフローで指定された 24.10 より古い Node.js（0.8.1 からは、`upwind` が停止します）です。
 4. 見つかった項目ごとに、内容、場所、必要な Upwind のバージョン、または変更が必要になるバージョンを、0.5.0、0.6.0、0.7.0、0.8.0、0.8.1、0.9.0 のいずれかで報告してください。
 
 インストール、アップグレード、削除、ファイル変更は一切行わないでください。バージョンと見つかった項目の一覧を報告してください。
@@ -63,7 +63,7 @@ $ curl -s localhost:3000/__upwind
 
 ### 0.9.0 にアップグレードする前にお読みください
 
-- **24.10 より古い Node.js では、`upwind` が停止します。** 0.8.1 からは、どのコマンドもプロジェクトを読む前に、必要な Node.js と、npx がその実行用に用意する Node.js で同じコマンドを実行する方法を表示します。0.9.0 からは、素の `next build` でも、アダプターが必要な Node.js を示します。[Node.js が古い](/docs/resources/troubleshooting#nodejs-is-too-old)をご覧ください。
+- **24.10 より古い Node.js では、`upwind` が停止します。** 0.8.1 からは、プロジェクトを読む前に、必要な Node.js と、npx がその実行用に用意する Node.js で同じコマンドを実行する方法を表示します。0.9.0 からは、素の `next build` でも、アダプターが必要な Node.js を示します。[Node.js が古い](/docs/resources/troubleshooting#nodejs-is-too-old)をご覧ください。
 - **`upwind inspect` と `upwind preview --check` は、これまで成功していた場合でも失敗することがあります。** 0.9.0 からは、応答が 5xx の場合とページが最後まで完成しなかった場合に `inspect` が `1` で終了し、Workers で読み込めない Route Handler があると `--check` が失敗します。どちらかの終了コードを読むスクリプトに影響します。[`upwind inspect`](/docs/reference/cli#upwind-inspect)と[ビルドをチェックする](/docs/deploy/preview#check-a-build)をご覧ください。
 - **`upwind migrate --json` を読むスクリプトに影響があります。** 0.8.1 からは、成功した移行の `next` の最後が `upwind preview --check` になり、`upwind deploy --dry-run` は `deployPlan.command` に移りました。このコマンドが Cloudflare の認証情報を読み取ることがあるためです。[`upwind migrate`](/docs/reference/cli#upwind-migrate)をご覧ください。
 - **Next.js のバージョンがわからないと、`upwind migrate` は停止します。** 0.8.1 からは、インストール前でもロックファイルからバージョンを読み取ります。読み取れない場合は `next-unknown` で停止し、何も変更しません。`blockers` には停止した理由がすべて入ります。
