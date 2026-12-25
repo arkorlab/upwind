@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 /**
@@ -94,10 +94,11 @@ function findConfig(rootDir: string): string | undefined {
  *
  * Looked for by hand, not asked of Node.js: its resolution also reads `NODE_PATH`, where pnpm's
  * command shims name every package of a workspace, a neighbouring application's among them, and the
- * bundler that builds the route reads none of it.
+ * bundler that builds the route reads none of it. From where the project really is, as both do: a
+ * link to it stands in a directory of its own, above which its packages are not.
  */
 function hasAuthPackage(projectDir: string): boolean {
-  let dir = path.resolve(projectDir);
+  let dir = realpathSync(projectDir);
   while (!existsSync(path.join(dir, 'node_modules', AUTH_PACKAGE))) {
     const parent = path.dirname(dir);
     if (parent === dir) {

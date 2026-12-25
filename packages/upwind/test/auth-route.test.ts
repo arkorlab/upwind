@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -78,5 +78,16 @@ describe('the generated auth route', () => {
     await prepareAuth(dir);
 
     expect(existsSync(routeFile())).toBe(true);
+  });
+
+  it('is written through a link to a project whose workspace has the package installed', async () => {
+    const workspace = path.join(dir, 'workspace');
+    await mkdir(path.join(workspace, 'site/app'), { recursive: true });
+    await mkdir(path.join(workspace, 'node_modules/@stayingupwind/auth'), { recursive: true });
+    await writeFile(path.join(workspace, 'site/auth.ts'), "export { auth } from './lib/auth';");
+    const link = path.join(dir, 'link');
+    await symlink(path.join(workspace, 'site'), link, 'dir');
+
+    await expect(prepareAuth(link)).resolves.not.toStrictEqual({});
   });
 });
