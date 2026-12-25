@@ -1,6 +1,6 @@
 {
   "name": "upwind",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "description": "Open-source Next.js deployment adapter for Cloudflare Workers and Node.js, by Arkor. This is the CLI: `upwind dev`, `upwind build`, `upwind preview` and `upwind deploy` run your own `next build` and serve or deploy what it writes.",
   "keywords": [
     "adapter",

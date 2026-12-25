@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { agentClient } from '../../src/deploy/agent-client.ts';
+import { agentClient, FAILED_WAIT_MS, KEY_POLL_MS } from '../../src/deploy/agent-client.ts';
 import { createCloudflareClient } from '../../src/deploy/cloudflare/client.ts';
 import { projectNames } from '../../src/deploy/names.ts';
 import {
@@ -349,7 +349,10 @@ describe('uncertain writes keep project exclusion', () => {
     });
 
     it('retains the lock where the agent never took it, whatever another call was answered', async () => {
-      const { fake, send } = answered([...Array.from({ length: 16 }, () => failed), taken]);
+      const { fake, send } = answered([
+        ...Array.from({ length: FAILED_WAIT_MS / KEY_POLL_MS + 1 }, () => failed),
+        taken,
+      ]);
       const warning = vi.spyOn(console, 'warn').mockImplementation(() => {
         // Keep the expected warning out of the test output.
       });
