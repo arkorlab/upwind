@@ -258,6 +258,26 @@ async function run(origin) {
       );
     }
 
+    // A refused copy selects the text for the reader to copy by hand: on the field the selection
+    // was the field's own two colours, and showed nothing.
+    await check('en: text selected in the check panel does not take the colours around it', () =>
+      on('/en', 1280, async (page) => {
+        const seen = await page.evaluate(() => {
+          const text = [...document.querySelectorAll('#check *')].find(
+            (element) => element.children.length === 0 && element.textContent.includes('SKILL.md'),
+          );
+          const selection = getComputedStyle(text, '::selection');
+          return {
+            selected: selection.backgroundColor,
+            text: getComputedStyle(text).color,
+            selectedText: selection.color,
+          };
+        });
+        assert.equal(seen.selected, seen.text, JSON.stringify(seen));
+        assert.notEqual(seen.selectedText, seen.text, JSON.stringify(seen));
+      }),
+    );
+
     // 03: a refusal that arrives after the reader chose another goal is about a prompt no longer shown.
     await check('ja: a late refusal does not open or select the prompt of another goal', () =>
       on('/ja', 1280, async (page) => {

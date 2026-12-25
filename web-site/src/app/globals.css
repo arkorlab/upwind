@@ -143,6 +143,23 @@
     background-color: var(--color-inverse-bg);
     color: var(--color-inverse-fg);
   }
+  /*
+   * On the field the pair above is the field's own colours in the light scheme: selected text
+   * looked like any other, and a refused copy, which selects the text for the reader to copy by
+   * hand, showed nothing. Not inside a dialog opened from the field: that one is on paper.
+   */
+  .on-field::selection,
+  .on-field :not(dialog, dialog *)::selection {
+    background-color: var(--color-on-field);
+    color: var(--color-field);
+  }
+  @media (width < 64rem) {
+    [data-narrow-field]::selection,
+    [data-narrow-field] :not(dialog, dialog *)::selection {
+      background-color: var(--color-on-field);
+      color: var(--color-field);
+    }
+  }
 }
 
 /*
