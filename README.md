@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src=".github/assets/great-wave.webp" width="100%" alt="Katsushika Hokusai, The Great Wave off Kanagawa, from Thirty-six Views of Mount Fuji (detail, monochrome)">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.png">
+  <img src=".github/assets/banner-light.png" width="100%" alt="Upwind: Next.js on your own heading. A black field breaking into sand over wind ripples">
+</picture>
 
 # Upwind
 

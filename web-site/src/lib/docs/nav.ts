@@ -17,6 +17,8 @@ import type { Locale } from '@/i18n/locales.ts';
 export interface DocsNavGroup {
   readonly id: string;
   readonly title: Record<Locale, string>;
+  /** The group's name on the vertical label beside a page's title: two characters or so. */
+  readonly label: string;
   readonly pages: readonly string[];
 }
 
@@ -24,6 +26,7 @@ const GROUPS = [
   {
     id: 'get-started',
     title: { en: 'Get started', ja: 'はじめに' },
+    label: '入門',
     pages: [
       '',
       'get-started/what-is-upwind',
@@ -35,6 +38,7 @@ const GROUPS = [
   {
     id: 'concepts',
     title: { en: 'Concepts', ja: 'コンセプト' },
+    label: '仕組み',
     pages: [
       'concepts/how-it-works',
       'concepts/build-output',
@@ -47,6 +51,7 @@ const GROUPS = [
   {
     id: 'develop',
     title: { en: 'Develop', ja: '開発' },
+    label: '開発',
     pages: [
       'develop/dev-server',
       'develop/configuration',
@@ -65,6 +70,7 @@ const GROUPS = [
   {
     id: 'storage',
     title: { en: 'Storage and services', ja: 'ストレージとサービス' },
+    label: '保存',
     pages: [
       'storage/overview',
       'storage/database',
@@ -82,6 +88,7 @@ const GROUPS = [
   {
     id: 'deploy',
     title: { en: 'Deploy', ja: 'デプロイ' },
+    label: '公開',
     pages: [
       'deploy/cloudflare',
       'deploy/preview',
@@ -95,6 +102,7 @@ const GROUPS = [
   {
     id: 'reference',
     title: { en: 'Reference', ja: 'リファレンス' },
+    label: '参照',
     pages: [
       'reference/cli',
       'reference/create-upwind',
@@ -110,6 +118,7 @@ const GROUPS = [
   {
     id: 'resources',
     title: { en: 'Resources', ja: 'リソース' },
+    label: '資料',
     pages: [
       'resources/release-status',
       'resources/examples',

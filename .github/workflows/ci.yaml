@@ -616,6 +616,11 @@ jobs:
           node scripts/check-adapter-config.mjs "$RUNNER_TEMP/website-adapter-config-check.json"
       - run: pnpm run typegen
       - run: pnpm typecheck
+      - name: Website design rules and pictures
+        timeout-minutes: 2
+        run: |
+          node scripts/brand/check.mjs
+          node scripts/brand/render.mjs --check
       # Build the website with its released adapter, independently of workspace packages.
       - run: pnpm build
       - name: Compiled Edge middleware behavior

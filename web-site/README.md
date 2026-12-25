@@ -28,21 +28,22 @@ formats these files with the repository's settings, and sorts the Tailwind class
 
 ## What is where
 
-| Path                 | What it holds                                                                                                                                        |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/app/[locale]/`  | The root layout, the landing page and the documentation (`docs/`). The segment is the language, and `generateStaticParams` prerenders both of them   |
-| `src/app/docs/`      | What the documentation serves beside its pages: each page's Markdown copy, and the search index of each language                                     |
-| `src/app/llms*.txt/` | The index of the documentation and the whole of it as one text, for coding agents, in each language                                                  |
-| `src/middleware.ts`  | The Function that runs for every page request: `/en/…` → the bare path (recording the choice), `/ja/…` as it stands, and a bare path to one of them  |
-| `src/lib/analytics/` | PostHog: who is measured, the events and their names, and the browser side that starts it (see [Analytics](#analytics))                              |
-| `src/app/wind/`      | The analytics relay to PostHog, and the region check the browser asks before starting anything                                                       |
-| `src/content/`       | Every word on the screen: one interface, two dictionaries the type holds to each other, and the documentation's Markdown in `docs/`                  |
-| `src/i18n/`          | The locales, `Accept-Language` negotiation, and the narrowing of the `[locale]` segment                                                              |
-| `src/lib/`           | The site's own facts (`site.ts`), locale paths, and the metadata every page is built from                                                            |
-| `src/lib/docs/`      | The documentation's pages, their order in the sidebar, their paths, and the search                                                                   |
-| `src/components/`    | The header, the footer, the language switch, and the backtick-to-`<code>` renderer; the documentation's own parts in `docs/`                         |
-| `src/app/sitemap.ts` | The landing page and every documentation page with their hreflang alternates; `robots.ts` beside it names the sitemap absolutely                     |
-| `scripts/`           | The adapter the build uses (`site-adapter.mjs`), CI's checks of it and of the built middleware, and in `docs/` what compiles and checks the Markdown |
+| Path                 | What it holds                                                                                                                                                                                                   |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/app/[locale]/`  | The root layout, the landing page and the documentation (`docs/`). The segment is the language, and `generateStaticParams` prerenders both of them                                                              |
+| `src/app/docs/`      | What the documentation serves beside its pages: each page's Markdown copy, and the search index of each language                                                                                                |
+| `src/app/llms*.txt/` | The index of the documentation and the whole of it as one text, for coding agents, in each language                                                                                                             |
+| `src/middleware.ts`  | The Function that runs for every page request: `/en/…` → the bare path (recording the choice), `/ja/…` as it stands, and a bare path to one of them                                                             |
+| `src/lib/analytics/` | PostHog: who is measured, the events and their names, and the browser side that starts it (see [Analytics](#analytics))                                                                                         |
+| `src/app/wind/`      | The analytics relay to PostHog, and the region check the browser asks before starting anything                                                                                                                  |
+| `src/content/`       | Every word on the screen: one interface, two dictionaries the type holds to each other, and the documentation's Markdown in `docs/`                                                                             |
+| `src/i18n/`          | The locales, `Accept-Language` negotiation, and the narrowing of the `[locale]` segment                                                                                                                         |
+| `src/lib/`           | The site's own facts (`site.ts`), locale paths, and the metadata every page is built from                                                                                                                       |
+| `src/brand/`         | The design: its rules (`README.md`), the tokens, and what is Upwind's own (`upwind/`): the mark, the boundary, the sand, the card                                                                               |
+| `src/lib/docs/`      | The documentation's pages, their order in the sidebar, their paths, and the search                                                                                                                              |
+| `src/components/`    | The header, the footer, the language switch, and the backtick-to-`<code>` renderer; the documentation's own parts in `docs/`                                                                                    |
+| `src/app/sitemap.ts` | The landing page and every documentation page with their hreflang alternates; `robots.ts` beside it names the sitemap absolutely                                                                                |
+| `scripts/`           | The adapter the build uses (`site-adapter.mjs`), CI's checks of it and of the built middleware, in `docs/` what compiles and checks the Markdown, and in `brand/` what draws the pictures and checks the design |
 
 ## Locale routing
 
@@ -122,7 +123,7 @@ What is captured:
 | Event                                                                                                                                                  | What it answers                                                  |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- |
 | `$pageview`, `$pageleave` (with scroll depth), `$autocapture`, `$rageclick`, `$dead_click`, `$copy_autocapture`, `$web_vitals`, `$exception`, heatmaps | PostHog's own: traffic, paths, bounce, frustration, performance  |
-| `landing:section_view`                                                                                                                                 | How far down the landing page readers get, section by section    |
+| `landing:section_view_v2`                                                                                                                              | How far down the landing page readers get, section by section    |
 | `landing:create_command_copy`                                                                                                                          | Who copied `pnpm create upwind`                                  |
 | `site:outbound_link_click`                                                                                                                             | Who left for GitHub, npm or an assistant, and from where         |
 | `site:internal_link_click`                                                                                                                             | Which control readers navigate with: header, sidebar, pager, TOC |

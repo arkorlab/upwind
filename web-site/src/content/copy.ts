@@ -19,6 +19,12 @@ export interface Term {
   readonly description: string;
 }
 
+export interface Step {
+  /** A command, or a sentence where the step is not one. */
+  readonly title: string;
+  readonly body: string;
+}
+
 export interface Copy {
   readonly meta: {
     readonly title: string;
@@ -33,24 +39,20 @@ export interface Copy {
     readonly npm: string;
   };
   readonly hero: {
-    readonly tagline: string;
+    /** The headline, broken where it is meant to break. */
+    readonly title: readonly string[];
     readonly body: string;
-    readonly commandCaption: string;
-    readonly commandNote: string;
-    readonly primary: string;
-    readonly secondary: string;
+    readonly copyCommand: string;
+    readonly copied: string;
+    readonly copyFailed: string;
   };
-  readonly bundle: {
-    readonly title: string;
-    readonly body: string;
-    readonly items: readonly Term[];
-    readonly note: string;
-  };
-  readonly dev: {
-    readonly title: string;
-    readonly body: string;
-    readonly endpoints: readonly Term[];
-    readonly note: string;
+  /** What a reader runs, in the order they run it, and the way out. */
+  readonly steps: {
+    readonly dev: Step;
+    readonly build: Step;
+    readonly preview: Step;
+    readonly deploy: Step;
+    readonly leave: Step;
   };
   readonly serves: {
     readonly title: string;
@@ -78,6 +80,13 @@ export interface Copy {
     };
     readonly contributing: string;
     readonly issues: string;
+  };
+  readonly start: {
+    readonly title: string;
+    readonly body: string;
+    readonly docs: string;
+    /** What the picture at the foot of the page shows, for whoever does not see it. */
+    readonly mascot: string;
   };
   readonly footer: {
     readonly builtWith: string;

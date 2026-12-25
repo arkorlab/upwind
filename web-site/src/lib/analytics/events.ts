@@ -23,7 +23,18 @@
 import type { Locale } from '@/i18n/locales.ts';
 
 /** The landing page's sections, top to bottom: the order a reader meets them in. */
-export const LANDING_SECTIONS = ['hero', 'bundle', 'dev', 'serves', 'packages', 'status'] as const;
+export const LANDING_SECTIONS = [
+  'hero',
+  'dev',
+  'build',
+  'preview',
+  'deploy',
+  'leave',
+  'serves',
+  'packages',
+  'status',
+  'start',
+] as const;
 export type LandingSection = (typeof LANDING_SECTIONS)[number];
 
 /** Which part of the page a link was in, read from the nearest `data-track-placement`. */
@@ -63,9 +74,9 @@ export interface AnalyticsEvents {
   /**
    * A landing-page section was reached: it, or a section below it, crossed the middle of the
    * window or was half on screen. Once per section per page view, always top to bottom, so a funnel
-   * of the six in order shows where readers stop.
+   * of all of them in order shows where readers stop.
    */
-  'landing:section_view': {
+  'landing:section_view_v2': {
     readonly section_name: LandingSection;
     /** 1-based, top to bottom. */
     readonly section_index: number;

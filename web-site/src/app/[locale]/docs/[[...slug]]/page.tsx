@@ -3,8 +3,10 @@ import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 
 import { ArticleEndView } from '@/components/analytics/article-end-view.tsx';
+import { Label } from '@/components/brand/label.tsx';
 import {
   Breadcrumbs,
+  COLUMN,
   DocsFooter,
   DocsHeader,
   FRAME,
@@ -110,7 +112,7 @@ function StatusNote({
     return null;
   }
   return (
-    <p className="mt-ui-stack flex items-start gap-ui-inline rounded-ui border-ui border-line bg-surface px-ui-stack py-ui-related text-ui-body">
+    <p className="mt-ui-stack flex items-start gap-ui-inline bg-surface px-ui-stack py-ui-related text-ui-body">
       <Icon name="info" className="mt-0.5 size-4" />
       <span>
         <span className="font-medium">
@@ -120,6 +122,20 @@ function StatusNote({
         <span className="text-muted">{entry.description}</span>
       </span>
     </p>
+  );
+}
+
+/**
+ * The black field behind the sidebar: full height, and narrower below its shoulder, where the edge
+ * turns through the same 45° and the same arc as everywhere else. Still, and without sand: text a
+ * reader works in is beside it all the time.
+ */
+function SidebarField(): ReactNode {
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-y-0 left-0 z-1 w-75 bg-field [clip-path:path('M0_0H232L300_68C262_71_238_98_238_144V4000H0Z')]"
+    />
   );
 }
 
@@ -162,48 +178,63 @@ export default async function DocsPageRoute(props: DocsParams): Promise<ReactNod
   return (
     <>
       <DocsHeader locale={locale} chrome={chrome} sidebar={sidebar} />
-      <div id="top" className={`${FRAME} flex flex-1 gap-ui-gutter-desktop`}>
-        <aside
-          data-track-placement="sidebar"
-          className="sticky top-14 hidden h-[calc(100dvh-3.5rem)] w-64 shrink-0 overflow-y-auto py-ui-section pr-ui-inline lg:block"
+      <div id="top" className={`${FRAME} flex flex-1`}>
+        <div className={`${COLUMN} max-lg:hidden`}>
+          <SidebarField />
+          <aside
+            data-track-placement="sidebar"
+            className="on-field fixed top-16 bottom-0 left-0 z-2 w-57 overflow-y-auto pt-6 pr-3 pb-16 pl-8 text-on-field"
+          >
+            {sidebar}
+          </aside>
+        </div>
+        <main
+          id="content"
+          className="flex min-w-0 flex-1 justify-between gap-ui-gutter-desktop pt-ui-section pb-16 lg:pl-ui-gutter-desktop"
         >
-          {sidebar}
-        </aside>
-        <main id="content" className="flex min-w-0 flex-1 gap-ui-gutter-desktop py-ui-reading">
-          <article className="min-w-0 flex-1 xl:max-w-3xl">
-            <Breadcrumbs crumbs={crumbs} label={chrome.breadcrumbs} />
-            <header className="pb-ui-group">
-              <div className="flex flex-wrap items-start justify-between gap-x-ui-group gap-y-ui-stack">
-                <h1 className="min-w-0 flex-1 basis-80 text-headline font-semibold tracking-tight text-balance">
+          <article className="max-w-3xl min-w-0 flex-1">
+            <div className="flex flex-wrap items-center justify-between gap-x-ui-group gap-y-ui-inline">
+              <Breadcrumbs crumbs={crumbs} label={chrome.breadcrumbs} />
+              <PageActions
+                locale={locale}
+                markdownPath={docsMarkdownPath(key, locale)}
+                pageUrl={docsPageUrl(key, locale)}
+                llmsPath={llmsTxtPath(locale)}
+                labels={{
+                  copyPage: chrome.copyPage,
+                  copied: chrome.copied,
+                  failed: chrome.copyFailed,
+                  moreActions: chrome.moreActions,
+                  copyPageDescription: chrome.copyPageDescription,
+                  viewMarkdown: chrome.viewMarkdown,
+                  viewMarkdownDescription: chrome.viewMarkdownDescription,
+                  openInClaude: chrome.openInClaude,
+                  openInChatGpt: chrome.openInChatGpt,
+                  openInDescription: chrome.openInDescription,
+                  llmsTxt: chrome.llmsTxt,
+                  llmsTxtDescription: chrome.llmsTxtDescription,
+                }}
+              />
+            </div>
+            <header className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 pt-8 pb-ui-group sm:gap-x-7">
+              {group === undefined ? null : (
+                <Label
+                  ja={group.label}
+                  en={group.title.en}
+                  className="mt-1 self-start text-[1.0625rem] sm:text-[1.1875rem]"
+                />
+              )}
+              <div className="min-w-0">
+                <h1 className="text-[clamp(2.25rem,5.2vw,4.75rem)]/none font-[650] tracking-display text-balance wrap-break-word [&:lang(ja)]:text-[clamp(1.875rem,4vw,3.5rem)]/[1.18] [&:lang(ja)]:tracking-[-0.035em]">
                   {page.frontmatter.title}
                 </h1>
-                <PageActions
-                  locale={locale}
-                  markdownPath={docsMarkdownPath(key, locale)}
-                  pageUrl={docsPageUrl(key, locale)}
-                  llmsPath={llmsTxtPath(locale)}
-                  labels={{
-                    copyPage: chrome.copyPage,
-                    copied: chrome.copied,
-                    failed: chrome.copyFailed,
-                    moreActions: chrome.moreActions,
-                    copyPageDescription: chrome.copyPageDescription,
-                    viewMarkdown: chrome.viewMarkdown,
-                    viewMarkdownDescription: chrome.viewMarkdownDescription,
-                    openInClaude: chrome.openInClaude,
-                    openInChatGpt: chrome.openInChatGpt,
-                    openInDescription: chrome.openInDescription,
-                    llmsTxt: chrome.llmsTxt,
-                    llmsTxtDescription: chrome.llmsTxtDescription,
-                  }}
-                />
+                <p className="mt-5 text-lead text-pretty text-muted [&:lang(ja)]:text-[1.125rem]/[1.8]">
+                  <InlineText text={page.frontmatter.description} />
+                </p>
+                {page.frontmatter.status === undefined ? null : (
+                  <StatusNote status={page.frontmatter.status} chrome={chrome} />
+                )}
               </div>
-              <p className="mt-ui-related text-lead text-pretty text-muted">
-                <InlineText text={page.frontmatter.description} />
-              </p>
-              {page.frontmatter.status === undefined ? null : (
-                <StatusNote status={page.frontmatter.status} chrome={chrome} />
-              )}
             </header>
             <div data-track-placement="docs_content" className="min-w-0">
               <MarkdownBody tree={page.tree} locale={locale} chrome={chrome} />
@@ -233,7 +264,7 @@ export default async function DocsPageRoute(props: DocsParams): Promise<ReactNod
           </article>
           <aside
             data-track-placement="toc"
-            className="sticky top-14 hidden max-h-[calc(100dvh-3.5rem)] w-56 shrink-0 self-start overflow-y-auto py-ui-inline xl:block"
+            className="sticky top-16 hidden max-h-[calc(100dvh-4rem)] w-52 shrink-0 self-start overflow-y-auto py-ui-inline xl:block"
           >
             <Toc entries={page.toc} label={chrome.onThisPage} backToTop={chrome.backToTop} />
           </aside>

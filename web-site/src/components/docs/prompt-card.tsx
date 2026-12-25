@@ -15,7 +15,7 @@ export interface PromptCardLabels {
 /**
  * `:::prompt` — the step a reader would otherwise do by hand, as a prompt to paste into the coding
  * agent working in their project. Cloudflare's "Build with your favorite AI agent" panel, drawn in
- * Arkor's card: one surface, the prompt's title and what it does, and one primary button.
+ * One surface, the prompt's title and what it does, and one primary button.
  *
  * The prompt ends with the address of the page's Markdown, so the agent reads the whole page — the
  * caveats, the reference — and not only the instruction (`scripts/docs/compile.mjs`). The exact
@@ -37,7 +37,7 @@ export function PromptCard({
     <section
       data-prompt
       aria-label={title}
-      className="my-8 min-w-0 rounded-ui border-ui border-line bg-surface p-ui-card"
+      className="my-8 min-w-0 rounded-ui border-ui border-frame bg-surface p-ui-card"
     >
       <div className="flex flex-wrap items-start justify-between gap-x-ui-group gap-y-ui-stack">
         <div className="min-w-0 flex-1 basis-72">

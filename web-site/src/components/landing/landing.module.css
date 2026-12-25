@@ -1,0 +1,240 @@
+/*
+ * The landing page. Two fields share one boundary (`brand/upwind/boundary.ts`), and each step of the
+ * page stands on the flat side of it, so nothing is ever read over a picture or an edge.
+ *
+ * Wide, the whole route is drawn in one unit, `--u`, a hundredth of the page's width: the boundary
+ * and the text scale together and cannot drift apart. Narrow, the fields are stacked and each comes
+ * down into the next.
+ */
+.page {
+  container-type: inline-size;
+  overflow-x: clip;
+}
+
+.page > * {
+  --u: 1cqw;
+}
+
+.route {
+  position: relative;
+  background-color: var(--color-bg);
+}
+
+.field,
+.dust {
+  display: none;
+}
+
+.dust {
+  position: absolute;
+  pointer-events: none;
+}
+
+.hero {
+  position: relative;
+  z-index: 3;
+  padding: 1.625rem var(--gutter) 3rem;
+  background-color: var(--color-field);
+  color: var(--color-on-field);
+}
+
+.headline {
+  margin-left: -0.04em;
+  font-size: 17.4cqw;
+  font-weight: 650;
+  line-height: 0.95;
+  letter-spacing: var(--tracking-display);
+}
+
+.headline:lang(ja) {
+  font-size: 12.6cqw;
+  font-weight: 700;
+  line-height: 1.16;
+  letter-spacing: -0.035em;
+  font-feature-settings: 'palt';
+}
+
+.body {
+  max-width: 27em;
+  font-size: 1.0625rem;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.body:lang(ja) {
+  line-height: 1.85;
+}
+
+.art {
+  position: relative;
+  height: 96cqw;
+}
+
+.step {
+  position: relative;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 1.375rem;
+  align-items: start;
+  padding: 3.125rem var(--gutter) 4rem;
+}
+
+.onField {
+  background-color: var(--color-field);
+  color: var(--color-on-field);
+}
+
+.title {
+  font-size: 10cqw;
+  font-weight: 650;
+  line-height: 0.98;
+  letter-spacing: var(--tracking-display);
+}
+
+.sentence {
+  font-size: 9.6cqw;
+}
+
+.sentence:lang(ja) {
+  font-size: 8.4cqw;
+  font-weight: 700;
+  line-height: 1.16;
+  letter-spacing: -0.035em;
+  font-feature-settings: 'palt';
+}
+
+.label {
+  font-size: 1.8125rem;
+  font-weight: 600;
+}
+
+.sample {
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.75;
+  letter-spacing: 0;
+  white-space: pre-wrap;
+  opacity: 0.75;
+}
+
+.close {
+  position: relative;
+  z-index: 3;
+  padding: 2rem var(--gutter) 4rem;
+}
+
+@container (min-width: 56.25rem) {
+  .route {
+    height: calc(var(--u) * (var(--length) - 6));
+  }
+
+  .field {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 1;
+    display: block;
+    width: calc(var(--u) * 100);
+    height: calc(var(--u) * var(--length));
+    fill: var(--color-field);
+  }
+
+  .dust {
+    z-index: 1;
+    display: block;
+  }
+
+  .crest {
+    display: none;
+  }
+
+  .header {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 10;
+  }
+
+  .hero {
+    position: static;
+    padding: 0;
+    background: none;
+  }
+
+  .headline {
+    position: absolute;
+    top: calc(var(--u) * 10.5);
+    left: var(--gutter);
+    z-index: 3;
+    font-size: calc(var(--u) * 8.5);
+  }
+
+  .headline:lang(ja) {
+    font-size: calc(var(--u) * 7);
+  }
+
+  .intro {
+    position: absolute;
+    top: calc(var(--u) * 39);
+    left: var(--gutter);
+    z-index: 3;
+    width: calc(var(--u) * 31);
+  }
+
+  .body {
+    font-size: clamp(1.0625rem, calc(var(--u) * 1.45), 1.4375rem);
+  }
+
+  .body:lang(ja) {
+    font-size: clamp(1rem, calc(var(--u) * 1.3), 1.3125rem);
+  }
+
+  .art {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: calc(var(--u) * 68);
+    height: calc(var(--u) * 57);
+  }
+
+  .step {
+    position: absolute;
+    top: calc(var(--u) * var(--at));
+    right: var(--gutter);
+    gap: clamp(1.5rem, calc(var(--u) * 3), 3.5rem);
+    width: calc(var(--u) * 53);
+    padding: 0;
+    transform: translateY(-50%);
+  }
+
+  .step.onField {
+    right: auto;
+    left: var(--gutter);
+    width: calc(var(--u) * 49);
+    background: none;
+  }
+
+  .title {
+    font-size: calc(var(--u) * 6.2);
+    white-space: nowrap;
+  }
+
+  .sentence {
+    font-size: calc(var(--u) * 5.4);
+    white-space: normal;
+  }
+
+  .sentence:lang(ja) {
+    font-size: calc(var(--u) * 4.5);
+  }
+
+  .label {
+    font-size: clamp(1.625rem, calc(var(--u) * 3), 3.125rem);
+  }
+
+  .sample {
+    white-space: pre;
+    font-size: clamp(0.8125rem, calc(var(--u) * 1), 1rem);
+  }
+}

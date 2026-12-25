@@ -1,0 +1,123 @@
+/*
+ * The design tokens. The same on every page, and nothing in them is about Upwind: the colours, the
+ * type, the spacing and the corners.
+ *
+ * `--color-*: initial` removes Tailwind's chromatic palette, so `text-red-500` produces no CSS at
+ * all: a colour that is not named here cannot be used by accident. The values the cards need are
+ * repeated in `palette.ts`, and `scripts/brand/check.mjs` holds the two together.
+ */
+@theme {
+  --color-*: initial;
+
+  /* Paper, and the ink on it. */
+  --color-bg: #ffffff;
+  --color-fg: #0a0a0a;
+  --color-muted: #5f5f5f;
+  /* The black field, and the text on it. It is black in both schemes. */
+  --color-field: #0a0a0a;
+  --color-on-field: #ffffff;
+  --color-on-field-muted: #a8a8a8;
+  /* A hairline between rows; the edge of a control; the edge of a box that holds something. */
+  --color-line: #dcdcdc;
+  --color-border: #767676;
+  --color-control-border: #767676;
+  --color-frame: #0a0a0a;
+  /* Fills: a bar, a hovered row, the item you are on. */
+  --color-surface: #f4f4f4;
+  --color-subtle: #f4f4f4;
+  --color-accent: #e8e8e8;
+  --color-inverse-bg: #0a0a0a;
+  --color-inverse-fg: #ffffff;
+  --color-backdrop: rgb(0 0 0 / 0.5);
+
+  /*
+   * The one exception to monochrome: green, amber and red say what a state means — a callout that
+   * warns, a step that fails — always beside a word and an icon that say it too. They live between
+   * these markers and nowhere else.
+   */
+  /* status-colours:start */
+  --color-success: oklch(48% 0.13 150);
+  --color-success-subtle: oklch(96.5% 0.03 150);
+  --color-warning: oklch(50% 0.12 65);
+  --color-warning-subtle: oklch(96.5% 0.04 85);
+  --color-danger: oklch(52% 0.19 27);
+  --color-danger-subtle: oklch(96.5% 0.02 20);
+  /* status-colours:end */
+
+  /* Square corners, everywhere. A circle is still a circle where it means a step's place. */
+  --radius-*: initial;
+  --radius-ui: 0;
+  --radius-inset: 0;
+
+  /* Where the page has room for two fields side by side; below it they are stacked. */
+  --breakpoint-wide: 56.25rem;
+
+  --text-ui-caption: 0.8125rem;
+  --text-ui-caption--line-height: 1.125rem;
+  --text-ui-body: 0.9375rem;
+  --text-ui-body--line-height: 1.375rem;
+  --text-ui-label: 0.9375rem;
+  --text-ui-label--line-height: 1.375rem;
+  --text-ui-title: 1.0625rem;
+  --text-ui-title--line-height: 1.5rem;
+  --text-ui-section: 1.1875rem;
+  --text-ui-section--line-height: 1.75rem;
+  --text-subheading: 2rem;
+  --text-subheading--line-height: 1.15;
+  --text-reading: 1.0625rem;
+  --text-reading--line-height: 1.65;
+  --text-reading-small: 1rem;
+  --text-reading-small--line-height: 1.7;
+  --text-reading-caption: 0.8125rem;
+  --text-reading-caption--line-height: 1.25rem;
+  --text-lead: 1.25rem;
+  --text-lead--line-height: 1.5;
+  --text-code-inline: 0.9em;
+  --text-code-inline--line-height: inherit;
+
+  --spacing-ui-inline: 0.5rem;
+  --spacing-ui-related: 0.75rem;
+  --spacing-ui-stack: 1rem;
+  --spacing-ui-group: 1.5rem;
+  --spacing-ui-section: 2rem;
+  --spacing-ui-card: 1.5rem;
+  --spacing-ui-gutter: 1.25rem;
+  --spacing-ui-gutter-wide: 1.5rem;
+  --spacing-ui-gutter-desktop: 2.5rem;
+  --spacing-ui-reading: 2.5rem;
+
+  --tracking-display: -0.06em;
+  --tracking-copy: -0.011em;
+}
+
+/* The dark palette: the system's scheme, or the reader's choice. The field stays the darkest thing. */
+:root {
+  @variant dark {
+    color-scheme: dark;
+
+    --color-bg: #1d1d1d;
+    --color-fg: #f6f6f6;
+    --color-muted: #b0b0b0;
+    --color-field: #050505;
+    --color-on-field: #f6f6f6;
+    --color-on-field-muted: #a8a8a8;
+    --color-line: #444444;
+    --color-border: #8c8c8c;
+    --color-control-border: #8c8c8c;
+    --color-frame: #8c8c8c;
+    --color-surface: #2a2a2a;
+    --color-subtle: #2a2a2a;
+    --color-accent: #3a3a3a;
+    --color-inverse-bg: #f6f6f6;
+    --color-inverse-fg: #0a0a0a;
+
+    /* status-colours:start */
+    --color-success: oklch(78% 0.14 150);
+    --color-success-subtle: oklch(24% 0.04 150);
+    --color-warning: oklch(82% 0.12 80);
+    --color-warning-subtle: oklch(25% 0.04 75);
+    --color-danger: oklch(74% 0.14 25);
+    --color-danger-subtle: oklch(24% 0.05 25);
+    /* status-colours:end */
+  }
+}

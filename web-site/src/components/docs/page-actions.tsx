@@ -26,7 +26,7 @@ export interface PageActionsLabels {
 
 /**
  * "Copy page", and the other ways to hand a page to a model: the Markdown itself, a chat that
- * starts by reading it, and the index of every page. Cloudflare's split button, in Arkor's
+ * starts by reading it, and the index of every page. A split button, in the site's
  * secondary style.
  *
  * The Markdown is fetched when it is asked for rather than carried in the page: most readers never
@@ -191,7 +191,7 @@ export function PageActions({
         <div
           role="menu"
           aria-label={labels.moreActions}
-          className="absolute top-full right-0 z-30 mt-1 w-72 rounded-ui border-ui border-line bg-bg p-1 shadow-lg"
+          className="absolute top-full right-0 z-30 mt-1 w-72 rounded-ui border-ui border-frame bg-bg p-1"
         >
           <button
             type="button"

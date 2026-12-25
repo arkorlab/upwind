@@ -1,6 +1,6 @@
 /**
- * The reader's colour scheme, as Arkor keeps it (`apps/web/src/components/theme.ts`): the system's,
- * unless they chose the other one with the switch in the documentation's header. A choice is
+ * The reader's colour scheme, the system's, unless they chose the other one with
+ * the switch in the header. A choice is
  * `light` or `dark` on `<html>`, which the `dark` variant in `globals.css` goes by, and in local
  * storage, from which `THEME_SCRIPT` puts it back on `<html>` before the first paint of every page.
  *

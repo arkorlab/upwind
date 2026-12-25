@@ -22,26 +22,27 @@ export function SiteFooter({
   readonly copy: Copy;
 }): ReactNode {
   return (
-    <footer data-track-placement="footer" className="mt-auto border-t border-border">
-      <div className="mx-auto w-full max-w-3xl px-6 py-10 text-sm text-muted">
-        <p>
-          <Prose>{copy.footer.builtWith}</Prose>
-        </p>
-        <p className="mt-4 flex flex-wrap gap-x-5 gap-y-2">
-          <Link href={docsHref(locale, '')} className={FOOTER_LINK}>
-            {copy.footer.docs}
-          </Link>
-          <a href={REPOSITORY_URL} className={FOOTER_LINK}>
-            {copy.footer.repository}
-          </a>
-          <a href={NPM_URL} className={FOOTER_LINK}>
-            {copy.footer.npm}
-          </a>
-          <a href={LICENSE_MIT_URL} className={FOOTER_LINK}>
-            {copy.footer.licence}
-          </a>
-        </p>
-      </div>
+    <footer
+      data-track-placement="footer"
+      className="on-field flex flex-wrap justify-between gap-x-10 gap-y-4 bg-field px-(--gutter) pt-10 pb-12 text-ui-body text-on-field"
+    >
+      <p className="text-on-field-muted">
+        <Prose>{copy.footer.builtWith}</Prose>
+      </p>
+      <p className="flex flex-wrap gap-x-6 gap-y-2 font-medium">
+        <Link href={docsHref(locale, '')} className={FOOTER_LINK}>
+          {copy.footer.docs}
+        </Link>
+        <a href={REPOSITORY_URL} className={FOOTER_LINK}>
+          {copy.footer.repository}
+        </a>
+        <a href={NPM_URL} className={FOOTER_LINK}>
+          {copy.footer.npm}
+        </a>
+        <a href={LICENSE_MIT_URL} className={FOOTER_LINK}>
+          {copy.footer.licence}
+        </a>
+      </p>
     </footer>
   );
 }

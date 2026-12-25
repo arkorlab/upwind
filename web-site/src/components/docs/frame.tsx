@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
+import { Wordmark } from '@/components/brand/mark.tsx';
+import { CardField } from '@/components/brand/sand.tsx';
 import { LanguageSwitcher } from '@/components/language-switcher.tsx';
 import type { Locale } from '@/i18n/locales.ts';
 import type { DocsChrome } from '@/lib/docs/chrome.ts';
@@ -15,8 +17,10 @@ import { DocsSearch } from './search.tsx';
 import { ThemeSwitcher } from './theme-switcher.tsx';
 
 /** The width the documentation's frame is laid out in, and its gutters at each size. */
-export const FRAME =
-  'mx-auto w-full max-w-[90rem] px-ui-gutter sm:px-ui-gutter-wide lg:px-ui-gutter-desktop';
+export const FRAME = 'w-full px-ui-gutter sm:px-ui-gutter-wide lg:pr-ui-gutter-desktop lg:pl-0';
+
+/** The black column the name and the sidebar stand in. */
+export const COLUMN = 'lg:w-75 lg:shrink-0 lg:pl-ui-gutter-desktop';
 
 /**
  * The bar across the top of every documentation page: the name, search in the middle where the eye
@@ -35,29 +39,33 @@ export function DocsHeader({
   return (
     <header
       data-track-placement="docs_header"
-      className="sticky top-0 z-20 border-b-ui border-line bg-bg/95 backdrop-blur supports-backdrop-filter:bg-bg/80"
+      className="sticky top-0 z-20 max-lg:bg-field max-lg:text-on-field"
     >
       <a
         href="#content"
-        className="sr-only focus:not-sr-only focus:absolute focus:m-3 focus:rounded-ui focus:bg-bg focus:px-3 focus:py-2 focus:text-ui-label"
+        className="sr-only focus:not-sr-only focus:absolute focus:z-30 focus:bg-bg focus:px-3 focus:py-2 focus:text-ui-label focus:text-fg"
       >
         {chrome.skipToContent}
       </a>
-      <div className={`${FRAME} flex h-14 items-center gap-ui-related`}>
-        <div className="-ml-2 lg:hidden">
+      <div className={`${FRAME} max-lg:on-field flex h-16 items-center`}>
+        <div className="-ml-3 lg:hidden">
           <MobileNav label={chrome.menu} closeLabel={chrome.closeMenu}>
             {sidebar}
           </MobileNav>
         </div>
-        <Link
-          href={docsHref(locale, '')}
-          className="flex shrink-0 items-center gap-ui-inline"
-          aria-label={`Upwind ${chrome.docs}`}
-        >
-          <span className="font-mono text-ui-title font-semibold tracking-tight">Upwind</span>
-          <span className="hidden text-ui-body text-muted sm:inline">{chrome.docs}</span>
-        </Link>
-        <div className="flex flex-1 justify-end md:justify-center">
+        <div className={`${COLUMN} on-field text-on-field`}>
+          <Link
+            href={docsHref(locale, '')}
+            className="flex w-max items-end gap-2"
+            aria-label={`Upwind ${chrome.docs}`}
+          >
+            <Wordmark />
+            <span className="text-ui-title/none text-on-field-muted max-sm:hidden [&:lang(ja)]:text-[0.875rem]/[1.25]">
+              {chrome.docs}
+            </span>
+          </Link>
+        </div>
+        <div className="flex h-full flex-1 items-center justify-end gap-ui-related lg:bg-bg lg:pl-ui-gutter-desktop">
           <DocsSearch
             key={locale}
             locale={locale}
@@ -73,27 +81,30 @@ export function DocsHeader({
               close: chrome.closeSearch,
             }}
           />
-        </div>
-        <nav aria-label={chrome.site} className="flex shrink-0 items-center gap-1">
-          <span className="hidden sm:contents">
-            <a
-              href={REPOSITORY_URL}
-              aria-label={chrome.repository}
+          <nav
+            aria-label={chrome.site}
+            className="-mr-2 flex shrink-0 items-center [&_:is(a,button)]:text-current! max-lg:[&_:is(a,button)]:hover:bg-transparent!"
+          >
+            <span className="hidden sm:contents">
+              <a
+                href={REPOSITORY_URL}
+                aria-label={chrome.repository}
+                className={buttonClasses({ variant: 'ghost', size: 'sm' })}
+              >
+                <GitHubMark />
+                <span className="hidden xl:inline">{chrome.repository}</span>
+              </a>
+            </span>
+            <ThemeSwitcher
+              label={chrome.theme}
+              className={buttonClasses({ variant: 'ghost', size: 'icon-sm' })}
+            />
+            <LanguageSwitcher
+              locale={locale}
               className={buttonClasses({ variant: 'ghost', size: 'sm' })}
-            >
-              <GitHubMark />
-              <span className="hidden xl:inline">{chrome.repository}</span>
-            </a>
-          </span>
-          <ThemeSwitcher
-            label={chrome.theme}
-            className={buttonClasses({ variant: 'ghost', size: 'icon-sm' })}
-          />
-          <LanguageSwitcher
-            locale={locale}
-            className={buttonClasses({ variant: 'ghost', size: 'sm' })}
-          />
-        </nav>
+            />
+          </nav>
+        </div>
       </div>
     </header>
   );
@@ -136,7 +147,11 @@ export interface PagerLink {
   readonly title: string;
 }
 
-/** "Previous" and "Next", in the sidebar's order, as two cards at the foot of the page. */
+/**
+ * "Previous" and "Next", in the sidebar's order, at the foot of the page. The next page is where
+ * most readers are going, so it is the page's one picture: a field of its own, with sand off its
+ * edge. On a narrow screen there is no room beside the words, and it is a plain field.
+ */
 export function Pager({
   previous,
   next,
@@ -146,32 +161,40 @@ export function Pager({
   readonly next: PagerLink | undefined;
   readonly labels: { readonly previous: string; readonly next: string };
 }): ReactNode {
-  const card =
-    'group/pager flex min-w-0 flex-col gap-1 rounded-ui border-ui border-line p-ui-stack transition-colors hover:border-control-border hover:bg-surface';
   return (
     <nav
       aria-label={`${labels.previous} / ${labels.next}`}
       data-track-placement="pager"
-      className="mt-ui-section grid gap-ui-stack sm:grid-cols-2"
+      className="mt-ui-section grid gap-ui-stack"
     >
-      {previous === undefined ? (
-        <span />
-      ) : (
-        <Link href={previous.href} rel="prev" className={card}>
-          <span className="flex items-center gap-1 text-ui-caption text-muted">
-            <Icon name="arrow-left" className="size-3.5" />
-            {labels.previous}
+      {next === undefined ? null : (
+        <Link
+          href={next.href}
+          rel="next"
+          className="on-field group/pager relative flex min-h-36 flex-col justify-between gap-6 bg-field p-7 text-on-field sm:min-h-56"
+        >
+          <CardField className="max-sm:hidden" />
+          <span className="relative flex items-center gap-1.5 text-ui-label text-on-field-muted">
+            {labels.next}
+            <Icon
+              name="arrow-right"
+              className="size-4 transition-transform group-hover/pager:translate-x-1"
+            />
           </span>
-          <span className="text-ui-label font-medium">{previous.title}</span>
+          <span className="relative max-w-[11em] text-[clamp(1.5rem,2.6vw,2.125rem)]/[1.15] font-[650] tracking-[-0.04em] [word-break:auto-phrase] sm:max-w-[45%]">
+            {next.title}
+          </span>
         </Link>
       )}
-      {next === undefined ? null : (
-        <Link href={next.href} rel="next" className={`${card} items-end text-right`}>
-          <span className="flex items-center gap-1 text-ui-caption text-muted">
-            {labels.next}
-            <Icon name="arrow-right" className="size-3.5" />
-          </span>
-          <span className="text-ui-label font-medium">{next.title}</span>
+      {previous === undefined ? null : (
+        <Link
+          href={previous.href}
+          rel="prev"
+          className="flex w-max max-w-full items-center gap-ui-inline py-2 text-ui-label underline-offset-4 hover:underline"
+        >
+          <Icon name="arrow-left" className="size-4" />
+          <span className="text-muted">{labels.previous}</span>
+          <span className="min-w-0 font-medium">{previous.title}</span>
         </Link>
       )}
     </nav>
@@ -187,9 +210,9 @@ export function DocsFooter({
 }): ReactNode {
   const link = 'hover:text-fg';
   return (
-    <footer data-track-placement="docs_footer" className="mt-auto border-t-ui border-line">
+    <footer data-track-placement="docs_footer" className="mt-auto border-t-ui border-line lg:ml-75">
       <div
-        className={`${FRAME} flex flex-wrap items-center justify-between gap-ui-stack py-ui-section text-ui-caption text-muted`}
+        className={`${FRAME} flex flex-wrap items-center justify-between gap-ui-stack py-ui-section text-ui-caption text-muted lg:pl-ui-gutter-desktop`}
       >
         <p>{chrome.footer}</p>
         <p className="flex flex-wrap gap-x-ui-stack gap-y-1">

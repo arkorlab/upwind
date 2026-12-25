@@ -228,7 +228,7 @@ export function DocsSearch({
         }}
         aria-label={labels.label}
         aria-haspopup="dialog"
-        className="inline-flex size-9 items-center justify-center gap-ui-inline rounded-ui text-muted transition-colors hover:bg-subtle md:h-9 md:w-full md:max-w-72 md:min-w-56 md:justify-start md:border-ui md:border-control-border md:bg-bg md:px-3 md:text-ui-body"
+        className="inline-flex size-11 items-center justify-center gap-ui-inline rounded-ui transition-colors md:h-10 md:w-full md:max-w-72 md:min-w-56 md:justify-start md:border-ui md:border-control-border md:bg-bg md:px-3 md:text-ui-body md:text-muted md:hover:bg-subtle"
       >
         <Icon name="search" className="size-4.5 md:size-4" />
         <span className="hidden flex-1 truncate text-left md:inline">{labels.placeholder}</span>
@@ -256,7 +256,7 @@ export function DocsSearch({
             event.currentTarget.close();
           }
         }}
-        className="mx-auto mt-[10vh] w-[min(40rem,calc(100vw-2rem))] max-w-none rounded-ui border-ui border-line bg-bg p-0 text-fg shadow-2xl backdrop:bg-black/40"
+        className="mx-auto mt-[10vh] w-[min(40rem,calc(100vw-2rem))] max-w-none rounded-ui border-ui border-frame bg-bg p-0 text-fg backdrop:bg-backdrop"
       >
         <div className="flex items-center gap-ui-inline border-b-ui border-line px-ui-stack">
           <Icon name="search" className="size-4 text-muted" />

@@ -23,56 +23,33 @@ export const ja = {
     npm: 'npm',
   },
   hero: {
-    tagline: 'Next.js のデプロイ用バンドルを生成するアダプターと、アプリを配信するランタイム。',
-    body: 'アダプターはプロジェクトの `next build` で動作し、すべてのルート情報、プリレンダー済みの出力と静的ファイル、アプリのコードを実行する Function をデプロイ用のバンドルにまとめます。プリレンダー済みの出力と静的ファイルは、内容のハッシュで識別します。バンドルの生成に外部サービスとの通信や認証情報は不要です。成果物は 1 つのディレクトリーにまとまり、アップロードはホストが行います。',
-    commandCaption: 'アプリを作る',
-    commandNote:
-      'Tailwind 4 と Upwind を設定済みの Next.js 16 アプリを作成し、依存パッケージをインストールします。',
-    primary: 'GitHub で読む',
-    secondary: 'npm のパッケージ',
+    title: ['Next.jsを、', '自分の針路で。'],
+    body: 'いつもの `next build` を、自分の Cloudflare アカウントへ。どんな Node.js サーバーへも。フォークも書き換えも要りません。',
+    copyCommand: 'コピー',
+    copied: 'コピー済み',
+    copyFailed: 'コピー失敗',
   },
-  bundle: {
-    title: 'ビルドが書き出すもの',
-    body: 'Next.js は Adapter API を通じて、ビルド前に `modifyConfig`、ビルド後に `onBuildComplete` を呼び出します。デプロイに必要な成果物はすべて `.arkor/` ディレクトリーに書き出されます。',
-    items: [
-      {
-        term: '`bundle.json`',
-        description:
-          'エントリーポイント、プリレンダー済みの出力、ルーティングテーブル、ヘッダーのルール、キャッシュの有効期間に関する設定を記録します。配信する内容や、Function を経由せずにストレージから配信できるものが分かります。',
-      },
-      {
-        term: '内容のハッシュで識別する blob',
-        description:
-          'プリレンダー済みのシェルと静的ファイルは、内容のハッシュで識別します。変更が 1 ページだけなら、デプロイ時に転送するのはその blob だけです。',
-      },
-      {
-        term: '`app` Function',
-        description:
-          'アプリのコードを、ページ、Route Handler、キャッシュとともにバンドルした Function です。',
-      },
-      {
-        term: '`middleware` Function',
-        description:
-          'プロジェクトの `proxy.ts` は独立した Function としてビルドされます。rewrite だけで処理できるリクエストでは、アプリを起動しません。',
-      },
-    ],
-    note: 'アダプターは外部サービスと通信しないため、バンドルの生成にアカウントは不要です。',
-  },
-  dev: {
-    title: 'ローカル開発時のリクエスト処理',
-    body: '本番環境では、プラットフォーム用のパスへのリクエストはエッジが処理します。`next dev` ではエッジを使わないため、ローカルでは `upwind dev` がこの役割を担います。ポートでリクエストを受け付け、Upwind 用のパスには直接応答し、それ以外はプロジェクトの Next.js に渡します。開発用バンドラー、HMR、エラーオーバーレイは Next.js のものをそのまま使います。',
-    endpoints: [
-      {
-        term: '`/__upwind`',
-        description:
-          '実行中の各バージョン、待ち受けアドレス、プロジェクトのディレクトリー、使用するアダプターを確認できます。',
-      },
-      {
-        term: '`/__upwind/health`',
-        description: 'Next.js の準備ができると `200`、起動中は `503` を返します。',
-      },
-    ],
-    note: 'これらのパスにはアプリではなく Upwind が直接応答するため、アプリのコンパイル中やコンパイルに失敗した場合でも応答します。',
+  steps: {
+    dev: {
+      title: 'upwind dev',
+      body: '動くのは、あなたの Next.js の開発サーバーそのもの。Turbopack もホットリロードも同じまま、手元で D1、KV、R2 が使えます。',
+    },
+    build: {
+      title: 'upwind build',
+      body: 'いつもの `next build` にアダプターを差し込むだけ。ひとつのディレクトリーができあがります。アカウントも認証情報も要りません。',
+    },
+    preview: {
+      title: 'upwind preview',
+      body: 'できたビルドを、本番と同じ形で手元に再現。前段にエッジ、後ろにキャッシュが付きます。',
+    },
+    deploy: {
+      title: 'upwind deploy',
+      body: '自分の Cloudflare アカウントへ。新しいデプロイが応答してから切り替わり、`upwind rollback` で前に戻せます。',
+    },
+    leave: {
+      title: 'いつでも、引き返せる。',
+      body: '差分はひとつ。スクリプト 2 行、devDependencies 2 つ、アダプターの 1 行だけです。',
+    },
   },
   serves: {
     title: '配信できるもの',
@@ -152,6 +129,12 @@ export const ja = {
     licence: { label: 'ライセンス', conjunction: 'または', note: '（利用者が選べます）' },
     contributing: 'コントリビューションガイド',
     issues: '不具合を報告する',
+  },
+  start: {
+    title: '準備は、いいですか。',
+    body: 'コマンドひとつで、Tailwind 4 と Upwind を設定済みの Next.js 16 アプリを作成し、依存パッケージをインストールします。',
+    docs: 'ドキュメントを読む',
+    mascot: 'Upwind を作っている Arkor のマスコット、Oddphin',
   },
   footer: {
     builtWith:

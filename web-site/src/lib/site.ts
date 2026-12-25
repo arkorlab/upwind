@@ -40,6 +40,18 @@ export const PRODUCT_HUNT_BADGE_ALT =
 export const CREATE_COMMAND = 'pnpm create upwind';
 
 /**
+ * What each step of the landing page prints or changes: the commands' own words, as the
+ * documentation shows them, cut to the lines that say what happened. The same in every language.
+ */
+export const SAMPLES = {
+  dev: '- Local:     http://127.0.0.1:3000\n✓ Next.js 16.5.3 ready in 1188ms',
+  build: 'wrote .arkor/bundle.json\n(8 prerenders, 12 static files, 45 blobs)',
+  preview: 'upwind preview --check',
+  deploy: 'upwind deploy --dry-run',
+  leave: '- "build": "upwind build"\n+ "build": "next build"',
+} as const;
+
+/**
  * The Next.js a reader can run this on.
  *
  * **The published adapter's range, not the repository's.** This page is read by somebody about to

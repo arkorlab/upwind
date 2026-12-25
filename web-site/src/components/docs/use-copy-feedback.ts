@@ -16,7 +16,7 @@ export interface CopyFeedback {
 }
 
 /**
- * A clipboard write with a short-lived outcome (Arkor's `use-copy-feedback.ts`). The clipboard may
+ * A clipboard write with a short-lived outcome. The clipboard may
  * be missing (an insecure context) or refuse (a permission policy); either is reported as `failed`
  * rather than let out of the transition, where React would hand it to the page's error boundary.
  */

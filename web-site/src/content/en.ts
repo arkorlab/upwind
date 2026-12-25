@@ -24,56 +24,33 @@ export const en = {
     npm: 'npm',
   },
   hero: {
-    tagline: 'A Next.js deployment adapter, and the runtime that serves what it builds.',
-    body: 'The adapter runs inside your own `next build` and writes a deployment bundle — every route, prerender and static file by content, and the Functions that run the application’s code. The build talks to nothing and needs no credentials: what comes out is a directory, and uploading it is the host’s half of the arrangement.',
-    commandCaption: 'Start an application',
-    commandNote:
-      'Writes a Next.js 16 application with Tailwind 4, wired to Upwind, and installs it.',
-    primary: 'Read it on GitHub',
-    secondary: 'Packages on npm',
+    title: ['Next.js on', 'your own', 'heading.'],
+    body: 'Upwind takes the `next build` you already run to your own Cloudflare account, or to any Node.js server. No fork. No rewrite.',
+    copyCommand: 'Copy',
+    copied: 'Copied',
+    copyFailed: 'Copy failed',
   },
-  bundle: {
-    title: 'What a build writes',
-    body: 'Next.js calls the adapter through its own Adapter API — `modifyConfig` before the build, `onBuildComplete` after it — and everything a deployment needs is written under one directory, `.arkor/`.',
-    items: [
-      {
-        term: '`bundle.json`',
-        description:
-          'Entrypoints, prerenders, routing tables, header rules, cache-life profiles: what to serve, and what may be served out of storage rather than by a Function.',
-      },
-      {
-        term: 'Blobs, by content',
-        description:
-          'Every prerendered shell and static file addressed by the hash of what is in it, so a deployment that changed one page ships one blob.',
-      },
-      {
-        term: 'The `app` Function',
-        description:
-          'The application’s own code, bundled with its pages, route handlers and cache.',
-      },
-      {
-        term: 'The `middleware` Function',
-        description:
-          'The project’s `proxy.ts`, built on its own, so a request that only needs a rewrite never wakes the application.',
-      },
-    ],
-    note: 'The adapter makes no service calls, and no build needs an account to produce a bundle.',
-  },
-  dev: {
-    title: 'Development, with the front door in place',
-    body: 'A deployment has an edge in front of it, and the platform’s own paths are the edge’s to answer. Under `next dev` there is no edge. `upwind dev` is that front door locally: it holds the port, answers its own paths, and hands every other request to the project’s own Next.js — the same dev bundler, the same HMR, the same error overlay.',
-    endpoints: [
-      {
-        term: '`/__upwind`',
-        description:
-          'What this run is: the versions, the address, the project directory, the adapter it named.',
-      },
-      {
-        term: '`/__upwind/health`',
-        description: '`200` once Next.js is ready, `503` while it is starting.',
-      },
-    ],
-    note: 'Both are answered by the front door rather than by the application, which is why they answer while the application is still compiling — and while a compile of it is failing.',
+  steps: {
+    dev: {
+      title: 'upwind dev',
+      body: 'Your own Next.js dev server. Same Turbopack, same hot reload, plus a D1 database, KV and R2 that work on your laptop.',
+    },
+    build: {
+      title: 'upwind build',
+      body: 'Your own `next build` with the adapter plugged in. Out comes one directory. No account, no credentials.',
+    },
+    preview: {
+      title: 'upwind preview',
+      body: 'Serves that build on your machine the way a deployment would, with the edge in front and the cache behind.',
+    },
+    deploy: {
+      title: 'upwind deploy',
+      body: 'To a Cloudflare account that belongs to you. The site switches over once the new deployment answers, and `upwind rollback` goes back.',
+    },
+    leave: {
+      title: 'Turn back any time.',
+      body: 'Leaving takes one diff: two scripts, two devDependencies and the adapter line.',
+    },
   },
   serves: {
     title: 'What it serves',
@@ -152,6 +129,12 @@ export const en = {
     licence: { label: 'Licence', conjunction: 'or', note: ', at the recipient’s option' },
     contributing: 'How to contribute',
     issues: 'Report a bug',
+  },
+  start: {
+    title: 'Ready to go?',
+    body: 'One command writes a Next.js 16 application with Tailwind 4, wired to Upwind, and installs it.',
+    docs: 'Read the docs',
+    mascot: 'Oddphin, the mascot of Arkor, which makes Upwind',
   },
   footer: {
     builtWith: 'This site is a Next.js application, built by `upwind build` and hosted on Arkor.',

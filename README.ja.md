@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src=".github/assets/great-wave.webp" width="100%" alt="葛飾北斎《富嶽三十六景 神奈川沖浪裏》部分、モノクロ">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-ja-dark.png">
+  <img src=".github/assets/banner-ja-light.png" width="100%" alt="Upwind: Next.jsを、自分の針路で。黒い面が砂になり、風紋へ消えていく絵">
+</picture>
 
 # Upwind
 
