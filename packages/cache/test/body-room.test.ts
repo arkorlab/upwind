@@ -1,6 +1,8 @@
+import { Hono } from 'hono';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { BODY_ROOM_BYTES, UNCOUNTED_BODY_BYTES, withBodyRoom } from '../src/gateway/body-room.ts';
+import { inBodyRoom, readBody } from '../src/gateway/body.ts';
 
 /** How long a claim lasts without its request renewing it (`CLAIM_LAPSE_MS`). */
 const CLAIM_LAPSE_MS = 5000;
@@ -216,5 +218,92 @@ describe('the room for the bodies of writes', () => {
 
     expect(beforeLapse).toStrictEqual([]);
     await expect(next).resolves.toBe('next');
+  });
+});
+
+const MIB = 1024 * 1024;
+const NONE = new Uint8Array();
+
+/** A body of `count` chunks, one every `everyMs`, that then ends: the first is there at once. */
+function arriving(chunk: Uint8Array, count: number, everyMs: number): ReadableStream<Uint8Array> {
+  let sent = 0;
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (sent === count) {
+        controller.close();
+        return;
+      }
+      if (sent > 0) {
+        await new Promise((resolve) => {
+          setTimeout(resolve, everyMs);
+        });
+      }
+      sent += 1;
+      controller.enqueue(chunk);
+    },
+  });
+}
+
+/** A write whose body says no length, and so takes the whole room; what it is told, and when. */
+async function writeOf(body: ReadableStream<Uint8Array>) {
+  const app = new Hono();
+  const limit = 2 * BODY_ROOM_BYTES;
+  app.put('/', (c) => {
+    return inBodyRoom(c, limit, 'too large', async () => {
+      const bytes = await readBody(c, limit, 'too large');
+      return bytes instanceof Response ? bytes : c.text(`${String(bytes.byteLength)} bytes`);
+    });
+  });
+  const began = Date.now();
+  const response = await app.request('/', { method: 'PUT', body });
+  const text = await response.text();
+  return { status: response.status, text, after: Date.now() - began };
+}
+
+/** The room is taken for the whole of a body before any of it is there: a sender may never send it. */
+describe('a body that holds the room another write waits for', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([
+    { how: 'sends nothing', body: () => arriving(NONE, 1000, 100) },
+    { how: 'comes a byte at a time', body: () => arriving(new Uint8Array(1), 1000, 100) },
+    { how: 'stops after megabytes', body: () => arriving(new Uint8Array(8 * MIB), 2, MINUTE_MS) },
+  ])('gives it up within seconds where it $how', async ({ body }) => {
+    vi.useFakeTimers();
+    const holding = writeOf(body());
+    await vi.advanceTimersByTimeAsync(500);
+    const waiting = writeOf(arriving(new Uint8Array(MIB), 2, 1));
+    await vi.advanceTimersByTimeAsync(3000);
+
+    await expect(waiting).resolves.toMatchObject({ status: 200, text: `${2 * MIB} bytes` });
+
+    const givenUp = await holding;
+
+    expect(givenUp.status).toBe(400);
+    expect(givenUp.text).toContain('the body did not arrive whole');
+  });
+
+  it.each([
+    { how: 'steadily', chunkMib: 1, count: 30, everyMs: 200 },
+    { how: 'with a pause of a second now and then', chunkMib: 5, count: 6, everyMs: 1900 },
+  ])('keeps it for as long as it comes $how', async ({ chunkMib, count, everyMs }) => {
+    vi.useFakeTimers();
+    const holding = writeOf(arriving(new Uint8Array(chunkMib * MIB), count, everyMs));
+    await vi.advanceTimersByTimeAsync(500);
+    const waiting = writeOf(arriving(new Uint8Array(MIB), 2, 1));
+    await vi.advanceTimersByTimeAsync(WAIT_MS);
+
+    await expect(holding).resolves.toMatchObject({ status: 200, text: `${30 * MIB} bytes` });
+    await expect(waiting).resolves.toMatchObject({ status: 200 });
+  });
+
+  it('may take its time while none waits', async () => {
+    vi.useFakeTimers();
+    const slow = writeOf(arriving(new Uint8Array(1), 5, 5000));
+    await vi.advanceTimersByTimeAsync(4 * 5000);
+
+    await expect(slow).resolves.toMatchObject({ status: 200, text: '5 bytes', after: 20_000 });
   });
 });

@@ -20,7 +20,7 @@ import { vercelOgFontPatch, vercelOgImageResponsePatch, vercelOgPatch } from './
 import { runtimeWasmLoaderPatch, wasmLoaderPatch } from './wasm-loader.ts';
 import { webpackRuntimePatch } from './webpack-runtime.ts';
 import { webSocketResponsePatch } from './websocket-response.ts';
-import { workflowQuickjsWasmPatch } from './workflow-quickjs.ts';
+import { workflowQuickjsModulesPatch, workflowQuickjsWasmPatch } from './workflow-quickjs.ts';
 
 export { FUNCTION_BANNER } from './banner.ts';
 export {
@@ -62,6 +62,7 @@ export const PATCHES: readonly Patch[] = [
   graphManifestsPatch,
   lazySourceMapPatch,
   workflowQuickjsWasmPatch,
+  workflowQuickjsModulesPatch,
 ];
 
 export { OG_FONT_FILE, OG_FONT_MODULE } from './vercel-og.ts';

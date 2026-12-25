@@ -7,6 +7,7 @@ import {
   pageOfPagesData,
   pagesDataPathnameUnder,
 } from '../src/bundle/pages-data.ts';
+import { propsPageAt } from '../src/manifest/data-pages.ts';
 import { namesPagesDataPrefix, pagesDataPrefixOf } from '../src/manifest/pages-data-prefix.ts';
 
 /**
@@ -313,5 +314,40 @@ describe('the page a data request asks the props of', () => {
     expect(pageOfPagesData(prefix, '', '/_next/data/build-1/index/index.json', false)).toBe(
       '/index',
     );
+  });
+});
+
+/**
+ * What a request's path asks the props of, by a manifest: the page the data URL names, where the
+ * path writes a segment the page's route holds itself as a URL does. Next.js's router matches that
+ * segment as it is written, and finds no page's props by it escaped.
+ */
+describe('the page whose props a manifest says a path asks for', () => {
+  const NAMING = { pagesDataPrefix: '/_next/data/b', spelledSegments: ['@team'] };
+
+  it('is the one the data URL names', () => {
+    expect(propsPageAt(NAMING, '/_next/data/b/@team.json')).toBe('/@team');
+    expect(propsPageAt(NAMING, '/_next/data/b/index.json')).toBe('/');
+    expect(propsPageAt(NAMING, '/_next/data/b/@team/a%40b.json')).toBe('/@team/a@b');
+    expect(
+      propsPageAt(
+        { ...NAMING, pagesDataBasePath: '/x', pagesDataPrefix: '/x/_next/data/b' },
+        '/x/_next/data/b/a.json',
+      ),
+    ).toBe('/x/a');
+  });
+
+  it('is none for a path that escapes what the route writes out itself', () => {
+    expect(propsPageAt(NAMING, '/_next/data/b/%40team.json')).toBeUndefined();
+    expect(propsPageAt(NAMING, '/_next/data/b/%40team/one.json')).toBeUndefined();
+    expect(propsPageAt({ pagesDataPrefix: '/_next/data/b' }, '/_next/data/b/%40team.json')).toBe(
+      '/@team',
+    );
+  });
+
+  it('is none for another path, or where no route holds props', () => {
+    expect(propsPageAt(NAMING, '/@team')).toBeUndefined();
+    expect(propsPageAt(NAMING, '/_next/data/older/@team.json')).toBeUndefined();
+    expect(propsPageAt({}, '/_next/data/b/@team.json')).toBeUndefined();
   });
 });

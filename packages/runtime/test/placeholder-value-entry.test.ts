@@ -61,6 +61,7 @@ function storeOf(prerender: Prerender): Store {
     shellsByRoute: new Map([
       [route, { pages: new Map(), patterns: [{ pattern: /^\/(?:shop|docs)\//u, prerender }] }],
     ]),
+    staticFiles: new Map(),
     slashSpellings: new Map(),
     pathnames: [],
   } as unknown as Store;
@@ -202,6 +203,45 @@ describe('a render of the visitor’s own request', () => {
       params: { category: 'tea', id: '[id]' },
       query: {},
       resumeOnly: true,
+    });
+  });
+
+  // Next.js puts the query's values over the ones it read off the path where a value of either is
+  // the placeholder: a catch-all's string over its array.
+  it.each([
+    [CATCH_ALL, '/docs/%5B...slug%5D', { nxtPslug: '[...slug]' }, { slug: ['[...slug]'] }],
+    [CATCH_ALL, '/docs/[...slug]', { nxtPslug: '[...slug]' }, { slug: ['[...slug]'] }],
+    [
+      '/shop/[id]/[...rest]',
+      '/shop/[id]/more',
+      { nxtPid: '[id]', nxtPrest: 'more' },
+      { id: '[id]', rest: ['more'] },
+    ],
+  ])(
+    'leaves the parameters of %s out of the url it reads them off: %s',
+    (route, asked, query, params) => {
+      const store = storeOf(shellOf(route, { renderingMode: 'STATIC' }));
+      const target = { pathname: asked, query: { ...query, q: '1' } };
+
+      expect(
+        resolvedOf(store, route, target, { url: new URL(asked, HOST), rewrite: undefined }),
+      ).toMatchObject({
+        url: `${asked}?q=1`,
+        parameters: { params, query: { q: '1' }, resumeOnly: true },
+      });
+    },
+  );
+
+  it('hands an optional catch-all over, which the path would be taken to leave out', () => {
+    const route = '/docs/[[...slug]]';
+    const store = storeOf(shellOf(route, { renderingMode: 'STATIC' }));
+    const target = { pathname: route, query: { nxtPslug: '[[...slug]]' } };
+    const asked = { url: new URL(route, HOST), rewrite: undefined };
+
+    expect(resolvedOf(store, route, target, asked)).toMatchObject({ url: route });
+    expect(resolvedOf(store, route, target, asked).parameters).toStrictEqual({
+      params: { slug: ['[[...slug]]'] },
+      query: {},
     });
   });
 });

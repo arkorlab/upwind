@@ -2,6 +2,7 @@ import type { DeploymentBundle, Prerender } from '@stayingupwind/core/bundle';
 import { describe, expect, it } from 'vitest';
 
 /* eslint import-x/no-relative-packages: "off" -- Compare the pure checker with the real manifest writer and fixtures without starting a stack. */
+import { fixtureBundle } from '../../core/test/fixtures/bundle.ts';
 import { assembleManifest } from '../../deploy/src/manifest.ts';
 import { SHARED_SHELL, shellBundle } from '../../host/test/shared-shell-fixture.ts';
 import { isrPageBundle, staticPageBundle } from '../../host/test/static-page-fixture.ts';
@@ -119,6 +120,53 @@ describe('routing tables held beside a newly admitted route body', () => {
       path: 'exactPathnames',
       reason:
         'held by the manifest the edge serves by with the exactPathnames entry "/invented", which the build has none of',
+    });
+  });
+});
+
+/** By which the edge reads the path each rule is tried on, and so which requests it holds for. */
+describe('what the manifest says of an application’s i18n, held beside its rules', () => {
+  const claim = {
+    source: '/:nextInternalLocale(en|fr)/account',
+    sourceRegex: String.raw`^(?:\/(en|fr))\/account(?:\/)?$`,
+    destination: '/en/login',
+    status: 307,
+  };
+  const own = { sourceRegex: String.raw`^\/account\/$`, destination: '/account', priority: true };
+  const bundle = fixtureBundle({ i18n: true, localeDomains: true, redirects: [own, claim] });
+
+  it('is written with them, and read back', async () => {
+    const stack = await writtenBundle(bundle);
+
+    expect(stack.manifest.i18n).toStrictEqual({
+      basePath: '',
+      locales: ['en', 'fr'],
+      defaultLocale: 'en',
+      domains: [{ domain: 'example.fr', defaultLocale: 'fr' }],
+    });
+    expect(stack.manifest.reservedRoutes).toStrictEqual([
+      { sourceRegex: own.sourceRegex, beforeFiles: true, internal: true },
+      { sourceRegex: claim.sourceRegex, beforeFiles: true },
+    ]);
+    await expect(failures(stack)).resolves.toStrictEqual([]);
+  });
+
+  it('is missed where the manifest dropped it', async () => {
+    const stack = await writtenBundle(bundle);
+    const changed = { ...stack, manifest: { ...stack.manifest, i18n: undefined } };
+
+    const found = await failures(changed);
+
+    expect(found.map(({ path }) => path)).toContain('i18n');
+  });
+
+  it('is written for no application without one', async () => {
+    const stack = await writtenBundle(fixtureBundle({ redirects: [own] }));
+
+    expect(stack.manifest).not.toHaveProperty('i18n');
+    expect(stack.manifest.reservedRoutes?.[0]).toStrictEqual({
+      sourceRegex: own.sourceRegex,
+      beforeFiles: true,
     });
   });
 });

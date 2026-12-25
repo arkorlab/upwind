@@ -332,6 +332,24 @@ describe('a preview around its stack', () => {
     expect(out).toContain('error: upwind: / was answered with 502');
   });
 
+  it('opens the backstage of its stack for a check, and none while it serves', async () => {
+    const dir = await project({ file: undefined });
+    const { promise: served, resolve } = Promise.withResolvers<undefined>();
+
+    await runPreview(checking(dir));
+    await runPreview(
+      { projectDir: dir, port: 0, envFiles: [], check: false, crons: false },
+      {
+        stopped: served,
+        serving: () => {
+          resolve(undefined);
+        },
+      },
+    );
+
+    expect(local.started.map((options) => options.backstage)).toStrictEqual([true, undefined]);
+  });
+
   it("fires the build's cron jobs while it serves with --crons, with the project's secret", async () => {
     const jobs = [{ path: '/api/tick', schedule: '*/5 * * * *' }];
     const dir = await project({ file: undefined }, { bundle: { crons: jobs } });
@@ -359,6 +377,25 @@ describe('a preview around its stack', () => {
     );
     // Stopped as the preview stops, the stack let go after.
     expect([crons.stopped, local.disposed]).toStrictEqual([1, 1]);
+  });
+
+  it('serves nothing with --crons where no job can be sent the secret, and does not say it', async () => {
+    const jobs = [{ path: '/api/tick', schedule: '*/5 * * * *' }];
+    const dir = await project({ file: undefined }, { bundle: { crons: jobs } });
+    const envFile = path.join(dir, 'preview.env');
+    writeFileSync(envFile, 'CRON_SECRET="first-line\\nsecond-line"\n');
+    const options = { projectDir: dir, port: 0, envFiles: [envFile], check: false };
+    const io = { stopped: Promise.resolve() };
+
+    await expect(runPreview({ ...options, crons: true }, io)).resolves.toBe(1);
+    expect(out).toStrictEqual([
+      expect.stringMatching(/^error: upwind: CRON_SECRET holds what a header does not carry/u),
+    ]);
+    expect(out.join('\n')).not.toMatch(/first-line|second-line/u);
+    expect([local.started, crons.started]).toStrictEqual([[], []]);
+
+    // Without --crons it is a secret like any other, which the application may read as it likes.
+    await expect(runPreview({ ...options, crons: false }, io)).resolves.toBe(0);
   });
 
   it('fires nothing, and says so, where --crons finds no job in the build', async () => {

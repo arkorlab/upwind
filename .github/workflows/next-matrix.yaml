@@ -41,7 +41,7 @@ env:
 
 jobs:
   # Every rewrite against every release the range admits. No build: a patch is a pure function of a
-  # file's source, so the published package is enough for every patch but the seven that rewrite
+  # file's source, so the published package is enough for every patch but the eight that rewrite
   # what `next build` writes.
   range:
     name: Patches across the range

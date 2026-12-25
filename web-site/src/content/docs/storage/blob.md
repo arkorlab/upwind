@@ -253,6 +253,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ key:
 
 - **`writeHttpMetadata(headers)`** writes the stored `contentType`, `contentLanguage`, `contentDisposition`, `contentEncoding`, `cacheControl` and `cacheExpiry` as their HTTP headers.
 - **`httpEtag`** is the ETag quoted for HTTP; `etag` is the same value unquoted.
+- **The client sets the pace.** :badge[Next release]{tone="next"} The file is read from R2 as fast as the client takes it. Up to 0.8.0, a route on the Node.js runtime reads it as fast as R2 sends it, and what a slow client has not taken yet waits in the Function's memory.
 - **The bucket is private.** Nothing in it is reachable except through a route of your app, so the route decides who may read what.
 
 ### Files people upload

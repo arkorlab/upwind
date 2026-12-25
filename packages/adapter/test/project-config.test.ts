@@ -116,6 +116,7 @@ describe("a project's deploy settings", () => {
       { path: '/', expect: [99] },
       { path: '/', expect: [200.5] },
       { path: '//evil.example', expect: [200] },
+      { path: '/\\evil.example', expect: [200] },
       { path: '/', expect: [200], follow: true },
       { expect: [200] },
     ]) {
@@ -202,6 +203,7 @@ describe("a project's deploy settings", () => {
       { hostnames: ['https://shop.example.com'] },
       { hostnames: ['localhost'] },
       { checks: ['//evil.example'] },
+      { checks: ['/\\evil.example'] },
       { keep: 51 },
       { storage: { DB: 'queue' } },
     ]) {

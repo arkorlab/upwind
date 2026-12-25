@@ -60,13 +60,13 @@ The middleware runs inside this, before the edge answers anything that depends o
 
 ## Static files
 
-Static files are `/_next/static/*`, everything in `public/`, and the small files Next.js emits. Each is a blob in storage, named by its SHA-256, with the `contentType` the bundle recorded.
+Static files are `/_next/static/*`, the files in `public/`, and the small files Next.js emits. Each is a blob in storage, named by its SHA-256, with the `contentType` the bundle recorded. A file in `public/` whose own name starts with a dot is [not served](/docs/concepts/build-output#staticfiles) :badge[Next release]{tone="next"}.
 
 - **Immutable files** — those whose name Next.js derived from their content (`immutable: true`) — are cached forever and can be shared between deployments. The adapter turns on `supportsImmutableAssets`, so from Next.js 16.3 Next.js writes them under `/_next/static/immutable/`.
 - **Other files** are served with the headers `next.config` gives them.
 - **When the middleware matches a file's path**, the edge runs it first, starting the file read beside it, and answers as the middleware decides — a rewrite to another file, a redirect, or the file under the rewrite's status.
 
-The `app` Function also carries `/404`, `/500`, and small files outside `/_next/`, so it can answer its own misses and a rewrite that lands on one.
+The `app` Function also carries `/404`, `/500`, and small files outside `/_next/`, so it can answer its own misses and a rewrite that lands on one. :badge[Next release]{tone="next"} It reads a larger file that a rewrite of `next.config` leads to from storage.
 
 ## Prerendered pages
 
@@ -137,6 +137,17 @@ When the edge then hands the request to the `app` Function, it sends `x-arkor-mi
 
 The `middleware` Function answers every request that does not carry `x-arkor-middleware: 1` with `404`.
 
+### Which requests a matcher covers
+
+The edge and the Functions read a `matcher` alike. Next.js's own server and `@next/routing`, the router Next.js gives a host, read some requests differently. Your middleware runs for a request that either of them runs it for:
+
+- **Locales.** :badge[Next release]{tone="next"} In an app with `i18n`, a matcher covers its path in every locale and without one: `/members` covers `/members` and `/fr/members`. One with `locale: false` covers the path as you wrote it, and a path that names no locale counts as one under the default locale too. `/((?!api).*)` covers the home page, which `next start` leaves out in an app with `i18n`.
+- **Case.** A matcher covers its path in any case: `/members/:path*` covers `/Members/a`. :badge[Next release]{tone="next"} One that leaves a path out does so only as you wrote it: `/((?!api).*)` covers `/API/keys`.
+- **Repeated values.** Where a request repeats a query key, `has` holds when any of its values matches, and `missing` finds the key only when every one does. :badge[Next release]{tone="next"} So does a cookie the request repeats.
+- **Page data.** A page's `_next/data` is covered with the page, whatever the matcher leaves out, as in Next.js.
+
+**Deciding who may see a page.** Next.js says that a Proxy should [not be your only line of defense](https://nextjs.org/docs/app/guides/authentication#optimistic-checks-with-proxy-optional), so check again where the page reads its data. If your middleware compares `request.nextUrl.pathname` itself, decode it and put it in lower case first. A dynamic route answers its path in any case, as `@next/routing` matches it by default: `/Members/7` is the `/members/[id]` page here, and a `404` under `next start`. Its value may be written with [any escapes](#escapes-in-a-path): `/members/%37` is that page too.
+
 ## `_next/data` (Pages Router)
 
 The Pages Router's client asks for a page's props at `/_next/data/<buildId>/<page>.json`.
@@ -179,11 +190,14 @@ Next.js forwards an action to the page that has it, and fetches the RSC payload 
 
 ## Headers, redirects and rewrites
 
-`headers`, `redirects` and `rewrites` from `next.config` are in `routing` exactly as Next.js compiled them, and the runtime routes with Next.js's own `@next/routing`, so they behave as they do under `next start`.
+`headers`, `redirects` and `rewrites` from `next.config` are in `routing` as Next.js compiled them, and the runtime routes with Next.js's own `@next/routing`, so they behave as they do under `next start`.
 
 - **Redirects** are answered with the status and `Location` Next.js gives them, before the middleware runs.
-- **Rewrites** within the app are followed; a rewrite to another origin is fetched from there. See [Headers on an external rewrite](#headers-on-an-external-rewrite).
+- **Rewrites** within the app are followed; a rewrite to another origin is fetched from there. :badge[Next release]{tone="next"} It is asked with the request's query, under what the destination sets itself. See [Headers on an external rewrite](#headers-on-an-external-rewrite).
+- **Conditions.** :badge[Next release]{tone="next"} The pattern of a `has` or `missing` condition is matched against a whole value, as under `next start`: `pro` holds for `pro` and not for `trial-pro`. An empty cookie counts as none. Up to 0.8.0, a pattern holds for a part of a value too. Of a query key the request repeats, a rule reads the first value, and of a cookie the last; `next start` reads the last value of the key and the first of the cookie.
+- **Values in a destination.** :badge[Next release]{tone="next"} What a rule takes from the request, a part of the path or what a `has` condition names, goes into its destination as one value. An `&` in it starts no parameter of its own, and a `..` or `//` in it leads to no other path or host than the rule names. Under `next start`, an `&` from the path, a header or a cookie does start one in the query of a redirect or of a rewrite to another origin.
 - **Header rules** are applied once, to the request as the client sent it, before the middleware — as Next.js judges them. The edge judges them itself for requests it hands over after running the middleware (`x-arkor-header-rules-judged`), and the Function says which rules it left to the edge.
+- **What a header rule sets.** :badge[Next release]{tone="next"} A document the edge answers with carries every header of each rule that matches, `Set-Cookie` included. Only `Cache-Control`, `CDN-Cache-Control`, `ETag` and the headers of the transfer, such as `Content-Length`, are the edge's own. What a `has` condition takes from the request, such as `:authorized`, is filled in on every answer the edge gives. Up to 0.8.0, a document from the edge carries only headers of a fixed list, `Content-Security-Policy` and `X-Frame-Options` among them, and the edge sends the text `$authorized` in place of the value.
 - **A `Link` header** from the middleware replaces one from a header rule, and is sent ahead of the preloads a page names itself.
 - **A static export** follows no rewrites, as under Next.js.
 
@@ -218,6 +232,23 @@ The handler above sends the target none of the visitor's cookies and passes on n
 
 Up to 0.5.0, the runtime does the reverse on an external rewrite: your app's header replaces the target's.
 
+### Fetching from your own zone
+
+The `app` Function fetches the target of a rewrite you declare in `next.config`. The edge fetches the target of one your `proxy.ts` makes, and the remote images of `/_next/image`. Both run with the `global_fetch_strictly_public` flag. So when the target is another hostname on your own zone, the request goes out the front door as a visitor's does, through the zone's Workers and security, and never straight to that hostname's origin.
+
+:badge[Next release]{tone="next"} Up to 0.8.0, the edge does not have the flag. What it fetches from your own zone goes straight to the hostname's origin, and fails when a Worker on a route or on `workers.dev` is what answers there.
+
+## Escapes in a path
+
+:badge[Next release]{tone="next"} A URL can write any character as an escape, so there are many ways to spell the path of one page. Upwind finds the page by the spellings Next.js's router finds it by:
+
+- **What a route's name writes out** has to be in the path as a browser writes it. `/%64ashboard` is not the page of `app/dashboard/page.tsx`: it is a `404`, or a value of a dynamic route beside it. An escaped slash separates no segments, so `/docs/a%2Fb` is not the page of `app/docs/a/b/page.tsx` but a value of `app/docs/[slug]/page.tsx`.
+- **The value of a dynamic segment** may be written with any escapes. `/blog/%6Fne` is the page `/blog/one`.
+- **A file** in `public/`, or of a [static export](/docs/develop/static-export), is found by any spelling of its path.
+- **A name that a browser has to escape** finds its page as well. `/caf%C3%A9` is the page of `app/café/page.tsx`, where `next start` answers `404`.
+
+Up to 0.8.0, a page is found by any path that decodes to its own.
+
 ## `basePath`, `trailingSlash` and `i18n`
 
 These are in the bundle's `config` and routing, and both halves read them:
@@ -225,6 +256,17 @@ These are in the bundle's `config` and routing, and both halves read them:
 - **`basePath`.** Every static file's pathname is under it, and routing strips and restores it as Next.js does. The edge uses it to decide whether it can serve a dynamic route's shell.
 - **`trailingSlash`** and **`skipTrailingSlashRedirect`.** The trailing-slash redirect is a routing rule, answered without rendering anything. In a static export, `trailingSlash` decides which URL each exported file is served at.
 - **`i18n`.** Locale detection and locale prefixes are routing, as in Next.js. A build with `i18n` cannot use [route gates](/docs/develop/route-gates).
+
+### `i18n` beside the App Router
+
+:badge[Next release]{tone="next"} Next.js's `i18n` is for the Pages Router: only its pages have a locale. A page or a Route Handler in `app/`, an API route and a file in `public/` have none, and Upwind finds them where Next.js does:
+
+- **Under the path you gave them.** `app/dash/page.tsx` is `/dash`, and `/fr/dash` is no page.
+- **Whatever led there.** `redirects`, `headers` and `rewrites` hold for them as for a page of the Pages Router, and a rewrite from `proxy.ts` or `next.config` may lead to one.
+- **On every domain.** With `domains`, Next.js answers `404` for `/dash` on a domain whose default locale is not the app's own. Upwind answers with the page, on every domain.
+- **After a rewrite from `proxy.ts`, by its path.** Next.js knows whether your middleware or Next.js itself put the default locale in front of the path. Upwind reads the path alone: a rewrite you wrote as `/en/dash` leads to `app/dash`, where Next.js answers `404`.
+
+Up to 0.8.0, in an app with `i18n`, a page in `app/` without a dynamic segment answered `404` whenever a Function had to render it, and a rule of `next.config` did not hold for a page the edge had stored.
 
 ## Splitting across Functions
 

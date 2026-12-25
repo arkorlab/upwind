@@ -96,11 +96,16 @@ an output that is the project or its ancestor, overlaps `.arkor/`, or supplies d
 symlink escaping its output is refused before deployment.
 
 An output that is `public/`, or inside it, however it is spelled or linked, is refused before Next.js
-writes to it, on every supported release: every file of `public/` is served, and the build's server
-code and keys would be with it. A static export is not asked this, as its `distDir` is where the
+writes to it, on every supported release: the files of `public/` are served, and the build's server
+code and keys would be with them. A static export is not asked this, as its `distDir` is where the
 finished site goes. A file of a build that holds its keys (`server-reference-manifest.json`,
-`prerender-manifest.json`, and their twins in the build's cache) is refused wherever it would be
-served from, as when an earlier `distDir` left a build in `public/`.
+`prerender-manifest.json`, `middleware-manifest.json`, and what the build's cache keeps of them) is
+refused wherever it would be served from, as when an earlier `distDir` left a build in `public/`.
+
+A file of `public/` whose own name starts with a dot (`.env`, `.DS_Store`) is not served, and the
+build says which those are: Next.js's own server refuses to send one. It asks that of the file's name
+alone, so `.well-known/security.txt` is served. A static export copies `public/` into its `out/`,
+and what it copied is left out likewise; a file a route of the application was exported to stays.
 
 The Pages API template keeps its route module private in Next.js 16.4.2. For external outputs alone,
 the adapter rewrites that runtime's constructor to use the mount before any manifest is read;
@@ -140,7 +145,7 @@ the bundle at all, so no consumer can come to depend on it by accident.
 | `config.output`                                                                                                                                  | —                                                                                                                                    | the adapter itself: `'export'` is a build with no server, bundled as described below                                                                                                                          |
 | `config.basePath`, `trailingSlash`, `skipTrailingSlashRedirect`, `skipProxyUrlNormalize`, `poweredByHeader`, `i18n`                              | `config.*`                                                                                                                           | runtime (`basePath`, `i18n` for routing); control (`basePath` and `i18n` decide whether a dynamic shell is served from the edge)                                                                              |
 | `config.images`, as `<distDir>/images-manifest.json` has it (source patterns compiled to regular expressions), when the default loader is in use | `config.images`                                                                                                                      | edge (what `/_next/image` enforces); control (carried to the manifest); runtime (the source, when the edge has nothing to serve)                                                                              |
-| `routing.*` (every phase, `shouldNormalizeNextData`, `rsc`)                                                                                      | `routing.*`, verbatim                                                                                                                | runtime (`@next/routing`, RSC headers); control (dynamic route matchers, reserved routes, header rules); the adapter itself (`rsc`'s prefetch segment suffixes, to read a segment output's own pathname back) |
+| `routing.*` (every phase, `shouldNormalizeNextData`, `rsc`)                                                                                      | `routing.*`, verbatim but for a condition's pattern, closed at both ends (`^…$`) as Next.js's own server reads it                    | runtime (`@next/routing`, RSC headers); control (dynamic route matchers, reserved routes, header rules); the adapter itself (`rsc`'s prefetch segment suffixes, to read a segment output's own pathname back) |
 | `outputs.appPages`, `appRoutes`, `pages`, `pagesApi`: `pathname`, `filePath`, `assets`, `runtime`                                                | `entrypoints[]` (`id`, `kind`, `pathname`, `runtime` when it is `'edge'`); the module and its traced chunks go into the app Function | runtime (which module answers a route); control (an edge route's shell is not served from the edge, and the cache holds no generation of it)                                                                  |
 | `outputs.appPages`, `appRoutes`, `pages`, `pagesApi`: `sourcePage`                                                                               | `sourcePages[]` (`id`, `sourcePage`), verbatim; left out of the Function's runtime manifest                                          | the inspector (the application's own folders: a pathname keeps no route group or parallel slot)                                                                                                               |
 | `outputs.*[].edgeRuntime` (`modulePath`, `entryKey`, `handlerExport`), `assets`, `config.env`, for an output on the edge runtime                 | —                                                                                                                                    | the adapter itself: the Function's edge bundle is built from them (see below)                                                                                                                                 |
@@ -159,7 +164,7 @@ the bundle at all, so no consumer can come to depend on it by accident.
 | `config.cacheComponents`, `partialPrefetching`, `expireTime`, `cacheLife` (as resolved)                                                          | `config.*`                                                                                                                           | recorded (what a runtime lifetime by name means); the inspector shows them                                                                                                                                    |
 | `config.cacheHandler`, `cacheHandlers` (as `required-server-files.json` records them)                                                            | —                                                                                                                                    | each module bundled into the Function, not a static export's, and loaded by the `cache-handlers` patch; the build warns (`cache-handlers.ts`, and below)                                                      |
 | `outputs.staticFiles[]`: `pathname`, `filePath`, `immutableHash`                                                                                 | `staticFiles[]` (`pathname`, `blob`, `immutable`); the one named `/index` is offered under `/` too                                   | edge and control (served from storage); runtime (the small ones the Function carries)                                                                                                                         |
-| `public/` (from `projectDir`)                                                                                                                    | `staticFiles[]`, URL-encoded pathnames under the `basePath`                                                                          | as above; not walked for a static export, whose `out/` already holds it                                                                                                                                       |
+| `public/` (from `projectDir`), without the files whose own names start with a dot                                                                | `staticFiles[]`, URL-encoded pathnames under the `basePath`                                                                          | as above; not walked for a static export, whose `out/` already holds it                                                                                                                                       |
 | `UPWIND_ROUTE_GATES` in the build's environment: a JSON object of each route, as an entrypoint's `pathname`, to its gate's name                  | `gates`; a route the build does not have, a file, a rewrite's possible target, or a build with `i18n` or a middleware is refused     | the host (carried to the manifest, beside the pathnames and dynamic routes of each gated route); edge (asks the route's gate before it serves a request of it)                                                |
 
 Both routers are built the same way. What the Pages Router adds is `_next/data`: `next build`
@@ -462,7 +467,7 @@ the two checks described under "Which Next.js" below, and recorded per build in
 | `require-in-the-middle`, `import-in-the-middle`                                                                                                                            | resolved to an empty module                                                                                                                                                                                                                                                                                                                                                                                      | Node module-loader hooks (OpenTelemetry) with no loader to hook                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | the Turbopack runtime's `externalImport(id)`, the server runtime's `import(e)` (`next/dist/compiled/next-server/*.runtime.prod.js`)                                        | not a patch: left as they are, an `import()` of a module named at run time, and recorded                                                                                                                                                                                                                                                                                                                         | the loads Next.js makes with something other than one module's name, known to be reached only where they work: a Node built-in, or a package the build linked under `.next/node_modules`, which the Function carries as a module by the name the chunk imports — one imported whole as `<link>/index.mjs`, that import renamed to match (`linked-externals.ts`); a `require` or `import()` like it anywhere else fails the build                                                                                                                                                                                                                                                                  |
 | `critters`                                                                                                                                                                 | resolved to a module whose constructor throws                                                                                                                                                                                                                                                                                                                                                                    | required by the Pages Router runtime for `experimental.optimizeCss`, which reads built stylesheets off disk; an app that turns it on fails its first render in so many words rather than the bundle                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `next/dist/compiled/raw-body`                                                                                                                                              | resolved to the adapter's own copy (`patches/raw-body.ts`)                                                                                                                                                                                                                                                                                                                                                       | the compiled module bundles `depd`, which builds a function from a string; the deployment runtime refuses that at load, and the Pages Router's API body parser answered every request `400 Invalid body`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `next/dist/compiled/raw-body`                                                                                                                                              | resolved to the adapter's own copy (`patches/raw-body.ts`), which reads a size limit as the original does, but takes no body under one that starts with no digit (`unlimited`), where the original has no limit                                                                                                                                                                                                  | the compiled module bundles `depd`, which builds a function from a string; the deployment runtime refuses that at load, and the Pages Router's API body parser answered every request `400 Invalid body`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `next/dist/compiled/next-server/app-page*.runtime.prod.js`, in the middleware Function                                                                                     | resolved to a module holding the React the runtime vendors for server components, `vendored["react-rsc"].React` — `next/dist/compiled/react*/react.react-server.js`, as the runtime hands it out — and nothing else (`page-runtime-react.ts`)                                                                                                                                                                    | a Node.js middleware reaches the runtime only for that React, through `NextResponse`, the cookies, `connection()` and the tracking of dynamic rendering, and carried and evaluated all 664 KB of it as it loaded. What the middleware's chunks read of the runtime is read off them once the bundle is built: a read of anything more, a require that is not a chunk's external, or a chunk not written as this reads it, and the Function is bundled again with the runtime itself                                                                                                                                                                                                               |
 | `next/dist/compiled/ws`                                                                                                                                                    | resolved to a module that throws                                                                                                                                                                                                                                                                                                                                                                                 | Next.js requires it only from the `WebSocket` getter it installs where the runtime has none, and the deployment runtime has one                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `next/dist/compiled/jsonwebtoken` and `next/dist/compiled/fast-jwt`, in a build with no Pages Router route                                                                 | resolved to a module that throws                                                                                                                                                                                                                                                                                                                                                                                 | it verifies the preview data a Pages Router route signs into a cookie, and is required only inside the `try` that reads the cookie back; with no route to sign any, a failure to load it comes to what a token that does not verify already does. Asked of the build, not of a Function: a cookie one Function sets is sent to all                                                                                                                                                                                                                                                                                                                                                                |
@@ -502,6 +507,17 @@ runtime with any of that code. The runtime is renamed whole, the host's cache mo
 `app.cjs` from 2,544,044 to 2,480,829; in its middleware Function, 141,809 to 109,476 and 550,583 to
 489,274. A Pages Router fixture's pages render with the application's own `react-dom`, and its app
 Function's `app.cjs` went from 2,447,874 to 2,163,473, 221,203 bytes of that `react-dom`'s.
+
+A CommonJS module in `app.cjs` or `edge.cjs` is as strict as it says it is. Rolldown drops the
+directives of the modules it bundles, and its `output.strict` is one answer for all of them: under
+the default every one ran as sloppy code, and `true` would break a package that relies on being
+sloppy. So a module that opens with `"use strict"` is given it back in the function it is wrapped in
+(`strict-modules.ts`), at 13 bytes a module: Next.js's own, a package's, and under webpack the
+application's, whose chunks open with it. Without it a write `next start` refuses was ignored in the
+Function, and an assignment to an undeclared name made a global that later requests read. An ES
+module in these bundles, which is strict without saying so, still runs as sloppy code: Rolldown takes
+its functions out of their module's, where no directive reaches all of them. The linked ES modules
+are the other way round: everything in one is strict, a CommonJS module that says nothing included.
 
 Two things the build wrote are rewritten on their way into the app module, as the patches rewrite
 Next.js's files. With `experimental.turbopackModuleFragments` (Next.js 16.4) Turbopack registers
@@ -669,6 +685,15 @@ them in its in-memory file system under `/bundle`, the project's directory, wher
 and does not travel this way. Only the declarations a trace lists do, with the `package.json` of a
 package held under a link.
 
+Not all of those are read. Next.js leaves a `.d.ts` out of a trace unless the project includes it, and
+forgets `.d.mts` and `.d.cts`; and from 16.3, where Turbopack's WebAssembly loader became a module of
+its own, the trace of a Node.js route that imports a `.wasm`, or of a Rust route, lists every file of
+`node_modules`. So a package's `.d.mts` or `.d.cts` goes up only where a pattern of
+`outputFileTracingIncludes` may have named it, or where the Function's code says the name of a
+declaration file, as a route that opens one and TypeScript itself do
+(`src/stray-declarations.ts`). Otherwise the Function of an application with six dependencies
+carried 1,944 of them, among 1,979 modules.
+
 The Function's file system has no links. pnpm keeps each package in its store and links it into
 `node_modules`, so a declaration goes up under the name TypeScript finds its package by from
 `/bundle`:
@@ -699,9 +724,10 @@ What this does not do, by decision. Each case is left as described; a review tha
 them again is answered by this list.
 
 1. **npm installs.** A package an npm install keeps in a real directory travels under its own path,
-   so a nested npm app's own `node_modules` is not reached from `/bundle`.
-2. **Aliases and links out of the repository** are never held. A `virtualStoreDir` outside the
-   repository is such a case.
+   an alias (`"zod-v3": "npm:zod@^3"`) among them, so a nested npm app's own `node_modules` is not
+   reached from `/bundle`.
+2. **A linked alias, and a link out of the repository,** are never held. A `virtualStoreDir` outside
+   the repository is such a case.
 3. **TypeScript as a dependency.** A held package that imports `typescript` does not find it.
    `lib/typescript.d.ts` is in the library directory `@typescript/vfs` requires to be the only one,
    and a second mount of it is refused.
@@ -747,6 +773,13 @@ and the reason the two cannot share a bundle. `edge.cjs` is a table of thunks, a
 a Function loads at startup only the table and evaluates an entry's chunks on the first request that
 needs it; a deployment with no such entrypoint has no `edge.cjs` at all, and its Function is byte
 for byte what it was before.
+
+The two bundles share the global object, where Next.js's own server gives the edge runtime one of its
+own, so what Next.js keeps there for the render in hand is told apart. Both runtimes set the loaders
+React takes a page's client components from (`__next_require__`, `__next_chunk_load__`) as each
+render begins, and `edge.cjs` is built with names of its own for the two (`edge-loaders.ts`): a page
+of each can be rendered at once. The client reference manifests are told apart by the key `app.cjs`
+keeps them under (the `graph-manifests` patch).
 
 Hosts may opt into Edge instrumentation with
 `createAdapter({ edgeInstrumentationModules: [absoluteModulePath] })`. These modules must be
@@ -998,8 +1031,11 @@ none is left and 503 when some are, with the tasks: a host asks it after each re
 the container is idle. A request with it is a function's: the URL must be http or https, without
 credentials or a fragment (400 otherwise), and `x-upwind-python-entry`, percent-decoded, must name
 an entry of the table (404 otherwise). Every `x-upwind-*` header
-is taken off before the function sees the request, and `host` is the URL's. SIGTERM and SIGINT
-stop the server taking requests (503), wait up to 30 seconds for those in flight, and stop it. Once
+is taken off before the function sees the request, and `host` is the URL's. A WSGI application's
+`environ` has no header whose name holds an underscore: `X_Forwarded_For` would be the same key as
+the `X-Forwarded-For` a host sets, so it is left out, as gunicorn, waitress and Django's own server
+leave it out. A handler class and an ASGI application see it under the name it was sent by. SIGTERM
+and SIGINT stop the server taking requests (503), wait up to 30 seconds for those in flight, and stop it. Once
 none is left in flight, every ASGI lifespan is ended first, all at once, within 10 seconds (one
 still ending then is cancelled); with requests still in flight after 30 seconds, none is, so a host
 cannot count on every lifespan's shutdown. Each connection carries one request, the response ending when the server
@@ -1082,7 +1118,10 @@ A Route Handler written in Rust (`route.rs`) is this adapter's own convention ra
 `modifyConfig` finds each one as `next build` or a development server loads the config, compiles it
 with Cargo for `wasm32-unknown-unknown` and with `wasm-bindgen`, and writes a JavaScript Route
 Handler beside it, `route.upwind-rust.js`, which Next.js builds as it builds any other. The
-entrypoint says `sourceLanguage: 'rust'` (`rust-routes/`).
+entrypoint says `sourceLanguage: 'rust'` (`rust-routes/`). Rust for this target aborts when it
+panics and leaves its instance as it stood, locks taken. So a panic ends the instance along with the
+request: the next request gets a new one, and what the old one was answering besides finishes there
+(`rust-routes/instances.mjs`).
 
 Where the host sends each request to the Function its route is in — `functions.splitRouting`, which
 the CLI declares for the adapter it names, or `functions.split` — an application that has JavaScript
@@ -1099,9 +1138,10 @@ Workers alone.
 
 A build that uses Vercel's Workflow SDK (`workflow`, its `"use workflow"` and `"use step"`
 directives, `withWorkflow(nextConfig)`) gets a third Function. The flow route `withWorkflow`
-generates — `/.well-known/workflow/v1/flow` under the `basePath`, where 5.x runs both workflows and
-steps — is taken out of the application's routes and built into `functions.workflow` alone, and the
-bundle records it as `workflow: { route, sdk }`. Nothing a visitor sends reaches it: the
+generates — `/.well-known/workflow/v1/flow` under the `basePath` and the SDK's own
+`experimentalRoutePrefix`, where 5.x runs both workflows and steps — is taken out of the
+application's routes and built into `functions.workflow` alone, and the bundle records it as
+`workflow: { route, sdk }`. Nothing a visitor sends reaches it: the
 application's Function has no such route, and what calls it is the host, delivering the SDK's
 queue. A delivery goes through none of the application's routing rules — its redirects, rewrites
 and header rules are left out of this Function — as Vercel's queue reaches the function itself.
@@ -1109,12 +1149,18 @@ The webhook route the SDK generates stays an application route.
 
 - **The engine is QuickJS.** workerd's `node:vm` is a stub that throws, and 4.x of the SDK runs
   workflows on nothing else, so a build with `workflow` older than 5 fails, saying so. The runtime
-  sets `WORKFLOW_VM=quickjs` (a project's own value wins), and the `workflow-quickjs-wasm` patch
-  ships the WebAssembly the engine embeds as a base64 string as a compiled module of its own,
-  as every other `.wasm` is: Cloudflare forbids compiling WebAssembly at run time. In the workflow
-  Function, the `node:vm` its chunks import — and never call, on that engine — resolves to a module
-  that throws if it ever is; the application's and the middleware's Functions still refuse it at
-  build time.
+  sets `WORKFLOW_VM=quickjs` (a project's own value wins), and the engine's WebAssembly ships as
+  compiled modules of its own, as every other `.wasm` does: Cloudflare forbids compiling
+  WebAssembly at run time. 5.x holds that WebAssembly in two shapes, with a patch for each. Up to
+  5.11 it is base64 in a chunk, and `workflow-quickjs-wasm` replaces each string with its module.
+  From 5.12 the chunk has only the files' names and digests, and the SDK reads the files unless a
+  host has given it compiled modules: the build finds them in the installed `quickjs-wasi`, holds
+  each to its digest, and `workflow-quickjs-modules` has the SDK start out with their modules, as
+  its `setPrecompiledQuickJSModules()` would leave it. A Function that neither patch reached has no
+  engine, and would start and fail every run, so the build fails instead. In the workflow Function,
+  the `node:vm` its chunks import — and never call, on that engine — resolves to a module that
+  throws if it ever is; the application's and the middleware's Functions still refuse it at build
+  time.
 - **The SDK's own Worlds stay out.** `@workflow/world-local` keeps its state on a file system and
   `@workflow/world-vercel` reaches Vercel; neither can run in a Function, so `modifyConfig` aliases
   both to modules that refuse (`turbopack.resolveAlias`), which keeps about a megabyte out of every
@@ -1126,7 +1172,8 @@ The webhook route the SDK generates stays an application route.
 - **`VERCEL_URL`** is what the SDK builds a webhook's URL from on this engine (and `localhost`
   without it), so a host gives the workflow Function the deployment's hostname under that name.
 
-`fixtures/next-workflow` is the build `tools/next-matrix` holds to this.
+`fixtures/next-workflow` is the build `tools/next-matrix` holds to this, with the release of the SDK
+it pins and again with the newest one, and it runs a workflow on each.
 
 ## Which Next.js
 
@@ -1136,14 +1183,14 @@ it, and holds the catalog's own pin to being inside it, since that pin is the ve
 below use when they are given no other. Two checks hold the range itself to Next.js rather than
 leaving it a number somebody wrote once:
 
-| Check                                             | What it answers                                                                                                                                                                                                                                                                                                                                                              |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm check:patches` (`scripts/check-patches.ts`) | the eighteen rewrites that reach Next.js's own package still find what they insist on. A patch is a pure function of a file's source, so this needs no build: the files come out of the published package. With no flags, the installed Next.js — seconds, no network, and what every pull request runs. With `--range`, every release the range admits                      |
-| `pnpm check:matrix` (`tools/next-matrix`)         | the other seven, and the eighteen again, against a real `next build` of the applications under `fixtures/`. `turbopack-runtime`, `webpack-runtime`, `turbopack-root`, `wasm-loader`, `runtime-wasm-loader`, `vercel-og` and `workflow-quickjs-wasm` rewrite what the build _writes_ rather than what Next.js ships, and no reading of a package produces a Turbopack runtime |
+| Check                                             | What it answers                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm check:patches` (`scripts/check-patches.ts`) | the eighteen rewrites that reach Next.js's own package still find what they insist on. A patch is a pure function of a file's source, so this needs no build: the files come out of the published package. With no flags, the installed Next.js — seconds, no network, and what every pull request runs. With `--range`, every release the range admits                                                  |
+| `pnpm check:matrix` (`tools/next-matrix`)         | the other eight, and the eighteen again, against a real `next build` of the applications under `fixtures/`. `turbopack-runtime`, `webpack-runtime`, `turbopack-root`, `wasm-loader`, `runtime-wasm-loader`, `vercel-og`, `workflow-quickjs-wasm` and `workflow-quickjs-modules` rewrite what the build _writes_ rather than what Next.js ships, and no reading of a package produces a Turbopack runtime |
 
-**The first check cannot speak for all twenty-five, and it does not claim to.** It names the seven
+**The first check cannot speak for all twenty-six, and it does not claim to.** It names the eight
 it cannot reach and requires every other patch to fire, so one whose target stopped matching is a
-failure rather than a patch quietly reclassified. The seven are the matrix's, and what the build
+failure rather than a patch quietly reclassified. The eight are the matrix's, and what the build
 writes is where most of what moves has moved: of the five differences reaching down to 16.2 turned
 up, four were invisible to a package read — the WebAssembly loader's move, the leftover
 `turbopack-runtime` was reading, a chunk where a minifier had renamed `scheduleOnNextTick`, and a
@@ -1212,8 +1259,16 @@ is handed only the parameters routing matched from its path.
 [GHSA-v3w4-h9c5-whmh](https://github.com/vercel/next.js/security/advisories/GHSA-v3w4-h9c5-whmh) is
 another. A middleware matcher with a `has` or a `missing` condition on a query key judges every value
 a request repeats the key with — `has` holds where any of them matches, `missing` finds the key only
-where all of them do — at the edge (`middlewareApplies`) and in the Function (`matcherRoutes`), so a
-middleware that guards a route is not passed over for the value it was not asked about.
+where all of them do — so a middleware that guards a route is not passed over for the value it was
+not asked about.
+
+The edge and the Function decide that alike, and the rest of what a matcher covers (`middlewareApplies`
+in `@stayingupwind/core/paas`), rather than by `@next/routing`, which differs from Next.js's own
+server in what it tries a matcher on. In an application with `i18n`, Next.js compiles a matcher to ask
+for a locale and puts the default one in front of a path that names none, `/api` routes included;
+that server minds case, so `/((?!api).*)` covers `/API/keys`; and a condition holds only for a whole
+value. The middleware runs for every request that either runs it for, held to both by
+`packages/runtime/test/middleware-coverage.test.ts`, which asks them rather than a copy of them.
 
 From 16.5 a `"use cache"` entry is keyed by the function's code hash, the Next.js version and a hash
 of the environment variables it reads, where the build wrote that metadata — Turbopack does, with
@@ -1438,8 +1493,10 @@ rewrite onto a gated route reaches that route with no gate asked, so no build wi
 declares a gate. Hosts that publish through `buildProjectManifest` have the same restriction,
 independently of their adapter. Structural manifest parsing does not perform this publication
 check. Nor may a rule of the routing ask for a header the edge takes off what it hands the
-Function or writes there itself — a forwarding header, `host`, `via`, a hop's own, the platform's —
-as the edge would judge the rule on what the visitor sent and the router on what it is handed.
+Function or writes there itself — a forwarding header, `host`, `via`, a hop's own, the platform's, or
+`cookie` read whole, which the edge takes its recovery cookie out of (ask for a cookie by its name
+instead) — as the edge would judge the rule on what the visitor sent and the router on what it is
+handed.
 Nor may a prerendered page be served as a gated route and as another: its own, and a class ahead of
 it that the router reaches it by or a page of its own its name also spells (`/docs/a%2Fb` and
 `/docs/a/b`), or two classes a request's conditions (`has`, `missing`) choose between — the edge
@@ -1448,7 +1505,8 @@ well, gated or not.
 
 A rewrite reaches a route where the path it writes may be one of the route's, or of its data, read
 as the router reads it — escapes decoded, dot segments resolved, a `#` kept in the path, and a
-dynamic route's segments in any case. One that puts in what its source captured may reach whatever
+dynamic route's segments in any case. One that writes a page of its own with an escape a URL does
+not need (`/%6Fpen`) may reach the dynamic route behind that page (`/[slug]`) as well. One that puts in what its source captured may reach whatever
 a path written as far as the capture could be: so `/:path*` to `/$1` reaches every route, while one
 to `/api/deliver/$1` reaches none under `/posts`. A whole segment of the request's path, or whole
 segments of it (`:slug`, `:path+`), are never `.` or `..`, but part of a segment (`:name.png`) may
@@ -1465,9 +1523,20 @@ the request served as though there were no gate, with its answer kept from share
 where the application permits public caching: the gate admitted this visitor alone. The browser's
 own cache directives remain. That restriction also applies when a routing pattern exceeds its
 allowance after admission and the Function answers the fallback. Any other is the answer, kept nowhere. A gate that
-cannot be reached is a `503`, never what was kept of the route. A publisher also carries
-`hasGates: true` on the deployment's pointer. If its routing manifest cannot be read, every request,
-whatever its method, is answered `503`: without the routing table the edge cannot prove that the
+cannot be reached is a `503`, never what was kept of the route.
+
+A request is asked about as one of any gated route it may be of, where the edge cannot say which
+route the Function will find for its path. An escape in the path is one case: `/docs/a%2Fb` may be
+`/docs/a/b` or a value of `/docs/[slug]`, as the runtime the build carries reads it. The path of a
+file is another, for a request the edge does not answer with the file (a `POST`, a WebSocket): it
+goes to the dynamic route that matches the path. So is the path of a rewrite to a file. Where one of
+the routes has a gate, that gate is asked, whatever the Function then makes of the path. Where
+several have, no one gate answers for them all: the request is a `404` that reaches neither a gate
+nor the Function. A newer runtime may find another route for an escaped path than the one before it
+did, so a host updates its edge before the adapter that builds its applications.
+
+A publisher also carries `hasGates: true` on the deployment's pointer. If its routing manifest cannot
+be read, every request, whatever its method, is answered `503`: without the routing table the edge cannot prove that the
 request is of an ungated route. The marker is retained whenever the same deployment's pointer is rebuilt;
 an ungated or legacy pointer omits it and keeps its existing fallback behavior. A gated pointer uses
 version 2 together with `hasGates: true`; an ungated pointer keeps version 1 and its existing bytes.

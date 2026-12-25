@@ -217,7 +217,11 @@ export const routeSchema = z.object({
 });
 export type Route = z.infer<typeof routeSchema>;
 
-/** The routing phases from `onBuildComplete`, verbatim, so the runtime resolves exactly as Next would. */
+/**
+ * The routing phases from `onBuildComplete`, so that the runtime resolves as Next.js would: as they
+ * were handed over, but that the pattern of each rule's condition is closed at both ends (`^…$`), as
+ * Next.js's own server closes it. The matchers' conditions are not.
+ */
 export const routingSchema = z.object({
   beforeMiddleware: z.array(routeSchema),
   middlewareMatchers: z.array(routeSchema),
@@ -352,10 +356,10 @@ export type SourceMapRef = z.infer<typeof sourceMapSchema>;
 
 /**
  * What a host needs to know of the Workflow SDK a deployment runs: where the workflow Function
- * takes a queue's messages (`route`, the SDK's flow route under the project's `basePath`), and the
- * `workflow` release the project installed (`sdk`), so that a host whose queue and storage speak
- * one version of the SDK's protocol can refuse a deployment built against another before it
- * takes traffic, rather than fail every run it starts.
+ * takes a queue's messages (`route`, the SDK's flow route, under the project's `basePath` and the
+ * route prefix it gave the SDK), and the `workflow` release the project installed (`sdk`), so that a
+ * host whose queue and storage speak one version of the SDK's protocol can refuse a deployment built
+ * against another before it takes traffic, rather than fail every run it starts.
  */
 export const workflowSchema = z.object({
   route: z.string().startsWith('/'),
@@ -508,7 +512,10 @@ const bundleSchema = z.object({
    * No version of its own, though a reader that knew nothing of it would drop it and publish the
    * deployment with no gate asked: what keeps such a reader from a build that declares one is the
    * order a host rolls out in, as for the manifest that carries it on (`ProjectManifest.gates`) —
-   * the host before the adapter its builds declare gates with.
+   * the host before the adapter its builds declare gates with. So too for each version of either:
+   * which route serves a path is the runtime's to say, whose reading of an escaped one may change
+   * with its version, and it is the edge that asks the gate of every route a version may read the
+   * path as (`readingsOfPath`). An edge from before a reading was known asks none for it.
    */
   gates: routeGatesSchema.optional(),
   /** Host registrations; their code is carried separately from the Next.js Functions. */
@@ -693,6 +700,10 @@ export const deploymentBundleSchema = bundleSchema
     }
   })
   .superRefine((bundle, ctx) => {
+    // Refused already for carrying too many rules, a build has none of them run.
+    if (limitsPassed(bundle).length > 0) {
+      return;
+    }
     for (const message of gateIssues(bundle)) {
       ctx.addIssue({ code: 'custom', message, path: ['gates'] });
     }

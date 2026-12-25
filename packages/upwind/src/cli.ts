@@ -284,6 +284,11 @@ async function credentialsFor(
   taken: EnvironmentCredentials,
   projectDir: string,
 ): Promise<CloudflareCredentials | undefined> {
+  const { credentialsProblem } = await import('./deploy/credentials.ts');
+  const problem = credentialsProblem(taken);
+  if (problem !== undefined) {
+    throw new Error(problem);
+  }
   if (taken.apiToken !== undefined) {
     return environmentOnly(taken);
   }

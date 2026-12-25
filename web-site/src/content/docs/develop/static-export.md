@@ -71,6 +71,7 @@ Next.js names an exported file by its path in `out/` without `.html`. What a vis
 - **The root document** is `out/index.html` either way, served at `/`, or at the spelling of your `basePath` that the other one redirects to.
 - **Without `trailingSlash`, a nested `index.html` is not a directory index.** It is a route whose last segment is literally `index`, and it is kept that way.
 - **Everything that is not HTML** — `_next/static`, the RSC payloads, `public/` files — keeps its name.
+- **A file in `public/` whose own name starts with a dot is left out** :badge[Next release]{tone="next"}, though `next build` copies it to `out/`: `public/.env` is not served, and `public/.well-known/security.txt` is. This is [the same for every app](/docs/concepts/build-output#staticfiles).
 
 ### Which files are cached forever
 

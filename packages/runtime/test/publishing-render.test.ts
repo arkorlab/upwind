@@ -1,4 +1,5 @@
 import {
+  hostTagOf,
   MAX_TAG_LENGTH,
   MAX_TAGS_PER_ENTRY,
   type RouteEntryDescriptor,
@@ -2030,8 +2031,9 @@ describe('a regeneration the isolate is asked for while it publishes one of the 
     expect(attemptsAsked(authority)).toBe(2);
   });
 
-  it('asks the host where the render carries a tag longer than a generation’s may be', async () => {
-    rendering(undefined, `${FEED_TAG},${'t'.repeat(MAX_TAG_LENGTH + 1)}`);
+  it('answers with a render that carries a tag longer than a host takes, as with any', async () => {
+    const long = 't'.repeat(MAX_TAG_LENGTH + 1);
+    rendering(undefined, `${FEED_TAG},${long}`);
     const authority = fakeAuthority(SCOPE);
     const commits = holdingCommits(authority);
     const runtime = runtimeFor(commits.fetchImpl);
@@ -2044,14 +2046,15 @@ describe('a regeneration the isolate is asked for while it publishes one of the 
     await Promise.all(behind);
 
     expect(first.kind).toBe('accepted');
-    expect(held).toBe(0);
-    expect(second.kind === 'busy' && second.publishing !== undefined).toBe(false);
-    // Each publish refuses its render before anything is sent, and says why.
-    expect(authority.uploads.size).toBe(0);
-    expect(authority.failures.map((failure) => failure.error?.code)).toStrictEqual([
-      'tag_too_long',
-      'tag_too_long',
-    ]);
+    expect(held).toBe(1);
+    expect(second.kind === 'busy' && second.publishing !== undefined).toBe(true);
+    // Published once, under a name for the tag that the host takes.
+    expect(authority.failures).toStrictEqual([]);
+    expect(authority.commits).toHaveLength(1);
+    expect(authority.commits[0]?.generation.tags).toContainEqual({
+      kind: 'next-explicit',
+      value: await hostTagOf(long),
+    });
   });
 
   it('asks the host where the render is larger than all the renders kept may hold', async () => {

@@ -7,14 +7,22 @@ import {
 } from '../src/bundle/build-serving.ts';
 import { staticPagesMembersOf } from '../src/bundle/fallback-pages.ts';
 import { filesystemPagesOf } from '../src/bundle/filesystem-pages.ts';
+import * as published from '../src/bundle/index.ts';
 import {
   BuildPatternBudget,
   BuildPatternBudgetExceededError,
 } from '../src/bundle/pattern-budget.ts';
+import type { DeploymentBundle, Prerender } from '../src/bundle/schema.ts';
 import { staticPagesPrivacyOf } from '../src/bundle/static-pages.ts';
 import { testWithin } from '../src/request/pattern-budget.ts';
 import { MAX_NESTING } from '../src/request/pattern-cost.ts';
-import { fallbackBundle } from './fallback-pages-fixtures.ts';
+import {
+  FALLBACK_DATA,
+  FALLBACK_MEMBER,
+  FALLBACK_PAGE,
+  FALLBACK_ROUTE,
+  fallbackBundle,
+} from './fallback-pages-fixtures.ts';
 import { fixtureBundle, staticPrerender } from './fixtures/bundle.ts';
 
 const SOURCE = '^/a*a*a*a*!$';
@@ -24,6 +32,39 @@ const STATIC_HEADER =
 
 function documentPathname(index: number): string {
   return `/ja/acme/docs/reference/another-section/page-${index}.segments/_full.segment.rsc`;
+}
+
+/** A build whose header rule costs more on a page's name than one test of it may. */
+function costlyPages(): { readonly bundle: DeploymentBundle; readonly page: Prerender } {
+  const page: Prerender = {
+    ...FALLBACK_MEMBER,
+    id: PATHNAME,
+    pathname: PATHNAME,
+    route: PATHNAME,
+    parentOutputId: 'fixed',
+    parentFallbackMode: undefined,
+    initialRevalidate: false,
+    initialExpiration: undefined,
+    allowQuery: undefined,
+    groupId: 9,
+  };
+  const member = `/fallback-true/${'a'.repeat(200)}`;
+  const data = `/_next/data/build${member}.json`;
+  const base = fallbackBundle();
+  const bundle = fallbackBundle({
+    routing: {
+      ...base.routing,
+      onMatch: [{ sourceRegex: SOURCE, headers: { 'x-page': 'yes' } }],
+    },
+    entrypoints: [...base.entrypoints, { id: 'fixed', kind: 'pages', pathname: PATHNAME }],
+    prerenders: [
+      page,
+      { ...FALLBACK_MEMBER, id: member, pathname: member },
+      { ...FALLBACK_DATA, id: data, pathname: data },
+      FALLBACK_PAGE,
+    ],
+  });
+  return { bundle, page };
 }
 
 describe('explicit build pattern allowances', () => {
@@ -225,5 +266,50 @@ describe('explicit build pattern allowances', () => {
     expect(() => staticPagesPrivacyOf(privacy, new BuildPatternBudget(1))).toThrow(
       BuildPatternBudgetExceededError,
     );
+  });
+
+  /** A host asks these of bundles it did not build, whose patterns it is held by for as they run. */
+  it.each<[string, (costly: ReturnType<typeof costlyPages>) => unknown]>([
+    ['edgeServableStaticPages', ({ bundle }) => published.edgeServableStaticPages(bundle)],
+    ['staticPagePrivacyFor', ({ bundle, page }) => published.staticPagePrivacyFor(bundle, page)],
+    ['staticPagesPrivacyOf', ({ bundle }) => published.staticPagesPrivacyOf(bundle)],
+    ['staticPagesMembersOf', ({ bundle }) => published.staticPagesMembersOf(bundle)],
+    ['staticFallbackPagesOf', ({ bundle }) => published.staticFallbackPagesOf(bundle)],
+    [
+      'staticFallbackPageFor',
+      ({ bundle }) => published.staticFallbackPageFor(bundle, FALLBACK_ROUTE, '/fallback-true/x'),
+    ],
+  ])('holds %s to a budget where a host gives it none', (_, ask) => {
+    expect(() => ask(costlyPages())).toThrow(BuildPatternBudgetExceededError);
+  });
+
+  it.each([
+    ['the budget it is given', new BuildPatternBudget()],
+    ['one it keeps with the bundle, where it is given none', undefined],
+  ])('admits a build’s fallback routes once within %s', (_, patterns) => {
+    const bundle = fallbackBundle();
+    const askedOf = (pathname: string): unknown =>
+      published.staticFallbackPageFor(bundle, FALLBACK_ROUTE, pathname, patterns);
+    const member = askedOf(FALLBACK_MEMBER.pathname);
+
+    expect(member).toMatchObject({ kind: 'member' });
+    expect(askedOf('/fallback-true/new')).toMatchObject({ kind: 'fallback' });
+
+    const test = vi.spyOn(BuildPatternBudget.prototype, 'test');
+    const exec = vi.spyOn(BuildPatternBudget.prototype, 'exec');
+    try {
+      // The very page admitted before: neither it nor the routes are judged again.
+      expect(askedOf(FALLBACK_MEMBER.pathname)).toBe(member);
+      expect([
+        published.staticPagesMembersOf(bundle, patterns).get(FALLBACK_MEMBER),
+        ...published.staticFallbackPagesOf(bundle, patterns),
+      ]).toStrictEqual([member, FALLBACK_PAGE]);
+      expect(test).not.toHaveBeenCalled();
+      expect(exec).not.toHaveBeenCalled();
+    } finally {
+      test.mockRestore();
+
+      exec.mockRestore();
+    }
   });
 });

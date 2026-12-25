@@ -36,14 +36,13 @@ export function isLocalDevelopment(): boolean {
  * and in everything a build produced.
  *
  * Read as `process.env.NODE_ENV` and deliberately not through `envValue` above, because this one is
- * not a variable anybody looks up at run time: it is a *substitution*. `@stayingupwind/adapter`
- * builds a Function with `'process.env.NODE_ENV': '"production"'` defined, so that exact expression
- * becomes the string before the bundle is written. A computed `process.env[name]` is an expression no
- * bundler can replace, and nothing would replace it — workerd fills `process.env` from text and
- * secret bindings alone, and no deployment binds `NODE_ENV`. So the computed form answers `undefined`
- * in exactly the place where this question matters most, and every safeguard resting on it would be
- * off in production. Better Auth's own `isProduction` reads it the computed way and defaults to
- * `development`, which is the same trap from the other end and a second reason not to rely on it.
+ * a *substitution* before it is a variable. `@stayingupwind/adapter` builds a Function with
+ * `'process.env.NODE_ENV': '"production"'` defined, so that exact expression becomes the string
+ * before the bundle is written, and nothing about the run can change what this answers. A computed
+ * `process.env[name]` is an expression no bundler can replace: it answers what the environment of the
+ * run says. A Function puts `NODE_ENV` there as it starts, for the packages that read it that way —
+ * Better Auth's own `isProduction` does, and takes a run that says nothing for a development one —
+ * and the safeguards here do not rest on anything having been put anywhere.
  *
  * The cast is what lets the expression be written at all: `ProcessEnv` is an index signature, and
  * this repository forbids reaching through one by property name. Casting to a type that declares the

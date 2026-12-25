@@ -9,6 +9,7 @@ import { compareCodeUnits } from '@stayingupwind/core/util';
 
 import { type AccountScope, getSchedules, putSchedules } from './cloudflare/workers.ts';
 import type { DeploySettings } from './config.ts';
+import { carriedByHeader } from './credentials.ts';
 import { readSecret, reservedNames } from './env.ts';
 import { CRON_SECRET, CRONS_PART_BYTES, type CronRun, type CronTable } from './workers/protocol.ts';
 
@@ -92,6 +93,18 @@ export function cronTableParts(table: CronTable): string[] {
 export function cronSecretIn(secrets: ReadonlyMap<string, string>): string | undefined {
   const secret = secrets.get(CRON_SECRET);
   return secret === undefined || secret === '' ? undefined : secret;
+}
+
+/**
+ * Why a cron job would not be sent the project's secret as its route reads it; nothing where it
+ * would, or where there is none to send. Vercel says the same of it: one with a line break in it
+ * can be sent to no route, and one that ends with a space or a line break arrives without, so that
+ * a route that compares the two answers 401.
+ */
+export function cronSecretProblem(secret: string | undefined): string | undefined {
+  return secret === undefined || secret === '' || carriedByHeader(`Bearer ${secret}`)
+    ? undefined
+    : `${CRON_SECRET} holds what a header does not carry as it is written — a line break, a character beyond ASCII, or a space at its end — so no cron job is sent it as its route reads it; set it to letters and digits alone`;
 }
 
 /** The first firings of an expression after a moment, as one calculator finds them. */
@@ -229,10 +242,12 @@ export function rollbackCrons(
   readonly keepSecrets: boolean;
 } {
   const table = cronTableOf(crons);
-  if (cronSecret === undefined && Object.keys(table).length > 0) {
-    console.warn(
-      `upwind: warning: ${CRON_SECRET} is in neither the environment nor an --env-file, so the cron jobs are sent with the one the edge's newest version holds, if it holds one`,
-    );
+  const problem =
+    cronSecret === undefined
+      ? `${CRON_SECRET} is in neither the environment nor an --env-file, so the cron jobs are sent with the one the edge's newest version holds, if it holds one`
+      : cronSecretProblem(cronSecret);
+  if (problem !== undefined && Object.keys(table).length > 0) {
+    console.warn(`upwind: warning: ${problem}`);
   }
   return { crons: table, cronSecret, keepSecrets: cronSecret === undefined };
 }

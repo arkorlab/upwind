@@ -9,17 +9,20 @@ import {
   type Prerender,
   prerenderResponseHeaders,
   PRIMARY_FUNCTION,
+  routedPathsIn,
   routePathnameOf,
   type ServableOptions,
   shellHeaders,
 } from '@stayingupwind/core/bundle';
-import type {
-  HeaderRule,
-  MiddlewareMatcher,
-  RouteCache,
-  RouteEntry,
-  RouteSegment,
+import {
+  type HeaderRule,
+  type MiddlewareMatcher,
+  pathForRule,
+  type RouteCache,
+  type RouteEntry,
+  type RouteSegment,
 } from '@stayingupwind/core/manifest';
+import { matcherLocalesOfConfig, matchersCover } from '@stayingupwind/core/paas';
 import {
   allowRecoveryScript,
   permitsAnyInlineScript,
@@ -68,17 +71,15 @@ function isTemplate(pathname: string): boolean {
  * its hints, which is the same answer as for the every-path matcher a build usually has.
  */
 function middlewareCovers(
-  matchers: readonly MiddlewareMatcher[],
+  { bundle, matchers, patterns }: ManifestContext,
   pathname: string,
-  patterns: BuildPatternMatcher,
 ): boolean {
   if (isTemplate(pathname)) {
     return matchers.length > 0;
   }
-  // The flags `middlewareApplies` runs them under at the edge: case-insensitive, as Next.js
-  // matches them, and without the unicode flag, as it compiled them. A route this read as
-  // uncovered and the edge reads as covered is a route with hints nothing there will use.
-  return matchers.some((matcher) => patterns.test(matcher.sourceRegex, 'i', pathname));
+  // Read as the edge reads them (`middlewareApplies`). A route this read as uncovered and the edge
+  // reads as covered is a route with hints nothing there will use.
+  return matchersCover(matchers, { pathname }, matcherLocalesOfConfig(bundle.config), patterns);
 }
 
 /**
@@ -87,18 +88,19 @@ function middlewareCovers(
  * any at all for a class shell, judged by the company it keeps as for a middleware's matchers.
  */
 function policyRulesCovering(
-  rules: readonly HeaderRule[],
+  { bundle, policyRules }: ManifestContext,
   pathname: string,
   patterns: BuildPatternMatcher,
 ): readonly HeaderRule[] {
   if (isTemplate(pathname)) {
-    return rules;
+    return policyRules;
   }
-  return rules.filter((rule) => {
+  const paths = routedPathsIn(bundle.config, pathname);
+  return policyRules.filter((rule) => {
     // A concrete page already folds unconditional rules in order, including later overrides.
     if (rule.has === undefined && rule.missing === undefined) return false;
     // As the edge judges them (`documentHeaderRulesFor`): case-insensitive, without the unicode flag.
-    return patterns.test(rule.sourceRegex, 'i', pathname);
+    return patterns.test(rule.sourceRegex, 'i', pathForRule(rule, paths));
   });
 }
 
@@ -180,7 +182,9 @@ function policyHeadersOf(
         ...bundle,
         routing: {
           ...bundle.routing,
-          beforeMiddleware: [{ sourceRegex: rule.sourceRegex, headers: rule.headers }],
+          beforeMiddleware: [
+            { sourceRegex: rule.sourceRegex, headers: rule.headers, priority: rule.internal },
+          ],
           afterFiles: [],
           onMatch: [],
         },
@@ -204,7 +208,7 @@ function withoutRuledOut(
 ): string[] {
   let kept = [...hints];
   const rules = policyRulesCovering(
-    context.policyRules,
+    context,
     routePathnameOf(context.bundle, prerender),
     context.patterns ?? new BuildPatternBudget(),
   );
@@ -337,7 +341,7 @@ export function routeEntryOf(
   // The spelling a request asks for the page by, behind the slash where the application keeps its
   // pages there; a class shell under its template. The matchers are asked about that request.
   const pathname = routePathnameOf(bundle, prerender);
-  const named = middlewareCovers(context.matchers, pathname, context.patterns)
+  const named = middlewareCovers(context, pathname)
     ? []
     : (context.preloads[prerender.body.sha256] ?? []);
   // And what the route's own policies forbid or quieten goes out with it: a hint replayed as a

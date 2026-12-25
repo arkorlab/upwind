@@ -1,8 +1,8 @@
-import type {
-  ConfiguredHeaders,
-  ProjectManifest,
-  StaticFileAssetPrefix,
-  StaticFileEntry,
+import {
+  type ConfiguredHeaders,
+  judgesEveryHeaderRule,
+  type ProjectManifest,
+  type StaticFileEntry,
 } from '@stayingupwind/core/manifest';
 import {
   HEADER_RULES_AFTER_COOKIE_COUNT_HEADER,
@@ -53,14 +53,14 @@ export function laterHeaderRules(answer: Response): Set<string> | undefined {
 
 /**
  * The rules judged on a request for a shipped file (`headerRulesAsRouted`), with what its entry
- * stores laid over them (`StaticFileEntry.headers`): every unconditional rule of a build whose rules
- * the edge does not judge on each request, in Next.js's order, judged against the file's path when
- * the manifest was written — the rules `next build` writes itself among them, which are all that
- * build publishes for the edge to judge, so what is stored of them is the later word on any header
- * both name. Its headers are the request's whoever asks, so whether the request chose any of the
- * answer (`conditioned`) is the judged rules' to say, and so is what the rules ahead of the
- * middleware set (`aheadOfMiddleware`), which only a build whose every rule the edge judges hands
- * on (`withJudgedRules`).
+ * stores laid over them (`StaticFileEntry.headers`): every unconditional rule of a build with `i18n`
+ * whose manifest does not say so (`ProjectManifest.i18n`), in Next.js's order, judged against the
+ * file's path when the manifest was written — the rules `next build` writes itself among them, which
+ * are all such a manifest publishes for the edge to judge, so what is stored of them is the later
+ * word on any header both name. Its headers are the request's whoever asks, so whether the request
+ * chose any of the answer (`conditioned`) is the judged rules' to say, and so is what the rules ahead
+ * of the middleware set (`aheadOfMiddleware`), which only a build whose every rule the edge judges
+ * hands on (`withJudgedRules`).
  *
  * Laid on whatever answers just as the judged rules are, so what a stored header may not replace is
  * what a judged one may not: on the file, what describes its bytes (`SHIPPED_FILE_ENTITY_HEADERS`,
@@ -68,9 +68,9 @@ export function laterHeaderRules(answer: Response): Set<string> | undefined {
  * itself, what that answer's own lays keep.
  *
  * A read of a field of the entry the request was classified by, and a copy of a few names: nothing
- * is matched for it here, nothing is read, and nothing is waited on. An entry that stores none —
- * every file of a build whose rules the edge judges, and of a manifest from before the field — is
- * answered with what was judged, as it was.
+ * is matched for it here, nothing is read, and nothing is waited on. An entry that stores none, or
+ * whose manifest leaves every rule to the request (`storedAsAsked`), is answered with what was
+ * judged, as it was.
  */
 export function withStoredFileHeaders(
   configured: ConfiguredHeaders,
@@ -90,13 +90,21 @@ export function withStoredFileHeaders(
  * taking the prefix off (`withoutAssetPrefix`, in `staticFileKey`) and by nothing else: telling the
  * two apart is reading whether the path begins with the prefix, for an entry that has a second set
  * at all — and nothing for one that has none, which is every entry but those.
+ *
+ * Nothing where the edge judges every rule on the request (`judgesEveryHeaderRule`): what is stored
+ * is of the rules no condition limits alone, and laid over the rest it would take the place of a
+ * header a rule judged after them set.
  */
 export function storedAsAsked(
   file: Pick<StaticFileEntry, 'assetPrefixHeaders' | 'headers'>,
-  prefix: StaticFileAssetPrefix | undefined,
+  manifest: ProjectManifest,
   pathname: string,
 ): Readonly<Record<string, string>> | undefined {
+  if (judgesEveryHeaderRule(manifest)) {
+    return undefined;
+  }
   const { assetPrefixHeaders } = file;
+  const prefix = manifest.staticFileAssetPrefix;
   if (assetPrefixHeaders === undefined || prefix === undefined) {
     return file.headers;
   }
@@ -124,58 +132,51 @@ export const IMAGE_OPTIMIZER_HEADERS: ReadonlySet<string> = new Set([
   'x-nextjs-cache',
 ]);
 
+/**
+ * What of the rules' fields goes out on an answer the edge makes, whose `own` are the answer's to
+ * say: what describes its bytes. Not the protocol's, nor those of a hop, which a rule's Connection
+ * names among the rules' alone (RFC 9110, 7.6.1).
+ */
+export function configuredFields(
+  fields: Readonly<Record<string, string>>,
+  own: ReadonlySet<string>,
+): [name: string, value: string][] {
+  const connection = fields[CONNECTION_HEADER];
+  const nominated =
+    connection === undefined
+      ? undefined
+      : new Set(connection.split(',').map((option) => option.trim().toLowerCase()));
+  return Object.entries(fields).filter(([name]) => {
+    const normalized = name.toLowerCase();
+    return !(
+      own.has(normalized) ||
+      HOP_BY_HOP_HEADERS.includes(normalized) ||
+      normalized.startsWith(PLATFORM_HEADER_PREFIX) ||
+      nominated?.has(normalized) === true
+    );
+  });
+}
+
 /** Supplement image headers without replacing byte metadata or exporting a hop's fields. */
 export function layImageConfiguredUnder(
   headers: Headers,
   configured: ConfiguredHeaders,
   scope: PassthroughResponseContext,
 ): void {
-  const connection = configured.headers['connection'];
-  const nominated =
-    connection === undefined
-      ? undefined
-      : new Set(connection.split(',').map((option) => option.trim().toLowerCase()));
-  for (const [name, value] of Object.entries(configured.headers)) {
-    const normalized = name.toLowerCase();
-    if (
-      IMAGE_ENTITY_HEADERS.has(normalized) ||
-      HOP_BY_HOP_HEADERS.includes(normalized) ||
-      normalized.startsWith(PLATFORM_HEADER_PREFIX) ||
-      nominated?.has(normalized) === true
-    ) {
-      continue;
-    }
+  for (const [name, value] of configuredFields(configured.headers, IMAGE_ENTITY_HEADERS)) {
     setConfiguredUnder(headers, name, value, scope);
   }
 }
 
-/**
- * A stored file or router part's configured fields, before independent middleware.
- * A rule's Connection names only that rule layer's hop fields (RFC 9110, 7.6.1); the file's
- * byte metadata still belongs to the representation. Iterate once, as the original overlay did.
- */
+/** A stored file or router part's configured fields, before independent middleware. */
 export function layStoredConfiguredOver(
   headers: Headers,
   configured: ConfiguredHeaders | undefined,
   scope: PassthroughResponseContext,
   entityHeaders: ReadonlySet<string>,
 ): void {
-  const fields = configured?.headers ?? {};
-  const connection = fields[CONNECTION_HEADER];
-  const nominated =
-    connection === undefined
-      ? undefined
-      : new Set(connection.split(',').map((option) => option.trim().toLowerCase()));
-  for (const [name, value] of Object.entries(fields)) {
-    const normalized = name.toLowerCase();
-    if (
-      entityHeaders.has(normalized) ||
-      HOP_BY_HOP_HEADERS.includes(normalized) ||
-      normalized.startsWith(PLATFORM_HEADER_PREFIX) ||
-      nominated?.has(normalized) === true
-    ) {
-      continue;
-    }
+  const fields = configuredFields(configured?.headers ?? {}, entityHeaders);
+  for (const [name, value] of fields) {
     setConfigured(headers, name, value, scope);
   }
 }
@@ -198,12 +199,12 @@ function scopedValue(name: string, value: string, scope: PassthroughResponseCont
  * (`x-slug-:slug`), and what comes out is whatever the visitor's URL made of it: `x-$1` over a
  * capture that spans segments is `x-a/b`. `Headers` refuses such a name with a throw, which failed
  * the whole answer — the file, the image — over one header the application could not have sent
- * either. Left off instead, and the rest of the answer is the application's. A document the edge
- * composes is not at risk: the rules reach it only through the shell's allowlist of names.
+ * either. Left off instead, and the rest of the answer is the application's.
  *
  * The native setter checks the value without a separate validation pass.
- * The result lets a retained generation decline replay instead of dropping
- * one of its recorded protections; configured-rule callers keep their existing omission policy.
+ * The result lets a retained generation decline replay instead of dropping one of its recorded
+ * protections, and a document one of its rules' (`replayedDocumentHeaders`); the other callers of
+ * configured rules leave off a value as they do a name.
  */
 export function setConfigured(
   headers: Headers,
@@ -425,16 +426,6 @@ export function layConfiguredOver(
     }
     layDeferredField(headers, name, value, scope);
   }
-}
-
-/**
- * Whether the rules a manifest carries are every rule of `next.config` that sets a header: a build
- * whose routing the edge reproduces publishes them all, and its dynamic routes, an empty list
- * included. One it does not — with `i18n` — publishes only the rules `next build` writes itself, and
- * folds its others into its routes' headers (`foldedHeaderRules`), which no request is judged by.
- */
-function judgesEveryHeaderRule(manifest: ProjectManifest): boolean {
-  return manifest.dynamicRoutes !== undefined && manifest.foldedHeaderRules === undefined;
 }
 
 /**

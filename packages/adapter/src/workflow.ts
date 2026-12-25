@@ -28,19 +28,28 @@ import { arkorWasmGlobal, type WasmCollector } from './wasm.ts';
  *   with `ERR_METHOD_NOT_IMPLEMENTED`: evaluating code at run time is what workerd refuses. The SDK
  *   ships an engine for exactly such a platform (`WORKFLOW_VM=quickjs`, which the runtime sets),
  *   and that is the first SDK release to: so nothing before 5 is accepted.
- * - **That engine carries its WebAssembly as base64.** The SDK decodes it and calls
- *   `WebAssembly.compile`, which workerd refuses as well (`Wasm code generation disallowed by
- *   embedder`). So each module embedded in the chunk becomes a module the Function carries,
- *   compiled when it is uploaded like any other (`wasm.ts`), and the literal a read of the global it
- *   is published under (the `workflow-quickjs-wasm` patch).
+ * - **That engine compiles its WebAssembly at run time,** which workerd refuses as well (`Wasm code
+ *   generation disallowed by embedder`). So each of its modules becomes a module the Function
+ *   carries, compiled when it is uploaded like any other (`wasm.ts`). Where they are found is the
+ *   SDK release's: up to 5.11 the SDK embeds them in a chunk as base64, and each literal becomes a
+ *   read of the global its module is published under (the `workflow-quickjs-wasm` patch); from 5.12
+ *   it reads them from files, unless its host provided them compiled, and the Function does (the
+ *   `workflow-quickjs-modules` patch).
  *
  * What the SDK stores and queues is its World's business, and a host's: the World a deployment
  * talks to is the host's own module (`workflowWorldModule`), registered where the SDK looks for
  * one before any route asks for it (`writeWorldRegistration`).
  */
 
-/** The SDK's flow route, under the project's `basePath`. */
+/** The SDK's flow route, under the project's `basePath` and its route prefix (`ROUTE_PREFIX`). */
 export const WORKFLOW_FLOW_PATH = '/.well-known/workflow/v1/flow';
+
+/**
+ * The path a project may have the SDK write its routes under, beside `basePath`, or nothing:
+ * `workflows.experimentalRoutePrefix`, for an application that is not sent `/.well-known/`. The SDK
+ * takes plain segments alone, and refuses `[slug]`, `(group)` and what needs escaping.
+ */
+const ROUTE_PREFIX = /^(?:\/[\w.~-]+)*$/u;
 
 /** The first release with an engine that does not need `node:vm`. */
 const MINIMUM_SDK_MAJOR = 5;
@@ -49,6 +58,9 @@ const PACKAGE_MANIFEST = 'package.json';
 
 /** The package a project installs, whose version a bundle records. */
 const SDK_PACKAGE = 'workflow';
+/** The SDK's runtime, and the package it takes its engine from. */
+const CORE_PACKAGE = '@workflow/core';
+const ENGINE_PACKAGE = 'quickjs-wasi';
 
 /**
  * A WebAssembly module embedded in a chunk: a call of the decoder on a base64 literal that starts
@@ -75,15 +87,38 @@ export function embeddedWasmLiterals(source: string): string[] {
 
 type AppRouteOutput = AdapterOutput['APP_ROUTE'];
 
-/** The flow route among a build's outputs, when the project uses the SDK. */
+/** Whether the path of a route, under `basePath`, is the flow route's. */
+function isFlowPath(pathname: string, basePath: string): boolean {
+  const own = pathname.slice(basePath.length);
+  return (
+    pathname.startsWith(basePath) &&
+    own.endsWith(WORKFLOW_FLOW_PATH) &&
+    ROUTE_PREFIX.test(own.slice(0, -WORKFLOW_FLOW_PATH.length))
+  );
+}
+
+/**
+ * The flow route among a build's outputs, when the project uses the SDK, wherever the project had
+ * it written: missed, it would be a route of the application like any other, which a visitor can
+ * call and which runs no workflow.
+ *
+ * There is one. The queue delivers to one route, and a second is a copy an earlier build left under
+ * another prefix, which the SDK removes, but not a release from before it had the prefix.
+ */
 export function flowRouteOf(
   appRoutes: readonly (AppRouteOutput | GoRouteOutput)[],
   basePath: string,
 ): AppRouteOutput | undefined {
-  const pathname = `${basePath}${WORKFLOW_FLOW_PATH}`;
-  return appRoutes.find(
-    (output): output is AppRouteOutput => output.runtime !== 'go' && output.pathname === pathname,
+  const flows = appRoutes.filter(
+    (output): output is AppRouteOutput =>
+      output.runtime !== 'go' && isFlowPath(output.pathname, basePath),
   );
+  if (flows.length > 1) {
+    throw new Error(
+      `@stayingupwind/adapter: this build has more than one flow route of the Workflow SDK, and a deployment runs workflows on one: ${flows.map((flow) => flow.pathname).join(', ')}. Delete every \`.well-known/workflow\` directory in the project's app directory, and build again: \`withWorkflow\` writes the one it needs.`,
+    );
+  }
+  return flows[0];
 }
 
 /**
@@ -169,6 +204,129 @@ export async function offerEmbeddedWasm(
     }
   }
   return offered;
+}
+
+/** The engine as a Function carries it: the global each of its modules is published under. */
+export interface WorkflowEngine {
+  /** The interpreter. */
+  readonly quickjs: string;
+  /** Its extensions, by the name the SDK asks for each. */
+  readonly extensions: Readonly<Record<string, string>>;
+}
+
+/** The interpreter among the engine's files; every other is an extension, named for what it adds. */
+const ENGINE_FILE = 'quickjs.wasm';
+const EXTENSION_FILE = '.so';
+
+/**
+ * The digests an SDK that reads its engine from files checks them against (`quickjsAssetDigests` in
+ * `@workflow/core`), which is where the engine's files are named: an object of strings, and so the
+ * same whatever a minifier renamed around it.
+ */
+const ENGINE_DIGESTS = /\{[^{}]*quickjs\.wasm[^{}]*\}/gu;
+const ENGINE_DIGEST = /["'`](?<file>[\w.-]+)["'`]\s*:\s*["'`](?<sha256>[\da-f]{64})["'`]/gu;
+
+/**
+ * The sha256 of each file of the engine a module asks for, by name; none for any other module. None
+ * either when one of them is neither the interpreter nor an extension: that is an engine this has no
+ * way to hand over whole, and a build that got none is refused (`auditEngine`).
+ */
+export function engineDigestsIn(source: string): ReadonlyMap<string, string> | undefined {
+  for (const [table] of source.matchAll(ENGINE_DIGESTS)) {
+    const digests = new Map(
+      [...table.matchAll(ENGINE_DIGEST)].map(([, file = '', sha256 = '']) => [file, sha256]),
+    );
+    const files = [...digests.keys()];
+    if (
+      digests.has(ENGINE_FILE) &&
+      files.every((file) => file === ENGINE_FILE || file.endsWith(EXTENSION_FILE))
+    ) {
+      return digests;
+    }
+  }
+  return undefined;
+}
+
+/** The first of those tables among `files`, read one at a time: the route's own is all there is. */
+async function engineDigests(
+  files: readonly string[],
+): Promise<ReadonlyMap<string, string> | undefined> {
+  for (const file of files) {
+    const digests = engineDigestsIn(await readFile(file, 'utf8'));
+    if (digests !== undefined) {
+      return digests;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Where the engine's files are, found as the SDK's own build finds them: in the package its runtime
+ * depends on, from the runtime the project's `workflow` depends on.
+ */
+function engineFiles(projectDir: string): (file: string) => string {
+  const project = createRequire(path.join(projectDir, PACKAGE_MANIFEST));
+  const sdk = createRequire(project.resolve(SDK_PACKAGE));
+  const core = createRequire(sdk.resolve(CORE_PACKAGE));
+  return (file) => core.resolve(`${ENGINE_PACKAGE}/${file}`);
+}
+
+/**
+ * Give `collector` the engine that `files` — the flow route's own modules — read from files at run
+ * time, and answer where the Function publishes each module of it. `undefined` when they read none:
+ * an SDK that embeds its engine (`offerEmbeddedWasm`), or one that finds it some way unknown here.
+ *
+ * The SDK's build copies these files beside the flow route, for the route to read there. They are
+ * read here from where it copied them, since the copies are in the route's trace only at its usual
+ * path, which a project may move (`experimentalRoutePrefix`). And they are held to the digests here,
+ * since the engine checks what it reads and not what it is provided: another release's extension
+ * would be linked against an interpreter it was not built for.
+ */
+export async function carryEngine(
+  projectDir: string,
+  files: readonly string[],
+  collector: WasmCollector,
+): Promise<WorkflowEngine | undefined> {
+  const digests = await engineDigests(files);
+  if (digests === undefined) {
+    return undefined;
+  }
+  const extensions: Record<string, string> = {};
+  let quickjs = '';
+  try {
+    const locate = engineFiles(projectDir);
+    for (const [file, expected] of digests) {
+      const sha256 = await collector.offer(locate(file));
+      if (sha256 !== expected) {
+        throw new Error(`the ${file} installed is not the one the build was made with`);
+      }
+      const global = arkorWasmGlobal(sha256);
+      collector.publish(sha256, global);
+      if (file === ENGINE_FILE) {
+        quickjs = global;
+      } else {
+        extensions[path.basename(file, EXTENSION_FILE)] = global;
+      }
+    }
+  } catch (error) {
+    throw new Error(
+      `@stayingupwind/adapter: could not read the engine \`${SDK_PACKAGE}\` runs workflows on: ${error instanceof Error ? error.message : String(error)}. Install the project's packages again and build again.`,
+      { cause: error },
+    );
+  }
+  return { quickjs, extensions };
+}
+
+/** Where the SDK's build copies the engine's files, beside the flow route. */
+const ENGINE_COPIES = `${path.sep}__workflow_assets${path.sep}`;
+
+/**
+ * Whether a file a flow route's trace names is such a copy, which nothing reads in a Function that
+ * was given the engine. The heap the build may have prepared beside them (`quickjs-baseline.bin`) is
+ * not one: the engine reads that itself.
+ */
+export function isEngineCopy(filePath: string): boolean {
+  return filePath.includes(ENGINE_COPIES) && /\.(?:so|wasm)$/u.test(filePath);
 }
 
 /** The registration's name under the build's own directory. */

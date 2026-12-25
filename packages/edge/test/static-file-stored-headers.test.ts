@@ -13,10 +13,11 @@ import { navigation, pprDocument, seedSite, type SiteOptions } from './helpers/s
 const APP = { deploymentId: 'dpl_site', scriptName: 'site-app' };
 
 /**
- * A shipped file of a build with `i18n`, whose rules of `next.config` the edge does not judge on
- * each request, answered with what the unconditional ones set on it — stored on its entry when the
- * manifest was written (`StaticFileEntry.headers`), and laid on the answer as the rules the edge
- * judges itself are: no rule is matched for them here.
+ * A shipped file of a build with `i18n` whose manifest does not say so (`ProjectManifest.i18n`), and
+ * so whose rules of `next.config` the edge does not judge on each request, answered with what the
+ * unconditional ones set on it — stored on its entry when the manifest was written
+ * (`StaticFileEntry.headers`), and laid on the answer as the rules the edge judges itself are: no
+ * rule is matched for them here. One whose manifest says so is `localized-rules.test.ts`'s.
  */
 
 const FILE = '/robots.txt';

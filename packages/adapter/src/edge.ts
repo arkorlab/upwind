@@ -10,11 +10,13 @@ import { constExportSettersPlugin } from './const-export-setters.ts';
 import { bundled, type BundleTrace } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import type { EdgeInstrumentation } from './edge-instrumentation.ts';
+import { EDGE_LOADER_GLOBALS } from './edge-loaders.ts';
 import { edgeProcessPlugin } from './edge-process.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
 import type { KeptMaps } from './kept-maps.ts';
 import { externalsPlugin, FUNCTION_BANNER } from './patches/index.ts';
 import { sourceMapsPlugin, sourcemapOutput } from './source-maps.ts';
+import { strictModulesPlugin } from './strict-modules.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from './throwing-globals.ts';
 
 /**
@@ -256,13 +258,16 @@ export function edgeBundleOptions(
       ...(settings.sourceMaps === undefined ? [] : [sourceMapsPlugin(settings.sourceMaps.kept)]),
       // Turbopack writes an edge entry's chunks as it writes the app's (`const-export-setters.ts`).
       constExportSettersPlugin(),
-      // Last: it reprints a chunk it rewrites, which the plugins above match by the text they find.
+      // These two last: the first reprints a chunk it rewrites, which the plugins above match by the
+      // text they find, and the second takes the directive out of it (`strict-modules.ts`).
       edgeProcessPlugin(settings.chunks ?? []),
+      strictModulesPlugin(),
     ],
     transform: {
       inject: GLOBAL_OBJECT,
       define: {
         ...THROWING_GLOBALS,
+        ...EDGE_LOADER_GLOBALS,
         'process.env.NEXT_RUNTIME': '"edge"',
         'process.env.NODE_ENV': '"production"',
       },

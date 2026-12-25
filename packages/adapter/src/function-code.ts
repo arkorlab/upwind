@@ -329,8 +329,8 @@ const NOT_IN_THE_KEY: ReadonlySet<string> = new Set([BESIDE_THE_CODE, SAID_BY_TH
 /**
  * What tells the code of one Function of a build from another's: its routes, by the ids of their
  * traces, and every field of its input that is not named above, so that one added later is in it.
- * What JSON leaves out, a `Map` and a `Set` of the patches' context, is read out of the chunks, which
- * it does not.
+ * What JSON leaves out says no more: a `Map` and a `Set` of the patches' context are read out of the
+ * chunks, which it does not, and the strays (`FilesRead`) are data, whatever the code is.
  */
 function codeKey(input: BuildFunctionInput): string {
   const fields = Object.entries(input).filter(([field]) => !NOT_IN_THE_KEY.has(field));

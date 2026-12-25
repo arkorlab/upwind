@@ -86,7 +86,12 @@ function deployment(options: Deployment = {}): Store {
         groupId: 1,
       };
     }),
-    staticFiles: (options.files ?? []).map((pathname) => ({ pathname })),
+    staticFiles: (options.files ?? []).map((pathname) => {
+      return {
+        pathname,
+        blob: { contentType: 'text/plain' },
+      };
+    }),
   };
   return {
     manifest,
@@ -109,12 +114,9 @@ async function landing(
   requestHeaders: HeadersInit = {},
 ): Promise<string | undefined> {
   const url = new URL(path, 'https://app.test');
-  const headers = routedHeaders(
-    new Request(url, { headers: requestHeaders }),
-    url,
-    store.manifest.config.basePath,
-  );
-  const { resolvedPathname, invocationTarget } = await routingOf({} as never, store, {
+  const request = new Request(url, { headers: requestHeaders });
+  const headers = routedHeaders(request, url, store.manifest.config.basePath);
+  const { resolvedPathname, invocationTarget } = await routingOf({ request } as never, store, {
     url,
     headers,
     body: undefined,
@@ -194,23 +196,34 @@ describe('where the router lands a request a gate is asked of', () => {
 
   /**
    * The router lands it on the spelling the runtime hands it (`namesWithSpellings`), ahead of the
-   * catch-all that also matches it, and the page served is the one that spelling names.
+   * catch-all that also matches it, and the page served is the one that spelling names. A page is
+   * spelled as a URL spells it alone: with the slash in its path escaped, or a letter, the path is a
+   * value of the catch-all's, as it is to Next.js.
    */
-  it('lands a rewrite to a page of its own written escaped on that page', async () => {
+  it('lands a rewrite to a page of its own on that page, written as a URL writes it', async () => {
     const store = deployment({
-      afterFiles: [{ sourceRegex: '^/alias$', destination: '/private%2Farea' }],
+      pages: ['/café'],
+      afterFiles: [
+        { sourceRegex: '^/alias$', destination: '/caf%c3%A9' },
+        { sourceRegex: '^/slash$', destination: '/private%2Farea' },
+        { sourceRegex: '^/letter$', destination: '/%70rivate/area' },
+      ],
     });
 
-    await expect(landing(store, '/alias')).resolves.toBe('/private%2Farea');
-    await expect(servedPage(store, '/alias')).resolves.toBe('/private/area');
+    await expect(landing(store, '/alias')).resolves.toBe('/caf%c3%A9');
+    await expect(servedPage(store, '/alias')).resolves.toBe('/café');
+    await expect(servedPage(store, '/slash')).resolves.toBe(ALL);
+    await expect(servedPage(store, '/letter')).resolves.toBe(ALL);
   });
 
   /**
-   * What a rewrite puts in the path is resolved with it: a value of the query may hold `/` and `..`,
-   * and part of a segment may be `..` — while a whole segment of the request's path never is, the
-   * path's dot segments resolved before any rule is matched against it.
+   * A value of the query may hold `/` and `..`, and part of a segment may be `..`. Written into a
+   * rewrite's path it is the segment it is in Next.js: read as a URL's, it would take the request out
+   * of the path the rule names, to a page neither the rule nor a gate was written for. A whole
+   * segment of the request's own path never is one, the path's dot segments resolved before any rule
+   * is matched against it.
    */
-  it('resolves the dot segments a rewrite puts in, whatever it writes ahead of them', async () => {
+  it('keeps a request under the path a rewrite names, whatever its value spells', async () => {
     const store = deployment({
       afterFiles: [
         {
@@ -226,8 +239,10 @@ describe('where the router lands a request a gate is asked of', () => {
       ],
     });
 
-    await expect(landing(store, '/alias?target=../private')).resolves.toBe('/private');
-    await expect(landing(store, '/img/...png')).resolves.toBe('/private');
+    await expect(landing(store, '/alias?target=../private')).resolves.toBe(ALL);
+    await expect(landing(store, '/alias?target=%2E%2e/private')).resolves.toBe(ALL);
+    await expect(landing(store, '/alias?target=..%5Cprivate')).resolves.toBe(ALL);
+    await expect(landing(store, '/img/...png')).resolves.toBe(ALL);
     // The request's own `..` is resolved before the rule is asked: `/p/..` is `/`.
     await expect(landing(store, '/p/%2e%2e')).resolves.toBeUndefined();
   });
@@ -240,7 +255,7 @@ describe('where the router lands a request a gate is asked of', () => {
    */
   it.each([
     ['behind a trailing slash', '/private/', '/private', true],
-    ['escaped', '/sticks%20%26%20stones', '/sticks & stones', false],
+    ['escaped', '/sticks%20&%20stones', '/sticks & stones', false],
   ])(
     'lands a dynamic route on a page it names spelled %s',
     async (_, destination, page, trailingSlash) => {
@@ -276,8 +291,7 @@ describe('where the router lands a request a gate is asked of', () => {
       '/door',
       '/caf%c3%a9',
       '/caf%C3%A9/',
-      '/sticks%20%26%20stones',
-      '/rock%27n',
+      '/sticks%20&%20stones',
       '/posts/%E8%A8%98%E4%BA%8B',
       '/posts/a%2fb',
       '/files/men%C3%BC.txt',

@@ -9,12 +9,14 @@
  *   only the workflow Function: `start()` stamps the run with the engine of the Function that
  *   started it, and that stamp decides how the run is replayed for good. A value the host set is
  *   left as it is.
- * - **Its WebAssembly, already compiled.** The engine carries its modules as base64 and compiles
- *   them with `WebAssembly.compile`, which workerd refuses as well. The adapter ships each of them
- *   as a module of the Function's own instead, compiled when the Function was uploaded, and hands
- *   the engine that module where it decoded bytes (`workflow-quickjs-wasm` in the adapter). So
- *   `WebAssembly.compile`, given a module that is already compiled, answers with it, in the one
- *   Function that runs the engine; given anything else it does what it did, which here is refuse.
+ * - **Its WebAssembly, already compiled.** The engine compiles its modules with
+ *   `WebAssembly.compile`, which workerd refuses as well. The adapter ships each of them as a module
+ *   of the Function's own instead, compiled when the Function was uploaded. From 5.12 the SDK takes
+ *   them so from its host, and starts out with them (`workflow-quickjs-modules` in the adapter). Up
+ *   to 5.11 it embeds them as base64, and is handed a module where it decoded bytes
+ *   (`workflow-quickjs-wasm`). So `WebAssembly.compile`, given a module that is already compiled,
+ *   answers with it, in the one Function that runs the engine; given anything else it does what it
+ *   did, which here is refuse.
  */
 
 const DEFAULT_ENGINE = 'quickjs';

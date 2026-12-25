@@ -9,6 +9,7 @@ import {
 import { afterFirstBytes } from './after-body.ts';
 import { answerFromRender, type Target, type Want, withOutcome } from './answers.ts';
 import { currentGenerationAfterResponse, type PendingRecordLookup } from './cache/current.ts';
+import { hostTagsOf } from './cache/host-tags.ts';
 import type { AttemptReason } from './cache/host.ts';
 import { answeringAtOnce, publishingKeyOf } from './cache/publishing.ts';
 import { pulledAfresh } from './cache/pulls.ts';
@@ -92,7 +93,7 @@ async function standsAsBuilt(
   const recorded = recordedTagsOf(shell);
   if (recorded.some((tag) => tagKindOf(tag) !== 'next-implicit')) return false;
   const { kind, route, pathname } = target.descriptor;
-  const tags = [...recorded, ...implicitTagsFor(appPathFor(kind, route), pathname)];
+  const tags = hostTagsOf([...recorded, ...implicitTagsFor(appPathFor(kind, route), pathname)]);
   // A mark the view let go of is none it says nothing of (`TagState.holdsWhole`).
   const untouched = (): boolean =>
     tags.every((tag) => runtime.tags.holdsWhole(tag)) && runtime.tags.staleAtOf(tags) === 0;

@@ -153,7 +153,7 @@ next 15.5.0 is outside the versions deployed (>=16.2.0 <17.0.0)
 | `basePath`, `trailingSlash`, `i18n`                                                |                                                                                                                                              |
 | 静的エクスポート（`output: 'export'`）                                             | 通常と同じバンドルでサーバー関連の部分が空。[静的エクスポート](/docs/develop/static-export)を参照                                            |
 | cron ジョブ                                                                        | `upwind.config.ts` または `vercel.json` で宣言し、ビルド時に検査。[スケジュール実行](/docs/storage/scheduled-work)を参照                     |
-| Workflow SDK（`"use workflow"`、`workflow` 5.x）                                   | フロールートを専用の Function として実行。World はホストが提供。[ワークフロー](/docs/storage/workflows)を参照                                |
+| Workflow SDK（`"use workflow"`、`workflow` 5.x）                                   | 専用の Function で実行。World はホストが提供。Upwind 0.8.0 では 5.12 未満。[ワークフロー](/docs/storage/workflows)を参照                     |
 | WebSocket ルートハンドラー（`GET` に `101` と `webSocket` を返す）                 | [WebSocket](/docs/develop/websockets) を参照                                                                                                 |
 | Rust ルートハンドラー（`app/**/route.rs`）                                         | [Rust](/docs/develop/rust) を参照                                                                                                            |
 | Go ルートハンドラー（`app/**/route.go`、実験的）                                   | WebAssembly にコンパイル。Next.js 16.5 と `experimental.goRoutes` が必要                                                                     |
@@ -316,6 +316,7 @@ canary は、最終的にどのリリースになる場合でも次のマイナ�
 | `graph-manifests`                    | モジュール、ES モジュール、サーバーランタイム、ビルド出力 | 同じ Function にある Node.js 版とエッジ版の Next.js がマニフェストのオブジェクトを共有するのを防ぐ                            |
 | `lazy-source-map`                    | モジュール                                                | `source-map` を初回使用時まで遅延読み込み                                                                                     |
 | `workflow-quickjs-wasm`              | ビルド出力                                                | Workflow SDK に埋め込まれた WebAssembly をアップロード時にコンパイルするモジュールに変換                                      |
+| `workflow-quickjs-modules`           | ビルド出力                                                | 同上。エンジンがパッケージのファイルになった Workflow SDK 5.12 以降用 :badge[次のリリース]{tone="next"}                       |
 | `websocket-response`                 | モジュール、ES モジュール、サーバーランタイム、ビルド出力 | ルートの `101` レスポンスに `webSocket` がある場合に通過させる                                                                |
 | `external-pages-api-dist`            | サーバーランタイム                                        | Pages API ランタイムの `distDir` を、`distDir` がプロジェクト外の場合に修正（16.4.2 以降）                                    |
 | `webpack-runtime`                    | ビルド出力                                                | webpack の動的なチャンクの `require` を静的なテーブルに変換                                                                   |
@@ -368,6 +369,7 @@ next.config、`adapterPath`、upwind.config、アプリのコードは変更し�
 | `… is older than …, the first release with the newest … security fixes …`（警告）                                                                                         | Next.js がセキュリティー修正の基準より古い                                        | Next.js を更新                                       |
 | `experimental.optimizeCss is not supported on this platform`（レンダリング時）                                                                                            | `experimental.optimizeCss` が有効                                                 | 無効にする                                           |
 | ``@stayingupwind/adapter: `workflow` … runs workflows on `node:vm` …``                                                                                                    | Workflow SDK が 5 未満                                                            | `workflow` を 5 以降に更新                           |
+| ``@stayingupwind/adapter: `workflow` … loads the engine it runs workflows on in a way this release of Upwind does not know, …``                                           | この Upwind で動かせるものより新しい Workflow SDK を使用                          | `workflow` 5.x の以前のバージョンを使用              |
 | ``upwind: no `next` is installed in <dir> …``                                                                                                                             | `upwind dev` または `upwind build` がプロジェクト内に `next` を見つけられなかった | プロジェクトに `next` をインストール                 |
 | `next … is outside the versions deployed (>=16.2.0 <17.0.0)`                                                                                                              | `upwind deploy` で対応範囲外のバージョンを使用                                    | 16.2 以降の 16.x リリースを使用                      |
 

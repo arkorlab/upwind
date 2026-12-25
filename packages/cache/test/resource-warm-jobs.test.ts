@@ -135,7 +135,7 @@ function inScope<T>(action: (fixture: Fixture) => T | Promise<T>) {
     const identity = await identifyEntry(scopeId, { kind: 'app-page', route: '/', pathname: '/' });
     const fixture = { sql, scopeId, entryId: identity.entryId, storage: state.storage };
     state.storage.transactionSync(() => {
-      insertEntry(sql, { identity, groupInstanceId: null, revision: 2, now: NOW });
+      insertEntry(sql, { identity, seed: null, revision: 2, now: NOW });
       publish(fixture, policyFromBuild({ initialRevalidate: false }), REQUIRED - 1, 1);
       sql.exec(
         `INSERT INTO resource_warm_jobs (job_id, resource_id, entry_id, event_id, version,

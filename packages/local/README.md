@@ -67,6 +67,10 @@ Each of `--env-file`, `--kv`, `--r2`, `--d1` and `--gate` may be given more than
 
 ## From code
 
+`startStack` opens the site alone. For `checkStack`, start the stack with `backstage: true`: a
+second loopback socket then answers the check about the edge, and answers only what comes after the
+random token of that run in its path (`stack.backstage` holds both).
+
 Pass `checkStack(stack, { shard: { index: 1, total: 4 } })` for the same partition from code. Omit
 `shard` for a complete check. `CheckShard` describes the one-based index and total. A `progress`
 callback is told which part of the build is being asked and how many answers have been judged

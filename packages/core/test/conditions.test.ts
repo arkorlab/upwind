@@ -25,6 +25,10 @@ function askedWith(query: string): URL {
   return new URL(`https://app.example.test/page${query}`);
 }
 
+function withCookie(cookie: string): Headers {
+  return new Headers({ cookie });
+}
+
 /** What Next.js emits as a PPR route's `bypassFor`: any one of these skips the cache. */
 const bypassFor: RouteHas[] = [
   { type: 'header', key: 'next-action' },
@@ -69,6 +73,47 @@ describe('route conditions', () => {
     expect(conditionsHold({ has: [condition] }, url, headers)).toBe(example.matches);
     expect(conditionsHold({ missing: [condition] }, url, headers)).toBe(!example.matches);
     expect(anyConditionHolds([condition], url, headers)).toBe(example.matches);
+  });
+
+  /**
+   * The router takes a value that is a pattern's own text for a match of it, and Next.js's own server
+   * does not. Nor does the Function of a build whose adapter closes the patterns of its rules.
+   */
+  it.each(['^admin$', '^admin|owner$', '(?!^$)(?:^admin$)'])(
+    'hold no rule for the text of a pattern closed at both ends: %s',
+    (value) => {
+      const condition: RouteHas = { type: 'header', key: 'x-role', value };
+      const headers = new Headers({ 'x-role': value });
+
+      expect(conditionsHold({ has: [condition] }, url, headers)).toBe(false);
+      expect(conditionsHold({ missing: [condition] }, url, headers)).toBe(true);
+      // Read as the router reads it, either runs the application's own code for more requests.
+      expect(matcherConditionsHold({ has: [condition] }, url, headers)).toBe(true);
+      expect(anyConditionHolds([condition], url, headers)).toBe(true);
+    },
+  );
+
+  it.each([
+    { value: String.raw`v\d+`, of: 'left open, as before the adapter closed one' },
+    { value: '^.*$', of: 'that matches it' },
+    { value: '^[$', of: 'that does not compile' },
+  ])('hold a rule for the text of a pattern $of', ({ value }) => {
+    const condition: RouteHas = { type: 'header', key: 'x-role', value };
+    const headers = new Headers({ 'x-role': value });
+
+    expect(conditionsHold({ has: [condition] }, url, headers)).toBe(true);
+    expect(conditionsHold({ missing: [condition] }, url, headers)).toBe(false);
+  });
+
+  /** The router closes one in a group to try the whole of a value, and compiles it as it is too. */
+  it('hold a rule by the text alone of a pattern that compiles only inside a group', () => {
+    const value = 'admin)|(?:owner';
+    const condition: RouteHas = { type: 'header', key: 'x-role', value };
+    const asked = (role: string): boolean =>
+      conditionsHold({ has: [condition] }, url, new Headers({ 'x-role': role }));
+
+    expect(asked('admin')).toBe(false);
+    expect(asked(value)).toBe(true);
   });
 
   it.each([
@@ -195,13 +240,42 @@ describe('route conditions', () => {
       expect(matcherConditionsHold(both, askedWith('?resource=private'), NO_HEADERS)).toBe(false);
     });
 
+    /**
+     * Next.js's own server reads the first value of a repeated cookie and `@next/routing` the last,
+     * and the code behind the middleware may read either.
+     */
+    it('reads a cookie the request repeats by every value of it', () => {
+      const admin: RouteHas = { type: 'cookie', key: 'role', value: 'admin' };
+
+      for (const cookie of ['role=user; role=admin', 'role=admin; role=user']) {
+        expect(matcherConditionsHold({ has: [admin] }, url, withCookie(cookie))).toBe(true);
+        expect(matcherConditionsHold({ missing: [admin] }, url, withCookie(cookie))).toBe(true);
+      }
+
+      const twice = withCookie('role=admin; role=admin');
+
+      expect(matcherConditionsHold({ missing: [admin] }, url, twice)).toBe(false);
+      expect(matcherConditionsHold({ has: [admin] }, url, withCookie('role=user'))).toBe(false);
+    });
+
+    /** `if (!hasItem.value && value)`: the server finds no empty cookie, and the router does. */
+    it('runs a middleware asking for a cookie to be missing where the request’s is empty', () => {
+      const session: RouteHas = { type: 'cookie', key: 'session' };
+      const absent = { missing: [session] };
+
+      expect(matcherConditionsHold(absent, url, withCookie('session='))).toBe(true);
+      expect(matcherConditionsHold(absent, url, withCookie('session=a; session='))).toBe(true);
+      expect(matcherConditionsHold(absent, url, withCookie('session=a'))).toBe(false);
+      expect(matcherConditionsHold({ has: [session] }, url, withCookie('session='))).toBe(true);
+    });
+
     it('reads a header, a cookie and the host as a rule does', () => {
       const conditions: RouteHas[] = [
         { type: 'header', key: 'x-role', value: 'admin' },
         { type: 'cookie', key: 'role', value: '^admin$' },
         { type: 'host', value: String.raw`app\.example\.test` },
       ];
-      const headers = new Headers({ 'x-role': 'admin', cookie: 'role=user; role=admin' });
+      const headers = new Headers({ 'x-role': 'admin', cookie: 'role=admin' });
 
       for (const condition of conditions) {
         for (const given of [headers, NO_HEADERS]) {

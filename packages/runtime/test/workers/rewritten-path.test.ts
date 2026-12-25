@@ -1,5 +1,6 @@
 import { type MiddlewareResult, resolveRoutes } from '@next/routing';
 import type { Route } from '@stayingupwind/core/bundle';
+import { middlewareApplies } from '@stayingupwind/core/paas';
 import { describe, expect, it } from 'vitest';
 
 import { settleRewrittenPath } from '../../src/rewritten-path.ts';
@@ -140,7 +141,12 @@ async function headersFor(path: string, headers: Record<string, string>) {
     headers: request,
     pathnames: store.pathnames,
     routes: routingTables(store, false, url, false),
+    // The router asks for every request, and the matchers are read here (`middlewareInvoker`).
     invokeMiddleware: async (context) => {
+      const { middlewareMatchers } = store.manifest.routing;
+      if (!middlewareApplies(middlewareMatchers, context.url, context.headers)) {
+        return {};
+      }
       const answer = await middleware(context.url);
       ({ rewrite } = answer);
       return answer;
@@ -211,9 +217,9 @@ describe('the path a rewritten payload was rendered for', () => {
     });
   });
 
-  it("is not said, and routing goes on, for a destination that takes in a query's value", async () => {
+  it("is said, escaped, for a destination that takes in a query's value", async () => {
     await expect(headersFor('/find?q=日本', { rsc: '1' })).resolves.toStrictEqual({
-      path: undefined,
+      path: '/found/%E6%97%A5%E6%9C%AC',
       marked: false,
     });
   });

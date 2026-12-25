@@ -130,13 +130,18 @@ An invalidation that takes effect at once is also listed on the response, in `x-
 
 ### Limits
 
-| Limit                                                             | Value          | Source                                |
-| ----------------------------------------------------------------- | -------------- | ------------------------------------- |
-| Length of one tag                                                 | 256 characters | Next.js's `NEXT_CACHE_TAG_MAX_LENGTH` |
-| Tags in one call (`cacheTag`, a `fetch`'s tags, one invalidation) | 128            | Next.js's `NEXT_CACHE_TAG_MAX_ITEMS`  |
-| Tags on one entry, including a page's accumulated tags            | 1,024          | Upwind                                |
+| Limit                                                             | Value            | Source                                     |
+| ----------------------------------------------------------------- | ---------------- | ------------------------------------------ |
+| Length of a tag you give                                          | 256 characters   | Next.js's `NEXT_CACHE_TAG_MAX_LENGTH`      |
+| Length of a path given to `revalidatePath`                        | 1,024 characters | Next.js's `NEXT_CACHE_SOFT_TAG_MAX_LENGTH` |
+| Tags in one call (`cacheTag`, a `fetch`'s tags, one invalidation) | 128              | Next.js's `NEXT_CACHE_TAG_MAX_ITEMS`       |
+| Tags on one entry, including a page's accumulated tags            | 1,024            | Upwind                                     |
 
 A page with twenty tagged `fetch` calls passes 128 tags without any one call coming near it, which is why the per-entry limit is higher.
+
+The tag Next.js derives from a pathname is as long as the pathname, percent-encoded: a slug of about 28 Japanese characters makes one longer than 256. :badge[Next release]{tone="next"} Upwind keeps such a tag under a digest of it, so a page with a long pathname is cached and revalidated as any other is. Up to 0.8.0, the cache refuses it, and every call that names it: a page the build prerendered at such a pathname is served as built until the next deployment, any other is rendered again for each request and finds none of the values it reads in the cache, and an invalidation that names the pathname is not recorded, nor are the other tags of the same call.
+
+These are the limits of a tag, a call and an entry. A deployment's cache as a whole has ceilings of its own, one of them on the tags it remembers: see [How much it holds](#how-much-it-holds).
 
 ## Cache keys and scopes
 
@@ -188,6 +193,40 @@ What to know before you rely on one:
 - **Gateways.** A Function reaches its scope through a gateway, with a token signed for that scope. Reads that need no authority are answered from storage by a read gateway.
 - **Under `upwind preview`**, the cache runs in the same Miniflare as the edge and the Functions. It starts from the build's generations, seeded as a deploy seeds them, and is gone when the preview stops.
 - **Under `upwind deploy`**, a project named `shop` gets the Workers `shop-cache` and `shop-cache-read`, reached only through service bindings, and the KV namespace `upwind:shop:cache-state`. Each deployment's scope is seeded from its bundle, and a deployment that is no longer kept loses its scope.
+
+### How much it holds
+
+Each deployment's scope has ceilings, so that one deployment leaves the storage and the gateways to the others:
+
+| What                                                            | Ceiling | Variable                     |
+| --------------------------------------------------------------- | ------- | ---------------------------- |
+| Entries: pages, route responses and cached data                 | 50,000  | `QUOTA_ENTRIES_PER_SCOPE`    |
+| Bytes of what the entries hold                                  | 2 GiB   | `QUOTA_BODY_BYTES_PER_SCOPE` |
+| First renders started in one minute, of paths it has never held | 600     | `QUOTA_ATTEMPTS_PER_MINUTE`  |
+| Regenerations started in one minute, of what it has held        | 600     | `QUOTA_ATTEMPTS_PER_MINUTE`  |
+| Tags it remembers the invalidation of                           | 100,000 | `QUOTA_TAGS_PER_SCOPE`       |
+
+`upwind preview`, `upwind deploy` and the Node.js target use these values. The variables are for a host that runs the cache Worker itself: it sets them on that Worker.
+
+At a ceiling of entries, bytes or renders the request is answered all the same. Its page is rendered and not kept, and the Function logs `regeneration not started` with `quota_exceeded` as the reason.
+
+**Room in a full cache.** :badge[Next release]{tone="next"} The scope then makes room behind the request, at once or, where it has just done so, a minute later, so that a later request for the page finds a place. It lets go of what can be missed least:
+
+1. renders that came to nothing, and generations that others have replaced;
+2. pages and data values past their `expire`, or expired at once by an invalidation;
+3. the pages and data values written the longest ago, no faster than would take a day to replace them all. With the ceilings above, that is 34 entries a minute.
+
+A page the scope let go of is rendered again at its next request. That is no first render: it counts with the regenerations, and there is a place for it past the ceiling. So requests for any number of made-up paths take neither the places nor the renders of the pages people read. A regeneration is judged by the bytes it adds to those it replaces, so the scope can be full and still keep its pages fresh.
+
+What the build prerendered is never let go of, and it counts. A deploy whose build has more pages than the ceiling is refused (`seeding refused (quota_exceeded)`), and a build that comes near it leaves little room for anything else: raise the ceiling for such a site.
+
+Each time the scope makes room, the cache logs `the scope is full`, with what the scope holds, its ceilings and what it let go of. On Cloudflare the line is in the log of the cache Worker, `shop-cache` for a project named `shop`. It is normal now and then where visitors can ask for any number of paths. If it comes every minute, the deployment has more pages in use than it may hold.
+
+In 0.8.0 and earlier, first renders and regenerations share one count of 600 a minute. A full scope keeps no new page, and refuses a regeneration whose bytes do not fit beside those it replaces.
+
+**Tags past the ceiling.** :badge[Next release]{tone="next"} An invalidation takes effect however many tags the deployment has invalidated before. Past the ceiling, the scope forgets the tag invalidated the longest ago for each new one. Nothing that tag expired comes back: it stays expired by its own record. A new tag is refused only where Cloudflare KV has taken no writes for so long that the scope remembers twice as many tags as the ceiling.
+
+An app comes near the ceiling only if it names a new tag for each record or each visitor. In 0.8.0 and earlier, a scope at the ceiling refuses to invalidate any tag it has not invalidated before. The Function logs `tag invalidation failed`, your app is not told, and the pages and data with that tag stay as they are until their own `revalidate` time. A new deployment starts with a new scope, which remembers none.
 
 ### `--reset-cache-key`
 

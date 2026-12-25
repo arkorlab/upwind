@@ -174,7 +174,8 @@ describe("a deployment's Functions", () => {
       expect(version.metadata).toMatchObject({
         main_module: 'index.mjs',
         compatibility_date: '2026-09-15',
-        compatibility_flags: ['nodejs_compat'],
+        // The build's own, and the one no Function goes without (below).
+        compatibility_flags: ['nodejs_compat', 'global_fetch_strictly_public'],
         annotations: { 'workers/tag': input.bundle.deploymentId },
         observability: { enabled: true },
       });
@@ -183,6 +184,35 @@ describe("a deployment's Functions", () => {
 
     expect(newest(fake, scripts[0] ?? '').modules).toStrictEqual(['index.mjs', 'chunk.js']);
   });
+
+  it.each([
+    { says: 'none', flags: [], uploaded: ['global_fetch_strictly_public'] },
+    {
+      says: 'the ones the adapter writes',
+      flags: ['nodejs_compat', 'global_fetch_strictly_public', 'enable_request_signal'],
+      uploaded: ['nodejs_compat', 'global_fetch_strictly_public', 'enable_request_signal'],
+    },
+  ] as const)(
+    'are each uploaded with the flag that sends a fetch out the front door, once: $says',
+    async ({ flags, uploaded }) => {
+      const { input } = build();
+      const fake = fakeCloudflare();
+      const built = workerCliFunction(input.bundle.functions.app);
+      const spec = { ...built, compatibilityFlags: [...flags] };
+      const bundle: DeploymentBundle = {
+        ...input.bundle,
+        middleware: { runtime: 'go', matchers: [] },
+        functions: { app: spec, split: { 'app-2': spec }, middleware: spec, goProxy: spec },
+      };
+
+      const scripts = await uploadFunctions({ ...input, bundle, scope: scopeOf(fake) });
+
+      expect(scripts).toHaveLength(4);
+      expect(
+        scripts.map((name) => newest(fake, name).metadata['compatibility_flags']),
+      ).toStrictEqual(scripts.map(() => uploaded));
+    },
+  );
 
   it('are each bound to the cache and its read gateway, with the token to their scope', async () => {
     const { input, version } = await uploadedApp();

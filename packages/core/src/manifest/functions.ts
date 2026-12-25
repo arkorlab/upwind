@@ -1,20 +1,19 @@
 import { PRIMARY_FUNCTION } from '../bundle/function-name.ts';
-import { pageOfPagesData } from '../bundle/pages-data.ts';
 import { isImageOptimizerPath } from '../images/optimizer-path.ts';
-import { middlewareApplies } from '../paas/middleware.ts';
+import { matcherLocalesOf } from '../paas/matcher-locales.ts';
+import { middlewareApplies } from '../paas/middleware-matchers.ts';
 import { type CompiledRule, patternOf } from '../request/compiled-patterns.ts';
 import { execWithin } from '../request/pattern-budget.ts';
+import { propsPageAt } from './data-pages.ts';
 import {
   casedDynamicRouteFor,
   isCanonicalPathname,
-  isExactPathname,
   isReserved,
   routedDynamicRouteFor,
 } from './dynamic.ts';
-import { findRouteEntry, staticFileKey } from './manifest.ts';
-import { pageKeyOf } from './page-keys.ts';
+import { staticFileKey } from './manifest.ts';
+import { exactRouteKey, isExactPathname, pageKeyOf } from './page-keys.ts';
 import { firstReservedRule } from './reserved.ts';
-import { findRouteBody } from './route-bodies.ts';
 import type { AppRuntime, ProjectManifest, ReservedRoute } from './schema.ts';
 import { findStaticPage, findPagesFallback } from './static-pages.ts';
 const PAGES_FALLBACK_PRIVACY = 3;
@@ -64,7 +63,7 @@ export function functionFor(
   const reserved =
     manifest.reservedRoutes === undefined
       ? undefined
-      : firstReservedRule(manifest.reservedRoutes, url, headers, false);
+      : firstReservedRule(manifest.reservedRoutes, { url, headers }, false);
   if (reserved !== undefined) {
     return method === 'GET' ? rewriteFunction(manifest, url, headers, reserved) : undefined;
   }
@@ -73,15 +72,13 @@ export function functionFor(
 }
 
 function exactFunction(manifest: ProjectManifest, pathname: string): string | undefined {
-  const shell = findRouteEntry(manifest, pathname);
-  if (shell !== undefined) {
-    return shell.function ?? PRIMARY_FUNCTION;
+  const { exactFunctions, routeBodies, routes, staticPages } = manifest;
+  const key = exactRouteKey(manifest, pathname);
+  const held =
+    key === undefined ? undefined : (routes[key] ?? routeBodies?.[key] ?? staticPages?.[key]);
+  if (held !== undefined) {
+    return held.function ?? PRIMARY_FUNCTION;
   }
-  const body = findRouteBody(manifest, pathname) ?? findStaticPage(manifest, pathname);
-  if (body !== undefined) {
-    return body.function ?? PRIMARY_FUNCTION;
-  }
-  const exactFunctions = manifest.exactFunctions;
   // Found as a route is (`pageKeyOf`): decoded whole, an escaped slash named another page's
   // Function (`/docs/a%2Fb` for that of the member `/docs/a/b`).
   const exact =
@@ -108,7 +105,7 @@ function rewriteFunction(
   }
   if (
     manifest.middleware !== undefined &&
-    middlewareApplies(manifest.middleware.matchers, url, headers)
+    middlewareApplies(manifest.middleware.matchers, url, headers, matcherLocalesOf(manifest))
   ) {
     return undefined;
   }
@@ -145,15 +142,7 @@ function pairedPropsFunction(
   headers: Headers,
 ): string | undefined {
   const pathname = url.pathname;
-  const props =
-    manifest.pagesDataPrefix === undefined
-      ? undefined
-      : pageOfPagesData(
-          manifest.pagesDataPrefix,
-          manifest.pagesDataBasePath ?? '',
-          pathname,
-          manifest.trailingSlash === true,
-        );
+  const props = propsPageAt(manifest, pathname);
   if (props !== undefined) {
     const pageUrl = new URL(url.href);
     pageUrl.pathname = props;

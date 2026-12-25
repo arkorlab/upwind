@@ -17,12 +17,8 @@ import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 
-import {
-  documentHeaders,
-  foldedAsSet,
-  foldedHeadersOf,
-  replayedDocumentHeaders,
-} from '../src/handlers/document-headers.ts';
+import { documentHeaders, foldedAsSet, foldedHeadersOf } from '../src/handlers/document-headers.ts';
+import { replayedDocumentHeaders } from '../src/handlers/document-replay.ts';
 import { createEdgeMemory } from '../src/memory/caches.ts';
 import { serveFromPointer } from '../src/route.ts';
 import { standaloneHost, standaloneRuntime } from '../src/standalone/index.ts';
@@ -80,9 +76,15 @@ function composed(example: Example, complete = false, middlewareHeaders?: Header
   const original = JSON.stringify(manifest);
   const folded = foldedHeadersOf(complete ? foldedAsSet(manifest) : manifest, PATHNAME);
   const judged = requestHeaderRulesFor(manifest, new URL(URL_TEXT), new Headers());
+  const forwarding = {
+    previewDomain: 'example',
+    previewHost: 'site.example',
+    clientIp: undefined,
+  };
   const prepared = replayedDocumentHeaders(
     { ...entry.headers, ...folded },
     complete ? judged.response : judged.document,
+    forwarding,
   );
   const before = prepared.get(CSP);
   const edge: EdgeContext = {
@@ -90,7 +92,7 @@ function composed(example: Example, complete = false, middlewareHeaders?: Header
     ctx: createExecutionContext(),
     runtime: standaloneRuntime(env, { memory: createEdgeMemory(() => 0) }),
     host: standaloneHost(env),
-    forwarding: { previewDomain: 'example', previewHost: 'site.example', clientIp: undefined },
+    forwarding,
     app: manifest.app,
     originalUrl: undefined,
     policy: DEFAULT_DELIVERY_POLICY,

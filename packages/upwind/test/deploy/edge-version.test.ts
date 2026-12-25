@@ -89,7 +89,12 @@ describe("the edge's version for a deployment", () => {
     await uploadEdgeVersion({ ...inputOf(fake, createId('dpl')), goRoutes: true });
 
     expect(newest(fake).metadata).toMatchObject({
-      compatibility_flags: ['nodejs_compat', 'enable_request_signal', 'request_signal_passthrough'],
+      compatibility_flags: [
+        'nodejs_compat',
+        'enable_request_signal',
+        'global_fetch_strictly_public',
+        'request_signal_passthrough',
+      ],
     });
   });
 
@@ -113,7 +118,11 @@ describe("the edge's version for a deployment", () => {
     const uploaded = newest(fake);
 
     expect(uploaded.metadata).toMatchObject({
-      compatibility_flags: ['nodejs_compat', 'enable_request_signal'],
+      compatibility_flags: [
+        'nodejs_compat',
+        'enable_request_signal',
+        'global_fetch_strictly_public',
+      ],
       annotations: {
         'workers/tag': edgeTag(first, input.pointer),
         'workers/message': `upwind deploy ${first}`,

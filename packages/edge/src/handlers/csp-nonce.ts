@@ -14,7 +14,13 @@ import { type CspNonceMode, SCRIPT_PRELOAD_LINKS } from '@stayingupwind/host/del
  * And what wrote a script is what names it with the nonce: the edge the shell's, whose bytes it
  * serves (`noncedBody`), and Next.js those of the render that completes the shell for the request,
  * told the nonce with the request it renders (`handNonceToRender`). Nothing names a script that
- * reached the render from anywhere else — a visitor's input reflected into it among them.
+ * reached that render from anywhere else — a visitor's input reflected into it among them.
+ *
+ * The shell's are named every one of them. The edge has the bytes, which say nothing of where a
+ * script in them came from: one that reached the page when it was rendered, inside HTML the
+ * application inserted as it was, is named beside the framework's, and the policy lets it run. So
+ * the nonce keeps no such HTML from running a script of a page that is stored, and making it safe is
+ * the application's to do before it renders it, as the documentation of `deploy.cspNonce` says.
  */
 
 /** 128 bits, which is what the CSP specification asks of a nonce. */

@@ -74,7 +74,7 @@ async function loadCodecs(): Promise<FrameCodecs> {
     !('frame' in loaded.Sender) ||
     typeof loaded.Sender.frame !== 'function'
   ) {
-    throw new Error('handleNodeWebSocket requires ws >=8.22.0 <9 with Receiver and Sender exports');
+    throw new Error('handleNodeWebSocket requires ws >=8.23.4 <9 with Receiver and Sender exports');
   }
   return loaded as FrameCodecs;
 }
@@ -435,7 +435,7 @@ function nodeRequest(request: Request, socket: UpgradeSocket): IncomingMessage {
 
 /**
  * Accept a WebSocket from an App Route through an existing `ws` or Engine.IO upgrade callback.
- * Requires the optional `ws >=8.22.0 <9` peer. Compression and protocol ping/pong are unsupported.
+ * Requires the optional `ws >=8.23.4 <9` peer. Compression and protocol ping/pong are unsupported.
  */
 export async function handleNodeWebSocket(
   request: Request,

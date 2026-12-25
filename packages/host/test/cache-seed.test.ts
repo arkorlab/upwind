@@ -1,6 +1,8 @@
 import {
   buildGenerationIdFor,
   deriveEntry,
+  generationTagSchema,
+  hostTagOf,
   MAX_TAG_LENGTH,
   sharedShellTagOf,
 } from '@stayingupwind/core/cache';
@@ -291,6 +293,35 @@ describe("the build's generation of a route", () => {
     expect(values.some((value) => value.startsWith('_N_T_upwind:shared-shell:'))).toBe(true);
     expect(values.every((value) => value.length <= MAX_TAG_LENGTH)).toBe(true);
     expect(values).not.toContain(`_N_T_${shell.pathname}`);
+  });
+
+  it('names a tag longer than a host takes by its digest, in the seed and the manifest', async () => {
+    const page = prerenderNamed('/items/[id]');
+    const slug = encodeURIComponent('あ'.repeat(30));
+    const pathname = `/items/${slug}`;
+    const recorded = `genre:${slug}`;
+    const result = await seeded({
+      ...page,
+      pathname,
+      routeType: undefined,
+      allowQuery: undefined,
+      initialHeaders: { 'x-next-cache-tags': `items,_N_T_${pathname},${recorded}` },
+    });
+    const { tags } = result.input.generation;
+
+    // What a regeneration of the page carries, and what `revalidatePath` of it names.
+    expect(tags).toStrictEqual([
+      { kind: 'next-explicit', value: 'items' },
+      { kind: 'next-implicit', value: await hostTagOf(`_N_T_${pathname}`) },
+      { kind: 'next-explicit', value: await hostTagOf(recorded) },
+      { kind: 'next-implicit', value: '_N_T_/layout' },
+      { kind: 'next-implicit', value: '_N_T_/items/layout' },
+      { kind: 'next-implicit', value: '_N_T_/items/[id]/layout' },
+      { kind: 'next-implicit', value: '_N_T_/items/[id]/page' },
+    ]);
+    // The authority takes each, and the edge is told the same of the build's bytes.
+    expect(tags.filter((tag) => !generationTagSchema.safeParse(tag).success)).toStrictEqual([]);
+    expect(result.cache?.buildTags).toStrictEqual(tags);
   });
 
   it.each([

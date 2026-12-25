@@ -253,7 +253,11 @@ export const ROUTER_PROTOCOL_HEADERS: readonly string[] = [
 export const BEHAVIORAL_RESPONSE_HEADERS: readonly string[] = ['clear-site-data', 'refresh'];
 export const CONTENT_DISPOSITION_HEADER = 'content-disposition';
 
-/** Response headers the build recorded that may be replayed with an edge-served shell. */
+/**
+ * What a render says of its response that a shell of it may be recorded with, and replayed with: a
+ * shell goes out ahead of a resume that may say otherwise. A rule of `next.config` is not a render's
+ * to say, and is laid on the document whatever header it names (`requestHeaderRulesFor`).
+ */
 export const SHELL_RESPONSE_HEADER_ALLOWLIST: readonly string[] = [
   'reporting-endpoints',
   'content-type',

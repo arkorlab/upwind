@@ -14,6 +14,7 @@ import {
   travelsWithFunction,
 } from '@stayingupwind/core/bundle';
 import { STATIC_PAGES_FALLBACK_PRIVACY } from '@stayingupwind/core/cache';
+import { matcherLocalesOfConfig } from '@stayingupwind/core/paas';
 import type { AdapterOutput, NextAdapter } from 'next';
 
 import { appFunctionsOf, type FunctionsContext, reportSplit } from './app-functions.ts';
@@ -29,12 +30,12 @@ import {
 import { assertBuildPaths } from './build-paths.ts';
 import { bundleConfig } from './bundle-config.ts';
 import { bundleFunctions } from './bundle-functions.ts';
+import { bundleRouting } from './bundle-routing.ts';
 import { cacheHandlersModule } from './cache-handlers.ts';
 import { declaredCapabilities } from './capabilities.ts';
 import { checkedHostModules } from './class-instrumentation.ts';
 import {
   type BuildContext,
-  bundleRouting,
   bypassTokenOf,
   deploymentId,
   imagesConfig,
@@ -87,7 +88,7 @@ import {
 import { staticBlobsOf } from './static-blobs.ts';
 import { collectStaticFiles, rewriteTargetFiles } from './static-files.ts';
 import { staticPagesRuntimeFields } from './static-pages.ts';
-import { type TracedFile, tracedFiles } from './traced-files.ts';
+import { type FilesRead, filesReadBy } from './stray-declarations.ts';
 import { checkCustomWebpackChunks } from './webpack-chunk-layout.ts';
 import { workerClassParts } from './worker-class-functions.ts';
 import {
@@ -136,9 +137,9 @@ function filesRead(
     readonly exported: boolean;
   },
 ): {
-  readonly app: readonly TracedFile[];
-  readonly middleware: readonly TracedFile[];
-  readonly workflow: readonly TracedFile[];
+  readonly app: FilesRead;
+  readonly middleware: FilesRead;
+  readonly workflow: FilesRead;
 } {
   const own = build.middleware === undefined ? [] : [build.middleware];
   const hook = [{ assets: build.hookAssets }];
@@ -146,18 +147,10 @@ function filesRead(
   const { appPages, appRoutes, pages, pagesApi } = outputs;
   return {
     app: build.exported
-      ? []
-      : tracedFiles(
-          [...appPages, ...appRoutes, ...pages, ...pagesApi, ...own, ...hook],
-          ctx.projectDir,
-          ctx.distDir,
-          ctx.repoRoot,
-        ),
-    middleware: tracedFiles([...own, ...hook], ctx.projectDir, ctx.distDir, ctx.repoRoot),
-    workflow:
-      flow === undefined
-        ? []
-        : tracedFiles([flow, ...hook], ctx.projectDir, ctx.distDir, ctx.repoRoot),
+      ? { files: [] }
+      : filesReadBy([...appPages, ...appRoutes, ...pages, ...pagesApi, ...own, ...hook], ctx),
+    middleware: filesReadBy([...own, ...hook], ctx),
+    workflow: flow === undefined ? { files: [] } : filesReadBy([flow, ...hook], ctx),
   };
 }
 
@@ -247,10 +240,12 @@ async function onBuildComplete(
   const hasGoProxy = middleware?.runtime === 'go';
   const matchers = middlewareMatchers(middleware);
   const bypassToken = bypassTokenOf(ctx.outputs);
+  const config = bundleConfig(ctx.config, await imagesConfig(ctx), botPrerenders);
   const placement = await middlewarePlacement(middleware, collected.goProxy, matchers, {
     outDir,
     distDir: ctx.distDir,
     bypassToken,
+    locales: matcherLocalesOfConfig(config),
     registration: proxyRegistration(ctx, instrumentation.file),
   });
   const edgeInstrumentation = await edgeInstrumentationOf({
@@ -280,7 +275,7 @@ async function onBuildComplete(
     deploymentId: id,
     nextVersion: ctx.nextVersion,
     buildId: ctx.buildId,
-    config: bundleConfig(ctx.config, await imagesConfig(ctx), botPrerenders),
+    config,
     routing,
     ...(bypassToken !== undefined && { bypassToken }),
     entrypoints: withPythonRoutes(entrypoints, python, { prerenders, files: allFiles }),
@@ -292,7 +287,7 @@ async function onBuildComplete(
       ...rewriteTargetFiles(
         staticFiles.filter((file) => !shippedStatic.includes(file)),
         routing,
-        ctx.config.basePath,
+        config,
       ),
     ],
   };

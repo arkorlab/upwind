@@ -1,4 +1,38 @@
+import type { Entrypoint } from '@stayingupwind/core/bundle';
+
 import { isRouteParameterKey } from './incoming.ts';
+
+/** `value` as it is once it has been decoded one time more. */
+function percentEscaped(value: string): string {
+  return value.replaceAll('%', '%25');
+}
+
+/**
+ * `query`, each of the route's parameters in it (`nxtP…`, `nxtI…`) spelled as the route's handler
+ * reads it out of its URL. On the Node.js runtime Next.js decodes one once more than the query it is
+ * in (`normalizeQueryParams`, by `decodeQueryPathParameter`), so a `%` of the value's own is escaped
+ * for that: the value of `/users/%252561` is `%2561`, and came to the page as `a`. On the edge
+ * runtime it takes one as the query holds it (`server/web/adapter.ts`).
+ */
+export function handlerQuery<Value extends string | string[]>(
+  query: Readonly<Record<string, Value>>,
+  runtime: Entrypoint['runtime'],
+): Record<string, string | string[]> {
+  if (runtime === 'edge') {
+    return { ...query };
+  }
+  return Object.fromEntries(
+    Object.entries<string | string[]>(query).map(([key, value]) => {
+      if (!isRouteParameterKey(key)) {
+        return [key, value];
+      }
+      return [
+        key,
+        Array.isArray(value) ? value.map((item) => percentEscaped(item)) : percentEscaped(value),
+      ];
+    }),
+  );
+}
 
 /**
  * The query asked for, with the route's parameters as routing ended on (`nxtP…`, `nxtI…`) after

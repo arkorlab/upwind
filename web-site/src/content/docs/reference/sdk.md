@@ -24,7 +24,7 @@ sidebar: SDK
 | `@stayingupwind/sdk/errors`         | `captureException`, `setErrorFilter` and their types               |
 | `@stayingupwind/sdk/websocket`      | `handleNodeWebSocket`, `NodeWebSocketUpgrade`                      |
 
-Every subpath ships compiled JavaScript with type declarations. The package depends on `@cloudflare/workers-types` for the binding types and imports them rather than assuming them as globals, so no `tsconfig` change is needed. They are Cloudflare's types, not the DOM's: a `Response`, `Headers` or `ReadableStream` a binding returns needs a cast (`as unknown as Response`, for example) before a Route Handler returns it or a DOM `Response` takes it, or `next build` fails its type check; at run time they are the same objects. To name the types in your own code, see [Types](/docs/storage/overview#types). It also depends on `@types/node`, and it has an optional peer dependency on `ws >=8.22.0 <9`, which only `/websocket` uses. Source: [`packages/sdk/src`](https://github.com/arkorlab/upwind/blob/main/packages/sdk/src/index.ts).
+Every subpath ships compiled JavaScript with type declarations. The package depends on `@cloudflare/workers-types` for the binding types and imports them rather than assuming them as globals, so no `tsconfig` change is needed. They are Cloudflare's types, not the DOM's: a `Response`, `Headers` or `ReadableStream` a binding returns needs a cast (`as unknown as Response`, for example) before a Route Handler returns it or a DOM `Response` takes it, or `next build` fails its type check; at run time they are the same objects. To name the types in your own code, see [Types](/docs/storage/overview#types). It also depends on `@types/node`, and it has an optional peer dependency on `ws >=8.23.4 <9` (:badge[Next release]{tone="next"}; `>=8.22.0 <9` in 0.8.0), which only `/websocket` uses. Source: [`packages/sdk/src`](https://github.com/arkorlab/upwind/blob/main/packages/sdk/src/index.ts).
 
 ## Where bindings come from
 
@@ -346,15 +346,15 @@ function handleNodeWebSocket(request: Request, upgrade: NodeWebSocketUpgrade): P
 
 Lets a Node.js WebSocket server, such as `ws` or Engine.IO's `handleUpgrade`, accept a connection inside an App Router `GET` handler. It turns the platform's native WebSocket into the `IncomingMessage`/`Duplex` pair those libraries expect, and returns the `101` response. See [WebSockets](/docs/develop/websockets).
 
-| Response or error                                                                     | When                                                                                      |
-| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `426 Expected a WebSocket upgrade`, with `upgrade: websocket`                         | Not a `GET`, or no `upgrade: websocket` token.                                            |
-| `400 Invalid WebSocket handshake`                                                     | `sec-websocket-version` is not `13`, or `sec-websocket-key` is malformed.                 |
-| `Error: handleNodeWebSocket requires ws >=8.22.0 <9 with Receiver and Sender exports` | `ws` is missing or of another major version.                                              |
-| `Error: handleNodeWebSocket requires a Workers runtime or upwind dev`                 | There is no `WebSocketPair` (plain `next dev`, Node.js).                                  |
-| The status, headers and body the upgrade callback wrote                               | The callback rejected the handshake with a status other than `101` (a body up to 32 MiB). |
-| `Error: Node WebSocket extensions are unsupported; set perMessageDeflate: false`      | The upgrade answered with `sec-websocket-extensions`.                                     |
-| `Error: WebSocket handshake timed out after 10 seconds`                               | The callback neither accepted nor rejected within 10 seconds.                             |
+| Response or error                                                                | When                                                                                      |
+| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `426 Expected a WebSocket upgrade`, with `upgrade: websocket`                    | Not a `GET`, or no `upgrade: websocket` token.                                            |
+| `400 Invalid WebSocket handshake`                                                | `sec-websocket-version` is not `13`, or `sec-websocket-key` is malformed.                 |
+| `Error: handleNodeWebSocket requires ws >=… <9 with Receiver and Sender exports` | `ws` is missing or of another major version.                                              |
+| `Error: handleNodeWebSocket requires a Workers runtime or upwind dev`            | There is no `WebSocketPair` (plain `next dev`, Node.js).                                  |
+| The status, headers and body the upgrade callback wrote                          | The callback rejected the handshake with a status other than `101` (a body up to 32 MiB). |
+| `Error: Node WebSocket extensions are unsupported; set perMessageDeflate: false` | The upgrade answered with `sec-websocket-extensions`.                                     |
+| `Error: WebSocket handshake timed out after 10 seconds`                          | The callback neither accepted nor rejected within 10 seconds.                             |
 
 | Limit                                 | Value                                       |
 | ------------------------------------- | ------------------------------------------- |

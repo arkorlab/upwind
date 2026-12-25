@@ -391,9 +391,10 @@ nothing, so a change is seen once the project is built again, and it deploys not
 - **Cron jobs fire only with `--crons`.** Each job of the build is then a GET of its path on its
   schedule, in UTC, sent as a deployment's edge sends it — `user-agent: upwind-cron/1.0`, the
   schedule in `x-vercel-cron-schedule`, and `CRON_SECRET` as a bearer token where the secrets hold
-  one — and each answer is printed. Without it, none fires: a preview beside a deployment of the
-  same project would run every job twice, against whatever both of them reach. A job is not tried
-  again, and one missed while the machine slept is not made up.
+  one — and each answer is printed. A `CRON_SECRET` no header carries as it is written, such as one
+  with a line break in it, stops the preview before it serves. Without `--crons`, none fires: a
+  preview beside a deployment of the same project would run every job twice, against whatever both of
+  them reach. A job is not tried again, and one missed while the machine slept is not made up.
 - **`--check` asks the build once and ends**, for a job in CI: every route and file of the build, as
   a deployment's edge has to answer it, and each of `deploy.checks`, as a deploy asks it before it
   switches. It ends with `1` where anything answered otherwise, and listens on a free port unless
@@ -437,7 +438,9 @@ proposal and remain untouched.
   `--prebuilt` deploys what that build left, in a job that does.
 - **Credentials come from the environment, never a flag.** `CLOUDFLARE_API_TOKEN`, and
   `CLOUDFLARE_ACCOUNT_ID` where the token reaches more than one account. They are taken out of the
-  environment before the project's configuration or its build runs, so neither is handed them.
+  environment before the project's configuration or its build runs, so neither is handed them, and
+  with them every other variable `cf`, Wrangler, `cloudflared` or Cloudflare's SDK reads a
+  credential from.
   Without a token, the login `cf auth login` left on the machine is used, or else the one
   `wrangler login` left: the profile that CLI uses in the project's directory, read where it keeps
   it, file or OS keychain, before the project's code runs, its token renewed as it expires. A login
@@ -458,12 +461,14 @@ proposal and remain untouched.
   runtime cache, more Workers than the account can hold beside the ones it has, an account with no
   `workers.dev` subdomain to reach. Each is said, and the run ends. A project that signs users in
   with no secret among its secrets is warned of, since its auth configuration may name one itself;
-  so is one with cron jobs and no `CRON_SECRET`, since its routes may check none.
+  so is one with cron jobs and no `CRON_SECRET`, or one no header carries as it is written, since its
+  routes may check none.
 - **What can be refused without a build is refused before one**: no `CLOUDFLARE_API_TOKEN` and no
   login of `cf` or Wrangler for a deploy that reaches the account, an adapter missing or of another version, settings no deploy
   could use, a secret `deploy.secrets` names that nothing sets (not for `--build-only`, whose
   build holds no secret). Each is said with how to fix it and what to run again; the token is never
-  asked for or printed. `--build-only` needs no token, looks for no login and reads no account.
+  asked for or printed, not even one no request can carry, which is refused by its variable's name.
+  `--build-only` needs no token, looks for no login and reads no account.
   `--dry-run` needs neither: without one it says the account was not read, and with one it reads
   the account, and changes nothing on it.
 - **The plan keeps apart what a first deploy takes for one number**: this deployment's Functions,
@@ -505,24 +510,37 @@ For a project named `shop`, the account holds:
 | `shop-edge`                                         | The edge. Each deployment is a version of it, with that deployment's pointer fixed in it, so nothing is read before a visitor's first byte that the version could have been given. On `workers.dev` unless `deploy.workersDev` is `false`. |
 | `shop-<deployment>-app`, `-app-2`…, `-mw`           | Each deployment's Functions. On neither `workers.dev` nor a preview URL: only the edge reaches them.                                                                                                                                       |
 | `shop-cache`, `shop-cache-read`, `shop-prefetch`    | The runtime cache's authority and read gateway, and the Worker a Function reads the files its build left out of it from. Reached by service bindings alone.                                                                                |
-| `shop-agent`                                        | What a deploy writes the stores through, on `workers.dev`, answering only a key the running deploy set and discards when it ends. It writes only what a deployment's files are named by: their digests.                                    |
+| `shop-agent`                                        | What a deploy writes the stores through, on `workers.dev`, answering only a key the running deploy set and discards when it ends. The key writes files by digest, and the runtime cache only of the deployments that run makes or deletes. |
 | `upwind:shop:edge-state`, `upwind:shop:cache-state` | KV namespaces: what the edge serves by, and the runtime cache's state.                                                                                                                                                                     |
 | `shop-artifacts`                                    | The R2 bucket of every deployment's files, with a mark saying it is the project's. A deploy uses nothing of that name it did not make.                                                                                                     |
+
+A Worker is the project's only where a deploy uploaded one of its versions, each of which it tags.
+One under a name above that no deploy did, as a Worker of your own may be once a destroy has freed
+the name, stops a deploy, a rollback or a destroy before anything changes, and the run names it.
+
+The project is the one `deploy.name` names, or the package's name with its scope dropped. The mark
+says which package deployed it last, by its whole name, and another package whose name comes to the
+same project is refused, by a deploy, a rollback and a destroy alike, unless its configuration names
+the project in `deploy.name`.
 
 A deploy uploads the new deployment's Functions and a version of the edge that takes no traffic,
 then asks that version, by name, which deployment it serves, and asks it for each of
 `deploy.checks` (`/` by default). Only when it answers as itself, and no check answers with a 5xx,
 is it given all the edge's traffic. Otherwise the version that was live stays live, and the run
-says what failed. A deploy stopped part way can be run again: what it wrote is found again, under
-its digest or the deployment's id. A deployment is what it was built as: deploying the live one
-again changes nothing, so a new secret's value reaches the Functions with a new build.
+says what failed. The scripts and styles of the deployment live before it stay served beside its
+own, to pages still open; where the bucket no longer holds one of them, or keeps no bundle of that
+deployment this version of upwind can read, the deploy says so and goes on without. A deploy
+stopped part way can be run again: what it wrote is found again, under its digest or the
+deployment's id. A deployment is what it was built as: deploying the live one again changes
+nothing, so a new secret's value reaches the Functions with a new build.
 
 Once a deployment is live, a deploy keeps it, every deployment the edge's traffic is with, and the
 newest `deploy.keep` others (`--keep`, for one run) whose version of the edge can still be given
-the traffic again; the rest lose their Functions, and their scope of the runtime cache. Cloudflare
-keeps the newest hundred versions of the edge for a deployment to choose among, so nothing older can
-be gone back to, whatever is kept. Every deployment's files stay in the bucket. One deploy of a
-project runs at a time.
+the traffic again; the rest lose their Functions, and their scope of the runtime cache. One whose
+version of the edge this version of upwind cannot read, as a newer one may make it, is left as it
+is, and said. Cloudflare keeps the newest hundred versions of the edge for a deployment to choose
+among, so nothing older can be gone back to, whatever is kept. Every deployment's files stay in the
+bucket. One deploy of a project runs at a time.
 
 The token needs, on the account: **Workers Scripts: Edit**, **Workers KV Storage: Edit**, **Workers
 R2 Storage: Edit**, and **D1: Edit** where `deploy.storage` names a database. A custom domain is
@@ -567,10 +585,11 @@ CLOUDFLARE_API_TOKEN=… pnpm upwind rollback [--to dpl_…]
 
 - **`upwind deployments`** lists the project's deployments, the one deployed most recently first: the
   live one, one held at none of the traffic while a run checks it, those kept — their edge version
-  and Functions still there, so a rollback tries them — those whose Functions are gone, and those
-  deployed before the runtime cache's key was reset (`key reset`). It reads the Workers API alone
-  and changes nothing on the account, so a deployment it lists as kept may still be refused by a
-  rollback, for a bundle the bucket no longer keeps or a cache scope a stopped cleanup retired.
+  and Functions still there, so a rollback tries them — those whose Functions are gone, those
+  deployed before the runtime cache's key was reset (`key reset`), and those a newer version of
+  upwind made that this one cannot read (`unreadable`). It reads the Workers API alone and changes
+  nothing on the account, so a deployment it lists as kept may still be refused by a rollback, for a
+  bundle the bucket no longer keeps or a cache scope a stopped cleanup retired.
 - **`upwind rollback`** gives the edge's traffic back to an older deployment — one first deployed
   before the live one, the one live most recently among those first, or the one `--to` names. Run
   again, it goes further back: a deployment gone back to is no newer for it. One that cannot be
@@ -599,7 +618,8 @@ CLOUDFLARE_API_TOKEN=… pnpm upwind rollback [--to dpl_…]
   There is no expiry or automatic takeover: a crashed command, a lost create answer or a failed
   release can leave the bucket. An unknown outcome of any mutating API or agent request also keeps
   the lock, stops further writes and disables retries of that write: a timed-out request can still
-  commit after its caller stops waiting. A caught cleanup error cannot silently release this lock.
+  commit after its caller stops waiting. The one write still made takes the agent's key away as the
+  run ends. A caught cleanup error cannot silently release this lock.
   A `500` to an upload or a cache seed is handled apart. A first deploy can be answered one where the
   Workers and stores it just made are not there yet, and these leave the same made twice as once, so
   each is made again for up to two minutes, or 30 seconds where the agent answered the `500` itself.

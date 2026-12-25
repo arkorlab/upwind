@@ -28,7 +28,9 @@ import {
   tableOf,
   writesIn,
 } from './held-writes.ts';
+import { hostTagsOf, mergeTags } from './host-tags.ts';
 import type { DataEntryMetadata, InvalidateOutcome, InvalidateRequest } from './host.ts';
+import { nextValueOf, tagsTail } from './next-tags.ts';
 import * as ownMarks from './own-marks.ts';
 import {
   fetchedAgainBehind,
@@ -93,20 +95,21 @@ function detail(error: unknown): string {
 }
 
 /**
- * Invalidate `tags` — at once, as `updateTag` and `revalidateTag` without a window do, or within the
- * window `durations` names — in force in this isolate before the host is asked
+ * Invalidate the tags `named` — at once, as `updateTag` and `revalidateTag` without a window do, or
+ * within the window `durations` names — in force in this isolate before the host is asked
  * (`TagState.applyLocal`), at the moment the request puts it in force at (`own-marks.ts`), which the
  * host is told (`InvalidateRequest.inForceAt`). What the host answers stands for the mark here once
  * it comes; a call it fails leaves the mark in force all the same, and fails.
  */
 async function invalidate(
   runtime: CacheRuntime,
-  tags: readonly string[],
+  named: readonly string[],
   durations: { expire?: number } | undefined,
 ): Promise<void> {
-  if (tags.length === 0) {
+  if (named.length === 0) {
     return;
   }
+  const tags = hostTagsOf(named);
   const now = nowMs();
   // `updateTag`, and `revalidateTag` without a window, take effect at once.
   const expire = durations?.expire ?? 0;
@@ -283,17 +286,6 @@ async function invalidateLogged(
   }
 }
 
-/** Both lists as one, in order, without repeats. */
-function mergeTags(first: readonly string[] | undefined, second: readonly string[] | undefined) {
-  const tags = new Set(first);
-  if (second !== undefined) {
-    for (const tag of second) {
-      tags.add(tag);
-    }
-  }
-  return [...tags];
-}
-
 // ---- the fetch cache ------------------------------------------------------------------------
 
 interface CachedFetchValue {
@@ -399,13 +391,14 @@ export class PlatformFetchCache {
       // Past the request's own invalidations put in force before it (`own-marks.ts`).
       context.fetchStarts.set(cacheKey, ownMarks.stampedAfterMarks(context, now));
     }
+    const askedUnder = hostTagsOf(mergeTags(ctx.tags, ctx.softTags));
     let held: HeldValue | undefined;
     try {
       // The tags the read is asked under are known before the entry is: they are brought up to
       // date while the value is read, and the entry's own once it has been (`judge`).
       [held] = await Promise.all([
         fetchHeld(runtime, cacheKey),
-        runtime.tags.syncLocal(runtime.host, [...(ctx.tags ?? []), ...(ctx.softTags ?? [])], now),
+        runtime.tags.syncLocal(runtime.host, askedUnder, now),
       ]);
     } catch (error) {
       runtime.log('fetch cache read failed', { detail: detail(error) });
@@ -417,7 +410,7 @@ export class PlatformFetchCache {
     const judge = async (value: HeldValue): Promise<Validity> => {
       await runtime.tags.syncLocal(runtime.host, value.entry.tags, now);
       return judgedValidity(runtime.tags, {
-        tags: [...value.entry.tags, ...(ctx.tags ?? []), ...(ctx.softTags ?? [])],
+        tags: [...value.entry.tags, ...askedUnder],
         timestamp: value.entry.timestamp,
         invalidation: value.invalidation,
         now,
@@ -509,7 +502,7 @@ export class PlatformFetchCache {
     try {
       const entry: DataEntryMetadata = {
         kind: DATA_FETCH,
-        tags: mergeTags(data.tags, ctx.tags),
+        tags: hostTagsOf(mergeTags(data.tags, ctx.tags)),
         stale: 0,
         // A result fetched before an invalidation must keep that age when its body finishes.
         // The host fences a write against its current tag marks by this timestamp.
@@ -581,8 +574,9 @@ async function getUseCache(
   runtime: CacheRuntime,
   kind: string,
   cacheKey: string,
-  softTags: string[],
+  askedUnder: string[],
 ): Promise<UseCacheEntry | undefined> {
+  const softTags = hostTagsOf(askedUnder);
   const now = nowMs();
   ownMarks.useCacheReadBegan(requestContext(), kind, cacheKey);
   // The soft tags — the route's own — are known before the entry is: they are brought up to date
@@ -618,9 +612,10 @@ async function getUseCache(
   if (validity === 'stale') {
     holdForRevalidation(runtime, useCacheStore(kind), cacheKey);
   }
+  const { bytes, tags } = nextValueOf(judged.held);
   return {
-    value: new Blob([judged.held.bytes as BlobPart]).stream(),
-    tags: [...entry.tags],
+    value: new Blob([bytes as BlobPart]).stream(),
+    tags,
     stale: entry.stale,
     timestamp: entry.timestamp,
     expire: entry.expire,
@@ -700,7 +695,7 @@ async function setUseCache(
       releaseStream(entry.value, 'use cache value not stored');
       return;
     }
-    const bytes = await readWithin(entry.value, MAX_VALUE_BYTES);
+    const bytes = await readWithin(entry.value, MAX_VALUE_BYTES, tagsTail(entry.tags));
     if (bytes === undefined) {
       runtime.log('use cache value not stored: too large', { key: cacheKey });
       return;
@@ -708,7 +703,7 @@ async function setUseCache(
     const metadata: DataEntryMetadata = {
       kind: USE_CACHE,
       handler: kind,
-      tags: [...entry.tags],
+      tags: [...hostTagsOf(entry.tags)],
       stale: entry.stale,
       // Floor Next's fractional milliseconds before applying the request's own marks: the wire
       // keeps integer milliseconds, and a value must never appear newer than a later invalidation.
@@ -769,8 +764,9 @@ export function useCacheHandler(kind: string): UseCacheHandler {
     refreshTags: () => Promise.resolve(),
     getExpiration: (tags) => {
       const latestStaleAt = async (runtime: CacheRuntime): Promise<number> => {
-        await runtime.tags.syncLocal(runtime.host, tags, nowMs());
-        return judgedStaleAt(runtime.tags, tags);
+        const known = hostTagsOf(tags);
+        await runtime.tags.syncLocal(runtime.host, known, nowMs());
+        return judgedStaleAt(runtime.tags, known);
       };
       return withRuntime(0, latestStaleAt, 'expiration');
     },

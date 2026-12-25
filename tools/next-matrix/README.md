@@ -45,6 +45,12 @@ prerenders each itself, in workerd, and every one has to be answered 200 with it
 the page whose parameter is spelled as its own placeholder (`/page/[id]`).
 Pull-request CI builds it with 16.2.0 and the installed version.
 
+The `next-workflow` fixture is an application with a workflow of Vercel's Workflow SDK, whose engine
+has to be found where the SDK keeps it. It is built with the release it pins (5.5) and, as
+`next-workflow-latest`, with the newest one on npm. Miniflare delivers a run to the workflow Function
+of each, with a World held in memory, and the run has to finish: a Function without the engine
+builds, starts and answers, and fails every run.
+
 The instrumentation fixtures compile Edge middleware, an Edge route and a Node route with host
 hooks, both with and without the project's own hook. Miniflare verifies awaited, once-only
 registration, host-first error hooks, preserved arguments and receivers, isolated host failures,
@@ -91,12 +97,13 @@ the catalog's single Next.js — the one thing the matrix exists to look past.
 package, which is far cheaper and covers most of the same ground. Two things are only reachable
 from a real build:
 
-- the seven patches that rewrite what `next build` **writes** rather than what Next.js ships —
+- the eight patches that rewrite what `next build` **writes** rather than what Next.js ships —
   `turbopack-runtime`, `webpack-runtime`, `turbopack-root`, `vercel-og`, the two that are the
   Turbopack WebAssembly loader in the two shapes a supported version can hold it (`wasm-loader`
-  from 16.3, `runtime-wasm-loader` in 16.2), and `workflow-quickjs-wasm`, which reaches the chunk
-  the Workflow SDK's engine embeds its WebAssembly in. No reading of a tarball produces a
-  Turbopack runtime.
+  from 16.3, `runtime-wasm-loader` in 16.2), and the two that hand the Workflow SDK its engine:
+  `workflow-quickjs-wasm` where a chunk embeds the engine's WebAssembly (5.0 to 5.11), and
+  `workflow-quickjs-modules` where the SDK reads it from files unless it is given compiled modules
+  (5.12 and later). No reading of a tarball produces a Turbopack runtime.
 - that a patch still finds its file **in a bundle**. A rewrite can apply perfectly to a module no
   build ever loads, which is what the `instrumentation` patch's target did until this was written:
   it claimed Next.js's ESM copy too, and no Function has ever bundled that.

@@ -12,7 +12,8 @@ export const MIN_WORKER_COMPATIBILITY_DATE = '2024-09-23';
  * Safe Cloudflare Workers compatibility flags a bundled Function may request. Flags that weaken
  * egress isolation or alter network semantics (`disable_global_fetch_strictly_public`,
  * `allow_custom_ports`, `fetcher_no_get_put_delete_body`, `experimental`, and unknown flags) are
- * excluded.
+ * excluded. None is required: a Function that leaves out `global_fetch_strictly_public` parses, so
+ * whoever uploads one adds it.
  */
 export const WORKER_COMPATIBILITY_FLAGS = [
   'allow_importable_env',

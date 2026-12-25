@@ -5,7 +5,6 @@ import { recoveryScriptCspSource } from '@stayingupwind/host/splice';
 
 import { type AccountView, bucketRefusal, readAccount, resolveAccount } from './account.ts';
 import { activate, liveVersionOf } from './activate.ts';
-import type { AgentClient } from './agent-client.ts';
 import { openAgent } from './agent-session.ts';
 import type { RollbackOptions } from './args.ts';
 import { createCloudflareClient } from './cloudflare/client.ts';
@@ -25,18 +24,14 @@ import {
   uploadedBefore,
   wayBackOrder,
 } from './history.ts';
+import { bundleIn, carriedOver } from './kept-bundle.ts';
 import { appRuntimeOf, type ProjectNames, projectNames } from './names.ts';
 import { publishPointer } from './pointer.ts';
 import { withProjectLock } from './project-lock.ts';
-import {
-  bundleIn,
-  type KeptBundle,
-  refuseMissingGoProxy,
-  refuseUnboundGates,
-} from './rollback-bundles.ts';
+import { refuseMissingGoProxy, refuseUnboundGates } from './rollback-bundles.ts';
 import { shippedWorkers } from './shipped.ts';
 import type { ProjectStores } from './stores.ts';
-import { blobsMissing, type RemoteTarget, storedTarget } from './target.ts';
+import { type RemoteTarget, storedTarget } from './target.ts';
 
 /**
  * `upwind rollback`: the edge's traffic given back to an older deployment.
@@ -134,7 +129,10 @@ async function targetOf(
     return `${record.deploymentId}'s edge version is older than the 100 a deployment of the edge can choose from`;
   }
   const pointer = await pointerOf(scope, names.edge, record.versionId);
-  if (pointer?.manifestId === undefined) {
+  if (pointer === undefined) {
+    return `${record.deploymentId}'s edge version holds no pointer this version of upwind can read; where a newer one deployed it, roll back with that`;
+  }
+  if (pointer.manifestId === undefined) {
     return `${record.deploymentId}'s edge version has no pointer to a manifest`;
   }
   if (!functionsRemain(history, pointer)) {
@@ -252,62 +250,6 @@ function liveDeploymentOf(history: EdgeHistory): string | undefined {
   return history.deployments.find((record) => record.versionId === liveVersion)?.deploymentId;
 }
 
-/**
- * The live deployment's bundle, whose files a deployment gone back to serves beside its own
- * (`previous`); nothing, with a warning, where they cannot be carried over — no bundle of it kept,
- * or one this version cannot read. A file of it the bucket no longer holds, which publishing would
- * refuse, is left out of it, with a warning, and the rest carried over: the scripts its pages still
- * open ask for are no less served for one lost beside them. Each file is asked about, none read.
- */
-async function carriedOver(
-  agent: AgentClient,
-  target: RemoteTarget,
-  names: ProjectNames,
-  live: string | undefined,
-): Promise<DeploymentBundle | undefined> {
-  if (live === undefined) {
-    return undefined;
-  }
-  const notCarried = (why: string): undefined => {
-    warn(
-      `the files of ${live}, the live deployment, are not carried over (${why}); its pages still open may lose them`,
-    );
-  };
-  let kept: KeptBundle | undefined;
-  try {
-    kept = await bundleIn(target, names.project, live);
-  } catch (error) {
-    if (error instanceof DeployRefusalError) {
-      notCarried(error.message);
-      return;
-    }
-    throw error;
-  }
-  if (kept === undefined) {
-    notCarried(`${names.artifactsBucket} keeps no bundle of it`);
-    return;
-  }
-  const lost = new Set(
-    await blobsMissing(
-      agent,
-      kept.bundle.staticFiles.map((file) => file.blob),
-    ),
-  );
-  const gone = kept.bundle.staticFiles.filter((file) => lost.has(file.blob.sha256));
-  const [first] = gone;
-  if (first === undefined) {
-    return kept.bundle;
-  }
-  const more = gone.length > 1 ? ` and ${String(gone.length - 1)} more` : '';
-  warn(
-    `${names.artifactsBucket} no longer holds ${String(gone.length)} of the files of ${live}, the live deployment (blob ${first.blob.sha256}${more}): the rest are carried over, and its pages still open may lose those`,
-  );
-  return {
-    ...kept.bundle,
-    staticFiles: kept.bundle.staticFiles.filter((file) => !lost.has(file.blob.sha256)),
-  };
-}
-
 /** The project's stores, as the owner mark records them; or why a rollback cannot use them. */
 function storesOf(
   names: ProjectNames,
@@ -352,7 +294,7 @@ interface Restaging {
  */
 async function restage(input: Restaging): Promise<Served | undefined> {
   const { scope, names, settings, account, target, deploymentId, previous } = input;
-  const kept = await bundleIn(target, names.project, deploymentId);
+  const kept = await bundleIn(target, names, deploymentId);
   if (kept === undefined) {
     return undefined;
   }
@@ -518,9 +460,16 @@ export async function runRollback(
       const { scope } = held;
       const lockedIo = { ...io, fetch: held.fetch };
       const [account, history] = await Promise.all([
-        readAccount(scope, names),
+        readAccount(scope, names, settings),
         readHistory(scope, names),
       ]);
+      if (account.refusals.length > 0) {
+        console.error(`upwind: nothing is rolled back: ${account.refusals.join('; ')}`);
+        return 1;
+      }
+      if (account.takenOver !== undefined) {
+        console.log(`upwind: ${account.takenOver}`);
+      }
       const choice = await chooseTarget(scope, names, history, options.to);
       if (typeof choice === 'string') {
         console.error(`upwind: ${choice}`);
@@ -571,6 +520,11 @@ export async function runRollback(
         script: (await shippedWorkers()).agent,
         subdomain,
         mode: 'deploy',
+        // Those it may still try, the one it tries first the first of them; a rollback deletes none.
+        seeds: choice.candidates
+          .slice(choice.found.next - 1)
+          .map((candidate) => candidate.deploymentId),
+        retires: [],
         existing: new Set(account.projectWorkers),
         withCache: true,
         fetch: lockedIo.fetch,

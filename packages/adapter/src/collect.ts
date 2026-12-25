@@ -76,7 +76,8 @@ export type MiddlewareOutput =
   | AdapterOutput['MIDDLEWARE']
   | (Omit<AdapterOutput['MIDDLEWARE'], 'runtime'> & { runtime: 'go' });
 
-const RSC_SUFFIX = '.rsc';
+/** What the second of an App Router output's two names ends with: the one its RSC payload is asked by. */
+export const RSC_SUFFIX = '.rsc';
 
 /**
  * A build that keeps no server: `next build` writes `out/` and calls the adapter with nothing but
@@ -731,26 +732,6 @@ export function middlewareMatchers(middleware: MiddlewareOutput | undefined): Ro
       ...(matcher.missing !== undefined && { missing: matcher.missing }),
     };
   });
-}
-
-/**
- * The routing tables, with the one phase 16.3 added filled in where a build did not carry it.
- *
- * `routing.middlewareMatchers` is what decides whether the middleware runs for a request, and the
- * runtime hands it to `@next/routing` as a phase of its own. A 16.2 build has no such field — it
- * describes the same thing one place along, on the middleware output — so that is what fills it.
- * The two are the same table: `middlewareMatchers` above builds the phase out of exactly it, and
- * from 16.3 on Next.js builds the phase out of it too. A build with no middleware has no matchers
- * either way.
- */
-export function bundleRouting(
-  routing: BuildContext['routing'],
-  middleware: MiddlewareOutput | undefined,
-): Omit<BuildContext['routing'], 'middlewareMatchers'> & { middlewareMatchers: Route[] } {
-  return {
-    ...routing,
-    middlewareMatchers: routing.middlewareMatchers ?? middlewareMatchers(middleware),
-  };
 }
 
 /**

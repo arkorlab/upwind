@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import type { Entrypoint } from '../src/bundle/schema.ts';
+import { readsAsWritten, spelledSegmentsOf } from '../src/bundle/spelled-prefix.ts';
 import {
   buildProjectManifest,
   parseProjectManifest,
@@ -104,6 +106,96 @@ describe('a file found by decoding a path', () => {
     };
 
     expect(staticFileKey(manifest, '/assets/_next/static/chunks/%5Bslug%5D-a1.js')).toBe(chunk);
+  });
+});
+
+/** Entrypoints at `pathnames`. */
+function entrypointsAt(pathnames: readonly string[]): Entrypoint[] {
+  return pathnames.map((pathname) => ({ id: pathname, kind: 'app-page', pathname }));
+}
+
+describe('the segments a build writes out that an encoder of a value would escape', () => {
+  it('are those of its routes, each once, and none of a route’s parameters', () => {
+    const entrypoints = entrypointsAt([
+      '/',
+      '/dashboard',
+      '/@team/[slug]',
+      '/@team/settings',
+      "/it's/[...path]",
+      '/feed/(.)[id]',
+      '/list[a]',
+      '/[[...rest]]',
+      '/café',
+      '/a b',
+    ]);
+
+    expect(spelledSegmentsOf({ entrypoints })).toStrictEqual([
+      '(.)[id]',
+      '@team',
+      "it's",
+      'list[a]',
+    ]);
+  });
+
+  /** A folder named with a delimiter's escape has the name of a value that holds the delimiter. */
+  it('count one that holds the escape of a delimiter, as a value’s name does', () => {
+    const entrypoints = entrypointsAt(['/a%2Fb', '/a%20b', '/100%25']);
+
+    expect(spelledSegmentsOf({ entrypoints })).toStrictEqual(['a%2Fb']);
+  });
+
+  /** Next.js always builds the page it answers an unknown path with, but in a static export. */
+  it('are none, and said to be, of a build with a router, and unsaid of a static export', () => {
+    expect(spelledSegmentsOf({ entrypoints: entrypointsAt(['/', '/_not-found']) })).toStrictEqual(
+      [],
+    );
+    expect(spelledSegmentsOf({ entrypoints: [] })).toBeUndefined();
+    expect(readsAsWritten({ entrypoints: entrypointsAt(['/_error']) })).toBe(true);
+    expect(readsAsWritten({ entrypoints: [] })).toBe(false);
+  });
+});
+
+/**
+ * Next.js finds a file of `public/` by the path decoded, and a page it wrote as a file by the path a
+ * URL gives the page alone. A static export is served by no router.
+ */
+describe('a file found by a path that escapes more than a URL has to', () => {
+  const TEXT = { ...FILE, contentType: 'text/plain' };
+  /** Files of `public/`, pages the build wrote as files, and the source of a rewrite to a file. */
+  const files = {
+    '/robots.txt': TEXT,
+    '/dir/notes': { ...FILE, contentType: 'application/octet-stream' },
+    '/about': FILE,
+    '/café': FILE,
+    '/download': { ...TEXT, status: 200 },
+  };
+  const manifest = { staticFiles: files, spelledSegments: [] };
+  const found = (path: string): string | undefined => staticFileKey(manifest, path);
+
+  it('is a file of public/, however the path escapes it', () => {
+    expect(found('/r%6Fbots%2Etxt')).toBe('/robots.txt');
+    expect(found('/dir%2Fnotes')).toBe('/dir/notes');
+  });
+
+  it('is a page only where the path is the one a URL gives it', () => {
+    expect(found('/about')).toBe('/about');
+    expect(found('/caf%C3%A9')).toBe('/café');
+    expect(found('/%61bout')).toBeUndefined();
+    expect(found('/c%61f%C3%A9')).toBeUndefined();
+  });
+
+  /** The rule of a rewrite is matched against the path as it is written. */
+  it('is no rewrite’s source, but where the path is written as the rule has it', () => {
+    expect(found('/download')).toBe('/download');
+    expect(found('/%64ownload')).toBeUndefined();
+  });
+
+  it('is any of them in a static export, and on a manifest from before', () => {
+    const exported = { staticFiles: { '/tags/c++': FILE, '/about': FILE } };
+
+    expect(staticFileKey(exported, '/tags/c%2B%2B')).toBe('/tags/c++');
+    expect(staticFileKey(exported, '/%61bout')).toBe('/about');
+    expect(staticFileKey({ staticFiles: files }, '/%64ownload')).toBe('/download');
   });
 });
 

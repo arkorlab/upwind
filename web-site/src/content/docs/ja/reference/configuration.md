@@ -93,17 +93,18 @@ export default async () => ({
 
 デプロイの cron ジョブです。各ジョブは、指定したスケジュールでアプリのパスへ HTTP `GET` リクエストを送ります。Vercel の cron ジョブと同じ書式なので、既存の `vercel.json` をそのまま使えます。配信方法は[スケジュール実行](/docs/storage/scheduled-work)を参照してください。
 
-| 項目       | 型     | 制限                                                                                                            |
-| ---------- | ------ | --------------------------------------------------------------------------------------------------------------- |
-| `path`     | string | 1〜512 文字。`/` で始まり、以降は印字可能な ASCII 文字（`!`〜`~`、スペース不可）のみ。`//` から始めることは不可 |
-| `schedule` | string | スペースで区切った 5 フィールド。UTC で指定。詳細は後述                                                         |
+| 項目       | 型     | 制限                                                                                                                                                                                       |
+| ---------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `path`     | string | 1〜512 文字。`/` で始まり、以降は印字可能な ASCII 文字（`!`〜`~`、スペース不可）のみ。`//` から始めることは不可。:badge[次のリリース]{tone="next"} クエリーより前に `\` を含めることも不可 |
+| `schedule` | string | スペースで区切った 5 フィールド。UTC で指定。詳細は後述                                                                                                                                    |
 
-| 規則違反                             | エラーメッセージ                                                               |
-| ------------------------------------ | ------------------------------------------------------------------------------ |
-| パスが `/` で始まらない              | `expected a path beginning with "/"`                                           |
-| パスが `//` で始まる                 | `expected a path, not a protocol-relative URL`                                 |
-| 同じパスとスケジュールを重複して指定 | `<path> is scheduled twice on "<schedule>"`（2 件目の `crons.<index>` で発生） |
-| 100 ジョブを超える                   | `Too big: expected array to have <=100 items`（`crons` で発生）                |
+| 規則違反                                                            | エラーメッセージ                                                               |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| パスが `/` で始まらない                                             | `expected a path beginning with "/"`                                           |
+| パスが `//` で始まる                                                | `expected a path, not a protocol-relative URL`                                 |
+| :badge[次のリリース]{tone="next"} パスのクエリーより前に `\` がある | `expected no "\" in the path, which a URL reads as "/"`                        |
+| 同じパスとスケジュールを重複して指定                                | `<path> is scheduled twice on "<schedule>"`（2 件目の `crons.<index>` で発生） |
+| 100 ジョブを超える                                                  | `Too big: expected array to have <=100 items`（`crons` で発生）                |
 
 ### スケジュールの書式
 
@@ -233,6 +234,14 @@ export default async () => ({
 the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.config.ts — 2 to 24 lowercase letters, digits and single hyphens, from a letter
 ```
 
+スコープは名前に残らないので、2 つのパッケージが同じ名前になることがあります。たとえば `@acme/web` と `@other/web` は、どちらも `web` です。:badge[次のリリース]{tone="next"} デプロイはスコープを含むパッケージ名をアカウントに記録します。同じ名前になる別のパッケージの `upwind deploy`、`rollback`、`destroy` は、何も変更せずに拒否されます。
+
+```console nocopy
+the project web was last deployed by the package @acme/web, and this is the package @other/web, whose name comes to the same project name; set deploy.name in upwind.config.ts: to another name, to make this package a project of its own, or to 'web', to go on with that project, as after renaming its package
+```
+
+どちらのプロジェクトかは `deploy.name` で決まります。設定されていれば、最後にデプロイしたパッケージがどれであっても、その名前のプロジェクトを対象にします。それが別のパッケージだった場合は、実行計画にその名前を表示します。0.8.0 までは記録も確認もしないので、ほかのパッケージと名前が重なりうるパッケージには必ず `deploy.name` を設定してください。
+
 ### シークレット
 
 `secrets` に挙げたすべての名前に、デプロイ環境（優先）か `--env-file` のどちらかで値を設定する必要があります。どちらにも値がない名前があるとデプロイは停止します。
@@ -243,7 +252,7 @@ deploy.secrets names STRIPE_KEY, which neither the environment nor an --env-file
 
 次のいずれかに該当するシークレットは拒否されます。
 
-- Cloudflare の認証情報（`CLOUDFLARE_` で始まる名前、または `CF_ACCOUNT_ID`、`CF_API_KEY`、`CF_API_TOKEN`、`CF_EMAIL` のいずれか）
+- Cloudflare の認証情報（`CLOUDFLARE_` で始まる名前、または `CF_ACCOUNT_ID`、`CF_API_KEY`、`CF_API_TOKEN`、`CF_EMAIL` のいずれか。:badge[次のリリース]{tone="next"} `CF_PAGES_UPLOAD_JWT`、`TUNNEL_MANAGEMENT_TOKEN`、`TUNNEL_TOKEN`、`WRANGLER_BASIN_SQL_AUTH_TOKEN`、`WRANGLER_CF_AUTHORIZATION_TOKEN` も対象）
 - デプロイ自身がバインドする名前（`ARKOR_CACHE`、`ARKOR_CACHE_READ`、`ARKOR_CACHE_GATEWAY_URL`、`ARKOR_CACHE_READ_GATEWAY_URL`、`ARKOR_CACHE_TOKEN`、`ARKOR_RUNTIME`、`ARKOR_PREFETCH`、`ARKOR_RESOURCE_CHANGES`、`ARKOR_RESOURCES`、`NEXT_DEPLOYMENT_ID`、`NEXT_PRIVATE_RESPONSE_CACHE_TTL`、または自分で指定した `storage` か `bindings` のバインディング名）
 - 有効な Worker 変数名（`^[A-Za-z_]\w{0,127}$`）ではない
 - 値が 5120 バイトを超える

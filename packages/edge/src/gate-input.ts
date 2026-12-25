@@ -3,7 +3,7 @@ import type { ForwardingContext } from '@stayingupwind/core/request';
 
 import type { GateInput } from './handlers/gate.ts';
 import { gateObservation } from './handlers/observer.ts';
-import { headersToClassify } from './handlers/routing-headers.ts';
+import { headersToFindGate } from './handlers/routing-headers.ts';
 import type { EdgeMetric } from './observability/metrics.ts';
 import type { ManifestRoutingInput } from './preview/pointer-request.ts';
 
@@ -53,9 +53,7 @@ export function gateInputOf(
     request,
     url,
     manifest,
-    // Read as the classification reads the request (`headersToClassify`), so the route the gate is
-    // asked about is the route the request would be served.
-    routedHeaders: headersToClassify(manifest, request.headers, host.credentials, forwarding),
+    routedHeaders: headersToFindGate(manifest, request.headers, host.credentials, forwarding),
     host,
     forwarding,
     validated: state.validated,

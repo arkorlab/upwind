@@ -93,17 +93,18 @@ Only `crons` is read from `vercel.json`.
 
 The cron jobs of the deployment. Each job is an HTTP `GET` of a path of your app, sent on a schedule. The dialect is the one Vercel's cron jobs accept, so a `vercel.json` you already have works unchanged. See [Scheduled work](/docs/storage/scheduled-work) for how they are delivered.
 
-| Field      | Type   | Constraints                                                                                                     |
-| ---------- | ------ | --------------------------------------------------------------------------------------------------------------- |
-| `path`     | string | 1–512 characters. Starts with `/`, then printable ASCII only (`!` to `~`, no spaces). Must not start with `//`. |
-| `schedule` | string | Five fields separated by spaces, in UTC. See below.                                                             |
+| Field      | Type   | Constraints                                                                                                                                                                |
+| ---------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`     | string | 1–512 characters. Starts with `/`, then printable ASCII only (`!` to `~`, no spaces). Must not start with `//`. :badge[Next release]{tone="next"} No `\` before the query. |
+| `schedule` | string | Five fields separated by spaces, in UTC. See below.                                                                                                                        |
 
-| Rule                                     | Error message                                                                  |
-| ---------------------------------------- | ------------------------------------------------------------------------------ |
-| Path does not start with `/`             | `expected a path beginning with "/"`                                           |
-| Path starts with `//`                    | `expected a path, not a protocol-relative URL`                                 |
-| The same path twice on the same schedule | `<path> is scheduled twice on "<schedule>"` (at `crons.<index>` of the second) |
-| More than 100 jobs                       | `Too big: expected array to have <=100 items` (at `crons`)                     |
+| Rule                                                              | Error message                                                                  |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Path does not start with `/`                                      | `expected a path beginning with "/"`                                           |
+| Path starts with `//`                                             | `expected a path, not a protocol-relative URL`                                 |
+| :badge[Next release]{tone="next"} Path has a `\` before its query | `expected no "\" in the path, which a URL reads as "/"`                        |
+| The same path twice on the same schedule                          | `<path> is scheduled twice on "<schedule>"` (at `crons.<index>` of the second) |
+| More than 100 jobs                                                | `Too big: expected array to have <=100 items` (at `crons`)                     |
 
 ### Schedule syntax
 
@@ -233,6 +234,14 @@ If `deploy.name` is absent, the name comes from the package name: the scope is d
 the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.config.ts — 2 to 24 lowercase letters, digits and single hyphens, from a letter
 ```
 
+With no scope in it, one name can be two packages': `@acme/web` and `@other/web` are both `web`. :badge[Next release]{tone="next"} A deploy records the package's whole name on the account, and `upwind deploy`, `rollback` and `destroy` of another package that comes to the same name are refused before anything changes:
+
+```console nocopy
+the project web was last deployed by the package @acme/web, and this is the package @other/web, whose name comes to the same project name; set deploy.name in upwind.config.ts: to another name, to make this package a project of its own, or to 'web', to go on with that project, as after renaming its package
+```
+
+`deploy.name` settles it. Where it is set, the project is the one it names, whichever package deployed it last, and the plan says which that was if it is another one. Up to 0.8.0 nothing is recorded or checked, so set `deploy.name` in every package whose name another one may share.
+
 ### Secrets
 
 Every name in `secrets` must have a value, either in the deploy's environment (which wins) or in an `--env-file`. A name that has neither stops the deploy:
@@ -243,7 +252,7 @@ deploy.secrets names STRIPE_KEY, which neither the environment nor an --env-file
 
 A secret is refused if:
 
-- it is a Cloudflare credential (any name starting with `CLOUDFLARE_`, or one of `CF_ACCOUNT_ID`, `CF_API_KEY`, `CF_API_TOKEN`, `CF_EMAIL`);
+- it is a Cloudflare credential (any name starting with `CLOUDFLARE_`, or one of `CF_ACCOUNT_ID`, `CF_API_KEY`, `CF_API_TOKEN`, `CF_EMAIL`; :badge[Next release]{tone="next"} or `CF_PAGES_UPLOAD_JWT`, `TUNNEL_MANAGEMENT_TOKEN`, `TUNNEL_TOKEN`, `WRANGLER_BASIN_SQL_AUTH_TOKEN` or `WRANGLER_CF_AUTHORIZATION_TOKEN`);
 - it has a name the deployment binds itself: `ARKOR_CACHE`, `ARKOR_CACHE_READ`, `ARKOR_CACHE_GATEWAY_URL`, `ARKOR_CACHE_READ_GATEWAY_URL`, `ARKOR_CACHE_TOKEN`, `ARKOR_RUNTIME`, `ARKOR_PREFETCH`, `ARKOR_RESOURCE_CHANGES`, `ARKOR_RESOURCES`, `NEXT_DEPLOYMENT_ID`, `NEXT_PRIVATE_RESPONSE_CACHE_TTL`, or one of your `storage` or `bindings` names;
 - its name is not a valid Worker variable name (`^[A-Za-z_]\w{0,127}$`);
 - its value is over 5120 bytes.

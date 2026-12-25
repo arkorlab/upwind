@@ -6,23 +6,24 @@ import { compareCodeUnits } from '@stayingupwind/core/util';
 import { blobObjectKey, bundleObjectKey } from '@stayingupwind/host/storage';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { agentClient } from '../../src/deploy/agent-client.ts';
 import { runDeploy } from '../../src/deploy/command.ts';
 import { projectNames } from '../../src/deploy/names.ts';
 import { runRollback } from '../../src/deploy/rollback.ts';
 import { remoteTarget } from '../../src/deploy/target.ts';
-import { AGENT_PATHS } from '../../src/deploy/workers/protocol.ts';
-import { bundleOf, deployableFunction, moduleOf, writeBundle } from './bundle.ts';
+import { AGENT_PATHS, AGENT_RETIRES, AGENT_SEEDS } from '../../src/deploy/workers/protocol.ts';
 import { bindingText, type FakeVersion } from './fake-cloudflare.ts';
 import {
+  buildWith,
   deployableProject,
   deployOptions,
   type LiveAccount,
   liveAccount,
+  ownWorker,
   scriptOn,
   servedBy,
+  servedManifest,
 } from './live-account.ts';
-import { AGENT_KEY } from './workers/stack.ts';
+import { agentOf } from './workers/stack.ts';
 
 /**
  * `upwind rollback` from end to end, on an account that answers as Cloudflare's does, with the
@@ -46,45 +47,6 @@ vi.mock(import('../../src/deploy/shipped.ts'), async (importOriginal) => {
 const PROJECT = 'shop';
 const NAMES = projectNames(PROJECT);
 
-/**
- * A build whose page loads a script of its own name, as each build's chunks are its own; and, where
- * asked, a file of its `public/` beside it.
- */
-function buildWith(
-  dir: string,
-  chunk: string,
-  publicFile?: string,
-  extra: Pick<Partial<DeploymentBundle>, 'crons'> = {},
-): DeploymentBundle {
-  const bundle = bundleOf(deployableFunction(dir), extra);
-  const script = moduleOf(dir, `${chunk}.js`, 'text', `console.log(${JSON.stringify(chunk)});\n`);
-  const shipped = publicFile === undefined ? undefined : moduleOf(dir, publicFile, 'text', chunk);
-  const built = {
-    ...bundle,
-    staticFiles: [
-      {
-        pathname: `/_next/static/chunks/${chunk}.js`,
-        blob: { ...script.blob, contentType: 'text/javascript; charset=utf-8' },
-        immutable: true,
-      },
-      ...(shipped === undefined
-        ? []
-        : [
-            {
-              pathname: `/${publicFile ?? ''}`,
-              blob: { ...shipped.blob, contentType: 'text/plain; charset=utf-8' },
-              immutable: false,
-            },
-          ]),
-    ],
-  };
-  writeBundle(dir, built);
-  const note = { v: 1, deploymentId: built.deploymentId, upwind: '0.4.0', builtAt: 'now' };
-  writeFileSync(path.join(dir, '.arkor/upwind-deploy.json'), JSON.stringify(note));
-  return built;
-}
-
-/** The version the edge gives all of its traffic to. */
 /** The edge's newest version, which a rollback uploaded. */
 function newestEdgeVersion(account: LiveAccount): FakeVersion {
   const [version] = scriptOn(account, NAMES.edge).versions;
@@ -94,21 +56,9 @@ function newestEdgeVersion(account: LiveAccount): FakeVersion {
   return version;
 }
 
+/** The version the edge gives all of its traffic to. */
 function liveVersion(account: LiveAccount): string | undefined {
   return scriptOn(account, NAMES.edge).deployments[0]?.versions[0]?.version_id;
-}
-
-/** The manifest the edge's live version serves by, as the stores hold it. */
-async function servedManifest(
-  account: LiveAccount,
-): Promise<{ readonly staticFiles?: Record<string, unknown> }> {
-  const edge = scriptOn(account, NAMES.edge);
-  const version = edge.versions.find((candidate) => candidate.id === liveVersion(account));
-  const pointer = version === undefined ? undefined : bindingText(version, 'POINTER');
-  const { manifestId } = JSON.parse(pointer ?? '{}') as { readonly manifestId?: string };
-  const state = await account.stack.mf.getKVNamespace('EDGE_STATE', 'agent');
-  const manifest = await state.get(`manifest:${String(manifestId)}`);
-  return JSON.parse(manifest ?? '{}') as { readonly staticFiles?: Record<string, unknown> };
 }
 
 describe('`upwind rollback` on an account', () => {
@@ -179,12 +129,54 @@ describe('`upwind rollback` on an account', () => {
     // A version of its own, made now, whose pointer names a manifest staged against the second.
     expect(liveVersion(account())).not.toBe(firstVersion);
 
-    const manifest = await servedManifest(account());
+    const manifest = await servedManifest(account(), NAMES.edge);
 
     expect(Object.keys(manifest.staticFiles ?? {}).toSorted(compareCodeUnits)).toStrictEqual([
       '/_next/static/chunks/one.js',
       '/_next/static/chunks/two.js',
     ]);
+  });
+
+  it("rolls back no other package's project, unless the configuration names it", async () => {
+    const dir = await deployableProject(PROJECT, undefined, '@acme/shop');
+    const { first, second } = await twoDeployed(dir);
+    const live = liveVersion(account());
+    const roll = (projectDir: string): Promise<number> =>
+      runRollback({ projectDir, to: undefined }, account().credentials, account().io);
+
+    await expect(roll(await deployableProject(PROJECT, undefined, '@other/shop'))).resolves.toBe(1);
+    expect(held.errors).toStrictEqual([
+      expect.stringContaining(
+        'nothing is rolled back: the project shop was last deployed by the package @acme/shop, and this is the package @other/shop',
+      ),
+    ]);
+    expect(liveVersion(account())).toBe(live);
+    expect(servedBy(account(), NAMES.edge)).toBe(second.deploymentId);
+
+    const named = await deployableProject(PROJECT, { name: PROJECT }, '@other/shop');
+
+    await expect(roll(named)).resolves.toBe(0);
+    expect(servedBy(account(), NAMES.edge)).toBe(first.deploymentId);
+  });
+
+  it("stops at a Worker of a person's own under one of the project's names", async () => {
+    const dir = await deployableProject(PROJECT);
+    const { second } = await twoDeployed(dir);
+    const live = liveVersion(account());
+    const theirs = ownWorker(account(), NAMES.agent);
+
+    await expect(
+      runRollback({ projectDir: dir, to: undefined }, account().credentials, account().io),
+    ).resolves.toBe(1);
+    expect(held.errors).toStrictEqual([
+      expect.stringContaining(
+        'nothing is rolled back: the Worker shop-agent is already on the account, and was not made by upwind deploy for shop',
+      ),
+    ]);
+    expect(account().fake.scripts.get(NAMES.agent)).toBe(theirs);
+    expect(theirs.versions).toHaveLength(1);
+    expect(liveVersion(account())).toBe(live);
+    expect(servedBy(account(), NAMES.edge)).toBe(second.deploymentId);
   });
 
   it("goes back with the deployment's cron jobs, and the secret the edge sent them with", async () => {
@@ -268,6 +260,20 @@ describe('`upwind rollback` on an account', () => {
     expect(held.warnings).toStrictEqual([]);
   });
 
+  it('says where no job would be sent its secret as its route reads it', async () => {
+    const dir = await deployableProject(PROJECT, { secrets: ['CRON_SECRET'] });
+    const first = await secretDeployed(dir);
+    vi.stubEnv('CRON_SECRET', 'two\nlines');
+
+    await expect(
+      runRollback({ projectDir: dir, to: undefined }, account().credentials, account().io),
+    ).resolves.toBe(0);
+    expect(servedBy(account(), NAMES.edge)).toBe(first.deploymentId);
+    expect(held.warnings).toStrictEqual([
+      expect.stringMatching(/CRON_SECRET holds what a header does not carry as it is written/u),
+    ]);
+  });
+
   it('reads the secret from an --env-file, whatever else the file holds', async () => {
     const dir = await deployableProject(PROJECT, { secrets: ['CRON_SECRET'] });
     await secretDeployed(dir);
@@ -309,6 +315,35 @@ describe('`upwind rollback` on an account', () => {
 
     expect(taken).toHaveLength(1);
     expect(agentKey).not.toBe(taken[0]);
+  });
+
+  it('names to the agent the deployments it may go back to, and neither the live one nor any to delete', async () => {
+    const dir = await deployableProject(PROJECT);
+    const [one, two, three] = await threeDeployed(dir);
+    const named = () => {
+      const [version] = scriptOn(account(), NAMES.agent).versions;
+      return version === undefined
+        ? []
+        : [bindingText(version, AGENT_SEEDS), bindingText(version, AGENT_RETIRES)];
+    };
+
+    await expect(
+      runRollback({ projectDir: dir, to: undefined }, account().credentials, account().io),
+    ).resolves.toBe(0);
+    expect(named()).toStrictEqual([
+      `${String(two?.deploymentId)},${String(one?.deploymentId)}`,
+      undefined,
+    ]);
+
+    // Named, it is the only one.
+    await expect(
+      runRollback(
+        { projectDir: dir, to: three?.deploymentId },
+        account().credentials,
+        account().io,
+      ),
+    ).resolves.toBe(0);
+    expect(named()).toStrictEqual([three?.deploymentId, undefined]);
   });
 
   it('refuses a deployment named whose bundle is not kept, and switches nothing', async () => {
@@ -362,7 +397,7 @@ describe('`upwind rollback` on an account', () => {
 
   /** A deployment's cache scope retired, as a cleanup that stopped before its Functions leaves it. */
   async function retire(deploymentId: string): Promise<void> {
-    const agent = agentClient({ url: await account().stack.url('agent'), key: AGENT_KEY });
+    const agent = await agentOf(account().stack, { [AGENT_RETIRES]: deploymentId });
     await remoteTarget(agent, '/nowhere').cache.retireScope({
       scopeId: deploymentId,
       reason: 'a cleanup that stopped',
@@ -531,7 +566,7 @@ describe('`upwind rollback` on an account', () => {
     );
     expect(held.warnings).not.toContainEqual(expect.stringContaining('trying the deployment'));
 
-    const manifest = await servedManifest(account());
+    const manifest = await servedManifest(account(), NAMES.edge);
 
     expect(Object.keys(manifest.staticFiles ?? {})).toStrictEqual(['/_next/static/chunks/two.js']);
   });
@@ -559,7 +594,7 @@ describe('`upwind rollback` on an account', () => {
     expect(servedBy(account(), NAMES.edge)).toBe(two.deploymentId);
     expect(held.warnings).toContainEqual(expect.stringContaining(`(blob ${robots})`));
 
-    const manifest = await servedManifest(account());
+    const manifest = await servedManifest(account(), NAMES.edge);
 
     expect(Object.keys(manifest.staticFiles ?? {}).toSorted(compareCodeUnits)).toStrictEqual([
       '/_next/static/chunks/three.js',
@@ -628,10 +663,10 @@ describe('`upwind rollback` on an account', () => {
     await expect(rollBack(dir)).resolves.toBe(0);
     expect(servedBy(account(), NAMES.edge)).toBe(first.deploymentId);
     expect(held.warnings).toContainEqual(
-      `upwind: warning: the files of ${second.deploymentId}, the live deployment, are not carried over (its kept bundle is not JSON); its pages still open may lose them`,
+      `upwind: warning: the files of ${second.deploymentId}, the live deployment, are not carried over (its kept bundle is not JSON: ${NAMES.artifactsBucket}/${bundleObjectKey(PROJECT, second.deploymentId)}); its pages still open may lose them`,
     );
 
-    const manifest = await servedManifest(account());
+    const manifest = await servedManifest(account(), NAMES.edge);
 
     expect(Object.keys(manifest.staticFiles ?? {})).toStrictEqual(['/_next/static/chunks/one.js']);
   });
@@ -641,7 +676,7 @@ describe('`upwind rollback` on an account', () => {
     {
       kept: 'no bundle by its schema',
       bytes: JSON.stringify({ v: 999 }),
-      why: 'its kept bundle is not a deployment bundle this version reads',
+      why: 'its kept bundle, of version 999, is not one this version of upwind reads',
     },
   ])(
     'passes over a deployment whose kept bundle is $kept, and refuses it named',
@@ -649,7 +684,8 @@ describe('`upwind rollback` on an account', () => {
       const dir = await deployableProject(PROJECT);
       const [one, two] = await threeDeployed(dir);
       await spoilBundle(two?.deploymentId, bytes);
-      const refused = `publishing ${String(two?.deploymentId)} again is refused (${why}), so it cannot be gone back to`;
+      const file = `${NAMES.artifactsBucket}/${bundleObjectKey(PROJECT, String(two?.deploymentId))}`;
+      const refused = `publishing ${String(two?.deploymentId)} again is refused (${why}: ${file}), so it cannot be gone back to`;
 
       await expect(rollBack(dir)).resolves.toBe(0);
       expect(servedBy(account(), NAMES.edge)).toBe(one?.deploymentId);

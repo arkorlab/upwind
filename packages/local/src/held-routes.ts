@@ -9,18 +9,21 @@ import {
   prerenderResponseHeaders,
   PRIMARY_FUNCTION,
   resumablePrerenders,
+  routedPathsIn,
   routePathnameOf,
   shellHeaders,
   staticFallbackPagesOf,
   staticPagesMembersOf,
 } from '@stayingupwind/core/bundle';
 import type { GenerationTag } from '@stayingupwind/core/cache';
-import type {
-  HeaderRule,
-  RouteCache,
-  RouteEntry,
-  RouteSegment,
+import {
+  type HeaderRule,
+  pathForRule,
+  type RouteCache,
+  type RouteEntry,
+  type RouteSegment,
 } from '@stayingupwind/core/manifest';
+import { matcherLocalesOfConfig, matchersCover } from '@stayingupwind/core/paas';
 import { allowRecoveryScript, sandboxBlocksRecovery } from '@stayingupwind/core/request';
 import { compareCodeUnits } from '@stayingupwind/core/util';
 import { cachePrerendersOf } from '@stayingupwind/deploy/cache-seed';
@@ -222,9 +225,7 @@ function middlewareCoversRoute(stack: CheckedStack, pathname: string): boolean {
   if (pathname.includes('[')) {
     return matchers.length > 0;
   }
-  // Compiled by Next.js for its own router: case-insensitive, without the unicode flag.
-  // eslint-disable-next-line security/detect-non-literal-regexp, require-unicode-regexp
-  return matchers.some((matcher) => new RegExp(matcher.sourceRegex, 'i').test(pathname));
+  return matchersCover(matchers, { pathname }, matcherLocalesOfConfig(stack.bundle.config));
 }
 
 /** The policies a hint answers to (`withoutForbidden`), by the lowercase names they go by. */
@@ -239,6 +240,7 @@ const POLICY_HEADERS: ReadonlySet<string> = new Set(['content-security-policy', 
  * route's own headers are, in lowercase.
  */
 function policyRulesOver(stack: CheckedStack, pathname: string): HeaderRule[] {
+  const paths = routedPathsIn(stack.bundle.config, pathname);
   return headerRulesOf(stack.bundle).filter((rule) => {
     const policy = Object.keys(rule.headers).some(
       (name) => POLICY_HEADERS.has(name.toLowerCase()) || hasCapture(name),
@@ -254,7 +256,7 @@ function policyRulesOver(stack: CheckedStack, pathname: string): HeaderRule[] {
       return false;
     }
     // eslint-disable-next-line security/detect-non-literal-regexp, require-unicode-regexp
-    return new RegExp(rule.sourceRegex, 'i').test(pathname);
+    return new RegExp(rule.sourceRegex, 'i').test(pathForRule(rule, paths));
   });
 }
 
@@ -286,7 +288,9 @@ function possiblePolicyHeaders(
         ...bundle,
         routing: {
           ...bundle.routing,
-          beforeMiddleware: [{ sourceRegex: rule.sourceRegex, headers: rule.headers }],
+          beforeMiddleware: [
+            { sourceRegex: rule.sourceRegex, headers: rule.headers, priority: rule.internal },
+          ],
           afterFiles: [],
           onMatch: [],
         },

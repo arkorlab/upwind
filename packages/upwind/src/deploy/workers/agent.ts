@@ -12,6 +12,9 @@ import {
   AGENT_HEADER,
   AGENT_KEY_MIN_LENGTH,
   AGENT_PATHS,
+  AGENT_RETIRES,
+  AGENT_SEEDS,
+  boundParts,
   DESTROY_MODE,
   METADATA_HEADER,
   MISSING_BATCH,
@@ -23,8 +26,8 @@ import {
  * written as a deploy reads and writes them, and the cache authority's control entrypoint, called as
  * a deploy calls it — all of which only a Worker bound to them can reach, which is why there is one.
  *
- * It is reachable on `workers.dev`, so what it will do is held to what a deploy needs, and nothing
- * it does can change what is served:
+ * It is reachable on `workers.dev`, so what it will do is held to what the run that uploaded it
+ * needs, and nothing it does can change what a deployment other than the run's own serves:
  *
  * - **A key, and only while a deploy runs.** Every request carries the key the deploy set as this
  *   Worker's secret (`AGENT_KEY`), compared by digest so the time a comparison takes says nothing
@@ -35,11 +38,17 @@ import {
  *   put the bytes the name says; a build's bundle is written once, by a write the bucket refuses
  *   where one is already there. No delivery policy is written: a deployment's pointer carries its
  *   own.
- * - **Nothing taken away**, except by a deploy destroying the project (`AGENT_MODE`), which uploads
- *   the agent again to say so.
+ * - **Only the deployments the run stages** (`AGENT_SEEDS`): the one a deploy makes, or those a
+ *   rollback may go back to, and never the one live beside them. What is seeded into a deployment's
+ *   scope of the runtime cache is a page its site serves, and a bundle kept for it is what a
+ *   rollback to it would publish.
+ * - **Nothing taken away** but the scopes of deployments the run may delete (`AGENT_RETIRES`,
+ *   `retention.ts`) — the live one is among them only where a deploy keeps none to go back to — and,
+ *   by a project's destruction (`AGENT_MODE`), its files. Each run uploads the agent to say so.
  *
- * Content is all a leaked key could add, under names nothing serves until a deployment's manifest
- * names them — and naming them is the edge's pointer, which only the API token changes.
+ * So content is all a leaked key could add, under names nothing serves until a deployment's
+ * manifest names them — and naming them is the edge's pointer, which only the API token changes —
+ * or in the deployment the run it was taken from is making.
  */
 
 interface CacheControl extends DeployCache {
@@ -82,6 +91,8 @@ const BLOB_KEY =
   /^(?:blobs\/[\da-f]{64}|artifacts\/[\da-f]{64}|manifests\/[\da-f]{64}\.json|deployments\/[a-z][\da-z-]{1,23}\/dpl_[1-9A-HJ-NP-Za-km-z]{21}\/bundle\.json)$/u;
 /** The digest a content-addressed key names; nothing for a key that names none. */
 const DIGEST = /(?:^manifest:|^art:|^blobs\/|^artifacts\/|^manifests\/)([\da-f]{64})(?:\.json)?$/u;
+/** The deployment whose bundle a key is; nothing for any other key. */
+const BUNDLE_OF = /^deployments\/[^/]+\/([^/]+)\/bundle\.json$/u;
 
 /** What is asked of the cache authority. */
 const CACHE_PATHS: ReadonlySet<string> = new Set([
@@ -168,6 +179,21 @@ function unbuffered(request: Request): Response | undefined {
 /** The digest a content-addressed key names. */
 function digestOf(key: string): string | undefined {
   return DIGEST.exec(key)?.[1];
+}
+
+/** Whether the run that uploaded this agent named the deployment for what the binding is for. */
+function isNamed(
+  env: AgentEnv,
+  binding: typeof AGENT_RETIRES | typeof AGENT_SEEDS,
+  deploymentId: string,
+): boolean {
+  const lists = boundParts((name) => Reflect.get(env, name), binding);
+  return lists.some((ids) => ids.split(',').includes(deploymentId));
+}
+
+/** What a deployment the run did not name for staging is refused with. */
+function notStaged(deploymentId: string): Response {
+  return said(HTTP_FORBIDDEN, `${deploymentId} is not a deployment this run stages`);
 }
 
 function httpMetadataOf(request: Request): Pick<R2PutOptions, 'customMetadata' | 'httpMetadata'> {
@@ -275,9 +301,13 @@ async function blob(request: Request, env: AgentEnv, key: string): Promise<Respo
     return empty(HTTP_METHOD_NOT_ALLOWED);
   }
   const digest = digestOf(key);
-  return digest === undefined
+  if (digest !== undefined) {
+    return putAddressed(request, env, key, digest);
+  }
+  const deploymentId = BUNDLE_OF.exec(key)?.[1] ?? key;
+  return isNamed(env, AGENT_SEEDS, deploymentId)
     ? putOnce(request, env, key)
-    : putAddressed(request, env, key, digest);
+    : notStaged(deploymentId);
 }
 
 /** The keys a `missing` request asks about: at most a batch of them, each one the bucket takes. */
@@ -309,15 +339,26 @@ async function missing(request: Request, env: AgentEnv): Promise<Response> {
   return Response.json({ missing: asked.filter((one) => !one.held).map((one) => one.key) });
 }
 
+/** What a deploy asks of the cache authority, of the deployments the run named and no other. */
 async function cache(request: Request, env: AgentEnv, pathname: string): Promise<Response> {
   const input: unknown = await request.json();
   if (pathname === AGENT_PATHS.seedScope) {
-    return Response.json(await env.CACHE_CONTROL.seedScope(seedScopeInputSchema.parse(input)));
+    const seed = seedScopeInputSchema.parse(input);
+    const { scopeId } = seed.scope;
+    return isNamed(env, AGENT_SEEDS, scopeId)
+      ? Response.json(await env.CACHE_CONTROL.seedScope(seed))
+      : notStaged(scopeId);
   }
   if (pathname === AGENT_PATHS.seedEntries) {
-    return Response.json(await env.CACHE_CONTROL.seedEntries(seedEntriesInputSchema.parse(input)));
+    const seed = seedEntriesInputSchema.parse(input);
+    return isNamed(env, AGENT_SEEDS, seed.scopeId)
+      ? Response.json(await env.CACHE_CONTROL.seedEntries(seed))
+      : notStaged(seed.scopeId);
   }
-  return Response.json(await env.CACHE_CONTROL.retireScope(retireScopeInputSchema.parse(input)));
+  const retired = retireScopeInputSchema.parse(input);
+  return isNamed(env, AGENT_RETIRES, retired.scopeId)
+    ? Response.json(await env.CACHE_CONTROL.retireScope(retired))
+    : said(HTTP_FORBIDDEN, `${retired.scopeId} is not a deployment this run may delete`);
 }
 
 /**

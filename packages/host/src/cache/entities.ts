@@ -8,7 +8,6 @@ import {
   invalidationStateSchema,
   KEY_SCHEMA_VERSION,
   keyDescriptorSchema,
-  MAX_TAG_LENGTH,
   MAX_TAGS_PER_ENTRY,
   outputSnapshotSchema,
   publicOutputSnapshot,
@@ -187,7 +186,7 @@ export const cacheTagSchema = z.object({
   tagId: z.string().min(1),
   scopeId: z.string().min(1),
   kind: tagKindSchema,
-  value: z.string().min(1).max(MAX_TAG_LENGTH),
+  value: generationTagSchema.shape.value,
   /** The revision of the last invalidation that named it; 0 when never invalidated. */
   revision: z.number().int().nonnegative(),
   staleAt: z.number().int().nullable(),

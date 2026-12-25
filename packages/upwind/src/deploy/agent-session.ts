@@ -10,6 +10,7 @@ import {
 import type { WorkerBinding } from './cloudflare/form.ts';
 import {
   type AccountScope,
+  deleteScript,
   getVersion,
   listDeployments,
   putScript,
@@ -19,17 +20,25 @@ import {
 import type { ProjectNames } from './names.ts';
 import type { WorkerScript } from './shipped.ts';
 import type { ProjectStores } from './stores.ts';
-import { COMPATIBILITY_DATE, ensureWorker, holdReach, shippedForm } from './uploads.ts';
-import { type DESTROY_MODE } from './workers/protocol.ts';
+import { COMPATIBILITY_DATE, ensureWorker, holdReach, OWN_TAG, shippedForm } from './uploads.ts';
+import {
+  AGENT_RETIRES,
+  AGENT_SEEDS,
+  DESTROY_MODE,
+  IDS_PER_BINDING,
+  partBindingName,
+} from './workers/protocol.ts';
 
 /**
- * The deploy agent, for one run: uploaded with a key of the run's own, waited on until it takes
- * that key on `workers.dev`, and given a key nobody holds when the run is over.
+ * The deploy agent, for one run: uploaded with a key of the run's own and the deployments the run
+ * works on, waited on until it takes that key on `workers.dev`, and given a key nobody holds when
+ * the run is over — or deleted, where the run gave it the project's files to delete.
  *
- * Uploaded every run, the key with it, rather than given a new key alone: one upload is the code
- * and the key at once, so a run never reaches an agent of another version with its key. The key
- * also rejects a superseded client that does not honor the project's separate account lock: a
- * second run uploads its own, and the first one's calls are refused from then on (`agent-client.ts`).
+ * Uploaded every run, the key with it, rather than given a new key alone: one upload is the code,
+ * the key and what the key is good for at once, so a run never reaches an agent of another version
+ * with its key, nor one that names the deployments of another run. The key also rejects a
+ * superseded client that does not honor the project's separate account lock: a second run uploads
+ * its own, and the first one's calls are refused from then on (`agent-client.ts`).
  *
  * So the key a run takes away at its end is only ever its own: one the agent no longer takes was
  * replaced by a newer run, whose key a write now would take away from under it. Which one the agent
@@ -53,7 +62,10 @@ export type AgentMode = 'deploy' | typeof DESTROY_MODE;
 
 export interface AgentSession {
   readonly client: AgentClient;
-  /** Give the agent a key nobody holds, where it still takes this run's: warned of, never thrown. */
+  /**
+   * Give the agent a key nobody holds, where it still takes this run's, or delete one that may
+   * delete: warned of, never thrown.
+   */
   close(): Promise<void>;
 }
 
@@ -65,6 +77,10 @@ export interface AgentInput {
   readonly script: WorkerScript;
   readonly subdomain: string;
   readonly mode: AgentMode;
+  /** The deployments the run may stage (`AGENT_SEEDS`). */
+  readonly seeds: readonly string[];
+  /** The deployments whose scope of the runtime cache the run may retire (`AGENT_RETIRES`). */
+  readonly retires: readonly string[];
   readonly existing: ReadonlySet<string>;
   /** Whether the cache is there to bind; a project being destroyed may have lost it already. */
   readonly withCache: boolean;
@@ -81,6 +97,19 @@ function waitFor(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+/** Deployments named to the agent, in as many bindings as they take: none where there are none. */
+function namedIn(name: string, deployments: readonly string[]): WorkerBinding[] {
+  const bindings: WorkerBinding[] = [];
+  for (let start = 0; start < deployments.length; start += IDS_PER_BINDING) {
+    bindings.push({
+      type: 'plain_text',
+      name: partBindingName(name, bindings.length),
+      text: deployments.slice(start, start + IDS_PER_BINDING).join(','),
+    });
+  }
+  return bindings;
 }
 
 function bindingsOf(input: AgentInput, key: string): WorkerBinding[] {
@@ -101,6 +130,8 @@ function bindingsOf(input: AgentInput, key: string): WorkerBinding[] {
         ]
       : []),
     { type: 'plain_text', name: 'AGENT_MODE', text: input.mode },
+    ...namedIn(AGENT_SEEDS, input.seeds),
+    ...namedIn(AGENT_RETIRES, input.retires),
     { type: 'secret_text', name: 'AGENT_KEY', text: key },
   ];
 }
@@ -170,7 +201,7 @@ export async function openAgent(input: AgentInput): Promise<AgentSession> {
   const { scope, names } = input;
   const key = freshKey();
   // What tells this upload apart from any other on the account, where its key cannot be read.
-  const tag = `upwind:agent:${randomBytes(TAG_BYTES).toString('base64url')}`;
+  const tag = `${OWN_TAG}agent:${randomBytes(TAG_BYTES).toString('base64url')}`;
   await ensureWorker(scope, names.agent, AGENT_REACH, input.existing);
   await putScript(
     scope,
@@ -215,7 +246,16 @@ export async function openAgent(input: AgentInput): Promise<AgentSession> {
       // command between this read and the write. An older client or an operator can still replace
       // the key without honoring that lock.
       if (await current()) {
-        await putSecret(scope, names.agent, { name: 'AGENT_KEY', text: freshKey() });
+        // One that may delete is not left on the account, whatever key it takes: the destroy it was
+        // uploaded for deletes it next.
+        await (input.mode === DESTROY_MODE
+          ? deleteScript(scope, names.agent, { force: true, revokes: true })
+          : putSecret(
+              scope,
+              names.agent,
+              { name: 'AGENT_KEY', text: freshKey() },
+              { revokes: true },
+            ));
         closed = true;
         return;
       }
@@ -224,8 +264,9 @@ export async function openAgent(input: AgentInput): Promise<AgentSession> {
       );
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
+      const next = input.mode === DESTROY_MODE ? 'destroy' : 'deploy or rollback';
       console.warn(
-        `upwind: warning: ${names.agent} may still take this run's key, until the next deploy or rollback replaces it: ${detail}`,
+        `upwind: warning: ${names.agent} may still take this run's key, until the next ${next} replaces it: ${detail}`,
       );
     }
   };

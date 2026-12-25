@@ -146,7 +146,7 @@ function bundleOf(extra: Partial<DeploymentBundle> = {}): DeploymentBundle {
 /** `bundle` with `rules` in the routing phase named. */
 function rerouted(
   bundle: DeploymentBundle,
-  phase: 'beforeFiles' | 'afterFiles' | 'fallback',
+  phase: 'beforeMiddleware' | 'beforeFiles' | 'afterFiles' | 'fallback',
   rules: Route[],
 ): DeploymentBundle {
   return { ...bundle, routing: { ...bundle.routing, [phase]: rules } };
@@ -166,6 +166,11 @@ function latest(destination: string): Route {
 function refusals(bundle: DeploymentBundle): string[] {
   const parsed = deploymentBundleSchema.safeParse(bundle);
   return parsed.success ? [] : parsed.error.issues.map((issue) => issue.message);
+}
+
+/** What the schema says is wrong with `bundle` where it rewrites `/latest` to `destination`. */
+function refusedTo(bundle: DeploymentBundle, destination: string): string[] {
+  return refusals(rerouted(bundle, 'beforeFiles', [latest(destination)]));
 }
 
 /** The manifest a deployment of `bundle` publishes, as far as finding a gate goes. */
@@ -278,10 +283,11 @@ function isAuthors(pattern: RegExp): boolean {
 
 /**
  * How often the authors' class's pattern is asked of a path as the schema reads a build that gates
- * `gates`, with a rewrite to a path no name or class holds of: every ask of every pattern watched.
+ * `gates`, with a rewrite to a path under the authors' that no name or class holds of: every ask of
+ * every pattern watched.
  */
 function authorsAsked(gates: Record<string, string>): number {
-  const bundle = rerouted(bundleOf({ gates }), 'afterFiles', [latest('/elsewhere/x')]);
+  const bundle = rerouted(bundleOf({ gates }), 'afterFiles', [latest('/authors/x/y')]);
   const exec = vi.spyOn(RegExp.prototype, 'exec');
   try {
     refusals(bundle);
@@ -406,6 +412,8 @@ describe('the gates a bundle carries', () => {
     ['the host header', { missing: [{ type: 'header' as const, key: 'host' }] }],
     ['the via header', { missing: [{ type: 'header' as const, key: 'via' }] }],
     ['the edge’s own cookie', { has: [{ type: 'cookie' as const, key: EDGE_BYPASS_COOKIE }] }],
+    // Which the edge takes its own cookie out of: sent alone, there is none for the router.
+    ['the cookie header whole', { has: [{ type: 'header' as const, key: 'Cookie' }] }],
   ])('refuses one of a build with a rule that asks for %s', (_, conditions) => {
     expect(refusals(conditionedRewrite(conditions))).toStrictEqual([
       expect.stringMatching(/^a build that declares a gate may judge no route on what its router/u),
@@ -634,8 +642,12 @@ describe('the gates a build’s rewrites may reach', () => {
       { source: '/write', sourceRegex: '^/write$', destination: '/posts/new' },
     ],
     [
-      'a page of its own written escaped, which the router finds decoded whole',
+      'a page of its own with its slash escaped, which the gated route’s pattern takes for no member',
       { source: '/compose', sourceRegex: '^/compose$', destination: '/posts%2Fnew' },
+    ],
+    [
+      'a page of its own behind a slash',
+      { source: '/compose', sourceRegex: '^/compose$', destination: '/posts/new/' },
     ],
     [
       'another origin',
@@ -655,6 +667,32 @@ describe('the gates a build’s rewrites may reach', () => {
     const bundle = rerouted(bundleOf({ gates: GATES }), 'beforeFiles', [rule]);
 
     expect(refusals(bundle)).toStrictEqual([]);
+  });
+
+  /**
+   * A page of its own a rewrite writes with an escape no URL needs is found by one version of the
+   * runtime, and by another is a value of the gated route's (`/posts/n%65w` for the page `/posts/new`).
+   * A file of `public/` is found by either, and a page the build wrote as a file as a page is.
+   */
+  it('refuses a gate a rewrite may reach by an escape no URL needs, but for a file’s', () => {
+    const page = { ...FILE, contentType: 'text/html' };
+    const bundle = bundleOf({
+      gates: GATES,
+      staticFiles: [
+        { pathname: '/posts/logo.png', blob: FILE, immutable: false },
+        { pathname: '/posts/about', blob: page, immutable: false },
+      ],
+    });
+    const refused = [
+      expect.stringMatching(/^gates names \/posts\/\[slug\], which the rewrite of /u),
+    ];
+
+    expect(refusedTo(bundle, '/posts/n%65w')).toStrictEqual(refused);
+    expect(refusedTo(bundle, '/posts/n%65w/')).toStrictEqual(refused);
+    expect(refusedTo(bundle, '/posts/%61bout')).toStrictEqual(refused);
+    expect(refusedTo(bundle, '/posts/new')).toStrictEqual([]);
+    expect(refusedTo(bundle, '/posts/about')).toStrictEqual([]);
+    expect(refusedTo(bundle, '/posts/l%6Fgo.png')).toStrictEqual([]);
   });
 
   /**
@@ -1132,9 +1170,9 @@ describe('what a manifest carries to find a request’s gate by', () => {
   });
 
   /**
-   * A member whose name escapes a slash (`/docs/a%2Fb`, of the value `a/b`) is served by the runtime
-   * as the page of its own the name also spells decoded (`/docs/a/b`), as Next.js serves it: where
-   * neither is gated, nothing names it; a build that gates either is refused (`gatedEitherWay`).
+   * A member whose name escapes a slash (`/docs/a%2Fb`, of the value `a/b`) may be served by a version
+   * of the runtime as the page of its own the name also spells decoded (`/docs/a/b`): where neither is
+   * gated, nothing names it; a build that gates either is refused (`gatedEitherWay`).
    */
   it('names no member whose name also spells a page of its own, where neither is gated', () => {
     const bundle = docsOf({ '/private': 'checker' });
@@ -1264,11 +1302,12 @@ describe('the gate a request is asked of', () => {
   });
 
   /**
-   * The router finds a file the build ships by its name, ahead of every dynamic route that matches
-   * it too. A file kept from the deployment before is no name of this deployment's router, which
-   * routes the path as any other.
+   * A read of a file the build ships is answered before any gate is looked for. What is asked about
+   * at the file's path is what no file answers — a `POST`, or a request for another deployment's —
+   * and the Function routes that as any other path where it was not handed the file's name, as it does
+   * the path of a file kept from the deployment before.
    */
-  it('is none for a file the build ships where a gated class’s pattern matches it as well', () => {
+  it('is a class’s for the path of a file the build ships that its pattern matches as well', () => {
     const file = { ...FILE, immutable: false };
     const bundle = bundleOf({ gates: GATES });
     const shipped = manifestOf(bundle, { staticFiles: { '/posts/logo.png': file } });
@@ -1276,7 +1315,7 @@ describe('the gate a request is asked of', () => {
       staticFiles: { '/posts/logo.png': { ...file, deploymentId: 'dpl_before', dplOnly: true } },
     });
 
-    expect(gateOf(shipped, '/posts/logo.png')).toBeUndefined();
+    expect(gateOf(shipped, '/posts/logo.png')).toStrictEqual(POST_GATE);
     expect(gateOf(kept, '/posts/logo.png')).toStrictEqual(POST_GATE);
   });
 
@@ -1358,10 +1397,11 @@ describe('the gate a request is asked of', () => {
   });
 
   /**
-   * The router finds a page of its own the path spells decoded ahead of a member of a class it
-   * spells escaped: the gate asked is the one of the route that serves the request.
+   * Next.js reads an escaped slash as part of the value it is in, and renders the member whose value is
+   * `a/b`; a Function whose runtime reads the path decoded renders the page `/docs/a/b`. The class's
+   * gate is asked whichever it is.
    */
-  it('is the page of its own’s where a member of a gated class is spelled as it', () => {
+  it('is the gated class’s where a page of its own is what its member decodes to', () => {
     const docs = '/docs/[slug]';
     const bundle = bundleOf({
       gates: { [docs]: 'checker' },
@@ -1386,19 +1426,148 @@ describe('the gate a request is asked of', () => {
     });
     const gated = manifestOf(bundle);
 
-    expect(gateOf(gated, '/docs/a%2Fb')).toBeUndefined();
+    expect(gateOf(gated, '/docs/a%2Fb')).toStrictEqual({ route: docs, name: 'checker' });
+    expect(gateOf(gated, '/docs/a/b')).toBeUndefined();
     expect(gateOf(gated, '/docs/other')).toStrictEqual({ route: docs, name: 'checker' });
   });
 
   /**
-   * No page Next.js resolves exactly is found by its name behind a slash where the application
-   * keeps none and a redirect takes the slash off, so nothing serves such a request as the page;
-   * where it keeps one, or no redirect takes the slash off (`skipTrailingSlashRedirect`), that is a
-   * name the router resolves as the page, and the page's gate is asked of it.
+   * The router of a build finds a page by a path that escapes what no URL needs to, or finds none by
+   * it, as the version of its runtime has it: the page's gate is asked, whichever it does.
    */
-  it('is the page’s behind a trailing slash wherever the router resolves that as the page', () => {
+  it('is the page’s for a path that escapes what no URL has to', () => {
+    const gated = manifestOf(bundleOf({ gates: { '/private': 'members', ...GATES } }));
+
+    // A letter, and the slash a path may end in.
+    for (const path of ['/priv%61te', '/private%2F']) {
+      expect(gateOf(gated, path)).toStrictEqual({ route: '/private', name: 'members' });
+    }
+
+    // Of a member the build made: the slash in front of its value, a letter in front of that. And of
+    // any member: a letter of its value, a slash in it.
+    for (const path of ['/posts%2Fdemo', '/p%6Fsts/demo', '/posts/%61bc', '/posts/a%2Fb']) {
+      expect(gateOf(gated, path)).toStrictEqual(POST_GATE);
+    }
+
+    // What no version finds a page by: no pattern takes a value the build does not name there.
+    expect(gateOf(gated, '/p%6Fsts/abc')).toBeUndefined();
+  });
+
+  /**
+   * The router is handed the name of each route in brackets, for its dynamic routes to land on, and a
+   * request may spell just that. A closed route (`dynamicParams = false`) takes no request by its
+   * pattern but a draft's, and was rendered for one that named it so.
+   */
+  it('is a closed route’s for the route’s own name in brackets, and for that of its payload', () => {
+    const closed = {
+      ...POST_ENTRY,
+      has: [{ type: 'cookie' as const, key: '__prerender_bypass', value: 'token' }],
+    };
+    const bundle = bundleOf({
+      gates: GATES,
+      prerenders: [
+        ...bundleOf().prerenders,
+        { id: POST, pathname: POST, route: POST, parentOutputId: POST, groupId: 2 },
+        {
+          id: `${POST}.rsc`,
+          pathname: `${POST}.rsc`,
+          route: POST,
+          parentOutputId: POST,
+          groupId: 2,
+        },
+      ],
+      routing: { ...bundleOf().routing, dynamicRoutes: [closed, AUTHOR_ENTRY] },
+    });
+    const gated = manifestOf(bundle);
+
+    for (const path of [
+      '/posts/[slug]',
+      '/posts/%5Bslug%5D',
+      '/posts/%5bslug%5d',
+      '/posts/[slug].rsc',
+      '/posts/%5Bslug%5D/',
+      '/posts/demo',
+      '/posts/dem%6F',
+    ]) {
+      expect(gateOf(gated, path)).toStrictEqual(POST_GATE);
+    }
+
+    expect(gateOf(gated, '/posts/unlisted')).toBeUndefined();
+  });
+
+  /**
+   * A path that is a page's as a URL writes it is that page's alone, however the runtime reads paths,
+   * though a gated catch-all takes every path; and one that is no page's own is the catch-all's.
+   */
+  it('is none for a page of its own that a URL escapes, beside a gated catch-all', () => {
+    const bundle = classesOf({ [ALL]: 'checker' });
+    const gated = manifestOf({
+      ...bundle,
+      entrypoints: [...bundle.entrypoints, { id: '/café', kind: 'app-page', pathname: '/café' }],
+    });
+
+    expect(gateOf(gated, '/caf%C3%A9')).toBeUndefined();
+    expect(gateOf(gated, '/caf%c3%a9')).toBeUndefined();
+    expect(gateOf(gated, '/c%61f%C3%A9')).toStrictEqual({ route: ALL, name: 'checker' });
+    expect(gateOf(gated, '/caf%C3%A9%2F')).toStrictEqual({ route: ALL, name: 'checker' });
+  });
+
+  /**
+   * A gate says who may have the route it is told of, and nothing of another: of a path that may be
+   * read as a page of either of two gated routes, each is named, and no gate is.
+   */
+  it('is no one gate’s where a path may be read as a page of either of two gated routes', () => {
+    const bundle = classesOf({ [ALL]: 'checker', '/private': 'members' });
+    const gated = manifestOf({
+      ...bundle,
+      entrypoints: [
+        ...bundle.entrypoints,
+        { id: '/private', kind: 'app-page', pathname: '/private' },
+      ],
+    });
+
+    expect(gateOf(gated, '/private')).toStrictEqual({ route: '/private', name: 'members' });
+    expect(gateOf(gated, '/other')).toStrictEqual({ route: ALL, name: 'checker' });
+    expect(gateOf(gated, '/priv%61te')).toStrictEqual({ undecided: ['/private', ALL] });
+  });
+
+  /**
+   * What the edge answers at the path of a rewrite to a file is a read. Any other request goes to the
+   * Function, whose router lands it on the file's own path, which no field of the manifest says, and
+   * takes that to a dynamic route where it was not handed the file's name.
+   */
+  it('is a gated class’s at the path of a rewrite to a file, whichever class has the gate', () => {
+    const file = { ...FILE, immutable: false, status: 200 };
+    const staticFiles = { '/latest': file };
+    const one = manifestOf(bundleOf({ gates: { [AUTHOR]: 'checker' } }), { staticFiles });
+    const two = manifestOf(bundleOf({ gates: { [AUTHOR]: 'checker', [POST]: 'checker' } }), {
+      staticFiles,
+    });
+    const page = manifestOf(bundleOf({ gates: { '/private': 'checker' } }), { staticFiles });
+
+    expect(gateOf(one, '/latest')).toStrictEqual({ route: AUTHOR, name: 'checker' });
+    expect(gateOf(two, '/latest')).toStrictEqual({ undecided: [POST, AUTHOR] });
+    expect(gateOf(page, '/latest')).toBeUndefined();
+  });
+
+  /**
+   * Next.js's router takes one slash off a path before it looks a page up. Where the application keeps
+   * no slash, a redirect ahead of the filesystem takes it off first and claims the request; where
+   * nothing does — the application keeps one, or has `skipTrailingSlashRedirect`, or a build is
+   * without the redirect — the page's gate is asked.
+   */
+  it('is the page’s behind a trailing slash, unless a redirect takes the slash off first', () => {
     const gates = { '/private': 'checker' };
     const slashless = manifestOf(bundleOf({ gates }));
+    const redirected = manifestOf(
+      rerouted(bundleOf({ gates }), 'beforeMiddleware', [
+        {
+          sourceRegex: '^/(.+?)/$',
+          headers: { Location: '/$1' },
+          status: 308,
+        },
+      ]),
+    );
     const slashed = bundleOf({
       gates,
       config: { ...bundleOf().config, trailingSlash: true, skipTrailingSlashRedirect: true },
@@ -1408,7 +1577,8 @@ describe('the gate a request is asked of', () => {
       config: { ...bundleOf().config, skipTrailingSlashRedirect: true },
     });
 
-    expect(gateOf(slashless, '/private/')).toBeUndefined();
+    expect(gateOf(slashless, '/private/')).toStrictEqual({ route: '/private', name: 'checker' });
+    expect(gateOf(redirected, '/private/')).toBeUndefined();
     expect(gateOf(manifestOf(slashed), '/private/')).toStrictEqual({
       route: '/private',
       name: 'checker',

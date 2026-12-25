@@ -142,8 +142,19 @@ function lifetime(page: Prerender): boolean {
   );
 }
 
+/** A path asked about as one of a route's; the build may have rendered it. */
+interface Claim {
+  readonly route: string;
+  readonly pathname: string;
+  readonly built: boolean;
+}
+
 /** Rules are compiled once in the immutable admission, never once per concrete pathname. */
-function owns(admission: Admission, route: string, pathname: string, built: boolean): boolean {
+function owns(
+  admission: Admission,
+  { route, pathname, built }: Claim,
+  patterns: BuildPatternMatcher | undefined,
+): boolean {
   if (
     pathname.startsWith('/_') ||
     pathname.startsWith('/.well-known') ||
@@ -154,7 +165,7 @@ function owns(admission: Admission, route: string, pathname: string, built: bool
   if (
     early.some((rule) => {
       return (
-        admission.patterns?.test(rule.rule.sourceRegex, rule.flags, pathname) ??
+        patterns?.test(rule.rule.sourceRegex, rule.flags, pathname) ??
         testWithin(patternOf(rule), pathname)
       );
     })
@@ -164,7 +175,7 @@ function owns(admission: Admission, route: string, pathname: string, built: bool
   if (!built && admission.outputs.has(pathname)) return false;
   const first = compiledRules(admission.pages).find((rule) => {
     return (
-      admission.patterns?.test(rule.rule.sourceRegex, rule.flags, pathname) ??
+      patterns?.test(rule.rule.sourceRegex, rule.flags, pathname) ??
       testWithin(patternOf(rule), pathname)
     );
   });
@@ -288,7 +299,11 @@ function memberFor(
     !ordinaryOutput(page, params) ||
     !publicOutput(bundle, page, 'text/html', admission.patterns) ||
     !lifetime(page) ||
-    !owns(admission, page.route, page.pathname, true)
+    !owns(
+      admission,
+      { route: page.route, pathname: page.pathname, built: true },
+      admission.patterns,
+    )
   )
     return undefined;
   const dataPathname = pairedData(bundle, admission, page, params);
@@ -357,19 +372,29 @@ export function staticFallbackPagesOf(
     ? [...admissionFor(bundle, patterns).fallbacks.values()]
     : NO_FALLBACKS;
 }
+
+/** What a question about one path is held to: nothing for a part that is left out. */
+export interface AskedWithin {
+  /** What the build's own pages are admitted within, once for all that is asked within it. */
+  readonly admission?: BuildPatternMatcher | undefined;
+  /** And what the path is matched within, a visitor's perhaps: its request's budget, by default. */
+  readonly path?: BuildPatternMatcher | undefined;
+}
+
 export function staticFallbackPageFor(
   bundle: ServingBundle,
   route: string,
   pathname: string,
+  within: AskedWithin = {},
 ): StaticFallbackPage | undefined {
   if (bundle.staticPagesPrivacy !== PRIVACY_VERSION) return undefined;
   const params = staticFallbackParametersFor(route, pathname);
   if (params === undefined) return undefined;
-  const admission = admissionFor(bundle);
+  const admission = admissionFor(bundle, within.admission);
   const built = admission.byPath.get(pathname);
   if (built !== undefined) return built.page.route === route ? built : undefined;
   const page = admission.fallbacks.get(route);
-  return page !== undefined && owns(admission, route, pathname, false)
+  return page !== undefined && owns(admission, { route, pathname, built: false }, within.path)
     ? {
         kind: 'fallback',
         page,

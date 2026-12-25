@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { agentClient } from '../../src/deploy/agent-client.ts';
 import { createCloudflareClient } from '../../src/deploy/cloudflare/client.ts';
+import { putSecret } from '../../src/deploy/cloudflare/workers.ts';
 import { projectNames } from '../../src/deploy/names.ts';
 import {
   projectLockBucket,
@@ -204,6 +205,45 @@ describe('uncertain writes keep project exclusion', () => {
     expect(fake.buckets.has(BUCKET)).toBe(true);
     expect(deletes(fake)).toStrictEqual([]);
     expect(warning).toHaveBeenCalledWith(expect.stringContaining('retained the project lock'));
+  });
+
+  it('takes a key away after an uncertain write all the same, and once', async () => {
+    const fake = fakeCloudflare();
+    const written: string[] = [];
+    const send: typeof fetch = async (input, init) => {
+      const request = new Request(input, init);
+      const { pathname } = new URL(request.url);
+      if (request.method === 'PUT') {
+        written.push(pathname.slice(pathname.lastIndexOf('/') + 1));
+        return envelope(503);
+      }
+      return fake.fetch(request);
+    };
+    vi.spyOn(console, 'warn').mockImplementation(() => {
+      // Keep the expected warning out of the test output.
+    });
+
+    await withProjectLock(scope(send), NAMES, async ({ scope: locked }) => {
+      const uploaded = locked.client.request(
+        'PUT',
+        '/accounts/account-1/workers/scripts/shop-edge',
+      );
+
+      await expect(uploaded).rejects.toThrow('refused with 503');
+
+      const revoke = () =>
+        putSecret(locked, NAMES.agent, { name: 'AGENT_KEY', text: 'key' }, { revokes: true });
+
+      await expect(revoke()).rejects.toThrow('refused with 503');
+      // Its own outcome is unknown too: asked again, it is refused as any other write is.
+      await expect(revoke()).rejects.toBeInstanceOf(ProjectWriteUncertainError);
+      await expect(
+        putSecret(locked, NAMES.agent, { name: 'AGENT_KEY', text: 'key' }),
+      ).rejects.toBeInstanceOf(ProjectWriteUncertainError);
+    });
+
+    expect(written).toStrictEqual(['shop-edge', 'secrets']);
+    expect(fake.buckets.has(BUCKET)).toBe(true);
   });
 
   it.each([400, 409, 429])(

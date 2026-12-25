@@ -15,7 +15,7 @@ import {
 } from '@stayingupwind/host/util';
 import type { Context } from 'hono';
 
-import { withBodyRoom } from './body-room.ts';
+import { keepsComing, UNCOUNTED_BODY_BYTES, withBodyRoom } from './body-room.ts';
 import { describeIssues, fail } from './respond.ts';
 
 /**
@@ -145,6 +145,8 @@ export async function readBody(
       limit: length.most,
       stallMs: BODY_STALL_MS,
       budgetMs: BODY_BUDGET_MS,
+      // One that takes no room (`inBodyRoom`) keeps none from anybody.
+      ...(length.most > UNCOUNTED_BODY_BYTES && { goesOn: keepsComing() }),
     });
   } catch {
     return fail(c, 'invalid_request', 'the body did not arrive whole');

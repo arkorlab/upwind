@@ -48,6 +48,7 @@ import {
 import { bundleRuntimeModule } from './runtime-bundle.ts';
 import type { RustStatusFiles } from './rust-routes/status-files.ts';
 import { codeModules, type SourceMapsOption } from './source-maps.ts';
+import { carriedFiles, type FilesRead } from './stray-declarations.ts';
 import type { TracedFile } from './traced-files.ts';
 import type { WasmCollector } from './wasm.ts';
 
@@ -91,7 +92,7 @@ export interface EntryModule {
  */
 export type FunctionKind = 'app' | 'middleware' | 'workflow';
 
-export interface BuildFunctionInput {
+export interface BuildFunctionInput extends FilesRead {
   readonly goRoutes?: boolean | undefined;
   readonly pythonRoutes?: boolean | undefined;
   readonly rustStatusFiles?: RustStatusFiles | undefined;
@@ -127,8 +128,6 @@ export interface BuildFunctionInput {
   readonly requireBundleBlobReader?: boolean | undefined;
   /** Blobs to ship inside the Function (prerendered bodies and postponed states). */
   readonly blobs: readonly { sha256: string; bytes: Uint8Array }[];
-  /** The files the entries read through `node:fs`, at their paths in the project (`traced-files.ts`). */
-  readonly files: readonly TracedFile[];
   readonly blobStore: BlobStore;
   /**
    * Carry a map from this Function's bundle back to the sources it was built from; `'project'`, to
@@ -272,6 +271,7 @@ async function addFunctionData(
   input: BuildFunctionInput,
   modules: FunctionModule[],
   code: FunctionCode,
+  files: readonly TracedFile[],
 ): Promise<void> {
   const name = nameOf(input);
   for (const manifest of input.manifests) {
@@ -301,8 +301,8 @@ async function addFunctionData(
   }
   // A file the application reads is found at its path in the project, which no module of the
   // Function's own may hold as well (`auditTracedFiles`).
-  auditTracedFiles(name, modules, input.files);
-  for (const file of input.files) {
+  auditTracedFiles(name, modules, files);
+  for (const file of files) {
     modules.push({
       name: file.name,
       type: 'data',
@@ -340,7 +340,12 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
     },
     ...(linked?.modules ?? []),
   ];
-  await addFunctionData(input, modules, code);
+  const sources = {
+    app: sourceOf(input.blobStore, app),
+    ...(edge !== undefined && { edge: sourceOf(input.blobStore, edge) }),
+    ...(linked !== undefined && { linked: sourceOf(input.blobStore, linked) }),
+  };
+  await addFunctionData(input, modules, code, carriedFiles(input, Object.values(sources)));
   const size: FunctionWeight =
     input.deferSizeAudit === true
       ? { bytes: uncompressedBytes(modules) }
@@ -355,11 +360,6 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
     }),
   };
   auditWasmLoader(name, input.patch, app.trace.patches);
-  const sources = {
-    app: sourceOf(input.blobStore, app),
-    ...(edge !== undefined && { edge: sourceOf(input.blobStore, edge) }),
-    ...(linked !== undefined && { linked: sourceOf(input.blobStore, linked) }),
-  };
   if (code.native.length > 0) {
     auditNativePlacement(name, sources, dependencies, outputNameOf(input.projectDir, distDir));
     if (input.kind !== 'app')

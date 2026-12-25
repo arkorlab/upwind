@@ -61,7 +61,7 @@ description: アダプターが `.arkor/` 配下に書き出す全ファイル�
 | `projectDir`         | string              | リポジトリーのルートからのプロジェクトディレクトリーの相対パス（`apps/site`）。ルートなら `""`                                                                                            |
 | `generatedAt`        | string              | バンドルを書き出した日時（ISO 8601）                                                                                                                                                      |
 | `config`             | object              | ランタイムとエッジが必要とする `next.config` の一部（後述）                                                                                                                               |
-| `routing`            | object              | Next.js のルートテーブルをそのまま収録（後述）                                                                                                                                            |
+| `routing`            | object              | Next.js のルートテーブル（後述）                                                                                                                                                          |
 | `bypassToken`        | string              | ドラフトモード時の `__prerender_bypass` Cookie の値。このリクエストは必ずレンダリングされ、ビルド成果物やキャッシュからは返さない                                                         |
 | `entrypoints`        | array               | コードを実行する全ルート（後述）                                                                                                                                                          |
 | `sourcePages`        | array               | エントリーポイントごとの `{ id, sourcePage }`。元のソースファイルをルートグループと並列スロットを含めて記録。ツール向けで Function 内のコピーからは除外                                   |
@@ -96,7 +96,7 @@ description: アダプターが `.arkor/` 配下に書き出す全ファイル�
 
 ### `routing`
 
-`next build` がアダプターに渡したルートテーブルをそのまま収録します。これにより、ランタイムは Next.js とまったく同じ方法で URL を解決します。各フェーズはルールの配列です。
+`next build` がアダプターに渡したルートテーブルを収録します。これにより、ランタイムは Next.js と同じ方法で URL を解決します。各フェーズはルールの配列です。
 
 | フェーズ             | 実行のタイミングと内容                                                               |
 | -------------------- | ------------------------------------------------------------------------------------ |
@@ -108,7 +108,7 @@ description: アダプターが `.arkor/` 配下に書き出す全ファイル�
 | `onMatch`            | ルートの一致後に追加するヘッダー。たとえば `cache-control` を `/_next/static` に追加 |
 | `fallback`           | `rewrites.fallback`                                                                  |
 
-ルールの形式は `{ source?, sourceRegex, destination?, headers?, has?, missing?, status?, priority? }` です。`status` は 200〜599 の値です。`has` と `missing` は、ヘッダー、Cookie、クエリー、ホストに対する条件です。
+ルールの形式は `{ source?, sourceRegex, destination?, headers?, has?, missing?, status?, priority? }` です。`status` は 200〜599 の値です。`has` と `missing` は、ヘッダー、Cookie、クエリー、ホストに対する条件です。バンドルは、条件の `value` を除くすべてのフィールドを Next.js が書き出したまま保持します。:badge[次のリリース]{tone="next"} `middlewareMatchers` 以外のフェーズでは、`value` の両端を閉じます（`^…$`）。Next.js 自身のサーバーが解釈する形です。
 
 `shouldNormalizeNextData` は `/_next/data/…` の URL を正規化するかどうかを示します。`rsc` は React Server Components リクエストのヘッダーとサフィックスを指定します。具体的には `header`、`varyHeader`、`prefetchHeader`、`didPostponeHeader`、`contentTypeHeader`、`suffix`、`prefetchSuffix`、`prefetchSegmentHeader`、`prefetchSegmentSuffix`、`prefetchSegmentDirSuffix` です。
 
@@ -160,7 +160,7 @@ Next.js 16.4 以降ではテーブルをまとめることがあります（`exp
 
 ### `staticFiles`
 
-エッジがそのまま配信する全ファイルです。`/_next/static/…`、`public/` 内の全ファイル、Next.js が出力する小さなファイル（エラードキュメントや、アプリにあれば `favicon.ico` など）を含みます。
+エッジがそのまま配信する全ファイルです。`/_next/static/…`、`public/` のファイル、Next.js が出力する小さなファイル（エラードキュメントや、アプリにあれば `favicon.ico` など）を含みます。
 
 | フィールド  | 内容                                                                                                  |
 | ----------- | ----------------------------------------------------------------------------------------------------- |
@@ -168,7 +168,9 @@ Next.js 16.4 以降ではテーブルをまとめることがあります（`exp
 | `blob`      | ファイルのバイト列への blob 参照                                                                      |
 | `immutable` | Next.js が内容に基づいてファイル名を決めた場合は `true`。無期限にキャッシュでき、デプロイ間で共有可能 |
 
-`/index` という出力（Pages Router のホームページ）は `/` でも提供されます。エッジはすべての静的ファイルをストレージから配信します。`app` Function にも、自身での検索がミスしたときに返す `/404` と `/500` が含まれます。ミドルウェアのリライト先になることがあるため、`/_next/` 以外の 256 KiB 以下のファイルも含まれます。
+`public/` のファイルのうち、`public/.env` や `public/.DS_Store` のようにファイル名自体がドットで始まるものは含みません :badge[次のリリース]{tone="next"}。`next start` もこのようなファイルにはエラーを返すため、デプロイでも配信せず、該当するファイルをビルド時に表示します。ディレクトリー名は関係なく、`public/.well-known/security.txt` は配信されます。0.8.0 では `public/` の全ファイルを配信します。
+
+`/index` という出力（Pages Router のホームページ）は `/` でも提供されます。エッジはすべての静的ファイルをストレージから配信します。`app` Function にも、自身での検索がミスしたときに返す `/404` と `/500` が含まれます。ミドルウェアのリライト先になることがあるため、`/_next/` 以外の 256 KiB 以下のファイルも含まれます。:badge[次のリリース]{tone="next"} `next.config` のリライト先になりうる、より大きなファイルは Function に含めず、リクエストを受けたときにストレージから読みます（最大 32 MiB）。
 
 ### `functions`
 

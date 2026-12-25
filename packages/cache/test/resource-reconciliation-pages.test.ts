@@ -15,6 +15,7 @@ import { type GenerationRow, toGeneration } from '../src/scope/rows.ts';
 import { applySchema } from '../src/scope/schema.ts';
 import { applySeedScope } from '../src/scope/seed.ts';
 import { scopeStub } from '../src/scope/stub.ts';
+import { letGoOfTags } from '../src/scope/tag-room.ts';
 import { findTag, replaceEntryTags } from '../src/scope/tags.ts';
 import { record, type TxInput } from '../src/scope/tx.ts';
 
@@ -77,7 +78,7 @@ async function populate(f: Fixture, count: number): Promise<void> {
   f.storage.transactionSync(() => {
     for (const identity of identities) {
       const generationId = createId('gen');
-      insertEntry(f.sql, { identity, groupInstanceId: null, revision: 2, now: NOW });
+      insertEntry(f.sql, { identity, seed: null, revision: 2, now: NOW });
       insertGeneration(f.sql, {
         generationId,
         entryId: identity.entryId,
@@ -307,6 +308,27 @@ describe('paged equal-version resource reconciliation', () => {
       expect(result.after.events).toHaveLength(3);
     },
   );
+
+  it('condemns what was seeded since under a tag the scope has let go of', async () => {
+    const result = await withEntries(3, async (f) => {
+      const before = legacySnapshot(f, [f.tagId]);
+      f.storage.transactionSync(() => {
+        letGoOfTags(f.sql, [{ tag_id: f.tagId, revision: 3 }]);
+      });
+      const events: EventInput[] = [];
+      const answer = await change(f, historyFor(events));
+      return {
+        before,
+        after: { state: snapshot(f), events },
+        answer,
+        tag: findTag(f.sql, f.tagId),
+      };
+    });
+
+    expect(result.tag).toBeUndefined();
+    expect(result.after).toStrictEqual(result.before);
+    expect(result.answer).toMatchObject({ kind: 'already-applied', queuedJobs: 3 });
+  });
 
   it('uses the head revision to skip work and the current tag values for newly condemned rows', async () => {
     const result = await withEntries(2, async (f) => {

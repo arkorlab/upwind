@@ -130,6 +130,7 @@ describe('what a commit says its view held of its tags', () => {
     ['of more tags than a generation may carry', heldOf(MAX_TAGS_PER_ENTRY + 1)],
     ['of an empty tag', { '': 1 }],
     ['of a tag longer than a tag may be', { ['t'.repeat(MAX_TAG_LENGTH + 1)]: 1 }],
+    ['of one longer by its UTF-16 units alone', { ['😀'.repeat(MAX_TAG_LENGTH)]: 1 }],
     ['at a revision below none', { home: -1 }],
     ['at a revision that is no whole number', { home: 1.5 }],
     ['at a revision that is no number', { home: '1' }],

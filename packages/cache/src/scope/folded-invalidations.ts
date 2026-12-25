@@ -61,6 +61,29 @@ export function raiseFoldedThrough(sql: SqlStorage, folded: FoldedThrough): void
   writeMeta(sql, META_FOLDED_THROUGH, JSON.stringify(through));
 }
 
+/**
+ * Take out the folds of `tagIds`, whose tags the scope lets go of (`letGoOfTags`): the latest revision
+ * and the latest moment among the invalidations they stood for, or nothing where none of them had one.
+ */
+export function dropFolds(sql: SqlStorage, tagIds: readonly string[]): FoldedThrough | undefined {
+  const ids = JSON.stringify(tagIds);
+  const { revision, stale_at: staleAt } = sql
+    .exec<{ revision: number | null; stale_at: number | null }>(
+      `SELECT MAX(revision) AS revision, MAX(latest_stale_at) AS stale_at
+       FROM folded_invalidations WHERE tag_id IN (SELECT value FROM json_each(?))`,
+      ids,
+    )
+    .one();
+  if (revision === null || staleAt === null) {
+    return undefined;
+  }
+  sql.exec(
+    `DELETE FROM folded_invalidations WHERE tag_id IN (SELECT value FROM json_each(?))`,
+    ids,
+  );
+  return { revision, staleAt };
+}
+
 interface FoldRow extends Record<string, SqlStorageValue> {
   tag_id: string;
   revision: number;
@@ -218,7 +241,7 @@ export function recentFolds(sql: SqlStorage, query: RecentQuery): RecentFolds {
 }
 
 /**
- * A tag's fold as a mark of its history (`legacyHistory`): reaching every value made before the
+ * A tag's fold as a mark of its history (`ledgerHistory`): reaching every value made before the
  * latest moment, expired at the earliest deadline, as of the latest revision. None, and nothing
  * read, where nothing was ever folded.
  */

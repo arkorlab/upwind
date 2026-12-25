@@ -2,8 +2,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { toBase64 } from '@stayingupwind/core/util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import * as vars from '../../src/env.ts';
 import { NativeAuthority } from '../../src/native/authority.ts';
 import * as maintenance from '../../src/native/maintenance.ts';
 import * as state from '../../src/scope/state.ts';
@@ -51,5 +53,61 @@ describe('native maintenance', () => {
 
     expect(maintain).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledTimes(1);
+  });
+
+  it('says of a tag it has let go of what it said of it', async () => {
+    const limits = vars.limitsOf(vars.parseVars({}));
+    vi.spyOn(vars, 'limitsOf').mockReturnValue({ ...limits, tagsPerScope: 2 });
+    directory = await mkdtemp(path.join(os.tmpdir(), 'upwind-native-maintenance-'));
+    const cache = await NativeAuthority.open({
+      directory,
+      scopeId: 'native-tags',
+      buildId: 'build-test',
+    });
+    authority = cache;
+    const expire = (tag: string) => cache.invalidate({ tags: [tag], api: 'updateTag' });
+    await expire('first');
+    await cache.invalidate({ tags: ['first'], api: 'revalidateTag', expire: 600 });
+    const said = await cache.getTags(['first', 'never']);
+    await expire('second');
+    await expire('third');
+    const delta = await cache.tagsDelta(0);
+
+    expect(said.tags).toMatchObject([
+      { value: 'first', meaning: 'swr', history: [expect.anything(), expect.anything()] },
+    ]);
+    expect(delta.tags).toMatchObject([{ value: 'second' }, { value: 'third' }]);
+    await expect(cache.getTags(['first', 'never'])).resolves.toStrictEqual(said);
+  });
+
+  it('makes room in a full cache by its own timer', async () => {
+    const limits = vars.limitsOf(vars.parseVars({}));
+    vi.spyOn(vars, 'limitsOf').mockReturnValue({ ...limits, entriesPerScope: 2 });
+    directory = await mkdtemp(path.join(os.tmpdir(), 'upwind-native-maintenance-'));
+    const cache = await NativeAuthority.open({
+      directory,
+      scopeId: 'native-room',
+      buildId: 'build-test',
+    });
+    authority = cache;
+    const kind = 'data:fetch' as const;
+    const write = (key: string) => {
+      return cache.setData({
+        key,
+        entry: { kind, tags: [], stale: 0, timestamp: Date.now(), expire: 600, revalidate: 60 },
+        valueBase64: toBase64(new TextEncoder().encode(key)),
+      });
+    };
+    const read = async (key: string) => (await cache.getData({ key, kind })) !== undefined;
+    await write('old');
+    await write('recent');
+
+    await expect(write('asked for')).rejects.toThrow('as many entries as it may');
+
+    await vi.waitFor(() => write('asked for'));
+
+    await expect(read('old')).resolves.toBe(false);
+    await expect(read('recent')).resolves.toBe(true);
+    await expect(read('asked for')).resolves.toBe(true);
   });
 });

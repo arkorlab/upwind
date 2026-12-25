@@ -8,6 +8,7 @@ import {
   requestHeaderRulesFor,
 } from '@stayingupwind/core/manifest';
 import {
+  matcherLocalesOf,
   mergeMiddlewareResponseHeaders,
   MIDDLEWARE_ONLY_HEADER,
   middlewareApplies,
@@ -282,8 +283,9 @@ export function middlewareMatches(
     return false;
   }
   const { matchers } = manifest.middleware;
+  const locales = matcherLocalesOf(manifest);
   if (!rulesReadHeaders(matchers)) {
-    return middlewareApplies(matchers, url, headers);
+    return middlewareApplies(matchers, url, headers, locales);
   }
   const handed = handedHeaders(edge, headers);
   return middlewareApplies(
@@ -292,6 +294,7 @@ export function middlewareMatches(
     isPagesDataRequestPath(manifest.pagesDataBasePath ?? '', url.pathname)
       ? dataRequestHeaders(handed)
       : handed,
+    locales,
   );
 }
 
@@ -325,6 +328,18 @@ export function judgeHeaderRulesAhead(
   headers: Headers,
 ): RequestHeaderRules {
   return requestHeaderRulesFor(manifest, url, routedHeaders(edge, manifest.headerRules, headers));
+}
+
+/**
+ * Whether a redirect of `next.config` answers the request, by the rules judged on it as it came
+ * (`judgeHeaderRulesAhead`): the manifest carries one as the rule that sets its `Location`. Next.js
+ * answers it before its middleware, which never hears of the request, so nothing of the middleware's
+ * — an answer of its own, a cookie, a header — may reach the client with it. A rule of `headers()`
+ * that sets a `Location` reads the same, and the Function, handed the request, runs the middleware.
+ */
+export function redirectedAhead(rules: RequestHeaderRules): boolean {
+  const { headers } = rules.response.aheadOfMiddleware ?? rules.response;
+  return Object.hasOwn(headers, 'location');
 }
 
 /**

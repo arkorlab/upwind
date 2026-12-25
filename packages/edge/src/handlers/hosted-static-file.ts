@@ -211,7 +211,7 @@ export function routeHostedStaticFile(input: HostedStaticFileInput): Promise<Res
   // (`withStoredFileHeaders`): the file asked for is the one whose path the router judged its rules
   // on, wherever a middleware rewrite then lands. An entry that stores none leaves the input as it
   // came.
-  const headers = storedAsAsked(input.file, manifest.staticFileAssetPrefix, url.pathname);
+  const headers = storedAsAsked(input.file, manifest, url.pathname);
   const gated = headers === undefined ? input : { ...input, fileHeaders: headers };
   return serveAfterMiddleware(gated, {
     ready: (edge) => {

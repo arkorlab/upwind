@@ -1,5 +1,5 @@
 import type { BuildProjectManifestInput } from './manifest.ts';
-import { pageKeyOf } from './page-keys.ts';
+import { servedPageKey } from './page-keys.ts';
 import type { ProjectManifest, RouteBodyEntry, RouteEntry } from './schema.ts';
 
 /** A separate table of complete responses, all bound to the manifest's cache authority. */
@@ -43,7 +43,7 @@ export function findRouteBody(
   if (routeBodies === undefined || manifest.exactPathnames === undefined) {
     return undefined;
   }
-  const key = pageKeyOf(manifest.exactPathnames, pathname, manifest);
+  const key = servedPageKey(manifest.exactPathnames, pathname, manifest);
   const entry = key === undefined ? undefined : routeBodies[key];
   return entry?.pathname === key ? entry : undefined;
 }

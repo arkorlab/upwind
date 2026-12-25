@@ -20,9 +20,10 @@ import {
   type FakeScript,
   type FakeVersion,
   selectedVersion,
+  textBindings,
 } from './fake-cloudflare.ts';
 import { projectWith } from './project.ts';
-import { AGENT_KEY, type RunningStack, runStack } from './workers/stack.ts';
+import { AGENT_BINDINGS_HEADER, AGENT_KEY, type RunningStack, runStack } from './workers/stack.ts';
 
 /**
  * An account a deploy runs against from end to end: Cloudflare's API in memory (`fakeCloudflare`),
@@ -30,7 +31,8 @@ import { AGENT_KEY, type RunningStack, runStack } from './workers/stack.ts';
  *
  * The agent is the bundled agent under Miniflare, over the stores and the cache authority of a
  * running stack (`runStack`), reached only with the key the account last gave it — the one an
- * upload carried, or one set alone — as Cloudflare's own copy of the agent would be. The edge is
+ * upload carried, or one set alone — and asked with the text bindings of the version that upload
+ * made, as Cloudflare's own copy of the agent would be. The edge is
  * answered here, from the version Cloudflare would route a request to: its readiness from the
  * pointer that version was uploaded with, and whether the manifest that pointer names is in the
  * stack's stores; the site's pages as the test says (`site`), a 200 where it says nothing. The
@@ -77,10 +79,12 @@ async function forwardToAgent(
     return new Response(null, { status: 401 });
   }
   account.keys.add(given);
-  const destroying = bindingText(version, 'AGENT_MODE') === 'destroy';
-  const target = await account.stack.url(destroying ? 'agent-destroying' : 'agent');
+  const target = await account.stack.url('agent');
   const url = new URL(request.url);
-  const headers = new Headers({ authorization: `${BEARER}${AGENT_KEY}` });
+  const headers = new Headers({
+    authorization: `${BEARER}${AGENT_KEY}`,
+    [AGENT_BINDINGS_HEADER]: JSON.stringify(textBindings(version)),
+  });
   for (const [name, value] of request.headers) {
     if (!NOT_FORWARDED.has(name)) {
       headers.set(name, value);
@@ -172,13 +176,47 @@ export async function liveAccount(project: string): Promise<LiveAccount> {
   return account;
 }
 
-/** A project with the adapter a deploy reads its settings with. */
-export async function deployableProject(project: string, deploy?: unknown): Promise<string> {
+/**
+ * A Worker a person made, live on the account in place of any other of its name: with code, a
+ * secret and a message of theirs, and nothing a deploy leaves on a version.
+ */
+export function ownWorker(account: LiveAccount, name: string): FakeScript {
+  const script: FakeScript = {
+    name,
+    versions: [
+      {
+        id: `their-version-of-${name}`,
+        number: 1,
+        metadata: {},
+        modules: ['worker.js'],
+        annotations: { 'workers/message': 'my own' },
+      },
+    ],
+    deployments: [
+      {
+        id: `their-deployment-of-${name}`,
+        versions: [{ version_id: `their-version-of-${name}`, percentage: 100 }],
+      },
+    ],
+    subdomain: { enabled: true, previews_enabled: false },
+    migrationTag: undefined,
+    secrets: new Map([['THEIR_KEY', 'theirs']]),
+  };
+  account.fake.scripts.set(name, script);
+  return script;
+}
+
+/** A project with the adapter a deploy reads its settings with; its package has its name. */
+export async function deployableProject(
+  project: string,
+  deploy?: unknown,
+  packageName: string = project,
+): Promise<string> {
   const dir = projectDir();
   projectWith({
     dir,
     adapterVersion: await ownVersion(),
-    packageName: project,
+    packageName,
     config: { file: undefined, crons: [], ...(deploy !== undefined && { deploy }) },
   });
   return dir;
@@ -199,6 +237,44 @@ export function buildIn(
         blob: { ...robots.blob, contentType: 'text/plain; charset=utf-8' },
         immutable: false,
       },
+    ],
+  };
+  writeBundle(dir, built);
+  const note = { v: 1, deploymentId: built.deploymentId, upwind: '0.4.0', builtAt: 'now' };
+  writeFileSync(path.join(dir, '.arkor/upwind-deploy.json'), JSON.stringify(note));
+  return built;
+}
+
+/**
+ * A build whose page loads a script of its own name, as each build's chunks are its own; and, where
+ * asked, a file of its `public/` beside it.
+ */
+export function buildWith(
+  dir: string,
+  chunk: string,
+  publicFile?: string,
+  extra: Pick<Partial<DeploymentBundle>, 'crons'> = {},
+): DeploymentBundle {
+  const bundle = bundleOf(deployableFunction(dir), extra);
+  const script = moduleOf(dir, `${chunk}.js`, 'text', `console.log(${JSON.stringify(chunk)});\n`);
+  const shipped = publicFile === undefined ? undefined : moduleOf(dir, publicFile, 'text', chunk);
+  const built = {
+    ...bundle,
+    staticFiles: [
+      {
+        pathname: `/_next/static/chunks/${chunk}.js`,
+        blob: { ...script.blob, contentType: 'text/javascript; charset=utf-8' },
+        immutable: true,
+      },
+      ...(shipped === undefined
+        ? []
+        : [
+            {
+              pathname: `/${publicFile ?? ''}`,
+              blob: { ...shipped.blob, contentType: 'text/plain; charset=utf-8' },
+              immutable: false,
+            },
+          ]),
     ],
   };
   writeBundle(dir, built);
@@ -243,17 +319,38 @@ export function servedBy(account: LiveAccount, edge: string): string | undefined
   return version === undefined ? undefined : pointerOf(version).deploymentId;
 }
 
+/** The manifest an edge serves by now, as the stores hold it. */
+export async function servedManifest(
+  account: LiveAccount,
+  edge: string,
+): Promise<{ readonly staticFiles?: Record<string, unknown> }> {
+  const version = selectedVersion(scriptOn(account, edge), new Request('https://example.com/'));
+  const { manifestId } = version === undefined ? {} : pointerOf(version);
+  const state = await account.stack.mf.getKVNamespace('EDGE_STATE', 'agent');
+  const manifest = await state.get(`manifest:${String(manifestId)}`);
+  return JSON.parse(manifest ?? '{}') as { readonly staticFiles?: Record<string, unknown> };
+}
+
 /** The keys the project's bucket holds, as the agent and the API see them. */
 export async function bucketKeys(account: LiveAccount): Promise<string[]> {
   const bucket = await account.stack.mf.getR2Bucket('ARTIFACTS', 'agent');
   return (await bucket.list()).objects.map((object) => object.key);
 }
 
+/** The owner mark in the project's bucket written again, as another version of upwind leaves it. */
+export async function writeOwnerMarkOf(account: LiveAccount, mark: unknown): Promise<void> {
+  const bucket = await account.stack.mf.getR2Bucket('ARTIFACTS', 'agent');
+  await bucket.put(OWNER_KEY, JSON.stringify(mark));
+}
+
 /** What the owner mark in the project's bucket says; nothing where there is none. */
-export async function ownerMarkOf(
-  account: LiveAccount,
-): Promise<
-  | { readonly project: string; readonly made: Record<string, string>; readonly pending: string[] }
+export async function ownerMarkOf(account: LiveAccount): Promise<
+  | {
+      readonly project: string;
+      readonly package?: string;
+      readonly made: Record<string, string>;
+      readonly pending: string[];
+    }
   | undefined
 > {
   const bucket = await account.stack.mf.getR2Bucket('ARTIFACTS', 'agent');
@@ -262,6 +359,7 @@ export async function ownerMarkOf(
     ? undefined
     : ((await object.json()) as {
         readonly project: string;
+        readonly package?: string;
         readonly made: Record<string, string>;
         readonly pending: string[];
       });

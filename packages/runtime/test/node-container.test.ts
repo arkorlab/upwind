@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import type { ServerResponse } from 'node:http';
 import { gzipSync } from 'node:zlib';
 
@@ -335,6 +336,46 @@ describe('node container HTTP service', () => {
         length: response.headers.get('content-length'),
         bytes: (await response.arrayBuffer()).byteLength,
       }).toStrictEqual({ length: String(file.byteLength), bytes: file.byteLength });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('lets go of an answer whose client left before it was ready', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {
+      // Nothing is expected to be written.
+    });
+    const canceled = vi.fn();
+    const asked = Promise.withResolvers<undefined>();
+    const server = await startNodeContainer({
+      port: 0,
+      entry: {
+        fetch: async (request) => {
+          const left = once(request.signal, 'abort');
+          asked.resolve(undefined);
+          await left;
+          return new Response(new ReadableStream<Uint8Array>({ cancel: canceled }));
+        },
+      },
+    });
+    try {
+      const client = new AbortController();
+      const answer = internal(server, '/', {
+        signal: client.signal,
+        headers: { 'x-upwind-request-url': 'https://example.test/' },
+      });
+      await asked.promise;
+      client.abort();
+
+      await expect(answer).rejects.toThrow('aborted');
+
+      await vi.waitFor(() => {
+        expect(canceled).toHaveBeenCalledExactlyOnceWith('client disconnected');
+      });
+
+      // It failed at nothing, and holds nothing of the request.
+      expect(logged).not.toHaveBeenCalled();
+      expect(server.snapshot().activeRequests).toBe(0);
     } finally {
       await server.close();
     }

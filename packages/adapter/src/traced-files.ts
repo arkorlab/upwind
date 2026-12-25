@@ -8,7 +8,6 @@ import {
   type Context,
   contextOf,
   isDeclaration,
-  isPackageNamed,
   isVfsName,
   MANIFEST,
   type PackageLink,
@@ -102,31 +101,28 @@ function declarationRefusal(message: string): never {
   throw new AuditError(`@stayingupwind/adapter: unsafe traced declaration: ${message}`);
 }
 
-/** The package alias in the logical path, including a pnpm store's final node_modules hop. */
-function packageAlias(segments: readonly string[]): { name: string; path: string } | undefined {
+/**
+ * The package directory in a logical path, past a pnpm store's own `node_modules`; none for a file
+ * in no package.
+ */
+function packageDirectory(segments: readonly string[]): string | undefined {
   const at = segments.lastIndexOf(PACKAGES_DIR);
   if (at === -1) return undefined;
-  const first = segments[at + 1];
-  if (first === undefined) return declarationRefusal('missing package name');
-  const count = first.startsWith('@') ? SCOPED_PACKAGE_SEGMENTS : 1;
-  const end = at + 1 + count;
-  const name = segments.slice(at + 1, end).join('/');
-  if (name === '' || first === '.pnpm' || end >= segments.length) {
-    return declarationRefusal('missing package declaration path');
-  }
-  return { name, path: segments.slice(0, end).join('/') };
+  const scoped = segments[at + 1]?.startsWith('@') === true;
+  const end = at + 1 + (scoped ? SCOPED_PACKAGE_SEGMENTS : 1);
+  return end < segments.length ? segments.slice(0, end).join('/') : undefined;
 }
 
+/**
+ * Whatever the package calls itself: npm installs an alias (`"zod-v3": "npm:zod@^3"`) under a name
+ * its manifest does not have, and Prisma generates a client into `node_modules/.prisma`, which has no
+ * manifest of its own.
+ */
 function checkPackage(project: string, segments: readonly string[], file: string): void {
-  const alias = packageAlias(segments);
-  if (alias === undefined) return;
-  const root = realpathSync(path.join(project, alias.path));
-  const manifest = path.join(root, 'package.json');
-  if (beneath(root, file) === undefined || realpathSync(manifest) !== manifest) {
+  const directory = packageDirectory(segments);
+  if (directory === undefined) return;
+  if (beneath(realpathSync(path.join(project, directory)), file) === undefined) {
     declarationRefusal('declaration escapes its package');
-  }
-  if (!isPackageNamed(manifest, alias.name)) {
-    declarationRefusal('package alias does not match its actual identity');
   }
 }
 
@@ -171,7 +167,7 @@ function declarationFile(
     return { name: logical, filePath };
   } catch (error) {
     if (error instanceof AuditError) throw error;
-    return declarationRefusal('logical path or package identity cannot be verified');
+    return declarationRefusal('logical path or package directory cannot be verified');
   }
 }
 
@@ -313,19 +309,21 @@ function logicalName(logical: string): string {
   return logical.replaceAll('\\', '/');
 }
 
-/** The data files the outputs on the Node.js runtime read, once each, in a stable order. */
-export function tracedFiles(
-  outputs: readonly { readonly runtime?: string; readonly assets: Record<string, string> }[],
-  projectDir: string,
-  distDir: string,
-  repoRoot: string = projectDir,
-): TracedFile[] {
-  const paths = buildPaths(projectDir, distDir);
-  const files = new Map<string, TracedFile>();
+/** An output as its trace is read: the runtime its code is built for, and the files it lists. */
+export interface TracedOutput {
+  readonly runtime?: string;
+  readonly assets: Readonly<Record<string, string>>;
+}
+
+/**
+ * What the outputs on the Node.js runtime list, each file once.
+ *
+ * Every output lists all of what it reads, and most of that is the same for each: Next.js's own
+ * files, and the packages the routes share. One listed again as what it was is not looked at again:
+ * the 300 pages of a site listed 2,000 files 94,000 times, and the build waited 0.9 s.
+ */
+export function listedAssets(outputs: readonly TracedOutput[]): Asset[] {
   const assets: Asset[] = [];
-  // Every output lists all of what it reads, and most of that is the same for each: Next.js's own
-  // files, and the packages the routes share. One listed again as what it was is not looked at
-  // again: the 300 pages of a site listed 2,000 files 94,000 times, and the build waited 0.9 s.
   const listed = new Map<string, string>();
   for (const output of outputs) {
     if (output.runtime === 'edge' || output.runtime === 'go') continue;
@@ -336,6 +334,18 @@ export function tracedFiles(
       assets.push([logical, filePath]);
     }
   }
+  return assets;
+}
+
+/** The data files among what is listed, each proved to be the application's, in a stable order. */
+export function provedFiles(
+  assets: readonly Asset[],
+  projectDir: string,
+  distDir: string,
+  repoRoot: string = projectDir,
+): TracedFile[] {
+  const paths = buildPaths(projectDir, distDir);
+  const files = new Map<string, TracedFile>();
   for (const [logical, filePath] of assets) {
     collectFile(files, paths, { projectDir, distDir, repoRoot, logical, filePath });
   }
@@ -344,6 +354,16 @@ export function tracedFiles(
     linkTypes(files, packageLinks(context, assets), { projectDir, repoRoot, context, assets });
   }
   return [...files.values()].toSorted((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The data files the outputs on the Node.js runtime read, once each, in a stable order. */
+export function tracedFiles(
+  outputs: readonly TracedOutput[],
+  projectDir: string,
+  distDir: string,
+  repoRoot: string = projectDir,
+): TracedFile[] {
+  return provedFiles(listedAssets(outputs), projectDir, distDir, repoRoot);
 }
 
 /**

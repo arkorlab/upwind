@@ -94,7 +94,7 @@ Function は Cloudflare Worker です。互換性フラグ `nodejs_compat` と�
 - **`process.env.MY_SECRET` が使えます。** デプロイ時にアップロードしたすべてのシークレットが対象です。Node.js と同様、リクエスト処理の中で読み取ります。
 - **`.env` ファイルは読みません。** プロジェクトの `.env` を置いたファイルシステムはありません。`.env.production` にしかない値を参照できるのはビルド時だけです。実行時にも必要なら `deploy.secrets` に追加してください。
 - **`NEXT_PUBLIC_*` の値はすでにコードに入っています。** ブラウザー用コードにはビルド時に渡っています。リクエスト時にサーバーコードで読む場合はシークレットとしても渡してください。
-- **`NODE_ENV` は `production` です。**
+- **`NODE_ENV` は `production` です。** 同じ名前のシークレットに別の値があっても変わりません。:badge[次のリリース]{tone="next"} ビルド時に値へ置き換わる `process.env.NODE_ENV` という式だけでなく、変数そのものも設定します。Durable Object クラスや Workflow クラスの Worker でも同じです。0.8.0 で決まるのは式だけなので、Better Auth のように別の書き方で変数を読むパッケージには値が見つからず、本番として動きません。
 - **ストレージとサービスはバインディングです。** D1 データベース、KV 名前空間、R2 バケット、Durable Object 名前空間、サービスバインディングはいずれもオブジェクトなので `process.env` には現れません。名前で検索できる `@stayingupwind/sdk` を使って読み取ります。
 
 エッジランタイムのルート（`export const runtime = 'edge'`）では、初回読み込み時に Next.js がビルド時に記録した定数（ビルド ID や Server Actions の暗号鍵など）も `process.env` に設定され、同名のバインディングがあれば上書きされます。
@@ -136,7 +136,7 @@ pnpm exec upwind deploy --env-file .env.production.secrets
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `deploy.secrets names X, which neither the environment nor an --env-file sets; a Function deployed without it would fail on the first request that read it` | 列挙した変数の値がどこにも設定されていない。                                                         |
 | `X is not a name a Worker's variable can have`                                                                                                              | 名前が規則に合わない。英数字と `_` を使い、英字か `_` で始まる 128 文字以内にします。                |
-| `X is a Cloudflare credential, and a deploy never hands one to a Function — rename it if the application needs it`                                          | `CLOUDFLARE_*`、`CF_ACCOUNT_ID`、`CF_API_KEY`、`CF_API_TOKEN`、`CF_EMAIL` のいずれかを指定している。 |
+| `X is a Cloudflare credential, and a deploy never hands one to a Function — rename it if the application needs it`                                          | `CLOUDFLARE_*`、`CF_ACCOUNT_ID`、`CF_API_KEY`、`CF_API_TOKEN`、`CF_EMAIL` か、後述の名前を指定した。 |
 | `X is a name the deployment binds for itself, so a secret cannot be called that`                                                                            | ホストが全 Function にバインドする名前、または `deploy.storage` のバインディング名と重複している。   |
 | `X is over the 5120 bytes a Worker's variable may hold`                                                                                                     | 値が 5 KiB を超えている。                                                                            |
 | `each Function would hold N variables and secrets, over the 128 a Worker may on Workers Paid`                                                               | 数が多すぎる。ホスト自身が 4 個、`deploy.storage` を指定した場合はさらに 1 個使います。              |
@@ -145,8 +145,9 @@ pnpm exec upwind deploy --env-file .env.production.secrets
 
 - サインイン機能のあるプロジェクトで `AUTH_SECRET`、`BETTER_AUTH_SECRET`、`BETTER_AUTH_SECRETS` のいずれにも値がない場合。
 - cron ジョブを宣言したプロジェクトで `CRON_SECRET` に値がない場合。このときジョブは `Authorization` ヘッダーなしで送信されます。
+- :badge[次のリリース]{tone="next"} cron ジョブを宣言したプロジェクトで、末尾に改行があるなど、`CRON_SECRET` の値がヘッダーでそのまま送れない場合。このときルートでの照合は一致しません。
 
-Cloudflare の認証情報（`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_KEY`、`CLOUDFLARE_EMAIL`、`CLOUDFLARE_API_USER_SERVICE_KEY` と上記の `CF_` で始まる 4 つの名前）は、デプロイ処理が `upwind.config.ts` を読んだりビルドを実行したりする前に環境変数から取り除きます。これは[露出を減らすための措置で、アクセスを遮断するものではありません](/docs/deploy/cloudflare#what-happens-to-your-credentials)。設定ファイルはデプロイ自身のプロセスで動作し、Linux では `/proc/self/environ` からトークンを含む起動時の環境を読み直せます。`upwind.config.ts` とそのすべてのインポート先にはトークンを預けてもよいコードだけを使い、[CI からのデプロイ](/docs/deploy/ci#build-without-credentials-deploy-with-them)のようにトークンのない環境でビルドしてください。
+Cloudflare の認証情報（`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_KEY`、`CLOUDFLARE_EMAIL`、`CLOUDFLARE_API_USER_SERVICE_KEY` と上記の `CF_` で始まる 4 つの名前）は、デプロイ処理が `upwind.config.ts` を読んだりビルドを実行したりする前に環境変数から取り除きます。:badge[次のリリース]{tone="next"} Cloudflare のツールが認証情報を読み取るその他の変数（`CF_PAGES_UPLOAD_JWT`、`CLOUDFLARE_ACCESS_CLIENT_ID`、`CLOUDFLARE_ACCESS_CLIENT_SECRET`、`CLOUDFLARE_API_HEADERS`、`CLOUDFLARE_CUSTOM_HEADERS`、`TUNNEL_MANAGEMENT_TOKEN`、`TUNNEL_TOKEN`、`WRANGLER_BASIN_SQL_AUTH_TOKEN`、`WRANGLER_CF_AUTHORIZATION_TOKEN`）も同様に取り除き、シークレットの名前としても使えません。これは[露出を減らすための措置で、アクセスを遮断するものではありません](/docs/deploy/cloudflare#what-happens-to-your-credentials)。設定ファイルはデプロイ自身のプロセスで動作し、Linux では `/proc/self/environ` からトークンを含む起動時の環境を読み直せます。`upwind.config.ts` とそのすべてのインポート先にはトークンを預けてもよいコードだけを使い、[CI からのデプロイ](/docs/deploy/ci#build-without-credentials-deploy-with-them)のようにトークンのない環境でビルドしてください。
 
 :::caution[新しい値を反映するには再デプロイが必要です]
 シークレットはデプロイごとに設定されます。CI で値を変更しても `upwind deploy` を再実行するまで公開中のサイトには反映されません。

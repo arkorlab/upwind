@@ -27,8 +27,13 @@ const TURBOPACK_ROOT = 'turbopack-root';
  * to rewrite there from 16.3, and in 16.2 is applied and leaves the chunk as it is.
  */
 const USE_CACHE_CROSS_REQUEST = 'use-cache-cross-request';
-/** The Workflow SDK's QuickJS engine, its WebAssembly shipped compiled (`patches/workflow-quickjs.ts`). */
+/**
+ * The Workflow SDK's QuickJS engine, its WebAssembly shipped compiled, in the two shapes 5.x holds it
+ * (`patches/workflow-quickjs.ts`): embedded in a chunk up to 5.11, and files the host may provide
+ * compiled from 5.12.
+ */
 const WORKFLOW_QUICKJS = 'workflow-quickjs-wasm';
+const WORKFLOW_QUICKJS_MODULES = 'workflow-quickjs-modules';
 /**
  * The Turbopack WebAssembly loader, in the two shapes the range holds it: a module of its own from
  * 16.3, and the Turbopack runtime itself in 16.2 (`patches/wasm-loader.ts`).
@@ -65,6 +70,8 @@ export interface FixtureCoverage {
   readonly bundler?: 'webpack';
   /** A variant may copy another fixture before removing its project instrumentation hook. */
   readonly sourceFixture?: string;
+  /** Packages a variant is installed with at a version of its own, over the copied fixture's. */
+  readonly dependencies?: Readonly<Record<string, string>>;
   readonly removeOwnInstrumentation?: boolean;
   /** Replace proxy.go in a copied fixture to exercise an alternate static matcher declaration. */
   readonly goProxyFile?: string;
@@ -231,6 +238,21 @@ export const FIXTURE_COVERAGE = {
       TURBOPACK_RUNTIME,
       TURBOPACK_ROOT,
       WORKFLOW_QUICKJS,
+    ],
+  },
+  // The same application with the SDK as it is published today. The fixture pins the release the first
+  // of the two patches was read against, and a later one changed where the engine is found without
+  // anything here saying so: like a tag of Next.js, this is what a project installs now.
+  'next-workflow-latest': {
+    sourceFixture: 'next-workflow',
+    dependencies: { workflow: 'latest' },
+    expected: [...PACKAGE_PATCHES, TURBOPACK_RUNTIME, TURBOPACK_ROOT, WORKFLOW_QUICKJS_MODULES],
+    chunks: [
+      FETCH_CACHE_WAIT_UNTIL,
+      GRAPH_MANIFESTS,
+      TURBOPACK_RUNTIME,
+      TURBOPACK_ROOT,
+      WORKFLOW_QUICKJS_MODULES,
     ],
   },
   // Two requests for one `"use cache"` entry in one isolate, the second while the first reads it,

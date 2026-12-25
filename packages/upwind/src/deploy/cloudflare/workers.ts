@@ -1,4 +1,9 @@
-import { type CloudflareClient, unlessMissing, UPLOAD_TIMEOUT_MS } from './client.ts';
+import {
+  type CloudflareClient,
+  type RequestOptions,
+  unlessMissing,
+  UPLOAD_TIMEOUT_MS,
+} from './client.ts';
 
 /**
  * The Workers operations a deploy uses, on one account.
@@ -70,6 +75,20 @@ export async function createWorker(
   await scope.client.request('POST', `${account(scope)}/workers/workers`, {
     body: { name, subdomain },
   });
+}
+
+/**
+ * When a Worker was last deployed; nothing for one that never was, as one made with no code is until
+ * its first upload, and for one that is not there.
+ */
+export async function lastDeployed(scope: AccountScope, name: string): Promise<string | undefined> {
+  const answer = await unlessMissing(
+    scope.client.request<{ readonly deployed_on?: string | null }>(
+      'GET',
+      `${account(scope)}/workers/workers/${encodeURIComponent(name)}`,
+    ),
+  );
+  return answer?.result.deployed_on ?? undefined;
 }
 
 /** Upload a version and deploy it at once; creates the Worker where there is none. */
@@ -293,8 +312,10 @@ export async function putSecret(
   scope: AccountScope,
   name: string,
   secret: { readonly name: string; readonly text: string },
+  options: Pick<RequestOptions, 'revokes'> = {},
 ): Promise<void> {
   await scope.client.request('PUT', `${script(scope, name)}/secrets`, {
+    ...options,
     body: { name: secret.name, text: secret.text, type: 'secret_text' },
     repeatable: true,
   });
@@ -315,12 +336,13 @@ export async function migrationTag(scope: AccountScope, name: string): Promise<s
 export async function deleteScript(
   scope: AccountScope,
   name: string,
-  options: { readonly force: boolean },
+  options: Pick<RequestOptions, 'revokes'> & { readonly force: boolean },
 ): Promise<void> {
   await unlessMissing(
     scope.client.request('DELETE', script(scope, name), {
       query: { force: options.force ? true : undefined },
       repeatable: true,
+      revokes: options.revokes,
     }),
   );
 }

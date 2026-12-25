@@ -35,22 +35,25 @@ async function queryOf(
 ): Promise<Record<string, string | string[]>> {
   // Keep parameter-only callers from importing the routing/HTTP bridge graph. Production
   // bundles inline this import; only this special path evaluates it.
-  const { pathnamesFor, routingI18n, routingTables } = await import('./routing.ts');
+  const { handedToRouter } = await import('./locale-routes.ts');
+  const { routingTables } = await import('./routing.ts');
   const url = new URL(request.url);
-  const routes = routingTables(store, true, url, true);
-  const { i18n, basePath } = store.manifest.config;
-  const resolved = await resolveRoutes({
-    url,
+  const headers = new Headers(request.headers);
+  const tables = routingTables(store, true, url, true);
+  const handed = handedToRouter(store, { url, headers, routes: tables, rewrittenFrom: undefined });
+  const { i18n, routes } = handed;
+  const routed = await resolveRoutes({
+    url: handed.url,
     buildId: store.manifest.buildId,
-    basePath,
-    ...(i18n !== undefined && i18n !== null && { i18n: routingI18n(i18n) }),
-    headers: new Headers(request.headers),
+    basePath: store.manifest.config.basePath,
+    ...(i18n !== undefined && { i18n }),
+    headers,
     requestBody: new ReadableStream({
       start(controller) {
         controller.close();
       },
     }),
-    pathnames: pathnamesFor(store, url),
+    pathnames: handed.pathnames,
     routes: {
       ...routes,
       middlewareMatchers: [],
@@ -62,6 +65,7 @@ async function queryOf(
     },
     invokeMiddleware: () => Promise.resolve({}),
   });
+  const resolved = handed.settled(routed);
   const resolvedPath = resolved.resolvedPathname;
   const named =
     resolvedPath === undefined ? undefined : (escapedNameOf(store, resolvedPath) ?? resolvedPath);

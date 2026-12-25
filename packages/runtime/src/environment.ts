@@ -20,6 +20,16 @@ import { installWorkflowSdk } from './workflow.ts';
  * (`headers-iterator.ts`). Imported first by `function.ts`, for its effect alone.
  */
 
+// A production run, to whatever asks `process.env` as it runs. The expression `process.env.NODE_ENV`
+// was replaced by its value when the application was built, but workerd fills `process.env` from the
+// Function's bindings alone, and none of them says it. A package that reads it any other way — by a
+// computed name, through an object of its own — would take the deployment for something else than
+// production: Better Auth, which reads it once as it is evaluated, then runs with no rate limit and
+// no `Secure` on its cookies, and signs with its published default key where the project set none.
+// Set whatever a binding of that name says, as the native Node.js server sets it: `next start` is
+// in production before it reads any `.env` file, so none there says otherwise either.
+Reflect.set(process.env, 'NODE_ENV', 'production');
+
 installHeadersIterator();
 installTaskScheduler();
 installFetchCacheModes();

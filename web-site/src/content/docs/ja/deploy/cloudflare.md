@@ -51,6 +51,8 @@ upwind deploy
 
 `upwind deploy` は `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` を読み取ると、**`upwind.config.ts` やビルドの実行前に、自身の環境から両方を削除します**。`upwind preview`、`deployments`、`rollback`、`destroy` も同様です。意図せず残っていた認証情報がアプリのコードに渡ることを防ぐため、`CF_ACCOUNT_ID`、`CF_API_KEY`、`CF_API_TOKEN`、`CF_EMAIL`、`CLOUDFLARE_API_KEY`、`CLOUDFLARE_API_USER_SERVICE_KEY`、`CLOUDFLARE_EMAIL` も削除します。
 
+:badge[次のリリース]{tone="next"} `cf`、Wrangler、`cloudflared`、Cloudflare の SDK が認証情報を読み取るその他の変数も削除します。対象は `CF_PAGES_UPLOAD_JWT`、`CLOUDFLARE_ACCESS_CLIENT_ID`、`CLOUDFLARE_ACCESS_CLIENT_SECRET`、`CLOUDFLARE_API_HEADERS`、`CLOUDFLARE_CUSTOM_HEADERS`、`TUNNEL_MANAGEMENT_TOKEN`、`TUNNEL_TOKEN`、`WRANGLER_BASIN_SQL_AUTH_TOKEN`、`WRANGLER_CF_AUTHORIZATION_TOKEN` です。ビルド自体でこれらの値が必要な場合は、別の名前で渡してください。
+
 [`cf` または Wrangler のログイン](#use-a-cf-or-wrangler-login)は環境変数には入りません。CLI が保存している場所に置かれたままで、そこはあなたとして動くコードからも読み取れます。
 
 これでリスクは減りますが、完全には隔離できません。同じユーザーとして動くコードからは、OS を介してプロセス起動時の環境を読み取れるためです。トークンがある環境でビルドを絶対に実行させたくない場合は、処理を分けてください。トークンのない環境で `upwind deploy --build-only` を使ってビルドし、トークンのある環境で `upwind deploy --prebuilt` を使ってデプロイします。[CI からデプロイする](/docs/deploy/ci) で分け方を紹介しています。
@@ -85,6 +87,8 @@ upwind deploy
    ```
 
    名前は英小文字、数字、連続しないハイフンで 2～24 文字とし、英字で始め、英字か数字で終えます。後で変更すると、名前の変更にはならず、元のプロジェクトを残したまま**新しい**プロジェクトがデプロイされます。
+
+   2 つのパッケージが同じ名前になることもあります。たとえば `@acme/web` と `@other/web` は、どちらも `web` です。:badge[次のリリース]{tone="next"} プロジェクトのアーティファクト用バケットには、最後にデプロイしたパッケージのスコープを含む名前が記録されます。別のパッケージの `upwind deploy`、`rollback`、`destroy` は、その設定に `deploy.name` がない限り、何も変更せずに停止します。2 つ目のパッケージには、`deploy.name` で別の名前を付けてください。プロジェクトのパッケージ名を変更した場合は、`deploy.name` に今のプロジェクト名を設定すると、そのまま続けられます。0.8.0 までは確認がなく、2 つ目のパッケージをデプロイすると 1 つ目のサイトが置き換わるので、両方に `deploy.name` を設定してください。
 
 2. 認証情報を設定する
 
@@ -148,7 +152,7 @@ upwind deploy
 
 ### デプロイ時の表示
 
-**ビルドの前**。ビルドしなくても見つけられる問題があれば、デプロイはビルドの前に停止します。アカウントにアクセスするデプロイなのに `CLOUDFLARE_API_TOKEN` も使える `cf` または Wrangler のログインもない、アダプターがないか CLI と同じバージョンでない、ホスト名なしで `deploy.workersDev: false` を指定している、使えないバインディング名がある、`deploy.secrets` の名前に値がどこにも設定されていない、といった場合です。何が問題か、何もビルドも変更もしていないこと、直し方、再実行するコマンドを表示します。トークンの入力を求めたり、トークンを表示したりすることはありません。`--dry-run` と `--build-only` はどちらもなくても実行でき、アカウントの情報を読み取らなかったことを表示します。
+**ビルドの前**。ビルドしなくても見つけられる問題があれば、デプロイはビルドの前に停止します。アカウントにアクセスするデプロイなのに `CLOUDFLARE_API_TOKEN` も使える `cf` または Wrangler のログインもない、アダプターがないか CLI と同じバージョンでない、ホスト名なしで `deploy.workersDev: false` を指定している、使えないバインディング名がある、`deploy.secrets` の名前に値がどこにも設定されていない、といった場合です。何が問題か、何もビルドも変更もしていないこと、直し方、再実行するコマンドを表示します。トークンの入力を求めたり、トークンを表示したりすることはありません。:badge[次のリリース]{tone="next"} 2 行のまま貼り付けたトークンや、`CLOUDFLARE_ACCOUNT_ID` に設定されたトークンなど、リクエストに使えない値も同じ扱いです。プロジェクトのコードを実行する前にコマンドを停止し、変数の名前だけを表示します。`--dry-run` と `--build-only` はどちらもなくても実行でき、アカウントの情報を読み取らなかったことを表示します。
 
 ```console nocopy
 upwind: the deploy stopped before building: nothing was built, nothing on the account changed, and whatever is live stays live.
@@ -158,7 +162,7 @@ upwind: the deploy stopped before building: nothing was built, nothing on the ac
   to see the plan without an account: upwind deploy --dry-run
 ```
 
-**実行計画**では、このデプロイの Function、全デプロイで共有する 5 個の Worker、このデプロイで作成するもの、ロールバック用に保持する以前のデプロイ、切り替え時にプロジェクトが保持する最大の Worker 数を分けて表示します。Function が 1 個のアプリを初めてデプロイする場合、作成する Worker は 12 個ではなく 6 個です。トークンもログインもない場合、アカウントに依存する数は推定値として示します。
+**実行計画**では、このデプロイの Function、全デプロイで共有する 5 個の Worker、このデプロイで作成するもの、ロールバック用に保持する以前のデプロイ、切り替え時にプロジェクトが保持する最大の Worker 数を分けて表示します。Function が 1 個のアプリを初めてデプロイする場合、作成する Worker は 12 個ではなく 6 個です。2 回目以降は、このデプロイで置き換わる公開中のデプロイを `live: dpl_4fJq8ZrT2mKx9WbN3cYhV (version 6f1c… at 100%)` のように表示します。:badge[次のリリース]{tone="next"}（0.8.0 ではバージョンだけを表示します。）トークンもログインもない場合、アカウントに依存する数は推定値として示します。
 
 ```console nocopy
 upwind: shop, deployment dpl_4fJq8ZrT2mKx9WbN3cYhV
@@ -243,7 +247,7 @@ export default {
 - **ホスト名**は小文字で 253 文字以内、ラベルが 2 つ以上必要です（`shop.example.com` は可、`localhost` は不可）。
 - `storage` と `bindings` の**バインディング名**は英字、`_`、`$` のいずれかで始め、続く 63 文字以内に英数字、`_`、`$` を使えます。デプロイ自体が使うバインディング名は指定できません（一覧は [シークレット](#secrets) を参照）。
 - **シークレット名**は英字か `_` で始め、続く 127 文字以内に英数字と `_` を使えます。
-- **チェック用パス**は `/` で始めます（`//` は不可）。空白を除く印字可能な ASCII 文字で 512 文字以内です。クエリー文字列も使えます。`expect` には 200～499 のステータスを 1～10 個指定します。
+- **チェック用パス**は `/` で始めます（`//` は不可）。空白を除く印字可能な ASCII 文字で 512 文字以内です。クエリー文字列も使えます。:badge[次のリリース]{tone="next"} `\` を使えるのはクエリー文字列の中だけです。それより前の `\` は URL では `/` と読まれるためです。`expect` には 200～499 のステータスを 1～10 個指定します。
 
 設定ファイルが条件に合わないと `@stayingupwind/adapter: <file>: <where>: <what>` が表示され、処理が停止します。
 
@@ -253,7 +257,7 @@ export default {
 
 ## デプロイで作成されるリソース
 
-プロジェクト名が `shop` の場合、デプロイ時にアカウント上に次のリソースを作成して保持します。同名でも自分で作成したもの以外は使いません。成果物用バケットには所有者の印（`upwind/owner.json`）があり、作成したストアもすべてそこに記録されます。
+プロジェクト名が `shop` の場合、デプロイ時にアカウント上に次のリソースを作成して保持します。同名でも自分で作成したもの以外は使いません。成果物用バケットには所有者の印（`upwind/owner.json`）があり、作成したストアもすべてそこに記録されます。:badge[次のリリース]{tone="next"} Worker は、デプロイがアップロードした各バージョンに付けるタグで見分けます。タグの付いたバージョンが 1 つもない Worker があると、`deploy`、`rollback`、`destroy` は変更を加える前にその名前を示して中止します。これらの名前で自分で作った Worker が上書きまたは削除されることはありません。
 
 | 名前                                                | 種類                         | 役割                                                                                                                                                                                                   |
 | --------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -261,7 +265,7 @@ export default {
 | `shop-<label>-app`、`-app-2`…、`-mw`、`-go-proxy`   | Worker                       | 各デプロイの Function。アプリ（大きければ複数に分割）、ミドルウェアまたはプロキシー、利用していれば Go プロキシーです。`workers.dev` にもプレビュー URL にも公開されず、エッジだけがアクセスできます。 |
 | `shop-cache`、`shop-cache-read`                     | Worker                       | ランタイムキャッシュの管理元と読み取りゲートウェイ。サービスバインディングからのみアクセスできます。                                                                                                   |
 | `shop-prefetch`                                     | Worker                       | ビルドで Function に含めなかったファイルを、その Function がここから読み取ります。                                                                                                                     |
-| `shop-agent`                                        | Worker                       | デプロイ時にこの Worker 経由でストアに書き込みます。`workers.dev` 上で、実行中のデプロイが設定した鍵にだけ応答します。                                                                                 |
+| `shop-agent`                                        | Worker                       | デプロイ時にストアへ書き込む窓口です。`workers.dev` 上で、実行中のデプロイが設定した鍵にだけ応答します。:badge[次のリリース]{tone="next"} 鍵が効くのは、その実行が作成・削除するデプロイだけです。     |
 | `upwind:shop:edge-state`、`upwind:shop:cache-state` | KV 名前空間                  | エッジが配信に使う状態とランタイムキャッシュの状態。                                                                                                                                                   |
 | `shop-artifacts`                                    | R2 バケット                  | 全デプロイのファイル。デプロイを整理した後も残ります。                                                                                                                                                 |
 | `upwind:shop:kv:<BINDING>`                          | KV 名前空間                  | `deploy.storage` で指定した `kv` ストア。                                                                                                                                                              |
@@ -287,7 +291,7 @@ export default {
 2. アカウントにアクセスする前に**ビルドと設定をチェック**します（拒否される条件は [トラブルシューティング](#troubleshooting) を参照）。
 3. **プロジェクトのロックを取得**し、アカウント情報を読みます。同一プロジェクトでデプロイ、ロールバック、削除を同時に実行することはできません。
 4. **ストアを探し、なければ作成**して、変更のあったキャッシュ用 Worker をアップロードします。
-5. **公開の準備**として、バケットにファイルを、Workers に Function を 4 件ずつ並行してアップロードします。
+5. **公開の準備**として、バケットにファイルを、Workers に Function を 4 件ずつ並行してアップロードします。ブラウザーで開いているページが引き続き動くように、公開中のデプロイの `/_next/static` のファイルも新しいファイルと一緒に配信します。:badge[次のリリース]{tone="next"} バケットに一部のファイルが残っていない場合や、公開中のデプロイのバンドルがないかこのバージョンの Upwind で読めない場合は、警告して続行します。
 6. トラフィックをまだ受け取らない**エッジの新バージョンをアップロード**します。`--message`（既定では `upwind deploy <deployment>`）のメモを付けます。
 7. **チェックします**。バージョンを指定して `/__upwind/deployment` にリクエストを送り、新しいデプロイとして応答するまで最大 90 秒待ちます。続いて `deploy.checks` の各パスにアクセスします。5xx、エッジにデプロイがないことを示す応答、応答なしのいずれかで失敗します。リダイレクトはたどらず、3xx と 4xx は合格です。`{ path, expect }` の形で書いたチェックは、指定にないステータスでも失敗します（[チェック](/docs/reference/configuration#checks)）。
 8. **切り替えます**。すべて合格した場合に限り、トラフィックの 100% を新バージョンに振り向けます。1 つでも失敗した場合は公開中のバージョンを維持し、失敗内容を表示します。
@@ -364,10 +368,11 @@ pnpm exec upwind deploy --env-file .env.production
 
 **シークレットの新しい値が Function に反映されるのは新規デプロイ時だけです**。シークレットはデプロイごとに Function と一緒にアップロードします。`upwind deploy` を再実行して新しくビルドしてください。公開中のビルドを `--prebuilt` で再デプロイしても値は変わりません。ロールバック先のデプロイは当時の値を保持しています。
 
-次の 2 つの場合はシークレットが不足している可能性があるため警告します。デプロイは続行します。
+次の場合は、シークレットが不足しているか、値が正しくない可能性があるため警告します。デプロイは続行します。
 
 - サインイン機能があり、シークレットに `AUTH_SECRET`、`BETTER_AUTH_SECRET`、`BETTER_AUTH_SECRETS` のどれもない場合。認証設定でシークレットを直接指定していない限り、サインインを受け付けません。[認証](/docs/storage/auth) を参照してください。
 - cron ジョブがあり `CRON_SECRET` がない場合。`Authorization` ヘッダーなしでジョブを送るため、このヘッダーをチェックするルートは 401 を返します。
+- :badge[次のリリース]{tone="next"} cron ジョブがあり、末尾に改行があるなど、`CRON_SECRET` の値がヘッダーでそのまま送れない場合。[スケジュール実行](/docs/storage/scheduled-work#cron_secret) を参照してください。
 
 :::prompt{title="デプロイ済みアプリにシークレットを追加する" description="名前を置き換え、値の取得元を指定してから、プロジェクトで作業するコーディングエージェントに貼り付けてください。"}
 デプロイ済みアプリに `STRIPE_SECRET_KEY`（実際の名前に置き換える）というシークレットを追加してください。
@@ -421,6 +426,8 @@ pnpm exec upwind deploy --env-file .env.production
 :::caution
 `workersDev: false` の状態でホスト名がまだ関連付けられていないと、チェック時に新しいデプロイにアクセスできません。既存のプロジェクトでは公開中のデプロイを維持し（終了コード 1）、初回は公開を確認できないまま終了します（終了コード 3）。`workers.dev` を無効にする前にドメインを関連付けてください。
 :::
+
+同じゾーンにあるほかのホスト名は、別のサイトとして扱われます。リライト先やリモート画像など、アプリがそこから取得するリクエストは、訪問者のリクエストと同じくゾーンの Workers とセキュリティー機能を通ります。:badge[次のリリース]{tone="next"} エッジが[自分で取得するもの](/docs/concepts/requests#fetching-from-your-own-zone)も同様です。そのため、`*.example.com/*` のようなワイルドカードのルートをエッジに割り当てていると、`legacy.example.com` へのリライトはエッジに戻ってきます。そのホスト名には、より具体的なルートを個別に設定してください。Cloudflare では [Worker を指定しないルート](https://developers.cloudflare.com/workers/configuration/routing/routes/)も設定でき、その場合リクエストはホスト名のオリジンに届きます。
 
 :::prompt{title="デプロイ済みのアプリをカスタムドメインで配信する" description="Cloudflare ダッシュボードでドメインをエッジ Worker に関連付けてから、プロジェクトで作業するコーディングエージェントに貼り付けてください。"}
 Cloudflare ダッシュボードでこのプロジェクトのエッジ Worker（`<deploy.name>-edge`）に `shop.example.com`（自分のホスト名に置き換える）をカスタムドメインとして関連付けました。
@@ -520,6 +527,10 @@ export default {
 };
 ```
 
+:::caution[nonce では、挿入した HTML は安全になりません]
+エッジがストレージから配信するページ（ビルド時にプリレンダリングしたページ、その後再生成したページ、部分的にプリレンダリングしたページのシェル）は、nonce を発行する前にレンダリングされています。エッジはその中のすべての `<script>` に nonce を付与し、コンポーネントが書き出したスクリプトと、そのまま挿入した HTML に含まれるスクリプトを区別できません。CMS のフィールドや訪問者のコメントを `dangerouslySetInnerHTML` で挿入する場合などが該当し、その中のスクリプトもポリシーで許可されます。こうした HTML は、レンダリングする前にサニタイズしてください。リクエストごとにレンダリングされる部分では、Next.js が nonce を付与するのは [Next.js 自身のスクリプトと、nonce を渡した `<Script>`](https://nextjs.org/docs/app/guides/content-security-policy#how-nonces-work-in-nextjs) だけです。
+:::
+
 ## キャッシュの鍵をリセットする
 
 `shop-cache` と `shop-cache-read` は鍵を共有し、全デプロイの Function がその鍵のトークンを持ちます。デプロイの公開中に両者の鍵が異なっていると、次のメッセージでデプロイが停止します。
@@ -587,6 +598,8 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 | `the <name> Function is N bytes, over the 67108864 a Worker may be`                                                                                                                                  | Worker に収まらない大きさの Function です。[大規模なアプリ](/docs/develop/large-apps) を参照してください。                                                                                                                                                            |
 | `keeping K deployments of F Functions each would take W Workers, over the 500…; lower deploy.keep`                                                                                                   | `deploy.keep` を減らしてください。                                                                                                                                                                                                                                    |
 | `the account has no workers.dev subdomain…`                                                                                                                                                          | ダッシュボードの Workers 設定で `workers.dev` サブドメインを選んでください。                                                                                                                                                                                          |
+| `the project <name> was last deployed by the package <other>, and this is the package <this>, whose name comes to the same project name…`                                                            | :badge[次のリリース]{tone="next"} 2 つのパッケージが同じプロジェクト名になっています。こちらの `deploy.name` に別の名前を設定してください。パッケージ名を変更しただけの同じプロジェクトなら、`<name>` を設定してください。                                            |
+| `the Worker <worker> is already on the account, and was not made by upwind deploy for <name>…`                                                                                                       | :badge[次のリリース]{tone="next"} 同名の Worker がすでにあり、デプロイでアップロードされたバージョンがありません。その Worker の名前を変えるか削除してください。または別の `deploy.name` を選んでください。`rollback` と `destroy` も中止します。                     |
 | `the bucket <name>-artifacts is already on the account, and was not made by upwind deploy for <name>…`                                                                                               | 同名のバケットがすでにあり、このプロジェクトのデプロイによる所有者の印がありません。初回デプロイがバケット作成中に停止した場合（所有者の印がないと表示されます）、バケットは空なので削除して再実行してください。それ以外の場合は別の `deploy.name` を選んでください。 |
 | `… was made by another run as this one went to make it…`                                                                                                                                             | 同じプロジェクトの別のデプロイが実行中です。完了を待って再実行してください。                                                                                                                                                                                          |
 | `could not acquire the project lock upwind--<name>--deploy-lock…`                                                                                                                                    | [デプロイの管理とロールバック](/docs/deploy/deployments) を参照してください。                                                                                                                                                                                         |
@@ -595,6 +608,7 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 | `the edge's traffic is split (…); a deploy switches from one version that takes all of it`                                                                                                           | ダッシュボードでエッジのトラフィックが分割されています。1 バージョンに 100% を割り当てて再実行してください。                                                                                                                                                          |
 | `the edge's deployment changed while this run checked …; this run switched nothing and put nothing back — run it again`                                                                              | 実行中に別の操作でエッジが変更されました。再実行してください。                                                                                                                                                                                                        |
 | `Cloudflare answered <METHOD> <path> with <status>: …`                                                                                                                                               | Cloudflare がリクエストを拒否しました。403 なら通常はトークンの権限不足です。429 や 5xx が返った読み取りや、安全に繰り返せる書き込みは、すでに最大 5 回試行しています。                                                                                               |
+| `warning: the files of <deployment>, the live deployment, are not carried over (…); its pages still open may lose them`                                                                              | :badge[次のリリース]{tone="next"} デプロイは続行しています。以前から開いているページは再読み込みが必要な場合があります。理由がバンドルのバージョンなら、公開中のデプロイは新しい Upwind によるものです。すべての環境で同じバージョンを使ってください。                |
 | `warning: the deployment is live, and older ones were not cleaned up: …; the next deploy tries again`                                                                                                | 対応は不要です。次回デプロイ時に整理します。                                                                                                                                                                                                                          |
 
 ## 関連ページ

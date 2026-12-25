@@ -125,11 +125,18 @@ export function staticPagesPrivacyOf(
 }
 
 /** The existing array API preserves the same built objects and order. */
-export function edgeServableStaticPages(bundle: ServingBundle): Prerender[] {
-  return [...staticPagesPrivacyOf(bundle).keys()];
+export function edgeServableStaticPages(
+  bundle: ServingBundle,
+  patterns?: BuildPatternMatcher,
+): Prerender[] {
+  return [...staticPagesPrivacyOf(bundle, patterns).keys()];
 }
 
 /** A copied descriptor or output cannot grant authority outside this immutable build. */
-export function staticPagePrivacyFor(bundle: ServingBundle, page: Prerender): 1 | 2 | undefined {
-  return staticPagesPrivacyOf(bundle).get(page);
+export function staticPagePrivacyFor(
+  bundle: ServingBundle,
+  page: Prerender,
+  patterns?: BuildPatternMatcher,
+): 1 | 2 | undefined {
+  return staticPagesPrivacyOf(bundle, patterns).get(page);
 }

@@ -21,6 +21,7 @@ import {
   wasmModulePlugin,
 } from './patches/index.ts';
 import { sourceMapsPlugin } from './source-maps.ts';
+import { strictModulesPlugin } from './strict-modules.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from './throwing-globals.ts';
 import type { WasmCollector } from './wasm.ts';
 
@@ -111,8 +112,10 @@ export function appBundlePlugins(
     styledJsxPlugin(context.patch.projectDir),
     externalsPlugin((specifier) => sinks.externals.add(specifier)),
     linkedImportsPlugin(context.patch.distDir, (id) => sinks.linked.add(id)),
-    // Last, so that every plugin above reads a module as it was written (`manglePackagesPlugin`).
+    // These two last, so that every plugin above reads a module as it was written. The first reads
+    // whether a module is strict, which the second takes out of its text (`strict-modules.ts`).
     manglePackagesPlugin(context.patch.distDir),
+    strictModulesPlugin(),
   ];
 }
 

@@ -1,10 +1,15 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { takeCredentials, takeEnvironmentCredentials } from '../../src/deploy/credentials.ts';
+import {
+  credentialsProblem,
+  takeCredentials,
+  takeEnvironmentCredentials,
+} from '../../src/deploy/credentials.ts';
 import { readSecret, readSecrets, reservedNames } from '../../src/deploy/env.ts';
 
 function file(text: string): string {
@@ -122,6 +127,54 @@ describe('the credentials', () => {
     expect(env).toStrictEqual({ KEPT: 'yes' });
   });
 
+  it('are taken from every variable the installed Wrangler reads one from', () => {
+    const wrangler = readFileSync(createRequire(import.meta.url).resolve('wrangler'), 'utf8');
+    const read =
+      /(?:process\d*\.env\.|(?:variable|deprecated)Name: ")((?:CF|CLOUDFLARE|WRANGLER)_\w*(?:ACCESS_CLIENT_ID|ACCOUNT_ID|EMAIL|HEADERS|JWT|KEY|PASSWORD|SECRET|TOKEN))\b/gu;
+    const names = [...new Set(Array.from(wrangler.matchAll(read), ([, name]) => String(name)))];
+    const env = Object.fromEntries(names.map((name) => [name, 'a credential']));
+
+    expect(names).toContain('CLOUDFLARE_API_TOKEN');
+
+    takeCredentials(env);
+
+    // One left is one Wrangler has begun to read, for `CREDENTIAL_ENV` and the documentation's list.
+    expect(env).toStrictEqual({});
+  });
+
+  it.each([
+    'CF_PAGES_UPLOAD_JWT',
+    'CLOUDFLARE_ACCESS_CLIENT_ID',
+    'CLOUDFLARE_ACCESS_CLIENT_SECRET',
+    'CLOUDFLARE_API_HEADERS',
+    'CLOUDFLARE_CUSTOM_HEADERS',
+    'TUNNEL_MANAGEMENT_TOKEN',
+    'TUNNEL_TOKEN',
+    'WRANGLER_BASIN_SQL_AUTH_TOKEN',
+    'WRANGLER_CF_AUTHORIZATION_TOKEN',
+  ])('are taken from %s, which no Function is given either', async (name) => {
+    const env: Record<string, string | undefined> = { [name]: 'a credential' };
+
+    expect(takeCredentials(env)).toBeUndefined();
+    expect(env).toStrictEqual({});
+    await expect(
+      readSecrets({ files: [file(`${name}=x\n`)], names: [], env: {}, reserved: NONE }),
+    ).rejects.toThrow(`${name} is a Cloudflare credential`);
+  });
+
+  it("leaves what is no credential of the account's", () => {
+    const env = {
+      CLOUDFLARE_AUTH_PROFILE: 'work',
+      CLOUDFLARE_ENV: 'staging',
+      CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_DB: 'postgres://localhost/shop',
+      WRANGLER_LOG: 'debug',
+    };
+
+    takeCredentials(env);
+
+    expect(Object.keys(env)).toHaveLength(4);
+  });
+
   it('are nothing without a token', () => {
     expect(takeCredentials({ CLOUDFLARE_ACCOUNT_ID: 'account' })).toBeUndefined();
   });
@@ -138,4 +191,47 @@ describe('the credentials', () => {
     });
     expect(env).toStrictEqual({});
   });
+
+  it('may be of every form Cloudflare gives them', () => {
+    const id = '023e105f4ecef8ad9ca31a8372d0c353';
+
+    expect(credentialsProblem({ apiToken: undefined, accountId: undefined })).toBeUndefined();
+    // As they are made now, and as they were made before 2026.
+    expect(
+      credentialsProblem({ apiToken: `cfut_${'a1B-_'.repeat(8)}0123abcd`, accountId: id }),
+    ).toBeUndefined();
+    expect(credentialsProblem({ apiToken: 'a1B-_'.repeat(8), accountId: id })).toBeUndefined();
+  });
+
+  it.each([
+    ['a line break', '\n'],
+    ['a carriage return', '\r'],
+    ['a null', '\0'],
+    ['a control character', '\u{1}'],
+    ['a character beyond ASCII', '\u{E9}'],
+    ['a character beyond a byte', '\u{2026}'],
+  ])('are refused with %s in the token, by its name and not its value', (_, character) => {
+    const problem = credentialsProblem({
+      apiToken: `cfut_secret${character}part`,
+      accountId: 'account',
+    });
+
+    expect(problem).toMatch(/^CLOUDFLARE_API_TOKEN holds a character no request can carry/u);
+    expect(problem).not.toMatch(/cfut_|secret|part/u);
+  });
+
+  it.each([
+    ['a token', 'cfut_0123456789012345678901234567890123456789abcdef01'],
+    ['a token of before 2026', '0123456789012345678901234567890123456789'],
+    ['two lines', '023e105f4ecef8ad\n9ca31a8372d0c353'],
+    ['a path', '../../user'],
+  ])(
+    'are refused with %s where the account is named, by its name and not its value',
+    (_, value) => {
+      const problem = credentialsProblem({ apiToken: undefined, accountId: value });
+
+      expect(problem).toMatch(/^CLOUDFLARE_ACCOUNT_ID does not hold an account's id/u);
+      expect(problem).not.toContain(value);
+    },
+  );
 });

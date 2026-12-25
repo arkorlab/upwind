@@ -29,17 +29,19 @@ import { twoslashHolds } from './twoslash.ts';
 import { useCacheConcurrencyHolds } from './use-cache-concurrency.ts';
 import { webpackHolds } from './webpack.ts';
 import { websocketHolds } from './websocket.ts';
+import { workerApp } from './worker-function.ts';
+import { workflowRuns } from './workflow-run.ts';
 
 /**
  * Builds real applications with real Next.js versions, and holds each build to what the adapter
  * says it does.
  *
  * `packages/adapter/scripts/check-patches.ts` answers most of the same question far more cheaply,
- * by applying each rewrite to the files of a published package. Seven patches are out of its reach
+ * by applying each rewrite to the files of a published package. Eight patches are out of its reach
  * because they rewrite what `next build` *writes* rather than what Next.js ships —
  * `turbopack-runtime`, `webpack-runtime`, `turbopack-root`, `wasm-loader`, `runtime-wasm-loader`,
- * `vercel-og`, `workflow-quickjs-wasm` — and no amount of reading a tarball produces a Turbopack
- * runtime. Those need a build, which is this.
+ * `vercel-og`, `workflow-quickjs-wasm`, `workflow-quickjs-modules` — and no amount of reading a
+ * tarball produces a Turbopack runtime. Those need a build, which is this.
  *
  * It is also the only thing that checks the other half of the claim: that each patch still finds
  * its file *in a bundle*. A rewrite can apply perfectly to a module no build ever loads, and the
@@ -138,6 +140,8 @@ interface Fixture extends FixtureCoverage {
 }
 
 const DATA_ROUTE = '/_next/data/';
+/** A type declaration of a package's, as a Function carries one for TypeScript to read. */
+const PACKAGE_DECLARATION = /^node_modules\/.+\.d\.[cm]?ts$/u;
 
 /** Every kind of output the Routers have between them, from one application. */
 function minimalHolds(bundle: DeploymentBundle): string[] {
@@ -159,6 +163,13 @@ function minimalHolds(bundle: DeploymentBundle): string[] {
   }
   if (bundle.prerenders.every((one) => !one.pathname.includes(DATA_ROUTE))) {
     problems.push('no `_next/data` prerender: `getStaticProps` should have made one');
+  }
+  // From 16.3, the trace of its Node.js route that imports a `.wasm` lists all of `node_modules`.
+  const unread = workerApp(bundle).modules.filter((one) => PACKAGE_DECLARATION.test(one.name));
+  if (unread.length > 0) {
+    problems.push(
+      `the app Function carries type declarations nothing reads: ${unread.map((one) => one.name).join(', ')}`,
+    );
   }
   return problems;
 }
@@ -194,6 +205,8 @@ const VISITOR_ROUTING = [
   'fallback',
 ] as const;
 const NODE_VM = /^(?:node:)?vm$/u;
+/** How the names of the patches that hand the SDK its engine start (`patches/workflow-quickjs.ts`). */
+const ENGINE_PATCHES = 'workflow-quickjs-';
 
 interface FunctionManifest {
   readonly entrypoints?: readonly { readonly pathname?: string }[];
@@ -244,17 +257,9 @@ async function workflowHolds(
   if (bundle.entrypoints.some((one) => one.id.includes(FLOW_ROUTE))) {
     problems.push("the flow route is among the application's entrypoints");
   }
-  const quickjs = (name: string): boolean => {
-    return (
-      dependencies[name]?.patches.some((applied) => applied.patch === 'workflow-quickjs-wasm') ===
-      true
-    );
-  };
-  if (quickjs('app')) {
+  const app = dependencies['app']?.patches ?? [];
+  if (app.some((applied) => applied.patch.startsWith(ENGINE_PATCHES))) {
     problems.push("the app Function carries the SDK's engine");
-  }
-  if (!quickjs('workflow')) {
-    problems.push("the workflow Function does not carry the SDK's engine compiled");
   }
   // The audit still refuses `node:vm` in every Function but the workflow one.
   for (const name of ['app', 'middleware']) {
@@ -266,7 +271,11 @@ async function workflowHolds(
     problems.push('no workflow Function: the flow route should have made one');
     return problems;
   }
-  return [...problems, ...(await workflowManifestHolds(out, bundle.functions.workflow))];
+  return [
+    ...problems,
+    ...(await workflowManifestHolds(out, bundle.functions.workflow)),
+    ...(await workflowRuns(bundle.functions.workflow, out)),
+  ];
 }
 
 /** What each fixture has to show, by name — every name `coverage.ts` has, and no other. */
@@ -289,6 +298,7 @@ const HOLDS: Readonly<Record<FixtureName, Holds>> = {
   'next-minimal': minimalHolds,
   'next-edge': edgeHolds,
   'next-workflow': workflowHolds,
+  'next-workflow-latest': workflowHolds,
   'next-use-cache-concurrency': useCacheConcurrencyHolds,
   'next-prerender-on-demand': prerenderOnDemandHolds,
 };
@@ -495,7 +505,7 @@ async function build(fixture: Fixture, version: string, keep: boolean): Promise<
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as {
       dependencies: Record<string, string>;
     };
-    manifest.dependencies['next'] = version;
+    Object.assign(manifest.dependencies, fixture.dependencies, { next: version });
     await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 
     const installDir = fixture.name === 'next-external-output' ? work : app;

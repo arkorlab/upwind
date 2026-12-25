@@ -2,8 +2,8 @@ import { type ResolveRoutesParams, type Route as RoutingRoute, resolveRoutes } f
 import { isPagesDataRequestPath, type Route } from '@stayingupwind/core/bundle';
 import { PLATFORM_HEADER_PREFIX } from '@stayingupwind/core/request';
 
-import { redirects } from './rewritten-path.ts';
-import { routingRoutes, wholeValueOnly } from './routing-routes.ts';
+import { keepingValues } from './destination-values.ts';
+import { redirects, routingRoutes } from './routing-routes.ts';
 import type { Store } from './store.ts';
 
 /**
@@ -87,35 +87,14 @@ function compiled(source: string): RegExp | undefined {
   }
 }
 
-/**
- * A `has` condition as Next.js's router judges it: its value against the whole of the request's
- * (`new RegExp(`^${value}$`)`, in `matchHas`). `@next/routing` tries the whole value first and then
- * any part of it (`fallbackRegex`, in `matchesCondition`), so `x-plan: trial-pro` meets a condition
- * of `pro` there and not in Next.js. Asked for the whole value alone (`wholeValueOnly`), the router holds
- * the redirect only where both would: a condition the router alone meets leaves the middleware to run, as the router
- * runs it. A `missing` condition is left as the router judges it, which finds it met wherever Next.js
- * does: where the router's is not met, Next.js's is not either. So is a value that is no pattern,
- * which the router compares as it is written. Either way, a redirect held here is held by the
- * routing about to invoke the middleware too.
- */
-function anchored(has: NonNullable<RoutingRoute['has']>[number]): typeof has {
-  const { value } = has;
-  return value === undefined || value === '' || compiled(value) === undefined
-    ? has
-    : { ...has, value: wholeValueOnly(value) };
-}
-
 function aheadFrom(routes: readonly Route[]): Ahead {
   const claiming = routes.filter(
     (route) => route.status !== undefined || route.destination !== undefined,
   );
-  const rules = routingRoutes(claiming).map((route) => {
+  const rules = routingRoutes(claiming).map((rule) => {
+    const route = keepingValues(rule);
     return redirects(route)
-      ? {
-          ...route,
-          headers: { ...route.headers, [CLAIMED_MARK]: '1' },
-          ...(route.has !== undefined && { has: route.has.map((has) => anchored(has)) }),
-        }
+      ? { ...route, headers: { ...route.headers, [CLAIMED_MARK]: '1' } }
       : route;
   });
   const patterns = claiming.every((route) => redirects(route))
@@ -186,10 +165,9 @@ export interface RoutedWith {
  * Whether routing, about to invoke the middleware for a request, holds a redirect ahead of it that it
  * answers the request with: asked of `@next/routing` itself, with the URL and locales routing was
  * handed (`routed`), the headers it is about to hand the middleware, and the rules ahead of the
- * middleware it was handed, its header rules aside and their `has` values whole (`anchored`). The
- * router is deterministic in these and decides the redirect ahead of the middleware on nothing else,
- * and a redirect that holds for whole values holds for the router's own: so the routing about to
- * invoke the middleware holds a redirect wherever this answer holds one, and answers it once told the
+ * middleware it was handed, its header rules aside. The router is deterministic in these and decides
+ * the redirect ahead of the middleware on nothing else: so the routing about to invoke the
+ * middleware holds a redirect wherever this answer holds one, and answers it once told the
  * middleware decided nothing — the middleware is never left out of a request routing would go on
  * with. A locale redirect the router holds as well goes out after the middleware in both, and is no
  * stop of this kind.

@@ -30,13 +30,14 @@ const JOB_SOURCE =
   "import { WorkflowEntrypoint } from 'cloudflare:workers';\nexport class Job extends WorkflowEntrypoint { async run(event) { return event.payload; } }\n";
 
 /**
- * Both classes as the adapter built them before the option existed, byte for byte: what a build
- * that names no host module must still produce.
+ * Both classes as the adapter builds them, byte for byte: the Worker's environment
+ * (`production-environment.test.ts`), the class and nothing else. What a build that names no host
+ * module must produce.
  */
 const UNCHANGED_OBJECT =
-  'import{DurableObject}from"cloudflare:workers";var Counter=class extends DurableObject{fetch(){return new Response(`counted`)}},_upwind_durable_object_COUNTERS_default={};export{Counter as UpwindDurableObject,_upwind_durable_object_COUNTERS_default as default};';
+  'import{DurableObject}from"cloudflare:workers";Reflect.set(process.env,`NODE_ENV`,`production`);var Counter=class extends DurableObject{fetch(){return new Response(`counted`)}},_upwind_durable_object_COUNTERS_default={};export{Counter as UpwindDurableObject,_upwind_durable_object_COUNTERS_default as default};';
 const UNCHANGED_WORKFLOW =
-  'import{WorkflowEntrypoint}from"cloudflare:workers";var Job=class extends WorkflowEntrypoint{async run(event){return event.payload}},_upwind_durable_object_JOBS_default={};export{Job as UpwindCloudflareWorkflow,_upwind_durable_object_JOBS_default as default};';
+  'import{WorkflowEntrypoint}from"cloudflare:workers";Reflect.set(process.env,`NODE_ENV`,`production`);var Job=class extends WorkflowEntrypoint{async run(event){return event.payload}},_upwind_durable_object_JOBS_default={};export{Job as UpwindCloudflareWorkflow,_upwind_durable_object_JOBS_default as default};';
 
 /** Each pushes onto `globalThis.calls` what it was told, or that it was evaluated. */
 const HOSTS: Readonly<Record<string, string>> = {
@@ -107,7 +108,7 @@ async function mainModule(outDir: string, spec: WorkerFunctionSpec | undefined):
 }
 
 describe('a class Worker with no host module', () => {
-  it('is byte for byte what it was, with the option absent or empty', async () => {
+  it('is the class and its environment alone, with the option absent or empty', async () => {
     const { projectDir } = await fixture();
     for (const options of [undefined, {}, { hostModules: undefined }, { hostModules: [] }]) {
       const [object] = await bundleDurableObjects(projectDir, [OBJECT], options);

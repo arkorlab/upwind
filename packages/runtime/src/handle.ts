@@ -75,12 +75,10 @@ import {
 import { pythonUploadLength } from './python-route.ts';
 import { DEFAULT_PROXY_BODY_LIMIT, splitBody } from './request-body.ts';
 import { routingOf, untraced, withRoutingOf } from './resolve-request.ts';
-import { settleRewrittenPath } from './rewritten-path.ts';
 import { resumeParametersOf, resumeUrlOf } from './route-parameters.ts';
 import { withRoutingHeaders, withRoutingHeadersOverProxied } from './routing-headers.ts';
 import {
   askedOf,
-  landedRoute,
   noteLaterHeaderRules,
   parametersDecode,
   redirectedBeforeRouting,
@@ -334,7 +332,6 @@ async function routeAndServe(
     skipHeaderRules: edgeJudgesHeaderRules(request.headers),
     trace,
   });
-  settleRewrittenPath(routed.resolvedHeaders, requestHeaders, url, trace.rewrite);
   noteLaterHeaderRules(routed, edgeJudgesHeaderRules(input.request.headers));
   if (routed.middlewareResponded === true && trace.response !== undefined) {
     // The middleware's own answer may be streaming its side of the body back: that side stays.
@@ -390,7 +387,8 @@ async function routeAndServe(
     return unrouted(routed, forwarded, store, trace.rewrite ?? url);
   }
   return serveLanded(forwarded, store, url, {
-    landed: landedRoute(store, routed.resolvedPathname, routed.invocationTarget),
+    route: routed.resolvedPathname,
+    target: routed.invocationTarget,
     asked: askedOf(request, input.initURL, url, trace.rewrite),
     headers: routed.resolvedHeaders,
     // The status the middleware gave its rewrite, whichever ran it: the edge names it where it did.
@@ -401,7 +399,8 @@ async function routeAndServe(
 
 /** Where routing landed a request, and what it collected on the way. */
 interface Landing {
-  readonly landed: ReturnType<typeof landedRoute>;
+  readonly route: string;
+  readonly target: Parameters<typeof resolvedOf>[2];
   readonly asked: ReturnType<typeof askedOf>;
   readonly headers: Headers | undefined;
   readonly status: number | undefined;
@@ -416,7 +415,7 @@ async function serveLanded(
   url: URL,
   landing: Landing,
 ): Promise<Response> {
-  const { route, target } = landing.landed;
+  const { route, target } = landing;
   const routed: Routed = {
     resolved: resolvedOf(store, route, target, landing.asked),
     // At the path `images.path` advertises, or at Next.js's own (`imageOptimizerNames`).

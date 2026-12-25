@@ -287,7 +287,7 @@ describe('what a regeneration commits of what its render held of each tag', () =
   /**
    * The pull that brought the view past the invalidation brought as many tags after it, which let
    * its mark go, and the host's copy of the tags says nothing of it yet: the fetch cache answers the
-   * render with the value the invalidation expired, and the commit says nothing of the tag.
+   * render with the value the invalidation expired, and the commit says it knew nothing of the tag.
    */
   it('vouches for no invalidation of a tag the render read with its mark let go of', async () => {
     const { commit, answers, logged } = await regenerated({
@@ -302,8 +302,7 @@ describe('what a regeneration commits of what its render held of each tag', () =
     expect(answers).toHaveLength(1);
     expect(answers[0]).not.toBeNull();
     expect(commit?.observedTagRevision).toBe(REVISION);
-    expect(commit?.heldTagRevisions).toMatchObject({ [UNREAD]: REVISION });
-    expect(commit?.heldTagRevisions).not.toHaveProperty(TAG);
+    expect(commit?.heldTagRevisions).toMatchObject({ [TAG]: 0, [UNREAD]: REVISION });
   });
 
   /** The host's copy says an invalidation from before the one the view let go of the mark of. */
@@ -394,7 +393,7 @@ describe('what a regeneration commits of what its render held of each tag', () =
       tags: [TAG, UNREAD],
     });
 
-    expect(commit?.heldTagRevisions).not.toHaveProperty(TAG);
+    expect(commit?.heldTagRevisions).toMatchObject({ [TAG]: 0 });
     expect(answeredAtOnce).toBe(false);
   });
 

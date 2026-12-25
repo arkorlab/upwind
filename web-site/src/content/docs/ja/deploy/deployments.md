@@ -8,7 +8,7 @@ sidebar: デプロイの管理とロールバック
 
 ## 始める前に
 
-- **`upwind deploy` でデプロイ済みのプロジェクト**。各コマンドはアカウント上のプロジェクト名ですべてを特定するので、同じ `deploy.name` を使い、プロジェクトディレクトリーで実行するか、そのディレクトリーを引数で指定します。
+- **`upwind deploy` でデプロイ済みのプロジェクト**。各コマンドはアカウント上のプロジェクト名ですべてを特定するので、同じ `deploy.name` を使い、プロジェクトディレクトリーで実行するか、そのディレクトリーを引数で指定します。:badge[次のリリース]{tone="next"} 最後に別のパッケージがデプロイしたプロジェクトでは、`deploy.name` で明示しない限り `rollback` と `destroy` は拒否されます（[プロジェクト名](/docs/reference/configuration#the-project-name)）。
 - **デプロイ時と同じ API トークン**を `CLOUDFLARE_API_TOKEN` に設定します。トークンが複数のアカウントにアクセスできる場合は `CLOUDFLARE_ACCOUNT_ID` も設定します。[API トークンを作成する](/docs/deploy/cloudflare#create-an-api-token) を参照してください。手元のマシンでは、[`cf` または Wrangler のログイン](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login)でも代わりになります。
 - **プロジェクトの依存パッケージ**をインストールしておきます。各コマンドはプロジェクトの `@stayingupwind/adapter` を介して Upwind の設定を読みます。CLI と同じバージョンが必要です。
 
@@ -34,6 +34,7 @@ upwind: shop, 4 deployments on shop-edge
 | `kept`         | エッジのバージョンもすべての Function も残っているので、ロールバックを試せます。                                                                            |
 | `cleaned up`   | Function は削除済みです。ロールバックできないため、そのビルドを再デプロイしてください。                                                                     |
 | `key reset`    | `--reset-cache-key` でランタイムキャッシュの鍵を更新する前のデプロイです。Function のトークンをキャッシュが受け付けなくなったため、ロールバックできません。 |
+| `unreadable`   | :badge[次のリリース]{tone="next"} 新しい版の Upwind が作成し、この版では読めません。デプロイでは整理されません。その版でロールバックします。                |
 | `out of reach` | エッジのバージョンが、Cloudflare で Worker のデプロイ時に選べる最新 100 件より古いものです。                                                                |
 
 `upwind deployments` は Workers API を読み取るだけで、**何も変更しません**。ロックも取得しないので、デプロイ中でも実行できます。バケットやランタイムキャッシュを読まないため、`kept` と表示されても、バンドルがバケットから消えていたり、中断した整理処理でキャッシュのスコープが廃止されていたりして、ロールバックできない場合があります。その場合はロールバック時に理由が表示されます。
@@ -51,6 +52,8 @@ upwind: shop, 4 deployments on shop-edge
 - その他のロールバック可能な候補のうち、ロールバックを試す順に先頭から `deploy.keep` 件。エッジで最近配信したものを優先し、次いでデプロイの新しい順です。
 
 それ以外のデプロイは、まずランタイムキャッシュのスコープを廃止し、次に Function を削除します。実行時に `kept …` と `deleted the Functions of …` が表示されます。アップロード後にデプロイが止まり、どのエッジのバージョンからも参照されていない Function は、実行中のものを削除しないよう、作成から 1 時間経過したら削除します（`deleted …, which no deployment named`）。
+
+:badge[次のリリース]{tone="next"} 新しいバージョンの Upwind が作成し、使用中のバージョンでは読めないデプロイは、`keep` の値にかかわらずそのまま残し、`left <deployment> alone: …` と表示します。整理するのは、それを作成したバージョンです。
 
 | 設定                        | 値    | 既定値        | 役割                                                         |
 | --------------------------- | ----- | ------------- | ------------------------------------------------------------ |
@@ -96,7 +99,7 @@ upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV is live at https://shop-edge.example.workers.d
 
 ロールバックできないデプロイは、戻り先を指定していない場合は**スキップ**し、明示的に指定した場合は**拒否**します。次の場合はロールバックできません。
 
-- エッジのバージョンが Cloudflare が保持する 100 件より古いか、デプロイへの参照を持っていない。
+- エッジのバージョンが Cloudflare が保持する 100 件より古いか、このバージョンの Upwind で読めるデプロイへの参照を持っていない。
 - Function がアカウントから削除されている（`cleaned up`）。
 - `--reset-cache-key` より前のデプロイである（`key reset`）。
 - バケットにバンドルがないか、このバージョンの Upwind で読めない。
@@ -161,7 +164,7 @@ upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV is live at https://shop-edge.example.workers.d
 upwind: could not acquire the project lock upwind--shop--deploy-lock: …. Another command may hold it, or an interrupted command may have left it; after confirming every deploy, rollback and destroy of this project has stopped and any uncertain provider-side mutation has settled, delete the empty R2 bucket upwind--shop--deploy-lock by hand before running one again; never delete it while a command may still be running
 ```
 
-書き込みのタイムアウトなど、結果が不明なリクエストがある場合も、ロックを保持して以降の書き込みを止め、再試行しません。コマンドが待機をやめた後で完了する可能性があるためです。`retained the project lock …` とともに、結果不明のリクエストを表示します。
+書き込みのタイムアウトなど、結果が不明なリクエストがある場合も、ロックを保持して以降の書き込みを止め、再試行しません。コマンドが待機をやめた後で完了する可能性があるためです。:badge[次のリリース]{tone="next"} 例外は 1 つだけで、失敗したコマンドの鍵が使えるまま残らないように、デプロイエージェントの鍵を無効にします（`destroy` ではエージェントを削除します）。`retained the project lock …` とともに、結果不明のリクエストを表示します。
 
 :::caution[残ったロックを解除する]
 1. 再開や再試行の可能性がある CI ジョブも含め、全マシンで対象プロジェクトのデプロイ、ロールバック、削除をすべて停止します。
@@ -200,7 +203,7 @@ upwind: the application's storage is left as it is, and shop-artifacts with the 
 | `deploy.storage` の R2 バケット                   | 保持                                                             | 空なら削除。オブジェクトが残っている場合は保持し、`which still holds objects: empty it, and run this again` と表示 |
 | `<name>-artifacts`                                | 残したストレージの記録だけを保持。残ったストレージがなければ削除 | ストレージが残った場合を除き削除                                                                                   |
 
-`deploy.bindings` に指定したリソースは、`--include-storage` の有無にかかわらず削除されません。`destroy` は Upwind が作成したもの以外には手を加えず、`<name>-artifacts was not made by upwind deploy for <name>, so nothing of it is destroyed` と表示します。プロジェクト名の付いた Worker があるのにバケットがない場合は `the account has Workers named for <name> and no <name>-artifacts saying they are its; delete them by hand if they are` と表示します。
+`deploy.bindings` に指定したリソースは、`--include-storage` の有無にかかわらず削除されません。`destroy` は Upwind が作成したもの以外には手を加えず、`<name>-artifacts was not made by upwind deploy for <name>, so nothing of it is destroyed` と表示します。プロジェクト名の付いた Worker があるのにバケットがない場合は `the account has Workers named for <name> and no <name>-artifacts saying they are its; delete them by hand if they are` と表示します。:badge[次のリリース]{tone="next"} プロジェクトの名前を持つ Worker に、デプロイでアップロードされたバージョンが 1 つもない場合も、`nothing is destroyed: the Worker <worker> is already on the account, and was not made by upwind deploy for <name>…` と表示して何も削除しません。その Worker の名前を変えるか削除してから、もう一度 `destroy` を実行してください。
 
 削除が途中で止まっても、再実行すると残りを検出します。デプロイと同様にプロジェクトのロックを取得します。
 

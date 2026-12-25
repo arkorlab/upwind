@@ -85,6 +85,7 @@ function storeOf(
       [route, { pages: new Map(), patterns: [{ pattern: /^\//u, prerender: prerenders[0] }] }],
     ]),
     pathnames: [route],
+    staticFiles: new Map(),
     slashSpellings: new Map(),
   } as unknown as Store;
 }
@@ -154,19 +155,20 @@ describe('routingParameters', () => {
 
   /**
    * A member the build prerendered is named as the build names a value — its delimiters escaped and
-   * nothing else — and one rendered on demand as its request spelled it. Routing reads either as
-   * the request for it spells it, decoded once: `/docs/100%2520/a%2Fb`, the build's
-   * `/docs/100%20/a%2Fb`, holds `100%20` and `a/b`.
+   * nothing else — and one rendered on demand as its request spelled it. Either holds what the
+   * request for it does, decoded once: `/docs/100%2520/a%2Fb`, the build's `/docs/100%20/a%2Fb`,
+   * holds `100%20` and `a/b`. It is handed over with each `%` of it escaped, which the page's
+   * handler decodes (`handlerQuery`).
    */
   it('reads a name the build gave as the build wrote it, and a request’s as routing decodes it', () => {
     const route = '/docs/[...slug]';
     const named = '/docs/100%20/a%2Fb';
 
     expect(routingParameters(storeOf(route, PLAIN, [named]), route, named)).toStrictEqual({
-      nxtPslug: '100%20/a/b',
+      nxtPslug: '100%2520/a/b',
     });
     expect(routingParameters(storeOf(route), route, '/docs/100%2520/a%2Fb')).toStrictEqual({
-      nxtPslug: '100%20/a/b',
+      nxtPslug: '100%2520/a/b',
     });
     // The build escapes a value's own `%2F` again; read back, it is the text it was.
     expect(
@@ -175,7 +177,7 @@ describe('routingParameters', () => {
         route,
         '/docs/a%252Fb/c%2Fd',
       ),
-    ).toStrictEqual({ nxtPslug: 'a%2Fb/c/d' });
+    ).toStrictEqual({ nxtPslug: 'a%252Fb/c/d' });
   });
 
   it('reads a fixed segment a request spelled escaped as the route spells it', () => {

@@ -1,4 +1,5 @@
 import type { Route, RouteHas } from '@stayingupwind/core/bundle';
+import { type MatcherLocales, matcherLocalesOfConfig } from '@stayingupwind/core/paas';
 import { describe, expect, it, vi } from 'vitest';
 
 import { goProxyCandidateMatchers } from '../src/go-proxy/matchers.ts';
@@ -11,6 +12,7 @@ type Handler = (request: Request, context?: Context) => Promise<Response>;
 interface Guards {
   conditionHeaders?: string[];
   conditionCookies?: string[];
+  locales?: MatcherLocales | undefined;
 }
 type Create = (matchers: Route[], invoke: Handler, guards?: Guards) => Handler;
 const asset = new URL('../src/go-proxy/entry.mjs', import.meta.url);
@@ -40,6 +42,28 @@ describe('go Proxy entry', () => {
     await expect(direct.text()).resolves.toBe('proxy');
     await expect(matched.text()).resolves.toBe('proxy');
     expect(missed.headers.get('x-middleware-next')).toBe('1');
+  });
+
+  /** Next.js compiles a matcher of an application with `i18n` to ask for a locale. */
+  it('matches a path that names no locale under the default one', async () => {
+    const localized = {
+      source: '/gate',
+      sourceRegex: String.raw`^(?:\/(_next\/data\/[^/]{1,}))?(?:\/((?!_next\/)[^/.]{1,}))\/gate(\.json)?[\/#\?]?$`,
+    };
+    const i18n = { locales: ['en', 'fr'], defaultLocale: 'en' };
+    const handler = createGoProxyHandler([localized], terminal, {
+      locales: matcherLocalesOfConfig({ basePath: '', i18n }),
+    });
+    const answered = async (path: string): Promise<string> => {
+      const response = await handler(new Request(`${origin}${path}`));
+      return response.headers.get('x-middleware-next') === '1' ? 'passed over' : response.text();
+    };
+
+    for (const path of ['/gate', '/en/gate', '/FR/gate', '/_next/data/build/en/gate.json']) {
+      await expect(answered(path)).resolves.toBe('proxy');
+    }
+
+    await expect(answered('/blog/gate')).resolves.toBe('passed over');
   });
 
   /**

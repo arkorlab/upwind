@@ -8,10 +8,10 @@ import { type Plugin, type ResolveIdResult, rolldown } from 'rolldown';
 import { BlobStore } from '../blobs.ts';
 import { assertBuildPaths } from '../build-paths.ts';
 import { bundleConfig } from '../bundle-config.ts';
+import { bundleRouting } from '../bundle-routing.ts';
 import { jsLiteral } from '../codegen.ts';
 import {
   type BuildContext,
-  bundleRouting,
   bypassTokenOf,
   collectEntrypoints,
   deploymentId,
@@ -22,6 +22,7 @@ import {
   middlewareOutput,
 } from '../collect.ts';
 import { warnOfCronsNotRead } from '../crons-not-read.ts';
+import { EDGE_LOADER_GLOBALS } from '../edge-loaders.ts';
 import { edgeProcessPlugin } from '../edge-process.ts';
 import type { EdgeEntry } from '../edge.ts';
 import { ensureStaticRoutes } from '../ensure-static.ts';
@@ -33,6 +34,7 @@ import { readProjectConfig } from '../project-config.ts';
 import { wasmRouteDefines } from '../rust-routes/status-files.ts';
 import { carriesMaps } from '../source-maps.ts';
 import { collectStaticFiles } from '../static-files.ts';
+import { strictModulesPlugin } from '../strict-modules.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from '../throwing-globals.ts';
 import { adapterRoot } from './adapter-root.ts';
 import { compressField } from './compress-field.ts';
@@ -266,7 +268,8 @@ async function bundleNativeModule(
   await bundle.write({ file, format: 'esm', codeSplitting: false, comments: { legal: false } });
 }
 
-async function emitNativeEdge(
+/** The Edge entries, bundled into `edge.cjs` as each of them is loaded by the native server. */
+export async function emitNativeEdge(
   outDir: string,
   entries: readonly EdgeEntry[],
   pathOf: (file: string) => string,
@@ -298,10 +301,12 @@ async function emitNativeEdge(
           return null;
         },
       },
-      // Last: it reprints a chunk it rewrites, which the plugins above match by the text they find.
+      // These two last: the first reprints a chunk it rewrites, which the plugins above match by the
+      // text they find, and the second takes the directive out of it (`strict-modules.ts`).
       edgeProcessPlugin(
         entries.flatMap((edge) => edge.files.map((file) => path.join(outDir, pathOf(file)))),
       ),
+      strictModulesPlugin(),
     ],
     transform: {
       target: 'es2023',
@@ -309,6 +314,7 @@ async function emitNativeEdge(
       define: {
         ...THROWING_GLOBALS,
         ...NATIVE_EDGE_WEB_GLOBALS,
+        ...EDGE_LOADER_GLOBALS,
         'process.env.NODE_ENV': '"production"',
         'process.env.NEXT_RUNTIME': '"edge"',
         self: 'globalThis',

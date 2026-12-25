@@ -27,8 +27,10 @@ import { createGatewayApp } from '../src/gateway/app.ts';
 import { artifactFailed, findArtifactBySha } from '../src/scope/artifacts.ts';
 import { findEntry } from '../src/scope/entries.ts';
 import { markPruned } from '../src/scope/generations.ts';
+import { returningCeiling } from '../src/scope/quotas.ts';
 import { requireActiveScope, writeMeta } from '../src/scope/state.ts';
 import { scopeStub } from '../src/scope/stub.ts';
+import { holdRoomUntil } from '../src/scope/wanted-room.ts';
 import { STANDALONE_AUTHORITY } from '../src/standalone/host.ts';
 import { withRepairAlarms } from './support/repair-alarm.ts';
 
@@ -258,11 +260,20 @@ async function archiveBrokenSeed(given: Fixture) {
   });
 }
 
-/** Occupy the real quota counter, without enabling test-only hooks in a standalone deployment. */
-async function fillOtherBytes(given: Fixture, available: number): Promise<number> {
-  const bodyBytes = limitsOf(parseVars({})).bodyBytesPerScope - available;
+/**
+ * Occupy the real quota counter, without enabling test-only hooks in a standalone deployment. No row
+ * stands for the bytes, so the run that makes room is held back: it would find nothing but the
+ * value under test to let go of.
+ */
+async function fillOtherBytes(
+  given: Fixture,
+  available: number,
+  ceiling = limitsOf(parseVars({})).bodyBytesPerScope,
+): Promise<number> {
+  const bodyBytes = ceiling - available;
   await runInDurableObject(given.stub, (_instance, state) => {
     state.storage.sql.exec(`UPDATE scope SET body_bytes = ?`, bodyBytes);
+    holdRoomUntil(state.storage.sql, Infinity);
   });
   return bodyBytes;
 }
@@ -508,7 +519,9 @@ describe('a data upload replacing a known broken canonical artifact', () => {
     const first = await test.client.setData(requestFor(test, 'value', NOW));
     const broken = await breakValue(test, first.entryId, 'missing');
 
-    const bodyBytes = await fillOtherBytes(test, test.bytes.length - 1);
+    // The scope holds the value already, and may go past its total for that.
+    const ceiling = returningCeiling(limitsOf(parseVars({})).bodyBytesPerScope);
+    const bodyBytes = await fillOtherBytes(test, test.bytes.length - 1, ceiling);
 
     await expect(test.client.setData(requestFor(test, 'value', NOW))).rejects.toMatchObject({
       code: 'quota_exceeded',

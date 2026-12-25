@@ -71,7 +71,7 @@ How app code reaches what its deployment published. See [SDK reference](/docs/re
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | Exports           | `.`, `./db`, `./kv`, `./blob`, `./durable-object`, `./ai`, `./workflow`, `./service`, `./logs`, `./errors`, `./websocket` |
 | Dependencies      | `@cloudflare/workers-types`, `@types/node`                                                                                |
-| Peer dependencies | `ws >=8.22.0 <9`, optional, for `./websocket`                                                                             |
+| Peer dependencies | `ws >=8.23.4 <9` :badge[Next release]{tone="next"} (`>=8.22.0 <9` in 0.8.0), optional, for `./websocket`                  |
 
 Compiled JavaScript with type declarations; `sideEffects: false`.
 
@@ -79,12 +79,12 @@ Compiled JavaScript with type declarations; `sideEffects: false`.
 
 Better Auth with Upwind's defaults. See [Auth reference](/docs/reference/auth).
 
-| Field             | Value                                         |
-| ----------------- | --------------------------------------------- |
-| Exports           | `.`, `./next`, `./client`                     |
-| Dependencies      | `@stayingupwind/sdk` (same version)           |
-| Peer dependencies | `better-auth >=1.7.0 <2`, `next >=16.2.0 <17` |
-| Node.js           | `>=24`                                        |
+| Field             | Value                                                                                                    |
+| ----------------- | -------------------------------------------------------------------------------------------------------- |
+| Exports           | `.`, `./next`, `./client`                                                                                |
+| Dependencies      | `@stayingupwind/sdk` (same version)                                                                      |
+| Peer dependencies | `better-auth >=1.7.16 <2` :badge[Next release]{tone="next"} (`>=1.7.0 <2` in 0.8.0), `next >=16.2.0 <17` |
+| Node.js           | `>=24`                                                                                                   |
 
 ### `create-upwind`
 

@@ -202,6 +202,27 @@ pub async fn post(request: web_sys::Request, params: js_sys::Object) -> Result<w
 
 `ReadableStream` から作った `Response` を返すと、チャンクがキューに入るたびに送信されます。単一ファイル用のマニフェストでは `ReadableStream`、`TransformStream`、`WritableStream`、`WritableStreamDefaultWriter` が有効です。`UnderlyingSource` からストリームを作るには独自の `Cargo.toml` で `UnderlyingSource` と `ReadableStreamDefaultController` を有効にします。クライアントの切断時に処理を止めるには `request.signal()`（`AbortSignal` 機能）を監視します。
 
+### ハンドラーがパニックしたとき
+
+このターゲットの Rust はスタックを巻き戻しません。パニックが起きると Wasm インスタンスはその場で止まり、取得していたロックは解放されずに残ります。パニックが起きたリクエストはそこで終わります。Next.js が 500 を返すか、レスポンスの送信が始まっていればボディーが途中で切れます。
+
+- **次のリクエストは新しいインスタンスで処理します。** :badge[次のリリース]{tone="next"} Rust のグローバル変数は初期状態に戻ります。元のインスタンスが処理していたリクエストやレスポンスボディーは、パニック時に取得されていたロックを必要としない限り、そのまま最後まで続きます。0.8.0 では同じインスタンスを使い続けるため、そのロックを必要とするリクエストは isolate が存続する間ずっと失敗し、パニックした `async` ハンドラーはプラットフォームがリクエストを打ち切るまで応答しません。
+- **Rust を通り抜ける JavaScript の例外も同じ扱いです。** `throw_str` や、`catch` を付けずに宣言したインポート関数が投げる例外が該当します。`Err` は該当しません。その時点でハンドラーは値を返し終えているので、インスタンスはそのまま使われます。
+- **Rust のメッセージはフックでログに出します。** フックがなければ、ログには `RuntimeError: unreachable` としか出ません。`start` 関数はインスタンスごとに実行されます。
+
+  ```rust
+  #[wasm_bindgen]
+  extern "C" {
+      #[wasm_bindgen(js_namespace = console, js_name = error)]
+      fn log(message: &str);
+  }
+
+  #[wasm_bindgen(start)]
+  fn start() {
+      std::panic::set_hook(Box::new(|info| log(&info.to_string())));
+  }
+  ```
+
 ### ターゲットで使えない機能
 
 `wasm32-unknown-unknown` には OS がありません。ファイル、スレッド、ソケット、システム時計など `std` が OS を必要とする機能は未対応で、一部はパニックを起こします。プラットフォームの機能には JavaScript 経由でアクセスします。`Date`、`JSON`、`Reflect` には `js_sys`、Fetch API の型とストリームには `web_sys`、`fetch` や `setTimeout` などのグローバルには `#[wasm_bindgen] extern "C"` を使います。`std::env::consts::ARCH` の値は `wasm32` です。プラットフォーム側は [Workers での Rust](https://developers.cloudflare.com/workers/languages/rust/) を参照してください。
@@ -304,7 +325,7 @@ Rust ルートは `upwind dev` で動作し、`next.config` にアダプター�
 - **Workers 専用です。** Rust ルートは Workers（`cloudflare`）ターゲット向けにビルド、テストされています。
 - **静的エクスポートには対応しません。** `output: 'export'` は Function を書き出さず、Rust ルートの実行には Function が必要です。
 - **Function の上限は非圧縮で 64 MiB** で、Wasm も含みます。超えるとビルドが失敗します。大きなクレートでは `opt-level = "s"`（または `"z"`）と `lto = true` を維持してください。
-- **各 isolate は Wasm を一度だけ初期化します。** その isolate でルートが最初にリクエストされたときに初期化し、以降はインスタンスを再利用します。Rust のグローバル変数（`static`、`OnceCell`）はその isolate の存続中は保持され、ほかの isolate とは共有されません。
+- **各 isolate は Wasm を一度だけ初期化します。** その isolate でルートが最初にリクエストされたときに初期化し、以降はインスタンスを再利用します。Rust のグローバル変数（`static`、`OnceCell`）はそのインスタンスが続く間だけ保持されます。インスタンスは isolate の終了か[パニック](#when-a-handler-panics)で終わり、ほかの isolate とは共有されません。
 - **`/404` と `/500`。** これらのパスに Rust ルートがあれば、そのルートが URL を処理します。どの Function でもエラーの描画には引き続き Next.js 組み込みのステータスページを使います。
 - **プラットフォームの制限**（CPU 時間、メモリー、サブリクエスト）は、ほかの Worker と同じく Cloudflare の規定に従います。
 
@@ -323,6 +344,7 @@ Rust ルートは `upwind dev` で動作し、`next.config` にアダプター�
 | `cargo` または `wasm-bindgen` が見つからない（`ENOENT`）                 | Next.js を実行するプロセスの `PATH` にツールがありません。インストールするか、そのシェルや CI ジョブの `PATH` を修正してください。                |
 | wasm-bindgen がスキーマやバージョンの不一致を報告する                    | CLI と `wasm-bindgen` クレートのバージョンが異なります。CLI 0.2.130 をインストールし、クレートを `=0.2.130` に固定してください。                  |
 | `Cargo input links kept changing during compilation`                     | Cargo の入力にあるシンボリックリンクのリンク先がビルド中に変わり続けました。書き換える処理を止めて再ビルドしてください。                          |
+| `RuntimeError: unreachable`                                              | ハンドラーがパニックしました。[パニックフック](#when-a-handler-panics)で Rust のメッセージと発生した行をログに出せます。                          |
 | `Rust sources kept changing during failed builds …`                      | 失敗したビルドが自身の入力に書き込んでいます。[ローカル開発](#local-development)を参照してください。                                              |
 | URL が `404` を返す                                                      | Rust 対応のアダプターを使っていない、ファイルがプライベートフォルダーにある、ファイル名が `route.rs` でない、のいずれかです。                     |
 

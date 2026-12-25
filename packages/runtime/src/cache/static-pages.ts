@@ -1,7 +1,7 @@
 import {
   type StaticFallbackPage,
-  staticFallbackPageFor,
-  staticPagesPrivacyOf,
+  ownStaticFallbackPageFor,
+  ownStaticPagesPrivacyOf,
 } from '@stayingupwind/core/bundle';
 import {
   type RouteEntryDescriptor,
@@ -14,7 +14,7 @@ import {
 import type { CapturedRender } from './capture.ts';
 
 /** Existing immutable build data, not a capability supplied by the regeneration's caller. */
-export type StaticPagesManifest = Parameters<typeof staticPagesPrivacyOf>[0];
+export type StaticPagesManifest = Parameters<typeof ownStaticPagesPrivacyOf>[0];
 
 type StaticPage = StaticPagesManifest['prerenders'][number];
 
@@ -53,7 +53,7 @@ function knownLifetime(render: CapturedRender): boolean {
 function admittedPages(manifest: StaticPagesManifest): ReadonlyMap<string, StaticPage> {
   const held = admissions.get(manifest);
   if (held !== undefined) return held;
-  const eligible = staticPagesPrivacyOf(manifest);
+  const eligible = ownStaticPagesPrivacyOf(manifest);
   const seen = new Set<string>();
   const pages = new Map<string, StaticPage>();
   for (const page of manifest.prerenders) {
@@ -79,7 +79,7 @@ function staticPageRenderPrivacy(
     Object.keys(input.parameters ?? {}).length > 0
   )
     return undefined;
-  const fallback = staticFallbackPageFor(manifest, descriptor.route, descriptor.pathname);
+  const fallback = ownStaticFallbackPageFor(manifest, descriptor.route, descriptor.pathname);
   if (fallback !== undefined) {
     return fallbackRenderAgrees(input, fallback, manifest) ? PAGES_FALLBACK_PRIVACY : undefined;
   }

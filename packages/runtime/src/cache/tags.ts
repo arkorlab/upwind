@@ -192,7 +192,8 @@ export class TagState {
    * Of each tag the view let go of a mark of (`MAX_TAGS_HELD`), the latest revision such a mark was
    * at: what is read of the tag afterwards may be behind it (`heldRevisionOf`). As many as the
    * marks are, past which the latest revision of the ones let go of from here is held against every
-   * tag.
+   * tag: as is the revision of the last tag the host's deltas had let go of before the view was told
+   * (`TagDelta.floor`), which names none of them.
    */
   readonly #lost = new Lru<string, number>(MAX_TAGS_HELD, (_value, revision) => {
     this.#lostPast = Math.max(this.#lostPast, revision);
@@ -230,10 +231,13 @@ export class TagState {
     try {
       let truncated = true;
       while (truncated) {
-        const delta = await host.tagsDelta(this.#revision);
+        const since = this.#revision;
+        const delta = await host.tagsDelta(since);
         for (const tag of delta.tags) {
           this.#remember(tag, tag.revision ?? delta.revision);
         }
+        const floor = delta.floor ?? 0;
+        if (since < floor) this.#lostPast = Math.max(this.#lostPast, floor);
         this.#revision = Math.max(this.#revision, delta.revision);
         truncated = delta.truncated;
       }
@@ -463,9 +467,10 @@ export class TagState {
    * read of the tag since (`syncLocal`) may be behind the mark it let go of. A judgement of the tag
    * made now is made against every invalidation of it up to there.
    *
-   * The delta brings the view every invalidation past where it stood, and one older than the delta
-   * reaches back is in what the host says of a tag when it is read: a view that let go of nothing
-   * of a tag knows the whole of it up to its revision, whether or not it was told anything of it.
+   * The delta brings the view every invalidation past where it stood, but those of a tag the host
+   * had let go of by then, which it says there are (`TagDelta.floor`): a view that let go of nothing
+   * of a tag, and was told of none it may have missed, knows the whole of it up to its revision,
+   * whether or not it was told anything of it.
    */
   heldRevisionOf(tag: string): number {
     return this.holdsWhole(tag) ? this.#revision : this.knownRevisionOf(tag);
@@ -474,9 +479,10 @@ export class TagState {
   /**
    * Whether this view holds the whole of what it was told of `tag`: it let go of no mark of the tag
    * past the latest it knows of it now (`#lost`, `knownRevisionOf`), nor of any tag past that once
-   * it could remember no more of what it let go of (`#lostPast`). Then every invalidation of the tag
-   * it was told of is a mark it holds, whichever revision it was known at — a read is told of a tag
-   * at the host's revision of it, which may be past the view's own (`syncLocal`).
+   * it could remember no more of what it let go of, or was told of a tag it was not told the name of
+   * (`#lostPast`). Then every invalidation of the tag it was told of is a mark it holds, whichever
+   * revision it was known at — a read is told of a tag at the host's revision of it, which may be
+   * past the view's own (`syncLocal`).
    *
    * Not whether `heldRevisionOf` reaches the view's revision: where the view let go of a mark known
    * past the revision it stands at, the latest it still knows of the tag may reach that revision,

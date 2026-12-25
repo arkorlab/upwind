@@ -255,11 +255,12 @@ describe('an App Router generation rendered by the build’s member name', () =>
   );
 
   it.each([
-    ['/docs/100%20/a%2Fb', '/docs/100%2520/a%2Fb', ['100%20', 'a/b']],
-    ['/docs/100%20', '/docs/100%2520', ['100%20']],
+    // A value of the path is the query's as the path spelled it, and the route's decoded once.
+    ['/docs/100%20/a%2Fb', '/docs/100%2520/a%2Fb', ['100%20', 'a/b'], '100%2520/a%2Fb'],
+    ['/docs/100%20', '/docs/100%2520', ['100%20'], '100%2520'],
   ] as const)(
     'keeps explicit destination query for %s without visitor query',
-    async (pathname, url, slug) => {
+    async (pathname, url, slug, spelled) => {
       const store = deployment(pathname, true);
       const authority = fakeAuthority(SCOPE, { keepOutputs: true, handsBackRecords: true });
       const source: GenerationSource = {
@@ -277,7 +278,7 @@ describe('an App Router generation rendered by the build’s member name', () =>
 
       const expected = {
         params: { slug },
-        query: { slug: slug.join('/'), from: 'config', blank: '' },
+        query: { slug: spelled, from: 'config', blank: '' },
         key: pathname,
       };
 

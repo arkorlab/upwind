@@ -82,7 +82,8 @@ const STORES = { edgeState: 'edge-state', cacheState: 'cache-state', artifacts: 
 
 /** The date the stack's own Workers run at; each Function keeps the one its build gave it. */
 const COMPATIBILITY_DATE = '2026-09-15';
-const AGENT_TOKEN_BYTES = 32;
+/** How long a token of the run's own is: the agent's, and the backstage's. */
+const TOKEN_BYTES = 32;
 /** HTTP's default port is absent from the stack URL's host. */
 const HTTP_DEFAULT_PORT = 80;
 /**
@@ -178,6 +179,12 @@ export interface StackOptions {
    * none.
    */
   readonly scripts?: StackScripts | undefined;
+  /**
+   * Whether the stack opens its backstage (`LocalStack.backstage`), which `checkStack` reads the
+   * edge by. A stack that only serves opens none: what is asked there reaches the application's
+   * Functions past its middleware.
+   */
+  readonly backstage?: boolean | undefined;
 }
 
 /** A site's nonce setting, as a deployment's pointer carries it (`cspNoncePointerFields`). */
@@ -194,7 +201,8 @@ export interface LocalStorage {
   readonly d1?: readonly string[] | undefined;
 }
 
-export interface LocalStack {
+/** A build served as deployed, until it is disposed. */
+export interface ServedStack {
   /** Where the site is served: `http://localhost:<port>/`. */
   readonly url: URL;
   /**
@@ -207,12 +215,6 @@ export interface LocalStack {
    * backstage as a deployment's validation asks each through its edge.
    */
   readonly functions: readonly string[];
-  /**
-   * The stack's backstage (`workers/protocol.ts`): a socket of the edge's own, which serves no site,
-   * where what the edge did for a traced request is read back, and each app Function is asked as
-   * the edge routes a validation's probe of one.
-   */
-  readonly backstage: URL;
   /** Where the build it serves left its bundle. */
   readonly bundleDir: string;
   /** The bundle it holds, as the stack deployed it: what the manifest does not say of the build. */
@@ -229,6 +231,17 @@ export interface LocalStack {
   readonly policy: DeliveryPolicy;
   readonly cspNonce: CspNonceSetting | undefined;
   dispose(): Promise<void>;
+}
+
+/** A stack a check can ask (`checkStack`): one started with its backstage. */
+export interface LocalStack extends ServedStack {
+  /**
+   * The stack's backstage (`workers/protocol.ts`): a socket of the edge's own, which serves no site,
+   * where what the edge did for a traced request is read back, and each app Function is asked as
+   * the edge routes a validation's probe of one. Its path holds the token the socket asks for, so
+   * what is asked there is resolved against it (`new URL('trace/<id>', backstage)`).
+   */
+  readonly backstage: URL;
 }
 
 function local(file: string): string {
@@ -462,8 +475,16 @@ function addressInUse(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ERR_ADDRESS_IN_USE';
 }
 
+function freshToken(): string {
+  return randomBytes(TOKEN_BYTES).toString('base64url');
+}
+
 /** Start a stack, and deploy the build in `options.bundleDir` to it. */
-export async function startStack(options: StackOptions): Promise<LocalStack> {
+export async function startStack(
+  options: StackOptions & { readonly backstage: true },
+): Promise<LocalStack>;
+export async function startStack(options: StackOptions): Promise<ServedStack>;
+export async function startStack(options: StackOptions): Promise<ServedStack | LocalStack> {
   const { bundleDir, cspNonce } = options;
   const askedPort = requestedRuntimePort(options.port, options.env);
   const policy = policyOf(options.policy);
@@ -474,7 +495,8 @@ export async function startStack(options: StackOptions): Promise<LocalStack> {
   const gates = gateServices(options.gates, new Set(Object.values(bundle.gates ?? {})));
   // A key of the stack's own, gone with it: what the scope's token is signed with.
   const cacheTokenKey = `${crypto.randomUUID()}${crypto.randomUUID()}`;
-  const agentToken = randomBytes(AGENT_TOKEN_BYTES).toString('base64url');
+  const agentToken = freshToken();
+  const backstageToken = options.backstage === true ? freshToken() : undefined;
   const token = await signCacheToken(cacheTokenKey, deploymentId, STANDALONE_NAMING);
   const { edge, cache, cacheRead, prefetch, agent, outbound } =
     options.scripts ?? (await bundleStackScripts());
@@ -527,14 +549,23 @@ export async function startStack(options: StackOptions): Promise<LocalStack> {
     const workers: LocalWorker[] = [
       {
         ...scriptWorker(WORKERS.edge, edge),
-        // Live compression reads `node:zlib`, which the runtime has under this flag.
-        compatibilityFlags:
-          bundle.middleware?.runtime === 'go' ||
+        // Live compression reads `node:zlib`, which the runtime has under `nodejs_compat`. Where the
+        // edge's own `fetch()` goes is said as a deployed edge's is, though a workerd that serves no
+        // zone sends it to the same place either way.
+        compatibilityFlags: [
+          'nodejs_compat',
+          'global_fetch_strictly_public',
+          ...(bundle.middleware?.runtime === 'go' ||
           bundle.entrypoints.some((entry) => entry.runtime === 'go')
-            ? ['nodejs_compat', 'enable_request_signal', 'request_signal_passthrough']
-            : ['nodejs_compat'],
+            ? ['enable_request_signal', 'request_signal_passthrough']
+            : []),
+        ],
         // Each name the site is reached by, a check's among them, as a deployed edge lists its own.
-        bindings: { HOSTNAMES: names.hostnames, POINTER_KEY },
+        bindings: {
+          HOSTNAMES: names.hostnames,
+          POINTER_KEY,
+          ...(backstageToken !== undefined && { BACKSTAGE_TOKEN: backstageToken }),
+        },
         kvNamespaces: { EDGE_STATE: STORES.edgeState, CACHE_STATE: STORES.cacheState },
         r2Buckets: { ARTIFACTS: STORES.artifacts },
         ...(options.images === true && { images: IMAGES_BINDING }),
@@ -548,7 +579,7 @@ export async function startStack(options: StackOptions): Promise<LocalStack> {
         // Each gate the stack was told of, under the name a deployed edge binds it by.
         handlers: gates,
         socket,
-        entrypointSockets: [BACKSTAGE_ENTRYPOINT],
+        ...(backstageToken !== undefined && { entrypointSockets: [BACKSTAGE_ENTRYPOINT] }),
       },
       {
         ...scriptWorker(WORKERS.outbound, outbound),
@@ -642,7 +673,12 @@ export async function startStack(options: StackOptions): Promise<LocalStack> {
       url: siteUrlOf(served),
       siteOrigins: names.origins.split(','),
       functions: [PRIMARY_FUNCTION, ...Object.keys(app.functions ?? {})],
-      backstage: await running.url(WORKERS.edge, BACKSTAGE_ENTRYPOINT),
+      ...(backstageToken !== undefined && {
+        backstage: new URL(
+          `/${backstageToken}/`,
+          await running.url(WORKERS.edge, BACKSTAGE_ENTRYPOINT),
+        ),
+      }),
       bundleDir,
       deploymentId,
       bundle,

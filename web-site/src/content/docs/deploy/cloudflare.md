@@ -51,6 +51,8 @@ A set `CLOUDFLARE_API_TOKEN` is always used before a login, and `--build-only` l
 
 `upwind deploy` reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, and then **removes them from its own environment before your `upwind.config.ts` or your build runs**. `upwind preview`, `deployments`, `rollback` and `destroy` do the same. They remove these names as well, so a stray credential does not reach your code either: `CF_ACCOUNT_ID`, `CF_API_KEY`, `CF_API_TOKEN`, `CF_EMAIL`, `CLOUDFLARE_API_KEY`, `CLOUDFLARE_API_USER_SERVICE_KEY` and `CLOUDFLARE_EMAIL`.
 
+:badge[Next release]{tone="next"} They also remove the others that `cf`, Wrangler, `cloudflared` and Cloudflare's SDK read a credential from: `CF_PAGES_UPLOAD_JWT`, `CLOUDFLARE_ACCESS_CLIENT_ID`, `CLOUDFLARE_ACCESS_CLIENT_SECRET`, `CLOUDFLARE_API_HEADERS`, `CLOUDFLARE_CUSTOM_HEADERS`, `TUNNEL_MANAGEMENT_TOKEN`, `TUNNEL_TOKEN`, `WRANGLER_BASIN_SQL_AUTH_TOKEN` and `WRANGLER_CF_AUTHORIZATION_TOKEN`. If your build needs one of these values itself, give it the value under another name.
+
 A [`cf` or Wrangler login](#use-a-cf-or-wrangler-login) is never in the environment: it stays where its CLI keeps it, which code running as you can read as well.
 
 This is a reduction, not a boundary: code running as the same user can still read a process's original environment from the operating system. When the build must never run next to the token, split the run: build with `upwind deploy --build-only` where no token is set, and deploy with `upwind deploy --prebuilt` where it is. [Deploy from CI](/docs/deploy/ci) shows the split.
@@ -85,6 +87,8 @@ Do not change application code, `next.config`, or any other file than the Upwind
    ```
 
    A name is 2 to 24 lowercase letters, digits and single hyphens, starting with a letter and ending with a letter or digit. Changing it later deploys a **new** project next to the old one; it does not rename anything.
+
+   Two packages can come to one name: `@acme/web` and `@other/web` are both `web`. :badge[Next release]{tone="next"} The project's artifacts bucket records the package that deployed it last, by its whole name, and `upwind deploy`, `rollback` and `destroy` of any other package stop before they change anything, unless that package's configuration sets `deploy.name`. Give the second package a name of its own there. If you renamed the package of a project, set `deploy.name` to the project's present name to go on with it. Up to 0.8.0 nothing checks this, and deploying the second package replaces the first one's site: set `deploy.name` in both.
 
 2. Set the credentials
 
@@ -148,7 +152,7 @@ If you add a `package.json` script for it, avoid the name `deploy`: `pnpm deploy
 
 ### What a deploy prints
 
-**Before the build.** A deploy stops before it builds on what it can find without one: no `CLOUDFLARE_API_TOKEN` and no usable `cf` or Wrangler login for a deploy that reaches the account, an adapter that is missing or not the CLI's version, `deploy.workersDev: false` with no hostname, a binding name it cannot use, and a name in `deploy.secrets` that nothing sets. It says what is wrong, that nothing was built or changed, how to fix it, and what to run again. It never asks for the token or prints it. `--dry-run` and `--build-only` still run without either; they say the account was not read.
+**Before the build.** A deploy stops before it builds on what it can find without one: no `CLOUDFLARE_API_TOKEN` and no usable `cf` or Wrangler login for a deploy that reaches the account, an adapter that is missing or not the CLI's version, `deploy.workersDev: false` with no hostname, a binding name it cannot use, and a name in `deploy.secrets` that nothing sets. It says what is wrong, that nothing was built or changed, how to fix it, and what to run again. It never asks for the token or prints it. :badge[Next release]{tone="next"} That holds for a value no request can carry too, such as a token pasted with a second line, or a token set as `CLOUDFLARE_ACCOUNT_ID`: the run is refused before anything of yours runs, and names the variable alone. `--dry-run` and `--build-only` still run without either; they say the account was not read.
 
 ```console nocopy
 upwind: the deploy stopped before building: nothing was built, nothing on the account changed, and whatever is live stays live.
@@ -158,7 +162,7 @@ upwind: the deploy stopped before building: nothing was built, nothing on the ac
   to see the plan without an account: upwind deploy --dry-run
 ```
 
-**The plan** separates this deployment's Functions, the five Workers that every deployment shares, what this deploy creates, the earlier deployments kept for rollback, and the most Workers the project holds at a switch. A first deploy of an app with one Function creates 6 Workers, not 12. Without a token or a login, the counts that depend on the account are marked as estimates:
+**The plan** separates this deployment's Functions, the five Workers that every deployment shares, what this deploy creates, the earlier deployments kept for rollback, and the most Workers the project holds at a switch. A first deploy of an app with one Function creates 6 Workers, not 12. After that, its `live:` line names the deployment this one would replace: `live: dpl_4fJq8ZrT2mKx9WbN3cYhV (version 6f1c… at 100%)`. :badge[Next release]{tone="next"} (0.8.0 prints the version alone.) Without a token or a login, the counts that depend on the account are marked as estimates:
 
 ```console nocopy
 upwind: shop, deployment dpl_4fJq8ZrT2mKx9WbN3cYhV
@@ -243,7 +247,7 @@ Rules for the values:
 - **Hostnames** are lowercase, at least two labels (`shop.example.com`, not `localhost`), at most 253 characters.
 - **Binding names** in `storage` and `bindings` start with a letter, `_` or `$`, followed by up to 63 letters, digits, `_` or `$`. They must not be a name the deployment binds for itself (see [Secrets](#secrets) for the list).
 - **Secret names** start with a letter or `_`, followed by up to 127 letters, digits or `_`.
-- **Check paths** start with `/` but not `//`, are printable ASCII without spaces, and are at most 512 characters. A query string is allowed. `expect` lists 1 to 10 statuses from 200 to 499.
+- **Check paths** start with `/` but not `//`, are printable ASCII without spaces, and are at most 512 characters. A query string is allowed. :badge[Next release]{tone="next"} A `\` is allowed only in it, since a URL reads one before it as `/`. `expect` lists 1 to 10 statuses from 200 to 499.
 
 A config file that does not match prints `@stayingupwind/adapter: <file>: <where>: <what>` and stops the run.
 
@@ -253,7 +257,7 @@ The adapter exports an `UpwindConfig` type for this file, which its npm package 
 
 ## What a deploy makes
 
-For a project named `shop`, a deploy makes and keeps these on the account. It uses nothing of these names that it did not make itself: the artifacts bucket holds a mark (`upwind/owner.json`) saying whose it is, and every store it made is recorded there.
+For a project named `shop`, a deploy makes and keeps these on the account. It uses nothing of these names that it did not make itself: the artifacts bucket holds a mark (`upwind/owner.json`) saying whose it is, and every store it made is recorded there. :badge[Next release]{tone="next"} A Worker is known by the tag a deploy leaves on each version it uploads: where none of a Worker's versions has one, `deploy`, `rollback` and `destroy` stop before anything changes and name it, so a Worker of your own under one of these names is neither overwritten nor deleted.
 
 | Name                                                | Kind                   | What it is                                                                                                                                                                                                                |
 | --------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -261,7 +265,7 @@ For a project named `shop`, a deploy makes and keeps these on the account. It us
 | `shop-<label>-app`, `-app-2`…, `-mw`, `-go-proxy`   | Workers                | Each deployment's Functions: the app (split into several when it is large), the middleware or proxy, and the Go Proxy where the project has one. On neither `workers.dev` nor a preview URL — only the edge reaches them. |
 | `shop-cache`, `shop-cache-read`                     | Workers                | The runtime cache's authority and read gateway, reached by service bindings alone.                                                                                                                                        |
 | `shop-prefetch`                                     | Worker                 | What a Function reads the files its build left out of it from.                                                                                                                                                            |
-| `shop-agent`                                        | Worker                 | What a deploy writes the stores through. On `workers.dev`, answering only a key the running deploy set.                                                                                                                   |
+| `shop-agent`                                        | Worker                 | What a deploy writes the stores through. On `workers.dev`, answering only a key the running deploy set. :badge[Next release]{tone="next"} The key is good only for the deployments that run makes or deletes.             |
 | `upwind:shop:edge-state`, `upwind:shop:cache-state` | KV namespaces          | What the edge serves by, and the runtime cache's state.                                                                                                                                                                   |
 | `shop-artifacts`                                    | R2 bucket              | Every deployment's files. They stay here after a deployment is cleaned up.                                                                                                                                                |
 | `upwind:shop:kv:<BINDING>`                          | KV namespace           | A `kv` store from `deploy.storage`.                                                                                                                                                                                       |
@@ -287,7 +291,7 @@ A deploy is built for safety: nothing is routed to a deployment until it has ans
 2. **Checks the build and your settings** before touching the account (see [Troubleshooting](#troubleshooting) for what it refuses).
 3. **Takes the project lock** and reads the account. Only one deploy, rollback or destroy of a project runs at a time.
 4. **Finds or makes the stores** and uploads the cache Workers where they changed.
-5. **Stages the deployment**: uploads its files to the bucket and its Functions to Workers, four at a time.
+5. **Stages the deployment**: uploads its files to the bucket and its Functions to Workers, four at a time. The live deployment's `/_next/static` files stay served beside the new one's, so pages still open in a browser keep working. :badge[Next release]{tone="next"} If the bucket no longer holds some of them, or no bundle of the live deployment that this version of Upwind can read, the run warns and goes on.
 6. **Uploads a version of the edge** that takes none of the traffic, noted with `--message` (by default `upwind deploy <deployment>`).
 7. **Checks it.** The deploy asks that version, by name, at `/__upwind/deployment` until it answers as the new deployment (up to 90 seconds), then asks it for each of `deploy.checks`. A check fails on a 5xx status, on an answer that says the edge has no deployment, or on no answer; redirects are not followed, and a 3xx or 4xx passes. A check written as `{ path, expect }` also fails on a status it does not list ([Checks](/docs/reference/configuration#checks)).
 8. **Switches.** Only when everything passed does the new version get 100% of the traffic. If anything failed, the version that was live stays live, and the run says what failed.
@@ -364,10 +368,11 @@ The names a deployment binds for itself are `ARKOR_CACHE`, `ARKOR_CACHE_READ`, `
 
 **A new secret value reaches your Functions only with a new deployment.** Secrets are uploaded with each deployment's Functions. Run `upwind deploy` again — it builds a new deployment. Deploying the live build again with `--prebuilt` changes nothing; a rolled-back deployment keeps the values it was deployed with.
 
-Two warnings point at likely-missing secrets. They do not stop the deploy:
+Some warnings point at secrets that are likely missing or wrong. They do not stop the deploy:
 
 - A project that signs users in, with none of `AUTH_SECRET`, `BETTER_AUTH_SECRET` or `BETTER_AUTH_SECRETS` among the secrets: unless its auth configuration names its secret itself, sign-in refuses to answer. See [Auth](/docs/storage/auth).
 - A project with cron jobs and no `CRON_SECRET`: the jobs are sent without an `Authorization` header, and a route that checks it answers them 401.
+- :badge[Next release]{tone="next"} A project with cron jobs and a `CRON_SECRET` that a header does not carry as it is written, such as one with a line break after it: see [Scheduled work](/docs/storage/scheduled-work#cron_secret).
 
 :::prompt{title="Add a secret to the deployed app" description="Paste into a coding agent in your project. Replace the name and say where the value comes from."}
 Give the deployed app a new secret named `STRIPE_SECRET_KEY` (replace with the real name).
@@ -421,6 +426,8 @@ The edge answers on `workers.dev` by default. To serve the site on your own doma
 :::caution
 With `workersDev: false`, a hostname that is not attached yet means the checks cannot reach the new deployment: an established project keeps its live deployment (exit 1), and a first deployment ends unconfirmed (exit 3). Attach the domain before you turn `workers.dev` off.
 :::
+
+Any other hostname on the same zone is another site. What your app fetches from it, such as a rewrite's target or a remote image, goes through the zone's Workers and security as a visitor's request does. :badge[Next release]{tone="next"} That includes what the edge [fetches itself](/docs/concepts/requests#fetching-from-your-own-zone). So with a wildcard route to the edge, such as `*.example.com/*`, a rewrite to `legacy.example.com` comes back to the edge. Give that hostname a more specific route of its own; Cloudflare accepts [one without a Worker](https://developers.cloudflare.com/workers/configuration/routing/routes/), which sends the request to the hostname's origin.
 
 :::prompt{title="Serve the deployed app on a custom domain" description="Paste into a coding agent in your project after attaching the domain to the edge Worker in the Cloudflare dashboard."}
 I have attached `shop.example.com` (replace with my hostname) as a custom domain of this project's edge Worker, `<deploy.name>-edge`, in the Cloudflare dashboard.
@@ -520,6 +527,10 @@ export default {
 };
 ```
 
+:::caution[The nonce does not make inserted HTML safe]
+A page the edge serves from storage — prerendered by the build, regenerated since, or the shell of a partially prerendered page — was rendered before its nonce existed. The edge stamps every `<script>` in it, and cannot tell one your components wrote from one that came in HTML you insert as is, such as `dangerouslySetInnerHTML` with a CMS field or a visitor's comment. The policy then lets that script run too. Sanitize such HTML before you render it. In the part of a page that is rendered for the request, Next.js puts the nonce on [its own scripts and on each `<Script>` you pass it to](https://nextjs.org/docs/app/guides/content-security-policy#how-nonces-work-in-nextjs), and on nothing else.
+:::
+
 ## Resetting the cache key
 
 `shop-cache` and `shop-cache-read` share a key that every deployment's Functions hold a token of. If the two ever hold different keys while a deployment is live, a deploy stops with:
@@ -587,6 +598,8 @@ What a deploy can find without a build is listed under `upwind: the deploy stopp
 | `the <name> Function is N bytes, over the 67108864 a Worker may be`                                                                                                                                  | The Function is too large for a Worker. See [Large apps](/docs/develop/large-apps).                                                                                                                                                                              |
 | `keeping K deployments of F Functions each would take W Workers, over the 500…; lower deploy.keep`                                                                                                   | Lower `deploy.keep`.                                                                                                                                                                                                                                             |
 | `the account has no workers.dev subdomain…`                                                                                                                                                          | Choose a `workers.dev` subdomain in the Workers settings of the dashboard.                                                                                                                                                                                       |
+| `the project <name> was last deployed by the package <other>, and this is the package <this>, whose name comes to the same project name…`                                                            | :badge[Next release]{tone="next"} Two packages come to one project name. Set `deploy.name` in this one: to a name of its own, or, where this is the same project and its package was renamed, to `<name>`.                                                       |
+| `the Worker <worker> is already on the account, and was not made by upwind deploy for <name>…`                                                                                                       | :badge[Next release]{tone="next"} A Worker of that name exists, and none of its versions was uploaded by a deploy. Give it another name or delete it, or choose another `deploy.name`. `rollback` and `destroy` stop at it too.                                  |
 | `the bucket <name>-artifacts is already on the account, and was not made by upwind deploy for <name>…`                                                                                               | A bucket of that name exists and a deploy of this project did not mark it as its own. If a first deploy stopped while making it (the message says it holds no owner mark), the bucket is empty: delete it and run again. Otherwise choose another `deploy.name`. |
 | `… was made by another run as this one went to make it…`                                                                                                                                             | Another deploy of the project is running. Let it finish, then run again.                                                                                                                                                                                         |
 | `could not acquire the project lock upwind--<name>--deploy-lock…`                                                                                                                                    | See [Deployments and rollback](/docs/deploy/deployments).                                                                                                                                                                                                        |
@@ -595,6 +608,7 @@ What a deploy can find without a build is listed under `upwind: the deploy stopp
 | `the edge's traffic is split (…); a deploy switches from one version that takes all of it`                                                                                                           | Someone split the edge's traffic in the dashboard. Give one version 100% and run again.                                                                                                                                                                          |
 | `the edge's deployment changed while this run checked …; this run switched nothing and put nothing back — run it again`                                                                              | Someone else changed the edge during the run. Run again.                                                                                                                                                                                                         |
 | `Cloudflare answered <METHOD> <path> with <status>: …`                                                                                                                                               | Cloudflare refused a request. A 403 usually means a permission is missing from the token. A read, or a write that is safe to repeat, answered 429 or 5xx was already tried up to 5 times.                                                                        |
+| `warning: the files of <deployment>, the live deployment, are not carried over (…); its pages still open may lose them`                                                                              | :badge[Next release]{tone="next"} The deploy went on; a page opened before it may need a reload. When the reason is a bundle's version, a newer Upwind made the live deployment: deploy with one version everywhere.                                             |
 | `warning: the deployment is live, and older ones were not cleaned up: …; the next deploy tries again`                                                                                                | Nothing to do; the next deploy cleans up.                                                                                                                                                                                                                        |
 
 ## Related

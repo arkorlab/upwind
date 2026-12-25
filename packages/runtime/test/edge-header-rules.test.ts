@@ -165,18 +165,20 @@ describe('the header rules ahead of the middleware, where the edge ran it', () =
     vi.clearAllMocks();
   });
 
-  it('avoids an intermediate rule-list allocation when routing keeps every rule', async () => {
+  it('makes the lists routing reads once, and none for a request after the first', async () => {
     const store = deployment();
     const counted = countedRoutes(store.manifest.routing.beforeMiddleware);
     store.manifest.routing.beforeMiddleware = counted.values;
     vi.mocked(getStore).mockReturnValue(store);
     const { app } = passing();
-    const response = await handle(app, fromTheEdge({ [MIDDLEWARE_DONE_HEADER]: '1' }));
+    const first = await handle(app, fromTheEdge({ [MIDDLEWARE_DONE_HEADER]: '1' }));
+    const made = counted.allocations();
+    const second = await handle(app, fromTheEdge({ [MIDDLEWARE_DONE_HEADER]: '1' }));
 
-    expect(response.status).toBe(200);
-    expect(response.headers.get('x-target')).toBe('rule');
-    // Conversion to the router's shape and rewrite marking already make their two lists.
-    expect(counted.allocations()).toBeLessThanOrEqual(2);
+    expect(first.headers.get('x-target')).toBe('rule');
+    expect(second.headers.get('x-target')).toBe('rule');
+    expect(made).toBeGreaterThan(0);
+    expect(counted.allocations()).toBe(made);
   });
 
   it('leaves them out, and says so, where the edge judged them', async () => {

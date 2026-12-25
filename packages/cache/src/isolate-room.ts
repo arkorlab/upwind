@@ -83,6 +83,7 @@ export class IsolateRoom {
   readonly #limit: number;
   /** The claims of every request the isolate serves, in the order they were made. */
   readonly #claims: Claim[] = [];
+  #askings = 0;
 
   constructor(limit: number) {
     this.#limit = limit;
@@ -205,6 +206,7 @@ export class IsolateRoom {
     this.#renew(claim);
     this.#look(claim, seen);
     while (!this.#admits(claim)) {
+      this.#askings += 1;
       // Repeated races against one pending abort promise would keep every completed check alive.
       await pause(ASK_AGAIN_MS, signal);
       if (signal.aborted) {
@@ -223,6 +225,14 @@ export class IsolateRoom {
   /** Most one claim can hold: an artifact's two candidates share no more than the whole room. */
   get capacity(): number {
     return this.#limit;
+  }
+
+  /**
+   * How often claims that waited have asked for room so far: it moves for as long as one waits, and
+   * stands still once none does, or once the request of the one that did is gone.
+   */
+  get askings(): number {
+    return this.#askings;
   }
 
   /**

@@ -29,6 +29,12 @@ export const MAIN_MODULE = 'index.mjs';
 /** Reached by service bindings alone: on neither `workers.dev` nor a version's preview URL. */
 export const UNREACHED: ScriptSubdomain = { enabled: false, previews_enabled: false };
 
+/**
+ * What the tag of every upload of the project's own Workers begins with but the edge's, whose tag
+ * begins with a deployment's id. A Worker is known to be the project's by it (`foreignWorkers`).
+ */
+export const OWN_TAG = 'upwind:';
+
 const encoder = new TextEncoder();
 const TAG_DIGITS = 16;
 
@@ -52,7 +58,7 @@ export function infraTag(script: string, metadata: unknown): string {
     .update('\n')
     .update(JSON.stringify(metadata))
     .digest('hex');
-  return `upwind:infra:${digest.slice(0, TAG_DIGITS)}`;
+  return `${OWN_TAG}infra:${digest.slice(0, TAG_DIGITS)}`;
 }
 
 /**

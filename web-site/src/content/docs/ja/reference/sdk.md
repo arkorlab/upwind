@@ -24,7 +24,7 @@ sidebar: SDK
 | `@stayingupwind/sdk/errors`         | `captureException`、`setErrorFilter`、それらの型                    |
 | `@stayingupwind/sdk/websocket`      | `handleNodeWebSocket`, `NodeWebSocketUpgrade`                       |
 
-すべてのサブパスを型宣言付きのコンパイル済み JavaScript として配布しています。バインディングの型は依存先の `@cloudflare/workers-types` から直接インポートし、グローバルな型定義を前提にしないため、`tsconfig` の変更は不要です。ただし、型は DOM 版と異なる Cloudflare 版です。バインディングが返す `Response`、`Headers`、`ReadableStream` は Route Handler から返す前や DOM の `Response` に渡す前にキャスト（例 `as unknown as Response`）しないと、`next build` の型チェックが失敗します。実行時には同じオブジェクトです。コード内での型の指定は[型](/docs/storage/overview#types)を参照してください。ほかに `@types/node` に依存し、`/websocket` だけが使う `ws >=8.22.0 <9` は任意のピア依存関係です。ソースコードは [`packages/sdk/src`](https://github.com/arkorlab/upwind/blob/main/packages/sdk/src/index.ts) にあります。
+すべてのサブパスを型宣言付きのコンパイル済み JavaScript として配布しています。バインディングの型は依存先の `@cloudflare/workers-types` から直接インポートし、グローバルな型定義を前提にしないため、`tsconfig` の変更は不要です。ただし、型は DOM 版と異なる Cloudflare 版です。バインディングが返す `Response`、`Headers`、`ReadableStream` は Route Handler から返す前や DOM の `Response` に渡す前にキャスト（例 `as unknown as Response`）しないと、`next build` の型チェックが失敗します。実行時には同じオブジェクトです。コード内での型の指定は[型](/docs/storage/overview#types)を参照してください。ほかに `@types/node` に依存し、`/websocket` だけが使う `ws >=8.23.4 <9`（:badge[次のリリース]{tone="next"}、0.8.0 は `>=8.22.0 <9`）は任意のピア依存関係です。ソースコードは [`packages/sdk/src`](https://github.com/arkorlab/upwind/blob/main/packages/sdk/src/index.ts) にあります。
 
 ## バインディングの提供元
 
@@ -346,15 +346,15 @@ function handleNodeWebSocket(request: Request, upgrade: NodeWebSocketUpgrade): P
 
 `ws` や Engine.IO の `handleUpgrade` などを使い、Node.js の WebSocket サーバーが App Router の `GET` ハンドラー内で接続を受け入れられるようにします。プラットフォームのネイティブ WebSocket をライブラリーが想定する `IncomingMessage` と `Duplex` の組に変換し、`101` レスポンスを返します。[WebSocket](/docs/develop/websockets) を参照してください。
 
-| 応答またはエラー                                                                      | タイミング                                                                           |
-| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `426 Expected a WebSocket upgrade`、`upgrade: websocket` 付き                         | `GET` ではない、または `upgrade: websocket` トークンがない                           |
-| `400 Invalid WebSocket handshake`                                                     | `sec-websocket-version` が `13` ではない、または `sec-websocket-key` の形式が不正    |
-| `Error: handleNodeWebSocket requires ws >=8.22.0 <9 with Receiver and Sender exports` | `ws` がない、またはメジャーバージョンが異なる                                        |
-| `Error: handleNodeWebSocket requires a Workers runtime or upwind dev`                 | `WebSocketPair` がない（通常の `next dev`、Node.js）                                 |
-| アップグレードのコールバックが書き込んだステータス、ヘッダー、本文                    | コールバックが `101` 以外のステータスでハンドシェイクを拒否した（本文は最大 32 MiB） |
-| `Error: Node WebSocket extensions are unsupported; set perMessageDeflate: false`      | アップグレードの応答に `sec-websocket-extensions` が含まれている                     |
-| `Error: WebSocket handshake timed out after 10 seconds`                               | コールバックが 10 秒以内に受け入れも拒否もしなかった                                 |
+| 応答またはエラー                                                                 | タイミング                                                                           |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `426 Expected a WebSocket upgrade`、`upgrade: websocket` 付き                    | `GET` ではない、または `upgrade: websocket` トークンがない                           |
+| `400 Invalid WebSocket handshake`                                                | `sec-websocket-version` が `13` ではない、または `sec-websocket-key` の形式が不正    |
+| `Error: handleNodeWebSocket requires ws >=… <9 with Receiver and Sender exports` | `ws` がない、またはメジャーバージョンが異なる                                        |
+| `Error: handleNodeWebSocket requires a Workers runtime or upwind dev`            | `WebSocketPair` がない（通常の `next dev`、Node.js）                                 |
+| アップグレードのコールバックが書き込んだステータス、ヘッダー、本文               | コールバックが `101` 以外のステータスでハンドシェイクを拒否した（本文は最大 32 MiB） |
+| `Error: Node WebSocket extensions are unsupported; set perMessageDeflate: false` | アップグレードの応答に `sec-websocket-extensions` が含まれている                     |
+| `Error: WebSocket handshake timed out after 10 seconds`                          | コールバックが 10 秒以内に受け入れも拒否もしなかった                                 |
 
 | 制限                                           | 値                                   |
 | ---------------------------------------------- | ------------------------------------ |

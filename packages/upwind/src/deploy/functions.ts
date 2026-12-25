@@ -41,6 +41,14 @@ import { ensureWorker, holdReach, UNREACHED } from './uploads.ts';
 /** How many Functions are uploaded at once. */
 const CONCURRENCY = 4;
 
+/**
+ * A flag no Function is uploaded without, whatever its bundle says: its `fetch()` to a hostname of
+ * the zone it serves then goes out the front door. Without it that request goes straight to the
+ * zone's origin, past the Workers, the firewall and the Access policies the account put in front of
+ * it. The adapter writes it into every Function it builds, but a bundle that leaves it out parses.
+ */
+const PUBLIC_FETCH_FLAG = 'global_fetch_strictly_public';
+
 const STORAGE_TYPES: Readonly<Record<StorageKind, ResourceType>> = {
   kv: 'kv_namespace',
   r2: 'r2_bucket',
@@ -179,7 +187,7 @@ async function uploadOne(
       {
         main_module: spec.mainModule,
         compatibility_date: spec.compatibilityDate,
-        compatibility_flags: spec.compatibilityFlags,
+        compatibility_flags: [...new Set([...spec.compatibilityFlags, PUBLIC_FETCH_FLAG])],
         bindings,
         annotations: { 'workers/tag': input.bundle.deploymentId },
         ...(input.logs && { observability: { enabled: true } }),

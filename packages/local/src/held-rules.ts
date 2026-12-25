@@ -7,6 +7,7 @@ import {
   headerRulesOf,
   type Prerender,
   spelledPrefixOf,
+  spelledSegmentsOf,
   staticFallbackPagesOf,
   staticFileLocalesOf,
   staticPagesMembersOf,
@@ -206,6 +207,7 @@ function routingFields(stack: CheckedStack): Held[] {
       built: routing.trailingSlash,
       ordered: true,
     },
+    { name: 'i18n', held: manifest.i18n, built: routing.i18n, ordered: true },
     {
       name: 'staticFileTrailingSlash',
       held: manifest.staticFileTrailingSlash,
@@ -229,8 +231,8 @@ function middlewareOf(bundle: DeploymentBundle): ProjectManifest['middleware'] {
 
 /**
  * The header rules a deploy carries (`assembleManifest`): in their order, with what each lays on a
- * document; those folded into the routes of a build the edge does not route; and how a header's
- * `$` references are filled.
+ * document; those folded into the routes of a build with `i18n`; and how a header's `$` references
+ * are filled.
  */
 async function headerFields(stack: CheckedStack): Promise<Held[]> {
   const { bundle, manifest } = stack;
@@ -279,6 +281,12 @@ function buildFields(stack: CheckedStack): Held[] {
       name: 'spelledPrefix',
       held: manifest.spelledPrefix,
       built: spelledPrefixOf(bundle),
+      ordered: true,
+    },
+    {
+      name: 'spelledSegments',
+      held: manifest.spelledSegments,
+      built: spelledSegmentsOf(bundle),
       ordered: true,
     },
     {

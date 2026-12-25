@@ -9,7 +9,7 @@ WebSocket の Route Handler は通常の App Router の `GET` です。アップ
 
 - **`upwind`、`@stayingupwind/adapter`、`@stayingupwind/sdk` のバージョンをそろえます。**
 - **App Router のプロジェクトを使います。** WebSocket ハンドラーは App Router の Route Handler（`app/**/route.ts`）です。Pages Router の API ルートは対象外です。
-- **`ws` や Socket.IO サーバーを使う場合**は `ws` 8.22.0 以降の 8.x（`>=8.22.0 <9`）が必要です。Socket.IO には `socket.io` と `engine.io` も必要です。
+- **`ws` や Socket.IO サーバーを使う場合**は `ws` 8.23.4 以降の 8.x が必要です。Socket.IO には `socket.io` と `engine.io` も必要です。クライアントが送る内容はプロジェクトの `ws` が読み取ります。[それより古い版](https://github.com/websockets/ws/releases/tag/8.23.4)では、クライアントがわずかな通信でサーバーに大きな負荷をかけられます。0.8.0 は 8.22.0 以降の `ws` を受け入れますが、次のリリースでは対象外です。
 
 :::prompt{title="WebSocket のエコールートを追加する" description="Upwind プロジェクトで作業中のコーディングエージェントに貼り付けてください。ネイティブ WebSocket の Route Handler を追加し、`upwind dev` で動作を確認します。"}
 この Next.js アプリに Upwind の WebSocket Route Handler を使ってエコーエンドポイントを追加し、ローカルで動作することを確認してください。
@@ -143,7 +143,7 @@ function handleNodeWebSocket(
 | コールバックが接続を受け付ける                                          | `101` とネイティブソケット                                         |
 | コールバックが例外を投げる、または Promise が拒否される                 | 戻り値の Promise が拒否され、Next.js がエラーを報告                |
 
-- **`ws` を読み込むのは有効なアップグレード要求が届いた後だけです。** ほかの SDK エントリーポイントをインポートしても読み込まれません。読み込んだ `ws` に `Receiver` と `Sender` のエクスポートがないと `handleNodeWebSocket requires ws >=8.22.0 <9 with Receiver and Sender exports` で失敗します。`ws` がインストールされていなければ、`ws` 自体のインポートが失敗します。
+- **`ws` を読み込むのは有効なアップグレード要求が届いた後だけです。** ほかの SDK エントリーポイントをインポートしても読み込まれません。読み込んだ `ws` に `Receiver` と `Sender` のエクスポートがないと `handleNodeWebSocket requires ws >=… <9 with Receiver and Sender exports` で失敗します。`ws` がインストールされていなければ、`ws` 自体のインポートが失敗します。
 - **Workers ランタイムか `upwind dev` が必要です。** ほかの環境では `handleNodeWebSocket requires a Workers runtime or upwind dev` で失敗します。
 - **`head` は常に空の `Buffer` です。** 非同期の `verifyClient` コールバックは完了を待ちます。
 - **サーバーは起動しません。** ヘルパーはポートで待ち受けず、追加のネットワークリクエストも送りません。

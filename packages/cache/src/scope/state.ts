@@ -1,4 +1,4 @@
-import type { GatewayErrorCode } from '@stayingupwind/host/cache';
+import type { GatewayErrorCode, SeedScopeInput } from '@stayingupwind/host/cache';
 
 import type { ScopeRow } from './rows.ts';
 
@@ -42,6 +42,19 @@ export function requireActiveScope(sql: SqlStorage): ScopeRow | Refusal {
     return refuse('scope_retired', 'the scope is retired');
   }
   return scope;
+}
+
+/**
+ * Whether a scope is a seed's to have again: the same project's, and not production's where the seed
+ * is of a preview, whose build may be of a change nobody has reviewed. A preview's is production's to
+ * have: a host that promotes a deployment stages the same one again.
+ */
+export function ownedBy(existing: ScopeRow, scope: SeedScopeInput['scope']): boolean {
+  return (
+    existing.organization_id === scope.organizationId &&
+    existing.project_id === scope.projectId &&
+    (existing.environment_id === scope.environmentId || scope.environmentId === 'production')
+  );
 }
 
 /** Move the scope to `revision`: called once by a transaction that recorded something. */
