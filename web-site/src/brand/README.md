@@ -12,7 +12,7 @@ A black field that breaks into sand. The rest is quiet, so that one thing is see
 1. **The mark** is one sheet bent into a U, next to the word Upwind in Geist. `components/brand/mark.tsx` draws it.
 2. **The boundary** is a straight 45° run and then the arc of the mark. `upwind/boundary.ts` holds its three proportions: a page, stacked fields, a card.
 3. **The sand** is single grains of one colour. A field ends by thinning into it, and wind ripples are drawn with it. `upwind/sand.ts` draws the grains, and `upwind/pieces.ts` says what each canvas on a page shows.
-4. **The vertical label** is the title slip of a woodblock print. It names something real: a step, a part of the documentation, a version. `components/brand/label.tsx`.
+4. **The vertical label** is the title slip of a woodblock print. It names something real, a part of the documentation or a version, in the page's own language and no other. A section that a heading already names gets none. `components/brand/label.tsx`.
 
 ## Decided
 
@@ -32,7 +32,7 @@ A black field that breaks into sand. The rest is quiet, so that one thing is see
 | Say one thing on one field                                             | Line up cards with shadows and rounded corners                    | The page should look sorted at a glance                   |
 | Draw with grains, more or fewer of them                                | Fill an area with evenly spaced lines or a repeating pattern      | Even stripes over a large area are uncomfortable to watch |
 | End a field with the 45° run, the arc and sand                         | Invent another outline, or cut a field off with an ornament       | One shape, everywhere, is what gets remembered            |
-| Put a real name on a vertical label, second only to the headline       | Use kanji as decoration, or a label with nothing to name          | It works because it is a label                            |
+| Put a real name on a vertical label, second only to the headline       | Use kanji as decoration, or a label that repeats a heading        | It works because it is a label                            |
 | Choose a picture about wind or water                                   | Make people or scenery with no link to Upwind the main thing      | The picture competes with what the page says              |
 | Rule rows off with a hairline; frame what holds something with 1px ink | Add a grey box, a tint, a gradient or a shadow to separate things | Space and lines already do it                             |
 
@@ -40,16 +40,19 @@ A black field that breaks into sand. The rest is quiet, so that one thing is see
 
 Most readers hand the work to a coding agent, and read as little as they can. A page is built for that, and is still a page a person can judge at a glance.
 
-- **The first screen says what Upwind is.** A Next.js adapter, and where the app runs. No slogan in its place: a reader who cannot tell what it is leaves.
-- **One filled button to a screen**, and it hands the page's task to the reader's agent: it copies a prompt. Running it by hand is a text link beside it.
-- **A prompt says where to stop.** What to read, what to run, what to report, and what not to touch. The first prompt for an existing app diagnoses and edits nothing. The whole prompt is on the page, readable before it is copied and without JavaScript.
-- **Nothing on the page pretends to be a result.** A copy is a copy: the page says where to paste it, and never "checked" or "ready". A sample of a reply is labelled as its shape.
-- **Order is the explanation.** What matters most comes first and largest; a section that needs a label to be understood needs restructuring instead. Details live in the documentation, and every list on the landing page links there (`lib/landing.ts`).
-- **Write short and straight.** One fact to a sentence, the verb in it. In Japanese, end a sentence with its verb: a noun left hanging at the end of a line reads as a slogan. The same for both languages: say what happens after a click.
+- **The first screen has four parts, in this order.** What Upwind is: "The open-source Next.js adapter.", the same line in both languages and on every banner, card and release picture. Where it runs and what the reader keeps. One button. One line that takes the fear out of pressing it. Until the product is widely known, say what it is before anything clever: a reader who cannot tell what it is leaves.
+- **Upwind is not one host's.** It runs on Cloudflare Workers, on a Node.js server and on hosts that take the bundle. Name the hosts in the second line and in the guides, not in the headline.
+- **Under the first screen, answer "Why Upwind?"** for a reader who knows OpenNext and vinext: the reasons, then what was measured, with its date, its versions and a link to the method. A claim stands beside its evidence or is left out.
+- **One control hands a prompt over.** The filled part copies it and the agents' marks beside it open it in that agent (`components/landing/agent-button.tsx`). One to a screen. The prompt is folded away until it is asked for, and says where to stop: what to read, what to run, what to report and what not to touch.
+- **Say nothing the page already shows.** No sentence that describes the list under it, no label that repeats a heading, no note on a choice the reader can see.
+- **Set a list in space, not in rules.** Rows are told apart by their weight and the room between them. A link is told from text by its weight and its arrow, and is underlined when pointed at. Rules and frames are for controls.
+- **The action that matters most looks it.** The star on GitHub and the prompt are the largest controls of their sections; the rest sit together as one quieter group.
+- **Order is the explanation.** What matters most comes first and largest. Details live in the documentation, and every list on the landing page links there (`lib/landing.ts`).
+- **Write short and straight.** One fact to a sentence, the verb in it. In Japanese, end a sentence with its verb: a noun left hanging at the end of a line reads as a slogan.
 
 ## Building a page
 
-- **Landing page.** The route is a list, `STEPS` in `app/[locale]/page.tsx`. Its field, its sand and where each step stands follow from the list. Below it, `Ledger` sections stand on plain paper: label, heading, one paragraph, ruled rows.
+- **Landing page.** The route is a list, `STEPS` in `app/[locale]/page.tsx`. Its field, its sand and where each step stands follow from the list. Below it, `Ledger` sections stand on plain paper: a heading and what a reader looks up under it.
 - **Documentation.** The sidebar's field has the boundary but no sand, because a reader works beside it all day. The one picture on a page is the link to the next page.
 - **Narrow screens.** Fields are stacked and joined by `Crest`. Where there is no room beside the words, drop the picture, not the words.
 - **Dark.** The field stays the darkest thing on the page. Over ripples its sand is black; over plain dark paper it is light, and there is less of it.

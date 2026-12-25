@@ -1,5 +1,12 @@
 import type { AgentGoal } from '@/lib/analytics/events.ts';
-import type { Command, DecideOption, FooterGroup, Reason, Served } from '@/lib/landing.ts';
+import type {
+  Command,
+  FooterGroup,
+  ProofCheck,
+  Reason,
+  Served,
+  ServedGroup,
+} from '@/lib/landing.ts';
 
 /**
  * Every word this site puts on a screen.
@@ -20,12 +27,6 @@ export interface Term {
   readonly description: string;
 }
 
-export interface Step {
-  /** A command, or a sentence where the step is not one. */
-  readonly title: string;
-  readonly body: string;
-}
-
 export interface Copy {
   readonly meta: {
     readonly title: string;
@@ -40,69 +41,67 @@ export interface Copy {
     readonly npm: string;
   };
   readonly hero: {
-    /** The headline, broken where it is meant to break. */
+    /** The headline, broken where it is meant to break. It says what Upwind is, in both languages. */
     readonly title: readonly string[];
+    /** Where it runs, and what the reader keeps. */
     readonly body: string;
     /** The page's one filled button: it copies the first goal's prompt. */
     readonly copyPrompt: string;
-    /** Said under the button once the clipboard took the prompt: where it goes next. */
-    readonly copied: string;
-    readonly copyFailed: string;
-    readonly readPrompt: string;
-    readonly cli: string;
+    /** Under the button: what trying it costs. */
+    readonly reassurance: string;
   };
-  /** What happens after the button: the prompt, the reply, the choice, and the other prompts. */
-  readonly handoff: {
-    readonly ask: Step & {
-      readonly promptLabel: string;
-      readonly openIn: string;
-      readonly openInNote: string;
-      readonly repositoryLabel: string;
-      readonly repositoryHint: string;
-      readonly repositoryInvalid: string;
-      readonly repositoryUpwind: string;
-      /** What a repository adds to the start of the prompt, where `{repository}` is its name. */
-      readonly repositoryLine: string;
-      /** The link to the Agent Skill the prompts name. */
-      readonly skill: string;
-    };
-    readonly reply: Step & {
-      /** Says that the rows are the shape of a reply, and not one. */
-      readonly caption: string;
-      readonly rows: readonly Term[];
-    };
-    readonly decide: Step & { readonly options: Readonly<Record<DecideOption, string>> };
-    readonly goals: Step & { readonly guide: string };
-    readonly why: Step & { readonly items: Readonly<Record<Reason, Term>> };
+  /** Why Upwind: the reasons, and what was measured. */
+  readonly why: {
+    readonly title: string;
+    readonly items: Readonly<Record<Reason, Term>>;
+    readonly compare: string;
+  };
+  readonly proof: {
+    readonly title: string;
+    /** What was built and how, where `{date}` is the day. */
+    readonly body: string;
+    readonly check: string;
+    readonly checks: Readonly<Record<ProofCheck, string>>;
+    readonly pass: string;
+    readonly fail: string;
+    /** The footnotes of the results that carry one. */
+    readonly notedPass: string;
+    readonly notedFail: string;
+    readonly report: string;
   };
   /** The prompts for a coding agent. */
   readonly agent: {
     readonly goals: Readonly<
       Record<AgentGoal, { readonly label: string; readonly prompt: string }>
     >;
+    readonly title: string;
+    /** Names the choice of a goal, for a reader who cannot see the choices. */
+    readonly choose: string;
     readonly copyPrompt: string;
+    /** Said under the button once the clipboard took the prompt: where it goes next. */
     readonly copied: string;
     readonly copyFailed: string;
+    /** Names a link that opens an agent, where `{agent}` is the agent's name. */
+    readonly openIn: string;
+    readonly showPrompt: string;
+    readonly guide: string;
     readonly copyCommand: string;
     readonly commandCopied: string;
+  };
+  /** Whether an app is supported: the command that says, and what a build may be made of. */
+  readonly supported: {
+    readonly title: string;
+    readonly note: string;
+    readonly groups: Readonly<Record<ServedGroup, string>>;
+    /** What a build may be made of, each a name and no more: the page links each to its guide. */
+    readonly items: Readonly<Record<Served, string>>;
+    readonly more: string;
   };
   /** The four commands, in the order they are run. */
   readonly commands: {
     readonly title: string;
-    readonly body: string;
-    /** The command that checks an existing app without an agent, above the four. */
-    readonly checkLabel: string;
-    readonly checkNote: string;
     readonly items: Readonly<Record<Command, string>>;
     readonly reference: string;
-  };
-  readonly serves: {
-    readonly title: string;
-    readonly body: string;
-    /** What a build may be made of, each a name and no more: the page links each to its guide. */
-    readonly items: Readonly<Record<Served, string>>;
-    readonly rangeLabel: string;
-    readonly more: string;
   };
   readonly open: {
     readonly title: string;
@@ -112,17 +111,11 @@ export interface Copy {
     readonly issues: string;
     readonly releases: string;
     readonly packages: string;
-    readonly licence: {
-      readonly label: string;
-      readonly conjunction: string;
-      readonly note: string;
-    };
+    readonly licence: { readonly label: string; readonly conjunction: string };
   };
   readonly start: {
     readonly title: string;
-    readonly body: string;
     readonly newApp: string;
-    readonly docs: string;
     /** The mascot's picture, for a reader who cannot see it. */
     readonly mascot: string;
   };

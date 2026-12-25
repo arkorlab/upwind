@@ -12,13 +12,14 @@ import { type Colour, drift, paintDust, paintPrint, paintRipples } from './sand.
  * goes, and how large it is set, is decided here.
  *
  * It is drawn by `next/og`, which lays out a small CSS of its own: flex boxes, no `writing-mode`. The
- * vertical label is therefore a column of characters, and its English a line turned on its side.
+ * vertical label is therefore a line turned on its side.
  */
 
 export interface CardInput {
   /** The headline, one entry a line. */
   readonly title: readonly string[];
-  readonly label: { readonly ja: string; readonly en: string };
+  /** What the vertical label names, such as a version, in Latin letters. Most cards have none. */
+  readonly label?: string;
   readonly scheme: Scheme;
   readonly width: number;
   readonly height: number;
@@ -165,15 +166,11 @@ export function card(input: CardInput): ReactElement {
       ),
       createElement('div', { style: { marginLeft: 13 * scale } }, 'Upwind'),
     ),
-    labelOf(label, colours, scale),
+    label === undefined ? null : labelOf(label, colours, scale),
   );
 }
 
-function labelOf(
-  { ja, en }: CardInput['label'],
-  colours: (typeof PALETTE)[Scheme],
-  scale: number,
-): ReactElement {
+function labelOf(en: string, colours: (typeof PALETTE)[Scheme], scale: number): ReactElement {
   const small = 20 * scale;
   // A turned line keeps the box it had before it was turned, so its length is given to the column.
   const length = en.length * small * 0.6;
@@ -204,16 +201,6 @@ function labelOf(
           border: `${line}px solid ${colours.fg}`,
         },
       },
-      [...ja].map((character, index) =>
-        createElement(
-          'div',
-          {
-            key: `${character}${index}`,
-            style: { fontSize: 28 * scale, fontWeight: 700, lineHeight: 1.18 },
-          },
-          character,
-        ),
-      ),
       createElement(
         'div',
         {
@@ -222,7 +209,6 @@ function labelOf(
             alignItems: 'center',
             width: small,
             height: length,
-            marginTop: 18 * scale,
           },
         },
         createElement(

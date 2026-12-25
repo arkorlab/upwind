@@ -38,7 +38,7 @@ export function generateStaticParams(): { locale: string }[] {
 }
 
 /**
- * The slices of Noto Sans JP that hold the headline's characters and the label's. `next/og` draws a
+ * The slices of Noto Sans JP that hold the headline's characters. `next/og` draws a
  * character it has no font for as an empty box, so `scripts/brand/check.mjs` fails when a word on the
  * card needs a slice that is not here.
  */
@@ -63,7 +63,6 @@ export default async function Image(props: {
   return new ImageResponse(
     card({
       title: copy.hero.title,
-      label: { ja: '風紋', en: 'Wind ripples' },
       scheme: 'light',
       japaneseSlices: JAPANESE_SLICES,
       ...size,

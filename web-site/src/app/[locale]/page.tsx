@@ -4,16 +4,15 @@ import type { CSSProperties, ReactNode } from 'react';
 
 import { pageField, stepCentre } from '@/brand/upwind/boundary.ts';
 import { LandingSectionViews } from '@/components/analytics/landing-section-views.tsx';
-import { Label } from '@/components/brand/label.tsx';
 import { Crest, PageDust, Ripples } from '@/components/brand/sand.tsx';
 import { buttonClasses } from '@/components/docs/button.ts';
-import { CopyButton } from '@/components/docs/copy-button.tsx';
 import { cx } from '@/components/docs/cx.ts';
+import { GitHubMark, Icon } from '@/components/docs/icon.tsx';
 import { JsonLd } from '@/components/json-ld.tsx';
-import { AskPrompt } from '@/components/landing/ask-prompt.tsx';
+import { AgentButton } from '@/components/landing/agent-button.tsx';
 import { Command } from '@/components/landing/command.tsx';
+import { GoalPicker } from '@/components/landing/goal-picker.tsx';
 import oddphin from '@/components/landing/oddphin.webp';
-import { PromptButton } from '@/components/landing/prompt-button.tsx';
 import { Prose } from '@/components/prose.tsx';
 import { SiteFooter } from '@/components/site-footer.tsx';
 import { SiteHeader } from '@/components/site-header.tsx';
@@ -23,7 +22,15 @@ import type { Locale } from '@/i18n/locales.ts';
 import { frameLocale, resolveLocale } from '@/i18n/resolve-locale.ts';
 import { AGENT_GOALS, type AgentGoal, type LandingSection } from '@/lib/analytics/events.ts';
 import { docsHref } from '@/lib/docs/paths.ts';
-import { COMMANDS, DECIDE_OPTIONS, GOAL_GUIDES, REASONS, SERVED } from '@/lib/landing.ts';
+import {
+  COMMANDS,
+  GOAL_GUIDES,
+  PROOF_CHECKS,
+  PROOF_SUBJECT,
+  PROOF_TOOLS,
+  REASONS,
+  SERVED_GROUPS,
+} from '@/lib/landing.ts';
 import { buildPageMetadata } from '@/lib/metadata.ts';
 import {
   CHECK_COMMAND,
@@ -45,30 +52,50 @@ import styles from '@/components/landing/landing.module.css';
 /**
  * The landing page, in one of two languages, rendered from the dictionary it is handed.
  *
- * It is written for a reader who will hand the work to a coding agent. The first screen says what
- * Upwind is and has one filled button, which copies the prompt that checks their app. Down the route
- * is what happens after it, in order: the prompt, the reply, the choice, the other prompts, the
- * reasons. Under that, on plain paper, is what a reader looks up. Every list is a list of links into
- * the documentation (`lib/landing.ts`), and the page holds no facts of its own: the words come from
- * `content/`, the names and links from `lib/`.
+ * The first screen says what Upwind is, where it runs and what the reader keeps, and has one filled
+ * button, which copies the prompt that checks their app. Under it is why: the reasons, what was
+ * measured beside the other tools, and the prompts for an agent. On plain paper after that is what a
+ * reader looks up. Every list is a list of links into the documentation (`lib/landing.ts`), and the
+ * page holds no facts of its own: the words come from `content/`, the names and links from `lib/`.
+ *
+ * A link here is told from text by its weight and its arrow, and underlined when pointed at: a page
+ * of underlines and rules is read slower than one that is set in space.
  */
 
-const INLINE_LINK = 'underline underline-offset-4 hover:no-underline';
-/** A row of a list, ruled off from the next. */
-const ROW = 'border-b border-current/25 py-3';
+const LINK = 'inline-flex items-center gap-1.5 font-medium underline-offset-4 hover:underline';
 
 /** The goal the page opens on: the diagnosis, which writes nothing. */
 const FIRST_GOAL = AGENT_GOALS[0];
 
-/** Where the page shows a goal's prompt: what a copy that was refused selects. */
-function promptId(goal: AgentGoal): string {
-  return `prompt-${goal}`;
+function Arrow(): ReactNode {
+  return <Icon name="arrow-right" className="size-4" />;
+}
+
+/** The button that copies the diagnosis's prompt, with what trying it costs said under it. */
+function FirstStep({ copy }: { readonly copy: Copy }): ReactNode {
+  return (
+    <>
+      <AgentButton
+        goal={FIRST_GOAL}
+        prompt={copy.agent.goals[FIRST_GOAL].prompt}
+        tone="field"
+        labels={{
+          copy: copy.hero.copyPrompt,
+          copied: copy.agent.copied,
+          failed: copy.agent.copyFailed,
+          openIn: copy.agent.openIn,
+        }}
+      />
+      <p className="mt-4 max-w-[30em] text-ui-body text-on-field-muted">{copy.hero.reassurance}</p>
+    </>
+  );
 }
 
 function Hero({ copy }: { readonly copy: Copy }): ReactNode {
   return (
     <section data-track-section="hero" data-track-placement="hero" className={styles['hero']}>
-      <h1 className={styles['headline']}>
+      {/* The headline is the product's own line, in English in both languages. */}
+      <h1 lang="en" className={styles['headline']}>
         {copy.hero.title.map((line, index) => (
           <span key={line} className="block">
             {/* The space is for whoever hears the lines as one sentence. */}
@@ -82,25 +109,7 @@ function Hero({ copy }: { readonly copy: Copy }): ReactNode {
           <Prose>{copy.hero.body}</Prose>
         </p>
         <div className="mt-6">
-          <PromptButton
-            goal={FIRST_GOAL}
-            prompt={copy.agent.goals[FIRST_GOAL].prompt}
-            textId={promptId(FIRST_GOAL)}
-            labels={{
-              copy: copy.hero.copyPrompt,
-              copied: copy.hero.copied,
-              failed: copy.hero.copyFailed,
-            }}
-          >
-            <span className="flex gap-x-6 text-ui-body font-medium">
-              <a href="#ask" className={INLINE_LINK}>
-                {copy.hero.readPrompt}
-              </a>
-              <a href="#commands" className={INLINE_LINK}>
-                {copy.hero.cli}
-              </a>
-            </span>
-          </PromptButton>
+          <FirstStep copy={copy} />
         </div>
       </div>
     </section>
@@ -108,149 +117,129 @@ function Hero({ copy }: { readonly copy: Copy }): ReactNode {
 }
 
 /**
- * The route, in the order it happens. The first stands on paper and they alternate from there; the
- * field, the sand and the places all follow from this list, so a step is added or moved here.
+ * What stands along the boundary, in order. The first stands on paper and they alternate from
+ * there; the field, the sand and the places all follow from this list, so a step is added or moved
+ * here.
  */
-const STEPS = [
-  { name: 'ask', label: { ja: '依頼', en: 'Ask' } },
-  { name: 'reply', label: { ja: '返答', en: 'Reply' } },
-  { name: 'decide', label: { ja: '判断', en: 'Decide' } },
-  { name: 'goals', label: { ja: '目的', en: 'Goals' } },
-  { name: 'why', label: { ja: '理由', en: 'Why' } },
-] as const satisfies readonly {
-  readonly name: keyof Copy['handoff'];
-  readonly label: { readonly ja: string; readonly en: string };
-}[];
-type StepName = (typeof STEPS)[number]['name'];
+const STEPS = ['why', 'proof', 'agents'] as const satisfies readonly LandingSection[];
+type StepName = (typeof STEPS)[number];
 
 const TURNS = Math.ceil(STEPS.length / 2);
 const FIELD = pageField(TURNS);
 
-function Ask({ copy }: { readonly copy: Copy }): ReactNode {
+function Why({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }): ReactNode {
   return (
-    <AskPrompt
-      goal={FIRST_GOAL}
-      prompt={copy.agent.goals[FIRST_GOAL].prompt}
-      textId={promptId(FIRST_GOAL)}
-      copy={copy.handoff.ask}
+    <>
+      <dl className="grid gap-y-7 wide:gap-y-[2cqw]">
+        {REASONS.map((reason) => (
+          <div key={reason.id}>
+            <dt className={styles['term']}>
+              <Link
+                href={`${docsHref(locale, reason.slug)}${'hash' in reason ? `#${reason.hash}` : ''}`}
+                className="underline-offset-4 hover:underline"
+              >
+                <Prose>{copy.why.items[reason.id].term}</Prose>
+              </Link>
+            </dt>
+            <dd className={cx(styles['body'], 'mt-1 text-muted')}>
+              <Prose>{copy.why.items[reason.id].description}</Prose>
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className={cx(styles['body'], 'mt-8 wide:mt-[2.4cqw]')}>
+        <Link href={docsHref(locale, 'resources/comparison')} className={LINK}>
+          {copy.why.compare}
+          <Arrow />
+        </Link>
+      </p>
+    </>
+  );
+}
+
+/** The marks of the results that carry a footnote. */
+const NOTES = { 'noted-pass': '*', 'noted-fail': '†' } as const;
+
+function Proof({ copy }: { readonly copy: Copy }): ReactNode {
+  const { proof } = copy;
+  return (
+    <>
+      <p className={cx(styles['body'], 'mb-6 wide:mb-[1.8cqw]')}>
+        {proof.body.replace('{date}', PROOF_SUBJECT.date)}
+      </p>
+      <table className={styles['results']}>
+        <thead>
+          <tr>
+            <th scope="col">
+              <span className="sr-only">{proof.check}</span>
+            </th>
+            {PROOF_TOOLS.map((tool) => (
+              <th key={tool} scope="col" translate="no">
+                {tool}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {PROOF_CHECKS.map((check) => (
+            <tr key={check.id}>
+              <th scope="row">
+                <Prose>{proof.checks[check.id]}</Prose>
+              </th>
+              {check.results.map((result, index) => {
+                const passed = result === 'pass' || result === 'noted-pass';
+                return (
+                  <td key={PROOF_TOOLS[index]} className={passed ? undefined : 'opacity-60'}>
+                    <Icon
+                      name={passed ? 'check' : 'x'}
+                      label={passed ? proof.pass : proof.fail}
+                      className="inline size-5"
+                    />
+                    {result === 'pass' || result === 'fail' ? null : <sup>{NOTES[result]}</sup>}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className={styles['note']}>
+        {NOTES['noted-pass']} {proof.notedPass} {NOTES['noted-fail']} {proof.notedFail}{' '}
+        <span translate="no">{PROOF_SUBJECT.versions}.</span>
+      </p>
+      <p className="mt-5 text-ui-body">
+        <a href={PROOF_SUBJECT.report} className={LINK}>
+          {proof.report}
+          <Arrow />
+        </a>
+      </p>
+    </>
+  );
+}
+
+function Agents({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }): ReactNode {
+  const guides = Object.fromEntries(
+    AGENT_GOALS.map((goal) => [goal, docsHref(locale, GOAL_GUIDES[goal])]),
+  ) as Record<AgentGoal, string>;
+  return (
+    <GoalPicker
+      goals={copy.agent.goals}
+      guides={guides}
       labels={{
+        choose: copy.agent.choose,
         copy: copy.agent.copyPrompt,
         copied: copy.agent.copied,
         failed: copy.agent.copyFailed,
+        openIn: copy.agent.openIn,
+        show: copy.agent.showPrompt,
+        guide: copy.agent.guide,
       }}
     />
   );
 }
 
-function Reply({ copy }: { readonly copy: Copy }): ReactNode {
-  const { reply } = copy.handoff;
-  return (
-    <dl className="border-t border-current">
-      {reply.rows.map((row) => (
-        <div
-          key={row.term}
-          className={cx(ROW, 'grid gap-x-5 wide:grid-cols-[7.5em_minmax(0,1fr)]')}
-        >
-          <dt className="font-semibold">{row.term}</dt>
-          <dd className="text-on-field-muted">{row.description}</dd>
-        </div>
-      ))}
-      <p className={styles['note']}>{reply.caption}</p>
-    </dl>
-  );
-}
-
-function Decide({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }): ReactNode {
-  return (
-    <ul className="border-t border-current text-ui-title font-medium">
-      {DECIDE_OPTIONS.map(({ id, slug }) => (
-        <li key={id} className={ROW}>
-          <Link href={docsHref(locale, slug)} className={INLINE_LINK}>
-            {copy.handoff.decide.options[id]}
-          </Link>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/**
- * The other goals, each a prompt to copy and the guide it is told to read. A prompt is on the page
- * whole, under its name, so what would be sent is read before anything is, script or no script.
- */
-function Goals({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }): ReactNode {
-  const labels = {
-    copy: copy.agent.copyPrompt,
-    copied: copy.agent.copied,
-    failed: copy.agent.copyFailed,
-  };
-  return (
-    <ul className="border-t border-current">
-      {AGENT_GOALS.slice(1).map((goal) => (
-        <li key={goal} className="relative border-b border-current/25 py-2">
-          <details name="goal" className={styles['goal']}>
-            <summary>{copy.agent.goals[goal].label}</summary>
-            <pre id={promptId(goal)} tabIndex={0} className={styles['prompt']}>
-              {copy.agent.goals[goal].prompt}
-            </pre>
-            <p className="mt-2 text-ui-body">
-              <Link href={docsHref(locale, GOAL_GUIDES[goal])} className={INLINE_LINK}>
-                {copy.handoff.goals.guide}
-              </Link>
-            </p>
-          </details>
-          <span className="max-wide:mt-1 max-wide:block wide:absolute wide:top-2 wide:right-0">
-            <CopyButton
-              value={copy.agent.goals[goal].prompt}
-              textId={promptId(goal)}
-              labels={labels}
-              tracking={{ event: 'landing:agent_prompt_copy', properties: { goal_name: goal } }}
-            />
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function Why({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }): ReactNode {
-  return (
-    <dl className="border-t border-current">
-      {REASONS.map((reason) => (
-        <div key={reason.id} className={ROW}>
-          <dt className="text-ui-title font-semibold">
-            <Link
-              href={`${docsHref(locale, reason.slug)}${'hash' in reason ? `#${reason.hash}` : ''}`}
-              className={INLINE_LINK}
-            >
-              <Prose>{copy.handoff.why.items[reason.id].term}</Prose>
-            </Link>
-          </dt>
-          <dd className="mt-1 text-reading-small text-muted">
-            <Prose>{copy.handoff.why.items[reason.id].description}</Prose>
-          </dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-function StepBody({
-  name,
-  locale,
-  copy,
-}: {
-  readonly name: StepName;
-  readonly locale: Locale;
-  readonly copy: Copy;
-}): ReactNode {
-  return {
-    ask: <Ask copy={copy} />,
-    reply: <Reply copy={copy} />,
-    decide: <Decide locale={locale} copy={copy} />,
-    goals: <Goals locale={locale} copy={copy} />,
-    why: <Why locale={locale} copy={copy} />,
-  }[name];
+function stepTitle(name: StepName, copy: Copy): string {
+  return { why: copy.why.title, proof: copy.proof.title, agents: copy.agent.title }[name];
 }
 
 function RouteStep({
@@ -262,11 +251,10 @@ function RouteStep({
   readonly locale: Locale;
   readonly copy: Copy;
 }): ReactNode {
-  const entry = STEPS[index];
-  if (entry === undefined) {
+  const name = STEPS[index];
+  if (name === undefined) {
     return null;
   }
-  const { name, label } = entry;
   const onField = index % 2 === 1;
   return (
     <>
@@ -283,16 +271,16 @@ function RouteStep({
         className={cx(styles['step'], onField && `on-field ${styles['onField']}`)}
         style={{ '--at': stepCentre(index) } as CSSProperties}
       >
-        <Label {...label} className={styles['label']} />
-        <div className="min-w-0">
-          <h2 id={`${name}-title`} className={styles['title']}>
-            {copy.handoff[name].title}
-          </h2>
-          <p className={cx(styles['body'], 'mt-3 mb-5 wide:mt-[1.2cqw] wide:mb-[1.8cqw]')}>
-            <Prose>{copy.handoff[name].body}</Prose>
-          </p>
-          <StepBody name={name} locale={locale} copy={copy} />
-        </div>
+        <h2 id={`${name}-title`} className={cx(styles['title'], 'mb-6 wide:mb-[2.2cqw]')}>
+          {stepTitle(name, copy)}
+        </h2>
+        {
+          {
+            why: <Why locale={locale} copy={copy} />,
+            proof: <Proof copy={copy} />,
+            agents: <Agents locale={locale} copy={copy} />,
+          }[name]
+        }
       </section>
     </>
   );
@@ -316,31 +304,22 @@ function Route({ locale, copy }: { readonly locale: Locale; readonly copy: Copy 
         <div className={cx(styles['crest'], 'absolute inset-x-0 top-0')}>
           <Crest from="field" seed={0} art />
         </div>
-        <Label
-          ja="風紋"
-          en="Wind ripples"
-          className="absolute right-(--gutter) bottom-6 z-2 bg-bg text-[0.9375rem] wide:top-[40cqw] wide:bottom-auto"
-        />
       </div>
-      {STEPS.map(({ name }, index) => (
+      {STEPS.map((name, index) => (
         <RouteStep key={name} index={index} locale={locale} copy={copy} />
       ))}
     </div>
   );
 }
 
-/** A section on plain paper: its label at the side, its rows ruled off from one another. */
+/** A section on plain paper: its title, and what a reader looks up under it. */
 function Ledger({
   name,
-  label,
   title,
-  body,
   children,
 }: {
   readonly name: LandingSection;
-  readonly label: { readonly ja: string; readonly en: string };
   readonly title: string;
-  readonly body: string;
   readonly children: ReactNode;
 }): ReactNode {
   return (
@@ -349,42 +328,20 @@ function Ledger({
       aria-labelledby={`${name}-title`}
       data-track-section={name}
       data-track-placement={name}
-      className="grid scroll-mt-4 grid-cols-[auto_minmax(0,1fr)] gap-x-[clamp(1.375rem,6cqw,7rem)] px-(--gutter) pt-20 wide:pt-32"
+      className="scroll-mt-4 px-(--gutter) pt-24 wide:pt-40"
     >
-      <Label
-        {...label}
-        className="self-start text-[1.3125rem] font-semibold wide:text-[1.625rem]"
-      />
-      <div className="max-w-5xl min-w-0">
-        <h2
-          id={`${name}-title`}
-          className="text-[clamp(1.875rem,4.2cqw,4rem)]/[1.08] font-[650] tracking-[-0.05em] text-balance"
-        >
-          {title}
-        </h2>
-        <p className="mt-5 max-w-[38em] text-reading text-pretty">
-          <Prose>{body}</Prose>
-        </p>
-        {children}
-      </div>
+      <h2 id={`${name}-title`} className={cx(styles['heading'], 'mb-8 wide:mb-12')}>
+        {title}
+      </h2>
+      {children}
     </section>
   );
 }
 
-function Commands({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }): ReactNode {
-  const reference = docsHref(locale, 'reference/cli');
+function Supported({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }): ReactNode {
+  const { supported } = copy;
   return (
-    <Ledger
-      name="commands"
-      label={{ ja: '手順', en: 'Commands' }}
-      title={copy.commands.title}
-      body={copy.commands.body}
-    >
-      <h3 className="mt-10 mb-3 text-ui-title font-semibold">
-        <Link href={docsHref(locale, GOAL_GUIDES[FIRST_GOAL])} className={INLINE_LINK}>
-          {copy.commands.checkLabel}
-        </Link>
-      </h3>
+    <Ledger name="supported" title={supported.title}>
       <Command
         command={CHECK_COMMAND}
         goal={FIRST_GOAL}
@@ -395,61 +352,67 @@ function Commands({ locale, copy }: { readonly locale: Locale; readonly copy: Co
         }}
       />
       <p className={styles['note']}>
-        <Prose>{copy.commands.checkNote}</Prose>
+        <Prose>{supported.note}</Prose>
       </p>
-      <dl className="mt-10 border-t border-fg">
-        {COMMANDS.map((command) => (
-          <div
-            key={command}
-            className="grid gap-x-8 gap-y-1 border-b border-line py-4 wide:grid-cols-[13rem_minmax(0,1fr)]"
-          >
-            <dt translate="no" className="font-mono text-ui-title font-semibold tracking-normal">
-              <Link href={`${reference}#upwind-${command}`} className={INLINE_LINK}>
-                upwind {command}
-              </Link>
-            </dt>
-            <dd className="text-reading-small text-muted">
-              <Prose>{copy.commands.items[command]}</Prose>
-            </dd>
+      <div className="mt-12 grid gap-x-12 gap-y-10 wide:mt-16 wide:grid-cols-[5fr_4fr_3fr]">
+        {SERVED_GROUPS.map((group) => (
+          <div key={group.id}>
+            <h3 className="mb-4 flex flex-wrap items-baseline gap-x-3 text-ui-body text-muted">
+              {supported.groups[group.id]}
+              {group.id === 'next' ? (
+                <code className="font-mono tracking-normal">{SUPPORTED_NEXT_RANGE}</code>
+              ) : null}
+            </h3>
+            <ul className={styles['served']}>
+              {group.items.map(({ id, slug }) => (
+                <li key={id}>
+                  <Link
+                    href={docsHref(locale, slug)}
+                    className="underline-offset-4 hover:underline"
+                  >
+                    <Prose>{supported.items[id]}</Prose>
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </div>
         ))}
-      </dl>
-      <p className="mt-6 text-ui-title font-medium">
-        <Link href={reference} className={INLINE_LINK}>
-          {copy.commands.reference}
+      </div>
+      <p className="mt-10 text-ui-title">
+        <Link href={docsHref(locale, 'concepts/nextjs-support')} className={LINK}>
+          {supported.more}
+          <Arrow />
         </Link>
       </p>
     </Ledger>
   );
 }
 
-function Serves({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }): ReactNode {
+function Commands({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }): ReactNode {
+  const reference = docsHref(locale, 'reference/cli');
   return (
-    <Ledger
-      name="serves"
-      label={{ ja: '対応', en: 'Serves' }}
-      title={copy.serves.title}
-      body={copy.serves.body}
-    >
-      <ul className="mt-10 flex flex-wrap gap-2 text-ui-title font-medium">
-        {SERVED.map(({ id, slug }) => (
-          <li key={id}>
-            <Link
-              href={docsHref(locale, slug)}
-              className="flex min-h-11 items-center border border-line px-4 transition-colors hover:border-frame"
-            >
-              <Prose>{copy.serves.items[id]}</Prose>
+    <Ledger name="commands" title={copy.commands.title}>
+      <ol data-rows className="grid gap-x-10 gap-y-8 sm:grid-cols-2 wide:grid-cols-4">
+        {COMMANDS.map((command) => (
+          <li key={command}>
+            <Link href={`${reference}#upwind-${command}`} className="group block">
+              <code
+                translate="no"
+                className="font-mono text-[1.25rem] font-semibold tracking-normal underline-offset-4 group-hover:underline"
+              >
+                upwind {command}
+              </code>
+              <span className="mt-2 block text-reading-small text-muted">
+                <Prose>{copy.commands.items[command]}</Prose>
+              </span>
             </Link>
           </li>
         ))}
-      </ul>
-      <p className="mt-6 flex flex-wrap items-baseline gap-x-7 gap-y-2 text-ui-title font-medium">
-        <span>
-          {copy.serves.rangeLabel}{' '}
-          <code className="font-mono tracking-normal">{SUPPORTED_NEXT_RANGE}</code>
-        </span>
-        <Link href={docsHref(locale, 'concepts/nextjs-support')} className={INLINE_LINK}>
-          {copy.serves.more}
+      </ol>
+      <p className="mt-10 text-ui-title">
+        <Link href={reference} className={LINK}>
+          {copy.commands.reference}
+          <Arrow />
         </Link>
       </p>
     </Ledger>
@@ -458,46 +421,47 @@ function Serves({ locale, copy }: { readonly locale: Locale; readonly copy: Copy
 
 function Open({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }): ReactNode {
   const { licence } = copy.open;
+  const secondary = cx(buttonClasses({ variant: 'secondary', size: 'md' }), '-ml-px');
   return (
-    <Ledger
-      name="open"
-      label={{ ja: '公開', en: 'Open' }}
-      title={copy.open.title}
-      body={copy.open.body}
-    >
-      <p className="mt-8 flex flex-wrap items-center gap-x-7 gap-y-4 text-ui-title font-medium">
-        <a href={REPOSITORY_URL} className={buttonClasses({ variant: 'primary', size: 'md' })}>
-          {copy.open.star}
-        </a>
-        <a href={CONTRIBUTING_URL} className={INLINE_LINK}>
+    <Ledger name="open" title={copy.open.title}>
+      <p className="-mt-3 mb-8 max-w-[38em] text-reading text-pretty">{copy.open.body}</p>
+      <a
+        href={REPOSITORY_URL}
+        className="inline-flex h-16 items-center gap-4 border border-inverse-bg bg-inverse-bg px-8 text-[1.25rem] font-semibold whitespace-nowrap text-inverse-fg transition-colors hover:bg-bg hover:text-fg"
+      >
+        <GitHubMark className="size-7" />
+        {copy.open.star}
+      </a>
+      {/* One control of four parts: each shares a rule with the next. */}
+      <div className="mt-4 grid w-fit grid-cols-2 gap-y-0 pl-px sm:flex [&>*]:-mt-px sm:[&>*]:mt-0">
+        <a href={CONTRIBUTING_URL} className={secondary}>
           {copy.open.contributing}
         </a>
-        <a href={ISSUES_URL} className={INLINE_LINK}>
+        <a href={ISSUES_URL} className={secondary}>
           {copy.open.issues}
         </a>
-        <Link href={docsHref(locale, 'resources/release-status')} className={INLINE_LINK}>
+        <Link href={docsHref(locale, 'resources/release-status')} className={secondary}>
           {copy.open.releases}
         </Link>
-        <Link href={docsHref(locale, 'reference/packages')} className={INLINE_LINK}>
+        <Link href={docsHref(locale, 'reference/packages')} className={secondary}>
           {copy.open.packages}
         </Link>
-      </p>
-      <p className="mt-6 text-reading-small text-muted">
+      </div>
+      <p className="mt-6 text-ui-body text-muted">
         {licence.label}:{' '}
-        <a href={LICENSE_MIT_URL} className={INLINE_LINK}>
+        <a href={LICENSE_MIT_URL} className="underline-offset-4 hover:underline">
           MIT
         </a>{' '}
         {licence.conjunction}{' '}
-        <a href={LICENSE_APACHE_URL} className={INLINE_LINK}>
+        <a href={LICENSE_APACHE_URL} className="underline-offset-4 hover:underline">
           Apache-2.0
         </a>
-        {licence.note}
       </p>
     </Ledger>
   );
 }
 
-function Start({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }): ReactNode {
+function Start({ copy }: { readonly copy: Copy }): ReactNode {
   return (
     <div className="mt-[38cqw] bg-field wide:mt-[12cqw]">
       <div className="relative">
@@ -518,30 +482,11 @@ function Start({ locale, copy }: { readonly locale: Locale; readonly copy: Copy 
         data-track-placement="start"
         className={cx(styles['close'], 'on-field text-on-field wide:-mt-[5cqw]')}
       >
-        <h2 id="start-title" className={styles['title']}>
+        <h2 id="start-title" className={cx(styles['title'], 'mb-7')}>
           {copy.start.title}
         </h2>
-        <p className={cx(styles['body'], 'mt-5 mb-7')}>
-          <Prose>{copy.start.body}</Prose>
-        </p>
-        <PromptButton
-          goal={FIRST_GOAL}
-          prompt={copy.agent.goals[FIRST_GOAL].prompt}
-          textId={promptId(FIRST_GOAL)}
-          labels={{
-            copy: copy.hero.copyPrompt,
-            copied: copy.hero.copied,
-            failed: copy.hero.copyFailed,
-          }}
-        >
-          <Link
-            href={docsHref(locale, '')}
-            className={cx(INLINE_LINK, 'text-ui-title font-medium')}
-          >
-            {copy.start.docs}
-          </Link>
-        </PromptButton>
-        <h3 className="mt-8 mb-2 text-ui-title font-semibold">{copy.start.newApp}</h3>
+        <FirstStep copy={copy} />
+        <h3 className="mt-12 mb-3 text-ui-body text-on-field-muted">{copy.start.newApp}</h3>
         <Command
           command={CREATE_COMMAND}
           goal="new_app"
@@ -611,10 +556,10 @@ export default async function Home(props: {
       */}
       <main id="content" tabIndex={-1} className="outline-none">
         <Route locale={locale} copy={copy} />
+        <Supported locale={locale} copy={copy} />
         <Commands locale={locale} copy={copy} />
-        <Serves locale={locale} copy={copy} />
         <Open locale={locale} copy={copy} />
-        <Start locale={locale} copy={copy} />
+        <Start copy={copy} />
       </main>
       <SiteFooter locale={locale} copy={copy} />
       <LandingSectionViews locale={locale} />

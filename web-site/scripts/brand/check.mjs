@@ -124,8 +124,7 @@ for (const file of files) {
 // The Open Graph card is drawn while the site is built, with the slices its route names.
 const route = await read('src/app/[locale]/opengraph-image.tsx');
 const loaded = (/JAPANESE_SLICES = \[([\d, ]+)\]/u.exec(route)?.[1] ?? '').split(',').map(Number);
-const label = /label: \{ ja: '([^']+)'/u.exec(route)?.[1] ?? '';
-for (const slice of slicesFor([...en.hero.title, ...ja.hero.title, label].join(''))) {
+for (const slice of slicesFor([...en.hero.title, ...ja.hero.title].join(''))) {
   if (!loaded.includes(slice)) {
     problems.push(`opengraph-image.tsx: JAPANESE_SLICES needs ${slice} for the words on the card`);
   }

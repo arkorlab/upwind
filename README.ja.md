@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-ja-dark.png">
-  <img src=".github/assets/banner-ja-light.png" width="100%" alt="Upwind: Next.jsをCloudflareで動かす。黒い面が砂になり、風紋へ消えていく絵">
+  <img src=".github/assets/banner-ja-light.png" width="100%" alt="Upwind: The open-source Next.js adapter. 黒い面が砂になり、風紋へ消えていく絵">
 </picture>
 
 # Upwind

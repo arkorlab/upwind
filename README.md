@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.png">
-  <img src=".github/assets/banner-light.png" width="100%" alt="Upwind: Next.js on Cloudflare Workers. A black field breaking into sand over wind ripples">
+  <img src=".github/assets/banner-light.png" width="100%" alt="Upwind: The open-source Next.js adapter. A black field breaking into sand over wind ripples">
 </picture>
 
 # Upwind

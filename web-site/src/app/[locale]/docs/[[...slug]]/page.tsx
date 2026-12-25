@@ -230,8 +230,7 @@ export default async function DocsPageRoute(props: DocsParams): Promise<ReactNod
             <header className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 pt-8 pb-ui-group sm:gap-x-7">
               {group === undefined ? null : (
                 <Label
-                  ja={group.label}
-                  en={group.title.en}
+                  text={locale === 'ja' ? group.label : group.title.en}
                   className="mt-1 self-start text-[1.0625rem] sm:text-[1.1875rem]"
                 />
               )}

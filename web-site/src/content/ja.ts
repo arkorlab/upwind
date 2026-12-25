@@ -22,9 +22,9 @@ const LIMITS = `ファイルの編集、Next.js のアップグレード、サ�
  */
 export const ja = {
   meta: {
-    title: 'Upwind — Next.js のデプロイ用アダプター',
+    title: 'Upwind — The open-source Next.js adapter',
     description:
-      'Upwind は next build で動作し、すべてのルート情報、内容のハッシュで識別するプリレンダー済みの出力と静的ファイル、それらを配信する Function をデプロイ用のバンドルにまとめます。Next.js 16.2 以降の 16 系に対応しています。',
+      'Upwind は、オープンソースの Next.js アダプターです。既存の Next.js アプリを Cloudflare Workers や自分の Node.js サーバーにデプロイでき、next build、Cache Components、Partial Prerendering をそのまま使えます。',
     siteName: 'Upwind',
     ogImageAlt:
       'Upwind — Next.js のデプロイ用バンドルを生成するアダプターと、アプリを配信するランタイム',
@@ -36,86 +36,50 @@ export const ja = {
     npm: 'npm',
   },
   hero: {
-    title: ['Next.jsを', 'Cloudflareで', '動かす。'],
-    body: 'Upwind は、オープンソースの Next.js アダプターです。アプリの何が変わるかは、いつものコーディングエージェントが調べます。最初の診断はアプリを書き換えません。Cloudflare アカウントも要りません。',
+    title: ['The open-source', 'Next.js adapter.'],
+    body: '既存の Next.js アプリを、Cloudflare Workers や自分の Node.js サーバーにデプロイできます。`next build`、Cache Components、Partial Prerendering はそのまま使えます。',
     copyPrompt: 'エージェント用の依頼文をコピー',
-    copied: 'コピーしました。アプリを開いたエージェントに貼り付けてください。',
-    copyFailed: 'コピーできませんでした。下の依頼文を選択してコピーしてください。',
-    readPrompt: '依頼文を読む',
-    cli: 'CLI で確認する',
+    reassurance: 'コードを変えずに互換性を確認できます。アカウントは要りません。',
   },
-  handoff: {
-    ask: {
-      title: 'エージェントに頼む。',
-      body: '依頼文はひとつです。エージェントがアプリを調べ、何も書き込まない診断だけを実行して止まります。',
-      promptLabel: '依頼文',
-      openIn: 'アプリで開く',
-      openInNote:
-        'リンクを開くと、そのエージェントに依頼文が入力されます。送信するまで何も実行されません。Codex にはデスクトップアプリが必要です。',
-      repositoryLabel: 'あなたのアプリの GitHub リポジトリー（任意）',
-      repositoryHint:
-        'Upwind のリポジトリーではありません。依頼文と、エージェントを開くリンクに追加されます。このページがリポジトリーの内容を取得することも、入力をほかに送ることもありません。',
-      repositoryInvalid:
-        '`owner/name` の形で入力するか、GitHub のアドレスを貼り付けてください。それまでは依頼文に追加されません。',
-      repositoryUpwind:
-        'これは Upwind 自身のリポジトリーです。あなたのアプリのリポジトリーを入力するか、空欄にしてください。依頼文には追加されません。',
-      repositoryLine:
-        '私のアプリは GitHub リポジトリー {repository} です。このワークスペースのコードがそのリポジトリーでない場合は、何かを始める前に伝えてください。',
-      skill: 'エージェントが従う手順: SKILL.md（英語）',
-    },
-    reply: {
-      title: '返答を読む。',
-      body: '結果は、このサイトではなくあなたのエージェントに返ります。分かるのは次の 4 つです。',
-      caption: '返答の形の例です。実際の診断結果ではありません',
-      rows: [
-        {
-          term: 'バージョン',
-          description: '見つかった Next.js と Node.js、Upwind が対応しているか。',
-        },
-        { term: '変更候補', description: 'ファイルごとに、何が変わるか。' },
-        { term: '手作業', description: 'コマンドでは済まず、あなたに残る作業。' },
-        { term: '未確認', description: '確かめられなかったこと。' },
-      ],
-    },
-    decide: {
-      title: '次は自分で決める。',
-      body: 'ここまで、アプリは何も変わっていません。次に進むか、ここでやめるかを選べます。',
-      options: {
-        copy: '使い捨てのコピーで試す',
-        vercel: 'Vercel を残したまま Workers を試す',
-        deploy: '自分の Cloudflare アカウントにデプロイする',
-        compare: 'OpenNext、vinext と比べる',
+  why: {
+    title: 'なぜ Upwind か',
+    items: {
+      build: {
+        term: 'いつもの `next build`',
+        description:
+          'Upwind は Next.js 公式の Adapter API からビルド結果を受け取ります。フォークも再実装もしていません。',
+      },
+      plain: {
+        term: '素の Next.js のまま',
+        description: 'ページから Upwind をインポートしません。外すときの差分もわずかです。',
+      },
+      cache: {
+        term: 'Cache Components と PPR',
+        description: '`"use cache"`、ストリーミング、タグによる再検証が Workers で動きます。',
+      },
+      hosts: {
+        term: 'ホストを選べる',
+        description:
+          '同じバンドルが、Cloudflare Workers でも、Node.js サーバーでも、バンドルを受け取るホストでも動きます。',
       },
     },
-    goals: {
-      title: '別の目的から始める。',
-      body: '依頼文は目的ごとにあり、どこで止まるかまで書いてあります。',
-      guide: 'ガイドを読む',
+    compare: 'OpenNext、vinext と比較する',
+  },
+  proof: {
+    title: '並べて試しました。',
+    body: 'Cache Components を使うアプリを各ツールでビルドし、ローカルで配信して確かめました（{date}）。',
+    check: '確認項目',
+    checks: {
+      shell: '静的シェルが先に届く',
+      stream: '動的な内容がストリーミングされる',
+      cache: '`"use cache"` が保持される',
+      revalidate: 'タグによる再検証',
     },
-    why: {
-      title: 'フォークも書き換えも要りません。',
-      body: 'アプリは、ふつうの Next.js のままです。',
-      items: {
-        build: {
-          term: 'いつもの `next build`',
-          description:
-            'Upwind は Next.js 公式の Adapter API に接続します。ページから Upwind をインポートする必要はありません。',
-        },
-        cache: {
-          term: 'Cache Components',
-          description:
-            '`use cache` とタグによる再検証が Workers で動きます。ガイドに、それを確かめられるアプリがあります。',
-        },
-        account: {
-          term: '自分のアカウント',
-          description: '自分の Cloudflare アカウントか、Node.js サーバーにデプロイします。',
-        },
-        leave: {
-          term: 'やめるときは差分ひとつ',
-          description: 'スクリプト 2 行、devDependencies 2 つ、アダプターの 1 行を戻すだけです。',
-        },
-      },
-    },
+    pass: '合格',
+    fail: '不合格',
+    notedPass: 'OpenNext のセットアップガイドにない設定を加えた場合だけ合格しました。',
+    notedFail: 'vinext は、シェルをビルド時ではなくリクエスト時に描画します。',
+    report: '方法と、この結果からは言えないこと',
   },
   agent: {
     goals: {
@@ -181,30 +145,21 @@ ${LIMITS}`,
 サインインやデプロイはしないでください。`,
       },
     },
+    title: 'エージェントに任せる。',
+    choose: 'エージェントに頼む作業',
     copyPrompt: '依頼文をコピー',
-    copied: 'コピーしました',
-    copyFailed: 'コピーできません',
+    copied: 'コピーしました。アプリを開いたエージェントに貼り付けてください。',
+    copyFailed: 'コピーできませんでした。依頼文を選択してコピーしてください。',
+    openIn: '{agent} で開く',
+    showPrompt: '依頼文を表示',
+    guide: 'ガイドを読む',
     copyCommand: 'コピー',
     commandCopied: 'コピーしました',
   },
-  commands: {
-    title: '自分の手でも進められます。',
-    body: '診断はコマンドひとつです。その先の 4 つは、どれもあなたの Next.js にひとつ足すだけです。',
-    checkLabel: '今のアプリを診断する',
-    checkNote:
-      'アプリのディレクトリーで、Node.js 24.10 以降を使って実行します。何も書き込みません。`UPWIND_TELEMETRY_DISABLED=1` を設定しない限り、匿名の利用データを送信します。',
-    items: {
-      dev: 'あなたの Next.js の開発サーバーが動き、手元で D1、KV、R2 が使えます。',
-      build: 'いつもの `next build` にアダプターを差し込みます。アカウントも認証情報も要りません。',
-      preview: 'できたビルドを、デプロイと同じ形で手元で配信します。',
-      deploy:
-        '自分の Cloudflare アカウントにデプロイします。新しいデプロイが応答してから切り替わり、`upwind rollback` で前に戻せます。',
-    },
-    reference: 'CLI リファレンス',
-  },
-  serves: {
-    title: 'これだけ配信できます。',
-    body: 'アプリが何でできていても、1 回のビルドで 1 つのバンドルになります。',
+  supported: {
+    title: 'アプリが対応しているか確かめる。',
+    note: 'アプリのディレクトリーで、Node.js 24.10 以降を使って実行します。何も書き込みません。`UPWIND_TELEMETRY_DISABLED=1` を設定しない限り、匿名の利用データを送信します。',
+    groups: { next: 'Next.js', platform: 'ストレージとサービス', languages: 'ほかの言語' },
     items: {
       app_router: 'App Router',
       pages_router: 'Pages Router',
@@ -222,24 +177,32 @@ ${LIMITS}`,
       rust: 'Rust',
       go: 'Go',
     },
-    rangeLabel: 'Next.js',
     more: '対応していることをすべて見る',
   },
+  commands: {
+    title: '自分の手でも進められます。',
+    items: {
+      dev: 'あなたの Next.js の開発サーバーが動き、手元で D1、KV、R2 が使えます。',
+      build: 'いつもの `next build` にアダプターを差し込みます。アカウントも認証情報も要りません。',
+      preview: 'できたビルドを、デプロイと同じ形で手元で配信します。',
+      deploy:
+        '自分の Cloudflare アカウントにデプロイします。新しいデプロイが応答してから切り替わり、`upwind rollback` で前に戻せます。',
+    },
+    reference: 'CLI リファレンス',
+  },
   open: {
-    title: 'オープンソースで、1.0 の手前です。',
-    body: 'バンドルの形式は、リリースごとに変わることがあります。開発チームがまだ見ていないビルドの事例が、いちばん役に立ちます。',
+    title: 'オープンソースです。',
+    body: 'Upwind は 1.0 の手前で、バンドルの形式はリリースごとに変わることがあります。スターが付くと、次の開発者が Upwind を見つけやすくなります。',
     star: 'GitHub でスターを付ける',
     contributing: 'コントリビュートする',
     issues: '不具合を報告する',
     releases: 'リリース状況',
     packages: 'パッケージ',
-    licence: { label: 'ライセンス', conjunction: 'または', note: '（利用者が選べます）' },
+    licence: { label: 'ライセンス', conjunction: 'または' },
   },
   start: {
-    title: '何が変わるか、見てみる。',
-    body: 'エージェントがアプリを調べます。書き換えはしません。新しく作るなら、コマンドひとつで Upwind 設定済みの Next.js 16 アプリができます。',
-    newApp: '新しく作る',
-    docs: 'ドキュメントを読む',
+    title: 'あなたのアプリで試す。',
+    newApp: 'または新しいアプリを作る',
     mascot: 'Upwind を作っている Arkor のマスコット、Oddphin',
   },
   footer: {

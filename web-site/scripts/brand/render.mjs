@@ -3,12 +3,14 @@
  *
  *   node scripts/brand/render.mjs            the README's banners and the site's icons, in place
  *   node scripts/brand/render.mjs --check    the same, compared with what is committed
- *   node scripts/brand/render.mjs release --version 0.8.0 --en "Migrate, inspect,|deploy." \
- *        --ja "移行し、確かめ、|デプロイする。" [--print great-wave|ejiri] [--scheme dark] [--out out]
- *                                            the pictures of a release, 1200 × 630, in both languages
+ *   node scripts/brand/render.mjs release --version 0.8.0 --en "The open-source|Next.js adapter." \
+ *        [--ja "…"] [--print great-wave|ejiri] [--scheme dark] [--out out]
+ *                                            the picture of a release, 1200 × 630
  *
- * `|` breaks the headline. A release is drawn with the ripples; `--print` draws it with one of
- * Hokusai's prints instead, and is for the few releases that should stop somebody scrolling.
+ * `|` breaks the headline. A release's headline says what Upwind is, as every card does, and its
+ * label is the version: what is new belongs in the post beside the picture. A release is drawn with
+ * the ripples; `--print` draws it with one of Hokusai's prints instead, and is for the few releases
+ * that should stop somebody scrolling.
  *
  * The Open Graph card is not here: the site draws its own, `src/app/[locale]/opengraph-image.tsx`.
  */
@@ -36,7 +38,7 @@ const RELEASE = { width: 1200, height: 630 };
 const font = (file) => readFile(path.join(ROOT, 'node_modules', file));
 
 async function draw({ width, height, ...input }) {
-  const japaneseSlices = slicesFor([...input.title, input.label.ja].join(''));
+  const japaneseSlices = slicesFor(input.title.join(''));
   const [medium, bold, mono, ...japanese] = await Promise.all([
     font('geist/dist/fonts/geist-sans/Geist-Medium.ttf'),
     font('geist/dist/fonts/geist-sans/Geist-Bold.ttf'),
@@ -109,7 +111,6 @@ async function touchIcon() {
 
 /** Everything committed, as `[file, contents]`. */
 async function committed() {
-  const label = { ja: '風紋', en: 'Wind ripples' };
   const banners = await Promise.all(
     [
       ['banner', en],
@@ -117,7 +118,7 @@ async function committed() {
     ].flatMap(([name, copy]) =>
       ['light', 'dark'].map(async (scheme) => [
         path.join(ASSETS, `${name}-${scheme}.png`),
-        await draw({ title: copy.hero.title, label, scheme, ...BANNER }),
+        await draw({ title: copy.hero.title, scheme, ...BANNER }),
       ]),
     ),
   );
@@ -128,7 +129,7 @@ async function committed() {
   ];
 }
 
-/** Where to look in each print, down its height, and how it is called on the label. */
+/** Where to look in each print, down its height. */
 const PRINTS = {
   'great-wave': { from: 0.2, down: 0.3 },
   ejiri: { from: 0.5, down: 0.4 },
@@ -174,8 +175,7 @@ async function release(options) {
     const title = options[language]?.split('|');
     if (title !== undefined) {
       const file = path.join(out, `release-${version}-${language}.png`);
-      const label = { ja: '新版', en: version };
-      await writeFile(file, await draw({ title, label, scheme, print, ...RELEASE }));
+      await writeFile(file, await draw({ title, label: version, scheme, print, ...RELEASE }));
       console.log(file);
     }
   }

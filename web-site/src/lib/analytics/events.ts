@@ -31,13 +31,11 @@ import type { Agent } from '../agent-links.ts';
 /** The landing page's sections, top to bottom: the order a reader meets them in. */
 export const LANDING_SECTIONS = [
   'hero',
-  'ask',
-  'reply',
-  'decide',
-  'goals',
   'why',
+  'proof',
+  'agents',
+  'supported',
   'commands',
-  'serves',
   'open',
   'start',
 ] as const;
