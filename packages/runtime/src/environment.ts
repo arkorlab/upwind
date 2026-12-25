@@ -1,4 +1,6 @@
 import { installActionRedirects } from './action-redirects.ts';
+import { installBoundContexts } from './bound-contexts.ts';
+import { installBuiltinArguments } from './builtin-arguments.ts';
 import { installFetchCacheModes } from './fetch-cache-mode.ts';
 import { installFetchCacheWrites } from './fetch-cache-writes.ts';
 import { installHeadersIterator } from './headers-iterator.ts';
@@ -17,10 +19,14 @@ import { installWorkflowSdk } from './workflow.ts';
  * Sentry's SDK reads its random values in, which a copy of it resolves at its first read
  * (`random-safe-context.ts`), and, in a deployment that carries the Workflow SDK, the engine its
  * workflows run on (`workflow.ts`). Native Headers also keep Web IDL's pair-iterator alias
- * (`headers-iterator.ts`). Imported first by `function.ts`, for its effect alone.
+ * (`headers-iterator.ts`), Node.js's buffers and ciphers the arguments a call may leave out
+ * (`builtin-arguments.ts`), and what a module binds to its context as it is loaded stays callable by
+ * every request (`bound-contexts.ts`). Imported first by `function.ts`, for its effect alone.
  */
 
 installHeadersIterator();
+installBuiltinArguments();
+installBoundContexts();
 installTaskScheduler();
 installFetchCacheModes();
 installActionRedirects();
