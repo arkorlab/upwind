@@ -125,12 +125,14 @@ const ASKED = '"arkor:manifests-key"';
  *
  * The tree still tells where the text cannot: where the key is written in any other way, an escape
  * included (`"next\x2eserver.manifests"` is the same key, and a call with it that went uncounted
- * would go on addressing the edge graph's object), where the parser will not have an `import()`,
- * and where it lists one twice: it does each time it goes back over what it took for the parameters
- * of an arrow function, `(a = import(…), () => a)`.
+ * would go on addressing the edge graph's object), where the module has an `import()` of that very
+ * specifier, which is none of its copies, where the parser will not have an `import()`, and where it
+ * lists one twice: it does each time it goes back over what it took for the parameters of an arrow
+ * function, `(a = import(…), () => a)`.
  */
 function keyCalls(source: string): number {
   if (
+    !source.includes(ASKED) &&
     !spellsByEscape(source, KEY_CHARACTERS) &&
     occurrencesOf(withoutIdleEscapes(source), KEY) === occurrencesOf(source, SHARED_KEY)
   ) {

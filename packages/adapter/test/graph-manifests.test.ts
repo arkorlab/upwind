@@ -42,6 +42,10 @@ describe('graphManifestsPatch', () => {
     ['after text the parser counts otherwise', `const a = 'マニフェスト🗂️'; const b = ${CALL};`],
     ['beside an import of its own', `const a = import("./other.js"); const b = ${CALL};`],
     [
+      'beside an import of what the count puts in its place',
+      `const a = import("arkor:manifests-key"); const b = ${CALL};`,
+    ],
+    [
       'beside a string that spells the key by an escape',
       String.raw`const a = "next\x2eserver.manifests"; const b = ${CALL};`,
     ],
@@ -76,6 +80,10 @@ describe('graphManifestsPatch', () => {
     ['a regular expression', `const a = /${CALL}/;`],
     ['a method of another object', `const a = other.${CALL};`],
     ['a longer name', `const a = Own${CALL};`],
+    [
+      'a string beside an import of what the count puts in its place',
+      `import("arkor:manifests-key"); const a = '${CALL}';`,
+    ],
   ])('fails the build over %s that reads like the call', (_, source) => {
     expect(() => graphManifestsPatch.apply(source, CHUNK, CTX)).toThrow(
       /expected the key of the manifests singleton 0 time\(s\), found 1/u,
