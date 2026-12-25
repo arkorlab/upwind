@@ -104,10 +104,10 @@ Upwind を使うと、Vercel で動いている Next.js アプリを、アプリ
 
 ## 現在の構成を残したまま Upwind を試す
 
-`upwind migrate --dry-run` は、アプリのどこが変わるかを報告します。アプリのファイルは変更しません。
+`upwind try` は、アプリが Upwind で動くかどうかを答えます。一時的なコピーをビルドして確認し、アプリは変更しません。
 
 ```sh
-npx upwind@latest migrate --dry-run
+npx upwind@latest try
 ```
 
 現在 OpenNext を使っている場合は [OpenNext から移行する](/docs/get-started/from-opennext)をご覧ください。Vercel を使っている場合は、試している間も同じリポジトリーから [Vercel へのデプロイを続けられます](/docs/deploy/vercel)。

@@ -17,7 +17,7 @@ Next.js は [Verified Adapter](https://nextjs.org/docs/app/getting-started/deplo
 
 ## Vercel を使い続けたまま Cloudflare Workers を試せますか？
 
-試せます。Upwind を試しても、Vercel のプロジェクトには影響しません。まず `npx upwind@latest migrate --dry-run` を実行します。アプリのファイルは変更されません。次にブランチで Upwind を追加し、`upwind build` と `upwind preview` を実行すると、手元の Workers ランタイムでアプリを配信できます。Cloudflare アカウントは不要です。
+試せます。Upwind を試しても、Vercel のプロジェクトには影響しません。まず `npx upwind@latest try` を実行します。一時的なコピーをビルドして確認するため、アプリは変わりません。次にブランチで Upwind を追加し、`upwind build` と `upwind preview` を実行すると、手元の Workers ランタイムでアプリを配信できます。Cloudflare アカウントは不要です。
 
 1 つのリポジトリーから両方へデプロイし続けることもできます。[Vercel にデプロイする](/docs/deploy/vercel#make-nextconfig-conditional)のとおり、`VERCEL` が設定されていないときだけ `next.config` でアダプターを指定してください。常に指定すると、Vercel のビルドは Vercel 用のデプロイではなく Upwind のバンドルを書き出します。
 
