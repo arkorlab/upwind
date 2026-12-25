@@ -199,6 +199,11 @@ const OUT_OF_REACH: readonly (readonly [string, string, string])[] = [
     'require(other)',
   ],
   [
+    'in what a switch compares its cases with, one of which declares it',
+    'switch (require(other)) { case 1: let require = own; use(require(name)); }',
+    'require(other)',
+  ],
+  [
     'around the function expression named for it',
     'export const load = [function require() { return require; }, require(other)];',
     'require(other)',

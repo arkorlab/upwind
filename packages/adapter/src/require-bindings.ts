@@ -89,10 +89,15 @@ export function scopeBoundIn(visit: Visit): Node | undefined {
   return nearest(up.up, isVar ? holdsVariables : ({ node }) => BLOCK_TYPES.has(node.type));
 }
 
-/** Whether what is at `visit` stands in one of `scopes`. */
+/**
+ * Whether what is at `visit` stands in one of `scopes`. What a `switch` compares its cases with does
+ * not stand in the scope of what they declare: it is read before that scope begins.
+ */
 export function isWithin(visit: Visit, scopes: ReadonlySet<Node>): boolean {
   let at: Visit | undefined = visit;
-  while (at !== undefined && !scopes.has(at.node)) {
+  let through: Visit['key'];
+  while (at !== undefined && (through === 'discriminant' || !scopes.has(at.node))) {
+    through = at.key;
     at = at.up;
   }
   return at !== undefined;
