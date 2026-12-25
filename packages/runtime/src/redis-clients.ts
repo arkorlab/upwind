@@ -144,10 +144,7 @@ class Session {
     const connect = async (): Promise<void> => {
       await client.connect();
       // Which one that was closed as it connected answers as well.
-      if (!client.isOpen) return;
-      this.#up = true;
-      this.#toldReady.delete(viewed(client));
-      refuseWaiting(client, this.#refusing);
+      if (client.isOpen) this.#up = true;
     };
     const connected = connect();
     this.#connected.set(client, connected);
@@ -309,7 +306,6 @@ class Facade {
       const database = args.find((arg) => typeof arg === 'number' || typeof arg === 'string');
       this.#session.select(database, result);
     }
-    if (result === client) return this.client;
     return VIEWS.has(key) ? this.#view(key, args, result as RedisClient) : result;
   }
 

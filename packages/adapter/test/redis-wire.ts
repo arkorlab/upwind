@@ -2,9 +2,9 @@ import { createServer, type Server, type Socket } from 'node:net';
 
 /**
  * A Redis server as far as a suite's commands need one: `HELLO`, with which a client asks for
- * RESP3, `PING`, and `SET` and `GET` of one set of strings; anything else is answered `OK`. What
- * each connection asked is recorded, and which connection asked it, so a suite can tell which
- * requests shared one.
+ * RESP3, `PING`, `SELECT` of the 16 databases there are, and `SET` and `GET` of one set of strings;
+ * anything else is answered `OK`. What each connection asked is recorded, and which connection
+ * asked it, so a suite can tell which requests shared one.
  */
 
 const CRLF = '\r\n';
@@ -19,6 +19,8 @@ export interface RedisWire {
   readonly commands: RecordedCommand[];
   /** What it holds, for a suite to change as another client would. */
   readonly strings: Map<string, string>;
+  /** The connections that are open. */
+  readonly sockets: ReadonlySet<Socket>;
   close(): Promise<void>;
 }
 
@@ -64,6 +66,9 @@ export async function startRedisWire(port = 0): Promise<RedisWire> {
       case 'PING': {
         return `+PONG${CRLF}`;
       }
+      case 'SELECT': {
+        return `${Number(key) < 16 ? '+OK' : '-ERR DB index is out of range'}${CRLF}`;
+      }
       case 'SET': {
         strings.set(key, value);
         return `+OK${CRLF}`;
@@ -107,6 +112,7 @@ export async function startRedisWire(port = 0): Promise<RedisWire> {
     port: address.port,
     commands,
     strings,
+    sockets,
     close: async () => {
       const closed = new Promise<void>((resolve) => {
         server.close(() => {

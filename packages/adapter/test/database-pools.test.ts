@@ -83,6 +83,18 @@ async function redisClients() {
   const kept = await listening(
     createClient({ url: __REDIS_URL__, disableOfflineQueue: true }),
   ).connect();
+  const cached = listening(
+    createClient({ url: __REDIS_URL__, clientSideCache: new BasicClientSideCache({}) }),
+  );
+  // The application goes on without these while Redis is down: it asks the one whether it is
+  // ready, and has the other refuse its commands.
+  const asked = connecting(redis5.createClient({ url: __OPTIONAL_REDIS_URL__ }));
+  const refusing = connecting(
+    createClient({ url: __OPTIONAL_REDIS_URL__, disableOfflineQueue: true }),
+  );
+  const begun = [asked.isReady, refusing.isReady];
+  // It sends to this one all the same.
+  const waiting = connecting(createClient({ url: __OPTIONAL_REDIS_URL__ }));
   return {
     errors,
     '/redis': kept,
@@ -92,7 +104,7 @@ async function redisClients() {
     '/redis-pool': listening(createClientPool({ url: __REDIS_URL__ }, { maximum: 1 })),
     '/redis-pool-of-client': listening(kept.createPool({ maximum: 1 })),
     // The first one again: answering with bytes, and by callback.
-    bytes: kept.withTypeMapping({ [RESP_TYPES.BLOB_STRING]: Buffer }),
+    bytes: listening(kept.withTypeMapping({ [RESP_TYPES.BLOB_STRING]: Buffer })),
     legacy: kept.legacy(),
     // Commands kept apart from their client: a module's, and those \`legacyMode\` moves aside.
     json: kept.json,
@@ -103,11 +115,15 @@ async function redisClients() {
         return [await this.get(key), await this.get(key)];
       },
     }),
-    '/redis-cached': listening(
-      createClient({ url: __REDIS_URL__, clientSideCache: new BasicClientSideCache({}) }),
-    ),
+    '/redis-cached': cached,
     '/redis-cached-pool': listening(
-      kept.createPool({ maximum: 1, clientSideCache: new BasicPooledClientSideCache({}) }),
+      createClientPool(
+        { url: __REDIS_URL__ },
+        { maximum: 1, clientSideCache: new BasicPooledClientSideCache({}) },
+      ),
+    ),
+    '/redis-cached-pool-of-client': listening(
+      cached.createPool({ maximum: 1, clientSideCache: new BasicPooledClientSideCache({}) }),
     ),
     reopened: listening(createClient({ url: __REDIS_URL__ })),
     closed: listening(createClient({ url: __REDIS_URL__ })),
@@ -124,10 +140,10 @@ async function redisClients() {
     refused: listening(
       createClient({ url: 'redis://127.0.0.1:1', socket: { reconnectStrategy: false } }),
     ),
-    // The application goes on without these while Redis is down: it asks the one whether it is
-    // ready, and has the other refuse its commands.
-    asked: connecting(createClient({ url: __OPTIONAL_REDIS_URL__ })),
-    refusing: connecting(createClient({ url: __OPTIONAL_REDIS_URL__, disableOfflineQueue: true })),
+    asked,
+    refusing,
+    waiting,
+    '/redis-begun': begun,
   };
 }
 
@@ -139,6 +155,8 @@ function connecting(client) {
 async function selecting(client) {
   await client.connect();
   await client.select(2);
+  // Which the server does not have, and leaves the client where it is.
+  await client.select(99).catch(() => {});
   return client;
 }
 
@@ -180,10 +198,20 @@ async function redisRoute(pathname) {
         await clients.v4.set(pathname, 4),
       ];
     }
+    case '/redis-seen': {
+      // As code that looks at a client sees it, before the connection of its request is there.
+      const client = clients['/redis'];
+      return {
+        constructed: client instanceof client.constructor,
+        kept: client.get === client.get && client.json === client.json,
+        duplicated: client.duplicate().options.disableOfflineQueue,
+      };
+    }
     case '/redis-selected':
       return await clients.selected.getTwice(pathname);
     case '/redis-cached':
-    case '/redis-cached-pool': {
+    case '/redis-cached-pool':
+    case '/redis-cached-pool-of-client': {
       const cached = clients[pathname];
       if (!cached.isOpen) await cached.connect();
       return await cached.get(pathname);
@@ -196,8 +224,10 @@ async function redisRoute(pathname) {
       return isOpen;
     }
     case '/redis-late': {
-      // Asked of before it is open, and used once another request has opened it.
-      const { late } = clients;
+      // Opened and closed here, and used once another request has opened it. Through a view of it.
+      const late = clients.late.withTypeMapping({});
+      await late.connect();
+      await late.close();
       const before = late.isOpen;
       lateClient.asked = true;
       await until(() => lateClient.opened);
@@ -225,13 +255,29 @@ async function redisRoute(pathname) {
       await until(() => greetings.length > 0);
       return await Promise.all(greetings.splice(0));
     }
+    case '/redis-begun':
+      return clients[pathname];
     case '/redis-optional': {
       const { asked, refusing } = clients;
       const refused = (error) => error.code ?? error.message;
+      if (!asked.isOpen) connecting(asked);
       return Promise.all([
         asked.isReady ? asked.set(pathname, 1).catch(refused) : 'not ready',
         refusing.set(pathname, 1).catch(refused),
       ]);
+    }
+    case '/redis-awaited': {
+      const { waiting } = clients;
+      const set = () => waiting.set(pathname, 1).catch((error) => error.code);
+      return [waiting.isReady, await set(), waiting.isReady, await set()];
+    }
+    case '/redis-given-up': {
+      // Closed as it connects, which ends that without an error in releases 4 and 5.
+      const { asked } = clients;
+      const connected = asked.connect();
+      asked.destroy();
+      await connected;
+      return asked.isOpen;
     }
     case '/redis-refused': {
       const { errors, refused } = clients;
@@ -723,10 +769,15 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
       return redis;
     }
 
-    /** Stops the server that goes away and comes back, and says how to start it again. */
+    /**
+     * Stops the server that goes away and comes back, and says how to start it again. Not before the
+     * connections to it have ended with their requests: one still open would tell the requests that
+     * come next.
+     */
     async function stopOptionalRedis(): Promise<() => Promise<void>> {
       if (optionalRedis === undefined) throw new Error('no server');
-      const { port } = optionalRedis;
+      const { port, sockets } = optionalRedis;
+      await wait(() => sockets.size === 0, 'the connections to end');
       await optionalRedis.close();
       return async () => {
         optionalRedis = await startRedisWire(port);
@@ -972,17 +1023,27 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
         });
       }
       const connections = new Set(redisConnections('GET', '/redis-selected'));
-      // What each connection selected last: the URL names another.
+      // What each connection selected last, of the databases there are: the URL names another.
       const databases = [...connections].map((connection) => {
-        return redisServer().commands.findLast(
-          (sent) => sent.connection === connection && sent.command[0] === 'SELECT',
-        )?.command[1];
+        const selected = redisServer().commands.filter(
+          ({ command }) => command[0] === 'SELECT' && command[1] !== '99',
+        );
+        return selected.findLast((sent) => sent.connection === connection)?.command[1];
       });
 
       expect(databases).toStrictEqual(['2', '2', '2']);
     });
 
-    it.each(['/redis-cached', '/redis-cached-pool'])(
+    it('is to the code that looks at it what a Redis client is', async () => {
+      for (let index = 0; index < 2; index += 1) {
+        await expect(get('/redis-seen')).resolves.toStrictEqual({
+          status: 200,
+          body: { constructed: true, kept: true, duplicated: true },
+        });
+      }
+    });
+
+    it.each(['/redis-cached', '/redis-cached-pool', '/redis-cached-pool-of-client'])(
       'answers no request from what another one cached of Redis: %s',
       async (key) => {
         // What tells a cache that a value changed is told to the connection that read it.
@@ -999,7 +1060,7 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
         await expect(get('/redis-closed')).resolves.toStrictEqual({ status: 200, body });
       }
 
-      // At once: the one asks whether the client is open before the other opens it.
+      // At once: the one has closed the client when the other opens it.
       await expect(
         Promise.all([get('/redis-late'), get('/redis-late-open')]),
       ).resolves.toStrictEqual([
@@ -1027,12 +1088,15 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
       const withRedis = { status: 200, body: ['OK', 'OK'] };
       const withoutRedis = { status: 200, body: ['not ready', 'The client is offline'] };
 
-      // An application that has only just begun to connect is not connected yet.
-      await expect
-        .poll(() => get('/redis-optional'), { timeout: REQUEST_TIMEOUT_MS })
-        .toStrictEqual(withRedis);
+      // In the request that made its clients, an application is told that they are not ready yet.
+      await expect(get('/redis-begun')).resolves.toStrictEqual({
+        status: 200,
+        body: [false, false],
+      });
+      await expect(get('/redis-optional')).resolves.toStrictEqual(withRedis);
 
       const startAgain = await stopOptionalRedis();
+      const awaited = get('/redis-awaited');
 
       // The request that finds it gone does not wait for it to come back, and tells the others.
       await expect(get('/redis-optional')).resolves.toStrictEqual({
@@ -1040,10 +1104,18 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
         body: ['ECONNREFUSED', 'ECONNREFUSED'],
       });
       await expect(get('/redis-optional')).resolves.toStrictEqual(withoutRedis);
+
+      // A client that is closed as it connects does not have it taken for back.
+      await expect(get('/redis-given-up')).resolves.toStrictEqual({ status: 200, body: false });
       await expect(get('/redis-optional')).resolves.toStrictEqual(withoutRedis);
 
       await startAgain();
 
+      // What a request sends after it has found Redis gone waits until it is back.
+      await expect(awaited).resolves.toStrictEqual({
+        status: 200,
+        body: [true, 'ECONNREFUSED', false, 'OK'],
+      });
       // One that is answered without it learns that it is back.
       await expect
         .poll(() => get('/redis-optional'), { timeout: REQUEST_TIMEOUT_MS })
