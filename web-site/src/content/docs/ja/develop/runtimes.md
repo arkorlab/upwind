@@ -47,7 +47,7 @@ Cloudflare にデプロイすると、アプリのサーバーコードは Node.
 - **ネイティブアドオン。** Worker は `.node` ファイルを `process.dlopen` で読み込めません。[Node.js のネイティブアドオン](#native-nodejs-addons)をご覧ください。
 - **文字列からのコード生成。** Workers は `eval()` と `new Function()` を拒否し、`node:vm` も動きません。バンドルに `vm` が残っているとビルドは失敗します。[ビルド時の検査](#the-build-time-audits)をご覧ください。:badge[次のリリース]{tone="next"} `node:vm` をインポートするパッケージは、警告を表示したうえでビルドできます。[`vm` とローダーフック](#vm-and-loader-hooks)をご覧ください。`eval()` と `new Function()` はビルド時には拒否されません。`firebase-admin/firestore` のように読み込み時に使うパッケージでは、ビルドは成功し、ルートが 500 を返します。`@next/mcp` で作った MCP サーバーは動きます。`upwind build` が Function に MCP SDK の Workers 用バリデーターを組み込み、`new Function()` なしでツールのスキーマを検証するためです。
 - **リクエスト時のバイト列からの WebAssembly コンパイル。** `.wasm` をインポートして同梱してください。パッケージが自身の JavaScript に埋め込んだものは自動で処理します。[WebAssembly](#webassembly) をご覧ください。
-- **常駐プロセス。** 1 つの isolate が同時に多数のリクエストを処理し、リクエストの合間に破棄されることもあります。モジュール内のメモリーは isolate ごとに独立しており、共有されません。接続は、それを開いたリクエストだけのものです。[モジュールスコープで作った PostgreSQL クライアント](/docs/storage/database#postgresql)はリクエストごとに用意されるため、そのまま動きます。
+- **常駐プロセス。** 1 つの isolate が同時に多数のリクエストを処理し、リクエストの合間に破棄されることもあります。モジュール内のメモリーは isolate ごとに独立しており、共有されません。接続は、それを開いたリクエストだけのものです。[モジュールスコープで作った PostgreSQL クライアント](/docs/storage/database#postgresql)はリクエストごとに用意されるため、そのまま動きます。:badge[次のリリース]{tone="next"} [MySQL、MongoDB、Redis、SMTP サーバーのクライアント](/docs/storage/database#mysql-mongodb-and-redis)も同じです。
 - **待ち受けソケット。** Function 内から `listen()` を呼び出すことはできません。
 
 ### ライブラリーが参照するグローバル値
@@ -264,6 +264,8 @@ class handler(BaseHTTPRequestHandler):
 - **Node.js 組み込みモジュール**（`node:` の有無は問いません）。`assert`、`assert/strict`、`async_hooks`、`buffer`、`child_process`、`console`、`constants`、`crypto`、`dgram`、`diagnostics_channel`、`dns`、`events`、`fs`、`fs/promises`、`http`、`http2`、`https`、`inspector`、`module`、`net`、`os`、`path`、`path/posix`、`perf_hooks`、`punycode`、`querystring`、`readline`、`sqlite`、`stream`、`stream/promises`、`stream/web`、`string_decoder`、`timers`、`timers/promises`、`tls`、`tty`、`url`、`util`、`util/types`、`worker_threads`、`zlib`。
 - **Cloudflare のモジュール**。`cloudflare:email`、`cloudflare:node`、`cloudflare:sockets`、`cloudflare:workers`、`cloudflare:workflows`。
 
+:badge[次のリリース]{tone="next"} `vm`、`test`、`sea` を除く Node.js の組み込みモジュールがすべて一覧に入ります。0.8.1 以前の一覧には `cluster`、`dns/promises`、`domain`、`inspector/promises`、`path/win32`、`readline/promises`、`repl`、`stream/consumers`、`sys`、`trace_events`、`v8`、`wasi` がないため、`redis`、`formidable`、`superagent` を使うアプリはビルドに失敗します。インポートできることと動作することは別です。`workerd` が実装していないものは、呼び出すと例外を投げます。
+
 それ以外は `X is imported but not known to be provided by the deployment runtime` で失敗します。この一覧は、実際に使われる箇所で動作を確認できたものです。新たなインポートはリクエストが失敗する前にビルド時に確認できます。
 
 `process` がこの一覧にないのは、Function の `app.cjs` にはモジュールの代わりにグローバルの `process` を渡すため、外部モジュールとして残らないからです。ビルド時に ES モジュールとしてランタイムに委ねるパッケージ（`serverExternalPackages` に指定したパッケージなど）からは、`process` をインポートできます。
@@ -300,9 +302,17 @@ try {
 } catch {}
 ```
 
+:badge[次のリリース]{tone="next"} **パッケージの中にある、このような読み込みは許可されます。** 設定に書かれた名前でモジュールを読み込むパッケージや、`knex` のデータベースドライバーのように、複数のうちインストールした 1 つを読み込むパッケージは多くあります。ビルドはインストール済みのものをバンドルして続行し、実行時に名前を計算するパッケージを警告で知らせます。
+
+```text nocopy
+@stayingupwind/adapter: mjml-core loads modules by names it works out while running, and a Function has only the modules it was built with. Whatever needs such a load fails when a request reaches it; the rest works. .arkor/dependencies.json lists them (packageRequires).
+```
+
+0.8.1 以前のビルドは、どちらも拒否します。アプリ自身のコードにある場合は、引き続き拒否します。
+
 ### 確認先
 
-`.arkor/dependencies.json` には各 Function の非圧縮と gzip 圧縮後のサイズ、同梱されたパッケージとファイルごとのバイト数、`externals`、`dynamicRequires`、`guardedRequires` が記録されます。レビューしやすく差分も追いやすい形式なので、依存関係による Function のサイズ増加をプルリクエストで確認できます。
+`.arkor/dependencies.json` には各 Function の非圧縮と gzip 圧縮後のサイズ、同梱されたパッケージとファイルごとのバイト数、`externals`、`dynamicRequires`、`guardedRequires` が記録されます。:badge[次のリリース]{tone="next"} パッケージが名前を計算して行う読み込み（`packageRequires`）と、パッケージが名前を挙げているもののインストールされていないモジュール（`unresolved`）も記録されます。レビューしやすく差分も追いやすい形式なので、依存関係による Function のサイズ増加をプルリクエストで確認できます。
 
 ## バンドラー
 

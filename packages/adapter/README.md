@@ -549,7 +549,12 @@ each of a Function's bundles goes through, fails the build on a `require("vm")` 
 outside the list, a module the bundler could not resolve, or a use of the loader outside Next.js's
 own that the code does not guard; a guarded one fails in the Function into its own `catch`, as it
 does under Node.js with the module not installed — which is how `@protobufjs/inquire` loads
-`protobufjs`'s optional modules, and how TypeScript loads a compiler plugin. `auditFunctionSize`
+`protobufjs`'s optional modules, and how TypeScript loads a compiler plugin. An installed package is
+not held to the last two (`package-limits.ts`): a module it names and nobody installed is recorded
+under `unresolved`, and a load of a name it works out as it runs under `packageRequires`, which the
+build warns of. `knex` names seven database drivers, each in a function only the application that uses
+that database calls, and refusing it kept every other route from being deployed. `next`'s own files
+and Upwind's are held to all of it: a load that is new there is a release nobody has looked at. `auditFunctionSize`
 fails the build on a server bundle over the 64 MiB limit, so that the build says so rather than the
 upload. That limit applies to the uncompressed bundle. `auditModuleNames` fails it on a Function one
 of whose modules is named as another's directory — a linked package imported as `<link>/core` and as
@@ -889,6 +894,33 @@ drivers as they are. A project that uses neither driver gets the same bundle as 
 `test/database-pools.test.ts` runs both drivers, with Drizzle over each, in workerd against a
 PostgreSQL wire server in the test process, bundled both ways a build carries them: into the
 app bundle, and as the linked ES modules a Turbopack chunk imports.
+
+## Clients of other servers
+
+The clients for MySQL, MariaDB, MongoDB, Redis and SMTP are made at module scope as well, and fail as a
+`pg` `Pool` would. What they keep of their connections is on the client itself, and most of them are
+in the chunks Next.js bundles, with no name left to resolve. So nothing is put in their place: the build
+writes a call into the package's own code (`connection-clients.ts`), found by the words of its
+constructor, which a minifier leaves as they are.
+
+| Package                                                                       | What the call does                                                                                                                        |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `mysql2`, `mongodb`, `tarn`, `sequelize-pool`, `ioredis`, `nodemailer`'s pool | `statePerRequest`: the fields that hold connections, what waits for one and the timers are the request's own. The client stays one object |
+| `mongodb`'s monitor of a server                                               | `monitorPerRequest`: a request starts one where it asks for a check, so a client whose replica set elects another primary goes on         |
+| `redis`                                                                       | `redisClients`: a request gets a client of its own, made with the same options and listeners, and connected where the application's is    |
+| `mariadb`                                                                     | `mariadbPool`: a pool for each request, since the driver's is in private fields. It opens a connection for a query, and none ahead of one |
+| `mongodb`, `redis`, `bullmq`, `typeorm`, as they connect                      | `heldForOthers`: the request that begins to connect holds it with `waitUntil`, since every later request waits for that promise           |
+
+`knex` and `mssql` keep their connections in `tarn`, `sequelize` 6 in `sequelize-pool`, `mongoose` in
+`mongodb` and `bullmq` in `ioredis`, so they need nothing of their own. A release that writes its
+constructor otherwise is not found and runs as it is. `test/connection-clients.test.ts` looks for each
+line in the package as npm publishes it, and in the same file minified, and serves `ioredis`, `redis` and
+`tarn` in workerd; the versions it installs are in the workspace's catalog, where an update that no
+longer matches fails.
+
+`package-fixes.ts` changes single lines of three packages, each of which fails on Workers as it is:
+`mysql2` compiles its row parser from text unless told not to, `http2-wrapper` reads a class off the
+inside of a TLS socket, and `pdfjs-dist` imports its worker by a path it computes.
 
 ## MCP route handlers
 

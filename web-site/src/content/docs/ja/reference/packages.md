@@ -106,11 +106,11 @@ Upwind のデフォルト設定を適用した Better Auth です。[認証リ�
 
 デプロイ用バンドルを配信する Function です。`next build` が生成したエントリーポイントを使って、`@next/routing` によるルーティング、ミドルウェアの実行、PPR の再開を行います。アダプターが各 Function に組み込むため、アプリからインポートする必要はありません。
 
-| 項目         | 値                                                                                                                                                                                                                                  |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| エクスポート | `./bundle-blobs`、`./cache-host`、`./database-pools`、`./function` に加え、Node.js 向けに `./native`、`./node-bindings`、`./node-container`、`./node-environment`、`./node-rewrite-fetch`、`./node-http-bridge`、`./node-resources` |
-| 依存関係     | `@next/routing` 16.5.3、`@stayingupwind/core`                                                                                                                                                                                       |
-| Node.js      | `>=24`                                                                                                                                                                                                                              |
+| 項目         | 値                                                                                                                                                                                                                                                          |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| エクスポート | `./bundle-blobs`、`./cache-host`、`./connection-clients`、`./database-pools`、`./function` に加え、Node.js 向けに `./native`、`./node-bindings`、`./node-container`、`./node-environment`、`./node-rewrite-fetch`、`./node-http-bridge`、`./node-resources` |
+| 依存関係     | `@next/routing` 16.5.3、`@stayingupwind/core`                                                                                                                                                                                                               |
+| Node.js      | `>=24`                                                                                                                                                                                                                                                      |
 
 バンドラーでコンパイルできるよう、TypeScript ソース（`src/`）で公開しています。ホストはアダプターに渡すキャッシュモジュール（`cacheHostModule`）で 2 つのサブパスを読み込みます。`./cache-host` は `createCacheHost` の戻り値に使い、`./bundle-blobs` はビルド時に Function に含めなかった blob を配信する任意の `createBundleBlobReader` に使います。`./native` は実際の `IncomingMessage` と `ServerResponse` オブジェクトを使う Node.js の通信層です。Node.js 向けビルドではアダプターがこれを選びます。
 

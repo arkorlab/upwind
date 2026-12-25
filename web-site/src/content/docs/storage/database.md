@@ -365,6 +365,32 @@ export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 - **`next dev`, prerendering and the Node.js target** use the drivers as they are.
 - **`upwind preview` connects too.** :badge[Next release]{tone="next"} In 0.8.1 and earlier, a preview refuses every TCP connection, so these drivers fail in it.
 
+## MySQL, MongoDB and Redis
+
+:badge[Next release]{tone="next"} The clients of other servers work in the same way. Make one at module scope, as its documentation has it, and each request is served over connections of its own:
+
+```ts title="lib/mongodb.ts"
+import { MongoClient } from 'mongodb';
+
+const client = new MongoClient(process.env.MONGODB_URI!);
+
+export default client.connect();
+```
+
+| To reach                   | Package                                                                                                                           |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| MySQL or MariaDB           | `mysql2` 3.13 or later (`createPool`), `mariadb` 3.1 or later. So Drizzle over `mysql2`, and Prisma 7's `@prisma/adapter-mariadb` |
+| MongoDB                    | `mongodb` 4.x to 8.x. So `mongoose`                                                                                               |
+| Redis                      | `redis` 4.x to 6.x, `ioredis` 4.x to 6.x. So a `bullmq` queue                                                                     |
+| Any of them, or PostgreSQL | `knex` 3.x, `sequelize` 6.x and `typeorm`, over one of these drivers or `pg`                                                      |
+| An SMTP server             | `nodemailer` 6.x to 11.x, made with `pool: true`                                                                                  |
+
+- **A request's connections are its own**, and close when it is done. Where the server limits connections, reach it through a pooler.
+- **What is not a connection is shared**: options, listeners, models, and what the MongoDB driver knows of a replica set.
+- **Any request may wait for the client you connect at module scope**, whether or not the request that first loaded the module waited for it.
+- **Left as they are:** a single connection you open yourself (`mysql.createConnection()`), and `ioredis`'s `Cluster`. Make those inside the request. A `bullmq` `Worker` waits for jobs as long as it lives, which no request does: run it on a server of your own.
+- **In 0.8.1 and earlier**, the first request to use such a client is answered, and later ones fail with a `502`. Make the client inside the request there.
+
 ## Limits
 
 Upwind adds no limit of its own to queries: statement size, result size, database size and the number of databases are Cloudflare's D1 limits, which depend on your plan. See [Cloudflare's D1 documentation](https://developers.cloudflare.com/d1/). What Upwind does add:

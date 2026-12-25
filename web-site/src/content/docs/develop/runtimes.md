@@ -47,7 +47,7 @@ The flag applies to the whole zone: every `fetch()` to any hostname on your zone
 - **No native addons.** A Worker cannot load a `.node` file through `process.dlopen`. See [Native Node.js addons](#native-nodejs-addons).
 - **No code generation from strings.** `eval()` and `new Function()` are refused by Workers, and `node:vm` does not work. The build refuses `vm` in a bundle; see [The build-time audits](#the-build-time-audits). :badge[Next release]{tone="next"} A package that imports `node:vm` is built all the same, with a warning; see [`vm` and loader hooks](#vm-and-loader-hooks). The build does not refuse the other two: a package that uses one as it loads, as `firebase-admin/firestore` does, builds, and its route answers 500. An MCP server made with `@next/mcp` works: `upwind build` gives its Function the MCP SDK's Workers validator, which checks the tools' schemas without `new Function()`.
 - **No compiling WebAssembly from bytes at request time.** Ship `.wasm` as an import instead. What a package carries in its own JavaScript is taken care of; see [WebAssembly](#webassembly).
-- **No long-lived process.** An isolate serves many requests at once and can be discarded between them. Memory you keep in a module is per isolate, not shared. A connection belongs to the request that opened it; a [PostgreSQL client made at module scope](/docs/storage/database#postgresql) is served per request, so it works unchanged.
+- **No long-lived process.** An isolate serves many requests at once and can be discarded between them. Memory you keep in a module is per isolate, not shared. A connection belongs to the request that opened it; a [PostgreSQL client made at module scope](/docs/storage/database#postgresql) is served per request, so it works unchanged. :badge[Next release]{tone="next"} So is one of [MySQL, MongoDB, Redis or an SMTP server](/docs/storage/database#mysql-mongodb-and-redis).
 - **No listening sockets.** Nothing in a Function can `listen()`.
 
 ### What libraries find on the global
@@ -264,6 +264,8 @@ A module left external — imported at run time rather than bundled — must be 
 - **Node.js built-ins**, with or without `node:`: `assert`, `assert/strict`, `async_hooks`, `buffer`, `child_process`, `console`, `constants`, `crypto`, `dgram`, `diagnostics_channel`, `dns`, `events`, `fs`, `fs/promises`, `http`, `http2`, `https`, `inspector`, `module`, `net`, `os`, `path`, `path/posix`, `perf_hooks`, `punycode`, `querystring`, `readline`, `sqlite`, `stream`, `stream/promises`, `stream/web`, `string_decoder`, `timers`, `timers/promises`, `tls`, `tty`, `url`, `util`, `util/types`, `worker_threads`, `zlib`.
 - **Cloudflare modules**: `cloudflare:email`, `cloudflare:node`, `cloudflare:sockets`, `cloudflare:workers`, `cloudflare:workflows`.
 
+:badge[Next release]{tone="next"} Every Node.js built-in but `vm`, `test` and `sea` is on the list. In 0.8.1 and earlier, `cluster`, `dns/promises`, `domain`, `inspector/promises`, `path/win32`, `readline/promises`, `repl`, `stream/consumers`, `sys`, `trace_events`, `v8` and `wasi` are not, and an app that uses `redis`, `formidable` or `superagent` fails to build over one of them. A built-in that resolves is not one that works: what `workerd` does not implement throws when it is called.
+
 Anything else fails with `X is imported but not known to be provided by the deployment runtime`. The list is what is known to work where it is reached; a new entry is a question asked at build time rather than by a failing request.
 
 `process` is not on the list because a Function's `app.cjs` is handed the global `process` in place of the module, and never leaves it external. A package the build leaves to the runtime as an ES module, such as one in `serverExternalPackages`, may import it.
@@ -300,9 +302,17 @@ try {
 } catch {}
 ```
 
+:badge[Next release]{tone="next"} **A package may make such a load.** Many packages can load a module by a name from their settings, or one of several modules of which you install one, as `knex` does its database drivers. The build bundles what is installed and goes on. It names the packages that work a name out as they run:
+
+```text nocopy
+@stayingupwind/adapter: mjml-core loads modules by names it works out while running, and a Function has only the modules it was built with. Whatever needs such a load fails when a request reaches it; the rest works. .arkor/dependencies.json lists them (packageRequires).
+```
+
+In 0.8.1 and earlier, the build refuses both. It still refuses such a load in your own code.
+
 ### Where to look
 
-`.arkor/dependencies.json` records, for each Function: its size uncompressed and gzipped, the packages and files that went into it with their bytes, its `externals`, and its `dynamicRequires` and `guardedRequires`. It is written for review and diffs well, so a dependency that grows a Function shows up in a pull request.
+`.arkor/dependencies.json` records, for each Function: its size uncompressed and gzipped, the packages and files that went into it with their bytes, its `externals`, and its `dynamicRequires` and `guardedRequires`. :badge[Next release]{tone="next"} So are the loads packages make by a name they work out (`packageRequires`), and the modules they name that are not installed (`unresolved`). It is written for review and diffs well, so a dependency that grows a Function shows up in a pull request.
 
 ## Bundlers
 

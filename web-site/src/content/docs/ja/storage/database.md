@@ -365,6 +365,32 @@ export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 - **`next dev`、プリレンダリング、Node.js ターゲット**では、ドライバーをそのまま使います。
 - **`upwind preview` からも接続できます。** :badge[次のリリース]{tone="next"} 0.8.1 以前のプレビューは TCP 接続をすべて拒否するため、これらのドライバーは失敗します。
 
+## MySQL、MongoDB、Redis
+
+:badge[次のリリース]{tone="next"} ほかのサーバーのクライアントも同じように動作します。公式ドキュメントどおりモジュールスコープで作ると、リクエストごとに専用の接続を使います。
+
+```ts title="lib/mongodb.ts"
+import { MongoClient } from 'mongodb';
+
+const client = new MongoClient(process.env.MONGODB_URI!);
+
+export default client.connect();
+```
+
+| 接続先                     | パッケージ                                                                                                                           |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| MySQL、MariaDB             | `mysql2` 3.13 以降（`createPool`）、`mariadb` 3.1 以降。`mysql2` を使う Drizzle と、Prisma 7 の `@prisma/adapter-mariadb` も含みます |
+| MongoDB                    | `mongodb` 4.x から 8.x。`mongoose` も含みます                                                                                        |
+| Redis                      | `redis` 4.x から 6.x、`ioredis` 4.x から 6.x。`bullmq` のキューも含みます                                                            |
+| 上記のいずれか、PostgreSQL | これらのドライバーか `pg` を使う `knex` 3.x、`sequelize` 6.x、`typeorm`                                                              |
+| SMTP サーバー              | `pool: true` で作る `nodemailer` 6.x から 11.x                                                                                       |
+
+- **接続はリクエストごとに独立しており**、リクエストの完了時に閉じます。接続数に上限があるサーバーには、プーラーを経由して接続してください。
+- **接続以外は共有します。** オプション、リスナー、モデル、MongoDB ドライバーが把握しているレプリカセットの状態です。
+- **モジュールスコープで接続したクライアントは、どのリクエストからも待てます。** そのモジュールを最初に読み込んだリクエストが、接続を待たずに終わっていても構いません。
+- **次のものは対象外です。** 自分で開く単独の接続（`mysql.createConnection()`）と、`ioredis` の `Cluster` です。リクエストの処理中に作ってください。`bullmq` の `Worker` はジョブを待ち続けるため、リクエストの中では使えません。自分のサーバーで動かしてください。
+- **0.8.1 以前**では、このようなクライアントを最初に使うリクエストだけが成功し、その後のリクエストは `502` で失敗します。リクエストの処理中にクライアントを作ってください。
+
 ## 制限
 
 Upwind 独自のクエリー制限はありません。ステートメント、結果、データベースのサイズやデータベース数には、プランに応じた Cloudflare D1 の制限が適用されます。[Cloudflare の D1 ドキュメント](https://developers.cloudflare.com/d1/)を参照してください。Upwind が追加する制限は次のとおりです。
