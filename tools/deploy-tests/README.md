@@ -184,7 +184,11 @@ and serve it by the adapter's own local preview: `opennextjs-cloudflare preview`
 R2 and runs `wrangler dev`, and `vite preview` with Cloudflare's plugin. Both run on workerd with every
 binding simulated beside it, as `cloudflare` does for this adapter, and none needs an account. The
 project is set up as [on an account](#on-a-cloudflare-account): as each adapter's documentation says,
-with what vinext's own script for this suite gives an application, and no undocumented option. Images are transformed by the local stand-in for
+with what vinext's own script for this suite gives an application, and no undocumented option. Two things
+are for the suite alone, and change nothing an application does: vinext's preview runs with no
+inspector, whose one port two previews at once would both take, and the `type` that `vinext init`
+writes to `package.json` is taken out after the build, so that Next.js's harness can still read the
+application's `next.config.js`. Images are transformed by the local stand-in for
 Cloudflare Images, as `cloudflare`'s are.
 
 They are dispatched by hand alone, one at a time: no pull request and no night's run takes them.
