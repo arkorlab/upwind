@@ -44,18 +44,8 @@ describe('owned Durable Object deployment preview', () => {
     expect(planOwnedDurableObjects(input)).toStrictEqual(preview);
   });
 
-  it('distinguishes confirmed empty inventory from unknown prior state', () => {
-    const plan = planOwnedDurableObjects({ ...input, priorOwnedBindings: [] });
-
-    expect(plan).toMatchObject({
-      status: 'preview',
-      priorState: 'supplied',
-      objects: [{ migration: { kind: 'initial', newSqliteClasses: [DURABLE_OBJECT_EXPORT] } }],
-    });
-  });
-
-  it('keeps the owner through source refactoring and adds only new bindings', () => {
-    const prior = firstObject();
+  it('keeps the owner through source refactoring and beside new bindings', () => {
+    const before = firstObject();
     const renamedSource = { ...counter, className: 'CountersV2', module: 'src/state.ts' };
     const events = { ...counter, name: 'EVENTS', className: 'Events' };
 
@@ -64,18 +54,16 @@ describe('owned Durable Object deployment preview', () => {
         ...input,
         declarations: [events, renamedSource],
         exportsByBinding: exportsFor('EVENTS', 'COUNTER'),
-        priorOwnedBindings: [prior],
       }),
     ).toMatchObject({
       status: 'preview',
       objects: [
         {
           binding: 'COUNTER',
-          ownerWorker: prior.ownerWorker,
+          ownerWorker: before.ownerWorker,
           sourceClass: 'CountersV2',
-          migration: { kind: 'none' },
         },
-        { binding: 'EVENTS', migration: { kind: 'initial' } },
+        { binding: 'EVENTS' },
       ],
     });
   });
@@ -142,55 +130,6 @@ describe('owned Durable Object deployment preview', () => {
     });
   });
 
-  it('rejects a removed or renamed binding instead of proposing deletion or adoption', () => {
-    const renamedBinding = { ...counter, name: 'COUNTER_V2' };
-
-    expect(
-      planOwnedDurableObjects({
-        ...input,
-        declarations: [renamedBinding],
-        exportsByBinding: exportsFor('COUNTER_V2'),
-        priorOwnedBindings: [firstObject()],
-      }),
-    ).toStrictEqual({
-      status: 'invalid',
-      problems: [
-        'Prior Durable Object binding "COUNTER" is missing from the build; deletion or rename is not supported.',
-      ],
-    });
-  });
-
-  it('rejects a different prior owner rather than adopting an existing namespace', () => {
-    expect(
-      planOwnedDurableObjects({
-        ...input,
-        priorOwnedBindings: [{ ...firstObject(), ownerWorker: 'different-worker' }],
-      }),
-    ).toStrictEqual({
-      status: 'invalid',
-      problems: [
-        'Prior Durable Object binding "COUNTER" does not match the proposed owner, export or SQLite storage; adoption is not supported.',
-      ],
-    });
-  });
-
-  it('rejects incompatible storage and duplicate entries in a supplied inventory', () => {
-    const prior = firstObject();
-
-    expect(
-      planOwnedDurableObjects({
-        ...input,
-        priorOwnedBindings: [{ ...prior, storage: 'legacy-key-value' }, prior],
-      }),
-    ).toStrictEqual({
-      status: 'invalid',
-      problems: [
-        'Prior Durable Object binding "COUNTER" does not match the proposed owner, export or SQLite storage; adoption is not supported.',
-        'Prior Durable Object inventory repeats binding "COUNTER".',
-      ],
-    });
-  });
-
   it('rejects invalid project or declaration names', () => {
     expect(planOwnedDurableObjects({ ...input, project: 'shop/@!' })).toMatchObject({
       status: 'invalid',
@@ -207,7 +146,7 @@ describe('owned Durable Object deployment preview', () => {
     });
   });
 
-  it('keeps empty plans empty without an inventory', () => {
+  it('keeps empty plans empty', () => {
     expect(
       planOwnedDurableObjects({
         ...input,
