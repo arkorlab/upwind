@@ -151,7 +151,10 @@ for (const relative of ['get-started/client-projects.md', 'ja/get-started/client
       '`--env-file`',
       locale === 'ja' ? 'ビルドでは環境変数そのものを設定' : 'that build the variables themselves',
       '`adapterPath`',
-      '`notVerified`',
+      // A page that redirects or asks for a sign-in stays unverified, however often it is asked.
+      ...(locale === 'ja'
+        ? ['まだリクエストしていない', '`notVerified`']
+        : ['`notVerified`', 'was not asked']),
     );
   });
 }
@@ -179,6 +182,9 @@ test('the Agent Skill keeps a check apart from a trial', async () => {
     '`postinstall`',
     'npx --yes upwind@latest try "$app" --json',
     '`verdict`',
+    // The verdict is `works` with a named page that redirected: nobody has seen what is behind it.
+    '`notVerified`',
+    'a page that answered with a redirect or asked for a sign-in',
     '`next-unknown`',
     'the version behind that tag',
     'from outside the project',
@@ -190,6 +196,8 @@ test('the Agent Skill keeps a check apart from a trial', async () => {
     'VERCEL=1 ./node_modules/.bin/next build',
     '`adapterPath`',
   );
+  // A script of the project can write to the project itself while the copy is installed.
+  assert.match(skill.slice(skill.indexOf('## 4. Report')), /If `originalUnchanged` is false/u);
   // The copy the site serves is the source, word for word.
   assert.equal(await readFile(path.join(SITE, 'public/SKILL.md'), 'utf8'), skill);
 });
