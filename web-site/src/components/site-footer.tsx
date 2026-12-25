@@ -22,9 +22,12 @@ const FOOTER_LINK = 'underline-offset-4 hover:underline';
 export async function SiteFooter({
   locale,
   copy,
+  credit,
 }: {
   readonly locale: Locale;
   readonly copy: Copy;
+  /** Whose print stands above the footer: the last and quietest line of the page. */
+  readonly credit?: string;
 }): Promise<ReactNode> {
   const groups = await Promise.all(
     FOOTER_GROUPS.map(async ({ id, pages }) => ({
@@ -44,7 +47,7 @@ export async function SiteFooter({
     >
       <nav
         aria-label={copy.footer.docs}
-        className="grid grid-cols-2 gap-x-8 gap-y-10 border-t border-on-field/25 pt-10 wide:grid-cols-4"
+        className="grid grid-cols-2 gap-x-8 gap-y-10 wide:grid-cols-4"
       >
         {groups.map(({ id, pages }) => (
           <div key={id}>
@@ -83,6 +86,9 @@ export async function SiteFooter({
           </a>
         </p>
       </div>
+      {credit === undefined ? null : (
+        <p className="mt-8 text-ui-caption text-on-field-muted opacity-70">{credit}</p>
+      )}
     </footer>
   );
 }

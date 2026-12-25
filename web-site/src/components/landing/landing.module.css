@@ -188,6 +188,14 @@
   font-weight: 600;
   line-height: 1.4;
   letter-spacing: -0.015em;
+  /* A bulleted list, with the square the page uses elsewhere and no round dot. */
+  padding-left: 1.05em;
+  list-style: square;
+}
+
+.served > li::marker {
+  color: var(--color-muted);
+  font-size: 0.7em;
 }
 
 /*

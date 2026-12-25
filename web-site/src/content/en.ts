@@ -69,10 +69,11 @@ export const en = {
           'Build the same Next.js app for Cloudflare Workers or, with `upwind build --target=node`, for a Node.js server.',
       },
     },
-    compare: 'Comparison among OpenNext, vinext and Upwind',
+    compare: 'See the three side by side',
+    fromOpennext: 'Moving from OpenNext',
   },
   proof: {
-    title: 'Tested side by side.',
+    title: 'Compared with OpenNext and vinext, under the same conditions.',
     body: 'One app with Cache Components, built with each tool and served locally on {date}.',
     check: 'Check',
     checks: {
@@ -199,7 +200,7 @@ Do not sign in anywhere or deploy.`,
       go: 'Go',
     },
     conditions: {
-      images: 'transforms need a setting',
+      images: 'transforms with one line of config',
       database: 'new per project',
       kv: 'new per project',
       blob: 'new per project',

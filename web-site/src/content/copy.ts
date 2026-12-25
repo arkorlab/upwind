@@ -53,6 +53,8 @@ export interface Copy {
     readonly title: string;
     readonly items: Readonly<Record<Reason, Term>>;
     readonly compare: string;
+    /** Beside it, for the reader who already runs OpenNext. */
+    readonly fromOpennext: string;
   };
   readonly proof: {
     readonly title: string;

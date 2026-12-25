@@ -57,7 +57,7 @@ export const CHECK_COPY: Readonly<Record<Locale, CheckCopy>> = {
     refused: 'Select and copy the text below.',
     useCli: 'Use the CLI',
     usePrompt: 'Use a prompt',
-    note: 'No app edits. No Cloudflare account required.',
+    note: 'Zero code edits. No Cloudflare account required.',
     returns: 'Proposed changes · Blockers · What still needs testing',
     cliHeading: 'Run in your app’s directory',
     copyCommand: 'Copy commands',
@@ -65,7 +65,7 @@ export const CHECK_COPY: Readonly<Record<Locale, CheckCopy>> = {
     cliNote:
       'Needs Node.js 24.10 or later, in bash or zsh. It edits nothing and runs none of your app’s code. npx may download the CLI to its cache, and the CLI sends anonymous usage data unless `UPWIND_TELEMETRY_DISABLED=1` is set first.',
     cliOther: 'Other shells and older Node.js',
-    back: 'Check my app',
+    back: 'Back to the check prompt',
   },
   ja: {
     heading: 'エージェントに貼り付ける',
@@ -75,7 +75,7 @@ export const CHECK_COPY: Readonly<Record<Locale, CheckCopy>> = {
     refused: '下の依頼文を選択してコピーしてください。',
     useCli: 'CLIで確認',
     usePrompt: '依頼文を使う',
-    note: 'アプリの編集なし。Cloudflareアカウント不要。',
+    note: 'コードの編集ゼロ。Cloudflareアカウント不要。',
     returns: '変更候補・移行を妨げる条件・未検証の点',
     cliHeading: 'アプリのディレクトリーで実行する',
     copyCommand: 'コマンドをコピー',
@@ -83,6 +83,6 @@ export const CHECK_COPY: Readonly<Record<Locale, CheckCopy>> = {
     cliNote:
       'Node.js 24.10 以上と、bash または zsh が必要です。アプリは編集せず、アプリのコードも実行しません。npx は CLI をキャッシュに取得することがあり、CLI は実行前に `UPWIND_TELEMETRY_DISABLED=1` を設定しない限り匿名の利用情報を送信します。',
     cliOther: 'ほかのシェルや古い Node.js の場合',
-    back: '自分のアプリで確認',
+    back: '診断の依頼文へ戻る',
   },
 };

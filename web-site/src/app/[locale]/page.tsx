@@ -147,9 +147,13 @@ function Why({ locale, copy }: { readonly locale: Locale; readonly copy: Copy })
           </div>
         ))}
       </dl>
-      <p className={cx(styles['body'], 'mt-8 wide:mt-[2.4cqw]')}>
+      <p className={cx(styles['body'], 'mt-8 flex flex-wrap gap-x-8 gap-y-3 wide:mt-[2.4cqw]')}>
         <Link href={docsHref(locale, 'resources/comparison')} className={LINK}>
           {copy.why.compare}
+          <Arrow />
+        </Link>
+        <Link href={docsHref(locale, 'get-started/from-opennext')} className={LINK}>
+          {copy.why.fromOpennext}
           <Arrow />
         </Link>
       </p>
@@ -631,8 +635,6 @@ function Start({ locale, copy }: { readonly locale: Locale; readonly copy: Copy 
             src={PRODUCT_HUNT_BADGE_URL}
           />
         </a>
-        {/* Whose print it is, on the flat field beside it and not over it. */}
-        <p className="mt-14 max-w-[32em] text-ui-caption text-on-field-muted">{copy.start.print}</p>
       </div>
       <PrintSand
         src={greatWave.src}
@@ -689,7 +691,7 @@ export default async function Home(props: {
         <Open locale={locale} copy={copy} />
         <Start locale={locale} copy={copy} />
       </main>
-      <SiteFooter locale={locale} copy={copy} />
+      <SiteFooter locale={locale} copy={copy} credit={copy.start.print} />
       <LandingSectionViews locale={locale} />
     </div>
   );

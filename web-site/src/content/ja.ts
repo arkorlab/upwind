@@ -63,10 +63,11 @@ export const ja = {
           '同じ Next.js アプリを、Cloudflare Workers 向けにも、`upwind build --target=node` で Node.js サーバー向けにもビルドできます。',
       },
     },
-    compare: 'OpenNext、vinext と同条件で比較',
+    compare: '3 つの違いを表で見る',
+    fromOpennext: 'OpenNext から移行する場合',
   },
   proof: {
-    title: '並べて試しました。',
+    title: 'OpenNext、vinextと同条件で比較',
     body: 'Cache Components を使うアプリを各ツールでビルドし、ローカルで配信して確かめました（{date}）。',
     check: '確認項目',
     checks: {
@@ -191,7 +192,7 @@ ${LIMITS}`,
       go: 'Go',
     },
     conditions: {
-      images: '変換には設定が必要',
+      images: '画像の変換も設定 1 行',
       database: 'プロジェクトごとに新規',
       kv: 'プロジェクトごとに新規',
       blob: 'プロジェクトごとに新規',
