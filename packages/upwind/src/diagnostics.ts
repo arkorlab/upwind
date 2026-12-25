@@ -40,11 +40,6 @@ export function recordStage(stage: string): void {
   }
 }
 
-/** The stage recorded last; for a test. */
-export function recordedStage(): string | undefined {
-  return state.stage;
-}
-
 /** Forget the stage; for a test, which runs more than one command in a process. */
 export function resetStage(): void {
   state.stage = undefined;

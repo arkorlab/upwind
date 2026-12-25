@@ -324,22 +324,3 @@ export async function deleteScript(
     }),
   );
 }
-
-/** A hostname attached to a Worker as its own domain. */
-export interface CustomDomain {
-  readonly hostname: string;
-  readonly service: string;
-}
-
-/** The custom domains attached to a Worker, by hand or by any tool. */
-export async function listCustomDomains(
-  scope: AccountScope,
-  service: string,
-): Promise<readonly CustomDomain[]> {
-  const answer = await scope.client.request<readonly CustomDomain[]>(
-    'GET',
-    `${account(scope)}/workers/domains`,
-    { query: { service } },
-  );
-  return answer.result;
-}

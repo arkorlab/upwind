@@ -11,11 +11,9 @@ import type {
 
 export type {
   CacheEntryKind,
-  DataEntryDescriptor,
   EntryDescriptor,
   GenerationTag,
   KeyDescriptor,
-  OutputRepresentation,
   RouteEntryDescriptor,
   RouteEntryKind,
   TagKind,

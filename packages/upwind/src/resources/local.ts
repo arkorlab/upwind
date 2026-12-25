@@ -167,16 +167,6 @@ function noSourceChanges(): boolean {
   return false;
 }
 
-/** Local object and Container configuration without additional Workflow declarations. */
-export function localRuntimeOptions(
-  projectDir: string,
-  entries: readonly LocalStorageEntry[],
-  objects: LocalRuntimeOptions['objects'],
-  ai: LocalAi,
-): MiniflareOptions {
-  return runtimeOptions(projectDir, { entries, objects, ai, workflows: [] });
-}
-
 /** The local runtime, started. Its module is loaded here and not at the top of this one. */
 async function startRuntime(options: MiniflareOptions): Promise<Miniflare> {
   // On demand, because what this import brings with it is a runtime binary for this platform. A

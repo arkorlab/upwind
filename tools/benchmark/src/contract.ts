@@ -63,11 +63,6 @@ export interface Index {
   readonly attempts: readonly PublishedAttempt[];
 }
 
-export interface Result extends Identity {
-  readonly schemaVersion: 1;
-  readonly run: Run;
-}
-
 function object(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new Error('expected a JSON object');
