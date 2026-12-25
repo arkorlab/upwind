@@ -774,6 +774,13 @@ a Function loads at startup only the table and evaluates an entry's chunks on th
 needs it; a deployment with no such entrypoint has no `edge.cjs` at all, and its Function is byte
 for byte what it was before.
 
+The two bundles share the global object, where Next.js's own server gives the edge runtime one of its
+own, so what Next.js keeps there for the render in hand is told apart. Both runtimes set the loaders
+React takes a page's client components from (`__next_require__`, `__next_chunk_load__`) as each
+render begins, and `edge.cjs` is built with names of its own for the two (`edge-loaders.ts`): a page
+of each can be rendered at once. The client reference manifests are told apart by the key `app.cjs`
+keeps them under (the `graph-manifests` patch).
+
 Hosts may opt into Edge instrumentation with
 `createAdapter({ edgeInstrumentationModules: [absoluteModulePath] })`. These modules must be
 Edge-safe; their imports use the `edge-light` package condition. Their `register` and

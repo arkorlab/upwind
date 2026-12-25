@@ -22,6 +22,7 @@ import {
   middlewareOutput,
 } from '../collect.ts';
 import { warnOfCronsNotRead } from '../crons-not-read.ts';
+import { EDGE_LOADER_GLOBALS } from '../edge-loaders.ts';
 import { edgeProcessPlugin } from '../edge-process.ts';
 import type { EdgeEntry } from '../edge.ts';
 import { ensureStaticRoutes } from '../ensure-static.ts';
@@ -267,7 +268,8 @@ async function bundleNativeModule(
   await bundle.write({ file, format: 'esm', codeSplitting: false, comments: { legal: false } });
 }
 
-async function emitNativeEdge(
+/** The Edge entries, bundled into `edge.cjs` as each of them is loaded by the native server. */
+export async function emitNativeEdge(
   outDir: string,
   entries: readonly EdgeEntry[],
   pathOf: (file: string) => string,
@@ -312,6 +314,7 @@ async function emitNativeEdge(
       define: {
         ...THROWING_GLOBALS,
         ...NATIVE_EDGE_WEB_GLOBALS,
+        ...EDGE_LOADER_GLOBALS,
         'process.env.NODE_ENV': '"production"',
         'process.env.NEXT_RUNTIME': '"edge"',
         self: 'globalThis',

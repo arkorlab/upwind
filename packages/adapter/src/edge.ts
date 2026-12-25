@@ -10,6 +10,7 @@ import { constExportSettersPlugin } from './const-export-setters.ts';
 import { bundled, type BundleTrace } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import type { EdgeInstrumentation } from './edge-instrumentation.ts';
+import { EDGE_LOADER_GLOBALS } from './edge-loaders.ts';
 import { edgeProcessPlugin } from './edge-process.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
 import type { KeptMaps } from './kept-maps.ts';
@@ -266,6 +267,7 @@ export function edgeBundleOptions(
       inject: GLOBAL_OBJECT,
       define: {
         ...THROWING_GLOBALS,
+        ...EDGE_LOADER_GLOBALS,
         'process.env.NEXT_RUNTIME': '"edge"',
         'process.env.NODE_ENV': '"production"',
       },
