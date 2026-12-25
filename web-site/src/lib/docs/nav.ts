@@ -34,6 +34,7 @@ const GROUPS = [
       'get-started/existing-app',
       'get-started/from-opennext',
       'get-started/agents',
+      'get-started/client-projects',
     ],
   },
   {

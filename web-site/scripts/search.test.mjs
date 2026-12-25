@@ -93,6 +93,10 @@ test('a way in from another host finds its guide, in either language', () => {
     ['en', 'Cache Components'],
     ['ja', 'キャッシュコンポーネント'],
   ]);
+  finds('get-started/client-projects', [
+    ['en', 'agency'],
+    ['ja', '受託'],
+  ]);
   finds('resources/comparison', [
     ['en', 'vinext'],
     ['ja', '比較'],

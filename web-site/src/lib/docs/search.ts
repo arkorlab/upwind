@@ -125,6 +125,19 @@ const INTENTS: readonly {
     slug: 'deploy/vercel',
   },
   {
+    phrases: [
+      'client',
+      'agency',
+      'agencies',
+      'contractor',
+      '受託',
+      'クライアント',
+      '発注',
+      '制作会社',
+    ],
+    slug: 'get-started/client-projects',
+  },
+  {
     phrases: ['opennext', 'オープンネクスト', 'open next'],
     slug: 'get-started/from-opennext',
   },
