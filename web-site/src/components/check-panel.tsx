@@ -101,7 +101,7 @@ export function CheckPanel({
       tabIndex={0}
       translate="no"
       className={cx(
-        'mt-3 max-w-full border px-4 py-3.5 text-[0.9375rem]/[1.6] tracking-normal',
+        'max-w-full border px-4 py-3.5 text-[0.9375rem]/[1.6] tracking-normal',
         cli
           ? 'overflow-x-auto font-mono text-[0.8125rem]/[1.7] whitespace-pre'
           : 'font-sans wrap-anywhere whitespace-pre-wrap',
@@ -112,6 +112,25 @@ export function CheckPanel({
     </pre>
   );
 
+  const modeSwitch = (
+    <button
+      type="button"
+      aria-pressed={cli}
+      onClick={() => {
+        track('site:check_mode_switch', {
+          check_mode: cli ? 'prompt' : 'cli',
+          check_surface: surface,
+        });
+        setMode(cli ? 'prompt' : 'cli');
+        // What was said of the other text is not true of this one.
+        setOutcome(undefined);
+      }}
+      className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 text-ui-body font-medium underline underline-offset-4 hover:no-underline"
+    >
+      {cli ? copy.usePrompt : copy.useCli}
+    </button>
+  );
+
   return (
     <section
       id={CHECK_ID}
@@ -119,27 +138,19 @@ export function CheckPanel({
       data-check-panel={mode}
       className={cx('scroll-mt-24', className)}
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 id={`${id}heading`} className="text-ui-title font-semibold">
-          {cli ? copy.cliHeading : copy.heading}
+      {/* Where a prompt goes needs no telling; where the commands run does. */}
+      {cli ? (
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2 id={`${id}heading`} className="text-ui-title font-semibold">
+            {copy.cliHeading}
+          </h2>
+          {modeSwitch}
+        </div>
+      ) : (
+        <h2 id={`${id}heading`} className="sr-only">
+          {copy.heading}
         </h2>
-        <button
-          type="button"
-          aria-pressed={cli}
-          onClick={() => {
-            track('site:check_mode_switch', {
-              check_mode: cli ? 'prompt' : 'cli',
-              check_surface: surface,
-            });
-            setMode(cli ? 'prompt' : 'cli');
-            // What was said of the other text is not true of this one.
-            setOutcome(undefined);
-          }}
-          className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 text-ui-body font-medium underline underline-offset-4 hover:no-underline"
-        >
-          {cli ? copy.usePrompt : copy.useCli}
-        </button>
-      </div>
+      )}
       {tucked ? null : textBox}
       <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-3">
         <button
@@ -162,6 +173,8 @@ export function CheckPanel({
           </span>
         </button>
         <p className={cx('text-ui-body', muted)}>{copy.note}</p>
+        {/* Where the prompt stands open, the other way to run the check ends the button's line. */}
+        {cli || tucked ? null : <span className="ml-auto">{modeSwitch}</span>}
       </div>
       <p aria-live="polite" className={cx('mt-3 text-ui-body font-medium', !outcome && 'hidden')}>
         {outcome === undefined
@@ -173,13 +186,17 @@ export function CheckPanel({
               : copy.copied}
       </p>
       {tucked ? (
-        <details className="group mt-3">
-          <summary className="flex min-h-9 w-fit cursor-pointer list-none items-center gap-1.5 text-ui-body font-medium hover:underline [&::-webkit-details-marker]:hidden">
-            <Icon name="chevron-right" className="size-4 group-open:rotate-90" />
-            {copy.show}
-          </summary>
-          {textBox}
-        </details>
+        <div className="relative mt-3">
+          {/* The other way to run the check, on the line that opens the prompt. */}
+          <span className="absolute top-0 right-0 flex min-h-9 items-center">{modeSwitch}</span>
+          <details className="group">
+            <summary className="flex min-h-9 w-fit cursor-pointer list-none items-center gap-1.5 text-ui-body font-medium hover:underline [&::-webkit-details-marker]:hidden">
+              <Icon name="chevron-right" className="size-4 group-open:rotate-90" />
+              {copy.show}
+            </summary>
+            {textBox}
+          </details>
+        </div>
       ) : null}
       {cli ? (
         <p className={cx('mt-3 text-ui-body text-pretty', muted)}>
@@ -188,9 +205,7 @@ export function CheckPanel({
             {copy.cliOther}
           </Link>
         </p>
-      ) : (
-        <p className={cx('mt-3 text-ui-body', muted)}>{copy.returns}</p>
-      )}
+      ) : null}
     </section>
   );
 }

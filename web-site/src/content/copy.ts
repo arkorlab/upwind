@@ -38,6 +38,8 @@ export interface Copy {
     readonly skipToContent: string;
     readonly docs: string;
     readonly repository: string;
+    /** Said after the repository's name, with `{count}` where the number goes. */
+    readonly stars: string;
     readonly npm: string;
   };
   readonly hero: {

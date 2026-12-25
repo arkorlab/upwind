@@ -180,7 +180,7 @@ async function run(origin) {
                   intro.getBoundingClientRect().bottom - proof.getBoundingClientRect().top,
                 );
               });
-            const copy = page.locator('#check button').last();
+            const copy = page.locator('#check button:not([aria-pressed])');
             const mode = page.locator('#check button[aria-pressed]');
             const seen = { rest: await over() };
             await copy.click();
@@ -300,7 +300,7 @@ async function run(origin) {
           await page.evaluate(() => {
             window.clipboardDoes = 'refuse';
           });
-          await page.locator('#check button').last().click();
+          await page.locator('#check button:not([aria-pressed])').click();
           await page.waitForTimeout(450);
           assert.deepEqual(await state(), { open: true, shown: true, selected: true });
           // The commands are read before they are run: they are never folded.
@@ -309,6 +309,52 @@ async function run(origin) {
           assert.equal(await page.locator('#check details').count(), 0);
           assert.equal(await page.locator('#check pre').isVisible(), true);
         }),
+    );
+
+    // The repository's mark and its stars joined the bar, which broke into two lines on a phone.
+    for (const [locale, width] of [
+      ['en', 320],
+      ['en', 402],
+      ['ja', 375],
+      ['ja', 402],
+    ]) {
+      await check(`${locale} ${width}px: the bar with the repository in it is one line`, () =>
+        on(`/${locale}`, width, async (page) => {
+          const seen = await page.evaluate(() => {
+            const bar = document.querySelector('header');
+            const tops = [...bar.querySelectorAll('nav > *, :scope > a:not(.sr-only)')]
+              .filter((item) => item.getClientRects().length > 0)
+              .map((item) => {
+                const box = item.getBoundingClientRect();
+                return Math.round(box.top + box.height / 2);
+              });
+            const link = bar.querySelector('a[href^="https://github.com/"]');
+            return {
+              lines: new Set(tops).size,
+              shown: link.getClientRects().length > 0,
+              named: link.getAttribute('aria-label').startsWith('GitHub'),
+              wide: document.documentElement.scrollWidth > innerWidth,
+            };
+          });
+          assert.deepEqual(seen, { lines: 1, shown: true, named: true, wide: false });
+        }),
+      );
+    }
+
+    // A prompt that makes an app was said to need "your app open", when there is none yet.
+    await check('en: the prompt for a new app does not ask for an app to be open', () =>
+      on('/en', 1280, async (page) => {
+        const said = async () =>
+          (await page.locator('#agents p[aria-live]').last().textContent()) ?? '';
+        await page.locator('#agents button').first().click();
+        await page.waitForTimeout(300);
+        assert.match(await said(), /your app open/u);
+        await page.locator('#agents label').last().click();
+        await page.locator('#agents button').first().click();
+        await page.waitForTimeout(300);
+        assert.doesNotMatch(await said(), /your app/u);
+        assert.notEqual(await said(), '');
+      }),
     );
 
     // 03: a refusal that arrives after the reader chose another goal is about a prompt no longer shown.
