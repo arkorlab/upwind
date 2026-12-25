@@ -139,12 +139,39 @@ describe('next WebSocket response transport', () => {
     expect(webSocketResponseBridge(minified).edits).toBe(1);
   });
 
+  it.each([
+    { where: 'ahead of', chunk: (library: string, next: string) => library + next },
+    { where: 'behind', chunk: (library: string, next: string) => next + library },
+    {
+      where: 'on both sides of',
+      chunk: (library: string, next: string) => library + next + library,
+    },
+  ])('leaves a library that copies a status $where the serializer as it is', ({ chunk }) => {
+    // As Turbopack wrote both into one Route Handler's chunk: Slack's client keeps the status on the
+    // error it throws (`@slack/web-api`, `dist/errors.js`), and a minifier gave both functions a `b`.
+    const library =
+      'c.httpErrorFromResponse=function(a){let b=f(Error("An HTTP protocol error occurred: statusCode = "+a.status),d.HTTPError);b.statusCode=a.status,b.statusMessage=a.statusText;let c={};return b.headers=c,b.body=a.data,b};';
+    const next = [
+      'async function bL(a,b,c,d){{var e;b.statusCode=c.status,b.statusMessage=c.statusText;',
+      'let f=["set-cookie","www-authenticate","proxy-authenticate","vary"];null==(e=c.headers)||e.forEach((a,c)=>{if("x-middleware-set-cookie"!==c.toLowerCase())b.appendHeader(c,a)});',
+      'let{originalResponse:g}=b;if(c.body&&"HEAD"!==a.method)await bn(c.body,g,d);else g.end()}}',
+    ].join('');
+    const { contents, edits } = webSocketResponseBridge(chunk(library, next));
+
+    expect(edits).toBe(1);
+    expect(contents).toBe(chunk(library, webSocketResponseBridge(next).contents));
+    expect(contents).toContain('return send(c);}let{originalResponse:g}=b;');
+  });
+
   it('refuses a changed serializer or cookie merge instead of silently losing a socket', () => {
     const send = readFileSync(SEND_FILE, 'utf8');
 
     expect(() =>
       webSocketResponseBridge(send.replace('const { originalResponse } = res;', '')),
     ).toThrow(/serializer/u);
+    expect(() =>
+      webSocketResponseBridge(send.replace('res.statusCode = response.status;', '')),
+    ).toThrow(/unsupported Next response serializer/u);
 
     const cookies = readFileSync(
       join(nextRoot, 'dist/server/route-modules/app-route/module.js'),

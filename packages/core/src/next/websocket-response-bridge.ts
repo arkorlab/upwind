@@ -15,6 +15,7 @@ const ORIGINAL =
   /(?:const|let)\s*\{\s*originalResponse(?:\s*:\s*[\w$]+)?\s*\}\s*=\s*(?<node>[\w$]+)\s*[,;]/gu;
 /** What the body is read into or tested by, right after that: a variable of its own, or an `if`. */
 const BODY_READ = /^(?:if\s*\(\s*|(?:(?:const|let)\s+)?[\w$]+\s*=\s*)/u;
+const BODY = /^(?<response>[\w$]+)\.body(?![\w$])/u;
 const COOKIE_RESPONSE =
   /new Response\((?<response>[\w$]+)\.body,\s*\{\s*status:\s*\k<response>\.status,\s*statusText:\s*\k<response>\.statusText,\s*headers(?:\s*:\s*[\w$]+)?\s*\}\)/gu;
 
@@ -26,15 +27,58 @@ function hasCookies(source: string): boolean {
   return source.includes(COOKIE_MARK) && source.includes('mutableCookies');
 }
 
-/** The destructured response must be the one whose body the serializer sends next. */
-function sendsBodyAfter(source: string, declaration: RegExpExecArray, response: string): boolean {
+/** The response whose body comes right after the declaration, as it does in the serializer alone. */
+function responseSentAfter(source: string, declaration: RegExpExecArray): string | undefined {
   let next = source.slice(declaration.index + declaration[0].length).trimStart();
   while (next.startsWith('//')) {
     const end = next.indexOf('\n');
-    if (end === -1) return false;
+    if (end === -1) return undefined;
     next = next.slice(end + 1).trimStart();
   }
-  return next.replace(BODY_READ, '').startsWith(`${response}.body`);
+  return BODY.exec(next.replace(BODY_READ, ''))?.groups?.['response'];
+}
+
+interface Insertion {
+  readonly index: number;
+  readonly text: string;
+}
+
+/**
+ * Where each serializer hands a native upgrade off: ahead of the declaration it reaches Node's
+ * response by, the status and the headers copied over already.
+ *
+ * Found from the declaration back to the status, not from each status on: a chunk holds the
+ * application's libraries as well, and one that keeps a response's status on an object of its own
+ * writes the same two assignments. Slack's client does for the error it throws, and a build that took
+ * them for a serializer it cannot read refused every Route Handler that imports it.
+ */
+function handoffs(source: string): Insertion[] {
+  const statuses = [...source.matchAll(STATUS), ...source.matchAll(STATUS_TEXT_READ)];
+  const insertions: Insertion[] = [];
+  for (const declaration of source.matchAll(ORIGINAL)) {
+    const node = declaration.groups?.['node'];
+    const response = responseSentAfter(source, declaration);
+    if (node === undefined || response === undefined) continue;
+    const copied = statuses.some(
+      ({ index, groups }) =>
+        index < declaration.index && groups?.['node'] === node && groups['response'] === response,
+    );
+    if (!copied) {
+      throw new Error('websocket-response-bridge: unsupported Next response serializer');
+    }
+    insertions.push({
+      index: declaration.index,
+      text:
+        `if(${response}.status===101&&${response}.webSocket!=null){` +
+        `const send=${node}.originalResponse[Symbol.for(${JSON.stringify(WEBSOCKET_RESPONSE_SYMBOL)})];` +
+        'if(typeof send!=="function")throw new Error("WebSocket responses require an upgrade transport");' +
+        `return send(${response});}`,
+    });
+  }
+  if (insertions.length === 0) {
+    throw new Error('websocket-response-bridge: Next response serializer was not found');
+  }
+  return insertions;
 }
 
 export function isWebSocketResponseBridgeSource(source: string): boolean {
@@ -53,37 +97,7 @@ export function webSocketResponseBridge(source: string): {
   let contents = source;
   let edits = 0;
   if (hasSend(source)) {
-    const declarations = [...source.matchAll(ORIGINAL)];
-    const insertions: { readonly index: number; readonly text: string }[] = [];
-    const statuses = [...source.matchAll(STATUS), ...source.matchAll(STATUS_TEXT_READ)].toSorted(
-      (a, b) => a.index - b.index,
-    );
-    for (const status of statuses) {
-      const node = status.groups?.['node'];
-      const response = status.groups?.['response'];
-      const declaration = declarations.find(
-        (candidate) => candidate.index > status.index && candidate.groups?.['node'] === node,
-      );
-      if (
-        node === undefined ||
-        response === undefined ||
-        declaration === undefined ||
-        !sendsBodyAfter(source, declaration, response)
-      ) {
-        throw new Error('websocket-response-bridge: unsupported Next response serializer');
-      }
-      insertions.push({
-        index: declaration.index,
-        text:
-          `if(${response}.status===101&&${response}.webSocket!=null){` +
-          `const send=${node}.originalResponse[Symbol.for(${JSON.stringify(WEBSOCKET_RESPONSE_SYMBOL)})];` +
-          'if(typeof send!=="function")throw new Error("WebSocket responses require an upgrade transport");' +
-          `return send(${response});}`,
-      });
-    }
-    if (insertions.length === 0) {
-      throw new Error('websocket-response-bridge: Next response serializer was not found');
-    }
+    const insertions = handoffs(source);
     for (const insertion of insertions.toReversed()) {
       contents =
         contents.slice(0, insertion.index) + insertion.text + contents.slice(insertion.index);
