@@ -275,7 +275,16 @@ describe('a 500 to a call of the deploy agent', () => {
     expect(waits).toStrictEqual([500, 1000, 2000]);
   });
 
-  it('is given up sooner where the agent keeps being failed, with what it said', async () => {
+  it('is waited out where a cache just made fails the agent for longer than half a minute', async () => {
+    const waits: number[] = [];
+    const agent = failing(30_000 / KEY_POLL_MS + 1);
+    const answer = await clientOf(agent, waits).call('POST', AGENT_PATHS.seedScope, { body: '{}' });
+
+    expect(answer?.status).toBe(204);
+    expect(waits).toHaveLength(30_000 / KEY_POLL_MS + 1);
+  });
+
+  it('is given up where the agent keeps being failed, with what it said', async () => {
     const waits: number[] = [];
 
     await expect(

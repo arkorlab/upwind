@@ -1,6 +1,6 @@
 {
   "name": "upwind",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "private": true,
   "description": "A Next.js deployment adapter and runtime with support for PPR and Cache Components.",
   "license": "MIT OR Apache-2.0",
