@@ -1,6 +1,6 @@
 import type { ImagesConfig } from '@stayingupwind/core/images';
 import type { HeaderRule } from '@stayingupwind/core/manifest';
-import { EDGE_DEBUG_HEADER } from '@stayingupwind/core/request';
+import { EDGE_BYPASS_COOKIE, EDGE_DEBUG_HEADER } from '@stayingupwind/core/request';
 import { concatBytes, encodeUtf8 } from '@stayingupwind/core/util';
 import {
   GATE_ANSWER_HEADER,
@@ -861,6 +861,67 @@ describe('a gated route behind a redirect the request does not meet', () => {
       expect(functionAsked).toStrictEqual([]);
     },
   );
+});
+
+/**
+ * A build that declares a gate has no rule that asks for the `cookie` header whole (`gateIssues`);
+ * one published before that was refused may.
+ */
+describe('a gated route behind a rule that asks for the cookie header whole', () => {
+  const ANY_COOKIE = [{ type: 'header' as const, key: 'cookie' }];
+  const RULED: Omit<SiteOptions, 'document'> = {
+    ...GATED,
+    reservedRoutes: [{ sourceRegex: POST_PATTERN, beforeFiles: true, has: ANY_COOKIE }],
+  };
+
+  /** What the Function's router reads of each: the edge takes its own cookie off what it hands on. */
+  it.each([
+    ['the edge’s own cookie alone', `${EDGE_BYPASS_COOKIE}=1`],
+    ['no cookie', undefined],
+  ])('is its gate’s to answer for a request with %s', async (_, cookie) => {
+    const { gates, asked } = gatesAnswering(() => new Response('refused', { status: 403 }));
+    const request = navigation('/posts/abc', cookie === undefined ? {} : { headers: { cookie } });
+
+    const { response, functionAsked } = await routed(request, RULED, hostWith(gates));
+
+    expect(asked.map(({ route }) => route)).toStrictEqual([POST]);
+    expect(response.status).toBe(403);
+    expect(functionAsked).toStrictEqual([]);
+  });
+
+  it('is the rule’s where the visitor sends a cookie of the application’s', async () => {
+    const { gates, asked } = gatesAnswering(() => new Response('refused', { status: 403 }));
+    const cookie = `${EDGE_BYPASS_COOKIE}=1; theme=dark`;
+
+    const { functionAsked } = await routed(
+      navigation('/posts/abc', { headers: { cookie } }),
+      RULED,
+      hostWith(gates),
+    );
+
+    expect(asked).toStrictEqual([]);
+    expect(functionAsked).toStrictEqual(['/posts/abc']);
+  });
+
+  /** The Function's router, handed no cookie, has the rule claim the request as well. */
+  it('is served nothing by the edge where the rule asks that there be none, and the only one is the edge’s own', async () => {
+    const { gates, asked } = gatesAnswering(() => passing());
+    const absent = {
+      sourceRegex: POST_PATTERN,
+      beforeFiles: true as const,
+      missing: ANY_COOKIE,
+    };
+
+    const { response, functionAsked } = await routed(
+      navigation('/posts/abc', { headers: { cookie: `${EDGE_BYPASS_COOKIE}=1` } }),
+      { ...GATED, reservedRoutes: [absent] },
+      hostWith(gates),
+    );
+
+    expect(asked).toStrictEqual([]);
+    expect(response.headers.get(EDGE_DEBUG_HEADER)).toMatch(/^passthrough;/u);
+    expect(functionAsked).toStrictEqual(['/posts/abc']);
+  });
 });
 
 describe('a route whose gate cannot say', () => {

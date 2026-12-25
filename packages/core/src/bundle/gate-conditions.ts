@@ -37,11 +37,15 @@ interface ConditionedRouting {
   };
 }
 
+/** The header the edge writes again to take its own cookie out of it (`EDGE_BYPASS_COOKIE`). */
+const COOKIE_HEADER = 'cookie';
+
 /**
  * What `condition` asks for that the router is not handed as the visitor sent it: a header the edge
  * takes off what it hands on, or writes there itself (`handedOnAsSent`), or the cookie it takes off
- * (`EDGE_BYPASS_COOKIE`). `x-nextjs-data` is none: the edge judges it as the router does
- * (`routerDataHeaders`). `undefined` for a condition both read alike.
+ * (`EDGE_BYPASS_COOKIE`) — by its name, or in the `cookie` header read whole: sent alone, it is a
+ * `cookie` header to the edge and none to the router. `x-nextjs-data` is none: the edge judges it as
+ * the router does (`routerDataHeaders`). `undefined` for a condition both read alike.
  */
 function readApart(condition: RouteHas): string | undefined {
   const { type, key } = condition;
@@ -50,7 +54,8 @@ function readApart(condition: RouteHas): string | undefined {
   }
   if (type === 'header') {
     const name = key.toLowerCase();
-    return name === NEXT_DATA_HEADER || handedOnAsSent(name) ? undefined : `the ${name} header`;
+    const alike = name === NEXT_DATA_HEADER || (name !== COOKIE_HEADER && handedOnAsSent(name));
+    return alike ? undefined : `the ${name} header`;
   }
   return type === 'cookie' && key === EDGE_BYPASS_COOKIE ? `the ${key} cookie` : undefined;
 }

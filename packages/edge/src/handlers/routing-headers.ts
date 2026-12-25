@@ -148,6 +148,43 @@ function keptForClassification(name: string, headers: Headers): boolean {
   );
 }
 
+/** What a request's headers are read by (`headersRead`). */
+interface RequestToRead {
+  readonly manifest: ProjectManifest | undefined;
+  readonly headers: Headers;
+  readonly credentials: HostCredentials;
+  readonly forwarding: ForwardingContext;
+}
+
+/**
+ * A request's headers without the host's credentials, and with every forwarding field the manifest
+ * reads as forwarding hands it on, but for one that is read as the visitor sent it (`asSent`).
+ */
+function headersRead(
+  { manifest, headers, credentials, forwarding }: RequestToRead,
+  asSent: (name: string, headers: Headers) => boolean,
+): Headers {
+  const kept = credentials.cookies.length > 0 || credentials.headers.length > 0;
+  const routing = manifest === undefined ? undefined : routingReadsFor(manifest, credentials);
+  const staticPages = manifest?.staticPages !== undefined || manifest?.pagesFallbacks !== undefined;
+  const copied =
+    kept && (classificationReadsCredentials(credentials, staticPages) || routing?.reads === true);
+  const read = copied ? withoutCredentials(headers, credentials) : headers;
+  const fields = routing?.forwardedFields ?? [];
+  if (fields.length === 0) return read;
+  let forwarded: Headers | undefined;
+  let routed = read;
+  for (const name of fields) {
+    if (asSent(name, headers)) continue;
+    forwarded ??= passthroughHeaders(headers, forwarding, credentials);
+    if (routed === headers) routed = new Headers(read);
+    const value = forwarded.get(name);
+    if (value === null) routed.delete(name);
+    else routed.set(name, value);
+  }
+  return routed;
+}
+
 /**
  * The headers a request is classified on (`classifyRequest`), and its route's conditions are judged
  * on where no middleware runs (`requestAsLeft`): the class of a member served from its record, what
@@ -171,23 +208,25 @@ export function headersToClassify(
   credentials: HostCredentials,
   forwarding: ForwardingContext,
 ): Headers {
-  const kept = credentials.cookies.length > 0 || credentials.headers.length > 0;
-  const routing = manifest === undefined ? undefined : routingReadsFor(manifest, credentials);
-  const staticPages = manifest?.staticPages !== undefined || manifest?.pagesFallbacks !== undefined;
-  const copied =
-    kept && (classificationReadsCredentials(credentials, staticPages) || routing?.reads === true);
-  const classified = copied ? withoutCredentials(headers, credentials) : headers;
-  const fields = routing?.forwardedFields ?? [];
-  if (fields.length === 0) return classified;
-  let forwarded: Headers | undefined;
-  let routed = classified;
-  for (const name of fields) {
-    if (keptForClassification(name, headers)) continue;
-    forwarded ??= passthroughHeaders(headers, forwarding, credentials);
-    if (routed === headers) routed = new Headers(classified);
-    const value = forwarded.get(name);
-    if (value === null) routed.delete(name);
-    else routed.set(name, value);
-  }
-  return routed;
+  return headersRead({ manifest, headers, credentials, forwarding }, keptForClassification);
+}
+
+/**
+ * The headers the gate of a request is found on (`gateFor`): those it is classified on, so that the
+ * route the gate is asked about is the one the request would be served, but for the `cookie` header,
+ * read as the deployment's router is handed it. The classification keeps the edge's recovery cookie
+ * there, to turn the request away from the shell for it. Sent alone, it has a rule that asks for any
+ * `cookie` header claim the request here, for which no gate is asked, and claim nothing in the router,
+ * which serves the gated route the request names.
+ */
+export function headersToFindGate(
+  manifest: ProjectManifest,
+  headers: Headers,
+  credentials: HostCredentials,
+  forwarding: ForwardingContext,
+): Headers {
+  return headersRead(
+    { manifest, headers, credentials, forwarding },
+    (name, sent) => name !== 'cookie' && keptForClassification(name, sent),
+  );
 }

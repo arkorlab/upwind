@@ -1493,8 +1493,10 @@ rewrite onto a gated route reaches that route with no gate asked, so no build wi
 declares a gate. Hosts that publish through `buildProjectManifest` have the same restriction,
 independently of their adapter. Structural manifest parsing does not perform this publication
 check. Nor may a rule of the routing ask for a header the edge takes off what it hands the
-Function or writes there itself — a forwarding header, `host`, `via`, a hop's own, the platform's —
-as the edge would judge the rule on what the visitor sent and the router on what it is handed.
+Function or writes there itself — a forwarding header, `host`, `via`, a hop's own, the platform's, or
+`cookie` read whole, which the edge takes its recovery cookie out of (ask for a cookie by its name
+instead) — as the edge would judge the rule on what the visitor sent and the router on what it is
+handed.
 Nor may a prerendered page be served as a gated route and as another: its own, and a class ahead of
 it that the router reaches it by or a page of its own its name also spells (`/docs/a%2Fb` and
 `/docs/a/b`), or two classes a request's conditions (`has`, `missing`) choose between — the edge

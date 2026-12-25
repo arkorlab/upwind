@@ -154,7 +154,8 @@ export interface GateInput extends Pick<EdgeRuntime, 'tracing'> {
   readonly manifest: ProjectManifest;
   /**
    * The headers the request is routed on: the visitor's, the host's credentials taken off where
-   * a rule of the application's would read one, as the request is classified on them.
+   * a rule of the application's would read one, and each field forwarding changes as the
+   * deployment's router is handed it (`headersToFindGate`).
    */
   readonly routedHeaders: Headers;
   readonly host: EdgeHost;

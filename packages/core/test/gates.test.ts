@@ -412,6 +412,8 @@ describe('the gates a bundle carries', () => {
     ['the host header', { missing: [{ type: 'header' as const, key: 'host' }] }],
     ['the via header', { missing: [{ type: 'header' as const, key: 'via' }] }],
     ['the edge’s own cookie', { has: [{ type: 'cookie' as const, key: EDGE_BYPASS_COOKIE }] }],
+    // Which the edge takes its own cookie out of: sent alone, there is none for the router.
+    ['the cookie header whole', { has: [{ type: 'header' as const, key: 'Cookie' }] }],
   ])('refuses one of a build with a rule that asks for %s', (_, conditions) => {
     expect(refusals(conditionedRewrite(conditions))).toStrictEqual([
       expect.stringMatching(/^a build that declares a gate may judge no route on what its router/u),
