@@ -276,10 +276,12 @@ async function ask(page, origin) {
   const question = { email: `${SECRET}@example.com`, question: `Our client ${SECRET} uses AWS.` };
   await form.getByLabel('Email for the reply').fill(question.email);
   await form.getByLabel('Your question').fill(question.question);
+  // A choice is sent as its id, and none of the others is.
+  await form.getByText('AWS', { exact: true }).click();
   await form.getByRole('button', { name: 'Send question' }).click();
   await until('the question to be received', () => questions.length > 0);
   await page.getByText('Sent. We will reply').waitFor();
-  assert.deepEqual(questions, [{ ...question, locale: 'en' }]);
+  assert.deepEqual(questions, [{ ...question, locale: 'en', stack: ['aws'] }]);
   await until('the send to be counted', () =>
     events().some(
       ({ event, properties }) =>

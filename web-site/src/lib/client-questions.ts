@@ -19,10 +19,45 @@ export const QUESTION_LIMIT = 2000;
 /** The field no person fills: it is hidden from them, and a script that fills every field is not one. */
 export const TRAP_FIELD = 'website';
 
+/**
+ * What a reader can pick instead of typing it: where the app runs, what it uses and how far the
+ * decision is. All of it is optional. Only these ids are ever sent on, so a choice carries no text
+ * of the reader's.
+ */
+export const STACK_GROUPS = [
+  {
+    id: 'hosting',
+    options: ['vercel', 'cloudflare_opennext', 'aws', 'google_cloud', 'azure', 'own_server'],
+  },
+  {
+    id: 'app',
+    options: [
+      'app_router',
+      'pages_router',
+      'cache_components',
+      'd1_kv_r2',
+      'other_database',
+      'auth',
+    ],
+  },
+  { id: 'stage', options: ['looking', 'proposing', 'in_production'] },
+] as const;
+export type StackGroup = (typeof STACK_GROUPS)[number]['id'];
+export type StackOption = (typeof STACK_GROUPS)[number]['options'][number];
+
+const STACK_OPTIONS: ReadonlySet<string> = new Set(
+  STACK_GROUPS.flatMap((group) => [...group.options]),
+);
+
+/** The field every choice is sent under. */
+export const STACK_FIELD = 'stack';
+
 export interface ClientQuestion {
   readonly email: string;
   readonly question: string;
   readonly locale: Locale;
+  /** The choices made, in the order of `STACK_GROUPS`; empty when none was. */
+  readonly stack: readonly StackOption[];
 }
 
 /** Where questions are sent, if this build was told. */
@@ -59,7 +94,10 @@ export function readClientQuestion(
   if (text === '' || text.length > QUESTION_LIMIT) {
     return 'question';
   }
-  return { email: address, question: text, locale: locale === 'ja' ? 'ja' : 'en' };
+  // Anything that is not one of the choices is dropped, and not a reason to refuse the question.
+  const picked = Array.isArray(fields[STACK_FIELD]) ? (fields[STACK_FIELD] as unknown[]) : [];
+  const stack = [...STACK_OPTIONS].filter((option) => picked.includes(option)) as StackOption[];
+  return { email: address, question: text, locale: locale === 'ja' ? 'ja' : 'en', stack };
 }
 
 export interface ClientQuestionCopy {
@@ -70,6 +108,10 @@ export interface ClientQuestionCopy {
   readonly email: string;
   readonly question: string;
   readonly example: string;
+  /** Above the choices: that none of them has to be made. */
+  readonly optional: string;
+  readonly groups: Readonly<Record<StackGroup, string>>;
+  readonly options: Readonly<Record<StackOption, string>>;
   readonly send: string;
   readonly sending: string;
   readonly sent: string;
@@ -86,6 +128,25 @@ export const CLIENT_QUESTION_COPY: Readonly<Record<Locale, ClientQuestionCopy>> 
     email: 'Email for the reply',
     question: 'Your question',
     example: 'Our client uses AWS. Can a price update reach every server immediately?',
+    optional: 'Optional: pick what fits, to save typing.',
+    groups: { hosting: 'Where it runs now', app: 'What the app uses', stage: 'Where you are' },
+    options: {
+      vercel: 'Vercel',
+      cloudflare_opennext: 'Cloudflare with OpenNext',
+      aws: 'AWS',
+      google_cloud: 'Google Cloud',
+      azure: 'Azure',
+      own_server: 'Own server',
+      app_router: 'App Router',
+      pages_router: 'Pages Router',
+      cache_components: 'Cache Components',
+      d1_kv_r2: 'D1, KV or R2',
+      other_database: 'Another database',
+      auth: 'Sign-in',
+      looking: 'Looking into it',
+      proposing: 'Proposing it to a client',
+      in_production: 'Already in production',
+    },
     send: 'Send question',
     sending: 'Sending',
     sent: 'Sent. We will reply to the address you gave.',
@@ -103,6 +164,25 @@ export const CLIENT_QUESTION_COPY: Readonly<Record<Locale, ClientQuestionCopy>> 
     email: '返信先のメールアドレス',
     question: '相談内容',
     example: '顧客の AWS で運用します。商品価格を更新したとき、複数台にすぐ反映できますか？',
+    optional: '任意：当てはまるものを選ぶと、入力を減らせます。',
+    groups: { hosting: '今の配信先', app: 'アプリで使っているもの', stage: '検討の段階' },
+    options: {
+      vercel: 'Vercel',
+      cloudflare_opennext: 'Cloudflare（OpenNext）',
+      aws: 'AWS',
+      google_cloud: 'Google Cloud',
+      azure: 'Azure',
+      own_server: '自前のサーバー',
+      app_router: 'App Router',
+      pages_router: 'Pages Router',
+      cache_components: 'Cache Components',
+      d1_kv_r2: 'D1・KV・R2',
+      other_database: 'ほかのデータベース',
+      auth: 'ログイン機能',
+      looking: '情報を集めている',
+      proposing: '発注元に提案する',
+      in_production: 'すでに本番で運用中',
+    },
     send: '質問を送る',
     sending: '送信しています',
     sent: '送信しました。入力されたアドレスに返信します。',

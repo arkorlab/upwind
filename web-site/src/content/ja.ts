@@ -39,7 +39,7 @@ export const ja = {
   hero: {
     title: ['オープンソースの', 'Next.jsアダプター。'],
     body: 'いつもの `next build` をそのままに。UpwindはNext.jsのAdapter APIを使って、Cloudflare WorkersやNode.js向けにアプリをビルドします。',
-    badge: 'Next.js 自身のテストで毎晩検証',
+    badge: 'Next.js公式テストで毎日互換性を検証しています',
   },
   why: {
     title: 'なぜ Upwind か',
@@ -197,7 +197,7 @@ ${LIMITS}`,
       kv: 'プロジェクトごとに新規',
       blob: 'プロジェクトごとに新規',
     },
-    clients: '受託開発の場合：配信先と既存データの条件',
+    clients: '受託開発でUpwindを検討していますか？',
     more: '対応していることをすべて見る',
   },
   commands: {
@@ -223,7 +223,7 @@ ${LIMITS}`,
   },
   start: {
     title: 'さっそくデプロイを始めましょう',
-    newApp: 'または、新しい Next.js アプリを作り、Upwind で Cloudflare Workers にデプロイします。',
+    newApp: '新しい Next.js アプリを作り、Upwind で Cloudflare Workers にデプロイします。',
     print: '葛飾北斎「冨嶽三十六景 神奈川沖浪裏」1830–32年頃。The Met, Open Access。',
     mascot: 'Upwind を作っている Arkor のマスコット、Oddphin',
   },

@@ -379,31 +379,25 @@ function Supported({ locale, copy }: { readonly locale: Locale; readonly copy: C
       {/* Three lists on the page's columns, each under a rule: names in rows, to be run down. */}
       <div className={cx(styles['columns'], 'mt-12 wide:mt-16')}>
         {SERVED_GROUPS.map((group) => (
-          <div
-            key={group.id}
-            className={cx('border-t border-frame pt-4', group.id === 'next' && 'wide:col-span-2')}
-          >
+          <div key={group.id} className={cx(group.id === 'next' && 'wide:col-span-2')}>
             <h3 className="mb-3 flex flex-wrap items-baseline gap-x-3 text-ui-body text-muted">
               {supported.groups[group.id]}
               {group.id === 'next' ? (
                 <code className="font-mono tracking-normal">{SUPPORTED_NEXT_RANGE}</code>
               ) : null}
             </h3>
-            <ul className={cx(styles['served'], group.id === 'next' && 'sm:grid-cols-2')}>
+            <ul className={styles['served']}>
               {group.items.map(({ id, slug }) => (
                 <li key={id}>
-                  <Link
-                    href={docsHref(locale, slug)}
-                    className="inline-flex items-center gap-2.5 underline-offset-4 hover:underline"
-                  >
+                  <Link href={docsHref(locale, slug)} className="inline-flex items-center gap-2.5">
                     {isMarkedLanguage(id) ? <LanguageMark language={id} /> : null}
                     <Prose>{supported.items[id]}</Prose>
+                    {id in supported.conditions ? (
+                      <span className="text-ui-body font-normal tracking-normal text-muted">
+                        {supported.conditions[id as keyof typeof supported.conditions]}
+                      </span>
+                    ) : null}
                   </Link>
-                  {id in supported.conditions ? (
-                    <span className="ml-2.5 text-ui-body font-normal text-muted">
-                      {supported.conditions[id as keyof typeof supported.conditions]}
-                    </span>
-                  ) : null}
                 </li>
               ))}
             </ul>
@@ -430,8 +424,11 @@ function Commands({ locale, copy }: { readonly locale: Locale; readonly copy: Co
     <Ledger name="commands" title={copy.commands.title}>
       <ol data-rows className={styles['columns']}>
         {COMMANDS.map((command) => (
-          <li key={command} className="border-t border-frame pt-4">
-            <Link href={`${reference}#upwind-${command}`} className="group block">
+          <li key={command}>
+            <Link
+              href={`${reference}#upwind-${command}`}
+              className="group block h-full border border-frame p-5 transition-colors hover:bg-fg/5"
+            >
               <code
                 translate="no"
                 className="font-mono text-[1.25rem] font-semibold tracking-normal underline-offset-4 group-hover:underline"
@@ -495,10 +492,6 @@ function Questions({ locale }: { readonly locale: Locale }): ReactNode {
                         {words.storage}
                         <Arrow />
                       </Link>
-                      <a href={`#${CHECK_ID}`} className={LINK}>
-                        {CHECK_COPY[locale].back}
-                        <Icon name="arrow-up" className="size-4" />
-                      </a>
                     </>
                   ) : null}
                 </p>
@@ -508,10 +501,6 @@ function Questions({ locale }: { readonly locale: Locale }): ReactNode {
         })}
       </div>
       <p className="mt-8 flex flex-wrap gap-x-8 gap-y-3 text-ui-title">
-        <a href={`#${CHECK_ID}`} className={LINK}>
-          {CHECK_COPY[locale].back}
-          <Icon name="arrow-up" className="size-4" />
-        </a>
         <Link href={docsHref(locale, 'resources/faq')} className={LINK}>
           {words.all}
           <Arrow />
@@ -598,16 +587,7 @@ function Start({ locale, copy }: { readonly locale: Locale; readonly copy: Copy 
         <h2 id="start-title" className={cx(styles['title'], 'mb-8')}>
           {copy.start.title}
         </h2>
-        {/* Back to the one place the diagnosis is handed over, and not a second copy of it. */}
-        <a
-          href={`#${CHECK_ID}`}
-          className="inline-flex h-14 items-center gap-3 border border-on-field bg-on-field px-6 text-ui-title font-semibold text-field transition-colors hover:bg-transparent hover:text-on-field"
-        >
-          {CHECK_COPY[locale].back}
-          <Icon name="arrow-up" className="size-4" />
-        </a>
-        <p className="mt-4 text-ui-body text-on-field-muted">{CHECK_COPY[locale].note}</p>
-        <div className="mt-10">
+        <div>
           <Command
             command={CREATE_COMMAND}
             goal="new_app"

@@ -45,7 +45,7 @@ export const en = {
   hero: {
     title: ['The open-source', 'Next.js adapter.'],
     body: 'Keep your own `next build`. Upwind uses the Next.js Adapter API to build your app for Cloudflare Workers or Node.js.',
-    badge: 'Tested nightly against Next.js’s own test suite',
+    badge: 'Compatibility checked daily against Next.js’s official tests',
   },
   why: {
     title: 'Why Upwind?',
@@ -205,7 +205,7 @@ Do not sign in anywhere or deploy.`,
       kv: 'new per project',
       blob: 'new per project',
     },
-    clients: 'Building for a client: hosts and existing data',
+    clients: 'Considering Upwind for client work?',
     more: 'Everything Upwind supports',
   },
   commands: {
@@ -231,7 +231,7 @@ Do not sign in anywhere or deploy.`,
   },
   start: {
     title: 'Start deploying your app today.',
-    newApp: 'Or create a new Next.js app and deploy it to Cloudflare Workers with Upwind.',
+    newApp: 'Create a new Next.js app and deploy it to Cloudflare Workers with Upwind.',
     print: 'Katsushika Hokusai, The Great Wave off Kanagawa, c. 1830–32. The Met, Open Access.',
     mascot: 'Oddphin, the mascot of Arkor, which makes Upwind',
   },

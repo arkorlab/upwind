@@ -12,7 +12,7 @@ test('a question is an address to answer and the question, trimmed', () => {
       question: ' Does it run on AWS? ',
       locale: 'ja',
     }),
-    { email: 'a@example.com', question: 'Does it run on AWS?', locale: 'ja' },
+    { email: 'a@example.com', question: 'Does it run on AWS?', locale: 'ja', stack: [] },
   );
   assert.equal(readClientQuestion({ email: 'a@example.com', question: 'x' }).locale, 'en');
 });
@@ -33,5 +33,18 @@ test('a submission that fills the hidden field is sent nowhere', () => {
   assert.equal(
     readClientQuestion({ email: 'a@example.com', question: 'x', website: 'https://spam.example' }),
     'trap',
+  );
+});
+
+test('choices are optional, and only the ones on offer are kept', () => {
+  const question = readClientQuestion({
+    email: 'a@example.com',
+    question: 'x',
+    stack: ['aws', 'Acme Corp', 'app_router', 7],
+  });
+  assert.deepEqual(question.stack, ['aws', 'app_router']);
+  assert.deepEqual(
+    readClientQuestion({ email: 'a@example.com', question: 'x', stack: 'aws' }).stack,
+    [],
   );
 });

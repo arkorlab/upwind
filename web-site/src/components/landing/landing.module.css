@@ -188,14 +188,34 @@
   font-weight: 600;
   line-height: 1.4;
   letter-spacing: -0.015em;
-  /* A bulleted list, with the square the page uses elsewhere and no round dot. */
-  padding-left: 1.05em;
-  list-style: square;
 }
 
-.served > li::marker {
-  color: var(--color-muted);
-  font-size: 0.7em;
+/* Each thing supported in a frame of its own, the whole of it a link to its page. */
+.served {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+}
+
+.served > li > a {
+  min-height: 2.75rem;
+  padding: 0.375rem 0.875rem;
+  border: 1px solid var(--color-frame, currentColor);
+  transition: background-color 120ms;
+}
+
+/* A name stays whole on a phone; what is said of it goes to the next line. */
+.served > li > a {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.served code {
+  white-space: nowrap;
+}
+
+.served > li > a:hover {
+  background: color-mix(in srgb, currentColor 6%, transparent);
 }
 
 /*

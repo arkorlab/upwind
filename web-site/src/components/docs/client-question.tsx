@@ -16,6 +16,8 @@ import {
   type ClientQuestionCopy,
   EMAIL_LIMIT,
   QUESTION_LIMIT,
+  STACK_FIELD,
+  STACK_GROUPS,
   TRAP_FIELD,
 } from '@/lib/client-questions.ts';
 
@@ -84,6 +86,7 @@ export function ClientQuestionForm({
         body: JSON.stringify({
           email: fields.get('email'),
           question: fields.get('question'),
+          [STACK_FIELD]: fields.getAll(STACK_FIELD),
           [TRAP_FIELD]: fields.get(TRAP_FIELD),
           locale,
         }),
@@ -121,6 +124,24 @@ export function ClientQuestionForm({
       <p id={`${id}caution`} className="border-l-2 border-frame pl-4 text-ui-body font-medium">
         {copy.caution}
       </p>
+      {/* Choices in place of typing. None is required, and each is a checkbox drawn as a frame. */}
+      <p className="mt-6 text-ui-body text-muted">{copy.optional}</p>
+      {STACK_GROUPS.map((group) => (
+        <fieldset key={group.id} disabled={!interactive} className="mt-4">
+          <legend className="text-ui-body font-medium">{copy.groups[group.id]}</legend>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {group.options.map((option) => (
+              <label
+                key={option}
+                className="inline-flex min-h-10 cursor-pointer items-center gap-2 border-ui border-line px-3 text-ui-body select-none has-checked:border-frame has-checked:bg-fg has-checked:font-medium has-checked:text-bg has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-current"
+              >
+                <input type="checkbox" name={STACK_FIELD} value={option} className="sr-only" />
+                {copy.options[option]}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ))}
       <label className="mt-6 block text-ui-body font-medium">
         {copy.email}
         <input
