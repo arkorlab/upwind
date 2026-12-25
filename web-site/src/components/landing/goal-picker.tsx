@@ -3,7 +3,6 @@
 import Link from 'next/link';
 import { type ReactNode, useId, useState, useSyncExternalStore } from 'react';
 
-import { buttonClasses } from '@/components/docs/button.ts';
 import { cx } from '@/components/docs/cx.ts';
 import { Icon } from '@/components/docs/icon.tsx';
 import { AGENT_GOALS, type AgentGoal } from '@/lib/analytics/events.ts';
@@ -46,7 +45,6 @@ export function GoalPicker({
     readonly choose: string;
     readonly show: string;
     readonly guide: string;
-    readonly setup: string;
     readonly allAgents: string;
   };
 }): ReactNode {
@@ -120,10 +118,12 @@ export function GoalPicker({
           </Link>
         </p>
       </details>
-      {/* Every agent's own setup, for a reader whose agent is not one of the marks. */}
-      <p className="mt-8 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 text-ui-title font-medium">
-        {labels.setup}
-        <Link href={allAgents} className={buttonClasses({ variant: 'secondary', size: 'md' })}>
+      {/* The link says what is behind it: the page on working with a coding agent. */}
+      <p className="mt-6 text-ui-title">
+        <Link
+          href={allAgents}
+          className="inline-flex items-center gap-1.5 font-medium underline-offset-4 hover:underline"
+        >
           {labels.allAgents}
           <Icon name="arrow-right" className="size-4" />
         </Link>

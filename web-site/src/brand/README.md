@@ -21,7 +21,7 @@ A black field that breaks into sand. The rest is quiet, so that one thing is see
 - Black, white and grey. Green, amber and red only say what a state means, beside a word and an icon that say it too.
 - Corners are square. A circle is a step's number.
 - Pictures are still. Nothing drawn in sand moves.
-- The everyday picture is wind ripples. A print from Hokusai's _Thirty-six Views of Mount Fuji_ is for a release that should stop somebody scrolling, and not for every one.
+- The everyday picture is wind ripples. A print from Hokusai's _Thirty-six Views of Mount Fuji_ is for a release that should stop somebody scrolling, and not for every one. The landing page carries one, at its foot, drawn as sand on the field (`components/brand/print.tsx`); no other page does. The mascot is cut by the edge of the field under it, large, and never set down on a picture.
 
 ## Do and don't
 

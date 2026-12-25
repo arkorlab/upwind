@@ -57,11 +57,25 @@ export interface Strip {
   readonly height: number;
 }
 
+/** The sand that has blown past a point of the field and lies under it, on one line. */
+interface Lee {
+  /** How far it lies from the edge, as `carry` is. */
+  readonly length: number;
+  /** How much of it is left this far below the point: 1 at the point, 0 where it has all fallen. */
+  readonly left: number;
+}
+
 interface PageEdge {
   readonly strips: readonly Strip[];
   readonly reach: (y: number) => number;
   readonly carry: (y: number) => number;
+  readonly lee: (y: number) => Lee | undefined;
 }
+
+/** How far under a point of the field its sand goes on falling, in hundredths of the page's width. */
+const LEE = 7;
+/** Lines looked back over to find the point a line lies under. */
+const LEE_LOOKS = 28;
 
 const pageEdges = new Map<number, PageEdge>();
 
@@ -80,6 +94,31 @@ function pageEdge(turns: number): PageEdge {
     const out = Math.max(0, (reach(y) - 37) / 28);
     return 0.9 + out * (3.2 + 5 * drift(y * 0.09));
   };
+  /*
+   * Under a point of an arc the edge turns back on itself, and sand carried along each line alone
+   * would stop there in a straight line, as if cut. What was blown past the point goes on falling
+   * under it, thinning out, so the picture of one section runs into the next.
+   */
+  const lee = (y: number): Lee | undefined => {
+    const here = reach(y);
+    let best: Lee | undefined;
+    for (let look = 1; look <= LEE_LOOKS; look += 1) {
+      const above = (look / LEE_LOOKS) * LEE;
+      const from = y - above;
+      if (from < 0) {
+        break;
+      }
+      const over = reach(from) - here;
+      if (over > 1) {
+        const left = (1 - above / LEE) ** 2;
+        const length = over + carry(from);
+        if (best === undefined || left * length > best.left * best.length) {
+          best = { length, left };
+        }
+      }
+    }
+    return best;
+  };
   const strips = Array.from({ length: Math.ceil(field.height / STRIP) }, (_, index) => {
     const top = index * STRIP;
     const height = Math.min(STRIP, field.height - top);
@@ -87,11 +126,15 @@ function pageEdge(turns: number): PageEdge {
     const left = Math.max(0, Math.floor(Math.min(...rows.map((y) => reach(y))) - 1));
     const right = Math.min(
       field.width,
-      Math.ceil(Math.max(...rows.map((y) => reach(y) + carry(y) * DUST_REACH))),
+      Math.ceil(
+        Math.max(
+          ...rows.map((y) => reach(y) + Math.max(carry(y), lee(y)?.length ?? 0) * DUST_REACH),
+        ),
+      ),
     );
     return { left, top, width: right - left, height };
   });
-  const edge = { strips, reach, carry };
+  const edge = { strips, reach, carry, lee };
   pageEdges.set(turns, edge);
   return edge;
 }
@@ -105,7 +148,7 @@ function paintPageStrip(
   index: number,
   { pixels, colour, scale, amount }: Surface,
 ): void {
-  const { strips, reach, carry } = pageEdge(turns);
+  const { strips, reach, carry, lee } = pageEdge(turns);
   const strip = strips[index];
   if (strip === undefined) {
     return;
@@ -120,6 +163,15 @@ function paintPageStrip(
     length: (line) => carry(at(line)) * unit,
     // Under the black strip the light sand comes up slowly, so the change is not a line.
     amount: (line) => (amount < 1 && index === 1 ? amount * Math.min(1, line / unit / 30) : amount),
+  });
+  // A second pass over the same pixels: the sand lying under the points, on top of each line's own.
+  paintDust(pixels, {
+    colour,
+    grain: grainSize(scale),
+    seed: 211 + index,
+    edge: (line) => (reach(at(line)) - strip.left) * unit,
+    length: (line) => (lee(at(line))?.length ?? 0) * unit,
+    amount: (line) => (lee(at(line))?.left ?? 0) * amount * 0.9,
   });
 }
 

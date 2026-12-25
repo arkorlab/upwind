@@ -49,6 +49,8 @@ export interface Copy {
     readonly copyPrompt: string;
     /** Under the button: what trying it costs. */
     readonly reassurance: string;
+    /** What is checked, said in a few words on a link to the page that shows it. */
+    readonly badge: string;
   };
   /** Why Upwind: the reasons, and what was measured. */
   readonly why: {
@@ -87,8 +89,7 @@ export interface Copy {
     readonly copyFailed: string;
     readonly showPrompt: string;
     readonly guide: string;
-    /** Names the page about working with a coding agent, and the button to it. */
-    readonly setup: string;
+    /** The link to the page about working with a coding agent: it says what is behind it. */
     readonly allAgents: string;
     readonly copyCommand: string;
     readonly commandCopied: string;
@@ -121,6 +122,8 @@ export interface Copy {
   readonly start: {
     readonly title: string;
     readonly newApp: string;
+    /** Whose print the foot of the page carries, and where the picture of it is from. */
+    readonly print: string;
     /** The mascot's picture, for a reader who cannot see it. */
     readonly mascot: string;
   };
