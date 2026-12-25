@@ -741,6 +741,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
           TOTAL: ${{ needs.plan.outputs.total }}
           CONCURRENCY: ${{ needs.plan.outputs.concurrency }}
+          LOG_LINE_BYTES: 20000
         # Paths are positional, after the flags, and `all` names none of them: with nothing positional
         # the runner takes everything its manifest allows. `-g` only where there is more than one piece,
         # since a single group is the whole list and asking for it warns about timing data it does not
@@ -764,8 +765,13 @@ jobs:
             runner=(node "$ADAPTER_DIR/tools/deploy-tests/src/runner-watchdog.ts" --next-dir . \
               --results "$RUNNER_TEMP/deploy-results" -- node run-tests.js)
           fi
+          # Lines are cut short in the log: a suite that failed with a page of a megabyte on one line had
+          # Actions take twelve minutes over each such line, and the shard an hour longer than its tests.
+          # The results are files of their own. Not a pipe, which would wait for whatever a suite left
+          # running with its end of it.
           # shellcheck disable=SC2086 -- both are several words, or none, on purpose
-          if "${runner[@]}" --type e2e -c "$CONCURRENCY" --retries 0 $group $paths; then
+          if "${runner[@]}" --type e2e -c "$CONCURRENCY" --retries 0 $group $paths \
+            > >(stdbuf -oL cut -b "1-$LOG_LINE_BYTES") 2>&1; then
             result=0
           else
             result=$?

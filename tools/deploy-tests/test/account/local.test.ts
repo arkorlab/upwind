@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { configurePreview, previewCommand } from '../../src/account/local.ts';
+import { withoutInspector } from '../../src/account/vinext.ts';
 import { addressIn } from '../../src/local-server.ts';
 
 const ENV = [{ name: 'FEATURE', value: 'on', secret: false }] as const;
@@ -37,11 +38,24 @@ describe('an application another adapter previews on this machine', () => {
     mkdirSync(output, { recursive: true });
     const file = path.join(output, 'worker.config.json');
     writeFileSync(file, JSON.stringify({ name: 'app', env: { IMAGES: { type: 'images' } } }));
+    const vite = path.join(appDir, 'vite.config.ts');
+    writeFileSync(vite, 'export default { plugins: [vinext(), cloudflare({ a: 1 })] };\n');
     configurePreview('vinext', appDir, ENV);
 
+    expect(readFileSync(vite, 'utf8')).toMatch(/cloudflare\(\{\s*inspectorPort: false,\s*a: 1/u);
     expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({
       env: { FEATURE: { type: 'text', value: 'on' }, IMAGES: { type: 'images' } },
     });
+  });
+
+  it('has no inspector where the plugin was given no options, as for the Pages Router', () => {
+    expect(withoutInspector('plugins: [vinext(), cloudflare()]')).toBe(
+      'plugins: [vinext(), cloudflare({ inspectorPort: false })]',
+    );
+  });
+
+  it('has no preview of a Vite configuration whose plugin it cannot tell of the inspector', () => {
+    expect(() => withoutInspector('export default {};')).toThrow('no Cloudflare plugin');
   });
 
   it.each(['opennext', 'vinext'] as const)('is served by %s on loopback, at its port', (target) => {

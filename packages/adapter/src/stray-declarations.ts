@@ -4,7 +4,13 @@ import path from 'node:path';
 import { beneath } from './build-paths.ts';
 import type { BuildContext } from './collect.ts';
 import { PACKAGES_DIR } from './package-links.ts';
-import { type TracedFile, type TracedOutput, tracedFiles } from './traced-files.ts';
+import {
+  listedAssets,
+  provedFiles,
+  type TracedFile,
+  tracedFiles,
+  type TracedOutput,
+} from './traced-files.ts';
 
 /**
  * The type declarations a trace lists and nothing reads.
@@ -93,22 +99,15 @@ function strayTest(build: Build): (logical: string, filePath: string) => boolean
   };
 }
 
-/** What the outputs on the Node.js runtime read (`tracedFiles`), the strays apart. */
+/** What the outputs on the Node.js runtime read, the strays apart. */
 export function filesReadBy(outputs: readonly TracedOutput[], build: Build): FilesRead {
   const { projectDir, distDir, repoRoot } = build;
   const isStray = strayTest(build);
-  let strays = 0;
-  const own = outputs.map((output) => {
-    const assets = Object.entries(output.assets).filter(([logical, filePath]) => {
-      const stray = isStray(logical, filePath);
-      strays += stray ? 1 : 0;
-      return !stray;
-    });
-    return { ...output, assets: Object.fromEntries(assets) };
-  });
+  const listed = listedAssets(outputs);
+  const own = listed.filter(([logical, filePath]) => !isStray(logical, filePath));
   return {
-    files: tracedFiles(own, projectDir, distDir, repoRoot),
-    ...(strays > 0 && {
+    files: provedFiles(own, projectDir, distDir, repoRoot),
+    ...(own.length < listed.length && {
       withStrays: () => tracedFiles(outputs, projectDir, distDir, repoRoot),
     }),
   };

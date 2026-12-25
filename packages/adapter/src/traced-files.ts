@@ -315,22 +315,37 @@ export interface TracedOutput {
   readonly assets: Readonly<Record<string, string>>;
 }
 
-/** The data files the outputs on the Node.js runtime read, once each, in a stable order. */
-export function tracedFiles(
-  outputs: readonly TracedOutput[],
+/**
+ * What the outputs on the Node.js runtime list, each file once.
+ *
+ * Every output lists all of what it reads, and most of that is the same for each: Next.js's own
+ * files, and the packages the routes share. One listed again as what it was is not looked at again:
+ * the 300 pages of a site listed 2,000 files 94,000 times, and the build waited 0.9 s.
+ */
+export function listedAssets(outputs: readonly TracedOutput[]): Asset[] {
+  const assets: Asset[] = [];
+  const listed = new Map<string, string>();
+  for (const output of outputs) {
+    if (output.runtime === 'edge' || output.runtime === 'go') continue;
+    for (const [given, filePath] of Object.entries(output.assets)) {
+      const logical = logicalName(given);
+      if (listed.get(logical) === filePath) continue;
+      listed.set(logical, filePath);
+      assets.push([logical, filePath]);
+    }
+  }
+  return assets;
+}
+
+/** The data files among what is listed, each proved to be the application's, in a stable order. */
+export function provedFiles(
+  assets: readonly Asset[],
   projectDir: string,
   distDir: string,
   repoRoot: string = projectDir,
 ): TracedFile[] {
   const paths = buildPaths(projectDir, distDir);
   const files = new Map<string, TracedFile>();
-  const assets: Asset[] = [];
-  for (const output of outputs) {
-    if (output.runtime === 'edge' || output.runtime === 'go') continue;
-    for (const [logical, filePath] of Object.entries(output.assets)) {
-      assets.push([logicalName(logical), filePath]);
-    }
-  }
   for (const [logical, filePath] of assets) {
     collectFile(files, paths, { projectDir, distDir, repoRoot, logical, filePath });
   }
@@ -339,6 +354,16 @@ export function tracedFiles(
     linkTypes(files, packageLinks(context, assets), { projectDir, repoRoot, context, assets });
   }
   return [...files.values()].toSorted((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The data files the outputs on the Node.js runtime read, once each, in a stable order. */
+export function tracedFiles(
+  outputs: readonly TracedOutput[],
+  projectDir: string,
+  distDir: string,
+  repoRoot: string = projectDir,
+): TracedFile[] {
+  return provedFiles(listedAssets(outputs), projectDir, distDir, repoRoot);
 }
 
 /**

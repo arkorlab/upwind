@@ -164,6 +164,36 @@ describe('the page bodies a build starts from', () => {
     await expect(uploaded(left.outDir)).resolves.toStrictEqual(await uploaded(always.outDir));
   });
 
+  it('chooses the fallback from the bodies the build has read, and reads none again', async () => {
+    const resumed = await output('resumed', '/docs/items/two', 'HTML5678');
+    const fallback = { filePath: resumed.fallback?.filePath, postponedState: 'opaque state' };
+    const inputs = [
+      ...(await pair()),
+      { ...(await output('large', '/docs/items/three', 'longer than the range')), groupId: 2 },
+      { ...resumed, groupId: 3, fallback },
+    ];
+    const always = await collection(inputs, RANGE);
+    const { shipped } = await collectPrerenders(always.input);
+    const left = await collection(inputs, OVER_LIMIT);
+    const layouts = await collectPageBodies(left.input);
+    for (const each of inputs) await rm(each.fallback?.filePath ?? '');
+
+    expect(shipped).toHaveLength(3);
+    await expect(layouts.shippedOverLimit?.()).resolves.toStrictEqual(shipped);
+  });
+
+  it('has the bytes that several pages share in memory once', async () => {
+    // The one page is left out for the limit and the other, of a kind that is not, stays: each asks
+    // for the same bytes, which one of a page's own would be a copy of.
+    const other = { ...(await output('other', '/docs/items/two', 'HTML1234')), groupId: 2 };
+    const { input } = await collection([...(await pair()), other], undefined);
+    const { shipped, shippedWithout } = await collectPrerenders(input);
+    const [kept, ...others] = shippedWithout(RANGE);
+
+    expect(others).toStrictEqual([]);
+    expect(kept?.bytes).toBe(shipped[0]?.bytes);
+  });
+
   it("hands on the host's own limit, and no blob it decides", async () => {
     const inputs = await pair();
     const without = await collection(inputs, OVER_LIMIT);
