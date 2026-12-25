@@ -12,3 +12,6 @@ minimumReleaseAgeExclude:
   - '@next/*'
   - upwind
   - '@stayingupwind/*'
+# The released CLI brings Miniflare, which pins ws before the denial-of-service fixes in 8.23.4.
+overrides:
+  'ws@>=8.0.0 <8.23.4': 8.23.4

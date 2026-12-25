@@ -50,9 +50,10 @@ strictPeerDependencies: true
 # This project's own dependency graph needs the same security fixes as the root workspace:
 # root overrides do not apply here, and the released upwind brings Miniflare as a build tool.
 # Fix undici's HTTP client advisories, sharp's librsvg CVE-2026-96889, source-map-js's
-# indexed-map denial of service CVE-2026-93749, without moving Next.js or the adapter. (`ws` needs no
-# override since 0.6.0: its Miniflare depends on 8.23.1.)
+# indexed-map denial of service CVE-2026-93749, and the ws denial-of-service fixes in 8.23.4.
 overrides:
+  # The released CLI brings Miniflare, which pins ws 8.23.1.
+  'ws@>=8.0.0 <8.23.4': 8.23.4
   # https://github.com/nodejs/undici/releases/tag/v7.30.4
   'undici@>=7.0.0 <7.30.4': 7.30.5
   'sharp@>=0.35.0 <0.35.5': 0.35.5
