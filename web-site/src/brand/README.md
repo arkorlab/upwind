@@ -47,6 +47,8 @@ Most readers hand the work to a coding agent, and read as little as they can. A 
 - **Say nothing the page already shows.** No sentence that describes the list under it, no label that repeats a heading, no note on a choice the reader can see.
 - **Set a list in space, not in rules.** Rows are told apart by their weight and the room between them. A link is told from text by its weight and its arrow, and is underlined when pointed at. Rules and frames are for controls.
 - **The action that matters most looks it.** The star on GitHub and the prompt are the largest controls of their sections; the rest sit together as one quieter group.
+- **The first screen says what Upwind does, then what it asks of the reader.** Under the headline: which hosts it builds for and through which API, and on a line of its own, that no code changes and `next build` works as before (decided 2026-12-25; it opened with the reader's `next build` before).
+- **Each other reader has one door, at the end of the section they are reading.** Agencies leave from “Is your app supported?”, and who runs a hosting platform from the commands, after `deploy`. The two pages answer different questions and do not share a link.
 - **Order is the explanation.** What matters most comes first and largest. Details live in the documentation, and every list on the landing page links there (`lib/landing.ts`).
 - **Write short and straight.** One fact to a sentence, the verb in it. In Japanese, end a sentence with its verb: a noun left hanging at the end of a line reads as a slogan.
 

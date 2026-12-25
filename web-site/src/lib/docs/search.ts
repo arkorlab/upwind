@@ -143,6 +143,19 @@ const INTENTS: readonly {
     slug: 'get-started/client-projects',
   },
   {
+    phrases: [
+      // Not `hosting` alone: "self-hosting" is a question about one's own app.
+      'hosting provider',
+      'hosting platform',
+      'platform builder',
+      'multi-tenant',
+      'マルチテナント',
+      'ホスティング事業者',
+      'ホスティング基盤',
+    ],
+    slug: 'deploy/hosting-providers',
+  },
+  {
     phrases: ['opennext', 'オープンネクスト', 'open next'],
     slug: 'get-started/from-opennext',
   },

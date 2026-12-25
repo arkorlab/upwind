@@ -223,6 +223,7 @@ Do not sign in anywhere or deploy.`,
         'Puts it on your Cloudflare account. The site switches over once the new deployment answers, and `upwind rollback` goes back.',
     },
     reference: 'CLI reference',
+    hosts: 'Building a hosting platform?',
   },
   open: {
     title: '100% open-source.',

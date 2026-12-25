@@ -458,9 +458,13 @@ function Commands({ locale, copy }: { readonly locale: Locale; readonly copy: Co
           </li>
         ))}
       </ol>
-      <p className="mt-10 text-ui-title">
+      <p className="mt-10 flex flex-wrap gap-x-8 gap-y-3 text-ui-title">
         <Link href={reference} className={LINK}>
           {copy.commands.reference}
+          <Arrow />
+        </Link>
+        <Link href={docsHref(locale, 'deploy/hosting-providers')} className={LINK}>
+          {copy.commands.hosts}
           <Arrow />
         </Link>
       </p>
