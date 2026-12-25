@@ -9,6 +9,7 @@ import { installRandomSafeContext } from './random-safe-context.ts';
 import { requestEntry } from './request-context.ts';
 import { installResources } from './resources.ts';
 import { installTaskScheduler } from './tasks.ts';
+import { installTlsOptions } from './tls-options.ts';
 import { installWorkflowSdk } from './workflow.ts';
 
 /**
@@ -23,13 +24,15 @@ import { installWorkflowSdk } from './workflow.ts';
  * for every request to call (`bound-functions.ts`), and, in a deployment that carries the Workflow
  * SDK, the engine its workflows run on (`workflow.ts`). Native Headers also keep Web IDL's
  * pair-iterator alias (`headers-iterator.ts`), Node.js's buffers and ciphers the arguments a call
- * may leave out (`builtin-arguments.ts`), and `util.debuglog()` its silence for a section nobody
- * asked to hear (`debuglog.ts`). Imported first by `function.ts`, for its effect alone.
+ * may leave out (`builtin-arguments.ts`), `util.debuglog()` its silence for a section nobody asked
+ * to hear (`debuglog.ts`), and `tls.connect()` the client that offers HTTP/1.1 among its protocols
+ * (`tls-options.ts`). Imported first by `function.ts`, for its effect alone.
  */
 
 installHeadersIterator();
 installBuiltinArguments();
 installDebuglog();
+installTlsOptions();
 installBoundFunctions(requestEntry);
 installTaskScheduler();
 installFetchCacheModes();
