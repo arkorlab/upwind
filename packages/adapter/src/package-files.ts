@@ -128,6 +128,25 @@ function candidatesIn(
 }
 
 /**
+ * `Map.groupBy`, written out. The repository's own tools are type-checked against ES2023 and reach
+ * this file through the adapter's entry, where that name fails them: `Property 'groupBy' does not
+ * exist on type 'MapConstructor'`.
+ */
+function groupedBy<Item>(
+  items: readonly Item[],
+  keyOf: (item: Item) => string,
+): Map<string, Item[]> {
+  const groups = new Map<string, Item[]>();
+  for (const item of items) {
+    const key = keyOf(item);
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, [item]);
+    else group.push(item);
+  }
+  return groups;
+}
+
+/**
  * Where the Function holds each package. The one the project itself finds by its name has that name,
  * since that is what the project's own code reads it by; so has a package only another package finds,
  * where it is the only one of its name. A second version of one has a place of its own.
@@ -136,7 +155,7 @@ function placesOf(owners: readonly Owner[], projectDir: string): Map<string, str
   const places = new Map<string, string>();
   const names = new Map(owners.map(({ name, root }) => [root, name]));
   const roots = [...names.keys()].toSorted((a, b) => a.localeCompare(b));
-  const byName = Map.groupBy(roots, (root) => names.get(root) ?? '');
+  const byName = groupedBy(roots, (root) => names.get(root) ?? '');
   for (const [name, own] of byName) {
     const found = realDirectory(path.join(projectDir, PACKAGES_DIR, name));
     const first = own.find((root) => root === found) ?? own[0];
@@ -168,7 +187,7 @@ export function packageFiles(
     const place = owner === undefined ? undefined : places.get(owner.root);
     return place === undefined ? undefined : [place, ...(owner?.inside ?? [])].join('/');
   };
-  const packages = [...Map.groupBy(data, ({ owner }) => owner.root)].map(([root, own]) => {
+  const packages = [...groupedBy(data, ({ owner }) => owner.root)].map(([root, own]) => {
     const files = own
       .map(({ file }) => ({ name: heldAs(file) ?? '', filePath: file }))
       .filter(({ name }) => isVfsName(name))
