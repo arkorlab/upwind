@@ -259,4 +259,19 @@ describe('a request allowance for routing patterns', () => {
       PatternBudgetExceededError,
     );
   });
+
+  /** A build from before the adapter closed a rule's patterns has its Function take it for a match. */
+  it('reads the text of a pattern closed at both ends as neither', () => {
+    const url = new URL('https://app.example.test/page');
+    const closed = { type: 'header' as const, key: 'x-flag', value: '^on$' };
+    const headers = new Headers({ 'x-flag': '^on$' });
+
+    expect(() => conditionsHold({ has: [closed] }, url, headers)).toThrow(
+      PatternBudgetExceededError,
+    );
+    expect(() => conditionsHold({ missing: [closed] }, url, headers)).toThrow(
+      PatternBudgetExceededError,
+    );
+    expect(anyConditionHolds([closed], url, headers)).toBe(true);
+  });
 });

@@ -802,12 +802,45 @@ describe('a gate cannot take over the visitor WebSocket', () => {
   );
 });
 
+/** The posts behind a redirect of whoever sends no `x-plan`, or none that `value` matches. */
+function behindRedirect(value: string): typeof GATED {
+  return {
+    ...GATED,
+    reservedRoutes: [
+      {
+        sourceRegex: POST_PATTERN,
+        missing: [{ type: 'header', key: 'x-plan', value }],
+        beforeFiles: true,
+      },
+    ],
+  };
+}
+
 /**
  * A redirect that waits for a header to be missing does not claim a request that carries it, and the
  * request is of the page it names. The deployment's router looks for a condition's pattern inside a
  * value of any length.
  */
 describe('a gated route behind a redirect the request does not meet', () => {
+  /**
+   * Whether the Function takes the pattern's own text for a match of it, and serves the page, is for
+   * the version it was built with to say.
+   */
+  it('is answered by nothing of the application’s where the redirect is the Function’s to judge', async () => {
+    const { gates, asked } = gatesAnswering(() => passing());
+
+    const { response, functionAsked } = await routed(
+      navigation('/posts/abc', { headers: { 'x-plan': '^pro$' } }),
+      behindRedirect('^pro$'),
+      hostWith(gates),
+    );
+
+    expect(response.status).toBe(503);
+    expect(response.headers.get(EDGE_DEBUG_HEADER)).toBe('error;reason=gate-pattern-budget');
+    expect(asked).toStrictEqual([]);
+    expect(functionAsked).toStrictEqual([]);
+  });
+
   it.each([
     { value: 'pro', plan: 'pro' },
     { value: 'pro', plan: `${'-'.repeat(5000)}pro` },
@@ -816,20 +849,10 @@ describe('a gated route behind a redirect the request does not meet', () => {
     'is asked of its gate, however long the header it carries: $value',
     async ({ value, plan }) => {
       const { gates, asked } = gatesAnswering(() => new Response('the gate’s', { status: 401 }));
-      const site = {
-        ...GATED,
-        reservedRoutes: [
-          {
-            sourceRegex: POST_PATTERN,
-            missing: [{ type: 'header' as const, key: 'x-plan', value }],
-            beforeFiles: true as const,
-          },
-        ],
-      };
 
       const { response, functionAsked } = await routed(
         navigation('/posts/abc', { headers: { 'x-plan': plan } }),
-        site,
+        behindRedirect(value),
         hostWith(gates),
       );
 

@@ -43,15 +43,38 @@ export function routingRoutes(routes: readonly Route[]): RoutingRoute[] {
   });
 }
 
+function compiled(pattern: string): RegExp | undefined {
+  try {
+    // eslint-disable-next-line security/detect-non-literal-regexp, require-unicode-regexp -- as the router compiles it
+    return new RegExp(pattern);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The pattern of a condition, which the router compiles as its text and finds no value equal to. */
+class Pattern extends String {}
+
+/**
+ * A condition's pattern as the router is handed it. The router also takes a value for a match where
+ * it is the pattern's own text (`matchesCondition`), which Next.js's server does not (`matchHas`): a
+ * cookie of `^admin$` met a rule for `admin`, whose pattern the adapter writes so. One that does not
+ * compile stays its text, which is all the router has to compare a value with.
+ */
+function routingPattern(pattern: string): string {
+  // The router types a condition's value as a string.
+  return compiled(pattern) === undefined ? pattern : (new Pattern(pattern) as unknown as string);
+}
+
 function routingHas(
   has: NonNullable<Route['has']>[number],
 ): NonNullable<RoutingRoute['has']>[number] {
   if (has.type === 'host') {
-    return { type: 'host', value: has.value ?? '' };
+    return { type: 'host', value: routingPattern(has.value ?? '') };
   }
   return {
     type: has.type,
     key: has.key ?? '',
-    ...(has.value !== undefined && { value: has.value }),
+    ...(has.value !== undefined && { value: routingPattern(has.value) }),
   };
 }

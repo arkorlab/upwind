@@ -1,7 +1,7 @@
 import { resolveRoutes, type Route, type RouteHas } from '@next/routing';
 import { headerRulesFor } from '@stayingupwind/core/manifest';
 import { middlewareApplies } from '@stayingupwind/core/paas';
-import { budgetPatterns } from '@stayingupwind/core/request';
+import { budgetPatterns, PatternBudgetExceededError } from '@stayingupwind/core/request';
 import { generateInterceptionRoutesRewrites } from 'next/dist/lib/generate-interception-routes-rewrites.js';
 import type { BaseNextRequest } from 'next/dist/server/base-http/index.js';
 import { getMiddlewareRouteMatcher } from 'next/dist/shared/lib/router/utils/middleware-route-matcher.js';
@@ -9,6 +9,7 @@ import { matchHas } from 'next/dist/shared/lib/router/utils/prepare-destination.
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { closedConditions } from '../../adapter/src/rule-conditions.ts';
+import { routingRoutes } from '../src/routing-routes.ts';
 
 interface Example {
   readonly condition: RouteHas;
@@ -241,20 +242,34 @@ function serverHolds(asked: Pick<Example, 'headers' | 'query'>, condition: Route
   return matchHas(request, query, [condition] as Parameters<typeof matchHas>[2]) !== false;
 }
 
-/** Whether a rule holds in the router, and at the edge ahead of it. */
+/** Whether a rule holds, or that the edge leaves it to the router to say. */
+type Judged = boolean | 'the router’s';
+
+/** Whether a rule holds in the router, as a Function hands it the rule, and at the edge ahead of it. */
 async function held(
   asked: Pick<Example, 'headers' | 'query'>,
   condition: RouteHas,
   missing: boolean,
-): Promise<{ readonly router: boolean; readonly edge: boolean }> {
+): Promise<{ readonly router: boolean; readonly edge: Judged }> {
   const example = { ...asked, condition };
   const headers = { [HELD]: '1' };
   const [rule] = closedConditions([conditioned({ sourceRegex: '^/page$' }, example, missing)]);
   const carried = { sourceRegex: '^/page$', has: rule?.has, missing: rule?.missing, headers };
-  const { headers: resolved } = await routed(example, { beforeMiddleware: [carried as Route] });
+  const { headers: resolved } = await routed(example, {
+    beforeMiddleware: routingRoutes([carried]),
+  });
   const url = new URL(`https://app.example.test/page${asked.query ?? ''}`);
-  const judged = headerRulesFor({ headerRules: [carried] }, url, new Headers(asked.headers));
-  return { router: resolved.has(HELD), edge: new Headers(judged.headers).has(HELD) };
+  let edge: Judged;
+  try {
+    const judged = headerRulesFor({ headerRules: [carried] }, url, new Headers(asked.headers));
+    edge = new Headers(judged.headers).has(HELD);
+  } catch (error) {
+    if (!(error instanceof PatternBudgetExceededError)) {
+      throw error;
+    }
+    edge = 'the router’s';
+  }
+  return { router: resolved.has(HELD), edge };
 }
 
 /** A rule that asks for the header `plan` by `value`. */
@@ -335,6 +350,36 @@ describe('a condition of a rule, as the adapter carries it', () => {
     );
   });
 
+  /**
+   * The router takes a value that is the pattern's own text for a match of it, which a visitor may
+   * send as well as any other. The edge, ahead of a Function that may be of a build from before the
+   * router was kept from it, leaves the request to that.
+   */
+  it.each(
+    kinds.flatMap(({ type, carrying }) => {
+      return patterns.flatMap((pattern = '') =>
+        pattern === '' ? [] : [{ type, pattern, carrying }],
+      );
+    }),
+  )('is not met by the text of the pattern of a $type: $pattern', async (example) => {
+    const { type, pattern, carrying } = example;
+    const condition: RouteHas = { type, key: 'plan', value: pattern };
+    const [rule] = closedConditions([{ sourceRegex: '^/page$', has: [condition] }]);
+    const asked = carrying(rule?.has?.[0]?.value ?? '');
+    const holds = serverHolds(asked, condition);
+
+    // One that any value meets is met by its own text as well.
+    expect(holds).toBe(pattern === '.*' || pattern === '(?<plan>.*)');
+    await expect(held(asked, condition, false)).resolves.toStrictEqual({
+      router: holds,
+      edge: holds || 'the router’s',
+    });
+    await expect(held(asked, condition, true)).resolves.toStrictEqual({
+      router: !holds,
+      edge: holds ? false : 'the router’s',
+    });
+  });
+
   it.each([
     'example',
     'app',
@@ -375,7 +420,7 @@ describe('a condition of a rule, as the adapter carries it', () => {
   it('has an intercepting route intercept from the pages it is for alone', async () => {
     const [rewrite] = generateInterceptionRoutesRewrites(['/feed/(..)photo/[id]'], '');
     const [condition] = rewrite?.has ?? [];
-    const from = (page: string): Promise<{ readonly router: boolean; readonly edge: boolean }> =>
+    const from = (page: string): Promise<{ readonly router: boolean; readonly edge: Judged }> =>
       held({ headers: { 'next-url': page } }, condition as RouteHas, false);
 
     await expect(from('/feed')).resolves.toStrictEqual({ router: true, edge: true });

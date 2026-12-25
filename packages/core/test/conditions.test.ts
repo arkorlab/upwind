@@ -75,6 +75,47 @@ describe('route conditions', () => {
     expect(anyConditionHolds([condition], url, headers)).toBe(example.matches);
   });
 
+  /**
+   * The router takes a value that is a pattern's own text for a match of it, and Next.js's own server
+   * does not. Nor does the Function of a build whose adapter closes the patterns of its rules.
+   */
+  it.each(['^admin$', '^admin|owner$', '(?!^$)(?:^admin$)'])(
+    'hold no rule for the text of a pattern closed at both ends: %s',
+    (value) => {
+      const condition: RouteHas = { type: 'header', key: 'x-role', value };
+      const headers = new Headers({ 'x-role': value });
+
+      expect(conditionsHold({ has: [condition] }, url, headers)).toBe(false);
+      expect(conditionsHold({ missing: [condition] }, url, headers)).toBe(true);
+      // Read as the router reads it, either runs the application's own code for more requests.
+      expect(matcherConditionsHold({ has: [condition] }, url, headers)).toBe(true);
+      expect(anyConditionHolds([condition], url, headers)).toBe(true);
+    },
+  );
+
+  it.each([
+    { value: String.raw`v\d+`, of: 'left open, as before the adapter closed one' },
+    { value: '^.*$', of: 'that matches it' },
+    { value: '^[$', of: 'that does not compile' },
+  ])('hold a rule for the text of a pattern $of', ({ value }) => {
+    const condition: RouteHas = { type: 'header', key: 'x-role', value };
+    const headers = new Headers({ 'x-role': value });
+
+    expect(conditionsHold({ has: [condition] }, url, headers)).toBe(true);
+    expect(conditionsHold({ missing: [condition] }, url, headers)).toBe(false);
+  });
+
+  /** The router closes one in a group to try the whole of a value, and compiles it as it is too. */
+  it('hold a rule by the text alone of a pattern that compiles only inside a group', () => {
+    const value = 'admin)|(?:owner';
+    const condition: RouteHas = { type: 'header', key: 'x-role', value };
+    const asked = (role: string): boolean =>
+      conditionsHold({ has: [condition] }, url, new Headers({ 'x-role': role }));
+
+    expect(asked('admin')).toBe(false);
+    expect(asked(value)).toBe(true);
+  });
+
   it.each([
     { condition: { type: 'header', key: 'x-empty' }, cookie: '', matches: false },
     { condition: { type: 'query', key: 'empty' }, cookie: '', matches: false },
