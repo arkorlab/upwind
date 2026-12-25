@@ -87,7 +87,7 @@ catalog:
   # Reads a project's pnpm-workspace.yaml in `upwind migrate`, beside jsonc-parser and smol-toml.
   yaml: 2.9.1
   # The Public Suffix List, by which `local:check` refuses a cookie for a domain no site holds.
-  tldts: 7.5.2
+  tldts: 7.6.10
   wrangler: 4.173.1
   typescript: 6.0.3
   typescript-eslint: 8.72.2
