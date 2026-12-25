@@ -38,13 +38,15 @@ export interface Copy {
     readonly skipToContent: string;
     readonly docs: string;
     readonly repository: string;
+    /** Said after the repository's name, with `{count}` where the number goes. */
+    readonly stars: string;
     readonly npm: string;
   };
   readonly hero: {
     /** The headline, broken where it is meant to break. It says what Upwind is, in both languages. */
     readonly title: readonly string[];
     /** Where it runs, and what the reader keeps. */
-    readonly body: string;
+    readonly body: readonly string[];
     /** What is checked, said in a few words on a link to the page that shows it. */
     readonly badge: string;
   };

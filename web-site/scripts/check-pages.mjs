@@ -97,6 +97,15 @@ async function run(origin) {
       if (css !== undefined) {
         await page.addStyleTag({ content: css });
       }
+      // The Japanese face is asked for by the page's script. Before its stylesheet is there,
+      // `fonts.ready` is about the other faces: a button measured then grew when this one arrived.
+      if (/^\/ja(?:\/|$)/u.test(url)) {
+        await page.waitForFunction(() =>
+          [...document.fonts].some(({ family }) => family.includes('Noto Sans JP')),
+        );
+        // Laying the page out in it is what asks for its files.
+        await page.evaluate(() => document.body.getBoundingClientRect().height);
+      }
       await page.evaluate(() => document.fonts.ready);
       // Until the page's script runs: the picker's choices are disabled before it does.
       if (/^\/(?:ja|en)$/u.test(url)) {
@@ -180,7 +189,7 @@ async function run(origin) {
                   intro.getBoundingClientRect().bottom - proof.getBoundingClientRect().top,
                 );
               });
-            const copy = page.locator('#check button').last();
+            const copy = page.locator('#check button:not([aria-pressed])');
             const mode = page.locator('#check button[aria-pressed]');
             const seen = { rest: await over() };
             await copy.click();
@@ -275,6 +284,121 @@ async function run(origin) {
         });
         assert.equal(seen.selected, seen.text, JSON.stringify(seen));
         assert.notEqual(seen.selectedText, seen.text, JSON.stringify(seen));
+      }),
+    );
+
+    // The switch lay over the line that opens the prompt once a reader doubled the text.
+    for (const locale of ['', '/ja']) {
+      await check(
+        `${locale || '/en'} 320px, text at 200%: the fold and the switch keep apart`,
+        () =>
+          on(locale || '/', 320, async (page) => {
+            await page.addStyleTag({ content: 'html { font-size: 200% }' });
+            const apart = await page.evaluate(() => {
+              const fold = document.querySelector('#check summary').getBoundingClientRect();
+              const other = document
+                .querySelector('#check button[aria-pressed]')
+                .getBoundingClientRect();
+              return (
+                fold.right <= other.left || fold.top >= other.bottom || fold.bottom <= other.top
+              );
+            });
+            assert.equal(apart, true);
+            // The label of the button ran out of both its sides.
+            const inside = await page
+              .locator('#check button:not([aria-pressed])')
+              .evaluate((button) => button.scrollWidth <= button.clientWidth);
+            assert.equal(inside, true);
+          }),
+      );
+    }
+
+    // The landing page's first prompt stood open above its button, and was what a phone showed first.
+    await check(
+      'ja 390px: the first prompt is folded, and a refused copy opens and selects it',
+      () =>
+        on('/ja', 390, async (page) => {
+          const state = () =>
+            page.evaluate(() => {
+              const fold = document.querySelector('#check details');
+              const text = fold.querySelector('pre');
+              return {
+                open: fold.open,
+                shown: text.checkVisibility(),
+                selected: getSelection().toString() === text.textContent,
+              };
+            });
+          assert.deepEqual(await state(), { open: false, shown: false, selected: false });
+          await page.locator('#check summary').click();
+          assert.deepEqual(await state(), { open: true, shown: true, selected: false });
+          await page.locator('#check summary').click();
+          await page.evaluate(() => {
+            window.clipboardDoes = 'refuse';
+          });
+          await page.locator('#check button:not([aria-pressed])').click();
+          await page.waitForTimeout(450);
+          assert.deepEqual(await state(), { open: true, shown: true, selected: true });
+          // The commands are read before they are run: they are never folded.
+          await page.locator('#check button[aria-pressed]').click();
+          await page.locator('[data-check-panel="cli"]').waitFor();
+          assert.equal(await page.locator('#check details').count(), 0);
+          assert.equal(await page.locator('#check pre').isVisible(), true);
+          // The switch is another button in each mode: the focus goes with it, both ways.
+          const onSwitch = () =>
+            page.evaluate(() => document.activeElement?.matches('#check button[aria-pressed]'));
+          assert.equal(await onSwitch(), true);
+          await page.keyboard.press('Enter');
+          await page.locator('[data-check-panel="prompt"]').waitFor();
+          assert.equal(await onSwitch(), true);
+        }),
+    );
+
+    // The repository's mark and its stars joined the bar, which broke into two lines on a phone.
+    for (const [locale, width] of [
+      ['en', 320],
+      ['en', 402],
+      ['en', 390],
+      ['ja', 320],
+      ['ja', 375],
+      ['ja', 390],
+      ['ja', 402],
+    ]) {
+      await check(`${locale} ${width}px: the bar with the repository in it is one line`, () =>
+        on(`/${locale}`, width, async (page) => {
+          const seen = await page.evaluate(() => {
+            const bar = document.querySelector('header');
+            const tops = [...bar.querySelectorAll('nav > *, :scope > a:not(.sr-only)')]
+              .filter((item) => item.getClientRects().length > 0)
+              .map((item) => {
+                const box = item.getBoundingClientRect();
+                return Math.round(box.top + box.height / 2);
+              });
+            const link = bar.querySelector('a[href^="https://github.com/"]');
+            return {
+              lines: new Set(tops).size,
+              shown: link.getClientRects().length > 0,
+              named: link.getAttribute('aria-label').startsWith('GitHub'),
+              wide: document.documentElement.scrollWidth > innerWidth,
+            };
+          });
+          assert.deepEqual(seen, { lines: 1, shown: true, named: true, wide: false });
+        }),
+      );
+    }
+
+    // A prompt that makes an app was said to need "your app open", when there is none yet.
+    await check('en: the prompt for a new app does not ask for an app to be open', () =>
+      on('/en', 1280, async (page) => {
+        const said = async () =>
+          (await page.locator('#agents p[aria-live]').last().textContent()) ?? '';
+        await page.locator('#agents button').first().click();
+        await page.waitForTimeout(300);
+        assert.match(await said(), /your app open/u);
+        await page.locator('#agents label').last().click();
+        await page.locator('#agents button').first().click();
+        await page.waitForTimeout(300);
+        assert.doesNotMatch(await said(), /your app/u);
+        assert.notEqual(await said(), '');
       }),
     );
 

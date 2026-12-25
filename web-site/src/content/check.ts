@@ -27,6 +27,7 @@ export const CHECK_COMMANDS = `app="$PWD"
 export const CHECK_ID = 'check';
 
 export interface CheckCopy {
+  /** The panel's name. Said, not shown: where a prompt goes needs no telling. */
   readonly heading: string;
   readonly copy: string;
   /** Said on the button while the copy is fresh. */
@@ -37,8 +38,8 @@ export interface CheckCopy {
   readonly useCli: string;
   readonly usePrompt: string;
   readonly note: string;
-  /** What comes back, in a few words. */
-  readonly returns: string;
+  /** Opens the prompt where a page keeps it folded. */
+  readonly show: string;
   readonly cliHeading: string;
   readonly copyCommand: string;
   readonly cliCopied: string;
@@ -54,13 +55,13 @@ export const CHECK_COPY: Readonly<Record<Locale, CheckCopy>> = {
     heading: 'Paste into your coding agent',
     copy: 'Copy prompt',
     done: 'Copied',
-    copied: 'Copied. Paste it into your agent with your app open.',
+    copied: 'Copied. Use it with your app open.',
     refused: 'Copy failed. Copy the selected prompt manually.',
     cliRefused: 'Copy failed. Copy the selected commands manually.',
     useCli: 'Use the CLI',
     usePrompt: 'Use a prompt',
     note: 'Zero code edits. No Cloudflare account required.',
-    returns: 'Proposed changes · Blockers · What still needs testing',
+    show: 'Show the prompt',
     cliHeading: 'Run in your app’s directory',
     copyCommand: 'Copy commands',
     cliCopied: 'Copied. Run it in your app’s directory.',
@@ -73,13 +74,13 @@ export const CHECK_COPY: Readonly<Record<Locale, CheckCopy>> = {
     heading: 'エージェントに貼り付ける',
     copy: '依頼文をコピー',
     done: 'コピーしました',
-    copied: 'コピーしました。対象アプリを開いたエージェントに貼り付けてください。',
+    copied: 'コピーしました。アプリを開いた状態で使ってください。',
     refused: 'コピーできませんでした。選択中の依頼文を手動でコピーしてください。',
     cliRefused: 'コピーできませんでした。選択中のコマンドを手動でコピーしてください。',
     useCli: 'CLIで確認',
     usePrompt: '依頼文を使う',
     note: 'コードの編集ゼロ。Cloudflareアカウント不要。',
-    returns: '変更候補・移行を妨げる条件・未検証の点',
+    show: '依頼文を表示',
     cliHeading: 'アプリのディレクトリーで実行する',
     copyCommand: 'コマンドをコピー',
     cliCopied: 'コピーしました。アプリのディレクトリーで実行してください。',

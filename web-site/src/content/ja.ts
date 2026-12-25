@@ -32,13 +32,17 @@ export const ja = {
   },
   nav: {
     skipToContent: '本文へ',
-    docs: 'ドキュメント',
+    docs: 'Docs',
     repository: 'GitHub',
+    stars: 'スター {count} 件',
     npm: 'npm',
   },
   hero: {
     title: ['オープンソースの', 'Next.jsアダプター。'],
-    body: 'いつもの `next build` をそのままに。UpwindはNext.jsのAdapter APIを使って、Cloudflare WorkersやNode.js向けにアプリをビルドします。',
+    body: [
+      'Next.jsの公式Adapter APIを使って、Cloudflare WorkersやNode.js向けにアプリをビルドします。',
+      'コード変更ゼロで、既存の `next build` がそのまま動きます。',
+    ],
     badge: 'Next.js公式テストで毎日互換性を検証しています',
   },
   why: {
@@ -162,7 +166,7 @@ ${LIMITS}`,
     choose: 'エージェントに頼む作業',
     copyPrompt: '依頼文をコピー',
     promptCopied: 'コピーしました',
-    copied: 'アプリを開いたエージェントに貼り付けてください。',
+    copied: 'アプリを開いた状態で使ってください。',
     copyFailed: 'コピーできませんでした。依頼文を選択してコピーしてください。',
     showPrompt: '依頼文を表示',
     guide: 'ガイドを読む',

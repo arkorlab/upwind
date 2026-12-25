@@ -92,14 +92,23 @@ function Hero({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }
       </h1>
       <div className={cx(styles['intro'], 'on-field max-wide:mt-5')}>
         <p className={styles['body']}>
-          <Prose>{copy.hero.body}</Prose>
+          {copy.hero.body.map((line, index) => (
+            <span
+              key={line}
+              className="block text-pretty [word-break:auto-phrase] [&_code]:whitespace-nowrap"
+            >
+              {index === 0 ? '' : ' '}
+              <Prose>{line}</Prose>
+            </span>
+          ))}
         </p>
-        {/* The whole of what the agent is handed, and the one button: before any picture on a phone. */}
+        {/* The one button, before any picture on a phone; what it copies opens under it. */}
         <CheckPanel
           prompt={copy.agent.goals[FIRST_GOAL].prompt}
           copy={CHECK_COPY[locale]}
           tone="field"
           surface="landing"
+          folded
           cliGuide={docsHref(locale, 'get-started/existing-app')}
           className="mt-6 max-[22.5rem]:mt-0 wide:mt-[1.8cqw]"
         />
@@ -324,7 +333,12 @@ function Route({ locale, copy }: { readonly locale: Locale; readonly copy: Copy 
       <PageDust turns={TURNS} className={styles['dust']} />
       <Hero locale={locale} copy={copy} />
       <div aria-hidden="true" className={styles['art']}>
-        <Ripples className="absolute inset-0 size-full" />
+        {/*
+          Stacked, in the dark scheme, the field's own sand is black on a black field and hides
+          nothing: the ripples would begin on the line under the hero, as if cut. They come up
+          from it instead.
+        */}
+        <Ripples className="absolute inset-0 size-full max-wide:dark:[--sand-rise:0.2]" />
         <div className={cx(styles['crest'], 'absolute inset-x-0 top-0')}>
           <Crest from="field" seed={0} art />
         </div>

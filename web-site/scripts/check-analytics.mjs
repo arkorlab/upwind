@@ -169,7 +169,7 @@ async function handOff(page, origin) {
   const first = await copied();
   // What is copied is what the panel shows, to the character.
   assert.equal(await hero.locator('#check pre').textContent(), first);
-  await hero.getByText('Copied. Paste it into your agent with your app open.').waitFor();
+  await hero.getByText('Copied. Use it with your app open.').waitFor();
   await arrived('landing:agent_prompt_copy');
 
   // The panel's switch to the commands and back, and a question opened: each is its own event.

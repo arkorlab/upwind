@@ -64,14 +64,18 @@ function paintCanvas(canvas: HTMLCanvasElement, piece: Piece): () => void {
   const style = getComputedStyle(canvas);
   const [red = 0, green = 0, blue = 0] = (style.color.match(/[\d.]+/gu) ?? []).map(Number);
   const amount = Number(style.getPropertyValue('--sand')) || 1;
-  return ask({ piece, width, height, scale, amount, colour: [red, green, blue] }, (buffer) => {
-    // Sized only now, so a canvas painted again keeps its old picture until the new one is here.
-    canvas.width = width;
-    canvas.height = height;
-    canvas
-      .getContext('2d')
-      ?.putImageData(new ImageData(new Uint8ClampedArray(buffer), width, height), 0, 0);
-  });
+  const rise = Number(style.getPropertyValue('--sand-rise')) || 0;
+  return ask(
+    { piece, width, height, scale, amount, rise, colour: [red, green, blue] },
+    (buffer) => {
+      // Sized only now, so a canvas painted again keeps its old picture until the new one is here.
+      canvas.width = width;
+      canvas.height = height;
+      canvas
+        .getContext('2d')
+        ?.putImageData(new ImageData(new Uint8ClampedArray(buffer), width, height), 0, 0);
+    },
+  );
 }
 
 function Canvas({
