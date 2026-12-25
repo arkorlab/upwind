@@ -35,7 +35,7 @@ description: '`upwind dev` でアプリを実行します。`/__upwind` に応�
 ::pm{type="run" script="dev"}
 
 ```console nocopy
-  upwind 0.8.0 dev
+  upwind 0.9.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -136,7 +136,7 @@ Next.js 自身の親プロセスが行う処理も `upwind dev` が担います�
 ### バナー
 
 ```console nocopy
-  upwind 0.8.0 dev
+  upwind 0.9.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -165,7 +165,7 @@ Next.js 自身の親プロセスが行う処理も `upwind dev` が担います�
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.8.0",
+  "upwind": "0.9.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",

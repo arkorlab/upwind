@@ -23,7 +23,7 @@ Check these first. Each one is a reason the steps below can fail.
 App Router and Pages Router are both served, in any mix. So are `proxy.ts` and the deprecated `middleware.ts`, `"use cache"` and Partial Prerendering, Server Actions, `next/image`, `next/og`, edge-runtime routes and WebAssembly. [What Upwind serves](/docs/concepts/nextjs-support) has the full list, and the short list of what it does not serve.
 
 :::note[Next.js versions with known security fixes]
-Upwind runs whatever Next.js your app installed, and refuses nothing. When that version is older than the newest release with security fixes Upwind knows of (16.5.2 for the 0.8.0 packages), `upwind dev` and the adapter both print a warning with a link to the advisory. Upgrade Next.js when you see it.
+Upwind runs whatever Next.js your app installed, and refuses nothing. When that version is older than the newest release with security fixes Upwind knows of (16.5.2 for the 0.9.0 packages), `upwind dev` and the adapter both print a warning with a link to the advisory. Upgrade Next.js when you see it.
 :::
 
 ### Prepare a copy for a trial
@@ -68,14 +68,14 @@ It reports the Node.js and Next.js the app asks for, the package manager it is i
 It changes only these, and leaves everything else as it was, comments and formatting included:
 
 - `package.json`: `upwind` and `@stayingupwind/adapter` at the CLI's exact version, and `next dev` and `next build` in the `dev` and `build` scripts. A script with a flag that `upwind` does not take, a wrapper (`dotenv -- next dev`) or a second command is left as it is, with the step to take.
-- `next.config.*`: the `adapterPath` line from [Configure `next.config`](#configure-nextconfig), where the config is one object it can find at the top of the file: `export default { … }`, `module.exports = { … }`, or a `const` declared as one and exported. A wrapped or computed config, or one that spreads another object into itself (whose own `adapterPath` would win), is left with the line to add, and so is one with settings on the same line as its `{`. 0.8.0 leaves an empty `{}` too; :badge[Next release]{tone="next"} after it, the line goes into that one. With `vercel.json` or `.vercel/` present, it is never added, so Vercel keeps building its own way. :badge[Next release]{tone="next"} Where it is added, it names the adapter only while `VERCEL` is unset, as in [Deploy on Vercel too](#deploy-on-vercel-too): a project whose Vercel settings are all in the dashboard has neither file.
+- `next.config.*`: the `adapterPath` line from [Configure `next.config`](#configure-nextconfig), where the config is one object it can find at the top of the file: `export default { … }`, `module.exports = { … }`, or a `const` declared as one and exported. A wrapped or computed config, or one that spreads another object into itself (whose own `adapterPath` would win), is left with the line to add, and so is one with settings on the same line as its `{`. 0.8.0 leaves an empty `{}` too; from 0.9.0, the line goes into that one. With `vercel.json` or `.vercel/` present, it is never added, so Vercel keeps building its own way. From 0.8.1, where it is added, it names the adapter only while `VERCEL` is unset, as in [Deploy on Vercel too](#deploy-on-vercel-too): a project whose Vercel settings are all in the dashboard has neither file.
 - `.gitignore`: `/.arkor/` and `/.upwind/`.
 
-It does not upgrade Next.js or Node.js. On a version Upwind does not support, it says so and changes nothing. At a workspace's root with no Next.js of its own, it names the apps to run it in. :badge[Next release]{tone="next"} It looks for them in every folder up to four levels down, whatever the workspace calls its folders, and does the same above an app that is in no workspace. Before an install, it takes the Next.js version from the lockfile (npm, pnpm, Yarn or Bun), and a `catalog:` from the lockfile or the catalog. A version it cannot tell, such as `latest` with no lockfile, is not taken for a supported one: it stops and says to install first. A file that changed while it was asking is not written. A write that fails partway says which files were written; run it again to finish. A run on its own result changes nothing.
+It does not upgrade Next.js or Node.js. On a version Upwind does not support, it says so and changes nothing. At a workspace's root with no Next.js of its own, it names the apps to run it in. From 0.8.1, it looks for them in every folder up to four levels down, whatever the workspace calls its folders, and does the same above an app that is in no workspace. Before an install, it takes the Next.js version from the lockfile (npm, pnpm, Yarn or Bun), and a `catalog:` from the lockfile or the catalog. A version it cannot tell, such as `latest` with no lockfile, is not taken for a supported one: it stops and says to install first. A file that changed while it was asking is not written. A write that fails partway says which files were written; run it again to finish. A run on its own result changes nothing.
 
 It ends with your manual steps and the checks for a migration. Install, build and run `upwind preview --check` with the project's package manager. Save `upwind deploy --dry-run` for a first deployment because it can read Cloudflare credentials. Version 0.8.0 lists it under `next`. From 0.8.1 it appears separately under `deployPlan`.
 
-:badge[Next release]{tone="next"} Where `vercel.json` has cron jobs and a route reads `CRON_SECRET`, one step says how to give the preview and the deployment that secret. With pnpm, where `pnpm-workspace.yaml` does not already answer the build scripts `upwind` brings, the first step left to you is to add `esbuild: true` and `workerd: false` under `allowBuilds`: pnpm 11 and later stop the install otherwise (see [`ERR_PNPM_IGNORED_BUILDS`](/docs/resources/troubleshooting#pnpm-stops-at-err_pnpm_ignored_builds)). Where that file cannot be read as settings — a syntax error, a key said twice, anything but a mapping at the top — the step says so, and what the file has to say.
+From 0.9.0, where `vercel.json` has cron jobs and a route reads `CRON_SECRET`, one step says how to give the preview and the deployment that secret. With pnpm, where `pnpm-workspace.yaml` does not already answer the build scripts `upwind` brings, the first step left to you is to add `esbuild: true` and `workerd: false` under `allowBuilds`: pnpm 11 and later stop the install otherwise (see [`ERR_PNPM_IGNORED_BUILDS`](/docs/resources/troubleshooting#pnpm-stops-at-err_pnpm_ignored_builds)). Where that file cannot be read as settings — a syntax error, a key said twice, anything but a mapping at the top — the step says so, and what the file has to say.
 
 :::prompt{title="Migrate this app with upwind migrate" description="Paste into a coding agent working in the app's directory. It runs the diagnosis, shows you the changes and writes them only when you agree."}
 From a new empty directory outside this project, so that npm does not read the project's `.npmrc`, run `npx upwind@latest migrate <the app's directory> --dry-run`, whichever package manager the app uses. Do not edit any file yourself, and do not install anything yet.
@@ -200,7 +200,7 @@ A project that pins `upwind` to 0.8.1 or older does not have the command. There,
    ::pm{type="run" script="dev"}
 
    ```console nocopy
-     upwind 0.8.0 dev
+     upwind 0.9.0 dev
      - Local:     http://127.0.0.1:3000
      - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -233,7 +233,7 @@ until curl -sf http://localhost:3000/__upwind/health; do sleep 1; done
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.8.0",
+  "upwind": "0.9.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",

@@ -58,13 +58,13 @@ upwind telemetry [status | enable | disable]
 | 不正なオプション                | 標準エラー出力に `upwind: <message>` と、そのコマンドのヘルプの参照方法を表示                                                                                                                                                                                                          | `1`        |
 | その他の未捕捉エラー            | 標準エラー出力に `upwind: <message>` と、次に説明する要約を表示                                                                                                                                                                                                                        | `1`        |
 
-24.10 より古い Node.js では、0.7.0 と 0.8.0 は原因を示さない構文エラーで失敗します（[トラブルシューティング](/docs/resources/troubleshooting#nodejs-is-too-old)）。:badge[次のリリース]{tone="next"} 0.8.0 より後では、どのコマンドもプロジェクトを読む前に停止し、必要な Node.js と、npx がその実行用に用意する Node.js で同じコマンドを実行する方法を表示します。終了コードは `1`、stage は `unsupported-node` で、`--json` のオブジェクトにも同じ内容が入ります。
+24.10 より古い Node.js では、0.7.0 と 0.8.0 は原因を示さない構文エラーで失敗します（[トラブルシューティング](/docs/resources/troubleshooting#nodejs-is-too-old)）。0.8.1 以降は、どのコマンドもプロジェクトを読む前に停止し、必要な Node.js と、npx がその実行用に用意する Node.js で同じコマンドを実行する方法を表示します。終了コードは `1`、stage は `unsupported-node` で、`--json` のオブジェクトにも同じ内容が入ります。
 
 **失敗時の要約。** `preview`、`inspect`、`try`、`migrate`、`deploy`、`deployments`、`rollback`、`destroy` は、失敗した実行の最後に、Issue にそのまま貼り付けられる要約を表示します。ほかのコマンドも、未捕捉のエラーの後に表示します。内容は、upwind と Node.js のバージョン、OS、コマンド、どの段階まで進んだか、エラーの識別子、次に実行するコマンドです。エラーメッセージ自体は含みません。未知のコマンドや、使えない引数のエラーでは表示しません。
 
 ```console nocopy
 upwind: summary of this failure, with no secrets, paths, account or log in it — yours to share if you choose:
-  upwind 0.8.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
+  upwind 0.9.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
   next: upwind deploy --dry-run
 ```
 
@@ -135,7 +135,7 @@ upwind migrate [directory] [--dry-run | --apply] [--json]
 
 アプリに Upwind を導入できるかを知るには前者を、ビルドできるようになってからは後者を使います。
 
-:badge[次のリリース]{tone="next"} JSON のレポートには次に何をするかも含まれるので、スクリプトやコーディングエージェントが表示文を解釈する必要はありません。
+0.8.1 以降、JSON のレポートには次に何をするかも含まれるので、スクリプトやコーディングエージェントが表示文を解釈する必要はありません。
 
 - `next` は、次に実行するコマンドを順番に並べた配列です。同じシェルで順に実行してください。診断が終わった場合は、インストール、`upwind build`、`upwind preview --check` が入り、アプリが別のディレクトリーにあればその前に `cd` が入ります。どれもアカウントを必要としません。停止した場合でも、下の階層にアプリが 1 つだけあれば `npx upwind@<version> migrate <app>` が入ります。次の手順を人が選ぶ必要がある場合は空です。
 - `deployPlan` には、最初のデプロイの前にアプリのディレクトリーで実行する `command` と、そのコマンドが何を読み取るかを示す `note` が入ります。`next` には含まれません。
@@ -182,7 +182,7 @@ upwind dev [directory] [-p <port>] [-H <host>] [--remote-ai]
 ### 表示内容
 
 ```console nocopy
-  upwind 0.8.0 dev
+  upwind 0.9.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -385,7 +385,7 @@ upwind preview --crons --env-file .env.local
 
 `upwind build` が残したビルドを `upwind preview` と同じ方法で手元のマシンから配信し、指定した 1 つのパスにリクエストして、各応答がどのように配信されたかを示します。リクエストは 2 回送ります。1 回は匿名の `GET`、もう 1 回はデスクトップのブラウザーによるページへのナビゲーションです。
 
-各リクエストは、それぞれのヘッダーだけを送ります。ナビゲーションはブラウザーと同じ Fetch Metadata（`sec-fetch-dest: document`、`sec-fetch-mode: navigate`）を送り、匿名の `GET` はこれを送りません。エッジはこれらのヘッダーで判断する（[リクエスト](/docs/concepts/requests)を参照）ため、2 つの応答は異なることがあります。たとえばプリレンダリングされた App Router のページでは、ナビゲーションには保存されたシェルから組み立てたページを返し、匿名の `GET` は Function に渡します。 :badge[次のリリース]{tone="next"} ナビゲーションは `sec-fetch-mode: navigate` のまま届きます。0.8.0 までの `inspect` は `cors` として送るため、ブラウザーにはシェルから返すページでも、`passthrough`（理由は `sec-fetch-mode`）と表示します。
+各リクエストは、それぞれのヘッダーだけを送ります。ナビゲーションはブラウザーと同じ Fetch Metadata（`sec-fetch-dest: document`、`sec-fetch-mode: navigate`）を送り、匿名の `GET` はこれを送りません。エッジはこれらのヘッダーで判断する（[リクエスト](/docs/concepts/requests)を参照）ため、2 つの応答は異なることがあります。たとえばプリレンダリングされた App Router のページでは、ナビゲーションには保存されたシェルから組み立てたページを返し、匿名の `GET` は Function に渡します。ナビゲーションは `sec-fetch-mode: navigate` のまま届きます。0.8.0 までの `inspect` は `cors` として送るため、ブラウザーにはシェルから返すページでも、`passthrough`（理由は `sec-fetch-mode`）と表示します。
 
 ```console nocopy
 upwind inspect <path> [directory] [--env-file <file>]... [--json]
@@ -395,7 +395,7 @@ upwind inspect <path> [directory] [--env-file <file>]... [--json]
 
 `path` は `/` で始まり、`//` で始まらない必要があります。URL や別のホストのパスは、何かを起動する前に拒否します。リダイレクトはたどらず、Cookie や認証情報も送りません。デプロイは行わず、アカウントも読み取りません。`--json` を指定すると、`path`、`deploymentId`、`answers` 配列を含む JSON オブジェクトを 1 つ標準出力に出力します。両方のリクエストに応答があればステータスにかかわらず `0` で、それ以外は `1` で終了します。
 
-:badge[次のリリース]{tone="next"} 応答が 5xx の場合と、ページが最後まで完成しなかった場合も `1` で終了します。Next.js は最初のバイトと一緒にステータスを送るため、その後で失敗したページも `200` になるからです。`--json` の各応答には `outcome` が付きます。値は `answered`、`redirect`、`refused`（401 または 403）、`not-found`（404 または 410）、`client-error`、`server-error`、`incomplete` のいずれかで、`incomplete` の場合は `why` に理由が入ります。`bytes` は送信された本文の長さです。応答が得られなかったリクエストには `error` だけが入り、その理由を示します。4xx だけなら `0` で終了するため、ページが動作していると判断する前に `outcome` を確認してください。`warnings` には、ビルドがプロジェクトより古いことを示す内容が入ります。
+0.9.0 以降は、応答が 5xx の場合と、ページが最後まで完成しなかった場合も `1` で終了します。Next.js は最初のバイトと一緒にステータスを送るため、その後で失敗したページも `200` になるからです。`--json` の各応答には `outcome` が付きます。値は `answered`、`redirect`、`refused`（401 または 403）、`not-found`（404 または 410）、`client-error`、`server-error`、`incomplete` のいずれかで、`incomplete` の場合は `why` に理由が入ります。`bytes` は送信された本文の長さです。応答が得られなかったリクエストには `error` だけが入り、その理由を示します。4xx だけなら `0` で終了するため、ページが動作していると判断する前に `outcome` を確認してください。`warnings` には、ビルドがプロジェクトより古いことを示す内容が入ります。
 
 ```console nocopy
 upwind: / of dpl_4fJq8ZrT2mKx9WbN3cYhV, as this machine serves the build — nothing deployed was asked

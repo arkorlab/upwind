@@ -27,7 +27,7 @@ OpenNext のデプロイを動かしたまま、ブランチで Upwind に移行
 npx upwind@latest migrate --dry-run
 ```
 
-何も書き込みません。`getCloudflareContext` を呼び出すファイルを一覧にし、Wrangler の設定にある各バインディングを ready、manual、unsupported、not needed に分類して、各ファイルの変更内容を表示します。:badge[次のリリース]{tone="next"} OpenNext を実行したままのスクリプト（多くは `preview` と `deploy`）と、その置き換え方も示します。
+何も書き込みません。`getCloudflareContext` を呼び出すファイルを一覧にし、Wrangler の設定にある各バインディングを ready、manual、unsupported、not needed に分類して、各ファイルの変更内容を表示します。0.9.0 以降は、OpenNext を実行したままのスクリプト（多くは `preview` と `deploy`）と、その置き換え方も示します。
 
 :::caution[0.8.0 までは、従わないほうがよい提案が 2 つあります]
 - `getCloudflareContext()` を `import { env } from 'cloudflare:workers'` に置き換えるよう提案します。Next.js のルートでこのインポートを使うと、ビルドに失敗します。[後述](#replace-getcloudflarecontext)のとおり SDK を使ってください。
