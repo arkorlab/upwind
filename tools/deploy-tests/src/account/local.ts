@@ -1,9 +1,10 @@
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import type { EnvEntry } from '../client.ts';
 import type { ComparedTarget } from '../target.ts';
 import { writeConfig } from './opennext.ts';
-import { nameOutput } from './vinext.ts';
+import { nameOutput, viteConfig, withoutInspector } from './vinext.ts';
 
 /**
  * An application another adapter built, served on this machine by that adapter's own local preview:
@@ -35,6 +36,8 @@ export function configurePreview(
     writeConfig(appDir, NAME, env, true);
   } else {
     nameOutput(appDir, NAME, env);
+    const file = viteConfig(appDir);
+    writeFileSync(file, withoutInspector(readFileSync(file, 'utf8')));
   }
 }
 

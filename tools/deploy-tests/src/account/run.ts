@@ -97,3 +97,17 @@ export async function run(
     throw new Error(`${what} exited ${String(code)}`);
   }
 }
+
+/**
+ * Install what an application asks for, once more where that fails: suites run side by side on one
+ * pnpm store, and one that links a package while another still writes it there finds no file.
+ */
+export async function install(options: RunOptions): Promise<void> {
+  const args = ['install', '--no-frozen-lockfile', '--prod=false'];
+  try {
+    await run('pnpm', args, options);
+  } catch (error) {
+    console.error(`${String(error)}; installing once more`);
+    await run('pnpm', args, options);
+  }
+}
