@@ -47,6 +47,6 @@ pass  the new ids are then kept
 - **実際の Cloudflare 環境。** `upwind preview` は Cloudflare の `workerd` を 1 台のマシンで動かします。各部品の間に
   ネットワークはなく、ほかの利用者のトラフィックもありません。
 - **複数の isolate。** ほかの isolate に無効化が伝わるのは、無効化を行った isolate より後です。
-  [キャッシュ](https://www.stayingupwind.com/ja/docs/concepts/caching#tags-and-invalidation)をご覧ください。
+  [キャッシュ](https://upwind.surf/ja/docs/concepts/caching#tags-and-invalidation)をご覧ください。
 - **ほかの無効化方法。** 呼び出すのは `revalidateTag(tag, 'max')` だけです。`updateTag`、`revalidatePath`、
   時間による期限切れは対象外です。

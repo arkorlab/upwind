@@ -49,6 +49,6 @@ its argument: `node verify.mjs https://your-deployment.example`.
 - **Real Cloudflare infrastructure.** `upwind preview` runs Cloudflare's `workerd` on one machine, with
   no network between the parts and nobody else's traffic.
 - **More than one isolate.** Other isolates learn of an invalidation later than the one that made it.
-  See [Caching](https://www.stayingupwind.com/docs/concepts/caching#tags-and-invalidation).
+  See [Caching](https://upwind.surf/docs/concepts/caching#tags-and-invalidation).
 - **Other ways to invalidate.** Only `revalidateTag(tag, 'max')` is called. `updateTag`,
   `revalidatePath` and expiry by time are not.

@@ -116,7 +116,7 @@ Environment variables
   DO_NOT_TRACK               Set to 1 to send no usage data
 
 Without a --use-* option, it installs with the package manager that started it.
-Docs: https://www.stayingupwind.com/docs/reference/create-upwind
+Docs: https://upwind.surf/docs/reference/create-upwind
 All options: create-upwind --help-all
 ```
 
