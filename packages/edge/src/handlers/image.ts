@@ -29,7 +29,7 @@ import {
   releaseStream,
 } from '@stayingupwind/core/util';
 
-import { type TransformImage, transformMode } from '../edge-runtime.ts';
+import type { ImageTransformResult } from '../edge-runtime.ts';
 import { logWarn } from '../observability/logger.ts';
 import type { EdgeMetric } from '../observability/metrics.ts';
 import { inEdgeSpan } from '../observability/spans.ts';
@@ -37,6 +37,7 @@ import type { EdgeContext } from '../strategies/context.ts';
 import { IMAGE_OPTIMIZER_HEADERS, layImageConfiguredUnder } from './configured-headers.ts';
 import { lookupCache, storeCache } from './image-cache.ts';
 import { addImagePatternRequests } from './image-pattern-requests.ts';
+import { transformMode } from './image-source-identity.ts';
 import {
   fetchImageSource,
   type ImageSource,
@@ -54,14 +55,15 @@ import { observeMetric, observeTransformed } from './observer.ts';
 import { notModifiedResponse, safeDiagnosticField, scopedMiddlewareHeaders } from './responses.ts';
 
 /**
- * `/_next/image` for a hosted application: the source resized and re-encoded by the Images
- * service, under the headers Next.js's own optimizer would have given it, and kept in the Cache
- * API so one transformation serves every visitor who asks for the same thing.
+ * `/_next/image` for a hosted application: the source resized and re-encoded by the image
+ * transformer the host chose (`TransformImage`), under the headers Next.js's own optimizer would
+ * have given it, and kept in the Cache API so one transformation serves every visitor who asks for
+ * the same thing. Nothing here knows which transformer that is.
  *
  * A source that is transformed is never held in this isolate. It streams from wherever it lives
- * into the service, and only the optimized result — bounded, and small by construction — is read
- * whole, to be hashed for its entity tag and written to the cache. A source the service cannot
- * handle, or a deployment with no Images binding at all, is served as it is: a page must never
+ * into the transformer, and only the optimized result — bounded, and small by construction — is
+ * read whole, to be hashed for its entity tag and written to the cache. A source the transformer
+ * cannot handle, or a deployment with no transformer at all, is served as it is: a page must never
  * show a broken image because the optimizer was unavailable. Such a source is read whole, up to
  * the size the configuration allows one, before anything is sent: a size it did not declare is
  * judged then, as a refusal, rather than met halfway through an answer already committed.
@@ -97,7 +99,7 @@ export interface ImageInput extends ImageAnswerInput {
   readonly dpl: string | undefined;
 }
 
-/** How long a source may take to yield its first bytes, and the service its result. */
+/** How long a source may take to yield its first bytes, and the transformer its result. */
 const IMAGE_BUDGET_MS = 20_000;
 const KIB = 1024;
 const MIB = KIB * KIB;
@@ -115,9 +117,10 @@ const HTTP_PAYLOAD_TOO_LARGE = 413;
  */
 const MAX_AGE_HEADER = 'x-arkor-image-max-age';
 /**
- * Kept on the entry of a source served in place of a transformation the service failed to make
+ * Kept on the entry of a source served in place of a transformation the transformer failed to make
  * (`Optimized.serviceFailed`), so that a hit, as the answer that stored it, is not one a browser
- * keeps for as long as a build-hashed file's own.
+ * keeps for as long as a build-hashed file's own. Its name stays as it was: entries already in the
+ * cache carry it.
  */
 const SERVICE_FAILED_HEADER = 'x-arkor-image-service-failed';
 /**
@@ -132,25 +135,28 @@ const CONTENT_LENGTH_HEADER = 'content-length';
 interface Optimized {
   readonly contentType: string;
   readonly body: ReadableStream<Uint8Array>;
-  /** How it came about, for `x-arkor-edge` and the metric. */
+  /**
+   * How it came about, for `x-arkor-edge` and the metric: `images` for what the transformer made,
+   * whichever transformer it is.
+   */
   readonly via: 'images' | 'source';
   /** Seconds the client may keep it. */
   readonly maxAge: number;
   /** The source's own validator, when it is served as it is. */
   readonly etag: string | undefined;
-  /** Subrequests it took: the source's, and one for the service when it was asked. */
+  /** Subrequests it took: the source's, and one for the transformer when it was asked. */
   readonly requests: number;
   /**
-   * The source standing in for a transformation the service did not make — it failed, or there is
-   * none to ask — rather than what the optimizer serves as it is by type: kept for its own
-   * lifetime alone, however content-addressed, so a request after it asks the service again.
+   * The source standing in for a transformation the transformer did not make — it failed, or there
+   * is none to ask — rather than what the optimizer serves as it is by type: kept for its own
+   * lifetime alone, however content-addressed, so a request after it asks the transformer again.
    */
   readonly fallback: boolean;
   /**
-   * The service was asked and failed: the source stands in for a transformation a later request
-   * may be given, so even a build-hashed file's is not kept by the browser for that file's own ten
-   * years (`isStatic`), but for the source's own lifetime. Not so where there is no service to ask,
-   * whose answer the source always is.
+   * The transformer was asked and failed: the source stands in for a transformation a later
+   * request may be given, so even a build-hashed file's is not kept by the browser for that file's
+   * own ten years (`isStatic`), but for the source's own lifetime. Not so where there is no
+   * transformer to ask, whose answer the source always is.
    */
   readonly serviceFailed?: boolean | undefined;
 }
@@ -325,12 +331,14 @@ async function optimize(input: ImageInput, imageSource: ImageSource): Promise<Op
   if (transform === undefined || judged.verdict.kind === 'bypass') {
     return { kind: 'ok', image: asItIs(judged, maxAge) };
   }
-  let result: Awaited<ReturnType<TransformImage>>;
+  let result: ImageTransformResult;
   try {
+    const { upstreamType } = judged.verdict;
     const request = {
       width: params.width,
-      format: outputImageType(params.mimeType, judged.verdict.upstreamType),
+      format: outputImageType(params.mimeType, upstreamType),
       quality: params.quality,
+      sourceType: upstreamType,
     };
     result = await transformWithin(transform, judged.body, request, {
       budgetMs: IMAGE_BUDGET_MS,
@@ -349,7 +357,7 @@ async function optimize(input: ImageInput, imageSource: ImageSource): Promise<Op
       return { kind: 'error', error: tooLarge(imageSource, spent) };
     }
     // As Next.js falls back when its encoder fails: the source itself, for its minimum lifetime.
-    // The stream went to the service, so the source is asked for once more — and looked at once
+    // The stream went to the transformer, so the source is asked for once more — and looked at once
     // more, since what it answers now need not be what it answered before.
     let again: Judged;
     try {
@@ -364,8 +372,9 @@ async function optimize(input: ImageInput, imageSource: ImageSource): Promise<Op
     const standIn = { ...asItIs(again, config.minimumCacheTTL), serviceFailed: true };
     return { kind: 'ok', image: { ...standIn, requests: spent + again.source.requests } };
   }
-  // The service answered: the transformation is the host's to know of (`EdgeObserver`). Told past
-  // the `try` that judges the service, so an observer that throws is never taken for it failing.
+  // The transformer answered: the transformation is the host's to know of (`EdgeObserver`). Told
+  // past the `try` that judges the transformer, so an observer that throws is never taken for it
+  // failing.
   observeTransformed(edge.host);
   return {
     kind: 'ok',
@@ -575,7 +584,7 @@ async function optimizeImage(input: ImageInput): Promise<Response> {
   const readFrom = edge.runtime.now();
   try {
     // A source served as it is is read to the limit put on a source, so that running past it is
-    // a refusal here; a transformation is the service's, and one too large to hold streams.
+    // a refusal here; a transformation is the transformer's, and one too large to hold streams.
     bounded = await readBoundedBody(cuttable(image.body, input.request.signal).stream, {
       limit: image.via === 'source' ? sourceLimit(input.config) : CACHEABLE_RESULT_BYTES,
       // One budget in two places: the client is waiting on this read, so silence and slowness cost

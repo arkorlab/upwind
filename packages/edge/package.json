@@ -22,6 +22,7 @@
     "./blob-worker": "./src/blob/worker.ts",
     "./edge-host": "./src/edge-host.ts",
     "./edge-runtime": "./src/edge-runtime.ts",
+    "./image-transformers/cloudflare-images": "./src/image-transformers/cloudflare-images.ts",
     "./handlers/csp-nonce": "./src/handlers/csp-nonce.ts",
     "./handlers/layered-clients": "./src/handlers/layered-clients.ts",
     "./handlers/responses": "./src/handlers/responses.ts",

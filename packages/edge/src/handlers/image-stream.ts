@@ -29,10 +29,10 @@ export interface Cuttable {
 }
 
 /**
- * The source as the service is handed it: read only as the service reads it, and cut on the edge's
- * word — or the client's departure — at once, whatever either was in the middle of. A pipe would
- * not do: its abort waits for a chunk it has read to be written, which a service that stopped
- * reading never takes, and the source is never let go.
+ * The source as the transformer is handed it: read only as the transformer reads it, and cut on the
+ * edge's word — or the client's departure — at once, whatever either was in the middle of. A pipe
+ * would not do: its abort waits for a chunk it has read to be written, which a transformer that
+ * stopped reading never takes, and the source is never let go.
  */
 export function cuttable(source: ReadableStream<Uint8Array>, signal?: AbortSignal): Cuttable {
   const reader = source.getReader();

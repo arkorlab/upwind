@@ -52,10 +52,10 @@ async function serving(middleware: boolean) {
     const response = new Response(null, { headers: { 'x-middleware-next': '1' } });
     return Promise.resolve(response);
   });
-  const transform = vi.fn<TransformImage>(async (source, options) => {
+  const transform = vi.fn<TransformImage>(async (source, request) => {
     const body = new Uint8Array(await new Response(source).arrayBuffer());
     return {
-      contentType: options.format,
+      contentType: request.format,
       body: new ReadableStream<Uint8Array>({
         start(controller) {
           controller.enqueue(body);

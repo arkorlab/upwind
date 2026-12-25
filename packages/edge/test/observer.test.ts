@@ -526,7 +526,7 @@ describe('an observer that throws', () => {
   });
 
   /**
-   * Told once the service has answered, and not taken for the service failing: the source is not
+   * Told once the transformer has answered, and not taken for it failing: the source is not
    * fetched again and served untransformed in the result's place (Codex, upwind#179).
    */
   it('on an image transformed is not taken for the transformation failing', async () => {

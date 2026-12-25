@@ -33,7 +33,7 @@ describe('a TIFF asked of the image optimizer', () => {
   it.each([
     ['little-endian', [0x49, 0x49, 0x2a, 0x00]],
     ['big-endian', [0x4d, 0x4d, 0x00, 0x2a]],
-  ])('is served as it is, and the Images service is not asked (%s)', async (_order, mark) => {
+  ])('is served as it is, and the transformer is not asked (%s)', async (_order, mark) => {
     const tiff = new Uint8Array([...mark, 8, 0, 0, 0]);
     const site = await seedSite({ document: pprDocument(), images: CONFIG });
     const transformImage = vi.fn<TransformImage>();

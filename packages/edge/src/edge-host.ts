@@ -78,7 +78,7 @@ interface EdgeObserver {
   metric(metric: EdgeMetric): void;
   /** A delivery record read from storage to answer a request, by its bytes; one held is not. */
   recordServed(bytes: number): void;
-  /** An image the Images binding transformed for a request; one answered from the cache is not. */
+  /** An image the image transformer made for a request; one answered from the cache is not. */
   imageTransformed(): void;
 }
 

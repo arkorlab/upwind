@@ -646,7 +646,7 @@ describe('an image request whose client leaves', () => {
     expect((await run.response).status).toBe(502);
   });
 
-  it('still serves the source after an ordinary service failure while its client remains', async () => {
+  it('still serves the source after an ordinary transformer failure while its client remains', async () => {
     const fetchSource = vi.fn(() => Promise.resolve(new Response(PNG)));
     const served = await serving(fetchSource, () => Promise.reject(new Error('service failed')));
     const client = new AbortController();

@@ -1,11 +1,7 @@
 import { functionBinding } from '@stayingupwind/host/bindings';
 
-import {
-  type BlobWorker,
-  type DispatchApp,
-  type EdgeRuntime,
-  imagesTransform,
-} from '../edge-runtime.ts';
+import type { BlobWorker, DispatchApp, EdgeRuntime } from '../edge-runtime.ts';
+import { imagesTransform } from '../image-transformers/cloudflare-images.ts';
 import { createEdgeMemory, type EdgeMemory } from '../memory/caches.ts';
 import type { StandaloneEnv } from './env.ts';
 
@@ -57,8 +53,9 @@ const shared: { memory: EdgeMemory | undefined } = { memory: undefined };
 
 /**
  * The edge's runtime as a standalone edge builds it: `fetch`, the clock, the isolate's memory, its
- * Functions over service bindings, Images and the blob reader where they are bound, and no reports.
- * A test hands in what it replaces.
+ * Functions over service bindings, Cloudflare Images as the image transformer and the blob reader
+ * where they are bound, and no reports. A test hands in what it replaces, and so does a host that
+ * composes the edge with a transformer of its own (`TransformImage`).
  */
 export function standaloneRuntime(
   env: StandaloneEnv,

@@ -60,6 +60,7 @@ step. Its suites run inside workerd (`@cloudflare/vitest-plugin`).
 | `./route`                                          | A request whose site is known, from the reads its pointer names to the answer                                                            |
 | `./pattern-budget`                                 | The one allowance every routing test of a request spends, kept across its awaits, for a host that routes beside the edge                 |
 | `./edge-host`, `./edge-runtime`, `./bindings`      | What a host hands the edge, what reaches a Function for it, and what it reads of its environment                                         |
+| `./image-transformers/cloudflare-images`           | Cloudflare Images as the image transformer `next/image` is optimized with (`TransformImage` in `./edge-runtime`)                         |
 | `./preview/{pointer,manifest,state,storage}`       | The pointer and the manifest as the edge reads them, and what it knows of a site for a request                                           |
 | `./memory/caches`                                  | What an isolate keeps between requests, and the budget it keeps it within                                                                |
 | `./reports`                                        | What the edge reports of a route as it serves it, for a host to act on                                                                   |

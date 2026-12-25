@@ -1,11 +1,42 @@
+import { AVIF, GIF, JPEG, type OutputImageType, PNG, WEBP } from '@stayingupwind/core/images';
 import { isDeadlineError, releaseStream, withDeadline } from '@stayingupwind/core/util';
 
-import type { EdgeRuntime, ImageTransformRequest, TransformImage } from '../edge-runtime.ts';
+import type {
+  EdgeRuntime,
+  ImageTransformRequest,
+  ImageTransformResult,
+  TransformImage,
+} from '../edge-runtime.ts';
 import { logWarn } from '../observability/logger.ts';
 import { cuttable, imageWithin } from './image-stream.ts';
 
-/** What the service answers a transformation with. */
-type Transformed = Awaited<ReturnType<TransformImage>>;
+/** What a transformer answers a transformation with. */
+type Transformed = ImageTransformResult;
+
+/**
+ * The formats a transformation is served as: the ones the optimizer encodes to (`OutputImageType`).
+ * The edge serves a result as the format its transformer says it made, so one that says anything
+ * else — a format the optimizer never makes, or no image's at all — is not served on the site's own
+ * origin, whichever transformer the host chose.
+ */
+const SERVED_TYPES: ReadonlySet<string> = new Set([AVIF, GIF, JPEG, PNG, WEBP]);
+
+function isServed(type: string): type is OutputImageType {
+  return SERVED_TYPES.has(type);
+}
+
+/**
+ * The format a result says it is, as a media type whose case and parameters say nothing of the
+ * format (`image/WEBP; charset=binary` is a WebP), or `undefined` for one the optimizer does not
+ * serve (`SERVED_TYPES`). A transformer's label is served as the format's own name, never as it is.
+ */
+function servedType(contentType: string): OutputImageType | undefined {
+  const parameters = contentType.indexOf(';');
+  const essence = (parameters === -1 ? contentType : contentType.slice(0, parameters))
+    .trim()
+    .toLowerCase();
+  return isServed(essence) ? essence : undefined;
+}
 
 /** A failed source's location, without credentials its URL may carry. Only warnings ask for it. */
 export function imageHrefForLog(href: string): string {
@@ -24,14 +55,33 @@ async function releaseLate(pending: Promise<Transformed>, reason: string): Promi
 }
 
 /**
- * Ask the Images service for a transformation, held to `budgetMs`.
+ * Abort a transformer's signal, last of what the edge does to let go of a transformation. Where a
+ * Worker's compatibility date is before 2026-09-15 (`spec_compliant_dispatch_exceptions`), what a
+ * listener of the signal throws comes out of `abort`, ahead of the listeners after it: that is the
+ * transformer's to answer for, so it is told of, and stops nothing the edge does.
+ */
+function stopTransformer(stopped: AbortController, reason: Error): void {
+  try {
+    stopped.abort(reason);
+  } catch (error) {
+    logWarn('image transformer threw as its signal was aborted', {
+      detail: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/**
+ * Ask the image transformer for a transformation, held to `budgetMs`.
  *
- * A host's transformer takes no signal, and a deadline only stops the wait: a transformation past
- * its budget went on reading its source, and made a result nobody read, while the source was asked
- * for again to be served in its place. So the service reads the source through a stream the edge
- * can cut (`cuttable`), and one that runs past its budget, or fails — before it answers at all,
- * too — has it cut, the source let go, and what it answers late released unread. So does one whose
- * client left before the service answered: nobody remains to take the result.
+ * A deadline only stops the wait: a transformation past its budget went on reading its source, and
+ * made a result nobody read, while the source was asked for again to be served in its place. So the
+ * transformer reads the source through a stream the edge can cut (`cuttable`), and is handed a
+ * signal aborted with the cut, for the work it hands on to stop too — a transformer may take no
+ * signal, as the Images binding takes none, and still stops reading. One that runs past its budget,
+ * or fails — before it answers at all, too — has its source cut and let go, and what it answers late
+ * released unread. So does one whose client left before it answered: nobody remains to take the
+ * result. A result of a type the optimizer does not serve (`servedType`) is a failure, let go of
+ * unread; one it does is answered as the format's own name.
  */
 export async function transformWithin(
   transform: TransformImage,
@@ -40,15 +90,25 @@ export async function transformWithin(
   { budgetMs, signal }: { readonly budgetMs: number; readonly signal: AbortSignal },
 ): Promise<Transformed> {
   const input = cuttable(source);
+  const stopped = new AbortController();
   let pending: Promise<Transformed> | undefined;
   try {
     signal.throwIfAborted();
     // A transformer that throws before it answers is one that failed, and one that answers with
     // something other than a promise has answered: a promise it returns is taken as it is.
-    pending = Promise.resolve(transform(input.stream, request));
-    return await imageWithin(pending, signal, budgetMs, 'image transformation');
+    pending = Promise.resolve(transform(input.stream, request, { signal: stopped.signal }));
+    const result = await imageWithin(pending, signal, budgetMs, 'image transformation');
+    const contentType = servedType(result.contentType);
+    if (contentType === undefined) {
+      // Not let go of below: it answered, within its budget, with what is not to be served.
+      pending = undefined;
+      releaseStream(result.body, 'image transformation of a type not served');
+      throw new Error('image transformation answered with a type the optimizer does not serve');
+    }
+    return { contentType, body: result.body };
   } catch (error) {
-    input.cut(error instanceof Error ? error : new Error(String(error)));
+    const cause = error instanceof Error ? error : new Error(String(error));
+    input.cut(cause);
     if (pending !== undefined) {
       const reason = isDeadlineError(error)
         ? 'image transformation past its budget'
@@ -57,6 +117,7 @@ export async function transformWithin(
         // It failed, as one whose source was cut does: nothing came of it to let go.
       });
     }
+    stopTransformer(stopped, cause);
     throw error;
   }
 }

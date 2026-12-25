@@ -1,3 +1,5 @@
+import type { OutputImageType } from '@stayingupwind/core/images';
+
 import type { EdgeMemory } from './memory/caches.ts';
 import type { RouteReports } from './reports.ts';
 
@@ -24,26 +26,93 @@ export type DispatchApp = (
   limits?: DispatchLimits,
 ) => Promise<Response>;
 
-/** What the Images service is asked for: one resize, one encoding. */
+/**
+ * What an image transformer is asked for: one resize and one encoding of a source whose type the
+ * edge has read from its bytes. Only what the optimizer makes is asked for — a raster it transforms,
+ * at a width and a quality the configuration allows — so a transformer is never handed an SVG, nor
+ * any type Next.js serves as it is (`BYPASS_IMAGE_TYPES`).
+ */
 export interface ImageTransformRequest {
+  /** The width to scale down to. A source narrower than this keeps its own. */
   readonly width: number;
-  readonly format: 'image/avif' | 'image/gif' | 'image/jpeg' | 'image/png' | 'image/webp';
+  /**
+   * What to encode as (`outputImageType`): the format the client negotiated, else the source's own
+   * where an encoder keeps it, else JPEG.
+   */
+  readonly format: OutputImageType;
   readonly quality: number;
+  /**
+   * The source's type as the edge read it (`detectImageType`): a JPEG, a PNG, a GIF, a WebP or an
+   * AVIF. A transformer with a decoder for each format picks one by it, rather than sniffing the
+   * bytes again to a conclusion that could differ from the one the edge judged the source by.
+   */
+  readonly sourceType: string;
 }
 
-interface ImageTransformResult {
-  /** The type actually produced: AVIF is best-effort and may come back as WebP. */
+/** What a transformer made of a source. */
+export interface ImageTransformResult {
+  /**
+   * What it actually made, which need not be what was asked for: a transformer that cannot make
+   * the format makes another and says so here, as the Images binding gives a WebP for an AVIF it
+   * could not make. It is read as a media type, its case and its parameters aside, and served as the
+   * format it names, which has to be one the optimizer serves (`OutputImageType`): anything else is
+   * taken for a failure (`transformWithin`).
+   */
   readonly contentType: string;
   readonly body: ReadableStream<Uint8Array>;
 }
 
-export type TransformImage = (
-  source: ReadableStream<Uint8Array>,
-  request: ImageTransformRequest,
-) => Promise<ImageTransformResult>;
+/** What the edge hands a transformer beside the source and the request. */
+export interface ImageTransformOptions {
+  /**
+   * Aborted once the edge has stopped waiting for an answer: the transformation ran past its budget,
+   * it failed, or its client left before it answered. The stream of the source is cut at the same
+   * moment, so a transformer that can take no signal, as the Images binding takes none, stops
+   * reading. One that hands the work on passes the signal on, so that the work is stopped as well
+   * as unread: to the `fetch` that hands it to a container or over a service binding, or over RPC
+   * from a Worker with the `enable_abortsignal_rpc` compatibility flag, without which RPC refuses a
+   * signal (`DataCloneError`). Once a transformer has answered, the edge reads its result's body,
+   * and cancels that instead when it stops reading: work that goes on into that stream stops there.
+   */
+  readonly signal: AbortSignal;
+}
 
-export function transformMode(transform: TransformImage | undefined): string {
-  return transform === undefined ? 'original' : 'transform';
+/**
+ * The edge's image transformer: a source in, as a stream, and one resized encoding of it out. The
+ * optimizer (`handlers/image.ts`) asks this and nothing else, so what does the work — Cloudflare
+ * Images over its binding (`image-transformers/cloudflare-images.ts`), codecs compiled to
+ * WebAssembly in a Worker of their own, a native encoder in a container — is the host's to choose,
+ * and changes nothing else of an answer: what is fetched, what is refused, what is cached, and
+ * every header. What any transformer is held to:
+ *
+ * - it never enlarges, as Next.js never does, and keeps the aspect ratio;
+ * - it keeps an animation's frames, or answers with the source as it is under the source's own
+ *   type, as Next.js's optimizer passes an animation on;
+ * - it fails by rejecting with an error of its own, and the edge then serves the source in its
+ *   place, for the shortest lifetime the configuration allows, as Next.js does when its encoder
+ *   fails. A `BodyLimitError` is not one: it is the edge's, for a source past the size the
+ *   configuration allows, and is answered `413` whoever rejects with it;
+ * - it has as long to answer as a source has to yield its first bytes (`IMAGE_BUDGET_MS` in
+ *   `handlers/image.ts`), and as long again for its result's bytes: a result that stops arriving
+ *   after it answered is a broken answer, not a fallback;
+ * - it reads the source only from the stream it is handed, which the edge fetched from where the
+ *   configuration allows, and holds to the size the configuration allows (`sourceLimit`).
+ */
+export interface TransformImage {
+  (
+    source: ReadableStream<Uint8Array>,
+    request: ImageTransformRequest,
+    options: ImageTransformOptions,
+  ): Promise<ImageTransformResult>;
+  /**
+   * What the edge's image cache keeps this transformer's results under, beside the source and what
+   * was asked of it (`transformMode`). A transformer whose results are not another's — another
+   * implementation, or this one once what it makes changes — names one of its own, so that no result
+   * one made is served for another: a content-addressed source's entry is otherwise kept for a year.
+   * Absent — or anything but a string, as an RPC stub's every property is — the transformer's
+   * results are kept where the Images binding's have always been.
+   */
+  readonly id?: string | undefined;
 }
 
 /**
@@ -128,7 +197,10 @@ export interface EdgeRuntime {
    * that would go to one is answered `502` instead.
    */
   readonly dispatchApp: DispatchApp | undefined;
-  /** The Images binding; `undefined` where none is bound, and sources then go out as they are. */
+  /**
+   * The image transformer (`TransformImage`), whichever the host chose; `undefined` where it has
+   * none, and sources then go out as they are.
+   */
   readonly transformImage: TransformImage | undefined;
   /**
    * The host's blob reader; `undefined` where it has none, and the bucket is then read directly, as
@@ -137,22 +209,4 @@ export interface EdgeRuntime {
   readonly blobWorker: BlobWorker | undefined;
   /** Where the edge's reports of a route go; `undefined` sends none (`RouteReports`). */
   readonly reports?: RouteReports | undefined;
-}
-
-/**
- * The Images binding as a plain function: the whole source in, one resized encoding out. Frames
- * of an animation are kept (`anim`), which the service resizes one by one, and nothing is
- * upscaled (`scale-down`), as Next.js never enlarges a source either.
- */
-export function imagesTransform(images: ImagesBinding | undefined): TransformImage | undefined {
-  if (images === undefined) {
-    return undefined;
-  }
-  return async (source, request): Promise<ImageTransformResult> => {
-    const result = await images
-      .input(source)
-      .transform({ width: request.width, fit: 'scale-down' })
-      .output({ format: request.format, quality: request.quality, anim: true });
-    return { contentType: result.contentType(), body: result.image() };
-  };
 }

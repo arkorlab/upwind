@@ -224,7 +224,7 @@ export function isContentAddressed(source: ImageSource): boolean {
   return source.kind === 'blob' && source.gate === 'none';
 }
 
-/** The most a source may be: what the configuration allows, within what the service takes. */
+/** The most a source may be: what the configuration allows, within 20 MiB (`sourceSizeLimit`). */
 export function sourceLimit(config: ImagesConfig): number {
   return sourceSizeLimit(config);
 }

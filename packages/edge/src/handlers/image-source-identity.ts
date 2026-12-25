@@ -1,6 +1,7 @@
 import { sha256HexOfText } from '@stayingupwind/core/artifact';
 import { NULL_BODY_STATUSES } from '@stayingupwind/core/request';
 
+import type { TransformImage } from '../edge-runtime.ts';
 import type { ImageSource } from './image-source.ts';
 
 /** The statuses Fetch calls ok: the only ones Next.js's optimizer takes a source of its own under. */
@@ -29,6 +30,21 @@ function imagePathPart(value: string): string {
   return UNESCAPED_IMAGE_PART.test(value)
     ? value
     : encodeURIComponent(JSON.stringify(value).slice(1, -1));
+}
+
+/**
+ * How an image the edge caches was made, as its key names it ahead of its source: by no transformer
+ * — the source as it is — or by the transformer, by its `id` where it names one (`TransformImage`).
+ * A name is a key's part as any other is, so none can carry the `:` that ends this one, nor a `/`.
+ * Only a string names one: an RPC method handed on as it is has a stub for every property, `id`
+ * among them, and its transformer is as unnamed as any other that names none.
+ */
+export function transformMode(transform: TransformImage | undefined): string {
+  if (transform === undefined) {
+    return 'original';
+  }
+  const { id } = transform;
+  return typeof id === 'string' ? `transform.${imagePathPart(id)}` : 'transform';
 }
 
 /**

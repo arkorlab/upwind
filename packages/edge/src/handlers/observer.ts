@@ -168,7 +168,7 @@ export function observeServed(host: Pick<EdgeHost, 'observer'>, bytes: number): 
   });
 }
 
-/** An image the service transformed for a request (`EdgeObserver.imageTransformed`). */
+/** An image the transformer made for a request (`EdgeObserver.imageTransformed`). */
 export function observeTransformed(host: Pick<EdgeHost, 'observer'>): void {
   observe(host, 'imageTransformed', (observer) => {
     observer.imageTransformed();
