@@ -94,6 +94,14 @@ async function redisClients() {
       createClient({ url: __REDIS_URL__, clientSideCache: new BasicClientSideCache({}) }),
     ),
     reopened: listening(createClient({ url: __REDIS_URL__ })),
+    // Told of a connection, each writes to it: to a listener, \`this\` is the client.
+    greeting: listening(createClient({ url: __REDIS_URL__ }))
+      .once('ready', function () {
+        this.greeted = [this.set('/redis-listeners:once', 'ready')];
+      })
+      .on('ready', function () {
+        this.greeted = [...(this.greeted ?? []), this.set('/redis-listeners:on', 'ready')];
+      }),
     refused: listening(
       createClient({ url: 'redis://127.0.0.1:1', socket: { reconnectStrategy: false } }),
     ),
@@ -132,6 +140,16 @@ async function redisRoute(pathname) {
       const answer = await reopened.ping();
       await reopened.close();
       return { answer, isOpen: [before, reopened.isOpen] };
+    }
+    case '/redis-listeners': {
+      const { greeting } = clients;
+      if (!greeting.isOpen) await greeting.connect();
+      await greeting.ping();
+      // An answer to a command that waited for the connection can come before the event does.
+      for (let turn = 0; turn < 100 && greeting.greeted === undefined; turn += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      return await Promise.all(greeting.greeted ?? []);
     }
     case '/redis-refused': {
       const { errors, refused } = clients;
@@ -835,6 +853,21 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
 
         await expect(get('/redis-cached')).resolves.toStrictEqual({ status: 200, body: value });
       }
+    });
+
+    it("calls the client's listeners on the client of the request the event is of", async () => {
+      const before = redisConnections('PING').length;
+      for (const body of [['OK', 'OK'], ['OK'], ['OK']]) {
+        await expect(get('/redis-listeners')).resolves.toStrictEqual({ status: 200, body });
+      }
+
+      const asked = redisConnections('PING').slice(before);
+
+      expect(new Set(asked).size).toBe(3);
+      expect(redisConnections('SET', '/redis-listeners:on', 'ready')).toStrictEqual(asked);
+      expect(redisConnections('SET', '/redis-listeners:once', 'ready')).toStrictEqual(
+        asked.slice(0, 1),
+      );
     });
 
     it('fails the command, and tells the client, where Redis cannot be reached', async () => {

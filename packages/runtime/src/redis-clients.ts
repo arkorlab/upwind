@@ -13,7 +13,8 @@ import { perRequest } from './per-request.ts';
  * after it waited on a connection that never came.
  *
  * A request's client is made as the application's was, and connected as it is made where the
- * application has its own open. What it emits, the application's emits, where the listeners are.
+ * application has its own open. What it emits is told to the application's listeners, each called on
+ * the client the application holds: `this.set(…)` in one goes over the request's connection too.
  */
 
 type Options = Readonly<Record<string, unknown>>;
@@ -41,6 +42,8 @@ interface RedisModule {
 interface Session {
   /** The application's own, where its listeners are. */
   readonly template: RedisClient;
+  /** What the application holds in its place, and its listeners are called on. */
+  held: RedisClient;
   /** Makes another like it. */
   readonly create: () => RedisClient;
   /** Whether the application has it open: connected, in whichever request, and not closed since. */
@@ -65,6 +68,7 @@ const REQUEST_OPTIONS: Options = { clientSideCache: undefined, disableOfflineQue
  */
 const FUNCTION_OPTIONS: Options = { maintNotifications: 'disabled' };
 
+/** An event emitter's methods, and what they keep on it. */
 const LISTENING: ReadonlySet<PropertyKey> = new Set(Reflect.ownKeys(EventEmitter.prototype));
 /** What closes a client, by the names the releases have for it. */
 const CLOSING: ReadonlySet<PropertyKey> = new Set([
@@ -92,10 +96,16 @@ function invoke(client: RedisClient, key: PropertyKey, args: unknown[]): unknown
   return Reflect.apply(Reflect.get(client, key) as Method, client, args);
 }
 
+/** Has the application's listeners told what `client` emits. */
+function forwardEvents(client: RedisClient, session: Session): void {
+  const emit = Reflect.get(EventEmitter.prototype, 'emit') as RedisClient['emit'];
+  viewed(client).emit = (...event) => Reflect.apply(emit, session.held, event);
+}
+
 /** The client a request is given in place of the application's. */
 function requestClient(session: Session): RedisClient {
   const client = session.create();
-  viewed(client).emit = (event, ...values) => session.template.emit(event, ...values);
+  forwardEvents(client, session);
   if (session.open) {
     const connected = client.connect();
     void connected.catch(() => {
@@ -143,7 +153,8 @@ class Facade {
   #call(key: PropertyKey, args: unknown[]): unknown {
     if (key === 'connect') return this.#connect();
     if (CLOSING.has(key)) this.#session.open = false;
-    const client = this.#clientFor(key);
+    if (LISTENING.has(key)) return this.#listen(key, args);
+    const client = this.#current();
     const result = invoke(client, key, args);
     if (result === client) return this.client;
     if (key === 'duplicate') return servedClient(result as SingleClient);
@@ -157,6 +168,13 @@ class Facade {
     return new Facade(this.#session, view, perRequest(view, again)).client;
   }
 
+  /** Called on what the application holds: `once` calls its listener on what it was called on. */
+  #listen(key: PropertyKey, args: unknown[]): unknown {
+    const { held, template } = this.#session;
+    const result: unknown = Reflect.apply(Reflect.get(template, key) as Method, held, args);
+    return result === held ? this.client : result;
+  }
+
   async #connect(): Promise<RedisClient> {
     this.#session.open = true;
     const client = this.#current();
@@ -168,9 +186,17 @@ class Facade {
 }
 
 function served(template: RedisClient, create: () => RedisClient): RedisClient {
-  const session: Session = { template, create, open: false, connected: new WeakMap() };
+  const session: Session = {
+    template,
+    held: template,
+    create,
+    open: false,
+    connected: new WeakMap(),
+  };
   const current = perRequest(template, () => requestClient(session));
-  return new Facade(session, template, current).client;
+  session.held = new Facade(session, template, current).client;
+  forwardEvents(template, session);
+  return session.held;
 }
 
 function servedClient(template: SingleClient): SingleClient {
