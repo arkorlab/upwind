@@ -173,7 +173,7 @@ ${LIMITS}`,
   },
   supported: {
     title: '手元のアプリに Upwind が対応しているか確かめる',
-    note: 'アプリのディレクトリーで、Node.js 24.10 以降を使って実行します。何も書き込みません。`UPWIND_TELEMETRY_DISABLED=1` を設定しない限り、匿名の利用データを送信します。',
+    note: 'アプリのディレクトリーで、bash または zsh と Node.js 24.10 以降を使って実行します。npx は空のディレクトリーで起動するので、アプリの `.npmrc` がダウンロード元を決めることはありません。アプリには何も書き込みません。`UPWIND_TELEMETRY_DISABLED=1` を設定しない限り、匿名の利用データを送信します。',
     groups: { next: 'Next.js', platform: 'ストレージとサービス', languages: 'ほかの言語' },
     items: {
       app_router: 'App Router',

@@ -46,8 +46,16 @@ export const PRODUCT_HUNT_BADGE_ALT =
 
 /** What the hero tells a reader to run, and the one command this site asks anybody to trust. */
 export const CREATE_COMMAND = 'pnpm create upwind';
-/** What says how an existing app would change, and writes nothing. Works with any package manager. */
-export const CHECK_COMMAND = 'npx --yes upwind@latest migrate --dry-run';
+/**
+ * What says how an existing app would change, and writes nothing. Works with any package manager.
+ *
+ * It starts npx from a new, empty directory and names the app by its path. Started in the app, npx
+ * obeys the app's own `.npmrc`, which can name the registry `upwind` is downloaded from: a
+ * repository a reader is only evaluating would choose the code this runs. An `mktemp` that fails
+ * ends it before npx, as `cd ""` would have stayed in the app.
+ */
+export const CHECK_COMMAND =
+  '(app="$PWD"; empty="$(mktemp -d)" && cd "$empty" && npx --yes upwind@latest migrate "$app" --dry-run)';
 
 /**
  * What each step of the landing page prints or changes: the commands' own words, as the

@@ -181,7 +181,7 @@ Do not sign in anywhere or deploy.`,
   },
   supported: {
     title: 'Is your app supported?',
-    note: 'Run it in your app’s directory, with Node.js 24.10 or later. It writes nothing, and sends anonymous usage data unless `UPWIND_TELEMETRY_DISABLED=1` is set.',
+    note: 'Run it in your app’s directory, in bash or zsh, with Node.js 24.10 or later. npx starts in an empty directory, so the app’s `.npmrc` does not choose what is downloaded. It writes nothing to the app, and sends anonymous usage data unless `UPWIND_TELEMETRY_DISABLED=1` is set.',
     groups: { next: 'Next.js', platform: 'Storage and services', languages: 'Other languages' },
     items: {
       app_router: 'App Router',
