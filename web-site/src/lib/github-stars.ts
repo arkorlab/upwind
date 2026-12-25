@@ -32,7 +32,8 @@ async function askForStars(): Promise<number | undefined> {
   const { pathname } = new URL(REPOSITORY_URL);
   try {
     const response = await fetch(`https://api.github.com/repos${pathname}`, {
-      headers: { accept: 'application/vnd.github+json' },
+      // GitHub answers 403 to a request that names no agent, and a Worker's `fetch` adds none.
+      headers: { accept: 'application/vnd.github+json', 'user-agent': 'upwind-website' },
       next: { revalidate: AN_HOUR },
       signal: AbortSignal.timeout(PATIENCE),
     });
