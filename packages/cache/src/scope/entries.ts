@@ -69,7 +69,8 @@ export function requireEntry(sql: SqlStorage, entryId: string): EntryRow {
 
 export interface EntryInsert {
   readonly identity: EntryIdentity;
-  readonly groupInstanceId: string | null;
+  /** What the seed says of the prerender the entry is of; null of one the runtime makes. */
+  readonly seed: { readonly groupInstanceId: string | null } | null;
   readonly revision: number;
   readonly now: number;
 }
@@ -82,16 +83,16 @@ export function insertEntry(sql: SqlStorage, insert: EntryInsert): EntryRow {
        entry_id, kind, route, pathname, cache_key_digest, group_instance_id, key_descriptor, handler,
        created_at, created_revision, revision, record_revision, kv_revision, current_generation_id,
        publication, regeneration, regeneration_attempt_id, failed_count, next_retry_at,
-       tombstone_revision, committed_at, updated_at, fencing_max, seq_max
+       tombstone_revision, committed_at, updated_at, fencing_max, seq_max, seeded
      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, NULL, 'none', 'idle', NULL, 0, NULL, NULL, NULL, ?,
        (SELECT COALESCE(MAX(fencing_token), 0) FROM attempts WHERE entry_id = ?),
-       (SELECT COALESCE(MAX(seq), 0) FROM generations WHERE entry_id = ?))`,
+       (SELECT COALESCE(MAX(seq), 0) FROM generations WHERE entry_id = ?), ?)`,
     identity.entryId,
     identity.kind,
     identity.route,
     identity.pathname,
     identity.cacheKeyDigest,
-    insert.groupInstanceId,
+    insert.seed?.groupInstanceId ?? null,
     JSON.stringify(identity.keyDescriptor),
     identity.handler,
     now,
@@ -100,9 +101,23 @@ export function insertEntry(sql: SqlStorage, insert: EntryInsert): EntryRow {
     now,
     identity.entryId,
     identity.entryId,
+    insert.seed === null ? 0 : 1,
   );
   sql.exec(`UPDATE scope SET entry_count = entry_count + 1`);
   return requireEntry(sql, identity.entryId);
+}
+
+/**
+ * Whether the scope has an entry a seed comes to, which says from here on that the build has a
+ * generation of it: a render may have made the entry first, or an older version have written it
+ * without a word of who had.
+ */
+export function markSeeded(sql: SqlStorage, entryId: string): boolean {
+  const entry = findEntry(sql, entryId);
+  if (entry !== undefined && entry.seeded !== 1) {
+    sql.exec(`UPDATE entries SET seeded = 1 WHERE entry_id = ?`, entryId);
+  }
+  return entry !== undefined;
 }
 
 /** Whether any entry's delivery record is behind: one look at the partial index, not a count. */

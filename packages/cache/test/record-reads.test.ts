@@ -49,6 +49,7 @@ const ENTRY: EntryRow = {
   seq_max: 1,
   expires_at: null,
   held_bytes: null,
+  seeded: null,
 };
 
 async function generation(): Promise<GenerationRow> {
@@ -263,7 +264,7 @@ describe('the reads a delivery record holds room for', () => {
 async function currentDataFixture(sql: SqlStorage, scopeId: string) {
   applySchema(sql, []);
   const identity = await identifyEntry(scopeId, { kind: 'data:fetch', key: 'current-key' });
-  insertEntry(sql, { identity, groupInstanceId: null, revision: 1, now: NOW });
+  insertEntry(sql, { identity, seed: null, revision: 1, now: NOW });
   const row = await generation();
   const initial: GenerationInsert = {
     generationId: 'generation',

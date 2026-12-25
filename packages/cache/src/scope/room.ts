@@ -58,14 +58,17 @@ const COMPLETED_BATCH = 1000;
 const DATA_KIND_PREFIX = 'data:';
 
 /** What the runtime made and serves, in the words its indexes are declared in (`schema.ts`). */
-const MADE = `publication = 'published' AND group_instance_id IS NULL`;
+const MADE = `publication = 'published' AND group_instance_id IS NULL AND seeded IS NOT 1`;
 /**
- * Neither being rendered, nor kept while its renders fail, nor the build's after all: a host whose
- * seed names no prerender group leaves that to the generation the build made.
+ * Neither being rendered, nor kept while its renders fail, nor perhaps the build's: an entry an
+ * older version wrote says no more of who made it than the prerender group its seed may have named.
+ * It is the runtime's where it is a data value, which no build seeds, or where its first generation
+ * is still there to say so. Retention drops that generation in time, whoever made it, and an entry
+ * that has lost it is kept: a page of the build's that is let go of is served as the build wrote it.
  */
 const FREE = `regeneration <> 'running' AND NOT (failed_count > 0 AND updated_at > ?)
-  AND NOT EXISTS (SELECT 1 FROM generations g
-    WHERE g.entry_id = entries.entry_id AND g.seq = 1 AND g.source = 'build')`;
+  AND (seeded = 0 OR kind LIKE '${DATA_KIND_PREFIX}%' OR EXISTS (SELECT 1 FROM generations g
+    WHERE g.entry_id = entries.entry_id AND g.seq = 1 AND g.source <> 'build'))`;
 
 const MEASURES = ['entries', 'bytes'] as const;
 type Measure = (typeof MEASURES)[number];

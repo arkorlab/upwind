@@ -492,7 +492,7 @@ function publishDataGeneration(
   const { value, entry: metadata } = plan.input;
   const events: EventInput[] = [];
   if (entry === undefined) {
-    entry = insertEntry(sql, { identity: plan.identity, groupInstanceId: null, revision, now });
+    entry = insertEntry(sql, { identity: plan.identity, seed: null, revision, now });
     events.push({
       entityType: 'entry',
       entityId: entry.entry_id,

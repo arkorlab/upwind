@@ -211,7 +211,7 @@ export async function planStartAttempt(
 /** The entry of a render nobody asked for before, or not since the scope let go of it: an event. */
 function createEntry(input: TxInput, plan: StartPlan, events: EventInput[]): EntryRow {
   const { sql, now, revision, scopeId } = input;
-  const entry = insertEntry(sql, { identity: plan.identity, groupInstanceId: null, revision, now });
+  const entry = insertEntry(sql, { identity: plan.identity, seed: null, revision, now });
   events.push({
     entityType: 'entry',
     entityId: entry.entry_id,

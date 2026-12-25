@@ -20,6 +20,40 @@ async function refuseOne(scope: FullScope, pathname = '/asked-for'): Promise<voi
   await scope.tick();
 }
 
+/** A scope that keeps the last generation another replaced, and nothing of those before, for long. */
+const FORGETFUL = {
+  retainNoncurrentGenerations: 0,
+  retainNoncurrentUnrecordedMs: MINUTE_MS,
+  retainHistoryUnrecordedMs: MINUTE_MS,
+};
+
+/** Retention comes twice: for the bytes of what was replaced, and then for the word of it. */
+async function forgetHistory(scope: FullScope): Promise<void> {
+  const now = Date.now();
+  await scope.stub.tick(now + LATER_MS, { retention: true });
+  await scope.stub.tick(now + 2 * LATER_MS, { retention: true });
+}
+
+/** The pages whose first generation is still written down, by path. */
+function firstGenerations(sql: SqlStorage): string[] {
+  return pathnamesOf(sql, `g.seq = 1`);
+}
+
+/** Those the build made it of. */
+function buildGenerations(sql: SqlStorage): string[] {
+  return pathnamesOf(sql, `g.seq = 1 AND g.source = 'build'`);
+}
+
+function pathnamesOf(sql: SqlStorage, where: string): string[] {
+  return Array.from(
+    sql.exec<{ pathname: string }>(
+      `SELECT e.pathname FROM entries e JOIN generations g ON g.entry_id = e.entry_id
+       WHERE ${where} ORDER BY e.pathname`,
+    ),
+    ({ pathname }) => pathname,
+  );
+}
+
 const PAGE_BYTES = 40;
 
 /** The html of a page of `PAGE_BYTES`. */
@@ -93,6 +127,61 @@ describe('a full scope', () => {
         await expect(scope.render('/asked-for', 'asked for')).resolves.toBe(FULL);
       },
     );
+
+    it.each(['1', null])(
+      'keeps a page of the build’s once nothing holds the build’s own generation of it: %j',
+      async (group) => {
+        const scope = await fullScope({ entriesPerScope: 2, ...FORGETFUL });
+        await scope.seedPage('/', group);
+        await scope.seedPage('/about', group);
+        await scope.render('/about', 'about, regenerated');
+        await scope.render('/about', 'about, once more');
+        await forgetHistory(scope);
+
+        await expect(scope.sql(buildGenerations)).resolves.toStrictEqual(['/']);
+
+        await refuseOne(scope);
+
+        await expect(servedAt(scope, ['/', '/about'])).resolves.toStrictEqual([
+          `the build's /`,
+          'about, once more',
+        ]);
+      },
+    );
+
+    it.each(['1', null])(
+      'keeps a page of the build’s that a request made before the seed came to it: %j',
+      async (group) => {
+        const scope = await fullScope({ entriesPerScope: 2 });
+        await scope.render('/about', 'about, rendered');
+        await scope.render('/made', 'made');
+        await scope.seedPage('/about', group);
+        await refuseOne(scope);
+
+        await expect(servedAt(scope, ['/about', '/made'])).resolves.toStrictEqual([
+          'about, rendered',
+          undefined,
+        ]);
+      },
+    );
+
+    it('lets go of a page a request made whose first generation nothing holds any more', async () => {
+      const scope = await fullScope({ entriesPerScope: 2, ...FORGETFUL });
+      for (const html of ['old', 'old, again', 'old, once more']) {
+        await scope.render('/old', html);
+      }
+      await scope.render('/recent', 'recent');
+      await forgetHistory(scope);
+
+      await expect(scope.sql(firstGenerations)).resolves.toStrictEqual(['/recent']);
+
+      await refuseOne(scope);
+
+      await expect(servedAt(scope, ['/old', '/recent'])).resolves.toStrictEqual([
+        undefined,
+        'recent',
+      ]);
+    });
 
     it('lets go of a page past its expire before one written longer ago', async () => {
       const scope = await fullScope({ entriesPerScope: 2 });

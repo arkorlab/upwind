@@ -78,7 +78,7 @@ async function populate(f: Fixture, count: number): Promise<void> {
   f.storage.transactionSync(() => {
     for (const identity of identities) {
       const generationId = createId('gen');
-      insertEntry(f.sql, { identity, groupInstanceId: null, revision: 2, now: NOW });
+      insertEntry(f.sql, { identity, seed: null, revision: 2, now: NOW });
       insertGeneration(f.sql, {
         generationId,
         entryId: identity.entryId,

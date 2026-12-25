@@ -17,9 +17,9 @@ import type { Logger } from '../logger.ts';
 import { artifactIdsFor, referenceBuildArtifacts } from './artifacts.ts';
 import {
   type EntryIdentity,
-  findEntry,
   identifyEntry,
   insertEntry,
+  markSeeded,
   publishEntry,
   requireEntry,
   retireEntries,
@@ -313,7 +313,7 @@ function seedOne(input: TxInput, plan: SeedPlan, events: EventInput[]): void {
   const { generation } = plan.entry;
   const entry = insertEntry(sql, {
     identity: plan.identity,
-    groupInstanceId: plan.entry.groupInstanceId,
+    seed: { groupInstanceId: plan.entry.groupInstanceId },
     revision,
     now,
   });
@@ -480,7 +480,7 @@ function applySeedEntries(
       return false;
     }
     planned.add(entryId);
-    if (findEntry(sql, entryId) !== undefined) {
+    if (markSeeded(sql, entryId)) {
       retries.push(plan);
       return false;
     }

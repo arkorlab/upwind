@@ -67,7 +67,8 @@ const STATEMENTS: readonly string[] = [
     fencing_max INTEGER NOT NULL,
     seq_max INTEGER NOT NULL,
     expires_at INTEGER,
-    held_bytes INTEGER
+    held_bytes INTEGER,
+    seeded INTEGER
   )`,
   // The entries no generation is current of, by when they last moved: the renders under way, those
   // that came to nothing, and the values on their way out. What lets go of them reads these few and
@@ -294,23 +295,25 @@ const STATEMENTS: readonly string[] = [
 
 /**
  * Columns `entries` has gained since scopes were first made with it: when its current generation is
- * past its `expire` (unix ms, none where it never is), and the bytes that generation's outputs name.
- * SQLite adds a column without rewriting a row, so a scope an older version made gains them as its
- * object starts, and holds `NULL` in both until the entry is written again.
+ * past its `expire` (unix ms, none where it never is), the bytes that generation's outputs name, and
+ * whether the build has a generation of the entry. SQLite adds a column without rewriting a row, so
+ * a scope an older version made gains them as its object starts. An entry of such a scope holds
+ * `NULL` in the first two until it is written again, and in the last until a seed names it.
  */
-const ADDED_ENTRY_COLUMNS = ['expires_at', 'held_bytes'];
+const ADDED_ENTRY_COLUMNS = ['expires_at', 'held_bytes', 'seeded'];
 
 /**
  * What a full scope reads to choose what it lets go of (`room.ts`): the entries the runtime made,
  * by when each was written, with the bytes each holds beside it, and by when each expires. A
- * build's entries name the prerender group they are of, and are in neither. After the columns they
- * are on, which an older version's table has not yet.
+ * build's entries name the prerender group they are of, or say that they were seeded, and are in
+ * neither. After the columns they are on, which an older version's table has not yet.
  */
 const ROOM_INDEXES: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS entries_made_by_age ON entries (kind, committed_at, held_bytes)
-    WHERE publication = 'published' AND group_instance_id IS NULL`,
+    WHERE publication = 'published' AND group_instance_id IS NULL AND seeded IS NOT 1`,
   `CREATE INDEX IF NOT EXISTS entries_made_by_expiry ON entries (expires_at)
-    WHERE publication = 'published' AND group_instance_id IS NULL AND expires_at IS NOT NULL`,
+    WHERE publication = 'published' AND group_instance_id IS NULL AND seeded IS NOT 1
+      AND expires_at IS NOT NULL`,
 ];
 
 /**

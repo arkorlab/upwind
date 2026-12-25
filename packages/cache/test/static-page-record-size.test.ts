@@ -51,6 +51,7 @@ const ENTRY: EntryRow = {
   seq_max: 1,
   expires_at: null,
   held_bytes: null,
+  seeded: null,
 };
 
 async function generation(marked: boolean, noTransform = false): Promise<GenerationRow> {

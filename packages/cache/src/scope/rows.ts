@@ -94,6 +94,8 @@ export interface EntryRow extends Record<string, SqlStorageValue> {
   /** What a full scope chooses by (`room.ts`); neither is said of a build's entry. */
   expires_at: number | null;
   held_bytes: number | null;
+  /** 1 of an entry the build has a generation of, 0 of another, null of one an older version wrote. */
+  seeded: number | null;
 }
 
 export interface GenerationRow extends Record<string, SqlStorageValue> {

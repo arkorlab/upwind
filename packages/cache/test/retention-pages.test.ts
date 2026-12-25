@@ -53,7 +53,7 @@ async function scopeForTest() {
 
 async function dataHistory(sql: SqlStorage, scopeId: string, expired = true) {
   const identity = await identifyEntry(scopeId, { kind: 'data:fetch', key: 'busy-key' });
-  insertEntry(sql, { identity, groupInstanceId: null, revision: 2, now: NOW });
+  insertEntry(sql, { identity, seed: null, revision: 2, now: NOW });
   for (let index = 1; index <= HISTORY + PRESENT; index += 1) {
     insertGeneration(sql, {
       generationId: `generation-${String(index).padStart(5, '0')}`,
@@ -205,7 +205,7 @@ const CUTOFF = NOW - LIMITS.retainHistoryUnrecordedMs;
 
 async function attemptHistory(sql: SqlStorage, scopeId: string, count: number) {
   const identity = await identifyEntry(scopeId, { kind: 'data:fetch', key: 'attempt-key' });
-  insertEntry(sql, { identity, groupInstanceId: null, revision: 2, now: NOW });
+  insertEntry(sql, { identity, seed: null, revision: 2, now: NOW });
   const add = (id: string, status: string, finished: number | null): void => {
     sql.exec(
       `INSERT INTO attempts (attempt_id, entry_id, reason, status, fencing_token,
