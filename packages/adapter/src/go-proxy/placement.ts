@@ -63,6 +63,8 @@ interface PlacementOptions {
   readonly outDir: string;
   readonly distDir: string;
   readonly bypassToken: string | undefined;
+  /** What the application's own Node.js proxy registers the hook through (`proxyRegistration`). */
+  readonly registration?: string | undefined;
 }
 
 const previewSchema = z.object({ preview: z.object({ previewModeId: z.string() }) });
@@ -140,6 +142,7 @@ export async function middlewarePlacement(
     // rules before embedding their patterns in the Worker that evaluates them.
     return placeGoProxy(output, compiled, z.array(routeSchema).parse(matchers), options);
   }
+  const { registration } = options;
   let parts: MiddlewareParts;
   if (output === undefined) {
     parts = { output, node: [], edge: [], chunks: [], wasm: [] };
@@ -148,7 +151,7 @@ export async function middlewarePlacement(
   } else {
     parts = {
       output,
-      node: [{ id: ENTRY_ID, filePath: output.filePath }],
+      node: [{ id: ENTRY_ID, filePath: output.filePath, registration }],
       edge: [],
       chunks: tracedChunks(output.assets),
       wasm: tracedWasm(output.assets),

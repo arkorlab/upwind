@@ -4,8 +4,8 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { runMigrate } from '../../src/migrate/command.ts';
-import { rewriteScript } from '../../src/migrate/edits.ts';
-import { admitsSupportedNext, admitsSupportedNode } from '../../src/migrate/project.ts';
+import { lineDiff, rewriteScript } from '../../src/migrate/edits.ts';
+import { admitsSupportedNext, admitsSupportedNode } from '../../src/migrate/versions.ts';
 import { readWrangler } from '../../src/migrate/wrangler.ts';
 import { type Fixture, PLAIN, written } from './fixtures.ts';
 
@@ -81,7 +81,7 @@ describe('what migrate edits, and what it leaves', () => {
     const after = read(dir, 'next.config.ts');
 
     expect(after).toContain(
-      "const nextConfig: NextConfig = {\n  adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter'),",
+      "const nextConfig: NextConfig = {\n  ...(process.env.VERCEL ? {} : { adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter') }),",
     );
     expect(after).toContain("const securityHeaders = {\n  key: 'X-Frame-Options',");
   });
@@ -99,7 +99,7 @@ describe('what migrate edits, and what it leaves', () => {
     );
     expect(read(esmDir, 'next.config.js')).not.toContain('require.resolve(');
     expect(read(cjsDir, 'next.config.js')).toContain(
-      "adapterPath: require.resolve('@stayingupwind/adapter'),",
+      "...(process.env.VERCEL ? {} : { adapterPath: require.resolve('@stayingupwind/adapter') }),",
     );
   });
 
@@ -169,7 +169,7 @@ describe('what migrate edits, and what it leaves', () => {
 
     await expect(runMigrate({ projectDir: afterComment, ...APPLY })).resolves.toBe(0);
     expect(read(afterComment, 'next.config.ts')).toContain(
-      "import { createRequire } from 'node:module';\n\nexport default {\n  adapterPath: createRequire(import.meta.url)",
+      "import { createRequire } from 'node:module';\n\nexport default {\n  ...(process.env.VERCEL ? {} : { adapterPath: createRequire(import.meta.url)",
     );
     expect(read(afterComment, 'next.config.ts').match(/import \{ createRequire \}/gu)).toHaveLength(
       1,
@@ -191,10 +191,10 @@ describe('what migrate edits, and what it leaves', () => {
     expect(read(spreadDir, 'next.config.ts')).toBe(spread['next.config.ts']);
     expect(read(commonJsDir, 'next.config.js')).toBe(commonJs['next.config.js']);
     expect(said.join('\n')).toContain(
-      'next.config.ts spreads another object into the config it exports, whose own adapterPath would win over one added first: add `adapterPath: createRequire(import.meta.url)',
+      'next.config.ts spreads another object into the config it exports, whose own adapterPath would win over one added first: add `...(process.env.VERCEL ? {} : { adapterPath: createRequire(import.meta.url)',
     );
     expect(said.join('\n')).toContain(
-      "next.config.js spreads another object into the config it exports, whose own adapterPath would win over one added first: add `adapterPath: require.resolve('@stayingupwind/adapter'),` after the spread",
+      "next.config.js spreads another object into the config it exports, whose own adapterPath would win over one added first: add `...(process.env.VERCEL ? {} : { adapterPath: require.resolve('@stayingupwind/adapter') }),` after the spread",
     );
   });
 
@@ -230,7 +230,7 @@ describe('what migrate edits, and what it leaves', () => {
 
     await expect(runMigrate({ projectDir: dir, ...APPLY })).resolves.toBe(1);
     expect(said.join('\n')).toContain(
-      'this is the root of a workspace, which declares no Next.js of its own; run it in the app',
+      'this is the root of a workspace, which declares no Next.js of its own, and there is no Next.js app below it',
     );
     expect(read(dir, 'package.json')).toBe(root['package.json']);
   });
@@ -342,7 +342,9 @@ describe('a Next.js range not installed yet', () => {
     });
 
     await expect(runMigrate({ projectDir: dir, ...APPLY })).resolves.toBe(1);
-    expect(said.join('\n')).toContain('Next.js <16.2.0 is not one upwind builds');
+    expect(said.join('\n')).toContain(
+      'Next.js <16.2.0 (declared, not installed yet) is not one upwind builds',
+    );
     expect(read(dir, 'package.json')).toContain('"next": "<16.2.0"');
 
     vi.restoreAllMocks();
@@ -381,5 +383,28 @@ describe('a Wrangler binding deploy.bindings cannot carry whole', () => {
       ['ROOMS', 'manual'],
     ]);
     expect(JSON.stringify(items)).not.toContain('secret-tenant');
+  });
+});
+
+describe('`lineDiff`', () => {
+  it.each([
+    ['a\nb\nc\n', 'a\nx\nc\n', ['  a', '- b', '+ x', '  c']],
+    ['a\na\n', 'a\na\na\n', ['  a', '+ a']],
+    ['a\nb\n', 'a\n', ['  a', '- b']],
+    ['a\n', 'a\n', []],
+    [undefined, 'a\n', ['+ a']],
+  ])('shows what differs between %j and %j', (before, after, lines) => {
+    expect(lineDiff(before, after)).toStrictEqual(lines);
+  });
+
+  it('shows a line added to a file of very many', () => {
+    const many = Array.from({ length: 100_000 }, (_, index) => `line ${String(index)}`);
+    const longer = many.with(50_000, 'line 50000\nadded');
+
+    expect(lineDiff(many.join('\n'), longer.join('\n'))).toStrictEqual([
+      '  line 50000',
+      '+ added',
+      '  line 50001',
+    ]);
   });
 });

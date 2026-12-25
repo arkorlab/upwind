@@ -1,0 +1,19 @@
+{
+  "private": true,
+  "description": "What vinext adds to a test application. Pinned: a run is of these versions, and says so.",
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "2.2.3",
+    "@mdx-js/react": "3.1.1",
+    "@mdx-js/rollup": "3.1.1",
+    "@vinext/cloudflare": "1.5.1",
+    "@vitejs/plugin-react": "6.4.0",
+    "@vitejs/plugin-rsc": "0.5.41",
+    "cf": "1.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-server-dom-webpack": "19.3.1",
+    "vinext": "1.4.9",
+    "vite": "8.4.5",
+    "webpack": "5.99.0"
+  }
+}

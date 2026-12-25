@@ -8,6 +8,8 @@ on:
 permissions:
   contents: read
 
+# A run that a push cancels must be over before the next one queues anything. The jobs that sum up
+# others therefore ask for `!cancelled()`: under `always()` each would still wait for a runner first.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -69,7 +71,8 @@ jobs:
       # *application's* bundler reads, and neither of which can therefore name `src` in `exports`.
       # A sibling that imports one of them resolves it to declarations that do not exist until this
       # has run, so everything type-aware below has to come after it. `pnpm -r` builds in dependency
-      # order, so this is also what proves that order is right.
+      # order, and only the packages that write artifacts have a `build`: each `tsc --noEmit` check is
+      # `pnpm typecheck`'s, below, so that it runs once.
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm format
@@ -129,7 +132,7 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=8192
 
   lint:
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs: [lint-shards]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -185,7 +188,7 @@ jobs:
 
   # Preserve the existing check name and require success from every independent gate.
   check:
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs: [actions-lockfile, check-static, lint, check-contracts, deploy-hook-contracts]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -247,6 +250,10 @@ jobs:
           matrix_next_version="$(node -p 'require("./packages/adapter/node_modules/next/package.json").version')"
           pnpm check:matrix --fixture next-external-output --versions "$matrix_next_version"
           pnpm check:matrix --fixture next-webpack --versions "$matrix_next_version"
+      - name: Prerenders a request asks for, under Cache Components
+        run: |
+          matrix_next_version="$(node -p 'require("./packages/adapter/node_modules/next/package.json").version')"
+          pnpm check:matrix --fixture next-prerender-on-demand --versions "16.2.0,$matrix_next_version"
       - name: WebSocket Worker and development integration
         run: |
           matrix_next_version="$(node -p 'require("./packages/adapter/node_modules/next/package.json").version')"
@@ -281,7 +288,7 @@ jobs:
           npm exec -- tsc --noEmit
 
   test:
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs: [unit-tests, integration]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -476,7 +483,7 @@ jobs:
 
   local-check:
     name: local stack (next-local)
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs: [local-check-shards]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -544,6 +551,48 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
 
+  # What `deploy-tests-account.yaml` does with a Cloudflare account, without one
+  # (`tools/deploy-tests/src/check-account.ts`): `fixtures/next-minimal` built and deployed by each
+  # adapter's own command, through the relay, to an account held in memory, and taken down again —
+  # the relay and the hooks each as the user a job runs them as, once what the hooks' user can reach
+  # has been tried.
+  deploy-tests-account:
+    name: deploy-tests on an account (${{ matrix.adapter }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        adapter: [upwind, opennext, vinext]
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      ACCOUNT_JOB: ${{ github.workspace }}/tools/deploy-tests/scripts/account-job.sh
+      ADAPTER_TEST_ADAPTER: ${{ matrix.adapter }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The Node.js and the Corepack of the suite's own jobs.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.24.0
+      - run: npm install --global corepack@0.36.0 && corepack enable
+      - name: Give this checkout to the suite's user
+        run: |
+          set -euo pipefail
+          "$ACCOUNT_JOB" setup
+          "$ACCOUNT_JOB" give . adapter
+      - run: pnpm install --frozen-lockfile
+      - name: Install it as the suite's user
+        run: >-
+          "$ACCOUNT_JOB" suite adapter
+          /srv/deploy-tests/adapter/tools/deploy-tests/scripts/account-suite.sh adapter
+      - run: >-
+          pnpm check:deploy-tests-account --isolated
+          --adapter "$ADAPTER_TEST_ADAPTER" --upwind /srv/deploy-tests/upwind
+
   website:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -566,18 +615,39 @@ jobs:
           cache: pnpm
           cache-dependency-path: web-site/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - name: Website adapter selection
+      - name: Website tests and adapter selection
         timeout-minutes: 2
         run: |
-          node --test scripts/check-adapter-config.test.mjs
+          node --test scripts/*.test.mjs
           node scripts/check-adapter-config.mjs "$RUNNER_TEMP/website-adapter-config-check.json"
+      - name: Documentation links, and the Agent Skill against the published CLI
+        timeout-minutes: 2
+        run: |
+          node scripts/docs/check.mjs
+          node scripts/skill.mjs --check
       - run: pnpm run typegen
       - run: pnpm typecheck
+      - name: Website design rules and pictures
+        timeout-minutes: 2
+        run: |
+          node scripts/brand/check.mjs
+          node scripts/brand/render.mjs --check
       # Build the website with its released adapter, independently of workspace packages.
       - run: pnpm build
+      # In the runner's own Chrome, on the build just made (the middleware check below builds again
+      # for itself): where the pages stand between a phone and a desk, and what a copy does when the
+      # clipboard is slow or refuses.
+      - name: Built pages in a browser
+        timeout-minutes: 5
+        run: node scripts/check-pages.mjs
       - name: Compiled Edge middleware behavior
         timeout-minutes: 2
         run: node scripts/check-middleware.mjs
+      # In the runner's own Chrome: what the browser sends holds nothing of a visitor's text, and a
+      # prompt is copied and linked as it is shown.
+      - name: Analytics payloads and prompts for agents
+        timeout-minutes: 4
+        run: node scripts/check-analytics.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -591,6 +661,41 @@ jobs:
           name: website-adapter-config-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/website-adapter-config-check.json
           retention-days: 14
+
+  # The Cache Components example, on the released packages its lockfile names: built, served in
+  # `workerd`, and asked by its own `verify.mjs` whether its cache holds and is invalidated.
+  cache-components-example:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: examples/next-cache-components
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+          cache: pnpm
+          cache-dependency-path: examples/next-cache-components/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: The cache holds, and is invalidated by its tag
+        timeout-minutes: 3
+        run: |
+          pnpm run preview --port 3000 > "$RUNNER_TEMP/preview.log" 2>&1 &
+          for _ in $(seq 60); do
+            grep -q 'upwind: serving' "$RUNNER_TEMP/preview.log" && break
+            sleep 1
+          done
+          node verify.mjs || { cat "$RUNNER_TEMP/preview.log"; exit 1; }
 
   audit:
     runs-on: ubuntu-latest

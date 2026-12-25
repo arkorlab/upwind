@@ -1,10 +1,24 @@
 # `@upwind-tools/next-matrix`
 
 Builds `fixtures/next-minimal`, `fixtures/next-edge`, `fixtures/next-workflow`,
-`fixtures/next-external-output`, `fixtures/next-use-cache-concurrency` and the instrumentation
-fixtures with each Next.js it is given, and holds each build to what the adapter promises: the
-bundle parses against `deploymentBundleSchema`, every patch the fixture was written to reach
-appears in `.arkor/dependencies.json`, and the outputs that fixture exists to produce are there.
+`fixtures/next-external-output`, `fixtures/next-webpack`, `fixtures/next-websocket`,
+`fixtures/next-use-cache-concurrency`, `fixtures/next-prerender-on-demand` and the instrumentation
+fixtures with each Next.js it is given, and holds each build to what the adapter promises: the bundle parses against
+`deploymentBundleSchema`, every patch the fixture was written to reach appears in
+`.arkor/dependencies.json`, and the outputs that fixture exists to produce are there.
+
+Other applications are proofs of one feature, each held to the Next.js releases it was written for
+(`proofVersions` in `src/coverage.ts`). A run builds one only when `--fixture` names it, and refuses
+any other version:
+
+| `--fixture`                                                               | What it proves                                                                                   | Next.js                    | Where it runs                                                     |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | -------------------------- | ----------------------------------------------------------------- |
+| `next-go-routes`, `next-go-routes-single`                                 | Go Route Handlers, in a Function of their own and beside the JavaScript routes                   | 16.5.0-rc.5, 16.5.0–16.5.3 | the `go-route-handlers` workflow; needs Go                        |
+| `next-go-proxy`                                                           | a Go Proxy with conditions, in its own Function                                                  | 16.5.0-rc.6, 16.5.0–16.5.3 | the same                                                          |
+| `next-go-proxy-path`                                                      | a Go Proxy that matches on paths alone, in the middleware Function                               | 16.5.0-rc.5, 16.5.0–16.5.3 | the same                                                          |
+| `next-rust-routes`, `next-rust-routes-single`, `next-rust-routes-webpack` | Rust Route Handlers: in a Function of their own, beside the JavaScript routes, and under Webpack | 16.5.0–16.5.3              | the `rust-route-handlers` workflow; needs Rust and `wasm-bindgen` |
+| `next-large-prerender-bodies`                                             | prerendered page bodies left to the host's bundle storage                                        | 16.4.5                     | `ci.yaml`                                                         |
+| `next-twoslash`                                                           | the type declarations a Function carries for `twoslash`                                          | 16.4.5                     | `ci.yaml`                                                         |
 
 The external-output fixture also starts the built Function in Miniflare and requests its dynamic
 App Router page. Its client component requires the carried client-reference manifest, so this
@@ -15,7 +29,21 @@ an App Router handler and a Pages API handler that each load a lazy server chunk
 Two visitors receive the build's shell bytes followed by HTML containing their own request header.
 During the first request, the dynamic component waits for a fetch that the test intercepts.
 The test reads the complete shell from the response stream before letting the fetch return.
-Pull-request CI runs both fixtures with the installed Next.js version.
+
+The `next-websocket` fixture answers upgrades from Route Handlers — `WebSocketPair`, `ws`, Socket.IO
+and a Durable Object — behind a `proxy.js` and a rewrite. The checks open each socket in Miniflare
+and exchange messages with it, and an upgrade the proxy refuses has to be refused. With
+`UPWIND_WEBSOCKET_DEV_CHECK=1` they do the same under `upwind dev` and under `next dev` with the
+development preload.
+
+Pull-request CI builds the external-output and `next-webpack` fixtures with the installed Next.js
+version, and `next-websocket` with 16.2.0 and that version, development checks included.
+
+The `next-prerender-on-demand` fixture has a page and two Route Handlers under Cache Components.
+Miniflare asks the built Function for parameters the build did not prerender, so the Function
+prerenders each itself, in workerd, and every one has to be answered 200 with its own content. So does
+the page whose parameter is spelled as its own placeholder (`/page/[id]`).
+Pull-request CI builds it with 16.2.0 and the installed version.
 
 The instrumentation fixtures compile Edge middleware, an Edge route and a Node route with host
 hooks, both with and without the project's own hook. Miniflare verifies awaited, once-only
@@ -44,13 +72,14 @@ bounded, so a broken one says what it was waiting for.
 
 ```console
 $ pnpm --filter @stayingupwind/adapter build     # the matrix builds against dist, as a user would
+$ pnpm --filter @stayingupwind/sdk build         # so does the `next-websocket` fixture, against the SDK's
 $ pnpm check:matrix --versions 16.3.0,latest,canary
 ```
 
 `--versions` takes release numbers and registry tags (`latest`, `canary`, `beta`, `rc`) in any
-mixture; it defaults to `latest,canary`. `--fixture <name>` builds one of them. `--keep` leaves the
-temporary application in place and prints where, for when a failure needs looking at rather than
-reading about.
+mixture; it defaults to `latest,canary`. `--fixture <name>` builds one of them, or one of the proofs
+above, which has to be given versions it was written for. `--keep` leaves the temporary application
+in place and prints where, for when a failure needs looking at rather than reading about.
 
 Each version gets a copy of the fixture in a directory of its own, with `npm` rather than `pnpm`:
 the fixtures are deliberately not workspace packages, since a workspace package would be pinned to
@@ -62,12 +91,12 @@ the catalog's single Next.js — the one thing the matrix exists to look past.
 package, which is far cheaper and covers most of the same ground. Two things are only reachable
 from a real build:
 
-- the six patches that rewrite what `next build` **writes** rather than what Next.js ships —
-  `turbopack-runtime`, `turbopack-root`, `vercel-og`, the two that are the Turbopack WebAssembly
-  loader in the two shapes a supported version can hold it (`wasm-loader` from 16.3,
-  `runtime-wasm-loader` in 16.2), and `workflow-quickjs-wasm`, which reaches the chunk the
-  Workflow SDK's engine embeds its WebAssembly in. No reading of a tarball produces a Turbopack
-  runtime.
+- the seven patches that rewrite what `next build` **writes** rather than what Next.js ships —
+  `turbopack-runtime`, `webpack-runtime`, `turbopack-root`, `vercel-og`, the two that are the
+  Turbopack WebAssembly loader in the two shapes a supported version can hold it (`wasm-loader`
+  from 16.3, `runtime-wasm-loader` in 16.2), and `workflow-quickjs-wasm`, which reaches the chunk
+  the Workflow SDK's engine embeds its WebAssembly in. No reading of a tarball produces a
+  Turbopack runtime.
 - that a patch still finds its file **in a bundle**. A rewrite can apply perfectly to a module no
   build ever loads, which is what the `instrumentation` patch's target did until this was written:
   it claimed Next.js's ESM copy too, and no Function has ever bundled that.

@@ -46,7 +46,7 @@ sidebar: プレビュー
 
 4. 停止する
 
-   Ctrl-C を押します。プレビューは 10 秒以内に一連のサービスを終了します。もう一度 Ctrl-C を押すとすぐに停止します。`SIGHUP` と `SIGTERM` でも同じように停止します。
+   Ctrl-C を押します。プレビューは 10 秒以内に一連のサービスを終了します。もう一度 Ctrl-C を押すとすぐに停止します。`SIGHUP` と `SIGTERM` でも同じように停止します。バックグラウンドで起動した場合、起動に使った `npx` や `pnpm exec` に `SIGTERM` を送っても終了するのはそのコマンドだけで、0.8.0 は配信を続けます。0.9.0 以降は、起動元が終了すると `upwind dev`、`preview`、`start`、`try` も停止します（Windows を除く）。
 :::
 
 `upwind preview [directory]` は指定したディレクトリーのプロジェクトを配信します。省略時はカレントディレクトリーです。`create-upwind` で作成したアプリでは `preview` スクリプトで実行できます。
@@ -76,8 +76,9 @@ sidebar: プレビュー
 | `secrets`                            | デプロイ時と同様に各項目を環境から読み取り、同じ条件で拒否します。未設定の名前があるとプレビューが停止します。                                                                           |
 | `cspNonce`                           | デプロイ先と同様にエッジが nonce を発行します。                                                                                                                                          |
 | `hostnames`                          | サイト自身のホスト名として扱います。Function がこれらの名前で自サイトにアクセスすると、デプロイ先ではなくプレビューに届きます。                                                          |
-| `checks`                             | 配信開始後、各パスにアクセスします。失敗すると `<failure>, which a deploy would not switch to` と警告します。                                                                            |
+| `checks`                             | 配信開始後、各パスにアクセスし、`expect` の指定も含めてデプロイ時と同じ基準で判定します。失敗すると `<failure>, which a deploy would not switch to` と警告します。                       |
 | `storage`                            | 各ストアを指定の名前でプレビュー専用の D1 データベース、KV 名前空間、R2 バケットとしてバインドします。起動時は空で、停止時に消えます。                                                   |
+| `bindings`                           | バインドしません。プレビューはアカウントにアクセスせず、代わりのものも用意しません。デプロイ後にしかバインドされないことを警告します。                                                   |
 | `images`                             | エッジが Miniflare の Images バインディングで `next/image` へのリクエストを処理します。幅と形式はデプロイ先と同じで、エンコードは Miniflare が行います。無効なら画像をそのまま返します。 |
 | `name`、`workersDev`、`keep`、`logs` | プレビューはアカウントにアクセスしないため読み取りません。プロジェクトをデプロイできるかは `upwind deploy --dry-run` で確認してください。                                                |
 
@@ -103,19 +104,22 @@ Cloudflare の認証情報（`CLOUDFLARE_API_TOKEN` など）はデプロイ時�
 upwind: the storage deploy.storage names — DB (d1) — is bound to stores of the preview's own, empty as it starts and gone when it stops
 ```
 
+**PostgreSQL など、自分で用意したデータベース**には、手元のマシンから接続します。0.9.0 以降、プレビューの Function は TCP 接続を開けるため、ドライバーは接続文字列が指すデータベースに接続します。`localhost` のデータベースも使えますが、デプロイした Function からは[接続できません](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/#troubleshooting)。0.8.1 以前のプレビューは、TCP 接続をすべて拒否します。
+
 ## フラグ
 
 | フラグ                | 既定値                                               | 役割                                                                                                          |
 | --------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `-p`、`--port <port>` | `$PORT`、未設定なら `3000`。`--check` では空きポート | 待ち受けポート。0～65535 の整数で指定します。`0` は空きポートを選びます。                                     |
 | `--check`             | 無効                                                 | 配信を続けず、一度ビルドをチェックして停止します。[ビルドをチェックする](#check-a-build) を参照してください。 |
-| `--json`              | 無効                                                 | :badge[次のリリース]{tone="next"} `--check` と併用すると、結果を 1 つの JSON として標準出力に出力します。     |
+| `--json`              | 無効                                                 | `--check` と併用すると、結果を 1 つの JSON として標準出力に出力し、それ以外はすべて標準エラー出力に送ります。 |
 | `--crons`             | 無効                                                 | 配信中、ビルドの cron ジョブを予定どおり実行します。[cron ジョブ](#cron-jobs) を参照してください。            |
 | `--env-file <file>`   | なし                                                 | ファイル内の全変数をシークレットとして Function に渡します。複数回指定できます。                              |
-| `-h`、`--help`        |                                                      | 使い方を表示します。                                                                                          |
+| `-h`、`--help`        |                                                      | `upwind preview` のヘルプを、よく使うフラグとともに表示します。                                               |
+| `--help-all`          |                                                      | すべてのフラグを含むヘルプを表示します。                                                                      |
 | `-v`、`--version`     |                                                      | Upwind のバージョンを表示します。                                                                             |
 
-`--check` と `--crons` は併用できません。併用すると `--crons fires the cron jobs of a preview that serves, and --check serves nothing: give one or the other` と表示されます。
+`--check` と `--crons` は併用できません。併用すると `--crons fires the cron jobs of a preview that serves, and --check serves nothing: give one or the other` と表示されます。`--json` には `--check` が必要で、ないと `--json prints the result of a check, and a preview that serves has none: give --check with it` と表示されます。
 
 ### 待ち受けアドレス
 
@@ -134,30 +138,54 @@ upwind: something answers on port 3000 already; serve on another with --port
 ::pm{type="exec" cmd="upwind preview --check"}
 
 ```console nocopy
-upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV: 42 of 42 answered as deployed; 1 of 1 deploy.checks answered
-```
-
-チェック対象は 2 つです。
-
-1. **ビルド全体**。プリレンダリング済みの全ルート、ビルドの全ファイル、アプリの全 Function について、デプロイ先のエッジが返すべき応答を確認します。判定できないパスは `<path>: not judged, <reason>` と表示し、失敗には数えません。
-2. **`deploy.checks` の各項目**。デプロイの切り替え前と同じチェックです。5xx が返る、エッジがデプロイなしと応答する、15 秒以内に応答がない、のいずれかで失敗します。リダイレクトはたどらず、3xx と 4xx は合格です。
-
-失敗ごとにパスと理由を表示し、続いて要約行を表示します。サービス側でチェックを完了できなかった場合は `<deployment>: the check could not finish: …` と表示し、終了コード 1 を返します。
-
-:badge[次のリリース]{tone="next"} **実行中**は、現在の段階とそれまでの経過時間を標準エラー出力に表示します。段階は、ビルドの読み取り、一連のサービスの起動、`deploy.checks` へのリクエスト、そしてビルドのルート、ファイル、Function の確認で、最後の段階ではそれまでに判定したリクエストの数も示します。ターミナルでは 1 行をその場で書き換えて表示します。CI、パイプ、ファイルへの出力では、段階ごとに 1 行、時間のかかる段階では 30 秒ごとに 1 行を、制御文字なしで出力します。**終了時**には要約行に続けて、ビルドのリクエストのうち判定した数、合格した数、失敗した数、判定しなかったもの、`deploy.checks` の各項目のステータスと期待値を表示します。リクエストを送るのはビルドに含まれるもの（ルート、ファイル、Function、ブラウザーと同じ形で再度リクエストする一部のルート）だけです。アプリ自身が応答するルートは除外し、判定しなかったものとして数えます。サイトをクロールしたり、リンクをたどったりはしません。
-
-```console nocopy
 upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV: 42 of 42 answered as deployed; 2 of 2 deploy.checks answered
   the build's routes, files and Functions: 42 requests judged — 42 passed, 0 failed; 3 not judged, as the application's own to answer
   deploy.checks: / 200, expected below 500 — passed; /checkout 200, expected 200 — passed
   what the build lists was asked, in 71 s; no link was followed
 ```
 
-`--check` と併用した `--json` は、標準出力に JSON オブジェクトを 1 つ出力します。内容は `deploymentId`、`elapsedMs`、`build`（`judged`、`passed`、`failed`、`notJudged`）、`failures`、`notJudged`、`deployChecks`、`exitCode` です。進行状況とその他の行はすべて標準エラー出力に送ります。
+チェック対象は 3 つです。
+
+1. **ビルド全体**。プリレンダリング済みの全ルート、ビルドの全ファイル、アプリの全 Function について、デプロイ先のエッジが返すべき応答を確認します。判定できないパスは `<path>: not judged, <reason>` と表示し、失敗には数えません。
+2. **`deploy.checks` の各項目**。デプロイの切り替え前と同じチェックです。5xx が返る、エッジがデプロイなしと応答する、15 秒以内に応答がない、のいずれかで失敗します。リダイレクトはたどらず、3xx と 4xx は合格です。`{ path, expect }` の形で書いたチェックは、指定にないステータスでも失敗します。
+3. **Route Handler を読み込めるかどうか**（0.9.0 以降）。`next build` は Route Handler を Node.js で読み込みます。そのため、Workers で動かないパッケージを使っていてもビルドは成功し、どのリクエストにも 500 を返すことになります。チェックでは各 Route Handler に `OPTIONS` リクエストを送ります。Next.js はコードの読み込みが終わると自ら応答するため、`GET` や `POST` の処理は実行されません。ファイルが `OPTIONS` をエクスポートしていれば、それは実行されます。5xx が返ると失敗とし、ログに出たエラーを表示します。変数がないために読み込み中にエラーになる Route Handler も失敗します。その変数は `deploy.secrets` か `--env-file` で渡してください。`deploy.bindings` があるプロジェクトでは、プレビューがそれらをバインドしないため、失敗とせず「判定しなかったもの」に入れます。
+
+失敗ごとにパスと理由を表示し、続いて結果の要約を表示します。サービス側でチェックを完了できなかった場合は `<deployment>: the check could not finish: …` と表示します。どちらの場合も終了コード 1 を返し、最後に Issue にそのまま貼り付けられる[失敗時の要約](/docs/reference/cli#global-behaviour)を表示します。
+
+**実行中**は、現在の段階とそれまでの経過時間を標準エラー出力に表示します。段階は、ビルドの読み取り、一連のサービスの起動、`deploy.checks` へのリクエスト、そしてビルドのルート、ファイル、Function の確認で、最後の段階ではそれまでに判定したリクエストの数も示します。ターミナルでは 1 行をその場で書き換えて表示します。CI、パイプ、ファイルへの出力では、段階ごとに 1 行、時間のかかる段階では 30 秒ごとに 1 行を、制御文字なしで出力します。
+
+**終了時**には要約行に続けて、ビルドのリクエストのうち判定した数、合格した数、失敗した数、判定しなかったもの、`deploy.checks` の各項目のステータスと期待値を表示します。リクエストを送るのはビルドに含まれるもの（ルート、ファイル、Function、ブラウザーと同じ形で再度リクエストする一部のルート）だけです。サイトをクロールしたり、リンクをたどったりはしません。リクエストごとに実行されるページと Route Handler も、応答の内容がコード次第なので、リクエストの対象外です。0.9.0 以降は、対象外にしたものの名前を表示します。個別に確かめるには [`upwind inspect`](/docs/reference/cli#upwind-inspect) を使います。
+
+**リクエストの送り方** 0.8.1 以降は、1 人の訪問者として、最大 8 件のページまたはファイルに同時にリクエストを送ります。ページは、ブラウザーと同じ形での再リクエストと、クライアントルーターが取得するパーツも確認します。ファイルは、範囲を指定したリクエストとエンティティタグ付きのリクエストも確認します。0.8.0 以前では、これを想定する全ブラウザーと多数の遷移元ページの組み合わせで 1 件ずつ繰り返します。そのため、ミドルウェアがあるプロジェクトや応答の遅いページが多いプロジェクトでは数分から数時間かかり、長い間 `0 judged` のままになることがあります。
+
+`--check` と併用した **`--json`** は、標準出力に JSON オブジェクトを 1 つ出力します。内容は `command`、`ok`、`exitCode`、`deploymentId`、`elapsedMs`、`build`（`judged`、`passed`、`failed`、`notJudged`）、`failures`、`notJudged`、`deployChecks`（`path`、`expect`、`status`、`ok`、失敗した項目では `reason` も）です。チェックに失敗した場合は `diagnostics` も含まれます。進行状況とその他の行はすべて標準エラー出力に送ります。0.9.0 以降、`warnings` には[警告](#warnings)が、`notAsked` にはリクエストごとに実行されるページと Route Handler が、それぞれ配列で入ります。`notAsked` の各要素は `path` と `reason` を持ちます。
+
+**ビルドが失敗した後。** 0.9.0 以降の動作です。アプリのコードのエラーなどで、`upwind build` が何も書き出さないうちに失敗すると、`.arkor/` には 1 つ前のビルドが残ります。この場合、`--check` と `upwind inspect` は古いビルドの結果を報告せず、ビルドし直すよう示して終了コード `1` で停止します。配信するプレビューは、警告を表示したうえで古いビルドを配信します。
 
 :::tip
 `--check` はブラウザーに配信せず、空きポートで待ち受けるので、開発サーバーや別のプレビューと並行して実行できます。CI で固定ポートが必要な場合だけ `--port` を指定してください。
 :::
+
+### チェックが通っても分からないこと
+
+チェックが判定するのは各パスの応答で、ページの内容ではありません。商品ページが誤った価格を `200` で返しても、チェックは通ります。訪問者をデプロイに向ける前に、ステータスでは分からない点を自分で確かめてください。
+
+| 確かめること               | 確かめる場所                                                                                                            |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 動的ページの内容           | プレビュー。ページを `deploy.checks` に追加すると、チェックとデプロイのたびにリクエストされます。内容は自分で読みます。 |
+| サインイン前後のページ     | リダイレクトや `401` はプレビュー、セッションはデプロイで確かめます。セッションには本物のシークレットが必要です。       |
+| 再検証した後の値           | デプロイ。プレビューは 1 台のマシンで動き、ストレージは空の状態で始まります。                                           |
+| 1 つ前のデプロイに戻す操作 | デプロイで [`upwind rollback`](/docs/deploy/deployments) を使います。ロールバックでストレージのデータは戻りません。     |
+
+動的ページは、実在するアドレスを 1 つ指定してチェックします。
+
+```ts title="upwind.config.ts"
+export default {
+  deploy: {
+    checks: ['/', { path: '/products/blue-shirt', expect: [200] }],
+  },
+};
+```
 
 ## cron ジョブ
 
@@ -191,18 +219,20 @@ curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/sync
 
 プレビューで配信するものとプロジェクトの現在の内容に違いがあれば、次のように警告します。
 
-| 警告                                                                                                                                    | 意味                                                                                                                                                                                                                                                             |
-| --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `` the build is older than N files of the project (…), and serves them as they were before; build it again with `upwind build` ``       | `.arkor/bundle.json` の書き出し後にプロジェクト内のファイル（ソース、設定、`.env` ファイル、ロックファイル）が変更されています。最大 3 件のファイル名が表示されます。`node_modules`、`.next`、`.upwind`、`.git` などの自動生成されるディレクトリーは数えません。 |
-| `` the <name> Function was built without the runtime cache's host, so every cache read is a miss; build it again with `upwind build` `` | 古い Upwind または通常の `next build` でビルドされています。現在の Upwind で再ビルドしてください。                                                                                                                                                               |
-| `the storage deploy.storage names — … — is bound to stores of the preview's own…`                                                       | ストレージは空の状態で起動します。                                                                                                                                                                                                                               |
-| `the build declares N cron jobs, which a preview fires only with --crons`                                                               | [cron ジョブ](#cron-jobs) を参照してください。                                                                                                                                                                                                                   |
-| `the project signs users in, and none of AUTH_SECRET, BETTER_AUTH_SECRET, BETTER_AUTH_SECRETS is among the secrets with a value…`       | 認証設定でシークレットを指定しない限り、サインインを受け付けません。環境変数か env ファイルでいずれかを設定してください。                                                                                                                                        |
-| `PORT is among the secrets, and a preview gives its Functions the port it serves on instead`                                            | シークレットから `PORT` を外してください。                                                                                                                                                                                                                       |
+| 警告                                                                                                                                                          | 意味                                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `` the build is older than N files of the project (…), and serves them as they were before; build it again with `upwind build` ``                             | `.arkor/bundle.json` の書き出し後にプロジェクト内のファイル（ソース、設定、`.env` ファイル、ロックファイル）が変更されています。最大 3 件のファイル名が表示されます。`node_modules`、`.next`、`.upwind`、`.git` などの自動生成されるディレクトリーは数えません。 |
+| `` the <name> Function was built without the runtime cache's host, so every cache read is a miss; build it again with `upwind build` ``                       | 古い Upwind または通常の `next build` でビルドされています。現在の Upwind で再ビルドしてください。                                                                                                                                                               |
+| `the storage deploy.storage names — … — is bound to stores of the preview's own…`                                                                             | ストレージは空の状態で起動します。                                                                                                                                                                                                                               |
+| `deploy.bindings — … — are bound only once deployed: a preview reaches no account, binds nothing in their place, and code that reads them finds nothing here` | これらを読み取るコードは、デプロイ先でテストしてください。                                                                                                                                                                                                       |
+| `the build declares N cron jobs, which a preview fires only with --crons`                                                                                     | [cron ジョブ](#cron-jobs) を参照してください。                                                                                                                                                                                                                   |
+| `the project signs users in, and none of AUTH_SECRET, BETTER_AUTH_SECRET, BETTER_AUTH_SECRETS is among the secrets with a value…`                             | 認証設定でシークレットを指定しない限り、サインインを受け付けません。環境変数か env ファイルでいずれかを設定してください。                                                                                                                                        |
+| `PORT is among the secrets, and a preview gives its Functions the port it serves on instead`                                                                  | シークレットから `PORT` を外してください。                                                                                                                                                                                                                       |
 
 ## プレビューとデプロイの違い
 
 - **ストレージは空で一時的です**。実行をまたいでデータは残りません。
+- **`deploy.bindings` はバインドされません**。これらを読み取るコードは何も見つけられません。
 - **1 台のマシンでループバックのみ**。`workers.dev` もカスタムドメインも使わず、手前に Cloudflare のエッジネットワークや Cache もありません。
 - **配信前のチェックはありません**。デプロイはチェック合格後に切り替えますが、プレビューはすぐに配信を始め、チェックの失敗を警告で知らせます。
 - **cron ジョブは `--crons` 指定時のみ実行**し、手元のマシンの時計を使います。

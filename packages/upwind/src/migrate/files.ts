@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { type FileHandle, lstat, open } from 'node:fs/promises';
+import { type FileHandle, lstat, open, rename, rm, stat, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 
 /**
  * A file of the project as `upwind migrate` reads it: only a regular file of the checkout itself,
@@ -55,4 +57,85 @@ export async function readProjectFile(file: string): Promise<string> {
     throw new NotProjectFileError(NOT_A_FILE);
   }
   return await handle.readFile('utf8');
+}
+
+/** A file's text; nothing where it is not there, is a link, or cannot be read. */
+export async function readText(file: string): Promise<string | undefined> {
+  try {
+    return await readProjectFile(file);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether anything is at the path, a link followed. */
+export async function exists(file: string): Promise<boolean> {
+  try {
+    await stat(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether a value read from a file is a mapping, and not a list. */
+export function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** The mapping a JSON text holds; nothing where it does not parse, or holds something else. */
+export function recordIn(text: string | undefined): Readonly<Record<string, unknown>> | undefined {
+  try {
+    const value: unknown = text === undefined ? undefined : JSON.parse(text);
+    return isRecord(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The entries of a record that are strings: a manifest's scripts, or a list of dependencies. */
+export function stringsOf(value: unknown): Readonly<Record<string, string>> {
+  if (!isRecord(value)) {
+    return {};
+  }
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, string] => typeof entry[1] === 'string',
+    ),
+  );
+}
+
+/** The installed package's version, from the nearest `node_modules` up from the project. */
+export async function installedVersion(
+  projectDir: string,
+  name: string,
+): Promise<string | undefined> {
+  for (let at = projectDir; ;) {
+    const text = await readText(path.join(at, 'node_modules', name, 'package.json'));
+    if (text !== undefined) {
+      const version = recordIn(text)?.['version'];
+      return typeof version === 'string' ? version : undefined;
+    }
+    const up = path.dirname(at);
+    if (up === at) {
+      return undefined;
+    }
+    at = up;
+  }
+}
+
+/**
+ * Replace a file whole: a new file written beside it, then renamed over it. The new file's name is
+ * random and it is made exclusively — never opened where something of that name is there already,
+ * a link someone else put there among them — so what is written goes nowhere but the new file.
+ */
+export async function replaceWhole(file: string, text: string): Promise<void> {
+  const temporary = `${file}.upwind-migrate-${randomUUID()}`;
+  try {
+    await writeFile(temporary, text, { flag: 'wx' });
+    await rename(temporary, file);
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
 }

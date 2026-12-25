@@ -3,6 +3,7 @@ import type { Node, Program } from '@oxc-project/types';
 import type { ExistingRawSourceMap, Plugin } from 'rolldown';
 import { minifySync, parseSync } from 'rolldown/utils';
 
+import { type BuildCache, buildCache, NO_CACHE } from './build-cache.ts';
 import { packageOf } from './dependencies.ts';
 import { isUnder } from './fs.ts';
 
@@ -76,6 +77,13 @@ const FUNCTIONS: ReadonlySet<string> = new Set([
   'FunctionExpression',
 ]);
 const CALLS: ReadonlySet<string> = new Set(['CallExpression', 'NewExpression']);
+
+/**
+ * What an ES module the mangler renames wrongly has in its text (`isUnsafe`): the name `eval`,
+ * written out or escaped, or a `catch` with a pattern, or with a comment that may stand before one.
+ * Most that has it is safe all the same, and is read to tell.
+ */
+const MAY_BE_UNSAFE = /\beval\b|\\u(?:00|\{0*)(?:6[15Cc]|76)|\bcatch\s*(?:\/|\(\s*[/[{])/u;
 
 /** A node on the way down, with what the checks below need to know of where it is. */
 interface Visit {
@@ -337,13 +345,22 @@ function renamed(
  * is renamed whole, as the runtime is. An ES module is strict throughout; code that will not parse
  * is taken to be renamed wrongly.
  */
-export function manglerGetsWrong(id: string, code: string): boolean {
-  const parsed = parseSync(id, code, { sourceType: 'unambiguous' });
-  if (parsed.errors.length > 0) {
-    return true;
-  }
-  const { program } = parsed;
-  return walk(program, parsed.module.hasModuleSyntax || isStrict(program)).unsafe;
+export function manglerGetsWrong(id: string, code: string, cache: BuildCache = NO_CACHE): boolean {
+  // The runtime's bundle is megabytes, and the same from one build of an application to the next.
+  return cache.remember('mangler-gets-wrong', [id, code], () => {
+    const parsed = parseSync(id, code, { sourceType: 'unambiguous' });
+    if (parsed.errors.length > 0) {
+      return true;
+    }
+    const strict = parsed.module.hasModuleSyntax;
+    // The tree is what costs: the parser builds it here only once it is asked for, and handing one
+    // of a megabyte over and walking it took a first build 0.2 s.
+    if (strict && !MAY_BE_UNSAFE.test(code)) {
+      return false;
+    }
+    const { program } = parsed;
+    return walk(program, strict || isStrict(program)).unsafe;
+  });
 }
 
 /**
@@ -366,13 +383,20 @@ function isRenamed(id: string, distDir: string): boolean {
  * Renames the locals of each CommonJS module of Next.js's and React's as it is loaded. Last among a
  * bundle's plugins, so that every other one reads a module as it was written, a patch's rewrite
  * included; the build's own output (`distDir`), Turbopack's chunks, is left as it is.
+ *
+ * A module's renaming is a matter of its text and its name and nothing else (`renamed`), and those
+ * packages are the same files from one build to the next, so each answer is kept (`build-cache.ts`).
  */
 export function manglePackagesPlugin(distDir: string): Plugin {
+  const cache = buildCache(distDir);
   return {
     name: 'arkor-mangle-packages',
     transform: {
       filter: { id: { include: RENAMED_FILE, exclude: PRECOMPILED } },
-      handler: (code, id) => (isRenamed(id, distDir) ? (renamed(id, code) ?? null) : null),
+      handler(code, id) {
+        if (!isRenamed(id, distDir)) return null;
+        return cache.remember('renamed', [id, code], () => renamed(id, code) ?? null);
+      },
     },
   };
 }

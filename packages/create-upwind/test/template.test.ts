@@ -76,8 +76,6 @@ describe('the starter page', () => {
   });
 
   it('links to the documentation in a build, where /__upwind is not served', async () => {
-    expect(hrefsOf(await renderedUnder('production'))).toStrictEqual([
-      'https://www.stayingupwind.com/docs',
-    ]);
+    expect(hrefsOf(await renderedUnder('production'))).toStrictEqual(['https://upwind.surf/docs']);
   });
 });

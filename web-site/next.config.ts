@@ -50,7 +50,7 @@ const cliWithStorage =
 const DOCS_LOADER = {
   loader: fileURLToPath(new URL('scripts/docs/loader.cjs', import.meta.url)),
   options: {
-    siteUrl: 'https://www.stayingupwind.com',
+    siteUrl: 'https://upwind.surf',
     contentDir: fileURLToPath(new URL('src/content/docs', import.meta.url)),
     repositoryPath: 'web-site/src/content/docs',
   },
@@ -81,6 +81,18 @@ const config: NextConfig = {
    * (`middleware.ts`, `withoutTrailingSlash`).
    */
   skipTrailingSlashRedirect: true,
+  /*
+   * The Agent Skill (`public/SKILL.md`, written by `scripts/skill.mjs`), as text: a file whose type
+   * is not said is a download, which an agent's fetch tool may refuse to read.
+   */
+  headers() {
+    return Promise.resolve([
+      {
+        source: '/SKILL.md',
+        headers: [{ key: 'content-type', value: 'text/markdown; charset=utf-8' }],
+      },
+    ]);
+  },
   webpack(webpackConfig: { module: { rules: unknown[] } }) {
     webpackConfig.module.rules.push({
       test: /\.md$/u,

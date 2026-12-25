@@ -7,38 +7,39 @@ sidebar: プロトコル
 デプロイは 2 つの部分で構成されます。**エッジ**はすべてのリクエストを最初に受ける Worker です。ストレージから静的ファイルとプリレンダリング済みのシェルを配信し、可能な場合は先にミドルウェアを実行して、何を後段に渡すかを決めます。**Function** は[アダプター](/docs/reference/adapter)がビルドし、`@stayingupwind/runtime` を実行するアプリ固有の Worker です。このページでは両者間の仕様を説明します。定数は [`packages/core/src/paas/protocol.ts`](https://github.com/arkorlab/upwind/blob/main/packages/core/src/paas/protocol.ts) と [`packages/core/src/request`](https://github.com/arkorlab/upwind/blob/main/packages/core/src/request/constants.ts) にあり、双方がインポートします。まず全体像をつかむには[リクエスト](/docs/concepts/requests)と[キャッシュ](/docs/concepts/caching)をご覧ください。
 
 :::note
-以下の名前はすべてプラットフォーム用で、アプリから利用する API ではありません。エッジは、クライアントから送られたヘッダーのうち `x-arkor-`、`x-upwind-`、`x-middleware-`、`x-nextjs-`、`x-next-`、`x-invoke-`、`cf-`、`x-forwarded-` で始まるものをすべて削除します（Next.js の Pages Router が送る `x-middleware-prefetch` は残します）。Next.js の `x-prerender-` ヘッダー 2 つ、`x-prerender-revalidate` と `x-prerender-revalidate-if-generated` も削除しますが、アプリ独自の `x-prerender-*` ヘッダーは残します。さらにランタイムは、Next.js にリクエストを渡す前に以下のリクエストヘッダーを削除します。
+以下の名前はすべてプラットフォーム用で、アプリから利用する API ではありません。エッジは、クライアントから送られたヘッダーのうち `x-arkor-`、`x-upwind-`、`x-middleware-`、`x-nextjs-`、`x-next-internal-`、`x-invoke-`、`cf-`、`x-forwarded-` で始まるものをすべて削除します（Next.js の Pages Router が送る `x-middleware-prefetch` は残します）。Next.js 自身のヘッダーである `x-prerender-revalidate`、`x-prerender-revalidate-if-generated`、`x-next-cache-tags`、`x-next-prelude-metadata`、`x-next-resume-state-length`、`x-next-revalidate-tag-token`、`x-next-revalidated-tags` も削除します。それ以外の `x-prerender-*` と `x-next-*` はアプリ独自のヘッダーとして残します。さらにランタイムは、Next.js にリクエストを渡す前に以下のリクエストヘッダーを削除します。
 :::
 
 ## リクエストヘッダー
 
 エッジから Function に送信します。すべて `PLATFORM_REQUEST_HEADERS` に含まれ、アプリにリクエストが届く前にランタイムが削除します。
 
-| ヘッダー                            | 値                                         | 意味                                                                                                                                |
-| ----------------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `x-arkor-middleware`                | `1`                                        | ミドルウェアだけを実行し、生の応答を返す。[ミドルウェア](#middleware)を参照                                                         |
-| `x-arkor-middleware-done`           | `1`                                        | エッジがミドルウェアを実行済み。再実行しない                                                                                        |
-| `x-arkor-middleware-rewrite-status` | `200` 以外の HTTP ステータス               | ミドルウェアが書き換え時に指定したステータス。ランタイムがリクエスト全体のルーティングを行う場合のみ読み取る                        |
-| `x-arkor-header-rules-judged`       | `1`                                        | `-done` に併記。クライアントから届いた元のリクエストに対してエッジが `next.config` のヘッダールールを評価済みで、適用もエッジが行う |
-| `x-arkor-original-url`              | 絶対 URL                                   | リクエスト URL が書き換えられた場合の、クライアントが要求した元の URL                                                               |
-| `x-arkor-prerender`                 | プリレンダリング ID                        | 指定したプリレンダリングを再開し、保留状態で残った部分だけをレンダリング                                                            |
-| `x-arkor-prerender-escaped`         | エスケープ済みのプリレンダリング ID        | 同上。任意の ID を安全に送れる。[パスの値](#path-values)を参照                                                                      |
-| `x-arkor-resume-state`              | `body`                                     | 実行時に生成した世代の再開用状態がリクエスト本文に入っている                                                                        |
-| `x-arkor-resume-state-length`       | 10 進数のバイト数                          | 本文中で再開用状態が占める長さ                                                                                                      |
-| `x-arkor-regenerate`                | `background` \| `foreground` \| `detached` | リクエストで指定したエントリーを再生成。[再生成](#regeneration)を参照                                                               |
-| `x-arkor-capture`                   | `1`                                        | 静的にレンダリングし、ページの代わりにレンダリング結果を返す。[キャプチャー](#capture)を参照                                        |
-| `x-arkor-cache-scope`               | スコープ ID                                | リクエスト対象のキャッシュスコープ                                                                                                  |
-| `x-arkor-cache-entry`               | エントリー ID                              | リクエスト対象のキャッシュエントリー                                                                                                |
-| `x-arkor-cache-route`               | ルート                                     | エントリーが属するルート（`/blog/[slug]`）                                                                                          |
-| `x-arkor-cache-route-escaped`       | エスケープ済みのルート                     | 同上。任意のルートを安全に送れる                                                                                                    |
-| `x-arkor-cache-upgrade`             | `1`                                        | クラス共通のシェルに代えて、個別メンバーの具体的なパス名で再生成                                                                    |
-| `x-arkor-generation`                | 世代 ID                                    | エッジが配信した世代。再生成時に置き換える元の世代                                                                                  |
-| `x-arkor-generation-seq`            | 10 進数                                    | その世代のシーケンス番号                                                                                                            |
-| `x-arkor-served`                    | `<generationId>[;colo=<colo>];at=<ms>`     | エッジが再生成をリクエストしたときに観測した情報。`at` は整数のミリ秒で、10 進数字のみ                                              |
-| `x-arkor-scope-revision`            | `<revision>;<invalidatedAt ms \| ->`       | エッジが最後に把握したスコープ内のタグの状態。遅れている Function は判定前に同期する。整数で指定し、一度も無効化していなければ `-`  |
-| `x-arkor-routed`                    | 不透明な値                                 | 別の Function で実施済みのルーティング。`421` からコピー。[転送先が誤っているリクエスト](#misdirected-requests)を参照               |
-| `x-arkor-test-clock`                | ミリ秒                                     | テスト用バインディングがある場合のみ。キャッシュハンドラーが使う時刻                                                                |
-| `x-arkor-log-request-id`            | UUID v4、小文字                            | ホストされている Worker へのリクエストに、エッジがサニタイズ後に設定。ログを 1 つのリクエストに関連付ける                           |
+| ヘッダー                            | 値                                         | 意味                                                                                                                                                              |
+| ----------------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `x-arkor-middleware`                | `1`                                        | ミドルウェアだけを実行し、生の応答を返す。[ミドルウェア](#middleware)を参照                                                                                       |
+| `x-arkor-middleware-done`           | `1`                                        | エッジがミドルウェアを実行済み。再実行しない                                                                                                                      |
+| `x-arkor-middleware-rewrite-status` | `200` 以外の HTTP ステータス               | ミドルウェアが書き換え時に指定したステータス。ランタイムがリクエスト全体のルーティングを行う場合のみ読み取る                                                      |
+| `x-arkor-header-rules-judged`       | `1`                                        | `-done` に併記。クライアントから届いた元のリクエストに対してエッジが `next.config` のヘッダールールを評価済みで、適用もエッジが行う                               |
+| `x-arkor-original-url`              | 絶対 URL                                   | リクエスト URL が書き換えられた場合の、クライアントが要求した元の URL                                                                                             |
+| `x-arkor-prerender`                 | プリレンダリング ID                        | 指定したプリレンダリングを再開し、保留状態で残った部分だけをレンダリング                                                                                          |
+| `x-arkor-prerender-escaped`         | エスケープ済みのプリレンダリング ID        | 同上。任意の ID を安全に送れる。[パスの値](#path-values)を参照                                                                                                    |
+| `x-arkor-resume-state`              | `body`                                     | 実行時に生成した世代の再開用状態がリクエスト本文に入っている                                                                                                      |
+| `x-arkor-resume-state-length`       | 10 進数のバイト数                          | 本文中で再開用状態が占める長さ                                                                                                                                    |
+| `x-arkor-regenerate`                | `background` \| `foreground` \| `detached` | リクエストで指定したエントリーを再生成。[再生成](#regeneration)を参照                                                                                             |
+| `x-arkor-capture`                   | `1`                                        | 静的にレンダリングし、ページの代わりにレンダリング結果を返す。[キャプチャー](#capture)を参照                                                                      |
+| `x-arkor-cache-scope`               | スコープ ID                                | リクエスト対象のキャッシュスコープ                                                                                                                                |
+| `x-arkor-cache-entry`               | エントリー ID                              | リクエスト対象のキャッシュエントリー                                                                                                                              |
+| `x-arkor-cache-route`               | ルート                                     | エントリーが属するルート（`/blog/[slug]`）                                                                                                                        |
+| `x-arkor-cache-route-escaped`       | エスケープ済みのルート                     | 同上。任意のルートを安全に送れる                                                                                                                                  |
+| `x-arkor-cache-upgrade`             | `1`                                        | クラス共通のシェルに代えて、個別メンバーの具体的なパス名で再生成                                                                                                  |
+| `x-arkor-generation`                | 世代 ID                                    | エッジが配信した世代。再生成時に置き換える元の世代                                                                                                                |
+| `x-arkor-generation-seq`            | 10 進数                                    | その世代のシーケンス番号                                                                                                                                          |
+| `x-arkor-served`                    | `<generationId>[;colo=<colo>];at=<ms>`     | エッジが再生成をリクエストしたときに観測した情報。`at` は整数のミリ秒で、10 進数字のみ                                                                            |
+| `x-arkor-scope-revision`            | `<revision>;<invalidatedAt ms \| ->`       | エッジが最後に把握したスコープ内のタグの状態。遅れている Function は判定前に同期する。整数で指定し、一度も無効化していなければ `-`                                |
+| `x-arkor-routed`                    | 不透明な値                                 | 別の Function で実施済みのルーティング。`421` からコピー。[転送先が誤っているリクエスト](#misdirected-requests)を参照                                             |
+| `x-arkor-test-clock`                | ミリ秒                                     | テスト用バインディングがある場合のみ。キャッシュハンドラーが使う時刻                                                                                              |
+| `x-arkor-metadata-withheld`         | `1`                                        | 保存済みのドキュメントにメタデータがなく（`x-next-prelude-metadata: 0`）、訪問者が `htmlLimitedBots` のクローラーであることを示し、ページ全体のレンダリングを要求 |
+| `x-arkor-log-request-id`            | UUID v4、小文字                            | ホストされている Worker へのリクエストに、エッジがサニタイズ後に設定。ログを 1 つのリクエストに関連付ける                                                         |
 
 次の 2 つのヘッダーはアプリ用にリクエストに残します。
 
@@ -63,8 +64,11 @@ Function からエッジに送信します。クライアントに応答が届�
 | ヘッダー                             | 値                                               | 意味                                                                                                                                                                                                                                                                                                                                  |
 | ------------------------------------ | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `x-arkor-cache-outcome`              | `accepted`、`skipped`、その他の結果種別          | リクエストで要求された再生成の結果。メトリクス用で、再生成を引き受けたことを示すのは `accepted` のみ                                                                                                                                                                                                                                  |
+| `x-arkor-kept`                       | `1`                                              | 再生成に失敗したため、有効期限を過ぎた世代で応答したことを示す。ランタイムは `private, no-store` を付け、エッジは自身のヘッダーを適用した後もその指定を維持                                                                                                                                                                           |
 | `x-arkor-invalidated-tags`           | URI エンコードしたタグのカンマ区切り、または `*` | リクエストで即座に無効化したタグ（`updateTag`、猶予期間なしの `revalidateTag`）。エッジは該当するタグの付いたデータの配信を停止する。タグ内の `*` は `%2A` にエスケープ。`*` 単独は全タグを表し、値が 8192 文字を超える場合や孤立サロゲートを含むタグがある場合にも送信                                                               |
 | `x-arkor-invalidated-revision`       | 10 進数                                          | タグに併記。ホストがタグを記録した時点のスコープのリビジョン。そのリビジョン以降に書き込んだレコードは変更しない                                                                                                                                                                                                                      |
+| `x-arkor-windowed-tags`              | URI エンコードしたタグのカンマ区切り、または `*` | リクエストで猶予期間付きで無効化したタグ（`revalidateTag(tag, profile)`）。書式は `x-arkor-invalidated-tags` と同じ。エッジは該当するタグの付いた手元のレコードを手放すため、次のリクエストは保存済みのレコードを読み、古い内容で応答しながらバックグラウンドで再生成する                                                             |
+| `x-arkor-windowed-revision`          | 10 進数                                          | 猶予期間付きのタグに併記。ホストがタグを記録した時点のスコープのリビジョン。そのリビジョン以降に書き込んだレコードは変更しない                                                                                                                                                                                                        |
 | `x-arkor-function`                   | Function 名                                      | `421` の場合のみ。[転送先が誤っているリクエスト](#misdirected-requests)を参照                                                                                                                                                                                                                                                         |
 | `x-arkor-routed`                     | 不透明な値                                       | `421` の場合に、ルートが別の Function にあると判明するまでに行ったルーティングの結果                                                                                                                                                                                                                                                  |
 | `x-arkor-header-rules-left`          | `1`                                              | `x-arkor-header-rules-judged` への応答。ランタイムは先のヘッダールールを一切適用していないため、エッジが評価済みのルールを適用する。これを送らないランタイムでは適用済み                                                                                                                                                              |
@@ -108,7 +112,7 @@ Function からエッジに送信します。クライアントに応答が届�
 10. **ナビゲーションのヒント。** `sec-fetch-dest` が `document` 以外なら `sec-fetch-dest`、`sec-fetch-mode` が `navigate` 以外なら `sec-fetch-mode`、`accept` に HTML がなければ `accept` です。クローラーの取得とリソースのプリフェッチは `accept` だけで判定します。
 11. **マニフェストがない**場合は `no-manifest`、**パスに `//` がある**場合は `repeated-slash` です。
 12. **セグメントのプリフェッチ**は `segment-prefetch` で、ビルドでルートを確認できていればルートを添えます。
-13. **ボット。** マニフェストで全体をレンダリングする対象としたクローラーは `bot`、メタデータの生成完了を待つ必要がある HTML 制限付きボットは `html-limited-bots` です。
+13. **ボット。** `htmlLimitedBots` の一覧にあるクローラーは `bot` です。Next.js 16.2 のビルドでは、すべてのクローラーが `bot` になります。エッジが実行できない一覧の場合、ユーザーエージェントを送る訪問者はすべて `html-limited-bots` となり、Function が一覧で判定します。ビルド時に完成したページは、この理由で Function に渡すことはありません。マニフェストに `htmlLimitedBotPrerenders` があれば（Next.js 16.5）、ここでは一覧を調べず、メタデータのない保存済みドキュメントを配信する場合にだけ後で調べます。[クローラー](/docs/concepts/requests#crawlers)を参照してください。
 14. **ビルドで確認済みのルート**なら `document`、そうでなければ `route-not-proved` です。
 :::
 
@@ -154,6 +158,8 @@ Function からエッジに送信します。クライアントに応答が届�
 | `background` | 古くなった世代を配信した | リクエストに応答後、`waitUntil` 内で再生成                                                                              |
 | `foreground` | 有効な世代がない         | レンダリング結果を応答として返し、その後コミット。できなければ全体の処理に切り替える                                    |
 | `detached`   | 再開処理のないページ     | `x-arkor-cache-outcome: accepted`（スケジュール済み）または `skipped` 付きで直ちに `202` を返し、`waitUntil` 内で再生成 |
+
+フォアグラウンドの再生成が失敗し（レンダリングで例外が発生するか、サーバーエラーになった場合）、エントリーに期限切れの世代が残っていれば、ランタイムはその世代に `x-arkor-kept: 1` を付けて返します。失敗したレンダリングの結果は公開しません。
 
 ## キャプチャー
 
@@ -219,21 +225,23 @@ interface CaptureAnswer {
 
 ホストが各アプリ用 Function にバインドするものと、そこからランタイムが公開するものは次のとおりです。
 
-| バインディング                                            | 種類           | 用途                                                                                                                                                                                                                              |
-| --------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ARKOR_CACHE`, `ARKOR_CACHE_READ`                         | サービス       | 書き込み用と読み取り用のキャッシュゲートウェイ（オリジンは `https://cache.upwind.internal`、`https://cache-read.upwind.internal`）                                                                                                |
-| `ARKOR_CACHE_GATEWAY_URL`, `ARKOR_CACHE_READ_GATEWAY_URL` | テキスト       | 同じものを URL で指定                                                                                                                                                                                                             |
-| `ARKOR_CACHE_TOKEN`                                       | シークレット   | スコープのキャッシュトークン                                                                                                                                                                                                      |
-| `ARKOR_PREFETCH`                                          | サービス       | blob の読み取り（`https://prefetch.upwind.internal/v1/blobs/<sha256>`）                                                                                                                                                           |
-| `ARKOR_RESOURCES`                                         | テキスト、JSON | `[{ name, type }]`。バインド済みのストレージとサービスを `globalThis[Symbol.for('upwind.resources')]` で `{ version: 1, resources }` としてアプリに公開（[SDK リファレンス](/docs/reference/sdk#where-bindings-come-from)を参照） |
-| `ARKOR_RESOURCE_CHANGES`                                  | サービス       | リソースの変更通知（`ResourceChangesEntrypoint`）                                                                                                                                                                                 |
-| `ARKOR_RUNTIME`                                           | テキスト       | `workerd`                                                                                                                                                                                                                         |
-| `NEXT_DEPLOYMENT_ID`                                      | テキスト       | デプロイ ID                                                                                                                                                                                                                       |
-| `NEXT_PRIVATE_RESPONSE_CACHE_TTL`                         | テキスト       | `1`                                                                                                                                                                                                                               |
+| バインディング                                            | 種類           | 用途                                                                                                                                                                                                                                      |
+| --------------------------------------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ARKOR_CACHE`, `ARKOR_CACHE_READ`                         | サービス       | 書き込み用と読み取り用のキャッシュゲートウェイ（オリジンは `https://cache.upwind.internal`、`https://cache-read.upwind.internal`）                                                                                                        |
+| `ARKOR_CACHE_GATEWAY_URL`, `ARKOR_CACHE_READ_GATEWAY_URL` | テキスト       | 同じものを URL で指定                                                                                                                                                                                                                     |
+| `ARKOR_CACHE_TOKEN`                                       | シークレット   | スコープのキャッシュトークン                                                                                                                                                                                                              |
+| `ARKOR_PREFETCH`                                          | サービス       | blob の読み取り（`https://prefetch.upwind.internal/v1/blobs/<sha256>`）                                                                                                                                                                   |
+| `ARKOR_RESOURCES`                                         | テキスト、JSON | `[{ name, type }]`。バインド済みのストレージとサービスを `globalThis[Symbol.for('upwind.resources')]` で `{ version: 1, resources }` としてアプリに公開（[SDK リファレンス](/docs/reference/sdk#where-bindings-come-from)を参照）         |
+| `ARKOR_RESOURCE_CHANGES`                                  | サービス       | リソースの変更通知（`ResourceChangesEntrypoint`）                                                                                                                                                                                         |
+| `UPWIND_GO_PROXY`                                         | サービス       | Go プロキシーを実行する Function。Go プロキシーがあるデプロイで、ほかの全 Function にバインド（[Go プロキシー](/docs/develop/go-proxy)を参照）                                                                                            |
+| `UPWIND_PYTHON`                                           | サービス       | デプロイの [Python Functions](/docs/develop/runtimes#python-functions) を実行するサーバー。先頭のアプリ用 Function だけにバインド。この Function は `encodeURI` と同じ方法でエンコードしたルートのパス名を `x-upwind-python-entry` で送る |
+| `ARKOR_RUNTIME`                                           | テキスト       | `workerd`                                                                                                                                                                                                                                 |
+| `NEXT_DEPLOYMENT_ID`                                      | テキスト       | デプロイ ID                                                                                                                                                                                                                               |
+| `NEXT_PRIVATE_RESPONSE_CACHE_TTL`                         | テキスト       | `1`                                                                                                                                                                                                                                       |
 
 Node.js の Function は 1 つの変数 `ARKOR_NODE_RUNTIME` で設定します。ランタイムはこれを基にプロセスの環境に各項目を追加します。`ARKOR_RUNTIME` は `node-container`、`ARKOR_RESOURCES` にはサービスだけを列挙します。キャッシュ、プリフェッチ、`ARKOR_MONITOR`、`ARKOR_MONITOR_TOKEN`、`ARKOR_OIDC` は対応する機能が設定にある場合に追加されます（そのとき `ARKOR_CACHE_TOKEN` の値は `delegated` です）。
 
-Function のモジュールは `arkor:app`、`arkor:edge`、`arkor:wasm`、`arkor:cache-host` です。ビルド時に `__ARKOR_FUNCTION_KIND__`（`'app'`、`'middleware'`、`'workflow'` のいずれか）、`__ARKOR_FUNCTION_NAME__`、`__ARKOR_WORKFLOW_SDK__`（デプロイ内のいずれかの Function に Workflow SDK が含まれるかどうか）、`__ARKOR_BUNDLE_ROOT__`、`__UPWIND_GO_ROUTES__`、`__UPWIND_GO_PROXY__` を定義します。各 Function の互換性日付は `2026-09-15`、フラグは `nodejs_compat` と `global_fetch_strictly_public` です。
+Function のモジュールは `arkor:app`、`arkor:edge`、`arkor:wasm`、`arkor:cache-host` です。ビルド時に `__ARKOR_FUNCTION_KIND__`（`'app'`、`'middleware'`、`'workflow'` のいずれか）、`__ARKOR_FUNCTION_NAME__`、`__ARKOR_WORKFLOW_SDK__`（デプロイ内のいずれかの Function に Workflow SDK が含まれるかどうか）、`__ARKOR_BUNDLE_ROOT__`、`__UPWIND_GO_ROUTES__`、`__UPWIND_GO_PROXY__`、`__UPWIND_PYTHON_ROUTES__`、`__UPWIND_RUST_STATUS_FILES__` を定義します。各 Function の互換性日付は `2026-09-15`、フラグは `nodejs_compat` と `global_fetch_strictly_public` です。Go ルートがあれば `enable_request_signal` を、Go プロキシーがあればそれに加えて `request_signal_passthrough` を追加します。
 
 ## マニフェスト
 
@@ -249,7 +257,7 @@ Function のモジュールは `arkor:app`、`arkor:edge`、`arkor:wasm`、`arko
 | 9          | コンパクトなテーブル                      | 必要時       |
 | 10         | 完全一致のルーティング                    | 必要時       |
 
-エッジがルーティングに使うフィールドには `dynamicRoutes`、`trailingSlash`、`reservedRoutes`、`exactPathnames`、`exactFunctions`、`filesystemPages`、`headerRules`、`foldedHeaderRules`、`routerReferences`、`images`、`htmlLimitedBots`、`crawlersStreamed`、`staticFile*` の各設定、`spelledPrefix`、`pagesDataPrefix`、`pagesDataBasePath`、`rootRewriteHint`、`documentRewriteHint`、`gates`、`gatedPathnames` があります。スキーマは `@stayingupwind/core/manifest` です。
+エッジがルーティングに使うフィールドには `dynamicRoutes`、`trailingSlash`、`reservedRoutes`、`exactPathnames`、`exactFunctions`、`filesystemPages`、`headerRules`、`foldedHeaderRules`、`routerReferences`、`images`、`htmlLimitedBots`、`htmlLimitedBotPrerenders`、`crawlersStreamed`、`staticFile*` の各設定、`spelledPrefix`、`pagesDataPrefix`、`pagesDataBasePath`、`rootRewriteHint`、`documentRewriteHint`、`documentRewriteHints`、`gates`、`gatedPathnames` があります。スキーマは `@stayingupwind/core/manifest` です。
 
 ### ルートゲートのヘッダー
 

@@ -4,7 +4,7 @@ sidebar: Go Proxy
 description: Next.js の実験的な `proxy.go`（Go で書く Proxy、旧ミドルウェア）を Workers の専用 Worker で実行します。`Has` と `Missing` の条件は Go の起動前に評価します。
 ---
 
-Next.js 16.5 では、以前ミドルウェアと呼ばれていた Proxy を Go で書けます。`app` の隣に `proxy.go` を置き、Go の `net/http` を使う `Proxy(w, r)` 関数を書き、`nextjs.org/go/proxy` のヘルパーでリクエストを通す、リライトする、応答を返すといった処理を行います。Upwind は [Go の Route Handler](/docs/develop/go) と同様に WebAssembly にコンパイルし、専用の Worker を割り当てます。Go の起動コストがかかるのは、マッチャーが選んだリクエストだけです。ここでは、Cloudflare 上の Next.js アプリでルーティング前にリダイレクト、リライト、ヘッダー、アクセスの可否を Go で決めたい方に向けて、[Next.js の `proxy.go` リファレンス](https://github.com/vercel/next.js/blob/v16.5.1/docs/01-app/03-api-reference/03-file-conventions/proxy-go.mdx)を補う Upwind 独自の仕組みを説明します。
+Next.js 16.5 では、以前ミドルウェアと呼ばれていた Proxy を Go で書けます。`app` の隣に `proxy.go` を置き、Go の `net/http` を使う `Proxy(w, r)` 関数を書き、`nextjs.org/go/proxy` のヘルパーでリクエストを通す、リライトする、応答を返すといった処理を行います。Upwind は [Go の Route Handler](/docs/develop/go) と同様に WebAssembly にコンパイルし、専用の Worker を割り当てます。Go の起動コストがかかるのは、マッチャーが選んだリクエストだけです。ここでは、Cloudflare 上の Next.js アプリでルーティング前にリダイレクト、リライト、ヘッダー、アクセスの可否を Go で決めたい方に向けて、[Next.js の `proxy.go` リファレンス](https://github.com/vercel/next.js/blob/v16.5.3/docs/01-app/03-api-reference/03-file-conventions/proxy-go.mdx)を補う Upwind 独自の仕組みを説明します。
 
 :::caution[実験的な機能です]
 Go Proxy は Next.js の実験的な機能（`experimental.goRoutes`）で、Upwind 側の対応も実験段階にあります。どちらもマイナーリリースで変わる可能性があります。
@@ -25,7 +25,7 @@ Go Proxy は Next.js の実験的な機能（`experimental.goRoutes`）で、Upw
 ## 始める前に
 
 - **Workers ターゲット**（デフォルト）を使います。`node` ターゲットでは `Go Proxy requires the cloudflare target` で失敗します。
-- **Next.js 16.5.1、16.5.0、16.5.0-rc.6、16.5.0-rc.5** のいずれかが必要です。Upwind の次のリリースでは 16.5.3 と 16.5.2 も使えます。ほかのバージョンでは `Go Proxy requires Next.js 16.5.1, 16.5.0, 16.5.0-rc.6, or 16.5.0-rc.5; found <version>` でビルドが失敗します。16.5.2 は[セキュリティーリリース](/docs/concepts/nextjs-support#security-releases)ですが、0.6.0 ではこのバージョンで Go Proxy をビルドできません。
+- **Next.js 16.5.3、16.5.2、16.5.1、16.5.0、16.5.0-rc.6、16.5.0-rc.5** のいずれかが必要です。ほかのバージョンでは `Go Proxy requires Next.js 16.5.3, 16.5.2, 16.5.1, 16.5.0, 16.5.0-rc.6, or 16.5.0-rc.5; found <version>` でビルドが失敗します。[セキュリティーリリース](/docs/concepts/nextjs-support#security-releases)の修正が入った 16.5.2 以降を使ってください。
 - [Go の Route Handler](/docs/develop/go) と同様に、**Turbopack**、**`experimental.goRoutes: true`**、**Go 1.24 以降**（`PATH` または `TURBOPACK_GO` で指定）が必要です。依存関係はビルド前にダウンロードします（`go mod download`）。ビルド中には何もダウンロードしません。
 - **Go モジュール。** `nextjs.org/go/proxy` はモジュールからインポートします。`go.mod` がない場合は `go mod init example.com/app` を実行してください。`next dev` と `next build` が `nextjs.org/go` への依存と、インストール済みの `next` パッケージ内の SDK を指す置き換え設定を追加します。更新された `go.mod` をコミットしてください。Next.js 16.5.0 以前では SDK 名が `next/go` なので、インポート先は `next/go/proxy`、`go.mod` の該当行も `next/go` になります。
 - **ほかの Proxy がない App Router アプリ。** Next.js では Go Proxy を Pages Router のルート（`pages/` のページや API ルート）や `i18n` の設定と併用できません。独自の `_app`、`_document`、`_error` は使えます。`proxy.ts`、`proxy.js`、`middleware.ts` は置けません。
@@ -34,7 +34,7 @@ Go Proxy は Next.js の実験的な機能（`experimental.goRoutes`）で、Upw
 :::prompt{title="Go Proxy を追加する" description="Upwind を使っている Next.js 16.5 の App Router アプリのルートで、コーディングエージェントに貼り付けてください。"}
 この Next.js アプリに Go Proxy（`proxy.go`）を追加し、Upwind を使って Workers で配信できるようにしてください。`/account` 配下の全ページにレスポンスヘッダー `x-account-page: 1` を追加する Proxy です。
 
-1. 次の前提条件を確認し、満たしていないものがあれば作業を止めて不足点を報告してください。アプリのビルドで使うアダプター（`node_modules/@stayingupwind/adapter/`、または `next.config` の `adapterPath` か `NEXT_ADAPTER_PATH` が指す Upwind のチェックアウト）に `src/go-proxy/entry.mjs` が存在すること（なければ Go 対応前の古いアダプターです）。`node -p "require('next/package.json').version"` が `16.5.1`、`16.5.0`、`16.5.0-rc.6`、`16.5.0-rc.5` のいずれかを表示すること。そのアダプターの `src/go-route-modules.ts` にそのバージョンが記載されていれば、`16.5.3` か `16.5.2` でも構いません。`go version` が Go 1.24 以降を表示すること。`proxy.ts`、`proxy.js`、`middleware.ts`、`middleware.js` と `pages` ディレクトリーがなく、`next.config` に `i18n` がないこと。ビルドで `--webpack` を使っていないこと。
+1. 次の前提条件を確認し、満たしていないものがあれば作業を止めて不足点を報告してください。アプリのビルドで使うアダプター（`node_modules/@stayingupwind/adapter/`、または `next.config` の `adapterPath` か `NEXT_ADAPTER_PATH` が指す Upwind のチェックアウト）に `src/go-proxy/entry.mjs` が存在すること（なければ Go 対応前の古いアダプターです）。`node -p "require('next/package.json').version"` が、そのアダプターの `src/go-route-modules.ts` に記載されたバージョン（0.9.0 では `16.5.3`、`16.5.2`、`16.5.1`、`16.5.0`、`16.5.0-rc.6`、`16.5.0-rc.5`）のいずれかを表示すること。`go version` が Go 1.24 以降を表示すること。`proxy.ts`、`proxy.js`、`middleware.ts`、`middleware.js` と `pages` ディレクトリーがなく、`next.config` に `i18n` がないこと。ビルドで `--webpack` を使っていないこと。
 2. `next.config` の `experimental` に `goRoutes: true` を追加し、ほかの設定はすべて維持してください。
 3. プロジェクトに `go.mod` がなければ、`package.json` のパッケージ名から作ったモジュールパス（`example.com/my-app` など）を指定して `go mod init` を実行し、`go` 行が 1.21 以降であることを確認してください。
 4. app ディレクトリーの隣（`app/` ならプロジェクトルート、`src/app/` なら `src/`）に `proxy.go` を次の内容どおりに作ってください。
@@ -198,7 +198,7 @@ var Config = proxy.Config{
 
 いずれかのマッチャーがリクエストを選ぶと Proxy が実行されます。`Config` は Go の起動前に静的に読むため、リテラルで指定し、`Type` と `Key` も文字列リテラルで書く必要があります。計算で求めると `condition Type must be a literal string`（または `Key`）、値を指定しない `var Config` は `expected a static Config literal in proxy.go` でビルドが失敗します。
 
-**同名のクエリーキー。** 条件は同じキーのすべての値を調べます。アプリがどのリリースでビルドしていても、Next.js 16.5.2 以降の `proxy.ts` と同じ動作です（[GHSA-v3w4-h9c5-whmh](https://github.com/vercel/next.js/security/advisories/GHSA-v3w4-h9c5-whmh)）。:badge[次のリリース]{tone="next"} `Has` はいずれかの値が一致すれば成立し、`Missing` はすべての値が一致した場合にだけキーがあるとみなします。空の値は一致しません。`?resource=private&resource=public` では、値の順序にかかわらず `Has: Key "resource", Value "private"` がリクエストを選びます。Upwind 0.6.0 は最後の値だけを調べるため、このリクエストを選びません。認可処理を実行するかどうかはクエリー条件で決めず、パスを照合し、Proxy の中ですべての値を確認してください。
+**同名のクエリーキー。** 条件は同じキーのすべての値を調べます。アプリがどのリリースでビルドしていても、Next.js 16.5.2 以降の `proxy.ts` と同じ動作です（[GHSA-v3w4-h9c5-whmh](https://github.com/vercel/next.js/security/advisories/GHSA-v3w4-h9c5-whmh)）。`Has` はいずれかの値が一致すれば成立し、`Missing` はすべての値が一致した場合にだけキーがあるとみなします。空の値は一致しません。`?resource=private&resource=public` では、値の順序にかかわらず `Has: Key "resource", Value "private"` がリクエストを選びます。認可処理を実行するかどうかはクエリー条件で決めず、パスを照合し、Proxy の中ですべての値を確認してください。
 
 **大文字と小文字。** Worker では Adapter API のルーターのデフォルトと同じく `/ACCOUNT/settings` は `/account/:path*` に一致します。Next.js 16.5.3 の `next start` は大文字と小文字を区別するため、Workers で実行される Proxy が実行されない場合があります。
 
@@ -259,7 +259,7 @@ Next.js は、再検証ヘッダー（`x-prerender-revalidate`）に対する `M
 
 ## 制限
 
-- **Next.js のバージョン**は 16.5.1、16.5.0、16.5.0-rc.6、16.5.0-rc.5 のみです。次のリリースでは 16.5.3 と 16.5.2 も加わります。Upwind はこれらのリリースの Next.js の Go ラッパーを同梱しています。
+- **Next.js のバージョン**は 16.5.3、16.5.2、16.5.1、16.5.0、16.5.0-rc.6、16.5.0-rc.5 のみです。Upwind はこれらのリリースの Next.js の Go ラッパーを同梱しています。
 - **Workers 専用です。** `node` ターゲットや、ネイティブ Node.js コンテナーを必要とするルートがあるアプリでは使えません。`Go Proxy requires Worker app Functions. A native Node Container cannot access the private Go Proxy service binding.`
 - **App Router 専用です。** Next.js の規則により、`i18n` は使えず、Proxy ファイルは 1 つ、バンドラーは Turbopack のみです。
 - **リクエスト間で状態は保持されず**、応答後に処理も残りません。リクエストごとに新しい Go プログラムが起動し、`Proxy` が戻ると終了します。
@@ -268,19 +268,19 @@ Next.js は、再検証ヘッダー（`x-prerender-revalidate`）に対する `M
 
 ## トラブルシューティング
 
-| 症状                                                                                 | 原因と対処                                                                                                                                          |
-| ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Go Proxy requires Next.js 16.5.1, 16.5.0, 16.5.0-rc.6, or 16.5.0-rc.5; found …`     | `next` を表示されたバージョンのいずれかに固定してください。                                                                                         |
-| `Go Proxy requires the cloudflare target`                                            | `node` ターゲットでビルドしています。                                                                                                               |
-| `Go Proxy requires Worker app Functions. …`                                          | ネイティブ Node.js コンテナーが必要なルートがあります。アプリのルートからネイティブ依存関係を取り除くか、`proxy.ts` を使ってください。              |
-| `Go Proxy requires the reserved binding UPWIND_GO_PROXY`                             | `UPWIND_GO_PROXY` という名前のシークレット、ストレージバインディング、Durable Object、Workflow の名前を変更してください。                           |
-| `condition Type must be a literal string` / `condition Key must be a literal string` | `proxy.go` 内の条件の `Type` と `Key` を文字列リテラルで書いてください。                                                                            |
-| `expected a static Config literal in proxy.go`                                       | `var Config` にリテラル値 `proxy.Config{…}` を指定してください。                                                                                    |
-| Go が `nextjs.org/go/proxy` パッケージを見つけられない                               | `go.mod` がないか、`nextjs.org/go` の行がありません。ファイルがなければ `go mod init` を実行します。`next dev` か `next build` で行が追加されます。 |
-| ``Import `next/go/proxy` is no longer supported``                                    | Proxy が Next.js 16.5.1 より前の名前で SDK をインポートしています。`nextjs.org/go/proxy` をインポートしてください。                                 |
-| 一部のページで訪問者に `400 Bad Request` が返る                                      | マッチャーがカンマを含むヘッダー（`Accept-Language`）や重複した Cookie を調べています。そのヘッダーは Proxy 内で読んでください。                    |
-| Workers では `/ACCOUNT` で Proxy が動くのに `next start` では動かない                | Workers の照合は大文字と小文字を区別しません（[マッチャー](#matchers)を参照）。                                                                     |
-| `upwind dev` では動くのにデプロイすると Proxy が動かない                             | 開発時はネイティブ Go が動きます。`upwind preview` でリクエスト間の状態、`/tmp` の外のファイル、まとめられたヘッダーを確認してください。            |
+| 症状                                                                                             | 原因と対処                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Go Proxy requires Next.js 16.5.3, 16.5.2, 16.5.1, 16.5.0, 16.5.0-rc.6, or 16.5.0-rc.5; found …` | `next` を表示されたバージョンのいずれかに固定してください。                                                                                         |
+| `Go Proxy requires the cloudflare target`                                                        | `node` ターゲットでビルドしています。                                                                                                               |
+| `Go Proxy requires Worker app Functions. …`                                                      | ネイティブ Node.js コンテナーが必要なルートがあります。アプリのルートからネイティブ依存関係を取り除くか、`proxy.ts` を使ってください。              |
+| `Go Proxy requires the reserved binding UPWIND_GO_PROXY`                                         | `UPWIND_GO_PROXY` という名前のシークレット、ストレージバインディング、Durable Object、Workflow の名前を変更してください。                           |
+| `condition Type must be a literal string` / `condition Key must be a literal string`             | `proxy.go` 内の条件の `Type` と `Key` を文字列リテラルで書いてください。                                                                            |
+| `expected a static Config literal in proxy.go`                                                   | `var Config` にリテラル値 `proxy.Config{…}` を指定してください。                                                                                    |
+| Go が `nextjs.org/go/proxy` パッケージを見つけられない                                           | `go.mod` がないか、`nextjs.org/go` の行がありません。ファイルがなければ `go mod init` を実行します。`next dev` か `next build` で行が追加されます。 |
+| ``Import `next/go/proxy` is no longer supported``                                                | Proxy が Next.js 16.5.1 より前の名前で SDK をインポートしています。`nextjs.org/go/proxy` をインポートしてください。                                 |
+| 一部のページで訪問者に `400 Bad Request` が返る                                                  | マッチャーがカンマを含むヘッダー（`Accept-Language`）や重複した Cookie を調べています。そのヘッダーは Proxy 内で読んでください。                    |
+| Workers では `/ACCOUNT` で Proxy が動くのに `next start` では動かない                            | Workers の照合は大文字と小文字を区別しません（[マッチャー](#matchers)を参照）。                                                                     |
+| `upwind dev` では動くのにデプロイすると Proxy が動かない                                         | 開発時はネイティブ Go が動きます。`upwind preview` でリクエスト間の状態、`/tmp` の外のファイル、まとめられたヘッダーを確認してください。            |
 
 ## 完全なサンプル
 

@@ -249,8 +249,8 @@ catalogs:
       specifier: 17.14.0
       version: 17.14.0
     hono:
-      specifier: 4.13.18
-      version: 4.13.18
+      specifier: 4.13.28
+      version: 4.13.28
     jsonc-parser:
       specifier: 3.3.1
       version: 3.3.1
@@ -300,8 +300,11 @@ catalogs:
       specifier: 4.173.1
       version: 4.173.1
     ws:
-      specifier: 8.23.1
-      version: 8.23.1
+      specifier: 8.23.4
+      version: 8.23.4
+    yaml:
+      specifier: 2.9.1
+      version: 2.9.1
     zod:
       specifier: 4.6.7
       version: 4.6.7
@@ -318,7 +321,7 @@ overrides:
   source-map-js@>=1.0.0 <1.2.2: 1.2.2
   zod@>=4.0.0 <4.6.6: 4.6.7
   cross-spawn@>=7.0.0 <7.1.2: 7.1.2
-  ws@>=8.0.0 <8.23.1: 8.23.1
+  ws@>=8.0.0 <8.23.4: 8.23.4
   engine.io@<6.6.13: 6.6.13
   vite@>=8.3.0 <8.3.7: 8.3.8
   semver@>=7.0.0 <7.8.6: 7.8.6
@@ -512,7 +515,7 @@ importers:
         version: link:../runtime
       hono:
         specifier: 'catalog:'
-        version: 4.13.18
+        version: 4.13.28
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -738,7 +741,7 @@ importers:
         version: 5.0.5(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       ws:
         specifier: 'catalog:'
-        version: 8.23.1
+        version: 8.23.4
 
   packages/telemetry:
     devDependencies:
@@ -780,7 +783,10 @@ importers:
         version: 4.173.1(@types/node@24.19.2)(vitest@5.0.5(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       ws:
         specifier: 'catalog:'
-        version: 8.23.1
+        version: 8.23.4
+      yaml:
+        specifier: 'catalog:'
+        version: 2.9.1
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -812,6 +818,18 @@ importers:
       next:
         specifier: 'catalog:'
         version: 16.5.3(@types/node@24.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.5(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  tools/agent-eval:
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
@@ -876,7 +894,7 @@ importers:
         version: 5.0.5(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       ws:
         specifier: 'catalog:'
-        version: 8.23.1
+        version: 8.23.4
 
   tools/vocabulary:
     devDependencies:
@@ -3932,8 +3950,8 @@ packages:
     resolution: {integrity: sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A==}
     engines: {node: '>= 0.4'}
 
-  hono@4.13.18:
-    resolution: {integrity: sha512-H9q/E1XizaWstJxUW881dmLxEj+t/TrGGnyxINkm4+sK0qUwsMtFdo2BWI9Vs3cIS19MU6b6iCijoUoEf4f3DA==}
+  hono@4.13.28:
+    resolution: {integrity: sha512-LasKPaq2ZPkVTAOZj374th7lD1UXJx3Pl6dBmGzMi1KAoLd9JIiRABP8mlA3oKKF5JQmVD3EtBMUjVY6CtCwtw==}
     engines: {node: '>=16.9.0'}
 
   hookified@1.15.1:
@@ -5003,8 +5021,8 @@ packages:
     engines: {node: '>=22.19.0'}
     hasBin: true
 
-  ws@8.23.1:
-    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -6793,7 +6811,7 @@ snapshots:
       cors: 2.8.6
       debug: 4.4.3(supports-color@10.2.2)
       engine.io-parser: 5.2.3
-      ws: 8.23.1
+      ws: 8.23.4
     transitivePeerDependencies:
       - bufferutil
       - supports-color
@@ -7202,7 +7220,7 @@ snapshots:
     dependencies:
       function-bind: 1.1.2
 
-  hono@4.13.18: {}
+  hono@4.13.28: {}
 
   hookified@1.15.1: {}
 
@@ -7496,7 +7514,7 @@ snapshots:
       sharp: 0.35.5(@types/node@24.19.2)
       undici: 7.30.5
       workerd: 1.20261110.1
-      ws: 8.23.1
+      ws: 8.23.4
       youch: 4.1.0-beta.10
     transitivePeerDependencies:
       - '@types/node'
@@ -7511,7 +7529,7 @@ snapshots:
       sharp: 0.35.5(@types/node@24.19.2)
       undici: 8.13.1
       workerd: 1.20261208.1
-      ws: 8.23.1
+      ws: 8.23.4
       youch: 4.1.0-beta.10
       zod: 4.6.6
     transitivePeerDependencies:
@@ -8153,7 +8171,7 @@ snapshots:
   socket.io-adapter@2.5.8(supports-color@10.2.2):
     dependencies:
       debug: 4.4.3(supports-color@10.2.2)
-      ws: 8.23.1
+      ws: 8.23.4
     transitivePeerDependencies:
       - bufferutil
       - supports-color
@@ -8418,7 +8436,7 @@ snapshots:
       - utf-8-validate
       - vitest
 
-  ws@8.23.1: {}
+  ws@8.23.4: {}
 
   xtend@4.0.2: {}
 

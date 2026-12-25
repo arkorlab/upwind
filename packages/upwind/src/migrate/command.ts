@@ -1,20 +1,20 @@
-import { randomUUID } from 'node:crypto';
-import { rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 
-import { ciOf } from '@stayingupwind/telemetry';
+import { ciOf, note } from '@stayingupwind/telemetry';
 
 import { recordStage } from '../diagnostics.ts';
 import { ownVersion } from '../manifest.ts';
 import { setJson, toJson } from '../output.ts';
 import { printable } from '../printable.ts';
 import type { MigrateOptions } from './args.ts';
-import { type EditPlan, type FileEdit, lineDiff, planEdits } from './edits.ts';
-import { readProjectFile } from './files.ts';
-import { pnpmBuildsStep } from './pnpm.ts';
-import { type Manager, type ProjectFacts, readProject } from './project.ts';
-import { readWrangler, type WranglerItem, type WranglerReport } from './wrangler.ts';
+import type { Blocker } from './blockers.ts';
+import { type FileEdit, lineDiff } from './edits.ts';
+import { readProjectFile, replaceWhole } from './files.ts';
+import { changesOf, readPlan } from './plan.ts';
+import { type ProjectFacts, readProject } from './project.ts';
+import { checks, planning } from './steps.ts';
+import type { WranglerReport } from './wrangler.ts';
 
 /**
  * `upwind migrate` (`upwind init`): an existing Next.js app made ready for `upwind`, in two steps
@@ -56,53 +56,25 @@ function complain(text: string): void {
   console.error(printable(text));
 }
 
-/** How a package manager runs a package's binary, as a project installed with it does. */
-function exec(manager: Manager, command: string): string {
-  switch (manager) {
-    case 'npm': {
-      return `npx ${command}`;
-    }
-    case 'bun': {
-      return `bunx ${command}`;
-    }
-    case 'pnpm':
-    case 'yarn': {
-      return `${manager} ${command}`;
-    }
-  }
-}
-
-/** Why there is nothing to migrate here, where there is not; nothing where there is. */
-function blockerOf(facts: ProjectFacts): string | undefined {
-  if (facts.packageJson === undefined) {
-    return 'there is no package.json here that can be read: run upwind migrate in the Next.js app';
-  }
-  if (facts.workspaceRoot === '.' && facts.next.declared === undefined) {
-    // A workspace's root that declares no Next.js is not the app, whether or not the app is found.
-    const apps = facts.workspaceApps.map((app) => `\`upwind migrate ${app}\``).join(', ');
-    const where = apps === '' ? 'in the app' : `in the app instead: ${apps}`;
-    return `this is the root of a workspace, which declares no Next.js of its own; run it ${where}`;
-  }
-  if (facts.next.support === 'unsupported') {
-    return facts.next.note;
-  }
-  return facts.node.support === 'unsupported' ? facts.node.note : undefined;
-}
-
 /** What the project brings from Vercel, in a few words. */
 function vercelOf(facts: ProjectFacts): string {
   if (!facts.vercel.config) {
     return 'a linked project';
   }
   const jobs = facts.vercel.crons === 1 ? 'job' : 'jobs';
-  return `vercel.json, with ${String(facts.vercel.crons)} cron ${jobs}, kept as it is — upwind reads its crons`;
+  return `vercel.json, with ${String(facts.vercel.crons)} cron ${jobs}, kept as it is — upwind reads its crons unless there is an upwind configuration file`;
 }
 
 function sayFacts(facts: ProjectFacts): void {
   say('project');
   say(`  Node.js: ${facts.node.note}`);
   say(`  Next.js: ${facts.next.note}`);
-  say(`  package manager: ${facts.manager.name} (${facts.manager.from})`);
+  const { name, from, otherLockfiles } = facts.manager;
+  const others =
+    otherLockfiles.length === 0
+      ? ''
+      : `; ${otherLockfiles.join(', ')} is another manager's: check which one the project uses`;
+  say(`  package manager: ${name} (${from})${others}`);
   say(
     facts.workspaceRoot === undefined || facts.workspaceRoot === '.'
       ? '  workspace: none above this app'
@@ -139,24 +111,6 @@ function sayWrangler(report: WranglerReport): void {
   }
 }
 
-/** The `deploy.bindings` entries the ready items would be, as they are written in upwind.config.ts. */
-function bindingsSnippet(items: readonly WranglerItem[]): string[] {
-  const ready = items.filter((item) => item.readiness === 'ready' && item.binding !== undefined);
-  if (ready.length === 0) {
-    return [];
-  }
-  return [
-    'add to upwind.config.ts, with each id from where it says:',
-    '  export default {',
-    '    deploy: {',
-    '      bindings: {',
-    ...ready.map((item) => `        ${item.name ?? 'BINDING'}: ${JSON.stringify(item.binding)},`),
-    '      },',
-    '    },',
-    '  };',
-  ];
-}
-
 function sayEdits(edits: readonly FileEdit[]): void {
   if (edits.length === 0) {
     say('changes: none — the files are as upwind needs them');
@@ -171,58 +125,6 @@ function sayEdits(edits: readonly FileEdit[]): void {
     for (const line of lineDiff(edit.before, edit.after)) {
       say(`    ${line}`);
     }
-  }
-}
-
-/** What is left once the edits are made: the person's steps, and the checks that say it is done. */
-function remaining(
-  facts: ProjectFacts,
-  plan: EditPlan,
-  wrangler: WranglerReport | undefined,
-): string[] {
-  const steps = [...plan.manual];
-  const items = wrangler?.items ?? [];
-  const snippet = bindingsSnippet(items);
-  if (snippet.length > 0) {
-    steps.push(snippet.join('\n     '));
-  }
-  const file = wrangler?.file ?? '';
-  for (const item of items) {
-    if (item.readiness === 'manual' || item.readiness === 'unsupported') {
-      const named = item.name === undefined ? item.at : `${item.at} ${item.name}`;
-      steps.push(`${file} ${named}: ${item.note}`);
-    }
-  }
-  if (facts.openNext.contextCalls.length > 0) {
-    steps.push(
-      `replace OpenNext's getCloudflareContext() in ${facts.openNext.contextCalls.join(', ')} with \`import { env } from 'cloudflare:workers'\`, which a Function's bindings are read from`,
-    );
-  }
-  return steps;
-}
-
-function checks(manager: Manager): string[] {
-  return [
-    `${manager} install`,
-    exec(manager, 'upwind build'),
-    exec(manager, 'upwind preview --check'),
-    exec(manager, 'upwind deploy --dry-run'),
-  ];
-}
-
-/**
- * Replace a file whole: a new file written beside it, then renamed over it. The new file's name is
- * random and it is made exclusively — never opened where something of that name is there already,
- * a link someone else put there among them — so what is written goes nowhere but the new file.
- */
-async function replaceWhole(file: string, text: string): Promise<void> {
-  const temporary = `${file}.upwind-migrate-${randomUUID()}`;
-  try {
-    await writeFile(temporary, text, { flag: 'wx' });
-    await rename(temporary, file);
-  } catch (error) {
-    await rm(temporary, { force: true });
-    throw error;
   }
 }
 
@@ -271,6 +173,7 @@ async function applyEdits(projectDir: string, edits: readonly FileEdit[]): Promi
       `upwind: ${why}; ${done}, and the rest is as it was — run upwind migrate again once it can be`,
     );
     setJson({ applied: false, written });
+    note({ written_count: written.length });
     return 1;
   };
   for (const edit of edits) {
@@ -289,6 +192,7 @@ async function applyEdits(projectDir: string, edits: readonly FileEdit[]): Promi
     written.push(edit.file);
   }
   setJson({ applied: true, written });
+  note({ applied: true, written_count: written.length });
   say(`upwind: wrote ${written.join(', ')}`);
   return 0;
 }
@@ -319,6 +223,49 @@ function mayAsk(options: MigrateOptions, io: MigrateIo): boolean {
   return process.stdin.isTTY && process.stdout.isTTY && !ciOf(process.env).isCi;
 }
 
+/** What stops the migration, said: each reason, and what to run next where something follows. */
+function stoppedBy(blockers: readonly Blocker[]): number {
+  const unread = blockers.every(({ code }) => code === 'wrangler-unreadable');
+  recordStage(unread ? 'wrangler-unread' : 'not-migratable');
+  note({ blocker_codes: [...new Set(blockers.map(({ code }) => code))] });
+  const [first] = blockers;
+  setJson({
+    // The first alone, as it was before there was a list of them.
+    blocked: first?.message,
+    blockers: toJson(blockers),
+    next: blockers.flatMap(({ next }) => (next === undefined ? [] : [next])),
+    applied: false,
+  });
+  for (const { message } of blockers) {
+    complain(`upwind: ${message}; nothing was changed`);
+  }
+  return 1;
+}
+
+/** What is left to do, and what has to pass before the migration is done. */
+function sayWhatFollows(
+  left: readonly string[],
+  next: readonly string[],
+  deployPlan: ReturnType<typeof planning>,
+): void {
+  if (left.length > 0) {
+    say();
+    say('left for you');
+    for (const [index, step] of left.entries()) {
+      say(`  ${String(index + 1)}. ${step}`);
+    }
+  }
+  say();
+  say(
+    `not done until these pass${left.length > 0 ? ', after the changes and the steps above' : ', after the changes'}:`,
+  );
+  for (const command of next) {
+    say(`  ${command}`);
+  }
+  say('A build that succeeds is not a migration done: preview --check is what says so.');
+  say(`before a first deploy, and only then: ${deployPlan.command} — ${deployPlan.note}`);
+}
+
 /** What `upwind migrate` exits with. */
 export async function runMigrate(options: MigrateOptions, io: MigrateIo = {}): Promise<number> {
   const facts = await readProject(options.projectDir);
@@ -334,66 +281,38 @@ export async function runMigrate(options: MigrateOptions, io: MigrateIo = {}): P
       gitignore: undefined,
     }),
   });
-  const blocked = blockerOf(facts);
-  if (blocked !== undefined) {
-    recordStage('not-migratable');
-    setJson({ blocked });
-    complain(`upwind: ${blocked}; nothing was changed`);
-    return 1;
+  // What was found and what was done, not only which flags asked for it: `--apply` on an app that
+  // needs no change applies nothing, and one that is blocked neither.
+  note({
+    applied: false,
+    next_support: facts.next.support,
+    node_support: facts.node.support,
+    has_open_next: facts.openNext.dependency || facts.openNext.config !== undefined,
+  });
+  const version = (await ownVersion()) ?? 'latest';
+  const read = await readPlan(options.projectDir, facts, { command: 'migrate', version });
+  if (read.blockers.length > 0) {
+    return stoppedBy(read.blockers);
   }
-  const wranglerRead = await readWrangler(options.projectDir);
-  if (wranglerRead !== undefined && 'why' in wranglerRead) {
-    recordStage('wrangler-unread');
-    setJson({ blocked: wranglerRead.why });
-    complain(`upwind: ${wranglerRead.why}; nothing was changed`);
-    return 1;
-  }
-  const wrangler = wranglerRead?.report;
+  const { wrangler, plan, left } = read;
   if (wrangler !== undefined) {
     say();
     sayWrangler(wrangler);
   }
-  const version = (await ownVersion()) ?? '';
-  const plan = planEdits(facts, version);
   say();
   sayEdits(plan.edits);
-  // Answered before the install the next steps start with: pnpm 11 and later stop it otherwise.
-  const builds = await pnpmBuildsStep(options.projectDir, facts);
-  const left = [...(builds === undefined ? [] : [builds]), ...remaining(facts, plan, wrangler)];
-  const manager = facts.manager.name;
+  const next = checks(facts.manager.name, options.projectDir);
+  const deployPlan = planning(facts.manager.name);
+  note({ change_count: plan.edits.length, manual_count: left.length });
   setJson({
     wrangler: toJson(wrangler ?? null),
-    changes: toJson(
-      plan.edits.map((edit) => {
-        return {
-          file: edit.file,
-          created: edit.before === undefined,
-          what: edit.what,
-          diff: lineDiff(edit.before, edit.after),
-        };
-      }),
-    ),
-    manual: left,
-    next: checks(manager),
+    changes: toJson(changesOf(plan)),
+    manual: toJson(left),
+    next,
+    deployPlan,
     applied: false,
   });
-  if (left.length > 0) {
-    say();
-    say('left for you');
-    for (const [index, step] of left.entries()) {
-      say(`  ${String(index + 1)}. ${step}`);
-    }
-  }
-  say();
-  say(
-    `not done until these pass${left.length > 0 ? ', after the changes and the steps above' : ', after the changes'}:`,
-  );
-  for (const command of checks(manager)) {
-    say(`  ${command}`);
-  }
-  say(
-    'A build that succeeds is not a migration done: preview --check and deploy --dry-run are what say so.',
-  );
+  sayWhatFollows(left, next, deployPlan);
   if (plan.edits.length === 0) {
     return 0;
   }

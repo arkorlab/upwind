@@ -278,7 +278,8 @@ export interface EdgeMemory {
   /**
    * What the deployments it serves invalidated at once, by scope, as their Functions' responses
    * said (`invalidations.ts`): what condemns a record wherever it is read from next
-   * (`cache/condemned.ts`).
+   * (`cache/condemned.ts`). And what they invalidated with a window, as those responses and the
+   * authority said: what leaves a record from before it to the Function.
    */
   readonly invalidations: InvalidationMemory;
   /**

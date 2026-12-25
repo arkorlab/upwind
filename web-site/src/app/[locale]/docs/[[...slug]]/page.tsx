@@ -3,8 +3,12 @@ import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 
 import { ArticleEndView } from '@/components/analytics/article-end-view.tsx';
+import { Label } from '@/components/brand/label.tsx';
+import { CheckPanel } from '@/components/check-panel.tsx';
+import { ClientQuestionForm } from '@/components/docs/client-question.tsx';
 import {
   Breadcrumbs,
+  COLUMN,
   DocsFooter,
   DocsHeader,
   FRAME,
@@ -16,8 +20,11 @@ import { InlineText, MarkdownBody, plainDescription } from '@/components/docs/ma
 import { PageActions } from '@/components/docs/page-actions.tsx';
 import { Sidebar, type SidebarGroup } from '@/components/docs/sidebar.tsx';
 import { Toc } from '@/components/docs/toc.tsx';
+import { JsonLd } from '@/components/json-ld.tsx';
+import { CHECK_COPY, CHECK_PROMPT } from '@/content/check.ts';
 import { dictionary } from '@/content/dictionary.ts';
 import { resolveLocale } from '@/i18n/resolve-locale.ts';
+import { CLIENT_QUESTION_COPY, clientQuestionsUrl } from '@/lib/client-questions.ts';
 import { type DocsChrome, docsChrome } from '@/lib/docs/chrome.ts';
 import { DOCS_NAV, DOCS_ORDER, docsGroupOf } from '@/lib/docs/nav.ts';
 import {
@@ -32,6 +39,10 @@ import { docsSlugs, loadAllDocsPages, loadDocsPage } from '@/lib/docs/registry.t
 import type { DocsPage } from '@/lib/docs/types.ts';
 import { buildPageMetadata } from '@/lib/metadata.ts';
 import { ISSUES_URL } from '@/lib/site.ts';
+import { docsStructuredData } from '@/lib/structured-data.ts';
+
+/** The page for agencies, which ends in a form where this host takes questions. */
+const CLIENT_PROJECTS = 'get-started/client-projects';
 
 /**
  * A documentation page: the frame (header, sidebar, "On this page"), the page's own Markdown, and
@@ -110,7 +121,7 @@ function StatusNote({
     return null;
   }
   return (
-    <p className="mt-ui-stack flex items-start gap-ui-inline rounded-ui border-ui border-line bg-surface px-ui-stack py-ui-related text-ui-body">
+    <p className="mt-ui-stack flex items-start gap-ui-inline bg-surface px-ui-stack py-ui-related text-ui-body">
       <Icon name="info" className="mt-0.5 size-4" />
       <span>
         <span className="font-medium">
@@ -120,6 +131,30 @@ function StatusNote({
         <span className="text-muted">{entry.description}</span>
       </span>
     </p>
+  );
+}
+
+/**
+ * The black field behind the sidebar: full height, and narrower below its shoulder, where the edge
+ * turns through the same 45° and the same arc as everywhere else. Still, and without sand: text a
+ * reader works in is beside it all the time.
+ *
+ * Two pieces, both sized in rem like the sidebar on it: the shoulder, drawn, and the column under it.
+ * As one `clip-path: path(…)` the shape was in pixels, so a reader whose browser sets text at 24px
+ * got a sidebar half as wide again on a field that had not grown, and its white text on paper.
+ */
+function SidebarField(): ReactNode {
+  return (
+    <div aria-hidden="true" className="pointer-events-none fixed inset-y-0 left-0 z-1 w-75">
+      <svg
+        viewBox="0 0 300 144"
+        preserveAspectRatio="none"
+        className="absolute top-0 left-0 h-36 w-full fill-field"
+      >
+        <path d="M0 0H232L300 68C262 71 238 98 238 144H0Z" />
+      </svg>
+      <div className="absolute top-36 bottom-0 left-0 w-[14.875rem] bg-field" />
+    </div>
   );
 }
 
@@ -161,53 +196,101 @@ export default async function DocsPageRoute(props: DocsParams): Promise<ReactNod
 
   return (
     <>
+      <JsonLd
+        data={docsStructuredData({
+          locale,
+          slug: key,
+          title: page.frontmatter.title,
+          description: plainDescription(page.frontmatter.description),
+          docsLabel: chrome.docs,
+        })}
+      />
       <DocsHeader locale={locale} chrome={chrome} sidebar={sidebar} />
-      <div id="top" className={`${FRAME} flex flex-1 gap-ui-gutter-desktop`}>
-        <aside
-          data-track-placement="sidebar"
-          className="sticky top-14 hidden h-[calc(100dvh-3.5rem)] w-64 shrink-0 overflow-y-auto py-ui-section pr-ui-inline lg:block"
+      <div id="top" className={`${FRAME} flex flex-1`}>
+        <div className={`${COLUMN} max-lg:hidden`}>
+          <SidebarField />
+          <aside
+            data-track-placement="sidebar"
+            className="on-field fixed top-16 bottom-0 left-0 z-2 w-57 overflow-y-auto pt-6 pr-3 pb-16 pl-8 text-on-field"
+          >
+            {sidebar}
+          </aside>
+        </div>
+        <main
+          id="content"
+          className="flex min-w-0 flex-1 justify-between gap-ui-gutter-desktop pt-ui-section pb-16 lg:pl-ui-gutter-desktop"
         >
-          {sidebar}
-        </aside>
-        <main id="content" className="flex min-w-0 flex-1 gap-ui-gutter-desktop py-ui-reading">
-          <article className="min-w-0 flex-1 xl:max-w-3xl">
-            <Breadcrumbs crumbs={crumbs} label={chrome.breadcrumbs} />
-            <header className="pb-ui-group">
-              <div className="flex flex-wrap items-start justify-between gap-x-ui-group gap-y-ui-stack">
-                <h1 className="min-w-0 flex-1 basis-80 text-headline font-semibold tracking-tight text-balance">
+          <article className="max-w-3xl min-w-0 flex-1">
+            <div className="flex flex-wrap items-center justify-between gap-x-ui-group gap-y-ui-inline">
+              <Breadcrumbs crumbs={crumbs} label={chrome.breadcrumbs} />
+              <PageActions
+                locale={locale}
+                markdownPath={docsMarkdownPath(key, locale)}
+                pageUrl={docsPageUrl(key, locale)}
+                llmsPath={llmsTxtPath(locale)}
+                labels={{
+                  copyPage: chrome.copyPage,
+                  copied: chrome.copied,
+                  failed: chrome.copyFailed,
+                  moreActions: chrome.moreActions,
+                  copyPageDescription: chrome.copyPageDescription,
+                  viewMarkdown: chrome.viewMarkdown,
+                  viewMarkdownDescription: chrome.viewMarkdownDescription,
+                  openInClaude: chrome.openInClaude,
+                  openInChatGpt: chrome.openInChatGpt,
+                  openInDescription: chrome.openInDescription,
+                  llmsTxt: chrome.llmsTxt,
+                  llmsTxtDescription: chrome.llmsTxtDescription,
+                }}
+              />
+            </div>
+            <header className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 pt-8 pb-ui-group sm:gap-x-7">
+              {group === undefined ? null : (
+                <Label
+                  text={locale === 'ja' ? group.label : group.title.en}
+                  className="mt-1 self-start text-[1.0625rem] sm:text-[1.1875rem]"
+                />
+              )}
+              <div className="min-w-0">
+                <h1 className="text-[clamp(2.25rem,5.2vw,4.75rem)]/none font-[650] tracking-display text-balance wrap-anywhere [&:lang(ja)]:text-[clamp(1.875rem,4vw,3.5rem)]/[1.18] [&:lang(ja)]:tracking-[-0.035em]">
                   {page.frontmatter.title}
                 </h1>
-                <PageActions
-                  locale={locale}
-                  markdownPath={docsMarkdownPath(key, locale)}
-                  pageUrl={docsPageUrl(key, locale)}
-                  llmsPath={llmsTxtPath(locale)}
-                  labels={{
-                    copyPage: chrome.copyPage,
-                    copied: chrome.copied,
-                    failed: chrome.copyFailed,
-                    moreActions: chrome.moreActions,
-                    copyPageDescription: chrome.copyPageDescription,
-                    viewMarkdown: chrome.viewMarkdown,
-                    viewMarkdownDescription: chrome.viewMarkdownDescription,
-                    openInClaude: chrome.openInClaude,
-                    openInChatGpt: chrome.openInChatGpt,
-                    openInDescription: chrome.openInDescription,
-                    llmsTxt: chrome.llmsTxt,
-                    llmsTxtDescription: chrome.llmsTxtDescription,
-                  }}
-                />
+                <p className="mt-5 text-lead text-pretty wrap-anywhere text-muted [&:lang(ja)]:text-[1.125rem]/[1.8]">
+                  <InlineText text={page.frontmatter.description} />
+                </p>
+                {page.frontmatter.status === undefined ? null : (
+                  <StatusNote status={page.frontmatter.status} chrome={chrome} />
+                )}
               </div>
-              <p className="mt-ui-related text-lead text-pretty text-muted">
-                <InlineText text={page.frontmatter.description} />
-              </p>
-              {page.frontmatter.status === undefined ? null : (
-                <StatusNote status={page.frontmatter.status} chrome={chrome} />
-              )}
             </header>
+            {/* On the overview the diagnosis comes straight after what Upwind is, before any reading. */}
+            {key === '' ? (
+              <CheckPanel
+                prompt={CHECK_PROMPT[locale]}
+                copy={CHECK_COPY[locale]}
+                tone="paper"
+                surface="docs"
+                cliGuide={docsHref(locale, 'get-started/existing-app')}
+                className="mb-ui-group border-ui border-frame bg-surface p-ui-card"
+              />
+            ) : null}
             <div data-track-placement="docs_content" className="min-w-0">
               <MarkdownBody tree={page.tree} locale={locale} chrome={chrome} />
             </div>
+            {key === CLIENT_PROJECTS && clientQuestionsUrl() !== undefined ? (
+              <section aria-labelledby="ask" data-track-placement="docs_content">
+                <h2
+                  id="ask"
+                  className="mt-18 mb-5 scroll-mt-24 text-subheading font-semibold tracking-[-0.045em]"
+                >
+                  {CLIENT_QUESTION_COPY[locale].title}
+                </h2>
+                <p className="max-w-2xl text-reading text-pretty">
+                  {CLIENT_QUESTION_COPY[locale].body}
+                </p>
+                <ClientQuestionForm locale={locale} copy={CLIENT_QUESTION_COPY[locale]} />
+              </section>
+            ) : null}
             <ArticleEndView slug={key} />
             <div
               data-track-placement="docs_page_footer"
@@ -233,7 +316,7 @@ export default async function DocsPageRoute(props: DocsParams): Promise<ReactNod
           </article>
           <aside
             data-track-placement="toc"
-            className="sticky top-14 hidden max-h-[calc(100dvh-3.5rem)] w-56 shrink-0 self-start overflow-y-auto py-ui-inline xl:block"
+            className="sticky top-16 hidden max-h-[calc(100dvh-4rem)] w-52 shrink-0 self-start overflow-y-auto py-ui-inline xl:block"
           >
             <Toc entries={page.toc} label={chrome.onThisPage} backToTop={chrome.backToTop} />
           </aside>

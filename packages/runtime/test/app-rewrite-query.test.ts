@@ -107,6 +107,7 @@ async function routed(path: string, search: string, extra = 'added=extra') {
     },
     prerendersByPathname: new Map(),
     staticFiles: new Map(),
+    pathnames: [ROUTE],
     slashSpellings: new Map(),
   } as unknown as Store;
   const resolved = resolvedOf(store, result.resolvedPathname, result.invocationTarget, {

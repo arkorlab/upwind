@@ -1,18 +1,22 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { connect } from 'node:net';
+import { connect, createServer } from 'node:net';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { stripVTControlCharacters } from 'node:util';
 
+import { configurePreview, PREVIEW_ENV, previewCommand } from './account/local.ts';
 import { bundleProject } from './bundle-project.ts';
 import { deploymentEnvironment } from './fixture-env.ts';
 import { withinHook } from './hook.ts';
 import { CLOUDFLARE_SERVING, NODE_LISTENING } from './local-protocol.ts';
+import { isCompared, type LocalTarget } from './target.ts';
 
 /**
  * A fixture served on this machine, for the targets that need no host (`target.ts`): on Cloudflare's
  * runtime, by a local stack on workerd (`serve-cloudflare.ts`), or on Node.js's, by the native server
- * `upwind start` runs. Either is a process of its own, started apart from the deploy hook so that it
+ * `upwind start` runs; or, built by another adapter, by that adapter's own preview
+ * (`account/local.ts`). Each is a process of its own, started apart from the deploy hook so that it
  * outlives it — the suite's tests run after the hook has printed the URL and exited — and stopped by
  * the cleanup hook, through the file that names it.
  *
@@ -51,28 +55,68 @@ const SERVE_CLOUDFLARE = path.join(import.meta.dirname, 'serve-cloudflare.ts');
 
 export interface LocalServeInput {
   readonly appDir: string;
-  readonly target: 'cloudflare' | 'node';
+  readonly target: LocalTarget;
   readonly log: (message: string) => void;
   /** When the suite's hook stops waiting (`hook.ts`). */
   readonly deadline: number | undefined;
 }
 
+/** How each target serves, for the log. */
+const SERVED_BY: Readonly<Record<LocalTarget, string>> = {
+  cloudflare: "Cloudflare's runtime, by a local stack",
+  node: 'Node.js, by `upwind start`',
+  opennext: "Cloudflare's runtime, by OpenNext's preview",
+  vinext: "Cloudflare's runtime, by vinext's preview",
+};
+
 /** How long the native server keeps an idle connection open, for the suites' clients. */
 const SUITE_KEEP_ALIVE_MS = 600_000;
 
-/** What starts the server, and what it says before its address. */
-function commandOf(
-  target: 'cloudflare' | 'node',
+/** What starts a server, and what it says before its address. */
+interface Command {
+  readonly file: string;
+  readonly args: readonly string[];
+  readonly ready: string;
+}
+
+/** A port nothing listens on, for a server that cannot be asked to take one of the system's. */
+async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+  await new Promise<void>((resolve) => {
+    server.close(() => {
+      resolve();
+    });
+  });
+  if (address === null || typeof address === 'string') {
+    throw new Error('the system gave no port');
+  }
+  return address.port;
+}
+
+async function commandOf(
+  target: LocalTarget,
   projectDir: string,
   envFile: string,
-): { readonly args: string[]; readonly ready: string } {
+): Promise<Command> {
+  if (isCompared(target)) {
+    const ports = { server: await freePort(), inspector: await freePort() };
+    return previewCommand(target, projectDir, ports);
+  }
+  const file = process.execPath;
   if (target === 'cloudflare') {
     return {
+      file,
       args: [SERVE_CLOUDFLARE, path.join(projectDir, '.arkor'), envFile],
       ready: CLOUDFLARE_SERVING,
     };
   }
   return {
+    file,
     args: [
       UPWIND_CLI,
       'start',
@@ -92,8 +136,8 @@ function commandOf(
 }
 
 /** The environment a server process starts with: what it needs to run, and the application's own. */
-function serverEnvironment(
-  target: 'cloudflare' | 'node',
+export function serverEnvironment(
+  target: LocalTarget,
   application: Readonly<Record<string, string>>,
 ): NodeJS.ProcessEnv {
   const base: NodeJS.ProcessEnv = {
@@ -101,15 +145,32 @@ function serverEnvironment(
     ...(process.env['PATH'] !== undefined && { PATH: process.env['PATH'] }),
     ...(process.env['HOME'] !== undefined && { HOME: process.env['HOME'] }),
   };
+  if (target === 'vinext') {
+    // Its preview evaluates the application's `next.config` again, which may refuse to load without
+    // what the build had: `deployment-skew`'s throws when it finds no deployment id.
+    const deploymentId = process.env['NEXT_DEPLOYMENT_ID'];
+    return {
+      ...application,
+      ...base,
+      ...PREVIEW_ENV,
+      ...(deploymentId !== undefined && { NEXT_DEPLOYMENT_ID: deploymentId }),
+    };
+  }
+  if (target === 'opennext') {
+    return { ...base, ...PREVIEW_ENV };
+  }
   // The native server reads the application's environment as its own process's; the stack hands
   // its Functions the file's, and its own process needs none of it.
   return target === 'node' ? { ...application, ...base } : base;
 }
 
 /** The address a server's output says it serves on, once it has said so: the rest of that line. */
-function addressIn(output: string, ready: string): string | undefined {
-  const line = output.split('\n').find((printed) => printed.startsWith(ready));
-  const address = line?.slice(ready.length).trim();
+export function addressIn(output: string, ready: string): string | undefined {
+  const lines = stripVTControlCharacters(output).split('\n');
+  const address = lines
+    .find((printed) => printed.includes(ready))
+    ?.split(ready, 2)[1]
+    ?.trim();
   return address === undefined || address === '' ? undefined : address;
 }
 
@@ -238,9 +299,14 @@ export async function servedBeside(bound: string): Promise<boolean> {
 /** Serve the fixture here; its URL, once it answers. */
 export async function serveLocally(input: LocalServeInput): Promise<string> {
   const { appDir, target } = input;
-  const projectDir = await bundleProject(appDir, process.env['NEXT_DEPLOYMENT_ID'], target);
+  const projectDir = isCompared(target)
+    ? appDir
+    : await bundleProject(appDir, process.env['NEXT_DEPLOYMENT_ID'], target);
   const { entries, said } = await deploymentEnvironment(projectDir, process.env);
   input.log(`the environment: ${said}`);
+  if (isCompared(target)) {
+    configurePreview(target, appDir, entries);
+  }
   const application = Object.fromEntries(
     entries.flatMap(({ name, value }) => (value === null ? [] : [[name, value] as const])),
   );
@@ -268,7 +334,7 @@ async function startServer(
   const { appDir, target } = input;
   const envFile = path.join(appDir, ENV_FILE);
   writeFileSync(envFile, JSON.stringify(application), { mode: PRIVATE_FILE_MODE });
-  const { args, ready } = commandOf(target, projectDir, envFile);
+  const { file, args, ready } = await commandOf(target, projectDir, envFile);
   const logFile = path.join(appDir, RUNTIME_LOG);
   // Each server's own log, begun afresh: a server started again in the same directory would otherwise
   // find the address an earlier one said, and wait on a port nothing serves any more (greptile).
@@ -277,7 +343,7 @@ async function startServer(
   try {
     // A group of its own (`detached`), so that the cleanup hook stops what it started — workerd under
     // the stack, the server under `upwind start` — and not the harness that started the hook.
-    child = spawn(process.execPath, args, {
+    child = spawn(file, args, {
       cwd: appDir,
       detached: true,
       env: serverEnvironment(target, application),
@@ -291,9 +357,7 @@ async function startServer(
     throw new Error(`the server could not be started:\n${tailOf(logFile)}`);
   }
   writeFileSync(path.join(appDir, PID_FILE), String(child.pid));
-  input.log(
-    `serving on ${target === 'cloudflare' ? "Cloudflare's runtime, by a local stack" : 'Node.js, by `upwind start`'} (process ${String(child.pid)})`,
-  );
+  input.log(`serving on ${SERVED_BY[target]} (process ${String(child.pid)})`);
   try {
     const bound = new URL(await servedAt(child, logFile, ready, end)).origin;
     await accepting(bound, end);

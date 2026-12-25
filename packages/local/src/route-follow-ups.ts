@@ -4,14 +4,23 @@ import { answerTo, answeredBy, type CheckedStack } from './answers.ts';
 import { BROWSERS } from './browser-samples.ts';
 import { CONTEXT_HEADERS, sentBlockingMetadata, visitedNavigations } from './browsers.ts';
 import { type Accepted, acceptedInWords, browserCodingsOf } from './codings.ts';
-import { type CookieChanges, type CookieJar, jarKeyOf, jarOf, strictly } from './cookie-jar.ts';
+import {
+  type CookieChanges,
+  type CookieJar,
+  jarKeyOf,
+  jarOf,
+  saidAs,
+  sentAs,
+  sentPairs,
+  strictly,
+} from './cookie-jar.ts';
 import { type Scoped, scopesOf } from './cookie-scopes.ts';
 import { documentAnswerAt } from './document-adoption.ts';
 import { documentRuleFailure } from './document-rule-witnesses.ts';
 import { type Asked, routeVerdict } from './documents.ts';
 import { documentRouteAt, exactRouteAt, landedRouteOf, servedOtherThan } from './landings.ts';
 import { withheldSets, withheldWords } from './origin-visits.ts';
-import { partsFailure, routerAgentOf } from './part-routers.ts';
+import { partsFailure, routerAgentOf, routerNavigationOf } from './part-routers.ts';
 import { type Navigated, originsOf } from './parts.ts';
 import type { Reading } from './reading.ts';
 import {
@@ -101,25 +110,40 @@ function withheldAsks(ask: CodedAsk): CodedAsk[] {
   if (cookie === undefined || ask.headers[FETCH_SITE] !== CROSS_SITE) {
     return [ask];
   }
-  const pairs = cookie.split(';').map((pair) => pair.trim());
+  // Read as the jar reads them (`jarOf`), whose cookies `kept` names by their places among these.
+  const pairs = sentPairs(cookie);
   const { sets, unproved } = withheldSets(pairs.map((_, at) => at));
   if (unproved !== undefined) {
     return [{ ...ask, unproved }];
   }
   return sets.map((kept) => {
     const sent = pairs.filter((_, at) => !kept.includes(at));
-    const names = kept.map((at) => pairs[at]?.split('=', 1)[0] ?? '');
+    const names = pairs.filter((_, at) => kept.includes(at)).map((pair) => saidAs(pair));
     const headers = Object.fromEntries(
       Object.entries(ask.headers).filter(([name]) => name !== COOKIE),
     );
     const withheld = withheldWords(names);
     return {
       ...ask,
-      headers: sent.length === 0 ? headers : { ...headers, [COOKIE]: sent.join('; ') },
+      headers:
+        sent.length === 0
+          ? headers
+          : { ...headers, [COOKIE]: sent.map((pair) => sentAs(pair)).join('; ') },
       as: `${ask.as ?? ''}${withheld}`,
       ...(kept.length > 0 && { held: { cookie, kept }, withheld }),
     };
   });
+}
+
+/**
+ * A route's document as one visitor's browser asks for it, where the check asks as one alone
+ * (`CheckOptions.visitors`): typed, in every coding it undoes at once — by the browser the page was
+ * asked as, or by the first the check knows where that was none.
+ */
+function oneVisitorsAsk(asked: Asked): CodedAsk {
+  const headers = asNavigatedBy(asked.headers, routerNavigationOf(asked.headers));
+  const coding = browserCodingsOf(headers['user-agent']);
+  return { coding, headers: { ...headers, 'accept-encoding': coding } };
 }
 
 /**
@@ -133,6 +157,9 @@ function withheldAsks(ask: CodedAsk): CodedAsk[] {
  * it. A request asked twice over is asked once, as the later of the two.
  */
 function codedAsks(stack: CheckedStack, asked: Asked): CodedAsk[] {
+  if (stack.oneVisitor === true) {
+    return [oneVisitorsAsk(asked)];
+  }
   // Each alone, and what the browser the page was asked as accepts at once, which the edge answers
   // each its own way (`Accepted`).
   const own = browserCodingsOf(asked.headers['user-agent']);

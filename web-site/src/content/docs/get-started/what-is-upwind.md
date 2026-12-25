@@ -81,7 +81,7 @@ Upwind is young, and honest about it. It is not the right tool today if any of t
 - **Your Next.js is older than 16.2, or newer than 16.x.** The adapter supports Next.js `>=16.2.0 <17`. 16.2 is where the Adapter API became stable; earlier versions only have an experimental hook of a different shape.
 - **You build server-rendered routes with webpack.** The adapter is built for Turbopack output; it takes a static export from any bundler, and its webpack support for SSR and PPR on Workers is experimental. See [Add Upwind to an existing app](/docs/get-started/existing-app#webpack).
 - **You rely on one of the few things it does not serve**: `experimental.optimizeCss` (the first render that needs it fails, and says why), revalidating a route on the edge runtime (its outputs are served as built, or rendered in full on every request), `partialFallback` (recorded in the bundle, not acted on), and `experimental.runtimeServerDeploymentId`.
-- **You deploy to Vercel and nowhere else.** Vercel already knows how to run a `next build`; Upwind adds nothing there. A project that deploys to both sets `adapterPath` conditionally — see [Deploy on Vercel too](/docs/get-started/existing-app#deploy-on-vercel-too).
+- **You deploy to Vercel and nowhere else, and plan to stay.** Vercel already knows how to run a `next build`; Upwind adds nothing there. A project that deploys to both sets `adapterPath` conditionally — see [Deploy on Vercel too](/docs/get-started/existing-app#deploy-on-vercel-too). If price or network has you thinking of moving, see [From Vercel to Cloudflare](/docs/resources/comparison#from-vercel-to-cloudflare).
 
 The most useful thing you can send is an app that Upwind does not serve yet: [open an issue](https://github.com/arkorlab/upwind/issues/new) with your Next.js version, your `next.config`, and what was served instead of what you expected.
 
@@ -131,8 +131,8 @@ Upwind adds two dev dependencies, two script names and one line of `next.config`
 +    "build": "next build"
    },
    "devDependencies": {
--    "@stayingupwind/adapter": "^0.6.0",
--    "upwind": "^0.6.0",
+-    "@stayingupwind/adapter": "^0.9.0",
+-    "upwind": "^0.9.0",
 ```
 
 ```diff title="next.config.ts"

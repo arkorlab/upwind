@@ -18,8 +18,7 @@ import { DocsTabPanel, DocsTabs } from './tabs.tsx';
 
 /**
  * A compiled page, rendered: the tree `scripts/docs/compile.mjs` wrote, with every element mapped
- * onto a component. Plain Markdown gets Arkor's reading styles (`text-reading-small`, 1px
- * boundaries, 8px corners); each directive's custom element (`docs-callout`, `docs-prompt`, …)
+ * onto a component. Plain Markdown gets the reading styles; each directive's custom element (`docs-callout`, `docs-prompt`, …)
  * gets the component that draws it.
  *
  * Nothing here parses or highlights: that happened when the page was built.
@@ -27,10 +26,12 @@ import { DocsTabPanel, DocsTabs } from './tabs.tsx';
 
 type Props<T extends keyof React.JSX.IntrinsicElements> = ComponentProps<T>;
 
+// `wrap-anywhere`: a heading can be one name with no place to break, `missingProductionSecret(options)`
+// say, and set large on a phone it was wider than the screen and took the whole page with it.
 const HEADING_CLASSES = {
-  h2: 'mt-14 mb-4 scroll-mt-24 text-subheading font-semibold tracking-tight first:mt-0',
-  h3: 'mt-8 mb-3 scroll-mt-24 text-ui-section font-semibold',
-  h4: 'mt-6 mb-2 scroll-mt-24 text-ui-title font-semibold',
+  h2: 'mt-18 mb-5 scroll-mt-24 text-subheading font-semibold tracking-[-0.045em] wrap-anywhere first:mt-0',
+  h3: 'mt-8 mb-3 scroll-mt-24 text-ui-section font-semibold tracking-[-0.02em] wrap-anywhere',
+  h4: 'mt-6 mb-2 scroll-mt-24 text-ui-title font-semibold wrap-anywhere',
 } as const;
 
 function isExternal(href: string): boolean {
@@ -39,6 +40,17 @@ function isExternal(href: string): boolean {
 
 /** Inline code longer than this, in characters, may wrap inside a table cell. */
 const LONG_CODE = 32;
+
+/**
+ * Whether inline code is the address of a page: a scheme, a host and a path. One may wrap inside a
+ * table cell at any length, because its length is its host's as much as its own: under a host as
+ * short as `upwind.surf` the shortest addresses in a column fall within `LONG_CODE`, and kept on one
+ * line they leave the column beside them a few characters wide on a narrow screen. A host on its
+ * own, such as `http://localhost:3000`, is still a name.
+ */
+function isPageAddress(code: string): boolean {
+  return /^https?:\/\/[^\s/]+\/\S/u.test(code);
+}
 
 export function MarkdownBody({
   tree,
@@ -73,16 +85,14 @@ export function MarkdownBody({
     h2: heading('h2'),
     h3: heading('h3'),
     h4: heading('h4'),
-    p: ({ children }: Props<'p'>) => <p className="my-4 text-reading-small">{children}</p>,
+    p: ({ children }: Props<'p'>) => <p className="my-4 text-reading">{children}</p>,
     ul: ({ children }: Props<'ul'>) => (
-      <ul className="my-4 list-disc space-y-1.5 pl-6 text-reading-small marker:text-muted">
-        {children}
-      </ul>
+      <ul className="my-4 list-disc space-y-1.5 pl-6 text-reading marker:text-muted">{children}</ul>
     ),
     ol: ({ children, start }: Props<'ol'>) => (
       <ol
         start={start}
-        className="my-4 list-decimal space-y-1.5 pl-6 text-reading-small marker:text-muted"
+        className="my-4 list-decimal space-y-1.5 pl-6 text-reading marker:text-muted"
       >
         {children}
       </ol>
@@ -107,7 +117,7 @@ export function MarkdownBody({
     hr: () => <hr className="my-10 border-line" />,
     a: ({ href = '', children }: Props<'a'>) => {
       const classes =
-        'font-medium underline decoration-border underline-offset-4 transition-colors hover:decoration-fg';
+        'font-medium wrap-anywhere underline decoration-border underline-offset-4 transition-colors hover:decoration-fg';
       if (href.startsWith('#')) {
         return (
           <a href={href} className={classes}>
@@ -130,9 +140,14 @@ export function MarkdownBody({
     },
     code: ({ children }: Props<'code'>) => (
       <code
-        // A table keeps a name — a flag, a header — on one line; a quoted message wraps like text.
-        data-long={typeof children === 'string' && children.length > LONG_CODE ? '' : undefined}
-        className="rounded-inset border-ui border-line bg-surface px-1 py-px font-mono text-code-inline [overflow-wrap:anywhere]"
+        // A table keeps a name — a flag, a header — on one line; a quoted message wraps like text,
+        // and so does the address of a page.
+        data-long={
+          typeof children === 'string' && (children.length > LONG_CODE || isPageAddress(children))
+            ? ''
+            : undefined
+        }
+        className="bg-surface px-1 py-px font-mono text-code-inline tracking-normal [overflow-wrap:anywhere]"
       >
         {children}
       </code>
@@ -142,26 +157,29 @@ export function MarkdownBody({
         tabIndex={0}
         role="region"
         aria-label={chrome.table}
-        className="my-6 min-w-0 overflow-x-auto rounded-ui border-ui border-line"
+        className="my-6 min-w-0 overflow-x-auto border-y-ui border-frame"
       >
         <table className="w-full border-collapse text-left text-ui-body">{children}</table>
       </div>
     ),
     thead: ({ children }: Props<'thead'>) => (
-      <thead className="border-b-ui border-line bg-surface">{children}</thead>
+      <thead className="border-b-ui border-frame">{children}</thead>
     ),
     tbody: ({ children }: Props<'tbody'>) => (
       <tbody className="divide-y-ui divide-line">{children}</tbody>
     ),
     th: ({ children, style }: Props<'th'>) => (
-      <th style={style} className="px-ui-stack py-2 align-bottom font-medium whitespace-nowrap">
+      <th
+        style={style}
+        className="py-3 pr-6 align-bottom font-semibold whitespace-nowrap last:pr-0"
+      >
         {children}
       </th>
     ),
     td: ({ children, style }: Props<'td'>) => (
       <td
         style={style}
-        className="px-ui-stack py-ui-related align-top [&_code:not([data-long])]:whitespace-nowrap"
+        className="py-ui-related pr-6 align-top last:pr-0 [&_code:not([data-long])]:whitespace-nowrap"
       >
         {children}
       </td>
@@ -200,7 +218,7 @@ export function MarkdownBody({
         {children}
       </Callout>
     ),
-    'docs-prompt': ({ title, description, prompt }: Record<string, unknown>) => (
+    'docs-prompt': ({ title, description, prompt, markdown }: Record<string, unknown>) => (
       <PromptCard
         title={String(title ?? '')}
         description={
@@ -209,13 +227,16 @@ export function MarkdownBody({
           )
         }
         prompt={String(prompt ?? '')}
+        shortPrompt={chrome.promptByReference(String(markdown ?? ''), String(title ?? ''))}
         labels={{
           eyebrow: chrome.promptEyebrow,
           defaultDescription: chrome.promptDefaultDescription,
           copyPrompt: chrome.copyPrompt,
           copied: chrome.promptCopied,
-          failed: chrome.copyFailed,
+          failed: chrome.promptCopyFailed,
           showPrompt: chrome.showPrompt,
+          openIn: chrome.openInAgent,
+          openInNote: chrome.openInAgentNote,
         }}
       />
     ),
@@ -294,7 +315,7 @@ export function InlineText({ text }: { readonly text: string }): ReactNode {
       // eslint-disable-next-line react/no-array-index-key -- the parts of one fixed string
       <code
         key={index}
-        className="rounded-inset border-ui border-line bg-surface px-1 py-px font-mono text-code-inline"
+        className="bg-surface px-1 py-px font-mono text-code-inline tracking-normal"
       >
         {part}
       </code>

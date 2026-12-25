@@ -3,7 +3,7 @@ title: FAQ
 description: Short answers to the questions people ask about Upwind first — accounts, `next dev` and `next build`, the missing start script, `/__upwind`, `AGENTS.md`, local data, versions, and what is released.
 ---
 
-Short answers, each with a link to the page that has the whole story. They describe the npm release, 0.6.0; [Release status](/docs/resources/release-status) says what changed from 0.4.0.
+Short answers, each with a link to the page that has the whole story. They describe the npm release, 0.9.0; [Release status](/docs/resources/release-status#what-changed-from-080) says what changed from 0.8.0.
 
 For how Upwind differs from OpenNext and vinext, how to check an app after moving it, and whether invalidations reach other isolates, see [Common questions](/docs/resources/common-questions).
 
@@ -55,10 +55,10 @@ What that means for you: pin your Upwind version, upgrade every Upwind package t
 
 The peer range of `upwind`, `@stayingupwind/adapter` and `@stayingupwind/auth` is **Next.js 16.2 and later 16.x** — `>=16.2.0 <17`. 16.2 is where Next.js's Adapter API became stable.
 
-- **16.2 to 16.5 build.** A project made by `create-upwind` asks for `^16.5.1`. A project still on Upwind 0.4.0 cannot build 16.5 — see [Upgrading from 0.4.0](/docs/resources/release-status#upgrading-from-040).
+- **16.2 to 16.5 build.** A project made by `create-upwind` asks for `^16.5.3`. A project still on Upwind 0.4.0 cannot build 16.5 — see [Upgrading from 0.4.0](/docs/resources/release-status#upgrading-from-040).
 - **16.2** works, with one thing missing: it does not classify its prerenders, so the build turns `/_next/static/immutable/*` off and says so.
 - **16.3** is the first with agent rules in `AGENTS.md`, and with client instrumentation for hosts.
-- **Upwind warns** when your Next.js is older than the newest security release it knows of: 16.4.5 in 0.6.0, 16.5.2 in the next release. The warning does not stop anything.
+- **Upwind warns** when your Next.js is older than the newest security release it knows of: 16.5.2 in 0.9.0. The warning does not stop anything.
 
 Where the Adapter API is not enough, the adapter patches Next.js's output, and every patch is checked against each Next.js release in the range daily. See [Next.js support](/docs/concepts/nextjs-support).
 
@@ -75,6 +75,8 @@ No. Your pages, layouts and Route Handlers import nothing from Upwind. The adapt
 Yes. `create-upwind` uses the package manager you ran it with — `npm create upwind`, `yarn create upwind`, `bun create upwind` — or the one you ask for with `--use-npm`, `--use-pnpm`, `--use-yarn` or `--use-bun`. It falls back to npm when it cannot tell. Every command in this documentation shows all four.
 
 One difference: with Yarn Plug'n'Play, packages stay zipped, so `create-upwind` cannot ask the installed Next.js to write `AGENTS.md`, and keeps its own copy. It says so, and the file is still complete.
+
+That is about installing packages. Running Upwind itself on Bun is [experimental](/docs/resources/common-questions#does-it-work-with-bun).
 
 ## Does it work with webpack?
 
@@ -95,7 +97,7 @@ Who can reach the port is the other half. **`upwind dev` listens on `127.0.0.1` 
 
 It is Next.js's own file, word for word: a block that tells a coding agent this Next.js is newer than the one it was trained on, and to read the documentation in `node_modules/next/dist/docs/` before writing code. `create-upwind` writes it the way `create-next-app` does, and `upwind dev` has your own Next.js keep it current the way `next dev` would.
 
-`--no-agents-md` leaves it out of the new project, but the first `upwind dev` a coding agent runs writes it anyway, as `next dev` would. The switches that last are Next.js's own, in `next.config`: `agentRules: false`, and on Next.js 16.5 `experimental.agentUpgrade: false`. Both `upwind dev` and `next dev` obey them. See [Coding agents](/docs/get-started/agents) for what each Next.js version does.
+`--no-agents-md` leaves it out of the new project, but `upwind dev` writes it anyway, as `next dev` would: on every run from Next.js 16.5, and before that when a coding agent runs it. The switches that last are Next.js's own, in `next.config`: `agentRules: false`, and on Next.js 16.5 `experimental.agentUpgrade: false`. Both `upwind dev` and `next dev` obey them. See [Coding agents](/docs/get-started/agents) for what each Next.js version does.
 
 ## Where is my local data, and how do I reset it?
 
@@ -143,7 +145,9 @@ Yes. Run `upwind dev` and `upwind build` from the app's directory, or pass it: `
 
 ## Does it work on Windows?
 
-The CLI and `create-upwind` handle Windows: they start package managers through the shell there, quote paths for it, and print PowerShell's `Set-Location -LiteralPath` in the next steps. The repository's checks run on Linux, except the Node.js target's, which also run on Windows. If something breaks on Windows, [open an issue](https://github.com/arkorlab/upwind/issues/new).
+Yes, from Upwind 0.8.0. See [Common questions](/docs/resources/common-questions#does-it-work-on-windows).
+
+`create-upwind` handles Windows: it starts package managers through the shell there, quotes paths for it, and prints PowerShell's `Set-Location -LiteralPath` in the next steps.
 
 ## How do I upgrade Upwind?
 
@@ -157,9 +161,47 @@ The packages share one version and talk to each other in formats that change bet
 
 Take `adapterPath` out of `next.config`, put the scripts back to `next dev` and `next build`, and uninstall the packages. If your code imports `@stayingupwind/sdk` or `@stayingupwind/auth`, replace those first. See [Remove Upwind](/docs/get-started/existing-app#remove-upwind).
 
+## Does Upwind collect data about how I use it?
+
+Yes: the `upwind` and `create-upwind` commands report anonymous usage data, such as which command ran, the names of its options, how long it took, whether it succeeded, and the versions of Node.js, Next.js and Upwind. They never send your code, file names or paths, environment variables, option values or error messages. The first run on a machine that sends anything says so.
+
+`upwind telemetry disable` turns it off on your machine. `UPWIND_TELEMETRY_DISABLED=1` or `DO_NOT_TRACK=1` turns it off wherever it is set, such as a CI job. [What is collected](https://github.com/arkorlab/upwind/blob/main/docs/telemetry.md) lists it all, and [Environment variables](/docs/reference/environment-variables#telemetry) has every setting.
+
 ## What does it cost?
 
 Upwind is open source, under your choice of the MIT License or the Apache License 2.0, and costs nothing. What you pay for is where it runs: your Cloudflare account's usage, your own server, or a host's pricing.
+
+- **Installing, building and previewing** need no account, and cost nothing.
+- **`upwind deploy` to your own Cloudflare account** is written for Workers Paid, with R2 turned on for the account: a deploy keeps its files in an R2 bucket. On 2026-12-25 Cloudflare's [pricing](https://developers.cloudflare.com/workers/platform/pricing/) gave the plan a minimum charge of 5 US dollars a month for an account, with usage on top. It is not tested on the Free plan. See [what a deploy needs](/docs/deploy/cloudflare#before-you-begin).
+- **The [Node.js target](/docs/deploy/node)** needs no Cloudflare account: you pay for the server it runs on.
+
+[Does Upwind need Cloudflare Workers Paid?](/docs/resources/common-questions#does-upwind-need-cloudflare-workers-paid) has the longer answer.
+
+## Can I connect my existing KV namespace, R2 bucket or D1 database?
+
+The standard `upwind deploy` cannot bind a store that was made outside this Upwind project. On first use, `deploy.storage` makes a new, empty store. Later deployments of the same project with the same configuration reuse it. Upwind does not copy existing data.
+
+This is about one case: a store made by another setup, bound directly by the standard CLI. It does not mean an app with KV, R2 or D1 cannot use Upwind.
+
+| Your case                                                                         | What happens                                                                                                                                         |
+| --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A D1 database run under OpenNext, kept under the same database ID                 | `deploy.storage` takes a binding name and a kind. It has no setting that names an existing ID.                                                       |
+| A new project with `storage: { DB: 'd1' }`                                        | An empty D1 database is made for the app. Nothing is copied from the old one: plan how the data moves, or how the app reaches it, before you switch. |
+| The same Upwind project, deployed again with the same configuration               | The stores that project made are reused. Rolling back code does not roll back data.                                                                  |
+| A KV namespace, R2 bucket or D1 database of the same name, made by something else | The deploy stops where it cannot tell the store is this project's own. Giving a store the same name does not bring it in.                            |
+| An existing Hyperdrive configuration, or a service binding to another Worker      | Use `deploy.bindings`. Reaching a store through an API of your own is a different setup again: check each one.                                       |
+
+See [what a deploy makes on your account](/docs/deploy/cloudflare) and [Move from OpenNext](/docs/get-started/from-opennext).
+
+## When should I hold off on migrating?
+
+Wait if any of these holds:
+
+- **You need to stay on Next.js 15, 16.0 or 16.1.** Upwind takes Next.js 16.2 or a later 16.x. See [Next.js support](/docs/concepts/nextjs-support).
+- **Your host must read older deployment bundles after an upgrade.** Before 1.0 the bundle format can change between minor releases. See [release status](/docs/resources/release-status).
+- **Your app must connect directly to a KV namespace, R2 bucket or D1 database created outside this Upwind project.** Check [the storage limits above](#can-i-connect-my-existing-kv-namespace-r2-bucket-or-d1-database) before switching.
+
+You can keep your current host while you evaluate: the [read-only check](/docs/get-started/existing-app) changes nothing in your app.
 
 ## Who makes Upwind?
 

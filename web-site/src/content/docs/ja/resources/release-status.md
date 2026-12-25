@@ -1,27 +1,27 @@
 ---
 title: リリース状況
-description: npm で公開中の Upwind 0.6.0 の内容、0.5.0 からの変更点、0.4.0 からの分野別の変更点、1.0 までのバージョン管理、リリースと検証の手順、次のリリース前に `main` を試す方法を説明します。
+description: npm で公開中の Upwind 0.9.0 の内容、0.8.0、0.7.0、0.6.0、0.5.0 からの変更点、0.4.0 からの分野別の変更点、1.0 までのバージョン管理、リリースと検証の手順、次のリリース前に `main` を試す方法を説明します。
 ---
 
 Upwind の開発は公開の `main` ブランチで進み、そこから npm にリリースされます。このページでは、現在 `npm install` で手に入るもの、前回のリリースからの変更点、プロジェクトで使用中のバージョンの確認方法を説明します。ドキュメントや README の記述、エージェントの提案が自分のプロジェクトに当てはまるかを判断するのに役立ちます。
 
-このドキュメントでは、`main` にあって npm 公開版にはまだない機能を :badge[次のリリース]{tone="next"} で示しています。ページ全体ならヘッダーとサイドバー、セクションなら見出しの末尾、個別のフラグやオプションなら説明文の中に表示します。0.6.0 の後に `main` に入った変更には、それを含むリリースが出るまでこの印があり、それ以外はすべて 0.6.0 に含まれます。
+このドキュメントでは、`main` にあって npm 公開版にはまだない機能を :badge[次のリリース]{tone="next"} で示しています。ページ全体ならヘッダーとサイドバー、セクションなら見出しの末尾、個別のフラグやオプションなら説明文の中に表示します。0.9.0 の後に `main` に入った変更には、それを含むリリースが出るまでこの印があり、それ以外はすべて 0.9.0 に含まれます。
 
 ## 現在のリリース
 
 | パッケージ               | npm バージョン | 公開日     |
 | ------------------------ | -------------- | ---------- |
-| `upwind`                 | `0.6.0`        | 2026-12-14 |
-| `create-upwind`          | `0.6.0`        | 2026-12-14 |
-| `@stayingupwind/adapter` | `0.6.0`        | 2026-12-14 |
-| `@stayingupwind/runtime` | `0.6.0`        | 2026-12-14 |
-| `@stayingupwind/core`    | `0.6.0`        | 2026-12-14 |
-| `@stayingupwind/sdk`     | `0.6.0`        | 2026-12-14 |
-| `@stayingupwind/auth`    | `0.6.0`        | 2026-12-14 |
+| `upwind`                 | `0.9.0`        | 2026-12-25 |
+| `create-upwind`          | `0.9.0`        | 2026-12-25 |
+| `@stayingupwind/adapter` | `0.9.0`        | 2026-12-25 |
+| `@stayingupwind/runtime` | `0.9.0`        | 2026-12-25 |
+| `@stayingupwind/core`    | `0.9.0`        | 2026-12-25 |
+| `@stayingupwind/sdk`     | `0.9.0`        | 2026-12-25 |
+| `@stayingupwind/auth`    | `0.9.0`        | 2026-12-25 |
 
-このほか、リポジトリーには**未公開**のパッケージが 5 つあります。`@stayingupwind/cache`、`@stayingupwind/deploy`、`@stayingupwind/edge`、`@stayingupwind/host`、`@stayingupwind/local` です。マニフェストに `private` とあり、初回公開の準備が整うまでリリースから除外されます。`upwind` CLI は必要な部分をバンドルするので、`upwind preview` や `upwind deploy` でこれらのインストールを求められることはありません。各パッケージの役割は[パッケージ](/docs/reference/packages)をご覧ください。
+このほか、リポジトリーには**未公開**のパッケージが 6 つあります。`@stayingupwind/cache`、`@stayingupwind/deploy`、`@stayingupwind/edge`、`@stayingupwind/host`、`@stayingupwind/local`、`@stayingupwind/telemetry` です。マニフェストに `private` とあり、初回公開の準備が整うまでリリースから除外されます。`upwind` CLI は必要な部分をバンドルするので、`upwind preview` や `upwind deploy` でこれらのインストールを求められることはありません。各パッケージの役割は[パッケージ](/docs/reference/packages)をご覧ください。
 
-リポジトリーの各 `package.json` に書かれたバージョンは `0.6.0` です。バージョンはリリース時に更新し、機能の追加時には更新しません。そのため、`main` でこの値を見ても `main` が npm より先に進んでいるかはわかりません。
+リポジトリーの各 `package.json` に書かれたバージョンは `0.9.0` です。バージョンはリリース時に更新し、機能の追加時には更新しません。そのため、`main` でこの値を見ても `main` が npm より先に進んでいるかはわかりません。
 
 ## 使用中のバージョンを確認する
 
@@ -29,18 +29,18 @@ CLI で確認できます。
 
 ::pm{type="exec" cmd="upwind --version"}
 
-バージョン番号 `0.6.0` だけが表示されます。開発サーバーを起動中なら、`/__upwind` の `upwind` フィールドにも Next.js のバージョンと並んで同じ値が表示されます。
+バージョン番号 `0.9.0` だけが表示されます。開発サーバーを起動中なら、`/__upwind` の `upwind` フィールドにも Next.js のバージョンと並んで同じ値が表示されます。
 
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.6.0",
+  "upwind": "0.9.0",
   "next": "16.5.3",
   ...
 }
 ```
 
-`upwind --help` は使用中のバージョンで使えるコマンドを一覧表示します。0.5.0 以降なら全 8 個、0.4.0 なら `upwind dev [directory]` と `upwind build [directory]` の 2 個だけです。
+`upwind --help` は使用中のバージョンで使えるコマンドを一覧表示します。0.9.0 なら 12 個、0.7.0、0.8.0、0.8.1 なら 11 個、0.5.0 と 0.6.0 なら 8 個、0.4.0 なら `upwind dev [directory]` と `upwind build [directory]` の 2 個だけです。
 
 :::prompt{title="このプロジェクトと Upwind のリリース状況を照合する" description="エージェントがインストール済みのバージョンを読み取り、プロジェクトや計画のうち、より新しい Upwind が必要な部分を報告します。"}
 この Next.js プロジェクトでは Upwind を使っています。インストール済みのバージョンでどの機能を使えるか調べてください。
@@ -49,16 +49,102 @@ $ curl -s localhost:3000/__upwind
 2. すべて同じバージョンかどうかを報告し、異なる場合はどれが違うのかを示してください。
 3. 0.5.0 より古い場合は、0.5.0 が必要なものをプロジェクト内で検索してください。対象は、`upwind preview`、`upwind deploy`、`upwind deployments`、`upwind rollback`、`upwind destroy`、`upwind start`、`upwind build --target=node` を実行する package.json のスクリプト、`@stayingupwind/sdk/workflow`、`/service`、`/logs`、`/errors`、`/websocket`、`upwind/websocket-dev`、`@stayingupwind/adapter/project-config` のインポート、`upwind.config.ts`、`upwind.jsonc`、`upwind.json` にある `deploy` セクション、`app/**/route.rs`、`app/**/route.go`、`proxy.go` ファイルです。
    0.6.0 より古い場合は、0.6.0 で追加されたものも検索してください。対象は `@stayingupwind/sdk/errors` からの `setErrorFilter` のインポート、第 2 引数を指定した `captureException` の呼び出し、またはサーバーコードからの呼び出しです。また、`next.config`、`proxy.ts`、`middleware.ts` にある別のオリジンへのリライトも探してください。0.6.0 以降、そのようなページではアプリが同じヘッダーを指定していてもリライト先のヘッダーが使われるため、アプリ自身の `Content-Security-Policy` や `X-Frame-Options` に依存しているリライト先のページを報告してください。
-4. 見つかった項目ごとに内容、場所、Upwind 0.5.0 と 0.6.0 のどちらが必要かを報告してください。
+   0.7.0 より古い場合は、0.7.0 で追加されたものも検索してください。対象は、`upwind migrate`、`upwind init`、`upwind inspect`、`upwind telemetry` を実行するか、いずれかの `upwind` コマンドに `--json` を渡すスクリプトや CI のステップと、`upwind.config.ts`、`upwind.jsonc`、`upwind.json` にある `deploy.bindings`、オブジェクトで書いた `deploy.checks` の項目、`documentRewriteHints` です。また、0.7.0 で動作が変わる 2 点も確認してください。`next.config` の `distDir` が `public` またはその中を指していないか（0.7.0 ではビルドが失敗します）、インストール済みの `next` が 16.5.2 より古くないか（0.7.0 では警告が出ます）です。
+   0.8.0 より古い場合は、0.8.0 で追加または変更されたものも検索してください。対象は、`import type { UpwindConfig }` のような `@stayingupwind/adapter` からの TypeScript のインポート（それより前には型宣言がありません）、`CLOUDFLARE_AUTH_PROFILE`、`CLOUDFLARE_API_TOKEN` を設定せずに `cf` または Wrangler のログインを前提とするデプロイ用スクリプト、`upwind build --target=node` でビルドするプロジェクトの `deploy.bindings`（0.8.0 ではビルドが失敗します）です。
+   0.9.0 より古い場合は、0.8.1 と 0.9.0 で追加または変更されたものも検索してください。対象は、0.9.0 で追加された `upwind try`、`upwind inspect` または `upwind preview --check` の終了コードを読むスクリプト（0.9.0 では、これまで成功していた応答でも失敗することがあります）、`upwind migrate --json` の `next` から `upwind deploy --dry-run` を取り出すスクリプト（0.8.1 からは `deployPlan.command` にあります）です。
+4. 見つかった項目ごとに内容、場所、Upwind 0.5.0、0.6.0、0.7.0、0.8.0、0.8.1、0.9.0 のどれが必要かを報告してください。
 
 インストール、アップグレード、削除、ファイル変更は一切行わないでください。バージョンと見つかった項目の一覧を報告してください。
 :::
+
+## 0.8.0 からの変更点
+
+0.9.0 は、パッチリリースの 0.8.1 に続くリリースです。ここでは両方の変更点を説明します。0.9.0 のバンドルバージョンとマニフェストスキーマのバージョンは 0.8.0 と同じです。[バージョン管理](#versioning)に従って Upwind の全パッケージをまとめてアップグレードし、再ビルドしてください。[0.8.0 以降のすべての変更](https://github.com/arkorlab/upwind/compare/v0.8.0...v0.9.0)は GitHub（英語）にあります。
+
+### 0.9.0 にアップグレードする前にお読みください
+
+- **`upwind inspect` と `upwind preview --check` は、これまで成功していた場合でも失敗することがあります。** 0.9.0 からは、応答が 5xx の場合とページが最後まで完成しなかった場合に `inspect` が `1` で終了し、Workers で読み込めない Route Handler があると `--check` が失敗します。どちらかの終了コードを読むスクリプトに影響します。[`upwind inspect`](/docs/reference/cli#upwind-inspect)と[ビルドをチェックする](/docs/deploy/preview#check-a-build)をご覧ください。
+- **`upwind migrate --json` を読むスクリプトに影響があります。** 0.8.1 からは、成功した移行の `next` の最後が `upwind preview --check` になり、`upwind deploy --dry-run` は `deployPlan.command` に移りました。このコマンドが Cloudflare の認証情報を読み取ることがあるためです。[`upwind migrate`](/docs/reference/cli#upwind-migrate)をご覧ください。
+- **Next.js のバージョンがわからないと、`upwind migrate` は停止します。** 0.8.1 からは、インストール前でもロックファイルからバージョンを読み取ります。読み取れない場合は `next-unknown` で停止し、何も変更しません。`blockers` には停止した理由がすべて入ります。
+
+### 0.8.1 と 0.9.0 のその他の変更点
+
+| 分野                     | 変更点                                                                                                                                                                                                                                                                                                                      |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `upwind try`             | 0.9.0 で追加しました。アプリのコピーで Upwind を試し、元のアプリは変更しません。[`upwind try`](/docs/reference/cli#upwind-try)をご覧ください                                                                                                                                                                                |
+| コーディングエージェント | 0.9.0 からは、`upwind` パッケージに同じバージョンの Agent Skill が入ります。[Agent Skill](/docs/get-started/agents#the-agent-skill)をご覧ください                                                                                                                                                                           |
+| `upwind preview --check` | 0.8.1 からは、1 人の訪問者として最大 8 件のページまたはファイルに同時にリクエストを送ります。0.9.0 からは、リクエストしなかったページと Route Handler を `--json` の `notAsked` で示し、ビルドが失敗した後は 1 つ前のビルドを報告せずに停止します。[ビルドをチェックする](/docs/deploy/preview#check-a-build)をご覧ください |
+| `upwind preview`         | 0.9.0 からは、プレビューの Function が TCP 接続を開けるため、ドライバーが自分で用意したデータベースに接続できます。`upwind dev`、`preview`、`start`、`try` は、起動元の `npx` や `pnpm exec` が終了すると停止します（Windows を除く）                                                                                       |
+| `upwind inspect`         | 0.8.1 からは、ナビゲーションが `sec-fetch-mode: navigate` のまま届くため、保存済みのシェルから返すページを `shell` と報告します。0.9.0 からは、`--json` の各応答に `outcome` が入ります                                                                                                                                     |
+| `upwind migrate`         | 0.8.1 からは、ワークスペースのアプリを 4 階層下まで探し、追加する `adapterPath` の行は `VERCEL` が未設定のときだけアダプターを指定します。0.9.0 からは、空の `{}` にも行を追加し、OpenNext を実行したままのスクリプトを示し、cron のルートに `CRON_SECRET` を渡す方法も示します                                             |
+| Node.js                  | 0.8.1 からは、24.10 より古い Node.js ではどのコマンドも停止し、必要な Node.js を示します。0.9.0 からは、素の `next build` でもアダプターが同じことを示します。[トラブルシューティング](/docs/resources/troubleshooting#nodejs-is-too-old)をご覧ください                                                                     |
+| デプロイ                 | 0.8.1 からは、初回のデプロイで、新しい Worker とストレージが使えるようになるまで読み取り、アップロード、キャッシュの投入を再試行します                                                                                                                                                                                      |
+| レンダリング             | 0.8.1 で、ビルド時にプリレンダリングしなかったパスが 500 を返す不具合を修正しました。対象は Next.js 16.2 の Cache Components のページと、16.5 以降の一部の Route Handler です                                                                                                                                               |
+| キャッシュ               | 0.8.1 からは、`revalidateTag(tag, { expire: -1 })` を知ったエッジが、古い応答をもう 1 回返すことはありません                                                                                                                                                                                                                |
+| 静的ファイル             | 0.8.1 からは、ブラウザーが `@` をエスケープせずに送る `/icon@2x.png` へのリクエストでも `public/icon@2x.png` が見つかります                                                                                                                                                                                                 |
+| データベース             | 0.9.0 からは、postgres.js 4.2 以降を使うアプリをビルドできます。[PostgreSQL](/docs/storage/database#postgresql)をご覧ください                                                                                                                                                                                               |
+| 認証                     | 0.9.0 からは、Auth.js など、ほかのライブラリーの `auth.ts` には触れません。[Auth](/docs/reference/auth)をご覧ください                                                                                                                                                                                                       |
+| 設定                     | 0.9.0 からは、`upwind.json` に `crons` キーがなく `vercel.json` に cron ジョブがある場合、ビルドが警告します。[設定](/docs/reference/configuration)をご覧ください                                                                                                                                                           |
+
+## 0.7.0 からの変更点
+
+0.8.0 のバンドルバージョンとマニフェストスキーマのバージョンは 0.7.0 と同じです。[バージョン管理](#versioning)に従って Upwind の全パッケージをまとめてアップグレードし、再ビルドしてください。[0.7.0 以降のすべての変更](https://github.com/arkorlab/upwind/compare/v0.7.0...v0.8.0)は GitHub（英語）にあります。
+
+### 0.8.0 にアップグレードする前にお読みください
+
+- **`CLOUDFLARE_API_TOKEN` がなくても、コマンドがアカウントにアクセスすることがあります。** `upwind deploy`、`deployments`、`rollback`、`destroy` は、`cf` または Wrangler のログインが見つかればそれを使い、そのことを表示します。0.7.0 までは停止していました。`upwind deploy --dry-run` もログインを使ってアカウントを読み取りますが、何も変更しません。トークンを設定している場合は、これまでどおりトークンを優先します。[cf または Wrangler のログインを使う](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login)を参照してください。
+- **`deploy.bindings` があると、`--target=node` のビルドが失敗します。** これまでは無視され、バインディングを読むコードは実行時に何も見つけられませんでした。[Node.js へのデプロイ](/docs/deploy/node)を参照してください。
+- **2 つのパスでインポートした一部のパッケージで、ビルドが失敗するようになりました。** ビルドがサーバーチャンクに含めないパッケージは、`pkg/core` と `pkg/core/deep` の両方ではインポートできません。`workerd` がその結果を配信できないためです。ビルドは該当する 2 つのモジュールを表示します。[トラブルシューティング](/docs/resources/troubleshooting)を参照してください。
+
+### 0.8.0 のその他の変更点
+
+| 分野             | 変更点                                                                                                                                                                                                                                                                                                                |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ビルド           | `next build` のうち Upwind が行う処理を減らしました。ネイティブファイルを読み込む可能性のあるモジュールだけを解析し、2 種類の結果を `.next/cache/upwind` に保存して次のビルドで再利用します。リリース前に計測した結果は[プルリクエスト](https://github.com/arkorlab/upwind/pull/801)（英語）にあります                |
+| デプロイ         | 全デプロイで共有する 5 個の Worker を、名前を残したまま縮小してアップロードします。合計は 2.75 MB から 1.51 MB になりました。`upwind deploy --dry-run` は[独自の Durable Objects](/docs/storage/durable-objects#where-they-run) の案を表示します。実際のデプロイは引き続き拒否されます                                |
+| 型               | `@stayingupwind/adapter` のメインエントリーに型宣言が付き、`satisfies UpwindConfig` で `upwind.config.ts` をチェックできます。[TypeScript でファイルをチェックする](/docs/develop/configuration#check-the-file-with-typescript)を参照                                                                                 |
+| キャッシュ       | `revalidateTag(tag, 'max')` の後、そのリクエストを処理したエッジは、同じページへの次のリクエストで再生成を始めます。0.7.0 までは、無効化がエッジに伝わるまで 2 秒ほどかかることがありました                                                                                                                           |
+| 静的ファイル     | `.csv`、`.md`、`.vtt`、`.zip` など 34 の拡張子を、それぞれの種類で配信します。[Blob](/docs/concepts/build-output#blobs) を参照                                                                                                                                                                                        |
+| パッケージ       | `shiki` と `shiki/core` のように、同じパッケージを全体とサブパスの両方でインポートするアプリで、サーバーレンダリングのリクエストが Cloudflare 上ですべて失敗する問題を修正しました。ES モジュールとしてランタイムに委ねるパッケージは `node:process` をインポートできます。[ランタイム](/docs/develop/runtimes)を参照 |
+| `upwind migrate` | `pnpm-workspace.yaml` を pnpm と同じように読み取り、読み取れない場合はそのことを示します                                                                                                                                                                                                                              |
+| `upwind dev`     | ルートに `package.json` のない pnpm ワークスペースでも、ロックファイルの変更時にローカルの Workflows と Durable Objects を再ビルドします                                                                                                                                                                              |
+| `upwind preview` | ビルドの配置が終わる前に届いたリクエストを、404 にせず待たせます                                                                                                                                                                                                                                                      |
+| `create-upwind`  | 入力を求められたときに Ctrl-C を押すと、何も書き込まずに取り消します。[create-upwind](/docs/reference/create-upwind) を参照                                                                                                                                                                                           |
+| Windows          | 0.7.0 でビルドを止めていた 2 つの不具合を修正しました。[Windows で動きますか？](/docs/resources/common-questions#does-it-work-on-windows)を参照                                                                                                                                                                       |
+| ホスト向け       | Function は、リクエストが猶予期間付きで無効化した内容を `x-arkor-windowed-tags` と `x-arkor-windowed-revision` でエッジに伝えます。このヘッダーに対応していないエッジの動作は変わりません。[プロトコル](/docs/reference/protocol)を参照                                                                               |
+
+## 0.6.0 からの変更点
+
+0.7.0 のバンドルバージョンとマニフェストスキーマのバージョンは 0.6.0 と同じです。[バージョン管理](#versioning)に従って Upwind の全パッケージをまとめてアップグレードし、再ビルドしてください。すべてのプルリクエストは[リリースノート](https://github.com/arkorlab/upwind/releases/tag/v0.7.0)（英語）にあります。
+
+### 0.7.0 にアップグレードする前にお読みください
+
+- **`upwind` と `create-upwind` が匿名の利用状況データを送るようになりました。既定で有効です。** 送るのは、実行したコマンド、所要時間、成否、マシンとプロジェクトの種類です。コードや、利用者やプロジェクトを特定できる名前は送りません。データを送る最初の実行で、その旨を表示します。無効にするには `upwind telemetry disable` を実行するか、`UPWIND_TELEMETRY_DISABLED=1` または `DO_NOT_TRACK=1` を設定します。[`upwind telemetry`](/docs/reference/cli#upwind-telemetry) を参照してください。
+- **`distDir` が `public/` またはその中を指していると、ビルドが失敗します。** `public/` の中身はすべて配信されるため、16.5.2 より前の Next.js では、以前のリリースがビルドのサーバーコードと鍵も公開していました。そのようなビルドをデプロイしたことがある場合は、鍵が公開されたものとして対処してください。`distDir` を `public/` の外に移し、`public/` に残った古いビルドを削除します。古いビルドの `cache` ディレクトリーは引き継がず、`NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` を設定している場合は変更します。そのうえで再ビルドし、古いデプロイを削除してください。
+- **Next.js が 16.5.2 より古いと、セキュリティーの警告が出るようになりました。** これまでの基準は 16.4.5 だったため、16.4.5 から 16.5.1 のアプリでも警告が出始めます。ビルドはこれまでどおりできます。修正内容は[アドバイザリー](https://nextjs.org/blog/december-2026-security-release)（英語）をご覧ください。
+- **`"use cache: remote"` は、`expire` まで古いエントリーを配信するようになりました。** 0.6.0 までは、`revalidate` を過ぎた最初のリクエストが関数の再実行を待っていました。Next.js 16.4 以降では、保存済みの値をすぐに返し、レスポンスの裏で関数を再実行します。[`"use cache"`](/docs/concepts/caching#use-cache) を参照してください。
+
+### 0.7.0 のその他の変更点
+
+| 分野               | 変更点                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| コマンド           | `upwind migrate`（`upwind init` も同じ）は変更内容を先に示してから既存のアプリに Upwind を設定し、`upwind inspect /path` はビルドが 1 つのパスをどう配信するかを示し、`upwind telemetry` は送信設定を表示、変更します。コマンドごとに `--help` があり、`--help-all` で全オプションを表示します。[CLI](/docs/reference/cli) を参照                                                 |
+| デプロイ           | トークンがない、アダプターのバージョンが違うなど、ビルドしなくてもわかる問題があれば、ビルドの前に停止します。計画では新しく作るものと残すものを分けて示し、結果は URL から始まります。`--json` は JSON オブジェクトを 1 つ出力します。[デプロイ時の出力](/docs/deploy/cloudflare#what-a-deploy-prints)を参照                                                                     |
+| `deploy` の設定    | `deploy.bindings` で、アカウントに既にあるリソース（Hyperdrive、別の Worker、別の Worker が所有する Durable Object の名前空間、Secrets Store のシークレット、Images）をバインドできます。`deploy.checks` の項目には、期待するステータスを指定できます。[設定](/docs/reference/configuration)を参照                                                                                |
+| プレビュー         | `upwind preview --check` が進行状況と、判定したもの、判定しなかったものを表示し、`--json` にも対応しました。[プレビュー](/docs/deploy/preview)を参照                                                                                                                                                                                                                              |
+| `create-upwind`    | インストールの前に `main` ブランチで Git リポジトリーを作り、インストール後にコミットします。pnpm にビルドスクリプトの可否を伝える `pnpm-workspace.yaml` を書き出し、`--no-telemetry` にも対応しました。`next` は `^16.5.3` を書き出します。[create-upwind](/docs/reference/create-upwind) を参照                                                                                 |
+| Next.js と Node.js | Next.js 16.5.3 でビルド、テストしています。ネイティブ Function は Next.js 16.5.2 と 16.5.3、Node.js 26.15.1 に対応しました。Go Proxy は 16.5.2 と 16.5.3 でビルドできます                                                                                                                                                                                                         |
+| セキュリティー     | 16.5.2 で修正された次の 3 点を、対応するすべての Next.js でランタイムが補います。ミドルウェアのマッチャーは繰り返されたクエリーキーのすべての値を判定し、Server Action のリダイレクトで発生するリクエストはアプリのオリジンにとどまり、Route Handler が `HEAD` リクエストに対して作った本文はキャンセルされます。Node.js ターゲットの画像最適化にも 16.5.2 と同じ制限がかかります |
+| Bun                | 実験的に `bun --bun upwind dev` と `bun --bun upwind build`（`--target=node` も可）に対応しました。[ランタイム](/docs/develop/runtimes)を参照                                                                                                                                                                                                                                     |
+| リライト           | `documentRewriteHint` で指定できるプレフィックスの組は 1 つですが、`documentRewriteHints` では最大 16 組を指定できます。[設定](/docs/reference/configuration)を参照                                                                                                                                                                                                               |
+| MCP                | Turbopack のビルドで、`@next/mcp` の Route Handler がスキーマを検証するツール呼び出しに Cloudflare 上で 500 を返す問題を修正しました                                                                                                                                                                                                                                              |
+| Windows            | ビルドが「noncanonical logical path」で止まる問題を修正しました。ただし、0.7.0 ではその後の段階で失敗します。[Windows で動きますか？](/docs/resources/common-questions#does-it-work-on-windows)を参照                                                                                                                                                                             |
 
 ## 0.5.0 からの変更点
 
 0.6.0 は 0.5.0 のバンドルバージョンとマニフェストスキーマを引き継ぐため、0.5.0 の出力を配信できるホストは 0.6.0 の出力も配信できます。ただし、後述の外部リライトの変更には `x-arkor-proxied-answer` を読み取るエッジも必要です。`upwind deploy` と `upwind preview` の 0.6.0 にはそのエッジが含まれ、0.5.0 でビルドしたエッジは 0.5.0 の動作のままです。[バージョン管理](#versioning)に従って Upwind の全パッケージをまとめてアップグレードし、再ビルドしてください。
 
-### アップグレードの前にお読みください
+### 0.6.0 にアップグレードする前にお読みください
 
 **外部リライトでアプリとリライト先の両方が同じヘッダーを指定した場合、リライト先のヘッダーを送るようになりました。** `next start` と同じ動作です。`headers()` ルールや `proxy.ts` からのヘッダーは、リライト先が同名のヘッダーを指定しない場合にだけ送られます。0.5.0 までは、アプリのヘッダーがリライト先のヘッダーを上書きしていました。リライト先のページがアプリの `Content-Security-Policy` や `X-Frame-Options` に依存していた場合は、Route Handler でリライト先を取得してそこでヘッダーを設定し、セッションに必要な Cookie を転送してください。方法は[外部リライトのヘッダー](/docs/concepts/requests#headers-on-an-external-rewrite)をご覧ください。
 
@@ -69,13 +155,13 @@ $ curl -s localhost:3000/__upwind
 | ビルド              | 検査が Function をテキストではなくコードとして読むため、`require("vm")` や `runInNewContext` という文字列を含むページもビルドできます。64 MiB を超える場合は、16 KiB 以上のページ本文を大きいものから順に、必要な数だけ除外します。[大きなプリレンダリング済みページ](/docs/develop/large-apps#large-prerendered-pages)を参照 |
 | ローカルランタイム  | Miniflare 5.20261208.1（`ws` は 8.23.1）。0.5.0 の Miniflare は、深刻度の高いアドバイザリーがある 8.21.0 に固定しています                                                                                                                                                                                                     |
 | エラー              | ブラウザーとサーバーのコードからの `captureException(error, { tags })` と `setErrorFilter`。[ログとエラー](/docs/develop/observability#report-caught-exceptions)を参照                                                                                                                                                        |
-| ルーティング        | Proxy の `Link` をページ自身のプリロードより前に配置、ミドルウェアの `Link` をルールの `Link` の代わりに使用、アプリ自身の `x-next-*` リクエストヘッダーを転送、`images.path` 以下の `/_next/image` に対応、`htmlLimitedBots` を大文字小文字や長さにかかわらず判定                                                            |
+| ルーティング        | Proxy の `Link` をページ自身のプリロードより前に配置、ミドルウェアの `Link` をルールの `Link` の代わりに使用、アプリ自身の `x-next-*` リクエストヘッダーを転送、`images.path` 以下の `/_next/image` に対応、`htmlLimitedBots` を大文字と小文字を区別せずに判定し、ルートの条件の上限より長い一覧も拒否しない                  |
 | ネイティブ Function | Next.js 16.5.1、Node.js 24.24.0 と 26.15.0                                                                                                                                                                                                                                                                                    |
 | ホスト向け          | `classInstrumentationModules`、`unshippedPrerenderBodies.limitBytes`、`UPWIND_FUNCTION_LIMIT_BYTES`、`x-arkor-proxied-answer` ヘッダー。[アダプター](/docs/reference/adapter)と[プロトコル](/docs/reference/protocol)を参照                                                                                                   |
 
 ## 0.4.0 からの変更点
 
-以下の表は分野別にまとめています。**0.4.0** は 2 つ前のリリースで、**0.5.0** はその次のリリースでの変更内容です。0.5.0 の列の内容は 0.6.0 にも当てはまります。ただし、`create-upwind` 0.6.0 は `^0.6.0` を書き出し、[0.5.0 からの変更点](#what-changed-from-050)に記載した違いもあります。0.4.0 からプロジェクトを更新する前に、後述の [0.4.0 からのアップグレード](#upgrading-from-040)と合わせてお読みください。
+以下の表は分野別にまとめています。**0.5.0** は **0.4.0** の次のリリースです。0.5.0 の列の内容は、[0.5.0 からの変更点](#what-changed-from-050)、[0.6.0 からの変更点](#what-changed-from-060)、[0.7.0 からの変更点](#what-changed-from-070)、[0.8.0 からの変更点](#what-changed-from-080)に記載した違いを除き、それ以降のすべてのリリースにも当てはまります。`create-upwind` が書き出す Upwind パッケージのバージョンは、それぞれのリリース自身のものです。0.4.0 からプロジェクトを更新する前に、後述の [0.4.0 からのアップグレード](#upgrading-from-040)と合わせてお読みください。
 
 ### コマンド
 
@@ -193,13 +279,13 @@ Next.js の各バージョンでの動作は[コーディングエージェン�
 
 ### 要件と制限
 
-| 要件                                                  | 0.4.0                                                                                                                                             | 0.5.0                                                                      |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Next.js（ピア依存関係の範囲）                         | `>=16.2.0 <17`                                                                                                                                    | `>=16.2.0 <17`                                                             |
-| ビルドできる Next.js                                  | **16.2～16.4**。16.5 ではパッチエラーで失敗                                                                                                       | 16.2～16.5。リポジトリーでは 16.5.1 でビルド                               |
-| Node.js (`engines`)                                   | 宣言のあるパッケージはすべて `>=24`（`@stayingupwind/sdk` と `@stayingupwind/core` は宣言なし）。実行時に古いバージョンを拒否するものはありません | `upwind` は `>=24.10`。ほかの宣言があるパッケージは `>=24`                 |
-| 既知のセキュリティー問題がない最も古い Next.js        | `16.4.1`（[勧告](https://nextjs.org/blog/nextjs-security-update-october-14-2026)）                                                                | `16.4.5`（[勧告](https://nextjs.org/blog/november-2026-security-release)） |
-| `better-auth`（`@stayingupwind/auth` のピア依存関係） | `>=1.7.0 <2`                                                                                                                                      | `>=1.7.0 <2`                                                               |
+| 要件                                                  | 0.4.0                                                                                                                                                                     | 0.5.0                                                                      |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Next.js（ピア依存関係の範囲）                         | `>=16.2.0 <17`                                                                                                                                                            | `>=16.2.0 <17`                                                             |
+| ビルドできる Next.js                                  | **16.2～16.4**。16.5 ではパッチエラーで失敗                                                                                                                               | 16.2～16.5。リポジトリーでは 16.5.1 でビルド                               |
+| Node.js (`engines`)                                   | 宣言のあるパッケージはすべて `>=24`（`@stayingupwind/sdk` と `@stayingupwind/core` は宣言なし）。0.8.0 までの `upwind` は確認せず、0.8.1 からは古いバージョンを拒否します | `upwind` は `>=24.10`。ほかの宣言があるパッケージは `>=24`                 |
+| 既知のセキュリティー問題がない最も古い Next.js        | `16.4.1`（[勧告](https://nextjs.org/blog/nextjs-security-update-october-14-2026)）                                                                                        | `16.4.5`（[勧告](https://nextjs.org/blog/november-2026-security-release)） |
+| `better-auth`（`@stayingupwind/auth` のピア依存関係） | `>=1.7.0 <2`                                                                                                                                                              | `>=1.7.0 <2`                                                               |
 
 セキュリティー上の下限は必須要件ではありません。古い Next.js でもビルドや開発はできますが、修正済みリリースと勧告を示す警告が出ます。0.5.0 では下限が上がったため、16.4.1～16.4.4 のアプリは Upwind を更新すると警告が出始めます。
 
@@ -220,12 +306,12 @@ Next.js の各バージョンでの動作は[コーディングエージェン�
 
 独自のアダプターでバンドルをビルドするホストや、バンドルを配信するホストには、次の違いもあります。
 
-| 機能                                                | 0.4.0                                                                                                                                                                                       | 0.5.0                                                                                                                                                                                                                                                                       |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| バンドルバージョン                                  | `1`～`6`                                                                                                                                                                                    | `7`/`8`（コンテナー）、`9`/`10`（Cloudflare Workflows）、`11`/`12`（ネイティブ Function）、`13`/`14`（Go Proxy）も追加                                                                                                                                                      |
-| `createAdapter` のオプション                        | `durableObjects`, `cacheHostModule`, `unshippedOutputs`, `hostConfigFiles`, `instrumentationModules`, `clientInstrumentationSource`, `workflowWorldModule`, `sourceMaps`, `functions.split` | `target`、`cloudflareWorkflows`、`edgeInstrumentationModules`、`unshippedPrerenderBodies`、`functions.splitRouting` も追加                                                                                                                                                  |
-| `@stayingupwind/runtime` のエントリーポイント       | `./bundle-blobs`, `./cache-host`, `./function`                                                                                                                                              | `./native`、`./node-bindings`、`./node-container`、`./node-environment`、`./node-rewrite-fetch`、`./node-http-bridge`、`./node-resources` も追加                                                                                                                            |
-| Next.js 16.5 でのプリレンダリング結果の `bypassFor` | 0.4.0 は 16.5 のビルドに非対応                                                                                                                                                              | アダプターは `supportsPrerenderMethodBypass` を宣言します。これにより Next.js が App Router ページのプリレンダリング結果に `next-action` ヘッダーとマルチパートの条件の代わりに書き込む `POST` 条件を、アダプターが取り除きます。新しい条件型がホストに渡ることはありません |
+| 機能                                                | 0.4.0                                                                                                                                                                                       | 0.5.0                                                                                                                                                                                                                                                                                                                                                                                                   |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| バンドルバージョン                                  | `1`～`6`                                                                                                                                                                                    | `7`/`8`（コンテナー）、`9`/`10`（Cloudflare Workflows）、`11`/`12`（ネイティブ Function）、`13`/`14`（Go Proxy）も追加                                                                                                                                                                                                                                                                                  |
+| `createAdapter` のオプション                        | `durableObjects`, `cacheHostModule`, `unshippedOutputs`, `hostConfigFiles`, `instrumentationModules`, `clientInstrumentationSource`, `workflowWorldModule`, `sourceMaps`, `functions.split` | `target`、`cloudflareWorkflows`、`edgeInstrumentationModules`、`unshippedPrerenderBodies`、`functions.splitRouting` も追加                                                                                                                                                                                                                                                                              |
+| `@stayingupwind/runtime` のエントリーポイント       | `./bundle-blobs`, `./cache-host`, `./function`                                                                                                                                              | `./native`、`./node-bindings`、`./node-container`、`./node-environment`、`./node-rewrite-fetch`、`./node-http-bridge`、`./node-resources` も追加                                                                                                                                                                                                                                                        |
+| Next.js 16.5 でのプリレンダリング結果の `bypassFor` | 0.4.0 は 16.5 のビルドに非対応                                                                                                                                                              | アダプターは `supportsPrerenderMethodBypass` を宣言します。Cache Components では、アプリの `htmlLimitedBots` を自身で判定できる場合に `supportsHtmlLimitedBotPrerenders` も宣言します。これにより Next.js が App Router ページのプリレンダリング結果に `next-action` ヘッダーとマルチパートの条件の代わりに書き込む `POST` 条件を、アダプターが取り除きます。新しい条件型がホストに渡ることはありません |
 
 ホストはバンドル自体のバージョンを読んで配信対象の形式を判断します。[ビルド出力](/docs/concepts/build-output)と[プロトコル](/docs/reference/protocol)をご覧ください。
 
@@ -251,7 +337,7 @@ Next.js の各バージョンでの動作は[コーディングエージェン�
 
   ここでのバージョン番号は一例です。
 
-`create-upwind` は `upwind` と `@stayingupwind/adapter` に自身のバージョンを基準としたキャレット範囲 `^0.6.0` を書き出します。1.0 より前の `^0.6.0` は npm では `>=0.6.0 <0.7.0` と解釈されるため、通常のインストールで次のマイナーバージョンに上がることはありません。アップグレードするときは、プロジェクト内の `upwind` と全 `@stayingupwind/*` パッケージをまとめて更新します。
+`create-upwind` は `upwind` と `@stayingupwind/adapter` に自身のバージョンを基準としたキャレット範囲 `^0.9.0` を書き出します。1.0 より前の `^0.9.0` は npm では `>=0.9.0 <0.10.0` と解釈されるため、通常のインストールで次のマイナーバージョンに上がることはありません。アップグレードするときは、プロジェクト内の `upwind` と全 `@stayingupwind/*` パッケージをまとめて更新します。
 
 ::pm{type="install" pkg="upwind@latest @stayingupwind/adapter@latest" dev}
 
@@ -277,13 +363,13 @@ Upwind は 1.0 リリース前で、次の方針を明示しています。
 2. **メンテナーが署名付きタグをプッシュします。** `main` から `v` とバージョン番号を組み合わせたタグを作成します。
 
    ```sh
-   git tag -s v0.6.0 -m v0.6.0
-   git push origin v0.6.0
+   git -c gpg.format=openpgp tag -s v0.9.0 -m v0.9.0
+   git push origin v0.9.0
    ```
 
-3. **ワークフローがタグを検証します。** `main` で承認された [OpenPGP 鍵](https://github.com/arkorlab/upwind/blob/main/.github/release-signers.asc)または [SSH 鍵](https://github.com/arkorlab/upwind/blob/main/.github/release-signers.ssh)でタグの署名を検証します。タグは `main` 上のコミットを指し、すべてのパッケージと同じバージョンを示す必要があります。npm に未登録のパッケージ名を含む場合も拒否します。新しい名前の公開には `CONTRIBUTING.md` に記載した初回限りの手順が必要なためです。
+3. **ワークフローがタグを検証します。** `main` で承認された [OpenPGP 鍵](https://github.com/arkorlab/upwind/blob/main/.github/release-signers.asc)でタグの署名を検証します。タグは `main` 上のコミットを指し、すべてのパッケージと同じバージョンを示す必要があります。npm に未登録のパッケージ名を含む場合も拒否します。新しい名前の公開には `CONTRIBUTING.md` に記載した初回限りの手順が必要なためです。
 
-4. **タグの付いたコミットですべてのチェックを再実行します。** ビルド、`typecheck`、`lint`、`format`、`knip`、パッチ、デプロイテスト、Durable Object、AI、エージェント向けルール、用語のチェックとテストが対象です。
+4. **タグの付いたコミットですべてのチェックを再実行します。** 深刻度が高以上のアドバイザリーを調べる `pnpm audit`、ビルド、`typecheck`、`lint`、`format`、`knip`、パッチ、デプロイテスト、Durable Object、AI、エージェント向けルール、用語のチェックとテストが対象です。
 
 5. **npm の trusted publishing で公開します。** 長期有効な npm トークンは使いません。公開ジョブはメンテナーが承認する `release` 環境で動きます。各パッケージには `--provenance` を付け、ソースのコミットとビルドに使ったワークフローを示す署名付きの証明を npm に記録します。ハイフンを含むバージョン（プレリリース）は `next` の dist-tag に公開し、通常の `npm install` では選ばれないようにします。それ以外は `latest` に公開します。
 
@@ -305,7 +391,7 @@ Upwind は 1.0 リリース前で、次の方針を明示しています。
   npm audit signatures
   ```
 
-- **GitHub Release と照合する。** タグごとのリリースには同じ tarball と両形式の SBOM が添付されているので、何もインストールせずに tarball のダイジェストを比較したり、間接依存を含む依存関係全体を監査したりできます。
+- **GitHub Release と照合する。** タグごとのリリースには同じ tarball と両形式の SBOM が添付されているので、何もインストールせずに tarball のダイジェストを比較したり、間接依存を含む依存関係全体を監査したりできます。ただし 0.7.0 のリリースだけは、これらを添付せずに公開されました。公開後のリリースは変更できないため、後から追加することもできません。
 
 ## リリース前に `main` を試す
 

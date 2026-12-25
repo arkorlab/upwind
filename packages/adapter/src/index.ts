@@ -42,6 +42,7 @@ import {
   middlewareMatchers,
   middlewareOutput,
 } from './collect.ts';
+import { warnOfCronsNotRead } from './crons-not-read.ts';
 import { externalizeDatabaseDrivers } from './database-pools.ts';
 import { reserveUpwindPrefix } from './dev-prefix.ts';
 import {
@@ -65,10 +66,12 @@ import { readKeptMaps } from './kept-maps.ts';
 import { collectManifests } from './manifests.ts';
 import { externalizeMcpServer } from './mcp-server.ts';
 import { publishNativeBuildTarget, runtimeTargetOf, type RuntimeTarget } from './native/target.ts';
+import { posixOutputNames } from './output-names.ts';
 import { checkPageBodyHost, type UnshippedPrerenderBodies } from './page-bodies.ts';
 import { collectPageBodies } from './page-body-layout.ts';
 import { readProjectConfig } from './project-config.ts';
 import { projectDirOf } from './project-dir.ts';
+import { proxyRegistration } from './proxy-registration.ts';
 import { pythonBuildOf, refusePythonOnNode, withPythonRoutes } from './python-build.ts';
 import { configureRustRoutes } from './rust-routes/development.ts';
 import { rustStatusFilesOf } from './rust-routes/status-files.ts';
@@ -248,6 +251,7 @@ async function onBuildComplete(
     outDir,
     distDir: ctx.distDir,
     bypassToken,
+    registration: proxyRegistration(ctx, instrumentation.file),
   });
   const edgeInstrumentation = await edgeInstrumentationOf({
     distDir: ctx.distDir,
@@ -429,6 +433,7 @@ async function onBuildComplete(
   reportWhatTravels(bundle, edgeEntries, ctx.nextVersion, exported);
   reportSplit(functions.built);
   warnOfNoWorld(workflow, options.workflowWorldModule);
+  warnOfCronsNotRead(projectConfig, 'workers');
 }
 
 /**
@@ -796,8 +801,19 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
       }
       return config;
     },
-    async onBuildComplete(ctx) {
-      const botPrerenders = capabilities.botPrerendersOf(ctx);
+    async onBuildComplete(handed) {
+      // First, before anything that can throw: what was declared is this build's alone, and is
+      // forgotten here whatever becomes of the build. It reads no output name but in a warning.
+      const botPrerenders = capabilities.botPrerendersOf(handed);
+      // A Windows build hands some output names over `\`-separated; everything below reads `/`.
+      const ctx = {
+        ...handed,
+        outputs: await posixOutputNames(handed.outputs, {
+          distDir: handed.distDir,
+          basePath: handed.config.basePath,
+          supportsImmutableAssets: handed.config.supportsImmutableAssets,
+        }),
+      };
       if (target === 'node') {
         await refusePythonOnNode(ctx.projectDir);
         const { emitNativeDeployment } = await import('./native/emit.ts');

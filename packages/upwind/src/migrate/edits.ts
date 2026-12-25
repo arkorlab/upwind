@@ -10,9 +10,10 @@ import type { ProjectFacts, ReadFile } from './project.ts';
  * its other scripts and dependencies, its flags, comments and wrappers, and `vercel.json` are left
  * as they are.
  *
- * What cannot be changed safely is not changed: it is a manual step, with the line to write. Every
- * edit is planned from the file as it was read, and running the plan again on its own result plans
- * nothing: an edit that is there already is not made twice.
+ * What cannot be changed safely is not changed: it is a manual step, with the line to write. A script
+ * that still runs OpenNext is one, since where a deploy goes is the person's to change. Every edit is
+ * planned from the file as it was read, and running the plan again on its own result plans nothing:
+ * an edit that is there already is not made twice.
  */
 
 export interface FileEdit {
@@ -89,6 +90,19 @@ export function rewriteScript(
   return { script: ['upwind', kind, ...kept].join(' ') };
 }
 
+/** The directory the build script builds, where it names one: `site`, of `next build site`. */
+export function buildDirectory(script: string): string | undefined {
+  const rewritten = rewriteScript('build', script);
+  if ('manual' in rewritten) {
+    return undefined;
+  }
+  // With options of upwind's own before it, a word may be the value of one.
+  const named = /^upwind\s+build\s+(?:"([^"]+)"|'([^']+)'|([^\s"'-]\S*))$/u.exec(
+    rewritten.script.trim(),
+  );
+  return named?.[1] ?? named?.[2] ?? named?.[3];
+}
+
 /** How the edits of `package.json` are collected: set a key, say what changed, leave a step. */
 interface ManifestEditing {
   readonly set: (at: readonly string[], value: string) => void;
@@ -146,6 +160,27 @@ function rewriteScripts(scripts: Readonly<Record<string, string>>, editing: Mani
   }
 }
 
+/** OpenNext's CLI in a script: by its binary's name, or by its package's where `npx` runs it. */
+const OPEN_NEXT_CLI = /\bopennextjs[-/]cloudflare\b/u;
+
+/**
+ * The step for the scripts that still run OpenNext, where there are any. `opennextjs-cloudflare build`
+ * runs the app's own `build` script — `upwind build`, once that is rewritten — and packages what
+ * Next.js wrote there into a Worker of its own. It exits 0, and nothing in that Worker publishes
+ * upwind's storage, so a page that reads it answers 500: unsaid, `npm run deploy` puts that live.
+ */
+function openNextScripts(scripts: Readonly<Record<string, string>>, manual: string[]): void {
+  const names = Object.keys(scripts)
+    .filter((name) => OPEN_NEXT_CLI.test(scripts[name] ?? ''))
+    // On one line: what follows a line break in a name would read as a step of its own.
+    .map((name) => name.replaceAll(/\s+/gu, ' '));
+  if (names.length > 0) {
+    manual.push(
+      `these scripts still run OpenNext, and make its Worker instead of upwind's: ${names.join(', ')}. Its build succeeds even once the app reads upwind's storage, and then every page that reads it answers 500 — before you run one, put \`upwind build && upwind preview\` where it previews and \`upwind deploy\` where it deploys`,
+    );
+  }
+}
+
 /** `package.json`: the two packages at this version, and the dev and build scripts. */
 function manifestEdit(
   facts: ProjectFacts,
@@ -167,6 +202,7 @@ function manifestEdit(
   };
   pinPackages(read.value, version, editing);
   rewriteScripts(facts.scripts, editing);
+  openNextScripts(facts.scripts, manual);
   if (editing.what.length === 0) {
     return undefined;
   }
@@ -358,18 +394,33 @@ function exportedObject(program: Program): AstNode | undefined {
   return isAstNode(object) && object.type === 'ObjectExpression' ? object : undefined;
 }
 
+/** How a text ends its lines: as its first one does. */
+function lineEndOf(text: string): '\n' | '\r\n' {
+  return /\r?\n/u.exec(text)?.[0] === '\r\n' ? '\r\n' : '\n';
+}
+
 /**
- * Where a line goes into the object: at the end of the line its `{` opens, where nothing follows the
- * brace on that line. Nothing for an object written on one line, which a line added to would leave
- * oddly shaped.
+ * The text with `line` first in the object: on a line of its own after the one its `{` opens, where
+ * nothing follows the brace there, or between the braces of an empty one. Nothing for an object with
+ * its settings on that same line, which a line added to would leave oddly shaped.
  */
-function insertionAt(text: string, object: AstNode): number | undefined {
-  const start = object['start'];
-  if (typeof start !== 'number' || text[start] !== '{') {
+function withLineIn(text: string, object: AstNode, line: string): string | undefined {
+  const { start, end } = object;
+  if (typeof start !== 'number' || typeof end !== 'number' || text[start] !== '{') {
     return undefined;
   }
-  const lineEnd = text.indexOf('\n', start);
-  return lineEnd !== -1 && text.slice(start + 1, lineEnd).trim() === '' ? lineEnd : undefined;
+  const eol = lineEndOf(text);
+  const inside = text.slice(start + 1, end - 1);
+  if (inside.trim() === '') {
+    return `${text.slice(0, start)}{${eol}  ${line}${eol}}${text.slice(end)}`;
+  }
+  const opening = /^[\t ]*\r?\n/u.exec(inside)?.[0];
+  if (opening === undefined) {
+    return undefined;
+  }
+  const at = start + 1 + opening.length;
+  const indent = /^[\t ]+/u.exec(text.slice(at))?.[0] ?? '  ';
+  return `${text.slice(0, at)}${indent}${line}${eol}${text.slice(at)}`;
 }
 
 /**
@@ -387,10 +438,13 @@ function spreadsAnother(object: AstNode): boolean {
 /** `next.config`: the adapter named, where the config's object can be found and Vercel does not build it. */
 function nextConfigEdit(facts: ProjectFacts, manual: string[]): FileEdit | undefined {
   const read: ReadFile | undefined = facts.nextConfig;
+  // Vercel sets VERCEL on every build of its own, which an adapter named there would take over. A
+  // project deployed to it may say so nowhere in its files.
   const line = (module: boolean): string => {
-    return module
-      ? `adapterPath: createRequire(import.meta.url).resolve('${ADAPTER}'),`
-      : `adapterPath: require.resolve('${ADAPTER}'),`;
+    const resolved = module
+      ? `createRequire(import.meta.url).resolve('${ADAPTER}')`
+      : `require.resolve('${ADAPTER}')`;
+    return `...(process.env.VERCEL ? {} : { adapterPath: ${resolved} }),`;
   };
   if (read === undefined) {
     manual.push(
@@ -416,10 +470,10 @@ function nextConfigEdit(facts: ProjectFacts, manual: string[]): FileEdit | undef
   const module = kind !== 'cjs';
   const program = parsedConfig(read.file, read.text, kind);
   const object = program === undefined ? undefined : exportedObject(program);
-  const end = object === undefined ? undefined : insertionAt(read.text, object);
+  const edited = object === undefined ? undefined : withLineIn(read.text, object, line(module));
   const reach = program !== undefined && module ? createRequireIn(program, read.text) : 'imported';
   const withImport = module ? ", with `import { createRequire } from 'node:module';`" : '';
-  if (object === undefined || end === undefined || reach === 'unclear' || kind === 'unclear') {
+  if (object === undefined || edited === undefined || reach === 'unclear' || kind === 'unclear') {
     manual.push(
       `${read.file} has no one object this can add to safely: add \`${line(module)}\` to the config it exports${withImport}`,
     );
@@ -431,16 +485,19 @@ function nextConfigEdit(facts: ProjectFacts, manual: string[]): FileEdit | undef
     );
     return undefined;
   }
-  const indent = /\n([\t ]+)\S/u.exec(read.text.slice(end))?.[1] ?? '  ';
-  let after = `${read.text.slice(0, end)}\n${indent}${line(module)}${read.text.slice(end)}`;
-  if (reach === 'add') {
-    after = `import { createRequire } from 'node:module';\n${after.startsWith('import') ? '' : '\n'}${after}`;
-  }
+  const eol = lineEndOf(read.text);
+  const apart = edited.startsWith('import') ? '' : eol;
+  const after =
+    reach === 'add'
+      ? `import { createRequire } from 'node:module';${eol}${apart}${edited}`
+      : edited;
   return {
     file: read.file,
     before: read.text,
     after,
-    what: [`adapterPath names ${ADAPTER}, so a plain \`next build\` writes the same bundle`],
+    what: [
+      `adapterPath names ${ADAPTER}, so a plain \`next build\` writes the same bundle — but on Vercel, whose builds stay its own`,
+    ],
   };
 }
 
@@ -458,16 +515,17 @@ function gitignoreEdit(facts: ProjectFacts): FileEdit | undefined {
   if (missing.length === 0) {
     return undefined;
   }
-  const added = missing.map(({ entry, comment }) => `${comment}\n${entry}`).join('\n');
+  const eol = lineEndOf(text);
+  const added = missing.map(({ entry, comment }) => `${comment}${eol}${entry}`).join(eol);
   // A blank line between what was there and what is added; a newline first where it had none.
   let lead = '';
   if (text !== '') {
-    lead = text.endsWith('\n') ? '\n' : '\n\n';
+    lead = text.endsWith('\n') ? eol : `${eol}${eol}`;
   }
   return {
     file: '.gitignore',
     before: facts.gitignore?.text,
-    after: `${text}${lead}${added}\n`,
+    after: `${text}${lead}${added}${eol}`,
     what: missing.map(({ entry }) => `${entry} ignored`),
   };
 }
@@ -506,7 +564,7 @@ interface DiffLine {
 }
 
 /** Every line of both texts, marked kept, taken out or put in; what goes said before what comes. */
-function marked(a: readonly string[], b: readonly string[]): DiffLine[] {
+function compared(a: readonly string[], b: readonly string[]): DiffLine[] {
   const length = commonLengths(a, b);
   const out: DiffLine[] = [];
   let i = 0;
@@ -530,6 +588,28 @@ function marked(a: readonly string[], b: readonly string[]): DiffLine[] {
     }
   }
   return out;
+}
+
+/**
+ * The same, with only what is between the lines both begin and end with compared: that takes memory
+ * by the lines of one times the lines of the other, and a file may be long and its change short.
+ */
+function marked(a: readonly string[], b: readonly string[]): DiffLine[] {
+  const shorter = Math.min(a.length, b.length);
+  let start = 0;
+  while (start < shorter && a[start] === b[start]) {
+    start += 1;
+  }
+  let end = 0;
+  while (end < shorter - start && a.at(-1 - end) === b.at(-1 - end)) {
+    end += 1;
+  }
+  const kept = (text: string): DiffLine => ({ mark: ' ', text });
+  return [
+    ...a.slice(0, start).map((text) => kept(text)),
+    ...compared(a.slice(start, a.length - end), b.slice(start, b.length - end)),
+    ...a.slice(a.length - end).map((text) => kept(text)),
+  ];
 }
 
 /**

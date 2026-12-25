@@ -37,6 +37,7 @@ import { routeVerdict } from './documents.ts';
 import { fileVerdict } from './files.ts';
 import { unheldRoutes } from './held-routes.ts';
 import { misheldRules } from './held-rules.ts';
+import { type Ask, askEach, settled } from './in-order.ts';
 import { exactRouteAt, servedOtherThan } from './landings.ts';
 import { middlewareProbeVerdict } from './middleware-probe.ts';
 import { missOf, probeVerdict } from './probe.ts';
@@ -144,6 +145,15 @@ class Tally {
 /** How a check asks. */
 export interface CheckOptions {
   /**
+   * The visitors each page and file is asked for as. `every`, the default, asks as each browser the
+   * check knows (`browser-samples.ts`), from each page it may come from, one request after another:
+   * hundreds of requests a page, which proves the edge itself against rules and middleware that
+   * tell visitors apart. `one` asks as one visitor, several pages at once: each page and file is
+   * still asked for, a page for its parts as well, and a file for its ranges and on its entity tag,
+   * in a time a build of many pages can wait for.
+   */
+  readonly visitors?: 'every' | 'one' | undefined;
+  /**
    * The agent it asks as before any browser, and probes each Function as, as a deployment's
    * validation asks as its prover: where a host's validation proves a build as an agent of its own,
    * that one, so that a rule or `htmlLimitedBots` that tells agents apart is judged as it is there.
@@ -176,7 +186,7 @@ export interface CheckOptions {
  * every request of the check says it came (`forwarded`) and the stack then addresses it, under the
  * stack's own host or `hostname`.
  */
-function siteOf(stack: LocalStack, hostname: string | undefined): URL {
+export function siteOf(stack: LocalStack, hostname: string | undefined): URL {
   const site = new URL(`https://${hostname ?? stack.url.host}/`);
   if (hostname !== undefined) {
     const registered = stack.siteOrigins ?? [new URL(`https://${stack.url.host}/`).origin];
@@ -263,6 +273,7 @@ async function checkRoutes(
   const { manifest } = stack;
   await unheldRoutes(stack, tally);
   const headBytes = await headBytesOf(stack);
+  const asks: Ask[] = [];
   const selected = keysInShard(Object.keys(manifest.routes), shard);
   for (const [key, route] of Object.entries(manifest.routes)) {
     if (!selected.has(key)) {
@@ -270,7 +281,7 @@ async function checkRoutes(
     }
     const pathname = validationPathnameFor(key, manifest);
     if (pathname === undefined) {
-      tally.add(key, failed('no pathname of its own: each is claimed elsewhere'));
+      asks.push(settled(key, failed('no pathname of its own: each is claimed elsewhere')));
       continue;
     }
     // As a request names it, as validation asks it: a parameter's `%` written in as it is starts no
@@ -278,13 +289,13 @@ async function checkRoutes(
     const requested =
       pathname === key ? routeRequestPathOf(manifest, key) : requestPathOf(pathname);
     if (requested === undefined) {
-      tally.add(pathname, skipped(UNREACHED));
+      asks.push(settled(pathname, skipped(UNREACHED)));
       continue;
     }
     const asked = { key, route, requested, shown: pathname, headBytes, prover };
-    const [at, verdict] = await routeOutcome(stack, asked);
-    tally.add(at, verdict);
+    asks.push(() => routeOutcome(stack, asked));
   }
+  await askEach(stack, tally, asks);
 }
 
 /**
@@ -533,6 +544,7 @@ async function checkFiles(
     asked.map(([pathname]) => pathname),
     shard,
   );
+  const asks: Ask[] = [];
   for (const [pathname, file] of asked) {
     if (!selected.has(pathname)) {
       continue;
@@ -544,19 +556,22 @@ async function checkFiles(
       // asks as a request would, to find that out.
       const escaped = fileRequestPathOf(stack.manifest, at, pathname) ?? escapedPathOf(at);
       if (escaped === undefined) {
-        tally.add(at, skipped(UNREACHED));
+        asks.push(settled(at, skipped(UNREACHED)));
         continue;
       }
-      tally.add(at, await fileVerdict(stack, escaped, { file, prover }));
+      asks.push(async () => [at, await fileVerdict(stack, escaped, { file, prover })]);
       if (pathname.startsWith(assets)) {
         const query = `?${DEPLOYMENT_ID_QUERY}=${encodeURIComponent(named)}`;
-        tally.add(
-          `${at}${query}`,
-          await fileVerdict(stack, `${escaped}${query}`, { file, prover }),
-        );
+        asks.push(async () => {
+          return [
+            `${at}${query}`,
+            await fileVerdict(stack, `${escaped}${query}`, { file, prover }),
+          ];
+        });
       }
     }
   }
+  await askEach(stack, tally, asks);
 }
 
 /**
@@ -682,7 +697,7 @@ export async function checkStack(
   assertCheckShard(options.shard);
   const prover = options.proverAgent ?? DEFAULT_PROVER_AGENT;
   const site = siteOf(stack, options.hostname);
-  const checked: CheckedStack = { ...stack, site };
+  const checked: CheckedStack = { ...stack, site, oneVisitor: options.visitors === 'one' };
   const tally = new Tally(options.progress);
   tally.begin('rules');
   await misheldRules(checked, tally);

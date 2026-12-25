@@ -17,6 +17,7 @@ my-upwind-app
 │   └── page.tsx
 ├── next.config.ts
 ├── package.json
+├── pnpm-workspace.yaml   (with pnpm, outside a workspace)
 ├── postcss.config.mjs
 ├── tsconfig.json
 └── README.md
@@ -115,7 +116,7 @@ Environment variables
   DO_NOT_TRACK               Set to 1 to send no usage data
 
 Without a --use-* option, it installs with the package manager that started it.
-Docs: https://www.stayingupwind.com/docs/reference/create-upwind
+Docs: https://upwind.surf/docs/reference/create-upwind
 All options: create-upwind --help-all
 ```
 
@@ -124,6 +125,7 @@ All options: create-upwind --help-all
 the directory, even `--help`. Help is only printed: it sends no telemetry and writes nothing.
 
 Given no directory it asks for one — once, because there is one template and nothing else to decide.
+An empty answer or Ctrl-D takes `my-upwind-app`; Ctrl-C cancels, writes nothing and exits 1.
 Asked from something that is not a terminal (a script, a CI job, `< /dev/null`) it takes
 `my-upwind-app` rather than waiting for an answer that is not coming.
 

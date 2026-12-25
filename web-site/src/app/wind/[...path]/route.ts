@@ -7,9 +7,9 @@ import {
 import { verdictAllows, verdictForCountry, visitorCountry } from '@/lib/analytics/region.ts';
 
 /**
- * `/wind/*`: the reverse proxy to PostHog. The browser sends its events, its flag and config
- * requests, and its requests for the SDK's own scripts here, to this site's origin, and this
- * forwards each to PostHog and hands back the answer (`/docs/advanced/proxy`).
+ * `/wind/*`: the reverse proxy to PostHog. The browser sends its events and its requests for the
+ * SDK's own scripts here, to this site's origin, and this forwards each to PostHog and hands back
+ * the answer (`/docs/advanced/proxy`).
  *
  * A route handler rather than a `rewrites()` entry, because what PostHog's checklist for a proxy
  * asks (`/docs/advanced/proxy/proxy-reference`) is a list of headers to keep and headers to drop,

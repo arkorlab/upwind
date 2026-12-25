@@ -1,10 +1,14 @@
-import type { Dirent } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 
-import { compareCodeUnits } from '@stayingupwind/core/util';
-
-import { readProjectFile } from './files.ts';
+import { CRON_SECRET } from '../deploy/workers/protocol.ts';
+import { appsBelow, declaredAbove, holdsApp, isWorkspaceRoot, NEXT_CONFIGS } from './apps.ts';
+import { exists, installedVersion, isRecord, readText, recordIn, stringsOf } from './files.ts';
+import { catalogRange, type Locked, lockedVersion } from './locked.ts';
+import { type Manager, managerOf } from './manager.ts';
+import { openNextOf } from './open-next.ts';
+import { sourceFilesWith } from './source-files.ts';
+import { nextFacts, nodeFacts } from './support.ts';
+import { namesSecret } from './upwind-config.ts';
 
 /**
  * What `upwind migrate` reads of a project before it says anything: its manifest and scripts, the
@@ -14,8 +18,6 @@ import { readProjectFile } from './files.ts';
  * Everything here is read from files. Nothing of the project runs — not its `next.config`, not a
  * script — and nothing is installed, fetched or written.
  */
-
-export type Manager = 'bun' | 'npm' | 'pnpm' | 'yarn';
 
 /** A file of the project, as it was read: what an edit starts from and is checked against. */
 export interface ReadFile {
@@ -30,10 +32,17 @@ export interface ProjectFacts {
   readonly packageJson:
     | (ReadFile & { readonly value: Readonly<Record<string, unknown>> })
     | undefined;
-  readonly manager: { readonly name: Manager; readonly from: string };
+  readonly manager: {
+    readonly name: Manager;
+    readonly from: string;
+    /** The lockfiles of any other manager beside it, which an install with this one leaves behind. */
+    readonly otherLockfiles: readonly string[];
+  };
   /** The workspace the project is in, by its root relative to the project; none where it is in none. */
   readonly workspaceRoot: string | undefined;
-  /** Where the project is a workspace's root with no Next.js of its own: the apps under it that have one. */
+  /** Whether the directory is an app itself. */
+  readonly isApp: boolean;
+  /** Where it is none: the apps below it. */
   readonly workspaceApps: readonly string[];
   readonly node: {
     readonly running: string;
@@ -45,173 +54,62 @@ export interface ProjectFacts {
   readonly next: {
     readonly declared: string | undefined;
     readonly installed: string | undefined;
+    /** The version its lockfile holds, and which file that is, where none is installed. */
+    readonly locked: Locked | undefined;
+    /** The range its catalog gives it, where it is declared as `catalog:`. */
+    readonly catalog: string | undefined;
     readonly support: Support;
     readonly note: string;
   };
   readonly scripts: Readonly<Record<string, string>>;
-  readonly installed: { readonly upwind: string | undefined; readonly adapter: string | undefined };
-  readonly vercel: { readonly config: boolean; readonly crons: number; readonly linked: boolean };
+  readonly installed: {
+    readonly upwind: string | undefined;
+    readonly adapter: string | undefined;
+    readonly sdk: string | undefined;
+  };
+  readonly vercel: {
+    readonly config: boolean;
+    readonly crons: number;
+    /** Where there are cron jobs: the files that read `CRON_SECRET`, relative to the project. */
+    readonly cronSecretIn: readonly string[];
+    readonly linked: boolean;
+  };
+  /** Upwind's own configuration file, where the project has one already. */
+  readonly upwindConfig:
+    | {
+        readonly file: string;
+        /** Whether it gives a deployment `CRON_SECRET`, by `deploy.secrets`. */
+        readonly namesCronSecret: boolean;
+      }
+    | undefined;
   readonly openNext: {
     readonly dependency: boolean;
     readonly config: string | undefined;
     /** Files that call `getCloudflareContext`, relative to the project. */
     readonly contextCalls: readonly string[];
+    /** Whether `next.config` calls `initOpenNextCloudflareForDev`. */
+    readonly devInit: boolean;
   };
   readonly nextConfig: ReadFile | undefined;
   readonly gitignore: ReadFile | undefined;
 }
 
-const NODE_MAJOR = 24;
-const NODE_MINOR = 10;
-const NEXT_MAJOR = 16;
-const NEXT_MINOR = 2;
-/** The Node.js upwind runs on, as its `engines` says: 24.10 and later. */
-export const MIN_NODE = [NODE_MAJOR, NODE_MINOR] as const;
-/** The Next.js upwind builds, as its peer range says: 16.2 and later, before 17. */
-export const MIN_NEXT = [NEXT_MAJOR, NEXT_MINOR] as const;
-const MAX_NEXT_MAJOR = NEXT_MAJOR;
 const MANIFEST = 'package.json';
-
-const NEXT_CONFIGS = [
-  'next.config.ts',
-  'next.config.mts',
-  'next.config.mjs',
-  'next.config.js',
-  'next.config.cjs',
-];
-const LOCKFILES: readonly (readonly [string, Manager])[] = [
-  ['pnpm-lock.yaml', 'pnpm'],
-  ['bun.lock', 'bun'],
-  ['bun.lockb', 'bun'],
-  ['yarn.lock', 'yarn'],
-  ['package-lock.json', 'npm'],
-];
-/** Where an app's source is looked through for `getCloudflareContext`, and how much of it. */
-const SOURCE_DIRS = ['app', 'src', 'lib', 'pages', 'server'];
-const SOURCE_FILE = /\.[cm]?[jt]sx?$/u;
-const MAX_SOURCE_FILES = 2000;
-
-/** A file's text; nothing where it is not there, is a link, or cannot be read. */
-async function readText(file: string): Promise<string | undefined> {
-  try {
-    return await readProjectFile(file);
-  } catch {
-    return undefined;
-  }
-}
-
-async function exists(file: string): Promise<boolean> {
-  try {
-    await stat(file);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function stringsOf(value: unknown): Readonly<Record<string, string>> {
-  if (!isRecord(value)) {
-    return {};
-  }
-  return Object.fromEntries(
-    Object.entries(value).filter(
-      (entry): entry is [string, string] => typeof entry[1] === 'string',
-    ),
-  );
-}
+/** Upwind's configuration files, in the adapter's order: the first that is there is the one read. */
+const UPWIND_CONFIGS = ['upwind.config.ts', 'upwind.jsonc', 'upwind.json'];
 
 /** A dependency's range as the manifest declares it, in either list. */
 function declared(manifest: Readonly<Record<string, unknown>>, name: string): string | undefined {
   return stringsOf(manifest['dependencies'])[name] ?? stringsOf(manifest['devDependencies'])[name];
 }
 
-/** `major.minor.patch` of a version or a range's lower bound; nothing where it says none. */
-export function versionNumbers(text: string): readonly [number, number, number] | undefined {
-  const match = /\d{1,9}(?:\.\d{1,9}){0,2}/u.exec(text);
-  if (match === null) {
-    return undefined;
-  }
-  const [major = 0, minor = 0, patch = 0] = match[0].split('.').map(Number);
-  return [major, minor, patch];
-}
-
-function atLeast(version: readonly number[], minimum: readonly number[]): boolean {
-  for (const [index, part] of minimum.entries()) {
-    const at = version[index] ?? 0;
-    if (at !== part) {
-      return at > part;
-    }
-  }
-  return true;
-}
-
-/** The installed package's version, from the nearest `node_modules` up from the project. */
-async function installedVersion(projectDir: string, name: string): Promise<string | undefined> {
-  for (let at = projectDir; ;) {
-    const text = await readText(path.join(at, 'node_modules', name, MANIFEST));
-    if (text !== undefined) {
-      try {
-        const value: unknown = JSON.parse(text);
-        return isRecord(value) && typeof value['version'] === 'string'
-          ? value['version']
-          : undefined;
-      } catch {
-        return undefined;
-      }
-    }
-    const up = path.dirname(at);
-    if (up === at) {
-      return undefined;
-    }
-    at = up;
-  }
-}
-
-/** Which manager the project is installed with: what its manifest says, else its lockfile. */
-async function managerOf(
-  projectDir: string,
-  manifest: Readonly<Record<string, unknown>> | undefined,
-  workspaceRoot: string | undefined,
-): Promise<ProjectFacts['manager']> {
-  const named = typeof manifest?.['packageManager'] === 'string' ? manifest['packageManager'] : '';
-  const name = /^(bun|npm|pnpm|yarn)@/u.exec(named)?.[1] as Manager | undefined;
-  if (name !== undefined) {
-    return { name, from: 'packageManager' };
-  }
-  const dirs = [
-    projectDir,
-    ...(workspaceRoot === undefined ? [] : [path.resolve(projectDir, workspaceRoot)]),
-  ];
-  for (const dir of dirs) {
-    for (const [file, manager] of LOCKFILES) {
-      if (await exists(path.join(dir, file))) {
-        return { name: manager, from: file };
-      }
-    }
-  }
-  return { name: 'npm', from: 'no lockfile, so npm' };
-}
-
 /** The workspace's root up from the project, relative to it, where one encloses it. */
 async function workspaceRootOf(projectDir: string): Promise<string | undefined> {
   for (let at = projectDir; ;) {
-    if (await exists(path.join(at, 'pnpm-workspace.yaml'))) {
+    // A manifest that does not parse says nothing of a workspace.
+    const manifest = recordIn(await readText(path.join(at, MANIFEST)));
+    if (await isWorkspaceRoot(at, manifest)) {
       return path.relative(projectDir, at) || '.';
-    }
-    const text = await readText(path.join(at, MANIFEST));
-    if (text !== undefined) {
-      try {
-        const value: unknown = JSON.parse(text);
-        if (isRecord(value) && value['workspaces'] !== undefined) {
-          return path.relative(projectDir, at) || '.';
-        }
-      } catch {
-        // A manifest that does not parse says nothing of a workspace.
-      }
     }
     const up = path.dirname(at);
     if (up === at) {
@@ -219,268 +117,6 @@ async function workspaceRootOf(projectDir: string): Promise<string | undefined> 
     }
     at = up;
   }
-}
-
-/** The apps one level under a workspace's usual folders that declare Next.js. */
-async function appsUnder(root: string): Promise<string[]> {
-  const apps: string[] = [];
-  for (const folder of ['apps', 'packages', 'sites', 'web']) {
-    let entries: string[];
-    try {
-      entries = await readdir(path.join(root, folder));
-    } catch {
-      continue;
-    }
-    for (const entry of entries.toSorted(compareCodeUnits)) {
-      const text = await readText(path.join(root, folder, entry, MANIFEST));
-      try {
-        const value: unknown = text === undefined ? undefined : JSON.parse(text);
-        if (isRecord(value) && declared(value, 'next') !== undefined) {
-          apps.push(path.join(folder, entry));
-        }
-      } catch {
-        // Not an app this can read.
-      }
-    }
-  }
-  return apps;
-}
-
-/** A comparator's operator, where it has one. */
-const OPERATOR = /^(?:[<>]=?|[=~^])/u;
-const DIGITS = /^\d{1,9}$/u;
-/** Major, minor and patch. */
-const VERSION_PARTS = 3;
-/** An operator written apart from its version: `>= 20`. */
-const OPERATOR_ALONE = /^(?:[<>]=?|[=~^])$/u;
-
-/** A part of a version as a comparator writes it: a number, or nothing for one left out or `x`. */
-function partOf(text: string | undefined): number | undefined {
-  return text !== undefined && DIGITS.test(text) ? Number(text) : undefined;
-}
-
-/**
- * A comparator's operator and version, the version's prerelease apart: `<=24.10.0-rc.1` is `<=`, 24,
- * 10 and 0, and a prerelease. Build metadata, `+…`, counts for nothing, as in semver.
- */
-function comparatorParts(comparator: string): {
-  readonly operator: string;
-  readonly major: number | undefined;
-  readonly minor: number | undefined;
-  readonly patch: number | undefined;
-  readonly prerelease: boolean;
-} {
-  const operator = OPERATOR.exec(comparator)?.[0] ?? '';
-  const written = comparator.slice(operator.length).replace(/^v/iu, '');
-  const [version = ''] = written.split('+', 1);
-  const dash = version.indexOf('-');
-  const core = dash === -1 ? version : version.slice(0, dash);
-  const [majorText, minorText, patchText] = core.split('.', VERSION_PARTS);
-  return {
-    operator,
-    major: partOf(majorText),
-    minor: partOf(minorText),
-    patch: partOf(patchText),
-    prerelease: dash !== -1,
-  };
-}
-
-/**
- * The first version a comparator lets nothing at or past through: `<24` is 24.0.0, `^20.1` 21.0.0,
- * `~24.9` 24.10.0, `20` 21.0.0, and `<=24.10.0-rc.1` 24.10.0, as a prerelease comes before its release.
- * Nothing for one with no upper bound — `>=18`, `*`, `lts/*` — or one this does not read.
- */
-function upperBound(comparator: string): readonly number[] | undefined {
-  const { operator, major, minor, patch, prerelease } = comparatorParts(comparator);
-  if (major === undefined || operator.startsWith('>')) {
-    return undefined;
-  }
-  if (operator === '<') {
-    return [major, minor ?? 0, patch ?? 0];
-  }
-  // `^24`, `24`, and a tilde with no minor — `~24`, `~24.x` — let all of a major through.
-  if (operator === '^' || minor === undefined) {
-    return [major + 1, 0, 0];
-  }
-  if (operator === '~' || patch === undefined) {
-    return [major, minor + 1, 0];
-  }
-  // `<=24.9.3`, `=24.9.3` or `24.9.3`: everything up to and with it, which is everything before the
-  // patch after it — and for a prerelease, everything before its release.
-  return [major, minor, prerelease ? patch : patch + 1];
-}
-
-/** The comparators of one alternative of a range: `18 - 22` is `>=18 <=22`, `>= 20` is `>=20`. */
-function comparatorsOf(alternative: string): string[] {
-  const tokens = alternative.trim().split(/\s+/u).filter(Boolean);
-  const comparators: string[] = [];
-  for (let index = 0; index < tokens.length; index += 1) {
-    const token = tokens[index] ?? '';
-    if (tokens[index + 1] === '-') {
-      comparators.push(`>=${token}`, `<=${tokens[index + 2] ?? ''}`);
-      index += 2;
-    } else if (OPERATOR_ALONE.test(token)) {
-      comparators.push(`${token}${tokens[index + 1] ?? ''}`);
-      index += 1;
-    } else {
-      comparators.push(token);
-    }
-  }
-  return comparators;
-}
-
-/**
- * The lowest version a comparator lets through: `>=18` is 18.0.0, `^16.2` 16.2.0, `16.5.3` itself, and
- * `>` the release after it, as semver has it — `>24.10.0` is 24.10.1, `>24.10` 24.11.0, `>24` 25.0.0.
- * Nothing for one with no lower bound — `<24`, `*` — or one this does not read.
- */
-function lowerBound(comparator: string): readonly number[] | undefined {
-  const { operator, major, minor, patch, prerelease } = comparatorParts(comparator);
-  if (major === undefined || operator.startsWith('<')) {
-    return undefined;
-  }
-  if (operator !== '>' || (prerelease && minor !== undefined && patch !== undefined)) {
-    return [major, minor ?? 0, patch ?? 0];
-  }
-  if (minor === undefined) {
-    return [major + 1, 0, 0];
-  }
-  return patch === undefined ? [major, minor + 1, 0] : [major, minor, patch + 1];
-}
-
-/** Whether a range lets any version from `minimum` and, where there is one, before `ceiling` through. */
-function admitsWithin(
-  range: string,
-  minimum: readonly number[],
-  ceiling: readonly number[] | undefined,
-): boolean {
-  return range.split('||').some((alternative) => {
-    let from: readonly number[] = minimum;
-    let to = ceiling;
-    for (const comparator of comparatorsOf(alternative)) {
-      const lower = lowerBound(comparator);
-      const upper = upperBound(comparator);
-      if (lower !== undefined && atLeast(lower, from)) {
-        from = lower;
-      }
-      if (upper !== undefined && (to === undefined || !atLeast(upper, to))) {
-        to = upper;
-      }
-    }
-    return to === undefined || !atLeast(from, to);
-  });
-}
-
-/**
- * Whether a range of Node.js versions lets any version upwind runs on through: whether any of its
- * alternatives has no upper bound at or before upwind's lowest. A range this cannot read is given
- * the benefit of the doubt, as `next` would be.
- */
-export function admitsSupportedNode(range: string): boolean {
-  return admitsWithin(range, MIN_NODE, undefined);
-}
-
-/** Whether a range of Next.js versions lets any version upwind builds through: 16.2 and later, before 17. */
-export function admitsSupportedNext(range: string): boolean {
-  return admitsWithin(range, MIN_NEXT, [MAX_NEXT_MAJOR + 1, 0, 0]);
-}
-
-function nodeFacts(asked: ProjectFacts['node']['asked']): ProjectFacts['node'] {
-  const running = process.versions.node;
-  const minimum = `${String(MIN_NODE[0])}.${String(MIN_NODE[1])}`;
-  for (const { where, range } of asked) {
-    if (!admitsSupportedNode(range)) {
-      return {
-        running,
-        asked,
-        support: 'unsupported',
-        note: `${where} asks for Node.js ${range}, and upwind runs on ${minimum} and later: change it yourself — migrate does not`,
-      };
-    }
-  }
-  const named = asked.map(({ where, range }) => [where, range].join(' ')).join(', ');
-  return {
-    running,
-    asked,
-    support: 'supported',
-    note:
-      asked.length === 0
-        ? `the project names no Node.js; upwind runs on ${minimum} and later`
-        : `${named} — upwind runs on ${minimum} and later`,
-  };
-}
-
-function nextFacts(
-  declaredRange: string | undefined,
-  installed: string | undefined,
-): ProjectFacts['next'] {
-  const minimum = `${String(MIN_NEXT[0])}.${String(MIN_NEXT[1])}`;
-  const known = installed ?? declaredRange;
-  const numbers = known === undefined ? undefined : versionNumbers(known);
-  if (known === undefined) {
-    return {
-      declared: declaredRange,
-      installed,
-      support: 'unsupported',
-      note: 'no Next.js is declared or installed here: run upwind migrate in the Next.js app',
-    };
-  }
-  if (numbers === undefined) {
-    return {
-      declared: declaredRange,
-      installed,
-      support: 'unknown',
-      note: `Next.js ${known} cannot be told apart from a version until it is installed: install, then run this again`,
-    };
-  }
-  // An installed version is the one the build runs; a range, not installed yet, is judged whole —
-  // `<16.2.0` has a number upwind builds in it, and lets no such version through.
-  const supported =
-    installed === undefined
-      ? admitsSupportedNext(known)
-      : atLeast(numbers, MIN_NEXT) && numbers[0] <= MAX_NEXT_MAJOR;
-  const range = `${minimum} to ${String(MAX_NEXT_MAJOR)}.x`;
-  const pending = installed === undefined ? ', not installed yet' : '';
-  return {
-    declared: declaredRange,
-    installed,
-    support: supported ? 'supported' : 'unsupported',
-    note: supported
-      ? `Next.js ${known}${pending} — upwind builds ${range}`
-      : `Next.js ${known} is not one upwind builds (${range}): upgrade it yourself first (https://nextjs.org/docs/app/guides/upgrading) — migrate upgrades nothing`,
-  };
-}
-
-/** Files under the app's source folders that call OpenNext's `getCloudflareContext`. */
-async function contextCallsIn(projectDir: string): Promise<string[]> {
-  const found: string[] = [];
-  let read = 0;
-  const visit = async (dir: string): Promise<void> => {
-    let entries: Dirent[];
-    try {
-      entries = await readdir(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (read >= MAX_SOURCE_FILES || entry.name === 'node_modules' || entry.name.startsWith('.')) {
-        continue;
-      }
-      const at = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        await visit(at);
-      } else if (SOURCE_FILE.test(entry.name)) {
-        read += 1;
-        if ((await readText(at))?.includes('getCloudflareContext') === true) {
-          found.push(path.relative(projectDir, at));
-        }
-      }
-    }
-  };
-  for (const dir of SOURCE_DIRS) {
-    await visit(path.join(projectDir, dir));
-  }
-  return found.toSorted(compareCodeUnits);
 }
 
 async function readIf(projectDir: string, file: string): Promise<ReadFile | undefined> {
@@ -489,21 +125,14 @@ async function readIf(projectDir: string, file: string): Promise<ReadFile | unde
 }
 
 /** The manifest, parsed; nothing where there is none or it does not parse. */
-async function manifestOf(
+export async function manifestOf(
   projectDir: string,
 ): Promise<
   { readonly text: string; readonly value: Readonly<Record<string, unknown>> } | undefined
 > {
   const text = await readText(path.join(projectDir, MANIFEST));
-  if (text === undefined) {
-    return undefined;
-  }
-  try {
-    const value: unknown = JSON.parse(text);
-    return isRecord(value) ? { text, value } : undefined;
-  } catch {
-    return undefined;
-  }
+  const value = recordIn(text);
+  return text === undefined || value === undefined ? undefined : { text, value };
 }
 
 /** Where the project says which Node.js it runs on. */
@@ -541,6 +170,7 @@ async function vercelOf(projectDir: string): Promise<ProjectFacts['vercel']> {
   return {
     config: text !== undefined,
     crons,
+    cronSecretIn: crons > 0 ? await sourceFilesWith(projectDir, CRON_SECRET) : [],
     linked: await exists(path.join(projectDir, '.vercel')),
   };
 }
@@ -559,23 +189,42 @@ async function firstOf(
   return undefined;
 }
 
-/** What the project brings from OpenNext. */
-async function openNextOf(
+/** The Next.js the project asks for, and the version it has or would have. */
+async function nextOf(
   projectDir: string,
   manifest: Readonly<Record<string, unknown>> | undefined,
-): Promise<ProjectFacts['openNext']> {
-  const config = await firstOf(projectDir, [
-    'open-next.config.ts',
-    'open-next.config.mjs',
-    'open-next.config.js',
-  ]);
-  const dependency =
-    manifest !== undefined && declared(manifest, '@opennextjs/cloudflare') !== undefined;
-  return {
-    dependency,
-    config: config?.file,
-    contextCalls: dependency || config !== undefined ? await contextCallsIn(projectDir) : [],
-  };
+  workspace: {
+    readonly root: string | undefined;
+    readonly manager: Manager;
+    readonly lockfiles: readonly string[];
+    readonly isApp: boolean;
+  },
+): Promise<ProjectFacts['next']> {
+  const installed = await installedVersion(projectDir, 'next');
+  const own = manifest === undefined ? undefined : declared(manifest, 'next');
+  // One the app has from its workspace's root is that package's in a lockfile, too.
+  const above =
+    own === undefined && installed === undefined && workspace.isApp
+      ? await declaredAbove(projectDir, 'next')
+      : undefined;
+  const range = own ?? above?.range;
+  const holder = above?.root ?? projectDir;
+  const lockfiles = workspace.lockfiles.map((file) =>
+    path.relative(holder, path.resolve(projectDir, file)),
+  );
+  const app = typeof manifest?.['name'] === 'string' ? manifest['name'] : undefined;
+  const wanted = { name: 'next', app, declared: range ?? '' };
+  const root = path.resolve(projectDir, workspace.root ?? '.');
+  return nextFacts({
+    declared: range,
+    installed,
+    locked:
+      range === undefined || installed !== undefined
+        ? undefined
+        : await lockedVersion(holder, lockfiles, wanted),
+    catalog:
+      range === undefined ? undefined : await catalogRange(root, workspace.manager, 'next', range),
+  });
 }
 
 /** Everything `upwind migrate` reads of the project, read and never run. */
@@ -583,23 +232,43 @@ export async function readProject(projectDir: string): Promise<ProjectFacts> {
   const manifest = await manifestOf(projectDir);
   const value = manifest?.value;
   const workspaceRoot = await workspaceRootOf(projectDir);
-  const nextDeclared = value === undefined ? undefined : declared(value, 'next');
-  const atRoot = workspaceRoot === '.' && nextDeclared === undefined;
+  const { manager, lockfiles } = await managerOf(projectDir, value, workspaceRoot);
+  const here = await holdsApp(projectDir);
+  const next = await nextOf(projectDir, value, {
+    root: workspaceRoot,
+    manager: manager.name,
+    lockfiles,
+    isApp: here,
+  });
+  const nextConfig = await firstOf(projectDir, NEXT_CONFIGS);
+  const upwindConfig = await firstOf(projectDir, UPWIND_CONFIGS);
+  const workspaceApps = here ? [] : await appsBelow(projectDir);
   return {
     packageJson: manifest === undefined ? undefined : { file: MANIFEST, ...manifest },
-    manager: await managerOf(projectDir, value, workspaceRoot),
+    manager,
     workspaceRoot,
-    workspaceApps: atRoot ? await appsUnder(projectDir) : [],
+    // A workspace's root that declares Next.js for no app below it has nothing else to be.
+    isApp: here || (next.declared !== undefined && workspaceApps.length === 0),
+    workspaceApps,
     node: nodeFacts(await nodeAsked(projectDir, value)),
-    next: nextFacts(nextDeclared, await installedVersion(projectDir, 'next')),
+    next,
     scripts: stringsOf(value?.['scripts']),
     installed: {
       upwind: value === undefined ? undefined : declared(value, 'upwind'),
       adapter: value === undefined ? undefined : declared(value, '@stayingupwind/adapter'),
+      sdk: value === undefined ? undefined : declared(value, '@stayingupwind/sdk'),
     },
     vercel: await vercelOf(projectDir),
-    openNext: await openNextOf(projectDir, value),
-    nextConfig: await firstOf(projectDir, NEXT_CONFIGS),
+    // Not its text, which is the project's own and would be in the JSON report.
+    upwindConfig: upwindConfig && {
+      file: upwindConfig.file,
+      namesCronSecret: namesSecret(upwindConfig.file, upwindConfig.text, CRON_SECRET),
+    },
+    openNext: await openNextOf(projectDir, {
+      dependency: value !== undefined && declared(value, '@opennextjs/cloudflare') !== undefined,
+      nextConfig: nextConfig?.text,
+    }),
+    nextConfig,
     gitignore: await readIf(projectDir, '.gitignore'),
   };
 }

@@ -9,10 +9,10 @@ description: Upwind を設定済みの Next.js アプリを作成し、フロン
 
 - **Node.js 24.10 以降。** `node --version` で確認できます。`upwind` は動作要件に `node >=24.10` を指定しています。
 - **パッケージマネージャー。** 以下の例は pnpm を使います。各コマンドのタブで npm、Yarn、Bun も選べます。一度選ぶとサイト全体のタブに反映されます。
-- **アカウントは不要です。** アプリの作成、実行、ビルドでは外部サービスを呼び出さず、認証情報も使いません。
+- **アカウントは不要です。** アプリの作成、実行、ビルドにアカウントや認証情報は要りません。`create-upwind` と `upwind` は[匿名の利用状況データ](/docs/reference/environment-variables#telemetry)を送信します。送信を止めるには、`UPWIND_TELEMETRY_DISABLED=1` を設定するなどの方法があります。
 
 :::prompt{title="Upwind アプリを作成して動作を確認する" description="新しいアプリの作成先フォルダーでコーディングエージェントに貼り付けてください。"}
-Upwind 0.6.0 を設定した Next.js アプリを新しく作成し、動作を確認してください。
+Upwind 0.9.0 を設定した Next.js アプリを新しく作成し、動作を確認してください。
 
 1. `pnpm create upwind my-app` を実行してください（別のパッケージマネージャーを使っている環境では `npm create upwind@latest my-app`、`yarn create upwind my-app`、`bun create upwind my-app` のいずれか）。Node.js は 24.10 以降が必要です。条件を満たさない場合は作業を止めて知らせてください。
 2. `dev` スクリプトで開発サーバーをバックグラウンドで起動し、`http://localhost:3000/__upwind/health` が 200 を返すまで待ってください。次に `http://localhost:3000/` にアクセスして 200 が返ることを確認し、開発サーバーを停止してください。
@@ -27,7 +27,7 @@ Upwind 0.6.0 を設定した Next.js アプリを新しく作成し、動作を�
 
    ::pm{type="create" pkg="upwind" args="my-app"}
 
-   `create-upwind` が尋ねるのはアプリの作成先だけです。ここでは `my-app` と指定したので質問はありません。アプリを作り、実行時に使ったパッケージマネージャーで依存関係をインストールし、Git で最初のコミットを作ります。作成先が既存の Git リポジトリー内にある場合や、Git にコミット作成者の情報が設定されていない場合はコミットを作らず、「Created my-app with a first commit.」の代わりに「Created my-app.」と表示します。
+   `create-upwind` が尋ねるのはアプリの作成先だけです。ここでは `my-app` と指定したので質問はありません。アプリを書き出し、`main` ブランチで Git リポジトリーを作り、実行時に使ったパッケージマネージャーで依存関係をインストールして、最初のコミットを作ります。最後に `Created my-app.` と、リポジトリーの状態を示す `Git:` の行を表示します。作成先が既存のリポジトリー内にある場合、リポジトリーは作りません。Git に名前とメールアドレスが設定されていない場合はコミットを作らず、コミットするためのコマンドを表示します。
 
 2. 開発サーバーを起動する
 
@@ -37,7 +37,7 @@ Upwind 0.6.0 を設定した Next.js アプリを新しく作成し、動作を�
    ```
 
    ```console nocopy
-     upwind 0.6.0 dev
+     upwind 0.9.0 dev
      - Local:     http://127.0.0.1:3000
      - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -77,7 +77,7 @@ pnpm build
   …
   Running onBuildComplete from upwind
 @stayingupwind/adapter: NEXT_DEPLOYMENT_ID is not set; using dpl_LfhdyF2SR1pJ4wWBRrhZR. Assets will not carry a deployment id.
-@stayingupwind/adapter: wrote .arkor/bundle.json (10 prerenders, 12 static files, 45 blobs)
+@stayingupwind/adapter: wrote .arkor/bundle.json (8 prerenders, 12 static files, 45 blobs)
 ```
 
 `pnpm build` が `upwind build` を呼び出し、アダプターを組み込んでプロジェクトの `next build` を実行します。通常の `.next/` に加えて、アダプターがデプロイ用バンドルを書き出します。アプリのサーバーコードは `app` Function になり、`proxy.ts` または `middleware.ts` がある場合は `middleware` Function も生成されます。
@@ -109,13 +109,14 @@ my-app
 │   └── page.tsx
 ├── next.config.ts     # adapterPath を設定
 ├── package.json       # "dev": "upwind dev", "build": "upwind build", "preview": "upwind preview"
+├── pnpm-workspace.yaml  # pnpm の場合のみ。ビルドスクリプトの実行を許可する依存関係を指定
 ├── postcss.config.mjs
 ├── tsconfig.json
 └── README.md
 ```
 
-- `next`、`react`、`react-dom` はアプリの依存関係です。`create-upwind` のリリース時のバージョンを起点に `^` で範囲を指定します。たとえば 0.6.0 では `next` は `^16.5.1` です。
-- `upwind` と `@stayingupwind/adapter` は `create-upwind` と同じバージョン（`^0.6.0`）の開発依存関係です。プロジェクトの作成と実行を同じリリースで始められます。
+- `next`、`react`、`react-dom` はアプリの依存関係です。`create-upwind` のリリース時のバージョンを起点に `^` で範囲を指定します。たとえば 0.9.0 では `next` は `^16.5.3` です。
+- `upwind` と `@stayingupwind/adapter` は `create-upwind` と同じバージョン（`^0.9.0`）の開発依存関係です。プロジェクトの作成と実行を同じリリースで始められます。
 - ESLint、`src/` ディレクトリー、コンポーネントライブラリーは含まれません。
 - Cloudflare へのデプロイでは自分でサーバーを用意する必要がないため、`start` スクリプトは意図的に省いています。[start スクリプトがないのはなぜですか？](/docs/resources/faq#why-is-there-no-start-script)
 
@@ -124,8 +125,9 @@ my-app
 | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `--use-npm`、`--use-pnpm`、`--use-yarn`、`--use-bun` | `create upwind` の実行時とは別のパッケージマネージャーを指定してインストールします。                           |
 | `--skip-install`                                     | アプリだけを作成し、インストールを省略します。                                                                 |
-| `--no-git`                                           | 最初のコミットを作成しません。                                                                                 |
+| `--no-git`                                           | Git リポジトリーを作りません。最初のコミットも作りません。                                                     |
 | `--no-agents-md`                                     | `AGENTS.md` を含めません。ただし `next dev` が生成する環境では、後から `upwind dev` が生成することがあります。 |
+| `--no-telemetry`                                     | この実行では匿名の利用状況データを送信しません。                                                               |
 
 すべてのオプションは [`create-upwind` リファレンス](/docs/reference/create-upwind)をご覧ください。
 :::

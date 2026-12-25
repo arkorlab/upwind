@@ -194,21 +194,22 @@ Route Handlers answering `POST` and Server Actions already run at request time.
 - **Each class runs in its own local Worker**, `upwind-object-<NAME>`, with a SQLite namespace kept in `.upwind/`. Objects keep their storage across restarts; deleting `.upwind/` deletes it.
 - **Starting does not construct an object.** The namespace is published; your first call runs the constructor.
 - **Edits restart the dev server.** A change to the class or to anything it imports — including TypeScript path aliases and package `imports`/`exports`, even ones not generated yet — restarts `upwind dev` and keeps the stored data.
-- **An error a method throws does not reach your route as itself.** Under 0.4.0's `upwind dev`, a method called from your app that throws or rejects fails the call with `The expression evaluated to a falsy value: (typeHeader === "Promise")`, the local runtime's, instead of the class's own error. Catch inside the class, and return what the caller needs to know.
+- **An error a method throws reaches your route.** The call rejects with an error that has the class's own message. Under 0.4.0's `upwind dev`, it failed with the local runtime's `The expression evaluated to a falsy value: (typeHeader === "Promise")` instead.
 - **A broken class does not take the rest down.** If a class fails to bundle or start, `upwind dev` prints `upwind: could not prepare a local Durable Object; other local resources remain available:` with the reason, keeps the database, KV and bucket, keeps the other healthy namespaces, and keeps watching the broken source so a fix restarts it.
 - **A registration named like a default store** (say `UPWIND_KV`) keeps its name. The default store moves to an alias of its own, with its data and with the SDK's default export still finding it.
 - **A plain `next dev` publishes nothing**, so `durableObject()` answers `undefined` and the default export throws.
 
 ## Where they run
 
-| Where                           | Durable Objects                                                                                                                                                              |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `upwind dev` and `upwind build` | Run locally, from `UPWIND_DURABLE_OBJECTS`.                                                                                                                                  |
-| A host that registers them      | Run by the host, from its registrations. Placement, isolation, retention, updates and removal are the host's: read its documentation for deploys and rollbacks.              |
-| `upwind preview`                | Refused: `<deployment> has Durable Objects of its own (COUNTERS), and a local stack runs none for it`.                                                                       |
-| `upwind deploy`                 | Refused: `the build has Durable Objects of its own (COUNTERS), which a self-hosted deployment does not bind yet`. Build without `UPWIND_DURABLE_OBJECTS` to deploy the rest. |
-| `upwind build --target=node`    | Refused: `@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`.                                              |
-| Vercel                          | Not available.                                                                                                                                                               |
+| Where                           | Durable Objects                                                                                                                                                                                                                                         |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `upwind dev` and `upwind build` | Run locally, from `UPWIND_DURABLE_OBJECTS`.                                                                                                                                                                                                             |
+| A host that registers them      | Run by the host, from its registrations. Placement, isolation, retention, updates and removal are the host's: read its documentation for deploys and rollbacks.                                                                                         |
+| `upwind preview`                | Refused: `<deployment> has Durable Objects of its own (COUNTERS), and a local stack runs none for it`.                                                                                                                                                  |
+| `upwind deploy`                 | Refused: `the build has Durable Objects of its own (COUNTERS), which a self-hosted deployment does not bind yet`. Build without `UPWIND_DURABLE_OBJECTS` to deploy the rest.                                                                            |
+| `upwind deploy --dry-run`       | Previewed: the plan names the Worker each class would live in and the SQLite setup it would need, and exits 0. It does not check who owns the namespace or its migrations, and a real deploy is still refused. Up to 0.7.0, the dry run is refused too. |
+| `upwind build --target=node`    | Refused: `@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`.                                                                                                                         |
+| Vercel                          | Not available.                                                                                                                                                                                                                                          |
 
 ## Limits
 

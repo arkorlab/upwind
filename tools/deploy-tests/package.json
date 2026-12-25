@@ -5,7 +5,6 @@
   "description": "Runs Next.js's own deploy-mode test applications for that suite: deployed to a host over its public API, or served on this machine on Cloudflare's runtime or on Node.js's.",
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

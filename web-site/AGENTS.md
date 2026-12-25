@@ -8,6 +8,17 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
+## Design
+
+Read [`src/brand/README.md`](src/brand/README.md) before changing anything a reader sees: a page, a component, the README's banner, a release picture. It says what is decided, what to do and what not to, and how to check. Then run:
+
+```bash
+node scripts/brand/check.mjs          # the rules a machine can decide
+node scripts/brand/render.mjs --check # the committed pictures are what the template draws
+```
+
+Both pass before a person looks, and neither replaces looking: open the page, wide and narrow, in both languages and both schemes.
+
 <!-- BEGIN:nextjs-agent-upgrade -->
 
 ## Next.js upgrade reminders

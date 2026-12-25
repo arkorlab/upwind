@@ -6,7 +6,7 @@
  * make every project that installs this package compile core's sources. What is here is the shape
  * of each export and nothing it is built from; `test/published-types.ts` and
  * `test/published-types-names.test.ts` hold it to the sources, so the two cannot drift apart.
- * `https://www.stayingupwind.com/docs/reference/adapter` describes every option.
+ * `https://upwind.surf/docs/reference/adapter` describes every option.
  */
 
 import type { NextAdapter } from 'next';
@@ -72,6 +72,8 @@ interface ProjectConfig {
   /** The file the configuration came from, relative to the project directory. */
   readonly file: string | undefined;
   readonly crons: readonly { path: string; schedule: string }[];
+  /** How many cron jobs a `vercel.json` declares that are not read, where `file` names no `crons`. */
+  readonly cronsNotRead?: number | undefined;
   readonly rootRewriteHint?: string | undefined;
   readonly documentRewriteHint?: { fromPrefix: string; toPrefix: string } | undefined;
   readonly documentRewriteHints?: { fromPrefix: string; toPrefix: string }[] | undefined;

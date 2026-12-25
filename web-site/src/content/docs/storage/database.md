@@ -348,6 +348,23 @@ export default {
 
 A host other than `upwind deploy` attaches its own database; the SDK reads it the same way. The native Node.js target has no D1 database, and a build for it refuses `deploy.storage`.
 
+## PostgreSQL
+
+An app that keeps its data in PostgreSQL uses the driver it already has. On Workers a connection belongs to the request that opened it, so a pool kept at module scope would fail the second request that reaches it. In a Function built for Cloudflare, a module-scope client of `postgres` (postgres.js 3.x) or a `Pool` of `pg` serves each request from a client of its own, made from the options your code gave. The code those drivers document needs no change:
+
+```ts title="db/postgres.ts"
+import { drizzle } from 'drizzle-orm/postgres-js';
+import postgres from 'postgres';
+
+export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
+```
+
+- **A request's connections are its own.** Its queries, its transactions and the work `after()` runs use them, and they close when the request is done. Where the database limits connections, reach it through a connection pooler.
+- **Left as they are:** a `pg` `Client` you connect yourself, and postgres.js 4.x. Make those inside the request. Up to 0.8.1, a build fails with postgres.js 4.2 or later.
+- **`postgres` is added to `serverExternalPackages`** by the build. Do not list it in `transpilePackages`: its clients are then not served per request.
+- **`next dev`, prerendering and the Node.js target** use the drivers as they are.
+- **`upwind preview` connects too.** In 0.8.1 and earlier, a preview refuses every TCP connection, so these drivers fail in it.
+
 ## Limits
 
 Upwind adds no limit of its own to queries: statement size, result size, database size and the number of databases are Cloudflare's D1 limits, which depend on your plan. See [Cloudflare's D1 documentation](https://developers.cloudflare.com/d1/). What Upwind does add:

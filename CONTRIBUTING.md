@@ -46,35 +46,55 @@ upwind/
 │   │              #   and the switches that turn it off; bundled into each, never published
 │   └── create-upwind/
 │                   # create-upwind — `pnpm create upwind`, and the application it writes
-├── fixtures/      # applications built against each supported Next.js, one per runtime
-├── web-site/      # www.stayingupwind.com — the project's own site, in English and Japanese,
+├── fixtures/      # applications built against each supported Next.js, one per feature
+├── examples/      # applications written to be read and run: Cache Components, Route Handlers in Go and in Rust
+├── AGENTS.md      # what a coding agent working on this repository needs first; CLAUDE.md imports it
+├── skills/        # the Agent Skill a coding agent follows to try Upwind on someone's app: shipped in
+│                   #   the CLI, and served at upwind.surf/SKILL.md
+├── web-site/      # upwind.surf — the project's own site, in English and Japanese,
 │                   #   written by create-upwind and built by the released upwind
 ├── tools/
+│   ├── agent-eval/    # applications a coding agent is asked to try upwind on, and what it left changed
 │   ├── next-matrix/   # builds those fixtures with each Next.js and checks what came out
-│   ├── deploy-tests/  # deploys Next.js's own deploy-mode applications to a host for its suite to run
+│   ├── deploy-tests/  # deploys Next.js's own deploy-mode applications for its suite to run
 │   ├── vocabulary/    # holds the packages that serve and deploy a deployment to words any host uses
-│   └── benchmark/     # measures one public Next.js application on two hosts, from a third
+│   ├── benchmark/     # measures one public Next.js application on two hosts, from a third
+│   ├── native-pages-handler-profile/
+│   │                  # compiles a fixed Pages application for the adapter's reference of its handler
+│   └── *.mts          # what CI's native addon and Pages handler workflows run
+├── docs/              # notes that belong to no one package: Node.js 26, native Functions, telemetry
 └── .github/
-    ├── workflows/ci.yaml                # every check, on every pull request
+    ├── workflows/ci.yaml                # the checks below and the suites, on every pull request
     ├── workflows/next-matrix.yaml       # the supported Next.js range, checked against Next.js itself
-    ├── workflows/deploy-tests.yaml      # that suite against a real host, which needs a credential
+    ├── workflows/deploy-tests.yaml      # Next.js's own deploy suite: on the runner on every pull
+    │                                    #   request and every night, on a real host by hand
+    ├── workflows/deploy-tests-account.yaml
+    │                                    # and on a real Cloudflare account, by three adapters, by hand
+    ├── workflows/deploy-cloudflare.yaml # `upwind deploy` against a real Cloudflare account, on `main`
+    ├── workflows/go-route-handlers.yaml, rust-route-handlers.yaml, next-go-example.yaml
+    │                                    # Go and Rust routes, on a pull request that touches them
+    ├── workflows/native-runtime.yaml, native-addon-functions.yaml, node-container-runtime.yaml
+    │                                    # the native Node server, native addons, Functions in a container
+    ├── workflows/native-pages-handler-profile.yaml
+    │                                    # that compiled Pages application, once for each Next.js
     ├── workflows/benchmark.yaml         # those measurements, on a schedule
     ├── workflows/benchmark-publish.yaml # and what records them, apart from what takes them
     ├── workflows/release.yaml           # where a release enters; npm's trusted publisher names this file
     ├── workflows/publish.yaml           # what a release does
-    ├── release-signers.asc              # OpenPGP keys allowed to sign release tags
-    └── release-signers.ssh              # SSH keys allowed to sign release tags
+    ├── workflows/actions.lock           # every action those use, at its commit
+    ├── scripts/verify-release.sh        # whether a release tag's signature and commit hold up
+    └── release-signers.asc              # OpenPGP keys allowed to sign release tags
 ```
 
 The packages under `packages/` are what a release publishes, and all of them move together — all
 but a package whose manifest says `private`, which a release leaves out until it is ready to be
 published for the first time.
-The workspace root, `tools/`, `fixtures/` and `web-site/` are not —
+The workspace root, `tools/`, `docs/`, `fixtures/`, `examples/` and `web-site/` are not —
 and the fixtures are deliberately outside the pnpm workspace, since a workspace package would be
 pinned to the catalog's single Next.js, which is the one thing the matrix exists to look past.
 
 The site is outside it for a reason of its own: it depends on the _published_ `upwind` and
-`@stayingupwind/adapter`, so what serves stayingupwind.com is a release rather than whatever is
+`@stayingupwind/adapter`, so what serves upwind.surf is a release rather than whatever is
 uncommitted beside it. It has its own lockfile and its own install, `pnpm lint`, `pnpm knip` and
 `pnpm typecheck` do not reach it, and `pnpm format` does. Its own readme says the rest.
 
@@ -99,45 +119,63 @@ pnpm knip                  # unused files and unused dependencies
 pnpm check:patches         # the rewrites of Next.js's own package still find what they insist on
 pnpm check:deploy-tests    # the deploy-mode hooks, against a host that is not one
 pnpm check:durable-objects # native namespaces, SQLite storage and source isolation, without a build
+pnpm check:cloudflare-workflows
+                           # native steps, events and storage, without credentials or a build
 pnpm check:ai              # the inference contract and local AI isolation, without a remote call
 pnpm check:agent-rules     # the agent rules `create-upwind` writes are still Next.js's own
 pnpm check:vocabulary      # the packages that serve and deploy a deployment name no host's own parts
 pnpm test                  # every suite a package or a tool keeps, under one Vitest runner
 ```
 
-All but the last, in that order, are what CI's `check` job runs; `pnpm test` is a job of its own
-beside it. And beside both, `pnpm audit --audit-level low` over both lockfiles — this one and the
-site's — so a pull request can also be stopped by an advisory against something neither of you
-wrote.
+All but the last are what CI's `check` requires, spread over jobs that run side by side, each of
+which builds first where it has to; `pnpm test` is a job of its own beside them. And beside both,
+`pnpm audit --audit-level low` over both lockfiles — this one and the site's — so a pull request can
+also be stopped by an advisory against something neither of you wrote. The rest of `ci.yaml` mostly
+builds whole applications and serves them, fixtures and the site among them, and can be left to CI.
 
 **`pnpm build` comes first, and the order is not cosmetic.** `@stayingupwind/sdk` and
 `@stayingupwind/auth` are read through the `dist` they are built into rather than through their
 sources, since an application's own bundler reads them and neither can therefore name `src` in
 `exports`. A sibling that imports one of them resolves it to declarations that do not exist until
-`build` has run, so everything type-aware comes after it — and `pnpm -r` builds in dependency order,
-which is also what proves that order is right. `pnpm lint` is type-aware over the whole workspace and
-wants more than Node's default heap; CI gives it 8 GB
+`build` has run, so everything type-aware comes after it — and `pnpm -r` builds in dependency order.
+Only packages that write artifacts have a `build` script. Keep `tsc --noEmit` checks in `typecheck`
+so that each runs once. With the declarations in place, these checks are independent. The root
+`typecheck` uses `--no-sort` to run them in any order within pnpm's normal concurrency limit.
+To check just the core package, run `pnpm --filter @stayingupwind/core typecheck`.
+
+`pnpm lint` is type-aware over the whole workspace and wants more than Node's default heap.
+CI gives it 8 GB
 (`NODE_OPTIONS=--max-old-space-size=8192`), and you may need to as well.
 
 With Bun on `PATH`, run `UPWIND_BUN_INTEGRATION=1 pnpm exec vitest run packages/upwind/test/build/bun-worker-integration.test.ts`
 to exercise local KV in a real prerender thread and verify storage cleanup on shutdown.
 
-**Suites are few.** `pnpm test` runs what a package or a tool keeps under its own `test/`, each in
-the environment its `vitest.config.mts` names; beyond those, the checks above are the whole of it,
-and some prose in the package readmes refers by path to suites that are not here. What _is_ checked
-against something outside this repository is what this one matched against Next.js by text — the
-adapter's rewrites of Next.js's own output, and the agent rules `create-upwind` copies from it —
+**A suite lives with what it tests.** `pnpm test` runs what every package and tool keeps under its own
+`test/`, each in the environment its `vitest.config.mts` names, and stops with the file's name at a
+suite kept anywhere else, which nothing would run. `pnpm test packages/adapter` runs one package's.
+
+**The Agent Skill has one source,** [`skills/upwind/SKILL.md`](skills/upwind/SKILL.md). `pnpm build`
+copies it into the CLI's `dist/skills/`. The site serves a committed copy, since it is built from its
+own directory: after a change, run `node web-site/scripts/skill.mjs`. The CLI's suite holds the Skill
+to the commands and options in this repository, and the site's CI job holds it to the _published_
+CLI, because an agent runs `upwind@latest`. So a new command goes into the Skill after the release
+that has it, not with the change that adds it: once Dependabot has moved `upwind` in `web-site/`, or
+after `pnpm update upwind @stayingupwind/adapter --latest` there.
+
+What this repository matched against Next.js by text — the adapter's rewrites of Next.js's own
+output, and the agent rules `create-upwind` copies from it — is checked against Next.js itself,
 because text goes stale silently:
 
-| Command                  | What it does                                                                                                                                                                                                                                                                |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm check:patches`     | applies the rewrites that reach Next.js's published package to the installed Next.js. No network, a second or two, and part of CI. `--range` does it for every release the supported range admits                                                                           |
-| `pnpm check:agent-rules` | has the installed Next.js write its own agent files into an empty directory, then compares their names and bytes with the files `create-upwind` writes. Instant, and part of CI                                                                                             |
-| `pnpm check:matrix`      | builds `fixtures/` with several Next.js versions and checks the bundle that came out — including the four rewrites aimed at what `next build` _writes_, which no reading of a package can reach. Minutes and a package download per version, so it runs on its own schedule |
+| Command                  | What it does                                                                                                                                                                                                                                                                 |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm check:patches`     | applies the rewrites that reach Next.js's published package to the installed Next.js. No network, a second or two, and part of CI. `--range` does it for every release the supported range admits                                                                            |
+| `pnpm check:agent-rules` | has the installed Next.js write its own agent files into an empty directory, then compares their names and bytes with the files `create-upwind` writes. Instant, and part of CI                                                                                              |
+| `pnpm check:matrix`      | builds `fixtures/` with several Next.js versions and checks the bundle that came out — including the seven rewrites aimed at what `next build` _writes_, which no reading of a package can reach. Minutes and a package download per version, so it runs on its own schedule |
 
 None of them is in your way on a normal change: the first two are the fast ones, and `check:matrix`
-only matters if you touched `packages/adapter/src/patches/`. The patch checks are described in
-[the adapter's readme](packages/adapter/README.md), under "Which Next.js".
+only matters if you touched `packages/adapter/src/patches/`. (CI does build some of the fixtures
+with it on every pull request, with one or two versions.) The patch checks are described in [the
+adapter's readme](packages/adapter/README.md), under "Which Next.js".
 
 ## GitHub Actions dependencies
 
@@ -186,20 +224,20 @@ in `PACKAGES` in [`web-site/src/lib/site.ts`](web-site/src/lib/site.ts) — but 
 not in the bump: that table links to npm, the site deploys when a change lands on `main`, and the
 bump lands there before anything is published.
 
-Sign the tag with an OpenPGP key in [`release-signers.asc`](.github/release-signers.asc) or an SSH
-key in [`release-signers.ssh`](.github/release-signers.ssh). The verifier reads both lists from
-`main`. To add or rotate a signer, submit the public key for review and check its fingerprint with
-the maintainer. For SSH, use one OpenSSH allowed signers entry per key, with the maintainer's
-GitHub login as the principal and `namespaces="git"`. Configure Git with `gpg.format=ssh` and
-`user.signingkey` pointing to the signing key.
+Sign the tag with an OpenPGP key in [`release-signers.asc`](.github/release-signers.asc). The
+verifier reads the list from `main`, and refuses an SSH signature. To add or rotate a signer, submit
+the public key for review and check its fingerprint with the maintainer. The command below asks for
+OpenPGP whatever Git is configured with; where `user.signingkey` is an SSH key, add
+`-u <OpenPGP key id>` to it.
 
 Once the bump and signer are on `main`:
 
 ```bash
 git switch main && git pull
-# The name is `v` and the version every package now says — nothing else is accepted.
-git tag -s v0.7.0 -m v0.7.0
-git push origin v0.7.0
+# The name is `v` and the version every package now says — nothing else is accepted. Tag the bump's
+# own commit: its merge also carries whatever landed on `main` while the bump was in review.
+git -c gpg.format=openpgp tag -s v0.9.0 -m v0.9.0 <the bump's commit>
+git push origin v0.9.0
 ```
 
 Pushing the tag is the whole of a release, for every release that publishes no new name. `verify`
@@ -228,6 +266,9 @@ commit of its own for this, carrying nothing else to undo:
 git log -S bootstrap -- .github/workflows/publish.yaml   # the retiring commit is the newest
 git revert <that commit>
 ```
+
+Both files have changed around it since, so the revert stops at conflicts. In each, keep what is there
+and put the pieces listed below back beside it.
 
 **And merge that before anything else happens.** A dispatch runs the workflow as the branch it is
 dispatched from has it, and a local `uses:` resolves from the same commit as its caller, not from
@@ -300,6 +341,11 @@ The last thing it does is draft a GitHub Release for the tag. Notes written; the
 serving attached, each checked against the digest npm published beside it; and a bill of materials
 for what they carry, in both formats `pnpm sbom` emits. Then it stops. A release here cannot be
 changed once it is published, so the draft is made complete and the button stays a person's.
+
+**A GitHub Release that is already published stops the workflow**, before anything reaches npm:
+nothing can be added to one, so there would be nowhere to put what the last step drafts. So publish
+the draft this makes, and never one made by hand. `0.7.0` went the other way round, its release live
+before its packages, and publishing them took a temporary input on both workflows, removed since.
 
 Two things are load-bearing and easy to break by tidying: the **filename** `release.yaml`, which
 npm's trusted publisher is configured with, and the `release` environment the publishing job

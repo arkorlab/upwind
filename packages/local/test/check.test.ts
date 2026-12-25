@@ -54,7 +54,7 @@ import {
 } from '@stayingupwind/host/delivery';
 import { scanPreloadLinks } from '@stayingupwind/host/preloads';
 import { recoveryScriptCspSource } from '@stayingupwind/host/splice';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type CheckProgress, type CheckResult, checkStack } from '../src/check.ts';
 import { jarOf, NO_COOKIE_CHANGES } from '../src/cookie-jar.ts';
@@ -74,6 +74,11 @@ import type { RecordedGeneration, Regeneration } from '../src/workers/protocol.t
  * another, held as the middleware chose, a page rewritten onto another route — told apart from what
  * nothing the middleware does explains; and how an export's Function answers a miss.
  */
+
+// `checkStack` asks for every route and part it can reach. That is work, not waiting, and several
+// tests here come close to the default five seconds beside the other packages' tests: one took
+// 5.04 of them in the build of a release, and stopped it.
+vi.setConfig({ testTimeout: 20_000 });
 
 const TEXT = 'text/plain; charset=utf-8';
 const SCRIPT = 'text/javascript; charset=utf-8';
@@ -2519,6 +2524,77 @@ describe('what the check makes of the middleware', () => {
       { index: 1, total: Number.MAX_SAFE_INTEGER + 1 },
     ])('rejects invalid shard $index/$total before reading the stack', async (shard) => {
       await expect(checkStack({} as LocalStack, { shard })).rejects.toThrow(TypeError);
+    });
+  });
+
+  describe('a check that asks as one visitor', () => {
+    const file = '/_next/static/chunk.js';
+    const shipped: Answer = {
+      headers: { 'content-type': SCRIPT, 'cache-control': IMMUTABLE, 'x-arkor-edge': FILE_EDGE },
+      body: 'shipped script',
+    };
+
+    it('judges the same pages and files as every visitor, asking each a few times alone', async () => {
+      const route = await routeOf('/one', FRONT, { segments: { '/_tree': 'tree bytes' } });
+      answers.set('/one', documentAnswer(FRONT, 'mw=miss;route=/one'));
+      partAnswers.set('/one|/_tree', segmentAnswer('tree bytes'));
+      answers.set(file, shipped);
+      const stack = stackOf([route], { [file]: fileOf('shipped script', SCRIPT, true) });
+      const every = await checkStack(stack);
+      const everyDocument = codingsAsked.get('/one')?.length ?? 0;
+      codingsAsked.clear();
+      partsAsked.clear();
+      const one = await checkStack(stack, { visitors: 'one' });
+
+      expect(one).toStrictEqual(every);
+      expect(one.checked).toBe(3);
+      expect(partsAsked.has(`/one|/_tree|${BROWSER_CODINGS}`)).toBe(true);
+      expect([...partsAsked.keys()].filter((key) => !key.endsWith(BROWSER_CODINGS))).toStrictEqual(
+        [],
+      );
+      expect(everyDocument).toBeGreaterThan(30);
+      expect(codingsAsked.get('/one')).toStrictEqual(['identity', BROWSER_CODINGS]);
+    });
+
+    it('asks for the parts of a page whose front page redirects to another site', async () => {
+      const about = await routeOf('/about', ABOUT, { segments: { '/_tree': 'tree bytes' } });
+      answers.set('/about', documentAnswer(ABOUT, 'mw=miss;route=/about'));
+      partAnswers.set('/about|/_tree', segmentAnswer('other bytes'));
+      answers.set('/', {
+        status: 307,
+        headers: { location: 'https://elsewhere.example/', 'x-arkor-edge': 'passthrough' },
+        body: '',
+      });
+      const { failures } = await checkStack(stackOf([about], {}), { visitors: 'one' });
+
+      expect(failures.map((failure) => failure.path)).toStrictEqual(['/about']);
+      expect(failures[0]?.reason).toContain('its prefetch segment /_tree');
+    });
+
+    it('fails a page, a part of one and a file served otherwise than built, in their order', async () => {
+      const names = ['slow', 'moved', 'parted', 'fine'];
+      const routes = await Promise.all(
+        names.map((name) => routeOf(`/${name}`, FRONT, { segments: { '/_tree': 'tree bytes' } })),
+      );
+      for (const name of names) {
+        answers.set(`/${name}`, documentAnswer(FRONT, `mw=miss;route=/${name}`));
+        partAnswers.set(`/${name}|/_tree`, segmentAnswer('tree bytes'));
+      }
+      answers.set('/slow', { ...documentAnswer(FRONT, 'mw=miss;route=/slow'), status: 500 });
+      answers.set('/moved', documentAnswer(ABOUT, 'mw=miss;route=/moved'));
+      partAnswers.set('/parted|/_tree', segmentAnswer('other bytes'));
+      answers.set(file, { ...shipped, body: 'another script' });
+      const stack = stackOf(routes, { [file]: fileOf('shipped script', SCRIPT, true) });
+      const { checked, failures } = await checkStack(stack, { visitors: 'one' });
+
+      expect(checked).toBe(6);
+      expect(failures.map((failure) => failure.path)).toStrictEqual([
+        '/slow',
+        '/moved',
+        '/parted',
+        file,
+        `${file}?dpl=dpl_site`,
+      ]);
     });
   });
 
@@ -8699,8 +8775,6 @@ describe('what the check makes of the middleware', () => {
       expect(partsAsked.has('/about|/_index')).toBe(true);
     });
 
-    // `checkStack` asks for every route and part it can reach, which here can take close to the
-    // default five seconds on a busy machine.
     it('has the parts asked for of a route it was rewritten onto whose name holds a semicolon', async () => {
       const routes = [
         await routeOf('/docs/a;b', FRONT, {
@@ -8719,10 +8793,8 @@ describe('what the check makes of the middleware', () => {
 
       expect(result.failures).toStrictEqual([]);
       expect(partsAsked.has('/about|/_extra')).toBe(true);
-    }, 20_000);
+    });
 
-    // `checkStack` asks for every route and part it can reach, which here can take close to the
-    // default five seconds on a busy machine.
     it('is judged as the route a rewrite lands on, where another route is named like it served from a generation', async () => {
       const LITERAL = '<!doctype html><html><head><title>Literal</title></head><body>';
       const literal = '/target;cache=fresh;seq=1';
@@ -8746,7 +8818,7 @@ describe('what the check makes of the middleware', () => {
           reason: "the application's middleware rewrote it to /target, the route /target",
         },
       ]);
-    }, 20_000);
+    });
 
     it('is judged as the route it lands on where that route is regenerated in the foreground', async () => {
       const routes = [
@@ -11909,6 +11981,23 @@ describe('what the check makes of the middleware', () => {
       ]);
     });
 
+    it("is the application's where its middleware moves a bare path onto the page the check came from", async () => {
+      // A locale's page, redirected to the bare path, which the middleware rewrites back to it.
+      const routes = [await routeOf('/en', finished, { complete: true, payload: 'payload bytes' })];
+      answers.set('/en', {
+        status: 307,
+        headers: { location: '/', 'x-arkor-edge': 'passthrough;reason=middleware;mw=hit' },
+        body: '',
+      });
+      answers.set('/', finishedAnswer(finished, '/en'));
+      decisions.set('/', { 'x-middleware-rewrite': '/en' });
+      // The edge finds no route by the bare path, before the middleware has run.
+      partAnswers.set('/|rsc', handedOnAs('passthrough;reason=rsc', RSC));
+      const result = await checkStack(stackOf(routes, {}));
+
+      expect(result.failures).toStrictEqual([]);
+    });
+
     it("is the application's where a draft mode's cookie the document was answered with turns it away", async () => {
       const routes = [
         await routeOf('/', finished, {
@@ -13458,6 +13547,34 @@ describe('what the check makes of the middleware', () => {
       expect(result.failures[0]?.path).toBe('/about');
       expect(result.failures[0]?.reason).toMatch(
         /^redirected by Chrome, from another site's page to \/login, .*text\/plain/u,
+      );
+    });
+
+    it("carries a nameless cookie of another site's navigation through its redirects as it came", async () => {
+      const routes = [
+        await routeOf('/about', ABOUT, { complete: true }),
+        await routeOf('/login', finished, { complete: true }),
+      ];
+      answers.set('/about', {
+        status: 307,
+        headers: { location: '/login', 'x-arkor-edge': 'passthrough;reason=middleware;mw=hit' },
+        body: '',
+      });
+      answers.set('/login', finishedAnswer(finished, '/login'));
+      // The page claimed for a visitor without the two, which the check asks past with them.
+      const signedOut: ReservedRoute = {
+        sourceRegex: '^/about$',
+        beforeFiles: true,
+        missing: [{ type: 'header', key: 'cookie', value: 'sid=1; token' }],
+      };
+      await checkStack(stackOf(routes, {}, { reservedRoutes: [signedOut] }));
+      const fromAnotherSite = (askedHeadersEach.get('/login') ?? []).filter(
+        (headers) => headers['sec-fetch-site'] === 'cross-site',
+      );
+
+      // The redirect, asked with each set of the two the browser may have kept from the page.
+      expect(new Set(fromAnotherSite.map((headers) => headers.cookie))).toStrictEqual(
+        new Set(['sid=1', 'sid=1; token', 'token', undefined]),
       );
     });
 

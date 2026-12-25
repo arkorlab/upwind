@@ -1,80 +1,39 @@
 # upwind
 
-## Local Cloudflare Workflows
+Upwind is an open-source Next.js deployment adapter by [Arkor](https://www.arkor.dev/). Your app keeps
+its own Next.js and its own `next build`; the build also writes one deployment, `.arkor/`, which runs
+on Cloudflare Workers in your own account or on a Node.js server. This package is its command line.
 
-Hosts can provide downloaded registrations through `UPWIND_CLOUDFLARE_WORKFLOWS`:
+**On an app you already have**, in its directory, with Node.js 24.10 or later:
 
-```sh
-export UPWIND_CLOUDFLARE_WORKFLOWS='[{"name":"JOBS","module":"src/jobs.ts","className":"Job"}]'
-upwind dev
+```bash
+npx upwind@latest migrate --dry-run   # says whether it fits and what would change; writes nothing
+npx upwind@latest migrate             # shows the changes, and asks before it writes them
 ```
 
-The registered class extends `WorkflowEntrypoint` from `cloudflare:workers`. Upwind bundles it
-independently from application pages and starts it in Miniflare with the project's local D1, KV, R2,
-Durable Objects and declared Workflows in `this.env`. Native steps, sleeps, retries, event waits and
-instance controls execute locally; state uses the project's `.upwind` persistence directory. No remote
-Workflow or account credential is needed. Source changes restart the local runtime.
+npx downloads from the registry that the directory's `.npmrc` names. For a checkout you do not trust yet,
+run it from an empty directory outside it and pass the app's path:
+`npx upwind@latest migrate /path/to/app --dry-run`.
 
-`upwind build` also stores these classes in the deployment bundle. `upwind preview` runs the built
-classes in the local Miniflare stack, including native steps, event waits and instance controls.
-Workflow previews bind the KV, R2 and D1 stores declared in `deploy.storage`; those stores and
-Workflow instance state last until the preview stops. Rebuild to preview changed Workflow code.
+Then install, and run `upwind build` and `upwind preview --check`, which checks the build in the local
+Workers runtime. None of this needs a Cloudflare account. **For a new app**, `pnpm create upwind`.
 
-Application code uses `workflow('JOBS')` from `@stayingupwind/sdk` or the sole accessor from
-`@stayingupwind/sdk/workflow`, with the same scoped bridge protocol used by a supporting host.
-Import and lookup never start a run. Keep run creation in explicit actions or API handlers when it
-should not execute during prerendering. The standalone `upwind deploy` command rejects these bundles
-until its host provisions Workflow execution; it does not silently omit their classes.
+**With a coding agent**, tell it:
 
-### 日本語
-
-`UPWIND_CLOUDFLARE_WORKFLOWS` にホストから取得した登録情報を渡すと、Cloudflare の
-`WorkflowEntrypoint` クラスを Miniflare で実行できます。ステップの実行、スリープ、イベントの待機、
-インスタンスの操作、ローカルストレージの利用に、リモートリソースの作成や認証情報の設定は不要です。
-クラスはページ配信用のコードとは別にビルドされます。SDK をインポートしたり、名前でワークフローを取得したりするだけでは、実行は始まりません。
-
-`upwind build` 後に `upwind preview` を実行すると、ビルド済みのクラスをローカルで動かせます。
-`deploy.storage` に宣言した KV・R2・D1 も利用できます。プレビューを終了すると、ストレージのデータと
-ワークフローインスタンスの状態は破棄されます。コードの変更を反映するには再ビルドしてください。
-
-## Workers AI
-
-AI bindings are explicit capabilities. Declare their names as a JSON array:
-
-```sh
-export UPWIND_AI_BINDINGS='["INFERENCE"]'
-upwind dev
+```text
+Set up https://upwind.surf/SKILL.md and try Upwind on this project.
 ```
 
-This publishes an unavailable inference capability, so AI calls give a clear opt-in error while local
-D1, KV, R2 and Durable Objects remain usable. There is no local AI emulator. Builds always keep AI
-disabled, including when the development flag was used in another process.
+Agents: read [SKILL.md](https://upwind.surf/SKILL.md) before the first command. Until the user
+agrees to more, try it in a disposable copy, ask which app when there are several, do not upgrade
+Next.js, and run nothing with `deploy` in it, `--dry-run` included.
 
-To use real Workers AI during development, set your own `CLOUDFLARE_ACCOUNT_ID` and
-`CLOUDFLARE_API_TOKEN`, then run `upwind dev --remote-ai`. The token needs Workers AI access and the
-Worker preview permissions required by Wrangler's remote-binding session. Upwind does not initiate
-a login, invoke a model or load the model catalogue during setup. Actual inference uses your account
-and incurs Cloudflare charges; ordinary CI should use doubles instead.
+[Documentation](https://upwind.surf/docs) ·
+[Add Upwind to an existing app](https://upwind.surf/docs/get-started/existing-app) ·
+[Commands](https://upwind.surf/docs/reference/cli) ·
+[Release status](https://upwind.surf/docs/resources/release-status)
 
-The remote session is disposed when development stops or restarts. A connection or authentication
-failure leaves other local resources available. Customer Durable Objects receive the same restricted
-service binding under the declared name in `this.env`, rather than the account-wide native `Ai`.
-
-`@stayingupwind/sdk/ai` selects the sole binding lazily. `ai(name)` supports named access. See the
-[SDK documentation](../sdk/README.md#workers-ai-inference) for an explicit POST Route Handler example.
-
-### 日本語
-
-`UPWIND_AI_BINDINGS='["INFERENCE"]'` で AI バインディング名を指定してください。通常の設定では、
-開発時もビルド時も推論を実行できません。Workers AI で実際に推論を行う場合は、自分の Cloudflare アカウントの
-`CLOUDFLARE_ACCOUNT_ID` と `CLOUDFLARE_API_TOKEN` を設定し、`upwind dev --remote-ai` を実行します。
-推論にかかる料金は、そのアカウントに請求されます。起動時にモデルを呼び出したり、自動でログインしたりすることはありません。
-接続や認証に失敗しても、ローカルの D1・KV・R2・Durable Objects は利用できます。
-
-SDK が提供するのは `run(model, inputs)` のみです。第 3 引数、AI Gateway、外部プロバイダー、非公開の LoRA、
-Batch、WebSocket には対応していません。AI バインディングが 1 つなら既定のアクセサーで取得できます。
-複数ある場合は `ai(name)` で名前を指定してください。ビルドやプリフェッチの際に有料の推論が実行されないよう、
-推論は POST Route Handler から明示的に呼び出してください。
+## `upwind dev`
 
 `upwind dev` runs a Next.js development server behind upwind's own front door.
 
@@ -92,7 +51,7 @@ routes were tested with Bun 1.4.5 on Next.js 16.4.6 and 16.5.1.
 arrangement below as well, where the prefix is reserved inside Next.js's own routing.
 
 ```
-  upwind 0.7.0 dev
+  upwind 0.9.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -185,7 +144,7 @@ is not working.
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.7.0",
+  "upwind": "0.9.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
@@ -313,7 +272,9 @@ optional dependency) into the artifact. Without it, images are served as their s
 server says so once. What `sharp` is handed is held to the limits of Next.js 16.5.2, whichever
 supported release the project has: a TIFF, or a PNG more than 65,535 pixels on a side, is served as
 its source is; a PNG with more than 1,000 chunks ahead of its image data is refused; and of an
-image's EXIF only the orientation is read. Transformations are not cached yet. Responses are gzip-compressed as `next start`
+image's EXIF only the orientation is read. An optimized image of up to 8 MiB is kept on disk under
+the cache directory for as long as clients are told they may keep it: as many bytes as
+`images.maximumDiskCacheSize` allows, by default half the free disk. Responses are gzip-compressed as `next start`
 compresses them, unless `next.config` sets `compress: false`. Cloudflare storage, Durable Objects, Containers,
 Cloudflare Workflows, hosted Workflow Worlds, route gates, host cron jobs, and edge CSP nonce handling
 are unavailable on this target and are rejected when declared. Project instrumentation remains
@@ -415,7 +376,8 @@ nothing, so a change is seen once the project is built again, and it deploys not
   nothing else of this machine's environment: no `.env` file is read for them.
 - **The storage `deploy.storage` names is bound under the same names**, each a D1 database, KV
   namespace or R2 bucket of the preview's own: empty as it starts, as a new deployment's is, and gone
-  when it stops. Nothing of `.upwind/`, which `upwind dev` keeps, is read.
+  when it stops. Nothing of `.upwind/`, which `upwind dev` keeps, is read. A PostgreSQL server the
+  Functions connect to is reached over the network from this machine, on `localhost` too.
 - **`deploy.images` has the edge transform images** as Cloudflare Images does for a deployment, here
   by Miniflare's Images binding: the same widths and formats, in bytes of its own encoder. Without
   it, each image is answered as it is.
@@ -435,10 +397,13 @@ nothing, so a change is seen once the project is built again, and it deploys not
   again, and one missed while the machine slept is not made up.
 - **`--check` asks the build once and ends**, for a job in CI: every route and file of the build, as
   a deployment's edge has to answer it, and each of `deploy.checks`, as a deploy asks it before it
-  switches. It ends with `1` where anything answered otherwise, and listens on a free port unless
-  `--port` names one. It says which phase it is in and how long it has taken as it goes — a line
-  redrawn on a terminal, a line a phase anywhere else — and ends with what it judged, passed, failed
-  and did not judge; `--json` prints that as one JSON object.
+  switches. What a page or a handler that runs for each request answers is the application's own, so
+  it asks for none: it names them, and asks each Route Handler `OPTIONS`, which Next.js answers once
+  the handler's code has loaded. One that needs what a Worker has not, such as a native addon, fails.
+  It ends with `1` where anything answered otherwise, and listens on a free port unless `--port`
+  names one. It says which phase it is in and how long it has taken as it goes — a line redrawn on a
+  terminal, a line a phase anywhere else — and ends with what it judged, passed, failed and did not
+  judge; `--json` prints that as one JSON object.
 - **It listens on the loopback alone**: on `--port`, else `$PORT`, else 3000. A port something
   answers on already is refused rather than moved from. Ctrl-C stops it; a second stops it at once.
 
@@ -639,6 +604,10 @@ CLOUDFLARE_API_TOKEN=… pnpm upwind rollback [--to dpl_…]
   release can leave the bucket. An unknown outcome of any mutating API or agent request also keeps
   the lock, stops further writes and disables retries of that write: a timed-out request can still
   commit after its caller stops waiting. A caught cleanup error cannot silently release this lock.
+  A `500` to an upload or a cache seed is handled apart. A first deploy can be answered one where the
+  Workers and stores it just made are not there yet, and these leave the same made twice as once, so
+  each is made again for up to two minutes. Once it is taken the lock is released as usual; if it never
+  is, the lock is kept.
   First stop every deploy, rollback and destroy of this project on every host, including CI jobs
   that may resume. For an uncertain write, confirm its provider-side outcome has settled; a negative
   read alone does not prove an old operation finished. Then confirm the named bucket is empty and delete
@@ -673,6 +642,7 @@ Deploy
   destroy        Delete everything a deploy made
 
 Project
+  try            Try upwind on a copy of your app
   migrate        Set up an existing Next.js app (also: init)
   telemetry      Show or change anonymous usage data
 
@@ -681,14 +651,15 @@ Options
   -v, --version  Show upwind's version
 
 Run `upwind <command> --help` for a command's options.
-Docs: https://www.stayingupwind.com/docs/reference/cli
+Docs: https://upwind.surf/docs/reference/cli
 All options: upwind <command> --help-all
 ```
 
 Each command has a page of its own, `upwind <command> --help`: what it is for, how it is run, the
 ways it is most often run, and then its options alone, in groups, each in a line with its default.
 An option taken both ways is one line, `--[no-]name`. The pages are laid out to the terminal's width
-and coloured only in a terminal, never with `NO_COLOR` set or in CI.
+and coloured only in a terminal outside CI, or wherever `FORCE_COLOR` asks for it, and never with
+`NO_COLOR` set.
 
 `--help` shows the options most runs need. `upwind <command> --help-all` shows every one — for
 `deploy`, `--build-only`, `--prebuilt`, `--keep`, `--reset-cache-key` and `--json` too — and the
@@ -696,23 +667,29 @@ options every command takes. Help is only printed: it works outside a project, w
 configuration or credentials and without the arguments a command needs, and reads, writes, sends
 and asks nothing.
 
-| Option                                                                                | Commands                                                 |
-| ------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `-p`, `--port`                                                                        | `dev`, `preview`, `start`                                |
-| `-H`, `--hostname`                                                                    | `dev`, `start`                                           |
-| `--target`                                                                            | `build`                                                  |
-| `--origin`, `--cache-dir`, `--keepAliveTimeout`                                       | `start`                                                  |
-| `--remote-ai`                                                                         | `dev`                                                    |
-| `--check`, `--crons`                                                                  | `preview`                                                |
-| `--dry-run`, `--build-only`, `--prebuilt`, `--keep`, `--message`, `--reset-cache-key` | `deploy`                                                 |
-| `--json`                                                                              | `preview`, `inspect`, `deploy`, `deployments`, `migrate` |
-| `--env-file`                                                                          | `deploy`, `preview`, `inspect`, `start`, `rollback`      |
-| `--to`                                                                                | `rollback`                                               |
-| `--yes`, `--include-storage`                                                          | `destroy`                                                |
-| `--dry-run`, `--apply`                                                                | `migrate`                                                |
-| `-v`, `-h`, `--`                                                                      | all                                                      |
+| Option                                                                                | Commands                                                        |
+| ------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `-p`, `--port`                                                                        | `dev`, `preview`, `start`                                       |
+| `-H`, `--hostname`                                                                    | `dev`, `start`                                                  |
+| `--target`                                                                            | `build`                                                         |
+| `--origin`, `--cache-dir`, `--keepAliveTimeout`                                       | `start`                                                         |
+| `--remote-ai`                                                                         | `dev`                                                           |
+| `--check`, `--crons`                                                                  | `preview`                                                       |
+| `--dry-run`, `--build-only`, `--prebuilt`, `--keep`, `--message`, `--reset-cache-key` | `deploy`                                                        |
+| `--json`                                                                              | `preview`, `inspect`, `deploy`, `deployments`, `migrate`, `try` |
+| `--env-file`                                                                          | `deploy`, `preview`, `inspect`, `start`, `rollback`, `try`      |
+| `--to`                                                                                | `rollback`                                                      |
+| `--yes`, `--include-storage`                                                          | `destroy`                                                       |
+| `--dry-run`, `--apply`                                                                | `migrate`                                                       |
+| `--path`, `--keep`                                                                    | `try`                                                           |
+| `-h`, `--help`, `--help-all`, `-v`, `--version`                                       | all                                                             |
+| `--`                                                                                  | all but `telemetry`                                             |
 
 `--` ends the options: everything after it is the directory, even `--help`.
+
+`upwind try` finds out whether an existing app works with upwind, on a copy of its current commit: it
+makes `migrate`'s changes there, installs, builds, checks and reports, and deletes the copy. The
+app itself is left as it is, and no account is needed.
 
 `upwind migrate` (or `upwind init`) brings an existing Next.js app: it says what it found — the
 Node.js, Next.js, package manager, workspace, scripts, and what Vercel, OpenNext and Wrangler
@@ -730,13 +707,85 @@ ignored. Development uses Next.js's default, Turbopack. To pass a bundler flag t
 build, set `adapterPath` in `next.config` as shown above and invoke Next.js directly. For Webpack
 SSR and PPR on Workers with Next.js's default Node.js route runtime, run `pnpm exec next build --webpack`.
 
-`upwind telemetry` says whether this machine reports anonymous usage data, and `upwind telemetry
-disable` turns it off for `upwind` and `create-upwind` both; `UPWIND_TELEMETRY_DISABLED=1` or
-`DO_NOT_TRACK=1` turns it off wherever they are set. [What is collected](https://github.com/arkorlab/upwind/blob/main/docs/telemetry.md).
+`upwind telemetry` says whether this machine reports anonymous usage data, which it does until it is
+turned off, in CI too. `upwind telemetry disable` turns it off for `upwind` and `create-upwind`
+both; `UPWIND_TELEMETRY_DISABLED=1` or `DO_NOT_TRACK=1` turns it off wherever they are set. [What is collected](https://github.com/arkorlab/upwind/blob/main/docs/telemetry.md).
 
-## Licence
+## Local Cloudflare Workflows
 
-MIT or Apache-2.0, at your option.
+Hosts can provide downloaded registrations through `UPWIND_CLOUDFLARE_WORKFLOWS`:
+
+```sh
+export UPWIND_CLOUDFLARE_WORKFLOWS='[{"name":"JOBS","module":"src/jobs.ts","className":"Job"}]'
+upwind dev
+```
+
+The registered class extends `WorkflowEntrypoint` from `cloudflare:workers`. Upwind bundles it
+independently from application pages and starts it in Miniflare with the project's local D1, KV, R2,
+Durable Objects and declared Workflows in `this.env`. Native steps, sleeps, retries, event waits and
+instance controls execute locally; state uses the project's `.upwind` persistence directory. No remote
+Workflow or account credential is needed. Source changes restart the local runtime.
+
+`upwind build` also stores these classes in the deployment bundle. `upwind preview` runs the built
+classes in the local Miniflare stack, including native steps, event waits and instance controls.
+Workflow previews bind the KV, R2 and D1 stores declared in `deploy.storage`; those stores and
+Workflow instance state last until the preview stops. Rebuild to preview changed Workflow code.
+
+Application code uses `workflow('JOBS')` from `@stayingupwind/sdk` or the sole accessor from
+`@stayingupwind/sdk/workflow`, with the same scoped bridge protocol used by a supporting host.
+Import and lookup never start a run. Keep run creation in explicit actions or API handlers when it
+should not execute during prerendering. The standalone `upwind deploy` command rejects these bundles
+until its host provisions Workflow execution; it does not silently omit their classes.
+
+### 日本語
+
+`UPWIND_CLOUDFLARE_WORKFLOWS` にホストから取得した登録情報を渡すと、Cloudflare の
+`WorkflowEntrypoint` クラスを Miniflare で実行できます。ステップの実行、スリープ、イベントの待機、
+インスタンスの操作、ローカルストレージの利用に、リモートリソースの作成や認証情報の設定は不要です。
+クラスはページ配信用のコードとは別にビルドされます。SDK をインポートしたり、名前でワークフローを取得したりするだけでは、実行は始まりません。
+
+`upwind build` 後に `upwind preview` を実行すると、ビルド済みのクラスをローカルで動かせます。
+`deploy.storage` に宣言した KV・R2・D1 も利用できます。プレビューを終了すると、ストレージのデータと
+ワークフローインスタンスの状態は破棄されます。コードの変更を反映するには再ビルドしてください。
+
+## Workers AI
+
+AI bindings are explicit capabilities. Declare their names as a JSON array:
+
+```sh
+export UPWIND_AI_BINDINGS='["INFERENCE"]'
+upwind dev
+```
+
+This publishes an unavailable inference capability, so AI calls give a clear opt-in error while local
+D1, KV, R2 and Durable Objects remain usable. There is no local AI emulator. Builds always keep AI
+disabled, including when the development flag was used in another process.
+
+To use real Workers AI during development, set your own `CLOUDFLARE_ACCOUNT_ID` and
+`CLOUDFLARE_API_TOKEN`, then run `upwind dev --remote-ai`. The token needs Workers AI access and the
+Worker preview permissions required by Wrangler's remote-binding session. Upwind does not initiate
+a login, invoke a model or load the model catalogue during setup. Actual inference uses your account
+and incurs Cloudflare charges; ordinary CI should use doubles instead.
+
+The remote session is disposed when development stops or restarts. A connection or authentication
+failure leaves other local resources available. Customer Durable Objects receive the same restricted
+service binding under the declared name in `this.env`, rather than the account-wide native `Ai`.
+
+`@stayingupwind/sdk/ai` selects the sole binding lazily. `ai(name)` supports named access. See the
+[SDK documentation](../sdk/README.md#workers-ai-inference) for an explicit POST Route Handler example.
+
+### 日本語
+
+`UPWIND_AI_BINDINGS='["INFERENCE"]'` で AI バインディング名を指定してください。通常の設定では、
+開発時もビルド時も推論を実行できません。Workers AI で実際に推論を行う場合は、自分の Cloudflare アカウントの
+`CLOUDFLARE_ACCOUNT_ID` と `CLOUDFLARE_API_TOKEN` を設定し、`upwind dev --remote-ai` を実行します。
+推論にかかる料金は、そのアカウントに請求されます。起動時にモデルを呼び出したり、自動でログインしたりすることはありません。
+接続や認証に失敗しても、ローカルの D1・KV・R2・Durable Objects は利用できます。
+
+SDK が提供するのは `run(model, inputs)` のみです。第 3 引数、AI Gateway、外部プロバイダー、非公開の LoRA、
+Batch、WebSocket には対応していません。AI バインディングが 1 つなら既定のアクセサーで取得できます。
+複数ある場合は `ai(name)` で名前を指定してください。ビルドやプリフェッチの際に有料の推論が実行されないよう、
+推論は POST Route Handler から明示的に呼び出してください。
 
 ## Local Durable Objects
 
@@ -788,3 +837,7 @@ started by local image preparation.
 
 For a nondefault local Docker socket, set `DOCKER_HOST` to the same engine used by the Docker CLI.
 Container-enabled local namespaces use this socket; ordinary local resources require no Docker engine.
+
+## Licence
+
+MIT or Apache-2.0, at your option.

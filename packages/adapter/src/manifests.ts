@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -179,25 +180,35 @@ function moduleName(paths: BuildPaths, file: string): string {
 }
 
 /**
+ * What a route's share of `prerender-manifest.json` ends with. The 16.6 canaries write one for each
+ * route under `server/manifests`, and its module reads that in place of the build's whole manifest,
+ * without a fallback; releases before them have neither the files nor the directory.
+ */
+const ROUTE_PRERENDER_MANIFEST_SUFFIX = '_prerender-manifest.json';
+
+/**
  * A route's own manifests: what its module reads next to itself, by the module's page and no other
  * (`loadManifests`, `server/route-modules/route-module.ts`).
  */
-async function routeManifestModule(
+function routeManifestModule(
   paths: BuildPaths,
   file: string,
   deploymentId: string,
   evaluation: ManifestEvaluation,
-): Promise<TextModule | undefined> {
-  if (file.endsWith('react-loadable-manifest.json')) {
+): TextModule | undefined {
+  if (
+    file.endsWith('react-loadable-manifest.json') ||
+    file.endsWith(ROUTE_PRERENDER_MANIFEST_SUFFIX)
+  ) {
     return {
       name: moduleName(paths, file),
-      contents: await readFile(file, 'utf8'),
+      contents: readFileSync(file, 'utf8'),
       routeFile: file,
     };
   }
   if (file.endsWith('_client-reference-manifest.js')) {
     const name = moduleName(paths, file).replace(/\.js$/u, '.json');
-    const source = await readFile(file, 'utf8');
+    const source = readFileSync(file, 'utf8');
     return {
       name,
       contents: evaluateManifestScript(source, deploymentId, file, evaluation),
@@ -231,14 +242,14 @@ export async function collectManifests(
   for (const file of files) {
     modules.push({ name: moduleName(paths, file), contents: await readFile(file, 'utf8') });
   }
-  const routeDirs = [path.join(distDir, 'server', 'app'), path.join(distDir, 'server', 'pages')];
+  const routeDirs = ['app', 'pages', 'manifests'].map((dir) => path.join(distDir, 'server', dir));
   for (const routeDir of routeDirs) {
     if (!(await exists(routeDir))) {
       continue;
     }
     const routeFiles = await walk(routeDir);
     for (const file of routeFiles) {
-      const module = await routeManifestModule(paths, file, deploymentId, form);
+      const module = routeManifestModule(paths, file, deploymentId, form);
       if (module !== undefined) {
         modules.push(module);
       }

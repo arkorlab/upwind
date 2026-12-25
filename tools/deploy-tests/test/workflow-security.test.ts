@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { REVIEWED } from '../src/reviewed.ts';
 
-/* eslint-disable sonarjs/no-os-command-from-path -- integration fixtures run the installed Git, GPG, OpenSSH, and Bash using only private temporary files. */
+/* eslint-disable sonarjs/no-os-command-from-path -- integration fixtures run the installed Git, GPG, and Bash using only private temporary files. */
 
 /** `count` different projects of a host, as `ADAPTER_TEST_PROJECT_IDS` lists them. */
 function projects(count: number): string[] {
@@ -55,7 +55,6 @@ function lanes(targets: readonly string[], nodes: readonly string[], total: numb
 describe('workflow security', () => {
   const repository = path.resolve(import.meta.dirname, '../../..');
   const script = path.join(repository, '.github/scripts/verify-release.sh');
-  const sshPolicy = '.github/release-signers.ssh';
   const dirs: string[] = [];
   // GPG agent socket names must fit the Unix socket path limit, including on macOS.
   const tempRoot = process.platform === 'win32' ? os.tmpdir() : '/tmp';
@@ -108,14 +107,7 @@ describe('workflow security', () => {
     rmSync(keys, { recursive: true, force: true });
   });
 
-  function sshSigner() {
-    const key = path.join(temporary(), 'signing-key');
-    execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key]);
-    const publicKey = readFileSync(`${key}.pub`, 'utf8');
-    return { format: 'ssh', key, policy: `release namespaces="git" ${publicKey}` };
-  }
-
-  function fixture(allowedSigners = ''): { work: string; trusted: string } {
+  function fixture(): { work: string; trusted: string } {
     const base = temporary();
     const remote = path.join(base, 'remote.git');
     const work = path.join(base, 'work');
@@ -132,21 +124,13 @@ describe('workflow security', () => {
       env: { ...process.env, GNUPGHOME: keys },
     });
     writeFileSync(path.join(work, '.github/release-signers.asc'), policy);
-    writeFileSync(path.join(work, sshPolicy), allowedSigners);
     git(work, 'add', '.');
     git(work, 'commit', '-m', 'trusted policy');
     git(work, 'push', 'origin', 'main');
     return { work, trusted: git(work, 'rev-parse', 'HEAD') };
   }
-  function tag(
-    work: string,
-    name: string,
-    signer: string | ReturnType<typeof sshSigner>,
-    message = 'test release',
-  ): void {
-    const { format, key } =
-      typeof signer === 'string' ? { format: 'openpgp', key: signer } : signer;
-    git(work, '-c', `gpg.format=${format}`, 'tag', '-s', '-u', key, '-m', message, name);
+  function tag(work: string, name: string, signer: string, message = 'test release'): void {
+    git(work, '-c', 'gpg.format=openpgp', 'tag', '-s', '-u', signer, '-m', message, name);
     git(work, 'push', 'origin', `refs/tags/${name}`);
   }
   function verify(work: string, name: string) {
@@ -180,40 +164,6 @@ describe('workflow security', () => {
       expect(readFileSync(result.output, 'utf8')).toContain(`commit=${trusted}\n`);
       expect(git(work, 'rev-parse', 'HEAD')).toBe(trusted);
       expect(git(work, 'rev-parse', 'HEAD')).not.toBe(git(work, 'rev-parse', 'refs/heads/v1.0.0'));
-    });
-
-    it('accepts an SSH tag once main approves the signer and checks out the original commit', () => {
-      const signer = sshSigner();
-      const { work, trusted } = fixture();
-      tag(work, 'v1.0.5', signer);
-      const object = git(work, 'rev-parse', 'refs/tags/v1.0.5');
-      writeFileSync(path.join(work, sshPolicy), signer.policy);
-      git(work, 'commit', '-am', 'approve SSH signer');
-
-      const result = verify(work, 'v1.0.5');
-
-      expect(result.status).toBe(0);
-      expect(readFileSync(result.output, 'utf8')).toBe(`commit=${trusted}\ntag-object=${object}\n`);
-      expect(git(work, 'rev-parse', 'HEAD')).toBe(trusted);
-    });
-
-    it('refuses an SSH signer removed on main even if the tag and local Git still trust it', () => {
-      const signer = sshSigner();
-      const { work } = fixture(signer.policy);
-      tag(work, 'v1.0.6', signer);
-      writeFileSync(path.join(work, sshPolicy), sshSigner().policy);
-      git(work, 'commit', '-am', 'rotate SSH signer');
-      const current = git(work, 'rev-parse', 'HEAD');
-      const local = path.join(temporary(), 'allowed_signers');
-      writeFileSync(local, signer.policy);
-      git(work, 'config', 'gpg.ssh.allowedSignersFile', local);
-
-      const result = verify(work, 'v1.0.6');
-
-      expect(result.status).not.toBe(0);
-      expect(result.stderr).toContain('release tag signature is not trusted');
-      expect(existsSync(result.output)).toBe(false);
-      expect(git(work, 'rev-parse', 'HEAD')).toBe(current);
     });
 
     it('refuses an unsigned annotated tag', () => {
@@ -499,13 +449,6 @@ describe('workflow security', () => {
     expect(output).toContain('population=skipped\n');
   });
 
-  it('takes the deploy manifest’s suites on a pull request, whatever was asked', () => {
-    const result = plan('ignored', { EVENT: 'pull_request', POPULATION: 'skipped' });
-
-    expect(result.status).toBe(0);
-    expect(readFileSync(result.output, 'utf8')).toContain('population=upstream\n');
-  });
-
   it.each(['everything', 'skipped\nmatrix={}'])(
     'refuses a population there is none of: %j',
     (asked) => {
@@ -558,20 +501,17 @@ describe('workflow security', () => {
     expect(output).toContain('population=skipped\n');
   });
 
-  it('runs node alone under Node.js 24 over the whole manifest on a pull request', () => {
-    const result = plan('ignored', {
-      EVENT: 'pull_request',
-      TARGET: 'host',
-      TESTS: 'ignored',
-      NODE: '26',
-      ONLY: '9',
-    });
-    const matrix = { include: lanes(['node'], ['24'], 64) };
-    const output = readFileSync(result.output, 'utf8');
+  it('starts on a schedule or a dispatch alone, and never for a pull request', () => {
+    const workflow = deployTestsWorkflow();
+    const triggers = workflow.slice(
+      workflow.indexOf('\non:\n'),
+      workflow.indexOf('\npermissions:'),
+    );
 
-    expect(result.status).toBe(0);
-    expect(output).toContain(`matrix=${JSON.stringify(matrix)}\n`);
-    expect(output).toContain(`nextjs=${workflowSetting('NIGHTLY_NEXTJS_REF')}\n`);
+    expect([...triggers.matchAll(/^ {2}(\w+):/gmu)].map(([, name]) => name)).toStrictEqual([
+      'schedule',
+      'workflow_dispatch',
+    ]);
   });
 
   it('runs a dispatch under the Node.js versions it names', () => {
@@ -583,6 +523,20 @@ describe('workflow security', () => {
     );
     expect(result.summary).toContain('cloudflare under Node.js 24 26');
   });
+
+  it.each(['opennext', 'vinext'])(
+    'takes %s where a dispatch asks for it, and no night does',
+    (name) => {
+      const asked = plan('v16.4.3', { TARGET: name });
+      const night = plan('', { EVENT: 'schedule', SCHEDULE: STABLE_SCHEDULE });
+
+      expect(asked.status).toBe(0);
+      expect(readFileSync(asked.output, 'utf8')).toContain(
+        `matrix=${JSON.stringify({ include: lanes([name], ['24'], 1) })}\n`,
+      );
+      expect(readFileSync(night.output, 'utf8')).not.toContain(name);
+    },
+  );
 
   it.each(['22', '26 24', '24\nmatrix={}', 'latest'])(
     'refuses a Node.js the lanes do not have: %j',

@@ -1,8 +1,7 @@
 import { cx } from './cx.ts';
 
 /**
- * Arkor's buttons (`apps/web/src/components/ui/button.tsx`), for a `<button>` or for a link that
- * should look like one: a control that goes somewhere is a link, one that does something is a
+ * The buttons, for a `<button>` or for a link that should look like one: a control that goes somewhere is a link, one that does something is a
  * button, and they look alike.
  *
  * - `primary`: the one thing an area is for, in the inverse fill. One per area.
@@ -11,21 +10,22 @@ import { cx } from './cx.ts';
  */
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost';
 
-/** `md` is the standard height (36 px); `sm` sits in rows and toolbars; the icon sizes are square. */
+/** `md` is the standard height (44 px); `sm` sits in rows and toolbars; the icon sizes are square. */
 export type ButtonSize = 'md' | 'sm' | 'icon' | 'icon-sm';
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    'bg-inverse-bg text-inverse-fg hover:bg-gray-700 disabled:bg-gray-400 dark:hover:bg-gray-300',
-  secondary: 'border-ui border-border bg-bg text-fg hover:bg-subtle disabled:text-muted',
+    'border-ui border-inverse-bg bg-inverse-bg text-inverse-fg hover:bg-bg hover:text-fg disabled:border-line disabled:bg-subtle disabled:text-muted',
+  secondary:
+    'border-ui border-frame bg-bg text-fg hover:bg-inverse-bg hover:text-inverse-fg disabled:border-line disabled:bg-bg disabled:text-muted',
   ghost: 'text-fg hover:bg-subtle disabled:text-muted',
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  md: 'h-9 px-4',
-  sm: 'h-8 px-3',
-  icon: 'size-9',
-  'icon-sm': 'size-8',
+  md: 'h-11 px-5',
+  sm: 'h-9 px-3',
+  icon: 'size-11',
+  'icon-sm': 'size-9',
 };
 
 const BASE_CLASSES =

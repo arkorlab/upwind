@@ -439,7 +439,8 @@ export function staticFilesWithoutHeadersOf(
   // A rewrite to a file the Worker does not carry, served here under the path it is asked for.
   for (const served of edgeServedRewrites(bundle, patterns)) {
     const entry = staticFileEntry(served.file, bundle.config.basePath);
-    // Keep the destination's status explicit: the edge otherwise infers 404/500 from the alias.
+    // Keep the destination's status explicit: the edge otherwise infers 404/500 from the alias, and
+    // tells a rewrite's source from a file's name by it (`isFoundEscaped`).
     // And never immutable, whatever the file it names is: the name is the rewrite's, not a hash of
     // the bytes, and a later deployment's rewrite may answer it with others.
     files[served.pathname] = { ...entry, immutable: false, status: entry.status ?? HTTP_OK };

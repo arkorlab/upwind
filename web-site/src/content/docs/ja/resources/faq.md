@@ -3,7 +3,7 @@ title: よくある質問
 description: Upwind を使い始めるときによくある質問にお答えします。アカウント、`next dev` と `next build`、start スクリプトがない理由、`/__upwind`、`AGENTS.md`、ローカルデータ、対応バージョン、リリース内容を取り上げます。
 ---
 
-各回答には、詳しく解説したページへのリンクがあります。ここでは npm で公開中の 0.6.0 について説明します。0.4.0 からの変更点は[リリース状況](/docs/resources/release-status)をご覧ください。
+各回答には、詳しく解説したページへのリンクがあります。ここでは npm で公開中の 0.9.0 について説明します。0.8.0 からの変更点は[リリース状況](/docs/resources/release-status#what-changed-from-080)をご覧ください。
 
 OpenNext や vinext との違い、移行後にアプリを確認する方法、無効化がほかの isolate に届くかどうかは、[その他のよくある質問](/docs/resources/common-questions)をご覧ください。
 
@@ -55,10 +55,10 @@ Upwind のバージョンは固定し、更新するときはリリースノー�
 
 `upwind`、`@stayingupwind/adapter`、`@stayingupwind/auth` がピア依存関係として指定するのは **Next.js 16.2 以降の 16.x**（`>=16.2.0 <17`）です。Next.js の Adapter API は 16.2 で安定版になりました。
 
-- **16.2 から 16.5 までビルドできます。** `create-upwind` で作成したプロジェクトは `^16.5.1` を指定します。Upwind 0.4.0 のままでは 16.5 をビルドできません。[0.4.0 からのアップグレード](/docs/resources/release-status#upgrading-from-040)をご覧ください。
+- **16.2 から 16.5 までビルドできます。** `create-upwind` で作成したプロジェクトは `^16.5.3` を指定します。Upwind 0.4.0 のままでは 16.5 をビルドできません。[0.4.0 からのアップグレード](/docs/resources/release-status#upgrading-from-040)をご覧ください。
 - **16.2** でも動きますが、プリレンダリング結果を分類する機能がないため、ビルド時に `/_next/static/immutable/*` を無効にし、その旨を表示します。
 - **16.3** で初めて `AGENTS.md` のエージェント向けルールと、ホスト向けのクライアント計装が導入されました。
-- **Upwind は警告を表示します。** 対象は、Upwind が把握している最新のセキュリティーリリース（0.6.0 では 16.4.5、次のリリースでは 16.5.2）より古い Next.js です。警告で処理が止まることはありません。
+- **Upwind は警告を表示します。** 対象は、Upwind が把握している最新のセキュリティーリリース（0.9.0 では 16.5.2）より古い Next.js です。警告で処理が止まることはありません。
 
 Adapter API だけでは対応できない箇所には、アダプターが Next.js の出力にパッチを当てます。全パッチを対応範囲内の Next.js の各リリースに対して毎日検証しています。[Next.js の対応状況](/docs/concepts/nextjs-support)をご覧ください。
 
@@ -75,6 +75,8 @@ Adapter API だけでは対応できない箇所には、アダプターが Next
 はい。`create-upwind` は起動に使ったパッケージマネージャー（`npm create upwind`、`yarn create upwind`、`bun create upwind`）か、`--use-npm`、`--use-pnpm`、`--use-yarn`、`--use-bun` で指定したものを使います。判別できない場合は npm を使います。このドキュメントではどのコマンドも 4 種類の実行方法を掲載しています。
 
 Yarn Plug'n'Play には違いが 1 つあります。パッケージを圧縮したまま使うため、`create-upwind` はインストール済みの Next.js に `AGENTS.md` を生成させることができず、同梱版をそのまま使います。その旨が表示されますが、ファイルの内容に不足はありません。
+
+ここまではパッケージのインストールの話です。Upwind 自体を Bun で実行する機能は[実験的](/docs/resources/common-questions#does-it-work-with-bun)です。
 
 ## webpack でも使えますか？
 
@@ -143,7 +145,9 @@ Next.js は自身の場所を基準に `adapterPath` を解決します。pnpm �
 
 ## Windows で動きますか？
 
-CLI と `create-upwind` は Windows に対応しています。シェル経由でパッケージマネージャーを起動し、シェルに合わせてパスを引用符で囲み、次の手順に PowerShell の `Set-Location -LiteralPath` を表示します。リポジトリーのチェックは Linux で実行し、Node.js ターゲットのチェックは Windows でも実行します。Windows で問題があれば [Issue を作成してください](https://github.com/arkorlab/upwind/issues/new)。
+はい、Upwind 0.8.0 以降で動きます。[その他のよくある質問](/docs/resources/common-questions#does-it-work-on-windows)をご覧ください。
+
+`create-upwind` は Windows に対応しています。シェル経由でパッケージマネージャーを起動し、シェルに合わせてパスを引用符で囲み、次の手順に PowerShell の `Set-Location -LiteralPath` を表示します。
 
 ## Upwind をアップグレードするには？
 
@@ -157,9 +161,47 @@ CLI と `create-upwind` は Windows に対応しています。シェル経由�
 
 `next.config` から `adapterPath` を削除し、スクリプトを `next dev` と `next build` に戻してパッケージをアンインストールします。コードが `@stayingupwind/sdk` や `@stayingupwind/auth` をインポートしている場合は、先にその部分を置き換えます。[Upwind の削除](/docs/get-started/existing-app#remove-upwind)をご覧ください。
 
+## Upwind は利用状況のデータを収集しますか？
+
+はい。`upwind` と `create-upwind` のコマンドは、匿名の利用状況データを送信します。実行したコマンド、指定したオプションの名前、かかった時間、成功したかどうか、Node.js、Next.js、Upwind のバージョンなどです。コード、ファイル名やパス、環境変数、オプションの値、エラーメッセージは送信しません。各マシンで初めてデータを送信する実行では、その旨を表示します。
+
+`upwind telemetry disable` を実行すると、そのマシンでは送信しなくなります。`UPWIND_TELEMETRY_DISABLED=1` か `DO_NOT_TRACK=1` を設定すると、CI のジョブなど、設定した環境では送信しません。収集する内容の一覧は[テレメトリーの説明](https://github.com/arkorlab/upwind/blob/main/docs/telemetry.md)（英語）に、すべての設定は[環境変数](/docs/reference/environment-variables#telemetry)にあります。
+
 ## 費用はかかりますか？
 
 Upwind は MIT License と Apache License 2.0 のいずれかを選べるオープンソースで、無料です。費用がかかるのは実行環境です。Cloudflare アカウントの利用料、自分のサーバーの費用、利用するホストの料金などが該当します。
+
+- **インストール、ビルド、プレビュー**にアカウントは要らず、費用もかかりません。
+- **自分の Cloudflare アカウントへの `upwind deploy`** は、Workers Paid と、アカウントでの R2 の有効化を前提にしています。デプロイのファイルを R2 バケットに置くためです。2026-12-25 時点の Cloudflare の[料金ページ](https://developers.cloudflare.com/workers/platform/pricing/)では、このプランの最低料金は 1 アカウントあたり月 5 米ドルで、従量分が加わります。Free プランでは検証していません。[デプロイに必要なもの](/docs/deploy/cloudflare#before-you-begin)も参照してください。
+- **[Node.js ターゲット](/docs/deploy/node)**に Cloudflare アカウントは要りません。費用は、動かすサーバーの分だけです。
+
+詳しくは [Upwind には Cloudflare Workers Paid が必要ですか？](/docs/resources/common-questions#does-upwind-need-cloudflare-workers-paid)にあります。
+
+## 今使っている KV・R2・D1 をそのまま接続できますか？
+
+標準の `upwind deploy` では、この Upwind プロジェクトの外で作ったストアを直接バインドできません。`deploy.storage` は初回に新しい空のストアを作り、同じプロジェクトを同じ設定で再デプロイするとそれを再利用します。既存データの自動コピーはありません。
+
+制約の対象は、別の構成で作ったストアを標準 CLI で直接バインドする場合だけです。KV・R2・D1 を使うアプリで Upwind が使えない、という意味ではありません。
+
+| 状況                                                          | 起きること                                                                                                                   |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| OpenNext で運用中の D1 を、同じデータベース ID で使い続ける   | `deploy.storage` が受け付けるのはバインディング名と種類です。既存の ID を指定する設定はありません。                          |
+| 新しいプロジェクトで `storage: { DB: 'd1' }` を指定する       | アプリ用に空の D1 を作ります。旧データベースからはコピーしません。切り替え前に、データの移行やアクセス方法を決めてください。 |
+| 同じ Upwind プロジェクトを、同じ設定のまま再デプロイする      | そのプロジェクトが作ったストアを再利用します。コードをロールバックしても、データは戻りません。                               |
+| 別の管理元が作った同名の KV・R2・D1 がある                    | 自分のプロジェクトのものと確認できなければ、デプロイを止めます。同じ名前を付けても取り込めません。                           |
+| 既存の Hyperdrive や、別の Worker への Service Binding を使う | `deploy.bindings` で指定します。自前の API 経由で使う構成はまた別なので、個別に動作を確認してください。                      |
+
+[デプロイがアカウントに作るもの](/docs/deploy/cloudflare)と [OpenNext からの移行](/docs/get-started/from-opennext)も参照してください。
+
+## どんな場合は移行を待ったほうがいいですか？
+
+次のいずれかに当てはまる場合は、待つのがよいでしょう。
+
+- **Next.js 15、16.0、16.1 を使い続ける必要がある。** Upwind の対象は Next.js 16.2 以降の 16 系です。[Next.js の対応状況](/docs/concepts/nextjs-support)を参照してください。
+- **更新後も、以前の配信用バンドルをホストが読める必要がある。** 1.0 より前は、マイナーリリースでバンドル形式が変わることがあります。[リリース状況](/docs/resources/release-status)を参照してください。
+- **この Upwind プロジェクトの外で作った KV・R2・D1 に、アプリが直接つなぐ必要がある。** 切り替える前に、[上のストレージの制約](#can-i-connect-my-existing-kv-namespace-r2-bucket-or-d1-database)を確認してください。
+
+今の配信を続けたまま評価できます。[読み取り専用の診断](/docs/get-started/existing-app)は、アプリを何も変更しません。
 
 ## 誰が Upwind を開発していますか？
 

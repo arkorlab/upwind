@@ -465,10 +465,8 @@ async function answerResolved(
     rewriteStatus: routed.status,
     routingHeaders: routed.headers,
   };
-  const answer = withRoutingHeaders(
-    await serveResolved(asked, store, resolved, url),
-    routed.headers,
-  );
+  const served = await serveResolved(asked, store, resolved, url);
+  const answer = withRoutingHeaders(served, routed.headers, asked);
   return afterRouting(asked, withRewriteStatus(store, resolved.route, answer, routed.status));
 }
 
@@ -635,8 +633,9 @@ async function onceRecorded(context: RequestContext, routed: Promise<Response>):
  * Answer a request a deployment's Function was handed: in the context it runs in (`run`) — its
  * clock, its `waitUntil`, what it invalidates and writes — brought up to where its scope's tags
  * stand first (`catchUpWithScope`), routed, and answered once what it invalidated is recorded
- * (`onceRecorded`), telling the edge what it invalidated at once, with the end of its body held for
- * the cache writes it handed over (`withWritesLanded`).
+ * (`onceRecorded`), telling the edge what it invalidated, at once and with a window
+ * (`withInvalidatedTags`), with the end of its body held for the cache writes it handed over
+ * (`withWritesLanded`).
  *
  * Its query is rid of the keys Next.js reads a route parameter from as it comes in
  * (`withoutRouteParameterKeys`), and it is one request from there on, whatever answers it: what is

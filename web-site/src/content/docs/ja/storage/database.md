@@ -348,6 +348,23 @@ export default {
 
 `upwind deploy` 以外のホストは独自のデータベースを割り当て、SDK はそれを同じ方法で読み取ります。ネイティブ Node.js ターゲットには D1 データベースがなく、`deploy.storage` を指定するとビルドが拒否されます。
 
+## PostgreSQL
+
+データを PostgreSQL に置くアプリでは、使っているドライバーをそのまま使えます。Workers の接続は、それを開いたリクエストだけのものです。モジュールスコープにプールを置くと、本来は 2 つ目のリクエストで失敗します。Cloudflare 向けにビルドした Function では、モジュールスコープで作った `postgres`（postgres.js 3.x）のクライアントと `pg` の `Pool` が、渡されたオプションを使ってリクエストごとに専用のクライアントを用意します。ドライバーの公式ドキュメントどおりのコードを変更する必要はありません。
+
+```ts title="db/postgres.ts"
+import { drizzle } from 'drizzle-orm/postgres-js';
+import postgres from 'postgres';
+
+export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
+```
+
+- **接続はリクエストごとに独立しています。** クエリー、トランザクション、`after()` の処理がその接続を使い、リクエストの完了時に閉じます。接続数に上限があるデータベースには、コネクションプーラーを経由して接続してください。
+- **次のものは対象外です。** 自分で接続する `pg` の `Client` と、postgres.js 4.x です。リクエストの処理中に作ってください。0.8.1 までは、postgres.js 4.2 以降を使うとビルドに失敗します。
+- **`postgres` はビルド時に `serverExternalPackages` に追加されます。** `transpilePackages` には指定しないでください。指定すると、リクエストごとのクライアントは用意されません。
+- **`next dev`、プリレンダリング、Node.js ターゲット**では、ドライバーをそのまま使います。
+- **`upwind preview` からも接続できます。** 0.8.1 以前のプレビューは TCP 接続をすべて拒否するため、これらのドライバーは失敗します。
+
 ## 制限
 
 Upwind 独自のクエリー制限はありません。ステートメント、結果、データベースのサイズやデータベース数には、プランに応じた Cloudflare D1 の制限が適用されます。[Cloudflare の D1 ドキュメント](https://developers.cloudflare.com/d1/)を参照してください。Upwind が追加する制限は次のとおりです。

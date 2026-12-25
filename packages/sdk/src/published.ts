@@ -64,8 +64,15 @@ function publishedOf(held: unknown): Reading {
     return { state: 'unreadable', saw: `version ${String(version)}` };
   }
   // `null` is an object, and `Object.values(null)` throws — which a reader of a global anything at
-  // all may have written must not do.
-  if (typeof resources !== 'object' || resources === null) {
+  // all may have written must not do. An array, a `Map` or a `Date` is an object too, and of a `Map`,
+  // a `Date` or an empty array it reads no entries: a deployment with no storage, where what it has
+  // is something this cannot read. A record is any other object, whatever its prototype, since
+  // nothing here reads a name it does not own (`byName`).
+  if (
+    typeof resources !== 'object' ||
+    resources === null ||
+    Object.prototype.toString.call(resources) !== '[object Object]'
+  ) {
     return { state: 'unreadable', saw: 'a version 1 with no resources' };
   }
   // Every entry, checked. What is published is frozen and built by one function, so this is not

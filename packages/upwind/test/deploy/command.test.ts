@@ -330,7 +330,7 @@ describe('`upwind deploy --dry-run`', () => {
       [
         'upwind: the deploy stopped before building: nothing was built, nothing on the account changed, and whatever is live stays live.',
         '  - CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used, and a deploy reaches your Cloudflare account with one of them',
-        "    fix: log in with `cf auth login` or `wrangler login`; or make an API token (https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) with the permissions upwind deploy needs (https://www.stayingupwind.com/docs/deploy/cloudflare#create-an-api-token), and set CLOUDFLARE_API_TOKEN in this shell's environment or your CI's secrets — never in upwind.config.ts or the repository",
+        "    fix: log in with `cf auth login` or `wrangler login`; or make an API token (https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) with the permissions upwind deploy needs (https://upwind.surf/docs/deploy/cloudflare#create-an-api-token), and set CLOUDFLARE_API_TOKEN in this shell's environment or your CI's secrets — never in upwind.config.ts or the repository",
         `  then run: upwind deploy ${dir}`,
         `  to see the plan without an account: upwind deploy ${dir} --dry-run`,
       ].join('\n'),

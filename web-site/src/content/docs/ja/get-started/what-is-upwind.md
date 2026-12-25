@@ -81,7 +81,7 @@ Upwind はまだ開発初期のツールです。次のいずれかに当ては�
 - **Next.js 16.2 未満または 17 以降を使っている場合。** アダプターは Next.js `>=16.2.0 <17` に対応しています。Adapter API が安定版になったのは 16.2 で、それ以前には形式の異なる実験的なフックしかありません。
 - **サーバーでレンダリングするルートを webpack でビルドする場合。** アダプターは Turbopack の出力を前提としています。静的エクスポートはどのバンドラーでも扱えますが、Workers 上の SSR と PPR での webpack 対応は実験的です。[既存のアプリに Upwind を追加する](/docs/get-started/existing-app#webpack)をご覧ください。
 - **未対応の機能に依存している場合。** `experimental.optimizeCss`（必要になった最初のレンダリング時に理由を示して失敗）、エッジランタイムでのルートの再検証（ビルド結果をそのまま配信するか、毎回すべてレンダリング）、`partialFallback`（バンドルに記録するだけで動作には反映されません）、`experimental.runtimeServerDeploymentId` が該当します。
-- **デプロイ先が Vercel だけの場合。** Vercel は `next build` の結果をそのまま動かせるため、Upwind を追加する利点はありません。両方にデプロイするプロジェクトでは `adapterPath` を条件付きで設定します。[Vercel にもデプロイする](/docs/get-started/existing-app#deploy-on-vercel-too)をご覧ください。
+- **デプロイ先が Vercel だけで、今後も変えない場合。** Vercel は `next build` の結果をそのまま動かせるため、Upwind を追加する利点はありません。両方にデプロイするプロジェクトでは `adapterPath` を条件付きで設定します。[Vercel にもデプロイする](/docs/get-started/existing-app#deploy-on-vercel-too)をご覧ください。料金やネットワークを理由に移行を考えている場合は、[Vercel から Cloudflare へ](/docs/resources/comparison#from-vercel-to-cloudflare)をご覧ください。
 
 特に役立つのは、Upwind でまだ配信できないアプリの情報です。Next.js のバージョン、`next.config`、期待した結果と実際の配信内容を添えて [Issue を作成してください](https://github.com/arkorlab/upwind/issues/new)。
 
@@ -131,8 +131,8 @@ Upwind の導入で追加・変更するのは開発依存関係 2 つ、スク�
 +    "build": "next build"
    },
    "devDependencies": {
--    "@stayingupwind/adapter": "^0.6.0",
--    "upwind": "^0.6.0",
+-    "@stayingupwind/adapter": "^0.9.0",
+-    "upwind": "^0.9.0",
 ```
 
 ```diff title="next.config.ts"

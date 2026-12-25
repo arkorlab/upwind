@@ -45,7 +45,7 @@ import {
 import { recoveryScriptCspSource } from '@stayingupwind/host/splice';
 import { kvPolicyKey } from '@stayingupwind/host/storage';
 
-import { assertHostOnly, bundleWorker } from './bundle.ts';
+import { assertHostOnly, bundleWorker, type BundleWorkerOptions } from './bundle.ts';
 import { deploymentFunctions, type FunctionStores } from './functions.ts';
 import { gateServices, type LocalGate } from './gates.ts';
 import {
@@ -228,6 +228,11 @@ export interface LocalStack {
   /** The policy and the nonce setting the deployment's pointer names, as the stack was given them. */
   readonly policy: DeliveryPolicy;
   readonly cspNonce: CspNonceSetting | undefined;
+  /**
+   * Tell `listener` what the Workers log from now on, beside `StackOptions.log`, until what this
+   * returns is called: for a check to say why a Function failed. Absent from a stack made otherwise.
+   */
+  readonly listen?: ((listener: (message: string) => void) => () => void) | undefined;
   dispose(): Promise<void>;
 }
 
@@ -240,11 +245,18 @@ function resolved(specifier: string): string {
 }
 
 /** A Worker's script, refused if it bundles anything but upwind's own and its dependencies. */
-async function scriptOf(entry: string): Promise<string> {
-  const worker = await bundleWorker(entry);
+async function scriptOf(entry: string, options?: BundleWorkerOptions): Promise<string> {
+  const worker = await bundleWorker(entry, options);
   assertHostOnly(worker);
   return worker.script;
 }
+
+/**
+ * How the cache's three Workers are bundled: as whatever deploys uploads them, minified with their
+ * names kept (`bundleWorker`), so that a stack runs the bytes a deployment runs rather than the
+ * same sources bundled another way.
+ */
+const AS_DEPLOYED: BundleWorkerOptions = { minify: true };
 
 /**
  * The stack's own Workers, each one ES module: what runs beside the build's Functions. All six or
@@ -263,13 +275,18 @@ export interface StackScripts {
 /**
  * The stack's own Workers, bundled from upwind's sources as `startStack` bundles them when it is
  * given none — for a command that ships them bundled, to run once where it is built.
+ *
+ * The cache's three are the ones a deployment runs, and are bundled as it runs them
+ * (`AS_DEPLOYED`). The edge, the agent and the router are a stack's alone: uploaded nowhere, so
+ * nothing is gained by their being smaller, and left as they were written for whoever reads a
+ * failure of one on the machine it ran on.
  */
 export async function bundleStackScripts(): Promise<StackScripts> {
   const [edge, cache, cacheRead, prefetch, agent, outbound] = await Promise.all([
     scriptOf(local('workers/edge.ts')),
-    scriptOf(resolved('@stayingupwind/cache/standalone/worker')),
-    scriptOf(resolved('@stayingupwind/cache/standalone/read-worker')),
-    scriptOf(resolved('@stayingupwind/cache/prefetch-worker')),
+    scriptOf(resolved('@stayingupwind/cache/standalone/worker'), AS_DEPLOYED),
+    scriptOf(resolved('@stayingupwind/cache/standalone/read-worker'), AS_DEPLOYED),
+    scriptOf(resolved('@stayingupwind/cache/prefetch-worker'), AS_DEPLOYED),
     scriptOf(local('workers/agent.ts')),
     scriptOf(local('workers/outbound.ts')),
   ]);
@@ -540,6 +557,10 @@ export async function startStack(options: StackOptions): Promise<LocalStack> {
       },
       {
         ...scriptWorker(WORKERS.outbound, outbound),
+        // Without it workerd refuses the TCP connections of the Functions behind this Worker, whose
+        // `fetch` answers none: an application could not reach its database. Experimental in
+        // workerd, and what Miniflare gives its own Workers that stand where this one does.
+        compatibilityFlags: ['connect_pass_through'],
         bindings: { SITE_ORIGINS: names.origins },
         services: { EDGE: WORKERS.edge },
       },
@@ -578,7 +599,12 @@ export async function startStack(options: StackOptions): Promise<LocalStack> {
   // The site's port is probed and let go before Miniflare binds it (`loopbackFor`), so another
   // process can take it in between. Where none was named, the stack starts again on another.
   const portNamed = askedPort !== undefined && askedPort !== 0;
-  const log = options.log ?? ignore;
+  const listeners = new Set([options.log ?? ignore]);
+  const log = (message: string): void => {
+    for (const listener of listeners) {
+      listener(message);
+    }
+  };
   const start = async (
     attempt: number,
   ): Promise<ReturnType<typeof layoutOf> & { readonly running: RunningWorkers }> => {
@@ -638,6 +664,12 @@ export async function startStack(options: StackOptions): Promise<LocalStack> {
       app,
       policy,
       cspNonce,
+      listen: (listener) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
       dispose: () => running.dispose(),
     };
   } catch (error) {

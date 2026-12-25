@@ -9,15 +9,17 @@ import {
 } from '@stayingupwind/telemetry';
 
 import type { DevRequest } from './args.ts';
+import { asksForHelp, asksForJson, asksForVersion, HELP_FLAGS, VERSION_FLAGS } from './asked.ts';
 import type { BuildRequest } from './build/args.ts';
 import type { Answer } from './command-args.ts';
-import { commandOf } from './commands.ts';
 import type { CloudflareCredentials, EnvironmentCredentials } from './deploy/credentials.ts';
 import { WORKER_ENV, WORKER_PORT_ENV } from './dev/worker-env.ts';
-import { describeDiagnostics, diagnosticsOf } from './diagnostics.ts';
+import { describeDiagnostics, diagnosticsOf, recordStage } from './diagnostics.ts';
 import { helpText, unknownCommandMessage, usageErrorMessage } from './help.ts';
 import { ownVersion } from './manifest.ts';
+import { unsupportedNode } from './node-version.ts';
 import { finishJson, setJson, startJsonOutput, toJson } from './output.ts';
+import { stopWithRunner } from './runner.ts';
 import { argumentProperties, noteProject, runTelemetryCommand } from './telemetry.ts';
 
 /**
@@ -35,10 +37,6 @@ import { argumentProperties, noteProject, runTelemetryCommand } from './telemetr
  * `UPWIND_DEV_WORKER` set — it is the server. `supervise.ts` says why a restart has to be a new
  * process.
  */
-
-/** What answers for itself before a command names one. */
-const HELP_FLAGS: ReadonlySet<string> = new Set(['--help', '--help-all', '-h']);
-const VERSION_FLAGS: ReadonlySet<string> = new Set(['--version', '-v']);
 
 /**
  * A command not understood: what was wrong and where that command's help is, on stderr, and an end.
@@ -81,20 +79,18 @@ async function orFail<T>(command: string, parse: () => T, args: readonly string[
   }
 }
 
-/** Whether a command that takes `--json` was given it, before any `--`. */
-function asksForJson(command: string, args: readonly string[]): boolean {
-  const end = args.indexOf('--');
-  const options = end === -1 ? args : args.slice(0, end);
-  const takesJson = commandOf(command)?.options.some((option) => option.long === 'json') ?? false;
-  return takesJson && options.includes('--json');
-}
-
 /**
  * How a command that reaches an account, or judges a build, ended: its exit code set, a failure's
  * summary printed (`diagnostics.ts`), and its `--json` result written. The summary names no path,
- * account or value, so it can be printed wherever the failure was.
+ * account or value, so it can be printed wherever the failure was. `next` is what to run next where
+ * the stage alone does not say it.
  */
-async function concluded(command: string, exitCode: number, error?: unknown): Promise<void> {
+async function concluded(
+  command: string,
+  exitCode: number,
+  error?: unknown,
+  next?: string,
+): Promise<void> {
   process.exitCode = exitCode;
   if (exitCode !== 0) {
     const diagnostics = diagnosticsOf({
@@ -102,7 +98,10 @@ async function concluded(command: string, exitCode: number, error?: unknown): Pr
       command,
       exitCode,
       error,
+      next,
     });
+    // Where it stopped, which is a word of this CLI's own (`recordStage`).
+    note({ failure_stage: diagnostics.stage });
     console.error(describeDiagnostics(diagnostics));
     setJson({ diagnostics: toJson(diagnostics) });
   }
@@ -202,6 +201,35 @@ async function migrate(command: string, rest: readonly string[]): Promise<void> 
   note({ dry_run: options.dryRun, apply: options.apply });
   const { runMigrate } = await import('./migrate/command.ts');
   await concluded(command, await runMigrate(options));
+}
+
+/**
+ * `upwind try`, which runs the app's own code in a copy, with none of this shell's variables but the
+ * ones a program needs to run (`try/environment.ts`).
+ */
+async function tryOut(rest: readonly string[]): Promise<void> {
+  const { takeCredentials } = await import('./deploy/credentials.ts');
+  takeCredentials();
+  const { parseTryRequest } = await import('./try/args.ts');
+  const request = await orFail('try', () => parseTryRequest(rest), rest);
+  if (request.answer !== undefined) {
+    await answer(request.answer, 'try');
+    return;
+  }
+  const { options } = request;
+  if (options.json) {
+    startJsonOutput('try');
+  }
+  noteProject(options.projectDir);
+  note({
+    env_file_count: options.envFiles.length,
+    try_path_count: options.paths.length,
+    try_keep: options.keep,
+  });
+  const { runTry } = await import('./try/command.ts');
+  const exitCode = await runTry(options, [process.execPath, import.meta.filename]);
+  // Whatever stopped it, the copy is where to look: `upwind build` there is no step of the project's.
+  await concluded('try', exitCode, undefined, 'upwind try --keep');
 }
 
 /**
@@ -456,19 +484,25 @@ function hostnameKind(hostname: string | undefined): string {
   return LOOPBACK.has(hostname) ? 'loopback' : 'other';
 }
 
-const COMMANDS: ReadonlySet<string> = new Set([
-  'build',
-  'deploy',
-  'deployments',
-  'destroy',
-  'dev',
-  'init',
-  'inspect',
-  'migrate',
-  'preview',
-  'rollback',
-  'start',
+/** Each command that runs once and ends, by its name; `dev` runs itself again, and is not among them. */
+const RUN: ReadonlyMap<string, (rest: readonly string[]) => Promise<void>> = new Map([
+  ['build', build],
+  ['deploy', deploy],
+  ['deployments', deployments],
+  ['destroy', destroy],
+  ['init', (rest: readonly string[]) => migrate('init', rest)],
+  ['inspect', inspect],
+  ['migrate', (rest: readonly string[]) => migrate('migrate', rest)],
+  ['preview', preview],
+  ['rollback', rollback],
+  ['start', start],
+  ['try', tryOut],
 ]);
+
+const COMMANDS: ReadonlySet<string> = new Set([...RUN.keys(), 'dev']);
+
+/** What runs until it is stopped, and `try`, which leaves nothing once it is. */
+const SERVING: ReadonlySet<string> = new Set(['dev', 'preview', 'start', 'try']);
 
 /** The command a run is reported as: a word of this CLI's own, never what was typed instead. */
 function reportedCommand(command: string | undefined): string {
@@ -479,41 +513,6 @@ function reportedCommand(command: string | undefined): string {
     return 'version';
   }
   return COMMANDS.has(command) ? command : 'unknown';
-}
-
-/**
- * Whether a run asks for help, of upwind or of a command: `-h`, `--help` or `--help-all` before any
- * `--`, or no command at all. Help is printed and nothing else is done.
- */
-function asksForHelp(argv: readonly string[]): boolean {
-  const end = argv.indexOf('--');
-  const options = end === -1 ? argv : argv.slice(0, end);
-  const [command = ''] = argv;
-  return (
-    argv.length === 0 ||
-    options.some((arg, index) => HELP_FLAGS.has(arg) || (index > 0 && helpCluster(arg, command)))
-  );
-}
-
-/**
- * Whether a cluster of short flags after a command asks for its help, as its parser reads one: a
- * letter at a time, `-h` among them, until one that takes a value, whose value is the rest — so
- * `-hv` and `-hvp3000` ask, and `-ph` is a port of `h`.
- */
-function helpCluster(arg: string, command: string): boolean {
-  if (!arg.startsWith('-') || arg.startsWith('--')) {
-    return false;
-  }
-  const options = commandOf(command)?.options ?? [];
-  for (const letter of arg.slice(1)) {
-    if (letter === 'h') {
-      return true;
-    }
-    if (options.some((option) => option.short === letter && option.value !== undefined)) {
-      return false;
-    }
-  }
-  return false;
 }
 
 /**
@@ -536,6 +535,34 @@ async function startRun(command: string | undefined, rest: readonly string[]): P
   );
 }
 
+/**
+ * Whether this Node.js is too old to run the command asked for, which is then said and the run ended
+ * (`node-version.ts`). Not asked of help or of a version, which run on it.
+ */
+async function refusedByNode(argv: readonly string[]): Promise<boolean> {
+  const [command = '', ...rest] = argv;
+  if (!COMMANDS.has(command) || asksForHelp(argv) || asksForVersion(command, rest)) {
+    return false;
+  }
+  const unsupported = await unsupportedNode((await ownVersion()) ?? 'latest');
+  if (unsupported === undefined) {
+    return false;
+  }
+  try {
+    await startRun(command, rest);
+  } catch {
+    // Counted where this Node.js can count it: one old enough lacks what that is written with, too.
+  }
+  if (asksForJson(command, rest)) {
+    startJsonOutput(command);
+  }
+  recordStage('unsupported-node');
+  console.error(`upwind: ${unsupported.message}`);
+  setJson({ error: { message: unsupported.message } });
+  await concluded(command, 1, undefined, unsupported.next);
+  return true;
+}
+
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const [command, ...rest] = argv;
@@ -551,40 +578,12 @@ async function main(): Promise<void> {
     await answer('version');
     return;
   }
-  if (command === 'build') {
-    await build(rest);
-    return;
+  if (SERVING.has(command)) {
+    stopWithRunner();
   }
-  if (command === 'preview') {
-    await preview(rest);
-    return;
-  }
-  if (command === 'start') {
-    await start(rest);
-    return;
-  }
-  if (command === 'inspect') {
-    await inspect(rest);
-    return;
-  }
-  if (command === 'migrate' || command === 'init') {
-    await migrate(command, rest);
-    return;
-  }
-  if (command === 'deploy') {
-    await deploy(rest);
-    return;
-  }
-  if (command === 'deployments') {
-    await deployments(rest);
-    return;
-  }
-  if (command === 'rollback') {
-    await rollback(rest);
-    return;
-  }
-  if (command === 'destroy') {
-    await destroy(rest);
+  const runCommand = RUN.get(command);
+  if (runCommand !== undefined) {
+    await runCommand(rest);
     return;
   }
   if (command === 'telemetry') {
@@ -598,7 +597,9 @@ async function main(): Promise<void> {
 }
 
 try {
-  await main();
+  if (!(await refusedByNode(process.argv.slice(2)))) {
+    await main();
+  }
 } catch (error) {
   // Reported before it is printed: the `exit` below is what delivers it.
   captureException(error);

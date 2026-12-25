@@ -3,7 +3,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { authConfigPaths } from '../auth/layout.ts';
-import { resolveFromProject } from './next-app.ts';
+import { resolveFromProject } from '../resolve-from-project.ts';
 import { restart } from './restart.ts';
 
 /**

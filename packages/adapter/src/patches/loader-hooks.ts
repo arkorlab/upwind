@@ -21,14 +21,13 @@ import { RAW_BODY_MODULE, RAW_BODY_SOURCE } from './raw-body.ts';
  * `next/dist/compiled/raw-body` cannot be loaded by workerd (see `raw-body.ts`); the Pages
  * Router's API body parser gets a copy that reads the stream the same way.
  *
- * `node:process` is not found by workerd's `require`, although its `import` finds it: under the
- * Function's compatibility date and flags a CommonJS module asking for it is told there is no such
- * module. The global is that very module (`import process from 'node:process'` is
- * `globalThis.process`), and the bundle, CommonJS, is handed the global. OpenTelemetry's Node.js
- * SDK requires it, and an application whose instrumentation started one answered every render
- * with a 500 (`cache-components-allow-otel-spans`).
+ * `node:process` was not found by workerd's `require` when this was written, although its `import`
+ * found it: a CommonJS module asking for it was told there is no such module. The global is that
+ * very module (`import process from 'node:process'` is `globalThis.process`), and the bundle,
+ * CommonJS, is handed the global. OpenTelemetry's Node.js SDK requires it, and an application whose
+ * instrumentation started one answered every render with a 500 (`cache-components-allow-otel-spans`).
  *
- * The `require` that `createRequire` hands out is workerd's as well, and does not find it either.
+ * The `require` that `createRequire` hands out is workerd's as well, and did not find it either.
  * A package compiled to an ES module may load its built-ins through one at run time, where no
  * bundler sees the name: esbuild's output calls whatever `require` is in scope, and a package that
  * runs on Node.js puts one there with `createRequire(import.meta.url)`. `@vercel/otel`'s Node.js
@@ -37,6 +36,12 @@ import { RAW_BODY_MODULE, RAW_BODY_SOURCE } from './raw-body.ts';
  * (`otel-middleware-trace`). So `node:module` is workerd's own with that one function replaced:
  * the `require` it makes answers `node:process` with the global, as above, and every other name
  * as workerd's does.
+ *
+ * workerd finds it both ways now, under the Function's compatibility date and flags: the suite
+ * loads a bundle with these stubs and one without in it, and each is handed the global
+ * (`loader-hooks.test.ts`). With them, what the bundle is handed does not rest on that. The linked
+ * ES modules are bundled without them, and do rest on it (`LINKED_ESM_BUILTINS` in
+ * `dependencies.ts`).
  *
  * Two modules Next.js ships are carried for code that cannot run in a Function, and resolve to a
  * module that says so if it is ever loaded:
@@ -93,6 +98,15 @@ export const PREVIEW_DATA_MODULE =
 function previewDataSource(library: string | undefined): string {
   return `throw new Error("next/dist/compiled/${library} is not in this Function: the build has no Pages Router route to set preview data, so none verifies");`;
 }
+
+/**
+ * What 16.6 puts in place of the global `Response` under Node.js, from its canary 35
+ * (`server/node-environment.js`): one that makes no undici stream until its body is asked for. It reads
+ * the accessors of `Response.prototype` as it loads, `body` among them, which workerd has on the
+ * prototype above: loading it failed every request. workerd's own `Response` makes no undici stream.
+ */
+const FAST_RESPONSE_MODULE =
+  /^next(?:-[0-9a-f]+)?\/dist\/server\/node-environment-extensions\/fast-response\.external(?:\.js)?$/u;
 
 /**
  * What both packages export: the `Hook` constructor itself, named as well, with the rest of
@@ -161,7 +175,8 @@ export function isStubbedModule(specifier: string): boolean {
     RAW_BODY_MODULE.test(specifier) ||
     PROCESS_MODULE.test(specifier) ||
     NODE_MODULE_MODULE.test(specifier) ||
-    WEBSOCKET_MODULE.test(specifier)
+    WEBSOCKET_MODULE.test(specifier) ||
+    FAST_RESPONSE_MODULE.test(specifier)
   );
 }
 
@@ -172,6 +187,9 @@ export function stubSourceFor(specifier: string): string {
   }
   if (WEBSOCKET_MODULE.test(specifier)) {
     return WEBSOCKET_SOURCE;
+  }
+  if (FAST_RESPONSE_MODULE.test(specifier)) {
+    return 'module.exports = {};';
   }
   // Resolved here for a build without the Pages Router alone (`stubPlugin`), which is why
   // `isStubbedModule` says no to it.

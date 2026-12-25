@@ -1,3 +1,11 @@
+import path from 'node:path';
+
+import {
+  buildForAccount,
+  buildWith,
+  deployToAccount,
+  releaseFromAccount,
+} from './account/serve.ts';
 import { buildFile, bundleProject } from './bundle-project.ts';
 import { claimProject, releaseProject } from './claim.ts';
 import { createClient } from './client.ts';
@@ -5,29 +13,31 @@ import { readConfig, readProjectConfig } from './config.ts';
 import { deployFixture, preflight } from './deploy.ts';
 import { hookDeadline, hookOver, hookSignal } from './hook.ts';
 import { servedLog, serveLocally, stopLocally } from './local-server.ts';
-import { isLocal, targetOf } from './target.ts';
+import { isCompared, isLocal, type LocalTarget, targetOf } from './target.ts';
 
 /**
  * The commands the three hooks of Next.js's deploy-mode contract are made of.
  *
  *   node src/main.ts preflight              would a run get as far as its first deployment?
+ *   node src/main.ts build [directory]      install and build with an adapter that is not upwind
  *   node src/main.ts bundle [directory]     print the bundle the build here wrote
  *   node src/main.ts deploy [directory]     deploy the application here; print its URL
  *   node src/main.ts release [directory]    give the project back (the cleanup hook)
  *
- * Where a deployment goes is `ADAPTER_TEST_TARGET`'s to say (`target.ts`): a host over its public API,
- * or a server of this machine's, on Cloudflare's runtime or on Node.js's — which `deploy` starts, and
- * `release` stops.
+ * Where a deployment goes is `ADAPTER_TEST_TARGET`'s to say (`target.ts`): a host over its public API;
+ * a Cloudflare account, by the adapter `ADAPTER_TEST_ADAPTER` names; or a server of this machine's, on
+ * Cloudflare's runtime or on Node.js's, built by upwind or by another adapter to compare it with —
+ * which `deploy` starts, and `release` stops.
  *
  * The contract reserves standard output for the URL, so everything else this says goes to standard
  * error — including every failure. The deploy hook passes it on to the suite's log as it happens, which
  * is the one place a failure is sure to be read: the logs hook is not called when setup itself failed.
  */
 
-const USAGE = 'usage: node src/main.ts <preflight|bundle|deploy|release> [directory]';
+const USAGE = 'usage: node src/main.ts <preflight|build|bundle|deploy|release> [directory]';
 /** How far down a `cause` chain a failure is followed. */
 const MAX_CAUSES = 5;
-const COMMANDS = ['preflight', 'bundle', 'deploy', 'release'] as const;
+const COMMANDS = ['preflight', 'build', 'bundle', 'deploy', 'release'] as const;
 type Command = (typeof COMMANDS)[number];
 
 function say(message: string): void {
@@ -75,9 +85,16 @@ function commandOf(value: string | undefined): Command {
 async function local(
   command: Exclude<Command, 'bundle'>,
   appDir: string,
-  target: 'cloudflare' | 'node',
+  target: LocalTarget,
 ): Promise<void> {
   switch (command) {
+    case 'build': {
+      if (!isCompared(target)) {
+        throw new Error('the deploy hook builds for this target itself');
+      }
+      await buildWith(target, appDir, { deadline: hookDeadline(process.env), images: true });
+      return;
+    }
     case 'preflight': {
       say(`nothing to check before a run on ${target}: no host is asked`);
       return;
@@ -104,6 +121,28 @@ async function local(
   }
 }
 
+/** A command for a Cloudflare account, reached through the shard's relay (`account/relay.ts`). */
+async function account(command: Exclude<Command, 'bundle'>, appDir: string): Promise<void> {
+  const deadline = hookDeadline(process.env);
+  switch (command) {
+    case 'preflight': {
+      say('nothing to check from here: the workflow asks the account itself (`account/job.ts`)');
+      return;
+    }
+    case 'build': {
+      await buildForAccount(appDir, deadline);
+      return;
+    }
+    case 'release': {
+      await releaseFromAccount(appDir);
+      return;
+    }
+    case 'deploy': {
+      process.stdout.write(`${await deployToAccount({ appDir, deadline, log: say })}\n`);
+    }
+  }
+}
+
 async function main(argv: readonly string[]): Promise<void> {
   const [first, directory] = argv;
   const command = commandOf(first);
@@ -117,9 +156,16 @@ async function main(argv: readonly string[]): Promise<void> {
     process.stdout.write(`${buildFile(projectDir, target)}\n`);
     return;
   }
-  if (isLocal(target)) {
-    await local(command, appDir, target);
+  if (target === 'account') {
+    await account(command, path.resolve(appDir));
     return;
+  }
+  if (isLocal(target)) {
+    await local(command, path.resolve(appDir), target);
+    return;
+  }
+  if (command === 'build') {
+    throw new Error('the deploy hook builds for this target itself');
   }
   if (command === 'release') {
     // No token asked for: giving the project back is a file on this machine, and a cleanup hook that

@@ -154,4 +154,16 @@ describe('the path a request asks for a route by', () => {
   it('names no path for a member with an empty segment', () => {
     expect(routeRequestPathOf(manifestOf(['/docs/a//b']), '/docs/a//b')).toBeUndefined();
   });
+
+  it('asks for a member by a spelling that names no file of `public/`, as written or escaped', () => {
+    const manifest = { ...manifestOf(['/docs/foo+']), staticFiles: { '/docs/foo%2B': FILE } };
+
+    expect(staticFileKey(manifest, '/docs/foo+')).toBe('/docs/foo%2B');
+    expect(staticFileKey(manifest, '/docs/foo%2B')).toBe('/docs/foo%2B');
+
+    const path = asked(routeRequestPathOf(manifest, '/docs/foo+'));
+
+    expect(path).toBe('/docs/foo%2b');
+    expect(staticFileKey(manifest, path)).toBeUndefined();
+  });
 });
