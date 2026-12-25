@@ -10,9 +10,10 @@ import type { ProjectFacts, ReadFile } from './project.ts';
  * its other scripts and dependencies, its flags, comments and wrappers, and `vercel.json` are left
  * as they are.
  *
- * What cannot be changed safely is not changed: it is a manual step, with the line to write. Every
- * edit is planned from the file as it was read, and running the plan again on its own result plans
- * nothing: an edit that is there already is not made twice.
+ * What cannot be changed safely is not changed: it is a manual step, with the line to write. A script
+ * that still runs OpenNext is one, since where a deploy goes is the person's to change. Every edit is
+ * planned from the file as it was read, and running the plan again on its own result plans nothing:
+ * an edit that is there already is not made twice.
  */
 
 export interface FileEdit {
@@ -159,6 +160,27 @@ function rewriteScripts(scripts: Readonly<Record<string, string>>, editing: Mani
   }
 }
 
+/** OpenNext's CLI in a script: by its binary's name, or by its package's where `npx` runs it. */
+const OPEN_NEXT_CLI = /\bopennextjs[-/]cloudflare\b/u;
+
+/**
+ * The step for the scripts that still run OpenNext, where there are any. `opennextjs-cloudflare build`
+ * runs the app's own `build` script — `upwind build`, once that is rewritten — and packages what
+ * Next.js wrote there into a Worker of its own. It exits 0, and nothing in that Worker publishes
+ * upwind's storage, so a page that reads it answers 500: unsaid, `npm run deploy` puts that live.
+ */
+function openNextScripts(scripts: Readonly<Record<string, string>>, manual: string[]): void {
+  const names = Object.keys(scripts)
+    .filter((name) => OPEN_NEXT_CLI.test(scripts[name] ?? ''))
+    // On one line: what follows a line break in a name would read as a step of its own.
+    .map((name) => name.replaceAll(/\s+/gu, ' '));
+  if (names.length > 0) {
+    manual.push(
+      `these scripts still run OpenNext, and make its Worker instead of upwind's: ${names.join(', ')}. Its build succeeds even once the app reads upwind's storage, and then every page that reads it answers 500 — before you run one, put \`upwind build && upwind preview\` where it previews and \`upwind deploy\` where it deploys`,
+    );
+  }
+}
+
 /** `package.json`: the two packages at this version, and the dev and build scripts. */
 function manifestEdit(
   facts: ProjectFacts,
@@ -180,6 +202,7 @@ function manifestEdit(
   };
   pinPackages(read.value, version, editing);
   rewriteScripts(facts.scripts, editing);
+  openNextScripts(facts.scripts, manual);
   if (editing.what.length === 0) {
     return undefined;
   }
