@@ -228,6 +228,11 @@ export interface LocalStack {
   /** The policy and the nonce setting the deployment's pointer names, as the stack was given them. */
   readonly policy: DeliveryPolicy;
   readonly cspNonce: CspNonceSetting | undefined;
+  /**
+   * Tell `listener` what the Workers log from now on, beside `StackOptions.log`, until what this
+   * returns is called: for a check to say why a Function failed. Absent from a stack made otherwise.
+   */
+  readonly listen?: ((listener: (message: string) => void) => () => void) | undefined;
   dispose(): Promise<void>;
 }
 
@@ -594,7 +599,12 @@ export async function startStack(options: StackOptions): Promise<LocalStack> {
   // The site's port is probed and let go before Miniflare binds it (`loopbackFor`), so another
   // process can take it in between. Where none was named, the stack starts again on another.
   const portNamed = askedPort !== undefined && askedPort !== 0;
-  const log = options.log ?? ignore;
+  const listeners = new Set([options.log ?? ignore]);
+  const log = (message: string): void => {
+    for (const listener of listeners) {
+      listener(message);
+    }
+  };
   const start = async (
     attempt: number,
   ): Promise<ReturnType<typeof layoutOf> & { readonly running: RunningWorkers }> => {
@@ -654,6 +664,12 @@ export async function startStack(options: StackOptions): Promise<LocalStack> {
       app,
       policy,
       cspNonce,
+      listen: (listener) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
       dispose: () => running.dispose(),
     };
   } catch (error) {

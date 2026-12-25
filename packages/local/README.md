@@ -24,6 +24,11 @@ connection it opens — to a PostgreSQL server, say — goes out to the network 
 each file of the build and each app Function, as a browser and the router ask for them. It names
 every answer that is not what a deployment would give.
 
+`checkOnDemand` takes the routes that leaves: those that run the application's code for each request,
+whose answers are its own to give. It names each, and asks every Route Handler `OPTIONS`, which
+Next.js answers once the handler's code has loaded: one whose code needs what a Worker has not, such
+as a native addon, fails with the error it logged.
+
 Conditioned document header rules have their own requests checked, with the response's cookies
 carried into the router checks that follow. Distinct conditioned selectors whose branches the
 check cannot distinguish are reported as unproved. Identical selectors and a condition paired
@@ -79,6 +84,7 @@ callback is told which part of the build is being asked and how many answers hav
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `startStack`                     | A build served as deployed, until the stack is disposed                                                                  |
 | `checkStack`                     | What every deployment's edge has to answer of a stack, and where it does not                                             |
+| `checkOnDemand`                  | The routes that run for each request, and the Route Handlers among them whose code does not load                         |
 | `deploymentFunctions`            | A build's Functions as Workers, bound as a deploy binds them                                                             |
 | `bundleWorker`, `assertHostOnly` | One of the stack's Workers bundled as `wrangler deploy` bundles one, and the check that it holds nothing of a host's own |
 | `agentTarget`                    | The deploy target that deploys a build to a stack, through the stack's deploy agent                                      |

@@ -323,20 +323,25 @@ function likely(trial: Trial, copy: Copied): Partial<Stop> {
       needsDecision: true,
     };
   }
-  const { envFiles } = copy.source;
-  if (envFiles.length > 0 && trial.options.envFiles.length === 0) {
-    return {
-      code: 'without-values',
-      hint: `it ran without the values of ${envFiles.join(', ')}: if the log asks for one of them, give a file of values made for a test with --env-file`,
-    };
-  }
-  return {};
+  return withoutValues(trial, 'the log asks for');
+}
+
+/** The same of a run that had none of the project's own values, where `asks` one of them. */
+function withoutValues({ options, report }: Trial, asks: string): Partial<Stop> {
+  const envFiles = report.source?.envFiles ?? [];
+  return envFiles.length === 0 || options.envFiles.length > 0
+    ? {}
+    : {
+        code: 'without-values',
+        hint: `it ran without the values of ${envFiles.join(', ')}: if ${asks} one of them, give a file of values made for a test with --env-file`,
+      };
 }
 
 interface CheckJson {
   readonly build?: { readonly judged: number; readonly passed: number };
   readonly failures?: { path: string; reason: string }[];
   readonly notJudged?: { path: string; reason: string }[];
+  readonly notAsked?: { path: string; reason: string }[];
   readonly deployChecks?: { path: string; ok: boolean; reason?: string }[];
   readonly warnings?: string[];
 }
@@ -354,7 +359,7 @@ async function checked(trial: Trial, copy: Copied): Promise<void> {
     timeoutMs: CHECK_MINUTES * MINUTE,
   });
   const result = resultIn(ended.stdout);
-  const { build, failures, notJudged, deployChecks, warnings } = (result ?? {}) as CheckJson;
+  const { build, failures, deployChecks, ...rest } = (result ?? {}) as CheckJson;
   if (build === undefined) {
     // It judged nothing: the build is there, and could not be served here.
     const failed = { stage: 'check-unfinished', command: shown, minutes: CHECK_MINUTES };
@@ -370,12 +375,15 @@ async function checked(trial: Trial, copy: Copied): Promise<void> {
     // It failed at something it lists no path for, which is never taken for a pass.
     failed.push({ path: shown, reason: errorIn(result) ?? `exited ${String(ended.exitCode)}` });
   }
+  // It may quote what a Function logged: without a value of an env file, as any log here.
+  const shownOf = (reason: string): string => excerptOf(reason, copy.scratch.copy, trial.variables);
   trial.report.checked = {
     judged: build.judged,
     passed: build.passed,
-    failures: failed,
-    notJudged: notJudged ?? [],
-    warnings: warnings ?? [],
+    failures: failed.map((each) => ({ ...each, reason: shownOf(each.reason) })),
+    notJudged: rest.notJudged ?? [],
+    notAsked: rest.notAsked ?? [],
+    warnings: rest.warnings ?? [],
   };
 }
 
@@ -413,6 +421,7 @@ function concludedWith(trial: Trial): void {
       message: `the build is made, and ${String(failures.length + failed.length)} of what was asked of it is not answered as it should be`,
       needsDecision: false,
       retryable: false,
+      ...withoutValues(trial, 'what failed is for want of'),
     };
     return;
   }

@@ -91,23 +91,23 @@ upwind try [directory] [--path <path>]... [--env-file <file>]... [--keep] [--jso
 
 **What it does not do.** It deploys nothing and needs no account. It upgrades no version, tries no second setting after a failure, and runs `upwind build` alone: a `prebuild` script, or a `build` script that does more than `next build`, is named in the report and not run.
 
-It exits `0` only when the install and the build end well, everything asked of the build is answered as it should be, and at least one answer shows that the app works. It exits `130` after Ctrl+C, once it has stopped what it started and deleted the copy.
+It exits `0` only when the install and the build end well, everything asked of the build is answered as it should be, and at least one answer shows that the app works. A page or a handler that runs for each request is asked for only where `--path` names it, and the report lists the others. It exits `130` after Ctrl+C, once it has stopped what it started and deleted the copy.
 
 **`--json`.** The object has, besides `command`, `ok` and `exitCode`:
 
-| Field                               | What it says                                                                                                                                                                                                           |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `verdict`                           | `works`, `fails`, or `stopped` when the run did not get far enough to say either.                                                                                                                                      |
-| `stage`                             | `finished`, or where it stopped: `not-migratable`, `copy-failed`, `install-failed`, `build-failed`, `check-unfinished`, `checks-failed`, `nothing-judged` or `interrupted`.                                            |
-| `source`                            | `from` (`commit` or `files`), `commit`, `uncommitted` and `envFilesLeftOut`.                                                                                                                                           |
-| `changes`, `manual`                 | What was changed in the copy, with diffs, and the steps left to you.                                                                                                                                                   |
-| `writtenByInstall`                  | What the install wrote into the package manager's settings, in the same form as `changes`.                                                                                                                             |
-| `steps`, `check`, `pages`           | Each command with its time, what `preview --check` found, and each page asked.                                                                                                                                         |
-| `verified`, `notVerified`           | What was seen to work, and what was not looked at or could not be, with why. A deployment is always in `notVerified`.                                                                                                  |
-| `originalUnchanged`                 | Whether the project is as it was before the run.                                                                                                                                                                       |
-| `next`, `needsDecision`, `decision` | The commands that follow, and what the app's owner has to decide first.                                                                                                                                                |
-| `retryable`, `error`                | Whether the same run may pass later with nothing changed; and `message`, with a `code`, a `hint` and the last lines of the `log` where there are any. The values of `--env-file` are replaced by their names in `log`. |
-| `blockers`                          | Where it is `not-migratable`: the same as [`upwind migrate`](#upwind-migrate)'s.                                                                                                                                       |
+| Field                               | What it says                                                                                                                                                                                                                                            |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `verdict`                           | `works`, `fails`, or `stopped` when the run did not get far enough to say either.                                                                                                                                                                       |
+| `stage`                             | `finished`, or where it stopped: `not-migratable`, `copy-failed`, `install-failed`, `build-failed`, `check-unfinished`, `checks-failed`, `nothing-judged` or `interrupted`.                                                                             |
+| `source`                            | `from` (`commit` or `files`), `commit`, `uncommitted` and `envFilesLeftOut`.                                                                                                                                                                            |
+| `changes`, `manual`                 | What was changed in the copy, with diffs, and the steps left to you.                                                                                                                                                                                    |
+| `writtenByInstall`                  | What the install wrote into the package manager's settings, in the same form as `changes`.                                                                                                                                                              |
+| `steps`, `check`, `pages`           | Each command with its time, what `preview --check` found, and each page asked.                                                                                                                                                                          |
+| `verified`, `notVerified`           | What was seen to work, and what was not looked at or could not be, with why. A deployment is always in `notVerified`.                                                                                                                                   |
+| `originalUnchanged`                 | Whether the project is as it was before the run.                                                                                                                                                                                                        |
+| `next`, `needsDecision`, `decision` | The commands that follow, and what the app's owner has to decide first.                                                                                                                                                                                 |
+| `retryable`, `error`                | Whether the same run may pass later with nothing changed; and `message`, with a `code`, a `hint` and the last lines of the `log` where there are any. The values of `--env-file` are replaced by their names in `log`, and in what `check` says failed. |
+| `blockers`                          | Where it is `not-migratable`: the same as [`upwind migrate`](#upwind-migrate)'s.                                                                                                                                                                        |
 
 ## `upwind migrate`
 
@@ -330,13 +330,13 @@ Serves the bundle that `upwind build` wrote, on this machine, the way a deployme
 upwind preview [directory] [-p <port>] [--env-file <file>]... [--check [--json] | --crons]
 ```
 
-| Option                | Type             | Default                                                    | Description                                                                                  |
-| --------------------- | ---------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `-p`, `--port <port>` | integer          | `$PORT`, else `3000`; under `--check`, `0` (any free port) | Port. `PORT` is not read under `--check`.                                                    |
-| `--env-file <file>`   | path, repeatable | none                                                       | Secrets for the Functions, read and refused as `upwind deploy` reads them.                   |
-| `--check`             | boolean          | off                                                        | Request every route and file of the build once, and the paths in `deploy.checks`, then stop. |
-| `--crons`             | boolean          | off                                                        | Run the build's cron jobs on their schedules while serving.                                  |
-| `--json`              | boolean          | off                                                        | With `--check`: print one JSON result on stdout, and everything else on stderr.              |
+| Option                | Type             | Default                                                    | Description                                                                     |
+| --------------------- | ---------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `-p`, `--port <port>` | integer          | `$PORT`, else `3000`; under `--check`, `0` (any free port) | Port. `PORT` is not read under `--check`.                                       |
+| `--env-file <file>`   | path, repeatable | none                                                       | Secrets for the Functions, read and refused as `upwind deploy` reads them.      |
+| `--check`             | boolean          | off                                                        | Ask the build once, and the paths in `deploy.checks`, then stop.                |
+| `--crons`             | boolean          | off                                                        | Run the build's cron jobs on their schedules while serving.                     |
+| `--json`              | boolean          | off                                                        | With `--check`: print one JSON result on stdout, and everything else on stderr. |
 
 `--check` and `--crons` together are an error: `--crons fires the cron jobs of a preview that serves, and --check serves nothing: give one or the other`. So is `--json` without `--check`: `--json prints the result of a check, and a preview that serves has none: give --check with it`.
 
@@ -359,7 +359,7 @@ upwind preview [directory] [-p <port>] [--env-file <file>]... [--check [--json] 
 - the project signs users in and none of `AUTH_SECRET`, `BETTER_AUTH_SECRET` or `BETTER_AUTH_SECRETS` has a value;
 - `PORT` is among the secrets (the Functions get the preview's port instead).
 
-**`--check`.** While it runs, it says on stderr which phase it is in and how long it has taken. It ends with what it judged, passed, failed and did not judge, and each `deploy.checks` entry's status. See [Check a build](/docs/deploy/preview#check-a-build) for the output and the fields of `--json`.
+**`--check`.** While it runs, it says on stderr which phase it is in and how long it has taken. It ends with what it judged, passed, failed and did not judge, and each `deploy.checks` entry's status. See [Check a build](/docs/deploy/preview#check-a-build) for what it asks, the output and the fields of `--json`.
 
 **Cron jobs.** With `--crons`, each job is a `GET` of its path with `user-agent: upwind-cron/1.0`, the header `x-vercel-cron-schedule`, and `Authorization: Bearer <CRON_SECRET>` when `CRON_SECRET` is set. Schedules are in UTC.
 
