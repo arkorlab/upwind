@@ -15,9 +15,9 @@ import { requestKeeping } from './request-context.ts';
  * What a Server Action's request tells the authority, through the Function's host: the
  * moment its invalidation was put in force in the isolate (`inForceAt`), which the authority
  * records it at, and the moments of what the request wrote — past that moment where the request
- * began a value after its invalidation, its own where it began it before (`own-marks.ts`, in
- * `upwind/packages/runtime`). What the authority keeps and condemns by that moment is
- * `apps/cache`'s to say (`data-fencing.test.ts`).
+ * began a value after its invalidation, its own where it began it before (`own-marks.ts`). What
+ * the authority keeps and condemns by that moment is `packages/cache`'s to say
+ * (`in-force-moment.test.ts`).
  */
 
 const NOW = 1_800_000_000_000;

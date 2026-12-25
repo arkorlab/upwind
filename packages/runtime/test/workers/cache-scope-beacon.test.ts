@@ -7,7 +7,7 @@ import { createCacheHost as beaconlessHost } from '../function-cache-host.ts';
 
 /**
  * Where a deployment's scope stands, as its Function's data center keeps it where the host asks for
- * that (`upwind/packages/cache/src/function/scope-beacon.ts`): asked of the authority behind a
+ * that (`packages/cache/src/function/scope-beacon.ts`): asked of the authority behind a
  * request, by one isolate of the data center at a time, kept in the Cache API for the others, and
  * asked again once it is a moment old — the old answer standing meanwhile. A host whose edge says
  * it on every request keeps none.

@@ -164,9 +164,9 @@ describe('extractBuildIdFromContinuation', () => {
   });
 
   /**
-   * `resolveOrigin` and the monitor's fingerprint probe pass a whole document, where the row sits
-   * wherever the shell ends. Scanning only the first window would leave `buildId` undefined for a
-   * large shell, and a server-only deploy that reuses its client assets would compare as unchanged.
+   * A host may pass a whole document, where the row sits wherever the shell ends. Scanning only the
+   * first window would leave `buildId` undefined for a large shell, and a server-only deploy that
+   * reuses its client assets would compare as unchanged.
    */
   it('finds the row past a shell larger than one scan window', () => {
     const document = buildPprDocument({ buildId: 'Bu1ldId_-99' });

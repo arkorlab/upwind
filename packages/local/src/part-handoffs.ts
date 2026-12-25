@@ -462,7 +462,7 @@ function bypassHandoffFailure(
 /**
  * A part the edge handed on to the Function: the application's — but a failure where the edge hands
  * it on only once the middleware covering it ran, and it did not; for a reason the edge gives no
- * request of the router's (`ROUTER_HANDOFFS`); and, handed on for want of a route, which the edge
+ * request of the router's (`HANDOFFS`); and, handed on for want of a route, which the edge
  * says of a navigation alone (`classifyRequest`), a failure but where a rule claims it as the
  * middleware left it, as such a document is judged (`unprovedVerdict`).
  */

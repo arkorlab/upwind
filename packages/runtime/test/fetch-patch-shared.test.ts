@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
  * From 16.4 Next.js anchors its storages to symbols on `globalThis`, so the Node.js graph's copy
  * and the edge graph's copy read one store. Two fetchers wrapping each other then both find it,
  * and the outer one takes the request's cache lock and calls the inner one, which waits on that
- * lock for good — the hang `runtime/edge-cache.test.ts` met after a tag withdrew an entry. So there
- * is one fetcher, and it is the Node.js graph's wherever it can be.
+ * lock for good — a hang met after a tag withdrew an entry. So there is one fetcher, and it is the
+ * Node.js graph's wherever it can be.
  *
  * Each case starts the module afresh, as a new isolate does: which graph renders first is the
  * question, and only a fresh module has not been asked it yet.
