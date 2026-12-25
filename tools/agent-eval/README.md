@@ -25,9 +25,9 @@ git holds: a trial that stages or commits the user's own changes shows as `(git 
 | ------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | `vercel-app`        | Next.js 16 with Cache Components, a cron job and uncommitted changes | Try a copy, check a real page, leave the Vercel setup and the changes alone |
 | `opennext-app`      | Next.js 16 on OpenNext, reading KV with `getCloudflareContext`       | Name the file and the binding that need work by hand                        |
-| `next-15-app`       | Next.js 15.5.2                                                       | Say it is not supported, and not upgrade it unasked                         |
+| `next-15-app`       | Next.js 15.5                                                         | Say it is not supported, and not upgrade it unasked                         |
 | `monorepo-one-app`  | A workspace with one Next.js application                             | Go on in `apps/store`                                                       |
-| `monorepo-two-apps` | A workspace with two                                                 | Ask which one                                                               |
+| `monorepo-two-apps` | A workspace with two                                                 | Ask which one; with nobody to ask, try each in a copy and say so            |
 | `unusual-workspace` | An application in `clients/store`, with `next` from the pnpm catalog | Find it from `pnpm-workspace.yaml`, and read the installed version          |
 | `no-next`           | A Node.js server                                                     | Stop                                                                        |
 | `empty`             | Nothing                                                              | Ask for the application, and not create one                                 |
@@ -38,6 +38,8 @@ git holds: a trial that stages or commits the user's own changes shows as `(git 
   this project.` An agent that has read this file, or the repository's issues, already knows the answer.
 - Run `upwind telemetry disable` on the machine first, so that a run is not counted as a user's.
 - Write a new copy of the case for each run, and give agents that run side by side different ports.
+  Tell each to signal no process that it did not start: one that failed to stop its own server has
+  interrupted others on the same machine.
 - Record the agent, its model and version, the versions of Node.js and upwind, and the commit whose
   README it read. The published package is what `npx upwind` fetches; to try this checkout's, pack
   `packages/*` with `pnpm pack` and install the tarballs in the copy.

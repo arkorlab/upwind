@@ -27,6 +27,7 @@ Run it through a package script (`"dev": "upwind dev"`) or with your package man
 ## Synopsis
 
 ```console nocopy
+upwind try [directory] [options]
 upwind migrate [directory] [options]
 upwind dev [directory] [options]
 upwind build [directory] [options]
@@ -59,13 +60,54 @@ upwind telemetry [status | enable | disable]
 
 On a Node.js older than 24.10, 0.7.0 and 0.8.0 fail with a syntax error that does not name the cause ([Troubleshooting](/docs/resources/troubleshooting#nodejs-is-too-old)). :badge[Next release]{tone="next"} After 0.8.0, every command stops before it reads the project, names the Node.js it needs, and gives the same run with a Node.js npx brings for it: exit `1`, stage `unsupported-node`, and the same in the one object of `--json`.
 
-**The summary of a failure.** `preview`, `inspect`, `migrate`, `deploy`, `deployments`, `rollback` and `destroy` end every run that failed with a summary you can paste into an issue. Every other command prints it after an uncaught error. It says which versions of upwind and Node.js ran, on which system, which command, how far it got, a code for the error, and what to run next. It leaves out the message itself. An unknown command, or arguments a command cannot use, get no summary.
+**The summary of a failure.** `preview`, `inspect`, `try`, `migrate`, `deploy`, `deployments`, `rollback` and `destroy` end every run that failed with a summary you can paste into an issue. Every other command prints it after an uncaught error. It says which versions of upwind and Node.js ran, on which system, which command, how far it got, a code for the error, and what to run next. It leaves out the message itself. An unknown command, or arguments a command cannot use, get no summary.
 
 ```console nocopy
 upwind: summary of this failure, with no secrets, paths, account or log in it — yours to share if you choose:
   upwind 0.8.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
   next: upwind deploy --dry-run
 ```
+
+## `upwind try`
+
+:badge[Next release]{tone="next"} Tries Upwind on a copy of your app, and leaves the app as it is. It copies the current commit to a temporary directory, makes the changes [`upwind migrate`](#upwind-migrate) would make, installs, runs `upwind build` and `upwind preview --check`, asks the home page, reports, and deletes the copy.
+
+```console nocopy
+upwind try [directory] [--path <path>]... [--env-file <file>]... [--keep] [--json]
+```
+
+| Option              | What it does                                                                                                                                                                                                                |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--path <path>`     | Asks this page too, such as `/blog/hello` for a dynamic route. It has to be there: a 404 or another error makes the verdict `fails`. A redirect, a 401 or a 403 does not: the page is listed under `notVerified`. Up to 20. |
+| `--env-file <file>` | Gives the build and the pages the variables in the file. Use values made for a test.                                                                                                                                        |
+| `--keep`            | Keeps the copy and says where it is, with the logs beside it.                                                                                                                                                               |
+| `--json`            | One JSON report on stdout.                                                                                                                                                                                                  |
+
+**What it copies.** The whole repository at its current commit, so a workspace keeps its other packages and its lockfile. Uncommitted changes are not in the copy, and the report names them. A project that is in no commit is copied file by file, without what Git ignores. Either way it needs Git on your machine. In a directory with one Next.js app below it, it tries that app. With several, it stops and lists them.
+
+**What it leaves out.** No `.env` file is copied, committed or not, and the report names the ones left out. So are Git submodules, and links that lead out of the project. The programs it runs get only the variables a program needs to run, such as `PATH`, `HOME` and the proxy settings: no other variable of your shell, and no Cloudflare credential. This is not a sandbox. The install and the build run your project's code as your user, as they would in the project. On Windows, a process that a step leaves running in the background after it ends is not stopped.
+
+**How it installs.** With your package manager, at the version the project pins. pnpm is run with `--config.strictDepBuilds=false`, so that a build script nobody has answered for is left unrun. Where one was, the report says that a plain `pnpm install` stops there in pnpm 11 and later, and the step left to you says what to set. What the install itself writes into the package manager's settings, such as pnpm's `minimumReleaseAgeExclude`, is listed with the changes.
+
+**What it does not do.** It deploys nothing and needs no account. It upgrades no version, tries no second setting after a failure, and runs `upwind build` alone: a `prebuild` script, or a `build` script that does more than `next build`, is named in the report and not run.
+
+It exits `0` only when the install and the build end well, everything asked of the build is answered as it should be, and at least one answer shows that the app works. It exits `130` after Ctrl+C, once it has stopped what it started and deleted the copy.
+
+**`--json`.** The object has, besides `command`, `ok` and `exitCode`:
+
+| Field                               | What it says                                                                                                                                                                                                           |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `verdict`                           | `works`, `fails`, or `stopped` when the run did not get far enough to say either.                                                                                                                                      |
+| `stage`                             | `finished`, or where it stopped: `not-migratable`, `copy-failed`, `install-failed`, `build-failed`, `check-unfinished`, `checks-failed`, `nothing-judged` or `interrupted`.                                            |
+| `source`                            | `from` (`commit` or `files`), `commit`, `uncommitted` and `envFilesLeftOut`.                                                                                                                                           |
+| `changes`, `manual`                 | What was changed in the copy, with diffs, and the steps left to you.                                                                                                                                                   |
+| `writtenByInstall`                  | What the install wrote into the package manager's settings, in the same form as `changes`.                                                                                                                             |
+| `steps`, `check`, `pages`           | Each command with its time, what `preview --check` found, and each page asked.                                                                                                                                         |
+| `verified`, `notVerified`           | What was seen to work, and what was not looked at or could not be, with why. A deployment is always in `notVerified`.                                                                                                  |
+| `originalUnchanged`                 | Whether the project is as it was before the run.                                                                                                                                                                       |
+| `next`, `needsDecision`, `decision` | The commands that follow, and what the app's owner has to decide first.                                                                                                                                                |
+| `retryable`, `error`                | Whether the same run may pass later with nothing changed; and `message`, with a `code`, a `hint` and the last lines of the `log` where there are any. The values of `--env-file` are replaced by their names in `log`. |
+| `blockers`                          | Where it is `not-migratable`: the same as [`upwind migrate`](#upwind-migrate)'s.                                                                                                                                       |
 
 ## `upwind migrate`
 
@@ -343,6 +385,8 @@ For each answer it prints the status; `x-nextjs-cache`, which is Next.js's own c
 
 `path` must start with `/` and must not start with `//`. A URL, or a path of any other host, is refused before anything starts. Redirects are not followed, and no cookie or credential is sent. Nothing is deployed and no account is read. `--json` prints one JSON object on stdout with `path`, `deploymentId` and an `answers` array. It exits `0` when both requests are answered, whatever their status, and `1` otherwise.
 
+:badge[Next release]{tone="next"} It also exits `1` when an answer is a 5xx, or a page that did not finish: Next.js sends the status with the first byte, so a page that fails later is still a `200`. Each answer in `--json` has an `outcome`: `answered`, `redirect`, `refused` (401 or 403), `not-found` (404 or 410), `client-error`, `server-error` or `incomplete`, with a `why` for the last. It also has `bytes`, the length of the body as sent. A request that got no answer has only `error`, which says why. A 4xx alone exits `0`, so read `outcome` before you call a page working. `warnings` lists what makes the build older than the project.
+
 ```console nocopy
 upwind: / of dpl_4fJq8ZrT2mKx9WbN3cYhV, as this machine serves the build — nothing deployed was asked
 anonymous GET: 200
@@ -583,22 +627,23 @@ Every page has the same layout: a sentence on what the command is for, **Usage**
 
 `upwind --help`, the commands' pages and each command's parser are built from one definition. An option a command's `--help-all` does not show is one its parser does not take.
 
-| Option                                                                                | Commands                                                 |
-| ------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `-p`, `--port`                                                                        | `dev`, `preview`, `start`                                |
-| `-H`, `--hostname`                                                                    | `dev`, `start`                                           |
-| `--target`                                                                            | `build`                                                  |
-| `--origin`, `--cache-dir`, `--keepAliveTimeout`                                       | `start`                                                  |
-| `--remote-ai`                                                                         | `dev`                                                    |
-| `--check`, `--crons`                                                                  | `preview`                                                |
-| `--dry-run`, `--build-only`, `--prebuilt`, `--keep`, `--message`, `--reset-cache-key` | `deploy`                                                 |
-| `--json`                                                                              | `preview`, `inspect`, `deploy`, `deployments`, `migrate` |
-| `--env-file`                                                                          | `deploy`, `preview`, `inspect`, `start`, `rollback`      |
-| `--to`                                                                                | `rollback`                                               |
-| `--yes`, `--include-storage`                                                          | `destroy`                                                |
-| `--dry-run`, `--apply`                                                                | `migrate`                                                |
-| `-h`/`--help`, `--help-all`, `-v`/`--version`                                         | all                                                      |
-| `--`                                                                                  | all except `telemetry`                                   |
+| Option                                                                                | Commands                                                        |
+| ------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `-p`, `--port`                                                                        | `dev`, `preview`, `start`                                       |
+| `-H`, `--hostname`                                                                    | `dev`, `start`                                                  |
+| `--target`                                                                            | `build`                                                         |
+| `--origin`, `--cache-dir`, `--keepAliveTimeout`                                       | `start`                                                         |
+| `--remote-ai`                                                                         | `dev`                                                           |
+| `--check`, `--crons`                                                                  | `preview`                                                       |
+| `--dry-run`, `--build-only`, `--prebuilt`, `--keep`, `--message`, `--reset-cache-key` | `deploy`                                                        |
+| `--json`                                                                              | `preview`, `inspect`, `deploy`, `deployments`, `migrate`, `try` |
+| `--env-file`                                                                          | `deploy`, `preview`, `inspect`, `start`, `rollback`, `try`      |
+| `--to`                                                                                | `rollback`                                                      |
+| `--yes`, `--include-storage`                                                          | `destroy`                                                       |
+| `--dry-run`, `--apply`                                                                | `migrate`                                                       |
+| `--path`, `--keep`                                                                    | `try`                                                           |
+| `-h`/`--help`, `--help-all`, `-v`/`--version`                                         | all                                                             |
+| `--`                                                                                  | all except `telemetry`                                          |
 
 The CLI's source is [`packages/upwind/src/cli.ts`](https://github.com/arkorlab/upwind/blob/main/packages/upwind/src/cli.ts).
 

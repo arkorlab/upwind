@@ -27,6 +27,7 @@ CLI のパッケージ名は `upwind`、実行ファイル名は `upwind` です
 ## 書式
 
 ```console nocopy
+upwind try [directory] [options]
 upwind migrate [directory] [options]
 upwind dev [directory] [options]
 upwind build [directory] [options]
@@ -59,13 +60,54 @@ upwind telemetry [status | enable | disable]
 
 24.10 より古い Node.js では、0.7.0 と 0.8.0 は原因を示さない構文エラーで失敗します（[トラブルシューティング](/docs/resources/troubleshooting#nodejs-is-too-old)）。:badge[次のリリース]{tone="next"} 0.8.0 より後では、どのコマンドもプロジェクトを読む前に停止し、必要な Node.js と、npx がその実行用に用意する Node.js で同じコマンドを実行する方法を表示します。終了コードは `1`、stage は `unsupported-node` で、`--json` のオブジェクトにも同じ内容が入ります。
 
-**失敗時の要約。** `preview`、`inspect`、`migrate`、`deploy`、`deployments`、`rollback`、`destroy` は、失敗した実行の最後に、Issue にそのまま貼り付けられる要約を表示します。ほかのコマンドも、未捕捉のエラーの後に表示します。内容は、upwind と Node.js のバージョン、OS、コマンド、どの段階まで進んだか、エラーの識別子、次に実行するコマンドです。エラーメッセージ自体は含みません。未知のコマンドや、使えない引数のエラーでは表示しません。
+**失敗時の要約。** `preview`、`inspect`、`try`、`migrate`、`deploy`、`deployments`、`rollback`、`destroy` は、失敗した実行の最後に、Issue にそのまま貼り付けられる要約を表示します。ほかのコマンドも、未捕捉のエラーの後に表示します。内容は、upwind と Node.js のバージョン、OS、コマンド、どの段階まで進んだか、エラーの識別子、次に実行するコマンドです。エラーメッセージ自体は含みません。未知のコマンドや、使えない引数のエラーでは表示しません。
 
 ```console nocopy
 upwind: summary of this failure, with no secrets, paths, account or log in it — yours to share if you choose:
   upwind 0.8.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
   next: upwind deploy --dry-run
 ```
+
+## `upwind try`
+
+:badge[次のリリース]{tone="next"} アプリのコピーで Upwind を試します。元のアプリは変更しません。現在のコミットを一時ディレクトリーにコピーし、[`upwind migrate`](#upwind-migrate) と同じ変更を加え、インストール、`upwind build`、`upwind preview --check`、トップページへのリクエストを順に行います。最後に結果を報告し、コピーを削除します。
+
+```console nocopy
+upwind try [directory] [--path <path>]... [--env-file <file>]... [--keep] [--json]
+```
+
+| オプション          | 動作                                                                                                                                                                                                                         |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--path <path>`     | 指定したページにもリクエストする。動的ルートなら `/blog/hello` のように指定。存在するページであること。404 などのエラーになると、結果は `fails` になる。リダイレクト、401、403 は失敗とせず、`notVerified` に入る。20 個まで |
+| `--env-file <file>` | ファイルの変数をビルドとページに渡す。テスト用の値を使うこと                                                                                                                                                                 |
+| `--keep`            | コピーを残し、その場所を表示する。ログも同じ場所に残る                                                                                                                                                                       |
+| `--json`            | 標準出力に JSON のレポートを 1 つ出力                                                                                                                                                                                        |
+
+**コピーするもの。** リポジトリ全体の現在のコミットです。ワークスペースのほかのパッケージとロックファイルもそのまま含まれます。コミットしていない変更は含まれず、レポートに名前が表示されます。どのコミットにも含まれないプロジェクトは、Git が無視するファイルを除いて 1 つずつコピーします。どちらの場合も Git が必要です。下の階層に Next.js アプリが 1 つだけあれば、そのアプリを試します。複数ある場合は一覧を表示して停止します。
+
+**含めないもの。** `.env` ファイルは、コミット済みかどうかにかかわらずコピーせず、除外したファイル名をレポートに表示します。Git サブモジュールと、プロジェクトの外を指すシンボリックリンクも同じ扱いです。実行するプログラムに渡すのは、`PATH`、`HOME`、プロキシの設定など、動作に必要な変数だけです。シェルのほかの変数や Cloudflare の認証情報は渡しません。ただし、サンドボックスではありません。インストールとビルドは、元のプロジェクトで実行する場合と同じく、あなたのユーザー権限でプロジェクトのコードを実行します。Windows では、終了した処理がバックグラウンドに残したプロセスは止めません。
+
+**インストールの方法。** プロジェクトのパッケージマネージャーを、プロジェクトが固定しているバージョンで使います。pnpm には `--config.strictDepBuilds=false` を付け、実行するかどうかが未設定のビルドスクリプトは実行せずに進めます。該当するスクリプトがあった場合は、pnpm 11 以降では通常の `pnpm install` がそこで停止することをレポートに示し、設定する内容を自分で行う手順に含めます。pnpm の `minimumReleaseAgeExclude` のように、インストール自体がパッケージマネージャーの設定に書き込んだ内容も、変更として表示します。
+
+**行わないこと。** デプロイは行わず、アカウントも必要ありません。バージョンのアップグレードや、失敗後に別の設定で試すこともしません。ビルドで実行するのは `upwind build` だけです。`prebuild` スクリプトや、`next build` 以外の処理も行う `build` スクリプトは実行せず、レポートに表示します。
+
+`0` で終了するのは、インストールとビルドが成功し、ビルドへのリクエストすべてに正しい応答があり、アプリの動作を示す応答が 1 つ以上あった場合だけです。Ctrl+C を押すと、起動したプログラムを止めてコピーを削除し、`130` で終了します。
+
+**`--json`。** `command`、`ok`、`exitCode` のほかに、次の項目が含まれます。
+
+| 項目                                | 内容                                                                                                                                                                                                       |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `verdict`                           | `works`、`fails`、またはどちらとも判断できる段階まで進まなかった場合の `stopped`                                                                                                                           |
+| `stage`                             | `finished`、または停止した段階。`not-migratable`、`copy-failed`、`install-failed`、`build-failed`、`check-unfinished`、`checks-failed`、`nothing-judged`、`interrupted` のいずれか                         |
+| `source`                            | `from`（`commit` または `files`）、`commit`、`uncommitted`、`envFilesLeftOut`                                                                                                                              |
+| `changes`、`manual`                 | コピーに加えた変更とその差分、自分で行う手順                                                                                                                                                               |
+| `writtenByInstall`                  | インストールがパッケージマネージャーの設定に書き込んだ内容。形式は `changes` と同じ                                                                                                                        |
+| `steps`、`check`、`pages`           | 各コマンドと所要時間、`preview --check` の結果、リクエストした各ページの結果                                                                                                                               |
+| `verified`、`notVerified`           | 動作を確認できたものと、確認していないもの、できなかったもの、その理由。デプロイは常に `notVerified` に入る                                                                                                |
+| `originalUnchanged`                 | 元のプロジェクトが実行前と同じ状態かどうか                                                                                                                                                                 |
+| `next`、`needsDecision`、`decision` | 次に実行するコマンドと、その前にアプリの所有者が決めること                                                                                                                                                 |
+| `retryable`、`error`                | 何も変えずに後で実行し直せば成功する可能性があるかどうか。`error` には `message` のほか、該当する場合は `code`、`hint`、`log` の最後の数十行が入る。`log` に含まれる `--env-file` の値は変数名に置き換える |
+| `blockers`                          | `not-migratable` の場合のみ。内容は [`upwind migrate`](#upwind-migrate) と同じ                                                                                                                             |
 
 ## `upwind migrate`
 
@@ -343,6 +385,8 @@ upwind inspect <path> [directory] [--env-file <file>]... [--json]
 
 `path` は `/` で始まり、`//` で始まらない必要があります。URL や別のホストのパスは、何かを起動する前に拒否します。リダイレクトはたどらず、Cookie や認証情報も送りません。デプロイは行わず、アカウントも読み取りません。`--json` を指定すると、`path`、`deploymentId`、`answers` 配列を含む JSON オブジェクトを 1 つ標準出力に出力します。両方のリクエストに応答があればステータスにかかわらず `0` で、それ以外は `1` で終了します。
 
+:badge[次のリリース]{tone="next"} 応答が 5xx の場合と、ページが最後まで完成しなかった場合も `1` で終了します。Next.js は最初のバイトと一緒にステータスを送るため、その後で失敗したページも `200` になるからです。`--json` の各応答には `outcome` が付きます。値は `answered`、`redirect`、`refused`（401 または 403）、`not-found`（404 または 410）、`client-error`、`server-error`、`incomplete` のいずれかで、`incomplete` の場合は `why` に理由が入ります。`bytes` は送信された本文の長さです。応答が得られなかったリクエストには `error` だけが入り、その理由を示します。4xx だけなら `0` で終了するため、ページが動作していると判断する前に `outcome` を確認してください。`warnings` には、ビルドがプロジェクトより古いことを示す内容が入ります。
+
 ```console nocopy
 upwind: / of dpl_4fJq8ZrT2mKx9WbN3cYhV, as this machine serves the build — nothing deployed was asked
 anonymous GET: 200
@@ -583,22 +627,23 @@ The choice is kept in /home/you/.config/upwind/choice.json. Read what is collect
 
 `upwind --help`、各コマンドのページ、各コマンドのパーサーは 1 つの定義から作られています。コマンドの `--help-all` に表示されないオプションは、そのコマンドのパーサーも受け付けません。
 
-| オプション                                                                            | コマンド                                                 |
-| ------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `-p`, `--port`                                                                        | `dev`, `preview`, `start`                                |
-| `-H`, `--hostname`                                                                    | `dev`, `start`                                           |
-| `--target`                                                                            | `build`                                                  |
-| `--origin`, `--cache-dir`, `--keepAliveTimeout`                                       | `start`                                                  |
-| `--remote-ai`                                                                         | `dev`                                                    |
-| `--check`, `--crons`                                                                  | `preview`                                                |
-| `--dry-run`, `--build-only`, `--prebuilt`, `--keep`, `--message`, `--reset-cache-key` | `deploy`                                                 |
-| `--json`                                                                              | `preview`, `inspect`, `deploy`, `deployments`, `migrate` |
-| `--env-file`                                                                          | `deploy`, `preview`, `inspect`, `start`, `rollback`      |
-| `--to`                                                                                | `rollback`                                               |
-| `--yes`, `--include-storage`                                                          | `destroy`                                                |
-| `--dry-run`, `--apply`                                                                | `migrate`                                                |
-| `-h`/`--help`, `--help-all`, `-v`/`--version`                                         | すべて                                                   |
-| `--`                                                                                  | `telemetry` 以外のすべて                                 |
+| オプション                                                                            | コマンド                                                        |
+| ------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `-p`, `--port`                                                                        | `dev`, `preview`, `start`                                       |
+| `-H`, `--hostname`                                                                    | `dev`, `start`                                                  |
+| `--target`                                                                            | `build`                                                         |
+| `--origin`, `--cache-dir`, `--keepAliveTimeout`                                       | `start`                                                         |
+| `--remote-ai`                                                                         | `dev`                                                           |
+| `--check`, `--crons`                                                                  | `preview`                                                       |
+| `--dry-run`, `--build-only`, `--prebuilt`, `--keep`, `--message`, `--reset-cache-key` | `deploy`                                                        |
+| `--json`                                                                              | `preview`, `inspect`, `deploy`, `deployments`, `migrate`, `try` |
+| `--env-file`                                                                          | `deploy`, `preview`, `inspect`, `start`, `rollback`, `try`      |
+| `--to`                                                                                | `rollback`                                                      |
+| `--yes`, `--include-storage`                                                          | `destroy`                                                       |
+| `--dry-run`, `--apply`                                                                | `migrate`                                                       |
+| `--path`, `--keep`                                                                    | `try`                                                           |
+| `-h`/`--help`, `--help-all`, `-v`/`--version`                                         | すべて                                                          |
+| `--`                                                                                  | `telemetry` 以外のすべて                                        |
 
 CLI のソースコードは [`packages/upwind/src/cli.ts`](https://github.com/arkorlab/upwind/blob/main/packages/upwind/src/cli.ts) にあります。
 

@@ -46,7 +46,7 @@ Do not deploy anything and do not change the Upwind config. Report the summary l
 
 4. Stop
 
-   Press Ctrl-C. The preview lets its stack go within 10 seconds; a second Ctrl-C stops it at once. It stops the same way on `SIGHUP` and `SIGTERM`.
+   Press Ctrl-C. The preview lets its stack go within 10 seconds; a second Ctrl-C stops it at once. It stops the same way on `SIGHUP` and `SIGTERM`. In the background, `SIGTERM` to the `npx` or `pnpm exec` you started it with ends that command alone, and 0.8.0 goes on serving. :badge[Next release]{tone="next"} After 0.8.0, `upwind dev`, `preview`, `start` and `try` stop once it is gone, except on Windows.
 :::
 
 `upwind preview [directory]` serves the project in the directory you name, or the current one. An app made by `create-upwind` runs it as its `preview` script.
@@ -155,7 +155,9 @@ Each failure is printed with its path and reason, then the summary. If the stack
 
 **How it asks.** :badge[Next release]{tone="next"} It asks as one visitor, up to eight pages or files at a time. Each page is asked for again as a browser asks for it, and for the parts the client router fetches; each file, for a range of it and on its entity tag. In 0.8.0 and earlier it repeats this as every browser it knows and from many pages, one request at a time, so a project with middleware or many slow pages can take minutes to hours, with the count at `0 judged` for much of it.
 
-**`--json`**, with `--check`, prints one JSON object on stdout: `command`, `ok`, `exitCode`, `deploymentId`, `elapsedMs`, `build` (`judged`, `passed`, `failed`, `notJudged`), `failures`, `notJudged` and `deployChecks` (`path`, `expect`, `status`, `ok`, and the `reason` where one failed). A failed check adds `diagnostics`. The progress and every other line go to stderr.
+**`--json`**, with `--check`, prints one JSON object on stdout: `command`, `ok`, `exitCode`, `deploymentId`, `elapsedMs`, `build` (`judged`, `passed`, `failed`, `notJudged`), `failures`, `notJudged` and `deployChecks` (`path`, `expect`, `status`, `ok`, and the `reason` where one failed). A failed check adds `diagnostics`. The progress and every other line go to stderr. :badge[Next release]{tone="next"} `warnings` has the [warnings](#warnings) as an array.
+
+**After a failed build.** :badge[Next release]{tone="next"} When `upwind build` fails before it writes anything, as on an error in the app's code, `.arkor/` keeps the build before it. `--check` and `upwind inspect` then stop with exit code `1` and ask for a new build, rather than report on the old one. A serving preview still serves it, with a warning.
 
 :::tip
 `--check` serves nothing to a browser and listens on a free port, so it can run next to a dev server or another preview. Give `--port` only if your CI needs a fixed one.

@@ -4,7 +4,8 @@
 # The suite's harness runs this with the working directory set to an isolated copy of the test
 # application. It builds that application through this adapter and has it served — by a host, over the
 # host's public API; on a Cloudflare account, by this adapter or by another one to compare it with
-# (`ADAPTER_TEST_ADAPTER`); or on this machine on Cloudflare's runtime or on Node.js's
+# (`ADAPTER_TEST_ADAPTER`); or on this machine on Cloudflare's runtime or on Node.js's, by this
+# adapter or, on Cloudflare's, by another one
 # (`ADAPTER_TEST_TARGET`, `src/target.ts`) — and prints the URL it is served on: the only thing
 # allowed on standard output.
 set -euo pipefail
@@ -14,20 +15,29 @@ tool_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # Where the application is served: a host (the default), a Cloudflare account, or this machine —
 # Cloudflare's runtime, by a local stack on workerd, or Node.js's, by the native server `upwind start`
-# runs.
+# runs; or Cloudflare's as OpenNext or vinext previews its own build there.
 target="${ADAPTER_TEST_TARGET:-host}"
 case "$target" in
-  host | account | cloudflare | node) ;;
+  host | account | cloudflare | node | opennext | vinext) ;;
   *)
-    echo 'ADAPTER_TEST_TARGET must be host, account, cloudflare or node when set' >&2
+    echo 'ADAPTER_TEST_TARGET must be host, account, cloudflare, node, opennext or vinext when set' >&2
     exit 1
     ;;
 esac
 
-# How far this got, for a run on an account to tell a build an adapter does not take from a
-# deployment that failed (`src/account/record.ts`).
+# Whether another adapter than this one builds and serves the application: with the application's
+# packages it installs its own, and has a build of its own around it (`src/account/`), so what is this
+# adapter's below is not run for it.
+own_build=1
+case "$target" in
+  opennext | vinext) own_build=0 ;;
+  account) if [ "${ADAPTER_TEST_ADAPTER:-}" != upwind ]; then own_build=0; fi ;;
+esac
+
+# How far this got, for a run on an account or of another adapter to tell a build an adapter does not
+# take from a deployment that failed (`src/account/record.ts`).
 stage=build
-if [ "$target" = account ]; then
+if [ "$target" = account ] || [ "$own_build" = 0 ]; then
   trap 'node "${tool_dir}/src/account/record.ts" "$stage" || true' EXIT
 fi
 
@@ -190,13 +200,6 @@ fixture() {
     -u ADAPTER_TEST_RELAY_URL -u ADAPTER_TEST_RECORDS_DIR -u ADAPTER_TEST_UPWIND_DIR \
     COREPACK_ENABLE_STRICT=0 COREPACK_DEFAULT_TO_LATEST=0 "$@"
 }
-
-# Another adapter, on an account, installs its own packages with the application's and has a build of its
-# own around it (`src/account/`): what is this adapter's below is not run for it.
-own_build=1
-if [ "$target" = account ] && [ "${ADAPTER_TEST_ADAPTER:-}" != upwind ]; then
-  own_build=0
-fi
 
 # Deploy mode makes the isolated copy with `skipInstall: true` (`test/lib/next-modes/next-deploy.ts`),
 # so the application arrives without its dependencies and installing them is this script's job.

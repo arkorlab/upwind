@@ -21,6 +21,7 @@ import {
   middlewareMatchers,
   middlewareOutput,
 } from '../collect.ts';
+import { warnOfCronsNotRead } from '../crons-not-read.ts';
 import { edgeProcessPlugin } from '../edge-process.ts';
 import type { EdgeEntry } from '../edge.ts';
 import { ensureStaticRoutes } from '../ensure-static.ts';
@@ -375,6 +376,7 @@ export async function emitNativeDeployment(
   if (!exported) assertBuildPaths(ctx.projectDir, ctx.distDir, staging);
   const project = await readProjectConfig(ctx.projectDir, options.hostConfigFiles);
   assertNativeProject(project);
+  warnOfCronsNotRead(project, 'node');
   await rm(staging, { recursive: true, force: true });
   const outDir = path.join(staging, 'node');
   await mkdir(outDir, { recursive: true });

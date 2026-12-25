@@ -331,6 +331,28 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
     docs: docsOf('destroy'),
   },
   {
+    name: 'try',
+    section: 'Project',
+    summary: 'Try upwind on a copy of your app',
+    description: 'Try upwind on a copy of your app: set up, install, build and check, then report.',
+    usage: ['upwind try [directory] [options]'],
+    examples: [
+      ['npx upwind@latest try', 'Try this app, and leave it as it is'],
+      ['upwind try --path /blog/hello', 'Ask a page of its own, too'],
+    ],
+    options: [
+      { long: 'path', value: 'path', description: 'Ask this page too', repeatable: true },
+      { ...ENV_FILE, description: 'Give the copy the variables in a file' },
+      { long: 'keep', description: 'Keep the copy, and say where it is' },
+      { long: 'json', description: JSON_OUTPUT },
+    ],
+    notes: [
+      'It copies the current commit, deploys nothing, and needs no account.',
+      'A page given with --path has to be there: a 404 makes the app one that fails.',
+    ],
+    docs: docsOf('try'),
+  },
+  {
     name: 'migrate',
     section: 'Project',
     aliases: ['init'],

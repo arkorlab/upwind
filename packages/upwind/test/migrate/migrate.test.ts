@@ -10,6 +10,8 @@ import { ownVersion } from '../../src/manifest.ts';
 import { parseMigrateRequest } from '../../src/migrate/args.ts';
 import { runMigrate } from '../../src/migrate/command.ts';
 import { rewriteScript } from '../../src/migrate/edits.ts';
+import { readProject } from '../../src/migrate/project.ts';
+import { namesSecret } from '../../src/migrate/upwind-config.ts';
 import { readWrangler } from '../../src/migrate/wrangler.ts';
 import {
   COMPLEX,
@@ -37,6 +39,12 @@ function read(dir: string, file: string): string {
 /** Every file of the fixture as the directory holds it now. */
 function snapshot(dir: string, fixture: Fixture): Record<string, string> {
   return Object.fromEntries(Object.keys(fixture).map((file) => [file, read(dir, file)]));
+}
+
+/** OPEN_NEXT, with these scripts in place of its own. */
+function openNextWith(scripts: Readonly<Record<string, string>>): Fixture {
+  const manifest = JSON.parse(read(written(OPEN_NEXT), 'package.json')) as Record<string, unknown>;
+  return { ...OPEN_NEXT, 'package.json': `${JSON.stringify({ ...manifest, scripts })}\n` };
 }
 
 const options = (dir: string, more: { dryRun?: boolean; apply?: boolean; json?: boolean } = {}) => {
@@ -248,6 +256,49 @@ describe('`upwind migrate`', () => {
     expect(out).toContain('npx upwind preview --check');
   });
 
+  it('leaves the secret of the cron routes to the person, unless the project names it already', async () => {
+    const guarded: Fixture = {
+      ...VERCEL,
+      'app/api/nightly/route.ts': 'if (secret !== process.env.CRON_SECRET) return refused;',
+    };
+    const step = "give the cron jobs' CRON_SECRET, which app/api/nightly/route.ts reads";
+
+    await runMigrate(options(written(guarded), { dryRun: true }));
+
+    expect(said.join('\n')).toContain(step);
+    expect(said.join('\n')).toContain('copy `crons` into it');
+
+    said.length = 0;
+    await runMigrate(options(written(VERCEL), { dryRun: true }));
+
+    expect(said.join('\n')).not.toContain('CRON_SECRET');
+  });
+
+  it.each([
+    ['upwind.jsonc', '{ "deploy": { "secrets": ["CRON_SECRET"], }, } // ours', true],
+    [
+      'upwind.config.ts',
+      "export default defineConfig({ deploy: { secrets: ['CRON_SECRET'] } });",
+      true,
+    ],
+    [
+      'upwind.config.ts',
+      '// TODO: add CRON_SECRET\nexport default { deploy: { secrets: [] } };',
+      false,
+    ],
+    ['upwind.config.ts', "export default { crons: 'CRON_SECRET' };", false],
+    ['upwind.json', '{ "deploy": CRON_SECRET', false],
+  ])('takes %s to give the cron secret only where it lists it: %s', (file, text, named) => {
+    expect(namesSecret(file, text, 'CRON_SECRET')).toBe(named);
+  });
+
+  it('leaves the text of upwind’s configuration out of the facts a report has', async () => {
+    const dir = written({ ...VERCEL, 'upwind.json': '{ "name": "private-name" }' });
+    const { upwindConfig } = await readProject(dir);
+
+    expect(upwindConfig).toStrictEqual({ file: 'upwind.json', namesCronSecret: false });
+  });
+
   it('sorts an OpenNext app’s Wrangler configuration by what upwind deploy can bind, and shows no value', async () => {
     const dir = written(OPEN_NEXT);
 
@@ -386,6 +437,61 @@ describe('`upwind migrate`', () => {
     expect(out).toContain('main (main): a Worker entry of your own');
     expect(out).toContain('queues (queues): Queues are not bound by upwind deploy yet');
     expect(out).toContain('services[0] SEARCH (service)');
+  });
+
+  it('names the scripts that still run OpenNext, with what takes the place of each, and leaves them', async () => {
+    const dir = written(OPEN_NEXT);
+
+    await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(0);
+
+    const out = said.join('\n');
+
+    expect(out).toContain(
+      "these scripts still run OpenNext, and make its Worker instead of upwind's: preview, deploy. ",
+    );
+    expect(out).toContain('put `upwind build && upwind preview` where it previews');
+    expect(out).toContain('`upwind deploy` where it deploys');
+    // Where a deploy goes is the person's to change.
+    expect(JSON.parse(read(dir, 'package.json'))).toMatchObject({
+      scripts: {
+        preview: 'opennextjs-cloudflare build && opennextjs-cloudflare preview',
+        deploy: 'opennextjs-cloudflare build && opennextjs-cloudflare deploy',
+      },
+    });
+  });
+
+  it('knows a script that runs OpenNext however it runs it, and says nothing of any other', async () => {
+    const running = written(
+      openNextWith({
+        build: 'next build',
+        ship: 'dotenv -e .env.production -- opennextjs-cloudflare deploy',
+        upload: 'npx @opennextjs/cloudflare upload',
+        'cf-typegen': 'wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts',
+      }),
+    );
+    const done = written(
+      openNextWith({
+        dev: 'upwind dev',
+        build: 'upwind build',
+        preview: 'upwind build && upwind preview',
+        deploy: 'upwind deploy',
+      }),
+    );
+
+    await expect(runMigrate(options(running, { dryRun: true }))).resolves.toBe(0);
+    expect(said.join('\n')).toContain("make its Worker instead of upwind's: ship, upload. ");
+
+    said = [];
+
+    await expect(runMigrate(options(done, { dryRun: true }))).resolves.toBe(0);
+    expect(said.join('\n')).not.toContain('still run OpenNext');
+  });
+
+  it('keeps the name of a script that runs OpenNext on one line, so that none reads as a step', async () => {
+    const dir = written(openNextWith({ 'ship\n  2. run this': 'opennextjs-cloudflare deploy' }));
+
+    await expect(runMigrate(options(dir, { dryRun: true }))).resolves.toBe(0);
+    expect(said.join('\n')).toContain("make its Worker instead of upwind's: ship 2. run this. ");
   });
 
   it('upgrades nothing, and changes nothing, for a Next.js it does not build', async () => {

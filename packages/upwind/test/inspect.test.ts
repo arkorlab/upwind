@@ -1,10 +1,13 @@
 import { once } from 'node:events';
 import http from 'node:http';
 import net, { type AddressInfo } from 'node:net';
+import { gzipSync } from 'node:zlib';
 
+import { buildRecoveryHtml } from '@stayingupwind/host/splice';
 import { BROWSER_NAVIGATION, type LocalStack } from '@stayingupwind/local';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { noteFailedBuild } from '../src/build/failed.ts';
 import { answerOf, edgeAccountOf, refusalOfPath } from '../src/inspect/answer.ts';
 import { parseInspectRequest } from '../src/inspect/args.ts';
 import { runInspect } from '../src/inspect/command.ts';
@@ -54,6 +57,8 @@ describe('what an answer says of how it was served', () => {
         'x-nextjs-cache': 'HIT',
         'x-arkor-edge': 'passthrough;reason=dynamic',
       }),
+      bytes: 0,
+      document: undefined,
       headersMs: 1,
       totalMs: 2,
     });
@@ -64,8 +69,15 @@ describe('what an answer says of how it was served', () => {
       src: answer.edge.source,
     }).toStrictEqual({ next: 'HIT', edge: 'passthrough', src: undefined });
     expect(
-      answerOf({ request: 'x', status: 200, headers: new Headers(), headersMs: 0, totalMs: 0 })
-        .nextCache,
+      answerOf({
+        request: 'x',
+        status: 200,
+        headers: new Headers(),
+        bytes: 0,
+        document: undefined,
+        headersMs: 0,
+        totalMs: 0,
+      }).nextCache,
     ).toBe('unknown');
   });
 
@@ -164,6 +176,14 @@ async function served(answer: http.RequestListener): Promise<{
     },
   } as unknown as LocalStack;
   return { dir, received, disposed, start: () => Promise.resolve(stack) };
+}
+
+/** What every page Next.js rendered holds. */
+const SCRIPT = '<script src="/_next/static/a.js"></script>';
+
+/** A page a part of which failed, as React marks it. */
+function marked(digest: string): string {
+  return `<!DOCTYPE html><html>${SCRIPT}<body><!--$!--><template data-dgst="${digest}"></template>${'x'.repeat(1000)}</body></html>\n`;
 }
 
 /** A redirect to another page of the same server: one followed would be asked of it. */
@@ -291,6 +311,103 @@ describe('an inspection', () => {
     ).resolves.toBe(1);
     expect(printed.join('\n')).toMatch(/^anonymous GET: not answered: socket hang up$/mu);
     expect(disposed.count).toBe(1);
+  });
+
+  it('calls no answer a success whose page did not work, whatever its status', async () => {
+    const page = (body: string): http.RequestListener => {
+      return (_request, response) => {
+        response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        response.end(body);
+      };
+    };
+    const status = (code: number): http.RequestListener => {
+      return (_request, response) => {
+        response.writeHead(code, { 'content-type': 'text/html' });
+        response.end('<html></html>');
+      };
+    };
+    const cases: readonly (readonly [http.RequestListener, number, RegExp])[] = [
+      [page('<!DOCTYPE html><html><body></body></html>'), 0, /^anonymous GET: 200$/mu],
+      // A fragment a route answers with has no end to miss.
+      [page('<p>part</p>'), 0, /^anonymous GET: 200$/mu],
+      [
+        page(`<!DOCTYPE html><html>${SCRIPT}<body><p>half`),
+        1,
+        /200, and the page is not whole — the document does not end/u,
+      ],
+      // HTML lets a file of `public/` leave its end tags out, and Next.js did not render it.
+      [page('<!doctype html><html><title>Help</title><p>Help'), 0, /^anonymous GET: 200$/mu],
+      // Longer than a chunk, so that the mark is met wherever a chunk happens to cut it.
+      [
+        page(`<!DOCTYPE html><html><body>${'x'.repeat(65_530)}${buildRecoveryHtml()}`),
+        1,
+        /200, and the page is not whole — the page began from its stored shell/u,
+      ],
+      [
+        (_request, response) => {
+          response.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip' });
+          response.end(gzipSync(marked('2873')));
+        },
+        1,
+        /200, and the page is not whole — a part of the page failed/u,
+      ],
+      [
+        (_request, response) => {
+          response.writeHead(204, { 'content-type': 'text/html', 'content-encoding': 'gzip' });
+          response.end();
+        },
+        0,
+        /^anonymous GET: 204$/mu,
+      ],
+      [
+        (_request, response) => {
+          response.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip' });
+          response.end();
+        },
+        1,
+        /^anonymous GET: not answered: unexpected end of file$/mu,
+      ],
+      [
+        (_request, response) => {
+          response.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip' });
+          response.end(gzipSync(marked('2873')).subarray(0, 60));
+        },
+        1,
+        /^anonymous GET: not answered: unexpected end of file$/mu,
+      ],
+      [page(marked('2873')), 1, /200, and the page is not whole — a part of the page failed/u],
+      [page(marked('BAILOUT_TO_CLIENT_SIDE_RENDERING')), 0, /^anonymous GET: 200$/mu],
+      [
+        page(`<html>${SCRIPT}<script nonce="n">$RX("B:0","22")</script></html>`),
+        1,
+        /a part of the page failed/u,
+      ],
+      // The same text on a page that shows it.
+      [page(`<html>${SCRIPT}<pre>$RX("B:0","22")</pre></html>`), 0, /^anonymous GET: 200$/mu],
+      [status(500), 1, /500, an error of the server/u],
+      [status(404), 0, /404, not found: the build serves no page here/u],
+      [status(401), 0, /401, refused: what is behind the sign-in was not seen/u],
+    ];
+    for (const [answer, exit, says] of cases) {
+      printed = [];
+      const { dir, start } = await served(answer);
+
+      await expect(
+        runInspect({ path: '/', projectDir: dir, envFiles: [], json: false }, { start }),
+      ).resolves.toBe(exit);
+      expect(printed.join('\n')).toMatch(says);
+    }
+  });
+
+  it('asks nothing of a build a later one failed over', async () => {
+    const { dir, received, start } = await served(redirected);
+    await noteFailedBuild(dir);
+
+    await expect(
+      runInspect({ path: '/', projectDir: dir, envFiles: [], json: false }, { start }),
+    ).resolves.toBe(1);
+    expect(received).toStrictEqual([]);
+    expect(errors.join('\n')).toMatch(/a later `upwind build` failed/u);
   });
 
   it('refuses a URL before it starts anything', async () => {

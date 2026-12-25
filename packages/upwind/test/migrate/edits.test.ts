@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { runMigrate } from '../../src/migrate/command.ts';
-import { rewriteScript } from '../../src/migrate/edits.ts';
+import { lineDiff, rewriteScript } from '../../src/migrate/edits.ts';
 import { admitsSupportedNext, admitsSupportedNode } from '../../src/migrate/versions.ts';
 import { readWrangler } from '../../src/migrate/wrangler.ts';
 import { type Fixture, PLAIN, written } from './fixtures.ts';
@@ -383,5 +383,28 @@ describe('a Wrangler binding deploy.bindings cannot carry whole', () => {
       ['ROOMS', 'manual'],
     ]);
     expect(JSON.stringify(items)).not.toContain('secret-tenant');
+  });
+});
+
+describe('`lineDiff`', () => {
+  it.each([
+    ['a\nb\nc\n', 'a\nx\nc\n', ['  a', '- b', '+ x', '  c']],
+    ['a\na\n', 'a\na\na\n', ['  a', '+ a']],
+    ['a\nb\n', 'a\n', ['  a', '- b']],
+    ['a\n', 'a\n', []],
+    [undefined, 'a\n', ['+ a']],
+  ])('shows what differs between %j and %j', (before, after, lines) => {
+    expect(lineDiff(before, after)).toStrictEqual(lines);
+  });
+
+  it('shows a line added to a file of very many', () => {
+    const many = Array.from({ length: 100_000 }, (_, index) => `line ${String(index)}`);
+    const longer = many.with(50_000, 'line 50000\nadded');
+
+    expect(lineDiff(many.join('\n'), longer.join('\n'))).toStrictEqual([
+      '  line 50000',
+      '+ added',
+      '  line 50001',
+    ]);
   });
 });

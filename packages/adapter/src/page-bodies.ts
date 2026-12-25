@@ -5,6 +5,7 @@ import {
   type Prerender,
 } from '@stayingupwind/core/bundle';
 
+import type { ShippedBlob } from './collect.ts';
 import { MAX_FUNCTION_BYTES } from './dependencies.ts';
 
 /** Inclusive sizes of completed page bodies the host elects to keep outside the Function. */
@@ -98,7 +99,10 @@ export function checkPageBodyHost(
   }
 }
 
-/** Decide from the untouched build records, before collection turns postponed state into blobs. */
+/**
+ * Decide from the build records, and from what Next.js handed over for whether a render has postponed
+ * state: the same before collection turns that state into blobs as after.
+ */
 export function pageBodyOmission(input: {
   readonly sources: readonly { readonly prerender: Prerender; readonly hasPostponed: boolean }[];
   readonly entrypoints: readonly Entrypoint[];
@@ -134,4 +138,46 @@ export function pageBodyOmission(input: {
   );
   return (prerender, byteLength) =>
     eligible.has(prerender.id) && byteLength >= range.minBytes && byteLength <= range.maxBytes;
+}
+
+/** A blob the Function carries for one prerender: what it answers with, or the state it resumes from. */
+interface CarriedBody {
+  readonly prerender: Prerender;
+  readonly sha256: string;
+  readonly bytes: Uint8Array;
+  /** Whether it is that state, which no range of page bodies leaves out. */
+  readonly postponed: boolean;
+}
+
+/** What the Function carries for the prerenders of a build, as they are collected. */
+export class CarriedBodies {
+  readonly #bodies: CarriedBody[] = [];
+  /**
+   * The bytes of each blob once, as the store has them: every page of a site has a copy of the
+   * layouts around it among its segments, and all of those together are a layout times the pages.
+   */
+  readonly #bytes = new Map<string, Uint8Array>();
+
+  add(body: CarriedBody): void {
+    const bytes = this.#bytes.get(body.sha256) ?? body.bytes;
+    this.#bytes.set(body.sha256, bytes);
+    this.#bodies.push({ ...body, bytes });
+  }
+
+  /** Each blob once, for every route that names it, but for the page bodies `omits` names. */
+  shipped(omits: ReturnType<typeof pageBodyOmission> = () => false): ShippedBlob[] {
+    const shipped = new Map<string, { bytes: Uint8Array; routes: Set<string> }>();
+    for (const { prerender, sha256, bytes, postponed } of this.#bodies) {
+      if (postponed || !omits(prerender, bytes.byteLength)) {
+        const known = shipped.get(sha256) ?? { bytes, routes: new Set<string>() };
+        known.routes.add(prerender.route);
+        shipped.set(sha256, known);
+      }
+    }
+    const blobs: ShippedBlob[] = [];
+    for (const [sha256, { bytes, routes }] of shipped) {
+      blobs.push({ sha256, bytes, routes: [...routes] });
+    }
+    return blobs;
+  }
 }

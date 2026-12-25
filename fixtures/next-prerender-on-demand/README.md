@@ -3,7 +3,7 @@
 A page and two Route Handlers with Cache Components on, each with one parameter prerendered by
 `next build` and every other prerendered by the request that first asks for it. That prerender runs in
 the Function, not in Node.js: `tools/next-matrix` starts the built Function in Miniflare and asks for
-parameters the build never saw, two of each.
+parameters the build never saw, two of each, and for the page `/page/[id]` itself.
 
 Next.js runs such a prerender as a sequence of tasks, and aborts whatever is unfinished when the next
 one comes. It counts on the order Node.js runs timers, immediates and `nextTick` in, which workerd does
