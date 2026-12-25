@@ -47,7 +47,9 @@ const BLOB_MEMO_BYTES = BLOB_MEMO_MIB * MIB;
 
 /**
  * The runtime manifest: the deployment bundle minus the parts only the platform needs. Its
- * `staticFiles` are the few shipped with the Function (documents and `public/`), not `_next/static`.
+ * `staticFiles` are the few the Function answers itself: the ones shipped with it (documents, and
+ * what is small of `public/`), and the ones a rewrite of the build's may land on, which it reads
+ * from its host (`staticFileResponse`).
  */
 type RuntimeManifest = Omit<DeploymentBundle, 'functions' | 'projectDir' | 'generatedAt'>;
 

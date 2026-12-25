@@ -170,7 +170,7 @@ Every file the edge serves as it is: `/_next/static/…`, the files in `public/`
 
 A file in `public/` whose own name starts with a dot, such as `public/.env` or `public/.DS_Store`, is not one of them :badge[Next release]{tone="next"}. `next start` answers an error for such a file, so a deployment does not serve it either, and the build says which ones it found. The name of a directory does not matter: `public/.well-known/security.txt` is served. Version 0.8.0 serves every file in `public/`.
 
-The output named `/index` (the Pages Router's home page) is offered under `/` as well. The edge serves every static file from storage. The `app` Function also carries `/404` and `/500`, to answer its own misses, and any other file outside `/_next/` of at most 256 KiB, because a middleware rewrite can land on one.
+The output named `/index` (the Pages Router's home page) is offered under `/` as well. The edge serves every static file from storage. The `app` Function also carries `/404` and `/500`, to answer its own misses, and any other file outside `/_next/` of at most 256 KiB, because a middleware rewrite can land on one. :badge[Next release]{tone="next"} A larger file that a rewrite of `next.config` may lead to is not in the Function, which reads it from storage when a request asks for it, up to 32 MiB.
 
 ### `functions`
 

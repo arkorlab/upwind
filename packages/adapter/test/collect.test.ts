@@ -1796,7 +1796,8 @@ describe('rewriteTargetFiles', () => {
     '/_next/static/chunks/a.js',
     '/_next/static/media/logo.png',
     '/_next/static/BUILD/_buildManifest.js',
-    '/favicon.ico',
+    '/manual.pdf',
+    '/media/icon%402x.png',
   ].map((pathname): StaticFile => {
     return {
       pathname,
@@ -1805,22 +1806,31 @@ describe('rewriteTargetFiles', () => {
     };
   });
 
+  const atRoot = { basePath: '' };
+
   /** Rewrites as `next build` hands them over: the source as written, the destination converted. */
-  function listed(afterFiles: readonly Omit<Route, 'sourceRegex'>[]): string[] {
+  function listed(
+    afterFiles: readonly Omit<Route, 'sourceRegex'>[],
+    config: Parameters<typeof rewriteTargetFiles>[2] = atRoot,
+  ): string[] {
     const routing = {
       beforeFiles: [],
       afterFiles: afterFiles.map((rewrite) => ({ sourceRegex: '^/x$', ...rewrite })),
       fallback: [],
     } as unknown as Routing;
-    return rewriteTargetFiles(built, routing, '').map((file) => file.pathname);
+    const files = built.map((file) => {
+      return {
+        ...file,
+        pathname: `${config.basePath}${file.pathname}`,
+      };
+    });
+    return rewriteTargetFiles(files, routing, config).map((file) => file.pathname);
   }
 
   it('lists what a catch-all mounting the application elsewhere can land on', () => {
-    expect(listed([{ source: '/docs/:path*', destination: '/$1' }])).toStrictEqual([
-      '/_next/static/chunks/a.js',
-      '/_next/static/media/logo.png',
-      '/_next/static/BUILD/_buildManifest.js',
-    ]);
+    expect(listed([{ source: '/docs/:path*', destination: '/$1' }])).toStrictEqual(
+      built.map((file) => file.pathname),
+    );
     expect(listed([{ source: '/assets/:path*', destination: '/_next/$1' }])).toHaveLength(3);
   });
 
@@ -1828,9 +1838,60 @@ describe('rewriteTargetFiles', () => {
     expect(listed([{ source: '/img/:file', destination: '/_next/static/media/$1' }])).toStrictEqual(
       ['/_next/static/media/logo.png'],
     );
-    // One segment at a time, where every file of the build is three deep or more.
-    expect(listed([{ source: '/:slug', destination: '/$1' }])).toStrictEqual([]);
+    // One segment at a time, where every other file is two deep or more.
+    expect(listed([{ source: '/:slug', destination: '/$1' }])).toStrictEqual(['/manual.pdf']);
     expect(listed([{ source: '/:locale/old', destination: '/$1/new' }])).toStrictEqual([]);
+  });
+
+  /**
+   * The Function's router finds a file by the path decoded and without the slash at its end, and one
+   * it was handed no name of it sent on to a catch-all, which rendered the path in the file's place.
+   */
+  it('lists a file a rewrite names, however its destination writes it', () => {
+    const guide = [{ type: 'query' as const, key: 'guide' }];
+
+    expect(listed([{ source: '/latest', destination: '/manual.pdf', has: guide }])).toStrictEqual([
+      '/manual.pdf',
+    ]);
+    expect(listed([{ source: '/latest', destination: '/manual.pdf/?v=2' }])).toStrictEqual([
+      '/manual.pdf',
+    ]);
+    expect(listed([{ source: '/latest', destination: '/m%61nual.pdf' }])).toStrictEqual([
+      '/manual.pdf',
+    ]);
+
+    for (const destination of ['/media/icon@2x.png', '/media/icon%402x.png', '/media/icon%40$1']) {
+      expect(listed([{ source: '/icon/:rest', destination }])).toStrictEqual([
+        '/media/icon%402x.png',
+      ]);
+    }
+
+    expect(listed([{ source: '/latest', destination: '/100%/$1' }])).toStrictEqual([]);
+  });
+
+  /**
+   * Next.js puts the locale a request is of in front of a destination, but in a rule with
+   * `locale: false`, and finds a file behind the default one, a domain's among them.
+   */
+  it('lists a file behind a locale it is found behind, in an application with i18n', () => {
+    const i18n = {
+      locales: ['en', 'fr', 'nl'],
+      defaultLocale: 'en',
+      domains: [{ domain: 'example.nl', defaultLocale: 'nl' }],
+    };
+    const config = { basePath: '/app', i18n };
+    const source = '/app/:nextInternalLocale(en|fr|nl)/latest';
+
+    expect(listed([{ source, destination: '/app/$1/manual.pdf' }], config)).toStrictEqual([
+      '/app/manual.pdf',
+    ]);
+    expect(
+      listed([{ source: '/latest', destination: '/app/nl/manual.pdf' }], config),
+    ).toStrictEqual(['/app/manual.pdf']);
+    expect(
+      listed([{ source: '/latest', destination: '/app/fr/manual.pdf' }], config),
+    ).toStrictEqual([]);
+    expect(listed([{ source: '/latest', destination: '/manual.pdf' }], config)).toStrictEqual([]);
   });
 
   it('lists none for a redirect, another origin, or a build with no such rewrite', () => {

@@ -287,7 +287,7 @@ async function onBuildComplete(
       ...rewriteTargetFiles(
         staticFiles.filter((file) => !shippedStatic.includes(file)),
         routing,
-        ctx.config.basePath,
+        config,
       ),
     ],
   };

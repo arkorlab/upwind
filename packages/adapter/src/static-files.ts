@@ -1,6 +1,13 @@
 import path from 'node:path';
 
-import type { Route, Routing, SourceMapRef, StaticFile } from '@stayingupwind/core/bundle';
+import {
+  type DeploymentBundle,
+  type Route,
+  type Routing,
+  type SourceMapRef,
+  type StaticFile,
+  staticFileLocalesOf,
+} from '@stayingupwind/core/bundle';
 import { compareCodeUnits } from '@stayingupwind/core/util';
 import type { AdapterOutput } from 'next';
 
@@ -222,9 +229,6 @@ export async function collectStaticFiles(
   };
 }
 
-/** Where the build's own files are served from, under the base path. */
-const BUILD_FILES = '/_next/static';
-
 /** A value a destination is filled in with: `$1` for a parameter of the source, `$name` otherwise. */
 const REFERENCE = /\$(?:(\d+)|[A-Za-z_]\w*)|:[A-Za-z_]\w*[*+?]?/gu;
 /** What a source pattern's parameter name is made of (`path-to-regexp`). */
@@ -321,15 +325,25 @@ function parameterSpans(source: string): boolean[] {
   return spans;
 }
 
+/** `text`, a path or a part of one, decoded; as it is where an escape in it is no character's. */
+function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
 /**
- * What a rewrite of the build's may land a request on, as a pattern of pathnames: its destination,
- * with each value the request fills it in with matched as what that value may be — one segment for
- * a source's bare parameter, anything for the rest (a repeating one, one with its own pattern, a
- * value a `has` condition captured). `undefined` for a route that lands nowhere in the build: a
- * redirect, which sends the client elsewhere, and an absolute destination, another origin's.
+ * What a rewrite of the build's may land a request on, as a pattern of decoded pathnames: its
+ * destination, with each value the request fills it in with matched as what that value may be — one
+ * segment for a source's bare parameter, anything for the rest (a repeating one, one with its own
+ * pattern, a value a `has` condition captured) — and without a slash at its end, which the router
+ * looks a file up without. `undefined` for a route that lands nowhere in the build: a redirect,
+ * which sends the client elsewhere, and an absolute destination, another origin's.
  */
 function landingOf(route: Route): RegExp | undefined {
-  const destination = route.destination?.split('?', 1)[0];
+  const destination = route.destination?.split('?', 1)[0]?.replace(/(?<=.)\/$/u, '');
   if (destination === undefined || route.status !== undefined || !destination.startsWith('/')) {
     return undefined;
   }
@@ -339,10 +353,11 @@ function landingOf(route: Route): RegExp | undefined {
   for (const reference of destination.matchAll(REFERENCE)) {
     const position = reference[1] === undefined ? undefined : Number(reference[1]) - 1;
     const oneSegment = position !== undefined && spans[position] === false;
-    pattern += `${escapeRegExp(destination.slice(last, reference.index))}${oneSegment ? '[^/]*' : '.*'}`;
+    const text = escapeRegExp(decoded(destination.slice(last, reference.index)));
+    pattern += `${text}${oneSegment ? '[^/]*' : '.*'}`;
     last = reference.index + reference[0].length;
   }
-  pattern += escapeRegExp(destination.slice(last));
+  pattern += escapeRegExp(decoded(destination.slice(last)));
   // Made of the build's own configuration, at build time, its literal text escaped.
   // eslint-disable-next-line security/detect-non-literal-regexp
   return new RegExp(`^${pattern}$`, 'u');
@@ -353,25 +368,36 @@ function escapeRegExp(text: string): string {
 }
 
 /**
- * The files under `_next/static` the Function answers itself, though it does not carry them: each
- * a rewrite of the build's may land a request on (`landingOf`), read from the host that keeps every
+ * Of `files`, which the Function does not carry, those it answers itself all the same: each a
+ * rewrite of the build's may land a request on (`landingOf`), read from the host that keeps every
  * file of the build when one is asked for. A catch-all that mounts the application under another
- * path (`/docs/:path*` → `/:path*`) is the case: its `/docs/_next/static/…` is the build's own file.
- * The edge serves these files by their own names; under a rewrite's source name a request reaches
- * the Function, which routes it, and before this found no file there and answered the not-found
- * page. Only those a rewrite can reach — none for a build with no such rewrite, and none for one
- * whose destinations fill in a segment at a time (`/:slug` → `/$1`): each is a line of the manifest
- * the Function parses before its first response.
+ * path (`/docs/:path*` → `/:path*`) is one case: its `/docs/_next/static/…` is the build's own file.
+ * A rewrite to a large file of `public/` that waits for a condition is another. The edge serves
+ * these files by their own names, and the source of a rewrite to one where the build alone says what
+ * it answers (`edgeServedRewrites`); any other request a rewrite takes to one reaches the Function,
+ * which routes it. A name its router is not handed it finds no file by, and goes on to the dynamic
+ * routes with: a catch-all rendered the path in the file's place, its gate asked by nobody, or the
+ * request was answered with the not-found page.
+ *
+ * Only those a rewrite can reach — none for a build with no such rewrite, and none for one whose
+ * destinations fill in a segment at a time (`/:slug` → `/$1`) and whose files are deeper: each is a
+ * line of the manifest the Function parses before its first response. In an application with
+ * `i18n` a rewrite's destination has a locale in front of it, which a file is found behind as well
+ * (`staticFileLocalesOf`).
  */
 export function rewriteTargetFiles(
   files: readonly StaticFile[],
   routing: Routing,
-  basePath: string,
+  config: Pick<DeploymentBundle['config'], 'basePath' | 'i18n'>,
 ): StaticFile[] {
   const landings = [...routing.beforeFiles, ...routing.afterFiles, ...routing.fallback]
     .map((route) => landingOf(route))
     .filter((landing) => landing !== undefined);
-  const prefix = `${basePath}${BUILD_FILES}/`;
-  const buildFiles = files.filter((file) => file.pathname.startsWith(prefix));
-  return buildFiles.filter((file) => landings.some((landing) => landing.test(file.pathname)));
+  const { basePath } = config;
+  const locales = staticFileLocalesOf({ config })?.locales ?? [];
+  const prefixes = [basePath, ...locales.map((locale) => `${basePath}/${locale}`)];
+  return files.filter((file) => {
+    const name = decoded(file.pathname.slice(basePath.length));
+    return prefixes.some((prefix) => landings.some((landing) => landing.test(`${prefix}${name}`)));
+  });
 }
