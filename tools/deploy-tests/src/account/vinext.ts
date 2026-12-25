@@ -1,4 +1,11 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 
 import type { EnvEntry } from '../client.ts';
@@ -18,7 +25,7 @@ import {
   writeManifest,
 } from './manifest.ts';
 import { cloudflareVariables } from './opennext.ts';
-import { applicationEnv, run } from './run.ts';
+import { applicationEnv, install, run } from './run.ts';
 
 /**
  * vinext, as `vinext init --platform=cloudflare` sets a project up: the application built by Vite,
@@ -99,13 +106,15 @@ async function build(
   // The harness reads this as it cleans up, and only `next build` writes one.
   mkdirSync(path.join(appDir, '.next'), { recursive: true });
   writeFileSync(path.join(appDir, '.next', 'trace'), '');
-  writeManifest(appDir, vinextManifest(readManifest(appDir), filesOf(appDir)));
+  const own = readManifest(appDir);
+  const { type } = own;
+  writeManifest(appDir, vinextManifest(own, filesOf(appDir)));
   const options = {
     cwd: appDir,
     env: applicationEnv({ __NEXT_TEST_MODE: 'e2e', VINEXT_NEXT_DEPLOY_CACHE_CONTROL: '1' }),
     deadline,
   };
-  await run('pnpm', ['install', '--no-frozen-lockfile', '--prod=false'], options);
+  await install(options);
   await run(
     'pnpm',
     [
@@ -139,6 +148,16 @@ async function build(
     await run('pnpm', ['exec', 'sh', '-c', ahead], options);
   }
   await run('pnpm', ['exec', 'vite', 'build'], options);
+  // Next.js's own harness reads `next.config.js` again for a test's `@gate`, by the application's
+  // `package.json`. `vinext init` made that one of ES modules, and one written as CommonJS then fails
+  // to load there, which says nothing of what vinext built. Vite's own configuration stays a module,
+  // by its name.
+  if (type === undefined) {
+    const built = readManifest(appDir);
+    delete built['type'];
+    writeManifest(appDir, built);
+    renameSync(path.join(appDir, 'vite.config.ts'), path.join(appDir, 'vite.config.mts'));
+  }
   return { buildId: readFileSync(path.join(appDir, 'dist', 'server', 'BUILD_ID'), 'utf8').trim() };
 }
 
@@ -170,6 +189,28 @@ export function nameOutput(appDir: string, name: string, env: readonly EnvEntry[
   const file = path.join(appDir, OUTPUT, 'worker.config.json');
   const config = JSON.parse(readFileSync(file, 'utf8')) as Readonly<Record<string, unknown>>;
   writeFileSync(file, JSON.stringify(namedOutput(config, name, env)));
+}
+
+/** The plugin as `vinext init` writes it: with options for the App Router, and with none for Pages. */
+const PLUGIN = /\bcloudflare\((?:\{|(?=\)))/u;
+
+/** The project's Vite configuration, by either name `build` leaves it. */
+export function viteConfig(appDir: string): string {
+  const file = path.join(appDir, 'vite.config.mts');
+  return existsSync(file) ? file : path.join(appDir, 'vite.config.ts');
+}
+
+/**
+ * The project's Vite configuration, for a preview with no inspector: its port is one for the whole
+ * machine, and of two previews that start together the second ended as the first took it.
+ */
+export function withoutInspector(config: string): string {
+  if (!PLUGIN.test(config)) {
+    throw new Error("vinext init wrote no Cloudflare plugin into the project's Vite configuration");
+  }
+  return config.replace(PLUGIN, (call) =>
+    call.endsWith('{') ? `${call}\n      inspectorPort: false,` : `${call}{ inspectorPort: false }`,
+  );
 }
 
 async function deploy(deployment: Deployment): Promise<Deployed> {
