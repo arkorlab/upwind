@@ -4,25 +4,14 @@ sidebar: Overview
 description: Deploy the Next.js app you already have — built by your own `next build`, served on Cloudflare or Node.js, with no fork and no rewrite.
 ---
 
-Upwind is the open-source adapter that plugs into Next.js's official Adapter API, and the runtime that serves what it builds. Your `next build` writes one deployment bundle, `.arkor/`, and that bundle runs on Cloudflare Workers, on a plain Node.js server, or on any host that implements its published schema. Your app stays plain Next.js: nothing in your pages imports Upwind.
-
-:::prompt{title="Check what would change in your app" description="Paste into a coding agent working in your app. It runs the read-only diagnosis and stops: it edits nothing and needs no Cloudflare account."}
-Check what would change if my existing Next.js app ran on Cloudflare Workers with Upwind, an open-source Next.js adapter (https://github.com/arkorlab/upwind). Diagnose only.
-
-Work on my own app, not on a clone of Upwind's repository. If this workspace has more than one Next.js app, ask me which one.
-
-1. Read https://www.stayingupwind.com/SKILL.md and do its step 1, the read-only diagnosis (`upwind migrate --dry-run --json`), on the app, with the command given there: it starts from an empty directory, not from the app's. It writes nothing to the app, installs nothing into it and runs none of its code.
-2. From that output, not from memory, tell me: the Next.js and Node.js versions it found and whether Upwind supports them, what it would change in each file, and every step it leaves to me.
-
-Do not edit a file, upgrade Next.js, sign in anywhere or deploy. Say what you could not check, and do not call the app ready because one command succeeded.
-
-Then offer to try it in a disposable copy of the app, as steps 2 to 4 of SKILL.md say. Wait for my answer before you do.
-:::
+Upwind is the open-source Next.js adapter: it takes what your own `next build` writes, through Next.js's official Adapter API, and builds it for Cloudflare Workers or Node.js.
 
 :::actions
 ::button[Add Upwind to an existing app]{href="/docs/get-started/existing-app" variant="primary"}
 ::button[Create a new app]{href="/docs/get-started/quick-start"}
 :::
+
+**How it fits together.** Upwind is the open-source adapter that plugs into Next.js's official Adapter API, and the runtime that serves what it builds. Your `next build` writes a deployment bundle, `.arkor/`, for Cloudflare Workers or, with `upwind build --target=node`, for a Node.js server. A host that implements the bundle's published schema can serve it too. Your app stays plain Next.js: nothing in your pages imports Upwind.
 
 ::pm{type="create" pkg="upwind" args="my-app"}
 

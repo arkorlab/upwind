@@ -77,3 +77,7 @@ Add `--print great-wave` or `--print ejiri` for a release that should carry a pr
 3. Look. Wide and narrow, English and Japanese, light and dark. At arm's length on a phone, does the sand sit still? Is any word touching a grain? Passing the first two is not done.
 
 A new picture, a new headline or an exception to this page is a maintainer's decision. When one is made, change this page in the same pull request and say why.
+
+## The check panel
+
+The landing page and the documentation overview open with the same panel (`src/components/check-panel.tsx`, text in `src/content/check.ts`). It shows the whole prompt it copies: what is on the screen and what lands on the clipboard are one string, so nothing is added out of sight. One switch in the same place turns it into the commands that do the same read-only check, and a refused copy selects the text for the reader to copy by hand. Other places that offer the check link back to `#check` and do not copy a second text.

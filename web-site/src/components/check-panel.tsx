@@ -1,0 +1,162 @@
+'use client';
+
+import Link from 'next/link';
+import { type ReactNode, useId, useState } from 'react';
+
+import { cx } from '@/components/docs/cx.ts';
+import { Icon } from '@/components/docs/icon.tsx';
+import { selectText, useCopyFeedback } from '@/components/docs/use-copy-feedback.ts';
+import { AgentMarks } from '@/components/landing/agent-mark.tsx';
+import { Prose } from '@/components/prose.tsx';
+import { CHECK_COMMANDS, CHECK_ID, type CheckCopy } from '@/content/check.ts';
+import { currentPage, track } from '@/lib/analytics/client.ts';
+
+type Mode = 'prompt' | 'cli';
+
+/**
+ * The diagnosis, as the first thing a page offers: the whole text an agent is handed, in sight, and
+ * one button that copies exactly that. The same place turns into the commands for a reader who would
+ * rather run it by hand, and back.
+ *
+ * Nothing is sent anywhere by a press: the text goes to the clipboard, and the reader pastes it.
+ * What the box shows is what is copied; a copy the clipboard refuses says so and selects the text,
+ * so the reader's own copy is the one step left. Changing the mode clears what the last copy said.
+ * Without the page's script the text is still here to select, and the buttons do nothing.
+ *
+ * `tone` is the ground it stands on, and `surface` the page, for what a copy is counted as.
+ */
+export function CheckPanel({
+  prompt,
+  copy,
+  tone,
+  surface,
+  cliGuide,
+  className,
+}: {
+  readonly prompt: string;
+  readonly copy: CheckCopy;
+  readonly tone: 'field' | 'paper';
+  readonly surface: 'landing' | 'docs';
+  /** The page for a reader whose shell or Node.js the commands do not fit. */
+  readonly cliGuide: string;
+  readonly className?: string;
+}): ReactNode {
+  const id = useId();
+  const textId = `${id}text`;
+  const [mode, setMode] = useState<Mode>('prompt');
+  const [outcome, setOutcome] = useState<'copied' | 'refused'>();
+  const { status, copy: copyText } = useCopyFeedback();
+  const field = tone === 'field';
+  const cli = mode === 'cli';
+  const text = cli ? CHECK_COMMANDS : prompt;
+  const muted = field ? 'text-on-field-muted' : 'text-muted';
+
+  function press(): void {
+    const page = currentPage();
+    copyText(text, (copied) => {
+      setOutcome(copied ? 'copied' : 'refused');
+      if (!copied) {
+        selectText(textId);
+      }
+      if (surface === 'docs') {
+        track(
+          'docs:prompt_copy',
+          { prompt_title: cli ? 'Check my app (CLI)' : 'Check my app', is_success: copied },
+          undefined,
+          page,
+        );
+      } else {
+        track(
+          cli ? 'landing:agent_command_copy' : 'landing:agent_prompt_copy',
+          { goal_name: 'check_app', is_success: copied },
+          undefined,
+          page,
+        );
+      }
+    });
+  }
+
+  return (
+    <section
+      id={CHECK_ID}
+      aria-labelledby={`${id}heading`}
+      data-check-panel={mode}
+      className={cx('scroll-mt-24', className)}
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 id={`${id}heading`} className="text-ui-title font-semibold">
+          {cli ? copy.cliHeading : copy.heading}
+        </h2>
+        <button
+          type="button"
+          aria-pressed={cli}
+          onClick={() => {
+            setMode(cli ? 'prompt' : 'cli');
+            // What was said of the other text is not true of this one.
+            setOutcome(undefined);
+          }}
+          className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 text-ui-body font-medium underline underline-offset-4 hover:no-underline"
+        >
+          {cli ? copy.usePrompt : copy.useCli}
+        </button>
+      </div>
+      {/* Keyed by its mode: a selection made in one text does not stay on the other. */}
+      <pre
+        key={mode}
+        id={textId}
+        tabIndex={0}
+        translate="no"
+        className={cx(
+          'mt-3 max-w-full border px-4 py-3.5 text-[0.9375rem]/[1.6] tracking-normal',
+          cli
+            ? 'overflow-x-auto font-mono text-[0.8125rem]/[1.7] whitespace-pre'
+            : 'font-sans wrap-anywhere whitespace-pre-wrap',
+          field ? 'border-on-field/45' : 'border-control-border bg-bg',
+        )}
+      >
+        {text}
+      </pre>
+      <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-3">
+        <button
+          type="button"
+          onClick={press}
+          className={cx(
+            'inline-flex h-13 max-w-full cursor-pointer items-center justify-center gap-3 border px-5 text-ui-title font-semibold whitespace-nowrap transition-colors max-sm:w-full',
+            field
+              ? 'border-on-field bg-on-field text-field hover:bg-transparent hover:text-on-field'
+              : 'border-inverse-bg bg-inverse-bg text-inverse-fg hover:bg-transparent hover:text-fg',
+          )}
+        >
+          {cli ? <Icon name="copy" className="size-4" /> : <AgentMarks className="gap-1.5" />}
+          <span>
+            {status === 'copied' && outcome === 'copied'
+              ? copy.done
+              : cli
+                ? copy.copyCommand
+                : copy.copy}
+          </span>
+        </button>
+        <p className={cx('text-ui-body', muted)}>{copy.note}</p>
+      </div>
+      <p aria-live="polite" className={cx('mt-3 text-ui-body font-medium', !outcome && 'hidden')}>
+        {outcome === undefined
+          ? ''
+          : outcome === 'refused'
+            ? copy.refused
+            : cli
+              ? copy.cliCopied
+              : copy.copied}
+      </p>
+      {cli ? (
+        <p className={cx('mt-3 text-ui-body text-pretty', muted)}>
+          <Prose>{copy.cliNote}</Prose>{' '}
+          <Link href={cliGuide} className="font-medium underline underline-offset-4">
+            {copy.cliOther}
+          </Link>
+        </p>
+      ) : (
+        <p className={cx('mt-3 text-ui-body', muted)}>{copy.returns}</p>
+      )}
+    </section>
+  );
+}

@@ -45,10 +45,6 @@ export interface Copy {
     readonly title: readonly string[];
     /** Where it runs, and what the reader keeps. */
     readonly body: string;
-    /** The page's one filled button: it copies the first goal's prompt. */
-    readonly copyPrompt: string;
-    /** Under the button: what trying it costs. */
-    readonly reassurance: string;
     /** What is checked, said in a few words on a link to the page that shows it. */
     readonly badge: string;
   };

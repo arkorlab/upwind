@@ -1,3 +1,4 @@
+import { CHECK_PROMPT } from './check.ts';
 import type { Copy } from './copy.ts';
 
 const DOCS = 'https://www.stayingupwind.com/docs';
@@ -36,10 +37,8 @@ export const ja = {
     npm: 'npm',
   },
   hero: {
-    title: ['The open-source', 'Next.js adapter.'],
-    body: '既存の Next.js アプリを、Cloudflare Workers や自分の Node.js サーバーにデプロイできます。`next build`、Cache Components、Partial Prerendering はそのまま使えます。',
-    copyPrompt: 'エージェント用の依頼文をコピー',
-    reassurance: 'コードを変えずに互換性を確認できます。アカウントは要りません。',
+    title: ['オープンソースの', 'Next.jsアダプター。'],
+    body: 'いつもの `next build` をそのままに。UpwindはNext.jsのAdapter APIを使って、Cloudflare WorkersやNode.js向けにアプリをビルドします。',
     badge: 'Next.js 自身のテストで毎晩検証',
   },
   why: {
@@ -61,7 +60,7 @@ export const ja = {
       hosts: {
         term: 'ベンダーロックインなし',
         description:
-          '同じバンドルが、Cloudflare Workers でも、Node.js サーバーでも、バンドルを受け取るホストでも動きます。',
+          '同じ Next.js アプリを、Cloudflare Workers 向けにも、`upwind build --target=node` で Node.js サーバー向けにもビルドできます。',
       },
     },
     compare: 'OpenNext、vinext と同条件で比較',
@@ -91,11 +90,7 @@ export const ja = {
     goals: {
       check_app: {
         label: '今のアプリを診断する',
-        prompt: `私の Next.js アプリを、オープンソースの Next.js アダプター Upwind（https://github.com/arkorlab/upwind）で Cloudflare Workers に載せると何が変わるか、診断だけしてください。
-
-${CHECK}
-
-${LIMITS}`,
+        prompt: CHECK_PROMPT.ja,
       },
       keep_vercel: {
         label: 'Vercel を残したまま試す',

@@ -7,11 +7,11 @@ import greatWave from '@/brand/upwind/prints/great-wave.webp';
 import { LandingSectionViews } from '@/components/analytics/landing-section-views.tsx';
 import { PrintSand } from '@/components/brand/print.tsx';
 import { Crest, PageDust, Ripples } from '@/components/brand/sand.tsx';
+import { CheckPanel } from '@/components/check-panel.tsx';
 import { buttonClasses } from '@/components/docs/button.ts';
 import { cx } from '@/components/docs/cx.ts';
 import { GitHubMark, Icon } from '@/components/docs/icon.tsx';
 import { JsonLd } from '@/components/json-ld.tsx';
-import { AgentButton } from '@/components/landing/agent-button.tsx';
 import { Command } from '@/components/landing/command.tsx';
 import { GoalPicker } from '@/components/landing/goal-picker.tsx';
 import { isMarkedLanguage, LanguageMark } from '@/components/landing/language-mark.tsx';
@@ -19,8 +19,10 @@ import oddphin from '@/components/landing/oddphin.webp';
 import { Prose } from '@/components/prose.tsx';
 import { SiteFooter } from '@/components/site-footer.tsx';
 import { SiteHeader } from '@/components/site-header.tsx';
+import { CHECK_COPY, CHECK_ID } from '@/content/check.ts';
 import type { Copy } from '@/content/copy.ts';
 import { dictionary } from '@/content/dictionary.ts';
+import { ANSWERS, FAQ_COPY, LANDING_ANSWERS } from '@/content/faq.ts';
 import type { Locale } from '@/i18n/locales.ts';
 import { frameLocale, resolveLocale } from '@/i18n/resolve-locale.ts';
 import { AGENT_GOALS, type AgentGoal, type LandingSection } from '@/lib/analytics/events.ts';
@@ -75,31 +77,10 @@ function Arrow(): ReactNode {
   return <Icon name="arrow-right" className="size-4" />;
 }
 
-/** The button that copies the diagnosis's prompt, with what trying it costs said under it. */
-function FirstStep({ copy }: { readonly copy: Copy }): ReactNode {
-  return (
-    <>
-      <AgentButton
-        goal={FIRST_GOAL}
-        prompt={copy.agent.goals[FIRST_GOAL].prompt}
-        tone="field"
-        labels={{
-          copy: copy.hero.copyPrompt,
-          done: copy.agent.promptCopied,
-          copied: copy.agent.copied,
-          failed: copy.agent.copyFailed,
-        }}
-      />
-      <p className="mt-4 text-ui-body text-pretty text-on-field-muted">{copy.hero.reassurance}</p>
-    </>
-  );
-}
-
 function Hero({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }): ReactNode {
   return (
     <section data-track-section="hero" data-track-placement="hero" className={styles['hero']}>
-      {/* The headline is the product's own line, in English in both languages. */}
-      <h1 lang="en" className={styles['headline']}>
+      <h1 className={styles['headline']}>
         {copy.hero.title.map((line, index) => (
           <span key={line} className="block">
             {/* The space is for whoever hears the lines as one sentence. */}
@@ -108,22 +89,28 @@ function Hero({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }
           </span>
         ))}
       </h1>
-      <div className={cx(styles['intro'], 'on-field max-wide:mt-6')}>
+      <div className={cx(styles['intro'], 'on-field max-wide:mt-5')}>
+        <p className={styles['body']}>
+          <Prose>{copy.hero.body}</Prose>
+        </p>
+        {/* The whole of what the agent is handed, and the one button: before any picture on a phone. */}
+        <CheckPanel
+          prompt={copy.agent.goals[FIRST_GOAL].prompt}
+          copy={CHECK_COPY[locale]}
+          tone="field"
+          surface="landing"
+          cliGuide={docsHref(locale, 'get-started/existing-app')}
+          className="mt-6 wide:mt-[1.8cqw]"
+        />
         {/* What backs the line above, in a few words, on a link to the page that shows it. */}
         <Link
           href={docsHref(locale, 'concepts/nextjs-support')}
-          className="mb-5 inline-flex min-h-9 items-center gap-2 border border-on-field/45 px-3 text-ui-body font-medium transition-colors hover:border-on-field"
+          className="mt-6 inline-flex min-h-9 items-center gap-2 text-ui-body font-medium text-on-field-muted underline-offset-4 hover:text-on-field hover:underline"
         >
           <Icon name="check" className="size-4" />
           {copy.hero.badge}
           <Arrow />
         </Link>
-        <p className={styles['body']}>
-          <Prose>{copy.hero.body}</Prose>
-        </p>
-        <div className="mt-6">
-          <FirstStep copy={copy} />
-        </div>
       </div>
     </section>
   );
@@ -454,6 +441,71 @@ function Commands({ locale, copy }: { readonly locale: Locale; readonly copy: Co
 }
 
 /**
+ * The questions a reader has before trying it, each answered in a few lines and linked to the page
+ * with the whole answer. Which questions, and in what order, is `LANDING_ANSWERS`.
+ */
+function Questions({ locale }: { readonly locale: Locale }): ReactNode {
+  const words = FAQ_COPY[locale];
+  return (
+    <Ledger name="faq" title={words.title}>
+      <div className="max-w-[52rem] border-b border-frame">
+        {LANDING_ANSWERS.map((id) => {
+          const { guide, text } = ANSWERS[id];
+          const href = `${docsHref(locale, guide.slug)}${'hash' in guide ? `#${guide.hash}` : ''}`;
+          return (
+            <details key={id} id={`faq-${id}`} className="group scroll-mt-20 border-t border-frame">
+              <summary className="flex cursor-pointer list-none items-start justify-between gap-6 py-5 text-[1.125rem]/[1.4] font-semibold [&::-webkit-details-marker]:hidden">
+                <h3>{text[locale].question}</h3>
+                <Icon
+                  name="chevron-down"
+                  className="mt-1 size-5 shrink-0 transition-transform group-open:rotate-180"
+                />
+              </summary>
+              <div className="pb-6 text-reading text-pretty">
+                <p>
+                  <Prose>{text[locale].answer}</Prose>
+                </p>
+                <p className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-ui-title">
+                  <Link href={href} className={LINK}>
+                    {words.detail}
+                    <Arrow />
+                  </Link>
+                  {id === 'hold-off' ? (
+                    <>
+                      <Link
+                        href={`${docsHref(locale, ANSWERS['existing-storage'].guide.slug)}#${ANSWERS['existing-storage'].guide.hash}`}
+                        className={LINK}
+                      >
+                        {words.storage}
+                        <Arrow />
+                      </Link>
+                      <a href={`#${CHECK_ID}`} className={LINK}>
+                        {CHECK_COPY[locale].back}
+                        <Icon name="arrow-up" className="size-4" />
+                      </a>
+                    </>
+                  ) : null}
+                </p>
+              </div>
+            </details>
+          );
+        })}
+      </div>
+      <p className="mt-8 flex flex-wrap gap-x-8 gap-y-3 text-ui-title">
+        <a href={`#${CHECK_ID}`} className={LINK}>
+          {CHECK_COPY[locale].back}
+          <Icon name="arrow-up" className="size-4" />
+        </a>
+        <Link href={docsHref(locale, 'resources/faq')} className={LINK}>
+          {words.all}
+          <Arrow />
+        </Link>
+      </p>
+    </Ledger>
+  );
+}
+
+/**
  * The ask that matters most to the project, a star, with the mascot beside it: large, and cut by the
  * edge of the field below, so it is looking in from behind the page and not set down on it.
  */
@@ -518,7 +570,7 @@ function Open({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }
  * The foot of the page: the two ways to begin, and beside them the one print the page carries,
  * drawn as sand on the field.
  */
-function Start({ copy }: { readonly copy: Copy }): ReactNode {
+function Start({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }): ReactNode {
   return (
     <section
       aria-labelledby="start-title"
@@ -530,7 +582,15 @@ function Start({ copy }: { readonly copy: Copy }): ReactNode {
         <h2 id="start-title" className={cx(styles['title'], 'mb-8')}>
           {copy.start.title}
         </h2>
-        <FirstStep copy={copy} />
+        {/* Back to the one place the diagnosis is handed over, and not a second copy of it. */}
+        <a
+          href={`#${CHECK_ID}`}
+          className="inline-flex h-14 items-center gap-3 border border-on-field bg-on-field px-6 text-ui-title font-semibold text-field transition-colors hover:bg-transparent hover:text-on-field"
+        >
+          {CHECK_COPY[locale].back}
+          <Icon name="arrow-up" className="size-4" />
+        </a>
+        <p className="mt-4 text-ui-body text-on-field-muted">{CHECK_COPY[locale].note}</p>
         <div className="mt-10">
           <Command
             command={CREATE_COMMAND}
@@ -615,8 +675,9 @@ export default async function Home(props: {
         <Route locale={locale} copy={copy} />
         <Supported locale={locale} copy={copy} />
         <Commands locale={locale} copy={copy} />
+        <Questions locale={locale} />
         <Open locale={locale} copy={copy} />
-        <Start copy={copy} />
+        <Start locale={locale} copy={copy} />
       </main>
       <SiteFooter locale={locale} copy={copy} />
       <LandingSectionViews locale={locale} />

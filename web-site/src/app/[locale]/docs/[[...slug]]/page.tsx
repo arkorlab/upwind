@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 
 import { ArticleEndView } from '@/components/analytics/article-end-view.tsx';
 import { Label } from '@/components/brand/label.tsx';
+import { CheckPanel } from '@/components/check-panel.tsx';
 import { ClientQuestionForm } from '@/components/docs/client-question.tsx';
 import {
   Breadcrumbs,
@@ -20,6 +21,7 @@ import { PageActions } from '@/components/docs/page-actions.tsx';
 import { Sidebar, type SidebarGroup } from '@/components/docs/sidebar.tsx';
 import { Toc } from '@/components/docs/toc.tsx';
 import { JsonLd } from '@/components/json-ld.tsx';
+import { CHECK_COPY, CHECK_PROMPT } from '@/content/check.ts';
 import { dictionary } from '@/content/dictionary.ts';
 import { resolveLocale } from '@/i18n/resolve-locale.ts';
 import { CLIENT_QUESTION_COPY, clientQuestionsUrl } from '@/lib/client-questions.ts';
@@ -251,6 +253,17 @@ export default async function DocsPageRoute(props: DocsParams): Promise<ReactNod
                 )}
               </div>
             </header>
+            {/* On the overview the diagnosis comes straight after what Upwind is, before any reading. */}
+            {key === '' ? (
+              <CheckPanel
+                prompt={CHECK_PROMPT[locale]}
+                copy={CHECK_COPY[locale]}
+                tone="paper"
+                surface="docs"
+                cliGuide={docsHref(locale, 'get-started/existing-app')}
+                className="mb-ui-group border-ui border-frame bg-surface p-ui-card"
+              />
+            ) : null}
             <div data-track-placement="docs_content" className="min-w-0">
               <MarkdownBody tree={page.tree} locale={locale} chrome={chrome} />
             </div>

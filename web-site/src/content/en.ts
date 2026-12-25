@@ -1,3 +1,4 @@
+import { CHECK_PROMPT } from './check.ts';
 import type { Copy } from './copy.ts';
 
 const DOCS = 'https://www.stayingupwind.com/docs';
@@ -43,9 +44,7 @@ export const en = {
   },
   hero: {
     title: ['The open-source', 'Next.js adapter.'],
-    body: 'Deploy your existing Next.js app to Cloudflare Workers or your own Node.js server. Keep your `next build`, Cache Components and Partial Prerendering.',
-    copyPrompt: 'Copy prompt for my agent',
-    reassurance: 'Check compatibility without changing your code. No account required.',
+    body: 'Keep your own `next build`. Upwind uses the Next.js Adapter API to build your app for Cloudflare Workers or Node.js.',
     badge: 'Tested nightly against Next.js’s own test suite',
   },
   why: {
@@ -67,7 +66,7 @@ export const en = {
       hosts: {
         term: 'No vendor lock-in',
         description:
-          'The same bundle runs on Cloudflare Workers, on a Node.js server, or on any host that takes it.',
+          'Build the same Next.js app for Cloudflare Workers or, with `upwind build --target=node`, for a Node.js server.',
       },
     },
     compare: 'Comparison among OpenNext, vinext and Upwind',
@@ -97,11 +96,7 @@ export const en = {
     goals: {
       check_app: {
         label: 'Check my existing app',
-        prompt: `Check what would change if my existing Next.js app ran on Cloudflare Workers with Upwind, an open-source Next.js adapter (https://github.com/arkorlab/upwind). Diagnose only.
-
-${CHECK}
-
-${LIMITS}`,
+        prompt: CHECK_PROMPT.en,
       },
       keep_vercel: {
         label: 'Try it and keep Vercel',

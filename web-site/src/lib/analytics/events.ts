@@ -36,6 +36,7 @@ export const LANDING_SECTIONS = [
   'agents',
   'supported',
   'commands',
+  'faq',
   'open',
   'start',
 ] as const;

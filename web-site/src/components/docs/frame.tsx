@@ -85,7 +85,7 @@ export function DocsHeader({
           />
           <nav
             aria-label={chrome.site}
-            className="-mr-2 flex shrink-0 items-center [&_:is(a,button)]:text-current! max-lg:[&_:is(a,button)]:hover:bg-transparent!"
+            className="-mr-2 flex shrink-0 items-center [&_:is(a,button)]:text-current! max-lg:[&_:is(a,button)]:hover:bg-transparent! max-[22.5rem]:[&_:is(a,button)]:px-1!"
           >
             <span className="hidden sm:contents">
               <a

@@ -162,12 +162,14 @@ async function handOff(page, origin) {
   const hero = page.locator('#content section[data-track-section="hero"]');
   await until('the page to be interactive', async () => {
     await clipboard(page, true);
-    await hero.getByRole('button', { name: 'Copy prompt for my agent' }).click();
+    await hero.getByRole('button', { name: 'Copy prompt' }).click();
     await sleep(200);
-    return /migrate --dry-run --json/u.test((await copied()) ?? '');
+    return /run only the read-only check in step 1/u.test((await copied()) ?? '');
   });
   const first = await copied();
-  await hero.getByText('Paste it into your agent').waitFor();
+  // What is copied is what the panel shows, to the character.
+  assert.equal(await hero.locator('#check pre').textContent(), first);
+  await hero.getByText('Copied. Paste it into your agent with your app open.').waitFor();
   await arrived('landing:agent_prompt_copy');
 
   // The prompts, one job each: the first is the same text, folded away until it is asked for.
@@ -201,8 +203,8 @@ async function handOff(page, origin) {
         properties.is_success === false,
     ),
   );
-  await hero.getByRole('button', { name: 'Copy prompt for my agent' }).click();
-  await hero.getByText(/^Not copied/u).waitFor();
+  await hero.getByRole('button', { name: 'Copy prompt' }).click();
+  await hero.getByText('Select and copy the text below.').waitFor();
 
   // The command that does the first goal's work without an agent.
   await page
@@ -248,7 +250,7 @@ async function withoutScript(browser, origin) {
   await page.goto(origin);
   const section = page.locator('#content section[data-track-section="agents"]');
   const shown = await section.locator('pre').textContent();
-  assert.match(shown, /migrate --dry-run --json/u);
+  assert.match(shown, /run only the read-only check in step 1/u);
   const controls = await section.locator('input').all();
   assert.equal(controls.length, 6);
   for (const control of controls) {

@@ -122,7 +122,12 @@ export function Badge({
 
 /** `:::actions` — a row of `::button` links: what to do next, where the reader is ready to do it. */
 export function Actions({ children }: { readonly children?: ReactNode }): ReactNode {
-  return <div className="my-6 flex flex-wrap items-center gap-ui-related">{children}</div>;
+  // A long label may wrap on the narrowest phones, where one line of it is wider than the page.
+  return (
+    <div className="my-6 flex flex-wrap items-center gap-ui-related max-[22.5rem]:[&_a]:h-auto max-[22.5rem]:[&_a]:min-h-9 max-[22.5rem]:[&_a]:py-1.5 max-[22.5rem]:[&_a]:whitespace-normal">
+      {children}
+    </div>
+  );
 }
 
 /** `::button[Create your first app]{href="…" variant="primary"}` — a link drawn as a button. */

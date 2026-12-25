@@ -167,7 +167,7 @@ export function PageActions({
         onClick={() => {
           copyPage('button');
         }}
-        className={cx(control, 'rounded-l-ui px-3')}
+        className={cx(control, 'rounded-l-ui px-3 max-sm:hidden')}
       >
         <Icon name={current === 'copied' ? 'check' : 'copy'} className="size-3.5" />
         <span aria-live="polite">{word}</span>
@@ -183,7 +183,7 @@ export function PageActions({
           }
           setOpen((value) => !value);
         }}
-        className={cx(control, '-ml-px rounded-r-ui px-2')}
+        className={cx(control, 'rounded-r-ui px-2 max-sm:rounded-l-ui sm:-ml-px')}
       >
         <Icon name="chevron-down" className="size-3.5" />
       </button>

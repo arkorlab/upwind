@@ -15,12 +15,16 @@ This file is all you need: there is nothing to sign up for, and no skill to inst
 
 npx, npm and the other package managers obey the `.npmrc` of the project they are started in, which can name another registry to download from. Until the user has said that they trust the project, start none of them in it: step 1 runs from an empty directory for that reason.
 
-Pick the task:
+Pick the task from what the user asked for. When in doubt it is the first, which changes nothing:
 
-- **Try it on an existing app, or ask whether it fits:** steps 1 to 4. Nothing in the user's project changes.
-- **Adopt it:** step 5, after the trial or when the user asks for it directly.
+- **Check whether it fits:** step 1, then stop. This is what “check”, “diagnose”, “would it work” and a first ask with no more said mean. Report what would change, what is left to the user, what blocks it and what you could not tell. Do not edit the app, install dependencies, build, sign in or deploy, and do not go on to step 2 unasked. If there are several apps, ask which. A version you cannot find is unknown, not supported.
+- **Try it on a copy:** steps 1 to 4, only when the user asks to try it and has said they trust the project. The install, the build and the local preview happen in a disposable copy; the user's working tree and their production stay as they are.
+- **Adopt it:** step 5, when the user chooses to add Upwind to the app itself. Explain the diff. Moving the hosting is a separate decision.
+- **Deploy:** only when the user asks for a deployment, as its own task. Say which account and what will be created first. Neither a check nor a trial includes `deploy`, with `--dry-run` or without.
 - **Start a new app:** `npm create upwind@latest my-app`, only when the user asks for a new app.
-- **The project already uses Upwind** (`upwind` is in its `package.json`): use the installed version and its scripts, and read [Everyday use](#everyday-use).
+- **The project already uses Upwind** (`upwind` is in its `package.json`): say so. Use the installed version and its scripts, and read [Everyday use](#everyday-use). A request for a check does not go on to adopting it again or operating it.
+
+If you cannot open this file's address, say that you could not, and give the user the commands of step 1 to run themselves.
 
 ## 1. Diagnose, read-only
 

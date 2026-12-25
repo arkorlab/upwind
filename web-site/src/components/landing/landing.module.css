@@ -47,6 +47,15 @@
   letter-spacing: -0.07em;
 }
 
+.headline:lang(ja) {
+  margin-left: 0;
+  font-size: 10.6cqw;
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.045em;
+  font-feature-settings: 'palt';
+}
+
 .body {
   max-width: 27em;
   font-size: 1.0625rem;
@@ -249,18 +258,23 @@
 
   .headline {
     position: absolute;
-    top: calc(var(--u) * 9.5);
+    top: calc(var(--u) * 8);
     left: var(--gutter);
     z-index: 3;
     font-size: calc(var(--u) * 7.1);
   }
 
+  .headline:lang(ja) {
+    top: calc(var(--u) * 8.6);
+    font-size: calc(var(--u) * 6.1);
+  }
+
   .intro {
     position: absolute;
-    top: calc(var(--u) * 28.5);
+    top: calc(var(--u) * 25.2);
     left: var(--gutter);
     z-index: 3;
-    width: calc(var(--u) * 35);
+    width: calc(var(--u) * 33);
   }
 
   .body {
