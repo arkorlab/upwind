@@ -1,4 +1,4 @@
-import { gateFor, type ProjectManifest, type RouteGate } from '@stayingupwind/core/manifest';
+import type { ProjectManifest, RouteGate } from '@stayingupwind/core/manifest';
 import {
   EDGE_DEBUG_HEADER,
   type ForwardingContext,
@@ -57,6 +57,7 @@ import {
 import { applyCspReporting } from './csp-reporting-headers.ts';
 import { decodeNonceDocument } from './gate-body-encoding.ts';
 import { askedByProbe, probeOf } from './gate-probe.ts';
+import { gateBudgetSpent, gateOf } from './gate-route.ts';
 import { headerRulesAsRouted } from './middleware.ts';
 import { inheritPassthroughReason } from './passthrough-response.ts';
 import {
@@ -111,12 +112,6 @@ export const GATE_TIMEOUT_MS = 20_000;
 const GATE_UNAVAILABLE = 'gate-unavailable';
 const SWITCHING_PROTOCOLS = 101;
 const NORMAL_SOCKET_CLOSE = 1000;
-/**
- * Why one was where no route could be found for it within what the request may spend testing the
- * application's patterns (`budgetPatterns`): it may be of a gated route, and is answered as one
- * whose gate did not answer, never handed on as though it had none.
- */
-const GATE_PATTERN_BUDGET = 'gate-pattern-budget';
 /** Why one was: its gate answered with a shell whose bytes are none (`decodeGateShell`). */
 const GATE_SHELL_MALFORMED = 'gate-shell-malformed';
 /**
@@ -664,33 +659,6 @@ async function throughGate(
   return answer;
 }
 
-/**
- * The edge's answer to a request whose route cannot be found within what it may spend testing the
- * application's patterns (`budgetPatterns`) of a deployment that declares a gate: it may be of a
- * gated route, and is answered as one whose gate did not answer, never handed on as though it had
- * none — a request of the route itself (`gateOf`), and one for an image whose source it may be
- * (`routeHostedImage`).
- */
-export function gateBudgetSpent(): Response {
-  return serviceUnavailableResponse(GATE_PATTERN_BUDGET);
-}
-
-/**
- * The gate of the route that serves a request (`gateFor`), or the edge's answer where no route can
- * be found for it within what the request may spend testing the application's patterns
- * (`gateBudgetSpent`).
- */
-function gateOf(input: GateInput): RouteGate | Response | undefined {
-  try {
-    return gateFor(input.manifest, input.url, input.routedHeaders);
-  } catch (error) {
-    if (!(error instanceof PatternBudgetExceededError)) {
-      throw error;
-    }
-    return gateBudgetSpent();
-  }
-}
-
 /** What the edge remembers `gate` under, where it remembers gates at all (`documentGates`). */
 function documentGateOf(input: GateInput, gate: RouteGate): string | undefined {
   const remembered = input.documentGates;
@@ -751,7 +719,7 @@ export function routeThroughGate(
   if (input.validated) {
     return routed();
   }
-  const gate = gateOf(input);
+  const gate = gateOf(input.manifest, input.url, input.routedHeaders);
   if (gate instanceof Response) {
     input.terminal?.(gate, undefined, 0, false);
     return Promise.resolve(gate);

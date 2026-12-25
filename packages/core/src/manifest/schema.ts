@@ -555,8 +555,8 @@ const exactFunctionsSchema = z.record(z.string().startsWith('/'), splitFunctionN
  * The pages of their own — routes that are no template — that a dynamic route's pattern also
  * matches, under each spelling the router finds one by. Next.js's filesystem check finds such a
  * page decoded whole, ahead of that route (`getItem`), where a member of the route is found by the
- * route itself; the pattern alone cannot tell the two apart. Read only for a pathname that escapes
- * a delimiter, where the readings differ (`pageKeyOf`): a page no dynamic route's pattern matches
+ * route itself; the pattern alone cannot tell the two apart. Read for a pathname with an escape in
+ * it, where the readings differ (`pageKeyOf`, `gateFor`): a page no dynamic route's pattern matches
  * is one of its own without being listed.
  *
  * Present, empty or not, on every manifest of a build whose routing the edge reproduces. A manifest
@@ -800,6 +800,19 @@ const projectFields = {
    */
   spelledPrefix: spelledPrefixSchema.optional(),
   /**
+   * The segments the build's routes write out themselves that an encoder of a value would escape and
+   * a URL keeps as they are (`@team`, `it's`): the page of `/@team` is asked for by `/@team` alone,
+   * where `/%40team` in a value's place is that value. Next.js's router matches what a route writes
+   * out against the path as it is written, and decodes only a parameter's value, so the edge answers
+   * a request with what it holds of a page only where the path is a spelling of that page's
+   * (`asksForName`), and leaves any other to the Function.
+   *
+   * Present for a build whose router reads paths so, though no segment is listed. Absent for a static
+   * export, whose files are found by the path decoded, as a file server finds them, and on a manifest
+   * from before it was published, which is read as it was: by whatever the path decodes to.
+   */
+  spelledSegments: z.array(z.string().min(1)).optional(),
+  /**
    * Where a Pages Router page's props are asked for: `<basePath>/_next/data/<buildId>`, the build's
    * own, as a request's URL spells it (`pagesDataPrefixOf`) — what a request's pathname is compared
    * with. Present where a route holds props (`RouteEntry.pagesData`), absent otherwise; a manifest
@@ -816,16 +829,18 @@ const projectFields = {
   pagesDataBasePath: z.string().startsWith('/').optional(),
   /**
    * The routes the build declared a gate for, each with the name of its gate (`routeGatesSchema`):
-   * a `GET` or a `HEAD` the edge finds to be of one (`gateFor`) is asked of the gate the host binds
-   * under that name before the edge serves it anything, and is served as though there were no
-   * gate only where the gate says so. Absent for a deployment that declares none — every one from
-   * before the field existed among them — which the edge serves as it always did.
+   * a request of any method the edge finds to be of one (`gateFor`) is asked of the gate the host
+   * binds under that name before the edge serves it anything or hands it on, and is served as though
+   * there were no gate only where the gate says so. Absent for a deployment that declares none —
+   * every one from before the field existed among them — which the edge serves as it always did.
    *
    * A reader that does not know the field drops it, and serves each such route as one with no gate.
    * No schema version turns on it, since none would keep such a reader from that: a manifest it
    * refused would send every request of the deployment to its Function, gated or not, past the gate
    * all the same. What keeps an edge that does not know the field from serving a deployment that
-   * declares a gate is the order a host rolls out in: the edge before what publishes such a manifest.
+   * declares a gate is the order a host rolls out in: the edge before what publishes such a
+   * manifest, and before the adapter whose Functions it is of, as a version of the runtime may read
+   * an escaped path as another route than the version before it did.
    */
   gates: routeGatesSchema.optional(),
   /**

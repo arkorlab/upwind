@@ -38,6 +38,17 @@ describe('the memory held by complete route-body mappings', () => {
   });
 });
 
+describe('the memory held by the segments an application’s routes write out themselves', () => {
+  it('charges the list and each segment beside JSON, and nothing where there is none', () => {
+    const plain = manifestOf([]);
+    const charged = (spelledSegments: string[]) =>
+      manifestCharge({ ...plain, spelledSegments }, 0) - manifestCharge(plain, 0);
+
+    expect(charged(['@team', "it's"])).toBe(3 * 80);
+    expect(charged([])).toBe(80);
+  });
+});
+
 function manifestOf(
   dynamicRoutes: readonly DynamicRoute[],
   options: {

@@ -98,9 +98,9 @@ export function withGates(
  * for a Pages Router page, the name its props are asked for by (`routeOfPathname`), under each
  * spelling the router finds one by (`routerSpellings`). A prerender is of the gated route among
  * those it may be served as (`servedRoutesOf`) — its own; a page of its own its name also spells,
- * which the runtime serves in its place; and, where the router does not find it by name, each a
- * dynamic route may land it on — which a bundle the schema takes has only as the one route it may
- * be served as (`gateIssues`). `undefined` for a bundle that declares no gate. Throws
+ * which a version of the runtime serves in its place; and, where the router does not find it by
+ * name, each a dynamic route may land it on — which a bundle the schema takes has only as the one
+ * route it may be served as (`gateIssues`). `undefined` for a bundle that declares no gate. Throws
  * `BuildPatternBudgetExceededError` for a build whose patterns cost more than following them may,
  * which the schema refuses as well.
  */

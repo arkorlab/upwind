@@ -8,6 +8,7 @@ import { outcomeOn } from './generations.ts';
 import { edgeJudgesHeaderRules, rewrittenFromOf } from './incoming.ts';
 import { handedToRouter } from './locale-routes.ts';
 import { answeredItself, middlewareInvoker, type MiddlewareTrace } from './middleware-invoke.ts';
+import { namesClass } from './name-spellings.ts';
 import { withRequestQueryPassed, withRequestQuerySent } from './redirect-query.ts';
 import { settleRewrittenPath } from './rewritten-path.ts';
 import { withRoutingHeaders, withRoutingHeadersOverProxied } from './routing-headers.ts';
@@ -60,6 +61,28 @@ export function untraced(): MiddlewareTrace {
 }
 
 /**
+ * What routing came to, unless that is a dynamic route found by its own name (`namesClass`), with no
+ * pattern of a route matching the request, which then came to nothing. The router is handed the name
+ * of each template and class for a pattern to land on, and finds a path that spells one by it, as it
+ * finds a page: `/closed/[slug]`, of a route with `dynamicParams = false`, whose pattern takes
+ * nothing but a draft's request, rendered the page of the value `[slug]` where Next.js answers 404.
+ */
+function butForOwnName(store: Store, routed: ResolveRoutesResult): ResolveRoutesResult {
+  const { resolvedHeaders, resolvedPathname, routeMatches, status } = routed;
+  if (
+    resolvedPathname === undefined ||
+    routeMatches !== undefined ||
+    !namesClass(store, resolvedPathname)
+  ) {
+    return routed;
+  }
+  return {
+    ...(resolvedHeaders !== undefined && { resolvedHeaders }),
+    ...(status !== undefined && { status }),
+  };
+}
+
+/**
  * A request routed as Next.js's router routes it, by this deployment's tables, and never to a host a
  * rule does not name (`keptToTheirHosts`); a rule's redirect, or rewrite to another origin, with the
  * request's query passed through to it (`withRequestQueryPassed`, `withRequestQuerySent`); and the
@@ -100,7 +123,7 @@ export async function routingOf(
   const kept = keptToTheirHosts(routed, handed.routes, url);
   const sent = withRequestQuerySent(withRequestQueryPassed(kept, url, located), url, rewrite);
   settleRewrittenPath(sent.resolvedHeaders, headers, url, rewrite);
-  return handed.settled(sent);
+  return butForOwnName(store, handed.settled(sent));
 }
 
 /**

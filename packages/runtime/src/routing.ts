@@ -24,7 +24,12 @@ import { defaultLocaleAt, type RoutingI18n } from './data-locale.ts';
 import { markedDestinations } from './destination-hosts.ts';
 import { keepingParameters, keepingValues } from './destination-values.ts';
 import { edgeJudgesHeaderRules, isRouteParameterKey, stripPlatformHeaders } from './incoming.ts';
-import { escapedNameOf, namesWithSpellings, prerenderedName } from './name-spellings.ts';
+import {
+  escapedNameOf,
+  namesClass,
+  namesWithSpellings,
+  prerenderedName,
+} from './name-spellings.ts';
 import type { Resolved } from './outputs.ts';
 import { misdirectedTo } from './placement.ts';
 import { isInternal, ownRulesLeftOut } from './redirects-ahead.ts';
@@ -529,22 +534,17 @@ function withoutTrailingSlash(pathname: string): string {
 /**
  * The pathnames the router resolves by name for a request: the store's, each with its escaped
  * spellings (`namesWithSpellings`), and the request's own spelling of one of them escaped
- * (`escapedNameOf`); a spelling resolves to the name it spells (`resolvedOf`). Next.js's
- * filesystem check looks a path up as it came and then decoded (`getItem`); `@next/routing`
- * matches the names it is handed as they are, so a member of a route built with
- * `dynamicParams = false`, which resolves by its own name alone, asked for escaped —
- * `/sticks%20%26%20stones`, `/%E8%A8%98%E4%BA%8B` — answered 404 (`prerender-encoding`).
+ * (`escapedNameOf`); a spelling resolves to the name it spells (`resolvedOf`). Next.js decodes the
+ * values a dynamic route's pattern took off a path; `@next/routing` matches the names it is handed
+ * as they are, so a member of a route built with `dynamicParams = false`, which resolves by its own
+ * name alone, asked for escaped — `/sticks%20%26%20stones`, `/%E8%A8%98%E4%BA%8B` — answered 404
+ * (`prerender-encoding`).
  */
 export function pathnamesFor(store: Store, url: URL): string[] {
   const names = namesWithSpellings(store);
   return escapedNameOf(store, url.pathname) === undefined || names.includes(url.pathname)
     ? names
     : [...names, url.pathname];
-}
-
-/** A route's own name in brackets (`/[id]`), which only a dynamic route resolves to. */
-function isTemplate(pathname: string): boolean {
-  return pathname.includes('[');
 }
 
 /**
@@ -556,11 +556,11 @@ function isTemplate(pathname: string): boolean {
  * routes first (`checkDynamicRoutes` ahead of `matchesPathname`, in its `afterFiles` and `fallback`
  * phases), so a rewrite of `/rewrite-1` to `/ssr-page` was answered by `pages/[id].js`, which
  * matches `/ssr-page` as well. From 16.5 it looks the path up by name first (vercel/next.js#101934),
- * but by the names it is handed as they are, where Next.js's filesystem check finds a page decoded
- * as well (`getItem`): a path a rewrite spells as none of them — escaped otherwise than the runtime
- * spells a name (`namesWithSpellings`) — still lands on a dynamic route that matches it. A path that
- * names a page of its own — an entrypoint, or a file the build wrote for a page — is that page, and
- * the parameters the dynamic route wrote into the query are no parameters of it.
+ * but by the names it is handed as they are: a path a rewrite spells as none of them — with a slash
+ * at its end, or in hex of mixed case, which the runtime spells no name in (`namesWithSpellings`) —
+ * still lands on a dynamic route that matches it. A path that asks for a page of its own
+ * (`escapedNameOf`) — an entrypoint, or a file the build wrote for a page — is that page, and the
+ * parameters the dynamic route wrote into the query are no parameters of it.
  */
 export function landedRoute(
   store: Store,
@@ -574,8 +574,8 @@ export function landedRoute(
   const spelled = withoutTrailingSlash(target.pathname);
   const page = escapedNameOf(store, spelled) ?? spelled;
   if (
-    !isTemplate(route) ||
-    isTemplate(page) ||
+    !namesClass(store, route) ||
+    namesClass(store, page) ||
     (entrypointKindOf(store, page) === undefined && !store.staticFiles.has(page))
   ) {
     return { route, target };
@@ -732,7 +732,7 @@ export function resolvedOf(
   const params = appRouteParameters(store, page, requestPathname);
   const spelled =
     params === undefined ? spelledParameters(store, page, requestPathname) : undefined;
-  const pathname = prerenderedName(store, requestPathname);
+  const pathname = prerenderedName(store, page, requestPathname);
   const unresolved = readsAsUnresolved(store, page, pathname, params ?? spelled);
   const url = handlerUrl(
     store,

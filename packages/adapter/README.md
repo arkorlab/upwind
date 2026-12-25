@@ -1496,7 +1496,8 @@ well, gated or not.
 
 A rewrite reaches a route where the path it writes may be one of the route's, or of its data, read
 as the router reads it — escapes decoded, dot segments resolved, a `#` kept in the path, and a
-dynamic route's segments in any case. One that puts in what its source captured may reach whatever
+dynamic route's segments in any case. One that writes a page of its own with an escape a URL does
+not need (`/%6Fpen`) may reach the dynamic route behind that page (`/[slug]`) as well. One that puts in what its source captured may reach whatever
 a path written as far as the capture could be: so `/:path*` to `/$1` reaches every route, while one
 to `/api/deliver/$1` reaches none under `/posts`. A whole segment of the request's path, or whole
 segments of it (`:slug`, `:path+`), are never `.` or `..`, but part of a segment (`:name.png`) may
@@ -1513,9 +1514,20 @@ the request served as though there were no gate, with its answer kept from share
 where the application permits public caching: the gate admitted this visitor alone. The browser's
 own cache directives remain. That restriction also applies when a routing pattern exceeds its
 allowance after admission and the Function answers the fallback. Any other is the answer, kept nowhere. A gate that
-cannot be reached is a `503`, never what was kept of the route. A publisher also carries
-`hasGates: true` on the deployment's pointer. If its routing manifest cannot be read, every request,
-whatever its method, is answered `503`: without the routing table the edge cannot prove that the
+cannot be reached is a `503`, never what was kept of the route.
+
+A request is asked about as one of any gated route it may be of, where the edge cannot say which
+route the Function will find for its path. An escape in the path is one case: `/docs/a%2Fb` may be
+`/docs/a/b` or a value of `/docs/[slug]`, as the runtime the build carries reads it. The path of a
+file is another, for a request the edge does not answer with the file (a `POST`, a WebSocket): it
+goes to the dynamic route that matches the path. So is the path of a rewrite to a file. Where one of
+the routes has a gate, that gate is asked, whatever the Function then makes of the path. Where
+several have, no one gate answers for them all: the request is a `404` that reaches neither a gate
+nor the Function. A newer runtime may find another route for an escaped path than the one before it
+did, so a host updates its edge before the adapter that builds its applications.
+
+A publisher also carries `hasGates: true` on the deployment's pointer. If its routing manifest cannot
+be read, every request, whatever its method, is answered `503`: without the routing table the edge cannot prove that the
 request is of an ungated route. The marker is retained whenever the same deployment's pointer is rebuilt;
 an ungated or legacy pointer omits it and keeps its existing fallback behavior. A gated pointer uses
 version 2 together with `hasGates: true`; an ungated pointer keeps version 1 and its existing bytes.

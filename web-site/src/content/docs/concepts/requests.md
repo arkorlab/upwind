@@ -66,7 +66,7 @@ Static files are `/_next/static/*`, the files in `public/`, and the small files 
 - **Other files** are served with the headers `next.config` gives them.
 - **When the middleware matches a file's path**, the edge runs it first, starting the file read beside it, and answers as the middleware decides — a rewrite to another file, a redirect, or the file under the rewrite's status.
 
-The `app` Function also carries `/404`, `/500`, and small files outside `/_next/`, so it can answer its own misses and a rewrite that lands on one.
+The `app` Function also carries `/404`, `/500`, and small files outside `/_next/`, so it can answer its own misses and a rewrite that lands on one. :badge[Next release]{tone="next"} It reads a larger file that a rewrite of `next.config` leads to from storage.
 
 ## Prerendered pages
 
@@ -146,7 +146,7 @@ The edge and the Functions read a `matcher` alike. Next.js's own server and `@ne
 - **Repeated values.** Where a request repeats a query key, `has` holds when any of its values matches, and `missing` finds the key only when every one does. :badge[Next release]{tone="next"} So does a cookie the request repeats.
 - **Page data.** A page's `_next/data` is covered with the page, whatever the matcher leaves out, as in Next.js.
 
-**Deciding who may see a page.** Next.js says that a Proxy should [not be your only line of defense](https://nextjs.org/docs/app/guides/authentication#optimistic-checks-with-proxy-optional), so check again where the page reads its data. If your middleware compares `request.nextUrl.pathname` itself, put it in lower case first. A dynamic route answers its path in any case, as `@next/routing` matches it by default: `/Members/7` is the `/members/[id]` page here, and a `404` under `next start`.
+**Deciding who may see a page.** Next.js says that a Proxy should [not be your only line of defense](https://nextjs.org/docs/app/guides/authentication#optimistic-checks-with-proxy-optional), so check again where the page reads its data. If your middleware compares `request.nextUrl.pathname` itself, decode it and put it in lower case first. A dynamic route answers its path in any case, as `@next/routing` matches it by default: `/Members/7` is the `/members/[id]` page here, and a `404` under `next start`. Its value may be written with [any escapes](#escapes-in-a-path): `/members/%37` is that page too.
 
 ## `_next/data` (Pages Router)
 
@@ -236,6 +236,17 @@ Up to 0.5.0, the runtime does the reverse on an external rewrite: your app's hea
 The `app` Function fetches the target of a rewrite you declare in `next.config`. The edge fetches the target of one your `proxy.ts` makes, and the remote images of `/_next/image`. Both run with the `global_fetch_strictly_public` flag. So when the target is another hostname on your own zone, the request goes out the front door as a visitor's does, through the zone's Workers and security, and never straight to that hostname's origin.
 
 :badge[Next release]{tone="next"} Up to 0.8.0, the edge does not have the flag. What it fetches from your own zone goes straight to the hostname's origin, and fails when a Worker on a route or on `workers.dev` is what answers there.
+
+## Escapes in a path
+
+:badge[Next release]{tone="next"} A URL can write any character as an escape, so there are many ways to spell the path of one page. Upwind finds the page by the spellings Next.js's router finds it by:
+
+- **What a route's name writes out** has to be in the path as a browser writes it. `/%64ashboard` is not the page of `app/dashboard/page.tsx`: it is a `404`, or a value of a dynamic route beside it. An escaped slash separates no segments, so `/docs/a%2Fb` is not the page of `app/docs/a/b/page.tsx` but a value of `app/docs/[slug]/page.tsx`.
+- **The value of a dynamic segment** may be written with any escapes. `/blog/%6Fne` is the page `/blog/one`.
+- **A file** in `public/`, or of a [static export](/docs/develop/static-export), is found by any spelling of its path.
+- **A name that a browser has to escape** finds its page as well. `/caf%C3%A9` is the page of `app/café/page.tsx`, where `next start` answers `404`.
+
+Up to 0.8.0, a page is found by any path that decodes to its own.
 
 ## `basePath`, `trailingSlash` and `i18n`
 

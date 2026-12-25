@@ -512,7 +512,10 @@ const bundleSchema = z.object({
    * No version of its own, though a reader that knew nothing of it would drop it and publish the
    * deployment with no gate asked: what keeps such a reader from a build that declares one is the
    * order a host rolls out in, as for the manifest that carries it on (`ProjectManifest.gates`) —
-   * the host before the adapter its builds declare gates with.
+   * the host before the adapter its builds declare gates with. So too for each version of either:
+   * which route serves a path is the runtime's to say, whose reading of an escaped one may change
+   * with its version, and it is the edge that asks the gate of every route a version may read the
+   * path as (`readingsOfPath`). An edge from before a reading was known asks none for it.
    */
   gates: routeGatesSchema.optional(),
   /** Host registrations; their code is carried separately from the Next.js Functions. */

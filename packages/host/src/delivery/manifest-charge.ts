@@ -270,6 +270,7 @@ function manifestObjects(manifest: ProjectManifest, exactPathCount: number): num
     ruleObjects(manifest.reservedRoutes) +
     ruleObjects(manifest.headerRules, manifest.foldedHeaderRules) +
     ruleObjects(manifest.middleware?.matchers) +
+    listObjects(manifest.spelledSegments) +
     localeObjects(manifest)
   );
 }

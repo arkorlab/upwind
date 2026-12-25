@@ -1510,6 +1510,75 @@ function served(hosted: ProjectManifest, path: string): string {
 }
 
 /**
+ * Next.js's router matches a page's own name, and what a dynamic route's pattern writes out itself,
+ * against the path as it is written, and decodes only a parameter's value. A page the edge found by
+ * decoding the path whole was served where a redirect of `next.config` for that page, or a
+ * middleware that compares the path with it, had not held for the request.
+ */
+describe('a path that escapes what the application named itself', () => {
+  const PAGES = ['/dashboard', '/blog/a@b', '/blog/one', '/@team', '/café'];
+
+  /** An application of `PAGES`, two of them members of `/blog/[slug]`, and two files. */
+  function named(spelledSegments: readonly string[] | undefined): ProjectManifest {
+    const file: StaticFileEntry = {
+      sha256: 'b'.repeat(64),
+      byteLength: 1,
+      contentType: 'text/plain',
+      immutable: false,
+    };
+    return buildProjectManifest({
+      crawlersStreamed: true,
+      projectId: 's',
+      runId: 'r',
+      generatedAt: OBSERVED_AT,
+      originHost: 'example.com',
+      deployment,
+      routes: PAGES.map((pathname) => ({ ...entry, pathname })),
+      staticFiles: { '/robots.txt': file, '/about': { ...file, contentType: 'text/html' } },
+      app: { deploymentId: 'dpl_active', scriptName: 'app-1' },
+      dynamicRoutes: [{ sourceRegex: '^/blog/([^/]+?)(?:/)?$' }],
+      filesystemPages: [],
+      ...(spelledSegments !== undefined && { spelledSegments }),
+    });
+  }
+
+  it.each([
+    ['/dashboard', 'document /dashboard'],
+    ['/caf%C3%A9', 'document /café'],
+    ['/@team', 'document /@team'],
+    ['/blog/a@b', 'document /blog/a@b'],
+    // As an encoder of values writes the member's.
+    ['/blog/a%40b', 'document /blog/a@b'],
+    // A file is found by its path decoded whole, as Next.js's filesystem check finds it.
+    ['/robots%2Etxt', 'static-file'],
+    ['/about', 'static-file'],
+  ])('serves %s', (path, answer) => {
+    expect(served(named(['@team']), path)).toBe(answer);
+  });
+
+  it.each([
+    '/%64ashboard',
+    '/dashboard%2F',
+    '/%40team',
+    '/%62log/one',
+    // The member's value, spelled as no encoder writes it: the Function tells it by the route.
+    '/blog/%6Fne',
+    '/%61bout',
+  ])('leaves %s to the Function', (path) => {
+    expect(served(named(['@team']), path)).toBe('route-not-proved');
+  });
+
+  it('reads a manifest from before the segments were listed as it was', () => {
+    const before = named(undefined);
+
+    expect(served(before, '/%64ashboard')).toBe('document /dashboard');
+    expect(served(before, '/%40team')).toBe('document /@team');
+    expect(served(before, '/blog/%6Fne')).toBe('document /blog/one');
+    expect(served(before, '/%61bout')).toBe('static-file');
+  });
+});
+
+/**
  * Next.js's router reads the base path, and the locale behind it, as a path writes them, before it
  * decodes anything: it finds no locale in front of `/%65n/about` and routes it as `/en/%65n/about`,
  * and no base path in front of `/b%61se/about`, and answers both 404. The edge decodes no page or

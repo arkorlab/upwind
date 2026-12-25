@@ -6,9 +6,12 @@ import {
   escapedPathOf,
   memberValuesOf,
   readablePathOf,
+  readingsOfPath,
   requestPathOf,
   spellingReaching,
   spellingsOf,
+  urlSegmentOf,
+  writtenNameOf,
 } from '../src/manifest/built-names.ts';
 import { fileRequestPathOf, staticFileKey } from '../src/manifest/manifest.ts';
 
@@ -381,5 +384,86 @@ describe('the values a page’s name was built from', () => {
 
   it('asks for values by a path that holds each segment whole', () => {
     expect(readablePathOf(['', 'docs', 'a/b%252F'])).toBe('/docs/a%2Fb%25252F');
+  });
+});
+
+/** `text` in a segment of a path, set on a URL as the parser takes a path in. */
+function segmentAsked(text: string): string {
+  const url = new URL('https://app.test');
+  url.pathname = `/x${text}x`;
+  return url.pathname.slice(2, -1);
+}
+
+/**
+ * The name a path asks by for what the application named itself (`writtenNameOf`), and a segment of
+ * such a name as a URL writes it (`urlSegmentOf`): held to a URL itself, which is what decides which
+ * characters a path holds by their escape alone.
+ */
+describe('a name as a URL writes it', () => {
+  /** Every ASCII character, and a few past it, as the path of a page may hold one. */
+  const CHARACTERS = [
+    ...Array.from({ length: 128 }, (_, code) => String.fromCodePoint(code)),
+    'é',
+    '記',
+    '🪁',
+  ].filter((character) => character !== '/');
+
+  it('escapes a character where a URL holds it by its escape, and keeps it otherwise', () => {
+    // What a URL would read as its own — drop, or end the path at — has to be escaped to be held.
+    const syntax = new Set(['\t', '\n', '\r', '#', '%', '?', '\\']);
+    const kept = CHARACTERS.filter((character) => !syntax.has(character));
+
+    expect(kept.map((character) => urlSegmentOf(character))).toStrictEqual(
+      kept.map((character) => segmentAsked(character)),
+    );
+    expect([...syntax].map((character) => urlSegmentOf(character))).toStrictEqual([
+      '%09',
+      '%0A',
+      '%0D',
+      '%23',
+      '%25',
+      '%3F',
+      '%5C',
+    ]);
+  });
+
+  it('reads back what a URL writes, in either case of hex', () => {
+    for (const character of CHARACTERS) {
+      const written = urlSegmentOf(`a${character}b`);
+
+      expect(writtenNameOf(`/${written}`)).toBe(`/a${character}b`);
+      expect(writtenNameOf(`/${written.toLowerCase()}`)).toBe(`/a${character.toLowerCase()}b`);
+    }
+  });
+
+  /** No URL writes one of these escaped: the path is another than the page's. */
+  it('leaves an escape a URL has no need of as it is written', () => {
+    expect(writtenNameOf('/%64ashboard')).toBe('/%64ashboard');
+    expect(writtenNameOf('/a%2Fb')).toBe('/a%2Fb');
+    expect(writtenNameOf('/%40team/caf%C3%A9')).toBe('/%40team/café');
+    expect(writtenNameOf('/it%27s')).toBe('/it%27s');
+    expect(writtenNameOf('/robots%2Etxt')).toBe('/robots%2Etxt');
+  });
+
+  it('names nothing where an escape is no character’s, and leaves one that is no escape', () => {
+    expect(writtenNameOf('/%E8%A8')).toBeUndefined();
+    expect(writtenNameOf('/%FF')).toBeUndefined();
+    expect(writtenNameOf('/100%')).toBe('/100%');
+    expect(() => urlSegmentOf('\u{D800}')).toThrow(URIError);
+  });
+});
+
+describe('the names a path may be read as', () => {
+  it('is itself alone where nothing in it is escaped, with and without a slash at its end', () => {
+    expect(readingsOfPath('/docs')).toStrictEqual(['/docs']);
+    expect(readingsOfPath('/docs/')).toStrictEqual(['/docs/', '/docs']);
+    expect(readingsOfPath('/')).toStrictEqual(['/']);
+  });
+
+  it('is the path as written, decoded whole, and by the name a member is built under', () => {
+    expect(readingsOfPath('/a%2Fb%20c')).toStrictEqual(['/a%2Fb%20c', '/a/b c', '/a%2Fb c']);
+    // An escaped slash at its end may be read as the one a path may end in, and as a value's.
+    expect(readingsOfPath('/private%2F')).toStrictEqual(['/private%2F', '/private/', '/private']);
+    expect(readingsOfPath('/100%')).toStrictEqual(['/100%']);
   });
 });

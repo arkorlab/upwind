@@ -1,4 +1,4 @@
-import { encodedNameOf, isPageFile } from './built-names.ts';
+import { encodedNameOf, isPageFile, writtenNameOf } from './built-names.ts';
 import {
   type ProjectManifest,
   REQUEST_FILE_KEYS_SCHEMA_VERSION,
@@ -16,6 +16,7 @@ export type FileLookup = Pick<
   | 'staticFileRequestKeys'
   | 'staticFileTrailingSlash'
   | 'spelledPrefix'
+  | 'spelledSegments'
 > & { readonly schemaVersion?: ProjectManifest['schemaVersion'] };
 
 /**
@@ -23,7 +24,7 @@ export type FileLookup = Pick<
  * (`decodedKeyOf`), and then with each segment escaped (`encodedNameOf`), the three ways Next.js's
  * filesystem check looks a file up (`getItem`, `server/lib/router-utils/filesystem.ts`). A pathname
  * with nothing to decode and nothing to escape costs the one lookup it always did. A page Next.js
- * built is looked up as Next.js finds it (`pageKeyOf`). `prefix` is what the path is still to be
+ * built is looked up as Next.js finds it (`servedPageKey`). `prefix` is what the path is still to be
  * read by, and absent for one made of the request's; the base path in front of the file is the
  * manifest's either way.
  */
@@ -60,11 +61,33 @@ function isFoundEscaped(key: string, entry: StaticFileEntry | undefined): boolea
 }
 
 /**
- * The key a record of files holds a pathname under decoded whole, where the path writes what stands
- * in front of the file as written (`writesPrefixOf`).
+ * Whether the entry under `key` is a file a path finds by decoding to its name, however it escapes
+ * it: as Next.js's router has it, not one of the build's pages, which is asked for by the path a URL
+ * gives it (`writtenNameOf`), nor a rewrite's source, which its rule compares with the path as it is
+ * written. In a static export, and on a manifest from before a path was told apart so
+ * (`spelledSegments`), each of them is.
+ */
+function isFoundDecoded(
+  key: string,
+  entry: StaticFileEntry | undefined,
+  pathname: string,
+  manifest: FileLookup,
+): boolean {
+  if (entry === undefined || manifest.spelledSegments === undefined) {
+    return entry !== undefined;
+  }
+  return (
+    entry.status === undefined &&
+    (!isPageFile(key, entry.contentType) || writtenNameOf(pathname) === key)
+  );
+}
+
+/**
+ * The key a record of files holds a pathname under decoded whole (`isFoundDecoded`), where the path
+ * writes what stands in front of the file as written (`writesPrefixOf`).
  */
 function decodedKeyOf(
-  record: Readonly<Record<string, unknown>>,
+  record: Readonly<Record<string, StaticFileEntry>>,
   pathname: string,
   prefix: SpelledPrefix | undefined,
   manifest: FileLookup,
@@ -78,7 +101,9 @@ function decodedKeyOf(
   } catch {
     return undefined;
   }
-  return Object.hasOwn(record, decoded) && writesPrefixOf(pathname, decoded, prefix, manifest)
+  return Object.hasOwn(record, decoded) &&
+    isFoundDecoded(decoded, record[decoded], pathname, manifest) &&
+    writesPrefixOf(pathname, decoded, prefix, manifest)
     ? decoded
     : undefined;
 }

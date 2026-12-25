@@ -86,7 +86,12 @@ function deployment(options: Deployment = {}): Store {
         groupId: 1,
       };
     }),
-    staticFiles: (options.files ?? []).map((pathname) => ({ pathname })),
+    staticFiles: (options.files ?? []).map((pathname) => {
+      return {
+        pathname,
+        blob: { contentType: 'text/plain' },
+      };
+    }),
   };
   return {
     manifest,
@@ -191,15 +196,24 @@ describe('where the router lands a request a gate is asked of', () => {
 
   /**
    * The router lands it on the spelling the runtime hands it (`namesWithSpellings`), ahead of the
-   * catch-all that also matches it, and the page served is the one that spelling names.
+   * catch-all that also matches it, and the page served is the one that spelling names. A page is
+   * spelled as a URL spells it alone: with the slash in its path escaped, or a letter, the path is a
+   * value of the catch-all's, as it is to Next.js.
    */
-  it('lands a rewrite to a page of its own written escaped on that page', async () => {
+  it('lands a rewrite to a page of its own on that page, written as a URL writes it', async () => {
     const store = deployment({
-      afterFiles: [{ sourceRegex: '^/alias$', destination: '/private%2Farea' }],
+      pages: ['/café'],
+      afterFiles: [
+        { sourceRegex: '^/alias$', destination: '/caf%c3%A9' },
+        { sourceRegex: '^/slash$', destination: '/private%2Farea' },
+        { sourceRegex: '^/letter$', destination: '/%70rivate/area' },
+      ],
     });
 
-    await expect(landing(store, '/alias')).resolves.toBe('/private%2Farea');
-    await expect(servedPage(store, '/alias')).resolves.toBe('/private/area');
+    await expect(landing(store, '/alias')).resolves.toBe('/caf%c3%A9');
+    await expect(servedPage(store, '/alias')).resolves.toBe('/café');
+    await expect(servedPage(store, '/slash')).resolves.toBe(ALL);
+    await expect(servedPage(store, '/letter')).resolves.toBe(ALL);
   });
 
   /**
@@ -241,7 +255,7 @@ describe('where the router lands a request a gate is asked of', () => {
    */
   it.each([
     ['behind a trailing slash', '/private/', '/private', true],
-    ['escaped', '/sticks%20%26%20stones', '/sticks & stones', false],
+    ['escaped', '/sticks%20&%20stones', '/sticks & stones', false],
   ])(
     'lands a dynamic route on a page it names spelled %s',
     async (_, destination, page, trailingSlash) => {
@@ -277,8 +291,7 @@ describe('where the router lands a request a gate is asked of', () => {
       '/door',
       '/caf%c3%a9',
       '/caf%C3%A9/',
-      '/sticks%20%26%20stones',
-      '/rock%27n',
+      '/sticks%20&%20stones',
       '/posts/%E8%A8%98%E4%BA%8B',
       '/posts/a%2fb',
       '/files/men%C3%BC.txt',

@@ -85,6 +85,7 @@ function storeOf(
       [route, { pages: new Map(), patterns: [{ pattern: /^\//u, prerender: prerenders[0] }] }],
     ]),
     pathnames: [route],
+    staticFiles: new Map(),
     slashSpellings: new Map(),
   } as unknown as Store;
 }

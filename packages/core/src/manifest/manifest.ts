@@ -18,7 +18,7 @@ import {
   spellingReaching,
 } from './built-names.ts';
 import { type FileLookup, keyOf } from './file-keys.ts';
-import { pageKeyOf } from './page-keys.ts';
+import { servedPageKey } from './page-keys.ts';
 import { pagesDataFields, unaddressedProps } from './pages-data.ts';
 import { routeBodyFields } from './route-bodies.ts';
 import {
@@ -92,6 +92,8 @@ export interface BuildProjectManifestInput {
   readonly filesystemPages?: readonly string[] | undefined;
   /** What the router reads of a path as written: the base path, and the locales behind it. */
   readonly spelledPrefix?: SpelledPrefix | undefined;
+  /** What the build's routes write out themselves that an encoder of a value would escape. */
+  readonly spelledSegments?: readonly string[] | undefined;
   readonly headerRules?: readonly HeaderRule[] | undefined;
   /** How the deployment's Functions fill a header's `$` references, as its bundle says. */
   readonly routerReferences?: RouterReferences | undefined;
@@ -140,15 +142,19 @@ function listed(pathnames: readonly string[]): Record<string, true> {
 
 /**
  * The pathnames the edge looks a page up among, each listed by its name, and what of a path the
- * router reads as written in front of them.
+ * router reads as written, in front of them and in them.
  */
 function pathnameFields(
   input: BuildProjectManifestInput,
-): Pick<ProjectManifest, 'exactPathnames' | 'filesystemPages' | 'spelledPrefix'> {
+): Pick<
+  ProjectManifest,
+  'exactPathnames' | 'filesystemPages' | 'spelledPrefix' | 'spelledSegments'
+> {
   return {
     ...(input.exactPathnames !== undefined && { exactPathnames: listed(input.exactPathnames) }),
     ...(input.filesystemPages !== undefined && { filesystemPages: listed(input.filesystemPages) }),
     ...(input.spelledPrefix !== undefined && { spelledPrefix: input.spelledPrefix }),
+    ...(input.spelledSegments !== undefined && { spelledSegments: [...input.spelledSegments] }),
   };
 }
 
@@ -556,7 +562,7 @@ function* routeReadings(
 /**
  * The path a request asks for the route `key` of `manifest` by, as the edge finds what a request
  * asks for: a file the manifest ships ahead of every route (`fileServedAt`), and then the route
- * (`pageKeyOf`) — its name read as a member's, escaped as a request names one (`requestPathOf`),
+ * (`servedPageKey`) — its name read as a member's, escaped as a request names one (`requestPathOf`),
  * or as a page of its own's, escaped whole (`escapedPathOf`), whichever the edge reads back as
  * `key`. A page of its own's name is its path as it is: a `%2F` in it is a `%` and a `2F`, and
  * asked for as a member's escaped `/`, it is another page. Where a file or another route is named
@@ -565,10 +571,10 @@ function* routeReadings(
  * it, read the same way: one byte after another escaped, an escape's letters in either case, until
  * one none is named as (`spellingReaching`) — or by another reading of it (`routeReadings`).
  *
- * `undefined` where none is: no request reaches the route. A member a page of its own shadows
- * (`/docs/a%2Fb` beside the page `/docs/a/b`) is never served — Next.js, and the edge, find the page
- * first, for every path that names the member — nor is a route a file is found ahead of at every
- * spelling, and a name no path names reaches nothing at all.
+ * `undefined` where none is: no request is answered with the route from the edge. A member whose name
+ * a page of its own reads as once decoded (`/docs/a%2Fb` beside the page `/docs/a/b`) is left to the
+ * Function (`servedPageKey`), a route a file is found ahead of at every spelling is never served, and
+ * a name no path names reaches nothing at all.
  */
 export function routeRequestPathOf(manifest: RouteLookup, key: string): string | undefined {
   const member = requestPathOf(key);
@@ -579,7 +585,7 @@ export function routeRequestPathOf(manifest: RouteLookup, key: string): string |
   const read = (pathname: string): string | undefined => {
     const file = fileServedAt(manifest, pathname);
     return file === undefined
-      ? pageKeyOf(manifest.routes, pathname, manifest)
+      ? servedPageKey(manifest.routes, pathname, manifest)
       : `${FILE_READING}${file}`;
   };
   return spellingReaching(key, read, routeReadings(manifest, key, { member, own }));

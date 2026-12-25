@@ -6,9 +6,10 @@ import { isTemplate, routerSpellings } from './spelling.ts';
 
 /**
  * The pages of their own — the entrypoints that are no template — that a dynamic route's pattern
- * also matches, under each spelling the router finds one by (`filesystemPagesSchema`): Next.js
- * finds each decoded whole ahead of that route, which the edge cannot tell from the pattern alone.
- * A pattern that does not compile is taken to match, as the edge takes it (`pageKeyOf`).
+ * also matches, under each spelling the router finds one by (`filesystemPagesSchema`): a path may be
+ * read as each of them decoded whole, ahead of that route, which the edge cannot tell from the
+ * pattern alone. A pattern that does not compile is taken to match, as the edge takes it
+ * (`pageKeyOf`).
  */
 export function filesystemPagesOf(
   bundle: DeploymentBundle,

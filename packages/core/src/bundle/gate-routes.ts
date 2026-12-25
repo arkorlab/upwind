@@ -1,5 +1,6 @@
 import { imageOptimizerNames, isImageOptimizerPath } from '../images/optimizer-path.ts';
-import { builtNameOf } from '../manifest/built-names.ts';
+import { readingsOfPath, withoutTrailingSlash, writtenNameOf } from '../manifest/built-names.ts';
+import { namesNoFile } from '../manifest/manifest.ts';
 import { decodedPath, requestSpelling } from '../manifest/pages-data-prefix.ts';
 import { followedPath, followedRoutes, GateAllowance, type Landing } from './followed-routes.ts';
 import { pageOfDataPathname, pagesDataPathnameUnder } from './pages-data.ts';
@@ -193,7 +194,7 @@ export function dynamicLandings(
 /**
  * The routes a prerendered pathname may be served as: its own, which the edge serves what the build
  * kept of; the route of each name the router may read the pathname as instead (`namesSpelledBy`) —
- * a page of its own it also spells, which the runtime serves ahead of a member (`escapedNameOf`);
+ * a page of its own it also spells decoded, which a version of the runtime serves ahead of a member;
  * and, where the router does not find the pathname by name — a page of its own, a file, a
  * prerender it resolves by name, any of which it serves in place of a class that also holds of it,
  * as the runtime's `landedRoute` does — each route it may land it on through its dynamic routes
@@ -279,10 +280,13 @@ const ANY_CASE: Fold = (text) => text.toLowerCase();
 interface Reader {
   readonly routeOf: (pathname: string) => string | undefined;
   /**
-   * Whether the router serves a name itself — a page of its own, a file — in place of any dynamic
-   * route that also matches it (`landedRoute`, in the runtime).
+   * Whether the router serves a path itself — a page of its own, a file — in place of any dynamic
+   * route that also matches it (`landedRoute`, in the runtime), whichever version of the runtime
+   * reads it: a page or a file the path writes as a URL does (`writtenNameOf`), or a file of
+   * `public/` it writes otherwise, which is found decoded whole. A page of its own written any other
+   * way (`/%6Fpen`) is found by some versions, and by the others is the dynamic route's.
    */
-  readonly servesItself: (name: string) => boolean;
+  readonly servesItself: (path: string) => boolean;
   /** The routes the router may land a path on through its dynamic routes (`dynamicLandings`). */
   readonly landingsOf: (pathname: string) => string[];
   /**
@@ -314,28 +318,13 @@ function decoded(segment: string): string {
   return decodedPath(segment) ?? segment;
 }
 
-/** A path without the slash it may end in, the root's aside. */
-function withoutTrailingSlash(path: string): string {
-  return path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
-}
-
 /**
  * The names the router may find a path a rewrite writes whole by (`escapedNameOf`, in the runtime):
- * the path as it sets it on the URL (`applyDestination` — its dot segments resolved, what a URL
- * escapes escaped), the same decoded whole, as it finds a page of its own or a file, and by the name
- * Next.js builds a member under (`builtNameOf`); each with and without a trailing slash, which it
- * finds a page of its own or a file without as well.
+ * every reading of it (`readingsOfPath`), as the router sets it on the URL (`applyDestination` — its
+ * dot segments resolved, what a URL escapes escaped).
  */
 function readingsOf(path: string): string[] {
-  const spelled = requestSpelling(path);
-  const readings = [spelled, decodedPath(spelled), builtNameOf(spelled)];
-  return [
-    ...new Set(
-      readings.flatMap((reading) =>
-        reading === undefined ? [] : [reading, withoutTrailingSlash(reading)],
-      ),
-    ),
-  ];
+  return readingsOfPath(requestSpelling(path));
 }
 
 /**
@@ -478,9 +467,9 @@ interface GatedName {
  * request asks for it by is `named` — the page's own, or the name of its data: read once for the
  * destination, and asked of each gated route. A path the rewrite writes whole is read as the router
  * reads it (`readingsOf`): it reaches the route where any reading is a page of the route; and
- * otherwise none where a reading is a page of its own or a file, which the router serves in place
- * of any dynamic route; and otherwise where a dynamic route the router may land the path on, the
- * first that holds of it, lands on the route (`dynamicLandings`) — a member of another route the
+ * otherwise none where the path is a page of its own or a file, which the router serves in place of
+ * any dynamic route (`servesItself`); and otherwise where a dynamic route the router may land the
+ * path on, the first that holds of it, lands on the route (`dynamicLandings`) — a member of another route the
  * build prerendered is no name the router serves by — or, where none holds of it, where it may be
  * one of `named`'s, as it is or as the data of any page it may be (`dataPagesOf`), and compared
  * without regard to case where a dynamic route finds `named`'s requests. One the rewrite puts a
@@ -507,7 +496,7 @@ function reachOf(
   const routes = new Set(readings.map((reading) => reader.routeOf(reading)));
   const asSet = requestSpelling(path);
   const optimized = namesFirst && reader.optimizers.includes(asSet);
-  if (optimized || readings.some((reading) => reader.servesItself(reading))) {
+  if (optimized || reader.servesItself(asSet)) {
     return (route) => routes.has(route.route);
   }
   const landed = new Set(reader.landingsOf(asSet));
@@ -549,7 +538,8 @@ function gatedNamesOf(build: BuildNames, gated: readonly string[]): GatedName[] 
 
 /** What the router serves by its own name ahead of any dynamic route: a page of its own, a file. */
 function readerOf(build: BuildLandings, allowance: GateAllowance): Reader {
-  const own = new Set(build.staticFiles.map((file) => file.pathname));
+  const files = new Set(build.staticFiles.map((file) => file.pathname));
+  const own = new Set(files);
   for (const { pathname } of build.entrypoints) {
     // A route's own name in brackets is a class, which a dynamic route finds the members of.
     if (!pathname.includes('[')) {
@@ -558,7 +548,17 @@ function readerOf(build: BuildLandings, allowance: GateAllowance): Reader {
   }
   return {
     routeOf: routeOfPathname(build),
-    servesItself: (name) => own.has(name),
+    servesItself: (path) => {
+      const unslashed = withoutTrailingSlash(path);
+      const file = decodedPath(unslashed);
+      return (
+        [path, unslashed, writtenNameOf(unslashed)].some(
+          (name) => name !== undefined && own.has(name),
+        ) ||
+        // A page the build wrote as a file is named with no extension, and read as any page is.
+        (file !== undefined && files.has(file) && !namesNoFile(file))
+      );
+    },
     landingsOf: dynamicLandings(build, allowance),
     optimizers: imageOptimizerNames(build.config),
   };

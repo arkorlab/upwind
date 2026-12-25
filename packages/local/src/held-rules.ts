@@ -7,6 +7,7 @@ import {
   headerRulesOf,
   type Prerender,
   spelledPrefixOf,
+  spelledSegmentsOf,
   staticFallbackPagesOf,
   staticFileLocalesOf,
   staticPagesMembersOf,
@@ -280,6 +281,12 @@ function buildFields(stack: CheckedStack): Held[] {
       name: 'spelledPrefix',
       held: manifest.spelledPrefix,
       built: spelledPrefixOf(bundle),
+      ordered: true,
+    },
+    {
+      name: 'spelledSegments',
+      held: manifest.spelledSegments,
+      built: spelledSegmentsOf(bundle),
       ordered: true,
     },
     {

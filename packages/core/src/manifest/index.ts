@@ -3,16 +3,19 @@ export {
   encodedNameOf,
   escapedPathOf,
   isPageFile,
+  readingsOfPath,
   requestPathOf,
+  urlSegmentOf,
+  writtenNameOf,
 } from './built-names.ts';
 export { completedPathname, keyedParameters, memberEntryPathname } from './completion.ts';
+export { propsPageAt } from './data-pages.ts';
 export {
   type ConfiguredHeaders,
   documentHeaderRulesFor,
   dynamicRouteFor,
   foldedHeadersFor,
   headerRulesFor,
-  isExactPathname,
   isReserved,
   matchDynamicRoute,
   type MemberOfClass,
@@ -42,8 +45,8 @@ export {
   serializeManifest,
 } from './manifest.ts';
 export { functionFor, functionScript } from './functions.ts';
-export { gateFor, type RouteGate } from './gates.ts';
-export { documentRewriteEntry } from './page-keys.ts';
+export { gatedPageAt, gateFor, type RouteGate, type UndecidedGate } from './gates.ts';
+export { documentRewriteEntry, isExactPathname } from './page-keys.ts';
 export { parsePreloads, serializePreloads } from './preloads.ts';
 export {
   judgesEveryHeaderRule,

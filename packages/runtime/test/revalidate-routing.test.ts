@@ -83,6 +83,7 @@ function deployment(routes: readonly Route[]): Store {
     shellsByRoute: new Map(shells),
     prerendersByPathname: new Map(),
     pathnames: routes.map(({ route }) => route),
+    staticFiles: new Map(),
     slashSpellings: new Map(),
   } as unknown as Store;
 }
@@ -272,6 +273,7 @@ function blogDeployment(): Store {
       [route, { pages: new Map(), patterns: [{ pattern: /^\/blog\/[^/]+$/u, prerender: shell }] }],
     ]),
     pathnames: [route],
+    staticFiles: new Map(),
     slashSpellings: new Map(),
   } as unknown as Store;
 }
@@ -329,6 +331,7 @@ function terminalDeployment(
       ],
     ]),
     pathnames: shells.map((shell) => shell.pathname),
+    staticFiles: new Map(),
     slashSpellings: new Map(),
   } as unknown as Store;
 }

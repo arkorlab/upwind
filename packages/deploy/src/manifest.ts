@@ -17,6 +17,7 @@ import {
   routePayloads,
   type ServableOptions,
   spelledPrefixOf,
+  spelledSegmentsOf,
   staticFileAssetPrefixOf,
   staticFileLocalesOf,
   staticPagesMembersOf,
@@ -542,8 +543,6 @@ async function assembleWithin(
   );
   const staticFileLocales = staticFileLocalesOf(bundle);
   const staticFileAssetPrefix = staticFileAssetPrefixOf(bundle);
-  // What the router reads of a path as written, which no page or file is found by decoding.
-  const spelledPrefix = spelledPrefixOf(bundle);
   const routing = dynamicRouting(bundle, routeKeys, patterns);
   const built = buildProjectManifest({
     projectId: input.projectId,
@@ -584,7 +583,10 @@ async function assembleWithin(
     ...(staticFileLocales !== undefined && { staticFileLocales }),
     ...(staticFileAssetPrefix !== undefined && { staticFileAssetPrefix }),
     ...(staticFileRequestKeysOf(bundle, input.previous) && { staticFileRequestKeys: true }),
-    ...(spelledPrefix !== undefined && { spelledPrefix }),
+    // What the router reads of a path as written, which no page or file is found by decoding: what is
+    // in front of its names, and what its routes write out in them.
+    spelledPrefix: spelledPrefixOf(bundle),
+    spelledSegments: spelledSegmentsOf(bundle),
     // Where a route holds a Pages Router page's props, what a client asks for them under.
     ...((context.pagesData.size > 0 || pagesFallbacks.length > 0) && {
       pagesDataUnder: { basePath: bundle.config.basePath, buildId: bundle.buildId },

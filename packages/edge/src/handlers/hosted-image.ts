@@ -8,7 +8,7 @@ import { DEPLOYMENT_ID_QUERY, PatternBudgetExceededError } from '@stayingupwind/
 import { withoutHostCredentials } from '@stayingupwind/host/credentials';
 
 import { withJudgedRules } from './configured-headers.ts';
-import { gateBudgetSpent } from './gate.ts';
+import { gateBudgetSpent } from './gate-route.ts';
 import {
   claimedAsLeft,
   type HostedGateInput,

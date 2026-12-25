@@ -22,6 +22,7 @@ import {
   type RouteHas,
   shellHeaders,
   spelledPrefixOf,
+  spelledSegmentsOf,
   staticFileLocalesOf,
 } from '@stayingupwind/core/bundle';
 import { deriveEntry, KEY_SCHEMA_VERSION, kvGenerationKey } from '@stayingupwind/core/cache';
@@ -1811,6 +1812,7 @@ type HeldOtherwise = {
       | 'staticFileLocales'
       | 'staticFileTrailingSlash'
       | 'spelledPrefix'
+      | 'spelledSegments'
       | 'htmlLimitedBots'
       | 'crawlersStreamed'
       | 'htmlLimitedBotPrerenders'
@@ -1922,7 +1924,6 @@ function stackOf(
   const headerRules = headerRulesOf(bundle).map((rule) => laidOnDocuments(rule));
   const folded = foldedHeaderRulesOf(bundle)?.map((rule) => laidOnDocuments(rule));
   const locales = staticFileLocalesOf(bundle);
-  const spelledPrefix = spelledPrefixOf(bundle);
   const derived = buildProjectManifest({
     projectId: 'site',
     runId: 'run_site',
@@ -1957,7 +1958,8 @@ function stackOf(
       staticFileAssetPrefix: { basePath: '', assetPrefix: options.assetPrefix },
     }),
     ...(locales !== undefined && { staticFileLocales: locales }),
-    ...(spelledPrefix !== undefined && { spelledPrefix }),
+    spelledPrefix: spelledPrefixOf(bundle),
+    spelledSegments: spelledSegmentsOf(bundle),
   });
   // Rebuilt, rather than a field deleted: one the test holds as none is absent, as a deploy omits it.
   const manifest = Object.fromEntries(
@@ -9142,14 +9144,21 @@ describe('what the check makes of the middleware', () => {
     it('fails where the manifest holds what the router reads as written otherwise than the build', async () => {
       const i18n = { defaultLocale: 'en', locales: ['en', 'fr'] };
       const unheld = await checkStack(
-        stackOf([], files, { i18n, held: { spelledPrefix: undefined } }),
+        stackOf([], files, { i18n, held: { spelledPrefix: undefined, spelledSegments: ['a@b'] } }),
       );
 
-      expect(unheld.failures[0]).toStrictEqual({
-        path: 'spelledPrefix',
-        reason:
-          'held by the manifest the edge serves by with spelledPrefix null, not the {"basePath":"","locales":["en","fr"]} a deploy derives from the build',
-      });
+      expect(unheld.failures.slice(0, 2)).toStrictEqual([
+        {
+          path: 'spelledPrefix',
+          reason:
+            'held by the manifest the edge serves by with spelledPrefix null, not the {"basePath":"","locales":["en","fr"]} a deploy derives from the build',
+        },
+        {
+          path: 'spelledSegments',
+          reason:
+            'held by the manifest the edge serves by with spelledSegments ["a@b"], not the [] a deploy derives from the build',
+        },
+      ]);
     });
 
     it('fails where a route is held under another entry than the cache was seeded with, or another scope', async () => {

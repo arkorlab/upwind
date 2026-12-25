@@ -1,6 +1,7 @@
 import {
   dynamicRouteFor,
   functionFor,
+  gatedPageAt,
   isExactPathname,
   type ProjectManifest,
   type RouteEntry,
@@ -144,7 +145,9 @@ export function serveGateShell(input: GateShellInput): Promise<Response> {
  * Next.js resolves it — its Function the request's own (`functionFor`); else of a pathname of the
  * class of the gate's own route (`DynamicRoute.gated`), the shell's too, its name, its Function and,
  * where the build serves its members from records, the conditions they are passed on under. None of
- * any other request, which the gate's shell is not served for.
+ * any other request, which the gate's shell is not served for: a pathname found as a page of another
+ * route among them, whose gate was asked only because the Function may read it as a page of its own
+ * (`gateFor`).
  */
 export function gatedEntryOf(
   manifest: ProjectManifest,
@@ -155,6 +158,9 @@ export function gatedEntryOf(
     return undefined;
   }
   if (isExactPathname(manifest, request.url.pathname)) {
+    if (gatedPageAt(manifest, request.url.pathname) !== route) {
+      return undefined;
+    }
     const fn = functionFor(manifest, request.url, request.headers);
     return { ...shelllessEntry(route), ...(fn !== undefined && { function: fn }) };
   }

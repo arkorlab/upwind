@@ -18,7 +18,7 @@ import {
   localizedRoutes,
 } from './locale-tables.ts';
 import type { RoutedAt } from './middleware-invoke.ts';
-import { escapedNameOf, isPublicFile, namesWithSpellings } from './name-spellings.ts';
+import { escapedNameOf, isPublicFile, namesOf, namesWithSpellings } from './name-spellings.ts';
 import { capturesOf } from './route-captures.ts';
 import { EXTERNAL, redirects } from './routing-routes.ts';
 import { landedRoute, pathnamesFor, routingI18n, type RoutingTables } from './routing.ts';
@@ -176,15 +176,10 @@ function namedBy(store: Store, name: string): Named {
     : 'page';
 }
 
-/** Each store's names, to look one up in (`nameOf`). */
-const nameSets = new WeakMap<Store, ReadonlySet<string>>();
-
 /** The name the build gave what a path spells, taken as it is: with whatever locale it has. */
 function nameOf(store: Store, pathname: string): string | undefined {
-  const names = nameSets.get(store) ?? new Set(store.pathnames);
-  nameSets.set(store, names);
   const path = withoutTrailingSlash(pathname);
-  return escapedNameOf(store, path) ?? (names.has(path) ? path : undefined);
+  return escapedNameOf(store, path) ?? (namesOf(store).has(path) ? path : undefined);
 }
 
 /**

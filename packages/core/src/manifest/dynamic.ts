@@ -18,7 +18,7 @@ import {
   type RequestHeaderRules,
 } from './configured-headers.ts';
 import { findRouteEntry, namesNoFile, withoutAssetPrefix } from './manifest.ts';
-import { pageKeyOf } from './page-keys.ts';
+import { isExactPathname } from './page-keys.ts';
 import { firstReservedRule } from './reserved.ts';
 import { pathForRule, type RoutedManifest, routedPathsOf } from './routed-paths.ts';
 import type { DynamicRoute, MemberRoute, ProjectManifest, RouteEntry } from './schema.ts';
@@ -436,19 +436,6 @@ export function isReserved(
   }
   const landed = beforeFilesOnly ? assetPrefixLanding(manifest, url) : undefined;
   return landed !== undefined && claims(landed);
-}
-
-/**
- * Whether a pathname Next.js resolves exactly, with no shell, is what was asked for, found as a
- * route is (`pageKeyOf`). Read as spelled alone, an escaped request for such a page passed this
- * guard to a dynamic class that matched the escapes, and the class's shell was served where
- * Next.js serves the page.
- */
-export function isExactPathname(manifest: ProjectManifest, pathname: string): boolean {
-  if (manifest.exactPathnames === undefined) {
-    return false;
-  }
-  return pageKeyOf(manifest.exactPathnames, pathname, manifest) !== undefined;
 }
 
 export type { ConfiguredHeaders, RequestHeaderRules } from './configured-headers.ts';

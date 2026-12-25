@@ -120,6 +120,7 @@ export {
   routePayloads,
 } from './segments.ts';
 export {
+  isRouteParameter,
   placeholderSegments,
   resolvedByName,
   routePathnameOf,
@@ -135,7 +136,7 @@ export {
   type ServedRewrite,
   type ServingBundle,
 } from './serving.ts';
-export { spelledPrefixOf } from './spelled-prefix.ts';
+export { readsAsWritten, spelledPrefixOf, spelledSegmentsOf } from './spelled-prefix.ts';
 export { manifestI18nOf, routedPathsIn, routedPathsUnder } from './ruled-paths.ts';
 export { type ShippedFileHeaders, shippedFileHeadersOf } from './file-headers.ts';
 export {

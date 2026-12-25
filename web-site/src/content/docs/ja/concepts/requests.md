@@ -66,7 +66,7 @@ Upwind のエッジ `@stayingupwind/edge` は `upwind preview` と `upwind deplo
 - **その他のファイル**は `next.config` で指定したヘッダーを付けて配信します。
 - **ミドルウェアがファイルのパスに一致した場合**、エッジはまずミドルウェアを実行し、並行してファイルの読み込みを開始します。別のファイルへのリライト、リダイレクト、リライトのステータスを付けたファイルの返却など、ミドルウェアの結果に従って応答します。
 
-`app` Function には `/404`、`/500`、`/_next/` 以外の小さなファイルも含まれます。自身での検索がミスした場合や、これらのファイルにリライトされた場合に応答できるようにするためです。
+`app` Function には `/404`、`/500`、`/_next/` 以外の小さなファイルも含まれます。自身での検索がミスした場合や、これらのファイルにリライトされた場合に応答できるようにするためです。:badge[次のリリース]{tone="next"} `next.config` のリライト先がより大きなファイルの場合は、ストレージから読みます。
 
 ## プリレンダリング済みページ
 
@@ -146,7 +146,7 @@ Upwind のエッジ `@stayingupwind/edge` は `upwind preview` と `upwind deplo
 - **同名の値。** リクエストに同じクエリーキーが複数ある場合、`has` はいずれかの値が一致すれば成立し、`missing` はすべての値が一致した場合にだけキーがあるとみなします。:badge[次のリリース]{tone="next"} 同名の Cookie も同じ扱いです。
 - **ページデータ。** Next.js と同様に、マッチャーで何を除外していても、ページの `_next/data` はページと一緒に対象になります。
 
-**ページの閲覧可否を判断する場合。** Next.js は、Proxy を[唯一の防御手段にしない](https://nextjs.org/docs/app/guides/authentication#optimistic-checks-with-proxy-optional)よう案内しています。ページがデータを読む箇所でも確認してください。ミドルウェアで `request.nextUrl.pathname` を比較する場合は、先に小文字にしてください。`@next/routing` のデフォルトと同じく、動的ルートは大文字と小文字を区別せずに応答します。`/Members/7` は、ここでは `/members/[id]` のページになり、`next start` では `404` になります。
+**ページの閲覧可否を判断する場合。** Next.js は、Proxy を[唯一の防御手段にしない](https://nextjs.org/docs/app/guides/authentication#optimistic-checks-with-proxy-optional)よう案内しています。ページがデータを読む箇所でも確認してください。ミドルウェアで `request.nextUrl.pathname` を比較する場合は、先にデコードして小文字にしてください。`@next/routing` のデフォルトと同じく、動的ルートは大文字と小文字を区別せずに応答します。`/Members/7` は、ここでは `/members/[id]` のページになり、`next start` では `404` になります。また、値は[どのようにエスケープしても](#escapes-in-a-path)一致するため、`/members/%37` も同じページです。
 
 ## `_next/data`（Pages Router）
 
@@ -236,6 +236,17 @@ export async function GET() {
 `next.config` で宣言したリライトの対象は `app` Function が取得します。`proxy.ts` によるリライトの対象と `/_next/image` のリモート画像は、エッジが取得します。どちらでも `global_fetch_strictly_public` フラグが有効です。そのため対象が同じゾーンの別のホスト名でも、リクエストは訪問者のものと同じくフロントドアを経由し、ゾーンの Workers とセキュリティー機能を通ります。そのホスト名のオリジンに直接届くことはありません。
 
 :badge[次のリリース]{tone="next"} 0.8.0 までのエッジではこのフラグが有効ではありません。同じゾーンから取得するリクエストはホスト名のオリジンに直接届き、そこでルートまたは `workers.dev` の Worker が応答している場合は失敗します。
+
+## パスのエスケープ
+
+:badge[次のリリース]{tone="next"} URL ではどの文字もエスケープして書けるため、1 つのページのパスには何通りものつづりがあります。Upwind は、Next.js のルーターと同じつづりでページを見つけます。
+
+- **ルート名に直接書かれている部分**は、ブラウザーが書くとおりのつづりでなければ一致しません。`/%64ashboard` は `app/dashboard/page.tsx` のページではなく、`404` になるか、同じ階層にある動的ルートの値になります。エスケープしたスラッシュではセグメントが分かれないため、`/docs/a%2Fb` は `app/docs/a/b/page.tsx` のページではなく、`app/docs/[slug]/page.tsx` の値になります。
+- **動的セグメントの値**は、どのようにエスケープしても一致します。`/blog/%6Fne` は `/blog/one` のページです。
+- **ファイル**は、`public/` のものも[静的エクスポート](/docs/develop/static-export)のものも、パスのつづりを問わず見つかります。
+- **ブラウザーが必ずエスケープする名前**でもページが見つかります。`/caf%C3%A9` は `app/café/page.tsx` のページです。`next start` では `404` になります。
+
+0.8.0 までは、デコードした結果がページのパスになるなら、どのつづりでもページが見つかります。
 
 ## `basePath`、`trailingSlash`、`i18n`
 
