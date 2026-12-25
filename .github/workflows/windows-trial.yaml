@@ -35,7 +35,7 @@ jobs:
       # Outside the checkout, as a user's app would be.
       - run: Copy-Item -Recurse examples/next-cache-components $env:RUNNER_TEMP/app
       # The example pins 0.7.0, which does not build on Windows.
-      - run: pnpm add -D upwind@0.8.1 @stayingupwind/adapter@0.8.1
+      - run: pnpm add -D upwind@0.9.0 @stayingupwind/adapter@0.9.0
         working-directory: ${{ runner.temp }}/app
       - run: pnpm build
         working-directory: ${{ runner.temp }}/app
@@ -59,7 +59,7 @@ jobs:
         with:
           node-version: 24.24.0
       - run: npm install -g pnpm@12.18.0
-      - run: pnpm create upwind@latest trial
+      - run: npm create -y upwind@0.9.0 trial -- --use-pnpm
         working-directory: ${{ runner.temp }}
       - run: pnpm install
         working-directory: ${{ runner.temp }}/trial
