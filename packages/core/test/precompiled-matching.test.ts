@@ -120,10 +120,20 @@ function wasMatched(condition: RouteHas, url: URL, headers: Headers): boolean {
   }
 }
 
+/** A rule's, for which the router compiles both forms before it tries either: failing one, its text. */
+function ruleMatched(condition: RouteHas, url: URL, headers: Headers): boolean {
+  try {
+    compiled(condition.value ?? '');
+  } catch {
+    return valueOf(condition, url, headers) === condition.value;
+  }
+  return wasMatched(condition, url, headers);
+}
+
 function heldBefore(rule: Conditioned, url: URL, headers: Headers): boolean {
   return (
-    (rule.has ?? []).every((condition) => wasMatched(condition, url, headers)) &&
-    (rule.missing ?? []).every((condition) => !wasMatched(condition, url, headers))
+    (rule.has ?? []).every((condition) => ruleMatched(condition, url, headers)) &&
+    (rule.missing ?? []).every((condition) => !ruleMatched(condition, url, headers))
   );
 }
 
@@ -526,7 +536,7 @@ describe('conditions compiled once each', () => {
   const ODD: RouteHas[] = [
     // Neither form compiles: compared as it is spelled.
     { type: 'header', key: 'x-odd', value: '(unclosed' },
-    // The whole-value form compiles and the bare one does not.
+    // The whole-value form compiles and the bare one does not: a rule's is compared as it is spelled.
     { type: 'header', key: 'x-odd', value: 'a)(?:b' },
     { type: 'query', key: 'q', value: '(?<v>yes|true)' },
     { type: 'cookie', key: 'session', value: 'ab+c' },
