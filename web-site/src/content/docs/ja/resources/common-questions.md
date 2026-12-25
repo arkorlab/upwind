@@ -41,7 +41,9 @@ Upwind はビルド中にこうした問題を調べ、見つかった場合は�
 
 ## Windows で動きますか？
 
-Upwind 0.8.0 以降をお使いください。0.8.0 で、Windows で報告された次の不具合を修正しました。「a use of node:vm survived bundling」でビルドが拒否される不具合（Issue [#784](https://github.com/arkorlab/upwind/issues/784)）と、その後にビルドが `pathname: Invalid string: must start with "/"` で止まる不具合（プルリクエスト [#796](https://github.com/arkorlab/upwind/pull/796)）です。
+はい、Upwind 0.8.0 以降で動きます。2026-12-25 に Upwind 0.9.0 を [Windows](https://github.com/arkorlab/upwind/actions/runs/51794038648) で実行し、`create-upwind` で作成した新しいアプリと、[Cache Components のサンプル](/docs/deploy/cache-components)の両方がビルドでき、`upwind preview --check` のすべての確認を通過しました。
+
+Upwind 0.7.0 以前では、Windows でビルドできません。0.8.0 で次の 2 つの不具合を修正しました。「a use of node:vm survived bundling」でビルドが拒否される不具合（Issue [#784](https://github.com/arkorlab/upwind/issues/784)）と、その後にビルドが `pathname: Invalid string: must start with "/"` で止まる不具合（プルリクエスト [#796](https://github.com/arkorlab/upwind/pull/796)）です。
 
 Windows でビルドに失敗した場合は [Issue を作成してください](https://github.com/arkorlab/upwind/issues/new)。
 

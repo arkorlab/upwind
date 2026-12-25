@@ -145,7 +145,7 @@ Yes. Run `upwind dev` and `upwind build` from the app's directory, or pass it: `
 
 ## Does it work on Windows?
 
-Use Upwind 0.8.0 or later, which fixes the faults reported on Windows. See [Common questions](/docs/resources/common-questions#does-it-work-on-windows).
+Yes, from Upwind 0.8.0. See [Common questions](/docs/resources/common-questions#does-it-work-on-windows).
 
 `create-upwind` handles Windows: it starts package managers through the shell there, quotes paths for it, and prints PowerShell's `Set-Location -LiteralPath` in the next steps.
 
