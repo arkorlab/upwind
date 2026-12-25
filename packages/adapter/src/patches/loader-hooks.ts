@@ -100,6 +100,15 @@ function previewDataSource(library: string | undefined): string {
 }
 
 /**
+ * What 16.6 puts in place of the global `Response` under Node.js, from its canary 35
+ * (`server/node-environment.js`): one that makes no undici stream until its body is asked for. It reads
+ * the accessors of `Response.prototype` as it loads, `body` among them, which workerd has on the
+ * prototype above: loading it failed every request. workerd's own `Response` makes no undici stream.
+ */
+const FAST_RESPONSE_MODULE =
+  /^next(?:-[0-9a-f]+)?\/dist\/server\/node-environment-extensions\/fast-response\.external(?:\.js)?$/u;
+
+/**
  * What both packages export: the `Hook` constructor itself, named as well, with the rest of
  * `import-in-the-middle`'s surface beside it. A hook that registers nothing has nothing to
  * unregister, and the channel a loader would answer on carries no messages to wait for.
@@ -166,7 +175,8 @@ export function isStubbedModule(specifier: string): boolean {
     RAW_BODY_MODULE.test(specifier) ||
     PROCESS_MODULE.test(specifier) ||
     NODE_MODULE_MODULE.test(specifier) ||
-    WEBSOCKET_MODULE.test(specifier)
+    WEBSOCKET_MODULE.test(specifier) ||
+    FAST_RESPONSE_MODULE.test(specifier)
   );
 }
 
@@ -177,6 +187,9 @@ export function stubSourceFor(specifier: string): string {
   }
   if (WEBSOCKET_MODULE.test(specifier)) {
     return WEBSOCKET_SOURCE;
+  }
+  if (FAST_RESPONSE_MODULE.test(specifier)) {
+    return 'module.exports = {};';
   }
   // Resolved here for a build without the Pages Router alone (`stubPlugin`), which is why
   // `isStubbedModule` says no to it.

@@ -41,7 +41,9 @@ Other isolates learn of an invalidation through their reads of the tags. Busy is
 
 ## Does it work on Windows?
 
-Use Upwind 0.8.0 or later. It fixes the faults reported on Windows: a build refused with "a use of node:vm survived bundling" (issue [#784](https://github.com/arkorlab/upwind/issues/784)), and one that then stopped at `pathname: Invalid string: must start with "/"` (PR [#796](https://github.com/arkorlab/upwind/pull/796)).
+Yes, from Upwind 0.8.0. On 2026-12-25 we ran Upwind 0.9.0 on [Windows](https://github.com/arkorlab/upwind/actions/runs/51794038648): a new app from `create-upwind` and the [Cache Components example](/docs/deploy/cache-components) both built, and passed every check of `upwind preview --check`.
+
+Upwind 0.7.0 and older do not build there. 0.8.0 fixed two faults: a build refused with "a use of node:vm survived bundling" (issue [#784](https://github.com/arkorlab/upwind/issues/784)), and one that then stopped at `pathname: Invalid string: must start with "/"` (PR [#796](https://github.com/arkorlab/upwind/pull/796)).
 
 If a build fails on Windows, [open an issue](https://github.com/arkorlab/upwind/issues/new).
 
@@ -76,6 +78,28 @@ export default createAdapter({
 ```
 
 See [Large applications](/docs/develop/large-apps#what-the-host-sets).
+
+## Can I keep my Hyperdrive connection and service bindings?
+
+Yes. Name an existing Hyperdrive configuration, or a service binding to another Worker, in `deploy.bindings`. Existing KV namespaces, R2 buckets and D1 databases follow different rules: see [Can I connect my existing KV namespace, R2 bucket or D1 database?](/docs/resources/faq#can-i-connect-my-existing-kv-namespace-r2-bucket-or-d1-database) before you switch. [Resources already on your account](/docs/deploy/cloudflare#resources-already-on-your-account) lists what can be bound.
+
+## What about Hono, or other code that runs in front of Next.js?
+
+Do not assume that a Worker entry of your own carries over: Upwind builds the Worker from your Next.js app. Sort what that code does into what can run in a Route Handler or in `proxy.ts`, and what needs a Worker of its own on its own paths. Test streaming responses and large uploads in [the preview](/docs/deploy/preview) before you switch.
+
+## Can I deploy my own Durable Object classes?
+
+Not yet with `upwind deploy`. A namespace that another Worker owns can be bound with `deploy.bindings`. For classes your app defines, the deploy stops and says so. See [the Cloudflare guide](/docs/deploy/cloudflare).
+
+## Does `next/image` optimize images out of the box?
+
+Not by default: `upwind deploy` serves the original image. Set `deploy.images` to `true` to transform images through Cloudflare Images, and check what your Images plan includes. See [the deploy settings](/docs/deploy/cloudflare).
+
+## Do I need Arkor Hosting, and can I run several Node.js servers?
+
+You do not need Arkor Hosting: deploy to your own Cloudflare account, or run the [Node.js build](/docs/deploy/node) on a server or container you choose. This site is one example, built with Upwind and served by Arkor.
+
+With several Node.js servers behind a load balancer, each keeps its own cache, and a tag invalidated on one is not invalidated on the others. Check that first if your app needs an update to show everywhere at once.
 
 ## Related
 

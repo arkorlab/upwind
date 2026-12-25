@@ -15,13 +15,16 @@ This file is all you need: there is nothing to sign up for, and no skill to inst
 
 npx, npm and the other package managers obey the `.npmrc` of the project they are started in, which can name another registry to download from. Until the user has said that they trust the project, start none of them in it: steps 1 and 2 run from an empty directory for that reason.
 
-Pick the task:
+Pick the task from what the user asked for. When in doubt it is the first, which changes nothing:
 
-- **Say whether an app fits, without running it:** step 1.
-- **Try it on an existing app:** steps 2 to 4. Nothing in the user's project changes.
-- **Adopt it:** step 5, after the trial or when the user asks for it directly.
+- **Check whether it fits:** step 1, then stop. This is what “check”, “diagnose”, “would it work” and a first ask with no more said mean. Report what would change, what is left to the user, what blocks it and what you could not tell. Do not edit the app, install dependencies, build, sign in or deploy, and do not go on to step 2 unasked.
+- **Try it on a copy:** steps 2 to 4, when the user asks to try it. The install, the build and the local preview happen in a temporary copy; the user's working tree and their production stay as they are.
+- **Adopt it:** step 5, when the user chooses to add Upwind to the app itself. Explain the diff. Moving the hosting is a separate decision.
+- **Deploy:** only when the user asks for a deployment, as its own task. Say which account and what will be created first. Neither a check nor a trial includes `deploy`, with `--dry-run` or without.
 - **Start a new app:** `npm create upwind@latest my-app`, only when the user asks for a new app.
-- **The project already uses Upwind** (`upwind` is in its `package.json`): use the installed version and its scripts, and read [Everyday use](#everyday-use).
+- **The project already uses Upwind** (`upwind` is in its `package.json`): say so. Use the installed version and its scripts, and read [Everyday use](#everyday-use). A request for a check does not go on to adopting it again or operating it.
+
+If you cannot open this file's address, say that you could not, and give the user the commands of step 1 to run themselves.
 
 ## 1. Diagnose, read-only
 
@@ -40,12 +43,15 @@ This edits nothing in the project, installs nothing into it, runs none of its co
 Read the JSON on stdout:
 
 - **`project` and `wrangler`:** What it found: the versions of Next.js and Node.js the app asks for, the package manager, the scripts, and what it uses of Vercel, OpenNext and Wrangler.
-- **`blockers`:** Why Upwind cannot go on here, each with a `code` and a `message`. Where `needsDecision` is true, tell the user and stop: they decide whether to upgrade Next.js, and which app to take of several (`apps`). If you cannot ask which app, try each, and say so. Otherwise do what the message says, such as running it again in the one app it found.
+- **`blockers`:** Why Upwind cannot go on here, each with a `code` and a `message`:
+  - `not-an-app`: Run it again in the app that `apps` names. If it names several, ask the user which one. If you cannot ask, report the list and stop: a check does not pick one. In a trial the user asked for, try each and say so.
+  - `next-unknown`: Nothing in the project says which Next.js it resolves to. In a check, report the version as unknown, which is not a yes, and install nothing, whatever the message says.
+  - Any other is the user's to decide, such as an upgrade of Next.js: report it and stop.
 - **`changes`:** The edits it would make, as diffs.
 - **`manual`:** What it leaves to you, such as pnpm build approvals, `getCloudflareContext()` calls and Wrangler bindings. Name the files to the user. Some entries only explain a choice and ask for nothing.
 - **`error`:** The CLI itself stopped. On a Node.js older than 24.10, its message has the command that brings a newer one for that run alone and changes nothing on the machine. Use that for step 2 as well.
 
-If the user asked only whether it fits, answer now, and offer the trial of step 2, which builds the app and asks its pages.
+A check ends here. Report, say that nothing has been built yet, and offer the trial of step 2, which builds the app and asks its pages.
 
 ## 2. Try it on a copy
 
@@ -71,7 +77,7 @@ It copies the app's current commit to a temporary directory, sets Upwind up ther
 
 - **`works`:** All that was asked was answered as it should be, and `verified` lists it. `notVerified` lists what was not asked, with why: uncommitted changes, the values of `.env` files, the routes no `--path` named, and always a deployment. Where a page or a value there matters to this app, run it again with that `--path` or `--env-file` before you report.
 - **`fails`:** The build failed, or something was not answered as it should be: see `error`, `check.failures` and `pages`.
-- **`stopped`:** It did not get far enough to say either. `stage` says where, and `error` or `blockers` why. Report it as unfinished, neither passed nor failed.
+- **`stopped`:** It did not get far enough to say either. `stage` says where, and `error` or `blockers` why. Report it as unfinished, neither passed nor failed. If the only blocker is `next-unknown`, the commit has no lockfile: clone the project to a temporary directory, install there with its package manager, commit the lockfile in the clone, and try the clone.
 
 `error.hint` says what is known to go on from a failure, and `error.log` is the end of the log. Where `needsDecision` is true, `decision` is the user's to make: do not work around it. Do not run the same command again without changing something, unless `retryable` is true.
 
