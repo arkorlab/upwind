@@ -465,10 +465,8 @@ async function answerResolved(
     rewriteStatus: routed.status,
     routingHeaders: routed.headers,
   };
-  const answer = withRoutingHeaders(
-    await serveResolved(asked, store, resolved, url),
-    routed.headers,
-  );
+  const served = await serveResolved(asked, store, resolved, url);
+  const answer = withRoutingHeaders(served, routed.headers, asked.request);
   return afterRouting(asked, withRewriteStatus(store, resolved.route, answer, routed.status));
 }
 

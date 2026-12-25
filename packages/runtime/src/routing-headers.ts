@@ -2,6 +2,8 @@ import {
   HEADER_RULES_AFTER_COOKIE_COUNT_HEADER,
   layLinkAhead,
   MIDDLEWARE_DONE_HEADER,
+  MIDDLEWARE_SET_COOKIE_HEADER,
+  unsentCookies,
 } from '@stayingupwind/core/paas';
 
 import { markProxied } from './proxied-mark.ts';
@@ -20,8 +22,15 @@ const COUNT = /^[1-9]\d*$/u;
  * and routing's `Link` goes ahead of the handler's own preloads rather than in their place
  * (`layLinkAhead`). Another origin's answer is laid the other way round
  * (`withRoutingHeadersOverProxied`).
+ *
+ * `handled` is the request the handler answered, as the middleware handed it on: absent for an
+ * answer no handler of the application's made.
  */
-export function withRoutingHeaders(response: Response, added: Headers | undefined): Response {
+export function withRoutingHeaders(
+  response: Response,
+  added: Headers | undefined,
+  handled?: Request,
+): Response {
   if (added === undefined) {
     return response;
   }
@@ -33,7 +42,7 @@ export function withRoutingHeaders(response: Response, added: Headers | undefine
         headers.set(name, value);
       }
     }
-    layCookiesOf(headers, added);
+    layCookiesOf(headers, added, handled);
   });
 }
 
@@ -113,47 +122,46 @@ function keptToOneHop(added: Headers): ReadonlySet<string> {
   return names;
 }
 
-function layCookiesOf(headers: Headers, added: Headers): void {
+function layCookiesOf(headers: Headers, added: Headers, handled?: Request): void {
   const routed = added.getSetCookie();
   if (routed.length > 0) {
-    layRoutingCookies(headers, routed, laterCookieCount(added, routed.length));
+    layRoutingCookies(headers, routed, laterCookieCount(added, routed.length), handled);
   }
 }
 
 /**
  * Routing's cookies beside the handler's: ahead of them, as Next.js puts a middleware's ahead of
- * those the handler sets (`patchSetHeaderWithCookieSupport`, `server/lib/patch-set-header.ts`).
- * Appended after them, a middleware's cookie came second where Next.js sends it first
- * (`skip-trailing-slash-redirect`). Each of routing's is sent once, where routing writes it last
- * (`lastWrites`), and the handler's copies of them are left out. The handler's own keep their order
- * and their repeats: a cookie it writes again after deleting it is still its last write. Two of
- * routing's still follow the handler's, as they always did:
- * - one under a name the handler sets otherwise. The handler's may be Next.js writing the
- *   middleware's back as the render's own (`mergeMiddlewareCookies`), with less of it
- *   (`host/src/splice/cookies.ts`: a `Max-Age=0` it drops), or a value of the handler's own; which
- *   it is takes the rules the edge splices a resume by, and is not judged here. A browser keeps the
- *   last, routing's, as the edge lays a middleware it ran (`layAfterMiddleware`).
- * - the `later` block, which the edge takes off the end as the routing phases' after the rules it
- *   judged (`noteLaterHeaderRules`, `takeLaterRuleCookies`): it stays last and whole.
+ * those the handler sets (`patchSetHeaderWithCookieSupport`, `server/lib/patch-set-header.ts`). A
+ * browser keeps the last of a cookie set twice, so what the handler says of a cookie stands over
+ * what the middleware said of it on the way in. Each of routing's is sent once, where routing
+ * writes it last (`lastWrites`). The handler's own keep their order and their repeats: a cookie it
+ * writes again after deleting it is still its last write.
+ *
+ * Its copies of routing's are left out: one written alike, and one Next.js wrote back as the
+ * render's own, of what `handled` handed it (`mergeMiddlewareCookies`), with less of it — the copy
+ * of a deletion by `Max-Age=0` has lost the `Max-Age`, and would set the cookie again
+ * (`unsentCookies`). The edge lays a middleware it ran by the same rules (`layOwnCookiesLast`).
+ *
+ * The `later` block, which the edge takes off the end as the routing phases' after the rules it
+ * judged (`noteLaterHeaderRules`, `takeLaterRuleCookies`), stays last and whole.
  */
-function layRoutingCookies(headers: Headers, routed: readonly string[], later: number): void {
-  const own = headers.getSetCookie();
-  const ahead = routed.slice(0, routed.length - later);
+function layRoutingCookies(
+  headers: Headers,
+  routed: readonly string[],
+  later: number,
+  handled: Request | undefined,
+): void {
+  const ahead = lastWrites(routed.slice(0, routed.length - later));
   const last = routed.slice(routed.length - later);
-  const routing = new Set(ahead);
-  const otherwise = new Set<string>();
-  for (const cookie of own) {
-    if (!routing.has(cookie)) otherwise.add(nameOf(cookie));
-  }
-  const lead = lastWrites(ahead.filter((cookie) => !otherwise.has(nameOf(cookie))));
-  const trail = lastWrites(ahead.filter((cookie) => otherwise.has(nameOf(cookie))));
+  const own = unsentCookies(
+    headers.getSetCookie(),
+    ahead,
+    handled?.headers.get(MIDDLEWARE_SET_COOKIE_HEADER) ?? undefined,
+    handled === undefined ? undefined : new URL(handled.url).pathname,
+  );
   headers.delete(SET_COOKIE);
-  for (const cookie of lead) headers.append(SET_COOKIE, cookie);
-  // The handler's own, in order: its copies of routing's are routing's to send.
-  for (const cookie of own) {
-    if (!routing.has(cookie)) headers.append(SET_COOKIE, cookie);
-  }
-  for (const cookie of trail) headers.append(SET_COOKIE, cookie);
+  for (const cookie of ahead) headers.append(SET_COOKIE, cookie);
+  for (const cookie of own) headers.append(SET_COOKIE, cookie);
   // Not one less for a cookie the handler set as well: the edge counts this block from the end.
   for (const cookie of last) headers.append(SET_COOKIE, cookie);
 }
@@ -171,8 +179,4 @@ function lastWrites(cookies: readonly string[]): string[] {
 function laterCookieCount(added: Headers, routed: number): number {
   const value = added.get(HEADER_RULES_AFTER_COOKIE_COUNT_HEADER);
   return value !== null && COUNT.test(value) ? Math.min(Number(value), routed) : 0;
-}
-
-function nameOf(setCookie: string): string {
-  return (setCookie.split(';', 1)[0] ?? '').split('=', 1)[0]?.trim() ?? '';
 }

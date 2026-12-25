@@ -3,6 +3,13 @@ import { describe, expect, it } from 'vitest';
 
 import { withRoutingHeaders } from '../src/routing-headers.ts';
 
+/** The request a handler was handed, with the cookies the middleware set for it to read. */
+function handedOn(setCookie: string): Request {
+  return new Request('https://app.test/api/hello', {
+    headers: { 'x-middleware-set-cookie': setCookie },
+  });
+}
+
 /**
  * The headers routing collected, laid on what the handler answered: routing's over the handler's,
  * and cookies together, the middleware's first, as Next.js's server sends them
@@ -28,17 +35,42 @@ describe('the headers routing collected, laid on an answer', () => {
     ]);
   });
 
+  /** A browser keeps the last: what the handler says of a cookie, which ran after the middleware. */
+  it.each([
+    ['a value of its own', 'choice=own; Path=/'],
+    ['a deletion', 'choice=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT'],
+    ['a deletion by an age of none', 'choice=; Path=/; Max-Age=0'],
+  ])('leave the handler the last word on a cookie both set: %s', (_, own) => {
+    const set = 'choice=renewed; Path=/';
+    const answer = new Response('{}', {
+      headers: [
+        ['set-cookie', own],
+        ['set-cookie', 'hello=From API'],
+      ],
+    });
+    const routed = new Headers([
+      ['set-cookie', set],
+      ['set-cookie', 'from-middleware=1; Path=/'],
+    ]);
+
+    expect(withRoutingHeaders(answer, routed, handedOn(set)).headers.getSetCookie()).toStrictEqual([
+      set,
+      'from-middleware=1; Path=/',
+      own,
+      'hello=From API',
+    ]);
+  });
+
   /**
-   * Under a name the handler sets otherwise, routing's follows as it always did: the handler's may be
-   * Next.js's copy of the middleware's, without its `Max-Age=0`, or a value of its own, and which it
-   * is is not judged here.
+   * Next.js writes the middleware's cookies back on the render's response as its own
+   * (`mergeMiddlewareCookies`), and drops a `Max-Age=0` as it does: sent last, the copy would set
+   * the cookie the middleware deleted.
    */
   it.each([
-    ['a copy without the deletion', 'gone=1; Path=/', 'gone=1; Path=/; Max-Age=0'],
-    ['a copy whose value Next.js encoded', 'query=a%3Ab; Path=/', 'query=a:b; Path=/; Max-Age=0'],
-    ['a value of its own', 'session=new; Path=/', 'session=old; Path=/'],
+    ['without the deletion', 'gone=1; Path=/', 'gone=1; Path=/; Max-Age=0'],
+    ['whose value Next.js encoded', 'query=a%3Ab; Path=/', 'query=a:b; Path=/; Max-Age=0'],
   ])(
-    'keep routing’s after a cookie the handler sets otherwise under its name: %s',
+    'leave out the copy Next.js wrote of a cookie the handler was handed: one %s',
     (_, own, set) => {
       const answer = new Response('{}', {
         headers: [
@@ -46,17 +78,15 @@ describe('the headers routing collected, laid on an answer', () => {
           ['set-cookie', 'hello=From API'],
         ],
       });
-      const routed = new Headers([
-        ['set-cookie', set],
-        ['set-cookie', 'from-middleware=1; Path=/'],
-      ]);
+      const routed = new Headers([['set-cookie', set]]);
 
-      expect(withRoutingHeaders(answer, routed).headers.getSetCookie()).toStrictEqual([
-        'from-middleware=1; Path=/',
-        own,
-        'hello=From API',
-        set,
-      ]);
+      expect(
+        withRoutingHeaders(answer, routed, handedOn(set)).headers.getSetCookie(),
+      ).toStrictEqual([set, 'hello=From API']);
+      // One the handler was not handed is its own, however like a copy.
+      expect(
+        withRoutingHeaders(answer, routed, handedOn('other=1; Path=/')).headers.getSetCookie(),
+      ).toStrictEqual([set, own, 'hello=From API']);
     },
   );
 
@@ -81,11 +111,8 @@ describe('the headers routing collected, laid on an answer', () => {
     ]);
   });
 
-  /**
-   * The handler's copy of routing's cookie does not keep routing's ahead of a value the handler sets
-   * otherwise under that name: routing's still follows it (Codex), and the copy is left out (cubic).
-   */
-  it('keep routing’s after the handler’s other value, though the handler copied routing’s first', () => {
+  /** Its copy of routing's is left out (cubic), and what it sets otherwise under that name is not. */
+  it('keep the handler’s other value last, though the handler copied routing’s first', () => {
     const answer = new Response('{}', {
       headers: [
         ['set-cookie', 'theme=dark; Path=/'],
@@ -95,8 +122,8 @@ describe('the headers routing collected, laid on an answer', () => {
     const routed = new Headers([['set-cookie', 'theme=dark; Path=/']]);
 
     expect(withRoutingHeaders(answer, routed).headers.getSetCookie()).toStrictEqual([
-      'theme=light; Path=/',
       'theme=dark; Path=/',
+      'theme=light; Path=/',
     ]);
   });
 

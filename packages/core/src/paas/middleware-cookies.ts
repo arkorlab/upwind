@@ -1,26 +1,30 @@
-import { compareCodeUnits } from '@stayingupwind/core/util';
+import { compareCodeUnits } from '../util/bytes.ts';
 
 /**
- * Which of the cookies a resume sets the client has not been sent already.
+ * Which of the cookies an answer sets the client is not sent already, by the middleware that ran
+ * ahead of it.
  *
- * The shell's headers go out before the render begins, so a cookie the resumed part sets cannot
- * reach the client (`splice.ts`). One the shell's headers carried already is another matter: what a
- * middleware set goes out with the shell, and is handed to the render as well, for `cookies()` to
+ * What a middleware set goes out by itself, and is handed to the render as well, for `cookies()` to
  * read as the request's own (`x-middleware-set-cookie`). Next.js's request store merges those into
  * the render's mutable cookies, and writes them back as `Set-Cookie` when the render touches them
- * (`server/async-storage/request-store.ts`, `mergeMiddlewareCookies`) — so a resume can answer with
- * the very cookie the shell went out with. Repeating it sets nothing the client does not have.
+ * (`server/async-storage/request-store.ts`, `mergeMiddlewareCookies`) — so an application can answer
+ * with the very cookie the middleware set. Asked in two places:
+ * - of a resume. The shell's headers go out before the render begins, so a cookie the resumed part
+ *   sets cannot reach the client (`host/src/splice/splice.ts`). Repeating one the shell's headers
+ *   carried sets nothing the client does not have.
+ * - of a whole answer, whose own cookies go out behind the middleware's (`unsentCookies`), where the
+ *   render's copy of one is not its own to say.
  *
  * Two are the same cookie when a browser would store the same thing: the name and value as written
  * but for the spaces and tabs about each, the attributes in any order and any case, the last of one
  * written twice, and `Expires` left out beside a valid `Max-Age` — which a browser prefers
  * (RFC 6265, section 5.3), and which Next.js recomputes from `Max-Age` each time it sets a cookie
- * again (`normalizeCookie`), a second or more after the middleware did. A resume's cookie may also
- * be the one the shell carried as Next.js writes it back (`echoOf`), which is not always as it was
+ * again (`normalizeCookie`), a second or more after the middleware did. An answer's cookie may also
+ * be the one the middleware set as Next.js writes it back (`echoOf`), which is not always as it was
  * written: that is the render's copy of a cookie the client has, not one it was meant to be given.
  * Only of a cookie the render was handed, though (`handedCookies`): one the middleware wrote on its
  * response alone — a `Set-Cookie` of its own, appended after `cookies.set` — the render never saw,
- * and a resume that sets it as Next.js would write it back sets a cookie of its own, which the
+ * and an answer that sets it as Next.js would write it back sets a cookie of its own, which the
  * client may not have.
  *
  * And only where the copy is stored as the cookie it copies was. A cookie that names no path of its
@@ -223,11 +227,11 @@ function known(
 }
 
 /**
- * A cookie the shell carried, as Next.js 16.3 writes it back on the render it was handed
+ * A cookie a middleware set, as Next.js 16.3 writes it back on the render it was handed
  * (`mergeMiddlewareCookies`): read by `parseSetCookie`, which decodes the value a second time and
  * keeps only what is truthy — `Max-Age=0` goes, and a `SameSite` or `Priority` it does not know —
  * then set again, which puts `Path=/` where there was none and recomputes `Expires` beside a
- * `Max-Age` (which `storedAs` sets aside), and written out with the value encoded once. A resume's
+ * `Max-Age` (which `storedAs` sets aside), and written out with the value encoded once. An answer's
  * cookie is weighed against this as against the cookie as it was sent: as a browser stores each
  * (`storedAs`). `undefined` for a cookie it could not have read.
  */
@@ -270,13 +274,13 @@ function nameOf(setCookie: string): string {
 }
 
 /**
- * The names of the cookies among `set` that `sent` does not carry, either as it was written or —
- * one the render was `handed` as well — as Next.js writes it back where that is the same cookie.
- * `sent` is what the shell's headers went out with, `handed` the `x-middleware-set-cookie` the
- * render was given, and `pathname` the path the client asked for, which a cookie naming no path of
- * its own is stored under. Nothing is compared while the resume sets no cookie at all.
+ * The cookies among `set` that `sent` does not carry, either as it was written or — one the render
+ * was `handed` as well — as Next.js writes it back where that is the same cookie. `sent` is what the
+ * client is sent beside the answer that sets them, `handed` the `x-middleware-set-cookie` the render
+ * was given, and `pathname` the path the client asked for, which a cookie naming no path of its own
+ * is stored under. Nothing is compared while the answer sets no cookie at all.
  */
-export function unsentCookieNames(
+export function unsentCookies(
   set: readonly string[],
   sent: readonly string[] = [],
   handed = '',
@@ -297,7 +301,10 @@ export function unsentCookieNames(
       carried.add(storedAs(`${echo}; Path=${storedPathOf(setCookie, defaultPath)}`, defaultPath));
     }
   }
-  return set
-    .filter((setCookie) => !carried.has(storedAs(setCookie, defaultPath)))
-    .map((setCookie) => nameOf(setCookie));
+  return set.filter((setCookie) => !carried.has(storedAs(setCookie, defaultPath)));
+}
+
+/** The names of the same (`unsentCookies`), for what a resume that set one is reported as. */
+export function unsentCookieNames(...asked: Parameters<typeof unsentCookies>): string[] {
+  return unsentCookies(...asked).map((setCookie) => nameOf(setCookie));
 }
