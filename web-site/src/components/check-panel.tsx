@@ -14,8 +14,10 @@ import { currentPage, track } from '@/lib/analytics/client.ts';
 type Mode = 'prompt' | 'cli';
 
 /**
- * The diagnosis, as the first thing a page offers: the whole text an agent is handed, in sight, and
- * one button that copies exactly that. The same place turns into the commands for a reader who would
+ * The diagnosis, as the first thing a page offers: the whole text an agent is handed, and one button
+ * that copies exactly that. Where the page is `folded` the prompt waits under the button, behind a
+ * line that opens it, so the button is what is seen first; the commands are always in sight, because
+ * they are read before they are run. The same place turns into the commands for a reader who would
  * rather run it by hand, and back.
  *
  * Nothing is sent anywhere by a press: the text goes to the clipboard, and the reader pastes it.
@@ -31,6 +33,7 @@ export function CheckPanel({
   tone,
   surface,
   cliGuide,
+  folded = false,
   className,
 }: {
   readonly prompt: string;
@@ -39,6 +42,8 @@ export function CheckPanel({
   readonly surface: 'landing' | 'docs';
   /** The page for a reader whose shell or Node.js the commands do not fit. */
   readonly cliGuide: string;
+  /** Keep the prompt closed until it is asked for. */
+  readonly folded?: boolean;
   readonly className?: string;
 }): ReactNode {
   const id = useId();
@@ -87,6 +92,26 @@ export function CheckPanel({
     });
   }
 
+  const tucked = folded && !cli;
+  // Keyed by its mode: a selection made in one text does not stay on the other.
+  const textBox = (
+    <pre
+      key={mode}
+      id={textId}
+      tabIndex={0}
+      translate="no"
+      className={cx(
+        'mt-3 max-w-full border px-4 py-3.5 text-[0.9375rem]/[1.6] tracking-normal',
+        cli
+          ? 'overflow-x-auto font-mono text-[0.8125rem]/[1.7] whitespace-pre'
+          : 'font-sans wrap-anywhere whitespace-pre-wrap',
+        field ? 'border-on-field/45' : 'border-control-border bg-bg',
+      )}
+    >
+      {text}
+    </pre>
+  );
+
   return (
     <section
       id={CHECK_ID}
@@ -115,22 +140,7 @@ export function CheckPanel({
           {cli ? copy.usePrompt : copy.useCli}
         </button>
       </div>
-      {/* Keyed by its mode: a selection made in one text does not stay on the other. */}
-      <pre
-        key={mode}
-        id={textId}
-        tabIndex={0}
-        translate="no"
-        className={cx(
-          'mt-3 max-w-full border px-4 py-3.5 text-[0.9375rem]/[1.6] tracking-normal',
-          cli
-            ? 'overflow-x-auto font-mono text-[0.8125rem]/[1.7] whitespace-pre'
-            : 'font-sans wrap-anywhere whitespace-pre-wrap',
-          field ? 'border-on-field/45' : 'border-control-border bg-bg',
-        )}
-      >
-        {text}
-      </pre>
+      {tucked ? null : textBox}
       <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-3">
         <button
           type="button"
@@ -162,6 +172,15 @@ export function CheckPanel({
               ? copy.cliCopied
               : copy.copied}
       </p>
+      {tucked ? (
+        <details className="group mt-3">
+          <summary className="flex min-h-9 w-fit cursor-pointer list-none items-center gap-1.5 text-ui-body font-medium hover:underline [&::-webkit-details-marker]:hidden">
+            <Icon name="chevron-right" className="size-4 group-open:rotate-90" />
+            {copy.show}
+          </summary>
+          {textBox}
+        </details>
+      ) : null}
       {cli ? (
         <p className={cx('mt-3 text-ui-body text-pretty', muted)}>
           <Prose>{copy.cliNote}</Prose>{' '}

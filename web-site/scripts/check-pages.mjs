@@ -278,6 +278,39 @@ async function run(origin) {
       }),
     );
 
+    // The landing page's first prompt stood open above its button, and was what a phone showed first.
+    await check(
+      'ja 390px: the first prompt is folded, and a refused copy opens and selects it',
+      () =>
+        on('/ja', 390, async (page) => {
+          const state = () =>
+            page.evaluate(() => {
+              const fold = document.querySelector('#check details');
+              const text = fold.querySelector('pre');
+              return {
+                open: fold.open,
+                shown: text.checkVisibility(),
+                selected: getSelection().toString() === text.textContent,
+              };
+            });
+          assert.deepEqual(await state(), { open: false, shown: false, selected: false });
+          await page.locator('#check summary').click();
+          assert.deepEqual(await state(), { open: true, shown: true, selected: false });
+          await page.locator('#check summary').click();
+          await page.evaluate(() => {
+            window.clipboardDoes = 'refuse';
+          });
+          await page.locator('#check button').last().click();
+          await page.waitForTimeout(450);
+          assert.deepEqual(await state(), { open: true, shown: true, selected: true });
+          // The commands are read before they are run: they are never folded.
+          await page.locator('#check button[aria-pressed]').click();
+          await page.locator('[data-check-panel="cli"]').waitFor();
+          assert.equal(await page.locator('#check details').count(), 0);
+          assert.equal(await page.locator('#check pre').isVisible(), true);
+        }),
+    );
+
     // 03: a refusal that arrives after the reader chose another goal is about a prompt no longer shown.
     await check('ja: a late refusal does not open or select the prompt of another goal', () =>
       on('/ja', 1280, async (page) => {
