@@ -12,7 +12,7 @@ own, and why it must stay a package on disk rather than be inlined into the adap
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `./function`                                               | The entry: one default export with `fetch` for the deployment runtime                                                                           |
 | `./cache-host`                                             | `CacheHost` — the interface a host implements so that the Function has a cache, and the `CacheHostError` one raises. Nothing here implements it |
-| `./database-pools`                                         | What the adapter hands an application in place of `postgres` and `pg`: their module-scope clients, served one per request                       |
+| `./database-pools`                                         | What the adapter hands an application in place of `postgres`, `pg` and `@redis/client`: their module-scope clients, served one per request      |
 | `./bundle-blobs`                                           | The type of what a host's cache module exports to read a blob of the bundle that the build left out of the Function (`BundleBlobReader`)        |
 | `./native`                                                 | What the native Node server is made of: the bridge that calls a Next.js handler, and the group its background tasks run in                      |
 | `./node-{bindings,container}`                              | What an app Function built to run in a container starts from: its configuration and capabilities, and the server it runs                        |

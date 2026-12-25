@@ -160,6 +160,7 @@ next 15.5.0 is outside the versions deployed (>=16.2.0 <17.0.0)
 | Go プロキシー（`proxy.go`、実験的）                                                | 専用の Worker。Next.js 16.5 と `experimental.goRoutes` が必要                                                                                |
 | Python Functions（`api/**/*.py`、実験的）                                          | ホストが動かすコンテナーで実行。`upwind deploy` ではコンテナーを使えない。[Python Functions](/docs/develop/runtimes#python-functions) を参照 |
 | モジュールスコープで作成する PostgreSQL クライアント（`postgres`、`pg` の `Pool`） | リクエストごとに 1 つずつ使用。[PostgreSQL](/docs/storage/database#postgresql) を参照                                                        |
+| モジュールスコープで作成する Redis クライアント（`redis`）                         | :badge[次のリリース]{tone="next"} リクエストごとに 1 つずつ使用。[Redis](/docs/storage/database#redis) を参照                                |
 | MCP のルートハンドラー（`@next/mcp`）                                              | ツールのスキーマは、コードを生成しない MCP SDK の Workers 向けバリデーターで検証                                                             |
 | Webpack ビルド（実験的）                                                           | [バンドラー](#bundlers)を参照                                                                                                                |
 

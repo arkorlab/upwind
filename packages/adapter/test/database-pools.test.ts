@@ -24,6 +24,7 @@ import {
 import { FUNCTION_BANNER } from '../src/patches/banner.ts';
 import { WasmCollector } from '../src/wasm.ts';
 import { type PostgresWire, startPostgresWire } from './postgres-wire.ts';
+import { type RedisWire, startRedisWire } from './redis-wire.ts';
 
 const ADAPTER_MODULES = fileURLToPath(new URL('../node_modules', import.meta.url));
 const REQUEST_CONTEXT = fileURLToPath(
@@ -35,8 +36,8 @@ const WAIT_ATTEMPTS = 250;
 
 /**
  * An application as one written for Node.js has it: each driver's client made once, at module
- * scope, and Drizzle over each. A request is served inside the runtime's request context, as a
- * Function serves it, and `afterResponse` is what `after()` reaches.
+ * scope, and Drizzle over each of PostgreSQL's. A request is served inside the runtime's request
+ * context, as a Function serves it, and `afterResponse` is what `after()` reaches.
  */
 const APPLICATION = `
 import postgres from 'postgres';
@@ -44,6 +45,8 @@ import pg from 'pg';
 import { sql as query } from 'drizzle-orm';
 import { drizzle as drizzlePostgres } from 'drizzle-orm/postgres-js';
 import { drizzle as drizzlePg } from 'drizzle-orm/node-postgres';
+import redis from 'redis';
+import redis4 from 'redis-4';
 import { afterResponse, installRequestContext, withRequestContext } from ${JSON.stringify(REQUEST_CONTEXT)};
 
 installRequestContext();
@@ -63,6 +66,89 @@ options.connectionString = 'postgres://app@127.0.0.1:1/elsewhere';
 const poolErrors = [];
 pool.on('error', (error) => poolErrors.push(String(error)));
 const pgDb = drizzlePg(pool);
+
+/**
+ * The clients of an application on Redis, each made once. In the first request that asks for them,
+ * as a Function evaluates the application's modules: \`redis\` gives each client an id at random,
+ * which workerd refuses outside a request.
+ */
+async function redisClients() {
+  const { BasicClientSideCache, createClient, createClientPool, RESP_TYPES } = redis;
+  const errors = [];
+  const listening = (client) => client.on('error', (error) => errors.push(error.code));
+  // Connected here, as with a top-level \`await\`, and by no request after that.
+  const kept = await listening(
+    createClient({ url: __REDIS_URL__, disableOfflineQueue: true }),
+  ).connect();
+  return {
+    errors,
+    '/redis': kept,
+    '/redis-4': listening(redis4.createClient({ url: __REDIS_URL__ })),
+    '/redis-duplicate': listening(kept.duplicate()),
+    '/redis-pool': listening(createClientPool({ url: __REDIS_URL__ }, { maximum: 1 })),
+    '/redis-pool-of-client': listening(kept.createPool({ maximum: 1 })),
+    // The first one again: answering with bytes, and by callback.
+    bytes: kept.withTypeMapping({ [RESP_TYPES.BLOB_STRING]: Buffer }),
+    legacy: kept.legacy(),
+    cached: listening(
+      createClient({ url: __REDIS_URL__, clientSideCache: new BasicClientSideCache({}) }),
+    ),
+    reopened: listening(createClient({ url: __REDIS_URL__ })),
+    refused: listening(
+      createClient({ url: 'redis://127.0.0.1:1', socket: { reconnectStrategy: false } }),
+    ),
+  };
+}
+
+let madeClients;
+
+async function askRedis(client, key) {
+  afterResponse(async () => {
+    await client.get(key + ':after');
+  });
+  await client.set(key, 'the value of ' + key);
+  return await client.get(key);
+}
+
+async function redisRoute(pathname) {
+  const clients = (madeClients ??= await redisClients());
+  switch (pathname) {
+    case '/redis-views': {
+      await askRedis(clients['/redis'], pathname);
+      const bytes = await clients.bytes.get(pathname);
+      const legacy = await new Promise((resolve, reject) => {
+        clients.legacy.get(pathname, (error, value) => (error ? reject(error) : resolve(value)));
+      });
+      return { bytes: Buffer.isBuffer(bytes), values: [String(bytes), legacy] };
+    }
+    case '/redis-cached': {
+      if (!clients.cached.isOpen) await clients.cached.connect();
+      return await clients.cached.get(pathname);
+    }
+    case '/redis-reopened': {
+      const { reopened } = clients;
+      const before = reopened.isOpen;
+      await reopened.connect();
+      const answer = await reopened.ping();
+      await reopened.close();
+      return { answer, isOpen: [before, reopened.isOpen] };
+    }
+    case '/redis-refused': {
+      const { errors, refused } = clients;
+      if (!refused.isOpen) await refused.connect().catch(() => null);
+      const error = await refused.get(pathname).catch((reason) => reason);
+      return { failed: error instanceof Error, errors: errors.splice(0) };
+    }
+    default: {
+      const client = clients[pathname];
+      // Any but the first is opened by the request that finds it closed.
+      if (pathname !== '/redis' && !client.isOpen) await client.connect();
+      // A pool says only whether it is open.
+      const ready = client.isReady ?? client.isOpen;
+      return { ready, value: await askRedis(client, pathname), errors: clients.errors };
+    }
+  }
+}
 
 async function route(pathname) {
   switch (pathname) {
@@ -118,7 +204,7 @@ async function route(pathname) {
         callable: typeof sql,
       };
     default:
-      return null;
+      return await redisRoute(pathname);
   }
 }
 
@@ -146,7 +232,12 @@ type Pipeline = 'app bundle' | 'linked modules';
 const LINKED: Readonly<Record<string, string>> = {
   postgres: 'postgres-0123456789abcdef',
   pg: 'pg-0123456789abcdef',
+  redis: 'redis-0123456789abcdef',
+  'redis-4': 'redis-4-0123456789abcdef',
 };
+
+/** Where the servers are, as the application has it: `__DATABASE_URL__` and `__REDIS_URL__`. */
+type Servers = Readonly<Record<`__${string}_URL__`, string>>;
 
 interface WorkerModule {
   readonly type: 'ESModule' | 'CommonJS';
@@ -168,7 +259,11 @@ function emptySinks(): AppBundleSinks {
  * The application with the drivers bundled into it, as `app.cjs` is bundled — with the app
  * bundle's own options — where a chunk requires them (a webpack build, a CommonJS dependency).
  */
-async function viaAppBundle(root: string, entry: string, define: string): Promise<WorkerModule[]> {
+async function viaAppBundle(
+  root: string,
+  entry: string,
+  servers: Servers,
+): Promise<WorkerModule[]> {
   const options = appBundleOptions(
     root,
     entry,
@@ -188,7 +283,7 @@ async function viaAppBundle(root: string, entry: string, define: string): Promis
     ...options,
     transform: {
       ...options.transform,
-      define: { ...options.transform?.define, __DATABASE_URL__: define },
+      define: { ...options.transform?.define, ...servers },
     },
   });
   const { output } = await bundle.generate({
@@ -212,7 +307,7 @@ async function viaAppBundle(root: string, entry: string, define: string): Promis
 async function viaLinkedModules(
   root: string,
   entry: string,
-  define: string,
+  servers: Servers,
 ): Promise<WorkerModule[]> {
   const distDir = path.join(root, '.next');
   await mkdir(path.join(distDir, 'server', 'chunks'), { recursive: true });
@@ -239,7 +334,7 @@ async function viaLinkedModules(
     input: entry,
     platform: 'node',
     external: [/^node:/u, ...Object.keys(LINKED)],
-    transform: { define: { __DATABASE_URL__: define } },
+    transform: { define: { ...servers } },
   });
   const { output } = await bundle.generate({
     format: 'esm',
@@ -272,14 +367,13 @@ async function viaLinkedModules(
 async function bundled(
   root: string,
   pipeline: Pipeline,
-  databaseUrl: string,
+  servers: Servers,
 ): Promise<WorkerModule[]> {
   const entry = path.join(root, 'application.mjs');
   await writeFile(entry, APPLICATION);
-  const define = JSON.stringify(databaseUrl);
   return pipeline === 'app bundle'
-    ? await viaAppBundle(root, entry, define)
-    : await viaLinkedModules(root, entry, define);
+    ? await viaAppBundle(root, entry, servers)
+    : await viaLinkedModules(root, entry, servers);
 }
 
 function mainModule(application: string): string {
@@ -327,7 +421,8 @@ describe('workerdTarget', () => {
 });
 
 describe('externalizeDatabaseDrivers', () => {
-  it('leaves postgres.js out of the server chunks, whichever copy the project resolves', () => {
+  it('leaves the drivers out of the server chunks, whichever copy the project resolves', () => {
+    const drivers = ['postgres', 'redis', '@redis/client'];
     // Nothing installed where the project is: a workspace package's copy is still linked.
     const config: {
       serverExternalPackages?: string[];
@@ -335,22 +430,25 @@ describe('externalizeDatabaseDrivers', () => {
     } = {};
     externalizeDatabaseDrivers(config);
 
-    expect(config.serverExternalPackages).toStrictEqual(['postgres']);
+    expect(config.serverExternalPackages).toStrictEqual(drivers);
 
     const own = { serverExternalPackages: ['sharp'] };
     externalizeDatabaseDrivers(own);
 
-    expect(own.serverExternalPackages).toStrictEqual(['sharp', 'postgres']);
+    expect(own.serverExternalPackages).toStrictEqual(['sharp', ...drivers]);
 
     // Said once, whoever said it first; never against the project's own transpiling of it.
     externalizeDatabaseDrivers(own);
 
-    expect(own.serverExternalPackages).toStrictEqual(['sharp', 'postgres']);
+    expect(own.serverExternalPackages).toStrictEqual(['sharp', ...drivers]);
 
-    const transpiled = { transpilePackages: ['postgres'] };
+    const transpiled = { transpilePackages: ['postgres', 'redis'] };
     externalizeDatabaseDrivers(transpiled);
 
-    expect(transpiled).toStrictEqual({ transpilePackages: ['postgres'] });
+    expect(transpiled).toStrictEqual({
+      transpilePackages: ['postgres', 'redis'],
+      serverExternalPackages: ['@redis/client'],
+    });
   });
 });
 
@@ -446,11 +544,12 @@ describe('databasePoolsPlugin', () => {
 });
 
 describe.each<Pipeline>(['app bundle', 'linked modules'])(
-  'module-scope PostgreSQL clients in workerd, through the %s',
+  'module-scope database clients in workerd, through the %s',
   { timeout: 60_000 },
   (pipeline) => {
     let root: string | undefined;
     let wire: PostgresWire | undefined;
+    let redis: RedisWire | undefined;
     let runtime: Miniflare | undefined;
 
     beforeAll(async () => {
@@ -459,11 +558,12 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
       await symlink(ADAPTER_MODULES, path.join(directory, 'node_modules'), 'dir');
       const started = await startPostgresWire();
       wire = started;
-      const modules = await bundled(
-        directory,
-        pipeline,
-        `postgres://app@127.0.0.1:${String(started.port)}/app`,
-      );
+      redis = await startRedisWire();
+      const modules = await bundled(directory, pipeline, {
+        __DATABASE_URL__: JSON.stringify(`postgres://app@127.0.0.1:${String(started.port)}/app`),
+        // By name, which `redis` would look up over DNS to hear of its server's maintenance.
+        __REDIS_URL__: JSON.stringify(`redis://localhost:${String(redis.port)}`),
+      });
       const [application] = modules;
       if (application === undefined) throw new Error('no application');
       const main = mainModule(`./${path.posix.basename(application.path)}`);
@@ -501,7 +601,7 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
         await runtime?.dispose();
       } finally {
         try {
-          await wire?.close();
+          await Promise.all([wire?.close(), redis?.close()]);
         } finally {
           if (root !== undefined) await rm(root, { recursive: true, force: true });
         }
@@ -511,6 +611,19 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
     function server(): PostgresWire {
       if (wire === undefined) throw new Error('no server');
       return wire;
+    }
+
+    function redisServer(): RedisWire {
+      if (redis === undefined) throw new Error('no server');
+      return redis;
+    }
+
+    /** The connections that sent `command`, in the order they did. */
+    function redisConnections(...command: string[]): number[] {
+      const sent = command.join(' ');
+      return redisServer()
+        .commands.filter((recorded) => recorded.command.join(' ') === sent)
+        .map(({ connection }) => connection);
     }
 
     async function get(pathname: string): Promise<{ status: number; body: unknown }> {
@@ -663,6 +776,75 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
           callable: 'function',
         },
       });
+    });
+
+    it.each(['/redis', '/redis-4', '/redis-duplicate', '/redis-pool', '/redis-pool-of-client'])(
+      'serves every request from a Redis connection of its own, one client kept open: %s',
+      async (key) => {
+        const expected = {
+          status: 200,
+          body: { ready: true, value: `the value of ${key}`, errors: [] },
+        };
+        // One after another: the second is the request that wrote to the first one's socket.
+        for (let index = 0; index < 3; index += 1) {
+          await expect(get(key)).resolves.toStrictEqual(expected);
+        }
+        const concurrent = await Promise.all(Array.from({ length: 4 }, () => get(key)));
+
+        expect(concurrent).toStrictEqual(Array.from({ length: 4 }, () => expected));
+
+        // What each request ran after its response, on that request's connection.
+        await wait(
+          () => redisConnections('GET', `${key}:after`).length === 7,
+          'the after() commands',
+        );
+        const answered = new Set(redisConnections('GET', key));
+
+        expect(answered.size).toBe(7);
+        expect(new Set(redisConnections('GET', `${key}:after`))).toStrictEqual(answered);
+      },
+    );
+
+    it('serves the views of a Redis client, and a client each request opens and closes', async () => {
+      const value = 'the value of /redis-views';
+      for (let index = 0; index < 3; index += 1) {
+        await expect(get('/redis-views')).resolves.toStrictEqual({
+          status: 200,
+          body: { bytes: true, values: [value, value] },
+        });
+        await expect(get('/redis-reopened')).resolves.toStrictEqual({
+          status: 200,
+          body: { answer: 'PONG', isOpen: [false, false] },
+        });
+      }
+      // At once, where one has the client open while another opens it.
+      const concurrent = await Promise.all(Array.from({ length: 4 }, () => get('/redis-reopened')));
+
+      expect(concurrent.map(({ status }) => status)).toStrictEqual([200, 200, 200, 200]);
+
+      // The client's own command and its views' went over the one connection the request has.
+      expect(redisConnections('GET', '/redis-views')).toHaveLength(9);
+      expect(new Set(redisConnections('GET', '/redis-views')).size).toBe(3);
+      expect(new Set(redisConnections('PING')).size).toBe(7);
+    });
+
+    it('answers no request from what another one cached of Redis', async () => {
+      // What tells a cache that a value changed is told to the connection that read it.
+      for (const value of ['first', 'second', 'third']) {
+        redisServer().strings.set('/redis-cached', value);
+
+        await expect(get('/redis-cached')).resolves.toStrictEqual({ status: 200, body: value });
+      }
+    });
+
+    it('fails the command, and tells the client, where Redis cannot be reached', async () => {
+      // The first request connects the client itself, and each one after it is given its own.
+      for (let index = 0; index < 3; index += 1) {
+        await expect(get('/redis-refused')).resolves.toStrictEqual({
+          status: 200,
+          body: { failed: true, errors: ['ECONNREFUSED'] },
+        });
+      }
     });
   },
 );

@@ -160,6 +160,7 @@ A host that re-assembles a deployment it already admitted can pass `nextVersionJ
 | Go Proxy (`proxy.go`), experimental                                      | A Worker of its own. Next.js 16.5 and `experimental.goRoutes`                                                                   |
 | Python Functions (`api/**/*.py`), experimental                           | In a container the host runs; `upwind deploy` does not run one. See [Python Functions](/docs/develop/runtimes#python-functions) |
 | PostgreSQL clients made at module scope (`postgres`, `pg`'s `Pool`)      | Served one per request. See [PostgreSQL](/docs/storage/database#postgresql)                                                     |
+| Redis clients made at module scope (`redis`)                             | :badge[Next release]{tone="next"} Served one per request. See [Redis](/docs/storage/database#redis)                             |
 | MCP Route Handlers (`@next/mcp`)                                         | Tool schemas are checked by the MCP SDK's Workers validator, which generates no code                                            |
 | Webpack builds, experimental                                             | See [Bundlers](#bundlers)                                                                                                       |
 
