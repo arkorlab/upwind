@@ -2,6 +2,7 @@ export {
   isUpwindAuthPath,
   UPWIND_AUTH_BASE_PATH,
   UPWIND_AUTH_LOCAL_DEV_ENV,
+  UPWIND_AUTH_LOCAL_HOST_ENV,
   UPWIND_AUTH_SECRET_ENV,
 } from './auth.ts';
 export {
