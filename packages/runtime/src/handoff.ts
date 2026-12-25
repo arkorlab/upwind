@@ -1,6 +1,8 @@
 import { Buffer } from 'node:buffer';
 
 import type { Resolved } from './outputs.ts';
+import type { RoutedInput } from './serve.ts';
+import { inChunks, outOfChunks } from './upload-chunks.ts';
 
 /**
  * What routing a request came to, handed from the app Function that routed it to the one that holds
@@ -26,6 +28,8 @@ export interface HandOff {
   readonly parameters?: Resolved['parameters'];
   /** The known length of a Python upload before the 421 turned it into a response body. */
   readonly bodyLength?: number | undefined;
+  /** The request's body is in chunks of the Function's own (`handOver`). */
+  readonly bodyInChunks?: true | undefined;
   /** The response headers routing collected (`resolvedHeaders`), in order, a cookie per entry. */
   readonly headers: readonly (readonly [string, string])[];
   /** The status a middleware gave its rewrite, where it gave one other than 200. */
@@ -75,7 +79,13 @@ function isParameters(value: unknown): value is NonNullable<Resolved['parameters
     return false;
   }
   const fields = value as Record<string, unknown>;
-  return isValues(fields['params']) && isValues(fields['query']);
+  return (
+    (fields['params'] === undefined || isValues(fields['params'])) && isValues(fields['query'])
+  );
+}
+
+function isOptionalTrue(value: unknown): boolean {
+  return value === undefined || value === true;
 }
 
 function isOptionalBodyLength(value: unknown): boolean {
@@ -96,8 +106,9 @@ function isHandOff(value: unknown): value is HandOff {
     (handOff['parameters'] === undefined || isParameters(handOff['parameters'])) &&
     isPairs(handOff['headers']) &&
     isOptionalBodyLength(handOff['bodyLength']) &&
+    isOptionalTrue(handOff['bodyInChunks']) &&
     (handOff['status'] === undefined || typeof handOff['status'] === 'number') &&
-    (handOff['image'] === undefined || handOff['image'] === true) &&
+    isOptionalTrue(handOff['image']) &&
     (handOff['source'] === undefined || typeof handOff['source'] === 'string') &&
     (handOff['set'] === undefined || isPairs(handOff['set'])) &&
     (handOff['removed'] === undefined ||
@@ -152,7 +163,7 @@ export interface Routed {
 export function handOffOf(
   routed: Routed,
   changes: () => ReturnType<typeof requestChanges>,
-  bodyLength?: number,
+  { bodyLength, bodyInChunks }: Pick<HandOff, 'bodyInChunks' | 'bodyLength'> = {},
 ): string {
   const { resolved, headers, status, image, source } = routed;
   return encodeHandOff({
@@ -162,11 +173,50 @@ export function handOffOf(
     ...(resolved.parameters !== undefined && { parameters: resolved.parameters }),
     headers: [...(headers ?? [])],
     ...(bodyLength !== undefined && { bodyLength }),
+    ...(bodyInChunks !== undefined && { bodyInChunks }),
     ...(status !== undefined && { status }),
     ...(image && { image }),
     ...(source !== undefined && { source }),
     ...changes(),
   });
+}
+
+/**
+ * A request's body and its routing, as the `421` that hands them over carries them. The body is an
+ * answer's there, which loses that the client broke an upload off: it goes in chunks of the
+ * Function's own, whose last says that all of it came (`inChunks`).
+ */
+export function handOver(
+  body: ReadableStream<Uint8Array> | null,
+  routed: Routed,
+  changes: () => ReturnType<typeof requestChanges>,
+  bodyLength: number | undefined,
+): [body: ReadableStream<Uint8Array> | null, routed: string] {
+  return body === null
+    ? [null, handOffOf(routed, changes)]
+    : [inChunks(body), handOffOf(routed, changes, { bodyLength, bodyInChunks: true })];
+}
+
+/**
+ * A request another Function handed over, as this one goes on with it: under its `headers` as the
+ * middleware left them, and with the upload out of its chunks.
+ */
+export function handedOver(
+  handed: Request,
+  headers: Headers,
+  handOff: HandOff,
+): Pick<RoutedInput, 'bodyReplaced' | 'handedOffBodyLength' | 'request'> {
+  const { bodyInChunks, bodyLength } = handOff;
+  const { body } = handed;
+  const upload = bodyInChunks === true && body !== null ? outOfChunks(body) : undefined;
+  return {
+    request: new Request(handed, {
+      headers: applyRequestChanges(headers, handOff),
+      ...(upload && { body: upload, duplex: 'half' }),
+    }),
+    bodyReplaced: bodyInChunks,
+    handedOffBodyLength: bodyLength,
+  };
 }
 
 /**

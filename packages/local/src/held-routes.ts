@@ -10,6 +10,7 @@ import {
   PRIMARY_FUNCTION,
   resumablePrerenders,
   routePathnameOf,
+  recordedShellHeaders,
   shellHeaders,
   staticFallbackPagesOf,
   staticPagesMembersOf,
@@ -21,7 +22,11 @@ import type {
   RouteEntry,
   RouteSegment,
 } from '@stayingupwind/core/manifest';
-import { allowRecoveryScript, sandboxBlocksRecovery } from '@stayingupwind/core/request';
+import {
+  allowRecoveryScript,
+  routeFlagsOf,
+  sandboxBlocksRecovery,
+} from '@stayingupwind/core/request';
 import { compareCodeUnits } from '@stayingupwind/core/util';
 import { cachePrerendersOf } from '@stayingupwind/deploy/cache-seed';
 import { bundleGeneratedAtMs, seedRouteFor } from '@stayingupwind/host/bundle';
@@ -203,9 +208,9 @@ interface Prerendered {
   /** The page's own id, by which a resume asks for its postponed state (`prerenderId`). */
   readonly id: string;
   /**
-   * The headers the build's shell is answered with (`shellHeaders`), the edge's recovery script
-   * permitted on its policy (`allowRecoveryScript`) where the edge may resume it, as a deploy
-   * records them.
+   * The headers the build's shell was rendered with (`recordedShellHeaders`), the edge's recovery
+   * script permitted on its policy (`allowRecoveryScript`) where the edge may resume it, as a deploy
+   * records them: none a rule of `next.config` sets, which the edge judges on each request.
    */
   readonly headers: Readonly<Record<string, string>>;
   readonly bypassFor: Prerender['bypassFor'];
@@ -222,9 +227,10 @@ function middlewareCoversRoute(stack: CheckedStack, pathname: string): boolean {
   if (pathname.includes('[')) {
     return matchers.length > 0;
   }
-  // Compiled by Next.js for its own router: case-insensitive, without the unicode flag.
-  // eslint-disable-next-line security/detect-non-literal-regexp, require-unicode-regexp
-  return matchers.some((matcher) => new RegExp(matcher.sourceRegex, 'i').test(pathname));
+  // Compiled by Next.js for its own router, without the unicode flag, and matched as it matches them.
+  const flags = routeFlagsOf(stack.bundle);
+  // eslint-disable-next-line security/detect-non-literal-regexp
+  return matchers.some((matcher) => new RegExp(matcher.sourceRegex, flags).test(pathname));
 }
 
 /** The policies a hint answers to (`withoutForbidden`), by the lowercase names they go by. */
@@ -299,8 +305,9 @@ function possiblePolicyHeaders(
 /**
  * The hints a deploy names on a route (`routeEntryOf`): what its shell's head preloads
  * (`scanPreloadLinks`) — none where the build's middleware covers the route, which may set a `Link`
- * of its own — less what the route's own `Link` already preloads and what its policies forbid, its
- * own and those a rule judged on each request lays over them.
+ * of its own — less what the page's own `Link` already preloads, and a rule's that names the page's
+ * path on every request of it (`headers`), and what the policies there forbid, with those a rule
+ * judged on each request lays over them.
  */
 function preloadsOf(
   stack: CheckedStack,
@@ -308,6 +315,7 @@ function preloadsOf(
   route: {
     readonly pathname: string;
     readonly headers: Readonly<Record<string, string>>;
+    readonly own: string | undefined;
     readonly prerender: Prerender;
   },
 ): string[] {
@@ -316,7 +324,8 @@ function preloadsOf(
     bytes === undefined || middlewareCoversRoute(stack, route.pathname)
       ? []
       : scanPreloadLinks(bytes);
-  let kept = withoutForbidden(withoutAdvertised(named, route.headers['link']), route.headers);
+  const advertised = [route.headers['link'], route.own].filter((link) => link !== undefined);
+  let kept = withoutForbidden(withoutAdvertised(named, advertised.join(', ')), route.headers);
   for (const rule of policyRulesOver(stack, route.pathname)) {
     const possible = possiblePolicyHeaders(stack.bundle, rule, route.prerender);
     if (possible === undefined) {
@@ -338,15 +347,21 @@ function deployedAs(
   },
 ): Prerendered {
   const cache = named.caches.get(prerender.id);
-  const built = shellHeaders(stack.bundle, prerender);
   // A page the edge serves whole has no continuation to recover from, and keeps its own policy.
-  const headers =
-    cache?.delivery === 'complete' ? built : allowRecoveryScript(built, named.recovery);
+  const whole = cache?.delivery === 'complete';
+  const recoverable = (headers: Readonly<Record<string, string>>) =>
+    whole ? headers : allowRecoveryScript(headers, named.recovery);
+  const headers = recoverable(recordedShellHeaders(prerender));
   return {
     id: prerender.id,
     headers,
     bypassFor: prerender.bypassFor,
-    preloads: preloadsOf(stack, prerender.body, { pathname: named.pathname, headers, prerender }),
+    preloads: preloadsOf(stack, prerender.body, {
+      pathname: named.pathname,
+      headers: recoverable(shellHeaders(stack.bundle, prerender)),
+      own: headers['link'],
+      prerender,
+    }),
     cache,
   };
 }

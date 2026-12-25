@@ -1,7 +1,7 @@
 import { PRIMARY_FUNCTION } from '../bundle/function-name.ts';
 import { pageOfPagesData } from '../bundle/pages-data.ts';
 import { isImageOptimizerPath } from '../images/optimizer-path.ts';
-import { middlewareApplies } from '../paas/middleware.ts';
+import { middlewareRuns } from '../paas/middleware-runs.ts';
 import { type CompiledRule, patternOf } from '../request/compiled-patterns.ts';
 import { execWithin } from '../request/pattern-budget.ts';
 import {
@@ -61,14 +61,11 @@ export function functionFor(
   // wherever no redirect takes the slash off. Any redirect that would was asked above.
   if (manifest.dynamicRoutes === undefined || !isCanonicalPathname(pathname, true))
     return undefined;
-  const reserved =
-    manifest.reservedRoutes === undefined
-      ? undefined
-      : firstReservedRule(manifest.reservedRoutes, url, headers, false);
+  const reserved = firstReservedRule(manifest, url, headers, false);
   if (reserved !== undefined) {
     return method === 'GET' ? rewriteFunction(manifest, url, headers, reserved) : undefined;
   }
-  const dynamic = casedDynamicRouteFor(manifest.dynamicRoutes, url, headers);
+  const dynamic = casedDynamicRouteFor(manifest, url, headers);
   return dynamic === undefined ? undefined : (dynamic.function ?? PRIMARY_FUNCTION);
 }
 
@@ -94,6 +91,7 @@ function exactFunction(manifest: ProjectManifest, pathname: string): string | un
 
 const FIRST_CAPTURE = '$1';
 const SIMPLE_SLUG = /^[\w-]+(?:\/[\w-]+)*$/u;
+const LEADING_SLASH = /^\//u;
 
 /** The first Function for a proved afterFiles landing. The Function still routes the original URL. */
 function rewriteFunction(
@@ -106,15 +104,13 @@ function rewriteFunction(
   if (destination === undefined || staticFileKey(manifest, url.pathname) !== undefined) {
     return undefined;
   }
-  if (
-    manifest.middleware !== undefined &&
-    middlewareApplies(manifest.middleware.matchers, url, headers)
-  ) {
+  if (middlewareRuns(manifest, url, headers)) {
     return undefined;
   }
   let pathname = destination;
   if (destination.endsWith(FIRST_CAPTURE)) {
-    const slug = execWithin(patternOf(reserved), url.pathname)?.[1];
+    // Captured with the slash before it, where a request may leave it out (`SLASHED_GROUP`).
+    const slug = execWithin(patternOf(reserved), url.pathname)?.[1]?.replace(LEADING_SLASH, '');
     // In particular, removing a suffix from the source can leave "." or "..".
     if (slug === undefined || !SIMPLE_SLUG.test(slug)) return undefined;
     pathname = destination.slice(0, -FIRST_CAPTURE.length) + slug;

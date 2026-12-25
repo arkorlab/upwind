@@ -2,7 +2,8 @@ import { resolveRoutes } from '@next/routing';
 import type { Route } from '@stayingupwind/core/bundle';
 import { describe, expect, it } from 'vitest';
 
-import { routingI18n, routingTables } from '../../src/routing.ts';
+import { routingI18n } from '../../src/locale-paths.ts';
+import { routingTables } from '../../src/routing-tables.ts';
 import { routerDynamicRoutes, routerPathnames, type Store } from '../../src/store.ts';
 
 /**
@@ -85,7 +86,7 @@ async function routed(application: Application, path: string) {
     headers: new Headers(),
     pathnames: store.pathnames,
     ...(application.i18n !== undefined && { i18n: routingI18n(application.i18n) }),
-    routes: routingTables(store, true, url, false),
+    routes: routingTables(store, url, { skipMiddleware: true, skipHeaderRules: false }),
     invokeMiddleware: () => Promise.resolve({}),
   });
   const resolved = result.resolvedPathname;

@@ -13,6 +13,8 @@ const CTX: PatchContext = {
 
 const CHUNK = '/workspace/apps/web/.next/server/chunks/route.js';
 const CALL = 'Symbol.for("next.server.manifests")';
+const NODE_KEY = '"arkor.next.server.manifests.node"';
+const NODE_CALL = `Symbol.for(${NODE_KEY})`;
 
 /** A route handler's chunk that holds the singleton twice, as Turbopack has merged it. */
 const TWO_COPIES = [
@@ -31,6 +33,23 @@ describe('graphManifestsPatch', () => {
     expect(result.contents).not.toContain('Symbol.for("next.server.manifests")');
   });
 
+  /** An application that writes about Next.js, whose text shares a chunk with the singleton. */
+  it.each([
+    ['beside the singleton', TWO_COPIES, 2],
+    ['in a chunk without it', '', 0],
+  ])(
+    'leaves a string of the application’s that reads like the call as it is, %s',
+    (_, own, edits) => {
+      const text = 'export const snippet = `é globalThis[Symbol.for("next.server.manifests")]`;';
+      const result = graphManifestsPatch.apply(`${text}\n${own}`, CHUNK, CTX);
+
+      expect(result.edits).toBe(edits);
+      expect(result.contents).toBe(
+        `${text}\n${own.replaceAll('"next.server.manifests"', () => NODE_KEY)}`,
+      );
+    },
+  );
+
   it.each([
     ['as a statement', `${CALL};`],
     ['as a member read', `const { a } = globalThis[${CALL}].a;`],
@@ -42,7 +61,7 @@ describe('graphManifestsPatch', () => {
     ['after text the parser counts otherwise', `const a = 'マニフェスト🗂️'; const b = ${CALL};`],
     ['beside an import of its own', `const a = import("./other.js"); const b = ${CALL};`],
     [
-      'beside an import of what the count puts in its place',
+      'beside an import of what is asked for in its place',
       `const a = import("arkor:manifests-key"); const b = ${CALL};`,
     ],
     [
@@ -63,15 +82,11 @@ describe('graphManifestsPatch', () => {
 
     expect(result.edits).toBe(count);
     expect(result.contents).toBe(
-      source.replaceAll(
-        /Symbol\.for\(["']next\.server\.manifests["']\)/gu,
-        'Symbol.for("arkor.next.server.manifests.node")',
-      ),
+      source.replaceAll(/Symbol\.for\(["']next\.server\.manifests["']\)/gu, () => NODE_CALL),
     );
   });
 
-  // Each is text an application may have written, which is not Next.js's to rewrite: the build
-  // says that it could not tell the two apart, rather than change it.
+  // Each is text an application may have written, which is not Next.js's to rewrite.
   it.each([
     ['a string', `const a = '${CALL}';`],
     ['the text of a template', `const a = \`${CALL}\`;`],
@@ -81,33 +96,60 @@ describe('graphManifestsPatch', () => {
     ['a method of another object', `const a = other.${CALL};`],
     ['a longer name', `const a = Own${CALL};`],
     [
-      'a string beside an import of what the count puts in its place',
+      'a string beside an import of what is asked for in its place',
       `import("arkor:manifests-key"); const a = '${CALL}';`,
     ],
-  ])('fails the build over %s that reads like the call', (_, source) => {
-    expect(() => graphManifestsPatch.apply(source, CHUNK, CTX)).toThrow(
-      /expected the key of the manifests singleton 0 time\(s\), found 1/u,
-    );
+  ])('leaves %s that reads like the call as it is', (_, source) => {
+    expect(graphManifestsPatch.apply(source, CHUNK, CTX)).toMatchObject({
+      contents: source,
+      edits: 0,
+    });
 
     // Beside a call the parser lists by itself, and beside one that it reads twice.
     for (const own of [`const own = ${CALL};`, `let b; const own = (b = ${CALL}, () => b);`]) {
-      expect(() => graphManifestsPatch.apply(`${own}\n${source}`, CHUNK, CTX)).toThrow(
-        /expected the key of the manifests singleton 1 time\(s\), found 2/u,
-      );
+      expect(graphManifestsPatch.apply(`${own}\n${source}`, CHUNK, CTX)).toMatchObject({
+        contents: `${own.replace(CALL, () => NODE_CALL)}\n${source}`,
+        edits: 1,
+      });
     }
   });
 
   it.each([
-    ['with a space', 'const a = Symbol.for( "next.server.manifests" );'],
-    ['with a comment', 'const a = Symbol.for(/* key */ "next.server.manifests");'],
+    [
+      'with a space',
+      'const a = Symbol.for( "next.server.manifests" );',
+      `const a = Symbol.for( ${NODE_KEY} );`,
+    ],
+    [
+      'with a comment',
+      'const a = Symbol.for(/* key */ "next.server.manifests");',
+      `const a = Symbol.for(/* key */ ${NODE_KEY});`,
+    ],
     // The same key to the parser, which no look at the text finds.
-    ['with an escape', String.raw`const a = Symbol.for("next\x2eserver.manifests");`],
-    ['with an escape in braces', String.raw`const a = Symbol.for("\u{6e}ext.server.manifests");`],
-    ['with an idle escape', String.raw`const a = Symbol.for("next\.server.manifests");`],
-    ['over two lines', 'const a = Symbol.for("next.server.\\\nmanifests");'],
-  ])('fails the build over a copy it cannot rewrite, written %s', (_, source) => {
-    expect(() => graphManifestsPatch.apply(`const own = ${CALL};\n${source}`, CHUNK, CTX)).toThrow(
-      /expected the key of the manifests singleton 2 time\(s\), found 1/u,
-    );
+    [
+      'with an escape',
+      String.raw`const a = Symbol.for("next\x2eserver.manifests");`,
+      `const a = ${NODE_CALL};`,
+    ],
+    [
+      'with an escape in braces',
+      String.raw`const a = Symbol.for("\u{6e}ext.server.manifests");`,
+      `const a = ${NODE_CALL};`,
+    ],
+    [
+      'with an idle escape',
+      String.raw`const a = Symbol.for("next\.server.manifests");`,
+      `const a = ${NODE_CALL};`,
+    ],
+    [
+      'over two lines',
+      'const a = Symbol.for("next.server.\\\nmanifests");',
+      `const a = ${NODE_CALL};`,
+    ],
+  ])('rewrites a copy beside another, written %s', (_, source, rewritten) => {
+    expect(graphManifestsPatch.apply(`const own = ${CALL};\n${source}`, CHUNK, CTX)).toMatchObject({
+      contents: `const own = ${NODE_CALL};\n${rewritten}`,
+      edits: 2,
+    });
   });
 });

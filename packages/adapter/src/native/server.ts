@@ -9,8 +9,14 @@ import {
   type Prerender,
   unpackPrerenders,
 } from '@stayingupwind/core/bundle';
+import { FORWARDED_FOR_HEADER } from '@stayingupwind/core/request';
 import { TaskGroup } from '@stayingupwind/runtime/native';
-import entry, { closeNodeBridge, configureImageCache, ownRequestHost } from 'arkor:native-function';
+import entry, {
+  closeNodeBridge,
+  configureImageCache,
+  configureImageEncoder,
+  ownRequestHost,
+} from 'arkor:native-function';
 
 // Private host sources are embedded into the published executable, never imported by its user.
 import { createNativeCache } from '../../../cache/src/native/index.ts';
@@ -19,9 +25,15 @@ import {
   seedEntriesOf,
   seededGenerationAt,
 } from '../../../deploy/src/cache-seed.ts';
+import {
+  RESPONSE_CACHE_TTL_BINDING,
+  RESPONSE_CACHE_TTL_MS,
+} from '../../../host/src/bindings/index.ts';
+import { NativeConnections } from './connections.ts';
 import { drainNativeWork } from './drain.ts';
 import { nativeOrigin, nativeRequest, writeNativeResponse } from './http.ts';
 import { keepAliveTimeoutOf, listeningOn } from './listening.ts';
+import { onStop } from './signals.ts';
 
 const SHUTDOWN_MS = 30_000;
 const DEFAULT_PORT = 3000;
@@ -29,6 +41,8 @@ const MAX_PORT = 65_535;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_INTERNAL_ERROR = 500;
 const ROOT = import.meta.dirname;
+/** An id that names a directory. */
+const IDENTITY = /^[\w~-]+$/u;
 
 interface NativeManifest {
   readonly format: 'upwind-node';
@@ -40,13 +54,18 @@ interface NativeManifest {
   readonly nextVersion: string;
   readonly generatedAt: string;
   readonly imageCacheBytes?: number;
+  /** What `next.config` sets of the image encoder (`image-options.ts`), for the encoder to judge. */
+  readonly imageEncoder?: Readonly<Record<string, unknown>>;
   /** `false` where `next.config` sets `compress: false` (`compress-field.ts`). */
   readonly compress?: false;
 }
 
-function manifestOf(value: unknown): NativeManifest {
-  if (typeof value !== 'object' || value === null) throw new Error('invalid native manifest');
-  const fields = value as Record<string, unknown>;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function manifestOf(fields: unknown): NativeManifest {
+  if (!isRecord(fields)) throw new Error('invalid native manifest');
   if (fields['format'] !== 'upwind-node' || fields['v'] !== 1)
     throw new Error('unsupported native artifact format');
   for (const field of [
@@ -60,7 +79,7 @@ function manifestOf(value: unknown): NativeManifest {
     if (typeof fields[field] !== 'string' || fields[field] === '')
       throw new Error(`invalid native manifest ${field}`);
   }
-  if (!/^[\w~-]+$/u.test(String(fields['deploymentId'])))
+  if (!IDENTITY.test(String(fields['deploymentId'])))
     throw new Error('invalid native deployment identity');
   const imageCacheBytes = fields['imageCacheBytes'];
   if (
@@ -70,6 +89,8 @@ function manifestOf(value: unknown): NativeManifest {
       imageCacheBytes < 0)
   )
     throw new Error('invalid native manifest imageCacheBytes');
+  if (fields['imageEncoder'] !== undefined && !isRecord(fields['imageEncoder']))
+    throw new Error('invalid native manifest imageEncoder');
   if (fields['compress'] !== undefined && fields['compress'] !== false)
     throw new Error('invalid native manifest compress');
   for (const field of ['projectDir', 'distDir']) {
@@ -78,7 +99,7 @@ function manifestOf(value: unknown): NativeManifest {
     if (path.isAbsolute(relative) || !absolute.startsWith(`${ROOT}${path.sep}`))
       throw new Error('native artifact path escapes its root');
   }
-  return value as NativeManifest;
+  return fields as unknown as NativeManifest;
 }
 
 function portOf(value: string | undefined): number {
@@ -89,10 +110,20 @@ function portOf(value: string | undefined): number {
   return port;
 }
 
-/** The origin a request of the server's own is for, where it was given none (`ownRequestHost`). */
-function ownOrigin(req: IncomingMessage): URL | undefined {
+/**
+ * Whom a request of the server's own is for, where it was given no origin (`ownRequestHost`): the
+ * host they asked, and their address. Next.js makes it with the headers the application was handed.
+ */
+function ownRequest(
+  req: IncomingMessage,
+): { readonly origin: URL; readonly visitor: string | undefined } | undefined {
   const host = ownRequestHost(req.headers);
-  return host === undefined ? undefined : nativeOrigin(`http://${host}`);
+  return host === undefined
+    ? undefined
+    : {
+        origin: nativeOrigin(`http://${host}`),
+        visitor: req.headersDistinct[FORWARDED_FOR_HEADER]?.[0],
+      };
 }
 
 function report(error: unknown): void {
@@ -111,7 +142,11 @@ async function main(): Promise<void> {
     generatedAt: manifest.generatedAt,
     prerenders: unpackPrerenders<Prerender>(raw.prerenders),
   };
-  const scopeId = manifest.deploymentId;
+  // The build's own id and not the application's, which a project that writes it down gives to one
+  // build after another: a cache belongs to a single build (`createNativeCache`).
+  const scopeId = bundle.deploymentId;
+  if (typeof scopeId !== 'string' || !IDENTITY.test(scopeId))
+    throw new Error('invalid native build identity');
   // Resolve the writable directory before adopting the copied project's working directory.
   const defaultCache = path.resolve('.upwind/node-cache');
   const outsideArtifact = defaultCache.startsWith(`${ROOT}${path.sep}`)
@@ -125,6 +160,7 @@ async function main(): Promise<void> {
     directory: path.join(cacheRoot, 'images'),
     maxBytes: manifest.imageCacheBytes,
   });
+  configureImageEncoder(manifest.imageEncoder ?? {});
   const originValue = process.env['UPWIND_NODE_ORIGIN'];
   const origin = originValue === undefined ? undefined : nativeOrigin(originValue);
   const hostname = process.env['UPWIND_NODE_HOSTNAME'] ?? '0.0.0.0';
@@ -138,7 +174,7 @@ async function main(): Promise<void> {
     directory: path.join(cacheRoot, scopeId),
     scopeId,
     buildId: manifest.buildId,
-    deploymentId: manifest.deploymentId,
+    deploymentId: scopeId,
     // eslint-disable-next-line unicorn/no-missing-local-resource -- emitted beside this executable
     workerUrl: new URL('cache-worker.mjs', import.meta.url),
     seed: { entries: seeds, blobsDirectory: path.join(ROOT, 'blobs') },
@@ -146,16 +182,24 @@ async function main(): Promise<void> {
   Reflect.set(process.env, 'NODE_ENV', 'production');
   process.env['NEXT_RUNTIME'] = 'nodejs';
   process.env['NEXT_DEPLOYMENT_ID'] = manifest.deploymentId;
+  // The runtime cache answers for every page. Next.js's own, in front of it, would go on answering
+  // with a page that has been invalidated, for the ten seconds it keeps one.
+  if ((process.env[RESPONSE_CACHE_TTL_BINDING] ?? '') === '')
+    process.env[RESPONSE_CACHE_TTL_BINDING] = RESPONSE_CACHE_TTL_MS;
   process.chdir(path.resolve(ROOT, manifest.projectDir));
   const tasks = new TaskGroup(report);
   const requests = new TaskGroup(report);
   const env = { UPWIND_NODE_CACHE: cache.binding };
   // Compressed as `next start` compresses, unless `next.config` sets `compress: false`.
   const answering = { compress: manifest.compress !== false };
-  const server = createServer((req, res) => {
+  const server = createServer();
+  const connections = new NativeConnections(server);
+  server.on('request', (req, res) => {
+    connections.carry(res);
     let request: Request;
     try {
-      request = nativeRequest(req, res, origin ?? ownOrigin(req));
+      const own = origin === undefined ? ownRequest(req) : undefined;
+      request = nativeRequest(req, res, origin ?? own?.origin, own?.visitor);
     } catch {
       res.writeHead(HTTP_BAD_REQUEST, {
         'content-type': 'text/plain; charset=utf-8',
@@ -189,10 +233,7 @@ async function main(): Promise<void> {
     requests.waitUntil(answered());
   });
   if (keepAliveTimeout !== undefined) server.keepAliveTimeout = keepAliveTimeout;
-  let stopping = false;
-  const stop = (): void => {
-    if (stopping) return;
-    stopping = true;
+  const signals = onStop(() => {
     const deadline = Date.now() + SHUTDOWN_MS;
     const remaining = (): number => Math.max(0, deadline - Date.now());
     const forced = setTimeout(() => {
@@ -201,11 +242,7 @@ async function main(): Promise<void> {
       process.exit(1);
     }, SHUTDOWN_MS);
     const drain = async (): Promise<void> => {
-      await new Promise<void>((resolve) => {
-        server.close(() => {
-          resolve();
-        });
-      });
+      await connections.close();
       const drained = await drainNativeWork({
         requests,
         tasks,
@@ -220,9 +257,7 @@ async function main(): Promise<void> {
       report(error);
       process.exit(1);
     });
-  };
-  process.once('SIGINT', stop);
-  process.once('SIGTERM', stop);
+  });
   let listening: string | undefined;
   try {
     await new Promise<void>((resolve, reject) => {
@@ -237,8 +272,7 @@ async function main(): Promise<void> {
       });
     });
   } catch (error) {
-    process.off('SIGINT', stop);
-    process.off('SIGTERM', stop);
+    signals.release();
     await closeNodeBridge(0);
     await cache.close();
     throw error;

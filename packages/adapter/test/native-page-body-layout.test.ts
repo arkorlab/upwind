@@ -7,7 +7,7 @@ import type { BuildContext, RouteCode, ShippedBlob } from '../src/collect.ts';
 import { AuditError, auditFunctionSize, type FunctionSize } from '../src/dependencies.ts';
 import { buildFunction, type BuildFunctionInput, type BuiltFunction } from '../src/function.ts';
 import { NativeFunctionRequiredError } from '../src/native-loads.ts';
-import { buildNodeFunction, type NodeBuiltFunction } from '../src/node-function.ts';
+import { buildNodeFunction, type NodeFunctionBuild } from '../src/node-function.ts';
 
 vi.mock(import('../src/function.ts'), async (importOriginal) => {
   const actual = await importOriginal();
@@ -99,8 +99,9 @@ function worker(input: BuildFunctionInput): Promise<BuiltFunction> {
   });
 }
 
-function node(): Promise<NodeBuiltFunction> {
+function node(): Promise<NodeFunctionBuild> {
   return Promise.resolve({
+    carries: 'server',
     spec: {
       runtime: 'node-container',
       artifact: {
@@ -145,6 +146,7 @@ function context(
       projectDir: '/project',
       repoRoot: '/project',
       distDir: '/project/.next',
+      nextVersion: '16.5.3',
       config: { basePath: '' },
     } as unknown as BuildContext,
     outDir: '/project/.arkor',

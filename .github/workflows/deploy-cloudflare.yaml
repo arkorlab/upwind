@@ -11,13 +11,24 @@ name: Deploy to Cloudflare
 # runs on every push to the default branch, and by hand on a feature branch (`feat/*`) to try a
 # change before it merges. A pull request never runs it.
 #
-# The credentials sit in the `cloudflare-e2e` environment, which only the job that deploys names:
-# the job that builds — installing and running the fixture's dependencies and a `next build` — holds
-# none, and hands the deploying job only what it built. The environment's protection rules (its
-# reviewers, and the branches it allows) are set in the repository's settings, not here.
+# The credentials sit in the `cloudflare-e2e` environment, and only the job that deploys is given
+# them: the job that builds — installing and running the fixture's dependencies and a `next build` —
+# holds none, and hands the deploying job only what it built. The first job is told whether they are
+# there, and no more, so that a run without them says so before it builds anything.
 #
-# The account is one kept for this: every project here is named `ci-<run>-<attempt>`, and a run
-# destroys what earlier runs left behind before it starts.
+# An owner of the repository keeps that environment, under Settings → Environments. It holds two
+# secrets:
+#
+#   * `CLOUDFLARE_API_TOKEN`: a token that may edit Workers Scripts, Workers KV Storage and Workers R2
+#     Storage, on the one account;
+#   * `CLOUDFLARE_ACCOUNT_ID`: the account's id.
+#
+# Its one rule is the branches it allows, `main` and `feat/*`: a reviewer would be asked twice in each
+# run, and a custom rule fails a job that records no deployment, as the first does.
+#
+# The account is one kept for this, on Workers Paid and with a `workers.dev` subdomain: every project
+# here is named `ci-<run>-<attempt>`, and a run destroys what earlier runs left behind before it
+# starts.
 
 on:
   push:
@@ -27,10 +38,12 @@ on:
 permissions: {}
 
 # Never two at once: retention and the clean-up of earlier runs both read the whole account, and a
-# run in flight is not one another may take for left behind.
+# run in flight is not one another may take for left behind. And none is dropped: by default the
+# newest run to wait takes the place of the one that waited, and a merge would go out unchecked.
 concurrency:
   group: deploy-cloudflare
   cancel-in-progress: false
+  queue: max
 
 env:
   # Nothing this repository's CI runs is anyone using upwind: a built or packed `upwind` or
@@ -38,10 +51,39 @@ env:
   UPWIND_TELEMETRY_DISABLED: '1'
 
 jobs:
-  build:
-    name: Build three deployments
+  credentials:
+    name: The environment holds its credentials
     # A dispatch names its branch; only the default branch and feature branches are deployed from.
     if: github.event_name == 'push' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feat/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Its secrets and its branch rule, without recording a deployment for a question.
+    environment:
+      name: cloudflare-e2e
+      deployment: false
+    permissions: {}
+    steps:
+      - name: Both credentials are set
+        env:
+          # Whether each is there, and not what it is.
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+        run: |
+          set -euo pipefail
+          missing=''
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
+            if [ "${!name}" != true ]; then
+              missing="${missing:+${missing} and no }${name}"
+            fi
+          done
+          if [ -n "${missing}" ]; then
+            echo "::error title=No credentials for a Cloudflare account::Nothing was deployed, so \`upwind deploy\` is unchecked on this commit: the cloudflare-e2e environment holds no ${missing}. An owner of the repository sets its secrets under Settings → Environments; the top of .github/workflows/deploy-cloudflare.yaml says what each has to be."
+            exit 1
+          fi
+
+  build:
+    name: Build three deployments
+    needs: credentials
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -50,6 +92,8 @@ jobs:
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -87,6 +131,8 @@ jobs:
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

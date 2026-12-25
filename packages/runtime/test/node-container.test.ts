@@ -1,4 +1,6 @@
-import type { ServerResponse } from 'node:http';
+import { once } from 'node:events';
+import { type IncomingMessage, request as httpRequest, type ServerResponse } from 'node:http';
+import { connect } from 'node:net';
 import { gzipSync } from 'node:zlib';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -210,6 +212,32 @@ describe('node container HTTP service', () => {
     }
   });
 
+  /**
+   * Next.js asks the public site for the page an action redirects to with all of its visitor's
+   * headers. Cloudflare refuses a request with `cf-connecting-ip` that no Worker sent.
+   */
+  it('names the visitor’s address as `next start` does, and not under Cloudflare’s own name', async () => {
+    const server = await startNodeContainer({
+      port: 0,
+      entry: { fetch: (request) => Promise.resolve(Response.json([...request.headers])) },
+    });
+    try {
+      const response = await internal(server, '/', {
+        headers: {
+          'x-upwind-request-url': 'https://customer.example/',
+          'x-forwarded-for': '203.0.113.7',
+          'cf-connecting-ip': '203.0.113.7',
+        },
+      });
+      const headers = new Headers((await response.json()) as [string, string][]);
+
+      expect(headers.get('x-forwarded-for')).toBe('203.0.113.7');
+      expect(headers.has('cf-connecting-ip')).toBe(false);
+    } finally {
+      await server.close();
+    }
+  });
+
   it('streams before completion, preserves separate cookies, and drains waitUntil after the response', async () => {
     const releaseBody = Promise.withResolvers<undefined>();
     const releaseTask = Promise.withResolvers<undefined>();
@@ -335,6 +363,66 @@ describe('node container HTTP service', () => {
         length: response.headers.get('content-length'),
         bytes: (await response.arrayBuffer()).byteLength,
       }).toStrictEqual({ length: String(file.byteLength), bytes: file.byteLength });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('takes the headers Cloudflare passes on, and sends a handler’s own, past 16 KiB', async () => {
+    const cookies = Array.from({ length: 5 }, (_none, at) => `c${at}=${'v'.repeat(4000)}`);
+    let received: string | undefined;
+    const server = await nodeHandlerContainer((output) => {
+      received = output.req.headers.cookie;
+      output.setHeader('set-cookie', cookies);
+      output.end('whole');
+    });
+    try {
+      const sent = `visitor=${'c'.repeat(120_000)}`;
+      const asked = httpRequest(`http://127.0.0.1:${server.port}/`, {
+        headers: {
+          'x-upwind-control-token': TOKEN,
+          'x-upwind-request-url': 'https://example.test/cookies',
+          cookie: sent,
+        },
+        maxHeaderSize: 65_536,
+      }).end();
+      const [response] = (await once(asked, 'response')) as [IncomingMessage];
+      response.resume();
+
+      expect(response.statusCode).toBe(200);
+      expect(received).toBe(sent);
+      expect(response.headers['set-cookie']).toStrictEqual(cookies);
+    } finally {
+      await server.close();
+    }
+  });
+
+  /** `café` in a header, in UTF-8: the visitor's to the handler, and the handler's to the visitor. */
+  it.each([
+    ['its headers sent ahead, as Next.js sends them', 'report', true],
+    ['a string', 'report', false],
+    ['bytes', Buffer.from('report'), false],
+  ])('passes a header outside ASCII on as it is: %s', async (_what, body, ahead) => {
+    let received: string | undefined;
+    const server = await nodeHandlerContainer((output) => {
+      received = output.req.headers['x-name'] as string;
+      output.setHeader('content-disposition', 'attachment; filename="café.txt"');
+      output.setHeader('x-name', 'café');
+      if (ahead) output.flushHeaders();
+      output.end(body);
+    });
+    try {
+      const client = connect(server.port, '127.0.0.1');
+      client.write(
+        `GET / HTTP/1.1\r\nHost: container\r\nConnection: close\r\nx-upwind-control-token: ${TOKEN}\r\n` +
+          'x-upwind-request-url: https://example.test/report\r\nx-name: café\r\n\r\n',
+      );
+      const text = Buffer.concat(await client.toArray()).toString('utf8');
+
+      expect(received).toBe(Buffer.from('café').toString('latin1'));
+      expect(text).toContain('content-disposition: attachment; filename="café.txt"\r\n');
+      expect(text).toContain('x-name: café\r\n');
+      expect(text).toContain('report');
     } finally {
       await server.close();
     }

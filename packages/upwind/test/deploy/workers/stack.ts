@@ -8,6 +8,7 @@ import {
 } from 'miniflare';
 
 import { shippedWorkers, type WorkerRole, type WorkerScript } from '../../../src/deploy/shipped.ts';
+import { COMPATIBILITY_DATE } from '../../../src/deploy/uploads.ts';
 
 /**
  * The Workers `upwind deploy` ships, bundled as it ships them, run under Miniflare with the
@@ -16,7 +17,6 @@ import { shippedWorkers, type WorkerRole, type WorkerScript } from '../../../src
 
 export const AGENT_KEY = 'k'.repeat(48);
 export const CACHE_TOKEN_KEY = 't'.repeat(64);
-const COMPATIBILITY_DATE = '2026-09-15';
 
 /** Bundled once for every suite in a run: bundling is the slow part. */
 const bundled: { scripts?: Promise<Record<WorkerRole, WorkerScript>> } = {};

@@ -11,10 +11,10 @@ const CLEANUP_MS = 5000;
 const HTTP_OK = 200;
 const OBSERVER_BINDING = 'OBSERVER';
 const ROOT = path.resolve(import.meta.dirname, '../../..');
-const HOLD = '  retainHandler(dispatch.input, res, handled);';
+const HOLD = '  retainHandler(dispatch.input, res, dispatch.handled);';
 const GUARDED_HOLD = [
   '  if (changesSomething(dispatch.input.request.method)) {',
-  '    dispatch.input.waitUntil(handled);',
+  '    dispatch.input.waitUntil(dispatch.handled);',
   '  }',
 ].join('\n');
 const WORKER = `
@@ -116,6 +116,7 @@ async function responseOutcome(
 interface BridgeModules {
   readonly tasks: string;
   readonly invocation: string;
+  readonly loopbackFraming: string;
   readonly reframe: string;
   readonly websocketResponse: string;
   readonly websocketUpgrade: string;
@@ -124,7 +125,14 @@ interface BridgeModules {
 /** Run the actual bridge in workerd; the observer is an in-process service, never the network. */
 async function exercise(
   bridge: string,
-  { tasks, invocation, reframe, websocketResponse, websocketUpgrade }: BridgeModules,
+  {
+    tasks,
+    invocation,
+    loopbackFraming,
+    reframe,
+    websocketResponse,
+    websocketUpgrade,
+  }: BridgeModules,
   lane: Lane,
 ): Promise<void> {
   const release = Promise.withResolvers<undefined>();
@@ -141,6 +149,7 @@ async function exercise(
         { type: 'ESModule', path: '/lifetime/node-bridge.mjs', contents: bridge },
         { type: 'ESModule', path: '/lifetime/tasks.mjs', contents: tasks },
         { type: 'ESModule', path: '/lifetime/invocation.ts', contents: invocation },
+        { type: 'ESModule', path: '/lifetime/loopback-framing.ts', contents: loopbackFraming },
         { type: 'ESModule', path: '/lifetime/reframe.ts', contents: reframe },
         {
           type: 'ESModule',
@@ -155,7 +164,12 @@ async function exercise(
       ],
       // The Function pins these in packages/adapter/src/function.ts.
       compatibilityDate: '2026-09-15',
-      compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public'],
+      compatibilityFlags: [
+        'nodejs_compat',
+        'global_fetch_strictly_public',
+        'fetch_redirect_error',
+        'enable_request_signal',
+      ],
       cf: false,
       telemetry: { enabled: false },
       log: new Log(LogLevel.NONE),
@@ -258,6 +272,9 @@ const tasks = compiled(await readFile(path.join(ROOT, 'packages/runtime/src/task
 const invocation = compiled(
   await readFile(path.join(ROOT, 'packages/runtime/src/invocation.ts'), 'utf8'),
 );
+const loopbackFraming = compiled(
+  await readFile(path.join(ROOT, 'packages/runtime/src/loopback-framing.ts'), 'utf8'),
+);
 const reframe = compiled(
   await readFile(path.join(ROOT, 'packages/runtime/src/reframe.ts'), 'utf8'),
 );
@@ -290,7 +307,7 @@ async function collect(bridge: string, lane: Lane): Promise<void> {
   try {
     await exercise(
       bridge,
-      { tasks, invocation, reframe, websocketResponse, websocketUpgrade },
+      { tasks, invocation, loopbackFraming, reframe, websocketResponse, websocketUpgrade },
       lane,
     );
   } catch (error) {

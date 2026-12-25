@@ -3,6 +3,7 @@ import { builtNameOf } from '@stayingupwind/core/manifest';
 
 import { escapedNameOf } from './name-spellings.ts';
 import { renderQuery } from './render-query.ts';
+import { endedBody } from './request-body.ts';
 import type { Store } from './store.ts';
 
 export type StaticQuery = (request: Request) => Promise<Record<string, string | string[]>>;
@@ -34,23 +35,15 @@ async function queryOf(
   route: string,
 ): Promise<Record<string, string | string[]>> {
   // Keep parameter-only callers from importing the routing/HTTP bridge graph. Production
-  // bundles inline this import; only this special path evaluates it.
-  const { pathnamesFor, routingI18n, routingTables } = await import('./routing.ts');
+  // bundles inline these imports; only this special path evaluates them.
+  const { routerAsk } = await import('./router-ask.ts');
   const url = new URL(request.url);
-  const routes = routingTables(store, true, url, true);
-  const { i18n, basePath } = store.manifest.config;
-  const resolved = await resolveRoutes({
-    url,
-    buildId: store.manifest.buildId,
-    basePath,
-    ...(i18n !== undefined && i18n !== null && { i18n: routingI18n(i18n) }),
+  const ask = routerAsk(store, { url, skipMiddleware: true, skipHeaderRules: true });
+  const { routes } = ask.handed;
+  const routed = await resolveRoutes({
+    ...ask.handed,
     headers: new Headers(request.headers),
-    requestBody: new ReadableStream({
-      start(controller) {
-        controller.close();
-      },
-    }),
-    pathnames: pathnamesFor(store, url),
+    requestBody: endedBody(),
     routes: {
       ...routes,
       middlewareMatchers: [],
@@ -62,6 +55,7 @@ async function queryOf(
     },
     invokeMiddleware: () => Promise.resolve({}),
   });
+  const resolved = ask.readBack(routed);
   const resolvedPath = resolved.resolvedPathname;
   const named =
     resolvedPath === undefined ? undefined : (escapedNameOf(store, resolvedPath) ?? resolvedPath);

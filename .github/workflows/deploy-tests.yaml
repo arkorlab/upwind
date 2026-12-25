@@ -139,11 +139,12 @@ env:
   HOST_FUNCTION_LIMIT_BYTES: '62914560'
 
 # Never two runs on a host at once: they would be deploying into the same projects. The runner's
-# targets share nothing, so each of their runs is a group of its own — one group for them all would
-# hold one run and one waiting, and cancel the one waiting when another was dispatched.
+# targets share nothing, so each of their runs is a group of its own, and waits for none. `queue: max`,
+# because by default the newest run to wait takes the place of the one that waited.
 concurrency:
   group: ${{ github.event_name != 'schedule' && inputs.target == 'host' && 'deploy-tests-host' || format('deploy-tests-{0}', github.run_id) }}
   cancel-in-progress: false
+  queue: max
 
 jobs:
   # Everything that can be answered before a runner does anything expensive: what the selection means,

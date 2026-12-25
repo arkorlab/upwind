@@ -47,6 +47,9 @@ async function origin(request: IncomingMessage, response: ServerResponse): Promi
       host: request.headers.host,
       platform: request.headers[MIDDLEWARE_DONE_HEADER],
       custom: request.headers['x-custom'],
+      visitor: request.headers['x-forwarded-for'],
+      // Cloudflare refuses a request that carries it, unless a Worker sent it.
+      cloudflare: request.headers['cf-connecting-ip'],
     }),
   );
 }
@@ -72,7 +75,13 @@ describe('external rewrites over real Node HTTP', () => {
         const request = new Request('https://incoming.example/source', {
           method,
           ...(body !== undefined && { body }),
-          headers: { host: 'incoming.example', [MIDDLEWARE_DONE_HEADER]: '1', 'x-custom': 'kept' },
+          headers: {
+            host: 'incoming.example',
+            [MIDDLEWARE_DONE_HEADER]: '1',
+            'x-custom': 'kept',
+            'x-forwarded-for': '203.0.113.7',
+            'cf-connecting-ip': '203.0.113.7',
+          },
         });
         const response = await externalRewrite(request, target);
 
@@ -83,6 +92,7 @@ describe('external rewrites over real Node HTTP', () => {
           body: expectedBody,
           host: target.host,
           custom: 'kept',
+          visitor: '203.0.113.7',
         });
         expect(response.headers.getSetCookie()).toStrictEqual(['one=1; Path=/', 'two=2; Path=/']);
         expect(calls).toBe(1);

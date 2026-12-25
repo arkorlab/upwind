@@ -248,6 +248,7 @@ describe('bounded durable artifact repair continuations', () => {
         repairs: runner,
         arm,
         armAnswered: arm,
+        limits: () => tx.limits,
         mutationHost: () => {
           return {
             storage,

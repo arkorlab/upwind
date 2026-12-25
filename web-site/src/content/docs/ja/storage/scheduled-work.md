@@ -96,6 +96,8 @@ Vercel とまったく同じ書式です。UTC で、5 つのフィールドを�
 | `a-b/n` | `a` から `b` まで `n` ごと | `0 8-18/2 * * *` は 08:00、10:00、…、18:00       |
 | `x,y,…` | 列挙した項のいずれか       | `0 9,13 * * 1-5` は月曜から金曜の 09:00 と 13:00 |
 
+:badge[次のリリース]{tone="next"} `a/n` は `a` からフィールドの最大値まで `n` ごとの値を表します。`0/5 * * * *` は 5 分ごとです。0.8.1 までは `a` だけと解釈されるため、`0/5 * * * *` は受理されますが 1 時間に 1 回しか動きません。0.8.1 までは `*/5` と書き、途中の分から始める場合は `5-59/20` のように書いてください。
+
 次の指定は受け付けません。
 
 - **フィールドが 5 つでない。** `@daily`、`@hourly`、秒や年のフィールドは使えません。`expected 5 fields, found <n>` と表示されます。
@@ -183,7 +185,8 @@ upwind: firing 4 cron jobs on their schedules, in UTC — the first on "*/15 * *
 - **指定した時刻に動くトリガーに変換します。** Cloudflare は曜日を 1 から数えるため、`0 9 * * 1`（月曜日）は `0 9 * * 2` になります。実行時刻が分単位ですべて一致するスケジュールは、トリガーを共有します。
 - **デプロイ前に検証します。** Cloudflare が受け付けないトリガーや、スケジュールと異なる時刻にも実行されるトリガーがあると、`the cron job of <path> on "<schedule>" would be the Cron Trigger "<trigger>", which Cloudflare fires at other times` でデプロイに失敗します。エッジに収まらない長さの場合も `… is over the 5000 bytes the edge holds of one job; shorten its path or its schedule` で失敗します。
 - **トラフィックの切り替え時に設定します。** デプロイに対応するエッジのバージョンがジョブを保持し、そのバージョンが稼働するとトリガーが設定されます。ロールバックすると戻り先のデプロイの設定に戻ります。
-- **Cloudflare の反映時間と上限。** Cloudflare の説明では、新しいトリガーが動き始めるまでに最大 15 分かかります。1 アカウントの全 Worker を合わせた Cron Triggers の上限は Workers Free で 5 個、Workers Paid で 250 個です。`upwind deploy` の出力にも両方の情報が表示されます。
+- **ジョブの失敗はイベントの失敗として記録されます。** :badge[次のリリース]{tone="next"} ジョブへの応答が 400 以上の場合や、応答が途中で途切れた場合、同じトリガーのほかのジョブがすべて終わってから、Cloudflare の[過去の Cron Events](https://developers.cloudflare.com/workers/configuration/cron-triggers/#view-past-events) に失敗として記録されます。0.8.1 までは成功として記録され、ジョブへの応答はエッジのログでしか確認できません。どちらの場合も再試行はしません。
+- **Cloudflare の反映時間と上限。** Cloudflare の説明では、新しいトリガーが動き始めるまでに最大 15 分かかります。1 アカウントの全 Worker を合わせた Cron Triggers の上限は Workers Free で 5 個、Workers Paid で 1,000 個です。`upwind deploy` の出力にも両方の情報が表示されます。
 - **トリガーを設定できなかった場合**、デプロイは稼働したまま、その旨を表示してコマンドは失敗します。稼働中のデプロイを再デプロイすると設定できます。
 
 ### `CRON_SECRET`
@@ -220,15 +223,15 @@ $ CRON_SECRET=… CLOUDFLARE_API_TOKEN=… upwind deploy
 
 ## 制限
 
-| 項目                                           | 値                                                                                       |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| プロジェクトあたりのジョブ数                   | 100                                                                                      |
-| パス                                           | 空白を除く表示可能な ASCII 文字で 512 文字                                               |
-| エッジが保持するジョブ 1 件（`upwind deploy`） | 5000 バイト                                                                              |
-| Cloudflare アカウントあたりの Cron Triggers    | 全 Worker 合計で Workers Free は 5 個、Workers Paid は 250 個（Cloudflare の記載による） |
-| 新しいトリガーの実行開始まで                   | 最大 15 分（Cloudflare の記載による）                                                    |
-| 再試行                                         | なし                                                                                     |
-| タイムゾーン                                   | UTC のみ                                                                                 |
+| 項目                                           | 値                                                                                         |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| プロジェクトあたりのジョブ数                   | 100                                                                                        |
+| パス                                           | 空白を除く表示可能な ASCII 文字で 512 文字                                                 |
+| エッジが保持するジョブ 1 件（`upwind deploy`） | 5000 バイト                                                                                |
+| Cloudflare アカウントあたりの Cron Triggers    | 全 Worker 合計で Workers Free は 5 個、Workers Paid は 1,000 個（Cloudflare の記載による） |
+| 新しいトリガーの実行開始まで                   | 最大 15 分（Cloudflare の記載による）                                                      |
+| 再試行                                         | なし                                                                                       |
+| タイムゾーン                                   | UTC のみ                                                                                   |
 
 ## トラブルシューティング
 
@@ -239,7 +242,7 @@ $ CRON_SECRET=… CLOUDFLARE_API_TOKEN=… upwind deploy
 | ビルド中に `[MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///…/upwind.config.ts is not specified …` | プロジェクトの `package.json` に `"type"` がないため、Node.js が `export` を見つけると `upwind.config.ts` を ES モジュールとして解析し直します。 | 対応不要です。ジョブは通常どおり読み込まれます。                                          |
 | `vercel.json` のジョブが無視される                                                                                | `upwind.config.ts`、`upwind.jsonc`、`upwind.json` のいずれかがあり、最初に見つかったファイルだけが読み込まれています。                           | ジョブをそのファイルに移します。                                                          |
 | 実行のたびにルートが 401 を返す                                                                                   | `deploy.secrets` に `CRON_SECRET` がないか、デプロイ時に値がありません。                                                                         | `deploy.secrets` に名前を指定し、値を設定します。                                         |
-| デプロイ直後にジョブが動かない                                                                                    | Cloudflare で新しいトリガーが動き始めるまで最大 15 分かかります。                                                                                | 少し待ち、エッジのログで `upwind cron:` の行を確認します。                                |
+| デプロイ直後にジョブが動かない                                                                                    | Cloudflare で新しいトリガーが動き始めるまで最大 15 分かかります。                                                                                | 少し待ち、`wrangler tail <project>-edge` で `upwind cron:` の行を確認します。             |
 | `upwind deploy` がアカウントの Cron Triggers で失敗する                                                           | アカウントの上限に達しています。                                                                                                                 | 他の Worker のトリガーを削除するか、スケジュールをまとめるか、Workers Paid に移行します。 |
 
 ## 関連ページ

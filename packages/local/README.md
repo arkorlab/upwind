@@ -17,14 +17,25 @@ They run over stores of the stack's own, which go when it is disposed. The build
 stack by the same assembly any deploy uses (`deployBundle`, from `@stayingupwind/deploy`), so the
 manifest the edge serves by is the one a deployment of that build would have.
 
+A Function's `fetch` of its own site reaches the stack's edge. Every other request, and every TCP
+connection it opens — to a PostgreSQL server, say — goes out to the network from this machine.
+
 `checkStack` asks a stack what every deployment's edge has to answer of it: each prerendered route,
 each file of the build and each app Function, as a browser and the router ask for them. It names
 every answer that is not what a deployment would give.
 
-Conditioned document header rules have their own requests checked, with the response's cookies
-carried into the router checks that follow. Distinct conditioned selectors whose branches the
-check cannot distinguish are reported as unproved. Identical selectors and a condition paired
-with its `missing` complement are recognized; other disjoint patterns may still be unproved.
+Each `headers()` rule with a `has` or a `missing` is asked for by a request of its own: one that
+selects the rule and shows what it sets, past the later rules that set the same headers. The cookies
+a document so asked for sets are carried into the router checks that follow.
+
+What the check finds no request for — a value it cannot make up from a condition's pattern, cookies
+a browser may keep in more ways than it follows — is in `skipped`, beside the verdict on the rest of
+that path: it says nothing against the build.
+
+A redirect of `next.config`, or a page prerendered as one, fails where it leads a browser round for
+ever, the cookies set on the way kept. Where each leads is read off the build, and only one that goes
+round there is asked for. A rule that asks of the host is followed under the hostnames of the stack
+and those the rules name; one that goes round under another is in `skipped`.
 
 The build is the directory `next build` left with the deployment adapter. For the runtime cache,
 build with the cache's preset, which bundles the cache's client into the Functions:
@@ -32,8 +43,9 @@ build with the cache's preset, which bundles the cache's client into the Functio
 deployment would.
 
 The package runs under Node.js 24.10 or later. Each stack bundles its own Workers with Rolldown and
-runs them in the workerd that Miniflare installs. The published package is TypeScript sources:
-`exports` names `.ts` files, and there is no build step.
+runs them in the workerd that Miniflare installs. It is not on npm: `upwind` bundles it into the
+`dist` it ships. The package is TypeScript sources: `exports` names `.ts` files, and there is no
+build step.
 
 ## From the command line
 

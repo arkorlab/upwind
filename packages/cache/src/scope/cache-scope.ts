@@ -23,11 +23,11 @@ import { type BlobStore, blobStore, checkFault, kvSink, type TestFaults } from '
 import {
   MutationPipeline,
   LEASE_SWEEP_GRACE_MS,
-  RETENTION_INTERVAL_MS,
   type OwnRun,
   type MutationPlan,
 } from './mutation-pipeline.ts';
 import { Alarm, ScopeQueue } from './mutations.ts';
+import { retentionIntervalOf } from './quotas.ts';
 import {
   type ArtifactLocation,
   locateArtifact,
@@ -158,6 +158,7 @@ export class CacheScope extends DurableObject<CacheBindings> {
           },
         };
       },
+      limits: () => this.#limits,
       tables: () => this.#scope.tables,
       committed: (tables) => {
         this.#scope.committed(tables);
@@ -339,7 +340,7 @@ export class CacheScope extends DurableObject<CacheBindings> {
     const outcome = await this.#mutate(now, (tx) => () => seed.applySeedScope(tx, input), SEED);
     if (this.#scope.tables && readScope(this.#sql)?.status === 'active') {
       // An upload may never reach setData at all. Seeding must arm its eventual orphan sweep.
-      await this.#armAlarm(now + RETENTION_INTERVAL_MS);
+      await this.#armAlarm(now + this.#limits.retentionIntervalMs);
     }
     return outcome;
   }
@@ -390,7 +391,7 @@ export class CacheScope extends DurableObject<CacheBindings> {
       });
     }
     if (isRepairPending(result)) throw new Error('a private seed continuation escaped the writer');
-    seed.logSeedRefusals(this.#log, result);
+    if (!isRefusal(result)) seed.logSeedRefusals(this.#log, result.refused);
     return result;
   }
 
@@ -515,14 +516,13 @@ export class CacheScope extends DurableObject<CacheBindings> {
       timing,
       carried,
     });
-    const needsCleanup =
-      !isRefusal(outcome) ||
-      (outcome.code === 'quota_exceeded' && (readScope(this.#sql)?.body_bytes ?? 0) > 0);
-    if (needsCleanup) {
+    const scope = readScope(this.#sql);
+    const refused = isRefusal(outcome) ? outcome.code : undefined;
+    if (refused === undefined || (refused === 'quota_exceeded' && (scope?.body_bytes ?? 0) > 0)) {
       // A dynamic app may only write data entries and never lease a route regeneration. It
       // still accumulates former generations. Keep an earlier lease or retry alarm, and
       // schedule cleanup even when an already-full scope cannot accept this write.
-      await this.#armAlarm(now + RETENTION_INTERVAL_MS);
+      await this.#armAlarm(now + retentionIntervalOf(scope, this.#limits));
     }
     timing.lap('cleanup');
     return isRefusal(outcome) ? outcome : { ...outcome, timing: timing.parts };

@@ -235,7 +235,7 @@ describe('captured completions of an unseeded partial fallback', () => {
     const result = await recordedOf(stack, {
       route,
       pathname: example.pathname,
-      generation: { seq: 1, member: true, whole: true },
+      generation: { seq: 1, member: true },
     });
     const entries = await recordEntriesOf(stack, route, example.pathname);
 
@@ -257,7 +257,7 @@ describe('captured completions of an unseeded partial fallback', () => {
     const observed = captured(scope, entry ?? entryId, seq, example);
     const result = await recordedOf(
       { ...stack, generationEvidence: observed },
-      { route, pathname: example.pathname, generation: { seq: 1, member: true, whole: true } },
+      { route, pathname: example.pathname, generation: { seq: 1, member: true } },
     );
 
     expect(result).toStrictEqual({
@@ -270,7 +270,7 @@ describe('captured completions of an unseeded partial fallback', () => {
     const { stack, route } = await fixture(example);
     const result = await recordedOf(
       { ...stack, generationEvidence: new Map<string, RecordedGeneration>() },
-      { route, pathname: example.pathname, generation: { seq: 1, member: true, whole: true } },
+      { route, pathname: example.pathname, generation: { seq: 1, member: true } },
     );
 
     expect(result).toStrictEqual({
@@ -288,7 +288,7 @@ describe('captured completions of an unseeded partial fallback', () => {
     });
     const result = await recordedOf(
       { ...stack, generationEvidence: captured(SCOPE, foreign.entryId, 1, example) },
-      { route, pathname: example.pathname, generation: { seq: 1, member: true, whole: true } },
+      { route, pathname: example.pathname, generation: { seq: 1, member: true } },
     );
 
     expect(result).toStrictEqual({
@@ -302,7 +302,7 @@ describe('captured completions of an unseeded partial fallback', () => {
     const result = await recordedOf(stack, {
       route,
       pathname: example.pathname,
-      generation: { seq: 1, member: false, whole: true },
+      generation: { seq: 1, member: false },
     });
 
     expect(result).toStrictEqual({
@@ -331,7 +331,7 @@ describe('captured completions of an unseeded partial fallback', () => {
     const result = await recordedOf(stack, {
       route: ordinary,
       pathname: example.pathname,
-      generation: { seq: 1, member: true, whole: true },
+      generation: { seq: 1, member: true },
     });
 
     expect(entries).toStrictEqual([]);

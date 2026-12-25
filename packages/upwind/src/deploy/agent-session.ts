@@ -11,7 +11,7 @@ import type { WorkerBinding } from './cloudflare/form.ts';
 import {
   type AccountScope,
   getVersion,
-  listDeployments,
+  liveDeployment,
   putScript,
   putSecret,
   type ScriptSubdomain,
@@ -146,7 +146,7 @@ async function deploymentOf(
   name: string,
   tag: string,
 ): Promise<string | undefined> {
-  const [live] = (await listDeployments(scope, name)) ?? [];
+  const live = await liveDeployment(scope, name);
   const [only, ...more] = live?.versions ?? [];
   if (
     live === undefined ||
@@ -191,7 +191,7 @@ export async function openAgent(input: AgentInput): Promise<AgentSession> {
     if (closed || made === undefined) {
       return false;
     }
-    const [live] = (await listDeployments(scope, names.agent)) ?? [];
+    const live = await liveDeployment(scope, names.agent);
     return live?.id === made;
   };
   const recent = oncePerPoll(current, now);

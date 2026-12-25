@@ -70,6 +70,22 @@ describe('what of a project changed after its build', () => {
     });
   });
 
+  it('skips the directory Next.js writes to where `distDir` names it', async () => {
+    const dir = projectOf({
+      'dist/next/prerender-manifest.json': BEFORE,
+      'dist/next/routes-manifest.json': BEFORE,
+      'dist/next/server/app/page.js': AFTER,
+      'dist/next/trace': AFTER,
+      // Of the project's own, beside that directory.
+      'dist/icons.mjs': AFTER,
+    });
+
+    await expect(changedSinceBuild(dir, BUILT.getTime())).resolves.toStrictEqual({
+      count: 1,
+      named: ['dist/icons.mjs'],
+    });
+  });
+
   it('looks at no more entries than its limit, a large directory among them', async () => {
     const files = Object.fromEntries(
       Array.from({ length: 10 }, (_, index) => [`public/${String(index)}.png`, AFTER]),

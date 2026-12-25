@@ -176,7 +176,8 @@ describe('native trace context through real app Function assembly', () => {
     const code = await readFile(appFile, 'utf8');
 
     expect(built.spec.mainModule).toBe('index.mjs');
-    expect(built.spec.compatibilityFlags).not.toContain('enable_request_signal');
+    expect(built.spec.compatibilityFlags).toContain('enable_request_signal');
+    expect(built.spec.compatibilityFlags).not.toContain('request_signal_passthrough');
     expect(code).not.toContain('__UPWIND_NATIVE_');
     expect(code).toContain('Worker');
   });

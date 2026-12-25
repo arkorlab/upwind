@@ -204,7 +204,9 @@ describe('buildProjectManifest', () => {
   it.each(READ_MANIFEST_SCHEMA_VERSIONS)(
     'reads a manifest of schema version %s',
     (schemaVersion) => {
-      const written = { ...build(), schemaVersion };
+      // Read at a later version alone, which says how the paths of a build with `i18n` are read.
+      const localeRouting = { basePath: '', locales: ['en'], defaultLocale: 'en' };
+      const written = { ...build(), localeRouting, schemaVersion };
 
       expect(parseProjectManifest(JSON.stringify(written)).schemaVersion).toBe(schemaVersion);
     },
@@ -577,5 +579,20 @@ describe('staticFileStatus', () => {
     // The site's root is not an error document, however a build spells it.
     expect(staticFileStatus('/')).toBe(200);
     expect(staticFileStatus('/docs/', '/docs')).toBe(200);
+  });
+
+  /** An application with `i18n` has one of each for every locale, and none under the bare name. */
+  it('reads it off the name behind a locale', () => {
+    const locales = ['en', 'ja'];
+
+    expect(staticFileStatus('/ja/404', '', locales)).toBe(404);
+    expect(staticFileStatus('/en/500/', '', locales)).toBe(500);
+    expect(staticFileStatus('/docs/en/404', '/docs', locales)).toBe(404);
+    expect(staticFileStatus('/404', '', locales)).toBe(404);
+    // A file of `public/`, and a page named so further down.
+    expect(staticFileStatus('/fr/404', '', locales)).toBe(200);
+    expect(staticFileStatus('/ja/404')).toBe(200);
+    expect(staticFileStatus('/ja/about/404', '', locales)).toBe(200);
+    expect(staticFileStatus('/ja', '', locales)).toBe(200);
   });
 });

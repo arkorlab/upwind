@@ -18,6 +18,8 @@ export type { CachePolicy, CachePolicySource, CacheTiming, Deadline, Duration } 
 const MILLISECONDS_PER_SECOND = 1000;
 /** `CACHE_ONE_YEAR` in Next.js: what `s-maxage` says when a route has no time-based revalidation. */
 export const NEXT_ONE_YEAR_SECONDS = 31_536_000;
+/** `INFINITE_CACHE` in Next.js: the seconds it writes a lifetime without end as. */
+export const NEXT_INFINITE_SECONDS = 0xff_ff_ff_fe;
 
 const BUILD_OUTPUT = 'build-output';
 const RUNTIME_OUTPUT = 'runtime-output';
@@ -33,6 +35,15 @@ export const UNKNOWN_DEADLINE: Deadline = { kind: 'unknown' };
 
 export function finiteSeconds(seconds: number): Duration {
   return { kind: 'finite', seconds };
+}
+
+/**
+ * A lifetime as Next.js writes it from 16.3 on, with `Infinity` as `INFINITE_CACHE`. 16.2 leaves the
+ * `Infinity` an application asks for as it is, and JSON makes `null` of it: no lifetime a schema
+ * takes, and less than any other where Next.js compares it.
+ */
+export function writtenSeconds(seconds: number): number {
+  return Number.isFinite(seconds) ? seconds : NEXT_INFINITE_SECONDS;
 }
 
 /**

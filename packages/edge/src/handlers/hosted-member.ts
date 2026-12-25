@@ -13,7 +13,13 @@ import { serveCachedDocument } from '../cache/document.ts';
 import { ownRecordEntry, startMemberRead } from '../cache/member.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import { composePayload } from './hosted-parts.ts';
-import { bypassed, middlewareRequestsFlight, offTheEdge, requestAsLeft } from './hosted-route.ts';
+import {
+  bypassed,
+  manifestAsLeft,
+  middlewareRequestsFlight,
+  offTheEdge,
+  requestAsLeft,
+} from './hosted-route.ts';
 import type { MiddlewareOutcome } from './middleware.ts';
 import type { PassthroughWait } from './passthrough.ts';
 
@@ -87,10 +93,11 @@ function memberOf(
   // Reuse hostedEntry's forwarded view for every changed request, including a header-only
   // change: a rule ahead of the filesystem claims it before a saved member can answer.
   const headers = routedHeaders ?? left.headers;
-  if (routedHeaders !== undefined && isReserved(manifest, left.url, headers, true)) {
+  const rules = manifestAsLeft(manifest, middleware);
+  if (routedHeaders !== undefined && isReserved(rules, left.url, headers, true)) {
     return undefined;
   }
-  const member = memberRouteFor(manifest, left.url, headers);
+  const member = memberRouteFor(rules, left.url, headers);
   return classification.kind === RSC_PAYLOAD && member?.members.kind !== 'app-page'
     ? undefined
     : member;

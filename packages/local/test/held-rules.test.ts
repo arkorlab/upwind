@@ -185,3 +185,24 @@ describe('routing tables held beside static Pages without route bodies', () => {
     });
   });
 });
+
+describe('how a path is read, held as the build says its Functions read it', () => {
+  it('accepts what the writer holds, of a build that says so and of one that does not', async () => {
+    const written = await writtenBundle({ ...staticPageBundle(), routesAsWritten: 1 });
+    const earlier = await writtenBundle(staticPageBundle());
+
+    expect(written.manifest.routesAsWritten).toBe(true);
+    expect(earlier.manifest).not.toHaveProperty('routesAsWritten');
+    await expect(failures(written)).resolves.toStrictEqual([]);
+    await expect(failures(earlier)).resolves.toStrictEqual([]);
+  });
+
+  it('detects a manifest that says otherwise', async () => {
+    const stack = await writtenBundle({ ...staticPageBundle(), routesAsWritten: 1 });
+    const manifest = { ...stack.manifest, routesAsWritten: undefined };
+
+    await expect(failures({ ...stack, manifest })).resolves.toMatchObject([
+      { path: 'routesAsWritten' },
+    ]);
+  });
+});

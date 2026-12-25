@@ -68,13 +68,15 @@ describe("the edge's entry", () => {
     });
     const worker = await stack.mf.getWorker('edge');
 
-    // No pointer: the job is the standalone edge's to answer, and is answered.
+    // No pointer: the job is the standalone edge's to answer, and is answered 404, which is what
+    // Cloudflare is to record of it.
     await expect(worker.scheduled({ cron: '0 * * * *' })).resolves.toStrictEqual({
-      outcome: 'ok',
+      outcome: 'exception',
       noRetry: true,
     });
-    await expect(worker.scheduled({ cron: '*/5 * * * *' })).resolves.toMatchObject({
+    await expect(worker.scheduled({ cron: '*/5 * * * *' })).resolves.toStrictEqual({
       outcome: 'ok',
+      noRetry: true,
     });
   });
 });

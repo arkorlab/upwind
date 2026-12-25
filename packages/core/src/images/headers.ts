@@ -9,6 +9,8 @@ import { imageExtension } from './detect.ts';
 
 /** Ten years, as Next.js caches a build-hashed source. */
 const STATIC_MAX_AGE_SECONDS = 315_360_000;
+/** The longest lifetime there is, which a longer one is held to (RFC 9111, section 1.2.2). */
+const MAX_DELTA_SECONDS = 2_147_483_648;
 const DEFAULT_FILENAME = 'image.bin';
 /** Characters RFC 6266 lets stand unencoded inside a quoted filename. */
 const UNSAFE_FILENAME = /[^\u{20}-\u{7E}]|["\\]/u;
@@ -18,7 +20,7 @@ export interface ImageHeadersInput {
   readonly href: string;
   readonly contentType: string;
   readonly isStatic: boolean;
-  /** Seconds the client may keep the image; `max(minimumCacheTTL, upstream max-age)`. */
+  /** Seconds the client may keep the image: `minimumCacheTTL`, or what the source grants if longer. */
   readonly maxAge: number;
   readonly etag: string | undefined;
   readonly config: Pick<ImagesConfig, 'contentDispositionType' | 'contentSecurityPolicy'>;
@@ -69,17 +71,20 @@ export function imageResponseHeaders(input: ImageHeadersInput): Headers {
   return headers;
 }
 
-/** The lifetime an upstream grants, as Next.js reads it: `max-age` from `cache-control`, else 0. */
+/** What a directive of a `cache-control` says, the last of one named twice; nothing where none does. */
+function directiveOf(directives: readonly string[], name: string): string {
+  const named = directives.findLast((directive) => directive.toLowerCase().startsWith(`${name}=`));
+  return named?.slice(name.length + 1) ?? '';
+}
+
+/**
+ * The lifetime an upstream grants, as Next.js reads it (`getMaxAge`): `s-maxage` from its
+ * `cache-control`, since the optimizer is a shared cache of its sources, else `max-age`, else 0.
+ */
 export function upstreamMaxAge(cacheControl: string | null): number {
-  if (cacheControl === null) {
-    return 0;
-  }
-  for (const directive of cacheControl.split(',')) {
-    const [name, value] = directive.trim().split('=', 2);
-    if (value !== undefined && name?.trim().toLowerCase() === 'max-age') {
-      const seconds = Number.parseInt(value.trim().replaceAll('"', ''), 10);
-      return Number.isNaN(seconds) || seconds < 0 ? 0 : seconds;
-    }
-  }
-  return 0;
+  const directives = (cacheControl ?? '').split(',').map((directive) => directive.trim());
+  const shared = directiveOf(directives, 's-maxage');
+  const granted = shared === '' ? directiveOf(directives, 'max-age') : shared;
+  const seconds = Number.parseInt(granted.replaceAll('"', ''), 10);
+  return Number.isNaN(seconds) || seconds < 0 ? 0 : Math.min(seconds, MAX_DELTA_SECONDS);
 }

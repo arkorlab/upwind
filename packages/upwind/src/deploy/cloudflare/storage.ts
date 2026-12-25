@@ -16,7 +16,7 @@ function account(scope: AccountScope): string {
 }
 
 /** KV lists a page of at most this many. */
-const KV_PAGE = 100;
+const KV_PAGE = 1000;
 
 export interface KvNamespace {
   readonly id: string;
@@ -129,8 +129,8 @@ export interface D1Database {
   readonly name: string;
 }
 
-/** D1 lists a page of at most this many. */
-const D1_PAGE = 100;
+/** As many as D1 lists a page of by itself: far more than have a name like the one searched for. */
+const D1_PAGE = 1000;
 
 /** The databases of that name: none, or one, since a name is unique on an account. */
 export async function findD1Database(

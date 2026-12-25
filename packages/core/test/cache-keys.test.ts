@@ -6,15 +6,22 @@ import {
   canonicalEntryMaterial,
   deriveEntry,
   entryIdFor,
+  IMPLICIT_TAG_PREFIX,
   implicitTagsFor,
+  isUnnameablePathTag,
   kvDataKey,
   kvGenerationKey,
   kvScopeKey,
+  MAX_TAG_CHARACTERS_PER_CALL,
+  MAX_TAG_CHARACTERS_PER_VALUE,
+  MAX_TAG_LENGTH,
+  MAX_TAGS_PER_CALL,
   parseCacheTagsHeader,
   r2BlobKey,
   r2EventPayloadKey,
   r2RecordKey,
   r2RecordPrefix,
+  tagCallsOf,
   tagKindOf,
 } from '../src/cache/keys.ts';
 import { compareCodeUnits } from '../src/util/bytes.ts';
@@ -142,6 +149,65 @@ describe('tags', () => {
   it('tells an explicit tag from one Next.js derived', () => {
     expect(tagKindOf('posts')).toBe('next-explicit');
     expect(tagKindOf('_N_T_/blog/layout')).toBe('next-implicit');
+  });
+
+  /**
+   * Next.js takes 256 characters of a tag and 1,024 of a path, and percent-encodes what it took:
+   * what it makes of either is within the bound, in whatever script it was written.
+   */
+  it('may be as long as Next.js makes them of the longest tag and path it takes', () => {
+    const tag = encodeURIComponent('記'.repeat(256));
+    const path = encodeURIComponent('記'.repeat(1024));
+
+    expect(tag.length).toBeLessThanOrEqual(MAX_TAG_LENGTH);
+    expect(`${IMPLICIT_TAG_PREFIX}${path}/layout`).toHaveLength(MAX_TAG_LENGTH);
+  });
+
+  it('come to no more than a database row holds with a value, however JSON escapes them', () => {
+    const TWO_MEGABYTES = 2_000_000;
+
+    expect(JSON.stringify('\0'.repeat(MAX_TAG_CHARACTERS_PER_VALUE)).length).toBeLessThan(
+      TWO_MEGABYTES,
+    );
+  });
+
+  it('leaves off an entry the tag of a path no revalidation can name, and no other', () => {
+    const past = 'x'.repeat(MAX_TAG_LENGTH);
+
+    expect(isUnnameablePathTag(`${IMPLICIT_TAG_PREFIX}${past}`)).toBe(true);
+    expect(isUnnameablePathTag(`${IMPLICIT_TAG_PREFIX}${past}`.slice(0, MAX_TAG_LENGTH))).toBe(
+      false,
+    );
+    expect(isUnnameablePathTag(`${past}x`)).toBe(false);
+  });
+});
+
+describe('the calls that name a set of tags', () => {
+  it('are one for the tags of one call, in the order given', () => {
+    const tags = Array.from({ length: MAX_TAGS_PER_CALL }, (_, index) =>
+      String(index).padStart(256, 'x'),
+    );
+
+    expect(tagCallsOf(tags)).toStrictEqual([tags]);
+    expect(tagCallsOf([])).toStrictEqual([]);
+  });
+
+  it('are as many as the count and the characters of the tags take, none left out', () => {
+    const short = Array.from({ length: MAX_TAGS_PER_CALL + 1 }, (_, index) => `tag-${index}`);
+    const long = Array.from({ length: 5 }, (_, index) => String(index).repeat(MAX_TAG_LENGTH));
+    const calls = tagCallsOf([...short, ...long]);
+
+    expect(calls.map((call) => call.length)).toStrictEqual([128, 4, 2]);
+    expect(calls.flat()).toStrictEqual([...short, ...long]);
+    expect(Math.max(...calls.map((call) => call.join('').length))).toBeLessThanOrEqual(
+      MAX_TAG_CHARACTERS_PER_CALL,
+    );
+  });
+
+  it('keep one tag past the characters of a call in a call of its own', () => {
+    const past = 'x'.repeat(MAX_TAG_CHARACTERS_PER_CALL + 1);
+
+    expect(tagCallsOf(['a', past, 'b'])).toStrictEqual([['a'], [past], ['b']]);
   });
 });
 

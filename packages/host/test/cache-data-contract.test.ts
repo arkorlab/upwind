@@ -1,4 +1,10 @@
-import { MAX_TAG_LENGTH, MAX_TAGS_PER_CALL, MAX_TAGS_PER_ENTRY } from '@stayingupwind/core/cache';
+import {
+  MAX_TAG_CHARACTERS_PER_VALUE,
+  MAX_TAG_LENGTH,
+  MAX_TAGS_PER_CALL,
+  MAX_TAGS_PER_ENTRY,
+  MAX_TAGS_PER_FETCH,
+} from '@stayingupwind/core/cache';
 import { toBase64 } from '@stayingupwind/core/util';
 import { describe, expect, it } from 'vitest';
 
@@ -38,7 +44,7 @@ function entry(kind: 'data:fetch' | 'data:use-cache', count: number) {
 
 describe('data-cache tag bounds', () => {
   it.each([
-    ['data:fetch', MAX_TAGS_PER_CALL],
+    ['data:fetch', MAX_TAGS_PER_FETCH],
     ['data:use-cache', MAX_TAGS_PER_ENTRY],
   ] as const)('round-trips %s at its bound and refuses metadata beyond it', (kind, limit) => {
     const metadata = entry(kind, limit);
@@ -59,6 +65,21 @@ describe('data-cache tag bounds', () => {
     expect(
       dataGetResponseSchema.safeParse({ ...read, entry: entry(kind, limit + 1) }).success,
     ).toBe(false);
+  });
+
+  /**
+   * Every tag of one call at the 256 characters Next.js takes, in characters it encodes as nine:
+   * what a `fetch` tagged in Japanese carries at the most.
+   */
+  it('takes the tags of one call as long as Next.js encodes them, and no more characters', () => {
+    const encoded = encodeURIComponent('記'.repeat(256));
+    const tags = Array.from({ length: MAX_TAGS_PER_FETCH }, () => encoded);
+    const write = { key: 'key', entry: { ...entry('data:fetch', 0), tags }, valueBase64: '' };
+    const wider = { ...entry('data:use-cache', 0), tags: [...tags, 'x'] };
+
+    expect(tags.join('')).toHaveLength(MAX_TAG_CHARACTERS_PER_VALUE);
+    expect(dataSetRequestSchema.safeParse(write).success).toBe(true);
+    expect(dataSetRequestSchema.safeParse({ ...write, entry: wider }).success).toBe(false);
   });
 });
 

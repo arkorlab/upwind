@@ -1,11 +1,12 @@
 import {
   type DeploymentBundle,
-  foldedHeaderRulesOf,
   headerRulesOf,
+  localeRoutingOf,
   type Route,
 } from '@stayingupwind/core/bundle';
 import type { MiddlewareMatcher } from '@stayingupwind/core/manifest';
 import { middlewareApplies } from '@stayingupwind/core/paas';
+import { rulePathnamesOf, urlAt } from '@stayingupwind/core/request';
 
 import { USER_AGENT } from './client.ts';
 
@@ -83,8 +84,7 @@ function setsEtag(rule: { headers?: Record<string, string> | undefined }): boole
  * matches, and a catch-all matcher includes `/_next/static`. A **redirect or rewrite ahead of the
  * filesystem** answers instead of the file; one after it does not, because by then the file has won. And
  * a **header rule that sets `ETag`** leaves the file where it is and replaces the one thing being
- * compared — from `headerRulesOf` and `foldedHeaderRulesOf`, which is where the host looks for them, both
- * read because which one it consults depends on whether it reproduces the build's own routing.
+ * compared — from `headerRulesOf`, which is where the host looks for them.
  */
 function couldAnswer(bundle: DeploymentBundle): MiddlewareMatcher[] {
   const { routing } = bundle;
@@ -93,9 +93,7 @@ function couldAnswer(bundle: DeploymentBundle): MiddlewareMatcher[] {
     ...[...routing.beforeMiddleware, ...routing.beforeFiles].filter((route) =>
       answersOrRewrites(route),
     ),
-    ...[...headerRulesOf(bundle), ...(foldedHeaderRulesOf(bundle) ?? [])].filter((rule) =>
-      setsEtag(rule),
-    ),
+    ...headerRulesOf(bundle).filter((rule) => setsEtag(rule)),
   ];
 }
 
@@ -126,6 +124,9 @@ function probeHeaders(url: URL): Headers {
   });
 }
 
+/** With case, as a matcher is read, and without, as most rules are. */
+const READINGS = ['', 'i'] as const;
+
 /**
  * Whether a `HEAD` of this URL would come back with the file's own digest, as far as the bundle says.
  *
@@ -137,12 +138,20 @@ function probeHeaders(url: URL): Headers {
  * weakest thing it can rest on.
  *
  * Used for the rules as well as the matchers, because the shape is the same one. The rules get the
- * decoded retry too, which the host would not give them; it can only make this answer more cautious, and
- * the alternative is a second reading of the same patterns kept in step with the host's by hand.
+ * decoded retry too, which the host would not give them, and each is read both ways (`READINGS`) on every
+ * path a rule is matched on in an application with `i18n` (`rulePathnamesOf`): that can only make this
+ * answer more cautious, and the alternative is a second reading of the same patterns kept in step with the
+ * host's by hand.
  */
-function showsTheDigest(could: readonly MiddlewareMatcher[], url: URL, headers: Headers): boolean {
+function showsTheDigest(
+  could: readonly MiddlewareMatcher[],
+  asked: readonly URL[],
+  headers: Headers,
+): boolean {
   try {
-    return !middlewareApplies(could, url, headers);
+    return READINGS.every((flags) =>
+      asked.every((url) => !middlewareApplies(could, flags, url, headers)),
+    );
   } catch {
     // A pattern this engine will not take. The schema refuses what is unsafe to run, and every ordinary
     // one compiles, so this is the last resort — read as applying, which loses a candidate rather than
@@ -160,9 +169,12 @@ export function probeOf(publicUrl: URL, bundle: DeploymentBundle): Probe {
   };
   const could = couldAnswer(bundle);
   const headers = probeHeaders(publicUrl);
-  const quiet = bundle.staticFiles.filter((entry) =>
-    showsTheDigest(could, asked(entry.pathname), headers),
-  );
+  const localeRouting = localeRoutingOf(bundle);
+  const quiet = bundle.staticFiles.filter((entry) => {
+    const url = asked(entry.pathname);
+    const { internal, routed } = rulePathnamesOf(localeRouting, url);
+    return showsTheDigest(could, [url, urlAt(url, routed), urlAt(url, internal)], headers);
+  });
   // A path carrying the build id first, as the likeliest to be this build's: not certainly, since a
   // constant `generateBuildId` lets two builds share it, and a deployment of the same build always does —
   // which is why the page is what says whose deployment answered.

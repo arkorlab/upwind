@@ -41,7 +41,7 @@ import { canaryOf, floorJudgements } from './floor-judgements.ts';
  * roots), `webpack-runtime` (Webpack's chunk loader), `wasm-loader` and `runtime-wasm-loader` (the
  * WebAssembly loader, in the two places a supported version keeps it), `vercel-og` (the chunk
  * Turbopack emits for the external import) and `workflow-quickjs-wasm` (the chunk that embeds the
- * Workflow SDK's engine).
+ * Workflow SDK's engine, or names its files).
  * They find nothing here and are reported as such; `tools/next-matrix` builds real applications and
  * covers them.
  */

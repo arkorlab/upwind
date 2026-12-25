@@ -4,12 +4,15 @@ import {
   type BuildPatternMatcher,
   type DeploymentBundle,
   functionOfPrerender,
+  matcherPathnames,
   partialFallbackUpgradeOf,
   prefetchSegments,
   type Prerender,
   prerenderResponseHeaders,
   PRIMARY_FUNCTION,
+  recordedShellHeaders,
   routePathnameOf,
+  ruledPathnames,
   type ServableOptions,
   shellHeaders,
 } from '@stayingupwind/core/bundle';
@@ -23,6 +26,8 @@ import type {
 import {
   allowRecoveryScript,
   permitsAnyInlineScript,
+  routeFlagsOf,
+  rulePathname,
   sandboxBlocksRecovery,
 } from '@stayingupwind/core/request';
 import { BuildTagBudget, bundleGeneratedAtMs, seedRouteFor } from '@stayingupwind/host/bundle';
@@ -68,17 +73,22 @@ function isTemplate(pathname: string): boolean {
  * its hints, which is the same answer as for the every-path matcher a build usually has.
  */
 function middlewareCovers(
-  matchers: readonly MiddlewareMatcher[],
+  context: Pick<ManifestContext, 'bundle' | 'matchers'>,
   pathname: string,
   patterns: BuildPatternMatcher,
 ): boolean {
+  const { bundle, matchers } = context;
   if (isTemplate(pathname)) {
     return matchers.length > 0;
   }
-  // The flags `middlewareApplies` runs them under at the edge: case-insensitive, as Next.js
-  // matches them, and without the unicode flag, as it compiled them. A route this read as
-  // uncovered and the edge reads as covered is a route with hints nothing there will use.
-  return matchers.some((matcher) => patterns.test(matcher.sourceRegex, 'i', pathname));
+  // The paths and the flags `middlewareRuns` matches them on and under at the edge, without the
+  // unicode flag, as Next.js compiled them. A route this read as uncovered and the edge reads as
+  // covered is a route with hints nothing there will use.
+  const flags = routeFlagsOf(bundle);
+  const asked = matcherPathnames(bundle, pathname);
+  return matchers.some((matcher) =>
+    asked.some((path) => patterns.test(matcher.sourceRegex, flags, path)),
+  );
 }
 
 /**
@@ -87,18 +97,20 @@ function middlewareCovers(
  * any at all for a class shell, judged by the company it keeps as for a middleware's matchers.
  */
 function policyRulesCovering(
-  rules: readonly HeaderRule[],
+  context: Pick<ManifestContext, 'bundle' | 'policyRules'>,
   pathname: string,
   patterns: BuildPatternMatcher,
 ): readonly HeaderRule[] {
+  const { bundle, policyRules } = context;
   if (isTemplate(pathname)) {
-    return rules;
+    return policyRules;
   }
-  return rules.filter((rule) => {
+  const pathnames = ruledPathnames(bundle, pathname);
+  return policyRules.filter((rule) => {
     // A concrete page already folds unconditional rules in order, including later overrides.
     if (rule.has === undefined && rule.missing === undefined) return false;
     // As the edge judges them (`documentHeaderRulesFor`): case-insensitive, without the unicode flag.
-    return patterns.test(rule.sourceRegex, 'i', pathname);
+    return patterns.test(rule.sourceRegex, 'i', rulePathname(rule, pathnames));
   });
 }
 
@@ -180,7 +192,13 @@ function policyHeadersOf(
         ...bundle,
         routing: {
           ...bundle.routing,
-          beforeMiddleware: [{ sourceRegex: rule.sourceRegex, headers: rule.headers }],
+          beforeMiddleware: [
+            {
+              sourceRegex: rule.sourceRegex,
+              headers: rule.headers,
+              ...(rule.internal === true && { priority: true }),
+            },
+          ],
           afterFiles: [],
           onMatch: [],
         },
@@ -204,8 +222,8 @@ function withoutRuledOut(
 ): string[] {
   let kept = [...hints];
   const rules = policyRulesCovering(
-    context.policyRules,
-    routePathnameOf(context.bundle, prerender),
+    context,
+    prerender.pathname,
     context.patterns ?? new BuildPatternBudget(),
   );
   for (const rule of rules) {
@@ -265,19 +283,20 @@ export interface ManifestContext {
 }
 
 /**
- * The headers a route is recorded with. Its own Content-Security-Policy goes out with the shell,
- * long before the edge can learn it has to append the recovery script. A policy that restricts
- * inline scripts would then block the one piece of code that gets a reader off a broken document,
- * so the hash is added here, where the policy is recorded. Not to a document the edge serves whole
- * — the one its entry says is complete — which has no continuation to fail, and keeps the policy it
- * was given.
+ * The headers of a route's document, permitting the recovery script. A Content-Security-Policy goes
+ * out with the shell, long before the edge can learn it has to append the script, and one that
+ * restricts inline scripts would then block the one piece of code that gets a reader off a broken
+ * document: so the hash is added here, where the policy is recorded. A policy a rule of
+ * `next.config` sets is given it apart (`documentHeaderRule`). Not to a document the edge serves
+ * whole — the one its entry says is complete — which has no continuation to fail, and keeps the
+ * policy it was given.
  */
-function recordedHeaders(
-  built: Readonly<Record<string, string>>,
+function withRecovery(
+  headers: Readonly<Record<string, string>>,
   cache: RouteCache | undefined,
   recoverySource: string,
 ): Readonly<Record<string, string>> {
-  return cache?.delivery === 'complete' ? built : allowRecoveryScript(built, recoverySource);
+  return cache?.delivery === 'complete' ? headers : allowRecoveryScript(headers, recoverySource);
 }
 
 /** The same final construction gate for route entries and their optional cache metadata. */
@@ -321,33 +340,36 @@ export function routeEntryOf(
     return undefined;
   }
   const { bundle } = context;
-  const built = shellHeaders(bundle, prerender, context.patterns);
   const shellEncodings = shellEncodingsOf(context.encodings.get(prerender.body.sha256) ?? []);
   const cache = context.caches.get(prerender.id);
-  const headers = recordedHeaders(built, cache, context.recoverySource);
-  const csp = headers['content-security-policy'];
+  // What the page's render set is all that is recorded of it (`renderedHeaders`). What is decided of
+  // it here is decided by what a request at its own path is answered with: those headers, under the
+  // rules of `next.config` that name the path and hold for every request of it.
+  const headers = withRecovery(recordedShellHeaders(prerender), cache, context.recoverySource);
+  const ruled = withRecovery(
+    shellHeaders(bundle, prerender, context.patterns),
+    cache,
+    context.recoverySource,
+  );
+  const csp = ruled['content-security-policy'];
   // The scan ran before this route's headers were known, so what the build already preloads on
-  // its own `Link` — the font React puts there — is taken out here rather than promoted twice.
-  // Taken out for good, including for a request that arrives at a header of its own: a middleware
-  // that sets `Link`, or a conditional `next.config` rule the edge judges per request. Both
-  // replace the value rather than adding to it, so what they drop is the build's own advertising
-  // along with what gave way to it — one statement, made where the two were compared. Comparing
-  // against the header the request finally gets would mean reading a `Link` on the serving path,
-  // which is the one thing this design does not do: the hints are joined and sent, never parsed.
+  // its own `Link` — the font React puts there — is taken out here rather than promoted twice, and
+  // so is what a rule's `Link` does, which goes out ahead of it. Taken out for good, including for a
+  // request that arrives at another `Link`: a middleware's, which goes out in place of a rule's, or
+  // that of a conditional rule the edge judges per request. Comparing against the header the
+  // request finally gets would mean reading a `Link` on the serving path, which is the one thing
+  // this design does not do: the hints are joined and sent, never parsed.
   // The spelling a request asks for the page by, behind the slash where the application keeps its
-  // pages there; a class shell under its template. The matchers are asked about that request.
+  // pages there; a class shell under its template.
   const pathname = routePathnameOf(bundle, prerender);
-  const named = middlewareCovers(context.matchers, pathname, context.patterns)
+  const named = middlewareCovers(context, prerender.pathname, context.patterns)
     ? []
     : (context.preloads[prerender.body.sha256] ?? []);
   // And what the route's own policies forbid or quieten goes out with it: a hint replayed as a
   // `103` arrives before either can reach the browser, so both are read here instead.
-  const preloads = withoutRuledOut(
-    withoutForbidden(withoutAdvertised(named, headers['link']), headers),
-    headers,
-    prerender,
-    context,
-  );
+  const advertised = [ruled['link'], headers['link']].filter((link) => link !== undefined);
+  const promoted = withoutAdvertised(named, advertised.join(', '));
+  const preloads = withoutRuledOut(withoutForbidden(promoted, ruled), ruled, prerender, context);
   const segments = context.segments.get(prerender.pathname);
   const payload = context.payloads.get(prerender.pathname);
   const pagesData = context.pagesData.get(prerender.pathname);

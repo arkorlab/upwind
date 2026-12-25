@@ -23,8 +23,10 @@ const ENABLED = process.env['UPWIND_NATIVE_FUNCTION_INTEGRATION'] === '1';
 const CONTROL = 'native-function-ci-control-token-0000000000000000000000';
 const ADDRESS = 'http://127.0.0.1:8080';
 type NativeFixtureKind = 'direct' | 'prebuild';
-/** An App Router route carries the whole server output; a Pages API route, its proved closure. */
-type NativeRouteKind = 'app-route' | 'pages-api';
+/** A page of the Pages Router has its closure proved; the others carry the whole server output. */
+type NativeRouteKind = 'app-route' | 'pages' | 'pages-api';
+/** What a page may do and no proof takes: load a module by a name it is given. */
+const PAST_THE_PROOFS = 'loaded.other=(name)=>{try{return require(name)}catch{return undefined}};';
 const BINARY_PATHS: Readonly<Record<NativeFixtureKind, RegExp>> = {
   direct: /\/addon\.node$/u,
   prebuild: /\/prebuilds\/linux-x64\/node\.napi\.glibc\.node$/u,
@@ -86,7 +88,7 @@ function runtimeManifest(deploymentId: string, routeKind: NativeRouteKind) {
 async function contextOf(
   directory: string,
   kind: NativeFixtureKind,
-  routeKind: NativeRouteKind,
+  { routeKind, code }: { readonly routeKind: NativeRouteKind; readonly code: string },
 ): Promise<FunctionsContext> {
   const distDir = path.join(directory, '.next');
   const outDir = path.join(directory, '.arkor');
@@ -115,7 +117,7 @@ async function contextOf(
     kind === 'prebuild' ? "require('node-gyp-build')(__dirname)" : "require('./addon.node')";
   await writeFile(
     native,
-    `const loaded={routeModule:{distDir:'original-build-location'},handler:async(_req,res)=>{const addon=${nativeLoad};res.setHeader('content-type','text/plain');res.setHeader('x-native-dist',loaded.routeModule.distDir);res.end(addon.message)}};module.exports=Promise.resolve(loaded);\n`,
+    `const loaded={routeModule:{distDir:'original-build-location'},handler:async(_req,res)=>{const addon=${nativeLoad};res.setHeader('content-type','text/plain');res.setHeader('x-native-dist',loaded.routeModule.distDir);res.end(addon.message)}};${code}module.exports=Promise.resolve(loaded);\n`,
   );
   const nativeAssets: Record<string, string> = {
     '.next/server/native.cjs': native,
@@ -203,6 +205,7 @@ async function contextOf(
       projectDir: directory,
       repoRoot: directory,
       distDir,
+      nextVersion: '16.4.3',
       config: { basePath: '' },
     } as unknown as BuildContext,
     outDir,
@@ -280,17 +283,19 @@ describe.skipIf(!ENABLED)('linux native Function artifact integration', () => {
   });
 
   it.each([
-    ['direct', 'app-route'],
-    ['prebuild', 'app-route'],
-    ['direct', 'pages-api'],
-    ['prebuild', 'pages-api'],
+    { kind: 'direct', routeKind: 'app-route', carries: 'server', code: '' },
+    { kind: 'prebuild', routeKind: 'app-route', carries: 'server', code: '' },
+    { kind: 'direct', routeKind: 'pages-api', carries: 'server', code: '' },
+    { kind: 'prebuild', routeKind: 'pages', carries: 'server', code: PAST_THE_PROOFS },
+    { kind: 'direct', routeKind: 'pages', carries: 'proved', code: '' },
+    { kind: 'prebuild', routeKind: 'pages', carries: 'proved', code: '' },
   ] as const)(
-    'loads a real %s N-API binary for an %s route through the assembled Node artifact and keeps another Function on Workers',
-    async (kind, routeKind) => {
+    'loads a real $kind N-API binary for a $routeKind route through a $carries Node artifact and keeps another Function on Workers',
+    async ({ kind, routeKind, carries, code }) => {
       const prefix = path.join(tmpdir(), 'upwind-native-runtime-ci-');
       const temporary = await mkdtemp(prefix);
       directory = await realpath(temporary);
-      const context = await contextOf(directory, kind, routeKind);
+      const context = await contextOf(directory, kind, { routeKind, code });
       const manifest = runtimeManifest(createId('dpl'), routeKind);
       const functions = await appFunctionsOf(context, manifest, undefined);
       const primary = functions.built.find((entry) => entry.name === 'app');
@@ -307,6 +312,7 @@ describe.skipIf(!ENABLED)('linux native Function artifact integration', () => {
           !isNodeContainerFunction(primarySpec) &&
           primarySpec.modules.some((module) => module.name === 'edge.cjs'),
       }).toStrictEqual({ version: 12, worker: undefined, nativeName: 'app-2', edgeOnWorker: true });
+      expect(functions.plan).toMatchObject({ nativeFunctions: [{ name: 'app-2', carries }] });
 
       const node = nativeArtifact(native?.built.spec);
       const archive = path.join(directory, 'native.tar.gz');

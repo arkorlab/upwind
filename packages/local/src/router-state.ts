@@ -3,7 +3,11 @@ import { middlewareApplies } from '@stayingupwind/core/paas';
 import {
   NEXT_ROUTER_STATE_TREE_HEADER,
   PatternBudgetExceededError,
+  type PatternFlags,
   RSC_CACHE_BUSTING_QUERY,
+  rulePathname,
+  rulePathnamesOf,
+  urlAt,
 } from '@stayingupwind/core/request';
 import { readsForwarding } from '@stayingupwind/edge/internal/handlers/routing-headers.ts';
 
@@ -51,7 +55,7 @@ function asksOfRouterState(condition: RouteHas): boolean {
 interface StateStack {
   readonly manifest: Pick<
     CheckedStack['manifest'],
-    'reservedRoutes' | 'headerRules' | 'foldedHeaderRules' | 'dynamicRoutes' | 'middleware'
+    'reservedRoutes' | 'headerRules' | 'dynamicRoutes' | 'localeRouting' | 'middleware'
   >;
   readonly bundle: Pick<CheckedStack['bundle'], 'middleware'> & {
     readonly config: Pick<CheckedStack['bundle']['config'], 'skipProxyUrlNormalize'>;
@@ -59,8 +63,12 @@ interface StateStack {
   readonly app: Pick<CheckedStack['app'], 'middlewareScriptName'>;
 }
 
+/** The flags Next.js's router matches its patterns under, one rule or another. */
+const FLAGS: readonly PatternFlags[] = ['', 'i'];
+
 interface StateRule {
   readonly sourceRegex: string;
+  readonly internal?: true | undefined;
   readonly has?: readonly RouteHas[] | undefined;
   readonly missing?: readonly RouteHas[] | undefined;
 }
@@ -69,9 +77,17 @@ interface StateRule {
  * Leave the unknown tree/digest and forwarding-controlled values open in either polarity, but
  * require the source and every known condition. The standalone host has no host credentials;
  * forwarding can still replace or remove a field before the edge judges the application's rules.
- * The shared matcher preserves Next.js's case-insensitive patterns and escaped-path fallback.
+ * The shared matcher preserves Next.js's escaped-path fallback; a rule of either case is asked, as
+ * some are matched with regard to it and some without — and on the path the application's router
+ * matches it on, behind a locale where it has them (`rulePathnamesOf`).
  */
-function ruleCouldApply(rule: StateRule, url: URL, headers: Headers): boolean {
+function ruleCouldApply(
+  { manifest }: Pick<StateStack, 'manifest'>,
+  rule: StateRule,
+  asked: URL,
+  headers: Headers,
+): boolean {
+  const url = urlAt(asked, rulePathname(rule, rulePathnamesOf(manifest.localeRouting, asked)));
   const has = rule.has ?? [];
   const missing = rule.missing ?? [];
   const known = {
@@ -82,7 +98,7 @@ function ruleCouldApply(rule: StateRule, url: URL, headers: Headers): boolean {
     ),
   };
   try {
-    return middlewareApplies([known], url, headers);
+    return FLAGS.some((flags) => middlewareApplies([known], flags, url, headers));
   } catch (error) {
     // A rule whose matching cannot be judged is no proof that the unknown state is unseen.
     if (error instanceof SyntaxError || error instanceof PatternBudgetExceededError) {
@@ -96,10 +112,10 @@ function ruleCouldApply(rule: StateRule, url: URL, headers: Headers): boolean {
 function middlewareCouldRun(stack: StateStack, url: URL, headers: Headers): boolean {
   return (
     stack.app.middlewareScriptName !== undefined &&
-    ((stack.manifest.middleware?.matchers.some((rule) => ruleCouldApply(rule, url, headers)) ??
-      false) ||
-      (stack.bundle.middleware?.matchers.some((rule) => ruleCouldApply(rule, url, headers)) ??
-        false))
+    [stack.manifest.middleware, stack.bundle.middleware].some(
+      (middleware) =>
+        middleware?.matchers.some((rule) => ruleCouldApply(stack, rule, url, headers)) === true,
+    )
   );
 }
 
@@ -136,20 +152,25 @@ export function stateTreeUnproved(
     return undefined;
   }
   const { manifest } = stack;
+  const reserved = manifest.reservedRoutes ?? [];
   const before = [
     ...(manifest.headerRules ?? []),
-    ...(manifest.foldedHeaderRules ?? []),
     ...(manifest.middleware?.matchers ?? []),
+    ...reserved.filter((rule) => rule.beforeMiddleware === true),
   ];
-  const after = [...(manifest.reservedRoutes ?? []), ...(manifest.dynamicRoutes ?? [])];
+  const after = [
+    ...reserved.filter((rule) => rule.beforeMiddleware !== true),
+    ...(manifest.dynamicRoutes ?? []),
+  ];
   const middleware = middlewareCouldRun(stack, url, handed);
-  // Headers are selected before middleware. Routing is judged again after it, against a URL and
-  // request fields it can replace: browser-side path and companion conditions cannot exclude it.
+  // Headers are selected before middleware, and redirects answered. Routing is judged again after
+  // it, against a URL and request fields it can replace: browser-side path and companion conditions
+  // cannot exclude it.
   const ruled =
-    before.some((rule) => readsState(rule) && ruleCouldApply(rule, url, handed)) ||
+    before.some((rule) => readsState(rule) && ruleCouldApply(stack, rule, url, handed)) ||
     after.some((rule) => {
       if (!readsState(rule)) return false;
-      return middleware || ruleCouldApply(rule, url, handed);
+      return middleware || ruleCouldApply(stack, rule, url, handed);
     });
   if (ruled) {
     return `a rule of next.config asks of the router state it is asked from, ${UNPROVED_STATE}`;

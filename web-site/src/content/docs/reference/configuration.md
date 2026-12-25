@@ -74,7 +74,7 @@ For example:
 @stayingupwind/adapter: upwind.json: crons.1: /api/nightly is scheduled twice on "0 3 * * *"
 ```
 
-**Keys that are not listed below are ignored**, so a `vercel.json` full of Vercel settings is not read twice in two different ways.
+**An unknown key is ignored** at the top level, in `functions` and in an entry of `crons`, so a `vercel.json` full of Vercel settings is not read twice in two different ways. Inside `functions.split` and `deploy`, an unknown key fails the build.
 
 ## Top-level keys
 
@@ -116,7 +116,7 @@ The cron jobs of the deployment. Each job is an HTTP `GET` of a path of your app
 * * * * *
 ```
 
-- Each field is a list of terms separated by commas. A term is `*`, a number `a`, a range `a-b`, or a step `*/n` or `a-b/n`.
+- Each field is a list of terms separated by commas. A term is `*`, a number `a`, a range `a-b`, or a step `*/n` or `a-b/n`. :badge[Next release]{tone="next"} Also `a/n`, every `n`th value from `a` on.
 - No names (`MON`, `JAN`), no `@daily`-style macros, no `?`, `L` or `#`.
 - **Day of month and day of week cannot both name days.** One of them must be `*`.
 - The schedule is in UTC.

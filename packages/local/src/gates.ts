@@ -1,4 +1,5 @@
 import { gateNameSchema } from '@stayingupwind/core/bundle';
+import { CONNECTING_IP_HEADER } from '@stayingupwind/core/request';
 import { GATE_HEADER_PREFIX, GATE_URL_HEADER, gateBinding } from '@stayingupwind/host/bindings';
 
 import { requestGate } from './gate-upgrade.ts';
@@ -41,6 +42,9 @@ export function gateForwarder(gate: LocalGate): LocalHandler {
     const headers = new Headers(request.headers);
     // The gate's own address names the host it is asked on; the visitor's is in the URL it is told.
     headers.delete('host');
+    // A deployed gate is asked over a binding. This request goes out from Node, where a gate behind
+    // Cloudflare would refuse it for the header.
+    headers.delete(CONNECTING_IP_HEADER);
     if (gate.headers !== undefined) {
       const own = Object.entries(gate.headers);
       for (const [name, value] of own) {

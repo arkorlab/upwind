@@ -18,13 +18,15 @@ const config: KnipConfig = {
       // CI invokes the pinned official native fixture control directly.
       entry: ['tools/native-addon-next-ci.mts'],
     },
-    // The native server and the Rust route's Webpack loader are loaded by generated paths.
+    // The native server, the Rust route's Webpack loader and the module that is copied beside each
+    // Rust route's bindings are loaded by generated paths.
     // The PostgreSQL drivers `test/database-pools.test.ts` bundles are imported by the application
     // it writes, not by a module of its own. `test/published-types.ts` is read by `tsc` alone: it
     // holds the main entry's declarations to the sources.
     'packages/adapter': {
       entry: [
         'src/native/server.ts',
+        'src/rust-routes/instance.mjs',
         'src/rust-routes/webpack-wasm-loader.mjs',
         'test/published-types.ts',
       ],

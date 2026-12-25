@@ -134,9 +134,9 @@ describe('go Proxy entry', () => {
       for (const headers of [
         { cookie: 'session=one; session=two' },
         { cookie: 'session=one, session=two' },
+        { cookie: 'theme=dark, session=two' },
         { cookie: 'session=two', connection: 'keep-alive, CoOkIe' },
         { cookie: 'session=other', connection: 'Cookie' },
-        { 'x-mode': 'one, two' },
         { connection: 'X-Mode', 'x-mode': 'one' },
       ] as HeadersInit[]) {
         const result = await handler(new Request(`${origin}/gate`, { headers }));
@@ -148,20 +148,73 @@ describe('go Proxy entry', () => {
     expect(invoke).not.toHaveBeenCalled();
   });
 
-  it('rejects a combined Accept-Language value only when that header is used as a condition', async () => {
+  it.each([
+    {
+      key: 'user-agent',
+      value: '.*Chrome/.*',
+      sent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36',
+    },
+    { key: 'accept', value: '.*text/html.*', sent: 'text/html,application/xhtml+xml,*/*;q=0.8' },
+    { key: 'accept-language', value: 'en-US.*', sent: 'en-US, en;q=0.9' },
+  ])('judges $key by the whole value a browser sends', async ({ key, value, sent }) => {
     const invoke = vi.fn(terminal);
-    const language = { type: 'header', key: 'accept-language' } as const;
-    const checked = createGoProxyHandler([{ ...gate, has: [language] }], invoke, {
-      conditionHeaders: ['accept-language'],
-    });
-    const unchecked = createGoProxyHandler([gate], invoke);
-    const headers = { 'accept-language': 'en-US, en;q=0.9' };
+    const holds = async (rule: Pick<Route, 'has' | 'missing'>): Promise<boolean> => {
+      const handler = createGoProxyHandler([{ ...gate, ...rule }], invoke, {
+        conditionHeaders: [key],
+      });
+      const response = await handler(new Request(`${origin}/gate`, { headers: { [key]: sent } }));
 
-    expect((await checked(new Request(`${origin}/gate`, { headers }))).status).toBe(400);
-    await expect(
-      (await unchecked(new Request(`${origin}/gate`, { headers }))).text(),
-    ).resolves.toBe('proxy');
+      expect(response.status).toBe(200);
+
+      return response.headers.get('x-middleware-next') !== '1';
+    };
+
+    await expect(holds({ has: [{ type: 'header', key, value }] })).resolves.toBe(true);
+    await expect(holds({ missing: [{ type: 'header', key, value }] })).resolves.toBe(false);
+    await expect(holds({ has: [{ type: 'header', key, value: 'other' }] })).resolves.toBe(false);
     expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('judges a header the client repeats by the joined value it hands to Go', async () => {
+    const read: (string | null)[] = [];
+    const invoke: Handler = (request) => {
+      read.push(request.headers.get('x-mode'));
+      return terminal();
+    };
+    const run = (value: string): Promise<Response> => {
+      const has: RouteHas[] = [{ type: 'header', key: 'x-mode', value }];
+      const handler = createGoProxyHandler([{ ...gate, has }], invoke, {
+        conditionHeaders: ['x-mode'],
+      });
+      const headers = new Headers([
+        ['x-mode', 'one'],
+        ['x-mode', 'two'],
+      ]);
+      return handler(new Request(`${origin}/gate`, { headers }));
+    };
+
+    expect((await run('one')).headers.get('x-middleware-next')).toBe('1');
+    await expect((await run('one, two')).text()).resolves.toBe('proxy');
+    expect(read).toStrictEqual(['one, two']);
+  });
+
+  it('finds the cookie of a condition beside values that hold commas', async () => {
+    const preferences = 'preferences={"theme":"dark","session":"none"}; recent=1,2,3';
+    const run = async (rule: Pick<Route, 'has' | 'missing'>, cookie: string) => {
+      const guards = { conditionHeaders: ['cookie'], conditionCookies: ['session'] };
+      const handler = createGoProxyHandler([{ ...gate, ...rule }], terminal, guards);
+      const response = await handler(new Request(`${origin}/gate`, { headers: { cookie } }));
+
+      expect(response.status).toBe(200);
+
+      return response.headers.get('x-middleware-next') !== '1';
+    };
+    const signedIn = `${preferences}; session=two`;
+    const session: RouteHas = { type: 'cookie', key: 'session' };
+
+    await expect(run({ has: [{ ...session, value: 'two' }] }, signedIn)).resolves.toBe(true);
+    await expect(run({ missing: [session] }, signedIn)).resolves.toBe(false);
+    await expect(run({ missing: [session] }, preferences)).resolves.toBe(true);
   });
 
   it('checks cookie values using Next decoding and keeps skipped uploads readable', async () => {

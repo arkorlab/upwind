@@ -26,15 +26,28 @@ export function parseCookieHeader(header: string | null): CookiePair[] {
   return pairs;
 }
 
-/** Serialize cookie pairs back into a `Cookie` header value. */
-export function serializeCookieHeader(pairs: readonly CookiePair[]): string {
-  return pairs.map((pair) => `${pair.name}=${pair.value}`).join('; ');
+/** The name of the cookie a part of a `Cookie` header holds, as `parseCookieHeader` reads it. */
+function cookieNameOf(part: string): string {
+  const separator = part.indexOf('=');
+  return (separator === -1 ? part : part.slice(0, separator)).trim();
 }
 
-/** Remove the named cookies from a `Cookie` header value; returns `null` when nothing is left. */
+/**
+ * Remove the named cookies from a `Cookie` header value; returns `null` when nothing is left.
+ *
+ * What is left stays as the client wrote it. A rule of the application may ask of the header whole,
+ * and a cookie written again reads otherwise than it came: `token`, which has no name, as `token=`.
+ */
 export function stripCookies(header: string | null, names: readonly string[]): string | null {
-  const remaining = parseCookieHeader(header).filter((pair) => !names.includes(pair.name));
-  return remaining.length === 0 ? null : serializeCookieHeader(remaining);
+  if (header === null) {
+    return null;
+  }
+  const parts = header.split(';');
+  const left = parts.filter((part) => !names.includes(cookieNameOf(part)));
+  if (left.every((part) => part.trim() === '')) {
+    return null;
+  }
+  return left.length === parts.length ? header : left.join(';').trim();
 }
 
 /** Look up one cookie value. */

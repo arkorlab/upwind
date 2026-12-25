@@ -1,4 +1,8 @@
-import { deriveEntry, MAX_TAG_LENGTH, MAX_TAGS_PER_ENTRY } from '@stayingupwind/core/cache';
+import {
+  deriveEntry,
+  MAX_TAG_CHARACTERS_PER_VALUE,
+  MAX_TAGS_PER_ENTRY,
+} from '@stayingupwind/core/cache';
 import { encodeUtf8, isDeadlineError, toBase64 } from '@stayingupwind/core/util';
 import {
   type CommitRequest,
@@ -26,6 +30,8 @@ const MIB = 1024 * 1024;
 const RECORD_BYTES = 4 * MIB;
 const CHUNK = 64 * 1024;
 const UNKNOWN = { kind: 'unknown' } as const;
+/** As long as each tag may be where a value carries as many as it may. */
+const TAG_LENGTH = Math.floor(MAX_TAG_CHARACTERS_PER_VALUE / MAX_TAGS_PER_ENTRY);
 
 type RecordMethod = 'start' | 'commit';
 
@@ -255,7 +261,7 @@ describe('gateway JSON envelopes share the Function read room', () => {
       const request = { ...DATA, handler: '\0'.repeat(MAX_DATA_HANDLER_LENGTH) };
       const tags = Array.from(
         { length: MAX_TAGS_PER_ENTRY },
-        (_, index) => index.toString(16).padStart(4, '0') + '\0'.repeat(MAX_TAG_LENGTH - 4),
+        (_, index) => index.toString(16).padStart(4, '0') + '\0'.repeat(TAG_LENGTH - 4),
       );
       const base64 = toBase64(new Uint8Array(MAX_INLINE_DATA_VALUE_BYTES));
       const result = await dataResult(request, tags, base64);

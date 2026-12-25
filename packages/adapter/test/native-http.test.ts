@@ -1,5 +1,6 @@
 import { once } from 'node:events';
 import { createServer, get, type Server } from 'node:http';
+import { connect } from 'node:net';
 import { setImmediate as tick } from 'node:timers/promises';
 
 import { MIDDLEWARE_DONE_HEADER, RESUME_PRERENDER_HEADER } from '@stayingupwind/core/paas';
@@ -90,6 +91,126 @@ describe('native public boundary', () => {
     } finally {
       await close(server);
     }
+  });
+
+  /** HTTP/1.0 allows a request without a `Host`, which many a load balancer's health check is. */
+  it.each([
+    ['HTTP/1.0 request without one', 'GET /health HTTP/1.0'],
+    ['request with an empty one', 'GET /health HTTP/1.1\r\nConnection: close\r\nHost:'],
+  ])('takes a %s for its own address, as next start does', async (_which, head) => {
+    const server = createServer((req, res) => {
+      const { url, headers } = nativeRequest(req, res);
+      res.end(`${url} ${String(headers.get('host'))} ${String(headers.get('x-forwarded-host'))}`);
+    });
+    const { port } = new URL(await listening(server));
+    try {
+      const client = connect(Number(port), '127.0.0.1');
+      client.write(`${head}\r\n\r\n`);
+      const answer = Buffer.concat(await client.toArray()).toString();
+
+      expect(answer).toContain(
+        `http://localhost:${port}/health localhost:${port} localhost:${port}`,
+      );
+    } finally {
+      await close(server);
+    }
+  });
+
+  describe('the address it gives the application of a visitor', () => {
+    const LOOPBACK = '127.0.0.1';
+
+    /** What the application reads under each name, of a request `headers` were sent with. */
+    async function addressRead(
+      headers: Record<string, string>,
+      given: { origin?: string; knownVisitor?: string } = {},
+    ): Promise<(string | null)[]> {
+      const origin = given.origin === undefined ? undefined : nativeOrigin(given.origin);
+      const server = createServer((req, res) => {
+        const request = nativeRequest(req, res, origin, given.knownVisitor);
+        const names = ['x-forwarded-for', 'cf-connecting-ip', 'x-real-ip'];
+        res.end(JSON.stringify(names.map((name) => request.headers.get(name))));
+      });
+      try {
+        const response = await fetch(await listening(server), { headers });
+        return (await response.json()) as (string | null)[];
+      } finally {
+        await close(server);
+      }
+    }
+
+    it.each([{ origin: undefined }, { origin: 'http://public.example' }])(
+      'is where the connection came from (public origin: $origin)',
+      async ({ origin }) => {
+        await expect(
+          addressRead({}, origin === undefined ? {} : { origin }),
+        ).resolves.toStrictEqual([LOOPBACK, null, null]);
+      },
+    );
+
+    /** The connection is a proxy's: its address is no visitor's, nor is what a client can write. */
+    it.each([
+      'forwarded',
+      'via',
+      'x-forwarded-for',
+      'x-forwarded-host',
+      'x-forwarded-proto',
+      'x-real-ip',
+      'cf-connecting-ip',
+    ])('is none where the request came with %s', async (name) => {
+      await expect(addressRead({ [name]: '203.0.113.7' })).resolves.toStrictEqual([
+        null,
+        null,
+        null,
+      ]);
+    });
+
+    it('is none where the public origin is one only a proxy can serve', async () => {
+      await expect(addressRead({}, { origin: 'https://public.example' })).resolves.toStrictEqual([
+        null,
+        null,
+        null,
+      ]);
+    });
+
+    it('is the one the server knows, on a request it makes of itself for a visitor', async () => {
+      const headers = { 'x-forwarded-for': '203.0.113.7', 'x-forwarded-host': 'tenant.example' };
+
+      await expect(addressRead(headers, { knownVisitor: '203.0.113.7' })).resolves.toStrictEqual([
+        '203.0.113.7',
+        null,
+        null,
+      ]);
+    });
+
+    it('is an IPv4 address as such where the server listens on IPv6 as well', async () => {
+      const server = createServer((req, res) => {
+        Object.defineProperty(req.socket, 'remoteAddress', { value: `::ffff:${LOOPBACK}` });
+        res.end(nativeRequest(req, res).headers.get('x-forwarded-for'));
+      });
+      try {
+        const response = await fetch(await listening(server));
+
+        await expect(response.text()).resolves.toBe(LOOPBACK);
+      } finally {
+        await close(server);
+      }
+    });
+
+    /** The way a proxy tells an application who asks: nothing of another name is taken off. */
+    it('leaves alone what a proxy writes under a name of its own', async () => {
+      const server = createServer((req, res) => {
+        res.end(nativeRequest(req, res).headers.get('x-client-ip'));
+      });
+      try {
+        const response = await fetch(await listening(server), {
+          headers: { 'x-client-ip': '203.0.113.7' },
+        });
+
+        await expect(response.text()).resolves.toBe('203.0.113.7');
+      } finally {
+        await close(server);
+      }
+    });
   });
 
   /**
@@ -271,6 +392,31 @@ describe('native public boundary', () => {
       await expect(response.text()).resolves.toBe('');
       expect(asked).toHaveLength(1);
       expect(failed).toStrictEqual([]);
+    } finally {
+      await close(server);
+    }
+  });
+
+  /** `café` as an Edge route or a `headers()` rule names it, and as the loopback client reads it. */
+  it.each([
+    ['text', 'café'],
+    ['the bytes a handler’s own server sent', Buffer.from('café').toString('latin1')],
+  ])('sends a header value that is %s in UTF-8, encoded once', async (_what, value) => {
+    const server = createServer((req, res) => {
+      const headers = new Headers({ 'content-disposition': `attachment; filename="${value}.txt"` });
+      headers.append('set-cookie', `name=${value}`);
+      const answer = new Response('body', { headers });
+      void writeNativeResponse(req, res, answer, { compress: true }).catch(() => res.destroy());
+    });
+    const { port } = new URL(await listening(server));
+    try {
+      const client = connect(Number(port), '127.0.0.1');
+      client.write('GET / HTTP/1.1\r\nHost: app.test\r\nConnection: close\r\n\r\n');
+      const answer = Buffer.concat(await client.toArray()).toString('utf8');
+
+      expect(answer).toContain('content-disposition: attachment; filename="café.txt"\r\n');
+      expect(answer).toContain('set-cookie: name=café\r\n');
+      expect(answer).toContain('body');
     } finally {
       await close(server);
     }

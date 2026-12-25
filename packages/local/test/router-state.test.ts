@@ -15,9 +15,9 @@ import { describe, expect, it } from 'vitest';
 import { stateTreeOf, stateTreeUnproved } from '../src/router-state.ts';
 
 type StateStack = Parameters<typeof stateTreeUnproved>[0];
-type Kind = 'reserved' | 'headers' | 'folded' | 'dynamic' | 'middleware';
+type Kind = 'reserved' | 'headers' | 'dynamic' | 'middleware';
 
-const KINDS: readonly Kind[] = ['reserved', 'headers', 'folded', 'dynamic', 'middleware'];
+const KINDS: readonly Kind[] = ['reserved', 'headers', 'dynamic', 'middleware'];
 const TREE: RouteHas = {
   type: 'header',
   key: NEXT_ROUTER_STATE_TREE_HEADER,
@@ -46,9 +46,6 @@ function withRule(kind: Kind, rule: MiddlewareMatcher): StateStack {
     }
     case 'headers': {
       return { ...base, manifest: { headerRules: [{ ...rule, headers: {} }] } };
-    }
-    case 'folded': {
-      return { ...base, manifest: { foldedHeaderRules: [{ ...rule, headers: {} }] } };
     }
     case 'dynamic': {
       return { ...base, manifest: { dynamicRoutes: [{ ...rule, route: '/[...slug]' }] } };
@@ -91,6 +88,13 @@ function behindMiddleware(
     bundle: { config: {}, middleware: { matchers } },
     app: { middlewareScriptName: 'middleware' },
   };
+}
+
+/** A stack whose middleware runs behind a redirect of `next.config`, which is asked first. */
+function redirecting(rule: MiddlewareMatcher): StateStack {
+  const base = behindMiddleware('reserved', rule);
+  const reservedRoutes = [{ ...rule, beforeFiles: true as const, beforeMiddleware: true as const }];
+  return { ...base, manifest: { ...base.manifest, reservedRoutes } };
 }
 
 function continued(headers: Record<string, string>) {
@@ -160,8 +164,8 @@ describe('router-state rules that can affect the requested payload', () => {
       clientIp: undefined,
     });
 
-    expect(middlewareApplies([rule], PAGE, browser)).toBe(false);
-    expect(middlewareApplies([rule], PAGE, routed)).toBe(true);
+    expect(middlewareApplies([rule], '', PAGE, browser)).toBe(false);
+    expect(middlewareApplies([rule], '', PAGE, routed)).toBe(true);
     expect(stateTreeUnproved(withRule(kind, rule), PAGE, HEADERS)).toContain(
       'a rule of next.config asks',
     );
@@ -199,8 +203,8 @@ describe('router-state rules that can affect the requested payload', () => {
       });
       const rule = { sourceRegex: '^/about$', has: [VISITOR_TREE, condition] };
 
-      expect(middlewareApplies([rule], PAGE, browser)).not.toBe(
-        middlewareApplies([rule], PAGE, routed),
+      expect(middlewareApplies([rule], '', PAGE, browser)).not.toBe(
+        middlewareApplies([rule], '', PAGE, routed),
       );
       expect(stateTreeUnproved(withRule('headers', rule), PAGE, headers)).toContain(
         'a rule of next.config asks',
@@ -338,11 +342,11 @@ describe('router-state rules that can affect the requested payload', () => {
       const stack = behindMiddleware(kind, rule);
       const browser = visitorHeaders(new Headers(HEADERS));
 
-      expect(middlewareApplies([rule], PAGE, browser)).toBe(false);
-      expect(middlewareApplies([rule], decided.url, visitorHeaders(decided.requestHeaders))).toBe(
-        true,
-      );
-      expect(middlewareApplies([rule], decided.url, decided.requestHeaders)).toBe(false);
+      expect(middlewareApplies([rule], '', PAGE, browser)).toBe(false);
+      expect(
+        middlewareApplies([rule], '', decided.url, visitorHeaders(decided.requestHeaders)),
+      ).toBe(true);
+      expect(middlewareApplies([rule], '', decided.url, decided.requestHeaders)).toBe(false);
       expect(stateTreeUnproved(stack, PAGE, HEADERS)).toContain('a rule of next.config asks');
     },
   );
@@ -360,16 +364,25 @@ describe('router-state rules that can affect the requested payload', () => {
       const stack = behindMiddleware(kind, rule);
       const browser = visitorHeaders(new Headers(HEADERS));
 
-      expect(middlewareApplies([rule], PAGE, browser)).toBe(false);
-      expect(middlewareApplies([rule], decided.url, visitorHeaders(decided.requestHeaders))).toBe(
-        true,
-      );
-      expect(middlewareApplies([rule], decided.url, decided.requestHeaders)).toBe(false);
+      expect(middlewareApplies([rule], '', PAGE, browser)).toBe(false);
+      expect(
+        middlewareApplies([rule], '', decided.url, visitorHeaders(decided.requestHeaders)),
+      ).toBe(true);
+      expect(middlewareApplies([rule], '', decided.url, decided.requestHeaders)).toBe(false);
       expect(stateTreeUnproved(stack, PAGE, HEADERS)).toContain('a rule of next.config asks');
     },
   );
 
-  it.each(['headers', 'folded', 'middleware'] as const)(
+  /** A redirect of `next.config` is asked of the request as the client sent it alone. */
+  it('excludes a redirect answered ahead of the middleware by the path and headers sent', () => {
+    const other = redirecting({ sourceRegex: '^/private$', has: [TREE] });
+    const own = redirecting({ sourceRegex: '^/about$', has: [TREE] });
+
+    expect(stateTreeUnproved(other, PAGE, HEADERS)).toBeUndefined();
+    expect(stateTreeUnproved(own, PAGE, HEADERS)).toContain('a rule of next.config asks');
+  });
+
+  it.each(['headers', 'middleware'] as const)(
     'keeps the known conditions of a pre-middleware %s rule',
     (kind) => {
       const stack = behindMiddleware(kind, {

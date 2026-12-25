@@ -74,22 +74,31 @@ export class ByteLru<K, V> {
   }
 }
 
+/** What a key counts for against the characters a cache's keys may come to: a string's length. */
+function charactersOf(key: unknown): number {
+  return typeof key === 'string' ? key.length : 0;
+}
+
 /**
  * Least-recently-used cache bounded by a count of entries, with no expiry of its own.
  *
  * For what is true until something says otherwise, rather than for what goes stale on a clock: the
  * bound is there so an isolate that sees unboundedly many keys does not grow without end, and the
  * caller decides what a missing key means. A caller for whom an entry let go of is knowledge lost
- * is told of each as it goes (`letGo`).
+ * is told of each as it goes (`letGo`); one whose keys a visitor may make long bounds what they come
+ * to together as well (`maxKeyCharacters`).
  */
 export class Lru<K, V> {
   readonly #maxEntries: number;
+  readonly #maxKeyCharacters: number;
   readonly #entries = new Map<K, V>();
   readonly #letGo: ((key: K, value: V) => void) | undefined;
+  #keyCharacters = 0;
 
-  constructor(maxEntries: number, letGo?: (key: K, value: V) => void) {
+  constructor(maxEntries: number, letGo?: (key: K, value: V) => void, maxKeyCharacters = Infinity) {
     this.#maxEntries = maxEntries;
     this.#letGo = letGo;
+    this.#maxKeyCharacters = maxKeyCharacters;
   }
 
   get(key: K): V | undefined {
@@ -104,15 +113,18 @@ export class Lru<K, V> {
   }
 
   set(key: K, value: V): void {
-    this.#entries.delete(key);
+    if (!this.#entries.delete(key)) {
+      this.#keyCharacters += charactersOf(key);
+    }
     this.#entries.set(key, value);
-    while (this.#entries.size > this.#maxEntries) {
+    while (this.#entries.size > this.#maxEntries || this.#keyCharacters > this.#maxKeyCharacters) {
       const oldest = this.#entries.entries().next();
       if (oldest.done === true) {
         break;
       }
       const [goneKey, goneValue] = oldest.value;
       this.#entries.delete(goneKey);
+      this.#keyCharacters -= charactersOf(goneKey);
       this.#letGo?.(goneKey, goneValue);
     }
   }

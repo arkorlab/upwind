@@ -4,4 +4,5 @@
 export { default } from '../function.ts';
 export { closeNodeBridge } from './entry.ts';
 export { configureImageCache } from './image-cache.ts';
+export { configureImageEncoder } from './image-encoder.ts';
 export { ownRequestHost } from './own-requests.ts';

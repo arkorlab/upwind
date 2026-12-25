@@ -1,14 +1,18 @@
+import { type DeploymentBundle, localeRoutingOf } from '@stayingupwind/core/bundle';
 import { kvGenerationKey } from '@stayingupwind/core/cache';
+import { pageSlashOf, redirectedAhead } from '@stayingupwind/core/manifest';
 import {
   MIDDLEWARE_ONLY_HEADER,
-  middlewareApplies,
+  type MiddlewareMatching,
   type MiddlewareResult,
+  middlewareRuns,
+  spelledRewrite,
 } from '@stayingupwind/core/paas';
 import { type CookieHostContext, rewriteSetCookieForPreview } from '@stayingupwind/core/request';
 import { readMiddlewareAnswer } from '@stayingupwind/edge/handlers/responses';
 
 import { read, type ReadOptions, type Reading } from './reading.ts';
-import { edgeReads, middlewareReads, routedReads } from './routing-reads.ts';
+import { classifiedReads, edgeReads, middlewareReads, routedReads } from './routing-reads.ts';
 import type { CspNonceSetting, LocalStack } from './stack.ts';
 import {
   BACKSTAGE_ROUTES,
@@ -236,21 +240,35 @@ export function unrunFailure(
     : undefined;
 }
 
+/** What the build itself says of whether its middleware runs for a request, as a deploy carries it. */
+export function middlewareMatchingOf(bundle: DeploymentBundle): MiddlewareMatching {
+  return {
+    localeRouting: localeRoutingOf(bundle),
+    middleware: bundle.middleware,
+    routesAsWritten: bundle.routesAsWritten === 1 ? true : undefined,
+  };
+}
+
 /**
  * Whether the application's middleware covers a request, by what the build says of it — its
  * matchers (`bundle.middleware`), not the manifest under check, and the Function the stack runs it
- * in — as the edge decides it (`middlewareApplies`).
+ * in — as the edge decides it (`middlewareRuns`). Not a request a redirect of `next.config` claims,
+ * which Next.js answers ahead of any middleware (`redirectedAhead`).
  */
 export function middlewareCovers(
   stack: LocalStack,
   url: URL,
   headers: Readonly<Record<string, string>>,
 ): boolean {
-  const matchers = stack.bundle.middleware?.matchers;
   return (
-    matchers !== undefined &&
+    stack.bundle.middleware !== undefined &&
     stack.app.middlewareScriptName !== undefined &&
-    middlewareApplies(matchers, url, middlewareReads(stack.manifest, url, headers))
+    middlewareRuns(
+      middlewareMatchingOf(stack.bundle),
+      url,
+      middlewareReads(stack.manifest, url, headers),
+    ) &&
+    !redirectedAhead(stack.manifest, url, classifiedReads(stack.manifest, url, headers))
   );
 }
 
@@ -479,7 +497,9 @@ export async function keptOf(
   const client = edgeReads(headers);
   const handed = routedReads(url, headers);
   handed.set(MIDDLEWARE_ONLY_HEADER, '1');
-  const decided = readMiddlewareAnswer(answered, url, client, handed);
+  const said = readMiddlewareAnswer(answered, url, client, handed);
+  const slash = pageSlashOf(stack.manifest);
+  const decided = slash === undefined ? said : spelledRewrite(said, url, slash);
   return {
     ...kept,
     decided:

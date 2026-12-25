@@ -7,7 +7,7 @@ sidebar: Protocol
 A deployment has two halves. The **edge** is a Worker in front of every request: it serves static files and prerendered shells from storage, runs the middleware first where it can, and decides what to hand on. The **Functions** are the app's own Workers, built by the [adapter](/docs/reference/adapter) and running `@stayingupwind/runtime`. This page is the contract between them. The constants live in [`packages/core/src/paas/protocol.ts`](https://github.com/arkorlab/upwind/blob/main/packages/core/src/paas/protocol.ts) and [`packages/core/src/request`](https://github.com/arkorlab/upwind/blob/main/packages/core/src/request/constants.ts); both sides import them. For the picture before the details, read [Requests](/docs/concepts/requests) and [Caching](/docs/concepts/caching).
 
 :::note
-Every name below is the platform's. Nothing here is an API for app code: the edge strips every client-sent header that starts with `x-arkor-`, `x-upwind-`, `x-middleware-`, `x-nextjs-`, `x-next-internal-`, `x-invoke-`, `cf-` or `x-forwarded-` (except `x-middleware-prefetch`, which Next.js's Pages Router sends and which is left on). It also strips these headers of Next.js's own by name: `x-prerender-revalidate`, `x-prerender-revalidate-if-generated`, `x-next-cache-tags`, `x-next-prelude-metadata`, `x-next-resume-state-length`, `x-next-revalidate-tag-token` and `x-next-revalidated-tags`. Any other `x-prerender-*` or `x-next-*` header is the app's own, and is left on. The runtime strips the request headers below before Next.js sees the request.
+Every name below is the platform's. Nothing here is an API for app code: the edge strips every client-sent header that starts with `x-arkor-`, `x-upwind-`, `x-middleware-`, `x-nextjs-`, `x-next-internal-`, `x-invoke-`, `cf-` or `x-forwarded-` (except `x-middleware-prefetch`, which Next.js's Pages Router sends and which is left on). It also strips these headers of Next.js's own by name: `x-prerender-revalidate`, `x-prerender-revalidate-if-generated`, `x-next-cache-tags`, `x-next-prelude-metadata`, `x-next-resume-state-length`, `x-next-revalidate-tag-token` and `x-next-revalidated-tags`. Any other `x-prerender-*` or `x-next-*` header is the app's own, and is left on. The edge then writes `x-forwarded-host`, `x-forwarded-proto` and, with [the visitor's address](/docs/concepts/requests#the-visitors-address), `x-forwarded-for` itself; :badge[Next release]{tone="next"} `cf-connecting-ip` holds that address too. The runtime strips the request headers below before Next.js sees the request.
 :::
 
 ## Request headers
@@ -20,6 +20,7 @@ Sent by the edge to a Function. All are in `PLATFORM_REQUEST_HEADERS` and remove
 | `x-arkor-middleware-done`           | `1`                                        | The edge already ran the middleware; do not run it again                                                                                                      |
 | `x-arkor-middleware-rewrite-status` | an HTTP status other than `200`            | The status the middleware gave its rewrite. Read only when the runtime routes a request whole.                                                                |
 | `x-arkor-header-rules-judged`       | `1`                                        | Beside `-done`: the edge judged `next.config` header rules on the request as the client sent it, and lays them itself                                         |
+| `x-arkor-redirects-judged`          | `1`                                        | Beside `-done`: the edge asked the redirects of `next.config` already; ask none of a rewritten path. :badge[Next release]{tone="next"}                        |
 | `x-arkor-original-url`              | absolute URL                               | The URL the client asked for, when the request's URL is a rewrite of it                                                                                       |
 | `x-arkor-prerender`                 | prerender id                               | Resume this prerender: render only what its postponed state left out                                                                                          |
 | `x-arkor-prerender-escaped`         | prerender id, escaped                      | The same, safe for any id. See [Path values](#path-values).                                                                                                   |
@@ -39,14 +40,18 @@ Sent by the edge to a Function. All are in `PLATFORM_REQUEST_HEADERS` and remove
 | `x-arkor-routed`                    | opaque                                     | Routing already done by another Function; copied from a `421`. See [Misdirected requests](#misdirected-requests).                                             |
 | `x-arkor-test-clock`                | ms                                         | Only under a test binding: the clock the cache handlers use                                                                                                   |
 | `x-arkor-metadata-withheld`         | `1`                                        | The stored document went out without its metadata (`x-next-prelude-metadata: 0`), and the visitor is a crawler `htmlLimitedBots` names: render the page whole |
+| `x-arkor-document-asked`            | `1`                                        | The edge has a nonce for the page this may ask for: say how the page was made (`x-arkor-document-made`). :badge[Next release]{tone="next"}                    |
 | `x-arkor-log-request-id`            | UUID v4, lower case                        | Set by the edge after sanitizing, on requests to hosted Workers; ties logs to one request                                                                     |
 
-Two headers are left on the request for the app:
+These headers are left on the request for the app:
 
-| Header                    | Value        | Meaning                                                                                  |
-| ------------------------- | ------------ | ---------------------------------------------------------------------------------------- |
-| `x-arkor-ip-country`      | country code | The visitor's country, as the platform observed it (Vercel's `x-vercel-ip-country`)      |
-| `x-middleware-set-cookie` | cookies      | Beside `x-arkor-middleware-done`: the cookies the middleware set, for the render to read |
+| Header                    | Value                        | Meaning                                                                                             |
+| ------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------- |
+| `x-arkor-ip-country`      | country code                 | The visitor's country, as the platform observed it (Vercel's `x-vercel-ip-country`)                 |
+| `x-middleware-set-cookie` | cookies                      | Beside `x-arkor-middleware-done`: the cookies the middleware set, for the render to read            |
+| `content-security-policy` | `script-src 'nonce-<nonce>'` | With `deploy.cspNonce`: the nonce Next.js names its scripts with. :badge[Next release]{tone="next"} |
+
+The edge also writes the headers a proxy writes, for the app to read: `x-forwarded-for` (the visitor's address), `x-forwarded-host`, `x-forwarded-proto` and `via`. The request's URL is under the same host and scheme. :badge[Next release]{tone="next"} The scheme is the one the visitor came over, `http` or `https`; up to 0.8.1 it is always `https`.
 
 ### Path values
 
@@ -65,6 +70,7 @@ Sent by a Function to the edge. The edge removes every `x-arkor-*` header before
 | ------------------------------------ | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `x-arkor-cache-outcome`              | `accepted`, `skipped`, or another outcome kind | What came of the regeneration the request asked for. For metrics; only `accepted` means one was taken on.                                                                                                                                                                                                                                                      |
 | `x-arkor-kept`                       | `1`                                            | The answer is a generation past its expiry, kept because its regeneration failed. The runtime sends it `private, no-store`, and the edge keeps it so after laying its own headers.                                                                                                                                                                             |
+| `x-arkor-document-made`              | `stored`, `stored=<bytes>` or `rendered`       | Answer to `x-arkor-document-asked`, on a page alone. Its bytes, or the first `<bytes>` of them, were stored before the request, and the edge names their scripts; or Next.js rendered it for the request, and named its own. Without it the edge adds no nonce. :badge[Next release]{tone="next"}                                                              |
 | `x-arkor-invalidated-tags`           | comma-separated URI-encoded tags, or `*`       | Tags the request invalidated at once (`updateTag`, `revalidateTag` with no window), so the edge stops serving what carries them. `*` is escaped as `%2A` in a tag; `*` alone means every tag, also sent when the value would pass 8192 characters or a tag has a lone surrogate.                                                                               |
 | `x-arkor-invalidated-revision`       | decimal                                        | Beside the tags: the scope revision the host recorded them at. A record written at or after it is untouched.                                                                                                                                                                                                                                                   |
 | `x-arkor-windowed-tags`              | comma-separated URI-encoded tags, or `*`       | Tags the request invalidated with a window (`revalidateTag(tag, profile)`), written as `x-arkor-invalidated-tags` is. The edge lets go of the records it holds that carry them, so the next request reads the stored one, is served it stale, and has it regenerated behind.                                                                                   |
@@ -134,7 +140,9 @@ Where the manifest's middleware matchers cover a request the edge serves itself,
 
 A middleware Function answers any other request `404` with the body `middleware function`.
 
-**After the middleware.** The edge applies the answer. When it hands the request on, it sends the request as the middleware left it (rewritten URL, changed request headers) with `x-arkor-middleware-done: 1`, plus `x-arkor-header-rules-judged`, `x-arkor-middleware-rewrite-status`, `x-arkor-original-url` (after a rewrite) and `x-middleware-set-cookie` as they apply. A Function seeing `-done` does not run the middleware again.
+**After the middleware.** The edge applies the answer. When it hands the request on, it sends the request as the middleware left it (rewritten URL, changed request headers) with `x-arkor-middleware-done: 1`, plus `x-arkor-header-rules-judged`, `x-arkor-redirects-judged`, `x-arkor-middleware-rewrite-status`, `x-arkor-original-url` (after a rewrite) and `x-middleware-set-cookie` as they apply. A Function seeing `-done` does not run the middleware again.
+
+**The redirects of `next.config` come first.** :badge[Next release]{tone="next"} Next.js asks them once, of the request as the client sent it, and answers one that holds before it runs the middleware. So where a rule of the manifest's `reservedRoutes` says `beforeMiddleware` and claims the request, the edge hands it on without running the middleware. Any other request it hands on afterwards says `x-arkor-redirects-judged: 1`, and the Function asks no redirect of the path the middleware left.
 
 ## PPR resume
 
@@ -193,7 +201,7 @@ A Function handed a request for a route it does not hold answers:
 - `x-arkor-routed`, where it routed the request before finding that out;
 - the request's own body, unread.
 
-The host sends the request on **once**, to that Function, with that body and `x-arkor-routed` copied onto it. A second `421` is not followed. A `421` without `x-arkor-function` is the app's own answer and is passed through. For a capture, a misdirected answer is also marked so that nothing keeps it.
+The host sends the request on **once**, to that Function, with the body of the `421` as it is and `x-arkor-routed` copied onto it. Never pair that header with a copy of the body the host kept: with it, an upload is framed so that the next Function knows whether all of it came. :badge[Next release]{tone="next"} A second `421` is not followed. A `421` without `x-arkor-function` is the app's own answer and is passed through. For a capture, a misdirected answer is also marked so that nothing keeps it.
 
 ## How the runtime routes a request
 
@@ -241,7 +249,9 @@ What a host binds to each app Function, and what the runtime publishes from it:
 
 A Node.js Function is configured through one variable instead, `ARKOR_NODE_RUNTIME`, from which the runtime builds these entries over the process's own environment: `ARKOR_RUNTIME` is `node-container`, `ARKOR_RESOURCES` lists only services, and the cache, prefetch, `ARKOR_MONITOR`, `ARKOR_MONITOR_TOKEN` and `ARKOR_OIDC` entries appear where the configuration names those capabilities (`ARKOR_CACHE_TOKEN` then reads `delegated`).
 
-The Function's modules are `arkor:app`, `arkor:edge`, `arkor:wasm` and `arkor:cache-host`, and the build defines `__ARKOR_FUNCTION_KIND__` (`'app'`, `'middleware'` or `'workflow'`), `__ARKOR_FUNCTION_NAME__`, `__ARKOR_WORKFLOW_SDK__` (whether any Function of the deployment carries the Workflow SDK), `__ARKOR_BUNDLE_ROOT__`, `__UPWIND_GO_ROUTES__`, `__UPWIND_GO_PROXY__`, `__UPWIND_PYTHON_ROUTES__` and `__UPWIND_RUST_STATUS_FILES__`. Each Function has compatibility date `2026-09-15` and flags `nodejs_compat` and `global_fetch_strictly_public`; Go routes add `enable_request_signal`, and a Go Proxy adds that and `request_signal_passthrough`.
+A request on `UPWIND_PYTHON` whose upload has no known length also carries `x-upwind-python-body: chunked`: the Function put the upload in chunks itself, inside the ones HTTP sends it in, and the server takes it out of them. The host passes the header and the body on as they are. :badge[Next release]{tone="next"}
+
+The Function's modules are `arkor:app`, `arkor:edge`, `arkor:wasm` and `arkor:cache-host`, and the build defines `__ARKOR_FUNCTION_KIND__` (`'app'`, `'middleware'` or `'workflow'`), `__ARKOR_FUNCTION_NAME__`, `__ARKOR_WORKFLOW_SDK__` (whether any Function of the deployment carries the Workflow SDK), `__ARKOR_BUNDLE_ROOT__`, `__UPWIND_GO_ROUTES__`, `__UPWIND_GO_PROXY__`, `__UPWIND_PYTHON_ROUTES__` and `__UPWIND_RUST_STATUS_FILES__`. Each Function has compatibility date `2026-09-15` and flags `nodejs_compat` and `global_fetch_strictly_public`, and `fetch_redirect_error` and `enable_request_signal` :badge[Next release]{tone="next"}; a Go Proxy adds `request_signal_passthrough`. In 0.8.1, Go routes and a Go Proxy add `enable_request_signal`.
 
 ## The manifest
 
@@ -256,8 +266,11 @@ The edge reads a project manifest per deployment, built from the bundle, and rea
 | 8       | Paired Pages members and loading classes | when needed |
 | 9       | Compact tables                           | when needed |
 | 10      | Exact routing                            | when needed |
+| 11      | `localeRouting`, for an app with `i18n`  | when needed |
 
-Fields the edge routes by include `dynamicRoutes`, `trailingSlash`, `reservedRoutes`, `exactPathnames`, `exactFunctions`, `filesystemPages`, `headerRules`, `foldedHeaderRules`, `routerReferences`, `images`, `htmlLimitedBots`, `htmlLimitedBotPrerenders`, `crawlersStreamed`, the `staticFile*` settings, `spelledPrefix`, `pagesDataPrefix`, `pagesDataBasePath`, `rootRewriteHint`, `documentRewriteHint`, `documentRewriteHints`, `gates` and `gatedPathnames`. The schema is `@stayingupwind/core/manifest`.
+Fields the edge routes by include `dynamicRoutes`, `trailingSlash`, `reservedRoutes`, `exactPathnames`, `exactFunctions`, `filesystemPages`, `headerRules`, `foldedHeaderRules`, `headersAsRendered`, `localeRouting`, `routerReferences`, `routesAsWritten`, `images`, `htmlLimitedBots`, `htmlLimitedBotPrerenders`, `crawlersStreamed`, the `staticFile*` settings, `spelledPrefix`, `pagesDataPrefix`, `pagesDataBasePath`, `rootRewriteHint`, `documentRewriteHint`, `documentRewriteHints`, `gates` and `gatedPathnames`. The schema is `@stayingupwind/core/manifest`.
+
+A field without a version of its own is one an edge may leave unread. :badge[Next release]{tone="next"} `headersAsRendered` says that a page's entry records only the headers its render set, so that every rule of `next.config` is judged for the path asked for. An edge that does not know version 11 passes every request of such a deployment to its Function.
 
 ### Route gate headers
 

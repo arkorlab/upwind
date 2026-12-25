@@ -8,12 +8,28 @@ import {
   KEY_SCHEMA_VERSION,
 } from '@stayingupwind/core/cache';
 import { formatId, ID_PAYLOAD_BITS } from '@stayingupwind/core/util';
+import { MAX_DATA_KEY_LENGTH } from '@stayingupwind/host/cache';
 
 const BINARY_RADIX = 2n;
 const ID_MODULUS = BINARY_RADIX ** BigInt(ID_PAYLOAD_BITS);
+/** What the digest of a data key is sent behind, in place of the key (`sentKeyOf`). */
+const KEY_DIGEST_PREFIX = 'sha256-utf16:';
 
 function digestOf(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex');
+}
+
+/**
+ * The key a data value is asked for and written under: Next.js's own, or the digest of one longer
+ * than a gateway takes. The key of a `use cache` function is its arguments, serialized, and a
+ * value whose key no gateway takes would be computed at every request. The digest is of the UTF-16,
+ * which keeps two keys apart that differ in an unpaired surrogate alone, and a key that begins as a
+ * digest does is sent as its own: no two keys are sent as one.
+ */
+export function sentKeyOf(key: string): string {
+  return key.length <= MAX_DATA_KEY_LENGTH && !key.startsWith(KEY_DIGEST_PREFIX)
+    ? key
+    : `${KEY_DIGEST_PREFIX}${createHash('sha256').update(key, 'utf16le').digest('hex')}`;
 }
 
 /**

@@ -23,6 +23,7 @@ export const WORKER_COMPATIBILITY_FLAGS = [
   'enable_nodejs_process_v2',
   'enable_request_signal',
   'fetch_iterable_type_support',
+  'fetch_redirect_error',
   'global_fetch_strictly_public',
   'nodejs_als',
   'nodejs_compat',
@@ -124,7 +125,7 @@ export function isNodeContainerFunction(spec: FunctionSpec): spec is NodeContain
 }
 
 /** The CPython lines a host runs a deployment's Python Functions on. */
-export const PYTHON_VERSIONS = ['3.12', '3.13', '3.14'] as const;
+export const PYTHON_VERSIONS = ['3.12', '3.13', '3.14', '3.15'] as const;
 export type PythonVersion = (typeof PYTHON_VERSIONS)[number];
 
 /**

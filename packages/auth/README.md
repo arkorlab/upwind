@@ -22,12 +22,12 @@ route to mount — press your sign-in button and you are signed in.
 
 Four decisions, each made only if you have not made it yourself.
 
-|                         | Default                                                     | Yours instead                                                          |
-| ----------------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------- |
-| **Where it is served**  | `/__upwind/auth`, and the route is written for you          | `basePath` on both halves, and mount it yourself ([below](#the-route)) |
-| **What it signs with**  | a key kept in `.upwind/`, regenerated only if you delete it | `AUTH_SECRET`, or `secret` / `secrets`                                 |
-| **What it stores in**   | the one D1 database your deployment published               | set `database`                                                         |
-| **Who signs people in** | upwind, until real credentials exist                        | `clientId` / `clientSecret`                                            |
+|                         | Default                                                     | Yours instead                                                                 |
+| ----------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| **Where it is served**  | `/__upwind/auth`, and the route is written for you          | `basePath` on both halves, and mount it yourself ([below](#the-route))        |
+| **What it signs with**  | a key kept in `.upwind/`, regenerated only if you delete it | `AUTH_SECRET`, or `secret` / `secrets`                                        |
+| **What it stores in**   | the one D1 database your deployment published               | set `database`                                                                |
+| **Who signs people in** | upwind, until real credentials exist                        | `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`, or `clientId` / `clientSecret` |
 
 Everything else is Better Auth exactly as its documentation describes it. Options go through
 untouched, plugins keep their types, and `auth.api` is inferred from what _you_ declared.
@@ -58,8 +58,7 @@ userinfo call are function calls, not requests. There is no provider to register
 URL to whitelist, and no network to be on.
 
 **It cannot appear in production.** It is not added to a production build at all, and refuses again
-if it somehow is. A production run with no signing key does not fall back to anything: it answers
-`500` and names the variable to set.
+if it somehow is.
 
 It goes away on its own, and it is deliberately easy to make it go away. Any one of these is enough:
 
@@ -74,13 +73,39 @@ A signing key counts because it is what sessions outlive a restart by: a project
 has decided how it wants authentication to work, and replacing its provider after that would be
 upwind deciding it knew better.
 
+The variables named after a provider are also where one declared as `github: {}` gets its credentials,
+here and in a deployment. A provider that names any credential of its own is left as you wrote it.
+
 Declared no providers at all? Then it answers to `upwind`:
 
 ```ts
-import { authClient, DEV_PROVIDER_ID } from '@stayingupwind/auth/client';
+import { DEV_PROVIDER_ID } from '@stayingupwind/auth/client';
+
+import { authClient } from './auth-client';
 
 await authClient.signIn.social({ provider: DEV_PROVIDER_ID });
 ```
+
+## The signing key
+
+**A deployment needs one of yours.** Set `AUTH_SECRET` in its environment to a long random value, such
+as `openssl rand -base64 32` prints. The key upwind keeps in `.upwind/` is this machine's own and is
+never read in production.
+
+**Without one, nothing is signed and nothing is read.** Whatever asks for a session fails with an
+error that names the variable to set: the route, a handler you mounted yourself, and `auth.api` in a
+page, a Server Action or a proxy. An empty value counts as no key, and so does the default key in
+Better Auth's source. It fails when it is first asked, so `next build` needs no key, and neither does
+Better Auth's CLI.
+
+Your own tests need none: a run with `NODE_ENV=test` signs with a random key of its own.
+
+## The rate limit
+
+In production, Better Auth limits how often one visitor may ask, sign-ins above all. It counts by the
+address in `x-forwarded-for`, which upwind writes itself and no request can claim. On the Node.js
+server behind a proxy there is no such address, and all visitors share one count until you name the
+header your proxy writes in `advanced.ipAddress.ipAddressHeaders`.
 
 ## The route
 
@@ -90,10 +115,13 @@ await authClient.signIn.social({ provider: DEV_PROVIDER_ID });
 app/%5F%5Fupwind/auth/[...all]/route.ts
 ```
 
-It is four lines that hand `auth.ts` to `@stayingupwind/auth/next`, and it is yours: commit it, edit
-it, or delete `auth.ts` and it goes too. Once you have changed it, upwind never touches it again.
+It hands `auth.ts` to `@stayingupwind/auth/next` and answers every method Better Auth's plugins use, and
+it is yours: commit it, edit it, or delete `auth.ts` and it goes too. Once you have changed it, upwind never touches it again.
 (The `%5F` is Next.js's own escape — a folder whose name starts with `_` is private and would not be
 routable.)
+
+With `trailingSlash: true` in `next.config`, every path it serves ends in a slash, and it answers there
+too.
 
 If you set a `basePath` of your own, that route answers `404` and mounting becomes yours — **and so
 does telling the client**, which otherwise keeps asking `/__upwind/auth`:
@@ -111,7 +139,7 @@ import { toNextJsHandler } from 'better-auth/next-js';
 
 import { auth } from '../../../../auth';
 
-export const { GET, POST } = toNextJsHandler(auth);
+export const { GET, POST, PUT, PATCH, DELETE } = toNextJsHandler(auth);
 ```
 
 ```ts
@@ -121,10 +149,10 @@ import { createAuthClient } from '@stayingupwind/auth/client';
 export const authClient = createAuthClient({ basePath: '/api/auth' });
 ```
 
-**If your app has a Next.js `basePath`**, say `/docs`, then everything it serves is under it and
-`/__upwind/auth` is not where this ends up. Set the whole of it on both halves and mount it
-yourself, as above: `defineAuth({ basePath: '/docs/__upwind/auth' })` and
-`createAuthClient({ basePath: '/docs/__upwind/auth' })`.
+**If your app has a Next.js `basePath`**, say `/docs`, there is nothing to set: auth is served at
+`/docs/__upwind/auth`, the client asks there, and a provider sends the browser back there. To mount it
+yourself, name the whole path on both halves, `basePath: '/docs/api/auth'`, and leave the route file in
+`app/api/auth/`.
 
 ## The client
 
@@ -136,7 +164,8 @@ export const authClient = createAuthClient();
 
 The only thing this adds to `better-auth/react` is the base path — the server is not at `/api/auth`,
 and a client left on that default asks a path nothing serves. If you would rather import Better
-Auth's client directly, take the constant instead:
+Auth's client directly, take the constant instead, with your Next.js `basePath` in front of it if you
+have one:
 
 ```ts
 import { UPWIND_AUTH_BASE_PATH } from '@stayingupwind/auth/client';
@@ -151,7 +180,9 @@ The default is `@stayingupwind/sdk`'s rule: whichever D1 database your deploymen
 as it published exactly one. `upwind dev` and `upwind build` give a project one without being asked,
 so there is nothing to create locally.
 
-**Its tables are created for you in development, and only there, and only in that database.** A
+**Its tables are created for you in development, and only there, and only in that database.** The first
+query waits for them, whether it comes from the route, from a handler you mounted yourself or from
+`auth.api` in a page. A
 database you configured yourself is yours to migrate — upwind has no standing to run DDL against
 something a team may share — and a deployed Function never migrates anything: that belongs to
 whatever deploys it. Use Better Auth's own CLI for both.
@@ -168,8 +199,9 @@ already makes for `next/og`.
 
 ## Requirements
 
-Next.js 16.2 or later, App Router, and `better-auth` 1.7 or later installed in your project — it is
-a peer dependency, so you keep one copy and upwind uses yours.
+Next.js 16.2 or later, App Router, and `better-auth` 1.7.16 or later installed in your project — it is
+a peer dependency, so you keep one copy and upwind uses yours. 1.7.16 is the first version with the
+fixes of Better Auth's [security release of November 3, 2026](https://better-auth.com/blog/security-release-2026-11-03).
 
 ## Licence
 

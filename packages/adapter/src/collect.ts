@@ -4,7 +4,6 @@ import path from 'node:path';
 
 import { isImmutableCacheControl } from '@stayingupwind/core/assets';
 import {
-  DEPLOYMENT_ID_PREFIX,
   type Entrypoint,
   type Prerender,
   primaryPrerenders,
@@ -12,7 +11,6 @@ import {
   type SourcePage,
 } from '@stayingupwind/core/bundle';
 import { type ImagesConfig, imagesConfigFromNextManifest } from '@stayingupwind/core/images';
-import { createId, isId } from '@stayingupwind/core/util';
 import type { AdapterOutput, NextAdapter } from 'next';
 
 import { type BlobStore, contentTypeFor } from './blobs.ts';
@@ -76,7 +74,7 @@ export type MiddlewareOutput =
   | AdapterOutput['MIDDLEWARE']
   | (Omit<AdapterOutput['MIDDLEWARE'], 'runtime'> & { runtime: 'go' });
 
-const RSC_SUFFIX = '.rsc';
+export const RSC_SUFFIX = '.rsc';
 
 /**
  * A build that keeps no server: `next build` writes `out/` and calls the adapter with nothing but
@@ -85,23 +83,6 @@ const RSC_SUFFIX = '.rsc';
  */
 export function isStaticExport(config: BuildContext['config']): boolean {
   return config.output === 'export';
-}
-
-export function deploymentId(): string {
-  const configured = process.env['NEXT_DEPLOYMENT_ID'];
-  if (configured !== undefined && configured !== '') {
-    if (!isId(DEPLOYMENT_ID_PREFIX, configured)) {
-      throw new Error(
-        `@stayingupwind/adapter: NEXT_DEPLOYMENT_ID must be a deployment id (dpl_…), got ${configured}`,
-      );
-    }
-    return configured;
-  }
-  const generated = createId(DEPLOYMENT_ID_PREFIX);
-  console.warn(
-    `@stayingupwind/adapter: NEXT_DEPLOYMENT_ID is not set; using ${generated}. Assets will not carry a deployment id.`,
-  );
-  return generated;
 }
 
 /** The bundle's name for each of Next.js's route output types. */
@@ -131,7 +112,7 @@ const PAGES_HOME_ID = '/index';
  * so a root the Function had to render — `getServerSideProps`, or a `getStaticProps` page not served
  * from the build — was answered with the not-found page. It is collected under the URL it answers.
  */
-function entryIdOf(output: RouteOutput): string {
+export function entryIdOf(output: RouteOutput): string {
   const home =
     entrypointKind(output) === 'pages' &&
     output.id === PAGES_HOME_ID &&

@@ -378,7 +378,7 @@ A request for `/__upwind/…` can also reach Next.js's router from inside — a 
 
 - **Revalidating a route on the edge runtime.** Its outputs are served as built, or rendered in full on each request.
 - **`experimental.optimizeCss`.** It reads built stylesheets off a disk a Function does not have; the first render that needs it fails, and says why.
-- **`partialFallback`.** Recorded in the bundle, not acted on.
+- **`partialFallback` on a catch-all route (`[...slug]`).** A path the build did not prerender is always answered with the build's shell. On other routes, that shell is completed for the parameters asked for, behind the response, and kept.
 - **`experimental.runtimeServerDeploymentId`.**
 
 The adapter's README lists [every field it reads from Next.js](packages/adapter/README.md) and what that field becomes in the bundle. The patches it applies to Next.js's output are listed in [`packages/adapter/src/patches/index.ts`](packages/adapter/src/patches/index.ts).
@@ -420,7 +420,7 @@ The limits:
 
 ### Workflows
 
-**The Workflow SDK.** A build that uses it runs its workflows and steps in a Function of their own, on the SDK's QuickJS engine, and keeps its runs in a World the host names, `createAdapter({ workflowWorldModule })`. The host delivers the SDK's queue to that Function, and nothing a visitor sends reaches it. The adapter's README says [what the host provides](packages/adapter/README.md#the-workflow-sdk).
+**The Workflow SDK.** A build that uses it runs its workflows and steps in a Function of their own, on the SDK's QuickJS engine, and keeps its runs in a World the host names, `createAdapter({ workflowWorldModule })`. The host delivers the SDK's queue to that Function, and nothing a visitor sends reaches it. In 0.8.1 `workflow` has to be 5.11 or earlier: every run of a later version fails. The next release runs those too. The adapter's README says [what the host provides](packages/adapter/README.md#the-workflow-sdk).
 
 **Cloudflare Workflows** are supported separately. The adapter produces isolated native class artifacts, the SDK exposes scoped instance controls, and `upwind dev` and `upwind preview` run the classes in Miniflare. Hosted execution and resource isolation are supplied by a supporting host; see [the adapter contract](packages/adapter/README.md#cloudflare-workflows).
 
@@ -559,7 +559,7 @@ class handler(BaseHTTPRequestHandler):
 ```
 
 - **What a module defines is served as Vercel serves it.** `handler` is a `BaseHTTPRequestHandler` subclass, run as a standard-library server runs it (`__init__`, `setup`, `do_<METHOD>`, `finish`), and a request whose method it has no `do_<METHOD>` for answers 501. `app` or `application` is a WSGI or an ASGI application; an ASGI application's lifespan starts before its first request. A module that fails to import answers 500 and writes why to its log.
-- **The functions share one environment.** The Python version is the nearest `.python-version`, else the nearest `requires-python`, else the version the nearest `Pipfile.lock` locked, each looked for from the function's directory up whichever file the dependencies come from: 3.12 by default, or 3.13 or 3.14. The dependencies are those of the nearest `pyproject.toml`, `Pipfile.lock`, `Pipfile` or `requirements.txt`. Every function must agree on both; a build where two differ says which.
+- **The functions share one environment.** The Python version is the nearest `.python-version`, else the nearest `requires-python`, else the version the nearest `Pipfile.lock` locked, each looked for from the function's directory up whichever file the dependencies come from: 3.12 by default, or 3.13, 3.14 or 3.15. The dependencies are those of the nearest `pyproject.toml`, `Pipfile.lock`, `Pipfile` or `requirements.txt`. Every function must agree on both; a build where two differ says which.
 - **The project's root is the working directory, and first on the module path,** so `from api._http import respond` works. The project's files go with the functions, without `node_modules`, `.next`, the root `public`, `.upwind`, version control, virtual environments, caches, Node.js lockfiles and local `.env.*.local` files.
 - **A function sees the URL the client asked for.** `next.config`'s headers, redirects and rewrites, and the middleware, apply to it as to any route, and a rewrite that leads to a function hands it the original URL, as on Vercel. A function answers its path even where a dynamic route of the app would match it (`api/report.py` beside `app/api/[id]/route.ts`), as on Vercel.
 - **A module is imported on its function's first request,** so a cold start imports what it serves and no more.
@@ -577,8 +577,11 @@ An app gets a D1 database, a KV namespace and an R2 bucket without writing a lin
 
 ```tsx
 import db from '@stayingupwind/sdk/db';
+import { connection } from 'next/server';
+import { Suspense } from 'react';
 
-export default async function Page() {
+async function Posts() {
+  await connection(); // Read when a visitor asks: the build of a deployment has no storage.
   const { results } = await db
     .prepare('select id, title from posts order by id desc')
     .all<{ id: number; title: string }>();
@@ -589,6 +592,14 @@ export default async function Page() {
         <li key={post.id}>{post.title}</li>
       ))}
     </ul>
+  );
+}
+
+export default function Page() {
+  return (
+    <Suspense>
+      <Posts />
+    </Suspense>
   );
 }
 ```
@@ -623,7 +634,7 @@ A Container-capable host can also isolate Next.js Functions that require runtime
 
 ### PostgreSQL
 
-**A client made once, at module scope, works as it does on Node.js.** On Workers, a connection belongs to the request that opened it, and a pooled connection fails the next request that reaches it with "Cannot perform I/O on behalf of a different request". For `postgres` (postgres.js 3.x) and `pg`'s `Pool`, a Function serves each request from a client of its own, made from the options your code gave, so the module-scope client those drivers document needs no change:
+**A client made once, at module scope, works as it does on Node.js.** On Workers, a connection belongs to the request that opened it, and a pooled connection fails the next request that reaches it with "Cannot perform I/O on behalf of a different request". For `postgres` (postgres.js 3.x) and `pg`'s `Pool`, a Function serves each request from a client of its own, made from the options your code gave, so the module-scope client those drivers document needs no change. Install postgres.js by its major version (`pnpm add postgres@3`): `postgres` alone is 4.x.
 
 ```ts
 import { drizzle } from 'drizzle-orm/postgres-js';
@@ -638,7 +649,7 @@ export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 - **postgres.js behaves there as on Node.js:** it reads `PGHOST`, `PGUSER`, `PGPASSWORD` and the rest of libpq's variables from the Function's environment, a connection with `sslmode=prefer` goes on without TLS where the server declines it, `sql.reserve()` gets a connection of its own, a method kept apart from the client (`const { unsafe } = sql`) still uses the request's connections, and a class hung on it (`sql.PostgresError`) can still be constructed and extended.
 - **`postgres` is left out of the server chunks** (`serverExternalPackages`), as Next.js already does for `pg`, so that the Function bundles each copy the build resolves, a workspace package's own included — but not where the project lists it in `transpilePackages`. With `next build --webpack`, Next.js leaves a package out only where the project's own directory resolves the same copy: a copy that only a workspace package resolves is bundled into the chunks, and its clients are not served per request.
 - **A `pg` `Client` you connect yourself** is left as it is.
-- **postgres.js 4.x is left as it is.** It keeps what it learns of the database's types in each client, so a client made per request would not see the parsers an ORM such as Drizzle sets on yours. It is bundled as it resolves, and a client it makes at module scope still meets the error above: make the client inside the request instead.
+- **postgres.js 4.x is left as it is.** It keeps what it learns of the database's types in each client, so a client made per request would not see the parsers an ORM such as Drizzle sets on yours. It is bundled as it resolves, and a client it makes at module scope still meets the error above: make the client inside the request instead. From postgres.js 4.2.0, a build for Cloudflare fails up to Upwind 0.8.1 (`a load the bundler could not follow: postgres/src/startup.js`).
 - **Connections are opened per request,** so a database that limits connections is best reached through a connection pooler when many requests run at once.
 
 Only in a Function built for Cloudflare: `next dev`, the prerendering in `next build`, and a Function on Node.js use the drivers as they are.

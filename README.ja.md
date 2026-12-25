@@ -378,7 +378,7 @@ Upwind がポートで待ち受け、Next.js は同じプロセス内で、公�
 
 - **edge ランタイムのルートの再検証。** ビルド済みの出力をそのまま配信するか、リクエストごとに全体をレンダリングします。
 - **`experimental.optimizeCss`。** ビルド済みのスタイルシートを、Function では利用できないディスクから読み込もうとするため、読み込みが必要な最初のレンダリングでエラーになり、理由が表示されます。
-- **`partialFallback`。** バンドルには記録しますが、実行時の処理には使いません。
+- **catch-all ルート（`[...slug]`）の `partialFallback`。** ビルド時にプリレンダーしていないパスには、常にビルド時のシェルで応答します。ほかのルートでは、応答の裏でシェルを要求されたパラメーター用に完成させ、保存します。
 - **`experimental.runtimeServerDeploymentId`。**
 
 アダプターの README（英語）には、[Next.js から読み込むフィールドと、バンドル内での対応関係](packages/adapter/README.md)が記載されています。Next.js の出力に当てるパッチの一覧は [`packages/adapter/src/patches/index.ts`](packages/adapter/src/patches/index.ts) を参照してください。
@@ -420,7 +420,7 @@ Upwind がポートで待ち受け、Next.js は同じプロセス内で、公�
 
 ### ワークフロー
 
-**Workflow SDK。** Workflow SDK を使用する場合、ワークフローとステップは専用の Function 内で SDK の QuickJS エンジンを使って実行され、Run はホストが指定した World（`createAdapter({ workflowWorldModule })`）に保存されます。SDK のキューからその Function への配送はホストが行い、利用者からのリクエストは届きません。ホストが用意するものについては、[アダプターの README（英語）](packages/adapter/README.md#the-workflow-sdk)を参照してください。
+**Workflow SDK。** Workflow SDK を使用する場合、ワークフローとステップは専用の Function 内で SDK の QuickJS エンジンを使って実行され、Run はホストが指定した World（`createAdapter({ workflowWorldModule })`）に保存されます。SDK のキューからその Function への配送はホストが行い、利用者からのリクエストは届きません。0.8.1 では `workflow` 5.11 以前を使う必要があり、それより新しいバージョンでは Run がすべて失敗します。次のリリースでは新しいバージョンも実行できます。ホストが用意するものについては、[アダプターの README（英語）](packages/adapter/README.md#the-workflow-sdk)を参照してください。
 
 **Cloudflare Workflows** は別途サポートしています。アダプターは分離されたネイティブクラスの成果物を生成し、SDK はスコープ付きのインスタンス操作を提供します。`upwind dev` と `upwind preview` では Miniflare 上で実行できます。ホスト環境での実行とリソース分離は、対応するホストが提供します。[アダプター仕様](packages/adapter/README.md#cloudflare-workflows)（英語）を参照してください。
 
@@ -555,7 +555,7 @@ class handler(BaseHTTPRequestHandler):
 ```
 
 - **モジュールが定義するものは、Vercel と同じように実行します。** `handler` は `BaseHTTPRequestHandler` のサブクラスで、標準ライブラリーのサーバーと同じように（`__init__`・`setup`・`do_<METHOD>`・`finish`）実行し、対応する `do_<METHOD>` が無いメソッドのリクエストには 501 を返します。`app` と `application` は WSGI か ASGI のアプリケーションで、ASGI の lifespan は最初のリクエストの前に始まります。インポートに失敗したモジュールは 500 を返し、理由をログに書きます。
-- **すべての関数が 1 つの環境を共有します。** Python のバージョンは、最も近い `.python-version`、次に最も近い `requires-python`、次に最も近い `Pipfile.lock` が固定したバージョンから決まります。どれも、依存をどのファイルから入れるかにかかわらず、関数のディレクトリーから上へ探します。既定は 3.12 で、3.13 と 3.14 も使えます。依存は、最も近い `pyproject.toml`・`Pipfile.lock`・`Pipfile`・`requirements.txt` から入れます。どちらもすべての関数で一致している必要があり、異なる場合はビルドがどの 2 つが異なるかを示します。
+- **すべての関数が 1 つの環境を共有します。** Python のバージョンは、最も近い `.python-version`、次に最も近い `requires-python`、次に最も近い `Pipfile.lock` が固定したバージョンから決まります。どれも、依存をどのファイルから入れるかにかかわらず、関数のディレクトリーから上へ探します。既定は 3.12 で、3.13、3.14、3.15 も使えます。依存は、最も近い `pyproject.toml`・`Pipfile.lock`・`Pipfile`・`requirements.txt` から入れます。どちらもすべての関数で一致している必要があり、異なる場合はビルドがどの 2 つが異なるかを示します。
 - **プロジェクトのルートが作業ディレクトリーで、モジュールの検索パスの先頭です。** そのため `from api._http import respond` が動きます。関数にはプロジェクトのファイルが同梱されます。`node_modules`、`.next`、ルートの `public`、`.upwind`、バージョン管理、仮想環境、キャッシュ、Node.js のロックファイル、ローカルの `.env.*.local` は除きます。
 - **関数には、クライアントが要求した URL が届きます。** `next.config` の headers・redirects・rewrites と middleware は、ほかのルートと同じように適用されます。rewrite の先が関数の場合も、Vercel と同じく元の URL を渡します。アプリの動的ルートが一致するパスでも、関数のパスには関数が応答します（`app/api/[id]/route.ts` と並ぶ `api/report.py`）。これも Vercel と同じです。
 - **モジュールは、その関数の最初のリクエストでインポートします。** コールドスタートでは、要求された関数だけをインポートします。
@@ -573,8 +573,11 @@ D1 データベース、KV 名前空間、R2 バケットは、アプリ側で�
 
 ```tsx
 import db from '@stayingupwind/sdk/db';
+import { connection } from 'next/server';
+import { Suspense } from 'react';
 
-export default async function Page() {
+async function Posts() {
+  await connection(); // 閲覧者のリクエスト時に読み取る。デプロイ用のビルドにはストレージがない。
   const { results } = await db
     .prepare('select id, title from posts order by id desc')
     .all<{ id: number; title: string }>();
@@ -585,6 +588,14 @@ export default async function Page() {
         <li key={post.id}>{post.title}</li>
       ))}
     </ul>
+  );
+}
+
+export default function Page() {
+  return (
+    <Suspense>
+      <Posts />
+    </Suspense>
   );
 }
 ```
@@ -619,7 +630,7 @@ Container に対応したホストでは、実行時にネイティブアドオ�
 
 ### PostgreSQL
 
-**モジュールスコープで 1 度だけ作るクライアントが、Node.js と同じように動きます。** Workers では、接続はそれを開いたリクエストに属します。プールした接続に次のリクエストが届くと、"Cannot perform I/O on behalf of a different request" で失敗します。`postgres`（postgres.js 3.x）と `pg` の `Pool` については、Function がリクエストごとに専用のクライアントを、コードが渡したオプションから作って使います。そのため、これらのドライバーが文書化しているモジュールスコープのクライアントは、そのままで動きます。
+**モジュールスコープで 1 度だけ作るクライアントが、Node.js と同じように動きます。** Workers では、接続はそれを開いたリクエストに属します。プールした接続に次のリクエストが届くと、"Cannot perform I/O on behalf of a different request" で失敗します。`postgres`（postgres.js 3.x）と `pg` の `Pool` については、Function がリクエストごとに専用のクライアントを、コードが渡したオプションから作って使います。そのため、これらのドライバーが文書化しているモジュールスコープのクライアントは、そのままで動きます。postgres.js はメジャーバージョンを指定してインストールしてください（`pnpm add postgres@3`）。`postgres` とだけ指定すると 4.x が入ります。
 
 ```ts
 import { drizzle } from 'drizzle-orm/postgres-js';
@@ -634,7 +645,7 @@ export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 - **postgres.js は Node.js と同じように動きます。** `PGHOST`・`PGUSER`・`PGPASSWORD` など libpq の環境変数を Function の環境から読みます。`sslmode=prefer` の接続は、サーバーが TLS を断れば TLS なしで続けます。`sql.reserve()` は専用の接続を得ます。クライアントから取り出したメソッド（`const { unsafe } = sql`）も、リクエストの接続を使います。クライアントにあるクラス（`sql.PostgresError`）は、そのまま `new` や継承に使えます。
 - **`postgres` をサーバーのチャンクから外します**（`serverExternalPackages`）。Next.js が `pg` に対して既にしているのと同じです。こうすると、ビルドが解決する `postgres` を、ワークスペースのパッケージが持つものも含めて、それぞれ Function が同梱します。ただし、プロジェクトが `transpilePackages` に挙げている場合は外しません。`next build --webpack` では、Next.js がチャンクから外すのは、プロジェクト自身のディレクトリーから同じものに解決できるパッケージだけです。ワークスペースのパッケージからしか解決できないものはチャンクに含まれ、そのクライアントはリクエストごとに分けられません。
 - **自分で接続する `pg` の `Client`** は、そのままです。
-- **postgres.js 4.x は、そのままです。** 4.x はデータベースの型の情報をクライアントごとに持つため、リクエストごとに作るクライアントには、Drizzle などの ORM がコードのクライアントに設定したパーサーが届きません。解決したとおりにバンドルするので、モジュールスコープで作ったクライアントでは上のエラーが起きます。クライアントはリクエストの中で作ってください。
+- **postgres.js 4.x は、そのままです。** 4.x はデータベースの型の情報をクライアントごとに持つため、リクエストごとに作るクライアントには、Drizzle などの ORM がコードのクライアントに設定したパーサーが届きません。解決したとおりにバンドルするので、モジュールスコープで作ったクライアントでは上のエラーが起きます。クライアントはリクエストの中で作ってください。また、postgres.js 4.2.0 以降では、Upwind 0.8.1 までの Cloudflare 向けビルドが失敗します（`a load the bundler could not follow: postgres/src/startup.js`）。
 - **接続はリクエストごとに開きます。** 接続数に上限があるデータベースに多くのリクエストが同時に届く場合は、コネクションプーラーを経由させてください。
 
 これは Cloudflare 向けにビルドした Function だけで行います。`next dev`、`next build` のプリレンダー、Node.js の Function では、ドライバーをそのまま使います。

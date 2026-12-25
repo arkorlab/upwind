@@ -12,11 +12,11 @@ import {
 } from '@stayingupwind/local';
 import { ciOf, isVersion, note } from '@stayingupwind/telemetry';
 
-import { authLayout } from '../auth/layout.ts';
+import { unsignedAuthWarning } from '../auth/unsigned.ts';
 import type { StorageBinding, StorageKind } from '../deploy/config.ts';
 import { readSecrets, reservedNames } from '../deploy/env.ts';
 import { type CheckResult, type DeployCheck, describeResult } from '../deploy/path-checks.ts';
-import { AUTH_SECRETS, carriesCacheHost } from '../deploy/preflight.ts';
+import { carriesCacheHost } from '../deploy/preflight.ts';
 import { shippedStackScripts } from '../deploy/shipped.ts';
 import { CRON_SECRET } from '../deploy/workers/protocol.ts';
 import { recordStage } from '../diagnostics.ts';
@@ -54,6 +54,8 @@ export interface PreviewIo {
 const SIGNALS: readonly NodeJS.Signals[] = ['SIGHUP', 'SIGINT', 'SIGTERM'];
 /** What a process a signal ends exits with, as a shell reports it: this, and the signal's number. */
 const SIGNAL_EXIT_BASE = 128;
+/** How long after a signal another is the same stop: a package manager passes on the terminal's. */
+const ONE_STOP_MS = 1000;
 /** How long a stopped preview waits for its stack to be let go before it ends regardless. */
 const DISPOSE_MS = 10_000;
 /** How long a port is asked whether something answers on it already. */
@@ -126,11 +128,9 @@ async function warningsOf(
   if (crons && jobs === 0) {
     warnings.push('--crons is given, and the build declares no cron job to fire');
   }
-  const signsIn = authLayout(projectDir) !== undefined;
-  if (signsIn && AUTH_SECRETS.every((name) => (secrets.get(name) ?? '') === '')) {
-    warnings.push(
-      `the project signs users in, and none of ${AUTH_SECRETS.join(', ')} is among the secrets with a value; unless its auth configuration names its secret itself, sign-in will refuse to answer — name one in deploy.secrets or an --env-file`,
-    );
+  const unsigned = unsignedAuthWarning(projectDir, secrets);
+  if (unsigned !== undefined) {
+    warnings.push(unsigned);
   }
   if (secrets.has('PORT')) {
     warnings.push(
@@ -147,17 +147,19 @@ function log(message: string): void {
 /**
  * A stop a serving preview is asked for by a signal. While the stack is still starting, a signal
  * ends the process at once — Miniflare's exit hook stops its runtime as the process exits; once it
- * serves, the first ends the wait, for the stack to be let go, and a second ends the process at once.
+ * serves, the first ends the wait, for the stack to be let go, and one that comes later ends the
+ * process at once.
  */
 function signalStop(): { readonly asked: Promise<void>; serving(): void; release(): void } {
   const asked = Promise.withResolvers<undefined>();
-  const state = { serving: false, stopping: false };
+  const state: { serving: boolean; stoppedAt?: number } = { serving: false };
   const handlers = SIGNALS.map((signal) => {
     const handler = (): void => {
-      if (!state.serving || state.stopping) {
+      const now = performance.now();
+      if (!state.serving || now - (state.stoppedAt ?? now) > ONE_STOP_MS) {
         process.exit(SIGNAL_EXIT_BASE + constants.signals[signal]);
       }
-      state.stopping = true;
+      state.stoppedAt ??= now;
       asked.resolve(undefined);
     };
     process.on(signal, handler);
@@ -297,11 +299,12 @@ function sayChecked(input: {
     console.error(`upwind: ${asked}: ${reason}`);
   }
   const took = Math.round(input.progress.elapsedMs() / MS_PER_SECOND);
+  const why = skipped.length === 0 ? '' : ', for the reasons above';
   console.log(
     `upwind: ${input.deploymentId}: ${String(checked - failures.length)} of ${String(checked)} answered as deployed; ${String(paths.filter((result) => result.ok).length)} of ${String(paths.length)} deploy.checks answered`,
   );
   console.log(
-    `  the build's routes, files and Functions: ${plural(checked, 'request', 'requests')} judged — ${String(checked - failures.length)} passed, ${String(failures.length)} failed; ${String(skipped.length)} not judged, as the application's own to answer`,
+    `  the build's routes, files and Functions: ${plural(checked, 'request', 'requests')} judged — ${String(checked - failures.length)} passed, ${String(failures.length)} failed; ${String(skipped.length)} not judged${why}`,
   );
   if (paths.length > 0) {
     console.log(`  deploy.checks: ${paths.map((result) => describeResult(result)).join('; ')}`);

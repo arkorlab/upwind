@@ -1,4 +1,5 @@
 import type { FreshnessInput } from '@stayingupwind/core/cache';
+import { CONNECTING_IP_HEADER } from '@stayingupwind/core/request';
 
 /**
  * How the stack's deploy agent (`./agent.ts`) is spoken to over its socket: a stored value by its
@@ -62,7 +63,21 @@ export const TRACE_HEADER = 'x-upwind-trace';
  * as a deployment's is (`./edge.ts`), and the check reads the rules and the middleware by it
  * (`edgeReads`).
  */
-export const FRONT_LINE_CODINGS = 'gzip, br';
+const FRONT_LINE_CODINGS = 'gzip, br';
+/**
+ * Where the front line says a request comes from (`CONNECTING_IP_HEADER`), whatever the visitor
+ * claims: on the stack, from this machine, as it listens on the loopback alone (`../ports.ts`).
+ */
+const FRONT_LINE_ADDRESS = '127.0.0.1';
+
+/** `headers` as the front line hands a Worker a request's: with both of these, whatever they were. */
+export function frontLineHeaders(headers: Readonly<Record<string, string>> | Headers): Headers {
+  const handed = new Headers(headers);
+  handed.set('accept-encoding', FRONT_LINE_CODINGS);
+  handed.set(CONNECTING_IP_HEADER, FRONT_LINE_ADDRESS);
+  return handed;
+}
+
 /**
  * The value of the trace header's own a traced request goes on with (`PUT /trace/<id>?as=<value>`):
  * the request carries the check's id under the name, so one that has to carry a value of the

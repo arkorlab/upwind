@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
+import path from 'node:path';
 
 import type { Node } from '@oxc-project/types';
 import type { OutputChunk, Plugin } from 'rolldown';
@@ -45,6 +46,8 @@ export interface NativeLoad {
 }
 
 interface NativeLoadsOptions {
+  /** Where the project is, for a refusal to name a file of it from there. */
+  readonly projectDir?: string;
   readonly nodeTarget?: boolean;
   /** A genuine native load becomes a placement error before any Worker artifact can be returned. */
   readonly placementProbe?: boolean;
@@ -243,7 +246,9 @@ export function nativeLoadsPlugin(
         if (!checkWorker && tree.every((node) => !mayUseNativeOperation(node))) return null;
         const bindings = nativeBindings(program);
         const context: NativeOperationContext = {
+          projectDir: options.projectDir ?? path.dirname(importer),
           importer,
+          code: analysis.code,
           traces,
           bindings,
           guards: nativeOperationGuards(program),

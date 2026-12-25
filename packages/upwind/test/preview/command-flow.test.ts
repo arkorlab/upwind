@@ -302,12 +302,29 @@ describe('a preview around its stack', () => {
     // What it judged, and what it did not, apart; and never that it followed a link.
     expect(out.slice(summary, summary + 4)).toStrictEqual([
       'log: upwind: dpl_previewed: 3 of 3 answered as deployed; 1 of 1 deploy.checks answered',
-      "log:   the build's routes, files and Functions: 3 requests judged — 3 passed, 0 failed; 0 not judged, as the application's own to answer",
+      "log:   the build's routes, files and Functions: 3 requests judged — 3 passed, 0 failed; 0 not judged",
       'log:   deploy.checks: / 200, expected below 500 — passed',
       expect.stringMatching(
         /^log: {3}what the build lists was asked, in \d+ s; no link was followed$/u,
       ),
     ]);
+  });
+
+  it('says what a check did not judge, and why, without failing it', async () => {
+    local.check = () => {
+      return Promise.resolve({
+        checked: 3,
+        failures: [],
+        skipped: [{ path: '/blog', reason: 'its 5 cookies: no request proves them' }],
+      });
+    };
+    const dir = await project({ file: undefined });
+
+    await expect(runPreview(checking(dir))).resolves.toBe(0);
+    expect(out).toContain('log: upwind: /blog: not judged, its 5 cookies: no request proves them');
+    expect(out).toContain(
+      "log:   the build's routes, files and Functions: 3 requests judged — 3 passed, 0 failed; 1 not judged, for the reasons above",
+    );
   });
 
   it('ends with 1 where a route answers otherwise than deployed', async () => {
@@ -410,5 +427,36 @@ describe('a preview around its stack', () => {
     await expect(runPreview(checking(dir))).resolves.toBe(1);
     expect(out.join('\n')).toMatch(/the check could not finish: the backstage went away/u);
     expect(local.disposed).toBe(1);
+  });
+
+  /** One Ctrl+C reaches the preview from the terminal, and again from the package manager running it. */
+  it.each([
+    ['takes a Ctrl+C that arrives twice as one, and lets its stack go', 0, []],
+    ['ends at once for a Ctrl+C that comes again later', 1500, [130]],
+  ])('%s', async (_what, later, codes) => {
+    vi.useFakeTimers({ toFake: ['performance'] });
+    const ended: unknown[] = [];
+    vi.spyOn(process, 'exit').mockImplementation((given) => {
+      ended.push(given);
+      return undefined as never;
+    });
+    const dir = await project({ file: undefined });
+
+    const served = runPreview(
+      { ...checking(dir), check: false },
+      {
+        serving: () => {
+          process.emit('SIGINT', 'SIGINT');
+          vi.advanceTimersByTime(later);
+          process.emit('SIGINT', 'SIGINT');
+        },
+      },
+    );
+
+    await expect(served).resolves.toBe(0);
+    expect(ended).toStrictEqual(codes);
+    expect(local.disposed).toBe(1);
+
+    vi.useRealTimers();
   });
 });

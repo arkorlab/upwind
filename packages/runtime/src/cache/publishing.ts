@@ -27,7 +27,7 @@ import { refusedTags } from './tag-bounds.ts';
  * Only a regeneration a judgement of the entry asked for (`JUDGED_REASONS`) is answered so: one
  * that asked for a page to answer with. `revalidate()` and an invalidation ask for a render whatever
  * the entry holds, and one made before they asked is not it — they ask the host, and a lease that
- * has come free is theirs to take.
+ * has come free is theirs to take. `revalidate()` waits for one that has not (`cache/on-demand.ts`).
  */
 
 /**

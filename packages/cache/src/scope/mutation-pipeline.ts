@@ -1,3 +1,4 @@
+import type { ScopeLimits } from '../env.ts';
 import { nextLeaseExpiry } from './attempts.ts';
 import {
   commitMutation,
@@ -6,6 +7,7 @@ import {
   type ScopeMutationHost,
   type ScopeQueue,
 } from './mutations.ts';
+import { retentionIntervalOf } from './quotas.ts';
 import {
   isRepairPending,
   isRepairPreparationRequired,
@@ -22,7 +24,6 @@ import { readRevision, readScope } from './state.ts';
 import type { Apply, TxInput } from './tx.ts';
 
 export const LEASE_SWEEP_GRACE_MS = 1000;
-export const RETENTION_INTERVAL_MS = 3_600_000;
 
 export type OwnRun = Pick<OwnRecords, 'wanted' | 'carried'> &
   Pick<SettleDeps, 'timing'> & {
@@ -40,6 +41,7 @@ interface PipelineHost {
   readonly queue: ScopeQueue;
   readonly repairs: RepairRunner;
   readonly mutationHost: () => ScopeMutationHost;
+  readonly limits: () => ScopeLimits;
   readonly tables: () => boolean;
   readonly committed: (tables: boolean) => void;
   readonly testHooks: () => boolean;
@@ -166,8 +168,9 @@ export class MutationPipeline {
     // what the host's history owes for it — is owed to this alarm, or to an earlier one, should the
     // object be reset before the run is over. Erasure may have come between: what is gone is not
     // asked for. An answer read from its own transaction is not taken back for it (`#armOrLog`).
-    if (this.#host.tables() && readScope(this.#host.storage.sql) !== undefined) {
-      const at = now + RETENTION_INTERVAL_MS;
+    const scope = this.#host.tables() ? readScope(this.#host.storage.sql) : undefined;
+    if (scope !== undefined) {
+      const at = now + retentionIntervalOf(scope, this.#host.limits());
       await this.#host.armAnswered(at, answers.atOnce === true);
     }
     timing?.lap('alarm');
@@ -213,7 +216,8 @@ export class MutationPipeline {
   async rearm(now: number): Promise<void> {
     const host = this.#host.mutationHost();
     const sql = host.storage.sql;
-    if (!host.tables || readScope(sql) === undefined) return;
+    const scope = host.tables ? readScope(sql) : undefined;
+    if (scope === undefined) return;
     const job = readRepairJob(sql);
     if (job !== undefined) {
       await this.#host.arm(Math.max(Date.now() + REPAIR_CONTINUE_MS, job.retryAt ?? 0));
@@ -223,6 +227,6 @@ export class MutationPipeline {
     if (garbageAt !== undefined) await this.#host.arm(Math.max(now, garbageAt));
     const lease = nextLeaseExpiry(sql);
     if (lease !== undefined) await this.#host.arm(Math.max(now, lease) + LEASE_SWEEP_GRACE_MS);
-    await this.#host.arm(nextRetentionAt(sql, now, RETENTION_INTERVAL_MS));
+    await this.#host.arm(nextRetentionAt(sql, now, retentionIntervalOf(scope, host.limits)));
   }
 }

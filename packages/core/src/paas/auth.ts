@@ -44,6 +44,70 @@ export const UPWIND_AUTH_SECRET_ENV = 'UPWIND_AUTH_SECRET';
 export const UPWIND_AUTH_LOCAL_DEV_ENV = 'UPWIND_AUTH_LOCAL_DEV';
 
 /**
+ * The key Better Auth signs with when it is given none. Its source has it for anybody to read, so
+ * what it signs proves nothing about who wrote it: to upwind it is no key.
+ */
+const PUBLIC_DEFAULT_KEY = 'better-auth-secret-12345678901234567890';
+
+/** Keys under rotation, written `2:new,1:old`, the one that signs first. */
+const ROTATION_ENV = 'BETTER_AUTH_SECRETS';
+
+/** Every variable Better Auth reads a key from, any one of which will do. */
+export const AUTH_SECRET_ENVS: readonly string[] = [
+  'AUTH_SECRET',
+  'BETTER_AUTH_SECRET',
+  ROTATION_ENV,
+];
+
+/** The two places an auth config names keys of its own, as Better Auth's options have them. */
+export interface AuthKeyOptions {
+  readonly secret?: unknown;
+  readonly secrets?: unknown;
+}
+
+/** The keys of a rotation as the environment writes one, or nothing where it has none. */
+function rotationIn(list: string): readonly { readonly value: string }[] | undefined {
+  if (list === '') return undefined;
+  // An entry with no version is a mistake, and is kept whole for Better Auth to say so.
+  return list.split(',').map((entry) => ({ value: entry.slice(entry.indexOf(':') + 1) }));
+}
+
+/**
+ * Every key Better Auth would sign or verify with, given this environment and this config, by its
+ * own precedence. As they stand, blank or public, for the two questions below.
+ *
+ * One reading for the package that will not run without a key and for the CLI that warns of a
+ * deployment without one: with two, a deployment could pass the one and be refused by the other.
+ */
+export function authKeys(
+  read: (name: string) => string | undefined,
+  { secret, secrets }: AuthKeyOptions = {},
+): readonly unknown[] {
+  const single = [secret, read('BETTER_AUTH_SECRET'), read('AUTH_SECRET')].find(Boolean);
+  const rotation = secrets ?? rotationIn(read(ROTATION_ENV) ?? '');
+  if (rotation === undefined) {
+    return single === undefined ? [] : [single];
+  }
+  const keys = Array.isArray(rotation)
+    ? rotation.map((entry) => (entry as { value?: unknown } | null)?.value)
+    : [rotation];
+  // Beside a rotation, the single key still opens what was sealed before there was one. Better Auth
+  // itself leaves out the public default there, and nothing else.
+  return single === undefined || single === PUBLIC_DEFAULT_KEY ? keys : [...keys, single];
+}
+
+/** Is this a key a session may be signed with, and not a blank one or the public default? */
+export function isAuthKey(key: unknown): boolean {
+  const written = typeof key === 'string' ? key.trim() : '';
+  return written !== '' && written !== PUBLIC_DEFAULT_KEY;
+}
+
+/** May an application sign with these: is there one, and is each of them a key? */
+export function areAuthKeys(keys: readonly unknown[]): boolean {
+  return keys.length > 0 && keys.every((key) => isAuthKey(key));
+}
+
+/**
  * Is `pathname` the authentication base path, or a path under it?
  *
  * `/__upwind/authorize` is neither — the same rule as `isUpwindInternalPath`, for the same reason:

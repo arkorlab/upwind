@@ -1,7 +1,7 @@
 import path from 'node:path';
 
-import { lineDiff } from '../migrate/edits.ts';
 import { exists, readText } from '../migrate/files.ts';
+import { lineDiff } from '../migrate/line-diff.ts';
 import type { Manager } from '../migrate/manager.ts';
 import { manifestOf } from '../migrate/project.ts';
 import type { Environment } from './environment.ts';

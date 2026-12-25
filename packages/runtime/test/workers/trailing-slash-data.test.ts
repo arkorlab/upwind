@@ -2,7 +2,7 @@ import { resolveRoutes } from '@next/routing';
 import type { Route } from '@stayingupwind/core/bundle';
 import { describe, expect, it } from 'vitest';
 
-import { routingTables } from '../../src/routing.ts';
+import { routingTables } from '../../src/routing-tables.ts';
 import { routerDynamicRoutes, routerPathnames, type Store } from '../../src/store.ts';
 
 /**
@@ -84,7 +84,7 @@ async function routed(path: string, headers: Record<string, string> = {}) {
     requestBody: new ReadableStream(),
     headers: new Headers(headers),
     pathnames: store.pathnames,
-    routes: routingTables(store, true, url, false),
+    routes: routingTables(store, url, { skipMiddleware: true, skipHeaderRules: false }),
     invokeMiddleware: () => Promise.resolve({}),
   });
   return {

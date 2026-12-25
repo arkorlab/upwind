@@ -1,4 +1,4 @@
-import { MAX_TAG_LENGTH, MAX_TAGS_PER_ENTRY } from '@stayingupwind/core/cache';
+import { MAX_PACK_HEADER_BYTES, MAX_TAGS_PER_ENTRY } from '@stayingupwind/core/cache';
 import {
   ARTIFACT_ROLE_HEADER,
   type CommitRequest,
@@ -13,6 +13,8 @@ import type { GatewayEnv } from '../src/gateway/auth.ts';
 import { attemptRoutes, COMMIT_BODY_BYTES } from '../src/gateway/routes/attempts.ts';
 
 const UNKNOWN = { kind: 'unknown' } as const;
+/** As long as each tag may be where an entry carries as many as it may: together, a record's header. */
+const TAG_LENGTH = MAX_PACK_HEADER_BYTES / MAX_TAGS_PER_ENTRY;
 
 /** A render's one document, before its tags or response headers are filled in. */
 function commit(): CommitRequest {
@@ -106,9 +108,9 @@ describe('a commit body before it reaches the scope queue', () => {
 
   it('takes every tag and held revision at their bounds, with punctuation inside their strings', async () => {
     const request = commit();
-    const punctuation = String.raw`\",{}[]`.repeat(MAX_TAG_LENGTH);
+    const punctuation = String.raw`\",{}[]`.repeat(TAG_LENGTH);
     const tags = Array.from({ length: MAX_TAGS_PER_ENTRY }, (_, index) =>
-      `${String(index)}${punctuation}`.slice(0, MAX_TAG_LENGTH),
+      `${String(index)}${punctuation}`.slice(0, TAG_LENGTH),
     );
     request.generation.tags = tags.map((value) => ({ kind: 'next-explicit', value }));
     request.heldTagRevisions = Object.fromEntries(tags.map((tag) => [tag, 1]));

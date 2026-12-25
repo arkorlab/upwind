@@ -22,8 +22,11 @@ describe('dedicated proof fixture selection', () => {
       'next-minimal',
       'next-edge',
       'next-workflow',
+      'next-workflow-run',
+      'next-workflow-run-latest',
       'next-use-cache-concurrency',
       'next-prerender-on-demand',
+      'next-parity',
     ]);
     expect(() => {
       checkFixtureVersions(selected, ['16.2.0', '16.3.0', '16.4.2']);

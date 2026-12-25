@@ -1,6 +1,7 @@
 import {
   buildGenerationIdFor,
   deriveEntry,
+  IMPLICIT_TAG_PREFIX,
   MAX_TAG_LENGTH,
   sharedShellTagOf,
 } from '@stayingupwind/core/cache';
@@ -232,6 +233,39 @@ describe("the build's generation of a route", () => {
       ['next-implicit', '_N_T_/'],
       ['next-implicit', '_N_T_/index'],
     ]);
+  });
+
+  /**
+   * Next.js percent-encodes a path in its tags, nine characters for one of Japanese. The entry
+   * carries them; the manifest, which an edge of any version reads, names none past 256.
+   */
+  it('carries the tag of a path past 256 characters as Next.js encodes it', async () => {
+    const page = prerenderNamed('/static');
+    const pathname = `/blog/${'記'.repeat(40)}`;
+    const own = `${IMPLICIT_TAG_PREFIX}${encodeURI(pathname)}`;
+    const tagged = {
+      ...page,
+      pathname,
+      initialHeaders: { ...page.initialHeaders, 'x-next-cache-tags': `posts,${own}` },
+    };
+    const route = await seeded(tagged);
+
+    expect(own.length).toBeGreaterThan(256);
+    expect(route.input.generation.tags.map((tag) => tag.value)).toContain(own);
+    expect(route.input.generation.tags.map((tag) => tag.value)).toContain('posts');
+    expect(route.cache).not.toHaveProperty('buildTags');
+  });
+
+  it('carries every tag but that of a path no revalidation can name', () => {
+    const page = prerenderNamed('/static');
+    const pathname = `/${'x'.repeat(MAX_TAG_LENGTH)}`;
+    const values = buildTagsOf('app-page', { ...page, pathname }).map((tag) => tag.value);
+
+    expect(values).toStrictEqual(
+      buildTagsOf('app-page', { ...page, pathname: '/x' })
+        .map((tag) => tag.value)
+        .filter((value) => value !== `${IMPLICIT_TAG_PREFIX}/x`),
+    );
   });
 
   it('gives a class shell no pathname tag, and a Pages route no derived tag at all', () => {

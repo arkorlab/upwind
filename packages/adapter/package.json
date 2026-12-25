@@ -59,6 +59,7 @@
     "smol-toml": "catalog:"
   },
   "devDependencies": {
+    "@next/routing": "catalog:",
     "@oxc-project/types": "catalog:",
     "@types/node": "catalog:",
     "drizzle-orm": "catalog:",

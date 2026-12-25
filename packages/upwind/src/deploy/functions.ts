@@ -85,7 +85,7 @@ function storageBinding(store: MadeStorage): WorkerBinding {
       return { type: 'r2_bucket', name: store.binding, bucket_name: store.id };
     }
     case 'd1': {
-      return { type: 'd1', name: store.binding, id: store.id };
+      return { type: 'd1', name: store.binding, database_id: store.id };
     }
   }
 }

@@ -120,12 +120,13 @@ async function serving(
       readonly transform?: boolean;
       readonly fileStatus?: number;
       readonly targetStatus?: number;
+      readonly scheme?: 'http' | 'https';
     } = {},
   ) => {
     const projectId = options.projectId ?? site.pointer.projectId;
     const query = new URLSearchParams({ url: path, w: '64', q: '75', dpl });
     const request = new Request<unknown, IncomingRequestCfProperties>(
-      `https://${HOST}/_next/image?${query.toString()}`,
+      `${options.scheme ?? 'https'}://${HOST}/_next/image?${query.toString()}`,
       {
         headers: {
           accept: 'image/webp',
@@ -186,9 +187,15 @@ async function serving(
 }
 
 describe('an optimized image source identity', () => {
-  it.each([204, 205, 302, 404, 500])(
-    'rejects a shipped source with status %s even beside an existing healthy image cache entry',
-    async (fileStatus) => {
+  it.each([
+    [204, 400],
+    [205, 400],
+    [302, 500],
+    [404, 404],
+    [500, 500],
+  ])(
+    'rejects a shipped source with status %s, by %s, even beside an existing healthy image cache entry',
+    async (fileStatus, status) => {
       const served = await serving([]);
       const first = await served.get(CURRENT);
       const get = vi.spyOn(env.ARTIFACTS, 'get');
@@ -197,7 +204,7 @@ describe('an optimized image source identity', () => {
         const healthy = await served.get(CURRENT);
 
         expect(first.response.status).toBe(200);
-        expect(refused.response.status).toBe(400);
+        expect(refused.response.status).toBe(status);
         expect(new TextDecoder().decode(refused.body)).toContain('internal response is invalid');
         expect(healthy.response.headers.get('x-nextjs-cache')).toBe('HIT');
         expect(served.transform).toHaveBeenCalledTimes(1);
@@ -210,7 +217,7 @@ describe('an optimized image source identity', () => {
   );
 
   it.each([404, 500])(
-    'rejects a middleware-selected shipped source with status %s',
+    'rejects a middleware-selected shipped source with status %s, by that status',
     async (targetStatus) => {
       const served = await serving();
       served.middleware.mockResolvedValueOnce(
@@ -222,7 +229,7 @@ describe('an optimized image source identity', () => {
       try {
         const refused = await served.get(CURRENT, undefined, { targetStatus });
 
-        expect(refused.response.status).toBe(400);
+        expect(refused.response.status).toBe(targetStatus);
         expect(served.transform).not.toHaveBeenCalled();
         expect(served.middleware).toHaveBeenCalledTimes(1);
         expect(get).not.toHaveBeenCalled();
@@ -363,6 +370,41 @@ describe('an optimized image source identity', () => {
     ]) {
       expect(source?.headers.has(name)).toBe(false);
     }
+  });
+
+  /**
+   * A rule that sends plain HTTP on to HTTPS answers no image: asked as the visitor came, a source
+   * would be refused for the next visitor over HTTPS too, who is answered by the same result.
+   */
+  it('asks a source over HTTPS, whichever scheme the visitor who wants it came over', async () => {
+    const served = await serving();
+    served.middleware.mockImplementation((script) => {
+      return Promise.resolve(
+        script === 'site-middleware'
+          ? new Response(null, {
+              headers: { 'x-middleware-rewrite': `https://${HOST}/made/on-demand.png` },
+            })
+          : new Response(png('made on demand'), { headers: { 'content-type': 'image/png' } }),
+      );
+    });
+
+    const first = await served.get(CURRENT, undefined, { scheme: 'http' });
+    const second = await served.get(CURRENT);
+    const asked = served.middleware.mock.calls.map(([script, request]) => {
+      return [
+        script,
+        new URL(request.url).protocol,
+        request.headers.get('x-forwarded-proto'),
+      ] as const;
+    });
+
+    expect(asked).toStrictEqual([
+      ['site-middleware', 'https:', 'https'],
+      ['site-app', 'https:', 'https'],
+    ]);
+    expect(first.body).toStrictEqual(png('made on demand'));
+    expect(second.body).toStrictEqual(png('made on demand'));
+    expect(second.response.headers.get('x-nextjs-cache')).toBe('HIT');
   });
 
   it.each(['has', 'missing'] as const)(

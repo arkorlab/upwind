@@ -1,8 +1,9 @@
-import type {
-  ConfiguredHeaders,
-  ProjectManifest,
-  StaticFileAssetPrefix,
-  StaticFileEntry,
+import {
+  type ConfiguredHeaders,
+  judgesEveryHeaderRule,
+  type ProjectManifest,
+  type StaticFileAssetPrefix,
+  type StaticFileEntry,
 } from '@stayingupwind/core/manifest';
 import {
   HEADER_RULES_AFTER_COOKIE_COUNT_HEADER,
@@ -24,6 +25,13 @@ const SET_COOKIE_HEADER = 'set-cookie';
 const LINK_HEADER = 'link';
 const CONNECTION_HEADER = 'connection';
 const CONTENT_LENGTH_HEADER = 'content-length';
+/**
+ * What a redirect of `next.config` puts among a manifest's header rules: the `Location` it answers
+ * with, and nothing else. The rules are every routing rule that names a header, a redirect's
+ * included, and say nothing of which of them answers, so a `Location` judged among them may be a
+ * redirect's.
+ */
+const LOCATION_HEADER = 'location';
 /** What follows the asset prefix in the path a file of the build's `_next` is asked for by. */
 const NEXT_DIR = '/_next/';
 
@@ -106,18 +114,31 @@ export function storedAsAsked(
   return prefixed ? assetPrefixHeaders : file.headers;
 }
 
-/** Coding, framing and entity tags describe the optimizer's bytes; it does not offer ranges. */
-const IMAGE_ENTITY_HEADERS: ReadonlySet<string> = new Set([
+/**
+ * What describes the bytes of an answer the edge codes and frames itself, an optimizer's image or a
+ * document: their coding, their length, their tag, and that no ranges of them are offered.
+ */
+const COMPOSED_ENTITY_HEADERS: ReadonlySet<string> = new Set([
   'accept-ranges',
   'content-encoding',
-  'content-length',
   'content-range',
+  CONTENT_LENGTH_HEADER,
   'etag',
+]);
+
+/**
+ * What no rule of `next.config` says of a document the edge composes: what describes the bytes it
+ * sends, which it frames and codes itself, and where to go instead of it. A redirect lists its
+ * `Location` among the headers of its rule, and a document is no redirect.
+ */
+export const DOCUMENT_ENTITY_HEADERS: ReadonlySet<string> = new Set([
+  ...COMPOSED_ENTITY_HEADERS,
+  LOCATION_HEADER,
 ]);
 
 /** Successful optimizer responses own their byte metadata, protections and cache marker. */
 export const IMAGE_OPTIMIZER_HEADERS: ReadonlySet<string> = new Set([
-  ...IMAGE_ENTITY_HEADERS,
+  ...COMPOSED_ENTITY_HEADERS,
   'content-disposition',
   'content-security-policy',
   'vary',
@@ -138,7 +159,7 @@ export function layImageConfiguredUnder(
   for (const [name, value] of Object.entries(configured.headers)) {
     const normalized = name.toLowerCase();
     if (
-      IMAGE_ENTITY_HEADERS.has(normalized) ||
+      COMPOSED_ENTITY_HEADERS.has(normalized) ||
       HOP_BY_HOP_HEADERS.includes(normalized) ||
       normalized.startsWith(PLATFORM_HEADER_PREFIX) ||
       nominated?.has(normalized) === true
@@ -150,7 +171,7 @@ export function layImageConfiguredUnder(
 }
 
 /**
- * A stored file or router part's configured fields, before independent middleware.
+ * A stored file, document or router part's configured fields, before independent middleware.
  * A rule's Connection names only that rule layer's hop fields (RFC 9110, 7.6.1); the file's
  * byte metadata still belongs to the representation. Iterate once, as the original overlay did.
  */
@@ -197,9 +218,8 @@ function scopedValue(name: string, value: string, scope: PassthroughResponseCont
  * A rule may put what the request's path captured into a header's name, as Next.js lets it
  * (`x-slug-:slug`), and what comes out is whatever the visitor's URL made of it: `x-$1` over a
  * capture that spans segments is `x-a/b`. `Headers` refuses such a name with a throw, which failed
- * the whole answer — the file, the image — over one header the application could not have sent
- * either. Left off instead, and the rest of the answer is the application's. A document the edge
- * composes is not at risk: the rules reach it only through the shell's allowlist of names.
+ * the whole answer — the file, the image, the document — over one header the application could not
+ * have sent either. Left off instead, and the rest of the answer is the application's.
  *
  * The native setter checks the value without a separate validation pass.
  * The result lets a retained generation decline replay instead of dropping
@@ -249,14 +269,6 @@ export function setConfiguredUnder(
     // As above: `has` refuses such a name as `set` does.
   }
 }
-
-/**
- * What a redirect of `next.config` puts among a manifest's header rules: the `Location` it answers
- * with, and nothing else. The rules are every routing rule that names a header, a redirect's
- * included, and say nothing of which of them answers, so a `Location` judged among them may be a
- * redirect's.
- */
-const LOCATION_HEADER = 'location';
 
 interface ConfiguredAnswerContext {
   readonly forwarding: PassthroughResponseContext;
@@ -425,16 +437,6 @@ export function layConfiguredOver(
     }
     layDeferredField(headers, name, value, scope);
   }
-}
-
-/**
- * Whether the rules a manifest carries are every rule of `next.config` that sets a header: a build
- * whose routing the edge reproduces publishes them all, and its dynamic routes, an empty list
- * included. One it does not — with `i18n` — publishes only the rules `next build` writes itself, and
- * folds its others into its routes' headers (`foldedHeaderRules`), which no request is judged by.
- */
-function judgesEveryHeaderRule(manifest: ProjectManifest): boolean {
-  return manifest.dynamicRoutes !== undefined && manifest.foldedHeaderRules === undefined;
 }
 
 /**

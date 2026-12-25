@@ -24,9 +24,11 @@ export const PYTHON_FUNCTIONS_DIRECTORY = 'api';
 
 /**
  * The versions a function runs on, the one taken where nothing asks for another first, then the
- * rest from the most recent: a constraint takes the first it allows, as Vercel's does.
+ * rest from the most recent: a constraint takes the first it allows, as Vercel's does. 3.15 is the
+ * last, as it is there: a range with no end, `>=3.13`, does not move the projects that have one to
+ * a version they may never have run on.
  */
-export const PYTHON_VERSION_PREFERENCE = ['3.12', '3.14', '3.13'] as const;
+export const PYTHON_VERSION_PREFERENCE = ['3.12', '3.14', '3.13', '3.15'] as const;
 export type PythonVersion = (typeof PYTHON_VERSION_PREFERENCE)[number];
 export const DEFAULT_PYTHON_VERSION: PythonVersion = '3.12';
 
@@ -76,6 +78,24 @@ async function exists(file: string): Promise<boolean> {
   }
 }
 
+/**
+ * What is read of a file or a directory `readdir` found, by its name relative to the project. That
+ * has U+FFFD for what is not UTF-8 in a name on the disk, and nothing is found by it: no path in the
+ * artifact or the bundle could say such a name either.
+ */
+export async function readNamed<T>(name: string, reading: Promise<T>): Promise<T> {
+  try {
+    return await reading;
+  } catch (error) {
+    const missing = error instanceof Error && 'code' in error && error.code === 'ENOENT';
+    if (!missing || !name.includes('\u{FFFD}')) throw error;
+    throw new Error(
+      `@stayingupwind/adapter: ${name}: a file or directory whose name is not UTF-8 cannot be in the Python Functions' artifact. Rename it.`,
+      { cause: error },
+    );
+  }
+}
+
 /** The project's Python Functions, in the order of their files. */
 export async function findPythonFunctions(projectDir: string): Promise<PythonFunctionFile[]> {
   const found: PythonFunctionFile[] = [];
@@ -93,7 +113,8 @@ export async function findPythonFunctions(projectDir: string): Promise<PythonFun
       if (entry.isDirectory()) {
         await visit(child);
       } else if (entry.isFile() && entry.name.endsWith('.py')) {
-        const source = await readFile(path.join(projectDir, child), 'utf8');
+        const reading = readFile(path.join(projectDir, child), 'utf8');
+        const source = await readNamed(child, reading);
         if (definesPythonEntry(source))
           found.push({ file: child, pathnames: pythonPathnames(child) });
       }

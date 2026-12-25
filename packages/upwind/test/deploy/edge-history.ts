@@ -39,6 +39,11 @@ export interface FakeEdge {
   /** Give the edge's traffic as said. */
   serve(shares: readonly { readonly versionId: string; readonly percentage: number }[]): void;
   /**
+   * The two deployments of the edge a run leaves that checks a version of it (`activate.ts`): the
+   * version held at none beside the live one, and then the traffic given to the one that passed.
+   */
+  check(deployed: Deployed, passes: boolean): void;
+  /**
    * What the account's network answers: the API as the fake does, and the edge's `workers.dev`
    * name as the version Cloudflare routes a request to — the one a request names where the edge's
    * deployment holds it, and otherwise the one that takes all the traffic.
@@ -129,6 +134,18 @@ export function fakeEdge(fake: FakeCloudflare): FakeEdge {
     const versionId = held ? asked : shares.find((share) => share.percentage === FULL)?.version_id;
     return edge.versions.find((version) => version.id === versionId);
   };
+  const serve: FakeEdge['serve'] = (shares) => {
+    count += 1;
+    edge.deployments.unshift({
+      id: `deployment-edge-${String(count)}`,
+      versions: shares.map((share) => {
+        return {
+          version_id: share.versionId,
+          percentage: share.percentage,
+        };
+      }),
+    });
+  };
   return {
     script: edge,
     deploy(input = {}) {
@@ -151,17 +168,15 @@ export function fakeEdge(fake: FakeCloudflare): FakeEdge {
         annotations: {},
       });
     },
-    serve(shares) {
-      count += 1;
-      edge.deployments.unshift({
-        id: `deployment-edge-${String(count)}`,
-        versions: shares.map((share) => {
-          return {
-            version_id: share.versionId,
-            percentage: share.percentage,
-          };
-        }),
-      });
+    serve,
+    check({ versionId }, passes) {
+      const held = edge.deployments[0]?.versions ?? [];
+      const live = held.find((share) => share.percentage === FULL)?.version_id ?? versionId;
+      serve([
+        { versionId: live, percentage: FULL },
+        { versionId, percentage: 0 },
+      ]);
+      serve([{ versionId: passes ? versionId : live, percentage: FULL }]);
     },
     fetch: (failing = new Set()) => {
       return (input, init) => {

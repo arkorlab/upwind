@@ -1,6 +1,7 @@
 import {
   type InvalidationState,
-  MAX_TAGS_PER_CALL,
+  MAX_TAG_LENGTH,
+  tagCallsOf,
   type TagHistoryMark,
   type Validity,
   withTagHistory,
@@ -73,6 +74,13 @@ export interface TagStateOptions {
  * read of the tag is judged by then may be behind the mark it let go of.
  */
 const MAX_TAGS_HELD = 4096;
+
+/**
+ * And how many characters they may come to, some 256 each: a data-cache read is judged under the tag
+ * of its page's path, which a visitor chooses and which may be thirty times as long, and 4,096 of
+ * those would take a third of a Worker's memory.
+ */
+const MAX_TAG_CHARACTERS_HELD = 1_048_576;
 
 /**
  * How many tags this isolate keeps its *own* invalidations for, in a bound of their own.
@@ -185,9 +193,13 @@ interface AppliedKnowledge {
 }
 
 export class TagState {
-  readonly #tags = new Lru<string, TagKnowledge>(MAX_TAGS_HELD, (value, known) => {
-    this.#lose(value, known);
-  });
+  readonly #tags = new Lru<string, TagKnowledge>(
+    MAX_TAGS_HELD,
+    (value, known) => {
+      this.#lose(value, known);
+    },
+    MAX_TAG_CHARACTERS_HELD,
+  );
   /**
    * Of each tag the view let go of a mark of (`MAX_TAGS_HELD`), the latest revision such a mark was
    * at: what is read of the tag afterwards may be behind it (`heldRevisionOf`). As many as the
@@ -532,13 +544,12 @@ export class TagState {
   async syncLocal(host: TagHost, values: readonly string[], now: number): Promise<void> {
     const needed = [...new Set(values)].filter((value) => {
       const checked = this.#tags.get(value)?.checkedAt;
-      return checked === undefined || now - checked >= this.#holdMs;
+      const due = checked === undefined || now - checked >= this.#holdMs;
+      // A path's own tag is as long as the path the visitor asked for: past the bound no host holds
+      // an invalidation of it, and one asked about it refuses the read of the others with it.
+      return due && value.length <= MAX_TAG_LENGTH;
     });
-    const reads: Promise<void>[] = [];
-    for (let offset = 0; offset < needed.length; offset += MAX_TAGS_PER_CALL) {
-      reads.push(this.#pullLocal(host, needed.slice(offset, offset + MAX_TAGS_PER_CALL), now));
-    }
-    await Promise.all(reads);
+    await Promise.all(tagCallsOf(needed).map((call) => this.#pullLocal(host, call, now)));
   }
 
   /**

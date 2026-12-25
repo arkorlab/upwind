@@ -13,6 +13,7 @@ import {
   partsOf,
 } from './parts.ts';
 import { COOKIE, stepsApplied } from './redirects.ts';
+import { unjudged } from './unjudged.ts';
 
 /**
  * A route's parts asked for as each browser's router asks for them (`partsFailure`): the browser the
@@ -153,31 +154,32 @@ interface HeldOn extends Held {
 
 /**
  * The jars a browser's router on the page itself asks for its parts with, from each it held once
- * its navigation's cookies were kept (`seeds`), once `navigated` did what it did to them — or why
- * the check proves none (`stepsApplied`).
+ * its navigation's cookies were kept (`seeds`), once `navigated` did what it did to them — but those
+ * the check proves nothing of (`stepsApplied`), which is told (`unjudged`).
  */
 function heldOnItself(
   asking: Asking & { readonly navigated: Navigated; readonly seeds: readonly Held[] },
-): { readonly held: readonly HeldOn[]; readonly unproved?: string } {
+): readonly HeldOn[] {
   const { router, origin, navigated } = asking;
   const held: HeldOn[] = [];
   for (const { jar, as } of asking.seeds) {
     const how = `${router.as}${origin.as}${navigated.as ?? ''}${as}`;
     const applied = stepsApplied(jar, navigated.steps);
-    if (applied.unproved !== undefined) {
-      return { held: [], unproved: `its navigation${how}, ${applied.unproved}` };
+    if (applied.unproved === undefined) {
+      held.push({ jar: applied.jar, as: how, origin });
+    } else {
+      unjudged(applied.unproved, `its navigation${how}`);
     }
-    held.push({ jar: applied.jar, as: how, origin });
   }
-  return { held };
+  return held;
 }
 
 /**
  * The jars a browser's router on `origin` asks for a page's parts with, from each it held once its
  * navigation's cookies were kept (`seeds`): on the page itself, once `navigated` did what it did to
  * them (`heldOnItself`); on another page, once the browser visited that page (`visitsOf`) — from
- * the page a visit that redirected landed on, where it did (`originAt`) — or why the check proves
- * none.
+ * the page a visit that redirected landed on, where it did (`originAt`) — or why a visit could not
+ * be followed.
  */
 async function heldOf(
   stack: CheckedStack,
@@ -185,8 +187,7 @@ async function heldOf(
 ): Promise<readonly HeldOn[] | string> {
   const { router, origin, seeds } = asking;
   if (origin.itself) {
-    const itself = heldOnItself(asking);
-    return itself.unproved ?? itself.held;
+    return heldOnItself(asking);
   }
   const by = `${router.as}${origin.as}`;
   const held: HeldOn[] = [];
@@ -203,7 +204,11 @@ async function heldOf(
     for (const visit of visits) {
       const applied = stepsApplied(jar, visit.steps);
       if (applied.unproved !== undefined) {
-        return `its visit${router.as} to ${origin.url.pathname}${visit.as}${as}, ${applied.unproved}`;
+        unjudged(
+          applied.unproved,
+          `its visit${router.as} to ${origin.url.pathname}${visit.as}${as}`,
+        );
+        continue;
       }
       held.push({
         jar: applied.jar,
@@ -231,7 +236,7 @@ async function navigatedFailure(
   const { browser } = router;
   const { seeds, unproved } = seedsOf({ page: sent.to, sent: sent.cookie, scoped: sent.scoped });
   if (unproved !== undefined) {
-    return unproved;
+    unjudged(unproved);
   }
   const held = await heldOf(stack, { ...asking, seeds });
   if (typeof held === 'string') {

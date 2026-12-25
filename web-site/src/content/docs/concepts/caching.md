@@ -122,6 +122,8 @@ Next.js derives an App Router page's implicit tags from its route: `_N_T_/layout
 | `revalidateTag(tag, profile)`        | Marks the entries stale at once, and lets them be served stale until the profile's `expire` passes, regenerating behind |
 | `revalidatePath(path)`               | Invalidates the implicit tag Next.js derives for that path (`_N_T_<path>`)                                              |
 
+A profile with no `expire` sets no such limit: its entries are served stale until they have been regenerated. :badge[Next release]{tone="next"} In 0.8.1 and earlier, such a profile expires them at once.
+
 An invalidation is in force in the isolate that made it before the host has even answered, so the request that invalidated never reads what it invalidated. Other isolates learn of it through their reads of the tags. A Function whose view of the tags is behind an invalidation made in the last ten minutes catches up before it judges a request, waiting at most one second; past that, it judges with what it has, and the catch-up continues behind.
 
 The edge checks for new invalidations behind a request, not before its first byte, and what a check learns applies once it lands, which may be after the request that began it has been answered. So an isolate may answer with the page as it was until it has learned of an invalidation. Busy isolates learn of one within a few seconds; one that has had no requests since learns of it only from its next request, which may itself get the old page, even minutes later. Waiting before the next request does not rule that out. A client that needs its own write back at once should take it from the response of the Server Action that made it, which is never answered from before it.
@@ -130,13 +132,18 @@ An invalidation that takes effect at once is also listed on the response, in `x-
 
 ### Limits
 
-| Limit                                                             | Value          | Source                                |
-| ----------------------------------------------------------------- | -------------- | ------------------------------------- |
-| Length of one tag                                                 | 256 characters | Next.js's `NEXT_CACHE_TAG_MAX_LENGTH` |
-| Tags in one call (`cacheTag`, a `fetch`'s tags, one invalidation) | 128            | Next.js's `NEXT_CACHE_TAG_MAX_ITEMS`  |
-| Tags on one entry, including a page's accumulated tags            | 1,024          | Upwind                                |
+| Limit                                                             | Value            | Source                                     |
+| ----------------------------------------------------------------- | ---------------- | ------------------------------------------ |
+| Length of one tag, as you write it                                | 256 characters   | Next.js's `NEXT_CACHE_TAG_MAX_LENGTH`      |
+| Length of a path given to `revalidatePath`, as you write it       | 1,024 characters | Next.js's `NEXT_CACHE_SOFT_TAG_MAX_LENGTH` |
+| Tags in one call (`cacheTag`, a `fetch`'s tags, one invalidation) | 128              | Next.js's `NEXT_CACHE_TAG_MAX_ITEMS`       |
+| Tags on one entry, including a page's accumulated tags            | 1,024            | Upwind                                     |
 
 A page with twenty tagged `fetch` calls passes 128 tags without any one call coming near it, which is why the per-entry limit is higher.
+
+Next.js counts the characters you write, and percent-encodes those outside ASCII afterwards: one Japanese character is nine in the tag it makes. :badge[Next release]{tone="next"} Upwind takes every tag Next.js makes, however long the encoding is. In 0.8.1 and earlier, it holds the encoded tag to 256 characters, so a page whose path has about 28 Japanese characters or more never enters the cache: the edge keeps answering with the build's page, and a server built with `--target=node` does not start.
+
+A page of the build's that the cache cannot hold, such as one with more than 1,024 tags, is left out, and the log says `build entry not seeded` and why. The edge then keeps answering with the build's page until the next deploy. :badge[Next release]{tone="next"} A server built with `--target=node` starts without it and renders the page when it is asked for.
 
 ## Cache keys and scopes
 
@@ -179,6 +186,7 @@ What to know before you rely on one:
 - **No top-level `await`.** The Function's bundle is CommonJS, so an ES module that awaits at its top level fails the build.
 - **The file must exist.** A handler path recorded in `required-server-files.json` that is not on disk fails the build: `@stayingupwind/adapter: cacheHandler names <file>, which is not there to bundle into the Function`.
 - **A static export bundles none**, since its Function runs none of your code.
+- **On the [Node.js target](/docs/deploy/node)**, the server loads the module from its file, as `next start` does, and it runs in the server's one process. It takes what the table says and no more: pages stay in the server's own cache, where `next start` hands them to a `cacheHandler` too, so servers that share a handler's store do not share pages.
 
 ## Upwind's runtime cache
 
@@ -188,6 +196,21 @@ What to know before you rely on one:
 - **Gateways.** A Function reaches its scope through a gateway, with a token signed for that scope. Reads that need no authority are answered from storage by a read gateway.
 - **Under `upwind preview`**, the cache runs in the same Miniflare as the edge and the Functions. It starts from the build's generations, seeded as a deploy seeds them, and is gone when the preview stops.
 - **Under `upwind deploy`**, a project named `shop` gets the Workers `shop-cache` and `shop-cache-read`, reached only through service bindings, and the KV namespace `upwind:shop:cache-state`. Each deployment's scope is seeded from its bundle, and a deployment that is no longer kept loses its scope.
+
+### How much a deployment's cache holds
+
+`upwind deploy` gives the cache of each deployment these limits. :badge[Next release]{tone="next"} In 0.8.1 and earlier, they are 50,000 entries, 2 GiB, 600 regenerations and 100,000 tags.
+
+| Limit                                                                    | Value   |
+| ------------------------------------------------------------------------ | ------- |
+| Entries: pages, route handlers, `fetch` results and `"use cache"` values | 250,000 |
+| Size of the pages and values                                             | 100 GiB |
+| Regenerations started in one minute                                      | 3,000   |
+| Different tags invalidated over the life of the deployment               | 100,000 |
+
+Values past their `expire` and pages that have been replaced are let go every hour. :badge[Next release]{tone="next"} At nine tenths of the entries or of the size, that happens every five minutes.
+
+What a full cache cannot take is refused: a new page or value is made again for each request that needs it, a page the cache holds is answered as it is, and a tag it has not seen before is not invalidated. The app Function's log then has `regeneration not started`, `write failed` or `tag invalidation failed`, with the limit that was reached.
 
 ### `--reset-cache-key`
 
@@ -207,6 +230,7 @@ A build with `--target=node` keeps its cache on disk, in one process. `cacheHost
 - `upwind start --cache-dir <dir>`, or `UPWIND_NODE_CACHE_DIR`, puts it elsewhere. Keep it on a disk that survives restarts.
 - One process owns a deployment's cache; a second process that opens it is refused.
 - A new build is a new deployment, with a new scope.
+- :badge[Next release]{tone="next"} Only the disk limits how much the cache holds. Pages and values take up to a quarter of the free space. Past that, once nothing expired or replaced is left to delete, those that have gone longest without a new render are deleted, and made again when they are next asked for. Up to 0.8.1, the server has the limits of a deployment, 50,000 entries, 2 GiB and 600 regenerations a minute, and past them it makes new pages again for each request.
 
 See [Node.js](/docs/deploy/node).
 

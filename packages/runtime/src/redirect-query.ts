@@ -1,7 +1,8 @@
 import type { ResolveRoutesResult } from '@next/routing';
 
 /**
- * The request's query, passed through to a redirect of `next.config`.
+ * The request's query, passed through to a redirect of `next.config`, and to another origin a rewrite
+ * of `next.config` sends the request to.
  *
  * Next.js passes every query value of the request through to a redirect's destination, and a value
  * the destination sets itself stands over the request's: "any query values provided in the request
@@ -97,4 +98,21 @@ export function withRequestQueryPassed(
     resolvedHeaders.set('location', passed);
   }
   return routed;
+}
+
+/**
+ * What routing came to, with `search` — the query the request came to the rule with (`queryAhead`) —
+ * passed through to another origin a rule of `next.config` sends the request to. Next.js does for a
+ * rewrite as for a redirect (`prepareDestination`), and `@next/routing` hands back the destination
+ * alone: `/api/:path*`, rewritten to another origin's `/v1/:path*`, was asked there without the page
+ * and the filter a visitor chose. Not for a middleware's rewrite, which names the query it means.
+ */
+export function withExternalQueryPassed(
+  routed: ResolveRoutesResult,
+  search: string,
+): ResolveRoutesResult {
+  const { externalRewrite } = routed;
+  return externalRewrite === undefined || search === ''
+    ? routed
+    : { ...routed, externalRewrite: new URL(withQueryPassed(externalRewrite.href, search)) };
 }

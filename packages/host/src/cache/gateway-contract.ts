@@ -6,10 +6,12 @@ import {
   entryDescriptorSchema,
   headerValuesSchema,
   invalidationStateSchema,
+  MAX_TAG_CHARACTERS_PER_VALUE,
   MAX_TAG_LENGTH,
   MAX_TAG_HISTORY,
   MAX_TAGS_PER_CALL,
   MAX_TAGS_PER_ENTRY,
+  MAX_TAGS_PER_FETCH,
   outputComputeSchema,
   outputResponseSchema,
   tagKindSchema,
@@ -61,10 +63,10 @@ const KIB = 1024;
 export { MAX_INLINE_DATA_VALUE_BYTES } from './data-values.ts';
 const DATA_KEY_KIB = 64;
 /**
- * The longest key a data-cache value is stored under, in UTF-16 code units. Next.js's own key for a
+ * The longest key a data-cache value is sent with, in UTF-16 code units. Next.js's own key for a
  * `use cache` function is its arguments, serialized, so it is as long as they are, and it has no
- * limit of its own; this one is far past any key the handlers are likely to be given, and small
- * beside the value that travels with it. Only its digest is kept.
+ * limit of its own: a longer one is sent as its digest. This limit is small beside the value that
+ * travels with the key, of which only a digest is kept.
  */
 export const MAX_DATA_KEY_LENGTH = DATA_KEY_KIB * KIB;
 /**
@@ -450,6 +452,14 @@ const HANDLER_OF_KIND = {
   path: ['handler'],
 } as const;
 
+function charactersOf(tags: readonly string[]): number {
+  let characters = 0;
+  for (const tag of tags) {
+    characters += tag.length;
+  }
+  return characters;
+}
+
 export const dataEntryMetadataSchema = z
   .object({
     kind: z.enum(['data:fetch', DATA_USE_CACHE_KIND]),
@@ -463,8 +473,15 @@ export const dataEntryMetadataSchema = z
     revalidate: z.number().nonnegative(),
     dependencyCoverage: dependencyCoverageSchema,
   })
-  .refine((entry) => entry.kind === DATA_USE_CACHE_KIND || entry.tags.length <= MAX_TAGS_PER_CALL, {
-    message: `A fetch entry may carry at most ${MAX_TAGS_PER_CALL} tags`,
+  .refine(
+    (entry) => entry.kind === DATA_USE_CACHE_KIND || entry.tags.length <= MAX_TAGS_PER_FETCH,
+    {
+      message: `A fetch entry may carry at most ${MAX_TAGS_PER_FETCH} tags`,
+      path: ['tags'],
+    },
+  )
+  .refine((entry) => charactersOf(entry.tags) <= MAX_TAG_CHARACTERS_PER_VALUE, {
+    message: `The tags of an entry may have at most ${MAX_TAG_CHARACTERS_PER_VALUE} characters`,
     path: ['tags'],
   })
   .refine(namesItsHandler, HANDLER_OF_KIND);
@@ -528,8 +545,8 @@ export type DataSetResponse = z.infer<typeof dataSetResponseSchema>;
  * read the key before.
  *
  * Held to the bounds a write is: no value is ever stored under a longer key or handler, so a read
- * of one has nothing to find, and is refused as a write of it is. A runtime's cache handler takes a
- * read that fails for a miss, which is what a read of such a key always was.
+ * of one has nothing to find, and is refused as a write of it is. A Function sends the digest of a
+ * longer key in both.
  */
 export const dataGetRequestSchema = z
   .object({

@@ -64,10 +64,11 @@ upwind/
 │   └── *.mts          # what CI's native addon and Pages handler workflows run
 ├── docs/              # notes that belong to no one package: Node.js 26, native Functions, telemetry
 └── .github/
-    ├── workflows/ci.yaml                # the checks below and the suites, on every pull request
+    ├── workflows/ci.yaml                # the checks below and the suites, on every pull request, on
+    │                                    #   `main`, and on the commit of a release
     ├── workflows/next-matrix.yaml       # the supported Next.js range, checked against Next.js itself
-    ├── workflows/deploy-tests.yaml      # Next.js's own deploy suite: on the runner on every pull
-    │                                    #   request and every night, on a real host by hand
+    ├── workflows/deploy-tests.yaml      # Next.js's own deploy suite: on the runner every night, and
+    │                                    #   by hand there or on a real host; on no pull request
     ├── workflows/deploy-tests-account.yaml
     │                                    # and on a real Cloudflare account, by three adapters, by hand
     ├── workflows/deploy-cloudflare.yaml # `upwind deploy` against a real Cloudflare account, on `main`
@@ -246,8 +247,9 @@ do when that is the release you are making.
 
 Everything else is in [`publish.yaml`](.github/workflows/publish.yaml). The workflow verifies the
 signature, checks that the signed tag names the requested version and points to a commit on `main`,
-and checks that every package has that version. It publishes through npm's trusted publishing,
-with a provenance attestation it reads back off the registry afterwards.
+and checks that every package has that version. It runs all of [`ci.yaml`](.github/workflows/ci.yaml)
+on that commit, where only an advisory rated high or worse stops it. It publishes through npm's
+trusted publishing, with a provenance attestation it reads back off the registry afterwards.
 
 **A package published for the first time takes one release that cannot come through there.** npm will
 not hold a trusted publisher for a name that does not exist yet, and publishing such a name by hand
@@ -344,7 +346,9 @@ changed once it is published, so the draft is made complete and the button stays
 **A GitHub Release that is already published stops the workflow**, before anything reaches npm:
 nothing can be added to one, so there would be nowhere to put what the last step drafts. So publish
 the draft this makes, and never one made by hand. `0.7.0` went the other way round, its release live
-before its packages, and publishing them took a temporary input on both workflows, removed since.
+before its packages, and publishing them took a temporary input on both workflows, removed since. A
+draft that stands for the tag as the workflow starts stops it too, since anyone who may could publish
+it while the packages go out: delete that draft, and run the release again.
 
 Two things are load-bearing and easy to break by tidying: the **filename** `release.yaml`, which
 npm's trusted publisher is configured with, and the `release` environment the publishing job

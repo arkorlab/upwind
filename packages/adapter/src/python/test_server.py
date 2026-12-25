@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import errno
+import gc
 import http.client
+import importlib
 import json
 import os
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -17,6 +22,8 @@ import threading
 import time
 import unittest
 import urllib.parse
+from collections.abc import Iterator
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -175,6 +182,16 @@ FILES = {
                 self.send_header("x-started", "yes")
                 raise RuntimeError("failed before the headers ended")
     """,
+    # As one whose call to another service times out.
+    "api/times_out.py": """
+        from http.server import BaseHTTPRequestHandler
+
+        class handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("x-started", "yes")
+                raise TimeoutError("the other service did not answer")
+    """,
     "api/injected.py": """
         from http.server import BaseHTTPRequestHandler
 
@@ -217,6 +234,28 @@ FILES = {
                 self.send_response(200, urllib.parse.unquote(self.headers["x-reason"]))
                 self.end_headers()
                 self.wfile.write(b"status")
+    """,
+    "api/visitor_wsgi.py": """
+        def app(environ, start_response):
+            start_response("200 OK", [])
+            return [repr(environ["REMOTE_ADDR"]).encode()]
+    """,
+    "api/visitor_asgi.py": """
+        async def app(scope, receive, send):
+            if scope["type"] != "http":
+                return
+            await receive()
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": repr(scope["client"]).encode()})
+    """,
+    "api/visitor_handler.py": """
+        from http.server import BaseHTTPRequestHandler
+
+        class handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(repr(self.client_address).encode())
     """,
     "api/shared_state.py": """
         served = []
@@ -567,6 +606,182 @@ FILES = {
             message = await receive()
             mark(message["type"])
     """,
+    # Each leaves as its query says, before it answers or, with `&late`, after part of its answer.
+    "api/_leaves.py": """
+        import argparse
+        import sys
+
+        def leave(how):
+            if how == "argparse":
+                argparse.ArgumentParser().parse_args(["--unknown"])
+            raise {"exit": SystemExit(0), "interrupt": KeyboardInterrupt(), "generator": GeneratorExit()}[how]
+    """,
+    "api/leaves_handler.py": """
+        from http.server import BaseHTTPRequestHandler
+
+        from api._leaves import leave
+
+        class handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                how, _, late = self.path.partition("?")[2].partition("&")
+                if late:
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(b"part")
+                leave(how)
+    """,
+    "api/leaves_wsgi.py": """
+        from api._leaves import leave
+
+        def app(environ, start_response):
+            how, _, late = environ["QUERY_STRING"].partition("&")
+            if not late:
+                leave(how)
+            start_response("200 OK", [])
+            return parts(how)
+
+        def parts(how):
+            yield b"part"
+            leave(how)
+    """,
+    "api/leaves_asgi.py": """
+        from api._leaves import leave
+
+        async def app(scope, receive, send):
+            if scope["type"] != "http":
+                return
+            how, _, late = scope["query_string"].decode().partition("&")
+            if late:
+                await send({"type": "http.response.start", "status": 200, "headers": []})
+                await send({"type": "http.response.body", "body": b"part", "more_body": True})
+            leave(how)
+    """,
+    # What an application leaves on the event loop, which every ASGI function runs on.
+    "api/leaves_the_loop.py": """
+        import asyncio
+        import sys
+
+        async def exits():
+            sys.exit(3)
+
+        async def app(scope, receive, send):
+            if scope["type"] != "http":
+                return
+            loop = asyncio.get_running_loop()
+            how = scope["query_string"].decode()
+            if how == "task":
+                loop.create_task(exits())
+            elif how == "awaited":
+                await loop.create_task(exits())
+            elif how == "callback":
+                loop.call_soon(sys.exit, 3)
+            elif how == "stop":
+                loop.stop()
+            await asyncio.sleep(0.01)
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b"whole"})
+            if how == "after":
+                sys.exit(3)
+    """,
+    "api/lifespan_exits.py": """
+        import sys
+
+        async def app(scope, receive, send):
+            if scope["type"] == "lifespan":
+                await receive()
+                sys.exit("no database")
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b"started"})
+    """,
+    # What each function got of its request's body: all of it, or how it was told that it did not.
+    "api/_got.py": """
+        GOT = []
+    """,
+    "api/stores_handler.py": """
+        from http.server import BaseHTTPRequestHandler
+
+        from api._got import GOT
+
+        class handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                try:
+                    GOT.append(self.rfile.read(int(self.headers["content-length"])))
+                except Exception as error:
+                    GOT.append(type(error).__name__)
+                    raise
+                self.send_response(200)
+                self.end_headers()
+    """,
+    "api/stores_wsgi.py": """
+        from api._got import GOT
+
+        def app(environ, start_response):
+            try:
+                GOT.append(environ["wsgi.input"].read())
+            except Exception as error:
+                GOT.append(type(error).__name__)
+                raise
+            start_response("200 OK", [])
+            return []
+    """,
+    "api/stores_asgi.py": """
+        from api._got import GOT
+
+        async def app(scope, receive, send):
+            if scope["type"] != "http":
+                return
+            body, more = b"", True
+            while more:
+                message = await receive()
+                if message["type"] == "http.disconnect":
+                    GOT.append("http.disconnect")
+                    return
+                body, more = body + message["body"], message["more_body"]
+            GOT.append(body)
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body"})
+    """,
+    # Answers with what it reads as it reads it, and takes whatever ends the reads for the end.
+    "api/echoes.py": """
+        async def app(scope, receive, send):
+            if scope["type"] != "http":
+                return
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            while (message := await receive()).get("more_body"):
+                await send({"type": "http.response.body", "body": message["body"], "more_body": True})
+            await send({"type": "http.response.body"})
+    """,
+    # Raises an error of its own once its client is gone, as Starlette does.
+    "api/raises_at_a_disconnect.py": """
+        async def app(scope, receive, send):
+            if scope["type"] != "http":
+                return
+            while (await receive())["type"] != "http.disconnect":
+                pass
+            raise RuntimeError("the client is gone")
+    """,
+    # Each answers an upload without reading it.
+    "api/refuses_handler.py": """
+        from http.server import BaseHTTPRequestHandler
+
+        class handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.send_response(413)
+                self.end_headers()
+                self.wfile.write(b"too large")
+    """,
+    "api/refuses_wsgi.py": """
+        def app(environ, start_response):
+            start_response("413 Content Too Large", [])
+            return [b"too ", b"large"]
+    """,
+    "api/refuses_asgi.py": """
+        async def app(scope, receive, send):
+            if scope["type"] != "http":
+                return
+            await send({"type": "http.response.start", "status": 413, "headers": []})
+            await send({"type": "http.response.body", "body": b"too large"})
+    """,
 }
 
 ENTRIES = {
@@ -574,11 +789,15 @@ ENTRIES = {
     "/api/alias/index": "api/alias/index.py",
     "/api/terminated": "api/terminated.py",
     "/api/raises": "api/raises.py",
+    "/api/times_out": "api/times_out.py",
     "/api/injected": "api/injected.py",
     "/api/injected_wsgi": "api/injected_wsgi.py",
     "/api/injected_asgi": "api/injected_asgi.py",
     "/api/status_wsgi": "api/status_wsgi.py",
     "/api/shared_state": "api/shared_state.py",
+    "/api/visitor_wsgi": "api/visitor_wsgi.py",
+    "/api/visitor_asgi": "api/visitor_asgi.py",
+    "/api/visitor_handler": "api/visitor_handler.py",
     "/api/imports_state": "api/imports_state.py",
     "/api/slow_start": "api/slow_start.py",
     "/api/v1.0/dotted": "api/v1.0/dotted.py",
@@ -617,6 +836,19 @@ ENTRIES = {
     "/api/broken": "api/broken.py",
     "/api/none": "api/none.py",
     "/api/methodless": "api/methodless.py",
+    "/api/leaves_handler": "api/leaves_handler.py",
+    "/api/leaves_wsgi": "api/leaves_wsgi.py",
+    "/api/leaves_asgi": "api/leaves_asgi.py",
+    "/api/leaves_the_loop": "api/leaves_the_loop.py",
+    "/api/lifespan_exits": "api/lifespan_exits.py",
+    "/api/stores_handler": "api/stores_handler.py",
+    "/api/stores_wsgi": "api/stores_wsgi.py",
+    "/api/stores_asgi": "api/stores_asgi.py",
+    "/api/echoes": "api/echoes.py",
+    "/api/raises_at_a_disconnect": "api/raises_at_a_disconnect.py",
+    "/api/refuses_handler": "api/refuses_handler.py",
+    "/api/refuses_wsgi": "api/refuses_wsgi.py",
+    "/api/refuses_asgi": "api/refuses_asgi.py",
 }
 
 
@@ -624,11 +856,39 @@ ENTRIES = {
 LARGE = ("/api/large_handler", "/api/large_wsgi", "/api/large_asgi")
 # Functions that fail after writing part of their response.
 CUT_SHORT = ("/api/cut_short_handler", "/api/cut_short_by_a_timeout", "/api/cut_short_wsgi", "/api/cut_short_asgi")
+# One of each kind of function that fails by an exit, that reads its body, and that answers without.
+LEAVES = ("/api/leaves_handler", "/api/leaves_wsgi", "/api/leaves_asgi")
+STORES = ("/api/stores_handler", "/api/stores_wsgi", "/api/stores_asgi")
+REFUSES = ("/api/refuses_handler", "/api/refuses_wsgi", "/api/refuses_asgi")
+
+
+def chunks(*parts: bytes) -> bytes:
+    """Parts of a body as chunks, without the last one that ends it."""
+    return b"".join(b"%x\r\n%b\r\n" % (len(part), part) for part in parts)
+
+
+LAST_CHUNK = b"0\r\n\r\n"
+CHUNKED = b"transfer-encoding: chunked\r\n"
+# How the app Function marks an upload it put in chunks itself.
+FUNCTION_CHUNKS = CHUNKED + b"x-upwind-python-body: chunked\r\n"
 
 
 def reading_threads() -> list[threading.Thread]:
     """The threads reading an ASGI request's body (`server.RequestIO`)."""
     return [thread for thread in threading.enumerate() if thread.name == server.BODY_THREAD]
+
+
+def connection_threads() -> list[threading.Thread]:
+    """The threads each serving a connection (`socketserver.ThreadingMixIn`), until it is closed."""
+    return [thread for thread in threading.enumerate() if "process_request_thread" in thread.name]
+
+
+@contextlib.contextmanager
+def logged() -> Iterator[list[str]]:
+    """What the server logs meanwhile."""
+    messages: list[str] = []
+    with mock.patch.object(server, "log", messages.append):
+        yield messages
 
 
 class ServerTest(unittest.TestCase):
@@ -687,12 +947,7 @@ class ServerTest(unittest.TestCase):
             url = f"http://example.com{path}"
         if url is not None:
             sent[server.REQUEST_URL_HEADER] = url
-        try:
-            connection.request(method, path, body=body, headers=sent)
-        except (BrokenPipeError, ConnectionResetError):
-            # A server that refuses a body answers before it has read it, and closes: what is left to
-            # send finds no one, and the answer is there to read.
-            pass
+        connection.request(method, path, body=body, headers=sent)
         response = connection.getresponse()
         data = response.read()
         connection.close()
@@ -734,6 +989,20 @@ class ServerTest(unittest.TestCase):
         # The URL the client asked for, the project root as the working directory, and a
         # module the function imports from `api/` by its absolute name.
         self.assertEqual(body.decode(), f"hello /api/rewritten?q=1 example.com {self.root}")
+
+    def test_names_the_visitor_and_never_the_connection_of_the_host(self) -> None:
+        # The connection's own address is a loopback or an internal one, which an application may trust.
+        cases = [
+            ("/api/visitor_wsgi", "'203.0.113.7'", "''"),
+            ("/api/visitor_asgi", "('203.0.113.7', 0)", "None"),
+            ("/api/visitor_handler", "('203.0.113.7', 0)", "('', 0)"),
+        ]
+        for entry, known, unknown in cases:
+            with self.subTest(entry=entry):
+                _, _, body = self.request("GET", "/x", entry=entry, headers={"x-forwarded-for": "203.0.113.7"})
+                self.assertEqual(body.decode(), known)
+                _, _, body = self.request("GET", "/x", entry=entry)
+                self.assertEqual(body.decode(), unknown)
 
     def test_runs_a_request_handler_class_as_a_standard_library_server_does(self) -> None:
         status, _, body = self.request("GET", "/internal", entry="/api/initialized", url="https://example.com/api/initialized?x=1")
@@ -954,7 +1223,7 @@ class ServerTest(unittest.TestCase):
         finally:
             server.Request.timeout = idle
 
-    def narrow_request(self, entry: str) -> socket.socket:
+    def narrow_request(self, entry: str, query: str = "") -> socket.socket:
         """A GET whose client makes little room for the response, so that the server waits on it."""
         connection = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         connection.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 32768)
@@ -965,7 +1234,7 @@ class ServerTest(unittest.TestCase):
                 "GET /x HTTP/1.1\r\nhost: example.com\r\n"
                 f"{server.CONTROL_TOKEN_HEADER}: {TOKEN}\r\n"
                 f"{server.ENTRY_HEADER}: {entry}\r\n"
-                f"{server.REQUEST_URL_HEADER}: http://example.com{entry}\r\n\r\n"
+                f"{server.REQUEST_URL_HEADER}: http://example.com{entry}{query}\r\n\r\n"
             ).encode()
         )
         return connection
@@ -1200,6 +1469,13 @@ class ServerTest(unittest.TestCase):
         status, headers, _ = self.request("POST", "/x", entry="/api/raises", body=b"")
         self.assertEqual((status, "x-started" in headers), (500, False))
 
+    def test_answers_500_for_a_handler_that_times_out_before_it_writes(self) -> None:
+        # The standard library's server ends the request there, and answers nothing.
+        with logged() as messages:
+            status, headers, _ = self.request("GET", "/x", entry="/api/times_out")
+        self.assertEqual((status, "x-started" in headers), (500, False))
+        self.assertIn("TimeoutError: the other service did not answer", "".join(messages))
+
     def test_answers_500_alone_for_a_handler_that_fails_after_a_continue(self) -> None:
         status, headers, _ = self.request(
             "POST", "/x", entry="/api/raises", body=b"x", headers={"expect": "100-continue"}
@@ -1274,6 +1550,235 @@ class ServerTest(unittest.TestCase):
             if time.monotonic() > deadline:
                 self.fail(f"no {name}")
             time.sleep(0.02)
+
+    def test_fails_a_request_alone_whose_function_exits(self) -> None:
+        for entry, others in zip(LEAVES, ("/api/handler", "/api/wsgi", "/api/asgi"), strict=True):
+            for how, error in (
+                ("argparse", "SystemExit: 2"),
+                ("exit", "SystemExit: 0"),
+                ("interrupt", "KeyboardInterrupt"),
+                ("generator", "GeneratorExit"),
+            ):
+                with self.subTest(entry=entry, how=how):
+                    with logged() as messages:
+                        self.assertEqual(self.request("GET", f"{entry}?{how}", entry=entry)[0], 500)
+                    # Logged with where it was raised.
+                    self.assertEqual(len(messages), 1)
+                    self.assertIn(f'"{entry[1:]}.py" failed:', messages[0])
+                    self.assertIn("in leave", messages[0])
+                    self.assertIn(error, messages[0])
+                    self.assertEqual(self.request("GET", "/x", entry=others)[0], 200)
+
+    def test_cuts_a_response_short_whose_function_exits(self) -> None:
+        for entry in LEAVES:
+            with self.subTest(entry=entry), logged() as messages:
+                connection = self.narrow_request(entry, "?exit&late")
+                with connection, self.assertRaises(ConnectionResetError):
+                    while connection.recv(65536):
+                        pass
+                self.wait_until_active(0)
+                self.assertIn("SystemExit: 0", "".join(messages))
+        self.assertEqual(self.request("GET", "/x", entry="/api/asgi")[0], 200)
+
+    def test_keeps_the_event_loop_whatever_an_asgi_application_leaves_on_it(self) -> None:
+        for how, status in (("task", 200), ("awaited", 500), ("callback", 200), ("stop", 200), ("after", 200)):
+            with self.subTest(how=how), logged() as messages:
+                answer = self.request("GET", f"/x?{how}", entry="/api/leaves_the_loop")
+                self.assertEqual((answer[0], answer[2]), (status, b"whole" if status == 200 else b"Internal Server Error\n"))
+                self.wait_until_active(0)
+                self.assertEqual("SystemExit: 3" in "".join(messages), how != "stop")
+                self.assertEqual(self.request("GET", "/x", entry="/api/asgi")[0], 200)
+        # asyncio says of a task nobody awaits that it failed once it is collected: before the last
+        # test, whose `OK` ends what the suite writes.
+        gc.collect()
+
+    def test_answers_500_for_an_asgi_lifespan_that_exits_as_it_starts(self) -> None:
+        # Each request starts it anew, as one of a module that fails to import does.
+        for _ in range(2):
+            with logged() as messages:
+                self.assertEqual(self.request("GET", "/x", entry="/api/lifespan_exits")[0], 500)
+            self.assertIn("SystemExit: no database", "".join(messages))
+        self.assertEqual(self.request("GET", "/x", entry="/api/asgi")[0], 200)
+
+    def got(self) -> list[object]:
+        """What the functions of `STORES` got of the bodies sent since it was last asked."""
+        module = importlib.import_module("api._got")
+        found, module.GOT[:] = list(module.GOT), []
+        return found
+
+    def cut_uploads(self) -> list[tuple[str, bytes, bool]]:
+        """Uploads whose client closes the connection before the body's end: a name, what is sent,
+        and whether the length is known."""
+        return [
+            ("part of a length", b"content-length: 10\r\n\r\nabc", True),
+            ("none of a length", b"content-length: 10\r\n\r\n", True),
+            ("no chunk", CHUNKED + b"\r\n", False),
+            ("part of a chunk's size", CHUNKED + b"\r\n" + chunks(b"ab") + b"1", False),
+            ("part of a chunk", CHUNKED + b"\r\n4\r\nab", False),
+            ("a chunk without its end", CHUNKED + b"\r\n2\r\nab", False),
+            ("no last chunk", CHUNKED + b"\r\n" + chunks(b"ab"), False),
+            ("part of the last chunk", CHUNKED + b"\r\n" + chunks(b"ab") + b"0\r\n", False),
+            # A Worker ends the request itself whole; the Function's own last chunk is missing.
+            ("no last chunk of the Function's", FUNCTION_CHUNKS + b"\r\n" + chunks(chunks(b"ab")) + LAST_CHUNK, False),
+            ("part of a chunk of the Function's", FUNCTION_CHUNKS + b"\r\n" + chunks(b"4\r\nab") + LAST_CHUNK, False),
+            ("nothing of the Function's", FUNCTION_CHUNKS + b"\r\n" + LAST_CHUNK, False),
+        ]
+
+    def test_fails_the_read_of_a_body_that_is_cut_short(self) -> None:
+        for entry, told in zip(STORES, ("ConnectionResetError", "ConnectionResetError", "http.disconnect"), strict=True):
+            for name, sent, has_length in self.cut_uploads():
+                with self.subTest(entry=entry, upload=name), logged() as messages:
+                    self.got()
+                    with self.held_request(entry, sent) as connection:
+                        connection.shutdown(socket.SHUT_WR)
+                        with http.client.HTTPResponse(connection) as response:
+                            response.begin()
+                            self.assertEqual(response.status, 400)
+                    # A handler class is given a chunked body once all of it has come.
+                    self.assertEqual(self.got(), [told] if has_length or entry != "/api/stores_handler" else [])
+                    self.assertEqual(
+                        messages,
+                        [
+                            f'"{entry[1:]}.py" could not read its request to the end: [Errno {errno.ECONNRESET}] '
+                            "the client closed the connection before it had sent the whole body"
+                        ],
+                    )
+
+    def test_fails_the_read_of_a_body_whose_client_has_gone(self) -> None:
+        for entry, told in zip(STORES, ("ConnectionResetError", "ConnectionResetError", "http.disconnect"), strict=True):
+            for reset in (False, True):
+                with self.subTest(entry=entry, reset=reset):
+                    self.got()
+                    connection = self.held_request(entry, b"content-length: 10\r\n\r\nabc")
+                    self.wait_until_active(1)
+                    if reset:
+                        connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+                    connection.close()
+                    self.wait_until_active(0)
+                    self.assertEqual(self.got(), [told])
+
+    def test_answers_408_to_a_client_that_withholds_its_body(self) -> None:
+        idle = server.Request.timeout
+        server.Request.timeout = 0.2
+        try:
+            for entry, told in zip(STORES, ("TimeoutError", "TimeoutError", "http.disconnect"), strict=True):
+                with self.subTest(entry=entry), logged() as messages:
+                    self.got()
+                    with self.held_request(entry, b"content-length: 10\r\n\r\nabc") as connection:
+                        with http.client.HTTPResponse(connection) as response:
+                            response.begin()
+                            self.assertEqual(response.status, 408)
+                    self.assertEqual(self.got(), [told])
+                    self.assertEqual(messages, [f'"{entry[1:]}.py" could not read its request to the end: timed out'])
+        finally:
+            server.Request.timeout = idle
+
+    def test_answers_400_whatever_an_asgi_application_makes_of_a_cut_body(self) -> None:
+        # One that takes the disconnect for the body's end, whose answer would say of the part that
+        # came that it was all of it, and one that raises an error of its own, which is logged.
+        for entry, message in (("/api/reads", ""), ("/api/raises_at_a_disconnect", "RuntimeError: the client is gone")):
+            with self.subTest(entry=entry), logged() as messages:
+                with self.held_request(entry, b"content-length: 10\r\n\r\nabc") as connection:
+                    connection.shutdown(socket.SHUT_WR)
+                    with http.client.HTTPResponse(connection) as response:
+                        response.begin()
+                        self.assertEqual(response.status, 400)
+                self.assertIn(message, "".join(messages))
+        # Once some of the answer has gone out, the rest of it is cut short.
+        with self.held_request("/api/echoes", b"content-length: 10\r\n\r\nabc") as connection:
+            received = b""
+            while not received.endswith(b"abc"):
+                received += connection.recv(65536)
+            connection.shutdown(socket.SHUT_WR)
+            with self.assertRaises(ConnectionResetError):
+                connection.recv(1)
+
+    def test_takes_a_body_out_of_the_chunks_the_app_function_put_it_in(self) -> None:
+        inner = chunks(b"ab", b"cdefg") + LAST_CHUNK
+        for entry in STORES:
+            for name, sent in (
+                ("as they were made", chunks(inner)),
+                ("a byte at a time", chunks(*(inner[at : at + 1] for at in range(len(inner))))),
+            ):
+                with self.subTest(entry=entry, chunks=name):
+                    self.got()
+                    with self.held_request(entry, FUNCTION_CHUNKS + b"\r\n" + sent + LAST_CHUNK) as connection:
+                        with http.client.HTTPResponse(connection) as response:
+                            response.begin()
+                            self.assertEqual(response.status, 200)
+                    self.assertEqual(self.got(), [b"abcdefg"])
+            with self.subTest(entry=entry, chunks="the request's own last one missing"):
+                with self.held_request(entry, FUNCTION_CHUNKS + b"\r\n" + chunks(inner)) as connection:
+                    connection.shutdown(socket.SHUT_WR)
+                    with http.client.HTTPResponse(connection) as response:
+                        response.begin()
+                        self.assertEqual(response.status, 200)
+                self.assertEqual(self.got(), [b"abcdefg"])
+        # An upload that only looks like that is the client's own.
+        self.assertEqual(self.request("POST", "/x", entry="/api/stores_wsgi", body=iter([inner]))[0], 200)
+        self.assertEqual(self.got(), [inner])
+
+    def test_answers_a_client_that_is_still_sending_a_body_nobody_reads(self) -> None:
+        upload = b"x" * (8 << 20)
+        for entry in REFUSES:
+            for name, body in (("a length", upload), ("chunks", iter([upload]))):
+                with self.subTest(entry=entry, framing=name):
+                    status, _, answer = self.request("POST", "/x", entry=entry, body=body)
+                    self.assertEqual((status, answer), (413, b"too large"))
+        # The server's own answers, which run no function.
+        for expected, entry, token in ((403, "/api/refuses_wsgi", "wrong"), (404, "/api/unknown", TOKEN), (500, "/api/none", TOKEN)):
+            with self.subTest(status=expected):
+                self.assertEqual(self.request("POST", "/x", entry=entry, token=token, body=upload)[0], expected)
+        with mock.patch.object(server, "HANDLER_BODY_LIMIT", 4):
+            self.assertEqual(self.request("POST", "/x", entry="/api/handler", body=iter([upload]))[0], 413)
+
+    def test_reads_on_what_a_function_left_of_a_body_within_limits(self) -> None:
+        def trickle(connection: socket.socket) -> None:
+            while True:
+                connection.sendall(b"x")
+                time.sleep(0.01)
+
+        def flood(connection: socket.socket) -> None:
+            while True:
+                connection.sendall(b"x" * 65536)
+
+        for name, limits, sends in (
+            ("a client that sends no more", {"LINGER_IDLE_SECONDS": 0.2}, None),
+            ("a client that sends on slowly", {"LINGER_SECONDS": 0.3}, trickle),
+            ("a client that sends on without end", {"LINGER_BYTES": 1 << 20}, flood),
+        ):
+            for entry in REFUSES:
+                with self.subTest(client=name, entry=entry), mock.patch.multiple(server, **limits):
+                    self.wait_until_closed()
+                    started = time.monotonic()
+                    with self.held_request(entry, b"content-length: 1000000000000\r\n\r\nx") as connection:
+                        # The answer is there at once, and holds no request in flight.
+                        received = b""
+                        while data := connection.recv(65536):
+                            received += data
+                        self.assertTrue(received.endswith(b"too large"))
+                        self.wait_until_active(0)
+                        if sends is not None:
+                            with self.assertRaises((BrokenPipeError, ConnectionResetError)):
+                                sends(connection)
+                        self.wait_until_closed()
+                    self.assertLess(time.monotonic() - started, 1.5)
+
+    def wait_until_closed(self) -> None:
+        deadline = time.monotonic() + 10
+        while threads := connection_threads():
+            if time.monotonic() > deadline:
+                self.fail(f"{len(threads)} connections still open")
+            time.sleep(0.01)
+
+    def test_keeps_the_connections_of_a_burst_until_it_takes_them(self) -> None:
+        # Not serving yet, as in a burst that comes faster than connections are taken: the kernel
+        # holds them. One it has no room for connects once its client tries again, a second later.
+        instance = server.Server(("127.0.0.1", 0), self.root, {}, TOKEN)
+        with contextlib.ExitStack() as opened:
+            opened.callback(instance.server_close)
+            for _ in range(100):
+                opened.enter_context(socket.create_connection(instance.server_address, timeout=0.5))
 
     def test_serves_requests_in_parallel(self) -> None:
         results: list[int] = []
@@ -1387,24 +1892,17 @@ class ProcessTest(unittest.TestCase):
         connection.close()
         return result
 
-    def test_keeps_the_control_token_from_the_project_and_stops_on_sigterm(self) -> None:
+    @contextlib.contextmanager
+    def serving(self, functions: dict[str, str]) -> Iterator[tuple[str, subprocess.Popen[bytes]]]:
+        """The server, answering for a project of these functions: its root, and its process."""
         root = tempfile.mkdtemp(prefix="upwind-python-process-")
         try:
             os.makedirs(os.path.join(root, "api"))
-            with open(os.path.join(root, "api", "env.py"), "w", encoding="utf-8") as file:
-                file.write(
-                    textwrap.dedent(
-                        """
-                        import os
-
-                        def app(environ, start_response):
-                            start_response("200 OK", [])
-                            return [os.environ.get("UPWIND_CONTROL_TOKEN", "absent").encode(), b" ", os.getcwd().encode()]
-                        """
-                    )
-                )
+            for name, source in functions.items():
+                with open(os.path.join(root, "api", f"{name}.py"), "w", encoding="utf-8") as file:
+                    file.write(textwrap.dedent(source))
             with open(os.path.join(root, "entries.json"), "w", encoding="utf-8") as file:
-                json.dump({"entries": {"/api/env": {"file": "api/env.py"}}}, file)
+                json.dump({"entries": {f"/api/{name}": {"file": f"api/{name}.py"} for name in functions}}, file)
             process = self.start(root, TOKEN)
             try:
                 deadline = time.monotonic() + 10
@@ -1416,9 +1914,7 @@ class ProcessTest(unittest.TestCase):
                         pass
                     self.assertLess(time.monotonic(), deadline, "the server never answered ready")
                     time.sleep(0.05)
-                self.assertEqual(self.get("/api/env", "/api/env"), (200, f"absent {os.path.realpath(root)}".encode()))
-                process.send_signal(signal.SIGTERM)
-                self.assertEqual(process.wait(timeout=10), 0)
+                yield root, process
             finally:
                 if process.poll() is None:
                     process.kill()
@@ -1426,6 +1922,51 @@ class ProcessTest(unittest.TestCase):
                 process.stderr.close()
         finally:
             shutil.rmtree(root, ignore_errors=True)
+
+    def test_keeps_the_control_token_from_the_project_and_stops_on_sigterm(self) -> None:
+        env = """
+            import os
+
+            def app(environ, start_response):
+                start_response("200 OK", [])
+                return [os.environ.get("UPWIND_CONTROL_TOKEN", "absent").encode(), b" ", os.getcwd().encode()]
+        """
+        with self.serving({"env": env}) as (root, process):
+            self.assertEqual(self.get("/api/env", "/api/env"), (200, f"absent {os.path.realpath(root)}".encode()))
+            process.send_signal(signal.SIGTERM)
+            self.assertEqual(process.wait(timeout=10), 0)
+
+    def test_stops_on_sigterm_whatever_exits_in_an_asgi_function(self) -> None:
+        exits = """
+            import sys
+
+            async def app(scope, receive, send):
+                sys.exit(f"left by {scope['type']}")
+        """
+        # A lifespan that starts, and exits as it ends: another's still ends.
+        ends = """
+            import sys
+
+            async def app(scope, receive, send):
+                if scope["type"] == "lifespan":
+                    await receive()
+                    await send({"type": "lifespan.startup.complete"})
+                    await receive()
+                    print("ending NAME", file=sys.stderr, flush=True)
+                    sys.exit("left by NAME")
+                await send({"type": "http.response.start", "status": 200, "headers": []})
+                await send({"type": "http.response.body", "body": b"NAME"})
+        """
+        functions = {"exits": exits, "one": ends.replace("NAME", "one"), "two": ends.replace("NAME", "two")}
+        with self.serving(functions) as (_, process):
+            self.assertEqual(self.get("/x", "/api/exits")[0], 500)
+            for name in ("one", "two"):
+                self.assertEqual(self.get("/x", f"/api/{name}"), (200, name.encode()))
+            process.send_signal(signal.SIGTERM)
+            _, stderr = process.communicate(timeout=10)
+            self.assertEqual(process.returncode, 0)
+            for text in (b"left by lifespan", b"ending one", b"left by one", b"ending two", b"left by two"):
+                self.assertIn(text, stderr)
 
     def test_refuses_to_start_without_a_long_enough_token(self) -> None:
         root = tempfile.mkdtemp(prefix="upwind-python-process-")
@@ -1439,8 +1980,45 @@ class ProcessTest(unittest.TestCase):
         finally:
             shutil.rmtree(root, ignore_errors=True)
 
+    def test_says_which_port_it_cannot_listen_on(self) -> None:
+        with self.serving({}) as (root, _):
+            environment = {
+                "PATH": os.environ.get("PATH", ""),
+                "PORT": str(self.port),
+                "UPWIND_CONTROL_TOKEN": TOKEN,
+                "UPWIND_PYTHON_ROOT": root,
+                "UPWIND_PYTHON_ENTRIES": os.path.join(root, "entries.json"),
+            }
+            second = subprocess.run(
+                [sys.executable, "-I", "-B", os.path.join(HERE, "server.py")],
+                env=environment,
+                stderr=subprocess.PIPE,
+                timeout=10,
+            )
+            self.assertEqual(second.returncode, 1)
+            self.assertIn(f"cannot listen on port {self.port}: ".encode(), second.stderr)
+            self.assertNotIn(b"Traceback", second.stderr)
+
 
 class LifespanShutdownTest(unittest.TestCase):
+    @contextlib.contextmanager
+    def lifespans(self) -> Iterator[server.Lifespans]:
+        lifespans = server.Lifespans()
+        try:
+            yield lifespans
+        finally:
+
+            async def settled() -> None:
+                tasks = [task for task in asyncio.all_tasks() if task is not asyncio.current_task()]
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+
+            lifespans.run(settled())
+            lifespans.close()
+            lifespans.thread.join(5)
+            lifespans.loop.close()
+
     def test_ends_every_lifespan_at_once_and_cancels_one_too_slow_to_end(self) -> None:
         ended: list[str] = []
 
@@ -1460,8 +2038,7 @@ class LifespanShutdownTest(unittest.TestCase):
 
             return app
 
-        lifespans = server.Lifespans()
-        try:
+        with self.lifespans() as lifespans:
             for app in (application("slow", True), application("quick", False)):
                 lifespans.start(app)
             started = time.monotonic()
@@ -1471,18 +2048,44 @@ class LifespanShutdownTest(unittest.TestCase):
             while len(ended) < 2 and time.monotonic() < deadline:
                 time.sleep(0.02)
             self.assertEqual(sorted(ended), ["quick", "slow cancelled"])
-        finally:
 
-            async def settled() -> None:
-                tasks = [task for task in asyncio.all_tasks() if task is not asyncio.current_task()]
-                for task in tasks:
-                    task.cancel()
-                await asyncio.gather(*tasks, return_exceptions=True)
+    def test_stops_waiting_for_an_application_that_holds_up_the_event_loop(self) -> None:
+        held = threading.Event()
 
-            lifespans.run(settled())
-            lifespans.loop.call_soon_threadsafe(lifespans.loop.stop)
-            lifespans.thread.join(5)
-            lifespans.loop.close()
+        async def app(scope: dict, receive: object, send: object) -> None:
+            await receive()  # type: ignore[operator]
+            await send({"type": "lifespan.startup.complete"})  # type: ignore[operator]
+            await receive()  # type: ignore[operator]
+            held.wait(20)
+
+        with self.lifespans() as lifespans, logged() as messages:
+            lifespans.start(app)
+            started = time.monotonic()
+            try:
+                lifespans.shutdown(0.1)
+                self.assertLess(time.monotonic() - started, 5)
+            finally:
+                held.set()
+            self.assertIn("held up", "".join(messages))
+
+    def test_logs_once_why_a_lifespan_failed_to_end(self) -> None:
+        def application(raises: bool) -> object:
+            async def app(scope: dict, receive: object, send: object) -> None:
+                await receive()  # type: ignore[operator]
+                await send({"type": "lifespan.startup.complete"})  # type: ignore[operator]
+                await receive()  # type: ignore[operator]
+                await send({"type": "lifespan.shutdown.failed", "message": "no connection"})  # type: ignore[operator]
+                if raises:
+                    # As Starlette does, which says it in the message as well.
+                    raise RuntimeError("no connection")
+
+            return app
+
+        for raises in (False, True):
+            with self.subTest(raises=raises), self.lifespans() as lifespans, logged() as messages:
+                lifespans.start(application(raises))
+                lifespans.shutdown(5)
+                self.assertEqual(len([message for message in messages if "no connection" in message]), 1, messages)
 
 
 class ModuleNameTest(unittest.TestCase):

@@ -1,9 +1,9 @@
 import type { NodeBridgeOptions } from './bridge.ts';
 
 const MAX_TIMEOUT_MS = 2_147_483_647;
-const HEADERS_TIMEOUT_ENV = 'UPWIND_NODE_HEADERS_TIMEOUT_MS';
+export const HEADERS_TIMEOUT_ENV = 'UPWIND_NODE_HEADERS_TIMEOUT_MS';
 
-/** The native executable's override; the transport's default remains a 30-second header budget. */
+/** The limits an operator sets the native executable. With none of them, the transport has none. */
 export function nativeBridgeOptions(
   env: Readonly<Record<string, string | undefined>>,
 ): NodeBridgeOptions {

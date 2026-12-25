@@ -60,8 +60,18 @@ vi.mock(import('cloudflare:node'), async () => {
           return this;
         }
 
+        getHeader(name: string): string | undefined {
+          return headers.get(name) ?? undefined;
+        }
+
         setHeader(name: string, value: string): void {
           headers.set(name, value);
+        }
+
+        writeHead(status: number): this {
+          this.statusCode = status;
+          this.#commit();
+          return this;
         }
 
         write(chunk: string): boolean {

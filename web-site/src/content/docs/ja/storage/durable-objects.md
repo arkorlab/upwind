@@ -79,6 +79,8 @@ export class Counter extends DurableObject<Env> {
 
 :::note[クラスの型チェック]
 `next build` はアプリの型をチェックします。ルートがクラスの型をインポートすると、そのクラスもチェック対象になります。`tsconfig.json` の `exclude` では、対象ファイルがインポートするファイルを除外できないためです。Next.js プロジェクトには `cloudflare:workers`、`DurableObjectState`、`SqlStorage` の型がありません。これらを宣言する Cloudflare の [`@cloudflare/workers-types`](https://www.npmjs.com/package/@cloudflare/workers-types) を開発用の依存関係に追加し、上記のように各クラスファイルの冒頭に `/// <reference types="@cloudflare/workers-types" />` を置いてください。これで DOM に加えて Cloudflare のグローバル型もチェック対象になります。両者が競合するのは型宣言ファイル内ですが、Next.js プロジェクトでは `tsconfig.json` の `skipLibCheck: true` によってその部分のチェックが省略されます。
+
+自分のコードに影響する違いが 1 つあります。アプリ全体で `await response.json()` の型が `any` から `unknown` に変わり、そのフィールドを読む行が型チェックに通らなくなります。`(await response.json()) as Order` のように型を付けてください。
 :::
 
 ## 登録する
@@ -201,15 +203,15 @@ export default function Home() {
 
 ## 実行できる環境
 
-| 環境                           | Durable Objects                                                                                                                                                                                                                             |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `upwind dev` と `upwind build` | `UPWIND_DURABLE_OBJECTS` を使ってローカルで実行します。                                                                                                                                                                                     |
-| 登録に対応するホスト           | 登録情報に従いホストが実行します。配置、分離、保持、更新、削除はホストが管理します。デプロイやロールバックの方法はホストのドキュメントを確認してください。                                                                                  |
-| `upwind preview`               | 拒否されます。`<deployment> has Durable Objects of its own (COUNTERS), and a local stack runs none for it`                                                                                                                                  |
-| `upwind deploy`                | 拒否されます。`the build has Durable Objects of its own (COUNTERS), which a self-hosted deployment does not bind yet`。ほかの部分だけデプロイするには `UPWIND_DURABLE_OBJECTS` を指定せずにビルドしてください。                             |
-| `upwind deploy --dry-run`      | 案を表示します。各クラスを置く Worker と必要になる SQLite の初期化を計画に示し、終了コード 0 で終わります。名前空間の所有者やマイグレーションの状態は確認せず、実際のデプロイは引き続き拒否されます。0.7.0 まではドライランも拒否されます。 |
-| `upwind build --target=node`   | 拒否されます。`@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`                                                                                                         |
-| Vercel                         | 利用できません。                                                                                                                                                                                                                            |
+| 環境                           | Durable Objects                                                                                                                                                                                                                                                                                |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `upwind dev` と `upwind build` | `UPWIND_DURABLE_OBJECTS` を使ってローカルで実行します。                                                                                                                                                                                                                                        |
+| 登録に対応するホスト           | 登録情報に従いホストが実行します。配置、分離、保持、更新、削除はホストが管理します。デプロイやロールバックの方法はホストのドキュメントを確認してください。                                                                                                                                     |
+| `upwind preview`               | 拒否されます。`<deployment> has Durable Objects of its own (COUNTERS), and a local stack runs none for it`                                                                                                                                                                                     |
+| `upwind deploy`                | 拒否されます。`the build has Durable Objects of its own (COUNTERS), which a self-hosted deployment does not bind yet`。ほかの部分だけデプロイするには `UPWIND_DURABLE_OBJECTS` を指定せずにビルドしてください。                                                                                |
+| `upwind deploy --dry-run`      | 案を表示します。各クラスを置く Worker と必要になる SQLite の初期化を計画に示し、終了コード 0 で終わります。名前空間の所有者やマイグレーションの状態は確認せず、実際のデプロイは引き続き拒否されます。0.7.0 まではドライランも拒否されます。                                                    |
+| `upwind build --target=node`   | 拒否されます。`@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows` :badge[次のリリース]{tone="next"} `UPWIND_DURABLE_OBJECTS` で指定したクラスも拒否されます。0.8.1 まではビルドが通り、クラスを使うルートが 503 を返します。 |
+| Vercel                         | 利用できません。                                                                                                                                                                                                                                                                               |
 
 ## 制限
 

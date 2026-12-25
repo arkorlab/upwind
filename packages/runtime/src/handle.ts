@@ -1,6 +1,4 @@
-import { isPagesDataPathname } from '@stayingupwind/core/bundle';
 import { type ImagesConfig, isImageOptimizerName } from '@stayingupwind/core/images';
-import { staticFileStatus } from '@stayingupwind/core/manifest';
 import {
   MIDDLEWARE_DONE_HEADER,
   MIDDLEWARE_ONLY_HEADER,
@@ -18,6 +16,7 @@ import { type RequestContext, requestContextFor } from './cache/context.ts';
 import { catchUpWithScope } from './cache/pulls.ts';
 import { asksForCapture, handleCapture, keptByNobody } from './capture-invoke.ts';
 import { decidedApart, delivered, handedOn } from './delivery.ts';
+import { markPage } from './document-mark.ts';
 import {
   blockingMetadataFirst,
   crawlerWantsWholePage,
@@ -27,9 +26,8 @@ import {
   postponedOf,
   renderWhole,
   afterRouting,
-  staticFileResponse,
 } from './documents.ts';
-import { deferredEntryFor, entryFor, hasEntry } from './entries.ts';
+import { deferredEntryFor, type Entry, entryFor, hasEntry } from './entries.ts';
 import { servedOrOtherwise } from './generation-fallback.ts';
 import {
   handleDetached,
@@ -39,31 +37,33 @@ import {
   withBackgroundRegeneration,
 } from './generations.ts';
 import {
-  applyRequestChanges,
   decodeHandOff,
+  handedOver,
   handOffOf,
+  handOver,
   requestChanges,
   type Routed,
 } from './handoff.ts';
 import { openImageCache } from './image-cache.ts';
+import { imageCacheInputOf, imageFallback, imageSource, sourceResponse } from './image-fallback.ts';
 import {
-  applicationHosts,
-  fetchRemoteSource,
-  imageCacheInputOf,
-  imageFallback,
-  sourceRequest,
-  sourceResponse,
-} from './image-fallback.ts';
-import {
+  edgeJudgedRedirects,
   edgeJudgesHeaderRules,
   edgeRewriteStatusOf,
   hasBody,
   isRscRequest,
   withoutRouteParameterKeys,
 } from './incoming.ts';
-import { isRead, methodNotAllowed, readsOnly } from './methods.ts';
+import { noProps } from './matched-page.ts';
+import { methodNotAllowed, readsOnly } from './methods.ts';
 import { answerMiddlewareOnly, MIDDLEWARE_ENTRY_ID } from './middleware-invoke.ts';
-import { type Resolved, servePagesData, serveRouteHandler, serveRsc } from './outputs.ts';
+import {
+  propsAsked,
+  type Resolved,
+  servePagesData,
+  serveRouteHandler,
+  serveRsc,
+} from './outputs.ts';
 import { documentGenerationSource } from './pages-fallback.ts';
 import {
   misdirected,
@@ -75,17 +75,15 @@ import {
 import { pythonUploadLength } from './python-route.ts';
 import { DEFAULT_PROXY_BODY_LIMIT, splitBody } from './request-body.ts';
 import { routingOf, untraced, withRoutingOf } from './resolve-request.ts';
-import { settleRewrittenPath } from './rewritten-path.ts';
+import { askedOf, resolvedOf } from './resolved.ts';
 import { resumeParametersOf, resumeUrlOf } from './route-parameters.ts';
 import { withRoutingHeaders, withRoutingHeadersOverProxied } from './routing-headers.ts';
 import {
-  askedOf,
   landedRoute,
   noteLaterHeaderRules,
   parametersDecode,
   redirectedBeforeRouting,
   redirectResponse,
-  resolvedOf,
   routedHeaders,
   undecodedResponse,
   withHeaderRulesLeft,
@@ -106,9 +104,10 @@ import {
   withoutBody,
   withWritesLanded,
 } from './serve.ts';
+import { serveShippedFile } from './shipped-file.ts';
 import { sourceInput } from './source-input.ts';
 import { entrypointKindOf, findShell, getStore, type Store } from './store.ts';
-import { unrouted } from './unrouted.ts';
+import { foundRoute, unrouted } from './unrouted.ts';
 import { renderedBy, serveWithBody } from './with-body.ts';
 
 /**
@@ -179,7 +178,16 @@ async function serveDocument(input: RoutedInput, store: Store, asked: Resolved):
   if (rendered === undefined) {
     return notFound(input, store, new URL(input.request.url));
   }
-  const { entry, resolved } = rendered;
+  // A handler of `pages/api` comes here too, whose answer is none of a page's (`markPage`).
+  const answer = await documentOf(input, store, rendered);
+  return markPage(store, rendered.resolved.route, answer, input.request);
+}
+
+async function documentOf(
+  input: RoutedInput,
+  store: Store,
+  { entry, resolved }: { readonly entry: Entry; readonly resolved: Resolved },
+): Promise<Response> {
   const shell = findShell(store, resolved.route, resolved.pathname);
   // A partially prerendered page streams its metadata after the shell. Next.js bypasses the shell
   // for a visitor it sends blocking metadata to and renders the page whole
@@ -237,29 +245,17 @@ async function serveImageSource(
   const opening = openImageCache(imageCacheInputOf(input, store.manifest, params, images));
   const slot = opening === undefined ? undefined : await opening;
   if (slot?.hit !== undefined) return slot.hit;
-  const keep = slot?.keep;
-  if (fallback.kind === 'remote') {
-    const remote = await fetchRemoteSource({
-      href: params.href,
-      images,
-      ownHosts: applicationHosts(request),
-    });
-    return remote.kind === 'refused'
-      ? remote.response
-      : sourceResponse({ source: remote.response, params, images, internal: false, request, keep });
-  }
-  const source = sourceRequest(request, params.href);
-  // Routed already, by the Function that handed the image here: answered from there.
-  if (routed.source !== undefined) {
-    source.headers.set(ROUTED_HEADER, routed.source);
-  }
-  const answered = await handleFull(sourceInput(input, source), store);
-  // A source another app Function holds is that Function's to fetch: the request for the image goes
-  // there whole, and its source is local when it arrives (`answerResolved`).
-  if (misdirectedTo(answered) !== undefined) {
-    return answered;
-  }
-  return sourceResponse({ source: answered, params, images, internal: true, request, keep });
+  const source = await imageSource({
+    request,
+    params,
+    images,
+    routed: routed.source,
+    route: (asked) => handleFull(sourceInput(input, asked), store),
+    isElsewhere: (answer) => misdirectedTo(answer) !== undefined,
+  });
+  if (source.kind === 'refused') return source.response;
+  const { response, internal } = source;
+  return sourceResponse({ source: response, params, images, internal, request, keep: slot?.keep });
 }
 
 /**
@@ -267,7 +263,8 @@ async function serveImageSource(
  * says where it left out the header rules ahead of the middleware for the edge to lay
  * (`withHeaderRulesLeft`) — the Function that handed a request over left them out of the routing it
  * hands over, as the same request's headers told it to — and a redirect ahead of routing carries
- * none to leave out.
+ * none to leave out. None is made of a request the edge asked the redirects of before it ran the
+ * middleware (`edgeJudgedRedirects`).
  *
  * Its query goes on without the keys Next.js reads a route parameter from, which only routing
  * writes (`withoutRouteParameterKeys`): nothing after this — the middleware, routing, a handler — is
@@ -286,8 +283,11 @@ async function handleFull(given: RoutedInput, store: Store): Promise<Response> {
     return withHeaderRulesLeft(input.request, await serveHandedOff(input, store, url, handedOff));
   }
   const headers = routedHeaders(input.request, url, store.manifest.config.basePath);
+  const redirected = edgeJudgedRedirects(input.request.headers)
+    ? undefined
+    : await redirectedBeforeRouting(store, { initURL: input.initURL, url }, headers);
   return (
-    (await redirectedBeforeRouting(store, url, headers)) ??
+    redirected ??
     withHeaderRulesLeft(input.request, await routeAndServe(input, store, url, headers))
   );
 }
@@ -308,11 +308,13 @@ async function routeAndServe(
     request.headers.get(MIDDLEWARE_DONE_HEADER) === '1' || !hasEntry(input, MIDDLEWARE_ENTRY_ID);
   const trace = untraced();
   // Split only where a middleware may read it: with none to run the router hands no body to
-  // anything, and a side nobody reads would hold every byte the handler reads.
+  // anything, and a side nobody reads would hold every byte the handler reads. Nor for a GET or a
+  // HEAD, whose body no middleware is handed: workerd gives one that declares `Content-Length: 0` a
+  // body all the same, and a request made anew with it is refused.
   const { proxyClientMaxBodySize } = store.manifest.config;
   const bodies = splitBody(
     request.body,
-    skipMiddleware
+    skipMiddleware || !hasBody(request.method)
       ? undefined
       : { limit: proxyClientMaxBodySize ?? DEFAULT_PROXY_BODY_LIMIT, url: request.url },
   );
@@ -332,9 +334,10 @@ async function routeAndServe(
     body: bodies.routing,
     skipMiddleware,
     skipHeaderRules: edgeJudgesHeaderRules(request.headers),
+    skipRedirects: edgeJudgedRedirects(request.headers),
     trace,
   });
-  settleRewrittenPath(routed.resolvedHeaders, requestHeaders, url, trace.rewrite);
+  const asked = askedOf(request, input.initURL, url, trace.rewrite);
   noteLaterHeaderRules(routed, edgeJudgesHeaderRules(input.request.headers));
   if (routed.middlewareResponded === true && trace.response !== undefined) {
     // The middleware's own answer may be streaming its side of the body back: that side stays.
@@ -369,7 +372,7 @@ async function routeAndServe(
   const bodySplit = bodies.handler !== request.body;
   const forwarded: RoutedInput = {
     ...input,
-    bodySplit,
+    bodyReplaced: bodySplit,
     request: new Request(request, {
       headers: trace.requestHeaders ?? requestHeaders,
       // The handler's side of a body split for the middleware; one never split goes on as the
@@ -383,15 +386,16 @@ async function routeAndServe(
     askedHeaders: requestHeaders,
   };
   if (routed.externalRewrite !== undefined) {
-    const proxied = await externalRewrite(forwarded.request, routed.externalRewrite);
+    const splitUnder = bodySplit ? requestHeaders : undefined;
+    const proxied = await externalRewrite(forwarded.request, routed.externalRewrite, splitUnder);
     return withRoutingHeadersOverProxied(request, proxied, routed.resolvedHeaders);
   }
-  if (routed.resolvedPathname === undefined || routed.invocationTarget === undefined) {
+  if (!foundRoute(store, routed)) {
     return unrouted(routed, forwarded, store, trace.rewrite ?? url);
   }
   return serveLanded(forwarded, store, url, {
     landed: landedRoute(store, routed.resolvedPathname, routed.invocationTarget),
-    asked: askedOf(request, input.initURL, url, trace.rewrite),
+    asked,
     headers: routed.resolvedHeaders,
     // The status the middleware gave its rewrite, whichever ran it: the edge names it where it did.
     status: trace.status ?? edgeRewriteStatusOf(request.headers),
@@ -427,7 +431,7 @@ async function serveLanded(
   const owner = ownerOfResolved(store, routed.resolved);
   if (owner !== undefined) {
     const length = pythonUploadLength(forwarded, store, routed.resolved);
-    return misdirected(owner, forwarded.request.body, handOffOf(routed, landing.changes, length));
+    return misdirected(owner, ...handOver(forwarded.request.body, routed, landing.changes, length));
   }
   const answer = await answerResolved(forwarded, store, url, routed);
   // An image whose source another Function holds: the image request goes there, routed as it was,
@@ -493,12 +497,8 @@ async function serveHandedOff(
   if (owner !== undefined) {
     return misdirected(owner, input.request.body, value);
   }
-  const headers = applyRequestChanges(
-    routedHeaders(input.request, url, store.manifest.config.basePath),
-    handOff,
-  );
-  const request = new Request(input.request, { headers });
-  const forwarded: RoutedInput = { ...input, request, handedOffBodyLength: handOff.bodyLength };
+  const headers = routedHeaders(input.request, url, store.manifest.config.basePath);
+  const forwarded: RoutedInput = { ...input, ...handedOver(input.request, headers, handOff) };
   return answerResolved(forwarded, store, url, {
     resolved,
     image: handOff.image === true,
@@ -516,18 +516,13 @@ async function serveResolved(
   asked: URL,
 ): Promise<Response> {
   const { request } = input;
-  const file = store.staticFiles.get(resolved.route);
-  if (file !== undefined) {
-    // A file answers a read and nothing else; the edge sends every other method here. Refused
-    // before anything is read.
-    if (!isRead(request.method)) {
-      return methodNotAllowed();
-    }
-    const status = staticFileStatus(resolved.route, store.manifest.config.basePath);
-    const answer = await staticFileResponse(input, store, file, status);
-    if (answer !== undefined) {
-      return decidedApart(answer);
-    }
+  const props = propsAsked(store, request, resolved, asked);
+  if (props === 'none') {
+    return noProps(store, request, resolved.route);
+  }
+  const shipped = await serveShippedFile(input, store, resolved.route);
+  if (shipped !== undefined) {
+    return shipped;
   }
   if (hasBody(request.method)) {
     if (readsOnly(store, resolved, request)) {
@@ -535,15 +530,7 @@ async function serveResolved(
     }
     return (await serveWithBody(input, store, resolved)) ?? methodNotAllowed();
   }
-  // Read off the route when routing resolved to a data output of the build, and off the pathname
-  // the client asked for otherwise: a data URL the build left no output for is normalized to its
-  // page before the dynamic matchers run, and the page is all the router hands back. The request
-  // still says `_next/data`, and that is what the answer has to be.
-  const { basePath } = store.manifest.config;
-  if (
-    isPagesDataPathname(basePath, resolved.route) ||
-    isPagesDataPathname(basePath, asked.pathname)
-  ) {
+  if (props === 'some') {
     return servePagesData(input, store, resolved);
   }
   if (entrypointKindOf(store, resolved.route) === 'app-route') {

@@ -208,6 +208,24 @@ describe('native image source destinations', () => {
     },
   );
 
+  it('asks as Next.js’s own server does', async () => {
+    const asked: Record<string, unknown>[] = [];
+    const url = await upstream((request, response) => {
+      asked.push(request.headers);
+      response.end('image bytes');
+    });
+    const response = await transport().fetch(url, AbortSignal.timeout(5000), true);
+    await response.body?.cancel();
+
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatchObject({
+      accept: '*/*',
+      'accept-language': '*',
+      'sec-fetch-mode': 'cors',
+      'user-agent': 'node',
+    });
+  });
+
   it('returns redirects for per-hop destination validation', async () => {
     const url = await upstream((_request, response) => {
       response.writeHead(302, { location: 'http://private.example/source' });

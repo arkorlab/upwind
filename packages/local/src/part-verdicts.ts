@@ -1,7 +1,6 @@
 import type { ShellEncoding } from '@stayingupwind/core/artifact';
 import {
   type ConfiguredHeaders,
-  foldedHeadersFor,
   headerRulesFor,
   staticFileKey,
 } from '@stayingupwind/core/manifest';
@@ -134,34 +133,19 @@ const PART_CODINGS: readonly Accepted[] = ['br', 'gzip'];
 /**
  * The rules of `next.config` as the edge judges them for a part (`configuredHeadersForPart`): on the
  * request as it reached the edge — a request for a page's props with the `x-nextjs-data` Next.js's
- * routing puts on every one (`dataRequestHeaders`) — and, for a part of a page of a build whose
- * routing the edge does not reproduce, or whose manifest says neither, with the `Link` the
- * application set on the page.
+ * routing puts on every one (`dataRequestHeaders`).
  */
 function configuredFor(
   stack: CheckedStack,
   part: Part,
   sent: Readonly<Record<string, string>>,
 ): ConfiguredHeaders {
-  const { manifest } = stack;
   const asked = routedReads(part.url, sent);
-  const configured = headerRulesFor(
-    manifest,
+  return headerRulesFor(
+    stack.manifest,
     part.url,
     part.kind === 'data' ? dataRequestHeaders(asked) : asked,
   );
-  const published =
-    manifest.foldedHeaderRules === undefined && manifest.dynamicRoutes !== undefined;
-  if (published || part.kind === 'data' || Object.hasOwn(configured.headers, 'link')) {
-    return configured;
-  }
-  const link =
-    manifest.foldedHeaderRules === undefined
-      ? Object.entries(part.route.headers).find(([name]) => name.toLowerCase() === 'link')?.[1]
-      : foldedHeadersFor(manifest, part.route.pathname)?.['link'];
-  return link === undefined
-    ? configured
-    : { ...configured, headers: { ...configured.headers, link } };
 }
 
 /** What the application set `name` to, if anything: its middleware's value over its rules'. */
@@ -334,7 +318,7 @@ async function movedPartVerdict(
     const file = onto === undefined ? undefined : staticFileKey(stack.manifest, onto.pathname);
     return file === undefined
       ? failed(`answered as a file, though the middleware moved it onto none of the build's`)
-      : rewrittenOnto(stack, file, {
+      : await rewrittenOnto(stack, file, {
           url: part.url,
           headers: read.asked,
           answer,

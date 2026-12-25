@@ -7,6 +7,7 @@ import {
 import {
   escapedPathOf,
   fileRequestPathOf,
+  isPageFile,
   type ProjectManifest,
   requestPathOf,
   type RouteEntry,
@@ -41,6 +42,7 @@ import { type Ask, askEach, settled } from './in-order.ts';
 import { exactRouteAt, servedOtherThan } from './landings.ts';
 import { middlewareProbeVerdict } from './middleware-probe.ts';
 import { missOf, probeVerdict } from './probe.ts';
+import { checkRedirects } from './redirect-loops.ts';
 import { routeFollowUpFailure } from './route-follow-ups.ts';
 import { assertCheckShard, type CheckShard, keysInShard } from './sharding.ts';
 import { headBytesOf } from './shells.ts';
@@ -66,12 +68,19 @@ const UNREACHED = 'no request reaches it';
  * A route or a file whose pathname a redirect or rewrite of `next.config` claims, and one the
  * application's middleware answers itself or moves elsewhere, are the application's to answer, and
  * are skipped: validation skips the first, and asks past the middleware, which a stack's edge
- * cannot. What an application answers beyond that is its own, and is not looked at.
+ * cannot. What an application answers beyond that is its own, and is not looked at, but for a
+ * redirect that leads a browser round for ever (`redirect-loops.ts`).
  */
 
-/** Why a page is skipped that the edge hands Next.js to render for every request the check makes. */
-const BYPASSED_FOR_EVERY =
-  "its route's bypassFor holds for every request the check could make, which Next.js renders itself";
+/**
+ * Why a page is skipped where every navigation of the check's is claimed, or is one the edge hands
+ * Next.js to render (`Navigation`).
+ */
+const UNASKED = {
+  claimed: CLAIMED,
+  bypassed:
+    "its route's bypassFor holds for every request the check could make, which Next.js renders itself",
+};
 
 export interface CheckFailure {
   readonly path: string;
@@ -84,7 +93,8 @@ export interface CheckResult {
   readonly failures: readonly CheckFailure[];
   /**
    * What was not judged, and why: what `next.config` or the middleware answers is the
-   * application's.
+   * application's, and what the check finds no request to judge by (`unjudged.ts`) says nothing of
+   * the build, a path the rest of which was judged among them.
    */
   readonly skipped: readonly CheckFailure[];
 }
@@ -215,7 +225,8 @@ interface RouteAsked {
  * A route as validation asks for it (`navigationFor`), judged as the edge answers it, then asked for
  * again — in each coding, and for its parts — unless it failed as it is: what the application takes
  * of one request, as its middleware may, it may leave the edge of another. One whose every
- * navigation the application answers is the application's, but for those.
+ * navigation the application answers is the application's, but for those; one no navigation the
+ * check makes proves is not judged, but for those.
  */
 async function routeOutcome(stack: CheckedStack, at: RouteAsked): Promise<[string, Verdict]> {
   const { key, route, requested, shown, headBytes } = at;
@@ -227,17 +238,14 @@ async function routeOutcome(stack: CheckedStack, at: RouteAsked): Promise<[strin
   const exact = exactRouteAt(manifest, url.pathname, key);
   const page = { manifest, route, url, exact, prover: at.prover };
   const navigation = navigationFor(page);
-  if (navigation.kind === 'unproved') {
-    return [shown, failed(navigation.reason)];
-  }
-  if (navigation.kind === 'claimed' || navigation.kind === 'bypassed') {
+  if (navigation.kind !== 'asked') {
     // The application's as it is asked — but asked again in each coding, which the rules or its
     // bypassFor may not take, and for its parts, which a rule that claims its documents may leave
     // to the edge (`missing: rsc`).
     const headers = forwarded(url, proverNavigation(at.prover));
     const asked = { key, requested, route, headers, exact };
     const followed = await routeFollowUpFailure(stack, headBytes, asked);
-    const why = navigation.kind === 'claimed' ? CLAIMED : BYPASSED_FOR_EVERY;
+    const why = navigation.kind === 'unproved' ? navigation.reason : UNASKED[navigation.kind];
     return [shown, followed === undefined ? skipped(why) : failed(followed)];
   }
   // With the query it carries where a rule claims a request without it (`escaping`).
@@ -313,12 +321,13 @@ const UNWRITTEN_FILE =
 /**
  * Why a file of the build is not held by the manifest as a deploy holds it at its pathname: as the
  * bytes the build wrote, described as the build described them — their type and length, whether
- * they are immutable — under the status it serves them with (`staticFileStatus`).
+ * they are immutable — under the status it serves them with (`staticFileStatus`), and, at the
+ * source of a rewrite onto a page, as a page (`page`), which that name does not say.
  */
 function heldFailure(
   held: StaticFileEntry | undefined,
   file: WrittenFile,
-  status: number,
+  expected: { readonly status: number; readonly page: boolean },
 ): string | undefined {
   if (held === undefined) {
     return 'held by no entry of the manifest the edge serves by';
@@ -335,7 +344,8 @@ function heldFailure(
     ['type', held.contentType, file.blob.contentType],
     ['length', held.byteLength, file.blob.byteLength],
     ['immutable', held.immutable, file.immutable],
-    ['status', held.status ?? HTTP_OK, status],
+    ['status', held.status ?? HTTP_OK, expected.status],
+    ['page', held.page === true, expected.page],
   ];
   const differing = described.find(([, heldAs, written]) => heldAs !== written);
   return differing === undefined
@@ -409,13 +419,15 @@ function expectedRequestNames(
  */
 function unheldFiles(stack: CheckedStack, tally: Tally): void {
   const { staticFiles = {} } = stack.manifest;
-  const { basePath } = stack.bundle.config;
+  const { basePath, i18n } = stack.bundle.config;
   const expected = expectedFiles(stack.bundle);
   for (const [pathname, { file, rewritten }] of expected) {
     const held = Object.hasOwn(staticFiles, pathname) ? staticFiles[pathname] : undefined;
     // A rewrite's name is no hash of the bytes it answers with, whatever the file it names is.
     const written = rewritten ? { ...file, immutable: false } : file;
-    const failure = heldFailure(held, written, staticFileStatus(file.pathname, basePath));
+    const status = staticFileStatus(file.pathname, basePath, i18n?.locales);
+    const page = rewritten && isPageFile(file.pathname, file.blob.contentType);
+    const failure = heldFailure(held, written, { status, page });
     if (failure !== undefined) {
       const named = rewritten
         ? 'named by an unconditional rewrite of the build onto a file'
@@ -701,6 +713,7 @@ export async function checkStack(
   const tally = new Tally(options.progress);
   tally.begin('rules');
   await misheldRules(checked, tally);
+  await checkRedirects(checked, tally, { prover, shard: options.shard });
   tally.begin('routes');
   await checkRoutes(checked, tally, prover, options.shard);
   tally.begin('files');

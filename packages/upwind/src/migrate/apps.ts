@@ -43,11 +43,16 @@ async function foldersIn(dir: string): Promise<string[]> {
     .toSorted(compareCodeUnits);
 }
 
+/**
+ * What an app's config may be called, in the order Next.js looks (`CONFIG_FILES`): of two, it loads
+ * the first and says nothing of the other, so a line added to that one would change no build. A
+ * `.cjs` it never loads; alone, one stops its build.
+ */
 export const NEXT_CONFIGS = [
+  'next.config.js',
+  'next.config.mjs',
   'next.config.ts',
   'next.config.mts',
-  'next.config.mjs',
-  'next.config.js',
   'next.config.cjs',
 ];
 

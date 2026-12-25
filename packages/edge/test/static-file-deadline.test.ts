@@ -4,7 +4,7 @@ import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { BlobWorker } from '../src/edge-runtime.ts';
-import { readStaticFileStream } from '../src/handlers/static-file.ts';
+import { readStaticFileStream } from '../src/handlers/static-file-read.ts';
 import { createEdgeMemory } from '../src/memory/caches.ts';
 import { serveFromPointer } from '../src/route.ts';
 import type { StandaloneEnv } from '../src/standalone/env.ts';

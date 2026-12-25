@@ -1,4 +1,4 @@
-import { type CloudflareClient, unlessMissing, UPLOAD_TIMEOUT_MS } from './client.ts';
+import { type CloudflareClient, isLastPage, unlessMissing, UPLOAD_TIMEOUT_MS } from './client.ts';
 
 /**
  * The Workers operations a deploy uses, on one account.
@@ -117,7 +117,10 @@ export async function uploadVersion(
   return answer.result;
 }
 
-/** A Worker's versions, newest first, as many of them as Cloudflare keeps listing. */
+/**
+ * A Worker's versions a deployment of it can choose among, newest first: the newest hundred, which
+ * Cloudflare answers whole, whatever page is asked for.
+ */
 export async function listVersions(
   scope: AccountScope,
   name: string,
@@ -130,39 +133,58 @@ export async function listVersions(
   return answer.result.items ?? [];
 }
 
-/** A listing asks for this many versions a page. */
-const VERSIONS_PAGE = 100;
-/** And reads no more than this many pages: a Worker's oldest versions are of no deployment's use. */
-const MAX_VERSION_PAGES = 10;
+/** A listing of versions or of deployments is asked for this many a page: the most one holds. */
+const PAGE = 100;
+/**
+ * And no more than this many pages of it are read: a Worker's oldest versions, and what served
+ * before the newest thousand deployments, are of no deployment's use.
+ */
+const MAX_PAGES = 10;
+
+/**
+ * What a Worker lists under `key`, newest first and each once, up to `PAGE` × `MAX_PAGES` of it.
+ * Asked for no page, Cloudflare answers with the newest ten alone: a deployment that served before
+ * those would be taken for one that never did, and be cleaned up before one that failed its checks.
+ */
+async function newestFirst<T extends { readonly id: string }>(
+  scope: AccountScope,
+  path: string,
+  key: 'deployments' | 'items',
+): Promise<readonly T[]> {
+  const listed = new Map<string, T>();
+  for (let page = 1; page <= MAX_PAGES; page += 1) {
+    const answer = await scope.client.request<{
+      readonly deployments?: readonly T[];
+      readonly items?: readonly T[];
+    }>('GET', path, { query: { page, per_page: PAGE } });
+    const items = answer.result[key] ?? [];
+    const before = listed.size;
+    // One made since the page before was read moves the rest on, so that this begins with its last.
+    for (const item of items) {
+      if (!listed.has(item.id)) {
+        listed.set(item.id, item);
+      }
+    }
+    // A page of none new is the end as well, for a listing that answers every page whole.
+    if (
+      listed.size === before ||
+      isLastPage({ page, given: items.length, asked: PAGE }, answer.resultInfo)
+    ) {
+      break;
+    }
+  }
+  return [...listed.values()];
+}
 
 /**
  * Every version of a Worker, newest first — those a deployment can no longer choose among as well
- * as those it can (`listVersions`) — up to `VERSIONS_PAGE` × `MAX_VERSION_PAGES` of them.
+ * as those it can (`listVersions`) — up to the newest thousand.
  */
 export async function listAllVersions(
   scope: AccountScope,
   name: string,
 ): Promise<readonly WorkerVersion[]> {
-  const versions: WorkerVersion[] = [];
-  const seen = new Set<string>();
-  for (let page = 1; page <= MAX_VERSION_PAGES; page += 1) {
-    const answer = await scope.client.request<{ readonly items?: readonly WorkerVersion[] }>(
-      'GET',
-      `${script(scope, name)}/versions`,
-      { query: { page, per_page: VERSIONS_PAGE } },
-    );
-    const items = answer.result.items ?? [];
-    // A page of none new is the end, whether the listing pages or answers every page whole.
-    const fresh = items.filter((version) => !seen.has(version.id));
-    for (const version of fresh) {
-      seen.add(version.id);
-      versions.push(version);
-    }
-    if (fresh.length === 0 || items.length < VERSIONS_PAGE) {
-      return versions;
-    }
-  }
-  return versions;
+  return newestFirst(scope, `${script(scope, name)}/versions`, 'items');
 }
 
 export async function getVersion(
@@ -191,18 +213,33 @@ export interface WorkerDeployment {
   readonly annotations?: Readonly<Record<string, string>>;
 }
 
-/** A Worker's deployments, the live one first; nothing for a Worker that does not exist. */
+/**
+ * A Worker's deployments, the live one first, up to the newest thousand; nothing for a Worker that
+ * does not exist.
+ */
 export async function listDeployments(
   scope: AccountScope,
   name: string,
 ): Promise<readonly WorkerDeployment[] | undefined> {
+  return unlessMissing(newestFirst(scope, `${script(scope, name)}/deployments`, 'deployments'));
+}
+
+/**
+ * The deployment a Worker's traffic goes by now, which is the first of its list, asked for alone;
+ * nothing for a Worker with none, or one that does not exist.
+ */
+export async function liveDeployment(
+  scope: AccountScope,
+  name: string,
+): Promise<WorkerDeployment | undefined> {
   const answer = await unlessMissing(
     scope.client.request<{ readonly deployments?: readonly WorkerDeployment[] }>(
       'GET',
       `${script(scope, name)}/deployments`,
+      { query: { per_page: 1 } },
     ),
   );
-  return answer === undefined ? undefined : (answer.result.deployments ?? []);
+  return answer?.result.deployments?.[0];
 }
 
 /**

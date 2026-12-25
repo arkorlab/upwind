@@ -109,6 +109,42 @@ describe('the Cloudflare client', () => {
     expect(listed).toHaveLength(5);
   });
 
+  it('reads on where a page holds fewer than it was asked for, and not where it is the last', async () => {
+    const all = ['a', 'b', 'c', 'd'];
+    let pages = 0;
+    const listing = (says: Record<string, number>): Promise<string[]> => {
+      pages = 0;
+      const client = createCloudflareClient({
+        apiToken: 'token',
+        fetch: (input) => {
+          pages += 1;
+          const page = Number(new URL(new Request(input).url).searchParams.get('page'));
+          const result = all.slice((page - 1) * 2, page * 2);
+          return Promise.resolve(Response.json({ success: true, result, result_info: says }));
+        },
+      });
+      return listPages<string>(client, '/things', { perPage: 100 });
+    };
+
+    // Two to a page, whatever was asked for: the third, of none, is where the list ends.
+    await expect(listing({ per_page: 2 })).resolves.toStrictEqual(all);
+    expect(pages).toBe(3);
+
+    await expect(listing({ per_page: 2, total_pages: 2 })).resolves.toStrictEqual(all);
+    expect(pages).toBe(2);
+  });
+
+  it('gives up on a list that never ends', async () => {
+    const client = createCloudflareClient({
+      apiToken: 'token',
+      fetch: () => Promise.resolve(Response.json({ success: true, result: ['a', 'b'] })),
+    });
+
+    await expect(listPages(client, '/things', { perPage: 2 })).rejects.toThrow(
+      "Cloudflare's list of /things did not end within 200 pages",
+    );
+  });
+
   it('reads a missing thing as nothing, and anything else as the failure it is', async () => {
     const fake = fakeCloudflare();
     const client = clientOf(fake);

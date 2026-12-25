@@ -20,6 +20,7 @@ const NODE_MODULES = 'node_modules';
 const PACKAGE_JSON = 'package.json';
 
 interface PackageManifest {
+  readonly version?: string;
   readonly dependencies?: Readonly<Record<string, string>>;
   readonly optionalDependencies?: Readonly<Record<string, string>>;
 }
@@ -79,17 +80,28 @@ async function manifestOf(directory: string): Promise<PackageManifest> {
   return JSON.parse(await readFile(path.join(directory, PACKAGE_JSON), 'utf8')) as PackageManifest;
 }
 
-/** The encoder's files, from the project's own installation; none where it has no `sharp`. */
-export async function imageEncoderFiles(projectDir: string): Promise<string[]> {
+/** Where the project's Next.js finds `sharp`; nothing where it finds none. */
+async function encoderPackage(projectDir: string): Promise<string | undefined> {
   let nextManifest: string;
   try {
     nextManifest = createRequire(path.join(projectDir, PACKAGE_JSON)).resolve(
       `next/${PACKAGE_JSON}`,
     );
   } catch {
-    return [];
+    return undefined;
   }
-  const sharp = await packageFrom(path.dirname(nextManifest), 'sharp');
+  return await packageFrom(path.dirname(nextManifest), 'sharp');
+}
+
+/** The release of the `sharp` the artifact carries, for what a build says of it (`warnOfEncoder`). */
+export async function imageEncoderVersion(projectDir: string): Promise<string | undefined> {
+  const sharp = await encoderPackage(projectDir);
+  return sharp === undefined ? undefined : (await manifestOf(sharp)).version;
+}
+
+/** The encoder's files, from the project's own installation; none where it has no `sharp`. */
+export async function imageEncoderFiles(projectDir: string): Promise<string[]> {
+  const sharp = await encoderPackage(projectDir);
   if (sharp === undefined) return [];
   const files: string[] = [];
   const seen = new Set<string>();

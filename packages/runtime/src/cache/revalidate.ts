@@ -21,6 +21,7 @@ import { escapedNameOf } from '../name-spellings.ts';
 import { elsewhere } from '../placement.ts';
 import { staticRenderParameters } from '../route-parameters.ts';
 import {
+  builtGroupOf,
   completedShell,
   entrypointKindOf,
   findShell,
@@ -30,8 +31,8 @@ import {
 } from '../store.ts';
 import { requestContext } from './context.ts';
 import { generationClassShell } from './generation-tags.ts';
-import { invalidateNow } from './handlers.ts';
-import { regenerate } from './regenerate.ts';
+import { invalidateNow } from './invalidate.ts';
+import { regenerateInTurn } from './on-demand.ts';
 import type { CacheRuntime } from './runtime.ts';
 
 /**
@@ -40,9 +41,10 @@ import type { CacheRuntime } from './runtime.ts';
  * reaches this through the router server methods it expects a server to provide; without a cache
  * the call is answered and nothing happens, as it would be with none.
  *
- * Anything but a published generation throws — a render with nothing to publish, an attempt
- * already holding the lease, a refusal. The caller is a webhook or a route that answers its own
- * caller once this resolves, and what it would be saying is that the page has been revalidated.
+ * Anything but a published generation throws — a render with nothing to publish, a refusal, a lease
+ * another attempt keeps for longer than a call waits for its turn (`cache/on-demand.ts`). The
+ * caller is a webhook or a route that answers its own caller once this resolves, and what it would
+ * be saying is that the page has been revalidated.
  *
  * Except for a page another app Function holds, in a build split across several: that one is
  * invalidated rather than rendered here, and is rendered by its own Function when next asked for.
@@ -260,7 +262,9 @@ export async function platformRevalidate(input: RevalidateInput): Promise<void> 
   // successful publication through their normal record refresh, as for any manual regeneration.
   const parameters = staticRenderParameters(store, descriptor.route, descriptor.pathname);
   const targetShell = findShell(store, descriptor.route, descriptor.pathname);
-  const outcome = await regenerate({
+  // A regeneration answers once its render is made; this caller is the one that waits for the
+  // commit behind it, since what it answers its own caller is that the page has been published.
+  const outcome = await regenerateInTurn({
     runtime: context.runtime,
     request: context.request,
     handler,
@@ -273,6 +277,7 @@ export async function platformRevalidate(input: RevalidateInput): Promise<void> 
         descriptor.kind === 'pages'
           ? pagesDataPathnameUnder(store.manifest.buildId, store.manifest.config.basePath, pathname)
           : undefined,
+      builtGroup: builtGroupOf(store, descriptor.pathname),
       ...parameters,
     },
     staticPagesManifest: store.manifest,
@@ -280,11 +285,8 @@ export async function platformRevalidate(input: RevalidateInput): Promise<void> 
     waitUntil: context.waitUntil,
     run: context.run,
   });
-  // A regeneration answers once its render is made; this caller is the one that waits for the
-  // commit behind it, since what it answers its own caller is that the page has been published.
-  const published = outcome.kind === 'accepted' ? await outcome.published : outcome;
-  if (published.kind !== 'published') {
-    throw new Error(`revalidate: ${pathname} was not regenerated (${published.kind})`);
+  if (outcome.kind !== 'published' && outcome.kind !== 'superseded') {
+    throw new Error(`revalidate: ${pathname} was not regenerated (${outcome.kind})`);
   }
   if (shared) {
     const spellings = [

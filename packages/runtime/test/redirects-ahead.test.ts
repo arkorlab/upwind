@@ -1,4 +1,9 @@
 import type { Route } from '@stayingupwind/core/bundle';
+import {
+  MIDDLEWARE_DONE_HEADER,
+  ORIGINAL_URL_HEADER,
+  REDIRECTS_JUDGED_HEADER,
+} from '@stayingupwind/core/paas';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AppModule, NodeHandler, WebHandler } from '../src/app-module.ts';
@@ -41,17 +46,22 @@ const REDIRECT: Route = {
 
 interface Options {
   readonly shouldNormalizeNextData?: boolean;
-  readonly i18n?: { readonly defaultLocale: string; readonly locales: string[] };
+  readonly i18n?: {
+    readonly defaultLocale: string;
+    readonly locales: string[];
+    readonly localeDetection?: false;
+  };
+  readonly trailingSlash?: boolean;
 }
 
 /** The router runs for real, ahead of a middleware that covers every path and a dynamic page. */
 function deployment(beforeMiddleware: Route[], options: Options = {}): Store {
-  const { shouldNormalizeNextData = false, i18n } = options;
+  const { shouldNormalizeNextData = false, i18n, trailingSlash = false } = options;
   const dynamic = { sourceRegex: '^/order/(?<nxtPslug>[^/]+?)(?:/)?$', destination: PAGE };
   return {
     manifest: {
       buildId: BUILD_ID,
-      config: { basePath: '', ...(i18n !== undefined && { i18n }) },
+      config: { basePath: '', trailingSlash, ...(i18n !== undefined && { i18n }) },
       routing: {
         beforeMiddleware,
         middlewareMatchers: [{ sourceRegex: '^/.*$' }],
@@ -152,6 +162,29 @@ describe('a redirect of next.config ahead of the middleware', () => {
     expect(proxy).toHaveBeenCalledTimes(1);
   });
 
+  /** The edge says the scheme a visitor came over, and a rule sends plain HTTP on to HTTPS by it. */
+  it.each([
+    { scheme: 'http', status: 308, location: 'https://app.test/order/proxy' },
+    { scheme: 'https', status: 202, location: null },
+  ])('sends a visitor on to HTTPS who came over $scheme', async ({ scheme, status, location }) => {
+    vi.mocked(getStore).mockReturnValue(
+      deployment([
+        {
+          sourceRegex: '^(?:/(.*))$',
+          has: [{ type: 'header', key: 'x-forwarded-proto', value: '^http$' }],
+          headers: { Location: 'https://app.test/$1' },
+          status: 308,
+        },
+      ]),
+    );
+
+    const response = await handle('/order/proxy', { 'x-forwarded-proto': scheme });
+
+    expect(response.status).toBe(status);
+    expect(response.headers.get('location')).toBe(location);
+    expect(proxy).toHaveBeenCalledTimes(status === 308 ? 0 : 1);
+  });
+
   it('matches it in any case, as the router does', async () => {
     const response = await handle('/Order/Redirect');
 
@@ -204,7 +237,7 @@ describe('a redirect of next.config ahead of the middleware', () => {
 
   /**
    * The router tries a condition's value against part of the request's too, where Next.js takes it
-   * whole (`matchHas`): the middleware is left out only where both would hold the redirect.
+   * whole (`matchHas`), as the router is handed it to (`routingRoutes`).
    */
   it('runs the middleware where a condition holds only for part of the value', async () => {
     vi.mocked(getStore).mockReturnValue(
@@ -248,13 +281,15 @@ describe('a redirect of next.config ahead of the middleware', () => {
     },
   );
 
+  /**
+   * What the router normalizes to a page's path and Next.js does not: the question is not asked, the
+   * middleware runs, and the redirect the router holds goes out once the middleware lets it on.
+   */
   it('passes the query through a redirect the router answers after the middleware let it on', async () => {
-    vi.mocked(getStore).mockReturnValue(
-      deployment([{ ...REDIRECT, has: [{ type: 'header', key: 'x-plan', value: 'pro' }] }]),
-    );
+    vi.mocked(getStore).mockReturnValue(deployment([REDIRECT], { shouldNormalizeNextData: true }));
     proxy.mockResolvedValueOnce(new Response(null, { headers: { 'x-middleware-next': '1' } }));
 
-    const response = await handle('/order/redirect?original=preserved', { 'x-plan': 'trial-pro' });
+    const response = await handle(`/_next/data/${BUILD_ID}/order/redirect?original=preserved`);
 
     expect(response.status).toBe(307);
     expect(proxy).toHaveBeenCalledTimes(1);
@@ -266,9 +301,9 @@ describe('a redirect of next.config ahead of the middleware', () => {
   });
 
   /**
-   * A redirect the router does not hold leaves the middleware to run, whatever upwind would make of
-   * the request: a `missing` condition the router finds in part of a value past any length a matcher
-   * of upwind's tries, which held the redirect there, let a request past a middleware that denies it.
+   * A redirect the router does not hold leaves the middleware to run. A `missing` condition finds
+   * only a whole value, however long the one the request carries: as Next.js has it, the redirect of a
+   * request whose token merely ends in the one the rule names answers ahead of the middleware.
    */
   it('runs the middleware where the router does not hold the redirect', async () => {
     vi.mocked(getStore).mockReturnValue(
@@ -276,10 +311,134 @@ describe('a redirect of next.config ahead of the middleware', () => {
     );
     proxy.mockResolvedValueOnce(Response.json({ denied: true }, { status: 401 }));
 
-    const response = await handle('/order/redirect', { 'x-token': `${'a'.repeat(5000)}secret` });
+    const named = await handle('/order/redirect', { 'x-token': 'secret' });
 
-    expect(response.status).toBe(401);
+    expect(named.status).toBe(401);
+    expect(proxy).toHaveBeenCalledTimes(1);
+
+    const longer = await handle('/order/redirect', { 'x-token': `${'a'.repeat(5000)}secret` });
+
+    expect(longer.status).toBe(307);
     expect(proxy).toHaveBeenCalledTimes(1);
     expect(invokeNodeHandler).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The one redirect Next.js answers ahead of every rule there is (`router-server.ts`): a visitor of the
+ * root of an application with `i18n`, sent to the locale they prefer. `@next/routing` sends it once the
+ * middleware has run, with a slash after the locale whatever the application keeps its pages behind.
+ */
+describe('the redirect of the root to the locale a visitor prefers', () => {
+  const I18N = { defaultLocale: 'en', locales: ['en', 'ja'] };
+  const JAPANESE = { 'accept-language': 'ja' };
+
+  beforeEach(() => {
+    vi.stubGlobal('__ARKOR_FUNCTION_KIND__', 'app');
+    vi.mocked(getStore).mockReturnValue(deployment([PHASE_RULE], { i18n: I18N }));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ['/', JAPANESE, '/ja'],
+    ['/?q=1', JAPANESE, '/ja?q=1'],
+    ['/', { ...JAPANESE, cookie: 'NEXT_LOCALE=en' }, null],
+    ['/', { cookie: 'NEXT_LOCALE=ja' }, '/ja'],
+    ['/order/a', JAPANESE, null],
+    ['/en', JAPANESE, null],
+  ])('answers %s, sent with %o, before the middleware runs: %s', async (path, headers, to) => {
+    const response = await handle(path, headers);
+
+    expect(response.status).toBe(to === null ? 202 : 307);
+    expect(response.headers.get('location')).toBe(to);
+    // No rule was asked yet, and none lays its headers on it.
+    expect(response.headers.has('x-contract-phase')).toBe(to === null);
+    expect(proxy).toHaveBeenCalledTimes(to === null ? 1 : 0);
+  });
+
+  it('has the slash the application keeps its pages behind', async () => {
+    vi.mocked(getStore).mockReturnValue(deployment([], { i18n: I18N, trailingSlash: true }));
+
+    const response = await handle('/', JAPANESE);
+
+    expect(response.headers.get('location')).toBe('/ja/');
+  });
+
+  it('is none where the application detects no locale', async () => {
+    const i18n = { ...I18N, localeDetection: false as const };
+    vi.mocked(getStore).mockReturnValue(deployment([], { i18n }));
+
+    const response = await handle('/', JAPANESE);
+
+    expect(response.status).toBe(202);
+  });
+
+  /** An edge from before it judged this redirect says only that it ran the middleware. */
+  it.each([
+    ['/order/a', { [ORIGINAL_URL_HEADER]: 'https://app.test/' }, '/ja'],
+    ['/', { [ORIGINAL_URL_HEADER]: 'https://app.test/order/a' }, null],
+    ['/', { [ORIGINAL_URL_HEADER]: 'https://app.test/', [REDIRECTS_JUDGED_HEADER]: '1' }, null],
+  ])(
+    'is judged on the URL the client asked for, and once: %s, sent with %o',
+    async (path, headers, to) => {
+      const response = await handle(path, {
+        ...JAPANESE,
+        [MIDDLEWARE_DONE_HEADER]: '1',
+        ...headers,
+      });
+
+      expect(response.headers.get('location')).toBe(to);
+      expect(proxy).not.toHaveBeenCalled();
+    },
+  );
+});
+
+/**
+ * A rule for one host is not another's (`matchHas`). The router would take `example.com` for a part
+ * of `www.example.com`, and the redirect from the one to the other answered the other with itself.
+ */
+describe('a rule of next.config for one host', () => {
+  const APEX: Route = {
+    sourceRegex: '^(?:/((?:[^/]+?)(?:/(?:[^/]+?))*))?(?:/)?$',
+    has: [{ type: 'host', value: 'example.com' }],
+    headers: { Location: 'https://www.example.com/$1' },
+    status: 308,
+  };
+
+  beforeEach(() => {
+    vi.stubGlobal('__ARKOR_FUNCTION_KIND__', 'app');
+    vi.mocked(getStore).mockReturnValue(deployment([APEX]));
+    proxy.mockResolvedValue(new Response(null, { headers: { 'x-middleware-next': '1' } }));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    { host: 'example.com', location: 'https://www.example.com/order/one' },
+    { host: 'www.example.com', location: null },
+    { host: 'shop.example.com', location: null },
+    { host: 'example.com.test', location: null },
+  ])('answers $host alone: $location', async ({ host, location }) => {
+    const app: AppModule = {
+      entries: { [MIDDLEWARE]: () => ({ handler: proxy }), [PAGE]: () => ({ handler: page }) },
+    };
+    const response = await handleRequest({
+      app,
+      edge: { entries: {} },
+      request: new Request(`https://${host}/order/one`),
+      waitUntil: () => {
+        /* No work is scheduled. */
+      },
+    });
+
+    expect(response.headers.get('location')).toBe(location);
+    expect(response.status).toBe(location === null ? 200 : 308);
   });
 });

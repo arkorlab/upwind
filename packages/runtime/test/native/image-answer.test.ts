@@ -22,6 +22,8 @@ const PACKAGE_DIR = fileURLToPath(new URL('../..', import.meta.url));
 const HTTP_OK = 200;
 const HTTP_NOT_MODIFIED = 304;
 const HTTP_BAD_REQUEST = 400;
+const HTTP_PAYLOAD_TOO_LARGE = 413;
+const TWENTY_MIB = 20_971_520;
 const IMAGES: ImagesConfig = {
   path: '/_next/image',
   basePath: '',
@@ -95,6 +97,27 @@ describe('an image on the native target', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  /** The edge's own bound is what Cloudflare takes, which nothing here asks for. */
+  it('is made of a source as large as the application allows, and refused of a larger one', async () => {
+    const large = new Uint8Array(TWENTY_MIB + 1);
+    large.set(png);
+
+    const allowed = await answer(asked(), large);
+    const beyond = await sourceResponse({
+      source: sourceOf(large),
+      params: PARAMS,
+      images: { ...IMAGES, maximumResponseBody: TWENTY_MIB },
+      internal: true,
+      request: asked(),
+    });
+
+    expect(allowed.status).toBe(HTTP_OK);
+    expect(allowed.headers.get('content-type')).toBe('image/webp');
+    expect(beyond.status).toBe(HTTP_PAYLOAD_TOO_LARGE);
+
+    await allowed.body?.cancel();
   });
 
   it('is resized, re-encoded as negotiated, and tagged by its own bytes', async () => {

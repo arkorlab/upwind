@@ -524,6 +524,41 @@ describe('`upwind migrate`', () => {
     );
   });
 
+  it('leaves a package the workspace’s catalog gives, and says what to set there', async () => {
+    const version = String(await ownVersion());
+    const web = {
+      name: 'web',
+      scripts: { dev: 'upwind dev', build: 'upwind build' },
+      dependencies: { next: 'catalog:', upwind: 'catalog:' },
+      devDependencies: { '@stayingupwind/adapter': 'catalog:build' },
+    };
+    const app = (upwind: string, adapter: string): string => {
+      const dir = written({
+        ...MONOREPO,
+        'pnpm-workspace.yaml': `packages:\n  - 'apps/*'\ncatalog:\n  next: 16.5.3\n  upwind: ${upwind}\ncatalogs:\n  build:\n    '@stayingupwind/adapter': ${adapter}\n`,
+        'apps/web/package.json': `${JSON.stringify(web)}\n`,
+      });
+      return path.join(dir, 'apps/web');
+    };
+    const older = app('^0.7.0', '0.7.0');
+
+    await expect(runMigrate(options(older, { apply: true }))).resolves.toBe(0);
+    expect(JSON.parse(read(older, 'package.json'))).toStrictEqual(web);
+    expect(said.join('\n')).toContain(
+      `upwind is declared as \`catalog:\`, which is left as it is: set upwind to ${version} in that catalog, in ../../pnpm-workspace.yaml`,
+    );
+    expect(said.join('\n')).toContain(
+      `@stayingupwind/adapter is declared as \`catalog:build\`, which is left as it is: set @stayingupwind/adapter to ${version} in that catalog`,
+    );
+
+    said = [];
+
+    const current = app(version, version);
+
+    await expect(runMigrate(options(current))).resolves.toBe(0);
+    expect(said.join('\n')).not.toContain('is left as it is');
+  });
+
   it('names the app to run it in at a workspace’s root, and works in the app', async () => {
     const dir = written(MONOREPO);
 

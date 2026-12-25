@@ -1,4 +1,9 @@
-import { acceptsCspNonce, applyCspNonce } from '@stayingupwind/core/request';
+import {
+  acceptsCspNonce,
+  addCspNonce,
+  applyCspNonce,
+  REPRESENTATION_HEADERS,
+} from '@stayingupwind/core/request';
 import { releaseStream, toBase64 } from '@stayingupwind/core/util';
 import { type CspNonceMode, SCRIPT_PRELOAD_LINKS } from '@stayingupwind/host/delivery';
 
@@ -23,8 +28,61 @@ const NONCE_ATTRIBUTE = 'nonce';
 const CSP_HEADER = 'content-security-policy';
 const REPORT_ONLY_HEADER = 'content-security-policy-report-only';
 const CSP_HEADERS: readonly string[] = [CSP_HEADER, REPORT_ONLY_HEADER];
+const REPORT_ONLY_MODE: CspNonceMode = 'report-only';
 // One registration calls the stamp once even when a script or preload already has a nonce.
 const NONCE_ELEMENTS = ['script', '[nonce]', ...SCRIPT_PRELOAD_LINKS].join(',');
+
+/** How a project's nonces go into its policies (`EdgePointer.cspNonceMode`, `cspStrictDynamic`). */
+export interface NonceSetting {
+  readonly mode: CspNonceMode;
+  /** `'strict-dynamic'` goes beside each nonce. */
+  readonly strictDynamic: boolean;
+}
+
+/** The setting of a project that handed nonces over; `undefined` for one that did not. */
+export function nonceSettingOf(project: {
+  readonly cspNonce: boolean;
+  readonly cspNonceMode: CspNonceMode;
+  readonly cspStrictDynamic: boolean;
+}): NonceSetting | undefined {
+  return project.cspNonce
+    ? { mode: project.cspNonceMode, strictDynamic: project.cspStrictDynamic }
+    : undefined;
+}
+
+/** Conditional validators, which could keep a document a nonce goes into from being answered whole. */
+const VALIDATOR_HEADERS: readonly string[] = ['if-none-match', 'if-modified-since'];
+
+/** A request for a document rid of its validators, for an answer whole. */
+export function withoutValidators(headers: Headers): void {
+  for (const name of VALIDATOR_HEADERS) {
+    headers.delete(name);
+  }
+}
+
+/**
+ * A stamped document's headers rid of what names its saved bytes. A `HEAD`'s length would describe
+ * the stamped `GET` too, whose size cannot be known without reading it.
+ */
+export function withoutRepresentation(headers: Headers): void {
+  for (const name of REPRESENTATION_HEADERS) {
+    headers.delete(name);
+  }
+}
+
+/** The policies `headers` carry, under either name, as one value to compare with another's. */
+export function policiesOf(headers: Headers): string {
+  return CSP_HEADERS.map((name) => headers.get(name) ?? '').join('\n');
+}
+
+/** Whether a policy of `headers` names `nonce`. */
+export function mintedInPolicies(headers: Headers, nonce: string): boolean {
+  return CSP_HEADERS.some((name) => headers.get(name)?.includes(sourceOf(nonce)) === true);
+}
+
+function sourceOf(nonce: string): string {
+  return `'nonce-${nonce}'`;
+}
 
 /**
  * The response without a policy at all: what a browser keeps of a response it refreshes with one
@@ -51,7 +109,7 @@ export function cspMarkers(
   strictDynamic: boolean,
 ): string {
   const minted = nonce === undefined ? '' : ';csp=nonce';
-  const reportOnly = mode === 'report-only' ? ';csp-mode=report-only' : '';
+  const reportOnly = mode === REPORT_ONLY_MODE ? ';csp-mode=report-only' : '';
   return `${minted}${reportOnly}${mode !== undefined && strictDynamic ? ';csp-strict-dynamic' : ''}`;
 }
 
@@ -87,7 +145,7 @@ const SCRIPT_DIRECTIVES: ReadonlySet<string> = new Set([
  * keyword governs scripts alone, so they are left without it.
  */
 function withStrictDynamic(value: string, nonce: string): string {
-  const source = `'nonce-${nonce}'`;
+  const source = sourceOf(nonce);
   return value
     .split(',')
     .map((policy) => {
@@ -187,7 +245,7 @@ export function applyNonceToHeaders(
   mode: CspNonceMode,
   strictDynamic = false,
 ): void {
-  if (mode === 'report-only') {
+  if (mode === REPORT_ONLY_MODE) {
     applyReportOnlyNonce(headers, nonce, strictDynamic);
     return;
   }
@@ -197,6 +255,38 @@ export function applyNonceToHeaders(
       const nonced = applyCspNonce(policy, nonce);
       headers.set(name, strictDynamic ? withStrictDynamic(nonced, nonce) : nonced);
     }
+  }
+}
+
+/**
+ * The same, beside every source the policies name already: for a document the render named the
+ * scripts of, all or past its shell, which nothing goes over again. What the application's own
+ * scripts of that render carry stays in force, whichever nonce that is, and a policy that lets any
+ * inline script run is left to let them (`addCspNonce`). Report-only leaves the enforcing policy as
+ * it is, and tries a copy of it with the nonce, where that is one the nonce goes into.
+ */
+export function addNonceToHeaders(
+  headers: Headers,
+  nonce: string,
+  { mode, strictDynamic }: NonceSetting,
+): void {
+  const added = (policy: string): string => {
+    const nonced = addCspNonce(policy, nonce);
+    return strictDynamic ? withStrictDynamic(nonced, nonce) : nonced;
+  };
+  const enforcing = headers.get(CSP_HEADER);
+  const reporting = headers.get(REPORT_ONLY_HEADER);
+  const enforced = enforcing === null ? undefined : added(enforcing);
+  const taken = enforced?.includes(sourceOf(nonce)) === true;
+  if (mode === REPORT_ONLY_MODE && enforced !== undefined && taken) {
+    headers.set(REPORT_ONLY_HEADER, withTrial(reporting ?? undefined, enforced));
+    return;
+  }
+  if (mode === 'enforce' && enforced !== undefined && taken) {
+    headers.set(CSP_HEADER, enforced);
+  }
+  if (reporting !== null) {
+    headers.set(REPORT_ONLY_HEADER, added(reporting));
   }
 }
 
@@ -342,4 +432,80 @@ export function noncedBody(
   // declaration leaves both open.
   const stamped = rewriteDocumentNonces(document, nonce).body as ReadableStream<Uint8Array>;
   return rest === undefined ? stamped : followedBy(stamped, rest);
+}
+
+/**
+ * The same of a document that streams in whole, its shell its first `bytes`: the shell stamped as it
+ * comes, and what follows it handed on as it came. Nothing waits for the shell's end: its first
+ * chunk goes out as the rewriter hands it on.
+ */
+export function noncedAhead(
+  document: ReadableStream<Uint8Array>,
+  contentType: string,
+  nonce: string,
+  bytes: number,
+): ReadableStream<Uint8Array> {
+  const [shell, rest] = partedAt(document, bytes);
+  const ahead = new Response(shell, { headers: { 'content-type': contentType } });
+  // A response made of a stream has a body, and so does what a rewriter makes of one.
+  const stamped = rewriteDocumentNonces(ahead, nonce).body as ReadableStream<Uint8Array>;
+  return followedBy(stamped, rest);
+}
+
+/**
+ * The first `bytes` of a body, and the rest of it, each as a stream of its own over the one reader:
+ * the rest is read once the first part has been, and letting go of either lets go of the body.
+ */
+function partedAt(
+  body: ReadableStream<Uint8Array>,
+  bytes: number,
+): readonly [ReadableStream<Uint8Array>, ReadableStream<Uint8Array>] {
+  const reader = body.getReader();
+  const parted = Promise.withResolvers<Uint8Array | undefined>();
+  let left = bytes;
+  const letGo = (reason: unknown): Promise<void> => {
+    parted.resolve(undefined);
+    return reader.cancel(reason);
+  };
+  const first = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      let read: ReadableStreamReadResult<Uint8Array>;
+      try {
+        read = await reader.read();
+      } catch (error) {
+        parted.resolve(undefined);
+        throw error;
+      }
+      if (!read.done && read.value.byteLength < left) {
+        left -= read.value.byteLength;
+        controller.enqueue(read.value);
+        return;
+      }
+      if (!read.done) {
+        controller.enqueue(read.value.slice(0, left));
+      }
+      controller.close();
+      parted.resolve(read.value?.slice(left));
+    },
+    cancel: letGo,
+  });
+  let past: Promise<Uint8Array | undefined> | undefined = parted.promise;
+  const rest = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const over = await past;
+      past = undefined;
+      if (over !== undefined && over.byteLength > 0) {
+        controller.enqueue(over);
+        return;
+      }
+      const read = await reader.read();
+      if (read.done) {
+        controller.close();
+      } else {
+        controller.enqueue(read.value);
+      }
+    },
+    cancel: letGo,
+  });
+  return [first, rest];
 }

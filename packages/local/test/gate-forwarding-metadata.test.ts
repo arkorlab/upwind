@@ -69,6 +69,26 @@ describe('the ordinary local gate transport', () => {
     },
   );
 
+  /** A gate behind Cloudflare refuses a request with `cf-connecting-ip` that no Worker sent. */
+  it('tells the gate the visitor’s address under the name any server may send', async () => {
+    const seen: unknown[] = [];
+    const remote = await gate((request, response) => {
+      seen.push([request.headers['x-forwarded-for'], request.headers['cf-connecting-ip']]);
+      response.end();
+    });
+    try {
+      const request = navigation();
+      request.headers.set('x-forwarded-for', '127.0.0.1');
+      request.headers.set('cf-connecting-ip', '127.0.0.1');
+      const response = await gateForwarder({ url: remote.url })(request);
+      await response.arrayBuffer();
+
+      expect(seen).toStrictEqual([['127.0.0.1', undefined]]);
+    } finally {
+      await remote.close();
+    }
+  });
+
   it.each([200, 403, 503])(
     'keeps a real remote %s response distinct from a local unreachable marker',
     async (status) => {

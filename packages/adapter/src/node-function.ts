@@ -48,6 +48,13 @@ export type { NodeBuiltFunction } from './node-function-parts.ts';
  */
 export type NodeFunctionFiles = 'proved' | 'server';
 
+/** A Node Function, and what its artifact carries. */
+export interface NodeFunctionBuild extends NodeBuiltFunction {
+  readonly carries: NodeFunctionFiles;
+  /** What the proofs refused, where they were tried and the whole server output went instead. */
+  readonly unproved?: string | undefined;
+}
+
 async function addNodeInstrumentation(
   files: NodeArtifactFiles,
   work: string,
@@ -93,18 +100,10 @@ async function nodeInitializationMetadata(originalProof: NodeFunctionProof) {
   ];
 }
 
-/** A separate physical artifact; app modules are never passed through the Worker patch bundle. */
-export async function buildNodeFunction(
+async function buildProvedNodeFunction(
   input: BuildFunctionInput,
   selected: readonly NativeLoad[],
-  carries: NodeFunctionFiles = 'proved',
 ): Promise<NodeBuiltFunction> {
-  if (selected.length === 0)
-    throw new AuditError('A Node Function requires a retained, owned native load');
-  // The native bootstrap and its proof both select Next.js's Turbopack server runtime.
-  if (input.patch.bundler === 'webpack')
-    throw new AuditError('Webpack server builds with native Node Functions are not supported');
-  if (carries === 'server') return await buildServerNodeFunction(input, selected);
   const originalProof = await proveNodeFunction(input);
   const native = originalProof.native;
   assertNativeSelection(selected, native);
@@ -185,4 +184,32 @@ export async function buildNodeFunction(
       size: { bytes, gzipBytes: archive.byteLength },
     },
   };
+}
+
+/**
+ * A separate physical artifact; app modules are never passed through the Worker patch bundle.
+ *
+ * The proofs know the compiled shape of the pages they were reviewed with, and little of what else
+ * a page may hold: one that reads the clock is past them. That says nothing against the Function,
+ * so whatever stops them does not stop the build: the Function then carries the whole server
+ * output, as an App Router one does.
+ */
+export async function buildNodeFunction(
+  input: BuildFunctionInput,
+  selected: readonly NativeLoad[],
+  carries: NodeFunctionFiles = 'proved',
+): Promise<NodeFunctionBuild> {
+  if (selected.length === 0)
+    throw new AuditError('A Node Function requires a retained, owned native load');
+  // The native bootstrap and its proof both select Next.js's Turbopack server runtime.
+  if (input.patch.bundler === 'webpack')
+    throw new AuditError('Webpack server builds with native Node Functions are not supported');
+  if (carries === 'server') return { ...(await buildServerNodeFunction(input, selected)), carries };
+  try {
+    return { ...(await buildProvedNodeFunction(input, selected)), carries };
+  } catch (error) {
+    const built = await buildServerNodeFunction(input, selected);
+    const unproved = error instanceof Error ? error.message : String(error);
+    return { ...built, carries: 'server', unproved };
+  }
 }

@@ -757,9 +757,28 @@ describe('workflow security', () => {
 
     expect(workflow).not.toMatch(/ref: \$\{\{ inputs\.tag \}\}/u);
     expect(workflow.match(/ref: \$\{\{ needs\.verify\.outputs\.commit \}\}/gu)).toHaveLength(4);
-    expect(workflow).toContain('needs: [verify, build]');
+    expect(workflow).toContain('needs: [verify, checks, build]');
     expect(workflow).toContain('needs: [verify, publish]');
-    expect(workflow).toContain('needs: [verify, provenance]');
+    expect(workflow).toContain('needs: [verify, build, provenance]');
+  });
+
+  it('runs every check of a pull request on the commit it releases, before it publishes', () => {
+    const ci = readFileSync(path.join(repository, '.github/workflows/ci.yaml'), 'utf8');
+    const checkouts = ci
+      .split('- uses: actions/checkout@')
+      .slice(1)
+      .map((step) => step.split(/^ {6}- /mu, 1)[0] ?? '');
+    // One that took no `ref` would check whatever commit the release was started from.
+    const elsewhere = checkouts.filter(
+      (step) => !/^ {10}ref: \$\{\{ inputs\.revision\b/mu.test(step),
+    );
+
+    expect(releaseJob('checks')).toMatch(
+      /^ {4}uses: \.\/\.github\/workflows\/ci\.yaml\n {4}with:\n {6}revision: \$\{\{ needs\.verify\.outputs\.commit \}\}$/mu,
+    );
+    expect(releaseJob('publish')).toContain('    needs: [verify, checks, build]\n');
+    expect(checkouts.length).toBeGreaterThan(10);
+    expect(elsewhere).toStrictEqual([]);
   });
 
   /** One job of `publish.yaml`, as written: from its name to the next job's. */
@@ -771,6 +790,69 @@ describe('workflow security', () => {
     const next = /\n {2}[a-z-]+:\n/u.exec(rest.slice(1));
     return next === null ? rest : rest.slice(0, next.index + 1);
   }
+
+  /**
+   * `gh release view` as GitHub answers it for a tag that has `RELEASE`: a draft is told of only to a
+   * token that may write.
+   */
+  const RELEASE_VIEW = `#!/bin/sh
+case "$RELEASE for $CONTENTS" in
+  'published for '*) echo false ;;
+  'draft for write') echo true ;;
+  *) echo 'release not found' >&2; exit 1 ;;
+esac
+`;
+
+  /** What `job` makes of a tag with this release, asking with the token its permissions give it. */
+  function askOfRelease(job: string, release: string) {
+    const bin = temporary();
+    writeFileSync(path.join(bin, 'gh'), RELEASE_VIEW, { mode: 0o755 });
+    const marker = '        run: |\n';
+    const step = job.slice(job.lastIndexOf('      - name: ', job.indexOf('gh release view')));
+    const [body = ''] = step.slice(step.indexOf(marker) + marker.length).split(/^ {0,9}\S/mu, 1);
+    return spawnSync('bash', ['-c', body.replaceAll(/^ {10}/gmu, '')], {
+      encoding: 'utf8',
+      env: {
+        PATH: `${bin}${path.delimiter}${process.env['PATH'] ?? ''}`,
+        RELEASE: release,
+        CONTENTS: /^ {6}contents: (\w+)$/mu.exec(job)?.[1],
+        TAG: 'v1.0.0',
+        GITHUB_REPOSITORY: 'owner/repository',
+      },
+    });
+  }
+
+  it('stops before it builds where the tag has a release already, published or a draft', () => {
+    const unreleased = releaseJob('unreleased');
+    const drafted = askOfRelease(unreleased, 'draft');
+    const published = askOfRelease(unreleased, 'published');
+
+    expect(askOfRelease(unreleased, 'no').status).toBe(0);
+    expect(drafted.status).toBe(1);
+    expect(drafted.stdout).toContain('v1.0.0 has a draft release from an earlier attempt');
+    expect(published.status).toBe(1);
+    expect(published.stdout).toContain('v1.0.0 already has a *published* release');
+    expect(releaseJob('build')).toContain('    needs: [verify, unreleased]\n');
+  });
+
+  it('publishes nothing for a tag whose release was published while the run waited', () => {
+    expect(askOfRelease(releaseJob('publish'), 'no').status).toBe(0);
+    expect(askOfRelease(releaseJob('publish'), 'published').status).toBe(1);
+  });
+
+  it('may write to the repository only where a draft is looked for or made', () => {
+    const workflow = readFileSync(path.join(repository, '.github/workflows/publish.yaml'), 'utf8');
+    const jobs = workflow.slice(workflow.indexOf('\njobs:\n')).matchAll(/^ {2}([a-z-]+):$/gmu);
+    const writing = [...jobs].filter(([, name = '']) =>
+      releaseJob(name).includes('contents: write\n'),
+    );
+
+    expect(writing.map(([, name]) => name)).toStrictEqual(['unreleased', 'draft']);
+    // One question to GitHub: nothing of the repository, and no action, where that token is.
+    expect(releaseJob('unreleased').match(/^ {6}- .*$/gmu)).toStrictEqual([
+      '      - name: Nothing has published a release for this tag, nor drafted one',
+    ]);
+  });
 
   /** Lines of a job that would install, restore or run anything of the repository's. */
   const RUNS_THE_REPOSITORY = [
@@ -803,7 +885,7 @@ describe('workflow security', () => {
     expect(publish).toMatch(/npm publish "\$\{dir\}\/\$\{file\}" "\$@"/u);
   });
 
-  it('installs, checks and packs what is published where nothing can publish it', () => {
+  it('installs, builds and packs what is published where nothing can publish it', () => {
     const build = releaseJob('build');
     const lines = build.split('\n').map((line) => line.trim());
 
@@ -813,7 +895,22 @@ describe('workflow security', () => {
       lines.filter((line) => line.startsWith('cache:') || line.startsWith('- uses: actions/cache')),
     ).toStrictEqual([]);
     expect(lines).toContain('- run: pnpm install --frozen-lockfile');
-    expect(lines).toContain('- run: pnpm test');
+    expect(lines).toContain('- run: pnpm build');
     expect(lines).toContain('name: tarballs');
+  });
+
+  it('takes what it publishes from the job that packed it, whatever another put under that name', () => {
+    const workflow = readFileSync(path.join(repository, '.github/workflows/publish.yaml'), 'utf8');
+    const taken = workflow
+      .split('- uses: actions/download-artifact@')
+      .slice(1)
+      .map(
+        (step) => /^ {10}artifact-ids: \$\{\{ needs\.build\.outputs\.(\w+) \}\}$/mu.exec(step)?.[1],
+      );
+
+    expect(taken).toStrictEqual(['tarballs', 'sbom']);
+    expect(releaseJob('build')).toMatch(
+      /^ {6}tarballs: \$\{\{ steps\.tarballs\.outputs\.artifact-id \}\}$/mu,
+    );
   });
 });

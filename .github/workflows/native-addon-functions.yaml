@@ -8,8 +8,9 @@ on:
 permissions:
   contents: read
 
+# As in `ci.yaml`: a push cancels the run of a pull request, and never one of `main`.
 concurrency:
-  group: native-addon-functions-${{ github.ref }}
+  group: native-addon-functions-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 env:
@@ -51,6 +52,8 @@ jobs:
       RELEASE_INDEPENDENT: ${{ matrix.next == '16.5.3' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

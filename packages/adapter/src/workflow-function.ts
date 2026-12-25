@@ -7,7 +7,13 @@ import { buildFunction, type BuiltFunction } from './function.ts';
 import { carriesMaps } from './source-maps.ts';
 import type { TracedFile } from './traced-files.ts';
 import { collectWasm } from './wasm.ts';
-import { flowRouteOf, workflowSdkVersion, writeWorldRegistration } from './workflow.ts';
+import {
+  assertEngineShips,
+  flowRouteOf,
+  isEngineFile,
+  workflowSdkVersion,
+  writeWorldRegistration,
+} from './workflow.ts';
 
 /**
  * A build that uses the Workflow SDK, as the adapter splits it: the SDK's flow route taken out of
@@ -37,7 +43,7 @@ export async function workflowBuildOf(
   },
 ): Promise<WorkflowBuild> {
   // A static export runs none of the application's code.
-  const flow = input.exported ? undefined : flowRouteOf(ctx.outputs.appRoutes, ctx.config.basePath);
+  const flow = input.exported ? undefined : flowRouteOf(ctx.outputs.appRoutes);
   if (flow === undefined) {
     return { flow, sdk: undefined, outputs: ctx.outputs, hosts: input.hosts };
   }
@@ -87,7 +93,7 @@ export function warnOfNoWorld(build: WorkflowBuild, worldModule: string | undefi
     return;
   }
   console.warn(
-    `@stayingupwind/adapter: this build uses the Workflow SDK (${build.sdk ?? 'workflow'}), and the host named no World for it (\`workflowWorldModule\`). Unless the project's own instrumentation hook calls \`setWorld()\`, every run fails where it starts: the SDK's own Worlds keep their state on a file system or reach Vercel, and a Function has neither.`,
+    `@stayingupwind/adapter: this build uses the Workflow SDK (${build.sdk ?? 'workflow'}), and the host named no World for it (\`workflowWorldModule\`). Every run fails where it starts: the SDK's own Worlds keep their state on a file system or reach Vercel, and a Function has neither.`,
   );
 }
 
@@ -160,12 +166,17 @@ export async function buildWorkflowFunction(
     staticFiles: [],
   };
   const wasm = await collectWasm(ctx.distDir, [...entry.wasm, ...context.hook.wasm], []);
+  const patch = await patchFor(context, entry.chunks, wasm);
+  // Webpack keeps in the route's own file what no other route has, the state the engine is handed
+  // over in among it.
+  const files = [...patch.chunks, ...entry.modules.map((module) => module.filePath)];
+  await assertEngineShips({ ...patch, chunks: files }, build.sdk);
   return buildFunction({
     kind: 'workflow',
     projectDir: ctx.projectDir,
     repoRoot: ctx.repoRoot,
     outDir: context.outDir,
-    patch: await patchFor(context, entry.chunks, wasm),
+    patch,
     entries: entry.modules,
     edgeEntries: [],
     wasm: wasm.collector,
@@ -177,7 +188,7 @@ export async function buildWorkflowFunction(
       keptMaps: context.keptMaps,
     }),
     blobs: [],
-    files: input.files,
+    files: input.files.filter((file) => !isEngineFile(file.name)),
     blobStore: context.blobs,
     workflowSdk: true,
     // The flow route is the World's to call, with what its queue delivers: no visitor's cookie, and

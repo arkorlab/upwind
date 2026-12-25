@@ -2,7 +2,7 @@ import { deriveEntry, type EntryDescriptor } from '@stayingupwind/core/cache';
 import { MAX_DATA_KEY_LENGTH } from '@stayingupwind/host/cache';
 import { describe, expect, it } from 'vitest';
 
-import { requestedEntryId } from '../src/function/entry-identity.ts';
+import { requestedEntryId, sentKeyOf } from '../src/function/entry-identity.ts';
 
 const DESCRIPTORS: readonly EntryDescriptor[] = [
   { kind: 'app-page', route: '/articles/[slug]', pathname: '/articles/a/' },
@@ -14,6 +14,16 @@ const DESCRIPTORS: readonly EntryDescriptor[] = [
   { kind: 'data:use-cache', handler: '日本語\u{D800}', key: 'quotes"\\\n\u{D800}' },
   { kind: 'data:fetch', key: 'x'.repeat(MAX_DATA_KEY_LENGTH) },
 ];
+
+describe('the key a value is sent under', () => {
+  it("is Next.js's own, as long as a gateway takes it", () => {
+    const longest = 'x'.repeat(MAX_DATA_KEY_LENGTH);
+
+    expect(sentKeyOf('["build","function",[]]')).toBe('["build","function",[]]');
+    expect(sentKeyOf(longest)).toBe(longest);
+    expect(sentKeyOf(`${longest}x`).length).toBeLessThan(MAX_DATA_KEY_LENGTH);
+  });
+});
 
 describe('the synchronous identity of a requested entry', () => {
   describe.each([

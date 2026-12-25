@@ -4,6 +4,7 @@ import {
   isReserved,
   matchDynamicRoute,
   type ProjectManifest,
+  redirectedAhead,
   type RequestHeaderRules,
   type RouteEntry,
 } from '@stayingupwind/core/manifest';
@@ -28,6 +29,7 @@ import type { GenerationKey } from '../cache/generation-loader.ts';
 import type { MemberRead } from '../cache/member.ts';
 import { partialFallbackInHand } from '../cache/partial-fallback.ts';
 import { allowAnotherAsk, shouldAsk } from '../cache/regenerate.ts';
+import { passthroughReason } from '../classification.ts';
 import {
   MAX_REMEMBERED_PATHNAME_CHARS,
   memberEntryKey,
@@ -47,9 +49,11 @@ import {
   selectedRecordRead,
 } from './hosted-preload.ts';
 import {
+  afterRedirects,
   bypassed,
   generationKeyOf,
   headersAfterMiddleware,
+  manifestAsLeft,
   middlewareRequestsFlight,
   offTheEdge,
   requestAsLeft,
@@ -67,7 +71,7 @@ import {
   runMiddleware,
 } from './middleware.ts';
 import { withShellAccounting } from './observer.ts';
-import { PATTERN_BUDGET, type PassthroughWait, passthroughReason } from './passthrough.ts';
+import { PATTERN_BUDGET, type PassthroughWait } from './passthrough.ts';
 
 export interface HostedDocumentInput {
   /** Header rules already selected on the original request, before middleware could change it. */
@@ -116,6 +120,13 @@ function forRouter(
   return ROUTER_CLASSES.has(classification.kind);
 }
 
+/** The route the request's own URL names, which every rule ahead of the filesystem let through. */
+function classifiedEntry(classification: RequestClass): RouteEntry | undefined {
+  return classification.kind === 'document' || forRouter(classification)
+    ? classification.entry
+    : undefined;
+}
+
 /**
  * The route a hosted document request is served, once the middleware has had its say. A rewrite
  * is looked up the way the client's own URL was — an exact route first, then the class of a
@@ -128,19 +139,16 @@ function hostedEntry(
   middleware: MiddlewareOutcome,
   routedHeaders: Headers | undefined,
 ): RouteEntry | undefined {
-  const classified =
-    classification.kind === 'document' || forRouter(classification)
-      ? classification.entry
-      : undefined;
   if (routedHeaders === undefined || middleware.kind !== 'continue') {
-    return classified;
+    return classifiedEntry(classification);
   }
   const { url } = middleware;
-  // Behind the same gate the client's own pathname passed: the middleware runs before the
-  // `beforeFiles` rewrites and the filesystem, so a rule of theirs claims the path it was
-  // rewritten to, or the request it changed, exactly as it would have claimed the path the client
-  // asked for (`classifyRequest`).
-  if (isReserved(manifest, url, routedHeaders, true)) {
+  // Behind the gate the client's own pathname passed, but for the redirects, which were asked of
+  // that alone (`manifestAsLeft`): the middleware runs before the `beforeFiles` rewrites and the
+  // filesystem, so a rule of theirs claims the path it was rewritten to, or the request it changed,
+  // exactly as it would have claimed the path the client asked for (`classifyRequest`).
+  const left = manifestAsLeft(manifest, middleware);
+  if (isReserved(left, url, routedHeaders, true)) {
     return undefined;
   }
   return (
@@ -148,7 +156,7 @@ function hostedEntry(
     (isExactPathname(manifest, url.pathname) ||
     (middleware.rewritten && shippedFileAt(manifest, url) !== undefined)
       ? undefined
-      : matchDynamicRoute(manifest, url, routedHeaders))
+      : matchDynamicRoute(left, url, routedHeaders))
   );
 }
 
@@ -278,6 +286,19 @@ function memberFor(
 }
 
 /**
+ * Whether a redirect of `next.config` answers the request, which it does before Next.js runs any
+ * middleware for it. One on a route of the build's was asked them when it was classed so; any other
+ * is asked them here.
+ */
+function redirected(input: HostedDocumentInput): boolean {
+  const { classification, classifiedHeaders, manifest, url } = input;
+  return (
+    classifiedEntry(classification) === undefined &&
+    redirectedAhead(manifest, url, classifiedHeaders)
+  );
+}
+
+/**
  * A document request of a hosted application.
  *
  * The middleware runs before the route is looked up, because it is what decides the route: the
@@ -306,6 +327,10 @@ export async function routeHostedDocument(input: HostedDocumentInput): Promise<R
     if (input.classification.kind === PAGES_DATA) {
       return input.passthrough(PAGES_DATA);
     }
+    // Nor does the Function run it for a request a redirect claims.
+    if (redirected(input)) {
+      return input.passthrough(passthroughReason(input.classification));
+    }
     const headerRules = judgeHeaderRulesAhead(edge, manifest, url, request.headers);
     const seen = rewriteSeen(input);
     // The shell the request is served — or the record it is the current generation of — is read
@@ -328,7 +353,11 @@ export async function routeHostedDocument(input: HostedDocumentInput): Promise<R
     const middlewareMs = edge.runtime.now() - middlewareStarted;
     // With the rules judged on the request as it came, for the Function a request the middleware lets
     // on may be handed to, which leaves them for the edge to lay (`withJudgedRules`).
-    const middleware = withJudgedRules(decided, headerRules.response, manifest);
+    const middleware = withJudgedRules(
+      afterRedirects(decided, manifest),
+      headerRules.response,
+      manifest,
+    );
     const answered = {
       pathname: url.pathname,
       middlewareMs: middleware.middlewareMs,

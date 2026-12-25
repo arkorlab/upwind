@@ -16,7 +16,7 @@ sidebar: Cloudflare
 
 ### API トークンを作成する
 
-Cloudflare ダッシュボードの **My Profile → API Tokens → Create Token** でカスタムトークンを作成します（[Cloudflare のガイド](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)）。デプロイ先アカウントに対し、次の **Account** 権限を付与します。
+Cloudflare ダッシュボードのプロフィールアイコンから **Settings** を開き、**User settings → API credentials → API tokens → Create token** に進みます（[Cloudflare のガイド](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)）。**Policies** で **Start from scratch**、**Start with an Account policy** の順に選び、デプロイ先アカウントに対し、次の **Account** 権限を付与します。
 
 | 権限                         | 用途                                                                                                                                                                         |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -235,7 +235,7 @@ export default {
 | `images`     | 真偽値                                                                       | `false`                           | エッジに Cloudflare Images をバインドし、`next/image` で画像を変換します。無効な場合は各画像をそのまま配信します。                                                              |
 | `bindings`   | バインディング名を既存のリソースに対応付けるオブジェクト、最大 64 件         | `{}`                              | アカウントにすでにあるリソース。すべての Function にバインドし、作成も削除もしません。[アカウントにある既存のリソース](#resources-already-on-your-account) を参照してください。 |
 | `checks`     | パスまたは `{ path, expect }` の配列、1～20 件                               | `['/']`                           | トラフィックを切り替える前に新しいデプロイにリクエストするパスです。各要素はパスか、ステータスを指定する `{ path, expect: [200] }` です。                                       |
-| `cspNonce`   | `{ mode?: 'enforce' \| 'report-only', strictDynamic?: boolean }`             | 無効                              | エッジがドキュメントごとに nonce を発行します。[Content Security Policy の nonce](#content-security-policy-nonces) を参照してください。                                         |
+| `cspNonce`   | `{ mode?: 'enforce' \| 'report-only', strictDynamic?: boolean }`             | 無効                              | エッジがページごとに nonce を発行します。[Content Security Policy の nonce](#content-security-policy-nonces) を参照してください。                                               |
 | `logs`       | 真偽値                                                                       | `false`                           | 各 Function で Workers Logs を有効にし、Cloudflare にログを保存します。                                                                                                         |
 
 値には次の制約があります。
@@ -366,7 +366,7 @@ pnpm exec upwind deploy --env-file .env.production
 
 次の 2 つの場合はシークレットが不足している可能性があるため警告します。デプロイは続行します。
 
-- サインイン機能があり、シークレットに `AUTH_SECRET`、`BETTER_AUTH_SECRET`、`BETTER_AUTH_SECRETS` のどれもない場合。認証設定でシークレットを直接指定していない限り、サインインを受け付けません。[認証](/docs/storage/auth) を参照してください。
+- サインイン機能があり、シークレットに `AUTH_SECRET`、`BETTER_AUTH_SECRET`、`BETTER_AUTH_SECRETS` のどれもない場合。認証設定自体で指定していない限り、セッションに署名する鍵がなく、サインインは失敗します。[認証](/docs/storage/auth) を参照してください。
 - cron ジョブがあり `CRON_SECRET` がない場合。`Authorization` ヘッダーなしでジョブを送るため、このヘッダーをチェックするルートは 401 を返します。
 
 :::prompt{title="デプロイ済みアプリにシークレットを追加する" description="名前を置き換え、値の取得元を指定してから、プロジェクトで作業するコーディングエージェントに貼り付けてください。"}
@@ -433,6 +433,14 @@ Cloudflare ダッシュボードでこのプロジェクトのエッジ Worker�
 他は何も変更しないでください。設定の変更点と手順 4 の結果を報告してください。
 :::
 
+### HTTP のアクセスを HTTPS に転送する
+
+独自ドメインは `http://` でも応答し、エッジはそこでもサイトを配信します。`https://` への転送は Cloudflare に任せてください。ダッシュボードでドメインを選び、**SSL/TLS → Edge Certificates** で [**Always Use HTTPS**](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/always-use-https/) を有効にします。対象はドメインのゾーンにあるすべてのホスト名です。ゾーンの暗号化モードが **Off** の間、この項目は表示されません。API ではゾーン設定 `always_use_https` を `"on"` にします。トークンには **Zone Settings: Edit** が必要です。
+
+- **ゾーン内に HTTP のまま残すホスト名がある場合**は、この設定を使わず、転送したいホスト名だけに [リダイレクトルール](https://developers.cloudflare.com/rules/url-forwarding/single-redirects/) を追加します。
+- **HSTS** を使うと、一度サイトを訪れたブラウザーは、それ以降は自分から `https://` でアクセスします。設定はダッシュボードの同じページにあります。HTTPS での配信をやめたホスト名には、ブラウザーがこの設定を忘れるまでアクセスできなくなります。先に [必要な条件](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/http-strict-transport-security/) を確認してください。
+- **アプリ自身のルール**（`redirects()` や `proxy.ts`）では、訪問者が使ったスキームを `x-forwarded-proto` から読み取れます。:badge[次のリリース]{tone="next"} 0.8.1 まではエッジがどの訪問者についても `https` と伝えるため、転送は Cloudflare に任せてください。
+
 ## ストレージ
 
 `deploy.storage` には、全 Function にバインドするストアを指定します。各ストアは D1 データベース、KV 名前空間、R2 バケットのいずれかです。
@@ -453,7 +461,7 @@ export default {
 
 ## アカウントにある既存のリソース
 
-`deploy.bindings` は、アカウントにすでにあるリソースを、コードで読み取るときの名前ですべての Function にバインドします。デプロイがこれらを作成、変更、削除することはありません。Upwind は自身のものとして記録しないため、ロールバック、古いデプロイの整理、`upwind destroy --include-storage` でもそのまま残ります。
+`deploy.bindings` は、アカウントにすでにあるリソースを、[コードで読み取るときの名前](#read-them-in-your-code)ですべての Function にバインドします。デプロイがこれらを作成、変更、削除することはありません。Upwind は自身のものとして記録しないため、ロールバック、古いデプロイの整理、`upwind destroy --include-storage` でもそのまま残ります。
 
 ```ts title="upwind.config.ts"
 export default {
@@ -479,7 +487,7 @@ export default {
 | `hyperdrive`           | `id`: 設定の ID（16 進数 32 桁）          | `hyperdrive`                                                                            |
 | `service`              | `service`: Worker、`entrypoint`（省略可） | `service`                                                                               |
 | `durable-object`       | `className`、`scriptName`                 | `script_name` 付きの `durable_object_namespace`。別の Worker が所有する名前空間         |
-| `secrets-store-secret` | `storeId`、`secretName`                   | `secrets_store_secret`。コードでは `await env.NAME.get()` を呼び出す                    |
+| `secrets-store-secret` | `storeId`、`secretName`                   | `secrets_store_secret`                                                                  |
 | `images`               | なし                                      | `images`。自分のコード用。エッジへの Images のバインドは引き続き `deploy.images` で行う |
 
 **変更前にチェックします**。ビルドの前に、ストレージ名、シークレット名、デプロイ自体がバインドする名前と重なるバインディング名を拒否します。Upwind がプロジェクト用に作成する Worker を指定した `service` や `durable-object` も拒否します。トークンがあれば、プロジェクトのロックを取得する前にアカウントの情報を読み、存在しない参照先を拒否します。対象は Worker、Hyperdrive の設定、ストアにないシークレットやスコープに Workers が含まれないシークレットです。読み取るのはメタデータだけで、シークレットの値は読みません。トークンで参照先を読み取れない場合は、チェックしなかったことを表示して続行します。その場合はアップロードを受け付ける際に Cloudflare がチェックします。
@@ -488,9 +496,83 @@ export default {
 
 **権限**。Hyperdrive の設定をチェックするには **Hyperdrive: Read**、シークレットをチェックするには **Secrets Store: Read** が必要です。Cloudflare の [Secrets Store のドキュメント](https://developers.cloudflare.com/secrets-store/access-control/) によると、Secrets Store バインディングを持つ Worker をデプロイするトークンには **Account Secrets Store: Edit** が必要で、シークレットのスコープには Workers を含める必要があります。Upwind がシークレットを書き込むことはありません。
 
-**`upwind dev` と `upwind preview` では使えません**。どちらもアカウントにアクセスせず、代わりのものもバインドしません。プレビューでは、これらのバインディングはデプロイ後にしかバインドされないことを警告します。これらを読み取るコードは手元では何も見つけられないため、デプロイ先でテストしてください。
+**`upwind dev` と `upwind preview` では使えません**。どちらもアカウントにアクセスせず、代わりのものもバインドしません。プレビューでは、これらのバインディングはデプロイ後にしかバインドされないことを警告します。これらを読み取るコードは手元では何も見つけられません。以下のように代わりの値を自分で用意し、バインディングそのものはデプロイ先でテストしてください。
 
 **まだ対応していないもの**。アプリ自身で定義する Durable Objects、Workflows、既存の KV 名前空間、R2 バケット、D1 データベース、キュー、その他の種類のバインディングです。`deploy.storage` は空のストアを新しく作成するもので、既存のストアは取り込みません。
+
+### コードから読み取る
+
+Cloudflare は、Worker のバインディングを `cloudflare:workers` モジュールの `env` としてコードに渡します。1 つのファイルにまとめて関数の中でインポートし、それぞれの名前に型を付けます。
+
+```ts title="lib/bindings.ts"
+import 'server-only';
+import type {
+  DurableObjectNamespace,
+  Fetcher,
+  Hyperdrive,
+  ImagesBinding,
+  SecretsStoreSecret,
+} from '@cloudflare/workers-types';
+
+/** `deploy.bindings` がバインドするもの。名前も `deploy.bindings` で付けたもの。 */
+interface Bindings {
+  readonly DB: Hyperdrive;
+  readonly IMAGES_API: Fetcher;
+  readonly REPOS: DurableObjectNamespace;
+  readonly STRIPE_KEY: SecretsStoreSecret;
+  readonly IMAGES: ImagesBinding;
+}
+
+/** コードが Workers で動いていないとき（`upwind dev` とビルド中）は空。 */
+export async function bindings(): Promise<Partial<Bindings>> {
+  if (globalThis.navigator?.userAgent !== 'Cloudflare-Workers') return {};
+  const { env } = await import(/* webpackIgnore: true */ 'cloudflare:workers');
+  return env as Bindings;
+}
+```
+
+```ts title="cloudflare-workers.d.ts"
+declare module 'cloudflare:workers' {
+  export const env: unknown;
+}
+```
+
+型は Cloudflare が提供しています。
+
+::pm{type="install" pkg="@cloudflare/workers-types" dev}
+
+あとは、Route Handler、Server Component、Server Action、`proxy.ts` のいずれかで、リクエスト時に読み取ります。次のルートは、`pg` を使って Hyperdrive 経由で PostgreSQL に問い合わせます。
+
+```ts title="app/api/orders/route.ts"
+import { connection } from 'next/server';
+import { Client } from 'pg';
+
+import { bindings } from '@/lib/bindings';
+
+export async function GET() {
+  await connection(); // リクエスト時に実行する。ビルドにはバインディングがない。
+  const { DB } = await bindings();
+  // `upwind dev` で使うデータベース。.env.local に書く。
+  const client = new Client({ connectionString: DB?.connectionString ?? process.env.DATABASE_URL });
+  await client.connect();
+  const { rows } = await client.query('select id, total from orders order by id desc limit 10');
+  return Response.json(rows);
+}
+```
+
+| `type`                 | 型                       | コードから呼び出すもの                                                                                                                      |
+| ---------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hyperdrive`           | `Hyperdrive`             | `DB.connectionString`。PostgreSQL か MySQL のドライバーに渡す                                                                               |
+| `service`              | `Fetcher`                | `IMAGES_API.fetch(url)`、またはエントリーポイントの RPC メソッド                                                                            |
+| `durable-object`       | `DurableObjectNamespace` | `REPOS.getByName('name')` で得たものの `fetch()`、またはクラスの RPC メソッド                                                               |
+| `secrets-store-secret` | `SecretsStoreSecret`     | `await STRIPE_KEY.get()`                                                                                                                    |
+| `images`               | `ImagesBinding`          | `IMAGES.input(stream)`。使い方は Cloudflare の [Images binding](https://developers.cloudflare.com/images/transform-images/bindings/) を参照 |
+
+- **ファイルの先頭ではインポートできません**。`import { env } from 'cloudflare:workers'` と書くと、`Failed to collect page data` でビルドが失敗します。`next build` は各ルートを Node.js で読み込みますが、Node.js にこのモジュールはありません。`import()` の中のコメントは、バンドラー（Turbopack または webpack）にこのインポートをそのまま残させるためのものです。
+- **どの名前も `undefined` になることがあります**。`upwind dev` では、`bindings()` が空のオブジェクトを返します。`upwind preview` では、モジュールはありますが、これらの名前は含まれていません。
+- **ビルド中はどれもありません**。プリレンダリングされるページや、`cacheComponents` を有効にしたときの `GET` ハンドラーは、バインディングなしで得た結果をそのまま持ち続けます。上の例のように先に `await connection()` を呼び出すと、リクエスト時に実行されます。
+- **SDK からは見つかりません**。`@stayingupwind/sdk` の `service()` と `durableObject()` が読み取るのはホストが公開したもので、`deploy.bindings` でバインドしたものは含まれません。
+- **[Go のルート](/docs/develop/go)には渡りません**。Go のコードが読み取れるのは変数とシークレットだけです。バインディングは TypeScript のルートで読み取ってください。
 
 ## cron ジョブ
 
@@ -498,13 +580,13 @@ export default {
 
 - **各スケジュールを同時刻に発火する Cron Trigger に変換します**。Cloudflare では曜日を 1 から数えるため、`0 9 * * 1`（月曜日）は `0 9 * * 2` になります。実行する分が一致するスケジュールはトリガーを共有します。Cloudflare で実行時刻が変わるか受け付けられない場合、アカウントの変更前にデプロイを中止します。
 - **ジョブは訪問者のリクエストと同様にエッジを通り**、サイトにアクセスできる最初のホスト名に送られます。`user-agent: upwind-cron/1.0` と、スケジュールを入れた `x-vercel-cron-schedule` が付き、シークレットに `CRON_SECRET` があれば `Authorization: Bearer <CRON_SECRET>` も付きます。
-- **実行は 1 回だけ**で、応答を最後まで読み取ります。再試行はなく、実行が抜けることもあります。2 回実行されても、実行されなくても問題のないようにジョブを書いてください。各ジョブへの応答はエッジのログで確認できます。
+- **実行は 1 回だけ**で、応答を最後まで読み取ります。再試行はなく、実行が抜けることもあります。2 回実行されても、実行されなくても問題のないようにジョブを書いてください。各ジョブへの応答は、保存されないエッジのログに出ます。`wrangler tail <project>-edge` で確認してください。
 - **新しいデプロイにトラフィックを切り替えた後にトリガーを設定**し、ロールバック時は戻り先のジョブに設定し直します。設定できなかった場合は新しいデプロイを公開したままコマンドが失敗します。公開中のデプロイを再デプロイすると設定できます。
-- **制限**。Cloudflare の説明では、新規設定したトリガーの発火までに最大 15 分かかることがあります。またアカウント内の全 Worker 合計で、Cron Triggers の上限は Workers Free で 5 個、Workers Paid で 250 個です。Cloudflare の [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/) を参照してください。
+- **制限**。Cloudflare の説明では、新規設定したトリガーの発火までに最大 15 分かかることがあります。またアカウント内の全 Worker 合計で、Cron Triggers の上限は Workers Free で 5 個、[Workers Paid で 1,000 個](https://developers.cloudflare.com/workers/platform/limits/#account-plan-limits)です。Cloudflare の [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/) を参照してください。
 
 ## Content Security Policy の nonce
 
-`deploy.cspNonce` を設定すると、nonce を受け付ける Content Security Policy（報告専用を含む）がレスポンスにある場合、エッジがドキュメントごとに新しい 128 ビットの nonce を発行します。すべての `<script>` とスクリプトのプリロードに付与し、Next.js のレンダリングにも渡します。
+`deploy.cspNonce` を設定すると、nonce を受け付ける Content Security Policy（報告専用を含む）がレスポンスにあるページごとに、エッジが新しい 128 ビットの nonce を発行し、そのポリシーに追加します。ポリシー自体は通常の Next.js アプリと同じように、`next.config` の `headers()` か `proxy.ts` で設定します。
 
 | フィールド      | 値                           | 既定値      | 役割                                                                                                        |
 | --------------- | ---------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------- |
@@ -520,6 +602,57 @@ export default {
 };
 ```
 
+### nonce が付くスクリプト
+
+スクリプトに nonce を付けるのが何かは、そのスクリプトを書いたものによって決まります。:badge[次のリリース]{tone="next"}
+
+| 応答の内容                                                                                                                                      | nonce が付くスクリプト                                                                                          |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| リクエストより前に保存されたもの: プリレンダリングされたページや ISR のページ、Cache Components を使うページのシェル、ビルドの not-found ページ | 自分で書いたものを含むすべてのスクリプトと、スクリプトのプリロード。送り出すときにエッジが付けます。            |
+| リクエストのためにレンダリングされたもの: 動的なページ、`getServerSideProps`、プリレンダリングされていないパスへの最初の訪問、シェルに続く部分  | Next.js が書き出すスクリプト。エッジがリクエストに付けた nonce を使い、Next.js がレンダリングしながら付けます。 |
+| ページではない HTML: `public/` のファイル、ルートハンドラーや API ルートの応答                                                                  | なし                                                                                                            |
+
+0.8.1 までは、エッジが自ら配信するページと、そのシェルに続く部分にだけ付きます。リクエストのために全体がレンダリングされたページ、Pages Router のページ、not-found ページ、エラーページには付かないため、`script-src 'self'` の下ではインラインスクリプトがブロックされます。
+
+**リクエストのためにレンダリングされる部分では、自分のスクリプトに自分で nonce を付けてください。** この部分には訪問者が送った内容が含まれることがあるため、エッジは手を加えません。nonce はリクエストのポリシーから読み取ります。
+
+```tsx title="app/dashboard/page.tsx"
+import { headers } from 'next/headers';
+
+export default async function Page() {
+  const policy = (await headers()).get('content-security-policy') ?? '';
+  const nonce = /'nonce-([^']+)'/.exec(policy)?.[1];
+  return <script nonce={nonce} dangerouslySetInnerHTML={{ __html: 'start()' }} />;
+}
+```
+
+**インラインの `next/script` にも渡してください。** このスクリプトはページの読み込み後にブラウザーが作るため、Next.js もエッジも nonce を付けられません。`nonce` prop で渡します。リクエストより前に保存されたページには渡せる nonce がないので、そこでは普通の `<script>` を書いてください。こちらにはエッジが付けます。
+
+**独自の `pages/_document` では nonce を引き渡してください。** Next.js は nonce をコンポーネントの prop として渡します。`create-next-app` が作る `_document` はこれを使わないため、`Head` と `NextScript` に追加します。
+
+```tsx title="pages/_document.tsx"
+import { type DocumentProps, Head, Html, Main, NextScript } from 'next/document';
+
+export default function Document({ nonce }: DocumentProps) {
+  return (
+    <Html lang="en">
+      <Head nonce={nonce} />
+      <body>
+        <Main />
+        <NextScript nonce={nonce} />
+      </body>
+    </Html>
+  );
+}
+```
+
+### ポリシーの変化
+
+- **`'unsafe-inline'`** は、nonce と並ぶとブラウザーに無視されます。リクエストより前に保存されたページにも nonce は付くため、そこでは nonce のないスクリプトは実行されなくなります。リクエストのために全体がレンダリングされたページでは、`'unsafe-inline'` を含むポリシーは書いたままです。
+- **スクリプトを一切実行させないポリシー**（`script-src 'none'` など）には nonce を追加しません。`script-src` も `default-src` もないポリシーも同じです。
+- **自分で nonce を発行する proxy**（Next.js のガイドにある方法）の nonce は、リクエストのためにレンダリングされたページでそのまま使われます。リクエストより前に保存されたページでは、エッジの nonce に置き換わります。
+- **ページは訪問のたびに全体が読み込まれます。** nonce の付いたページは `private` で、`ETag` もありません。そのため、共有キャッシュやブラウザー自身のコピーから以前の訪問のスクリプトが戻ることはありません。
+
 ## キャッシュの鍵をリセットする
 
 `shop-cache` と `shop-cache-read` は鍵を共有し、全デプロイの Function がその鍵のトークンを持ちます。デプロイの公開中に両者の鍵が異なっていると、次のメッセージでデプロイが停止します。
@@ -532,20 +665,21 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 
 ## 上限
 
-| 項目                                    | 上限                        | 根拠                                                                                                                                                                          |
-| --------------------------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| アカウントあたりの Worker 数            | 500                         | Workers Paid。超える場合はデプロイを拒否します。                                                                                                                              |
-| Function あたりの変数とシークレット     | 128                         | Workers Paid。                                                                                                                                                                |
-| 変数またはシークレット 1 個のサイズ     | 5,120 バイト                | Cloudflare。                                                                                                                                                                  |
-| 展開後の Function 1 個のサイズ          | 64 MiB（67,108,864 バイト） | Cloudflare。アダプターはこの範囲に収まるよう大きなアプリを複数の Function に分割します。Cloudflare は Worker の圧縮後のサイズも制限し、超過するとアップロード時に拒否します。 |
-| Cloudflare が保持するエッジのバージョン | 最新 100 件                 | `keep` の設定にかかわらず、それより古いデプロイにはロールバックできません。                                                                                                   |
-| アカウントあたりの Cron Triggers        | 5（Free）、250（Paid）      | Cloudflare。                                                                                                                                                                  |
-| `deploy.keep` / `--keep`                | 0～50                       | Upwind。                                                                                                                                                                      |
-| `deploy.hostnames`、`deploy.secrets`    | 各 100 件                   | Upwind。                                                                                                                                                                      |
-| `deploy.bindings`                       | 64 件                       | Upwind。                                                                                                                                                                      |
-| `deploy.checks`                         | 1～20 件                    | Upwind。                                                                                                                                                                      |
-| `--message`                             | 200 文字                    | Upwind。                                                                                                                                                                      |
-| プロジェクトあたりの cron ジョブ        | 100                         | Upwind。                                                                                                                                                                      |
+| 項目                                    | 上限                        | 根拠                                                                                                                            |
+| --------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| アカウントあたりの Worker 数            | 500                         | Workers Paid。超える場合はデプロイを拒否します。                                                                                |
+| Function あたりの変数とシークレット     | 128                         | Workers Paid。                                                                                                                  |
+| 変数またはシークレット 1 個のサイズ     | 5,120 バイト                | Cloudflare。                                                                                                                    |
+| 展開後の Function 1 個のサイズ          | 64 MiB（67,108,864 バイト） | Cloudflare。圧縮後のサイズには制限がありません。アダプターはこの範囲に収まるよう大きなアプリを複数の Function に分割します。    |
+| 1 リクエストの CPU 時間                 | 30 秒（Free は 10 ms）      | Cloudflare の既定値。待ち時間は含まれず、[リクエストの長さに制限はありません](/docs/develop/runtimes#time-limits-and-regions)。 |
+| Cloudflare が保持するエッジのバージョン | 最新 100 件                 | `keep` の設定にかかわらず、それより古いデプロイにはロールバックできません。                                                     |
+| アカウントあたりの Cron Triggers        | 5（Free）、1,000（Paid）    | Cloudflare。                                                                                                                    |
+| `deploy.keep` / `--keep`                | 0～50                       | Upwind。                                                                                                                        |
+| `deploy.hostnames`、`deploy.secrets`    | 各 100 件                   | Upwind。                                                                                                                        |
+| `deploy.bindings`                       | 64 件                       | Upwind。                                                                                                                        |
+| `deploy.checks`                         | 1～20 件                    | Upwind。                                                                                                                        |
+| `--message`                             | 200 文字                    | Upwind。                                                                                                                        |
+| プロジェクトあたりの cron ジョブ        | 100                         | Upwind。                                                                                                                        |
 
 プロジェクトのロックは、コマンドが保持している間 R2 バケットを 1 個使い、コマンドごとに管理 API リクエストを 2 回追加で消費します。[R2 の上限](https://developers.cloudflare.com/r2/platform/limits/) に含まれます。Workers、KV、R2、D1、Images の利用料は通常どおり自分のアカウントに請求されます。
 

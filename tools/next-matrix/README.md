@@ -1,9 +1,10 @@
 # `@upwind-tools/next-matrix`
 
 Builds `fixtures/next-minimal`, `fixtures/next-edge`, `fixtures/next-workflow`,
-`fixtures/next-external-output`, `fixtures/next-webpack`, `fixtures/next-websocket`,
-`fixtures/next-use-cache-concurrency`, `fixtures/next-prerender-on-demand` and the instrumentation
-fixtures with each Next.js it is given, and holds each build to what the adapter promises: the bundle parses against
+`fixtures/next-workflow-run`, `fixtures/next-external-output`, `fixtures/next-webpack`,
+`fixtures/next-websocket`, `fixtures/next-use-cache-concurrency`,
+`fixtures/next-prerender-on-demand`, `fixtures/next-parity` and the instrumentation fixtures with each
+Next.js it is given, and holds each build to what the adapter promises: the bundle parses against
 `deploymentBundleSchema`, every patch the fixture was written to reach appears in
 `.arkor/dependencies.json`, and the outputs that fixture exists to produce are there.
 
@@ -44,6 +45,25 @@ Miniflare asks the built Function for parameters the build did not prerender, so
 prerenders each itself, in workerd, and every one has to be answered 200 with its own content. So does
 the page whose parameter is spelled as its own placeholder (`/page/[id]`).
 Pull-request CI builds it with 16.2.0 and the installed version.
+
+The `next-parity` fixture is one application under five settings: none, a base path with a slash at the
+end of each path, and `i18n` alone, with such a slash, and with both. Each is built three times — for
+Cloudflare, for Node.js and for `next start` — and every request `asks.js` lists is asked of all three
+servers with `node:http`, since the edge answers a stored page to a browser alone and `fetch` cannot
+send what a browser does. A deployment is held to what `next start` answers of the status, the
+redirect, the page, its cookies and the headers a browser or the client's router goes by; then
+`upwind preview --check` is run on the Cloudflare build, for a project with a nonce and for one
+without. What is left out of the comparison is written where it is, with the reason. Releases before
+16.5, whose `next start` reads a path with a locale another way, are compared without `i18n`.
+Pull-request CI builds it with the installed version, which takes some minutes.
+
+The `next-workflow-run` fixture runs a workflow in Miniflare, from its start through a step, a sleep
+and a hook to its end: the app Function starts and resumes it, and the workflow Function is delivered
+its messages from the store and the queue of the Workflow SDK's own local World, which the checks run
+beside them. It is built with the release of the SDK its `package.json` pins, and, as
+`next-workflow-run-latest`, with the one npm has as `latest`: a release that keeps the WebAssembly of
+its engine somewhere new builds as before and fails every run. Pull-request CI builds the first of the
+two with the installed Next.js version.
 
 The instrumentation fixtures compile Edge middleware, an Edge route and a Node route with host
 hooks, both with and without the project's own hook. Miniflare verifies awaited, once-only
@@ -95,8 +115,8 @@ from a real build:
   `turbopack-runtime`, `webpack-runtime`, `turbopack-root`, `vercel-og`, the two that are the
   Turbopack WebAssembly loader in the two shapes a supported version can hold it (`wasm-loader`
   from 16.3, `runtime-wasm-loader` in 16.2), and `workflow-quickjs-wasm`, which reaches the chunk
-  the Workflow SDK's engine embeds its WebAssembly in. No reading of a tarball produces a
-  Turbopack runtime.
+  the Workflow SDK's engine embeds its WebAssembly in, or names the files of it in. No reading of a
+  tarball produces a Turbopack runtime.
 - that a patch still finds its file **in a bundle**. A rewrite can apply perfectly to a module no
   build ever loads, which is what the `instrumentation` patch's target did until this was written:
   it claimed Next.js's ESM copy too, and no Function has ever bundled that.

@@ -1,4 +1,9 @@
 export {
+  areAuthKeys,
+  AUTH_SECRET_ENVS,
+  type AuthKeyOptions,
+  authKeys,
+  isAuthKey,
   isUpwindAuthPath,
   UPWIND_AUTH_BASE_PATH,
   UPWIND_AUTH_LOCAL_DEV_ENV,
@@ -27,8 +32,20 @@ export {
   mergeMiddlewareResponseHeaders,
   type MiddlewareResult,
   onLoopbackOrigin,
+  type PageSlash,
   readMiddlewareResponse,
+  routedTarget,
+  spelledRewrite,
 } from './middleware.ts';
+export { type MiddlewareMatching, middlewareRuns } from './middleware-runs.ts';
+export {
+  DOCUMENT_ASKED_HEADER,
+  DOCUMENT_ASKED_VALUE,
+  DOCUMENT_MADE_HEADER,
+  type DocumentMade,
+  documentMadeValue,
+  parseDocumentMade,
+} from './document-made.ts';
 export {
   CACHE_ENTRY_HEADER,
   CACHE_OUTCOME_HEADER,
@@ -67,6 +84,7 @@ export {
   PLATFORM_REQUEST_HEADERS,
   PROXIED_ANSWER_HEADER,
   PROXIED_ANSWER_VALUE,
+  REDIRECTS_JUDGED_HEADER,
   REGENERATE_HEADER,
   REGENERATE_MODES,
   type RegenerateMode,

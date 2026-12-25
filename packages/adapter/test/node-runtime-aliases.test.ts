@@ -8,6 +8,7 @@ describe('node runtime module aliases', () => {
   it.each([
     ['./environment.ts', `${RUNTIME}/function.ts`, 'environment'],
     ['./rewrite-fetch.ts', `${RUNTIME}/serve.ts`, 'rewrite-fetch'],
+    ['./image-source-fetch.ts', `${RUNTIME}/image-fallback.ts`, 'image-source-fetch'],
     ['./node-bindings.ts', `${RUNTIME}/node-environment.ts`, 'node-bindings'],
     ['./node-bindings.ts', `${RUNTIME}/node-container.ts`, 'node-bindings'],
     ['../rewrite-fetch.js', `${RUNTIME}/cache/render.ts`, 'rewrite-fetch'],

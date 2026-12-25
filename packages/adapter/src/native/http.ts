@@ -4,8 +4,14 @@ import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 
 import { PLATFORM_REQUEST_HEADERS } from '@stayingupwind/core/paas';
-import { handedOnAsSent, PLATFORM_HEADER_PREFIX } from '@stayingupwind/core/request';
+import {
+  CONNECTING_IP_HEADER,
+  FORWARDED_FOR_HEADER,
+  handedOnAsSent,
+  PLATFORM_HEADER_PREFIX,
+} from '@stayingupwind/core/request';
 import { releaseStream } from '@stayingupwind/core/util';
+import { HeaderBytes } from '@stayingupwind/runtime/native';
 
 import { compressAnswer, compressor } from './compression.ts';
 import { nativeBody } from './request-body.ts';
@@ -24,6 +30,18 @@ const HTTP_NO_CONTENT = 204;
 const HTTP_RESET_CONTENT = 205;
 const HTTP_NOT_MODIFIED = 304;
 const BODYLESS = new Set([HTTP_NO_CONTENT, HTTP_NOT_MODIFIED, HTTP_RESET_CONTENT]);
+/** What proxies write on the requests they pass on, and no visitor's own client does. */
+const PROXY_HEADERS = [
+  'forwarded',
+  'via',
+  'x-forwarded-host',
+  'x-forwarded-proto',
+  'x-real-ip',
+  CONNECTING_IP_HEADER,
+  FORWARDED_FOR_HEADER,
+] as const;
+/** What a socket that listens on `::` writes ahead of an IPv4 address. */
+const MAPPED_IPV4 = /^::ffff:(?=\d+\.)/iu;
 
 export function nativeOrigin(value: string): URL {
   const origin = new URL(value);
@@ -39,8 +57,36 @@ export function nativeOrigin(value: string): URL {
   return origin;
 }
 
+/**
+ * The origin a request names with its `Host`. One that names none — which HTTP/1.0 allows, and which
+ * a load balancer's health check often leaves out — is for the server's own address, as `next start`
+ * takes it.
+ */
+function requestedOrigin(req: IncomingMessage): URL {
+  const { host } = req.headers;
+  if (host !== undefined && host !== '') return nativeOrigin(`http://${host}`);
+  return nativeOrigin(`http://localhost:${String(req.socket.localPort)}`);
+}
+
+/** Whether a proxy asks: one says so, or it was asked over the `https:` this server does not speak. */
+function throughProxy(req: IncomingMessage, origin: URL): boolean {
+  return (
+    origin.protocol === 'https:' || PROXY_HEADERS.some((name) => req.headers[name] !== undefined)
+  );
+}
+
+/**
+ * The visitor's address: where the connection came from, as `next start` finds it, whatever the
+ * request claims. Of a visitor behind a proxy there is none to give. The connection is the proxy's,
+ * whose address would make every visitor one, and a local one where it runs on this machine; and what
+ * the proxy says of them reads as what any client may write.
+ */
+function visitorAddress(req: IncomingMessage, origin: URL): string | undefined {
+  return throughProxy(req, origin) ? undefined : req.socket.remoteAddress?.replace(MAPPED_IPV4, '');
+}
+
 /** Only this public boundary removes control headers; internal captures keep their protocol. */
-function publicHeaders(req: IncomingMessage, origin: URL): Headers {
+function publicHeaders(req: IncomingMessage, origin: URL, visitor: string | undefined): Headers {
   const headers = new Headers();
   for (let index = 0; index + 1 < req.rawHeaders.length; index += 2) {
     headers.append(req.rawHeaders[index] ?? '', req.rawHeaders[index + 1] ?? '');
@@ -59,18 +105,24 @@ function publicHeaders(req: IncomingMessage, origin: URL): Headers {
   headers.set('host', origin.host);
   headers.set('x-forwarded-host', origin.host);
   headers.set('x-forwarded-proto', origin.protocol.slice(0, -1));
+  if (visitor !== undefined) headers.set(FORWARDED_FOR_HEADER, visitor);
   return headers;
 }
 
+/**
+ * The request the application is handed. `knownVisitor` is the address of the one it is for, where
+ * the server has it from itself (`ownRequest`) and not from the connection.
+ */
 export function nativeRequest(
   req: IncomingMessage,
   res: ServerResponse,
   configuredOrigin?: URL,
+  knownVisitor?: string,
 ): Request {
   const target = req.url ?? '/';
   if (!target.startsWith('/')) throw new Error('an origin-form request target is required');
-  const origin = configuredOrigin ?? nativeOrigin(`http://${req.headers.host ?? ''}`);
-  const headers = publicHeaders(req, origin);
+  const origin = configuredOrigin ?? requestedOrigin(req);
+  const headers = publicHeaders(req, origin, knownVisitor ?? visitorAddress(req, origin));
   const controller = new AbortController();
   const abort = (): void => {
     controller.abort(new Error('client disconnected'));
@@ -115,13 +167,14 @@ export async function writeNativeResponse(
   const nominated = new Set(
     (response.headers.get('connection') ?? '').split(',').map((name) => name.trim().toLowerCase()),
   );
+  const bytes = new HeaderBytes();
   res.statusCode = response.status;
   for (const [name, value] of response.headers) {
     if (name === 'x-next-cache-tags' || name.startsWith(PLATFORM_HEADER_PREFIX)) continue;
     if (name !== 'set-cookie' && !HOP_HEADERS.has(name) && !nominated.has(name))
-      res.setHeader(name, value);
+      res.setHeader(name, bytes.of(value));
   }
-  const cookies = response.headers.getSetCookie();
+  const cookies = response.headers.getSetCookie().map((cookie) => bytes.of(cookie));
   if (cookies.length > 0) res.setHeader('set-cookie', cookies);
   const bodiless = req.method === 'HEAD' || BODYLESS.has(response.status) || response.body === null;
   const coding = options.compress === true ? compressAnswer(req, res, !bodiless) : undefined;
@@ -132,7 +185,7 @@ export async function writeNativeResponse(
     res.end();
     return;
   }
-  res.flushHeaders();
+  bytes.flush(res);
   const body = Readable.fromWeb(response.body as NodeReadableStream<Uint8Array>);
   await (coding === undefined ? pipeline(body, res) : pipeline(body, compressor(coding), res));
 }

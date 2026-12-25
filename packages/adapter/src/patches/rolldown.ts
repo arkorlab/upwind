@@ -135,8 +135,11 @@ export function stubPlugin(
   };
 }
 
-/** A module Turbopack wrote for the server: the application's own code and what it bundled. */
-const SERVER_CHUNK = /[/\\]server[/\\]chunks[/\\]/u;
+/**
+ * A module the build wrote for the server: the application's own code and what it bundled. Webpack
+ * keeps in a route's own file, under `server/app/`, what no other route has.
+ */
+const SERVER_MODULE = /[/\\]server[/\\](?:app|chunks)[/\\]/u;
 
 /**
  * `node:vm`, as the server chunks import it — stubbed (`NODE_VM_SOURCE` in `loader-hooks.ts`) in
@@ -147,21 +150,23 @@ const SERVER_CHUNK = /[/\\]server[/\\]chunks[/\\]/u;
  * Next.js's own modules reaching for it anywhere.
  */
 function isWorkflowVmImport(source: string, importer: string | undefined): boolean {
-  return importer !== undefined && NODE_VM_MODULE.test(source) && SERVER_CHUNK.test(importer);
+  return importer !== undefined && NODE_VM_MODULE.test(source) && SERVER_MODULE.test(importer);
 }
 
 /**
  * What the bundler leaves to the Function's own resolver: every Node built-in a module asks for,
- * under either spelling, is reported as it is resolved. (Rolldown externalizes them itself for
- * the `node` platform; what it cannot resolve at all it externalizes too, with a log — see
- * `bundleApp` — and the audit refuses.)
+ * under either spelling, is reported as it is resolved, with the file that asks. (Rolldown
+ * externalizes them itself for the `node` platform; what it cannot resolve at all it externalizes
+ * too, with a log — see `bundleApp` — and the audit refuses.)
  */
-export function externalsPlugin(onExternal: (specifier: string) => void): Plugin {
+export function externalsPlugin(
+  onExternal: (specifier: string, importer: string | undefined) => void,
+): Plugin {
   return {
     name: 'arkor-externals',
-    resolveId(source) {
+    resolveId(source, importer) {
       if (isBuiltin(source)) {
-        onExternal(source);
+        onExternal(source, importer);
       }
       return null;
     },

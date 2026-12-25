@@ -9,6 +9,7 @@ import {
 } from '@stayingupwind/core/paas';
 import {
   anyBypassHolds,
+  CONNECTING_IP_HEADER,
   NULL_BODY_STATUSES,
   PLATFORM_HEADER_PREFIX,
 } from '@stayingupwind/core/request';
@@ -29,6 +30,7 @@ import { withHeadersChanged } from './reframe.ts';
 import { fetchRewrite } from './rewrite-fetch.ts';
 import { resolvedParams } from './route-parameters.ts';
 import type { Store } from './store.ts';
+import { sentUnder } from './upload-length.ts';
 
 /**
  * What every way of answering a request is built from: the request as Next.js may see it, a
@@ -68,10 +70,16 @@ export interface HandleInput extends EntryTables {
 
 /** A render's separate route parameters and final search query, as Next.js can consume them. */
 export interface RenderParameters {
-  readonly params: Readonly<Record<string, string | string[]>>;
+  /** Left out for a route that has none, and where the query names them itself (`nxtP…`). */
+  readonly params?: Readonly<Record<string, string | string[]>> | undefined;
   readonly query: Readonly<Record<string, string | string[]>>;
   /** Only a resume takes them: any other render of the page reads the URL (`readsAsUnresolved`). */
   readonly resumeOnly?: true | undefined;
+  /**
+   * What a rewrite made of the request, which its URL does not say (`rewrittenParameters`): for the
+   * request's own render alone, and never one of the route's entry (`entryRequestMeta`).
+   */
+  readonly rewritten?: true | undefined;
 }
 
 /**
@@ -140,8 +148,11 @@ export interface RoutedInput extends HandleInput {
    * headers by.
    */
   readonly askedHeaders?: Headers | undefined;
-  /** Whether routing replaced the request body with the handler's side of a middleware split. */
-  readonly bodySplit?: boolean | undefined;
+  /**
+   * Whether the request's body is no longer the client's own stream: routing replaced it with the
+   * handler's side of a middleware split, or another Function handed it over.
+   */
+  readonly bodyReplaced?: boolean | undefined;
   /** The original length of a Python upload handed over by the Function that routed it. */
   readonly handedOffBodyLength?: number | undefined;
   /**
@@ -169,21 +180,36 @@ function copyValues(
   );
 }
 
+/** The metadata that names a render's parameters and its query, and nothing it is not given. */
+function namedIn({ params, query }: RenderParameters): Record<string, unknown> {
+  return {
+    ...(params !== undefined && { params: copyValues(params) }),
+    query: copyValues(query),
+  };
+}
+
 export function baseRequestMeta(input: RoutedInput): Record<string, unknown> {
   const { parameters } = input;
   return {
     minimalMode: true,
     relativeProjectDir: '.',
     initURL: input.initURL,
-    ...(parameters !== undefined &&
-      parameters.resumeOnly !== true && {
-        params: copyValues(parameters.params),
-        query: copyValues(parameters.query),
-      }),
+    ...(parameters !== undefined && parameters.resumeOnly !== true && namedIn(parameters)),
     // What the Pages Router asks the platform for when a render ends in `notFound: true`, or
     // when a `fallback: false` route is asked for a member the build did not make.
     render404,
   };
+}
+
+/**
+ * `baseRequestMeta` for a render of a route's entry made for the request: the one every visitor would
+ * be answered with, at the entry's own path. What a rewrite made of this visitor's query is no part
+ * of it.
+ */
+export function entryRequestMeta(input: RoutedInput): Record<string, unknown> {
+  return baseRequestMeta(
+    input.parameters?.rewritten === true ? { ...input, parameters: undefined } : input,
+  );
 }
 
 /**
@@ -327,20 +353,34 @@ export function answeredAtMiss(response: Response): Response {
  * Another origin's answer to a rewrite that leads there, as the origin gave it but for the headers
  * under the prefix the platform keeps for its own (`PLATFORM_HEADER_PREFIX`): the runtime says what
  * it has to say to the edge, and to itself, on the answer, and none of it is another origin's word.
+ * The origin is told the visitor's address as the edge tells one (`externalRewriteHeaders`): in
+ * `x-forwarded-for` alone.
+ *
+ * The client's own upload says itself how long it is, and that it broke off. One that is the
+ * handler's side of a split does not: `splitUnder` is then the headers the client sent it under.
  */
-export async function externalRewrite(request: Request, target: URL): Promise<Response> {
+export async function externalRewrite(
+  request: Request,
+  target: URL,
+  splitUnder?: Headers,
+): Promise<Response> {
   const headers = stripPlatformHeaders(request.headers);
   headers.delete('host');
+  headers.delete(CONNECTING_IP_HEADER);
+  const upload =
+    splitUnder === undefined || request.body === null
+      ? { body: request.body }
+      : sentUnder(request.body, splitUnder);
   let response: Response;
   try {
     response = await fetchRewrite(target, {
       method: request.method,
       headers,
-      body: request.body,
+      ...upload,
       redirect: 'manual',
     });
   } catch {
-    releaseStream(request.body, 'rewrite failed: handler body unused');
+    releaseStream(upload.body, 'rewrite failed: handler body unused');
     // A name that does not resolve, a refused connection, a handshake that failed: the target is
     // unreachable, which is not the application failing. Left to propagate it would leave the
     // top-level catch reporting this app's own 500.

@@ -4,7 +4,8 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { runMigrate } from '../../src/migrate/command.ts';
-import { lineDiff, rewriteScript } from '../../src/migrate/edits.ts';
+import { rewriteScript } from '../../src/migrate/edits.ts';
+import { lineDiff } from '../../src/migrate/line-diff.ts';
 import { admitsSupportedNext, admitsSupportedNode } from '../../src/migrate/versions.ts';
 import { readWrangler } from '../../src/migrate/wrangler.ts';
 import { type Fixture, PLAIN, written } from './fixtures.ts';
@@ -101,6 +102,18 @@ describe('what migrate edits, and what it leaves', () => {
     expect(read(cjsDir, 'next.config.js')).toContain(
       "...(process.env.VERCEL ? {} : { adapterPath: require.resolve('@stayingupwind/adapter') }),",
     );
+  });
+
+  it('edits the config Next.js loads where there are two', async () => {
+    const unread = PLAIN['next.config.ts'];
+    const dir = written({
+      ...PLAIN,
+      'next.config.js': 'module.exports = {\n  reactStrictMode: true,\n};\n',
+    });
+
+    await expect(runMigrate({ projectDir: dir, ...APPLY })).resolves.toBe(0);
+    expect(read(dir, 'next.config.js')).toContain("require.resolve('@stayingupwind/adapter')");
+    expect(read(dir, 'next.config.ts')).toBe(unread);
   });
 
   it('leaves a config whose export it cannot tell to the person', async () => {

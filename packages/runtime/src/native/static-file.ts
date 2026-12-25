@@ -3,8 +3,12 @@ import { open, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 
-import { headerRulesOf, type StaticFile } from '@stayingupwind/core/bundle';
-import { type ConfiguredHeaders, headerRulesFor } from '@stayingupwind/core/manifest';
+import { headerRuleSetOf, type StaticFile } from '@stayingupwind/core/bundle';
+import {
+  type ConfiguredHeaders,
+  type HeaderRules,
+  headerRulesFor,
+} from '@stayingupwind/core/manifest';
 import {
   type ByteRange,
   clientHolds,
@@ -96,8 +100,8 @@ interface FileAnswer {
  */
 const fileAnswers = new WeakMap<RoutedInput, FileAnswer>();
 
-/** The build's header rules, judged once for the build (`headerRulesOf`). */
-const ruleSets = new WeakMap<Store['manifest'], Parameters<typeof headerRulesFor>[0]>();
+/** The build's header rules, read once for the build (`headerRuleSetOf`). */
+const ruleSets = new WeakMap<Store['manifest'], HeaderRules>();
 
 function requireMatchingFile(info: Stats, file: StaticFile): void {
   if (!info.isFile() || info.size !== file.blob.byteLength) {
@@ -118,23 +122,23 @@ function answersAsItself(status: number): boolean {
   return status === HTTP_OK;
 }
 
-/** The build's header rules as the edge judges them (`headerRulesOf`), once for the build. */
-function rulesOf(store: Store): Parameters<typeof headerRulesFor>[0] {
+/** The build's header rules as the edge judges them (`headerRuleSetOf`), once for the build. */
+function rulesOf(store: Store): HeaderRules {
   const bundle = store.manifest;
   const held = ruleSets.get(bundle);
   if (held !== undefined) return held;
-  const rules = { headerRules: headerRulesOf(bundle), routerReferences: bundle.routerReferences };
+  const rules = headerRuleSetOf(bundle);
   ruleSets.set(bundle, rules);
   return rules;
 }
 
 /**
  * What `next.config`'s header rules set on the request, as the edge judges them for a file
- * (`configured`): against the request as routing judged it, before a middleware changed it, and of
- * the rules the edge reproduces (`headerRulesOf`). Read for what the edge reads them for and routing's
- * merge does not tell: whether a rule the request selected applied (`conditioned`), and a rule's type
- * or coding where the middleware set one too. What routing laid is read off what it collected
- * (`routingHeaders`), which holds every rule it applied.
+ * (`configured`): against the request as routing judged it, before a middleware changed it. Read
+ * for what the edge reads them for and routing's merge does not tell: whether a rule the request
+ * selected applied (`conditioned`), and a rule's type or coding where the middleware set one too.
+ * What routing laid is read off what it collected (`routingHeaders`), which holds every rule it
+ * applied.
  */
 function configuredFor(input: RoutedInput, store: Store): ConfiguredHeaders {
   const { request } = input;
@@ -493,6 +497,8 @@ export function afterRouting(input: RoutedInput, response: Response): Response {
     }
   }
   if (answer.refusal) {
+    // Nor in any coding: no byte of the file goes out with a refusal, to be read by one.
+    headers.delete(CONTENT_ENCODING);
     keptByNobody(headers);
   }
   return response.body !== null && headers.has(CONTENT_LENGTH)

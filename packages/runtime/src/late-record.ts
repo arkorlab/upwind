@@ -42,6 +42,16 @@ export function lateLookup(job: Job, first: CurrentLookup): Promise<CurrentLooku
 }
 
 /**
+ * Whether the entry is one of the build's that the host could not take in (`CacheHost.leftOut`),
+ * which the build's output would answer. With no record to say that output has aged, or that a tag of
+ * it was invalidated, it would answer for good: the entry is rendered as one the build made nothing
+ * of is, and kept where its render can be.
+ */
+export function leftOutOfCache(job: Job, entryId: string, source: GenerationSource): boolean {
+  return source.onMiss === 'build' && job.runtime.host.leftOut?.has(entryId) === true;
+}
+
+/**
  * The answer to a request whose record did not come even within the longer wait (`lateLookup`),
  * where the entry's own build output would answer it (`onMiss: 'build'`): an App Router page
  * rendered for the visitor as a regeneration would make it, and the representation they asked for

@@ -2,7 +2,7 @@
 
 The code a deployment's Function is: it answers a request out of what `next build` produced, through
 the routing tables, the middleware and the prerenders the bundle carries. It holds the parts of serving a Next.js
-application that are the same whoever hosts it. On Workers the deployment runtime requires `nodejs_compat`, and the adapter builds every Function — the application's and its middleware's — to run with `global_fetch_strictly_public` as well, so that a `fetch()` to a hostname of the zone it is served from goes out the front door and reaches whatever answers there, the application itself included. The opt-in [native Node target](../../README.md#run-on-native-nodejs) selects its transport and bootstrap at build time and needs no Cloudflare runtime.
+application that are the same whoever hosts it. On Workers the deployment runtime requires `nodejs_compat`, and the adapter builds every Function — the application's and its middleware's — to run with `global_fetch_strictly_public` as well, so that a `fetch()` to a hostname of the zone it is served from goes out the front door and reaches whatever answers there, the application itself included, with `fetch_redirect_error`, so that `redirect: 'error'` fails only a request that a redirect answers, and with `enable_request_signal`, so that `request.signal` aborts when the client leaves before the answer. A `workerd` older than 1.20261201.1 does not know `fetch_redirect_error`, and does not start the Function. The opt-in [native Node target](../../README.md#on-nodejs) selects its transport and bootstrap at build time and needs no Cloudflare runtime.
 
 You do not install this to use it. `@stayingupwind/adapter` resolves it to a path and bundles it into
 each Function it builds, which is why it is published as TypeScript sources with no build step of its
@@ -125,10 +125,20 @@ judged with the view as it stands, and a pull still out goes on behind it for th
 In a deployment whose routes the build split across app Functions, every Function routes every
 request — each carries the whole `runtime.json` — and answers only its own routes. A request that
 lands on another's, after the middleware and every rewrite, is answered `421` with that Function's
-name, the routing it came to, and the request's body as it arrived (`placement.ts`, `handoff.ts`); a
+name, the routing it came to, and the request's body (`placement.ts`, `handoff.ts`); a
 resume or a regeneration naming another's route is answered so before anything is read. Handed the
 routing back, the Function that holds the route serves it without routing it again: the middleware
 has run, and what it decided travels with the request.
+
+A Worker ends a request, or an answer, whose body is a stream of the Function's own as a whole one,
+even where the stream failed: whoever reads it next would take what came of an upload the client
+broke off for all of it. So where routing replaced the client's own stream (`request-body.ts`), an
+upload that goes on is framed again. One with a length has it once more (`upload-length.ts`), to a
+Python Function or to another origin; one without aborts the request to another origin where it
+fails. So does the middleware's side to the Function of a Go Proxy, whatever length the client
+declared, for that side may end at the middleware's limit. To another app Function, and to a Python
+Function where it has no length, it goes in chunks of the Function's own, whose last says that all of
+it came (`upload-chunks.ts`).
 
 Two exchanges are worth naming here. In a resume, the edge serves the build's shell and asks the
 Function for the rest of the document, which comes back as the postponed part alone — so the visitor

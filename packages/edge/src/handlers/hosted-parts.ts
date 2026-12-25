@@ -3,6 +3,7 @@ import {
   type ConfiguredHeaders,
   foldedHeadersFor,
   headerRulesFor,
+  judgesEveryHeaderRule,
   type ProjectManifest,
   type RequestHeaderRules,
   type RouteEntry,
@@ -237,8 +238,7 @@ function configuredHeadersForPart(input: PartInput, answered: Answer): Configure
     headerRulesFor(input.manifest, input.url, routedPartHeaders(input, answered));
   if (
     answered.kind === 'data' ||
-    (input.manifest.foldedHeaderRules === undefined &&
-      input.manifest.dynamicRoutes !== undefined) ||
+    judgesEveryHeaderRule(input.manifest) ||
     Object.hasOwn(configured.headers, 'link')
   ) {
     return configured;
@@ -252,7 +252,7 @@ function configuredHeadersForPart(input: PartInput, answered: Answer): Configure
       }
     }
   } else {
-    // Unrouteable builds publish their folded rules apart: only their intentional Link returns.
+    // Such a manifest has its folded rules apart: only their intentional Link returns.
     const link = foldedHeadersFor(input.manifest, answered.entry.pathname)?.['link'];
     if (link !== undefined) {
       configured.headers['link'] = link;

@@ -355,9 +355,9 @@ async function runNextBuild(
   // storage, and a route the project would need either way is neither of those — leaving it out
   // would make `upwind build` produce a different application depending on where it ran.
   //
-  // The secret goes into the child's environment and no further. A build that has a real
-  // `AUTH_SECRET` never reads it; one that does not is rendering a development application, and
-  // rendering it with a key that survives to the next build is what makes that useful at all.
+  // The secret goes into the child's environment and no further. A production build signs nothing
+  // with it, whether or not it has an `AUTH_SECRET` (`@stayingupwind/auth`'s `secret.ts`). It is for a
+  // build in another mode, which has the key of the project's development runs.
   const authEnv = await prepareAuth(options.projectDir);
   const preload = bunPreload(adapterEnv);
   note({

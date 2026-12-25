@@ -19,13 +19,8 @@ import {
   type TimedContinue,
 } from './hosted-gate.ts';
 import { headerRulesAsRouted } from './middleware.ts';
-import {
-  abandonFileRead,
-  type EarlyFileRead,
-  handleStaticFile,
-  requestsOf,
-  startFileRead,
-} from './static-file.ts';
+import { abandonFileRead, type EarlyFileRead, requestsOf } from './static-file-read.ts';
+import { handleStaticFile, startFileRead, STORED_CODING } from './static-file.ts';
 
 export interface HostedStaticFileInput extends DeferredHostedGateInput {
   /** The file as classified: the build of it the request's own `dpl` names. */
@@ -74,7 +69,11 @@ function underRewriteStatus(response: Response, status: number): Response {
     headers.delete('content-length');
     return new Response(null, { status, headers });
   }
-  return new Response(response.body, { status, headers: response.headers });
+  return new Response(response.body, {
+    status,
+    headers: response.headers,
+    encodeBody: STORED_CODING,
+  });
 }
 
 async function answeredUnder(answered: Promise<Response>, status: number): Promise<Response> {

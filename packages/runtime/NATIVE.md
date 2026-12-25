@@ -28,28 +28,32 @@ try {
 }
 ```
 
-`createNodeBridge` accepts `maxInFlight` (default `256`), `headersTimeoutMs` (default `30_000`),
-and `onError`. A call returns once response headers arrive, while both body directions continue
-streaming with backpressure. The private listener starts lazily on an OS-assigned loopback port.
-Its own bounded keep-alive Agent reuses connections without changing application HTTP clients.
+`createNodeBridge` accepts `maxInFlight`, `headersTimeoutMs` and `onError`. Neither limit has a
+default, as `next start` has neither. A call returns once response headers arrive, while both body
+directions continue streaming with backpressure. The private listener starts lazily on an
+OS-assigned loopback port. Its own keep-alive Agent reuses connections without changing application
+HTTP clients; a call in progress holds one, which is two file descriptors beside the caller's own.
 Request metadata remains in memory, including capture callbacks and the caller's `run` function
 that restores its async context. A one-use token associates each exchange with that metadata.
 
 The handler sees the public Host, input headers and rewritten URL. Redirects remain redirects,
 compressed bytes retain their representation headers, and separate Set-Cookie fields survive.
+Response headers of any length are carried, past the 16 KiB a Node client takes by default. A value
+outside ASCII is returned as a Node client reads it, a character for each of its bytes; the host
+writes it with `HeaderBytes`, which does not encode it a second time.
 HEAD, 204, 205 and 304 responses expose no body. Connection-scoped response fields are removed.
 A failure before headers invokes the supplied error page or answers a private, non-cacheable 500;
 failed representation metadata is cleared first. A failure after headers breaks the stream.
 Upgrades, CONNECT, trailers and early hints have no representation in this interface.
 
 `NodeBridgeError.code` distinguishes `capacity`, `headers-timeout` and `closing` so the native
-host can report admission failures as 503 and header deadlines as 504. Capacity counts accepted
-handlers until their work and transport have both finished, even after their response ends. It
-rejects excess work rather than growing a pending queue. The header deadline does not limit the
-lifetime of an SSE or other streaming body. It starts at dispatch and includes request upload time.
-The native executable accepts `UPWIND_NODE_HEADERS_TIMEOUT_MS` to raise or lower this budget for
-uploads or routes needing a different response-header deadline. Set it in the process environment
-or an `upwind start --env-file` file; it must be a positive integer within Node's timer range.
+host can report admission failures as 503 and header deadlines as 504. `maxInFlight` counts
+accepted handlers until their work and transport have both finished, even after their response ends,
+and an open stream is one of them. It rejects excess work rather than growing a pending queue. The
+native executable sets none. `headersTimeoutMs` does not limit the lifetime of an SSE or other
+streaming body. It starts at dispatch and includes request upload time. The native executable takes
+it from `UPWIND_NODE_HEADERS_TIMEOUT_MS`, in its environment or an `upwind start --env-file` file,
+and logs each call that passes it; it must be a positive integer within Node's timer range.
 
 Mutations are registered with the supplied `waitUntil` from the start; safe handlers are registered
 after a normal response finish. A prematurely closed safe stream does not acquire that retention.

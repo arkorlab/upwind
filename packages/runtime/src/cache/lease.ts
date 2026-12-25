@@ -27,21 +27,19 @@ interface AttemptFailure {
 }
 
 /**
- * What the host is asked for a lease of the entry with: what the edge served, where it said, and the
+ * What the host is asked for a lease of the entry with: what the edge served, where it said, the
  * generation the request judged (`replaces`), for a host to hand back the record of a later one it
- * holds (`AttemptOutcome.record`).
+ * holds (`AttemptOutcome.record`), and whose output the build left for it (`builtGroup`).
  */
-export function attemptRequestOf(target: {
-  readonly descriptor: AttemptRequest['entry'];
-  readonly reason: AttemptRequest['reason'];
-  readonly observation?: AttemptRequest['observation'];
-  readonly replaces?: AttemptRequest['replaces'];
-}): AttemptRequest {
+export function attemptRequestOf(
+  target: Omit<AttemptRequest, 'entry'> & { readonly descriptor: AttemptRequest['entry'] },
+): AttemptRequest {
   return {
     entry: target.descriptor,
     reason: target.reason,
     ...(target.observation !== undefined && { observation: target.observation }),
     ...(target.replaces !== undefined && { replaces: target.replaces }),
+    ...(target.builtGroup !== undefined && { builtGroup: target.builtGroup }),
   };
 }
 
@@ -229,6 +227,17 @@ export function supersededBy(
     return false;
   }
   return stands(current, now);
+}
+
+/**
+ * Whether the host holds a generation made since a `revalidate()` call asked for one: one numbered
+ * `since` or later, by what the call has learned of the entry while it waited (`cache/on-demand.ts`).
+ */
+export function madeSince(
+  target: { readonly since?: number | undefined },
+  current: CurrentSummary | null | undefined,
+): current is CurrentSummary {
+  return target.since !== undefined && (current?.seq ?? 0) >= target.since;
 }
 
 /**

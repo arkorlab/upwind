@@ -5,8 +5,8 @@ import { DatabaseSync } from 'node:sqlite';
 
 import {
   kvGenerationKey,
-  MAX_TAGS_PER_CALL,
   r2BlobKey,
+  tagCallsOf,
   tagIdFor,
   tagKindOf,
 } from '@stayingupwind/core/cache';
@@ -30,7 +30,7 @@ import type {
   UploadedArtifact,
 } from '@stayingupwind/runtime/cache-host';
 
-import { limitsOf, parseVars } from '../env.ts';
+import type { ScopeLimits } from '../env.ts';
 import { createLogger } from '../logger.ts';
 import { rememberArtifactFailure } from '../scope/artifacts.ts';
 import {
@@ -66,10 +66,12 @@ import { findTag, tagsDelta, toDeltaEntry } from '../scope/tags.ts';
 import type { Timing } from '../scope/timing.ts';
 import { authorityCommitRequest } from './contract.ts';
 import { CacheFiles } from './files.ts';
+import { nativeLimits } from './limits.ts';
 import { maintainNativeCache } from './maintenance.ts';
 import type { NativeCacheWorkerOptions } from './protocol.ts';
 import { seedNativeCache } from './seed.ts';
-import { sqlStorage, transaction } from './sql.ts';
+import { sqlStorage } from './sql.ts';
+import { nativeStorage } from './storage.ts';
 import { unixMilliseconds } from './timestamp.ts';
 
 const RETRY_MS = 1000;
@@ -99,7 +101,7 @@ export class NativeAuthority implements CacheHost {
       );
       const authority = new NativeAuthority(options, database);
       await authority.#files.init();
-      await authority.#seed();
+      authority.leftOutIds = await authority.#seed();
       await authority.#pipeline.rearm(Date.now());
       const due = await authority.#storage.getAlarm();
       if (due !== null) authority.#schedule(due);
@@ -115,51 +117,36 @@ export class NativeAuthority implements CacheHost {
   readonly #sql: SqlStorage;
   readonly #files: CacheFiles;
   readonly #queue = new ScopeQueue();
-  readonly #limits = limitsOf(parseVars({}));
   readonly #log = createLogger({ component: 'native-cache' });
   readonly #storage: DurableObjectStorage;
   readonly #alarm: Alarm;
   readonly #repairs: RepairRunner;
   readonly #pipeline: MutationPipeline;
   #tables: boolean;
+  #limits: ScopeLimits;
   #settling: Promise<void> = Promise.resolve();
   #timer: ReturnType<typeof setTimeout> | undefined;
   #ticking: Promise<void> | undefined;
   #closed = false;
   #tickAgain = false;
+  /** The entries of the build's the cache was seeded without, by id (`CacheHost.leftOut`). */
+  leftOutIds: readonly string[] = [];
 
   private constructor(options: NativeCacheWorkerOptions, database: DatabaseSync) {
     this.#options = options;
     this.#database = database;
     this.#sql = sqlStorage(database);
     this.#files = new CacheFiles(options.directory, database);
-    database.exec(
-      'CREATE TABLE IF NOT EXISTS native_alarm (id INTEGER PRIMARY KEY CHECK(id=1), at INTEGER NOT NULL)',
-    );
-    this.#tables = initializeScope(this.#sql, Date.now(), NO_HISTORY);
-    this.#storage = {
-      sql: this.#sql,
-      transactionSync: <T>(body: () => T) => transaction(database, body),
-      getAlarm: () => {
-        const row = database.prepare('SELECT at FROM native_alarm WHERE id=1').get();
-        return Promise.resolve(typeof row?.['at'] === 'number' ? row['at'] : null);
+    this.#storage = nativeStorage(database, this.#sql, {
+      set: (at) => {
+        this.#schedule(at);
       },
-      setAlarm: (at: number | Date) => {
-        const moment = Number(at);
-        database
-          .prepare(
-            'INSERT INTO native_alarm(id,at) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET at=excluded.at',
-          )
-          .run(moment);
-        this.#schedule(moment);
-        return Promise.resolve();
-      },
-      deleteAlarm: () => {
-        database.exec('DELETE FROM native_alarm');
+      clear: () => {
         clearTimeout(this.#timer);
-        return Promise.resolve();
       },
-    } as unknown as DurableObjectStorage;
+    });
+    this.#tables = initializeScope(this.#sql, Date.now(), NO_HISTORY);
+    this.#limits = nativeLimits(options.directory, this.#tables ? this.#sql : undefined);
     this.#alarm = new Alarm(this.#storage);
     this.#repairs = new RepairRunner({
       storage: this.#storage,
@@ -185,6 +172,7 @@ export class NativeAuthority implements CacheHost {
           },
         };
       },
+      limits: () => this.#limits,
       tables: () => this.#tables,
       committed: (tables) => {
         this.#tables = tables;
@@ -278,6 +266,7 @@ export class NativeAuthority implements CacheHost {
 
   // Keep synchronous dependency setup failures behind #runTick's await boundary.
   async #tick(): Promise<void> {
+    this.#limits = nativeLimits(this.#options.directory, this.#tables ? this.#sql : undefined);
     await maintainNativeCache({
       ...this.#deps(),
       storage: this.#storage,
@@ -290,8 +279,15 @@ export class NativeAuthority implements CacheHost {
     });
   }
 
-  #seed(): Promise<void> {
-    return seedNativeCache(this.#options, this.#files, this.#pipeline, () => this.#settle().done);
+  #seed(): Promise<readonly string[]> {
+    return seedNativeCache({
+      options: this.#options,
+      sql: this.#sql,
+      files: this.#files,
+      pipeline: this.#pipeline,
+      log: this.#log,
+      settle: () => this.#settle().done,
+    });
   }
 
   async startAttempt(request: AttemptRequest): Promise<AttemptOutcome> {
@@ -498,14 +494,14 @@ export class NativeAuthority implements CacheHost {
   }
 
   async invalidate(request: InvalidateRequest): Promise<InvalidateOutcome> {
-    const tags = [...new Set(request.tags)];
     let revision = readRevision(this.#sql);
     const invalidations: InvalidateOutcome['invalidations'][number][] = [];
-    for (let offset = 0; offset < tags.length; offset += MAX_TAGS_PER_CALL) {
+    const calls = tagCallsOf([...new Set(request.tags)]);
+    for (const tags of calls) {
       const result = accepted(
         await this.#mutate((tx) => {
           return planInvalidate(tx, {
-            tags: tags.slice(offset, offset + MAX_TAGS_PER_CALL).map((value) => ({ value })),
+            tags: tags.map((value) => ({ value })),
             cause: { source: 'app-worker', api: request.api },
             ...(request.expire !== undefined && { expire: request.expire }),
             ...(request.inForceAt !== undefined && { inForceAt: request.inForceAt }),

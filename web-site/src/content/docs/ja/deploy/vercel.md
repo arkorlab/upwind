@@ -100,6 +100,7 @@ NEXT_ADAPTER_PATH="$(node -p "require.resolve('@stayingupwind/adapter')")" pnpm 
 | デプロイ        | Vercel                                                                                          | [`upwind deploy`](/docs/deploy/cloudflare) または [その他のホスト](/docs/deploy/other-hosts)                                                                                                                                  |
 | cron ジョブ     | `vercel.json` の `crons`                                                                        | `upwind.config.ts`、`upwind.jsonc`、`upwind.json` のいずれかの `crons`。どれもなければ `vercel.json` の設定                                                                                                                   |
 | cron リクエスト | 指定パスへの `GET`。`CRON_SECRET` が設定されていれば `Authorization: Bearer <CRON_SECRET>` 付き | `upwind deploy` では Vercel と同様、指定パスに `GET` を送信。デプロイのシークレットに `CRON_SECRET` があれば同じ `Authorization` ヘッダーが付くため、1 つのルートで両方に対応できます。他のホストでは送信方法はホスト次第です |
+| 時間の制限      | ルートの `maxDuration`                                                                          | リクエストの長さに制限なし。`maxDuration` は[適用されません](/docs/develop/runtimes#time-limits-and-regions)                                                                                                                  |
 | ストレージ      | 公開されません                                                                                  | すべての Function にバインドされます                                                                                                                                                                                          |
 
 `upwind deploy` は独自にデプロイをビルドするため、`VERCEL` の値にかかわらず常にアダプターを指定します。
@@ -130,7 +131,7 @@ export default {
 Vercel では Upwind のアダプターは動かず、アプリの配信にも Upwind ランタイムを使いません。したがって、次の機能は利用できません。
 
 - **ストレージ**。`@stayingupwind/sdk` の `db`、`kv`、`blob`、`ai`、`durableObject` は接続先が見つからず、`` `db` found no storage published in this run, so there is no D1 database to reach: … `` などの例外を投げます。`d1('DB')` や `kv('SESSIONS')` のように名前で検索した場合は `undefined` を返します。手元の `upwind dev` では動くため、見落としがちな点です。[ストレージ](/docs/storage/overview) を参照してください。
-- **認証の既定の設定**。`@stayingupwind/auth` は既定で「デプロイで公開された唯一の D1 データベース」にユーザーを保存しますが、Vercel にはそれがありません。Vercel の関数から接続できるデータベースを `database` に指定してください。本番では署名鍵がないと 500 を返し、設定すべき変数名を表示します。Vercel の環境変数に `AUTH_SECRET` を設定してください。[認証](/docs/storage/auth) を参照してください。
+- **認証の既定の設定**。`@stayingupwind/auth` は既定で「デプロイで公開された唯一の D1 データベース」にユーザーを保存しますが、Vercel にはそれがありません。Vercel の関数から接続できるデータベースを `database` に指定してください。デプロイには自分の署名鍵が必要です。Vercel の環境変数に `AUTH_SECRET` を設定してください。[認証](/docs/storage/auth) を参照してください。
 - **Cloudflare の機能**。[Durable Objects](/docs/storage/durable-objects)、[Containers](/docs/storage/containers)、[Workers AI](/docs/storage/ai)、Cloudflare [Workflows](/docs/storage/workflows)、[サービスバインディング](/docs/storage/services)。
 - **Upwind の配信機能**。エッジ、ランタイムキャッシュ、[ルートゲート](/docs/develop/route-gates)、[Go](/docs/develop/go) のルートハンドラー、[Go プロキシー](/docs/develop/go-proxy) です。代わりに Vercel のルーティングとキャッシュでアプリを配信します。
 - **Upwind 設定の `deploy` セクション**。これを読み取るのは `upwind deploy` だけです。

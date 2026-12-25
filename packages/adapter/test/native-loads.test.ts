@@ -56,7 +56,9 @@ describe('retained native capability proof', () => {
 
   async function bundled(source: string, traces?: readonly NativeAddonEntryTrace[]) {
     await writeFile(entry, source);
-    const proof = nativeLoadsPlugin(traces ?? [{ id: '/native', assets: { entry, binary } }]);
+    const proof = nativeLoadsPlugin(traces ?? [{ id: '/native', assets: { entry, binary } }], {
+      projectDir: directory,
+    });
     await using build = await rolldown({
       input: entry,
       platform: 'neutral',
@@ -211,6 +213,54 @@ describe('retained native capability proof', () => {
     expect(() => {
       auditFunction('app', { app: chunk.code }, dependencies(chunk));
     }).not.toThrow(Error);
+  });
+
+  /** The reason alone does not say which of the packages an application installs has the loader. */
+  it.each([
+    [
+      "module.exports = (name) =>\n  require('bindings')(name);\n",
+      "addon-of-a-package/index.js:2: require('bindings')(name): Native loader requires a statically known argument",
+    ],
+    [
+      "try { require('node-gyp-build')(__dirname); } catch {}\n",
+      "addon-of-a-package/index.js:1: require('node-gyp-build')(__dirname): A guarded native loader is ambiguous; refusing automatic backend selection",
+    ],
+    [
+      'module.exports = () => process.dlopen(module, process.env.ADDON);\n',
+      'addon-of-a-package/index.js:1: process.dlopen(module, process.env.ADDON): process.dlopen has no statically known native binary',
+    ],
+    [
+      "module.exports = () => require('./addon.node');\n",
+      "addon-of-a-package/index.js:1: require('./addon.node'): a native load has no owned, regular-file binary in the route trace",
+    ],
+  ])('names a loader it refuses, and the module that has it: %j', async (source, said) => {
+    const installed = path.join(directory, 'node_modules/addon-of-a-package');
+    const loader = path.join(installed, 'index.js');
+    await mkdir(installed, { recursive: true });
+    await writeFile(loader, source);
+    await writeFile(path.join(installed, 'addon.node'), new Uint8Array([0, 1, 2]));
+
+    await expect(
+      bundled("module.exports = require('addon-of-a-package');\n", [
+        { id: '/native', assets: { entry, loader, binary } },
+      ]),
+    ).rejects.toThrow(
+      `@stayingupwind/adapter: a native addon is loaded in a way this build cannot follow, at ${said}`,
+    );
+  });
+
+  it('names a file of the project from where the project is', async () => {
+    const lib = path.join(directory, 'lib');
+    await mkdir(lib);
+    await writeFile(
+      path.join(lib, 'addon.cjs'),
+      "module.exports = (n) => require('bindings')(n);\n",
+    );
+    const assets = { entry, binary };
+
+    await expect(
+      bundled("module.exports = require('./lib/addon.cjs');\n", [{ id: '/native', assets }]),
+    ).rejects.toThrow("at lib/addon.cjs:1: require('bindings')(n): Native loader requires");
   });
 
   it('refuses a guarded direct native import rather than choosing a backend from its fallback', async () => {

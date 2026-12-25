@@ -1,4 +1,4 @@
-import { decodeGenerationPack, MAX_TAGS_PER_CALL, tagKindOf } from '@stayingupwind/core/cache';
+import { decodeGenerationPack, tagCallsOf, tagKindOf } from '@stayingupwind/core/cache';
 import { type ScopeRevision, TEST_CLOCK_HEADER } from '@stayingupwind/core/paas';
 import { fromBase64 } from '@stayingupwind/core/util';
 import {
@@ -48,6 +48,7 @@ import {
 
 import { behindResponse, type FunctionCacheNaming } from './artifacts.ts';
 import { DataCopies } from './data-copies.ts';
+import { sentKeyOf } from './entry-identity.ts';
 import { Gateway } from './gateway.ts';
 import { RecordCopies } from './record-copies.ts';
 import { ScopeBeacon } from './scope-beacon.ts';
@@ -257,6 +258,12 @@ interface Copies {
   readonly beacon: ScopeBeacon | undefined;
 }
 
+/** A read or a write of a value, under the key it is sent with (`sentKeyOf`). */
+function asSent<R extends { readonly key: string }>(request: R): R {
+  const key = sentKeyOf(request.key);
+  return key === request.key ? request : { ...request, key };
+}
+
 /**
  * The value the authority holds now (`currentData`), where it is later than `than`: asked past it,
  * so the authority reads nothing of a value that is not, and checked here against an authority from
@@ -359,19 +366,15 @@ class GatewayHost implements CacheHost {
   /** Next groups all pending tags by profile; the authority bounds each request, not the group. */
   async #invalidateChunks(
     request: InvalidateRequest,
-    tags: readonly string[],
+    chunks: readonly (readonly string[])[],
   ): Promise<GatewayInvalidateResponse> {
     let revision = 0;
     const invalidations: GatewayInvalidateResponse['invalidations'] = [];
     const affectedEntryIds = new Set<string>();
-    for (let offset = 0; offset < tags.length; offset += MAX_TAGS_PER_CALL) {
+    for (const [index, tags] of chunks.entries()) {
       // One authority write at a time bounds fanout and preserves write ordering; each but the last
       // says more follow, so that the response waits for the host's telling once (`more`).
-      const outcome = await this.#invalidateChunk(
-        request,
-        tags.slice(offset, offset + MAX_TAGS_PER_CALL),
-        offset + MAX_TAGS_PER_CALL < tags.length,
-      );
+      const outcome = await this.#invalidateChunk(request, tags, index + 1 < chunks.length);
       // The latest bound conservatively fences every hard-invalidated tag. A lower bound could
       // allow a generation written between these requests to escape a later invalidation.
       revision = Math.max(revision, outcome.revision);
@@ -521,7 +524,8 @@ class GatewayHost implements CacheHost {
   }
 
   /** The value KV answers with, or where it has none, the data center's copy of one written. */
-  async getData(request: DataReadRequest): Promise<DataRead | undefined> {
+  async getData(asked: DataReadRequest): Promise<DataRead | undefined> {
+    const request = asSent(asked);
     const answer = await this.#gateway.getData(request);
     return answer ?? (await this.#copies?.find(request));
   }
@@ -539,10 +543,11 @@ class GatewayHost implements CacheHost {
    * center (`reach`), the copy is the whole of the answer, and the authority is not asked.
    */
   async getNewerData(
-    request: DataReadRequest,
+    asked: DataReadRequest,
     than: number,
     reach?: DataReach,
   ): Promise<DataRead | undefined> {
+    const request = asSent(asked);
     const copy = await this.#copies?.find(request);
     if (copy !== undefined && copy.dependencyRevision > than) {
       return copy;
@@ -563,7 +568,7 @@ class GatewayHost implements CacheHost {
   /** The write, once the authority has taken it, kept in the data center as well. */
   async setData(request: DataWriteRequest): Promise<DataWritten> {
     const sent: DataSetRequest = {
-      key: request.key,
+      key: sentKeyOf(request.key),
       entry: {
         ...request.entry,
         tags: [...request.entry.tags],
@@ -597,9 +602,11 @@ class GatewayHost implements CacheHost {
   }
 
   invalidate(request: InvalidateRequest): Promise<InvalidateOutcome> {
-    const tags = [...new Set(request.tags)];
-    if (tags.length <= MAX_TAGS_PER_CALL) return this.#invalidateChunk(request, tags);
-    return this.#invalidateChunks(request, tags);
+    const chunks = tagCallsOf([...new Set(request.tags)]);
+    const [only] = chunks;
+    return only !== undefined && chunks.length === 1
+      ? this.#invalidateChunk(request, only)
+      : this.#invalidateChunks(request, chunks);
   }
 }
 

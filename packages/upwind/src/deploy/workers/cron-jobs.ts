@@ -6,6 +6,9 @@ import { CRON_SCHEDULE_HEADER, CRON_USER_AGENT, type CronRun } from './protocol.
  * route as one would.
  */
 
+/** An answer from here on says the job was not done. A redirect ends one, as on Vercel. */
+const FAILED_FROM = 400;
+
 /** What a firing is: the trigger, and what the edge's version was given to fire it with. */
 export interface CronFiring {
   /** The Cloudflare Cron Trigger that fired, as written. */
@@ -71,7 +74,11 @@ async function fire(firing: CronFiring, job: CronRun): Promise<number> {
   return response.status;
 }
 
-/** Every job of the trigger, at once; each said, with what it was answered or why it was not. */
+/**
+ * Every job of the trigger, at once; each said, with what it was answered or why it was not. Where
+ * one failed it throws, once all of them are done: Cloudflare records the event as this function
+ * leaves it, and would list a job that fails every night among the runs that went well.
+ */
 export async function fireCronJobs(firing: CronFiring): Promise<void> {
   const jobs = jobsOn(firing.tables, firing.trigger);
   if (jobs.length === 0) {
@@ -79,13 +86,24 @@ export async function fireCronJobs(firing: CronFiring): Promise<void> {
     return;
   }
   const outcomes = await Promise.allSettled(jobs.map((job) => fire(firing, job)));
+  const failed: string[] = [];
   for (const [index, outcome] of outcomes.entries()) {
     const job = jobs[index];
     const said = `upwind cron: GET ${job?.path ?? ''} on "${job?.schedule ?? ''}"`;
-    if (outcome.status === 'fulfilled') {
+    if (outcome.status === 'fulfilled' && outcome.value < FAILED_FROM) {
       console.log(`${said} answered ${outcome.value}`);
-    } else {
-      console.error(`${said} failed: ${String(outcome.reason)}`);
+      continue;
     }
+    failed.push(job?.path ?? '');
+    console.error(
+      outcome.status === 'fulfilled'
+        ? `${said} answered ${outcome.value}`
+        : `${said} failed: ${String(outcome.reason)}`,
+    );
+  }
+  if (failed.length > 0) {
+    throw new Error(
+      `upwind cron: ${failed.length} of ${jobs.length} on "${firing.trigger}" failed: ${failed.join(', ')}`,
+    );
   }
 }

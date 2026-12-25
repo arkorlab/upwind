@@ -11,6 +11,7 @@ import { buildPaths } from './build-paths.ts';
 import { bundled, type BundleTrace } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import { bundleEdge } from './edge.ts';
+import type { ExternalImporters } from './external-importers.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
 import type { BuildFunctionInput } from './function.ts';
 import { APP_MODULE } from './generated-modules.ts';
@@ -41,6 +42,8 @@ type FunctionCodeInput = Omit<BuildFunctionInput, (typeof BESIDE_THE_CODE)[numbe
 interface CodeBundle {
   readonly modules: readonly FunctionModule[];
   readonly trace: BundleTrace;
+  /** Whose code asks for each of its externals, for the audit to name one it refuses by. */
+  readonly importers: ExternalImporters | undefined;
 }
 
 /** A Function's code as it was bundled, whatever data goes beside it. */
@@ -84,6 +87,7 @@ async function bundleApp(
 ): Promise<{
   outFile: string;
   trace: BundleTrace;
+  importers: ExternalImporters | undefined;
   linked: ReadonlySet<string>;
   native: readonly NativeLoad[];
 }> {
@@ -95,6 +99,7 @@ async function bundleApp(
   );
   // The middleware's Function, with the page runtime as React alone where that is enough.
   const native = nativeLoadsPlugin(input.entryTraces ?? [], {
+    projectDir: input.projectDir,
     placementProbe: input.kind === 'app',
   });
   const { chunk, sinks } =
@@ -120,6 +125,7 @@ async function bundleApp(
       dynamicLoads: dynamicLoadsInChunk(chunk),
       forbidden: forbiddenInChunks([chunk]),
     },
+    importers: sinks.importers,
     linked: sinks.linked,
     native: await native.retained(chunk),
   };
@@ -144,6 +150,7 @@ async function writeAppBundle(
     patches: [],
     stubs: [],
     externals: new Set(),
+    importers: new Map(),
     wasm: [],
     linked: new Set(),
   };
@@ -291,10 +298,10 @@ async function bundleCode(input: FunctionCodeInput, workDir: string): Promise<Fu
   });
   const registered = async (
     module: string,
-    bundle: { readonly outFile: string; readonly trace: BundleTrace },
+    { importers, outFile, trace }: Omit<CodeBundle, 'modules'> & { readonly outFile: string },
   ): Promise<CodeBundle> => {
-    const blob = await blobStore.putFile(bundle.outFile, contentTypeFor(bundle.outFile));
-    return { modules: [{ name: module, type: 'commonjs', blob }], trace: bundle.trace };
+    const blob = await blobStore.putFile(outFile, contentTypeFor(outFile));
+    return { modules: [{ name: module, type: 'commonjs', blob }], trace, importers };
   };
   return {
     app: await registered(names.app, app),
@@ -302,7 +309,11 @@ async function bundleCode(input: FunctionCodeInput, workDir: string): Promise<Fu
     linked:
       linked === undefined
         ? undefined
-        : { modules: await linkedModules(blobStore, linked), trace: linked.trace },
+        : {
+            modules: await linkedModules(blobStore, linked),
+            trace: linked.trace,
+            importers: linked.importers,
+          },
     native: app.native,
     wasm: await wasmModules(blobStore, input.wasm),
     // A Function whose routes go to a Container instead is uploaded nowhere, and has no use for maps.

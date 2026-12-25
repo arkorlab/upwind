@@ -11,7 +11,7 @@ import { functionSize } from '../src/function-size.ts';
 import { collectManifests } from '../src/manifests.ts';
 import { sameChunks } from '../src/same-chunks.ts';
 import { WasmCollector } from '../src/wasm.ts';
-import { offerEmbeddedWasm } from '../src/workflow.ts';
+import { offerEngineWasm } from '../src/workflow.ts';
 
 /**
  * A build stores and reads thousands of small files one after another. Through the thread pool, each
@@ -84,7 +84,7 @@ function comparesChunks(root: string, count: number): Promise<unknown> {
 }
 
 function looksForWasm(root: string, count: number): Promise<unknown> {
-  return offerEmbeddedWasm(filesIn(root, count), new WasmCollector());
+  return offerEngineWasm(filesIn(root, count), root, new WasmCollector());
 }
 
 function readsManifests(root: string, count: number): Promise<unknown> {

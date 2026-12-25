@@ -5,6 +5,7 @@ import { isWebSocketUpgrade } from '@stayingupwind/core/request';
 import { handleAsNodeRequest } from 'cloudflare:node';
 
 import { changesSomething, type InvokeInput, type Run } from './invocation.ts';
+import { dispositionAsGiven } from './loopback-framing.ts';
 import { sentAsEncoded, withHeadersChanged } from './reframe.ts';
 import { runWithTaskScheduler } from './tasks.ts';
 
@@ -52,6 +53,9 @@ const BRIDGE_PORT = 18_080;
  */
 const RENDER_KEEPALIVE_MS = 10_000;
 const HTTP_NO_CONTENT = 204;
+const HTTP_RESET_CONTENT = 205;
+/** What a client that left before its answer is answered with, which nobody reads. */
+const HTTP_CLIENT_CLOSED_REQUEST = 499;
 const HTTP_INTERNAL_ERROR = 500;
 
 /**
@@ -79,6 +83,8 @@ interface Dispatch {
   readonly url: string;
   /** Present only for an upgrade: its native transport never enters Node's HTTP serializer. */
   readonly upgrade?: { response?: Response };
+  /** The handler's own end, once it was handed the request; never a rejection (`handle`). */
+  handled?: Promise<void>;
 }
 
 interface BridgedRequest extends IncomingMessage {
@@ -104,7 +110,7 @@ async function invoke(
       return run(() =>
         input.handler(req, res, { waitUntil: input.waitUntil, requestMeta: input.requestMeta }),
       );
-    });
+    }, input.request.signal);
     if (input.expectNoResponse === true && !res.headersSent && !res.writableEnded) {
       res.statusCode = HTTP_NO_CONTENT;
       res.end();
@@ -238,6 +244,35 @@ function singleRedirectLocation(res: ServerResponse): void {
   };
 }
 
+/**
+ * A 205 goes out without a body, whatever the handler wrote: the status allows none. workerd's
+ * `node:http` server knows that of a 204 and a 304 alone, and gives a 205 a stream, which its own
+ * `Response` refuses, so that a route answering one was answered with a 500.
+ */
+function resetWithoutBody(res: ServerResponse): void {
+  const writeHead = res.writeHead.bind(res) as (status: number, ...rest: unknown[]) => unknown;
+  res.writeHead = ((status: number, ...rest: unknown[]) => {
+    if (status === HTTP_RESET_CONTENT) {
+      Reflect.set(res, '_hasBody', false);
+    }
+    return writeHead(status, ...rest);
+  }) as typeof res.writeHead;
+}
+
+/**
+ * Close the response of a client that leaves before it is answered, as its socket does on Node.js:
+ * Next.js aborts a route's `request.signal` and runs what the request left to `after()` as the
+ * response closes. Once the headers are out, the body's reader closes it (`cancel`, in workerd's
+ * `ServerResponse`).
+ */
+function closeWithClient(client: AbortSignal, res: ServerResponse): void {
+  if (client.aborted) {
+    res.destroy();
+    return;
+  }
+  client.addEventListener('abort', () => res.destroy(), { once: true });
+}
+
 /** Restore a loopback request's inputs and dispatch it to the application's Node handler. */
 function onRequest(req: IncomingMessage, res: ServerResponse): void {
   const dispatch = (req as BridgedRequest).cloudflare?.ctx as Dispatch | undefined;
@@ -252,7 +287,10 @@ function onRequest(req: IncomingMessage, res: ServerResponse): void {
   restoreHeaders(req, dispatch.input.request.headers);
   restoreHost(req, dispatch.input.request.url);
   settableSocket(req);
+  resetWithoutBody(res);
+  closeWithClient(dispatch.input.request.signal, res);
   singleRedirectLocation(res);
+  dispositionAsGiven(res);
   if (dispatch.upgrade !== undefined) {
     const upgrade = dispatch.upgrade;
     Reflect.set(res, Symbol.for(WEBSOCKET_RESPONSE_SYMBOL), (response: Response): void => {
@@ -273,8 +311,8 @@ function onRequest(req: IncomingMessage, res: ServerResponse): void {
       res.end();
     });
   }
-  const handled = handle(dispatch, req, res);
-  retainHandler(dispatch.input, res, handled);
+  dispatch.handled = handle(dispatch, req, res);
+  retainHandler(dispatch.input, res, dispatch.handled);
 }
 
 /**
@@ -382,6 +420,17 @@ export async function invokeNodeHandler(input: InvokeInput): Promise<Response> {
     url: input.url ?? `${target.pathname}${target.search}`,
     ...(upgrade !== undefined && { upgrade }),
   };
-  const response = await handleAsNodeRequest(bridge.port(), input.request, undefined, dispatch);
+  let response: Response;
+  try {
+    response = await handleAsNodeRequest(bridge.port(), input.request, undefined, dispatch);
+  } catch (error) {
+    if (!input.request.signal.aborted) {
+      throw error;
+    }
+    // Its client left (`closeWithClient`), which is no failure to log. A request that may change
+    // something counts as answered once its handler is through, as one whose client stayed.
+    await dispatch.handled;
+    return new Response(null, { status: HTTP_CLIENT_CLOSED_REQUEST });
+  }
   return dispatch.upgrade?.response ?? asWritten(response);
 }

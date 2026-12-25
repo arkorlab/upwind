@@ -1,4 +1,9 @@
-import { MAX_TAGS_PER_CALL, NEXT_ONE_YEAR_SECONDS } from '@stayingupwind/core/cache';
+import {
+  MAX_TAG_CHARACTERS_PER_CALL,
+  MAX_TAG_LENGTH,
+  MAX_TAGS_PER_CALL,
+  NEXT_ONE_YEAR_SECONDS,
+} from '@stayingupwind/core/cache';
 import {
   DEFAULT_D1_CACHE_TAG,
   installNextCacheRegistry,
@@ -131,6 +136,21 @@ describe('bounded cache invalidation requests', () => {
       affectedEntryIds: ['shared-entry', 'entry-1', 'entry-2'],
     });
     expect(outcome?.invalidations.map(({ value }) => value)).toStrictEqual(tags);
+  });
+
+  it('names long tags in as many requests as their characters take, in order', async () => {
+    const transport = gateway();
+    const host = createCacheHost({ env: ENV, fetchImpl: transport.fetchImpl })?.host;
+    const tags = Array.from({ length: 4 }, (_value, index) => String(index).repeat(MAX_TAG_LENGTH));
+    const outcome = await host?.invalidate({ tags: ['posts', ...tags], api: 'updateTag' });
+    const sent = transport.requests.map((request) => request.tags.map(({ value }) => value));
+
+    expect(sent).toStrictEqual([['posts', ...tags.slice(0, 3)], tags.slice(3)]);
+    expect(transport.requests.map((request) => request.more)).toStrictEqual([true, undefined]);
+    expect(sent.every((values) => values.join('').length <= MAX_TAG_CHARACTERS_PER_CALL)).toBe(
+      true,
+    );
+    expect(outcome?.invalidations.map(({ value }) => value)).toStrictEqual(['posts', ...tags]);
   });
 
   it('rejects a failed chunk instead of claiming the whole group was invalidated', async () => {

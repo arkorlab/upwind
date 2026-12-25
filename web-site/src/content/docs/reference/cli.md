@@ -450,7 +450,7 @@ upwind: shop, deployment dpl_4fJq8ZrT2mKx9WbN3cYhV
   upwind's own storage: KV upwind:shop:edge-state (to create), upwind:shop:cache-state (to create); R2 shop-artifacts (to create); the R2 bucket upwind--shop--deploy-lock only while a deploy runs
   deploy.storage: DB (d1) — made on the first deploy that names it, then found again
   secrets: CRON_SECRET, AUTH_SECRET
-  cron jobs: 2, on 2 Cron Triggers of shop-edge; an account holds 5 on Workers Free, 250 on Workers Paid
+  cron jobs: 2, on 2 Cron Triggers of shop-edge; an account holds 5 on Workers Free, 1,000 on Workers Paid
   reached at: https://shop-edge.example.workers.dev
   account 0123456789abcdef0123456789abcdef: 3 Workers, 0 of them this project's; with this project's at most, 15 of 500
   live: nothing yet; this would be the first deployment
@@ -511,7 +511,7 @@ Star arkorlab/upwind on GitHub using your current gh account? [y/N]
 - **Network.** Before you answer, nothing about this runs `gh`, checks whether you are signed in, checks whether you have already starred the repository, or contacts GitHub. So someone who has already starred it may still be asked once.
 - **No effect on the deploy.** The deployment's result, what is live and the exit code are settled before the question, and none of them changes. Telemetry for the run is completed before it asks, so the time spent waiting is not counted. Nothing about the question, your answer, or `gh` is sent to telemetry or an error report.
 
-**Account limits to know.** The deploy checks its plan against Workers Paid's limits as Cloudflare documents them, which Upwind holds as 500 Workers per account and 128 variables per Worker. Cloudflare documents Cron Triggers as limited to 5 per account on Workers Free and 250 on Workers Paid, and says a new trigger can take up to 15 minutes to fire.
+**Account limits to know.** The deploy checks its plan against Workers Paid's limits as Cloudflare documents them, which Upwind holds as 500 Workers per account and 128 variables per Worker. Cloudflare documents Cron Triggers as limited to 5 per account on Workers Free and 1,000 on Workers Paid (the plan of 0.8.1 and older still says 250), and says a new trigger can take up to 15 minutes to fire.
 
 ```sh
 upwind deploy --dry-run

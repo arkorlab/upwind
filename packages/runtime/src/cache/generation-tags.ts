@@ -3,6 +3,7 @@ import {
   appPathFor,
   type GenerationTag,
   implicitTagsFor,
+  isUnnameablePathTag,
   parseCacheTagsHeader,
   type RouteEntryDescriptor,
   sharedShellTagOf,
@@ -37,9 +38,11 @@ export function generationTagValues(
     descriptor.kind === 'pages'
       ? []
       : implicitTagsFor(appPathFor(descriptor.kind, descriptor.route), concrete);
-  const values = new Set(recorded);
+  const values = new Set(recorded.filter((value) => !isUnnameablePathTag(value)));
   for (const value of implicit) {
-    values.add(value);
+    if (!isUnnameablePathTag(value)) {
+      values.add(value);
+    }
   }
   // This identity survives a new render becoming complete: the immutable build still selects
   // the shared entry for later manual revalidation, even when that generation needs no resume.

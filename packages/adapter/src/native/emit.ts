@@ -8,13 +8,13 @@ import { type Plugin, type ResolveIdResult, rolldown } from 'rolldown';
 import { BlobStore } from '../blobs.ts';
 import { assertBuildPaths } from '../build-paths.ts';
 import { bundleConfig } from '../bundle-config.ts';
+import { warnOfNativeCacheHandlers } from '../cache-handlers.ts';
 import { jsLiteral } from '../codegen.ts';
 import {
   type BuildContext,
   bundleRouting,
   bypassTokenOf,
   collectEntrypoints,
-  deploymentId,
   edgeEntryOf,
   imagesConfig,
   isStaticExport,
@@ -22,18 +22,22 @@ import {
   middlewareOutput,
 } from '../collect.ts';
 import { warnOfCronsNotRead } from '../crons-not-read.ts';
+import { nativeDeploymentIds } from '../deployment-id.ts';
 import { edgeProcessPlugin } from '../edge-process.ts';
 import type { EdgeEntry } from '../edge.ts';
 import { ensureStaticRoutes } from '../ensure-static.ts';
 import { exists } from '../fs.ts';
+import { imageEncoderField, warnOfImageOptions } from '../image-options.ts';
 import type { AdapterOptions } from '../index.ts';
 import { readKeptMaps } from '../kept-maps.ts';
 import { collectPageBodies } from '../page-body-layout.ts';
 import { readProjectConfig } from '../project-config.ts';
+import { routesAsWritten, rulesAsMatched, rulesAsRead } from '../routing-rules.ts';
 import { wasmRouteDefines } from '../rust-routes/status-files.ts';
 import { carriesMaps } from '../source-maps.ts';
 import { collectStaticFiles } from '../static-files.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from '../throwing-globals.ts';
+import { reportWhatTravels } from '../what-travels.ts';
 import { adapterRoot } from './adapter-root.ts';
 import { compressField } from './compress-field.ts';
 import { EDGE_ANSWER_SOURCE, EDGE_ANSWER_WRAPPER } from './edge-answer.ts';
@@ -43,6 +47,7 @@ import {
   nativeEdgeWebPlugin,
 } from './edge-web.ts';
 import { imageEncoderFiles } from './encoder-files.ts';
+import { warnOfEncoder } from './encoder-notice.ts';
 import { copyNativeFiles, nativeAssetSources, nativeTraceFiles } from './files.ts';
 import { nativeEdgeGraphPlugin } from './graph.ts';
 import { imageCacheField } from './image-cache-field.ts';
@@ -190,7 +195,7 @@ function edgeModuleSource(entries: readonly EdgeEntry[], pathOf: (file: string) 
   ].join('\n');
 }
 
-function nativeModules(runtimeRoot: string, cacheHost: string): Plugin {
+export function nativeModules(runtimeRoot: string, cacheHost: string): Plugin {
   const resolved: Readonly<Record<string, { readonly id: string; readonly external: boolean }>> = {
     'arkor:app': { id: './app.cjs', external: true },
     'arkor:edge': { id: './edge.cjs', external: true },
@@ -227,7 +232,7 @@ function nativeModules(runtimeRoot: string, cacheHost: string): Plugin {
   };
 }
 
-async function bundleNativeModule(
+export async function bundleNativeModule(
   entry: string,
   file: string,
   plugins: readonly Plugin[] = [],
@@ -356,6 +361,12 @@ async function emitNativeHost(outDir: string, plugin: Plugin): Promise<void> {
   await bundleNativeModule(worker, path.join(outDir, CACHE_WORKER_FILE));
 }
 
+/** The encoder `/_next/image` resizes with, and what the build has to say of it. */
+async function encoderFiles(projectDir: string): Promise<string[]> {
+  await warnOfEncoder(projectDir);
+  return await imageEncoderFiles(projectDir);
+}
+
 /**
  * Produce a standalone Node artifact while sharing the Workers runtime's routing and cache semantics.
  * `botPrerenders` is what the adapter held the build to of what it declared (`declaredCapabilities`).
@@ -377,6 +388,7 @@ export async function emitNativeDeployment(
   const project = await readProjectConfig(ctx.projectDir, options.hostConfigFiles);
   assertNativeProject(project);
   warnOfCronsNotRead(project, 'node');
+  await warnOfNativeCacheHandlers(ctx.distDir, exported);
   await rm(staging, { recursive: true, force: true });
   const outDir = path.join(staging, 'node');
   await mkdir(outDir, { recursive: true });
@@ -412,20 +424,23 @@ export async function emitNativeDeployment(
     carriesMaps(options.sourceMaps),
     maps,
   );
-  const id = deploymentId();
+  const ids = nativeDeploymentIds();
   const generatedAt = new Date().toISOString();
   const bypassToken = bypassTokenOf(ctx.outputs);
   const images = await imagesConfig(ctx);
+  const rules = await rulesAsRead(bundleRouting(ctx.routing, middleware), ctx);
+  warnOfImageOptions(ctx.config, images, 'node');
   const base = {
     v: ONE_PASS_BUNDLE_VERSION as number,
     routerReferences: 'one-pass' as const,
+    ...routesAsWritten(exported),
     resourceChanges: 1 as const,
-    deploymentId: id,
+    deploymentId: ids.build,
     buildId: ctx.buildId,
     nextVersion: ctx.nextVersion,
     generatedAt,
     config: bundleConfig(ctx.config, images, options.botPrerenders),
-    routing: bundleRouting(ctx.routing, middleware),
+    routing: rulesAsMatched(rules, ctx),
     ...(bypassToken !== undefined && { bypassToken }),
     entrypoints,
     prerenders,
@@ -442,8 +457,7 @@ export async function emitNativeDeployment(
       ? []
       : [
           ...(await nativeSources(ctx)),
-          // The encoder `/_next/image` resizes with, where the build has an optimizer to answer it.
-          ...(images === undefined ? [] : await imageEncoderFiles(ctx.projectDir)),
+          ...(images === undefined ? [] : await encoderFiles(ctx.projectDir)),
         ],
     directories: [ctx.repoRoot, ctx.projectDir, ctx.distDir],
     outDir,
@@ -451,13 +465,14 @@ export async function emitNativeDeployment(
   const manifest: NativeDeploymentManifest = {
     format: 'upwind-node',
     v: 1,
-    deploymentId: id,
+    deploymentId: ids.application,
     buildId: ctx.buildId,
     nextVersion: ctx.nextVersion,
     generatedAt,
     projectDir: layout.pathOf(ctx.projectDir),
     distDir: layout.pathOf(ctx.distDir),
     ...imageCacheField(ctx, images),
+    ...imageEncoderField(ctx.config, images),
     ...compressField(ctx.config),
   };
   // A static export still needs a real cwd, even though none of its route modules are loaded.
@@ -482,4 +497,11 @@ export async function emitNativeDeployment(
   console.log(
     `@stayingupwind/adapter: wrote .arkor/node (${prerenders.length} prerenders, ${staticFiles.length} static files, ${layout.count} native files)`,
   );
+  reportWhatTravels({
+    target: 'node',
+    nextVersion: ctx.nextVersion,
+    exported,
+    prerenders,
+    edgeEntries: collected.edgeEntries,
+  });
 }

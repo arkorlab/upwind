@@ -80,9 +80,10 @@ You can also select the target without the flag: set `UPWIND_BUILD_TARGET=node` 
 
 - **Self-contained.** `files/` holds every file the server needs from your project and its dependencies, laid out as they are installed, with relative symbolic links where your package manager uses them. The artifact does not need your project's `node_modules` at runtime, and can be moved elsewhere and started there.
 - **No `.env` files.** `.env` and `.env.*` are never copied into the artifact. Give the server its environment when it starts (see [Environment variables](#environment-variables)).
-- **Image optimization.** `/_next/image` resizes and re-encodes with `sharp`, as `next start` does. The build copies `sharp`, its platform binding and `libvips` from beside your project's `next` (of which it is an optional dependency) into the artifact. Without `sharp`, images are served as their sources are, and the server says so once. What `sharp` is handed is held to the limits of Next.js 16.5.2, whichever supported release your app has: a TIFF, or a PNG more than 65,535 pixels on a side, is served as its source is; a PNG with more than 1,000 chunks ahead of its image data is refused with `400`; and of an image's EXIF only the orientation is read.
+- **Image optimization.** `/_next/image` resizes and re-encodes with `sharp`, as `next start` does. The build copies `sharp`, its platform binding and `libvips` from beside your project's `next` (of which it is an optional dependency) into the artifact. Without `sharp`, images are served as their sources are, and the server says so once. What `sharp` is handed is held to the limits of Next.js 16.5.2, whichever supported release your app has: a TIFF, or a PNG more than 65,535 pixels on a side, is served as its source is; a PNG with more than 1,000 chunks ahead of its image data is refused with `400`; and of an image's EXIF only the orientation is read. Use `sharp` 0.35.4 or later, which Next.js 16.3.4 and later install: an older one decodes AVIF with a [known vulnerability](https://github.com/advisories/GHSA-rgj7-g3m4-5g8c). :badge[Next release]{tone="next"} The server hands an older one no AVIF: an image whose source is one is served as the source is, and the build names the `sharp` it found and the version to install. A source may be as large as `images.maximumResponseBody` allows, and the `experimental.imgOpt*` options in your `next.config` apply, as under `next start`. `imgOptSafeMode` does not, and the build says so.
 - **Every prerender is included.** Unlike a Cloudflare deployment, nothing is left out of the artifact to be fetched later.
 - **Cloudflare-only modules are refused.** A build whose server code imports a Cloudflare-only module fails with `native output imports a Cloudflare-only module: <file>`.
+- **It ends with warnings of its own.** :badge[Next release]{tone="next"} It names a Next.js [older than the newest security fixes](/docs/concepts/nextjs-support#security-releases), the routes on the [edge runtime](/docs/develop/runtimes#the-edge-runtime), a Next.js 16.2, which classifies no prerender, and a [cache handler of yours](/docs/concepts/caching#your-own-cache-handlers), which is handed no page. Up to 0.8.1, a Node build says none of this.
 
 ## `upwind start` options
 
@@ -119,6 +120,8 @@ upwind start --env-file .env.production --port 8080
 
 The server sets `NODE_ENV=production`, `NEXT_RUNTIME=nodejs` and `NEXT_DEPLOYMENT_ID` (the build's deployment id) for your app. `.env` files in the project are not read by the server on their own; pass them with `--env-file`.
 
+:badge[Next release]{tone="next"} It also sets `NEXT_PRIVATE_RESPONSE_CACHE_TTL=1`, unless you give that variable a value, so that Next.js keeps no page in memory in front of the runtime cache. Up to 0.8.1, a page you have invalidated can still be served as it was for up to 10 seconds.
+
 ### Keep-alive behind a load balancer
 
 A client that sends on a pooled connection just as the server closes it gets `ECONNRESET`. Behind a proxy or load balancer that keeps idle connections open longer than about 6 seconds, set `--keepAliveTimeout` above the proxy's idle timeout:
@@ -126,6 +129,10 @@ A client that sends on a pooled connection just as the server closes it gets `EC
 ```sh
 upwind start --keepAliveTimeout 65000
 ```
+
+### Slow responses and open streams
+
+:badge[Next release]{tone="next"} Like `next start`, the server limits neither how long a route may take to respond nor how many requests are in progress, open event streams among them. To stop waiting for a slow route, set `UPWIND_NODE_HEADERS_TIMEOUT_MS` to the longest it may take to its response headers, counting the upload of the request; past it the response is `504`. A request in progress takes three file descriptors, where `next start` takes one, so for many thousands of open streams check the limit of the process (`LimitNOFILE=` under systemd, `--ulimit nofile=` in Docker). Up to 0.8.1, a route that takes more than 30 seconds gets `504`, unless the variable is set higher, and a request past 256 in progress gets `503`.
 
 ## Run without `upwind`
 
@@ -151,6 +158,7 @@ The server keeps the runtime cache — ISR pages, `fetch` cache, tags — and op
 - **Persist it.** Keep the directory across restarts, on a volume in a container, so pages regenerated and images made stay made.
 - **One process per build.** A deployment's cache is opened exclusively: a second server for the same build on the same cache directory is refused. To run several processes, give each its own `--cache-dir`. Servers do not share or coordinate their caches.
 - **A new build is a new cache.** Each build is a new deployment with its own id, so it starts its own cache scope; the old one is left on disk.
+- **Size.** :badge[Next release]{tone="next"} Pages and cached values take up to a quarter of the free disk; past that, those that have gone longest without a new render are deleted first. See [what a full cache does up to 0.8.1](/docs/concepts/caching#the-nodejs-target).
 - **Images.** An optimized image up to 8 MiB is kept for as long as clients are told they may keep it. The images directory holds up to `images.maximumDiskCacheSize` from your `next.config` (`0` keeps none), or by default up to half the free disk where it is; the least recently used go first, and the directory is looked over every hour.
 
 ## Behind a reverse proxy
@@ -161,7 +169,7 @@ Without `--origin`, the server builds each request's URL from the request's own 
 upwind start --hostname 127.0.0.1 --port 3000 --origin https://app.example
 ```
 
-With an origin, the server sets `Host`, `X-Forwarded-Host` and `X-Forwarded-Proto` from it. In every case it **removes** from each incoming request the headers a client could use to speak as the platform or a proxy: `Forwarded`, every `X-Forwarded-*`, `X-Real-IP`, `Via`, every `CF-*`, `x-arkor-*`, `x-upwind-*`, `x-middleware-*` (except `x-middleware-prefetch`), `x-nextjs-*`, `x-invoke-*`, Next.js's own internal headers (`x-next-internal-*`, `next-resume`, `x-prerender-revalidate`, `x-prerender-revalidate-if-generated`, `x-next-cache-tags`, `x-next-prelude-metadata`, `x-next-resume-state-length`, `x-next-revalidate-tag-token`, `x-next-revalidated-tags`), `x-matched-path`, `x-now-route-matches`, `x-invocation-id`, and hop-by-hop headers. Any other `x-next-*` or `x-prerender-*` header reaches your app. As a result your app cannot read the client's address from `X-Forwarded-For` or `X-Real-IP` on this target.
+With an origin, the server sets `Host`, `X-Forwarded-Host` and `X-Forwarded-Proto` from it. In every case it **removes** from each incoming request the headers a client could use to speak as the platform or a proxy: `Forwarded`, every `X-Forwarded-*`, `X-Real-IP`, `Via`, every `CF-*`, `x-arkor-*`, `x-upwind-*`, `x-middleware-*` (except `x-middleware-prefetch`), `x-nextjs-*`, `x-invoke-*`, Next.js's own internal headers (`x-next-internal-*`, `next-resume`, `x-prerender-revalidate`, `x-prerender-revalidate-if-generated`, `x-next-cache-tags`, `x-next-prelude-metadata`, `x-next-resume-state-length`, `x-next-revalidate-tag-token`, `x-next-revalidated-tags`), `x-matched-path`, `x-now-route-matches`, `x-invocation-id`, and hop-by-hop headers. Any other `x-next-*` or `x-prerender-*` header reaches your app. How your app reads the visitor's address is [below](#the-visitors-address).
 
 **A Server Action's own requests.** Next.js asks your server for the page an action redirects to, and for an action that another page holds. Without `--origin`, those requests go straight to the address the server listens on, as with `next start`, and not to the host a client names. They do not pass your proxy. If the proxy decides who may reach a path, pass `--origin`, so that they go through it too.
 
@@ -176,15 +184,37 @@ server {
     proxy_http_version 1.1;
   }
 }
+
+server {
+  listen 80;
+  server_name app.example;
+  return 301 https://$host$request_uri;
+}
 ```
+
+**Plain HTTP.** With `--origin https://…`, every request reaches your app as HTTPS, so a rule of the app's own on `x-forwarded-proto` never sees plain HTTP. Send those visitors on to HTTPS in the proxy, as the second `server` above does.
 
 Like `next start`, the server gzip-compresses responses for clients that accept gzip; set `compress: false` in `next.config` to leave compression to your proxy. The build records the setting, so rebuild after changing it: a server started on an existing build keeps that build's choice.
 
-A malformed request gets `400` with a short plain-text reason; an unexpected failure gets `500 Internal Server Error`.
+A malformed request gets `400` with a short plain-text reason; an unexpected failure gets `500 Internal Server Error`. :badge[Next release]{tone="next"} A request without a `Host`, as the HTTP/1.0 health check of a load balancer can be, is taken to be for `http://localhost:<port>`, as `next start` takes it. Up to 0.8.1, it gets `400`.
+
+### The visitor's address
+
+:badge[Next release]{tone="next"} With no proxy in front, the server sets `X-Forwarded-For` to the address the connection came from, as `next start` does. Behind a proxy it sets none: the connection is the proxy's own, and what a proxy writes in the headers above looks the same as what any client may send. A request is taken for a proxy's when the origin is `https:`, or when it carries `Forwarded`, `Via`, `X-Real-IP`, `CF-Connecting-IP`, `X-Forwarded-For`, `X-Forwarded-Host` or `X-Forwarded-Proto`. In 0.8.1 and earlier the server sets none in either case.
+
+Behind a proxy, have the proxy write the address in a header with a name of your own:
+
+```nginx title="/etc/nginx/conf.d/app.conf"
+proxy_set_header X-Client-IP $remote_addr;
+```
+
+Your app then reads `x-client-ip`. nginx replaces whatever the client sent under that name, so your app can trust it as long as only the proxy can reach the server, as with `--hostname 127.0.0.1`. With [`@stayingupwind/auth`](/docs/storage/auth#the-rate-limit), name the header in `advanced.ipAddress.ipAddressHeaders`.
 
 ## Shutting down
 
 On `SIGINT` or `SIGTERM` the server stops accepting connections and drains for up to **30 seconds**: responses in progress, handler work, `waitUntil` tasks and cache writes. It exits `0` if everything drained, and `1` if it had to stop at the deadline. A crash or the deadline can still interrupt application work — background tasks are not a durable queue. Give your process manager a stop timeout longer than 30 seconds.
+
+:badge[Next release]{tone="next"} Connections with nothing in progress close at once, and each of the others with its response. One stop often arrives as several signals, since a terminal and systemd signal every process of the group, and `upwind start` and package managers pass theirs on: the server drains once, however many come. To end it without waiting, press Ctrl+C again a second or more after the first time; it exits `130`. Up to 0.8.1, the second signal ends the server at once and cuts the responses in progress, and a connection a client keeps open can hold the server for seconds, or until the deadline.
 
 ## Run it in production
 
@@ -242,6 +272,7 @@ These are refused at build time on the Node target, because nothing on a plain N
 | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | Cron jobs, route gates, `deploy.storage`, `deploy.cspNonce` | `native Node deployments do not provide host cron jobs, route gates, Cloudflare storage bindings, or edge CSP nonces`             |
 | `deploy.bindings`                                           | `native Node deployments do not provide the Cloudflare resources named in deploy.bindings (<names>)`                              |
+| An `import` of a `cloudflare:` module                       | `native output imports a Cloudflare-only module: <file>`                                                                          |
 | Durable Objects, Containers, Cloudflare Workflows           | `native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`                                     |
 | A host's instrumentation or Workflow World                  | `native Node deployments do not support host instrumentation or a host Workflow World; project instrumentation remains supported` |
 | Go Proxy, Go Route Handlers                                 | `Go Proxy requires the cloudflare target`, `Go Route Handlers require the cloudflare target`                                      |
@@ -251,7 +282,9 @@ Upwind's storage — the databases, key-value stores and buckets in [Storage](/d
 
 What does work: routing, middleware and `proxy.ts`, streaming and Partial Prerendering, Server Actions, React Server Components, ISR and tag invalidation, image optimization, and your project's own `instrumentation.ts`.
 
-There is no Cloudflare edge in front and no coordination between servers. Several servers behind a load balancer each keep their own cache, and a tag invalidated on one is not invalidated on the others.
+The route segment config `maxDuration` and `preferredRegion` is not applied, as under `next start`. See [Time limits and regions](/docs/develop/runtimes#time-limits-and-regions).
+
+There is no Cloudflare edge in front and no coordination between servers. Several servers behind a load balancer each keep their own cache, and a tag invalidated on one is not invalidated on the others. A [`cacheHandler` or `cacheHandlers` of your own](/docs/concepts/caching#your-own-cache-handlers) can keep data where they all read it, but not pages.
 
 A Node artifact cannot be deployed with `upwind deploy` (``this is a native Node artifact; use `upwind start`, or rebuild for Cloudflare before deploying``), and `upwind deploy` never builds one (``a native Node artifact is started with `upwind start`, not uploaded as Workers``).
 

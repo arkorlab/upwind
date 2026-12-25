@@ -441,6 +441,20 @@ describe('a request as `upwind inspect` sends it', () => {
     expect(sent.headers.get('server-timing')).toBe('edge;dur=1, app;dur=2');
   });
 
+  it('reads an answer with as many headers as Cloudflare sends a visitor', async () => {
+    const cookies = Array.from({ length: 20 }, (_none, at) => `c${at}=${'v'.repeat(4000)}`);
+    const { origin } = await listening((_request, response) => {
+      response.setHeader('set-cookie', cookies);
+      response.end('signed in');
+    });
+
+    const sent = await send(origin, {}, 5000);
+
+    expect(sent.status).toBe(200);
+    expect(sent.headers.getSetCookie()).toStrictEqual(cookies);
+    expect(sent.bytes).toBe(9);
+  });
+
   it('is let go of at its deadline, whether its answer had begun or not', async () => {
     const closed: Promise<unknown>[] = [];
     const { origin } = await listening((request, response) => {

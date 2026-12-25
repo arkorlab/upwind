@@ -63,10 +63,13 @@ on:
 
 permissions: {}
 
-# One run at a time: two would each take the whole run's part of the API's budget.
+# One run at a time: two would each take the whole run's part of the API's budget. `queue: max`,
+# because by default the newest run to wait takes the place of the one that waited, and of three
+# adapters dispatched one after another the second would never be measured.
 concurrency:
   group: deploy-tests-account
   cancel-in-progress: false
+  queue: max
 
 env:
   # Nothing this repository's CI runs is anyone using upwind (`docs/telemetry.md`).

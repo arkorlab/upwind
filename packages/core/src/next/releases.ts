@@ -1,6 +1,7 @@
 /**
  * A Next.js version as the numbers it is ordered by, for what this package knows about Next.js's
- * own releases (`security.ts`, `form-actions.ts`, `crawlers.ts`).
+ * own releases (`security.ts`, `form-actions.ts`, `crawlers.ts`), and one of the `sharp` it is
+ * installed with (`sharp.ts`), which is numbered the same way.
  */
 
 /**

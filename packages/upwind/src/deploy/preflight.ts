@@ -12,7 +12,7 @@ import {
 } from '@stayingupwind/core/bundle';
 import { GO_PROXY_BINDING } from '@stayingupwind/core/paas/go-proxy';
 
-import { authLayout } from '../auth/layout.ts';
+import { unsignedAuthWarning } from '../auth/unsigned.ts';
 import type { DeploySettings } from './config.ts';
 import { cronProblems } from './crons.ts';
 import { isHostBound, reservedNames } from './env.ts';
@@ -81,12 +81,6 @@ const METADATA_PART = 'metadata';
  * Function built without it answers every cache read a miss and revalidates nothing.
  */
 const CACHE_HOST_MARK = 'upwind-cache-host-artifacts-v1';
-
-/**
- * The variables a project's auth reads its secret from where its configuration names none, any one
- * of which will do (`@stayingupwind/auth`'s `secret.ts`).
- */
-export const AUTH_SECRETS = ['AUTH_SECRET', 'BETTER_AUTH_SECRET', 'BETTER_AUTH_SECRETS'];
 
 export interface Preflight {
   readonly bundleDir: string;
@@ -282,18 +276,15 @@ async function wrongAtRuntime(bundleDir: string, bundle: DeploymentBundle): Prom
 
 /**
  * What may be wrong at runtime, where only the project's code knows whether it is: a sign-in with
- * no secret in the environment, which is right where the project's auth configuration names its
- * own; and cron jobs sent with no secret, which is right where their routes check none. An empty
- * value is no secret, as the auth package and Vercel read it.
+ * no key in the environment, which is right where the project's auth configuration names its own;
+ * and cron jobs sent with no secret, which is right where their routes check none. An empty value is
+ * no secret, as the auth package and Vercel read it.
  */
 function mayBeWrong(input: CheckInput, bundle: DeploymentBundle): string[] {
   const warnings: string[] = [];
-  const signsIn = authLayout(input.projectDir) !== undefined;
-  const given = AUTH_SECRETS.some((name) => (input.secrets.get(name) ?? '') !== '');
-  if (signsIn && !given) {
-    warnings.push(
-      `the project signs users in, and none of ${AUTH_SECRETS.join(', ')} is among the secrets with a value; unless its auth configuration names its secret itself, sign-in will refuse to answer — name one in deploy.secrets or an --env-file`,
-    );
+  const unsigned = unsignedAuthWarning(input.projectDir, input.secrets);
+  if (unsigned !== undefined) {
+    warnings.push(unsigned);
   }
   if ((bundle.crons?.length ?? 0) > 0 && (input.secrets.get(CRON_SECRET) ?? '') === '') {
     warnings.push(

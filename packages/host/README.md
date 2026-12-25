@@ -7,9 +7,10 @@ names a deployment's objects are kept under in storage, and the pieces of the ed
 something which deploys has to agree with — so that the three cannot disagree about what a field,
 a key or a header means.
 
-The published package is TypeScript sources: `exports` names `.ts` files, and there is no build
-step. `sideEffects: false` is true of it: importing a module builds its schemas and constants and
-touches nothing outside it, and a module that only reads a schema's type imports nothing it builds.
+Not on npm: `upwind` bundles it into the `dist` it ships. The package is TypeScript sources:
+`exports` names `.ts` files, and there is no build step. `sideEffects: false` is true of it:
+importing a module builds its schemas and constants and touches nothing outside it, and a module
+that only reads a schema's type imports nothing it builds.
 
 ## Entry points
 

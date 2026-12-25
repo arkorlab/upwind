@@ -11,6 +11,7 @@ import { adapterRoot } from '../native/adapter-root.ts';
 import { recordCargoConfigInputs } from './cargo-config.ts';
 import { ensureBuildDirectory, withCargoCache, withCargoTarget } from './cargo-target.ts';
 import { type GenerationInventory, publishGeneration } from './generation.ts';
+import { writeRouteModule } from './route-module.ts';
 import { type CargoInputs, prepareCargoLinks, watchedCargoInputs } from './symlink-inputs.ts';
 import { writeWasmImports } from './wasm-imports.ts';
 
@@ -432,19 +433,10 @@ async function buildRoute(
       ],
       exec,
     );
-    const methods = routeExports(await readFile(path.join(staging, 'bindings.js'), 'utf8'), source);
-    const exports = [...methods].map(([method, name]) => `${name} as ${method}`).join(', ');
+    const bindings = await readFile(path.join(staging, 'bindings.js'), 'utf8');
+    const methods = routeExports(bindings, source);
     await writeWasmImports(staging);
-    await writeFile(
-      path.join(staging, 'route.mjs'),
-      [
-        'import wasm from "#upwind-rust-wasm";',
-        'import { initSync } from "./bindings.js";',
-        'initSync({ module: wasm });',
-        `export { ${exports} } from "./bindings.js";`,
-        '',
-      ].join('\n'),
-    );
+    await writeRouteModule(staging, bindings, methods);
     const { directory, inventory } = await publishGeneration(staging, output);
     return {
       modulePath: path.join(directory, 'route.mjs'),

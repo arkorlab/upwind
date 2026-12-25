@@ -14,6 +14,11 @@ its scopes are placed, a meter of what is read and written, and whom to tell whe
 history of what each change did is a subclass's (`CacheScope.historyOf`). Where a host adds
 nothing, nothing is added.
 
+A scope is held to the ceilings its host's environment states (`CacheVars` in `./env`): how many
+entries, bytes and tags it holds, and how many regenerations it starts in a minute. Left out, they are
+`DEFAULT_CACHE_VARS`, which keep the projects that share a host's cache from crowding each other out;
+an account that serves only its own sites states `OWN_ACCOUNT_CACHE_VARS`, as `upwind deploy` does.
+
 `./standalone/worker` is the cache as a Worker of its own, for a host that runs it as it stands;
 the other entry points are its parts, for a host that composes its own.
 
@@ -21,15 +26,17 @@ the other entry points are its parts, for a host that composes its own.
 preset installs it beside the cache, as it installs Next.js. Nothing else in the package imports it,
 so a host that runs only the standalone Worker, the gateways or the authority leaves it out.
 
-The published package is TypeScript sources: `exports` names `.ts` files, and there is no build
-step. Its suites run inside workerd (`@cloudflare/vitest-plugin`).
+Not on npm: `upwind` bundles it into the `dist` it ships. The package is TypeScript sources:
+`exports` names `.ts` files, and there is no build step. Its suites run inside workerd
+(`@cloudflare/vitest-plugin`).
 
 `./native` provides the same runtime `CacheHost` contract for a single Node.js server. It keeps
 the authority's SQLite database in a dedicated worker thread and its bodies in asynchronous local
 file storage, with an exclusive database owner, persistent tag revisions and the same lease,
-publication and retention logic. `./native-worker` is bundled beside the native server by the
-adapter. This path uses no Cloudflare runtime or service. Its suites run in the `native-cache`
-Vitest project.
+publication and retention logic. It refuses nothing for want of room: it keeps to a share of the
+disk, and past that lets go of the entries longest without a new render. `./native-worker` is
+bundled beside the native server by the adapter. This path uses no Cloudflare runtime or service.
+Its suites run in the `native-cache` Vitest project.
 
 ## Entry points
 

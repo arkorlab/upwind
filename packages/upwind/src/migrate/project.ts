@@ -3,7 +3,7 @@ import path from 'node:path';
 import { CRON_SECRET } from '../deploy/workers/protocol.ts';
 import { appsBelow, declaredAbove, holdsApp, isWorkspaceRoot, NEXT_CONFIGS } from './apps.ts';
 import { exists, installedVersion, isRecord, readText, recordIn, stringsOf } from './files.ts';
-import { catalogRange, type Locked, lockedVersion } from './locked.ts';
+import { CATALOG, CATALOG_FILES, catalogRange, type Locked, lockedVersion } from './locked.ts';
 import { type Manager, managerOf } from './manager.ts';
 import { openNextOf } from './open-next.ts';
 import { sourceFilesWith } from './source-files.ts';
@@ -67,6 +67,15 @@ export interface ProjectFacts {
     readonly adapter: string | undefined;
     readonly sdk: string | undefined;
   };
+  /** Where either of upwind's packages is declared as `catalog:`: the range a catalog gives each. */
+  readonly catalog:
+    | {
+        /** The file the catalogs are in, relative to the project. */
+        readonly file: string;
+        readonly upwind: string | undefined;
+        readonly adapter: string | undefined;
+      }
+    | undefined;
   readonly vercel: {
     readonly config: boolean;
     readonly crons: number;
@@ -227,6 +236,25 @@ async function nextOf(
   });
 }
 
+/** The catalogs upwind's packages are declared from; none where neither is, or with npm. */
+async function catalogOf(
+  projectDir: string,
+  { upwind = '', adapter = '' }: ProjectFacts['installed'],
+  workspace: { readonly root: string | undefined; readonly manager: Manager },
+): Promise<ProjectFacts['catalog']> {
+  const { root = '.', manager } = workspace;
+  const file = CATALOG_FILES[manager];
+  if (file === undefined || [upwind, adapter].every((range) => !range.startsWith(CATALOG))) {
+    return undefined;
+  }
+  const at = path.resolve(projectDir, root);
+  return {
+    file: path.join(root, file),
+    upwind: await catalogRange(at, manager, 'upwind', upwind),
+    adapter: await catalogRange(at, manager, '@stayingupwind/adapter', adapter),
+  };
+}
+
 /** Everything `upwind migrate` reads of the project, read and never run. */
 export async function readProject(projectDir: string): Promise<ProjectFacts> {
   const manifest = await manifestOf(projectDir);
@@ -240,6 +268,11 @@ export async function readProject(projectDir: string): Promise<ProjectFacts> {
     lockfiles,
     isApp: here,
   });
+  const installed = {
+    upwind: value === undefined ? undefined : declared(value, 'upwind'),
+    adapter: value === undefined ? undefined : declared(value, '@stayingupwind/adapter'),
+    sdk: value === undefined ? undefined : declared(value, '@stayingupwind/sdk'),
+  };
   const nextConfig = await firstOf(projectDir, NEXT_CONFIGS);
   const upwindConfig = await firstOf(projectDir, UPWIND_CONFIGS);
   const workspaceApps = here ? [] : await appsBelow(projectDir);
@@ -253,11 +286,8 @@ export async function readProject(projectDir: string): Promise<ProjectFacts> {
     node: nodeFacts(await nodeAsked(projectDir, value)),
     next,
     scripts: stringsOf(value?.['scripts']),
-    installed: {
-      upwind: value === undefined ? undefined : declared(value, 'upwind'),
-      adapter: value === undefined ? undefined : declared(value, '@stayingupwind/adapter'),
-      sdk: value === undefined ? undefined : declared(value, '@stayingupwind/sdk'),
-    },
+    installed,
+    catalog: await catalogOf(projectDir, installed, { root: workspaceRoot, manager: manager.name }),
     vercel: await vercelOf(projectDir),
     // Not its text, which is the project's own and would be in the JSON report.
     upwindConfig: upwindConfig && {

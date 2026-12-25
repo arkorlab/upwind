@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { OWN_ACCOUNT_CACHE_VARS } from '@stayingupwind/cache/env';
 import { STANDALONE_NAMING } from '@stayingupwind/cache/standalone/naming';
 import {
   type DeploymentBundle,
@@ -79,6 +80,11 @@ const WORKERS = {
 
 /** One of each store, shared among the Workers as a host shares them. */
 const STORES = { edgeState: 'edge-state', cacheState: 'cache-state', artifacts: 'artifacts' };
+
+/** The limits `upwind deploy` binds to the cache, as text like every binding of a deployment's. */
+const CACHE_LIMITS = Object.fromEntries(
+  Object.entries(OWN_ACCOUNT_CACHE_VARS).map(([name, limit]) => [name, String(limit)]),
+);
 
 /** The date the stack's own Workers run at; each Function keeps the one its build gave it. */
 const COMPATIBILITY_DATE = '2026-09-15';
@@ -527,12 +533,13 @@ export async function startStack(options: StackOptions): Promise<LocalStack> {
     const workers: LocalWorker[] = [
       {
         ...scriptWorker(WORKERS.edge, edge),
-        // Live compression reads `node:zlib`, which the runtime has under this flag.
+        // As a deployed edge's (`uploadEdgeVersion`): it compresses with `node:zlib`, and lets go of
+        // what a visitor asked for once the visitor has left.
         compatibilityFlags:
           bundle.middleware?.runtime === 'go' ||
           bundle.entrypoints.some((entry) => entry.runtime === 'go')
             ? ['nodejs_compat', 'enable_request_signal', 'request_signal_passthrough']
-            : ['nodejs_compat'],
+            : ['nodejs_compat', 'enable_request_signal'],
         // Each name the site is reached by, a check's among them, as a deployed edge lists its own.
         bindings: { HOSTNAMES: names.hostnames, POINTER_KEY },
         kvNamespaces: { EDGE_STATE: STORES.edgeState, CACHE_STATE: STORES.cacheState },
@@ -552,12 +559,16 @@ export async function startStack(options: StackOptions): Promise<LocalStack> {
       },
       {
         ...scriptWorker(WORKERS.outbound, outbound),
+        // Without it workerd refuses the TCP connections of the Functions behind this Worker, whose
+        // `fetch` answers none: an application could not reach its database. Experimental in
+        // workerd, and what Miniflare gives its own Workers that stand where this one does.
+        compatibilityFlags: ['connect_pass_through'],
         bindings: { SITE_ORIGINS: names.origins },
         services: { EDGE: WORKERS.edge },
       },
       {
         ...scriptWorker(WORKERS.cache, cache),
-        bindings: { CACHE_TOKEN_KEY: cacheTokenKey },
+        bindings: { CACHE_TOKEN_KEY: cacheTokenKey, ...CACHE_LIMITS },
         kvNamespaces: { CACHE_STATE: STORES.cacheState },
         r2Buckets: { ARTIFACTS: STORES.artifacts },
         durableObjects: { CACHE_SCOPE: 'CacheScope' },

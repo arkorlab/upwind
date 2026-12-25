@@ -15,12 +15,12 @@ import { brotliCompressSync, gzipSync, zstdCompressSync } from 'node:zlib';
 import {
   type DeploymentBundle,
   dynamicRouting,
-  foldedHeaderRulesOf,
   headerRulesOf,
+  localeRoutingOf,
   pagesDataPathnameUnder,
   type Prerender,
+  recordedShellHeaders,
   type RouteHas,
-  shellHeaders,
   spelledPrefixOf,
   staticFileLocalesOf,
 } from '@stayingupwind/core/bundle';
@@ -1300,7 +1300,8 @@ const server = createServer((request, response) => {
   const served = String(answer.headers['x-arkor-edge'] ?? '').startsWith('static;');
   const tagged = served ? servedFileHeaders(answer) : {};
   const fileHeaders = { ...answer.headers, ...tagged };
-  if (answeredApart(request, { answer, served, headers: fileHeaders }, response)) {
+  const selectable = served && !isNonced(answer);
+  if (answeredApart(request, { answer, served: selectable, headers: fileHeaders }, response)) {
     return;
   }
   if (answeredCoded(request, answer, response)) {
@@ -1328,12 +1329,22 @@ function storedBehindMiddleware(body: string): Answer {
   };
 }
 
+/** Whether the test's edge says a nonce went into the answer (`csp=nonce`). */
+function isNonced(answer: Answer): boolean {
+  return String(answer.headers['x-arkor-edge'] ?? '')
+    .split(';')
+    .includes('csp=nonce');
+}
+
 /**
  * The headers the test's edge serves a file from storage under, as `fileHeaders` has it: its
  * digest's tag, its length said, and whether a range of it is asked for — all where the test gives
- * none of its own.
+ * none of its own. Of a page a nonce went into, none but the last: its bytes are the answer's own.
  */
 function servedFileHeaders(answer: Answer): OutgoingHttpHeaders {
+  if (isNonced(answer)) {
+    return { 'accept-ranges': 'none', ...answer.headers };
+  }
   return {
     etag: `"${sha256Of(answer.body)}"`,
     ...(answer.lengthless !== true && {
@@ -1428,6 +1439,11 @@ function typedOnHeader(key: string, value: string): HeaderRule {
     has: [{ type: 'header', key, value }],
     headers: { 'Content-Type': 'image/png' },
   };
+}
+
+/** A rule of `next.config` for the front page and `/a.txt`, on a request its `asked` holds for. */
+function robotsRule(value: string, asked: Pick<HeaderRule, 'has' | 'missing'>): HeaderRule {
+  return { sourceRegex: '^/(?:a[.]txt)?$', ...asked, headers: { 'X-Robots-Tag': value } };
 }
 
 /** A file the build wrote at `pathname`, as its bundle names one. */
@@ -1778,6 +1794,8 @@ interface StackOptions {
   readonly htmlLimitedBotPrerenders?: boolean;
   /** The headers the build's `next.config` sets, as a deploy carries its rules. */
   readonly headerRules?: readonly HeaderRule[];
+  /** The redirects of the build's `next.config`, as the build routes them. */
+  readonly redirects?: DeploymentBundle['routing']['beforeMiddleware'];
   /** The deployment's id, as its documents name it (Skew Protection's `?dpl=`). */
   readonly dplId?: string;
   /** The files the build wrote, as its bundle names them. */
@@ -1805,7 +1823,7 @@ type HeldOtherwise = {
   readonly [
     Field in
       | 'headerRules'
-      | 'foldedHeaderRules'
+      | 'localeRouting'
       | 'reservedRoutes'
       | 'dynamicRoutes'
       | 'staticFileLocales'
@@ -1819,16 +1837,16 @@ type HeldOtherwise = {
 } & { readonly routes?: ProjectManifest['routes'] };
 
 /**
- * What a deploy holds a route of the build's as: with the headers the build's shell is answered
- * with, the rules of `next.config` that name it folded in and, on a page the edge may resume, the
- * edge's recovery script permitted.
+ * What a deploy holds a route of the build's as: with the headers the build's shell was rendered
+ * with, none of a rule of `next.config` among them, and, on a page the edge may resume, the edge's
+ * recovery script permitted.
  */
 function heldAsDeployed(bundle: DeploymentBundle, route: RouteEntry): RouteEntry {
   const prerender = bundle.prerenders.find((each) => each.pathname === route.pathname);
   if (prerender === undefined || state.recovery === undefined) {
     return route;
   }
-  const built = shellHeaders(bundle, prerender);
+  const built = recordedShellHeaders(prerender);
   return {
     ...route,
     headers:
@@ -1920,7 +1938,7 @@ function stackOf(
       : [...routes];
   const routing = dynamicRouting(bundle, new Set(held.map((route) => route.pathname)));
   const headerRules = headerRulesOf(bundle).map((rule) => laidOnDocuments(rule));
-  const folded = foldedHeaderRulesOf(bundle)?.map((rule) => laidOnDocuments(rule));
+  const localeRouting = localeRoutingOf(bundle);
   const locales = staticFileLocalesOf(bundle);
   const spelledPrefix = spelledPrefixOf(bundle);
   const derived = buildProjectManifest({
@@ -1952,7 +1970,8 @@ function stackOf(
       pagesDataUnder: { basePath: '', buildId: bundle.buildId },
     }),
     ...(headerRules.length > 0 && { headerRules }),
-    ...(folded !== undefined && { foldedHeaderRules: folded }),
+    headersAsRendered: true,
+    ...(localeRouting !== undefined && { localeRouting }),
     ...(options.assetPrefix !== undefined && {
       staticFileAssetPrefix: { basePath: '', assetPrefix: options.assetPrefix },
     }),
@@ -2064,7 +2083,10 @@ function routingFor(
   const reserved = options.reservedRoutes ?? [];
   return {
     ...built,
-    beforeMiddleware: (options.headerRules ?? []).map((rule) => routeOfHeaders(rule)),
+    beforeMiddleware: [
+      ...(options.headerRules ?? []).map((rule) => routeOfHeaders(rule)),
+      ...(options.redirects ?? []),
+    ],
     // The rewrite `next build` writes from the asset prefix, first, ahead of the build's own.
     beforeFiles: [
       ...(options.assetPrefix === undefined ? [] : [assetPrefixRoute(options.assetPrefix)]),
@@ -2192,6 +2214,15 @@ function partAnswer(kind: string, body: string, headers: OutgoingHttpHeaders = {
       ...headers,
     },
     body,
+  };
+}
+
+/** A redirect to `location`, as the edge accounts for one the middleware answers with. */
+function redirectedByMiddleware(location: string): Answer {
+  return {
+    status: 307,
+    headers: { location, 'x-arkor-edge': 'passthrough;reason=middleware;mw=hit' },
+    body: '',
   };
 }
 
@@ -2522,6 +2553,35 @@ describe('what the check makes of the middleware', () => {
     });
   });
 
+  it('fails a redirect of next.config that leads a browser round for ever', async () => {
+    const onto = { status: 307, headers: { location: '/about' }, body: '' };
+    answers.set('/About', onto);
+    answers.set('/about', onto);
+    const redirects = [
+      {
+        source: '/About',
+        sourceRegex: String.raw`^\/About(?:\/)?$`,
+        headers: { Location: '/about' },
+        status: 307,
+      },
+    ];
+    const stack = stackOf([], {}, { redirects });
+    const elsewhere = await checkStack(stack, { shard: { index: 2, total: 2 } });
+
+    await expect(checkStack(stack)).resolves.toStrictEqual({
+      checked: 1,
+      failures: [
+        {
+          path: '/About',
+          reason:
+            "the redirect of next.config from /About (/About → /about → /about), redirected past the 20 redirects a browser's fetch follows, where it fails",
+        },
+      ],
+      skipped: [],
+    });
+    expect(elsewhere).toStrictEqual({ checked: 0, failures: [], skipped: [] });
+  });
+
   describe('a check that asks as one visitor', () => {
     const file = '/_next/static/chunk.js';
     const shipped: Answer = {
@@ -2618,6 +2678,28 @@ describe('what the check makes of the middleware', () => {
         failures: [],
         skipped: [
           { path: '/a.txt', reason: "the application's middleware rewrote it onto /b.txt" },
+        ],
+      });
+    });
+
+    it('fails where the middleware redirects it for ever, and is skipped where it leads somewhere', async () => {
+      answers.set('/a.txt', redirectedByMiddleware('/a.txt'));
+      answers.set('/b.txt', redirectedByMiddleware('/login'));
+
+      await expect(checkStack(stackOf([], files))).resolves.toStrictEqual({
+        checked: 1,
+        failures: [
+          {
+            path: '/a.txt',
+            reason: "redirected past the 20 redirects a browser's fetch follows, where it fails",
+          },
+        ],
+        skipped: [
+          {
+            path: '/b.txt',
+            reason:
+              "answered by the application's middleware (passthrough;reason=middleware;mw=hit)",
+          },
         ],
       });
     });
@@ -2975,6 +3057,133 @@ describe('what the check makes of the middleware', () => {
 
       expect(result.failures).toHaveLength(1);
       expect(result.failures[0]?.reason).toMatch(/^rewritten onto \/b\.txt, and answered 206/u);
+    });
+  });
+
+  describe('a page Next.js wrote as a file, of a site that asks for nonces', () => {
+    const PAGE =
+      '<!doctype html><html><head><script src="/_next/static/main.js"></script></head></html>';
+    const POLICY = "script-src 'self'";
+    const policed: HeaderRule = {
+      sourceRegex: '^/.*$',
+      headers: { 'content-security-policy': POLICY },
+    };
+    const enforce = { mode: 'enforce', strictDynamic: false } as const;
+    const plain: OutgoingHttpHeaders = {
+      'content-type': HTML,
+      'cache-control': REVALIDATE,
+      'content-security-policy': POLICY,
+      'x-arkor-edge': FILE_EDGE,
+    };
+    const named: OutgoingHttpHeaders = {
+      ...plain,
+      'cache-control': GATED,
+      'content-security-policy': `${POLICY} 'nonce-n0nce'`,
+      'x-arkor-edge': `${FILE_EDGE};csp=nonce`,
+    };
+    const nonced: Answer = {
+      headers: named,
+      onHead: { ...named, 'accept-ranges': 'none', 'cache-control': NO_STORE_CACHE_CONTROL },
+      body: stampedWith(PAGE, 'n0nce'),
+    };
+
+    /** The page the build wrote at `pathname`, answered with `answer`, as the check judges it. */
+    async function checkedAt(
+      pathname: string,
+      answer: Answer,
+      { cspNonce = enforce }: { readonly cspNonce?: CspNonceSetting | null } = {},
+    ): Promise<CheckResult> {
+      const page = fileOf(PAGE, HTML);
+      await writeFile(path.join(blobsOf(), page.sha256), PAGE);
+      answers.set(pathname, answer);
+      const site = { headerRules: [policed], ...(cspNonce !== null && { cspNonce }) };
+      return await checkStack(stackOf([], { [pathname]: page }, site));
+    }
+
+    it('is its bytes with the nonce its policy names, whatever range or validator it is asked on', async () => {
+      await expect(checkedAt('/about', nonced)).resolves.toStrictEqual({
+        checked: 1,
+        failures: [],
+        skipped: [],
+      });
+      expect(askedHeadersEach.get('/about')?.map((asked) => asked.range)).toContain('bytes=1-64');
+    });
+
+    it.each<[string, Answer, string]>([
+      [
+        'its scripts name no nonce',
+        { ...nonced, body: PAGE },
+        `answered ${PAGE.length} bytes other than its own ${stampedWith(PAGE, 'n0nce').length}`,
+      ],
+      [
+        'it goes out as it is stored',
+        { headers: plain, body: PAGE },
+        'stamped no nonce, though the site asks for one and its policies have somewhere for it',
+      ],
+      [
+        'it goes out under an entity tag',
+        { ...nonced, headers: { ...named, etag: '"kept"' } },
+        'answered under the entity tag "kept", not none',
+      ],
+      [
+        'it says how long it is',
+        { ...nonced, headers: { ...named, 'content-length': nonced.body.length } },
+        `answered with Content-Length ${nonced.body.length}, not none, as a page a nonce goes into`,
+      ],
+      [
+        'it says when its stored bytes changed',
+        { ...nonced, headers: { ...named, 'last-modified': 'Fri, 01 Jan 2027 00:00:00 GMT' } },
+        'answered with last-modified, which names the bytes in storage, though it goes out with a nonce in them',
+      ],
+      [
+        'a shared cache may keep it',
+        { ...nonced, headers: { ...named, 'cache-control': REVALIDATE } },
+        "answered for shared caches to keep, though the answer is one visitor's",
+      ],
+      [
+        'a browser that kept it is told it still holds it',
+        { ...nonced, when: { test: (asked) => asked['if-none-match'] !== undefined, status: 304 } },
+        `asked for on If-None-Match "${sha256Of(PAGE)}", answered 304, not 200`,
+      ],
+      [
+        'its headers alone may be kept',
+        { ...nonced, onHead: { ...named, 'accept-ranges': 'none' } },
+        `asked for with HEAD, not kept by nobody (${NO_STORE_CACHE_CONTROL}), but ${GATED}`,
+      ],
+    ])('fails where %s', async (_what, answer, reason) => {
+      const result = await checkedAt('/about', answer);
+
+      expect(result.failures).toStrictEqual([{ path: '/about', reason }]);
+    });
+
+    it('is one like any other for a site that asks for none', async () => {
+      const stored: Answer = { headers: plain, body: PAGE };
+      const plainly = await checkedAt('/about', stored, { cspNonce: null });
+      const stamped = await checkedAt('/about', nonced, { cspNonce: null });
+
+      expect(plainly).toStrictEqual({ checked: 1, failures: [], skipped: [] });
+      expect(stamped.failures).toStrictEqual([
+        {
+          path: '/about',
+          reason:
+            'stamped a nonce, though the site asks for none or its policies have nowhere for it',
+        },
+      ]);
+    });
+
+    /** Whoever wrote HTML of `public/` wrote its scripts, and no nonce vouches for them. */
+    it('is no HTML of public/, which goes out as it is', async () => {
+      const kept = await checkedAt('/embed.html', { headers: plain, body: PAGE });
+      const stamped = await checkedAt('/embed.html', nonced);
+
+      expect(kept).toStrictEqual({ checked: 1, failures: [], skipped: [] });
+      expect(stamped.failures).toStrictEqual([
+        {
+          path: '/embed.html',
+          reason:
+            'stamped a nonce, though the site asks for none or its policies have nowhere for it',
+        },
+      ]);
     });
   });
 
@@ -3342,15 +3551,16 @@ describe('what the check makes of the middleware', () => {
       expect(asked.every((headers) => headers['sec-fetch-dest'] !== undefined)).toBe(true);
     });
 
-    it('fails where a rule that asks of the agent claims every browser the check asks as', async () => {
+    it('is not judged where a rule that asks of the agent claims every browser the check asks as', async () => {
       const mozilla: ReservedRoute = {
         ...chromeOnly,
         has: [{ type: 'header', key: 'user-agent', value: '.+' }],
       };
       const result = await checkStack(stackOf([], files, { reservedRoutes: [mozilla] }));
 
-      expect(result.checked).toBe(1);
-      expect(result.failures[0]?.reason).toMatch(
+      expect(result.checked).toBe(0);
+      expect(result.failures).toStrictEqual([]);
+      expect(result.skipped[0]?.reason).toMatch(
         /claims every browser the check asks for the file as/u,
       );
     });
@@ -3487,9 +3697,9 @@ describe('what the check makes of the middleware', () => {
       expect(result).toStrictEqual({ checked: 1, failures: example.failures, skipped: [] });
     });
 
-    it('does not take a request for each of two overlapping deployment-header type rules as proof of both', async () => {
-      // A type over `foo` and `bar`, and another over `foo` after it, whose witnesses both carry
-      // `foo`: what `bar` is answered as no request would ask (greptile).
+    it('asks for each of two overlapping deployment-header type rules by a value that shows its type', async () => {
+      // A type over `foo` and `bar`, and another over `foo` after it: `foo` is answered as the later
+      // one's, whatever the edge makes of the first, so only `bar` says it is laid (greptile).
       const broad: HeaderRule = {
         sourceRegex: '^/a[.]txt$',
         has: [{ type: 'header', key: 'x-deployment-id', value: 'foo|bar' }],
@@ -3516,8 +3726,7 @@ describe('what the check makes of the middleware', () => {
         failures: [
           {
             path: '/a.txt',
-            reason:
-              'distinct conditioned header rules are not proved disjoint, and the check does not cover every overlapping branch: no request proves them',
+            reason: `asked for as the request a rule of next.config types it for (x-deployment-id: bar), answered as ${TEXT}, not image/png`,
           },
         ],
         skipped: [],
@@ -3903,7 +4112,7 @@ describe('what the check makes of the middleware', () => {
       expect(result).toStrictEqual({ checked: 1, failures: [], skipped: [] });
     });
 
-    it('fails where each way past a rule brings on another, past every request the check tries', async () => {
+    it('is not judged where each way past a rule brings on another, past every request the check tries', async () => {
       const chained: ReservedRoute[] = Array.from({ length: 70 }, (_, at) => {
         return {
           sourceRegex: String.raw`^/a\.txt$`,
@@ -3914,13 +4123,17 @@ describe('what the check makes of the middleware', () => {
       });
       const result = await checkStack(stackOf([], files, { reservedRoutes: chained }));
 
-      expect(result.failures).toStrictEqual([
-        {
-          path: '/a.txt',
-          reason:
-            'rules of next.config claim every request the check makes for what it lacks, and passing each over brings on another past every request the check tries: no request proves it',
-        },
-      ]);
+      expect(result).toStrictEqual({
+        checked: 0,
+        failures: [],
+        skipped: [
+          {
+            path: '/a.txt',
+            reason:
+              'rules of next.config claim every request the check makes for what it lacks, and passing each over brings on another past every request the check tries: no request proves it',
+          },
+        ],
+      });
     });
 
     it('is asked as a video element loads it, where rules claim it asked for by a fetch', async () => {
@@ -4332,7 +4545,8 @@ describe('what the check makes of the middleware', () => {
 
       expect(shared).toStrictEqual({ checked: 1, failures: [], skipped: [] });
       expect(sharedValue).toBe('shared');
-      expect(apart.failures[0]?.reason).toMatch(/only a value its pattern names/u);
+      expect(apart.failures).toStrictEqual([]);
+      expect(apart.skipped[0]?.reason).toMatch(/only a value its pattern names/u);
     });
 
     it('is asked from a page of another site, where rules claim every request from its own', async () => {
@@ -4628,7 +4842,7 @@ describe('what the check makes of the middleware', () => {
       ]);
     });
 
-    it('reports an unwitnessed quantified type condition instead of passing it over', async () => {
+    it('says that an unwitnessed quantified type condition is not judged, and judges the rest', async () => {
       answers.set('/a.txt', {
         headers: { 'content-type': TEXT, 'cache-control': REVALIDATE, 'x-arkor-edge': FILE_EDGE },
         body: 'kept bytes',
@@ -4639,18 +4853,38 @@ describe('what the check makes of the middleware', () => {
         headers: { 'Content-Type': 'image/png' },
       };
       const unproved = await checkStack(stackOf([], files, { headerRules: [quantified] }));
+      answers.set('/a.txt', {
+        headers: { 'content-type': TEXT, 'cache-control': GATED, 'x-arkor-edge': FILE_EDGE },
+        body: 'kept bytes',
+      });
+      const misheld = await checkStack(stackOf([], files, { headerRules: [quantified] }));
+      answers.set('/a.txt', {
+        headers: { 'content-type': TEXT, 'cache-control': REVALIDATE, 'x-arkor-edge': FILE_EDGE },
+        body: 'kept bytes',
+      });
       const elsewhere = await checkStack(
         stackOf([], files, {
           headerRules: [{ ...quantified, sourceRegex: '^/other[.]txt$' }],
         }),
       );
 
-      expect(unproved.failures).toHaveLength(1);
-      expect(unproved.failures[0]?.reason).toContain('no request proves it');
+      // The file as it is asked for otherwise was judged, and the rule was not: said, and no failure.
+      expect(unproved).toStrictEqual({
+        checked: 1,
+        failures: [],
+        skipped: [
+          {
+            path: '/a.txt',
+            reason: String.raw`a conditioned header rule applies to this path (the header x-site as \d{2}), but the check finds no request selecting it: no request proves it`,
+          },
+        ],
+      });
+      expect(misheld.failures).toHaveLength(1);
+      expect(misheld.failures[0]?.reason).toContain('not answered as one revalidated');
       expect(elsewhere).toStrictEqual({ checked: 1, failures: [], skipped: [] });
     });
 
-    it('reports overlapping file type selectors as unproved when one witness selects both', async () => {
+    it('asks for an overlapping file type selector by a value the later one does not select', async () => {
       const broad: HeaderRule = {
         sourceRegex: '^/a[.]txt$',
         has: [{ type: 'header', key: 'x-mode', value: 'foo|bar' }],
@@ -4673,13 +4907,20 @@ describe('what the check makes of the middleware', () => {
         }),
       );
 
-      expect(result.failures).toHaveLength(1);
-      expect(result.failures[0]?.reason).toContain('distinct conditioned header rules');
-      expect(result.failures[0]?.reason).toContain('no request proves them');
-      // The single remaining rule is exercised and fails its declared image type.
-      expect(elsewhere.failures).toHaveLength(1);
-      expect(elsewhere.failures[0]?.reason).toContain('image/png');
-      expect(elsewhere.failures[0]?.reason).not.toContain('distinct conditioned header rules');
+      // `foo` is answered as the later rule types it, and `bar` fails the image type of the first.
+      expect(result.failures).toStrictEqual([
+        {
+          path: '/a.txt',
+          reason: `asked for as the request a rule of next.config types it for (x-mode: bar), answered as ${TEXT}, not image/png`,
+        },
+      ]);
+      // The first rule alone is exercised by the first value it names.
+      expect(elsewhere.failures).toStrictEqual([
+        {
+          path: '/a.txt',
+          reason: `asked for as the request a rule of next.config types it for (x-mode: foo), answered as ${TEXT}, not image/png`,
+        },
+      ]);
       expect(traceIds.letGo).toStrictEqual(traceIds.registered);
     });
 
@@ -5070,25 +5311,26 @@ describe('what the check makes of the middleware', () => {
       );
 
       // Not proved by a stylesheet's request, which no browser makes of a script.
-      expect(result.checked).toBe(1);
-      expect(result.failures.map((failure) => failure.path)).toStrictEqual(['/a.txt']);
+      expect(result.checked).toBe(0);
+      expect(result.failures).toStrictEqual([]);
+      expect(result.skipped.map((each) => each.path)).toStrictEqual(['/a.txt']);
       expect(destinations.get('/a.txt')).not.toBe('style');
     });
 
-    it('fails where rules that ask of what a request is for claim every request a service worker of any origin makes for it', async () => {
+    it('is not judged where rules that ask of what a request is for claim every request a service worker of any origin makes for it', async () => {
       const script = 'console.log(1);';
       // Every request a service worker's update makes says so, a module of another origin's
       // worker's graph among them; every other request is claimed by what it is for.
       const rules = [
         appScriptRule({ missing: [{ type: 'header', key: 'sec-fetch-dest' }] }),
         appScriptRule({ has: [{ type: 'header', key: 'service-worker' }] }),
-        // Every destination but a service worker's, which a value matches in part as well.
+        // Every destination but a service worker's.
         appScriptRule({
           has: [
             {
               type: 'header',
               key: 'sec-fetch-dest',
-              value: '(script|(?<!service)worker|empty|document|embed|object|iframe)',
+              value: '(script|worker|sharedworker|empty|document|embed|object|iframe)',
             },
           ],
         }),
@@ -5104,15 +5346,15 @@ describe('what the check makes of the middleware', () => {
       // Not by a request no browser makes: a module another origin's service worker imports
       // without the header its update sends with every one.
       expect(result).toStrictEqual({
-        checked: 1,
-        failures: [
+        checked: 0,
+        failures: [],
+        skipped: [
           {
             path: '/app.js',
             reason:
               'a rule of next.config that asks of the user agent, its client hints, its language, its accept or upgrade-insecure-requests header, its origin, its referrer or its fetch metadata claims every browser the check asks for the file as, but not every agent: no browser proves the file',
           },
         ],
-        skipped: [],
       });
     });
 
@@ -5515,6 +5757,25 @@ describe('what the check makes of the middleware', () => {
         path: dmg,
         reason: `held by the manifest the edge serves by with type ${TEXT}, not the application/octet-stream the build wrote`,
       });
+    });
+
+    it('fails where the file a rewrite names is held as no page, though it is one', async () => {
+      // Too large for the Function to carry, which leaves the edge to answer the rewrite.
+      const page = { ...fileOf('a page', HTML), byteLength: 100_000_000 };
+      const { sha256, byteLength, contentType } = page;
+      const written = [
+        { pathname: '/about', blob: { sha256, byteLength, contentType }, immutable: false },
+      ];
+      const beforeFiles = [{ source: '/who', sourceRegex: '^/who$', destination: '/about' }];
+      const heldAs = (alias: StaticFileEntry): Promise<CheckResult> =>
+        checkStack(stackOf([], { '/about': page, '/who': alias }, { written, beforeFiles }));
+      const unsaid = await heldAs({ ...page, status: 200 });
+      const said = await heldAs({ ...page, status: 200, page: true });
+      const reason =
+        'held by the manifest the edge serves by with page false, not the true the build wrote';
+
+      expect(unsaid.failures).toContainEqual({ path: '/who', reason });
+      expect(said.failures.map((failure) => failure.reason)).not.toContain(reason);
     });
 
     it('is asked under the asset prefix its pages load it by, too', async () => {
@@ -5994,22 +6255,32 @@ describe('what the check makes of the middleware', () => {
       expect(askedHeadersEach.get('/')?.[0]?.cookie).toBe('role=admin');
     });
 
-    it('fails where only a value the check finds none of would pass a rule over', async () => {
+    it('is not judged where only a value the check finds none of would pass a rule over', async () => {
       const routes = [await routeOf('/', FRONT)];
+      answers.set('/', handedOnAs('passthrough;reason=route-not-proved'));
       const dated: ReservedRoute = {
         sourceRegex: '^/$',
         beforeFiles: true,
         missing: [{ type: 'cookie', key: 'since', value: '[0-9]{4}-[0-9]{2}' }],
       };
       const result = await checkStack(stackOf(routes, {}, { reservedRoutes: [dated] }));
+      // Answered from its shell all the same, where the rule claims the request that is asked.
+      answers.set('/', documentAnswer(FRONT, 'mw=miss;route=/'));
+      const ignored = await checkStack(stackOf(routes, {}, { reservedRoutes: [dated] }));
 
-      expect(result.failures).toStrictEqual([
-        {
-          path: '/',
-          reason:
-            'a rule of next.config claims every request the check makes for what it lacks, and only a value its pattern names, of which the check finds none it matches, would pass it over: no request proves it',
-        },
-      ]);
+      expect(result).toStrictEqual({
+        checked: 0,
+        failures: [],
+        skipped: [
+          {
+            path: '/',
+            reason:
+              'a rule of next.config claims every request the check makes for what it lacks, and only a value its pattern names, of which the check finds none it matches, would pass it over: no request proves it',
+          },
+        ],
+      });
+      expect(ignored.failures).toHaveLength(1);
+      expect(ignored.failures[0]?.reason).toContain('though a rule of next.config claims');
     });
 
     it("is the rule's where only a request of another class would pass it over", async () => {
@@ -6112,8 +6383,9 @@ describe('what the check makes of the middleware', () => {
       expect(agentsAsked.get('/')?.[0]).toBeUndefined();
     });
 
-    it('fails where a rule that asks of the agent claims every browser the check asks as', async () => {
+    it('is not judged where a rule that asks of the agent claims every browser the check asks as', async () => {
       const routes = [await routeOf('/', FRONT)];
+      answers.set('/', handedOnAs('passthrough;reason=route-not-proved'));
       const mozilla: ReservedRoute = {
         sourceRegex: '^/$',
         beforeFiles: true,
@@ -6121,8 +6393,9 @@ describe('what the check makes of the middleware', () => {
       };
       const result = await checkStack(stackOf(routes, {}, { reservedRoutes: [mozilla] }));
 
-      expect(result.checked).toBe(1);
-      expect(result.failures[0]?.reason).toMatch(
+      expect(result.checked).toBe(0);
+      expect(result.failures).toStrictEqual([]);
+      expect(result.skipped[0]?.reason).toMatch(
         /claims every browser the check asks as, but not every agent/u,
       );
     });
@@ -7334,7 +7607,7 @@ describe('what the check makes of the middleware', () => {
 
     it("is asked as no navigation from nowhere a visitor did not make, which no browser's page makes", async () => {
       const routes = [await routeOf('/', FRONT)];
-      answers.set('/', documentAnswer(FRONT, 'mw=miss;route=/'));
+      answers.set('/', handedOnAs('passthrough;reason=route-not-proved'));
       const rules = [
         frontRule({ missing: [{ type: 'header', key: 'sec-fetch-site' }] }),
         frontRule({ has: [{ type: 'header', key: 'sec-fetch-user' }] }),
@@ -7347,13 +7620,17 @@ describe('what the check makes of the middleware', () => {
       const result = await checkStack(stackOf(routes, {}, { reservedRoutes: rules }));
 
       // Every navigation a browser makes is claimed: none proves the shell.
-      expect(result.failures).toStrictEqual([
-        {
-          path: '/',
-          reason:
-            'a rule of next.config that asks of the user agent, its client hints, its language, its accept or upgrade-insecure-requests header, its origin, its referrer, its fetch metadata or a prefetch hint claims every browser the check asks as, but not every agent: no browser proves the shell',
-        },
-      ]);
+      expect(result).toStrictEqual({
+        checked: 0,
+        failures: [],
+        skipped: [
+          {
+            path: '/',
+            reason:
+              'a rule of next.config that asks of the user agent, its client hints, its language, its accept or upgrade-insecure-requests header, its origin, its referrer, its fetch metadata or a prefetch hint claims every browser the check asks as, but not every agent: no browser proves the shell',
+          },
+        ],
+      });
     });
 
     it('is asked as a navigation a visitor makes, where rules claim one no visitor made', async () => {
@@ -7664,7 +7941,7 @@ describe('what the check makes of the middleware', () => {
       },
     );
 
-    it('does not prove an overlapping rule from a request that selects its overriding rule too', async () => {
+    it('asks for a page under an overlapping rule by a value its overriding rule does not select', async () => {
       const broad: HeaderRule = {
         sourceRegex: '^/$',
         has: [{ type: 'header', key: 'x-mode', value: 'foo|bar' }],
@@ -7690,9 +7967,13 @@ describe('what the check makes of the middleware', () => {
         stackOf([await routeOf('/', FRONT)], {}, { headerRules: [broad, narrow] }),
       );
 
-      expect(result.failures).toHaveLength(1);
-      expect(result.failures[0]?.reason).toContain('distinct conditioned header rules');
-      expect(result.failures[0]?.reason).toContain('no request proves them');
+      expect(result.failures).toStrictEqual([
+        {
+          path: '/',
+          reason:
+            'asked for under the header rule (x-mode: bar), answered with x-robots-tag none, not the index the application set',
+        },
+      ]);
       expect(traceIds.letGo).toStrictEqual(traceIds.registered);
     });
 
@@ -7723,6 +8004,74 @@ describe('what the check makes of the middleware', () => {
       expect(result).toStrictEqual({ checked: 1, failures: [], skipped: [] });
       expect(traceIds.letGo).toStrictEqual(traceIds.registered);
     });
+
+    it.each(['every', 'one'] as const)(
+      'judges a page and a file under each rule of the example Next.js documents for headers(), asked as %s visitor',
+      async (visitors) => {
+        const headerRules = [
+          robotsRule('added', { has: [{ type: 'header', key: 'x-add-header' }] }),
+          robotsRule('not refused', { missing: [{ type: 'header', key: 'x-no-header' }] }),
+          robotsRule('home', {
+            has: [
+              { type: 'query', key: 'page', value: 'home' },
+              { type: 'cookie', key: 'authorized', value: 'true' },
+            ],
+          }),
+          robotsRule('authorized', {
+            has: [{ type: 'header', key: 'x-authorized', value: '(?<authorized>yes|true)' }],
+          }),
+          robotsRule('hosted', { has: [{ type: 'host', value: 'example.com' }] }),
+        ];
+        // The rules as the edge lays them, the last that holds over those before it, but `dropped`.
+        const shown = new Set<string>();
+        const serving = (dropped?: string): void => {
+          const laid: OutgoingHttpHeaders = {};
+          const test: NonNullable<Answer['when']>['test'] = (headers, _method, url) => {
+            const home = url.searchParams.get('page') === 'home';
+            const held = [
+              headers['x-add-header'] !== undefined && 'added',
+              headers['x-no-header'] === undefined && 'not refused',
+              home && headers.cookie?.includes('authorized=true') === true && 'home',
+              /^(?:yes|true)$/u.test(String(headers['x-authorized'])) && 'authorized',
+            ].findLast((value) => value !== false && value !== dropped);
+            delete laid['x-robots-tag'];
+            if (typeof held === 'string') {
+              laid['x-robots-tag'] = held;
+              shown.add(held);
+            }
+            return typeof held === 'string';
+          };
+          answers.set('/', {
+            ...documentAnswer(FRONT, 'mw=miss;route=/'),
+            when: { test, headers: laid },
+          });
+          answers.set('/a.txt', {
+            headers: { 'content-type': TEXT, 'cache-control': GATED, 'x-arkor-edge': FILE_EDGE },
+            body: 'kept bytes',
+            when: { test, headers: laid },
+          });
+        };
+        const text = { '/a.txt': fileOf('kept bytes', TEXT) };
+        const stack = stackOf([await routeOf('/', FRONT)], text, { headerRules });
+        serving();
+        const whole = await checkStack(stack, { visitors });
+        serving('added');
+        const without = await checkStack(stack, { visitors });
+        // The first rule alone sets the header on a request that has both of the first two's.
+        const missed =
+          '(x-add-header: 1, x-no-header: 1), answered with x-robots-tag none, not the added the application set';
+
+        expect(whole).toStrictEqual({ checked: 2, failures: [], skipped: [] });
+        expect(shown).toStrictEqual(new Set(['added', 'authorized', 'home', 'not refused']));
+        expect(without.failures).toStrictEqual([
+          { path: '/', reason: `asked for under the header rule ${missed}` },
+          {
+            path: '/a.txt',
+            reason: `asked for as the request a rule of next.config sets headers on it for ${missed}`,
+          },
+        ]);
+      },
+    );
 
     it('keeps a condition and its missing complement as disjoint document branches', async () => {
       const present: HeaderRule = {
@@ -7786,7 +8135,7 @@ describe('what the check makes of the middleware', () => {
       ]);
     });
 
-    it('holds a generation the edge served whole to the policy a folded rule sets as the application set it', async () => {
+    it('holds a generation the edge served whole to the policy a rule sets as the application set it', async () => {
       const policy = "script-src 'self'";
       const laid = permitted(policy);
       const rendered = '<!doctype html><html><head><title>Front, again</title></head><body>';
@@ -7814,7 +8163,7 @@ describe('what the check makes of the middleware', () => {
       };
       // The whole HEAD reads this complete generation; the later resumed HEAD reads it partial.
       capturedHeadRecords.set('/en', { [headKey]: headRecord });
-      // A build the edge does not route publishes its unconditional rules apart (`foldedHeaderRules`).
+      // An application with `i18n` has its rules judged on the path behind the locale.
       const i18n = { defaultLocale: 'en', locales: ['en'] };
       const stack = stackOf(routes, {}, { headerRules: [rule], i18n });
       answers.set('/en', servedUnder('none', policy));
@@ -7825,8 +8174,9 @@ describe('what the check makes of the middleware', () => {
       answers.set('/en', servedUnder('resume', laid));
       const resumedPermitted = await checkStack(stack);
 
-      expect(stack.manifest.foldedHeaderRules).toStrictEqual([
+      expect(stack.manifest.headerRules).toStrictEqual([
         {
+          phase: 'beforeMiddleware',
           sourceRegex: '^/en$',
           headers: { 'Content-Security-Policy': policy },
           documentHeaders: { 'Content-Security-Policy': laid },
@@ -9810,7 +10160,7 @@ describe('what the check makes of the middleware', () => {
       const claimsBrotli: ReservedRoute = {
         sourceRegex: '^/$',
         beforeFiles: true,
-        has: [{ type: 'header', key: 'accept-encoding', value: 'br' }],
+        has: [{ type: 'header', key: 'accept-encoding', value: '.*br.*' }],
       };
       const stack = withMiddleware(stackOf(routes, {}, { reservedRoutes: [claimsBrotli] }), [
         { sourceRegex: '^/$' },
@@ -9845,7 +10195,7 @@ describe('what the check makes of the middleware', () => {
       const claimsBrotli: ReservedRoute = {
         sourceRegex: '^/$',
         beforeFiles: true,
-        has: [{ type: 'header', key: 'accept-encoding', value: 'br' }],
+        has: [{ type: 'header', key: 'accept-encoding', value: '.*br.*' }],
       };
       const stack = stackOf(routes, {}, { reservedRoutes: [claimsBrotli] });
       // Handed on for want of a route in every coding, as the edge hands on a request a rule claims:
@@ -10935,13 +11285,17 @@ describe('what the check makes of the middleware', () => {
       });
       const result = await checkStack(stackOf(routes, {}, { reservedRoutes: [signedOut] }));
 
-      expect(result.failures).toStrictEqual([
-        {
-          path: '/about',
-          reason:
-            "its page's props (/_next/data/test/about.json), a rule of next.config claims every request the check makes for what it lacks, and only a value its pattern names, of which the check finds none it matches, would pass it over: no request proves it",
-        },
-      ]);
+      expect(result).toStrictEqual({
+        checked: 1,
+        failures: [],
+        skipped: [
+          {
+            path: '/about',
+            reason:
+              "its page's props (/_next/data/test/about.json), a rule of next.config claims every request the check makes for what it lacks, and only a value its pattern names, of which the check finds none it matches, would pass it over: no request proves it",
+          },
+        ],
+      });
     });
 
     it("follows what a page's props answer a browser that holds a cookie a rule claims them without", async () => {
@@ -11797,8 +12151,10 @@ describe('what the check makes of the middleware', () => {
         withMiddleware(stackOf(routes, {}), [{ sourceRegex: '^/about$' }]),
       );
 
-      expect(result.failures[0]?.path).toBe('/about');
-      expect(result.failures[0]?.reason).toMatch(
+      expect(result.failures).toStrictEqual([]);
+      expect(result.skipped).toHaveLength(1);
+      expect(result.skipped[0]?.path).toBe('/about');
+      expect(result.skipped[0]?.reason).toMatch(
         /^its prefetch segment \/_tree, .*a browser holds 51 cookies of the site's, more than one need keep of a domain \(50\), any of which it may have dropped: no request proves which it sends$/u,
       );
     });
@@ -11826,8 +12182,10 @@ describe('what the check makes of the middleware', () => {
         withMiddleware(stackOf(routes, {}), [{ sourceRegex: '^/about$' }]),
       );
 
-      expect(result.failures[0]?.path).toBe('/about');
-      expect(result.failures[0]?.reason).toMatch(
+      expect(result.failures).toStrictEqual([]);
+      expect(result.skipped).toHaveLength(1);
+      expect(result.skipped[0]?.path).toBe('/about');
+      expect(result.skipped[0]?.reason).toMatch(
         /^its prefetch segment \/_tree, .*cookie mark has ended as one browser reads its Expires and not as another does/u,
       );
     });
@@ -11892,8 +12250,12 @@ describe('what the check makes of the middleware', () => {
       };
       const result = await checkStack(stackOf(routes, {}, { headerRules: [byState] }));
 
-      expect(result.failures[0]?.path).toBe('/about');
-      expect(result.failures[0]?.reason).toMatch(
+      // The page itself was judged, and its payload is said once, however many ways it is asked.
+      expect(result.checked).toBe(1);
+      expect(result.failures).toStrictEqual([]);
+      expect(result.skipped).toHaveLength(1);
+      expect(result.skipped[0]?.path).toBe('/about');
+      expect(result.skipped[0]?.reason).toMatch(
         /^its whole React Server Components payload, .*a rule of next\.config asks of the router state it is asked from, which a browser sends as its router has cached the pages it holds, and the check builds from the path of the page it is on alone: no request proves it$/u,
       );
     });
@@ -11912,8 +12274,11 @@ describe('what the check makes of the middleware', () => {
       const config = { ...stack.bundle.config, skipProxyUrlNormalize: true };
       const result = await checkStack({ ...stack, bundle: { ...stack.bundle, config } });
 
-      expect(result.failures[0]?.path).toBe('/about');
-      expect(result.failures[0]?.reason).toMatch(
+      expect(result.checked).toBe(2);
+      expect(result.failures).toStrictEqual([]);
+      expect(result.skipped).toHaveLength(1);
+      expect(result.skipped[0]?.path).toBe('/about');
+      expect(result.skipped[0]?.reason).toMatch(
         /^its whole React Server Components payload, .*the application's middleware sees the router state it is asked from \(skipProxyUrlNormalize\)/u,
       );
     });
@@ -12499,7 +12864,7 @@ describe('what the check makes of the middleware', () => {
       expect(result.failures[0]?.reason).toMatch(/^asked for in br, /u);
     });
 
-    it("fails where its parts' answers leave a browser in more jars than the check follows", async () => {
+    it('judges its parts from as many jars as the check follows, and says that the others are not', async () => {
       const paths = ['/_a', '/_b', '/_c', '/_d', '/_e', '/_f'];
       const segments = Object.fromEntries(paths.map((at) => [at, `${at} bytes`]));
       const routes = [await routeOf('/', FRONT, { segments })];
@@ -12517,15 +12882,31 @@ describe('what the check makes of the middleware', () => {
           },
         });
       }
-      const result = await checkStack(stackOf(routes, {}, { headerRules: rules }));
+      const result = await checkStack(stackOf(routes, {}, { headerRules: rules }), {
+        visitors: 'one',
+      });
+      // The last segment fails a browser that holds the cookie of the first one's answer.
+      partAnswers.set('/|/_f', {
+        ...partAnswers.get('/|/_f')!,
+        when: { test: carryingEach('ca'), status: 500 },
+      });
+      const broken = await checkStack(stackOf(routes, {}, { headerRules: rules }), {
+        visitors: 'one',
+      });
 
-      expect(result.failures).toStrictEqual([
-        {
-          path: '/',
-          reason:
-            "its parts' answers leave a browser holding more than 32 sets of cookies, more than the check follows: no request proves the others",
-        },
-      ]);
+      expect(result).toStrictEqual({
+        checked: 1,
+        failures: [],
+        skipped: [
+          {
+            path: '/',
+            reason:
+              "its parts' answers leave a browser holding more than 32 sets of cookies, more than the check follows: no request proves the others",
+          },
+        ],
+      });
+      expect(broken.failures).toHaveLength(1);
+      expect(broken.failures[0]?.reason).toContain('with the cookies set by');
     });
 
     it('follows a redirect again from each jar, as the cookies sent to where it leads may differ', async () => {
@@ -13446,6 +13827,35 @@ describe('what the check makes of the middleware', () => {
       expect(result.failures[0]?.reason).toMatch(
         /^its prefetch segment \/_tree, from the page itself, navigated from another site's page, its cookie session kept from other sites' navigations, .*text\/plain/u,
       );
+    });
+
+    it('says what it does not judge of a browser that holds more cookies than it follows', async () => {
+      const routes = [
+        await routeOf('/about', finished, { complete: true, segments: { '/_tree': 'tree bytes' } }),
+      ];
+      // The page claimed for a visitor without any one of five cookies, which the check asks past
+      // with all of them: kept from another site's navigation, and by the path, in any way.
+      const names = ['a', 'b', 'c', 'd', 'e'];
+      const rules = names.map((name) => aboutWithout(name));
+      answers.set('/about', claimedWithout(finishedAnswer(finished, '/about'), ...names));
+      const result = await checkStack(stackOf(routes, {}, { reservedRoutes: rules }));
+
+      expect(result.checked).toBe(1);
+      expect(result.failures).toStrictEqual([]);
+      expect(result.skipped).toStrictEqual([
+        {
+          path: '/about',
+          reason: expect.stringMatching(
+            /by Chrome, from another site's page, its 5 cookies may each be kept from other sites' navigations, more than the check follows every set of \(4\): no request proves them$/u,
+          ) as string,
+        },
+        {
+          path: '/about',
+          reason: expect.stringMatching(
+            /^its navigation's 5 cookies may be kept in more ways than the check follows \(256\)/u,
+          ) as string,
+        },
+      ]);
     });
 
     it("is asked after each place a browser's navigation of the page comes from, with what each set", async () => {
@@ -14840,7 +15250,7 @@ describe('what the check makes of the middleware', () => {
         sourceRegex: '^/$',
         has: [
           { type: 'header', key: 'rsc' },
-          { type: 'header', key: 'accept-encoding', value: 'br' },
+          { type: 'header', key: 'accept-encoding', value: '.*br.*' },
         ],
         headers: { 'x-coded': 'br' },
       };
@@ -15242,20 +15652,20 @@ describe('what the check makes of the middleware', () => {
         });
         return readMiddlewareResponse(response, url, new Headers(asked));
       };
-      const withoutRsc = expectationOf(stack, url, file, {
+      const withoutRsc = await expectationOf(stack, url, file, {
         headers: asked,
         answer,
         middleware: decidedFor('0'),
       });
-      const withRsc = expectationOf(stack, url, file, {
+      const withRsc = await expectationOf(stack, url, file, {
         headers: asked,
         answer,
         middleware: decidedFor('1'),
       });
 
       expect(answer.headers.vary).toBe('Origin');
-      expect(fileFailure(file, answer, withoutRsc)).toBeUndefined();
-      expect(fileFailure(file, answer, withRsc)).toBe(
+      expect(fileFailure(answer, withoutRsc)).toBeUndefined();
+      expect(fileFailure(answer, withRsc)).toBe(
         `answered with vary Origin, not the Origin, ${RSC_VARY} the application set`,
       );
     });
@@ -16063,8 +16473,10 @@ describe('what the check makes of the middleware', () => {
       expect(answer).toHaveLength(0);
       expect(answer.headers['content-length']).toBe('1');
       expect(
-        fileHeadFailure(file, answer, {
+        fileHeadFailure(answer, {
           status: 205,
+          bytes: { sha256: file.sha256, byteLength: file.byteLength, said: '10' },
+          misnonced: undefined,
           ranges: 'bytes',
           bodylessRewrite: true,
           type: TEXT,

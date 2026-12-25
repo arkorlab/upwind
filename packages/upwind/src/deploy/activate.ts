@@ -3,7 +3,7 @@ import { compareCodeUnits } from '@stayingupwind/core/util';
 import {
   type AccountScope,
   createDeployment,
-  listDeployments,
+  liveDeployment,
   type VersionShare,
   type WorkerDeployment,
 } from './cloudflare/workers.ts';
@@ -197,7 +197,7 @@ async function stillChecking(
   input: ActivateInput,
   checking: readonly VersionShare[],
 ): Promise<boolean> {
-  const [now] = (await listDeployments(input.scope, input.edge)) ?? [];
+  const now = await liveDeployment(input.scope, input.edge);
   return sameShares(now?.versions, checking);
 }
 
@@ -238,7 +238,7 @@ export async function activate(input: ActivateInput): Promise<Activation> {
   }
   const { scope, edge, expected } = input;
   // Read now, not when the run began: what this run makes the deployment is said from what it is.
-  const [current] = (await listDeployments(scope, edge)) ?? [];
+  const current = await liveDeployment(scope, edge);
   const previous = liveVersionOf(current);
   if (previous === expected.versionId) {
     // Live already: nothing to switch, and a split of a version with itself is no deployment.

@@ -86,6 +86,7 @@ function storeOf(
     ]),
     pathnames: [route],
     slashSpellings: new Map(),
+    staticFiles: new Map(),
   } as unknown as Store;
 }
 

@@ -65,7 +65,10 @@ const EXTERNAL = /^https?:\/\//u;
  * What a `Location` names ahead of its path: a scheme, perhaps, and then the authority after two
  * slashes, either of which a browser reads a backslash as.
  */
-const AUTHORITY = /^(?:[a-z][\d+.a-z-]*:)?[/\\]{2}(?<authority>[^/?#\\]*)/iu;
+const AUTHORITY =
+  /^(?:[a-z][\d+.a-z-]*:)?[/\\]{2}(?<authority>(?:(?!\$withSlash(?:Root|[a-z]))[^/?#\\])*)/iu;
+/** A group that begins with the slash of a path, which a host ends at (`SLASHED_GROUP`). */
+const WITH_ITS_SLASH = /^withSlash(?:Root|[a-z])$/u;
 const PLACE = /^\d+$/u;
 const STARTS_WITH_A_DIGIT = /^\d/u;
 const NOT_A_LETTER = /[^A-Za-z]/gu;
@@ -75,6 +78,8 @@ const NOT_A_LETTER = /[^A-Za-z]/gu;
  * text of its own, which would then be read as taking a value there (`standInsFor`).
  */
 const STAND_INS = ['upwindvalue', 'upwindreference'] as const;
+/** What follows one that stands for a value with the slash before it, or for neither. */
+const SLASH_WITHIN = 'withitsslash';
 const PARTS = [
   'protocol',
   'username',
@@ -174,7 +179,8 @@ function withStandIns(text: string, names: readonly string[], standIn: string): 
     if (name === undefined) {
       dollar = text.indexOf('$', dollar + 1);
     } else {
-      out += `${text.slice(from, dollar)}${standIn}`;
+      const stood = WITH_ITS_SLASH.test(name) ? `/${standIn}${SLASH_WITHIN}` : standIn;
+      out += `${text.slice(from, dollar)}${stood}`;
       from = dollar + 1 + name.length;
       dollar = text.indexOf('$', from);
     }
@@ -296,7 +302,10 @@ function standInsFor(destination: string): readonly string[] {
 /** Each part of what was written, read as a URL, cut where `standIn` stands for a reference. */
 function piecesOf(written: Referring, standIn: string, base: URL): string[][] | undefined {
   const read = parsed(withStandIns(written.destination, written.names, standIn), base);
-  return read === undefined ? undefined : PARTS.map((part) => read[part].split(standIn));
+  const withSlash = `/${standIn}${SLASH_WITHIN}`;
+  return read === undefined
+    ? undefined
+    : PARTS.map((part) => read[part].split(withSlash).join(standIn).split(standIn));
 }
 
 /**

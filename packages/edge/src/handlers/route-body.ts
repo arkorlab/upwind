@@ -27,7 +27,7 @@ import { foregroundDocument, shouldAsk, triggerDetached } from '../cache/regener
 import type { EdgeMetric } from '../observability/metrics.ts';
 import { layStoredConfiguredOver, withJudgedRules } from './configured-headers.ts';
 import { type HostedGateInput, serveAfterMiddleware, type TimedContinue } from './hosted-gate.ts';
-import { offTheEdge } from './hosted-route.ts';
+import { manifestAsLeft, offTheEdge } from './hosted-route.ts';
 import { serveHostedFile } from './hosted-static-file.ts';
 import { handedHeaders } from './middleware.ts';
 import { observeMetric, observeServed } from './observer.ts';
@@ -185,8 +185,9 @@ async function serveBody(
   if (controlledMiddleware(middleware, headers)) {
     return input.passthrough(BODY_UNSHAREABLE, middleware);
   }
+  const rules = manifestAsLeft(manifest, middleware);
   if (middleware?.rewritten === true) {
-    if (isReserved(manifest, url, headers, true)) {
+    if (isReserved(rules, url, headers, true)) {
       return input.passthrough('reserved', middleware);
     }
     const file = serveHostedFile({ ...input, configured }, url, middleware, dispatches);
@@ -196,7 +197,7 @@ async function serveBody(
     method: input.request.method,
     url,
     headers,
-    manifest,
+    manifest: rules,
     deployment: manifest.deployment,
   });
   // Re-evaluate the request after middleware, including rewrites, pins and bypass conditions.

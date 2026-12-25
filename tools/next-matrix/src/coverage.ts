@@ -70,6 +70,8 @@ export interface FixtureCoverage {
   readonly goProxyFile?: string;
   /** A fixture may configure the built adapter with its own generic host hooks. */
   readonly adapterFile?: string;
+  /** What a variant installs other than its fixture's `package.json` asks for, by package. */
+  readonly dependencies?: Readonly<Record<string, string>>;
   /** A dedicated proof: opt in with `--fixture` and use one of these resolved Next.js versions. */
   readonly proofVersions?: readonly string[];
   /** The physical output in dependency records; omitted for the usual `.next/`. */
@@ -94,6 +96,11 @@ export function namesIn(expected: readonly Expected[]): string[] {
 
 const NEXT_GO_RC5 = '16.5.0-rc.5';
 const GO_ROUTE_PATCHES = [LOAD_MANIFEST, TURBOPACK_RUNTIME, TURBOPACK_ROOT] as const;
+const WORKFLOW_RUN = {
+  adapterFile: ADAPTER_FILE,
+  expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT, WORKFLOW_QUICKJS],
+  chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT, WORKFLOW_QUICKJS],
+} as const satisfies FixtureCoverage;
 
 export const FIXTURE_COVERAGE = {
   'next-webpack': {
@@ -223,6 +230,7 @@ export const FIXTURE_COVERAGE = {
   },
   // The Workflow SDK, whose engine embeds its WebAssembly in a chunk of the flow route's: the one
   // patch here that `next-minimal` cannot reach, and it fires in the workflow Function alone.
+  // `next-workflow-run`, below, has the releases that name its files in that chunk instead.
   'next-workflow': {
     expected: [...PACKAGE_PATCHES, TURBOPACK_RUNTIME, TURBOPACK_ROOT, WORKFLOW_QUICKJS],
     chunks: [
@@ -232,6 +240,16 @@ export const FIXTURE_COVERAGE = {
       TURBOPACK_ROOT,
       WORKFLOW_QUICKJS,
     ],
+  },
+  // A release of the SDK that names the files of its engine, and a run on it in workerd, from its
+  // start through a sleep and a hook to its end: whether the engine loads is what only a run says.
+  'next-workflow-run': WORKFLOW_RUN,
+  // The same with whatever release npm has as `latest`: the SDK has moved its engine once in a
+  // minor release, and every run on a release that does so again would fail.
+  'next-workflow-run-latest': {
+    ...WORKFLOW_RUN,
+    sourceFixture: 'next-workflow-run',
+    dependencies: { workflow: 'latest' },
   },
   // Two requests for one `"use cache"` entry in one isolate, the second while the first reads it,
   // against a cache host of the fixture's own: the Function is run in workerd, not only built.
@@ -244,6 +262,12 @@ export const FIXTURE_COVERAGE = {
   // that keep a prerender's tasks in order are for, and what no reading of a bundle shows.
   'next-prerender-on-demand': {
     expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT, 'fast-immediates', 'task-timers'],
+    chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+  },
+  // One application under each setting that moves the path a page is found by, its deployments'
+  // answers held to `next start`'s (`parity.ts`).
+  'next-parity': {
+    expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },
 } as const satisfies Readonly<Record<string, FixtureCoverage>>;

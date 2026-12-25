@@ -4,7 +4,12 @@ import { checkedImagesConfigSchema, imagesConfigFromNextManifest } from '../src/
 import { classifyImageRequest } from '../src/images/classify.ts';
 import { type ImagesConfig, imagesConfigSchema } from '../src/images/config.ts';
 import { allowedImageDestination } from '../src/images/destination.ts';
-import { BYPASS_IMAGE_TYPES, detectImageType, outputImageType } from '../src/images/detect.ts';
+import {
+  BYPASS_IMAGE_TYPES,
+  detectImageType,
+  isAnimatedPng,
+  outputImageType,
+} from '../src/images/detect.ts';
 import { imageFilename, imageResponseHeaders, upstreamMaxAge } from '../src/images/headers.ts';
 import { isLocalAddress } from '../src/images/local-address.ts';
 import { negotiateImageFormat } from '../src/images/negotiate.ts';
@@ -12,6 +17,7 @@ import { type ImageRequestResult, parseImageRequest } from '../src/images/params
 import { withoutTrailingDotSource } from '../src/images/trailing-dot-pattern.ts';
 import type { ProjectManifest } from '../src/manifest/schema.ts';
 import { unsafeSourcePatternReason } from '../src/request/pattern-safety.ts';
+import { concatBytes } from '../src/util/bytes.ts';
 
 /**
  * `/_next/image` as Next.js's own optimizer checks it: the same rules, the same refusals. The
@@ -656,6 +662,39 @@ describe('detectImageType', () => {
   });
 });
 
+/** A PNG of these chunks, each with as many bytes of data as said, and no CRC that adds up. */
+function pngOf(...chunks: readonly (readonly [type: string, length: number])[]): Uint8Array {
+  const laid = chunks.map(([type, length]) => {
+    const chunk = new Uint8Array(length + 12);
+    new DataView(chunk.buffer).setUint32(0, length);
+    chunk.set(bytesOf(type), 4);
+    return chunk;
+  });
+  return concatBytes([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), ...laid]);
+}
+
+describe('isAnimatedPng', () => {
+  it('is one with an animation’s control ahead of its image data', () => {
+    expect(isAnimatedPng(pngOf(['IHDR', 13], ['acTL', 8], ['fcTL', 26], ['IDAT', 9]))).toBe(true);
+    expect(isAnimatedPng(pngOf(['IHDR', 13], ['iCCP', 700], ['acTL', 8]))).toBe(true);
+    expect(isAnimatedPng(pngOf(['IHDR', 13], ['IDAT', 9], ['acTL', 8]))).toBe(false);
+    expect(isAnimatedPng(pngOf(['IHDR', 13], ['tEXt', 4], ['IDAT', 9]))).toBe(false);
+  });
+
+  it('is told by the bytes there are, wherever they are of others', () => {
+    const animated = pngOf(['IHDR', 13], ['acTL', 8], ['IDAT', 9]);
+    const among = new Uint8Array(animated.length + 3);
+    among.set(animated, 3);
+
+    expect(isAnimatedPng(among.subarray(3))).toBe(true);
+    expect(isAnimatedPng(among.subarray(3, 3 + 41))).toBe(true);
+    // Cut within the chunk's type, within the chunk ahead of it, and within the signature.
+    expect(isAnimatedPng(among.subarray(3, 3 + 40))).toBe(false);
+    expect(isAnimatedPng(among.subarray(3, 3 + 20))).toBe(false);
+    expect(isAnimatedPng(among.subarray(3, 3 + 4))).toBe(false);
+  });
+});
+
 describe('imageResponseHeaders', () => {
   it('names the download after the source, in the format served', () => {
     expect(imageFilename('/images/hero.png?v=2', 'image/avif')).toBe('hero.avif');
@@ -716,11 +755,25 @@ describe('imageResponseHeaders', () => {
     );
   });
 
-  it('reads the lifetime an upstream grants', () => {
-    expect(upstreamMaxAge('public, max-age=3600, immutable')).toBe(3600);
-    expect(upstreamMaxAge('max-age="600"')).toBe(600);
-    expect(upstreamMaxAge('no-cache')).toBe(0);
-    expect(upstreamMaxAge(null)).toBe(0);
+  /** As Next.js reads each (`getMaxAge`), whose -1 `minimumCacheTTL` outlasts as it does a 0. */
+  it.each([
+    [null, 0],
+    ['no-cache', 0],
+    ['public, max-age=3600, immutable', 3600],
+    ['max-age="600"', 600],
+    ['Max-Age=600', 600],
+    ['max-age=-1', 0],
+    ['max-age=soon', 0],
+    ['s-maxage=200, max-age=100', 200],
+    ['max-age=100, S-MaxAge=200', 200],
+    ['s-maxage="200"', 200],
+    // Named, so it is what is meant, whatever a browser is allowed.
+    ['s-maxage=0, max-age=100', 0],
+    ['s-maxage, max-age=100', 100],
+    ['max-age=100, max-age=300', 300],
+    ['max-age=99999999999', 2_147_483_648],
+  ])('reads the lifetime an upstream grants: %s', (cacheControl, seconds) => {
+    expect(upstreamMaxAge(cacheControl)).toBe(seconds);
   });
 });
 
@@ -762,12 +815,16 @@ describe('the destination the optimizer may fetch', () => {
   });
 });
 
+/** Whether a URL is of an application that answers at `app.example`. */
+function atApp({ hostname }: URL): boolean {
+  return hostname === 'app.example';
+}
+
 describe('a source that names the optimizer itself', () => {
   /**
    * A path is the wrong thing to judge an absolute source by, and Next.js does not judge one that
    * way: `server/image-optimizer.js` tests the path of a relative URL only. An external image
-   * service is free to answer at `/_next/image`, and an absolute URL that would come back to the
-   * deployment is refused for its host, where the fetch itself is judged.
+   * service is free to answer at `/_next/image`.
    */
   it('accepts an allowed remote whose own path is the optimizer, as Next.js does', () => {
     const config = { ...configured(), domains: ['images.example'] };
@@ -783,6 +840,25 @@ describe('a source that names the optimizer itself', () => {
         config,
       ),
     ).toMatchObject({ kind: 'ok' });
+  });
+
+  /** On a host of the application's own that path is this optimizer, which would ask itself. */
+  it.each([
+    ['https://app.example/_next/image?url=%2Fa.png&w=64&q=75', '/_next/image'],
+    ['https://app.example/_next%2Fimage/?url=%2Fa.png&w=64&q=75', '/_next/image'],
+    ['https://app.example/img?url=%2Fa.png&w=64&q=75', '/img'],
+  ])('refuses %s of an application that answers at that host', (url, path) => {
+    const config = { ...configured(), path, domains: ['app.example', 'images.example'] };
+    const query = new URLSearchParams({ url, w: '64', q: '75' });
+
+    expect(parseImageRequest(query, null, config, atApp)).toStrictEqual({
+      kind: 'invalid',
+      errorMessage: '"url" parameter cannot be recursive',
+    });
+
+    query.set('url', url.replace('app.example', 'images.example'));
+
+    expect(parseImageRequest(query, null, config, atApp)).toMatchObject({ kind: 'ok' });
   });
 
   /** The relative form is the one a path can settle, and it is refused as Next.js refuses it. */

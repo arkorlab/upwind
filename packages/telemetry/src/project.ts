@@ -75,21 +75,26 @@ const LOCKFILES: readonly (readonly [string, string])[] = [
   ['npm-shrinkwrap.json', 'npm'],
 ];
 
+/**
+ * Each in the order it is looked for, since a project may have two and one of them is in effect:
+ * Next.js's `CONFIG_FILES` (`shared/lib/constants.ts`), and the adapter's own list
+ * (`project-config.ts`). After those, the names a project may expect to work and nothing reads.
+ */
 const CONFIG_FILES = {
   next: [
+    'next.config.js',
+    'next.config.mjs',
     'next.config.ts',
     'next.config.mts',
-    'next.config.mjs',
-    'next.config.js',
     'next.config.cjs',
   ],
   upwind: [
     'upwind.config.ts',
+    'upwind.jsonc',
+    'upwind.json',
     'upwind.config.mts',
     'upwind.config.mjs',
     'upwind.config.js',
-    'upwind.jsonc',
-    'upwind.json',
   ],
   middleware: [
     'middleware.ts',

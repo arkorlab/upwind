@@ -8,10 +8,12 @@ import {
 } from '../bundle/carried.ts';
 import type { DeploymentFingerprint } from '../deployment/fingerprint.ts';
 import type { ImagesConfig } from '../images/config.ts';
+import type { LocaleRouting } from '../request/locale-routing.ts';
 import { compareCodeUnits } from '../util/bytes.ts';
 import {
   escapedPathOf,
   memberValuesOf,
+  pagePathOf,
   type Reading,
   readablePathOf,
   requestPathOf,
@@ -27,6 +29,7 @@ import {
   type HeaderRule,
   type ContinuationConfig,
   type DynamicRoute,
+  LOCALE_ROUTING_SCHEMA_VERSION,
   MANIFEST_SCHEMA_VERSION,
   PAGES_FALLBACK_SCHEMA_VERSION,
   type ManifestCache,
@@ -46,6 +49,7 @@ import {
 } from './schema.ts';
 import { staticPageFields } from './static-pages.ts';
 import { fromStoredManifest, headersFlag, readManifestJson, toStoredManifest } from './stored.ts';
+import { namesNoFile } from './trailing-slash.ts';
 
 const PAGES_FALLBACK_PRIVACY = 3;
 const DEFAULT_FIRST_BYTE_TIMEOUT_MS = 15_000;
@@ -92,7 +96,12 @@ export interface BuildProjectManifestInput {
   readonly headerRules?: readonly HeaderRule[] | undefined;
   /** How the deployment's Functions fill a header's `$` references, as its bundle says. */
   readonly routerReferences?: RouterReferences | undefined;
+  /** Whether they read a path as Next.js's own router does, as its bundle says. */
+  readonly routesAsWritten?: boolean | undefined;
   readonly foldedHeaderRules?: readonly HeaderRule[] | undefined;
+  readonly headersAsRendered?: boolean | undefined;
+  /** Which path the rules of a build with `i18n` are matched on (`localeRoutingOf`). */
+  readonly localeRouting?: LocaleRouting | undefined;
   readonly images?: ImagesConfig | undefined;
   /** The application's `htmlLimitedBots`, as the build recorded it. */
   readonly htmlLimitedBots?: string | undefined;
@@ -268,6 +277,9 @@ function gateFields(
 
 /** Version-three Pages authority requires its reader; unrelated builds keep their format. */
 function schemaVersionFor(input: BuildProjectManifestInput): ProjectManifest['schemaVersion'] {
+  if (input.localeRouting !== undefined) {
+    return LOCALE_ROUTING_SCHEMA_VERSION;
+  }
   if (
     (input.pagesFallbacks?.length ?? 0) > 0 ||
     input.staticPages?.some((page) => page.staticPagePrivacy === PAGES_FALLBACK_PRIVACY) === true
@@ -276,6 +288,19 @@ function schemaVersionFor(input: BuildProjectManifestInput): ProjectManifest['sc
   return input.staticFileRequestKeys === true
     ? REQUEST_FILE_KEYS_SCHEMA_VERSION
     : MANIFEST_SCHEMA_VERSION;
+}
+
+/** The rules of `next.config` that set headers, and what they are matched and filled in by. */
+function headerRuleFields(input: BuildProjectManifestInput): Partial<ProjectManifest> {
+  const { foldedHeaderRules, headerRules, headersAsRendered, localeRouting, routerReferences } =
+    input;
+  return {
+    ...(headerRules !== undefined && { headerRules: [...headerRules] }),
+    ...(routerReferences !== undefined && { routerReferences }),
+    ...(foldedHeaderRules !== undefined && { foldedHeaderRules: [...foldedHeaderRules] }),
+    ...(headersAsRendered === true && { headersAsRendered: true as const }),
+    ...(localeRouting !== undefined && { localeRouting }),
+  };
 }
 
 /** Assemble a manifest from a build's routes; validates the result against the schema. */
@@ -315,9 +340,8 @@ export function buildProjectManifest(input: BuildProjectManifestInput): ProjectM
     ...routeBodyFields(input, routes),
     ...staticPageFields(input, routes),
     ...(input.exactFunctions !== undefined && { exactFunctions: input.exactFunctions }),
-    ...(input.headerRules !== undefined && { headerRules: input.headerRules }),
-    ...(input.routerReferences !== undefined && { routerReferences: input.routerReferences }),
-    ...(input.foldedHeaderRules !== undefined && { foldedHeaderRules: input.foldedHeaderRules }),
+    ...headerRuleFields(input),
+    ...(input.routesAsWritten === true && { routesAsWritten: true as const }),
     ...(input.images !== undefined && { images: input.images }),
     ...crawlerFields(input),
     ...staticFileFields(input),
@@ -363,20 +387,40 @@ const ERROR_DOCUMENT_STATUS: Readonly<Record<string, number>> = { '/404': 404, '
 const HTTP_OK = 200;
 
 /**
+ * `pathname` without the base path, and without the one of `locales` it leads with there: the name
+ * Next.js gives a page of a build, whose own pages it writes behind both. `undefined` for a path not
+ * under the base path.
+ */
+export function nameUnder(
+  pathname: string,
+  basePath: string,
+  locales: readonly string[],
+): string | undefined {
+  if (!pathname.startsWith(basePath)) {
+    return undefined;
+  }
+  const name = pathname.slice(basePath.length);
+  const locale = locales.find((each) => name === `/${each}` || name.startsWith(`/${each}/`));
+  return locale === undefined ? name : name.slice(locale.length + 1) || '/';
+}
+
+/**
  * The status a shipped file is served with. Next.js writes its error documents as files named
- * `/404` and `/500` — under the `basePath`, as it names everything of a build — and answers a
- * request for either with the status it stands for, never 200.
+ * `/404` and `/500` — under the `basePath`, as it names everything of a build, and once for each of
+ * the `locales` of an application with `i18n` — and answers a request for either with the status it
+ * stands for, never 200.
  *
  * A `trailingSlash` build writes the same document twice, the second time as `404/index.html`, and
  * that is the one a visitor who types the path is served. It is the same error page, so it goes out
  * under the same status: Next.js's own server answers either spelling with it, and a page that says
  * "not found" under a 200 is a soft 404 to everything that reads statuses.
  */
-export function staticFileStatus(pathname: string, basePath = ''): number {
-  if (!pathname.startsWith(basePath)) {
-    return HTTP_OK;
-  }
-  const name = pathname.slice(basePath.length);
+export function staticFileStatus(
+  pathname: string,
+  basePath = '',
+  locales: readonly string[] = [],
+): number {
+  const name = nameUnder(pathname, basePath, locales) ?? '';
   const named = name.length > 1 && name.endsWith('/') ? name.slice(0, -1) : name;
   return ERROR_DOCUMENT_STATUS[named] ?? HTTP_OK;
 }
@@ -561,10 +605,14 @@ function* routeReadings(
  * it, read the same way: one byte after another escaped, an escape's letters in either case, until
  * one none is named as (`spellingReaching`) — or by another reading of it (`routeReadings`).
  *
- * `undefined` where none is: no request reaches the route. A member a page of its own shadows
- * (`/docs/a%2Fb` beside the page `/docs/a/b`) is never served — Next.js, and the edge, find the page
- * first, for every path that names the member — nor is a route a file is found ahead of at every
- * spelling, and a name no path names reaches nothing at all.
+ * Where the deployment's Functions find a page of its own by one path alone (`routesAsWritten`), that
+ * path is the last asked by (`pagePathOf`): a name that holds an escape (`/docs/%41`, a folder named
+ * so) is its own path, and escaped again it is another page's.
+ *
+ * `undefined` where none is: no request reaches the route. A member an earlier adapter's deployment
+ * finds a page of its own ahead of (`/docs/a%2Fb` beside the page `/docs/a/b`) is never served, nor
+ * is a route a file is found ahead of at every spelling, and a name no path names reaches nothing at
+ * all.
  */
 export function routeRequestPathOf(manifest: RouteLookup, key: string): string | undefined {
   const member = requestPathOf(key);
@@ -578,16 +626,12 @@ export function routeRequestPathOf(manifest: RouteLookup, key: string): string |
       ? pageKeyOf(manifest.routes, pathname, manifest)
       : `${FILE_READING}${file}`;
   };
-  return spellingReaching(key, read, routeReadings(manifest, key, { member, own }));
-}
-
-/**
- * Whether a pathname's last segment names no file: nothing in it Next.js reads as an extension. A
- * dynamic segment's own brackets and dots (`[...slug]`) say nothing of the member it stands for.
- */
-export function namesNoFile(pathname: string): boolean {
-  const last = pathname.slice(pathname.lastIndexOf('/') + 1);
-  return last !== '' && !last.replaceAll(/\[[^[\]]*\]/gu, '').includes('.');
+  const reaching = spellingReaching(key, read, routeReadings(manifest, key, { member, own }));
+  if (reaching !== undefined || manifest.routesAsWritten !== true) {
+    return reaching;
+  }
+  const written = pagePathOf(key);
+  return read(written) === key ? written : undefined;
 }
 
 /**
@@ -607,12 +651,14 @@ function namedFileKey(
 }
 
 /**
- * A file whose last segment names no file, in an application with `trailingSlash`, by the spelling
- * the router finds it by (`staticFileTrailingSlash`): Next.js redirects `/manual` to `/manual/`
- * and answers the file there, so `/manual/` is the file `/manual` (`routerSpellings`) — and where
- * `skipTrailingSlashRedirect` leaves the redirect out, with `trailingSlash` or without it, the
- * router still finds the file so. A name with an extension has no such spelling: the redirect
- * takes the slash off it.
+ * A file by its name with a slash after it, in an application with `trailingSlash`, or where no
+ * redirect takes a slash off (`skipTrailingSlashRedirect`): the router finds one so
+ * (`staticFileTrailingSlash`). Next.js redirects `/manual` to `/manual/` and answers the file there,
+ * and it takes one slash off whatever it looks for (`getItem`, `server/lib/router-utils/
+ * filesystem.ts`), a name with an extension among them: `/manual.txt/` is the file `/manual.txt`,
+ * but for a visitor a redirect sends on to the name without the slash, which claims the path before
+ * the file is served. A deployment from before its Functions read a path as Next.js does
+ * (`routesAsWritten`) finds only a name without an extension so.
  */
 function slashedFileKey(
   manifest: FileLookup,
@@ -624,10 +670,11 @@ function slashedFileKey(
     return undefined;
   }
   // Judged on the file's own name, which the runtime makes the alias of: a request may escape the
-  // dot that makes a name a file's (`/manual%2Etxt/`), and the file it decodes to takes no slash.
-  // Nor does one whose name has a bracket in it, which the runtime reads as a template's.
+  // dot that makes a name a file's (`/manual%2Etxt/`). A name with a bracket in it takes no slash,
+  // which the runtime reads as a template's.
   const key = keyOf(staticFiles, pathname.slice(0, -1), prefix, manifest);
-  return key !== undefined && namesNoFile(key) && !key.includes('[') ? key : undefined;
+  const taken = key !== undefined && (manifest.routesAsWritten === true || namesNoFile(key));
+  return taken && !key.includes('[') ? key : undefined;
 }
 
 /** The file shipped under a pathname a request names (`staticFileKey`). */

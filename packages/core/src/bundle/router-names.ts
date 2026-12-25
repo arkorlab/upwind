@@ -1,6 +1,7 @@
 import { imageOptimizerNames } from '../images/optimizer-path.ts';
 import { builtNameOf } from '../manifest/built-names.ts';
 import { decodedPath } from '../manifest/pages-data-prefix.ts';
+import { withoutTrailingSlash } from '../manifest/trailing-slash.ts';
 import { type DocumentCandidate, documentPrerenders } from './documents.ts';
 import { resolvedByName } from './spelling.ts';
 
@@ -111,11 +112,6 @@ export function routerPathnames<P extends NamedPrerender>(
     pathnames: [...named, ...slashSpellings.keys(), ...imageOptimizerNames(build.config)],
     slashSpellings,
   };
-}
-
-/** A path without the one slash it may end in, the root's aside. */
-function withoutTrailingSlash(path: string): string {
-  return path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
 }
 
 /**

@@ -1,5 +1,7 @@
 import {
   documentRewriteEntry,
+  judgesRedirectsAhead,
+  manifestAfterMiddleware,
   type ProjectManifest,
   rootRewriteEntry,
   type RouteEntry,
@@ -52,6 +54,35 @@ export function requestAsLeft(
   return middleware.kind === 'continue'
     ? { url: middleware.url, headers: middleware.requestHeaders }
     : { url: input.url, headers: input.classifiedHeaders ?? input.request.headers };
+}
+
+/**
+ * What the middleware decided, marked where the redirects of `next.config` were asked of the request
+ * before it ran (`MiddlewareContinued.redirectsJudged`): every caller asks them first, and runs no
+ * middleware for a request one claims, which Next.js answers ahead of it. Not where the manifest
+ * does not say which of its rules those are (`judgesRedirectsAhead`), a deployment from before it
+ * did: they are asked of the request as the middleware left it as well, as they always were.
+ */
+export function afterRedirects<Outcome extends { readonly kind: string }>(
+  outcome: Outcome,
+  manifest: ProjectManifest,
+): Outcome {
+  return outcome.kind === 'continue' && judgesRedirectsAhead(manifest)
+    ? { ...outcome, redirectsJudged: true }
+    : outcome;
+}
+
+/**
+ * The manifest whose rules claim the request as the middleware left it, or as it came: without the
+ * redirects where the middleware ran, which Next.js asks before it and of nothing it made of the
+ * request (`afterRedirects`). For the rules alone: what is kept by the manifest is kept by the
+ * deployment's own.
+ */
+export function manifestAsLeft(
+  manifest: ProjectManifest,
+  middleware: MiddlewareOutcome | undefined,
+): ProjectManifest {
+  return middleware?.kind === 'continue' ? manifestAfterMiddleware(manifest) : manifest;
 }
 
 /**

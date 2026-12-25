@@ -1,6 +1,17 @@
 import type { OutgoingHttpHeaders, ServerResponse } from 'node:http';
 
 const CONTENT_LENGTH = 'content-length';
+const CONTENT_DISPOSITION = 'content-disposition';
+
+/** What a header's value can hold beside ASCII: Node.js takes no character past a byte's. */
+export const OUTSIDE_ASCII = /[\u{80}-\u{FF}]/u;
+
+/**
+ * How much of a message's headers a loopback connection takes: all of them. Node's client fails a
+ * call whose answer has more than 16 KiB, five cookies of the longest a browser keeps, though its
+ * server sends any amount. Both ends are this process's, which holds the headers in memory already.
+ */
+export const LOOPBACK_HEADER_BYTES = Number.MAX_SAFE_INTEGER;
 
 function isLength(name: unknown): boolean {
   return typeof name === 'string' && name.toLowerCase() === CONTENT_LENGTH;
@@ -56,4 +67,20 @@ export function ownFraming(method: string | undefined, res: ServerResponse): voi
   // Node's `writeHeader` is the same method under its old name, and goes past an own `writeHead`
   // (CodeRabbit, upwind#450). Node's types no longer name it.
   Reflect.set(res, 'writeHeader', framed);
+}
+
+/**
+ * A `Content-Disposition` outside ASCII goes out as the handler gave it. Node's server, and workerd's
+ * after it, makes `caf\uFFFD.txt` of `café.txt` where the body's length is known as the headers are
+ * written (nodejs/node#46528), as an `end` given the whole body makes it. Under `next start` its
+ * compression writes the headers ahead of any body, and so does this, for such a value alone, whose
+ * answer then goes out without a length.
+ */
+export function dispositionAsGiven(res: ServerResponse): void {
+  const end = res.end.bind(res) as (...given: unknown[]) => ServerResponse;
+  res.end = ((...given: unknown[]) => {
+    const disposition = String(res.getHeader(CONTENT_DISPOSITION) ?? '');
+    if (!res.headersSent && OUTSIDE_ASCII.test(disposition)) res.writeHead(res.statusCode);
+    return end(...given);
+  }) as typeof res.end;
 }

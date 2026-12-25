@@ -30,7 +30,7 @@ npx upwind@latest migrate --dry-run
 何も書き込みません。`getCloudflareContext` を呼び出すファイルを一覧にし、Wrangler の設定にある各バインディングを ready、manual、unsupported、not needed に分類して、各ファイルの変更内容を表示します。:badge[次のリリース]{tone="next"} OpenNext を実行したままのスクリプト（多くは `preview` と `deploy`）と、その置き換え方も示します。
 
 :::caution[0.8.0 までは、従わないほうがよい提案が 2 つあります]
-- `getCloudflareContext()` を `import { env } from 'cloudflare:workers'` に置き換えるよう提案します。Next.js のルートでこのインポートを使うと、ビルドに失敗します。[後述](#replace-getcloudflarecontext)のとおり SDK を使ってください。
+- `getCloudflareContext()` を `import { env } from 'cloudflare:workers'` に置き換えるよう提案します。Next.js のルートの先頭にこのインポートを書くと、ビルドに失敗します。[後述](#replace-getcloudflarecontext)のとおり SDK を使ってください。
 - `WORKER_SELF_REFERENCE` を `deploy.bindings` に残すよう提案します。これは OpenNext 自身のバインディングで、Upwind は使いません。
 :::
 
@@ -89,13 +89,14 @@ npx upwind@latest migrate --dry-run
 
 2026-12-24 に、`@opennextjs/cloudflare` 1.21.2 から Upwind 0.7.0 へ、Next.js 16.5.3 でこの変更を実際に行いました。`upwind preview` ではカウントが増え、`upwind dev` でもルートが応答しました。0.8.0 では `upwind preview` だけを再確認し、結果は同じでした。確認したのは KV だけで、デプロイは行っていません。
 
-| OpenNext の場合                    | Upwind の場合                                                                                                              |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| KV 名前空間の `env.MY_KV`          | `import kv from '@stayingupwind/sdk/kv'`（[KV](/docs/storage/kv)）                                                         |
-| D1 データベースの `env.DB`         | `import db from '@stayingupwind/sdk/db'`（[データベース](/docs/storage/database)）                                         |
-| R2 バケットの `env.BUCKET`         | `import blob from '@stayingupwind/sdk/blob'`（[Blob](/docs/storage/blob)）                                                 |
-| 変数やシークレットの `env.API_KEY` | `process.env.API_KEY`。シークレットの名前は `deploy.secrets` に書きます（[環境変数](/docs/develop/environment-variables)） |
-| `ctx.waitUntil(work)`              | Next.js 自身の `after(() => work)`（`next/server`）                                                                        |
+| OpenNext の場合                    | Upwind の場合                                                                                                                                                                                       |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| KV 名前空間の `env.MY_KV`          | `import kv from '@stayingupwind/sdk/kv'`（[KV](/docs/storage/kv)）                                                                                                                                  |
+| D1 データベースの `env.DB`         | `import db from '@stayingupwind/sdk/db'`（[データベース](/docs/storage/database)）                                                                                                                  |
+| R2 バケットの `env.BUCKET`         | `import blob from '@stayingupwind/sdk/blob'`（[Blob](/docs/storage/blob)）                                                                                                                          |
+| 変数やシークレットの `env.API_KEY` | `process.env.API_KEY`。シークレットの名前は `deploy.secrets` に書きます（[環境変数](/docs/develop/environment-variables)）                                                                          |
+| そのほかのバインディング           | `deploy.bindings` に書き、[コードから読み取る](/docs/deploy/cloudflare#read-them-in-your-code)。対象は Hyperdrive、別の Worker、別の Worker の Durable Object、Secrets Store のシークレット、Images |
+| `ctx.waitUntil(work)`              | Next.js 自身の `after(() => work)`（`next/server`）                                                                                                                                                 |
 
 同じ種類のストアが複数ある場合は、`import { kv } from '@stayingupwind/sdk/kv'` を使い、`kv('HITS')` のように名前で指定します。**これはデプロイ先と `upwind preview` では動きますが、開発中は動きません。** `upwind dev` と `upwind build` が用意するストアは種類ごとに 1 つで、名前も決まっているため、そこでは `kv('HITS')` は `undefined` になります。KV 名前空間、データベース、バケットのどれかを 2 つ以上使っているアプリでは、移行する前に [1 つのプロジェクトで 2 つのデータベースを使う](/docs/storage/overview#two-databases-in-one-project)を確認してください。
 

@@ -36,7 +36,6 @@ import {
   MAX_GATE_SHELL_BYTES,
   reachesUncoded,
 } from '@stayingupwind/host/bindings';
-import type { CspNonceMode } from '@stayingupwind/host/delivery';
 
 import type { EdgeGates, EdgeHost } from '../edge-host.ts';
 import type { EdgeRuntime } from '../edge-runtime.ts';
@@ -51,8 +50,11 @@ import {
   applyNonceToHeaders,
   cspMarkers,
   mintCspNonce,
+  type NonceSetting,
   rewriteDocumentNonces,
   withoutPolicies,
+  withoutRepresentation,
+  withoutValidators,
 } from './csp-nonce.ts';
 import { applyCspReporting } from './csp-reporting-headers.ts';
 import { decodeNonceDocument } from './gate-body-encoding.ts';
@@ -175,7 +177,7 @@ export interface GateInput extends Pick<EdgeRuntime, 'tracing'> {
    * (`EdgeContext.cspNonce`): the policy it goes in, and whether `'strict-dynamic'` goes beside it.
    * None for a project that did not.
    */
-  readonly cspNonce: { readonly mode: CspNonceMode; readonly strictDynamic: boolean } | undefined;
+  readonly cspNonce: NonceSetting | undefined;
   /** The host's clock, read only where a gate is actually asked. */
   readonly now?: (() => number) | undefined;
   /**
@@ -230,18 +232,6 @@ function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Conditional validators that could keep a nonce document from being answered whole. */
-const VALIDATOR_HEADERS: readonly string[] = ['if-none-match', 'if-modified-since'];
-/** The validators, length and digests of the gate's saved bytes, which a minted nonce changes. */
-const REPRESENTATION_HEADERS: readonly string[] = [
-  'etag',
-  'last-modified',
-  'content-length',
-  'content-digest',
-  'content-md5',
-  'repr-digest',
-  'digest',
-];
 const NOT_MODIFIED_STATUS = 304;
 const CONTENT_ENCODING = 'content-encoding';
 
@@ -262,7 +252,7 @@ function stripGateHeaders(headers: Headers): void {
  * that, so no visitor's word for one is.
  *
  * Of a project that handed nonces over, a request for a document goes without the visitor's
- * validators (`VALIDATOR_HEADERS`): its gate answers it whole, for the edge to give it a nonce of
+ * validators (`withoutValidators`): its gate answers it whole, for the edge to give it a nonce of
  * its own, as the edge composes a document whole — its continuation asked with none
  * (`sanitizeContinuationHeaders`), its validators kept from the visitor. A 304 would have the browser
  * keep a page stamped with another response's nonce under this one's policy.
@@ -296,9 +286,7 @@ function gateRequest(input: GateInput, gate: RouteGate, signal: AbortSignal): Re
     asked.headers.set('accept-encoding', 'identity');
     // A document is any request but a payload's, `RSC: 1` alone, as read elsewhere.
     if (asked.headers.get(RSC_HEADER) !== '1') {
-      for (const name of VALIDATOR_HEADERS) {
-        asked.headers.delete(name);
-      }
+      withoutValidators(asked.headers);
     }
   }
   return asked;
@@ -367,11 +355,7 @@ function gateNonce(input: GateInput, response: Response): string | undefined {
   }
   const nonce = mintCspNonce();
   applyNonceToHeaders(headers, nonce, cspNonce.mode, cspNonce.strictDynamic);
-  // These name the gate's saved bytes, not the stamped document. A HEAD's length would describe
-  // that stamped GET too, whose size cannot be known without reading it.
-  for (const name of REPRESENTATION_HEADERS) {
-    headers.delete(name);
-  }
+  withoutRepresentation(headers);
   return nonce;
 }
 

@@ -1,5 +1,4 @@
-import { withTrailingSlash } from '../manifest/dynamic.ts';
-import { namesNoFile } from '../manifest/manifest.ts';
+import { namesNoFile, withTrailingSlash } from '../manifest/trailing-slash.ts';
 import { isPagesDataPathname } from './pages-data.ts';
 import type { DeploymentBundle, Prerender } from './schema.ts';
 

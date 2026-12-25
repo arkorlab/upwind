@@ -137,14 +137,20 @@ export async function writeCacheHandlers(
   return file;
 }
 
+function warningOf(handlers: readonly CacheHandlerModule[], said: readonly string[]): string {
+  const named = handlers.map((handler) => `${handler.option} (${handler.recorded})`).join(', ');
+  return [
+    `@stayingupwind/adapter: this build configures its own cache handler: ${named}.`,
+    ...said,
+  ].join(' ');
+}
+
 /**
  * What a build that configures its own cache handler is told: that it is taken, what it takes from
  * the platform's cache, and what of the platform's it does not have.
  */
 export function cacheHandlersWarning(handlers: readonly CacheHandlerModule[]): string {
-  const named = handlers.map((handler) => `${handler.option} (${handler.recorded})`).join(', ');
-  return [
-    `@stayingupwind/adapter: this build configures its own cache handler: ${named}.`,
+  return warningOf(handlers, [
     'It is bundled into the Function and takes what Next.js hands it from the platform’s cache',
     '— a cacheHandler the data cache (fetch, unstable_cache), a kind of cacheHandlers that kind',
     'of "use cache" — while pages stay the platform’s, and revalidateTag, revalidatePath and',
@@ -154,7 +160,27 @@ export function cacheHandlersWarning(handlers: readonly CacheHandlerModule[]): s
     'for it: a write is not held to land before the response ends, and a value Next.js answers',
     'stale is revalidated behind the response only as far as the request’s work goes on. What',
     'it imports is bundled with it; a file it reads at run time is not.',
-  ].join(' ');
+  ]);
+}
+
+/**
+ * Tells a Node build that configures its own cache handler what that handler is not given. The
+ * server loads it from its file, as `next start` does, and hands it one thing less: a page, which a
+ * handler several servers share is most often there for. A static export loads none.
+ */
+export async function warnOfNativeCacheHandlers(distDir: string, exported: boolean): Promise<void> {
+  const handlers = exported ? [] : await configuredCacheHandlers(distDir);
+  if (handlers.length === 0) {
+    return;
+  }
+  console.warn(
+    warningOf(handlers, [
+      'It takes what Next.js hands it from the server’s own cache — a cacheHandler the data cache',
+      '(fetch, unstable_cache), a kind of cacheHandlers that kind of "use cache" — while pages',
+      'stay in the server’s, which no other server reads. revalidateTag, revalidatePath and',
+      'updateTag still reach the server’s cache.',
+    ]),
+  );
 }
 
 /**

@@ -3,10 +3,11 @@
  * deployments, KV namespaces, R2 buckets and their objects, and D1 databases.
  *
  * It answers the way the API does where a deploy depends on it — the envelope, a 404 for what is not
- * there, a version uploaded without traffic until a deployment gives it some, a secret refused while
- * a Worker's newest version is not its deployed one — and keeps a log of every request, so a test can
- * say what was asked as well as what came of it. `fail` makes the next requests that match answer
- * with a status of the test's choosing, as Cloudflare does when it is busy or broken.
+ * there, a list by the page (`LISTS`), a version uploaded without traffic until a deployment gives it
+ * some, a secret refused while a Worker's newest version is not its deployed one — and keeps a log of
+ * every request, so a test can say what was asked as well as what came of it. `fail` makes the next
+ * requests that match answer with a status of the test's choosing, as Cloudflare does when it is busy
+ * or broken.
  *
  * A Worker's `workers.dev` name answers too, where the test says how (`workersDev`) and the Worker
  * is on `workers.dev` and deployed: with the version its deployment gives the traffic to, or the one
@@ -174,13 +175,17 @@ export function bindingText(version: FakeVersion, name: string): string | undefi
   return bindings.find((binding) => binding.name === name)?.text;
 }
 
-/** A version as a listing of versions shows it. */
-function summaryOf(version: FakeVersion): Record<string, unknown> {
+/** Versions as a listing of them shows them. */
+function summariesOf(versions: readonly FakeVersion[]): Record<string, unknown> {
   return {
-    id: version.id,
-    number: version.number,
-    annotations: version.annotations,
-    ...(version.createdOn !== undefined && { metadata: { created_on: version.createdOn } }),
+    items: versions.map((version) => {
+      return {
+        id: version.id,
+        number: version.number,
+        annotations: version.annotations,
+        ...(version.createdOn !== undefined && { metadata: { created_on: version.createdOn } }),
+      };
+    }),
   };
 }
 
@@ -202,15 +207,30 @@ function emptyScript(name: string): FakeScript {
 /** How many of a Worker's newest versions a deployment can choose among. */
 const DEPLOYABLE_VERSIONS = 100;
 
-/** The items of one page of a list; all of them where the request asks for no page. */
-function pageOf<T>(all: readonly T[], url: URL): readonly T[] {
-  const perPage = url.searchParams.get('per_page');
-  if (perPage === null) {
-    return all;
-  }
-  const page = Number(url.searchParams.get('page') ?? '1');
-  return all.slice((page - 1) * Number(perPage), page * Number(perPage));
+/** How a list pages: a request that says nothing of pages gets the first alone, not the list. */
+interface Paging {
+  /** How many a page holds where the request does not say. */
+  readonly usual: number;
+  /** The least and the most a request may ask for. */
+  readonly least: number;
+  readonly most: number;
+  /** What the answer says of the list beside the page: how many items it has, its pages too, or nothing. */
+  readonly says?: 'items' | 'pages';
 }
+
+/**
+ * The lists that page, each as the API's reference has it (https://developers.cloudflare.com/api).
+ * Every other one is answered whole.
+ */
+const LISTS = {
+  accounts: { usual: 20, least: 5, most: 50, says: 'items' },
+  databases: { usual: 1000, least: 10, most: 10_000, says: 'items' },
+  deployments: { usual: 10, least: 1, most: 100, says: 'pages' },
+  namespaces: { usual: 20, least: 1, most: 1000, says: 'items' },
+  // What a page holds unasked is not in the reference: its example's twenty.
+  secrets: { usual: 20, least: 1, most: 100, says: 'pages' },
+  versions: { usual: 10, least: 1, most: Infinity },
+} as const satisfies Readonly<Record<string, Paging>>;
 
 /** Whether any of the values is one `matches` takes. */
 function holds<T>(values: Iterable<T>, matches: (value: T) => boolean): boolean {
@@ -222,14 +242,28 @@ function holds<T>(values: Iterable<T>, matches: (value: T) => boolean): boolean 
   return false;
 }
 
-/** A page of a list, as Cloudflare numbers pages. */
-function paged(all: readonly unknown[], url: URL, defaultPerPage: number): Response {
+/** The page of a list that a request asks for; refused where it asks for one the list does not give. */
+function paged<T>(
+  all: readonly T[],
+  url: URL,
+  { usual, least, most, says }: Paging,
+  resultOf: (items: readonly T[]) => unknown = (items) => items,
+): Response {
   const page = Number(url.searchParams.get('page') ?? '1');
-  const perPage = Number(url.searchParams.get('per_page') ?? String(defaultPerPage));
-  return envelope(all.slice((page - 1) * perPage, page * perPage), {
+  const perPage = Number(url.searchParams.get('per_page') ?? String(usual));
+  if (!(page >= 1 && perPage >= least && perPage <= most)) {
+    return refusal(400, 10_001, `a page holds from ${String(least)} to ${String(most)}`);
+  }
+  const items = all.slice((page - 1) * perPage, page * perPage);
+  if (says === undefined) {
+    return envelope(resultOf(items));
+  }
+  return envelope(resultOf(items), {
+    count: items.length,
     page,
     per_page: perPage,
-    total_pages: Math.max(1, Math.ceil(all.length / perPage)),
+    total_count: all.length,
+    ...(says === 'pages' && { total_pages: Math.ceil(all.length / perPage) }),
   });
 }
 
@@ -268,6 +302,7 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
       readonly name: string;
       readonly namespace_id?: string;
       readonly bucket_name?: string;
+      readonly database_id?: string;
       readonly id?: string;
       readonly service?: string;
       readonly script_name?: string;
@@ -283,7 +318,7 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
           return !buckets.has(binding.bucket_name ?? '');
         }
         case 'd1': {
-          return !d1.has(binding.id ?? '');
+          return !d1.has(binding.database_id ?? '');
         }
         case 'hyperdrive': {
           return !hyperdrive.has(binding.id ?? '');
@@ -447,11 +482,9 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
           return target;
         }
         // A deployment chooses among the newest hundred, which is all `deployable` lists, unpaged.
-        const items =
-          url.searchParams.get('deployable') === 'true'
-            ? target.versions.slice(0, DEPLOYABLE_VERSIONS)
-            : pageOf(target.versions, url);
-        return envelope({ items: items.map((version) => summaryOf(version)) });
+        return url.searchParams.get('deployable') === 'true'
+          ? envelope(summariesOf(target.versions.slice(0, DEPLOYABLE_VERSIONS)))
+          : paged(target.versions, url, LISTS.versions, summariesOf);
       },
     },
     {
@@ -470,9 +503,11 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
     {
       method: 'GET',
       path: /^\/workers\/scripts\/([^/]+)\/deployments$/u,
-      answer: (_, match) => {
+      answer: (_, match, url) => {
         const target = scriptOr(match);
-        return target instanceof Response ? target : envelope({ deployments: target.deployments });
+        return target instanceof Response
+          ? target
+          : paged(target.deployments, url, LISTS.deployments, (deployments) => ({ deployments }));
       },
     },
     {
@@ -602,7 +637,7 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
             };
           }),
           url,
-          100,
+          LISTS.secrets,
         );
       },
     },
@@ -612,7 +647,7 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
     {
       method: 'GET',
       path: /^\/storage\/kv\/namespaces$/u,
-      answer: (_, _match, url) => paged([...kv.values()], url, 20),
+      answer: (_, _match, url) => paged([...kv.values()], url, LISTS.namespaces),
     },
     {
       method: 'POST',
@@ -731,7 +766,7 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
       answer: (_, _match, url) => {
         const name = url.searchParams.get('name');
         const all = [...d1.values()].filter((database) => name === null || database.name === name);
-        return paged(all, url, 100);
+        return paged(all, url, LISTS.databases);
       },
     },
     {
@@ -862,7 +897,7 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
 
   async function answer(request: Request, path: string, url: URL): Promise<Response> {
     if (path === '/accounts' && request.method === 'GET') {
-      return envelope(fake.accounts, { page: 1, per_page: 50, total_pages: 1 });
+      return paged(fake.accounts, url, LISTS.accounts);
     }
     const prefix = `/accounts/${accountId}`;
     if (!path.startsWith(prefix)) {

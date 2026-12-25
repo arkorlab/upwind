@@ -1,13 +1,12 @@
 import {
   BuildPatternBudget,
-  BuildPatternBudgetExceededError,
   type BuildPatternMatcher,
   type DeploymentBundle,
   edgeServedRewrites,
-  shippedFileHeadersOf,
   staticFileAssetPrefixOf,
 } from '@stayingupwind/core/bundle';
 import {
+  isPageFile,
   type StaticFileAssetPrefix,
   type StaticFileEntry,
   staticFileStatus,
@@ -32,8 +31,11 @@ function staticFileBytes(file: BundledStaticFile): StaticFileBytes {
 }
 
 /** The entry for a file, with the status an error document is answered with. */
-function staticFileEntry(file: BundledStaticFile, basePath: string): StaticFileEntry {
-  const status = staticFileStatus(file.pathname, basePath);
+function staticFileEntry(
+  file: BundledStaticFile,
+  { basePath, i18n }: DeploymentBundle['config'],
+): StaticFileEntry {
+  const status = staticFileStatus(file.pathname, basePath, i18n?.locales);
   return {
     ...staticFileBytes(file),
     immutable: file.immutable,
@@ -95,7 +97,7 @@ function keptEntry(
   const underBuildId = `${previous.config.basePath}${NEXT_STATIC_PREFIX}${previous.buildId}/`;
   const ownName = bundle.buildId === previous.buildId && file.pathname.startsWith(underBuildId);
   return {
-    ...staticFileEntry(file, previous.config.basePath),
+    ...staticFileEntry(file, previous.config),
     deploymentId: previous.deploymentId,
     ...(ownName && { dplOnly: true as const }),
   };
@@ -153,7 +155,7 @@ function underMovedPrefix(
     files[key] =
       mine === undefined
         ? keptEntry(file, bundle, previous)
-        : sharedEntry(staticFileEntry(mine, bundle.config.basePath), file, previous);
+        : sharedEntry(staticFileEntry(mine, bundle.config), file, previous);
   }
 }
 
@@ -181,7 +183,7 @@ function ownFiles(bundle: DeploymentBundle): Record<string, StaticFileEntry> {
       !file.pathname.startsWith(rewritten) ||
       file.pathname.startsWith(built)
     ) {
-      files[file.pathname] = staticFileEntry(file, bundle.config.basePath);
+      files[file.pathname] = staticFileEntry(file, bundle.config);
     }
   }
   return files;
@@ -206,7 +208,7 @@ function requestFiles(
     if (!direct && alias === undefined) {
       continue;
     }
-    const entry = staticFileEntry(file, bundle.config.basePath);
+    const entry = staticFileEntry(file, bundle.config);
     if (direct) {
       files[file.pathname] = entry;
     }
@@ -275,7 +277,7 @@ function landingEntry(
     return undefined;
   }
   const mine = own.get(`${bundle.config.basePath}/_next/${pathname.slice(under.length)}`);
-  return mine === undefined ? undefined : staticFileEntry(mine, bundle.config.basePath);
+  return mine === undefined ? undefined : staticFileEntry(mine, bundle.config);
 }
 
 /**
@@ -288,147 +290,10 @@ function landingEntry(
  * else this build's bytes with the previous build's beside them, for the deployment that asks
  * for those — a name under this build's asset prefix among them, which this build has where it
  * ships the file the name lands on (`landingEntry`). A `public/` file that disappeared is gone:
- * that is what removing it means.
+ * that is what removing it means. A file a rewrite names that the Worker does not carry is served
+ * under the path it is asked for as well.
  */
 export function staticFilesOf(
-  bundle: DeploymentBundle,
-  previous: DeploymentBundle | undefined,
-  patterns: BuildPatternMatcher = new BuildPatternBudget(),
-  headerPatterns: BuildPatternMatcher = new BuildPatternBudget(),
-): Record<string, StaticFileEntry> {
-  return staticFilesWithHeadersOf(bundle, previous, patterns, headerPatterns).files;
-}
-
-/**
- * What became of the headers the rules of `next.config` set on a deployment's files
- * (`StaticFileEntry.headers`), for whoever deploys it to say: stored, on so many files — none, where
- * the rules set nothing on any; not applicable, for a build whose rules the edge judges on each
- * request; or left out, and why — the matching a build is allowed ran out (`patterns`), or the
- * manifest would not fit with them (`size`). A deployment they were left out of is published all the
- * same, and its files answer without the headers its application set on them, as every file of such
- * a build did before the field: which is what this is for its deployer to know.
- */
-export type FileHeadersOutcome =
-  | { readonly kind: 'not-applicable' }
-  | { readonly kind: 'stored'; readonly files: number }
-  | { readonly kind: 'left-out'; readonly reason: 'patterns' | 'size' };
-
-/** The files the manifest serves (`staticFilesOf`), and what became of their headers. */
-export function staticFilesWithHeadersOf(
-  bundle: DeploymentBundle,
-  previous: DeploymentBundle | undefined,
-  patterns: BuildPatternMatcher = new BuildPatternBudget(),
-  headerPatterns: BuildPatternMatcher = new BuildPatternBudget(),
-): { readonly files: Record<string, StaticFileEntry>; readonly fileHeaders: FileHeadersOutcome } {
-  return withStoredHeaders(staticFilesWithoutHeadersOf(bundle, previous, patterns), bundle, {
-    headerPatterns,
-    prefixedSpelling: assetPrefixSpelling(bundle, previous),
-  });
-}
-
-/** What `withStoredHeaders` judges with beside the files and their build. */
-interface HeaderJudgement {
-  readonly headerPatterns: BuildPatternMatcher;
-  /** The other spelling a file is found by under the asset prefix, where it has one. */
-  readonly prefixedSpelling: ((pathname: string) => string | undefined) | undefined;
-}
-
-/**
- * The spelling the edge finds a file of the build's `_next` by under the application's asset
- * prefix as well (`withoutAssetPrefix`, in `staticFileKey`): `/_next/static/x.js` asked for as
- * `/assets/_next/static/x.js`, which is how the pages ask for every one of them. Its rules are
- * judged on that path, as Next.js judges them on the path asked for before its rewrite of the
- * prefix runs (`beforeFiles`). `undefined` for a build without such a prefix, and for one whose
- * files are named by the paths asked for themselves (`staticFileRequestKeysOf`), where each
- * spelling is an entry of its own, judged under its own name — and for a file the prefix spells
- * already, which is asked for by its own name.
- */
-function assetPrefixSpelling(
-  bundle: DeploymentBundle,
-  previous: DeploymentBundle | undefined,
-): HeaderJudgement['prefixedSpelling'] {
-  const prefix = staticFileAssetPrefixOf(bundle);
-  if (prefix === undefined || staticFileRequestKeysOf(bundle, previous)) {
-    return undefined;
-  }
-  const own = `${prefix.basePath}/_next/`;
-  const under = `${prefix.assetPrefix}/_next/`;
-  return (pathname) => {
-    return pathname.startsWith(own) && !pathname.startsWith(under)
-      ? `${under}${pathname.slice(own.length)}`
-      : undefined;
-  };
-}
-
-/** A set for the prefixed spelling that the rules set nothing on, where its own name is set some. */
-const NONE: Readonly<Record<string, string>> = {};
-
-/**
- * An entry with what is stored for each spelling it is asked for by: its own name's set, and the
- * prefixed spelling's only where that is another (`assetPrefixHeaders`). Sets are one object for
- * equal headers (`shippedFileHeadersOf`), so telling them apart is telling the objects apart.
- */
-function withSets(
-  entry: StaticFileEntry,
-  headers: Readonly<Record<string, string>> | undefined,
-  prefixed: Readonly<Record<string, string>> | undefined,
-): StaticFileEntry {
-  if (headers === undefined && prefixed === undefined) {
-    return entry;
-  }
-  return {
-    ...entry,
-    ...(headers !== undefined && { headers }),
-    ...(prefixed !== headers && { assetPrefixHeaders: prefixed ?? NONE }),
-  };
-}
-
-/**
- * Each file with what the unconditional rules of `next.config` set on it, where the edge does not
- * judge the build's rules on each request (`shippedFileHeadersOf`): under the pathname it is asked
- * for, which for a file kept from the deployment before, or one a rewrite names, is the path the
- * rules are judged against by this deployment's router — the rules being this deployment's — and,
- * for a file of the build's `_next`, under the asset prefix it is asked for by as well
- * (`assetPrefixSpelling`).
- *
- * Every rule against every file is matched within an allowance of its own (`headerPatterns`), and
- * past it no file stores any, as none did before the field: what the files lose is the improvement,
- * where spending the manifest's own allowance on it would refuse a deployment that was published
- * before it. That they lost it is said (`FileHeadersOutcome`).
- */
-function withStoredHeaders(
-  files: Record<string, StaticFileEntry>,
-  bundle: DeploymentBundle,
-  judgement: HeaderJudgement,
-): { readonly files: Record<string, StaticFileEntry>; readonly fileHeaders: FileHeadersOutcome } {
-  const headersOf = shippedFileHeadersOf(bundle, judgement.headerPatterns);
-  if (headersOf === undefined) {
-    return { files, fileHeaders: { kind: 'not-applicable' } };
-  }
-  const stored: Record<string, StaticFileEntry> = {};
-  let storing = 0;
-  try {
-    for (const [pathname, entry] of Object.entries(files)) {
-      const headers = headersOf(pathname);
-      const alias = judgement.prefixedSpelling?.(pathname);
-      const file = withSets(entry, headers, alias === undefined ? headers : headersOf(alias));
-      stored[pathname] = file;
-      storing += file === entry ? 0 : 1;
-    }
-  } catch (error) {
-    if (error instanceof BuildPatternBudgetExceededError) {
-      return { files, fileHeaders: { kind: 'left-out', reason: 'patterns' } };
-    }
-    throw error;
-  }
-  return { files: stored, fileHeaders: { kind: 'stored', files: storing } };
-}
-
-/**
- * The manifest's file entries before evaluating configured response headers. Includes rewrite
- * aliases and files carried from the previous deployment under the same rules as publication.
- */
-export function staticFilesWithoutHeadersOf(
   bundle: DeploymentBundle,
   previous: DeploymentBundle | undefined,
   patterns: BuildPatternMatcher = new BuildPatternBudget(),
@@ -438,12 +303,17 @@ export function staticFilesWithoutHeadersOf(
   const files = requestKeys ? requestFiles(bundle, prefix) : ownFiles(bundle);
   // A rewrite to a file the Worker does not carry, served here under the path it is asked for.
   for (const served of edgeServedRewrites(bundle, patterns)) {
-    const entry = staticFileEntry(served.file, bundle.config.basePath);
+    const entry = staticFileEntry(served.file, bundle.config);
     // Keep the destination's status explicit: the edge otherwise infers 404/500 from the alias, and
     // tells a rewrite's source from a file's name by it (`isFoundEscaped`).
     // And never immutable, whatever the file it names is: the name is the rewrite's, not a hash of
     // the bytes, and a later deployment's rewrite may answer it with others.
-    files[served.pathname] = { ...entry, immutable: false, status: entry.status ?? HTTP_OK };
+    files[served.pathname] = {
+      ...entry,
+      immutable: false,
+      status: entry.status ?? HTTP_OK,
+      ...(isPageFile(served.file.pathname, entry.contentType) && { page: true as const }),
+    };
   }
   if (previous === undefined) {
     return files;

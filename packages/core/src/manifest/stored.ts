@@ -81,14 +81,23 @@ export function toStoredManifest(manifest: ProjectManifest): Readonly<Record<str
   return storedWithTables(manifest, compact, packed);
 }
 
-/** A publish-time candidate; ordinary manifests keep their existing version and canonical bytes. */
+/**
+ * A publish-time candidate; ordinary manifests keep their existing version and canonical bytes.
+ * One of a later version keeps that: what it says a reader of the tables alone would get wrong.
+ */
 export function compactStoredManifest(
   manifest: ProjectManifest,
 ): Readonly<Record<string, unknown>> | undefined {
   if (manifest.schemaVersion < TABLES_SCHEMA_VERSION) return undefined;
   const compact = compactRouteTables(manifest.routes);
   if (compact === undefined) return undefined;
-  return storedWithTables({ ...manifest, schemaVersion: COMPACT_TABLES_SCHEMA_VERSION }, compact);
+  const { schemaVersion } = manifest;
+  return storedWithTables(
+    schemaVersion > COMPACT_TABLES_SCHEMA_VERSION
+      ? manifest
+      : { ...manifest, schemaVersion: COMPACT_TABLES_SCHEMA_VERSION },
+    compact,
+  );
 }
 
 /**
@@ -112,7 +121,12 @@ export function compactManifestForStorage(
 function exactStoredManifest(
   manifest: ProjectManifest,
 ): Readonly<Record<string, unknown>> | undefined {
-  if (manifest.schemaVersion < TABLES_SCHEMA_VERSION || manifest.app.functions === undefined)
+  // A build with `i18n` lists no exact paths, and its version says what version 10 does not.
+  if (
+    manifest.schemaVersion < TABLES_SCHEMA_VERSION ||
+    manifest.schemaVersion > EXACT_ROUTING_SCHEMA_VERSION ||
+    manifest.app.functions === undefined
+  )
     return;
   const packed = packExactRouting(manifest);
   if (packed === undefined || !savesExactRouting(manifest, packed)) return;
@@ -381,13 +395,18 @@ function namesPlaces(version: unknown): boolean {
   return typeof version === 'number' && version >= TABLES_SCHEMA_VERSION;
 }
 
+/** Whether one of this version may name a route's build tags and segments by their place as well. */
+function sharesDescriptors(version: unknown): boolean {
+  return typeof version === 'number' && version >= COMPACT_TABLES_SCHEMA_VERSION;
+}
+
 function readTables(
   stored: Stored,
   version: unknown,
   sharedInputs: WeakSet<WeakKey> | undefined,
 ): Tables {
   const tables: Tables = {
-    ...((version === COMPACT_TABLES_SCHEMA_VERSION || version === EXACT_ROUTING_SCHEMA_VERSION) && {
+    ...(sharesDescriptors(version) && {
       buildTags: descriptorTable(stored, 'buildTags') ?? [],
       segments: descriptorTable(stored, 'segments') ?? [],
     }),

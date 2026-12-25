@@ -35,6 +35,8 @@ describe('definesPythonEntry', () => {
     ['an import among others', 'from api.server import (\n    other,\n    handler,\n)\n'],
     ['an aliased import', 'from api.server import server as app\n'],
     ['a module imported as one', 'import api.server as application\n'],
+    ['a lazy import', 'lazy from api.server import (\n    other,\n    app,\n)\n'],
+    ['a module imported lazily as one', 'lazy import api.server as application\n'],
     ['a chained assignment', 'handler = app_instance = make()\n'],
     [
       'one after a docstring and comments',
@@ -110,6 +112,7 @@ describe('definesPythonEntry', () => {
 
   it.each([
     ['a helper module', 'def authorized(headers):\n    return True\n'],
+    ['a lazy import of others', 'lazy from api.app import helper\nlazy import app.server\n'],
     ['one only inside a block', "if __name__ == '__main__':\n    app = make()\n"],
     [
       'one only inside a block, with Windows line ends',
@@ -269,6 +272,20 @@ describe('a project', () => {
     await write({ 'pyproject.toml': '[project]\nname = "x"\nrequires-python = ">=3.13"\n' });
 
     await expect(pythonVersionFor(project, 'api/x.py')).resolves.toMatchObject({ version: '3.14' });
+  });
+
+  it.each([
+    { '.python-version': '3.15\n' },
+    { '.python-version': '3.15.3\n' },
+    { 'pyproject.toml': '[project]\nname = "x"\nrequires-python = ">=3.15"\n' },
+    { 'Pipfile.lock': JSON.stringify({ _meta: { requires: { python_version: '3.15' } } }) },
+  ])('takes 3.15 where the project asks for it: %j', async (files) => {
+    await write({ ...files, 'api/x.py': 'app = 1\n' });
+
+    const chosen = await pythonVersionFor(project, 'api/x.py');
+
+    expect(chosen.version).toBe('3.15');
+    expect(chosen.warning).toBeUndefined();
   });
 
   it('reads a major version alone as any of its minor versions', async () => {

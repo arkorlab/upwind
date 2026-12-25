@@ -80,9 +80,10 @@ Upwind は Cloudflare のほか、通常の Node.js 向けにもアプリをビ�
 
 - **単体で動作**。`files/` にはプロジェクトと依存パッケージのうち、サーバーに必要な全ファイルがインストール時と同じ配置で入ります。パッケージマネージャーが使う相対シンボリックリンクも保持します。実行時にプロジェクトの `node_modules` は不要で、成果物を別の場所に移して起動できます。
 - **`.env` ファイルは含めません**。`.env` と `.env.*` は成果物にコピーされません。サーバーの起動時に環境変数を渡してください（[環境変数](#environment-variables) を参照）。
-- **画像最適化**。`/_next/image` は `next start` と同じく `sharp` でサイズ変更と再エンコードを行います。ビルド時に、プロジェクトの `next` のオプション依存パッケージである `sharp` と、そのプラットフォーム用バインディング、`libvips` を同じ場所から成果物にコピーします。`sharp` がなければ画像を元のまま配信し、サーバーが一度だけその旨を表示します。`sharp` に渡す画像には、アプリの Next.js がサポート対象のどのリリースであっても Next.js 16.5.2 の制限を適用します。TIFF と、一辺が 65,535 ピクセルを超える PNG は元のまま配信します。画像データより前に 1,000 個を超えるチャンクがある PNG は `400` で拒否します。画像の EXIF からは向きだけを読み取ります。
+- **画像最適化**。`/_next/image` は `next start` と同じく `sharp` でサイズ変更と再エンコードを行います。ビルド時に、プロジェクトの `next` のオプション依存パッケージである `sharp` と、そのプラットフォーム用バインディング、`libvips` を同じ場所から成果物にコピーします。`sharp` がなければ画像を元のまま配信し、サーバーが一度だけその旨を表示します。`sharp` に渡す画像には、アプリの Next.js がサポート対象のどのリリースであっても Next.js 16.5.2 の制限を適用します。TIFF と、一辺が 65,535 ピクセルを超える PNG は元のまま配信します。画像データより前に 1,000 個を超えるチャンクがある PNG は `400` で拒否します。画像の EXIF からは向きだけを読み取ります。`sharp` は、Next.js 16.3.4 以降がインストールする 0.35.4 以降を使ってください。それより古いものには、AVIF のデコードに[既知の脆弱性](https://github.com/advisories/GHSA-rgj7-g3m4-5g8c)があります。:badge[次のリリース]{tone="next"} サーバーは古い `sharp` に AVIF を渡しません。元の画像が AVIF ならそのまま配信し、ビルド時に、見つかった `sharp` のバージョンとインストールすべきバージョンを表示します。元の画像の上限には `images.maximumResponseBody` を使い、`next.config` の `experimental.imgOpt*` も `next start` と同じように適用します。`imgOptSafeMode` だけは適用されず、ビルド時にその旨を表示します。
 - **すべてのプリレンダリング結果を同梱**。Cloudflare へのデプロイと違い、後で取得するために成果物から除外するものはありません。
 - **Cloudflare 専用モジュールは使用不可**。サーバーコードでインポートすると `native output imports a Cloudflare-only module: <file>` でビルドが失敗します。
+- **ビルドの最後に警告を表示** :badge[次のリリース]{tone="next"} [最新のセキュリティー修正より古い](/docs/concepts/nextjs-support#security-releases) Next.js、[エッジランタイム](/docs/develop/runtimes#the-edge-runtime) のルート、プリレンダリング結果を分類しない Next.js 16.2、ページを渡されない[独自のキャッシュハンドラー](/docs/concepts/caching#your-own-cache-handlers)を知らせます。0.8.1 までの Node ビルドはどれも表示しません。
 
 ## `upwind start` のオプション
 
@@ -119,6 +120,8 @@ upwind start --env-file .env.production --port 8080
 
 サーバーはアプリ用に `NODE_ENV=production`、`NEXT_RUNTIME=nodejs`、`NEXT_DEPLOYMENT_ID`（ビルドのデプロイ ID）を設定します。プロジェクトの `.env` ファイルは自動では読まないので、`--env-file` で渡してください。
 
+:badge[次のリリース]{tone="next"} さらに、値が指定されていなければ `NEXT_PRIVATE_RESPONSE_CACHE_TTL=1` を設定し、Next.js がランタイムキャッシュの手前でページをメモリーに保持しないようにします。0.8.1 までは、無効化したページが最長 10 秒間、古い内容のまま配信されることがあります。
+
 ### ロードバランサーの背後でのキープアライブ
 
 再利用するためにプールした接続をサーバーが閉じる瞬間にクライアントが送信すると、`ECONNRESET` が発生します。アイドル接続を約 6 秒より長く保持するプロキシーやロードバランサーを使う場合、`--keepAliveTimeout` をプロキシーのアイドルタイムアウトより長く設定します。
@@ -126,6 +129,10 @@ upwind start --env-file .env.production --port 8080
 ```sh
 upwind start --keepAliveTimeout 65000
 ```
+
+### 時間のかかるレスポンスと開いたままのストリーム
+
+:badge[次のリリース]{tone="next"} `next start` と同じく、ルートがレスポンスを返すまでの時間にも、同時に処理するリクエストの数（開いたままのイベントストリームを含む）にも上限はありません。遅いルートを待つ時間に上限を設けるには、レスポンスヘッダーを返すまでに許容する時間を `UPWIND_NODE_HEADERS_TIMEOUT_MS` に設定します。リクエストの受信にかかる時間も含み、超えると `504` を返します。処理中のリクエストは 1 件につきファイルディスクリプターを 3 つ使います（`next start` は 1 つ）。数千を超えるストリームを開いたままにする場合は、プロセスの上限（systemd の `LimitNOFILE=`、Docker の `--ulimit nofile=`）を確認してください。0.8.1 までは、この変数にもっと大きい値を設定しない限り 30 秒を超えるルートが `504` になり、処理中のリクエストが 256 件に達すると、それ以降は `503` になります。
 
 ## `upwind` を使わずに実行する
 
@@ -151,6 +158,7 @@ PORT=8080 UPWIND_NODE_HOSTNAME=127.0.0.1 UPWIND_NODE_CACHE_DIR=/var/lib/shop/cac
 - **永続化**。再生成したページや最適化した画像を残すため、再起動をまたいでディレクトリーを保持します。コンテナーではボリュームを使います。
 - **ビルドあたり 1 プロセス**。デプロイのキャッシュは排他的に開くので、同じキャッシュディレクトリーで同じビルドのサーバーを 2 つ起動することはできません。複数プロセスで動かす場合は、それぞれ別の `--cache-dir` を指定します。サーバー間でキャッシュの共有や同期は行いません。
 - **新しいビルドには新しいキャッシュ**。ビルドごとに別の ID の新規デプロイになるため、独立したキャッシュスコープを使い始めます。古いキャッシュはディスクに残ります。
+- **サイズ**。:badge[次のリリース]{tone="next"} ページとキャッシュされた値は、ディスクの空き容量の 4 分の 1 まで保存されます。それを超えると、最後にレンダリングされてから最も時間が経ったものから削除します。0.8.1 以前の動作は[キャッシュの説明](/docs/concepts/caching#the-nodejs-target)をご覧ください。
 - **画像**。8 MiB までの最適化済み画像は、クライアントに通知したキャッシュ可能期間だけ保持します。画像ディレクトリーの上限は `next.config` の `images.maximumDiskCacheSize`（`0` なら保存なし）で、既定では保存先ディスクの空き容量の半分です。最終利用が古いものから削除し、1 時間ごとにディレクトリーを確認します。
 
 ## リバースプロキシーの背後で動かす
@@ -161,7 +169,7 @@ PORT=8080 UPWIND_NODE_HOSTNAME=127.0.0.1 UPWIND_NODE_CACHE_DIR=/var/lib/shop/cac
 upwind start --hostname 127.0.0.1 --port 3000 --origin https://app.example
 ```
 
-オリジンを指定すると、サーバーはそこから `Host`、`X-Forwarded-Host`、`X-Forwarded-Proto` を設定します。指定の有無にかかわらず、クライアントがプラットフォームやプロキシーになりすますのに使える次のヘッダーを各受信リクエストから**削除します**。`Forwarded`、すべての `X-Forwarded-*`、`X-Real-IP`、`Via`、すべての `CF-*`、`x-arkor-*`、`x-upwind-*`、`x-middleware-*`（`x-middleware-prefetch` を除く）、`x-nextjs-*`、`x-invoke-*`、Next.js の内部ヘッダー（`x-next-internal-*`、`next-resume`、`x-prerender-revalidate`、`x-prerender-revalidate-if-generated`、`x-next-cache-tags`、`x-next-prelude-metadata`、`x-next-resume-state-length`、`x-next-revalidate-tag-token`、`x-next-revalidated-tags`）、`x-matched-path`、`x-now-route-matches`、`x-invocation-id`、およびホップごとのヘッダーです。それ以外の `x-next-*` と `x-prerender-*` ヘッダーはアプリに届きます。そのため、このターゲットではアプリが `X-Forwarded-For` や `X-Real-IP` からクライアントのアドレスを読み取ることはできません。
+オリジンを指定すると、サーバーはそこから `Host`、`X-Forwarded-Host`、`X-Forwarded-Proto` を設定します。指定の有無にかかわらず、クライアントがプラットフォームやプロキシーになりすますのに使える次のヘッダーを各受信リクエストから**削除します**。`Forwarded`、すべての `X-Forwarded-*`、`X-Real-IP`、`Via`、すべての `CF-*`、`x-arkor-*`、`x-upwind-*`、`x-middleware-*`（`x-middleware-prefetch` を除く）、`x-nextjs-*`、`x-invoke-*`、Next.js の内部ヘッダー（`x-next-internal-*`、`next-resume`、`x-prerender-revalidate`、`x-prerender-revalidate-if-generated`、`x-next-cache-tags`、`x-next-prelude-metadata`、`x-next-resume-state-length`、`x-next-revalidate-tag-token`、`x-next-revalidated-tags`）、`x-matched-path`、`x-now-route-matches`、`x-invocation-id`、およびホップごとのヘッダーです。それ以外の `x-next-*` と `x-prerender-*` ヘッダーはアプリに届きます。アプリで訪問者のアドレスを読み取る方法は[後述](#the-visitors-address)します。
 
 **Server Action 自身のリクエスト**。Next.js は、アクションのリダイレクト先のページと、別のページにあるアクションをサーバーにリクエストします。`--origin` がない場合、これらのリクエストは `next start` と同じく、クライアントが指定したホストではなくサーバーの待ち受けアドレスに直接送られ、プロキシーを通りません。プロキシーでパスへのアクセス可否を判断している場合は、これらのリクエストもプロキシーを通るように `--origin` を指定してください。
 
@@ -176,15 +184,37 @@ server {
     proxy_http_version 1.1;
   }
 }
+
+server {
+  listen 80;
+  server_name app.example;
+  return 301 https://$host$request_uri;
+}
 ```
+
+**HTTP でのアクセス**。`--origin https://…` を指定すると、アプリにはすべてのリクエストが HTTPS として届きます。そのため、アプリ側の `x-forwarded-proto` を使ったルールでは HTTP の訪問者を見分けられません。上の 2 つ目の `server` のように、HTTPS への転送はプロキシーで行ってください。
 
 `next start` と同じく、サーバーは gzip 対応クライアントにはレスポンスを gzip 圧縮して返します。プロキシーに圧縮を任せる場合は `next.config` に `compress: false` を指定します。設定はビルドに記録され、既存のビルドを起動すると当時の設定が使われるため、変更後は再ビルドしてください。
 
-不正な形式のリクエストには短い理由をプレーンテキストで添えて `400` を返し、予期しない障害には `500 Internal Server Error` を返します。
+不正な形式のリクエストには短い理由をプレーンテキストで添えて `400` を返し、予期しない障害には `500 Internal Server Error` を返します。:badge[次のリリース]{tone="next"} ロードバランサーが HTTP/1.0 で送るヘルスチェックのように `Host` のないリクエストは、`next start` と同じく `http://localhost:<port>` 宛てとして扱います。0.8.1 までは `400` を返します。
+
+### 訪問者のアドレス
+
+:badge[次のリリース]{tone="next"} 前段にプロキシーがなければ、サーバーは `next start` と同じく、接続元のアドレスを `X-Forwarded-For` に設定します。プロキシーの背後では設定しません。接続元はプロキシー自身であり、プロキシーが上記のヘッダーに書いた値も、クライアントが自由に送れる値と区別できないためです。オリジンが `https:` の場合と、リクエストに `Forwarded`、`Via`、`X-Real-IP`、`CF-Connecting-IP`、`X-Forwarded-For`、`X-Forwarded-Host`、`X-Forwarded-Proto` のいずれかがある場合に、プロキシーからのリクエストとみなします。0.8.1 以前では、どちらの場合も設定しません。
+
+プロキシーの背後では、独自の名前のヘッダーにアドレスを書き込むようにプロキシーを設定します。
+
+```nginx title="/etc/nginx/conf.d/app.conf"
+proxy_set_header X-Client-IP $remote_addr;
+```
+
+アプリでは `x-client-ip` を読み取ります。nginx はクライアントがこの名前で送った値を置き換えるため、`--hostname 127.0.0.1` のようにプロキシーだけがサーバーに接続できる構成なら、この値を信頼できます。[`@stayingupwind/auth`](/docs/storage/auth#the-rate-limit) を使う場合は、このヘッダーの名前を `advanced.ipAddress.ipAddressHeaders` に指定します。
 
 ## シャットダウン
 
 `SIGINT` または `SIGTERM` を受けるとサーバーは新規接続の受け付けを止め、処理中の応答、ハンドラーの処理、`waitUntil` タスク、キャッシュ書き込みの完了を最大 **30 秒間**待ちます。すべて完了すれば終了コード `0`、期限で打ち切った場合は `1` を返します。クラッシュや時間切れでアプリの処理が中断することがあります。バックグラウンドタスクに永続キューの保証はありません。プロセスマネージャーの停止タイムアウトは 30 秒より長くしてください。
+
+:badge[次のリリース]{tone="next"} 処理中の応答がない接続はすぐに閉じ、それ以外の接続は応答を送り終えた時点で閉じます。端末や systemd はグループ内のすべてのプロセスにシグナルを送り、`upwind start` やパッケージマネージャーも受け取ったシグナルを転送するため、1 回の停止操作でシグナルが複数届くことはよくあります。何回届いても、サーバーが完了を待つ処理は 1 回だけです。待たずに終了するには、最初の Ctrl+C から 1 秒以上たってからもう一度 Ctrl+C を押してください。終了コードは `130` です。0.8.1 までは、2 つ目のシグナルでサーバーが直ちに終了し、処理中の応答が途中で切れます。また、クライアントが開いたままにした接続のために、停止が数秒、または期限まで遅れることがあります。
 
 ## 本番で運用する
 
@@ -242,6 +272,7 @@ WantedBy=multi-user.target
 | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | cron ジョブ、ルートゲート、`deploy.storage`、`deploy.cspNonce` | `native Node deployments do not provide host cron jobs, route gates, Cloudflare storage bindings, or edge CSP nonces`             |
 | `deploy.bindings`                                              | `native Node deployments do not provide the Cloudflare resources named in deploy.bindings (<names>)`                              |
+| `cloudflare:` モジュールの `import`                            | `native output imports a Cloudflare-only module: <file>`                                                                          |
 | Durable Objects、Containers、Cloudflare Workflows              | `native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`                                     |
 | ホストの計測機能または Workflow World                          | `native Node deployments do not support host instrumentation or a host Workflow World; project instrumentation remains supported` |
 | Go プロキシー、Go ルートハンドラー                             | `Go Proxy requires the cloudflare target`、`Go Route Handlers require the cloudflare target`                                      |
@@ -251,7 +282,9 @@ WantedBy=multi-user.target
 
 ルーティング、ミドルウェアと `proxy.ts`、ストリーミングと部分的プリレンダリング、Server Actions、React Server Components、ISR とタグの無効化、画像最適化、プロジェクト自身の `instrumentation.ts` には対応しています。
 
-手前に Cloudflare のエッジはなく、サーバー間の連携もありません。ロードバランサーの背後に複数のサーバーを置いても、各サーバーが独自にキャッシュを保持するため、1 台でタグを無効にしても他のサーバーには反映されません。
+ルートセグメント設定の `maxDuration` と `preferredRegion` は、`next start` と同じく適用されません。[時間の制限とリージョン](/docs/develop/runtimes#time-limits-and-regions)をご覧ください。
+
+手前に Cloudflare のエッジはなく、サーバー間の連携もありません。ロードバランサーの背後に複数のサーバーを置いても、各サーバーが独自にキャッシュを保持するため、1 台でタグを無効にしても他のサーバーには反映されません。[独自の `cacheHandler` や `cacheHandlers`](/docs/concepts/caching#your-own-cache-handlers) を使えばデータは全サーバーで共有できますが、ページは共有できません。
 
 Node 用の成果物は `upwind deploy` ではデプロイできず（``this is a native Node artifact; use `upwind start`, or rebuild for Cloudflare before deploying``）、`upwind deploy` が Node 用の成果物をビルドすることもありません（``a native Node artifact is started with `upwind start`, not uploaded as Workers``）。
 

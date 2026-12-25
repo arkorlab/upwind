@@ -1,6 +1,6 @@
 import { builtSegment } from '../manifest/built-names.ts';
-import { withTrailingSlash } from '../manifest/dynamic.ts';
 import { decodedPath, PAGES_DATA_SEGMENT, requestSpelling } from '../manifest/pages-data-prefix.ts';
+import { withTrailingSlash } from '../manifest/trailing-slash.ts';
 
 /**
  * The Pages Router's data route: beside each page a client navigation fetches

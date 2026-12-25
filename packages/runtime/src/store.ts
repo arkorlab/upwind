@@ -16,9 +16,12 @@ import {
   terminalShellPathname,
   unpackPrerenders,
 } from '@stayingupwind/core/bundle';
+import { normalizeRoutePathname } from '@stayingupwind/core/cache';
 import { completedPathname, keyedParameters } from '@stayingupwind/core/manifest';
 import { rendersWholeForCrawlers } from '@stayingupwind/core/next';
 import { ByteLru } from '@stayingupwind/core/util';
+
+import { escapeRegex } from './escape-regex.ts';
 
 /**
  * What the Function knows about its deployment. Everything is read from the Function's own bundle
@@ -29,14 +32,13 @@ import { ByteLru } from '@stayingupwind/core/util';
 const BUNDLE_ROOT =
   typeof __ARKOR_BUNDLE_ROOT__ === 'undefined' ? '/bundle' : __ARKOR_BUNDLE_ROOT__;
 const RUNTIME_MANIFEST = 'runtime.json';
-/** What `next build` puts in front of a dynamic route's pattern in an application with `i18n`. */
-const LOCALE_PATTERN = '[/]?(?<nextLocale>[^/]{1,})';
-/** And in front of the page the route's destination names. */
-const LOCALE_DESTINATION = '/$nextLocale';
-const API_PREFIX = '/api/';
+/**
+ * The group `next build` captures the locale with in a dynamic route of an application with `i18n`.
+ * No parameter's name begins it or begins with it (`nxtP…`, `nxtI…`), so it keeps its own, which
+ * says of a match that the path was behind a locale (`readBack`, in `locale-names.ts`).
+ */
+export const LOCALE_GROUP = 'nextLocale';
 const NAMED_GROUP = /\(\?<([A-Za-z_$][\w$]*)>/gu;
-/** A destination's reference to a group by its place, as 16.4 writes the one to a page's suffix. */
-const POSITIONAL_REFERENCE = /\$(\d+)/gu;
 /** What a named group is renamed to, before its index (`withDistinctGroups`). */
 const RENAMED_GROUP = 'arkorG';
 const RENAMED_GROUP_DIGITS = 3;
@@ -105,12 +107,16 @@ export interface Store {
    * it is, so each spelling is among `pathnames` too, and this finds the page it resolved to.
    */
   readonly slashSpellings: ReadonlyMap<string, string>;
-  /** The dynamic routes as the router is handed them (`routerDynamicRoutes`). */
+  /**
+   * The dynamic routes as the router is handed them (`routerDynamicRoutes`): in an application with
+   * `i18n`, for a path the router itself put a locale in front of (`locale-names.ts`).
+   */
   readonly dynamicRoutes: readonly Route[];
   /**
-   * What the build rendered of the Pages Router (`getStaticProps`), which Next.js answers only reads
-   * of (`readsOnly`, in `methods.ts`): each such page's route and its pathname, since a request for a
-   * member the build prerendered resolves to the member's pathname rather than to its route.
+   * What the build rendered, which Next.js answers only reads of (`readsOnly`, in `methods.ts`): each
+   * Pages Router page (`getStaticProps`), by its route and its pathname, since a request for a member
+   * the build prerendered resolves to the member's pathname rather than to its route; and each App
+   * Router page rendered at a path of its own.
    */
   readonly renderedPages: ReadonlySet<string>;
   readBlob(sha256: string): Uint8Array<ArrayBuffer>;
@@ -125,10 +131,6 @@ export interface Store {
    * not change while the isolate lives, and a read that fails costs a thrown error.
    */
   tryReadBlob(sha256: string): Uint8Array<ArrayBuffer> | undefined;
-}
-
-function escapeRegex(text: string): string {
-  return text.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
 }
 
 /** One segment of a template as a pattern, with the slash before it, which an optional catch-all may drop. */
@@ -260,23 +262,11 @@ export const routerPathnames: (
   manifest: Pick<RuntimeManifest, 'config' | 'entrypoints' | 'prerenders' | 'staticFiles'>,
 ) => Pick<Store, 'pathnames' | 'slashSpellings'> = namedExactly;
 
-/**
- * The dynamic routes as the router is handed them: the build's, with an API route of an
- * application with `i18n` matched without a locale in front of it.
- *
- * `next build` writes every dynamic route of such an application to match behind a locale
- * (`build/adapter/build-complete.ts`), since Next.js's router puts the default one in front of a
- * path that names none. It takes the locale out again before it matches an API route, and matches
- * none for an API path asked for behind one (`checkLocaleApi`, `resolve-routes.ts`).
- * `@next/routing` puts no locale in front of an `/api/` path, so the build's pattern matched
- * `/en/api/blog/first` and never `/api/blog/first`: every request to a dynamic API route of such an
- * application answered 404 (`i18n-api-support`). 16.3.6 and 16.4.0-canary.41 route alike.
- */
+/** The dynamic routes as the router is handed them: the build's, their groups told apart. */
 export function routerDynamicRoutes(manifest: {
-  readonly config: RuntimeManifest['config'];
   readonly routing: Pick<RuntimeManifest['routing'], 'dynamicRoutes'>;
 }): readonly Route[] {
-  return unlocalizedApiRoutes(manifest).map((route) => withDistinctGroups(route));
+  return manifest.routing.dynamicRoutes.map((route) => withDistinctGroups(route));
 }
 
 /**
@@ -289,7 +279,9 @@ export function routerDynamicRoutes(manifest: {
  * begin another; any other route is handed over as the build wrote it.
  */
 function withDistinctGroups(route: Route): Route {
-  const names = [...route.sourceRegex.matchAll(NAMED_GROUP)].map((match) => match[1] ?? '');
+  const names = [...route.sourceRegex.matchAll(NAMED_GROUP)]
+    .map((match) => match[1] ?? '')
+    .filter((name) => name !== LOCALE_GROUP);
   const clashes = names.some((name) =>
     names.some((other) => other !== name && other.startsWith(name)),
   );
@@ -312,50 +304,6 @@ function withDistinctGroups(route: Route): Route {
     destination = destination.replaceAll(`$${name}`, () => `$${renamed}`);
   }
   return { ...route, sourceRegex, destination };
-}
-
-/** The build's dynamic routes, with an i18n application's API routes matched without a locale. */
-function unlocalizedApiRoutes(manifest: {
-  readonly config: RuntimeManifest['config'];
-  readonly routing: Pick<RuntimeManifest['routing'], 'dynamicRoutes'>;
-}): readonly Route[] {
-  const { config, routing } = manifest;
-  if (config.i18n === null || config.i18n === undefined) {
-    return routing.dynamicRoutes;
-  }
-  const localizedPattern = `^${config.basePath}${LOCALE_PATTERN}`;
-  const localizedDestination = `${config.basePath}${LOCALE_DESTINATION}`;
-  return routing.dynamicRoutes.map((route) => {
-    const { destination } = route;
-    if (
-      route.source?.startsWith(API_PREFIX) !== true ||
-      !route.sourceRegex.startsWith(localizedPattern) ||
-      destination?.startsWith(`${localizedDestination}/`) !== true
-    ) {
-      return route;
-    }
-    return {
-      ...route,
-      sourceRegex: `^${config.basePath}${route.sourceRegex.slice(localizedPattern.length)}`,
-      destination: withoutLocaleGroup(
-        `${config.basePath}${destination.slice(localizedDestination.length)}`,
-      ),
-    };
-  });
-}
-
-/**
- * A destination with every reference to a group by its place moved down one, for a pattern that
- * has lost the locale's group, its first. 16.4 names the group that captures a page's `.rsc` or
- * segment suffix by its place (`/api/[id]$3`), and collapses the route table by default, so that
- * reference is on the entry that answers the API route itself. Left as it was, it named a group
- * past the last, which the router leaves in the destination: the page it named was `/api/[id]$3`,
- * which no build has, and the request matched no route at all.
- */
-function withoutLocaleGroup(destination: string): string {
-  return destination.replaceAll(POSITIONAL_REFERENCE, (reference: string, place: string) =>
-    Number(place) > 1 ? `$${String(Number(place) - 1)}` : reference,
-  );
 }
 
 /** The manifest this isolate read, and the store built over it: each made once, on first use. */
@@ -393,23 +341,27 @@ export function deploymentConfig(): ManifestHead['config'] {
 }
 
 /**
- * The routes and pathnames of the Pages Router pages the build rendered. Of an application with
- * `i18n` a page and its entrypoint may be spelled one with its locale and the other without, so each
- * is compared without one.
+ * The routes and pathnames of the pages the build rendered. Of the Pages Router, a page's members
+ * too; of an application with `i18n` such a page and its entrypoint may be spelled one with its
+ * locale and the other without, so each is compared without one. Of the App Router, the pages it
+ * rendered at a path of their own alone: Next.js asks this of the page rather than of the path
+ * (`prerenderManifest.routes[toRoute(pathname)]`, in `base-server.ts`), and answers a member of
+ * `/blog/[slug]` whatever the method.
  */
 function renderedPages(manifest: RuntimeManifest): ReadonlySet<string> {
   const unlocalized = (route: string): string =>
     unlocalizedRouteOf(manifest.config, route) ?? route;
-  const pages = new Set(
-    manifest.entrypoints
-      .filter((entry) => entry.kind === 'pages')
-      .map((entry) => unlocalized(entry.pathname)),
-  );
+  const pathnamesOf = (kind: EntrypointKind): string[] =>
+    manifest.entrypoints.filter((entry) => entry.kind === kind).map((entry) => entry.pathname);
+  const pages = new Set(pathnamesOf('pages').map((pathname) => unlocalized(pathname)));
+  const appPages = new Set(pathnamesOf('app-page'));
   const isPage = (route: string): boolean => pages.has(unlocalized(route));
   return new Set(
-    manifest.prerenders.flatMap((prerender) =>
-      isPage(prerender.route) ? [prerender.route, prerender.pathname] : [],
-    ),
+    manifest.prerenders.flatMap((prerender) => {
+      const { route, pathname } = prerender;
+      const own = appPages.has(route) && route === pathname && !standsForClass(prerender);
+      return own || isPage(route) ? [route, pathname] : [];
+    }),
   );
 }
 
@@ -546,6 +498,15 @@ export function findShell(store: Store, route: string, pathname: string): Preren
 }
 
 /**
+ * The group of the output the build left for the entry at `pathname`, where it left one to answer
+ * with: an entry is named by a request's pathname, slash and all, and the build's output without.
+ */
+export function builtGroupOf(store: Store, pathname: string): string | undefined {
+  const built = store.prerendersByPathname.get(normalizeRoutePathname(pathname));
+  return built?.body === undefined ? undefined : String(built.groupId);
+}
+
+/**
  * The entry a member of a route that blocks is kept under, from the class it is a member of
  * (`shell`, the route's own entry or a class narrower than it, which carries no shell):
  * `/de/fr/posts/[id]` for `/de/fr/posts/1` of `/[lang]/[region]/posts/[id]`, where the build keys
@@ -634,4 +595,12 @@ export function variesOnQuery(
 /** The kind of code a route runs: an App Router page or handler, a Pages Router page or API. */
 export function entrypointKindOf(store: Store, route: string): EntrypointKind | undefined {
   return store.manifest.entrypoints.find((entry) => entry.pathname === route)?.kind;
+}
+
+/**
+ * The kind of entrypoint that answers a route: its own, or, for a member of a route the build
+ * closed — which resolves by its own name and names no entrypoint — the route it was built from.
+ */
+export function answeringKind(store: Store, route: string): EntrypointKind | undefined {
+  return entrypointKindOf(store, store.prerendersByPathname.get(route)?.route ?? route);
 }

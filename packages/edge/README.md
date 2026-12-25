@@ -27,6 +27,10 @@ apart, and an observer that is told what each answer cost. `EdgeRuntime` is how 
 what is outside it: a Function, the image transformer, the blob Worker, the clock, the isolate's
 memory, and whatever takes its reports. Everything else is the edge's.
 
+An image source named by a URL of the site is the site's own path, read or asked for as one named by
+its path is, and never fetched. The edge takes the hostname a request came in on for the site's; a
+host whose edge serves one site at several names them all in `EdgeHost.siteHostnames`.
+
 Hosts can supply `EdgeHost.tieredRecordCopies` alongside `recordCopies` for deployments that select
 `cacheApiRetention: "extended"`. On an anonymous HTML navigation, the edge waits for the selected
 public route and a regional miss before allowing a shared copy to compete with KV. It verifies the
@@ -48,8 +52,9 @@ imports `node:zlib` as it loads, whether or not a request needs compressing, so 
 does not load. Set the `nodejs_compat` flag, or a compatibility date of 2026-08-04 or later, from
 which it is the default.
 
-The published package is TypeScript sources: `exports` names `.ts` files, and there is no build
-step. Its suites run inside workerd (`@cloudflare/vitest-plugin`).
+Not on npm: `upwind` bundles it into the `dist` it ships. The package is TypeScript sources:
+`exports` names `.ts` files, and there is no build step. Its suites run inside workerd
+(`@cloudflare/vitest-plugin`).
 
 ## Entry points
 

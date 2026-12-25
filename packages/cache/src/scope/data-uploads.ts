@@ -3,13 +3,14 @@ import { createId } from '@stayingupwind/core/util';
 
 import { detailOf, type Logger } from '../logger.ts';
 import type { BlobStore } from './io.ts';
+import { queueDeletions } from './pending-deletions.ts';
 import { REPAIR_PIN_PREFIX } from './repair-jobs.ts';
-import { queueDeletions } from './retention.ts';
 import { deleteMeta, readMeta, readScope, writeMeta } from './state.ts';
 
 /** An upload must be adopted within an hour; after that, only an existing reference keeps it. */
 const UPLOAD_LIFETIME_MS = 3_600_000;
-const SCAN_BATCH = 200;
+/** As many as R2 lists in one call: a listing is a run of retention, and one call to R2, a page. */
+const SCAN_BATCH = 1000;
 const META_SCAN_CURSOR = 'data_upload_scan_cursor';
 const META_SCAN_PHASE = 'data_upload_scan_phase';
 const META_SWEEP_CLOCK = 'data_upload_sweep_clock';
@@ -35,6 +36,16 @@ export function dataUploadExpired(sql: SqlStorage, startedAt: number, now: numbe
 
 export function dataUploadScanPending(sql: SqlStorage): boolean {
   return readMeta(sql, META_SCAN_CURSOR) !== undefined || scanPhase(sql) !== 'data';
+}
+
+/**
+ * Whether a listing is under way, or none has run for as long as an upload may wait to be adopted.
+ * Retention may come more often than that (`retentionIntervalOf`), and a listing reads the names of
+ * all the scope stores.
+ */
+export function uploadSweepDue(sql: SqlStorage, now: number): boolean {
+  const sweptAt = Number(readMeta(sql, META_SWEEP_CLOCK) ?? '0');
+  return dataUploadScanPending(sql) || now - sweptAt >= UPLOAD_LIFETIME_MS;
 }
 
 function scanPhase(sql: SqlStorage): ScanPhase {

@@ -1,5 +1,15 @@
 import type { MiddlewareMatcher } from '../manifest/schema.ts';
-import { compiledRules, patternOf } from '../request/compiled-patterns.ts';
+import {
+  namesNoFile,
+  withoutTrailingSlash,
+  withTrailingSlash,
+} from '../manifest/trailing-slash.ts';
+import {
+  type CompiledRule,
+  compiledRules,
+  type PatternFlags,
+  patternOf,
+} from '../request/compiled-patterns.ts';
 import { matcherConditionsHold } from '../request/conditions.ts';
 import { matcherHolds } from './payload-matcher.ts';
 
@@ -64,6 +74,12 @@ export type MiddlewareResult =
       readonly kind: 'continue';
       readonly url: URL;
       readonly rewritten: boolean;
+      /**
+       * The rewrite as a Function the request is handed on to is asked for it, where that is not
+       * `url`: `url` spells the slash after its path as the deployment names its pages
+       * (`spelledRewrite`).
+       */
+      readonly written?: URL | undefined;
       readonly requestHeaders: Headers;
       readonly responseHeaders: Headers;
       readonly setCookie: string | undefined;
@@ -178,6 +194,75 @@ export function onLoopbackOrigin(target: URL, request: URL): URL | undefined {
   return moved;
 }
 
+/** How a deployment's router finds a page by the slash after its path. */
+export interface PageSlash {
+  /** The application keeps its pages behind the slash (`trailingSlash`), and names them with it. */
+  readonly kept: boolean;
+  /**
+   * Its router finds a page with the slash and without it: where it keeps them behind one, and
+   * where no redirect takes one off (`skipTrailingSlashRedirect`).
+   */
+  readonly either: boolean;
+}
+
+/** `target` at another path. */
+function movedTo(target: URL, pathname: string): URL {
+  if (target.pathname === pathname) {
+    return target;
+  }
+  const moved = new URL(target);
+  moved.pathname = pathname;
+  return moved;
+}
+
+/**
+ * Where a middleware rewrote a request to on its own origin, as the deployment's router is asked for
+ * it. Next.js takes one slash off before it looks for what is there (`getItem`, `server/lib/
+ * router-utils/filesystem.ts`), whatever the path's last segment reads like: a rewrite to `/news/` is
+ * the page `/news`, and one to `/hello.txt/` the file `/hello.txt`. So is it taken off here, where
+ * the deployment's router does not. One that finds a page by either spelling (`PageSlash.either`) is
+ * asked as the middleware wrote it, which a handler may tell apart — but for a path whose last
+ * segment names a file, which it knows without the slash alone. One that ends in two slashes is no
+ * page's name with either of them gone.
+ */
+export function routedTarget(target: URL, either: boolean): URL {
+  const bare = withoutTrailingSlash(target.pathname);
+  return either && (bare.endsWith('/') || namesNoFile(bare)) ? target : movedTo(target, bare);
+}
+
+/** `target` at the name the deployment gives a page there, by its slash; the root has one name. */
+function namedTarget(target: URL, kept: boolean): URL {
+  const bare = withoutTrailingSlash(target.pathname);
+  if (bare.endsWith('/')) {
+    return target;
+  }
+  return movedTo(target, kept ? withTrailingSlash(bare) : bare);
+}
+
+/**
+ * `result` with a rewrite on the request's own origin spelled as the deployment names what is there,
+ * which is how the edge looks for it: with no slash after the path, or, in an application that keeps
+ * its pages behind one, with it — `NextResponse.rewrite(new URL('/en/about', request.url))` is the
+ * page `/en/about/` there. A Function the request is handed on to is asked for it as it was written
+ * where it finds either (`written`, `routedTarget`).
+ */
+export function spelledRewrite(
+  result: MiddlewareResult,
+  requested: URL,
+  slash: PageSlash,
+): MiddlewareResult {
+  if (result.kind !== 'continue' || !result.rewritten) {
+    return result;
+  }
+  const routed = routedTarget(result.url, slash.either);
+  const url = slash.either ? namedTarget(routed, slash.kept) : routed;
+  if (url === result.url) {
+    return result;
+  }
+  const rewritten = url.pathname !== requested.pathname || url.search !== requested.search;
+  return { ...result, url, rewritten, ...(rewritten && url !== routed && { written: routed }) };
+}
+
 /**
  * Read what a middleware Function's response asks for.
  *
@@ -240,15 +325,11 @@ export function readMiddlewareResponse(
   };
 }
 
-function matchesAny(
-  matchers: readonly MiddlewareMatcher[],
-  pathname: string,
-  url: URL,
-  headers: Headers,
-): boolean {
-  // Case-insensitive, as Next.js matches them, and without the unicode flag, as it compiled them;
-  // compiled once for the list rather than on every request (`compiledRules`).
-  return compiledRules(matchers, 'i').some((compiled) => {
+/** The matchers compiled, once for the list rather than on every request. */
+type Matchers = readonly CompiledRule<MiddlewareMatcher>[];
+
+function matchesAny(matchers: Matchers, pathname: string, url: URL, headers: Headers): boolean {
+  return matchers.some((compiled) => {
     if (!matcherHolds(patternOf(compiled), pathname)) {
       return false;
     }
@@ -272,7 +353,9 @@ function decodedPathname(pathname: string): string | undefined {
  * Whether the application's middleware would run for this request: any matcher whose pattern the
  * pathname matches, and whose `has` conditions all hold and `missing` conditions all fail, a query
  * key the request repeats read by every value of it (`matcherConditionsHold`). The patterns are the
- * ones Next.js compiled for its own router, matched as it matches them.
+ * ones Next.js compiled for its own router, without the unicode flag, matched under the flags the
+ * deployment's Functions match them under (`routeFlagsOf`): with case, as Next.js does, so that
+ * `/((?!api).*)` covers `/API/report`, which is a member of `/[...path]` and none of `/api`.
  *
  * A matcher is written as a path reads (`/vercel copy.svg`), and a request carries it escaped
  * (`/vercel%20copy.svg`), so a pathname that matches none as it came is tried again decoded, as
@@ -280,14 +363,16 @@ function decodedPathname(pathname: string): string | undefined {
  */
 export function middlewareApplies(
   matchers: readonly MiddlewareMatcher[],
+  flags: PatternFlags,
   url: URL,
   headers: Headers,
 ): boolean {
-  if (matchesAny(matchers, url.pathname, url, headers)) {
+  const compiled = compiledRules(matchers, flags);
+  if (matchesAny(compiled, url.pathname, url, headers)) {
     return true;
   }
   const decoded = decodedPathname(url.pathname);
-  return decoded !== undefined && matchesAny(matchers, decoded, url, headers);
+  return decoded !== undefined && matchesAny(compiled, decoded, url, headers);
 }
 
 /**

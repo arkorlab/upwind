@@ -115,16 +115,6 @@ const TRACE_RECORD = 'instrumentation-registered-per-function';
 const ENCODING_RECORD = 'prerender-encoding';
 const PREVIEW_RECORD = 'preview-mode-on-nodejs-26';
 
-/** How `skip-trailing-slash-redirect`'s App Router half fails: its pages 404, or are never linked. */
-const APP_PAGE_NOT_FOUND = inOrder(
-  'Expected: 200',
-  'Received: 404',
-  'skip-trailing-slash-redirect/',
-);
-const APP_PAGE_NEVER_LINKED = inOrder(
-  "waiting for locator('#to-another') to be visible",
-  'skip-trailing-slash-redirect/',
-);
 /** How the `_rsc` request asked again fails the test, and the page it then waits for. */
 const DUPLICATE_REQUEST = inOrder(
   'Error: Duplicate request',
@@ -471,33 +461,6 @@ const AT_16_4_3: readonly Group[] = [
     cases: {
       'test/e2e/app-dir/searchparams-reuse-loading/searchparams-reuse-loading.test.ts': [
         'searchparams-reuse-loading With Middleware should correctly return different RSC data for full prefetches with different searchParam values',
-      ],
-    },
-  },
-  {
-    reading: 'upstream',
-    record: 'app-router-pages-under-i18n',
-    symptom: inOrder('Expected: 404', 'Received: 200', 'i18n-hybrid.test.ts:71:'),
-    cases: {
-      'test/e2e/app-dir/i18n-hybrid/i18n-hybrid.test.ts': [
-        'i18n-hybrid does not resolve /en-CA/blog/first-post',
-        'i18n-hybrid does not resolve /en-US/blog/first-post',
-        'i18n-hybrid does not resolve /fr-CA/blog/first-post',
-        'i18n-hybrid does not resolve /fr-FR/blog/first-post',
-      ],
-    },
-  },
-  {
-    reading: 'upstream',
-    record: 'app-router-pages-under-i18n',
-    symptom: anyOf(APP_PAGE_NOT_FOUND, APP_PAGE_NEVER_LINKED),
-    cases: {
-      'test/e2e/skip-trailing-slash-redirect/index.test.ts': [
-        'skip-trailing-slash-redirect app dir - skip trailing slash redirect should not apply trailing slash redirect (with slash)',
-        'skip-trailing-slash-redirect app dir - skip trailing slash redirect should not apply trailing slash redirect (without slash)',
-        'skip-trailing-slash-redirect app dir - skip trailing slash redirect should preserve original trailing slashes to links on client',
-        'skip-trailing-slash-redirect app dir - skip trailing slash redirect should respond to index correctly',
-        'skip-trailing-slash-redirect app dir - skip trailing slash redirect should navigate client side correctly',
       ],
     },
   },

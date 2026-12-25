@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 
+import { NEXT_INFINITE_SECONDS } from '@stayingupwind/core/cache';
 import { UPWIND_LOCAL_RESOURCES_ENV } from '@stayingupwind/core/paas';
 import type { NextAdapter } from 'next';
 
@@ -73,6 +74,26 @@ export function renderInOneProcessForStorage(config: BuildConfig): void {
   console.log(
     "@stayingupwind/adapter: this build has the project's local storage in it, so its pages are rendered in one process. Set `experimental.cpus` yourself to decide otherwise — a page that reads storage while it prerenders then fails in every process but one.",
   );
+}
+
+/** What a `cacheLife` profile says in seconds. */
+const LIFETIMES = ['stale', 'revalidate', 'expire'] as const;
+
+/**
+ * Write the `Infinity` of a `cacheLife` profile as Next.js does itself from 16.3 on. 16.2 leaves it,
+ * and a deployment reads its profiles from the build's JSON, which has `null` for it: `cacheLife()`
+ * by that name took the shortest lifetime there is for the longest.
+ */
+export function writeCacheLife(config: BuildConfig): void {
+  const profiles = orDefault<BuildConfig['cacheLife'] | undefined>(config.cacheLife, undefined);
+  if (profiles === undefined) return;
+  const written = { ...profiles };
+  for (const [name, profile] of Object.entries(profiles)) {
+    const endless = LIFETIMES.filter((lifetime) => profile[lifetime] === Infinity);
+    const seconds = endless.map((lifetime) => [lifetime, NEXT_INFINITE_SECONDS] as const);
+    written[name] = { ...profile, ...Object.fromEntries(seconds) };
+  }
+  config.cacheLife = written;
 }
 
 /** Ask Next.js to emit and retain both the browser and server maps the host carries. */

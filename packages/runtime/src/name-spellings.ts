@@ -1,15 +1,17 @@
-import { spelledPrefixOf, standsForClass } from '@stayingupwind/core/bundle';
+import { pageOfDataPathname, spelledPrefixOf, standsForClass } from '@stayingupwind/core/bundle';
 import { isImageOptimizerName } from '@stayingupwind/core/images';
 import {
   builtNameOf,
   encodedNameOf,
   isPageFile,
+  namesNoFile,
+  pagePathOf,
   type SpelledPrefix,
   spellsPrefixOf,
 } from '@stayingupwind/core/manifest';
 
 import { redirects } from './rewritten-path.ts';
-import { type Store, unlocalizedRouteOf } from './store.ts';
+import type { Store } from './store.ts';
 
 /**
  * The names the build gave what it built, and the escaped spellings of a path that stand for them:
@@ -41,34 +43,15 @@ function routerPrefix(store: Store): SpelledPrefix | undefined {
   return routerPrefixes.get(store);
 }
 
-/** Each store's pages of their own (`ownPages`). */
-const ownPagesOf = new WeakMap<Store, ReadonlySet<string>>();
-
 /**
- * The pathnames of a store's entrypoints that are no template — its pages of their own — each
- * without a locale in front of it (`unlocalized`).
+ * Whether a page's name leads with a locale, one of a domain's among them (`spelledPrefixOf`): an
+ * application with `i18n` names a Pages Router page's route without one (`/docs/[slug]`) and its
+ * prerenders with one (`/en/docs/a`).
  */
-function ownPages(store: Store): ReadonlySet<string> {
-  let pages = ownPagesOf.get(store);
-  if (pages === undefined) {
-    pages = new Set(
-      store.manifest.entrypoints
-        .map((entry) => entry.pathname)
-        .filter((pathname) => !isTemplate(pathname))
-        .map((pathname) => unlocalized(store, pathname)),
-    );
-    ownPagesOf.set(store, pages);
-  }
-  return pages;
-}
-
-/**
- * A name without the locale it leads with, as Next.js's filesystem check takes the locale off a path
- * before it asks for a page: an application with `i18n` names a Pages Router page's entrypoint
- * without one (`/docs/a/b`) and its prerenders with one (`/en/docs/a/b`).
- */
-function unlocalized(store: Store, name: string): string {
-  return unlocalizedRouteOf(store.manifest.config, name) ?? name;
+function isLocalized(store: Store, page: string): boolean {
+  const prefix = routerPrefix(store);
+  const lead = page.slice(prefix?.basePath.length ?? 0).split('/', 2)[1];
+  return lead !== undefined && prefix?.locales?.includes(lead) === true;
 }
 
 /** Whether a name is a file of the build that is no prerender, by either spelling of the slash. */
@@ -77,37 +60,85 @@ function isFile(store: Store, name: string): boolean {
   return store.staticFiles.has(unslashed) && !store.prerendersByPathname.has(unslashed);
 }
 
-/**
- * Whether a name is a page of its own: an entrypoint that is no template, by either spelling of the
- * slash, and with or without a locale in front of it.
- */
-function isOwnPage(store: Store, name: string): boolean {
-  return ownPages(store).has(unlocalized(store, withoutTrailingSlash(name)));
+/** A segment of a route that takes the rest of a path. */
+const CATCH_ALL = /^\[{1,2}\.{3}/u;
+
+/** How many segments a path has, with the empty one ahead of its first slash; the root's is that. */
+function depthOf(pathname: string): number {
+  return pathname === '/' ? 1 : pathname.split('/').length;
 }
 
 /**
- * Of a pathname with an escaped delimiter in it, where its readings differ, the name Next.js's
- * filesystem check finds first among `names` (`has`), ahead of any dynamic route (`getItem`,
- * `server/lib/router-utils/filesystem.ts`): a file of the build, and then a page of its own, each
- * as spelled and then decoded whole, and each also without a trailing slash, which the check takes
- * off before it looks — a file named with an extension has no name behind the slash
- * (`/docs%2Frobots.txt/` is `/docs/robots.txt`). `undefined` where none is one, and a member is
- * found by its route.
+ * Which segments of a member's name hold a value of its route's parameters, by their place in the
+ * name. A name leads with what its route does not say — a locale, and ahead of a page's data the
+ * path data is asked for under (`/_next/data/<build>/en/blog/a.json` of `/blog/[slug]`) — and past
+ * a catch-all every segment is the catch-all's. None for a name of no dynamic route's: a page of its
+ * own, whose prerenders are of that page (`Prerender.route`).
  */
-function foundFirst(
-  store: Store,
-  pathname: string,
-  decoded: string | undefined,
-  has: (name: string) => boolean,
-): string | undefined {
-  const named = [
-    ...new Set(
-      [pathname, decoded].flatMap((name) =>
-        name === undefined ? [] : [name, withoutTrailingSlash(name)],
-      ),
-    ),
-  ].filter((name) => has(name));
-  return named.find((name) => isFile(store, name)) ?? named.find((name) => isOwnPage(store, name));
+function valuedSegments(store: Store, name: string): (at: number) => boolean {
+  const { buildId, config } = store.manifest;
+  const bare = store.slashSpellings.get(name) ?? name;
+  const route = store.prerendersByPathname.get(bare)?.route;
+  if (route === undefined || !isTemplate(route)) {
+    return () => false;
+  }
+  const template = route.split('/');
+  const rest = template.findIndex((segment) => CATCH_ALL.test(segment));
+  const page = pageOfDataPathname(buildId, config.basePath, bare) ?? bare;
+  const ahead = depthOf(bare) - depthOf(page) + (isLocalized(store, page) ? 1 : 0);
+  return (at) => {
+    const own = at - ahead;
+    return own > 0 && ((rest !== -1 && own >= rest) || template[own]?.includes('[') === true);
+  };
+}
+
+/**
+ * Whether a path writes a member's name as the route the member is of takes it: a segment that
+ * holds a value of the route's in any spelling, and every other one, which the route's pattern spells
+ * out, as a URL writes it. `/docs/h%65llo` is the member `/docs/hello` of `/docs/[slug]`, and
+ * `/d%6Fcs/hello` is not.
+ */
+function spellsMember(store: Store, pathname: string, name: string): boolean {
+  if (builtNameOf(pathname) !== name) {
+    return false;
+  }
+  const valued = valuedSegments(store, name);
+  const written = pathname.split('/');
+  const own = pagePathOf(name).split('/');
+  return name
+    .split('/')
+    .every((segment, at) => valued(at) || written[at] === segment || written[at] === own[at]);
+}
+
+/** What a path may name a file as: itself and itself decoded, each also without a slash after it. */
+function fileReadings(pathname: string): string[] {
+  return [pathname, decodedOnce(pathname)].flatMap((name) =>
+    name === undefined ? [] : [name, withoutTrailingSlash(name)],
+  );
+}
+
+/**
+ * Whether a path asks for what the build named `name`, as Next.js's router finds it. A file, by any
+ * spelling that decodes to its name, with or without a slash after it: the filesystem check looks
+ * one up decoded as well (`getItem`, `server/lib/router-utils/filesystem.ts`). A page of its own, by
+ * the one path a URL writes its name as (`pagePathOf`): the same check knows a page by the path as it
+ * came, and answers another spelling of it 404. And a member of a dynamic route, whose parameters
+ * the route decodes, by its built name (`builtNameOf`), an escaped slash kept inside its segment
+ * (`spellsMember`). Each only where the path writes the base path and the locale in front of the
+ * name as the router reads them, as written (`routerPrefix`): Next.js finds no base path in front of
+ * `/b%61se/about`. The edge finds a page the same (`pageKeyOf`).
+ */
+function asksFor(store: Store, pathname: string, name: string): boolean {
+  if (pathname === name) {
+    return true;
+  }
+  if (!spellsPrefixOf(routerPrefix(store), pathname, name)) {
+    return false;
+  }
+  if (isPublicFile(store, name)) {
+    return fileReadings(pathname).includes(name);
+  }
+  return pagePathOf(name) === pathname || spellsMember(store, pathname, name);
 }
 
 /**
@@ -115,61 +146,66 @@ function foundFirst(
  * its parameters' own characters, escaping only a delimiter (`/sticks & stones`, `/記事`,
  * `/a%2Fb` for the value `a/b`; `build/static-paths/app.ts`), and a request carries them escaped
  * (`/sticks%20%26%20stones`). A pathname that names a prerender as it came, or has nothing to
- * decode, is its own name, and one decoded is the next. Where an escaped delimiter makes the
- * readings differ, the order is Next.js's: a page of its own as spelled and then decoded whole
- * (`foundFirst`), ahead of a member as spelled or by its built name (`builtNameOf`), each segment
- * decoded with an escaped slash kept inside it. Decoded whole for a member, `/docs/a%2Fb` was
- * looked up as the member `/docs/a/b` of another route. A name found by decoding is the pathname's
- * only where it writes the base path and the locale in front of the name as the router reads them,
- * as written (`routerPrefix`).
+ * decode, is its own name; and otherwise the name of the prerender it asks for (`asksFor`), or its
+ * own where it asks for none: `/docs/%68ello`, a member of `/docs/[slug]` beside a page at
+ * `/docs/hello`, is not that page's.
  */
 export function prerenderedName(store: Store, pathname: string): string {
-  if (!pathname.includes('%')) {
+  const prerenders = store.prerendersByPathname;
+  if (!pathname.includes('%') || prerenders.has(pathname)) {
     return pathname;
   }
-  const name = decodedPrerenderName(store, pathname);
-  return name === pathname || spellsPrefixOf(routerPrefix(store), pathname, name) ? name : pathname;
+  return namedBy(store, pathname, (name) => prerenders.has(name)) ?? pathname;
 }
 
-/** The name `prerenderedName` finds a pathname with an escape in it under, its prefix unasked. */
-function decodedPrerenderName(store: Store, pathname: string): string {
-  const prerenders = store.prerendersByPathname;
-  const built = builtNameOf(pathname);
-  const decoded = decodedOnce(pathname);
-  const first =
-    decoded === built
-      ? undefined
-      : foundFirst(store, pathname, decoded, (name) => prerenders.has(name));
-  if (first !== undefined) {
-    return first;
-  }
-  if (prerenders.has(pathname)) {
-    return pathname;
-  }
-  return built !== undefined && prerenders.has(built) ? built : pathname;
+/** The name among the build's (`has`) a path that is none asks for, decoded whole or as a member. */
+function namedBy(
+  store: Store,
+  pathname: string,
+  has: (name: string) => boolean,
+): string | undefined {
+  return [decodedOnce(pathname), builtNameOf(pathname)].find(
+    (name) => name !== undefined && has(name) && asksFor(store, pathname, name),
+  );
 }
 
 /**
  * The name the build gave a pathname a request spells escaped, where the router is handed names
  * alone (`routerPathnames`) and matches them as they are: `/sticks%20%26%20stones` is the build's
- * `/sticks & stones`. Where no delimiter is escaped, the name is the path decoded, unless the path
- * is a name itself. Where one is, the readings differ, and the name is the one Next.js finds
- * first: a page of its own or a file, as spelled and then decoded whole (`foundFirst`), ahead of a
- * member as spelled or by its built name (`builtNameOf`), an escaped slash inside its segment —
- * `/docs/a%2fb` is `/docs/a%2Fb`, the member `a/b`; `/docs/c%2Fd` no member of a route at
- * `/docs/c/d`; and `/docs/a%2Fb` the page `/docs/a/b` where that is a page of its own, though the
- * member `/docs/a%2Fb` is named so too. A name found so is the spelling's only where it writes the
- * base path and the locale in front of the name as the router reads them, as written
- * (`routerPrefix`): Next.js finds no base path in front of `/b%61se/about`, and answers it 404.
- * `undefined` where the spelling names itself, or nothing. A path that writes a file's name
- * unescaped spells the file as well, once nothing is found by decoding it (`unescapedFileOf`).
+ * `/sticks & stones`. A file first, by the path as it came and then decoded, as Next.js's filesystem
+ * check looks for one ahead of any page (`getItem`); then the path itself where it is a name; and
+ * then what it asks for (`asksFor`), a page of its own ahead of a member: `/docs/a%2fb` is
+ * `/docs/a%2Fb`, the member `a/b`, and never the page `/docs/a/b`. `undefined` where the spelling
+ * names itself, or nothing. A path that writes a file's name unescaped spells the file as well, once
+ * nothing is found by decoding it (`unescapedFileOf`), and so does one with a slash after the name
+ * (`slashedNameOf`).
  */
 export function escapedNameOf(store: Store, pathname: string): string | undefined {
-  const name = pathname.includes('%') ? decodedNameOf(store, pathname) : undefined;
-  if (name === undefined) {
-    return unescapedFileOf(store, pathname);
+  const decoded = pathname.includes('%') ? decodedNameOf(store, pathname) : undefined;
+  return decoded ?? unescapedFileOf(store, pathname) ?? slashedNameOf(store, pathname);
+}
+
+/** Whether a path is a name with an extension, and a slash after it. */
+function isSlashedFileName(pathname: string): boolean {
+  const bare = withoutTrailingSlash(pathname);
+  return bare !== pathname && !bare.endsWith('/') && !namesNoFile(bare);
+}
+
+/**
+ * What a pathname names by a name with an extension and a slash after it, `/hello.txt/` for the file
+ * `/hello.txt`: Next.js's filesystem check takes one slash off whatever it looks for (`getItem`), and
+ * the router is handed that spelling of the other names alone (`slashSpellings`). Only where a request
+ * reaches routing with one: in an application that keeps its pages behind a slash, or has no redirect
+ * take one off. The edge finds each the same (`slashedFileKey`, `pageKeyOf`), and with it the gate a
+ * page is behind.
+ */
+function slashedNameOf(store: Store, pathname: string): string | undefined {
+  const { skipTrailingSlashRedirect, trailingSlash } = store.manifest.config;
+  if (!(trailingSlash || skipTrailingSlashRedirect) || !isSlashedFileName(pathname)) {
+    return undefined;
   }
-  return spellsPrefixOf(routerPrefix(store), pathname, name) ? name : undefined;
+  const name = withoutTrailingSlash(pathname);
+  return store.pathnames.includes(name) ? name : escapedNameOf(store, name);
 }
 
 /**
@@ -190,26 +226,23 @@ function unescapedFileOf(store: Store, pathname: string): string | undefined {
 }
 
 /** Whether a name is a file of the build that is no page: no prerender, and none written as a file. */
-function isPublicFile(store: Store, name: string): boolean {
+export function isPublicFile(store: Store, name: string): boolean {
   const file = store.staticFiles.get(store.slashSpellings.get(name) ?? name);
   return (
     file !== undefined && isFile(store, name) && !isPageFile(file.pathname, file.blob.contentType)
   );
 }
 
-/** The name `escapedNameOf` finds a pathname with an escape in it under, its prefix unasked. */
+/** The name `escapedNameOf` finds a pathname with an escape in it under. */
 function decodedNameOf(store: Store, pathname: string): string | undefined {
   const has = (name: string): boolean => store.pathnames.includes(name);
-  const built = builtNameOf(pathname);
-  const decoded = decodedOnce(pathname);
-  const first = decoded === built ? undefined : foundFirst(store, pathname, decoded, has);
-  if (first !== undefined) {
-    return first === pathname ? undefined : first;
+  const file = fileReadings(pathname).find(
+    (name) => isPublicFile(store, name) && has(name) && asksFor(store, pathname, name),
+  );
+  if (file !== undefined) {
+    return file === pathname ? undefined : file;
   }
-  if (has(pathname)) {
-    return undefined;
-  }
-  return built !== undefined && built !== pathname && has(built) ? built : undefined;
+  return has(pathname) ? undefined : namedBy(store, pathname, has);
 }
 
 /** What the build named, by kind: the names a file of `public/` is told apart from (`isEscapedFile`). */
@@ -221,11 +254,15 @@ interface Named {
 
 /**
  * The names of `public/`'s files written unescaped, those a path can write so — where a URL keeps
- * every character of one (`/icon@2x.png` for `/icon%402x.png`) — and `unescapedFileOf` takes back.
+ * every character of one (`/icon@2x.png` for `/icon%402x.png`) — and `unescapedFileOf` takes back:
+ * each to the name it spells.
  */
-function unescapedFileNames(store: Store, entrypoints: ReadonlySet<string>): string[] {
+function unescapedFileNames(
+  store: Store,
+  entrypoints: ReadonlySet<string>,
+): (readonly [spelling: string, name: string])[] {
   const basePath = routerPrefix(store)?.basePath ?? '';
-  const names: string[] = [];
+  const names: (readonly [string, string])[] = [];
   for (const name of store.pathnames) {
     const base = name.startsWith(`${basePath}/`) ? basePath : '';
     const decoded = name.includes('%') ? decodedOnce(name.slice(base.length)) : undefined;
@@ -242,7 +279,7 @@ function unescapedFileNames(store: Store, entrypoints: ReadonlySet<string>): str
       !entrypoints.has(withoutTrailingSlash(name)) &&
       isPublicFile(store, name)
     ) {
-      names.push(unescaped);
+      names.push([unescaped, name]);
     }
   }
   return names;
@@ -252,7 +289,7 @@ function unescapedFileNames(store: Store, entrypoints: ReadonlySet<string>): str
 const spelledNames = new WeakMap<Store, string[]>();
 
 /**
- * The store's names, each followed by the spellings of it that a path is written in escaped: what
+ * The store's names, each with the spellings of it that a path is written in escaped: what
  * a URL makes of a name with a character a path cannot carry as it is, and the name with each
  * segment escaped, which is how a rewrite's destination names one (`/en/closed/hello%20world`,
  * `/en/closed/100%25`) — and each rewrite's path written out in full that spells one, as it is
@@ -266,9 +303,17 @@ export function namesWithSpellings(store: Store): string[] {
   if (known !== undefined) {
     return known;
   }
-  const offered = new Set(store.pathnames);
-  // Counted before anything is added: the store's own array may name a page twice.
-  const counted = offered.size;
+  const spelled = [...nameOfEach(store)];
+  const names = spelled.every(([spelling, name]) => spelling === name)
+    ? store.pathnames
+    : spelled.map(([spelling]) => spelling);
+  spelledNames.set(store, names);
+  return names;
+}
+
+/** Each of the router's names and their escaped spellings (`namesWithSpellings`), to the name it spells. */
+export function nameOfEach(store: Store): ReadonlyMap<string, string> {
+  const offered = new Map(store.pathnames.map((name) => [name, name] as const));
   // A dynamic route's own name — its entrypoint's, `[` and all — is no path anything is asked for
   // or rewritten to. A page whose value holds a bracket (`/blog/[post3]`, which `getStaticPaths`
   // and `generateStaticParams` may name) is a name like any other, and so is one whose value is
@@ -291,6 +336,9 @@ export function namesWithSpellings(store: Store): string[] {
   // classified by those spellings alone (`imageOptimizerNames`), and an escape of one names nothing.
   const { config } = store.manifest;
   const spelled = new Set<string>();
+  const offer = (spelling: string, name: string): void => {
+    if (!offered.has(spelling)) offered.set(spelling, name);
+  };
   for (const name of store.pathnames) {
     // A file of `public/` is named as a URL spells it already (`/foo%20bar.txt`), and an escape of
     // that spelling (`/foo%2520bar.txt`) is the file's name escaped twice, which names no file.
@@ -302,15 +350,12 @@ export function namesWithSpellings(store: Store): string[] {
       continue;
     }
     spelled.add(name);
-    // A file or a page of its own is found decoded whole, a member by its built name (`spells`).
-    const decodedWhole = isFile(store, name) || isOwnPage(store, name);
-    const spellings = spellingsOf(name, decodedWhole, routerPrefix(store));
-    for (const spelling of spellings) {
-      offered.add(spelling);
+    for (const spelling of spellingsOf(store, name)) {
+      offer(spelling, name);
     }
   }
-  for (const name of unescapedFileNames(store, entrypoints)) {
-    offered.add(name);
+  for (const [spelling, name] of unescapedFileNames(store, entrypoints)) {
+    offer(spelling, name);
   }
   // A rewrite's path written out in full is a spelling as it is written, whatever case its escapes
   // are in and whatever they escape (`/docs/%e8%A8%98%E4%BA%8B`, `/docs/caf%65`), and no encoder's
@@ -320,65 +365,78 @@ export function namesWithSpellings(store: Store): string[] {
   for (const path of writtenDestinations(store)) {
     const name = escapedNameOf(store, path);
     if (name !== undefined && spelled.has(name)) {
-      offered.add(path);
+      offer(path, name);
     }
   }
-  const names = offered.size === counted ? store.pathnames : [...offered];
-  spelledNames.set(store, names);
-  return names;
+  return offered;
+}
+
+/** What a URL writes as it is, and no encoder escapes: a name of these alone is spelled one way. */
+const UNRESERVED = /^[\w./~-]*$/u;
+
+/** A segment as each encoder writes it, in uppercase hex and in lowercase (`spellingsOf`). */
+function encodingsOf(segment: string, asUrl: string): string[] {
+  const escaped = encodeURIComponent(segment);
+  const strictly = escaped.replaceAll(SUB_DELIMITERS, (character) => percentOf(character));
+  const written = [asUrl, escaped, strictly];
+  const lowered = written.map((way) =>
+    way.replaceAll(UPPERCASE_ESCAPE, (escape) => escape.toLowerCase()),
+  );
+  return [...written, ...lowered];
 }
 
 /**
- * What a URL makes of `name`, `name` with each segment escaped, and the same escaped as RFC 3986
- * escapes data — `!`, `'`, `(`, `)` and `*` as well, which `encodeURIComponent` leaves be
- * (`/docs/rock%27n` for `/docs/rock'n`) — each in uppercase hex and in lowercase: those that are
- * other spellings of it. An escape of a character no encoder escapes (`%65` for `e`), or hex of
- * mixed case, is none of these; a destination written so is offered as it is written. Nor is one
- * that writes the base path otherwise than the router reads it (`routerPrefix`): a base path past
- * ASCII in small letters (`/%e6%96%87…` for `/文書`) is no spelling of a name under it, and the
- * router, handed none, answers it 404, as Next.js does.
+ * The other spellings a name is resolved by (`asksFor`): of a page of its own, the path a URL writes
+ * its name as. Of a member or a file, each segment a request may spell otherwise as a URL writes it,
+ * as `encodeURIComponent` does, and as RFC 3986 escapes data — `!`, `'`, `(`, `)` and `*` as well,
+ * which that leaves be (`/docs/rock%27n` for `/docs/rock'n`) — each in uppercase hex, as the encoders
+ * write it, and in lowercase, which a destination may be written in as readily
+ * (`/docs/%e8%a8%98%e4%ba%8b` for `/docs/記事`): the router compares the path it ended on with each
+ * name as it is. An escape of a character no encoder escapes (`%65` for `e`), or hex of mixed case,
+ * is none of these; a destination written so is offered as it is written. Nor is one that writes the
+ * base path otherwise than the router reads it (`routerPrefix`): a base path past ASCII in small
+ * letters (`/%e6%96%87…` for `/文書`) is no spelling of a name under it, and the router, handed none,
+ * answers it 404, as Next.js does.
  */
-function spellingsOf(
-  name: string,
-  decodedWhole: boolean,
-  prefix: SpelledPrefix | undefined,
-): string[] {
-  let asUrl: string;
-  let segments: string[];
+function spellingsOf(store: Store, name: string): string[] {
+  if (UNRESERVED.test(name)) {
+    return [];
+  }
+  const asUrl = pagePathOf(name);
+  const segments = name.split('/');
+  const written = asUrl.split('/');
+  if (written.length !== segments.length) {
+    // A URL resolves a segment of it away (`..`): no path a request asks by names it.
+    return [];
+  }
+  const file = isPublicFile(store, name);
+  const valued = file ? (at: number) => at > 0 : valuedSegments(store, name);
+  let encodings: string[][];
   try {
-    asUrl = new URL(name, SPELLING_BASE).pathname;
-    segments = name.split('/').map((segment) => encodeURIComponent(segment));
+    encodings = segments.map((segment, at) => {
+      const own = written[at] ?? '';
+      return valued(at) ? encodingsOf(segment, own) : [own];
+    });
   } catch {
     // A name no URL can spell — a lone surrogate in it — is offered as it is and nothing more.
     return [];
   }
-  const escaped = segments.join('/');
-  const strictly = segments
-    .map((segment) => segment.replaceAll(SUB_DELIMITERS, (character) => percentOf(character)))
-    .join('/');
-  const encoded = [asUrl, escaped, strictly];
-  // Each in uppercase hex, as the encoders write it, and in lowercase, which a destination may be
-  // written in as readily (`/docs/%e8%a8%98%e4%ba%8b` for `/docs/記事`): the router compares the
-  // path it ended on with each name as it is.
-  const spellings = new Set(encoded);
-  for (const spelling of encoded) {
-    spellings.add(spelling.replaceAll(UPPERCASE_ESCAPE, (escape) => escape.toLowerCase()));
-  }
-  return [...spellings].filter((spelling) => {
-    return (
-      spelling !== name &&
-      spells(spelling, name, decodedWhole) &&
-      spellsPrefixOf(prefix, spelling, name)
-    );
-  });
+  const ways = Math.max(...encodings.map((each) => each.length));
+  const spellings = Array.from({ length: ways }, (_, way) =>
+    encodings.map((each) => each[way] ?? each[0]).join('/'),
+  );
+  return [...new Set(spellings)].filter(
+    (spelling) => spelling !== name && asksFor(store, spelling, name),
+  );
 }
 
 /**
  * The path of each rewrite whose path is written out in full — on this origin, nothing of the request
- * put in it (`$1`, `$slug`) — where it holds an escape: as the router sets it on the URL it rewrites
- * (`applyDestination`), and so as it compares it with each name — a fragment included, which the
- * router sets in the path escaped (`%23`). A path a request's values are put in is spelled by the
- * request, and is offered the encoders' spellings alone (`spellingsOf`).
+ * put in it (`$1`, `$slug`) — where it holds an escape, or a slash after a name with an extension: as
+ * the router sets it on the URL it rewrites (`applyDestination`), and so as it compares it with each
+ * name — a fragment included, which the router sets in the path escaped (`%23`). A path a request's
+ * values are put in is spelled by the request, and is offered the encoders' spellings alone
+ * (`spellingsOf`).
  */
 function writtenDestinations(store: Store): string[] {
   const { routing } = store.manifest;
@@ -397,7 +455,7 @@ function writtenDestinations(store: Store): string[] {
       // The path alone, as the router takes it: a request's values put in the query alone
       // (`?from=$slug`) leave the path as it is written.
       const [path = ''] = destination.split('?', 1);
-      if (path.includes('%') && !path.includes('$')) {
+      if ((path.includes('%') || isSlashedFileName(path)) && !path.includes('$')) {
         const url = new URL(SPELLING_BASE);
         url.pathname = path;
         written.push(url.pathname);
@@ -408,7 +466,7 @@ function writtenDestinations(store: Store): string[] {
 }
 
 /** `path` decoded once, or `undefined` where an escape in it is no escape. */
-function decodedOnce(path: string): string | undefined {
+export function decodedOnce(path: string): string | undefined {
   try {
     return decodeURIComponent(path);
   } catch {
@@ -418,16 +476,6 @@ function decodedOnce(path: string): string | undefined {
 
 function percentOf(character: string): string {
   return `%${(character.codePointAt(0) ?? 0).toString(HEX).toUpperCase()}`;
-}
-
-/**
- * Whether `spelling` is read as `name`, as `escapedNameOf` takes a spelling back, decoded once: a
- * file or a page of its own decoded whole (`decodedWhole`), as Next.js's filesystem check finds one
- * — `/docs/a%252Fb` for the page named `/docs/a%2Fb` — and a member by its built name
- * (`builtNameOf`), never into another segment or another value.
- */
-function spells(spelling: string, name: string, decodedWhole: boolean): boolean {
-  return (decodedWhole ? decodedOnce(spelling) : builtNameOf(spelling)) === name;
 }
 
 /**
@@ -468,6 +516,6 @@ function isTemplate(pathname: string): boolean {
   return pathname.includes('[');
 }
 
-function withoutTrailingSlash(pathname: string): string {
+export function withoutTrailingSlash(pathname: string): string {
   return pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
 }

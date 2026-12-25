@@ -8,7 +8,8 @@ existing edge delivery paths; only work that needs the Function reaches its comp
 
 Classification requires both a retained load and its owned binary. Direct CommonJS `.node`
 loads, default `process.dlopen` calls with a statically known file, and reviewed `bindings` and
-`node-gyp-build` loader shapes are recognized. Unknown dynamic loads are refused before publication.
+`node-gyp-build` loader shapes are recognized. Unknown dynamic loads are refused before publication,
+by a message that names the module, the line and the call.
 A package name or a `.node` trace alone is insufficient. Unmodified ES-module imports of `.node`
 files are refused because Node.js itself does not support them; use the package's Node-compatible
 entrypoint. No native exports are fabricated.
@@ -34,24 +35,38 @@ Edge-runtime route into Node; a layout that cannot retain that contract is refus
 Common Edge middleware can still be part of the Node Function's request pipeline; its standalone
 middleware Function and explicitly Edge-runtime route owners remain Workers.
 
-A Function that holds an App Router route is packaged differently. The proofs described below cover
-the Pages Router's manifest consumers and templates; nothing proves the App Router's yet. Its artifact
-therefore carries the whole server output, as `next start` reads it: every file under
-`<distDir>/server` and the root manifests, besides its entries and their traced packages, rather than
-a proved closure of them. A project with an `app/` directory gives every Function the shared
-`/_not-found` page, so its native Function is always packaged this way, even when the native load
-is in a Pages Router route. Only the native loads are proved, by the same loader classification,
-binary selection, ABI and digests as for any Node Function, and a Cloudflare platform import in the
+The artifact of a Node Function carries one of two things: the closure of its routes that the proofs
+described below accept, or the whole server output, as `next start` reads it, which is every file
+under `<distDir>/server` and the root manifests, besides its entries and their traced packages. The
+proofs cover the manifest consumers and templates of Pages Router pages. Nothing proves the App
+Router's yet, nor an API route as Turbopack compiles one, so a Function that holds either carries the
+server output. A project with an `app/` directory gives every Function the shared `/_not-found` page,
+so its native Function always does, even when the native load is in a Pages Router route. A Function
+of pages alone does so from its fifth page, Next.js's own `/_error` counted: the proofs go through
+Next.js's runtime again for every page, in up to a minute each.
+
+What the proofs refuse does not fail the build. They know the compiled shape of the pages they were
+reviewed with, and one that reads the clock is past them, as is a package that compiles code: the
+Function then carries the server output, and answers as it would have. In `.arkor/dependencies.json`,
+`plan.nativeFunctions` records what a build's native Function `carries`, `proved` or `server`, and as
+`unproved` what the proofs refused, where they were tried.
+
+With the server output, only the native loads are proved, by the same loader classification, binary
+selection, ABI and digests as for any Node Function, and a Cloudflare platform import in the
 Function's own graph is refused. The shared-cache rewrites still apply; the instrumentation loader
 and the custom-cache guard are rewritten only over the reviewed bytes of the Next.js release the
-package is, 16.4.3 to 16.4.6 or 16.5.0 to 16.5.3, and any other bytes at those paths are refused. The Turbopack selectors are left to the bootstrap's
-`TURBOPACK`. Such an artifact does not have the manifest-consumer and closure proofs, the JWT,
-WebSocket and environment initialization guards, or an alias proof for packages that only server
-chunks load: a missing package link shows when the route runs, not at build. A distDir that would be
-moved away from the project is refused, because Turbopack's runtime finds the project from it.
+package is, 16.4.3 to 16.4.6 or 16.5.0 to 16.5.3, and any other bytes at those paths are refused. A
+project on another release is refused before either is tried, by a message that names the addon and
+the releases. The Turbopack selectors are left to the bootstrap's `TURBOPACK`. Such an artifact does
+not have the manifest-consumer and closure proofs, the JWT, WebSocket and environment initialization
+guards, or an alias proof for packages that only server chunks load: a missing package link shows
+when the route runs, not at build. A distDir that would be moved away from the project is refused,
+because Turbopack's runtime finds the project from it.
 
 The Node artifact is a content-addressed tar.gz of regular physical files. It preserves Node's
-package layout and binary bytes. `upwind/links.json` describes bounded internal aliases for the host
+package layout and binary bytes. A path longer than a USTAR header holds, as a package manager's
+store makes them, is in a pax header before its file, which the host's tar has to read (GNU tar,
+BusyBox and Docker's `ADD` do). `upwind/links.json` describes bounded internal aliases for the host
 to restore during image preparation; the archive contains no symlink entries. `upwind/native.json`
 names only the proved, selected native modules and their hashes. The archive retains other regular
 owned trace files without rewriting their selection logic.
@@ -93,9 +108,9 @@ which 16.4.3's and 16.5.0's to 16.5.3's chunks may carry, so a chunk with one be
 refused. Each release has its own reviewed getHandler references (`node-manifest-handler-catalog.ts`),
 with and without server minification, and a reference applies only to the release it was compiled
 with, where that release's handler is the one it pins: 16.5.1 to 16.5.3 publish 16.5.0's handler,
-but 16.5.0's references never apply to them. A Function whose Pages routes Turbopack compiles with a
-release that no reference applies to is refused, by a message naming the release. Changed compiler
-or template shapes are refused until their source contracts are reviewed. A minified
+but 16.5.0's references never apply to them. Pages routes that Turbopack compiles with a release that
+no reference applies to are not proved, and what the build records names the release. Changed compiler
+or template shapes are not proved until their source contracts are reviewed. A minified
 CommonJS Pages factory can retain its original sloppy arrow function when its physical module
 mode and closed userland partition are proved alongside the protected template. This inspection
 does not insert a strict directive or change the shipped JavaScript. The adapter leaves the
@@ -149,7 +164,7 @@ safer-buffer, behind a `!o.kStringMaxLength` check. Node.js 24 and 26 define
 the original package, closed dependencies, CommonJS callers and completed route closure. The Node
 bootstrap checks the original bytes and required builtin state immediately before CommonJS
 evaluation, including after cache eviction. Changed sources, loader customization and unsupported
-compiler operations remain publication errors. This profile requires one of the
+compiler operations leave the Function unproved. This profile requires one of the
 [reviewed default Node.js loaders](node26.md) and does not make arbitrary dynamic compilation portable. These restrictions apply to native
 Node artifacts; ordinary Worker output keeps its existing version support.
 
@@ -192,8 +207,9 @@ artifact, starts its Node HTTP entry, and checks that independent Worker and Edg
 Workers. A separate CI step verifies the pinned, unchanged native fixture of each supported Next.js
 release, 16.4.3 to 16.4.6 and 16.5.0 to 16.5.3, from that release's own tree. It builds the fixture
 with the actual adapter and invokes its emitted Node entry on loopback, including `/blog/second` with
-`fallback: true`. The unchanged App Router fixture `test/e2e/app-dir/turbopack-reports` is built and
-invoked the same way. Its pages are
+`fallback: true`. It fails unless the build recorded that fixture as `proved`: proofs that no longer
+accept it would otherwise go unseen, because the server output answers the same. The unchanged App
+Router fixture `test/e2e/app-dir/turbopack-reports` is built and invoked the same way. Its pages are
 prerendered, so the control adds one page rendered for each request, and checks that a route left
 on Workers is refused by the Node entry. This checks the artifact and Node transport; hosted cache
 and deployment integration still require operator rollout verification. No CI result is implied by

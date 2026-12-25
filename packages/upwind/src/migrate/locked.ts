@@ -165,7 +165,8 @@ export async function lockedVersion(
   return undefined;
 }
 
-const CATALOG = 'catalog:';
+/** How a manifest declares what a catalog gives the version of. */
+export const CATALOG = 'catalog:';
 
 /** The range a catalog of `settings` gives the package: the default one's, or a named one's. */
 function rangeIn(
@@ -182,19 +183,26 @@ function rangeIn(
   return ranges.find((range) => typeof range === 'string');
 }
 
-/** Where a package manager reads its catalogs from: npm has none. */
+/** The file at a workspace's root a package manager reads its catalogs from: npm has none. */
+export const CATALOG_FILES: Readonly<Record<Manager, string | undefined>> = {
+  bun: 'package.json',
+  npm: undefined,
+  pnpm: 'pnpm-workspace.yaml',
+  yarn: '.yarnrc.yml',
+};
+
 async function catalogsOf(
   root: string,
   manager: Manager,
 ): Promise<readonly Readonly<Record<string, unknown>>[]> {
-  if (manager === 'npm') {
+  const file = CATALOG_FILES[manager];
+  if (file === undefined) {
     return [];
   }
   if (manager === 'bun') {
-    const manifest = recordIn(await readText(path.join(root, 'package.json'))) ?? {};
+    const manifest = recordIn(await readText(path.join(root, file))) ?? {};
     return [isRecord(manifest['workspaces']) ? manifest['workspaces'] : {}, manifest];
   }
-  const file = manager === 'pnpm' ? 'pnpm-workspace.yaml' : '.yarnrc.yml';
   const settings = await settingsIn(path.join(root, file));
   return typeof settings === 'string' ? [] : [settings];
 }

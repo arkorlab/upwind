@@ -16,7 +16,7 @@ sidebar: Cloudflare
 
 ### Create an API token
 
-Create a custom token in the Cloudflare dashboard under **My Profile → API Tokens → Create Token** ([Cloudflare's guide](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)). Give it these **Account** permissions, on the account you deploy to:
+In the Cloudflare dashboard, open **Settings** from your profile icon and go to **User settings → API credentials → API tokens → Create token** ([Cloudflare's guide](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)). Under **Policies**, choose **Start from scratch**, then **Start with an Account policy**, and give it these **Account** permissions, on the account you deploy to:
 
 | Permission                   | Needed for                                                                                                                                                                |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -235,7 +235,7 @@ The `deploy` object is strict: a key it does not know is an error, so a typo fai
 | `images`     | boolean                                                                                     | `false`                      | Binds Cloudflare Images to the edge, so `next/image` transforms images. Without it, each image is served as it is.                                                |
 | `bindings`   | object: binding name → an existing resource, at most 64                                     | `{}`                         | Resources already on the account, bound to every Function and never made or deleted. See [Resources already on your account](#resources-already-on-your-account). |
 | `checks`     | array of paths or `{ path, expect }`, 1–20                                                  | `['/']`                      | What a new deployment is asked for before it takes the traffic. A path, or `{ path, expect: [200] }` to require a status.                                         |
-| `cspNonce`   | `{ mode?: 'enforce' \| 'report-only', strictDynamic?: boolean }`                            | off                          | Has the edge mint a nonce for each document. See [Content Security Policy nonces](#content-security-policy-nonces).                                               |
+| `cspNonce`   | `{ mode?: 'enforce' \| 'report-only', strictDynamic?: boolean }`                            | off                          | Has the edge mint a nonce for each page. See [Content Security Policy nonces](#content-security-policy-nonces).                                                   |
 | `logs`       | boolean                                                                                     | `false`                      | Turns on Workers Logs for each Function, so Cloudflare keeps their logs.                                                                                          |
 
 Rules for the values:
@@ -366,7 +366,7 @@ The names a deployment binds for itself are `ARKOR_CACHE`, `ARKOR_CACHE_READ`, `
 
 Two warnings point at likely-missing secrets. They do not stop the deploy:
 
-- A project that signs users in, with none of `AUTH_SECRET`, `BETTER_AUTH_SECRET` or `BETTER_AUTH_SECRETS` among the secrets: unless its auth configuration names its secret itself, sign-in refuses to answer. See [Auth](/docs/storage/auth).
+- A project that signs users in, with none of `AUTH_SECRET`, `BETTER_AUTH_SECRET` or `BETTER_AUTH_SECRETS` among the secrets: unless its auth configuration names one itself, the deployment has no key to sign sessions with, and signing in fails. See [Auth](/docs/storage/auth).
 - A project with cron jobs and no `CRON_SECRET`: the jobs are sent without an `Authorization` header, and a route that checks it answers them 401.
 
 :::prompt{title="Add a secret to the deployed app" description="Paste into a coding agent in your project. Replace the name and say where the value comes from."}
@@ -433,6 +433,14 @@ I have attached `shop.example.com` (replace with my hostname) as a custom domain
 Change nothing else. Report the config change and the result of step 4.
 :::
 
+### Send plain HTTP on to HTTPS
+
+A domain of your own answers `http://` as well, and the edge serves the site there too. Have Cloudflare send those visitors on to `https://`: in the dashboard, select the domain, open **SSL/TLS → Edge Certificates** and turn on [**Always Use HTTPS**](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/always-use-https/). It covers every hostname of the domain's zone, and is not shown while the zone's encryption mode is **Off**. Through the API, it is the zone setting `always_use_https`, set to `"on"` with a token that has **Zone Settings: Edit**.
+
+- **If another hostname of the zone has to stay on plain HTTP**, leave the setting off, and add a [redirect rule](https://developers.cloudflare.com/rules/url-forwarding/single-redirects/) for this one.
+- **HSTS** has a browser that visited the site once ask for `https://` by itself from then on. It is on the same page of the dashboard. Read [what it requires](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/http-strict-transport-security/) first: a hostname that stops serving HTTPS is out of reach until the browser forgets it.
+- **A rule of your app's own**, in `redirects()` or `proxy.ts`, can read the scheme in `x-forwarded-proto`. :badge[Next release]{tone="next"} Up to 0.8.1, the edge tells the app `https` for every visitor, so leave the redirect to Cloudflare there.
+
 ## Storage
 
 `deploy.storage` names the stores every Function is bound to, each a D1 database, a KV namespace or an R2 bucket:
@@ -453,7 +461,7 @@ export default {
 
 ## Resources already on your account
 
-`deploy.bindings` binds every Function to resources that already exist on the account, under the names your code reads them by. A deploy never creates, changes or deletes them. A rollback, the cleanup of older deployments and `upwind destroy --include-storage` leave them as they are, because upwind never records them as its own.
+`deploy.bindings` binds every Function to resources that already exist on the account, under the names [your code reads them by](#read-them-in-your-code). A deploy never creates, changes or deletes them. A rollback, the cleanup of older deployments and `upwind destroy --include-storage` leave them as they are, because upwind never records them as its own.
 
 ```ts title="upwind.config.ts"
 export default {
@@ -479,7 +487,7 @@ export default {
 | `hyperdrive`           | `id`: the configuration's 32-hex id | `hyperdrive`                                                                   |
 | `service`              | `service`: a Worker; `entrypoint`?  | `service`                                                                      |
 | `durable-object`       | `className`, `scriptName`           | `durable_object_namespace` with `script_name`, a namespace another Worker owns |
-| `secrets-store-secret` | `storeId`, `secretName`             | `secrets_store_secret`; your code calls `await env.NAME.get()`                 |
+| `secrets-store-secret` | `storeId`, `secretName`             | `secrets_store_secret`                                                         |
 | `images`               | none                                | `images`, for your own code; `deploy.images` still binds Images to the edge    |
 
 **Checked before anything changes.** Before it builds, a deploy refuses a binding name that is also a storage name, a secret's name, or a name the deployment binds itself. It also refuses a `service` or `durable-object` that names one of the Workers upwind makes for the project. With a token, before it takes the project lock, it reads the account and refuses a reference that is not there: a Worker, a Hyperdrive configuration, or a secret whose store does not hold it or whose scopes leave out Workers. It reads only metadata and never a secret's value. If the token cannot read a reference, the deploy says it was not checked and continues; Cloudflare checks it when it takes the upload.
@@ -488,9 +496,83 @@ export default {
 
 **Permissions.** Checking a Hyperdrive configuration needs **Hyperdrive: Read**, and checking a secret needs **Secrets Store: Read**. Cloudflare's [Secrets Store documentation](https://developers.cloudflare.com/secrets-store/access-control/) says that a token deploying a Worker with a Secrets Store binding needs **Account Secrets Store: Edit**, and that the secret's scopes must include Workers. Upwind never writes a secret.
 
-**Not in `upwind dev` or `upwind preview`.** Neither reaches an account, and neither binds a stand-in. A preview warns that these bindings are only bound once deployed. Code that reads them finds nothing locally, so test them on a deployment.
+**Not in `upwind dev` or `upwind preview`.** Neither reaches an account, and neither binds a stand-in. A preview warns that these bindings are only bound once deployed. Code that reads them finds nothing locally: give it a stand-in of your own, as below, and test the binding itself on a deployment.
 
 **Not supported yet.** Durable Objects that your app defines itself, Workflows, KV namespaces, R2 buckets and D1 databases that already exist, queues and other binding kinds. `deploy.storage` creates new, empty stores and does not adopt existing ones.
+
+### Read them in your code
+
+Cloudflare gives a Worker's bindings to its code as `env`, from the module `cloudflare:workers`. Import it in one file, inside a function, and give each name its type:
+
+```ts title="lib/bindings.ts"
+import 'server-only';
+import type {
+  DurableObjectNamespace,
+  Fetcher,
+  Hyperdrive,
+  ImagesBinding,
+  SecretsStoreSecret,
+} from '@cloudflare/workers-types';
+
+/** What `deploy.bindings` binds, under the names it gives them. */
+interface Bindings {
+  readonly DB: Hyperdrive;
+  readonly IMAGES_API: Fetcher;
+  readonly REPOS: DurableObjectNamespace;
+  readonly STRIPE_KEY: SecretsStoreSecret;
+  readonly IMAGES: ImagesBinding;
+}
+
+/** Empty where the code does not run on Workers: under `upwind dev`, and in a build. */
+export async function bindings(): Promise<Partial<Bindings>> {
+  if (globalThis.navigator?.userAgent !== 'Cloudflare-Workers') return {};
+  const { env } = await import(/* webpackIgnore: true */ 'cloudflare:workers');
+  return env as Bindings;
+}
+```
+
+```ts title="cloudflare-workers.d.ts"
+declare module 'cloudflare:workers' {
+  export const env: unknown;
+}
+```
+
+The types are Cloudflare's own:
+
+::pm{type="install" pkg="@cloudflare/workers-types" dev}
+
+Then read a binding at request time, in a Route Handler, a Server Component, a Server Action or `proxy.ts`. This route queries PostgreSQL through Hyperdrive, with `pg`:
+
+```ts title="app/api/orders/route.ts"
+import { connection } from 'next/server';
+import { Client } from 'pg';
+
+import { bindings } from '@/lib/bindings';
+
+export async function GET() {
+  await connection(); // At request time: a build has no bindings.
+  const { DB } = await bindings();
+  // The database `upwind dev` uses, from .env.local.
+  const client = new Client({ connectionString: DB?.connectionString ?? process.env.DATABASE_URL });
+  await client.connect();
+  const { rows } = await client.query('select id, total from orders order by id desc limit 10');
+  return Response.json(rows);
+}
+```
+
+| `type`                 | Its type                 | What your code calls                                                                                                                    |
+| ---------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `hyperdrive`           | `Hyperdrive`             | `DB.connectionString`, handed to a PostgreSQL or MySQL driver                                                                           |
+| `service`              | `Fetcher`                | `IMAGES_API.fetch(url)`, or an RPC method of the entrypoint                                                                             |
+| `durable-object`       | `DurableObjectNamespace` | `REPOS.getByName('name')`, then its `fetch()` or an RPC method of the class                                                             |
+| `secrets-store-secret` | `SecretsStoreSecret`     | `await STRIPE_KEY.get()`                                                                                                                |
+| `images`               | `ImagesBinding`          | `IMAGES.input(stream)`, as Cloudflare's [Images binding](https://developers.cloudflare.com/images/transform-images/bindings/) documents |
+
+- **Not at the top of a file.** `import { env } from 'cloudflare:workers'` fails the build with `Failed to collect page data`: `next build` loads each route on Node.js, which has no such module. The comment in the `import()` has the bundler, Turbopack or webpack, leave it as it is.
+- **Each name can be `undefined`.** `bindings()` is empty under `upwind dev`. Under `upwind preview`, the module is there and the names are not in it.
+- **A build has none of them.** A page, or with `cacheComponents` a `GET` handler, that is prerendered keeps what it got without them. `await connection()` first, as above, leaves it to the request.
+- **The SDK does not find them.** `service()` and `durableObject()` from `@stayingupwind/sdk` read what a host publishes, which is not what `deploy.bindings` binds.
+- **[Go routes](/docs/develop/go) do not get them.** Go code reads variables and secrets only. Read a binding in a TypeScript route.
 
 ## Cron jobs
 
@@ -498,13 +580,13 @@ The cron jobs your project declares (`crons` in the Upwind config, or in `vercel
 
 - **Each schedule becomes the Cron Trigger that fires when it does.** Cloudflare counts days of the week from 1, so `0 9 * * 1` (Monday) is `0 9 * * 2` there. Schedules that select the same minutes share a trigger. A schedule Cloudflare would fire at other times, or refuses, stops the deploy before the account changes.
 - **A job goes through the edge like a visitor's request**, to the first hostname the site is reached on, with `user-agent: upwind-cron/1.0`, the schedule in `x-vercel-cron-schedule`, and `Authorization: Bearer <CRON_SECRET>` when `CRON_SECRET` is among the secrets.
-- **It is tried once**, and its answer is read to the end. Nothing is retried, and a run can be missed, so write a job that does not mind running twice or not at all. The edge's logs show what each job was answered.
+- **It is tried once**, and its answer is read to the end. Nothing is retried, and a run can be missed, so write a job that does not mind running twice or not at all. What each job was answered is in the edge's logs, which are not kept: follow them with `wrangler tail <project>-edge`.
 - **Triggers are set once the new deployment has the traffic**, and a rollback sets them back to its deployment's jobs. Where they cannot be set, the deployment is still live, the run fails, and deploying the live deployment again sets them.
-- **Limits:** Cloudflare documents that a trigger it was just given may take up to 15 minutes to fire, and that an account holds 5 Cron Triggers on Workers Free and 250 on Workers Paid, across all its Workers. See Cloudflare's [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/).
+- **Limits:** Cloudflare documents that a trigger it was just given may take up to 15 minutes to fire, and that an account holds 5 Cron Triggers on Workers Free and [1,000 on Workers Paid](https://developers.cloudflare.com/workers/platform/limits/#account-plan-limits), across all its Workers. See Cloudflare's [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/).
 
 ## Content Security Policy nonces
 
-`deploy.cspNonce` has the edge mint a fresh 128-bit nonce for each document whose response carries a Content Security Policy (or a report-only one) that accepts a nonce. The edge stamps it on every `<script>` and script preload, and hands it to Next.js's render.
+`deploy.cspNonce` has the edge mint a fresh 128-bit nonce for each page whose response carries a Content Security Policy (or a report-only one) that accepts a nonce, and add it to that policy. Set the policy as in any Next.js app: with `headers()` in `next.config`, or in `proxy.ts`.
 
 | Field           | Values                       | Default     | What it does                                                                                                                     |
 | --------------- | ---------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------- |
@@ -520,6 +602,57 @@ export default {
 };
 ```
 
+### Which scripts carry it
+
+Who wrote a script decides what names it. :badge[Next release]{tone="next"}
+
+| What is answered                                                                                                                         | Scripts that carry the nonce                                                                      |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Stored before the request: a prerendered or ISR page, the shell of a page with Cache Components, the build's not-found page              | All of them, yours included, and every script preload. The edge stamps them as the page goes out. |
+| Rendered for the request: a dynamic page, `getServerSideProps`, the first visit to a path that was not prerendered, what follows a shell | Those Next.js writes. It names them as it renders, with the nonce the edge puts on the request.   |
+| HTML that is no page: a file of `public/`, the answer of a route handler or an API route                                                 | None.                                                                                             |
+
+In 0.8.1 and earlier, only the pages the edge serves itself, and what follows their shells, carry one. A page rendered whole for the request, a page of the Pages Router and a not-found or error page do not, so under `script-src 'self'` their inline scripts are blocked.
+
+**Name your own scripts in what is rendered for the request.** The edge leaves them alone, because that part of a page can repeat what a visitor sent. Read the nonce from the policy on the request:
+
+```tsx title="app/dashboard/page.tsx"
+import { headers } from 'next/headers';
+
+export default async function Page() {
+  const policy = (await headers()).get('content-security-policy') ?? '';
+  const nonce = /'nonce-([^']+)'/.exec(policy)?.[1];
+  return <script nonce={nonce} dangerouslySetInnerHTML={{ __html: 'start()' }} />;
+}
+```
+
+**Give it to an inline `next/script` as well.** The browser creates that script once the page has loaded, so neither Next.js nor the edge can name it: pass the nonce as its `nonce` prop. A page stored before the request has no nonce to pass, so write a plain `<script>` there, which the edge names.
+
+**Pass it on in a `pages/_document` of your own.** Next.js hands the nonce to the component as a prop. The `_document` that `create-next-app` writes does not use it, so add it to `Head` and `NextScript`:
+
+```tsx title="pages/_document.tsx"
+import { type DocumentProps, Head, Html, Main, NextScript } from 'next/document';
+
+export default function Document({ nonce }: DocumentProps) {
+  return (
+    <Html lang="en">
+      <Head nonce={nonce} />
+      <body>
+        <Main />
+        <NextScript nonce={nonce} />
+      </body>
+    </Html>
+  );
+}
+```
+
+### What it changes in your policy
+
+- **`'unsafe-inline'`** is ignored by browsers beside a nonce. A page stored before the request gets the nonce all the same, so a script nothing names no longer runs there. On a page rendered whole for the request, a policy with `'unsafe-inline'` stays as you wrote it.
+- **A policy that lets no script run**, such as `script-src 'none'`, gets no nonce. Neither does one with neither `script-src` nor `default-src`.
+- **A proxy that makes nonces of its own**, as Next.js's guide shows, keeps them on the pages rendered for the request. On a page stored before it, the edge's takes their place.
+- **Every visit loads the page whole.** A page with a nonce is `private` and has no `ETag`, so neither a shared cache nor the browser's own copy can bring back the scripts of an earlier visit.
+
 ## Resetting the cache key
 
 `shop-cache` and `shop-cache-read` share a key that every deployment's Functions hold a token of. If the two ever hold different keys while a deployment is live, a deploy stops with:
@@ -532,20 +665,21 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 
 ## Limits
 
-| Limit                                | Value                     | Source                                                                                                                                                                    |
-| ------------------------------------ | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Workers per account                  | 500                       | Workers Paid; a deploy refuses to go past it.                                                                                                                             |
-| Variables and secrets per Function   | 128                       | Workers Paid.                                                                                                                                                             |
-| Size of one variable or secret       | 5,120 bytes               | Cloudflare.                                                                                                                                                               |
-| Size of one Function, unpacked       | 64 MiB (67,108,864 bytes) | Cloudflare; the adapter splits a large app into several Functions to stay under it. Cloudflare also limits a Worker's compressed size, and refuses one past it at upload. |
-| Edge versions Cloudflare keeps       | the newest 100            | Older deployments cannot be rolled back to, whatever `keep` says.                                                                                                         |
-| Cron Triggers per account            | 5 (Free), 250 (Paid)      | Cloudflare.                                                                                                                                                               |
-| `deploy.keep` / `--keep`             | 0–50                      | Upwind.                                                                                                                                                                   |
-| `deploy.hostnames`, `deploy.secrets` | 100 each                  | Upwind.                                                                                                                                                                   |
-| `deploy.bindings`                    | 64                        | Upwind.                                                                                                                                                                   |
-| `deploy.checks`                      | 1–20                      | Upwind.                                                                                                                                                                   |
-| `--message`                          | 200 characters            | Upwind.                                                                                                                                                                   |
-| Cron jobs per project                | 100                       | Upwind.                                                                                                                                                                   |
+| Limit                                | Value                     | Source                                                                                                                                        |
+| ------------------------------------ | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workers per account                  | 500                       | Workers Paid; a deploy refuses to go past it.                                                                                                 |
+| Variables and secrets per Function   | 128                       | Workers Paid.                                                                                                                                 |
+| Size of one variable or secret       | 5,120 bytes               | Cloudflare.                                                                                                                                   |
+| Size of one Function, unpacked       | 64 MiB (67,108,864 bytes) | Cloudflare, which sets no limit on the compressed size. The adapter splits a large app into several Functions to stay under it.               |
+| CPU time of one request              | 30 s (Paid), 10 ms (Free) | Cloudflare's default. Waiting uses none, and there is [no limit on how long a request lasts](/docs/develop/runtimes#time-limits-and-regions). |
+| Edge versions Cloudflare keeps       | the newest 100            | Older deployments cannot be rolled back to, whatever `keep` says.                                                                             |
+| Cron Triggers per account            | 5 (Free), 1,000 (Paid)    | Cloudflare.                                                                                                                                   |
+| `deploy.keep` / `--keep`             | 0–50                      | Upwind.                                                                                                                                       |
+| `deploy.hostnames`, `deploy.secrets` | 100 each                  | Upwind.                                                                                                                                       |
+| `deploy.bindings`                    | 64                        | Upwind.                                                                                                                                       |
+| `deploy.checks`                      | 1–20                      | Upwind.                                                                                                                                       |
+| `--message`                          | 200 characters            | Upwind.                                                                                                                                       |
+| Cron jobs per project                | 100                       | Upwind.                                                                                                                                       |
 
 The project lock uses one R2 bucket while a command holds it, and two more management API requests per command, against [R2's limits](https://developers.cloudflare.com/r2/platform/limits/). Cloudflare bills Workers, KV, R2, D1 and Images usage on your account as it bills any other.
 

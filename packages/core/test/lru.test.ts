@@ -57,6 +57,34 @@ describe('lru', () => {
     expect(cache.get('c')).toBe(4);
     expect(cache.size).toBe(2);
   });
+
+  it('lets go of the longest unused once its keys come to more than they may, and tells of each', () => {
+    const gone: string[] = [];
+    const cache = new Lru<string, number>(
+      10,
+      (key) => {
+        gone.push(key);
+      },
+      8,
+    );
+    cache.set('aaa', 1);
+    cache.set('bbb', 2);
+    // eslint-disable-next-line sonarjs/no-element-overwrite -- a key held is charged once
+    cache.set('aaa', 3);
+    cache.set('cc', 4);
+
+    expect(gone).toStrictEqual([]);
+
+    cache.set('ddd', 5);
+
+    expect(gone).toStrictEqual(['bbb']);
+    expect(cache.get('aaa')).toBe(3);
+
+    // One past the budget on its own is not kept either.
+    cache.set('e'.repeat(9), 6);
+
+    expect(cache.size).toBe(0);
+  });
 });
 
 describe('ttlCache', () => {

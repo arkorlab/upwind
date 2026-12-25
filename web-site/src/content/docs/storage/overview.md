@@ -8,8 +8,11 @@ Upwind gives a Next.js app its own storage without a line of configuration: a D1
 
 ```tsx title="app/page.tsx"
 import db from '@stayingupwind/sdk/db';
+import { connection } from 'next/server';
+import { Suspense } from 'react';
 
-export default async function Page() {
+async function Posts() {
+  await connection(); // Read when a visitor asks, not while the page is built.
   const { results } = await db
     .prepare('select id, title from posts order by id desc')
     .all<{ id: number; title: string }>();
@@ -22,9 +25,17 @@ export default async function Page() {
     </ul>
   );
 }
+
+export default function Page() {
+  return (
+    <Suspense fallback={<p>Loading…</p>}>
+      <Posts />
+    </Suspense>
+  );
+}
 ```
 
-There is no configuration file, no client to construct and no credentials anywhere in that code. `db` is Cloudflare's own `D1Database`, so everything Cloudflare documents for D1 works on it.
+There is no configuration file, no client to construct and no credentials anywhere in that code. `db` is Cloudflare's own `D1Database`, so everything Cloudflare documents for D1 works on it. `connection()` under `<Suspense>` leaves the query to the request, because the build of a deployment has no storage to read: see [Storage during a build](#storage-during-a-build).
 
 ## Before you begin
 
@@ -83,9 +94,11 @@ Beyond the three stores, the same SDK reads storage and services a host register
 ```ts title="lib/orders.ts"
 import { d1 } from '@stayingupwind/sdk/db';
 
-const orders = d1('ORDERS');
-if (orders === undefined) {
-  throw new Error('ORDERS is not published in this run');
+// In a function, not at the top of the file: a build loads the file too, and has no ORDERS.
+export function orders() {
+  const database = d1('ORDERS');
+  if (database === undefined) throw new Error('ORDERS is not published in this run');
+  return database;
 }
 ```
 
@@ -224,6 +237,8 @@ A page can read the project's storage while it prerenders. `generateStaticParams
 import db from '@stayingupwind/sdk/db';
 
 export async function generateStaticParams() {
+  // Next.js's dev server calls this in a process of its own, which has no storage.
+  if (process.env.NODE_ENV === 'development') return [{ slug: 'any' }];
   const { results } = await db.prepare('select slug from posts').all<{ slug: string }>();
   return results.map(({ slug }) => ({ slug }));
 }
@@ -249,6 +264,8 @@ export default async function Post({ params }: { params: Promise<{ slug: string 
 
 - **Only with the SDK installed.** `upwind build` publishes storage only when `@stayingupwind/sdk` can be resolved from the project (directly, hoisted, or in a pnpm store above it). A project without it builds exactly as before.
 - **Pages are prerendered in one process.** A directory of storage belongs to one runtime at a time, so `upwind build` asks the adapter to render in one process (`experimental.cpus = 1`), and the build says so: `this build has the project's local storage in it, so its pages are rendered in one process`. A large app notices. If you set `experimental.cpus` yourself, your value stands, and a page that reads storage while it prerenders then fails in every process but one.
+- **`upwind dev` publishes nothing to `generateStaticParams`.** Next.js's dev server calls it in a process of its own, where a read of the storage throws and the page answers 500. Give the dev server a list that needs no storage, as above.
+- **With `cacheComponents`, cache the page's read too.** Next.js refuses an uncached one outside `<Suspense>` while it prerenders: move the query into a function marked `"use cache"`.
 - **A plain `next build` publishes nothing.** It still writes the same `.arkor/` bundle when `next.config` names the adapter. What it cannot do is prerender a page that reads storage, and the SDK says exactly that when it happens.
 - **On Vercel** (`VERCEL` is set), `upwind build` names no adapter and publishes no storage.
 - **The native Node.js target** (`upwind build --target=node`) starts no local Cloudflare storage.
@@ -304,7 +321,7 @@ export default {
 - **Binding names** match `^[A-Za-z_$][\w$]{0,63}$`: up to 64 letters, digits, `_` and `$`, not starting with a digit. A name the host binds in every Function itself, such as `ARKOR_RESOURCES`, is refused.
 - **Use the local names** (`UPWIND_D1`, `UPWIND_KV`, `UPWIND_R2`) unless you have a reason not to. The default exports work with any name, but a named lookup only finds the same name locally and deployed.
 - **What the account holds.** For a project named `shop`, `UPWIND_D1` becomes a D1 database `shop-d1-upwind-d1`, `UPWIND_R2` an R2 bucket `shop-r2-upwind-r2`, and `UPWIND_KV` a KV namespace titled `upwind:shop:kv:UPWIND_KV`. A database or bucket name longer than 63 characters is shortened and given a hash of the binding name. Two bindings that would get the same account name are refused: rename one.
-- **Existing stores are not adopted.** A deploy makes new stores, and cannot bind a D1 database, KV namespace or R2 bucket you already have. `deploy.bindings` binds other resources that are already on your account, such as a Hyperdrive configuration or another Worker, and this SDK does not read those. See [Resources already on your account](/docs/deploy/cloudflare#resources-already-on-your-account).
+- **Existing stores are not adopted.** A deploy makes new stores, and cannot bind a D1 database, KV namespace or R2 bucket you already have. `deploy.bindings` binds other resources that are already on your account, such as a Hyperdrive configuration or another Worker. This SDK does not read those: [read them from `cloudflare:workers`](/docs/deploy/cloudflare#read-them-in-your-code).
 - **The stores start empty.** Nothing of `.upwind/` is uploaded. Create your tables against the deployed database yourself; see [Database (D1)](/docs/storage/database).
 - **The token needs** **D1: Edit** where `deploy.storage` names a database, besides the permissions every deploy needs. See [Deploy to Cloudflare](/docs/deploy/cloudflare).
 - **Storage outlives deployments.** `upwind destroy --yes` deletes everything a deploy made but the stores `deploy.storage` names; it deletes those, with their data, only with `--include-storage`.

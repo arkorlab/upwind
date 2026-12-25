@@ -338,6 +338,28 @@ export function createCloudflareClient(options: CloudflareClientOptions): Cloudf
   };
 }
 
+/**
+ * More pages than any list here has: a list that never ends is an API that ignores the page it is
+ * asked for.
+ */
+const MAX_PAGES = 200;
+
+/**
+ * Whether a page of a list is its last: by how many pages there are, where the answer says, and
+ * otherwise by its not being full. How many fill one is the answer's to say too: where Cloudflare
+ * gives fewer to a page than it was asked for, one of those has more after it.
+ */
+export function isLastPage(
+  { page, given, asked }: { readonly page: number; readonly given: number; readonly asked: number },
+  info: ResultInfo | undefined,
+): boolean {
+  if (given === 0) {
+    return true;
+  }
+  const pages = info?.total_pages ?? 0;
+  return pages > 0 ? page >= pages : given < (info?.per_page ?? asked);
+}
+
 /** Every item of a listed answer, page by page, as Cloudflare numbers pages. */
 export async function listPages<T>(
   client: CloudflareClient,
@@ -345,17 +367,17 @@ export async function listPages<T>(
   options: { readonly perPage: number; readonly query?: RequestOptions['query'] },
 ): Promise<T[]> {
   const items: T[] = [];
-  for (let page = 1; ; page += 1) {
+  const asked = options.perPage;
+  for (let page = 1; page <= MAX_PAGES; page += 1) {
     const answer = await client.request<T[]>('GET', path, {
-      query: { ...options.query, page, per_page: options.perPage },
+      query: { ...options.query, page, per_page: asked },
     });
     items.push(...answer.result);
-    const pages = answer.resultInfo?.total_pages;
-    const done = pages === undefined ? answer.result.length < options.perPage : page >= pages;
-    if (done) {
+    if (isLastPage({ page, given: answer.result.length, asked }, answer.resultInfo)) {
       return items;
     }
   }
+  throw new Error(`Cloudflare's list of ${path} did not end within ${String(MAX_PAGES)} pages`);
 }
 
 /** `undefined` where Cloudflare says what was asked about is not there, and the answer otherwise. */

@@ -174,7 +174,7 @@ In a dynamic route, a path with an empty segment (`/blog/a//b`) is a `404`, and 
 | `r.Header`                  | The request's headers, without `x-matched-path` and any `x-next-internal-*`. Repeated fields may arrive combined (below).                                                          |
 | `r.Body`, `r.ContentLength` | The streamed body, read as you read it. `ContentLength` is the `Content-Length` header, or `-1` for a body without one.                                                            |
 | `r.Context()`               | Cancelled when the client disconnects or the request ends.                                                                                                                         |
-| `r.RemoteAddr`              | Empty: a Worker has no socket. The client's address is in the headers the platform adds.                                                                                           |
+| `r.RemoteAddr`              | Empty: a Worker has no socket. [The visitor's address](/docs/concepts/requests#the-visitors-address) is in the `X-Forwarded-For` header.                                           |
 
 ### The response
 
@@ -248,7 +248,7 @@ As in Next.js, Go workspaces, vendoring, versioned module replacements, director
 
 ## With a Go Proxy
 
-An app with both Go features compiles them into two modules: `routes.wasm` for the routes and `proxy.wasm` for the [Go Proxy](/docs/develop/go-proxy). The Proxy's header and cookie conditions then guard the routes too, so that skipping the Proxy cannot expose a different reading of the request to Go's `Header.Get` or `Cookie`. A Go route answers `400` — `Bad Request` from its JavaScript entry, or `Go proxy conditions require unambiguous request headers` from Go — when a header the Proxy's matchers test has a comma in its value, is a hop-by-hop header or one the `Connection` header names, or starts with `x-next-internal-`, or when the matchers test a cookie and the `Cookie` header has a comma or that cookie appears twice. That holds even for a request the Proxy itself was skipped for. [Go Proxy on Workers](/docs/develop/go-proxy#conditions-on-a-worker) has the details.
+An app with both Go features compiles them into two modules: `routes.wasm` for the routes and `proxy.wasm` for the [Go Proxy](/docs/develop/go-proxy). The Proxy's header and cookie conditions then guard the routes too, so that skipping the Proxy cannot expose a different reading of the request to Go's `Header.Get` or `Cookie`. A Go route answers `400` — `Bad Request` from its JavaScript entry, or `Go proxy conditions require unambiguous request headers` from Go — when a header the Proxy's matchers test is a hop-by-hop header or one the `Connection` header names, or starts with `x-next-internal-`, or when a cookie they test appears twice. That holds even for a request the Proxy itself was skipped for. In 0.8.1 and earlier, a comma is answered the same: in the value of a header the matchers test, or in the `Cookie` header when they test a cookie. [Go Proxy on Workers](/docs/develop/go-proxy#conditions-on-a-worker) has the details.
 
 ## Troubleshooting
 

@@ -250,7 +250,10 @@ connection just as the server closes it gets `ECONNRESET`, so behind a proxy tha
 open longer, set it above the proxy's idle timeout. Existing environment variables
 win over environment files; a later file wins over an earlier one. With `--origin`, the application
 sees that public origin even behind a TLS-terminating proxy. Client forwarding and internal control
-headers are removed at the public boundary. Without it, the direct HTTP request's Host is used.
+headers are removed at the public boundary. With no proxy in front, `X-Forwarded-For` is then set to
+the address the connection came from. Behind one it is left out, since the connection is the proxy's:
+have the proxy write the visitor's address in a header with a name of your own.
+Without `--origin`, the direct HTTP request's Host is used.
 A Server Action's own requests, for the page it redirects to or for an action another page holds,
 then go to the address the server bound, whatever that Host names. They do not pass the proxy in
 front of the server, as they do not with `next start`; with `--origin` they go to that origin.
@@ -272,9 +275,13 @@ optional dependency) into the artifact. Without it, images are served as their s
 server says so once. What `sharp` is handed is held to the limits of Next.js 16.5.2, whichever
 supported release the project has: a TIFF, or a PNG more than 65,535 pixels on a side, is served as
 its source is; a PNG with more than 1,000 chunks ahead of its image data is refused; and of an
-image's EXIF only the orientation is read. An optimized image of up to 8 MiB is kept on disk under
-the cache directory for as long as clients are told they may keep it: as many bytes as
-`images.maximumDiskCacheSize` allows, by default half the free disk. Responses are gzip-compressed as `next start`
+image's EXIF only the orientation is read. A `sharp` older than 0.35.4 is handed no AVIF, which is
+served as its source is, and the build says so. A source may be as large as
+`images.maximumResponseBody` allows, and `sharp` is driven as the `experimental.imgOpt*` options of
+`next.config` say, as under `next start`; `imgOptSafeMode` has no effect, and the build says so. An
+optimized image of up to 8 MiB is kept on disk under the cache directory for as long as clients are
+told they may keep it: as many bytes as `images.maximumDiskCacheSize` allows, by default half the free
+disk. Responses are gzip-compressed as `next start`
 compresses them, unless `next.config` sets `compress: false`. Cloudflare storage, Durable Objects, Containers,
 Cloudflare Workflows, hosted Workflow Worlds, route gates, host cron jobs, and edge CSP nonce handling
 are unavailable on this target and are rejected when declared. Project instrumentation remains
@@ -292,8 +299,11 @@ slugs out of D1 is the case this is for — and `upwind build` is what makes tha
 the process that renders a runtime bound to `.upwind/`, the same one `upwind dev` uses, and tells the
 adapter to render in one process because a directory of storage belongs to one runtime at a time.
 
-Two consequences worth knowing before you meet them.
+Three consequences worth knowing before you meet them.
 
+- **`upwind dev` does not do the same for `generateStaticParams`.** Next.js's dev server calls it in
+  a process of its own, to which no storage is published, and a read that throws there fails the
+  page. Return a list that needs no storage where `process.env.NODE_ENV` is `development`.
 - **A plain `next build` publishes no storage.** It still produces the same bundle, with the adapter
   named in `next.config`; what it cannot do is prerender a page that reads storage, and
   `@stayingupwind/sdk` says exactly that when it happens.
@@ -301,7 +311,7 @@ Two consequences worth knowing before you meet them.
   you can override the count with `experimental.cpus`, but only the first process can access
   the storage. On Bun the adapter always uses one rendering worker for this build.
 
-Neither applies to a project that never reads storage: without `@stayingupwind/sdk` installed, a
+None applies to a project that never reads storage: without `@stayingupwind/sdk` installed, a
 build is exactly what it was.
 
 It is a convenience, not a requirement. A project whose `next.config` names the adapter itself —
@@ -376,7 +386,8 @@ nothing, so a change is seen once the project is built again, and it deploys not
   nothing else of this machine's environment: no `.env` file is read for them.
 - **The storage `deploy.storage` names is bound under the same names**, each a D1 database, KV
   namespace or R2 bucket of the preview's own: empty as it starts, as a new deployment's is, and gone
-  when it stops. Nothing of `.upwind/`, which `upwind dev` keeps, is read.
+  when it stops. Nothing of `.upwind/`, which `upwind dev` keeps, is read. A PostgreSQL server the
+  Functions connect to is reached over the network from this machine, on `localhost` too.
 - **`deploy.images` has the edge transform images** as Cloudflare Images does for a deployment, here
   by Miniflare's Images binding: the same widths and formats, in bytes of its own encoder. Without
   it, each image is answered as it is.
@@ -453,11 +464,14 @@ proposal and remain untouched.
   namespace another Worker owns, a Secrets Store secret or Images, by the identifiers Cloudflare's
   API takes. Each is checked before anything changes where the token can read it — one it cannot
   is said to be unchecked, and Cloudflare checks it at upload — and none is made, changed or
-  deleted by a deploy, a rollback or a destroy. A preview binds none of them.
+  deleted by a deploy, a rollback or a destroy. A preview binds none of them. The application reads
+  them from `env` of `cloudflare:workers`, imported inside a function
+  ([an example](https://www.stayingupwind.com/docs/deploy/cloudflare#read-them-in-your-code)): the SDK
+  does not list them.
 - **What would be wrong is refused before the account is changed**: a Function built without the
   runtime cache, more Workers than the account can hold beside the ones it has, an account with no
   `workers.dev` subdomain to reach. Each is said, and the run ends. A project that signs users in
-  with no secret among its secrets is warned of, since its auth configuration may name one itself;
+  with no key among its secrets is warned of, since its auth configuration may name one itself;
   so is one with cron jobs and no `CRON_SECRET`, since its routes may check none.
 - **What can be refused without a build is refused before one**: no `CLOUDFLARE_API_TOKEN` and no
   login of `cf` or Wrangler for a deploy that reaches the account, an adapter missing or of another version, settings no deploy
@@ -542,13 +556,15 @@ Vercel: each a `GET` of its path on the site, on its schedule, read in UTC.
   the deployment holds its jobs, and the triggers are set to them once it has the traffic; a
   rollback sets them back to the deployment it goes back to. Cloudflare says a trigger it was
   just given may take up to 15 minutes to fire, and an account holds 5 triggers on Workers Free,
-  250 on Workers Paid, across its Workers.
+  1,000 on Workers Paid, across its Workers.
 - **As Vercel sends them.** A job goes through the edge like a visitor's request, with
   `user-agent: upwind-cron/1.0`, the schedule it fired on in `x-vercel-cron-schedule`, and
   `Authorization: Bearer <CRON_SECRET>` if `deploy.secrets` names `CRON_SECRET` and the environment
   supplies it, or any `--env-file` sets it.
   It is tried once, and its answer read to its end; nothing is retried, and a run can be missed, so
-  a job should not mind running twice or not at all. What it was answered is in the edge's logs.
+  a job should not mind running twice or not at all. What it was answered is in the edge's logs, and
+  an answer of 400 or more, or one that breaks off, makes the firing a failed one among Cloudflare's
+  Cron Events, once the trigger's other jobs are done.
 - **A rollback reads `CRON_SECRET` as a deploy does**, from the environment where
   `deploy.secrets` names it and from each `--env-file`; where neither sets it, its version of the
   edge keeps the one the edge's newest version holds, which a deploy holds whether or not its

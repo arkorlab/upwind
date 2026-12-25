@@ -61,7 +61,7 @@ function rootNavigation(reason: string | undefined, headers: Headers, url: URL):
 export function functionOfRequest(
   app: AppRuntime | undefined,
   manifest: ProjectManifest | undefined,
-  request: Request,
+  request: Pick<Request, 'headers' | 'method' | 'url'>,
   reason?: string,
 ): string | undefined {
   if (manifest === undefined || app?.functions === undefined) {

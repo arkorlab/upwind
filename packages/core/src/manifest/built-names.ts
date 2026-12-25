@@ -1,3 +1,5 @@
+import { requestSpelling } from './pages-data-prefix.ts';
+
 /**
  * The name Next.js gives what it builds, read off the path a request asks by: one reading for the
  * edge's lookups of what the build named and for the deployment's runtime, so that the two find the
@@ -35,6 +37,19 @@ export function builtNameOf(path: string): string | undefined {
   }
 }
 
+/** What a URL keeps in a path set on it, and reads otherwise in one: a `%` of no escape, and a `\`. */
+const READ_OTHERWISE = /%(?![\da-f]{2})|\\/giu;
+
+/**
+ * The one path a page of its own is asked for by: its name, as a URL writes it (`/about%20us` for
+ * `/about us`, `/caf%C3%A9`). Next.js finds a page the build named by the path as it came, and
+ * answers any other spelling of it 404 (`getItem`, `server/lib/router-utils/filesystem.ts`): the
+ * path a Proxy, a matcher or a rule of `next.config` reads is the page that answers it.
+ */
+export function pagePathOf(name: string): string {
+  return requestSpelling(name.replaceAll(READ_OTHERWISE, (found) => encodeURIComponent(found)));
+}
+
 /** What a URL keeps in a path as it is written and `encodeURIComponent` escapes. */
 const KEPT_BY_URL = /[$&+,:;=@[\]|]/u;
 
@@ -62,15 +77,17 @@ export function encodedNameOf(path: string, basePath = ''): string | undefined {
   }
 }
 
+/** The one extension the adapter types a file of `public/` as HTML by (`contentTypeFor`). */
+const HTML_EXTENSION = /\.html$/iu;
+
 /**
- * Whether a file of the build is a page Next.js wrote as one (`/about`), and no file of `public/`:
- * HTML under a name with no extension, where the adapter types a file of `public/` by its extension.
- * Next.js renders such a page by its own name alone, and answers its name unescaped 404.
+ * Whether a file of the build is a page Next.js wrote as one (`/about`, `/docs/v1.0`), and no file
+ * of `public/`: HTML under a name that says nothing of it, where the adapter types a file of
+ * `public/` by its extension. Next.js renders such a page by its own name alone, and answers its
+ * name unescaped 404.
  */
 export function isPageFile(name: string, contentType: string): boolean {
-  return (
-    contentType.startsWith('text/html') && !name.slice(name.lastIndexOf('/') + 1).includes('.')
-  );
+  return contentType.startsWith('text/html') && !HTML_EXTENSION.test(name);
 }
 
 /** The base an escape writes a byte in. */

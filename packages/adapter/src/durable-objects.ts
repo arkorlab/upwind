@@ -170,6 +170,16 @@ function entryPlugin(id: string, source: string, read: Set<string>): Plugin {
 }
 
 /**
+ * The first statement of a class Worker: `NODE_ENV` in the environment itself, ahead of every module
+ * in the bundle. The `define` below replaces the expressions that spell it out and a deployment
+ * binds no such variable, so a library that keeps `process.env` as a value would find no mode there.
+ * A value the deployment gives is kept, and an empty one is none.
+ */
+function modeStatement(nodeEnv: string): string {
+  return `process.env.NODE_ENV||=${nodeEnv};`;
+}
+
+/**
  * One class module, bundled by Rolldown into one ES module of the class code alone — and, ahead of
  * it, the host's modules where it named any (`hostModules`).
  */
@@ -253,6 +263,7 @@ export async function bundleWorkerClass(
     // Where the map's sources are relative to; nothing is written.
     file: outFile,
     codeSplitting: false,
+    banner: modeStatement(nodeEnv),
     // Whitespace and syntax, and no name changed.
     minify: { compress: true, mangle: false, codegen: { removeWhitespace: true } },
     comments: { legal: false },
@@ -433,6 +444,23 @@ export async function buildWorkerClassFunctions(
   return { functions, sourceMaps, dependencies };
 }
 
+/** The classes this build has: those its host passed, else those `UPWIND_DURABLE_OBJECTS` names. */
+export function durableObjectDeclarations(
+  passed: readonly DurableObjectDeclaration[] | undefined,
+): DurableObjectDeclaration[] {
+  const raw = process.env[UPWIND_DURABLE_OBJECTS_ENV];
+  try {
+    return durableObjectDeclarationsSchema.parse(
+      passed ?? (raw === undefined || raw === '' ? [] : (JSON.parse(raw) as unknown)),
+    );
+  } catch (error) {
+    const origin = passed === undefined ? ` in ${UPWIND_DURABLE_OBJECTS_ENV}` : '';
+    throw new Error(`@stayingupwind/adapter: invalid Durable Object declarations${origin}`, {
+      cause: error,
+    });
+  }
+}
+
 export async function durableObjectParts(input: {
   readonly projectDir: string;
   readonly outDir: string;
@@ -455,18 +483,7 @@ export async function durableObjectParts(input: {
   sourceMaps: SourceMapRef[];
   dependencies: Readonly<Record<string, FunctionDependencies>>;
 }> {
-  const raw = process.env[UPWIND_DURABLE_OBJECTS_ENV];
-  let declarations: DurableObjectDeclaration[];
-  try {
-    declarations = durableObjectDeclarationsSchema.parse(
-      input.declarations ?? (raw === undefined || raw === '' ? [] : (JSON.parse(raw) as unknown)),
-    );
-  } catch (error) {
-    const origin = input.declarations === undefined ? ` in ${UPWIND_DURABLE_OBJECTS_ENV}` : '';
-    throw new Error(`@stayingupwind/adapter: invalid Durable Object declarations${origin}`, {
-      cause: error,
-    });
-  }
+  const declarations = durableObjectDeclarations(input.declarations);
   if (declarations.length === 0)
     return { bundle: {}, functions: {}, sourceMaps: [], dependencies: {} };
   const built = await buildDurableObjectFunctions({ ...input, declarations });

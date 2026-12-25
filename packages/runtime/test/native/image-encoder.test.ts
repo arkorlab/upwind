@@ -22,6 +22,7 @@ import {
   pngWith,
   webpWith,
 } from './image-sources.ts';
+import { projectWithSharp } from './sharp-installed.ts';
 
 /**
  * The native target's encoder: `sharp`, loaded as Next.js loads it — from where `next` is installed,
@@ -56,12 +57,19 @@ function animatedPng(still: Uint8Array): Uint8Array {
   return animated;
 }
 
+/** Whether an image encoded as a JPEG is a progressive one: a frame that opens with SOF2, not SOF0. */
+function progressive(image: EncodedImage | undefined): boolean {
+  if (image?.kind !== 'encoded') throw new Error(`not encoded: ${String(image?.kind)}`);
+  return Buffer.from(image.bytes).includes(Buffer.from([0xff, 0xc2]));
+}
+
 describe('the native image encoder', () => {
   /** What of `sharp` makes and reads the sources here, beside what the encoder drives. */
   interface Encoder {
     toBuffer(): Promise<Uint8Array>;
   }
   interface Made {
+    avif(): Encoder;
     png(): Encoder;
     webp(): Encoder;
     jpeg(): Encoder;
@@ -180,14 +188,16 @@ describe('the native image encoder', () => {
     warn.mockRestore();
   });
 
-  /** `sharp`, with what it was handed to read. */
-  function watched(): { readonly sharp: Sharp; readonly read: readonly Uint8Array[] } {
+  /** `sharp`, with what it was handed to read, and how. */
+  function watched() {
     const read: Uint8Array[] = [];
-    const reading = (bytes: Uint8Array) => {
+    const how: Parameters<Sharp>[1][] = [];
+    const reading: (...asked: Parameters<Sharp>) => ReturnType<Sharp> = (bytes, options) => {
       read.push(bytes);
-      return sharp(bytes);
+      how.push(options);
+      return sharp(bytes, options);
     };
-    return { sharp: Object.assign(reading, sharp), read };
+    return { sharp: Object.assign(reading, sharp), read, how };
   }
 
   it('hands no decoder a PNG with a side longer than a JPEG’s can be', async () => {
@@ -285,6 +295,114 @@ describe('the native image encoder', () => {
       format: 'jpeg',
       width: 20,
     });
+  });
+
+  it('resizes an AVIF', async () => {
+    const avif = await solid(SOURCE_WIDTH).avif().toBuffer();
+
+    await expect(
+      encoded(avif, 'image/avif', { ...PARAMS, mimeType: 'image/webp' }),
+    ).resolves.toStrictEqual({ contentType: 'image/webp', format: 'webp', width: 128 });
+  });
+
+  it('hands a `sharp` too old for one no AVIF, which goes out as it is', async () => {
+    const avif = await solid(SOURCE_WIDTH).avif().toBuffer();
+    const { sharp: older, read } = watched();
+    Object.assign(older, { versions: { sharp: '0.35.3' } });
+
+    await expect(
+      encodeImageWith(older, {
+        bytes: avif,
+        upstreamType: 'image/avif',
+        params: { ...PARAMS, mimeType: 'image/webp' },
+      }),
+    ).resolves.toStrictEqual({ kind: 'as-is' });
+    expect(read).toStrictEqual([]);
+  });
+
+  it.each([
+    ['0.34.5', false],
+    ['0.35.3', false],
+    ['0.35.4', true],
+  ])('unblocks the loader of an AVIF in sharp %s: %s', async (version, unblocked) => {
+    const { loaders } = loadSharp(await projectWithSharp(version)) as unknown as {
+      readonly loaders: readonly (readonly string[])[];
+    };
+
+    expect(loaders[0]).toStrictEqual(['block', 'VipsForeignLoad']);
+    expect(loaders[1]?.[0]).toBe('unblock');
+    expect(loaders[1]?.includes('VipsForeignLoadHeif')).toBe(unblocked);
+    expect(loaders[1]).toContain('VipsForeignLoadJpeg');
+  });
+
+  it.each([
+    [{}, [['concurrency', 4]]],
+    [
+      { imgOptConcurrency: 3, imgOptOperationCache: false },
+      [
+        ['cache', false],
+        ['concurrency', 3],
+      ],
+    ],
+  ])('gives `sharp` the threads and the cache an application sets: %j', async (options, given) => {
+    const loadedWith = loadSharp(await projectWithSharp('0.35.6'), options) as unknown as {
+      readonly settings: readonly unknown[];
+    };
+
+    expect(loadedWith.settings).toStrictEqual(given);
+  });
+
+  it('reads an image of as many pixels as an application allows, and no more', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {
+      // The failure is said; the test reads that it was.
+    });
+    const png = await solid(SOURCE_WIDTH).png().toBuffer();
+    const input = { bytes: png, upstreamType: 'image/png', params: PARAMS };
+    const pixels = SOURCE_WIDTH * SOURCE_WIDTH;
+
+    await expect(
+      encodeImageWith(sharp, input, { imgOptMaxInputPixels: pixels }),
+    ).resolves.toHaveProperty('kind', 'encoded');
+    await expect(
+      encodeImageWith(sharp, input, { imgOptMaxInputPixels: pixels - 1 }),
+    ).resolves.toStrictEqual({ kind: 'failed' });
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('exceeds pixel limit'));
+
+    warn.mockRestore();
+  });
+
+  it('is given as long as an application says, and what `next start` gives it otherwise', async () => {
+    const png = await solid(8).png().toBuffer();
+    const input = { bytes: png, upstreamType: 'image/png', params: PARAMS };
+    const pipeline = Object.getPrototypeOf(make(png)) as { timeout(limit: unknown): unknown };
+    const timeout = vi.spyOn(pipeline, 'timeout');
+
+    await encodeImageWith(sharp, input);
+    await encodeImageWith(sharp, input, { imgOptTimeoutInSeconds: 20 });
+
+    expect(timeout.mock.calls).toStrictEqual([[{ seconds: 7 }], [{ seconds: 20 }]]);
+
+    timeout.mockRestore();
+  });
+
+  it('reads an image, and writes a JPEG, the way an application sets', async () => {
+    const jpeg = await solid(SOURCE_WIDTH).jpeg().toBuffer();
+    const input = { bytes: jpeg, upstreamType: 'image/jpeg', params: PARAMS };
+    const encoder = watched();
+
+    const byDefault = await encodeImageWith(encoder.sharp, input);
+    const plain = await encodeImageWith(encoder.sharp, input, {
+      imgOptMozjpeg: false,
+      imgOptSequentialRead: false,
+    });
+
+    expect(encoder.how).toStrictEqual([
+      { limitInputPixels: undefined, sequentialRead: undefined },
+      { limitInputPixels: undefined, sequentialRead: false },
+    ]);
+    // Of a baseline JPEG and of a progressive one, which is what `mozjpeg` writes.
+    expect(progressive(byDefault)).toBe(true);
+    expect(progressive(plain)).toBe(false);
   });
 
   it('opens no TIFF, whoever asks this `sharp` to', async () => {

@@ -359,7 +359,7 @@ async function movedHeadFailure(
       return `answered as a file, though the application's middleware rewrote it onto none of the build's (${EDGE_HEADER}: ${answered})`;
     }
     const url = new URL(asked.requested, stack.site);
-    const verdict = rewrittenOnto(stack, file, {
+    const verdict = await rewrittenOnto(stack, file, {
       url,
       headers: asked.headers,
       answer,
@@ -446,7 +446,7 @@ async function rewritten(stack: CheckedStack, asked: Asked, read: Swapped): Prom
       ? failed(
           `answered as a file, though the rewrite to ${onto.pathname} names none of the build's`,
         )
-      : rewrittenOnto(stack, file, {
+      : await rewrittenOnto(stack, file, {
           url: new URL(asked.requested, stack.site),
           headers: asked.headers,
           answer,

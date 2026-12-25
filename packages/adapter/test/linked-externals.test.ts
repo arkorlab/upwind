@@ -4,6 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 
+import { patternCost } from '@stayingupwind/core/request';
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
 import { afterEach, assert, describe, expect, it } from 'vitest';
 
@@ -11,6 +12,7 @@ import { auditModuleNames } from '../src/dependencies.ts';
 import { FUNCTION_COMPATIBILITY_DATE, FUNCTION_COMPATIBILITY_FLAGS } from '../src/function.ts';
 import {
   bundleLinkedExternals,
+  LINKED_IMPORT,
   linkedImportsPlugin,
   linkedModuleBanner,
   linkedModuleName,
@@ -415,6 +417,33 @@ describe('a package the build links for the runtime to import', () => {
     expect(linked?.trace.unresolved).toStrictEqual(['fail']);
   });
 
+  it('loads nothing by a parameter of its own called `require`', async () => {
+    const dir = await project();
+    // As `postgres` 4.3 is written: the word names a list, and what is called on it splits it.
+    await writeFile(
+      path.join(dir, 'node_modules', 'esm-package2', 'correct.js'),
+      `function refuse(require, method) {
+  const list = require.split(',');
+  return list.includes('!' + method) || !list.includes(method);
+}
+export function Auth({ method, require = null, load }) {
+  return () => (require && refuse(require, method) ? load(require) : import(method));
+}
+`,
+    );
+    const linked = await bundleLinkedExternals({
+      projectDir: dir,
+      files: [],
+      distDir: path.join(dir, '.next'),
+      workDir: path.join(dir, 'work'),
+      kind: 'app',
+      ids: [ID],
+    });
+
+    // The one load it makes is still told.
+    expect(linked?.trace.dynamicLoads.map((load) => load.text)).toStrictEqual(['import(method)']);
+  });
+
   it('is nothing to carry when no name is linked', async () => {
     const dir = await project();
 
@@ -457,6 +486,21 @@ describe('the names a chunk imports linked packages by', () => {
     );
 
     expect(names).toStrictEqual([ID, '@scope/pkg-0123456789abcdef']);
+  });
+
+  it('are looked for at a cost that grows no faster than the chunk', async () => {
+    const { source, flags } = LINKED_IMPORT;
+    // What stands before the name is tried from every character of the chunk.
+    const lead = patternCost(source.slice(0, source.indexOf('(?<id>')), flags, false);
+
+    expect(lead?.degree).toBe(1);
+
+    const image = 'data0'.repeat(2000);
+    const { names } = await transformed(
+      `var i="${image}";a.y("${ID}");var j=${image}.y("${image}");`,
+    );
+
+    expect(names).toStrictEqual([ID]);
   });
 
   it('name a linked package imported whole by the module it is carried as', async () => {

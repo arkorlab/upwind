@@ -2,6 +2,7 @@ import {
   findRouteEntry,
   isExactPathname,
   isReserved,
+  manifestAfterMiddleware,
   matchDynamicRoute,
   type ProjectManifest,
   type RouteEntry,
@@ -169,10 +170,11 @@ export function whereLanded(landed: RouteEntry | undefined): string {
 /**
  * Where a request lands once the middleware let it on, as the edge finds the route for it as the
  * middleware left it (`hostedEntry`) — at `onto`, and routed by the headers the middleware left it
- * with, which is the route asked for again where it changed neither: none where a rule ahead of the
+ * with, which is the route asked for again where it changed neither: none where a rewrite ahead of the
  * filesystem claims it — the middleware runs before those, so they claim what it rewrote to as they
- * would have claimed what was asked — else a pathname of the build, or, but for one Next.js
- * resolves exactly, a class's member.
+ * would have claimed what was asked, where the redirects are asked of that alone
+ * (`manifestAfterMiddleware`) — else a pathname of the build, or, but for one Next.js resolves
+ * exactly, a class's member.
  */
 export function landingOf(
   stack: Pick<CheckedStack, 'manifest'>,
@@ -180,8 +182,9 @@ export function landingOf(
   decided: MiddlewareResult,
 ): RouteEntry | undefined {
   const { manifest } = stack;
+  const rules = manifestAfterMiddleware(manifest);
   const routedBy = decided.kind === 'continue' ? decided.requestHeaders : new Headers();
-  if (isReserved(manifest, onto, routedBy, true)) {
+  if (isReserved(rules, onto, routedBy, true)) {
     return undefined;
   }
   return (
@@ -189,7 +192,7 @@ export function landingOf(
     (isExactPathname(manifest, onto.pathname) ||
     (decided.kind === 'continue' && decided.rewritten && hasShippedFile(manifest, onto))
       ? undefined
-      : matchDynamicRoute(manifest, onto, routedBy))
+      : matchDynamicRoute(rules, onto, routedBy))
   );
 }
 
@@ -284,8 +287,8 @@ export function claimedAsLeft(
   sent: SentRequest,
   decided: MiddlewareResult | undefined,
 ): boolean {
-  // Moved — rewritten, or its headers changed — the edge routes it again behind the rules ahead of
-  // the filesystem alone, as the path a client asked for, on the headers the middleware left as
+  // Moved — rewritten, or its headers changed — the edge routes it again behind the rewrites ahead
+  // of the filesystem alone, as the path a client asked for, on the headers the middleware left as
   // forwarding hands them on (`hostedEntry`, `handedReads`); left as it was, a pathname of the
   // manifest so too, and a member of a class behind every rule ahead of the class
   // (`dynamicRouteFor`), on the headers it was classified on (`classifiedReads`, Codex).
@@ -294,7 +297,7 @@ export function claimedAsLeft(
     (decided.rewritten || !headersLeftAlone(sent.headers, decided.requestHeaders));
   if (moved) {
     const routed = handedReads(decided.url, sent.headers, decided.requestHeaders);
-    return isReserved(stack.manifest, decided.url, routed, true);
+    return isReserved(manifestAfterMiddleware(stack.manifest), decided.url, routed, true);
   }
   const classified = classifiedReads(stack.manifest, sent.url, sent.headers);
   return isReserved(stack.manifest, sent.url, classified, sent.exact ?? true);

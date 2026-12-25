@@ -1,5 +1,9 @@
 import { LOG_CORRELATION_HEADER } from '@stayingupwind/core/paas';
-import { type ForwardingContext, VALIDATION_HEADER } from '@stayingupwind/core/request';
+import {
+  CONNECTING_IP_HEADER,
+  type ForwardingContext,
+  VALIDATION_HEADER,
+} from '@stayingupwind/core/request';
 
 import type { AssetOutcome } from './handlers/asset.ts';
 
@@ -11,6 +15,8 @@ export type IncomingRequest = Request<unknown, IncomingRequestCfProperties>;
 
 /** The original request owns this value, including when routing rebuilds its forwarding context. */
 const LOG_CORRELATION = Symbol.for('@stayingupwind/edge/log-correlation');
+/** How the URL of a request that came over plain HTTP opens: Cloudflare hands a Worker the client's. */
+const PLAIN_HTTP = 'http:';
 
 /** Read the original request's existing correlation ID without creating one or trusting headers. */
 export function existingLogCorrelationId(request: IncomingRequest): string | undefined {
@@ -62,8 +68,9 @@ export function forwardingFor(
   return {
     previewDomain,
     previewHost,
-    clientIp: request.headers.get('cf-connecting-ip') ?? undefined,
+    clientIp: request.headers.get(CONNECTING_IP_HEADER) ?? undefined,
     clientCountry: request.cf?.country,
+    clientScheme: request.url.startsWith(PLAIN_HTTP) ? 'http' : 'https',
     logCorrelationId: () => logCorrelationFor(request),
   };
 }

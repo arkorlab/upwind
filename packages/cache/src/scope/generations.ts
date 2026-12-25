@@ -125,14 +125,51 @@ export function summaryOf(row: GenerationRow): CurrentGenerationSummary {
   };
 }
 
+/** A place among the former generations whose bytes are present, in the order they are let go of. */
+export interface FormerPlace {
+  readonly committedAt: number;
+  readonly generationId: string;
+}
+
+/** Whether a former generation is not its entry's newest, as an SQL condition. */
+const NEWER_FORMER = `EXISTS (SELECT 1 FROM generations g
+             WHERE g.entry_id = former.entry_id AND g.seq > former.seq
+               AND g.publication <> 'published')`;
+/** Before every former generation, none of which was committed at a negative moment. */
+const FIRST_FORMER: FormerPlace = { committedAt: -1, generationId: '' };
+
+/** The `count`th former generation past `from`; nothing where fewer than that are left. */
+export function formerAhead(
+  sql: SqlStorage,
+  from: FormerPlace | undefined,
+  count: number,
+): FormerPlace | undefined {
+  const after = from ?? FIRST_FORMER;
+  const row = sql
+    .exec<{ committed_at: number; generation_id: string }>(
+      `SELECT committed_at, generation_id FROM generations INDEXED BY generations_formers
+       WHERE storage = 'present' AND publication <> 'published'
+         AND (committed_at, generation_id) > (?, ?)
+       ORDER BY committed_at, generation_id LIMIT 1 OFFSET ?`,
+      after.committedAt,
+      after.generationId,
+      count - 1,
+    )
+    .toArray()[0];
+  return row === undefined
+    ? undefined
+    : { committedAt: row.committed_at, generationId: row.generation_id };
+}
+
 /**
  * Former generations that can lose their bytes, in a bounded batch, oldest first: those whose bytes
- * are present, read in that order (`generations_formers`) as far as the batch. Each is placed among
- * its entry's former generations by those after it (`generations_by_entry`), counted no further than
- * the number retained: the newest is always kept for rollback, and a pruned one's place still
- * counts towards that number. A retired entry keeps no rollback copy: its former rows join the
- * same prune pages, without a history-wide retirement update. Neither the history of pruned ones nor
- * all of a long-lived entry's is read for it, and a rollback copy or a generation still within its keep crowds out no later entry.
+ * are present, read in that order (`generations_formers`) as far as the batch, from `after` and no
+ * further than `through`. Each is placed among its entry's former generations by those after it
+ * (`generations_by_entry`), counted no further than the number retained: the newest is kept for
+ * rollback where `rollback` says so, and a pruned one's place still counts towards that number. A
+ * retired entry keeps no rollback copy: its former rows join the same prune pages, without a
+ * history-wide retirement update. Neither the history of pruned ones nor all of a long-lived entry's
+ * is read for it, and a rollback copy or a generation still within its keep crowds out no later entry.
  *
  * `before` is measured from when the generation stopped being current: the commit of the one that
  * replaced it, published at the revision that superseded it — the next of its entry, found through
@@ -142,18 +179,27 @@ export function summaryOf(row: GenerationRow): CurrentGenerationSummary {
  */
 export function prunableGenerations(
   sql: SqlStorage,
-  input: { readonly before: number; readonly retain: number; readonly limit: number },
+  input: {
+    readonly before: number;
+    readonly retain: number;
+    readonly rollback: boolean;
+    readonly after: FormerPlace | undefined;
+    readonly through: FormerPlace | undefined;
+    readonly limit: number;
+  },
 ): GenerationRow[] {
+  const after = input.after ?? FIRST_FORMER;
+  const { through } = input;
   return sql
     .exec<GenerationRow>(
       `SELECT * FROM generations AS former
        WHERE storage = 'present' AND publication <> 'published'
+         AND (committed_at, generation_id) > (?, ?)
+         ${through === undefined ? '' : 'AND (committed_at, generation_id) <= (?, ?)'}
          AND (publication = 'retired'
            OR EXISTS (SELECT 1 FROM entries e
              WHERE e.entry_id = former.entry_id AND e.publication = 'retired') OR (
-           EXISTS (SELECT 1 FROM generations g
-             WHERE g.entry_id = former.entry_id AND g.seq > former.seq
-               AND g.publication <> 'published')
+           ${input.rollback ? NEWER_FORMER : 'TRUE'}
            AND ((SELECT COUNT(*) FROM (SELECT 1 FROM generations g
                    WHERE g.entry_id = former.entry_id AND g.seq > former.seq
                      AND g.publication <> 'published' LIMIT ?)) >= ?
@@ -164,6 +210,9 @@ export function prunableGenerations(
                 ORDER BY s.seq LIMIT 1),
                former.committed_at) < ?)))
        ORDER BY committed_at, generation_id LIMIT ?`,
+      after.committedAt,
+      after.generationId,
+      ...(through === undefined ? [] : [through.committedAt, through.generationId]),
       input.retain,
       input.retain,
       input.before,
@@ -184,6 +233,35 @@ export function presentGenerations(sql: SqlStorage, limit: number): GenerationRo
       limit,
     )
     .toArray();
+}
+
+/** The entry's generations whose bytes are present, its current one among them. */
+export function generationsHolding(sql: SqlStorage, entryId: string): GenerationRow[] {
+  return sql
+    .exec<GenerationRow>(
+      `SELECT * FROM generations WHERE entry_id = ? AND storage = 'present' ORDER BY seq`,
+      entryId,
+    )
+    .toArray();
+}
+
+/**
+ * The bytes made at runtime for the entries the build left an output for, none of which is let go of
+ * for want of room (`letGoOfOldest`).
+ */
+export function lastingBodyBytes(sql: SqlStorage): number {
+  // Made by the first host that has to ask, as only one that keeps to a size does.
+  sql.exec(
+    `CREATE INDEX IF NOT EXISTS generations_made_at_runtime ON generations (entry_id, body_bytes)
+     WHERE storage = 'present' AND source = 'runtime'`,
+  );
+  return sql
+    .exec<{ bytes: number }>(
+      `SELECT COALESCE(SUM(g.body_bytes), 0) AS bytes FROM generations g
+       JOIN entries e ON e.entry_id = g.entry_id
+       WHERE g.storage = 'present' AND g.source = 'runtime' AND e.group_instance_id IS NOT NULL`,
+    )
+    .one().bytes;
 }
 
 /** Pruned generations past the history retention: their metadata goes too. */

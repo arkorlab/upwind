@@ -1,4 +1,4 @@
-import { MAX_TAG_LENGTH, MAX_TAGS_PER_ENTRY } from '@stayingupwind/core/cache';
+import { MAX_TAG_CHARACTERS_PER_VALUE, MAX_TAGS_PER_ENTRY } from '@stayingupwind/core/cache';
 import {
   dataSetRequestSchema,
   MAX_DATA_HANDLER_LENGTH,
@@ -18,6 +18,8 @@ const TOO_LARGE = 'the body is too long';
 const MAX_BYTES = DEFAULT_CACHE_VARS.MAX_ARTIFACT_BYTES;
 const BODY_LIMIT = maxSetBodyBytes(MAX_BYTES);
 const STRUCTURE_LIMIT = 16_384;
+/** As long as each tag may be where a value carries as many as it may. */
+const TAG_LENGTH = Math.floor(MAX_TAG_CHARACTERS_PER_VALUE / MAX_TAGS_PER_ENTRY);
 
 vi.mock(import('@stayingupwind/host/util'), async (importOriginal) => {
   const actual = await importOriginal();
@@ -53,7 +55,7 @@ function largestWrite(): ReadableStream<Uint8Array> {
     entry: {
       kind: 'data:use-cache',
       handler: escaped.slice(0, MAX_DATA_HANDLER_LENGTH),
-      tags: Array.from({ length: MAX_TAGS_PER_ENTRY }, () => escaped.slice(0, MAX_TAG_LENGTH)),
+      tags: Array.from({ length: MAX_TAGS_PER_ENTRY }, () => escaped.slice(0, TAG_LENGTH)),
       stale: 60,
       timestamp: 0,
       expire: 3600,

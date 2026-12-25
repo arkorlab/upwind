@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { renderForVisitor } from '../src/answers.ts';
 import type { NodeHandler } from '../src/app-module.ts';
 import { invokeNodeHandler } from '../src/node-bridge.ts';
+import { resolvedOf } from '../src/resolved.ts';
 import { entryParameters, staticRenderParameters } from '../src/route-parameters.ts';
-import { resolvedOf } from '../src/routing.ts';
 import type { RoutedInput } from '../src/serve.ts';
 import { getStore, type Store } from '../src/store.ts';
 
@@ -62,6 +62,7 @@ function storeOf(prerender: Prerender): Store {
       [route, { pages: new Map(), patterns: [{ pattern: /^\/(?:shop|docs)\//u, prerender }] }],
     ]),
     slashSpellings: new Map(),
+    staticFiles: new Map(),
     pathnames: [],
   } as unknown as Store;
 }
@@ -176,11 +177,24 @@ describe('a render of the visitor’s own request', () => {
     ['with one', shellOf(ROUTE, { body: SHELL })],
   ])('takes the value escaped, of a class %s', (_, prerender) => {
     const target = { pathname, query: { nxtPcategory: 'tea', nxtPid: '[id]', q: '1' } };
-    const resolved = resolvedOf(storeOf(prerender), ROUTE, target, { url, rewrite: undefined });
+    const asked = { url: new URL('?q=1', url), rewrite: undefined };
+    const resolved = resolvedOf(storeOf(prerender), ROUTE, target, asked);
 
     expect(resolved.parameters).toStrictEqual({
       params: { category: 'tea', id: '%5Bid%5D' },
       query: { q: '1' },
+    });
+  });
+
+  it('takes it so of a page a rewrite led to', () => {
+    const target = { pathname, query: { nxtPcategory: 'tea', nxtPid: '[id]', from: 'rule' } };
+    const asked = { url: new URL('/alias', HOST), rewrite: undefined };
+    const resolved = resolvedOf(storeOf(shellOf(ROUTE)), ROUTE, target, asked);
+
+    expect(resolved.parameters).toStrictEqual({
+      params: { category: 'tea', id: '%5Bid%5D' },
+      query: { from: 'rule' },
+      rewritten: true,
     });
   });
 

@@ -1,10 +1,9 @@
 import { deriveEntry } from '@stayingupwind/core/cache';
 import {
   completedPathname,
+  type ConfiguredHeaders,
   documentHeaderRulesFor,
-  foldedHeadersFor,
   headerRulesFor,
-  type ProjectManifest,
   type RouteEntry,
 } from '@stayingupwind/core/manifest';
 import type { MiddlewareResult } from '@stayingupwind/core/paas';
@@ -16,7 +15,10 @@ import {
   removeSharedCacheOverrides,
 } from '@stayingupwind/core/request';
 import { mergeScopedMiddlewareHeaders } from '@stayingupwind/edge/handlers/responses';
-import { documentLinkLaying } from '@stayingupwind/edge/internal/handlers/document-link.ts';
+import {
+  documentLinksOf,
+  layDocumentRules,
+} from '@stayingupwind/edge/internal/handlers/document-link.ts';
 import { runtimeCacheOf } from '@stayingupwind/host/delivery';
 
 import {
@@ -46,11 +48,6 @@ export interface ServedGeneration {
   readonly seq: number;
   /** Whether it is a member's own record beside its class shell's. */
   readonly member: boolean;
-  /**
-   * Whether the edge served the document whole from it (`cont=none`): a generation complete in
-   * itself, with no resume behind it, over which the rules go as the application set them.
-   */
-  readonly whole: boolean;
 }
 
 /** What the edge's account says after a route's name of the generation it served it from. */
@@ -92,8 +89,7 @@ export function servedWhole(answered: string): boolean {
 
 /**
  * The generation of the route's record the edge says it served a document from, if one did: its
- * sequence, whether it is a member's own record beside its class shell's (`member=1`), and whether
- * the document went out whole from it (`cont=none`).
+ * sequence, and whether it is a member's own record beside its class shell's (`member=1`).
  */
 export function servedGeneration(answer: Reading, route: RouteEntry): ServedGeneration | undefined {
   // Read only after the route's whole name, which may itself hold what reads like a marker.
@@ -102,10 +98,7 @@ export function servedGeneration(answer: Reading, route: RouteEntry): ServedGene
     generationAfter(answered, routeDebugValue(route.pathname)) ??
     generationAfter(answered, route.pathname);
   const seq = Number(generation?.[1]);
-  const whole = servedWhole(answered);
-  return Number.isSafeInteger(seq)
-    ? { seq, member: generation?.[2] !== undefined, whole }
-    : undefined;
+  return Number.isSafeInteger(seq) ? { seq, member: generation?.[2] !== undefined } : undefined;
 }
 
 /** Whether `names` holds `header`, in any case. */
@@ -121,10 +114,11 @@ export interface Application {
   /** Whether `header` remains application-controlled on this response. */
   sets(header: string, recorded: Readonly<Record<string, string>>): boolean;
   /**
-   * Every header it set, as the edge lays them on a document it composes: what was recorded and
-   * the rules, of what a shell goes out with (`replayedDocumentHeaders`), then the middleware's as
-   * the edge merges them (`mergeScopedMiddlewareHeaders`) — each cookie scoped as the edge scopes
-   * it (`cookieScopeOf`), and none of the edge's own headers.
+   * Every header it set, as the edge lays them on a document it composes: what was recorded, of
+   * what a shell goes out with, and the rules over it (`replayedDocumentHeaders`), then the
+   * middleware's as the edge merges them (`mergeScopedMiddlewareHeaders`) — each cookie scoped as
+   * the edge scopes it (`cookieScopeOf`), and none of the edge's own headers, nor a lifetime for
+   * shared caches, which the edge takes off a document whoever rendered it.
    */
   laid(recorded: Readonly<Record<string, string>>): Headers;
 }
@@ -146,8 +140,7 @@ export function applicationOf(
   const rulesFor = served === 'resumed' ? documentHeaderRulesFor : headerRulesFor;
   const rules = rulesFor(stack.manifest, url, routedReads(url, asked.headers)).headers;
   const ruled = Object.keys(rules);
-  // Of what a shell goes out with, as the edge lays a rule's on a document.
-  const configured = Object.entries(filterShellResponseHeaders(Object.entries(rules)));
+  const configured: ConfiguredHeaders = { headers: rules, conditioned: false };
   const scope = cookieScopeOf(stack);
   return {
     sets: (header, recorded) => {
@@ -162,19 +155,15 @@ export function applicationOf(
     },
     laid: (recorded) => {
       const headers = new Headers(filterShellResponseHeaders(Object.entries(recorded)));
-      for (const [name, value] of configured) {
-        headers.set(name, value);
-      }
+      // The rules' `Link` ahead of the page's, and the middleware's in place of a rule's, as the edge
+      // lays them on a document it composes, and on the Function's (`layAfterMiddleware`).
+      const links = documentLinksOf(stack.manifest, rules, decided);
+      layDocumentRules(headers, configured, scope, links.rule);
       if (decided?.kind === 'continue') {
         const added = decided.responseHeaders;
-        // Its `Link` ahead of the page's, or in place of a rule's, as the edge lays it on a document
-        // it composes, and on the Function's (`layAfterMiddleware`), which leaves a rule's off it.
-        const laying = documentLinkLaying(stack.manifest, rules, decided);
-        mergeScopedMiddlewareHeaders(headers, added, scope, laying);
+        mergeScopedMiddlewareHeaders(headers, added, scope, links.middleware);
       }
-      if (served !== 'handed-on') {
-        removeSharedCacheOverrides(headers);
-      }
+      removeSharedCacheOverrides(headers);
       return headers;
     },
   };
@@ -263,28 +252,13 @@ function laidHeadersFailure(answer: Reading, laid: Headers): string | undefined 
 }
 
 /**
- * `manifest` with its folded rules as the application set them, as the edge lays them over a
- * generation it serves whole (`foldedAsSet` in the edge): each its pattern and its headers, without
- * the form a deploy lays beside them for a document a resume completes (`documentHeaders`).
- */
-function foldedAsSet(manifest: ProjectManifest): ProjectManifest {
-  const rules = manifest.foldedHeaderRules;
-  return rules === undefined
-    ? manifest
-    : {
-        ...manifest,
-        foldedHeaderRules: rules.map(({ sourceRegex, headers }) => ({ sourceRegex, headers })),
-      };
-}
-
-/**
  * The headers the edge sent a document of `route` with as its application recorded them
  * (`recordedHeaders` in the edge): the route's own as the manifest has them — or, where a
  * generation of its record served the document, the ones that generation was recorded with, which
- * a render since the build's may have set otherwise, with the rules of `next.config` folded over
- * them as the edge folds them: as the application set them over a generation served whole
- * (`foldedAsSet`). A failure where the stack's edge never read the generation it says it served.
- * `pathname` is where the middleware left the request: a member's own record is kept under it.
+ * a render since the build's may have set otherwise. The rules of `next.config` the edge lays over
+ * either on each request. A failure where the stack's edge never read the generation it says it
+ * served. `pathname` is where the middleware left the request: a member's own record is kept under
+ * it.
  */
 export async function recordedOf(
   stack: CheckedStack,
@@ -326,15 +300,7 @@ export async function recordedOf(
   }
   const { partial } =
     (await recordedGenerationsOf(stack, { scopeId, entryId })).get(generation.seq) ?? {};
-  if (manifest.foldedHeaderRules !== undefined) {
-    const judged = generation.whole ? foldedAsSet(manifest) : manifest;
-    return { headers: { ...own, ...foldedHeadersFor(judged, route.pathname) }, partial };
-  }
-  // A manifest that publishes no dynamic routes has its rules only in its routes' headers.
-  return {
-    headers: manifest.dynamicRoutes === undefined ? { ...route.headers, ...own } : own,
-    partial,
-  };
+  return { headers: own, partial };
 }
 
 /**

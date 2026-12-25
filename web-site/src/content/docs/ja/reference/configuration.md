@@ -74,7 +74,7 @@ export default async () => ({
 @stayingupwind/adapter: upwind.json: crons.1: /api/nightly is scheduled twice on "0 3 * * *"
 ```
 
-**以下にないキーは無視されます。** Vercel の設定を含む `vercel.json` が 2 通りの意味で解釈されることはありません。
+トップレベル、`functions` の直下、`crons` の各項目にある**未知のキーは無視されます。** Vercel の設定を含む `vercel.json` が 2 通りの意味で解釈されることはありません。`functions.split` と `deploy` の中にある未知のキーは、ビルドを失敗させます。
 
 ## トップレベルのキー
 
@@ -116,7 +116,7 @@ export default async () => ({
 * * * * *
 ```
 
-- 各フィールドに項をカンマ区切りで並べます。項には `*`、数値 `a`、範囲 `a-b`、間隔 `*/n` または `a-b/n` を指定できます。
+- 各フィールドに項をカンマ区切りで並べます。項には `*`、数値 `a`、範囲 `a-b`、間隔 `*/n` または `a-b/n` を指定できます。:badge[次のリリース]{tone="next"} `a` 以降を `n` ごとに指定する `a/n` も使えます。
 - 名前（`MON`、`JAN`）、`@daily` 形式のマクロ、`?`、`L`、`#` は使えません。
 - **日付と曜日は同時に指定できません。** どちらかを `*` にしてください。
 - スケジュールは UTC で指定します。

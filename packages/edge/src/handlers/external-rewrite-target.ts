@@ -1,6 +1,10 @@
 import { isLocalAddress } from '@stayingupwind/core/images';
 import { PLATFORM_REQUEST_HEADERS } from '@stayingupwind/core/paas';
-import { HOP_BY_HOP_HEADERS, PLATFORM_HEADER_PREFIX } from '@stayingupwind/core/request';
+import {
+  CONNECTING_IP_HEADER,
+  HOP_BY_HOP_HEADERS,
+  PLATFORM_HEADER_PREFIX,
+} from '@stayingupwind/core/request';
 import { dnsSpelling, isUnderAnyDomain } from '@stayingupwind/host/domains';
 
 import type { EdgeContext } from '../strategies/context.ts';
@@ -14,12 +18,14 @@ const FORWARDED_HOST_HEADER = 'x-forwarded-host';
 /**
  * What of a request is never another origin's: the edge's own headers (`PLATFORM_HEADER_PREFIX`, the
  * runtime's `PLATFORM_REQUEST_HEADERS` among them), what belongs to one connection alone
- * (`HOP_BY_HOP_HEADERS`, and whatever the request's `Connection` names, `nominatedBy`), and the
- * site's hostname, which the target's URL replaces.
+ * (`HOP_BY_HOP_HEADERS`, and whatever the request's `Connection` names, `nominatedBy`), the
+ * site's hostname, which the target's URL replaces, and the visitor's address under the name
+ * Cloudflare alone gives it (`CONNECTING_IP_HEADER`): `x-forwarded-for` tells the target the same.
  */
 function notForAnotherOrigin(name: string): boolean {
   return (
     name === 'host' ||
+    name === CONNECTING_IP_HEADER ||
     HOP_BY_HOP_HEADERS.includes(name) ||
     PLATFORM_REQUEST_HEADERS.includes(name) ||
     name.startsWith(PLATFORM_HEADER_PREFIX)

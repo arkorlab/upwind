@@ -79,12 +79,12 @@ Compiled JavaScript with type declarations; `sideEffects: false`.
 
 Better Auth with Upwind's defaults. See [Auth reference](/docs/reference/auth).
 
-| Field             | Value                                         |
-| ----------------- | --------------------------------------------- |
-| Exports           | `.`, `./next`, `./client`                     |
-| Dependencies      | `@stayingupwind/sdk` (same version)           |
-| Peer dependencies | `better-auth >=1.7.0 <2`, `next >=16.2.0 <17` |
-| Node.js           | `>=24`                                        |
+| Field             | Value                                                                     |
+| ----------------- | ------------------------------------------------------------------------- |
+| Exports           | `.`, `./next`, `./client`                                                 |
+| Dependencies      | `@stayingupwind/sdk` (same version)                                       |
+| Peer dependencies | `better-auth >=1.7.16 <2` (`>=1.7.0 <2` up to 0.8.1), `next >=16.2.0 <17` |
+| Node.js           | `>=24`                                                                    |
 
 ### `create-upwind`
 
@@ -106,11 +106,11 @@ Run it through your package manager:
 
 The Function that serves a deployment bundle: routing (with `@next/routing`), middleware and PPR resume over the entrypoints `next build` produced. The adapter bundles it into each Function; app code does not import it.
 
-| Field        | Value                                                                                                                                                                                                                                      |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Exports      | `./bundle-blobs`, `./cache-host`, `./database-pools`, `./function`, and, for the Node.js target, `./native`, `./node-bindings`, `./node-container`, `./node-environment`, `./node-rewrite-fetch`, `./node-http-bridge`, `./node-resources` |
-| Dependencies | `@next/routing` 16.5.3, `@stayingupwind/core`                                                                                                                                                                                              |
-| Node.js      | `>=24`                                                                                                                                                                                                                                     |
+| Field        | Value                                                                                                                                                                                                                                                                                                     |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Exports      | `./bundle-blobs`, `./cache-host`, `./database-pools`, `./function`, and, for the Node.js target, `./native`, `./node-bindings`, `./node-container`, `./node-environment`, `./node-image-source-fetch` :badge[Next release]{tone="next"}, `./node-rewrite-fetch`, `./node-http-bridge`, `./node-resources` |
+| Dependencies | `@next/routing` 16.5.3, `@stayingupwind/core`                                                                                                                                                                                                                                                             |
+| Node.js      | `>=24`                                                                                                                                                                                                                                                                                                    |
 
 Published as TypeScript source (`src/`), for a bundler to compile. A host reads two subpaths for the cache module it hands the adapter (`cacheHostModule`): `./cache-host` for what `createCacheHost` returns, and `./bundle-blobs` for the optional `createBundleBlobReader`, which serves blobs a build did not ship in its Functions. `./native` is the Node.js transport over real `IncomingMessage` and `ServerResponse` objects; the adapter selects it when it builds for Node.js.
 
@@ -134,7 +134,7 @@ The contracts the other packages share. Published as TypeScript source, with `si
 | `./schema`         | A validator with zod 4's API, as much of it as the schemas use                                                     |
 | `./util`           | Bytes, bounded bodies, ids, CRC-32, deadlines                                                                      |
 | `./paas/go-proxy`  | The Go proxy's binding, `UPWIND_GO_PROXY`, and which Function hosts it                                             |
-| `./paas/python`    | The Python Functions' binding, `UPWIND_PYTHON`, and the header that names the one a request is for                 |
+| `./paas/python`    | The Python Functions' binding, `UPWIND_PYTHON`, and the headers a request for one carries                          |
 | `./source-archive` | Original sources kept beside a compact source map                                                                  |
 
 ## Private packages

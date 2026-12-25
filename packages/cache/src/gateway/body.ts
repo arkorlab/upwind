@@ -1,4 +1,4 @@
-import { MAX_TAG_LENGTH, MAX_TAGS_PER_CALL } from '@stayingupwind/core/cache';
+import { MAX_TAG_CHARACTERS_PER_CALL } from '@stayingupwind/core/cache';
 import {
   type BoundedBody,
   decodeUtf8,
@@ -73,9 +73,8 @@ const MAX_JSON_VALUES = 16_384;
 export const ENTRY_BODY_BYTES =
   JSON_BYTES_PER_CODE_UNIT * (MAX_DATA_KEY_LENGTH + MAX_DATA_HANDLER_LENGTH) + REST_BYTES;
 
-/** How far a tag read or an invalidation is read: every tag one call may name, at its bound. */
-export const TAGS_BODY_BYTES =
-  JSON_BYTES_PER_CODE_UNIT * MAX_TAGS_PER_CALL * MAX_TAG_LENGTH + REST_BYTES;
+/** How far a tag read or an invalidation is read: the tags of one call, as long as they may be. */
+export const TAGS_BODY_BYTES = JSON_BYTES_PER_CODE_UNIT * MAX_TAG_CHARACTERS_PER_CALL + REST_BYTES;
 
 /**
  * How long a write waits for room for its body before it is refused (`inBodyRoom`): as long as a

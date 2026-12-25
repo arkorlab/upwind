@@ -17,7 +17,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ImageCacheInput, ImageCacheSlot, KeptImage } from '../../src/image-cache.ts';
 import { sourceResponse } from '../../src/image-fallback.ts';
 import { configureImageCache, imageKeyOf, openImageCache } from '../../src/native/image-cache.ts';
-import { loadSharp } from '../../src/native/image-encoder.ts';
+import { configureImageEncoder, loadSharp } from '../../src/native/image-encoder.ts';
+import { projectWithSharp } from './sharp-installed.ts';
 
 /**
  * The images the native target makes, kept on its disk by the edge's rules: under what they are made
@@ -223,6 +224,34 @@ describe('images the native target keeps', () => {
     }
 
     await expect(hitOf(inputOf())).resolves.toBeDefined();
+  });
+
+  it('keeps nothing a `sharp` too old for an AVIF passed on for a newer one to answer', async () => {
+    const keyBeside = async (version: string): Promise<string> => {
+      vi.spyOn(process, 'cwd').mockReturnValue(await projectWithSharp(version));
+      vi.resetModules();
+      const server = await import('../../src/native/image-cache.ts');
+      return server.imageKeyOf(inputOf());
+    };
+
+    const older = await keyBeside('0.35.3');
+    const newer = await keyBeside('0.35.4');
+
+    expect(newer).toBe(imageKeyOf(inputOf()));
+    expect(older).not.toBe(newer);
+  });
+
+  it('keeps apart what an encoder set another way makes, and as they were those of one not set', () => {
+    const asBefore = imageKeyOf(inputOf());
+    configureImageEncoder({ imgOptMozjpeg: false });
+    const plain = imageKeyOf(inputOf());
+    configureImageEncoder({ imgOptMaxInputPixels: 1000 });
+    const bounded = imageKeyOf(inputOf());
+    configureImageEncoder({});
+
+    expect(new Set([asBefore, bounded, plain]).size).toBe(3);
+    expect(imageKeyOf(inputOf())).toBe(asBefore);
+    expect(asBefore).toContain('/transform:');
   });
 
   it('answers the same site on another port, as a server started again on one does', async () => {

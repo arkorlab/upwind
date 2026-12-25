@@ -1,8 +1,8 @@
-import { UPWIND_AUTH_BASE_PATH } from '@stayingupwind/core/paas';
 import type { AuthContext, BetterAuthPlugin, OAuthProvider } from 'better-auth';
 import { createAuthEndpoint } from 'better-auth/api';
 
 import { authorizePage } from './authorize-page.ts';
+import { servedAt } from './base-path.ts';
 import { type Identity, readCode, signCode } from './code.ts';
 import { DEV_PROVIDER_ID } from './dev-provider.ts';
 import { isLocalDevelopment } from './environment.ts';
@@ -67,7 +67,7 @@ function authorizeUrl(redirectURI: string, provider: string, state: string): URL
   const marker = `/callback/${provider}`;
   const basePath = callback.pathname.endsWith(marker)
     ? callback.pathname.slice(0, -marker.length)
-    : UPWIND_AUTH_BASE_PATH;
+    : servedAt();
   const url = new URL(`${basePath}${AUTHORIZE_PATH}`, callback.origin);
   url.searchParams.set('provider', provider);
   url.searchParams.set('state', state);
@@ -197,13 +197,14 @@ export function fakeOAuth(): BetterAuthPlugin {
         // whose whole security model is that it is only reachable from this machine — and the one
         // correct value is derivable: the base path is what this request's own path sits under.
         //
-        // Taken off the request where the request has it, and from the configuration where it does
-        // not — a trailing slash, or a router that matched this endpoint under some other spelling,
-        // would otherwise cut the path in the wrong place and send the browser to a callback that
-        // does not exist.
-        const basePath = url.pathname.endsWith(AUTHORIZE_PATH)
-          ? url.pathname.slice(0, -AUTHORIZE_PATH.length)
-          : (c.context.options.basePath ?? UPWIND_AUTH_BASE_PATH);
+        // Taken off the request where the request has it, with or without the slash `trailingSlash`
+        // puts at its end, and from the configuration where it does not: a router that matched this
+        // endpoint under some other spelling would otherwise cut the path in the wrong place and
+        // send the browser to a callback that does not exist.
+        const path = url.pathname.replace(/\/$/u, '');
+        const basePath = path.endsWith(AUTHORIZE_PATH)
+          ? path.slice(0, -AUTHORIZE_PATH.length)
+          : (c.context.options.basePath ?? servedAt());
         const callback = new URL(`${basePath}/callback/${provider}`, url.origin);
         callback.searchParams.set(
           'code',

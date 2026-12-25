@@ -30,13 +30,13 @@ const JOB_SOURCE =
   "import { WorkflowEntrypoint } from 'cloudflare:workers';\nexport class Job extends WorkflowEntrypoint { async run(event) { return event.payload; } }\n";
 
 /**
- * Both classes as the adapter built them before the option existed, byte for byte: what a build
- * that names no host module must still produce.
+ * Both classes as the adapter builds them for a host that names no module, byte for byte: the mode
+ * set in the environment, and the class alone.
  */
 const UNCHANGED_OBJECT =
-  'import{DurableObject}from"cloudflare:workers";var Counter=class extends DurableObject{fetch(){return new Response(`counted`)}},_upwind_durable_object_COUNTERS_default={};export{Counter as UpwindDurableObject,_upwind_durable_object_COUNTERS_default as default};';
+  'process.env.NODE_ENV||=`production`;import{DurableObject}from"cloudflare:workers";var Counter=class extends DurableObject{fetch(){return new Response(`counted`)}},_upwind_durable_object_COUNTERS_default={};export{Counter as UpwindDurableObject,_upwind_durable_object_COUNTERS_default as default};';
 const UNCHANGED_WORKFLOW =
-  'import{WorkflowEntrypoint}from"cloudflare:workers";var Job=class extends WorkflowEntrypoint{async run(event){return event.payload}},_upwind_durable_object_JOBS_default={};export{Job as UpwindCloudflareWorkflow,_upwind_durable_object_JOBS_default as default};';
+  'process.env.NODE_ENV||=`production`;import{WorkflowEntrypoint}from"cloudflare:workers";var Job=class extends WorkflowEntrypoint{async run(event){return event.payload}},_upwind_durable_object_JOBS_default={};export{Job as UpwindCloudflareWorkflow,_upwind_durable_object_JOBS_default as default};';
 
 /** Each pushes onto `globalThis.calls` what it was told, or that it was evaluated. */
 const HOSTS: Readonly<Record<string, string>> = {

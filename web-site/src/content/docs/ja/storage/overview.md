@@ -8,8 +8,11 @@ Upwind を使うと、設定を 1 行も書かずに Next.js アプリ専用の 
 
 ```tsx title="app/page.tsx"
 import db from '@stayingupwind/sdk/db';
+import { connection } from 'next/server';
+import { Suspense } from 'react';
 
-export default async function Page() {
+async function Posts() {
+  await connection(); // ページのビルド中ではなく、閲覧者のリクエスト時に読み取る。
   const { results } = await db
     .prepare('select id, title from posts order by id desc')
     .all<{ id: number; title: string }>();
@@ -22,9 +25,17 @@ export default async function Page() {
     </ul>
   );
 }
+
+export default function Page() {
+  return (
+    <Suspense fallback={<p>読み込み中…</p>}>
+      <Posts />
+    </Suspense>
+  );
+}
 ```
 
-このコードに設定ファイルやクライアントの初期化、認証情報は必要ありません。`db` は Cloudflare の `D1Database` そのものなので、Cloudflare のドキュメントにある D1 の機能をすべて使えます。
+このコードに設定ファイルやクライアントの初期化、認証情報は必要ありません。`db` は Cloudflare の `D1Database` そのものなので、Cloudflare のドキュメントにある D1 の機能をすべて使えます。デプロイのためのビルドでは読み取れるストレージがないので、`<Suspense>` の内側で `connection()` を呼び出し、リクエスト時にクエリーを実行しています。[ビルド時のストレージ](#storage-during-a-build)を参照してください。
 
 ## 始める前に
 
@@ -83,9 +94,11 @@ export default async function Page() {
 ```ts title="lib/orders.ts"
 import { d1 } from '@stayingupwind/sdk/db';
 
-const orders = d1('ORDERS');
-if (orders === undefined) {
-  throw new Error('ORDERS is not published in this run');
+// ファイルの先頭ではなく関数の中で探す。ビルドもこのファイルを読み込むが、ORDERS はない。
+export function orders() {
+  const database = d1('ORDERS');
+  if (database === undefined) throw new Error('ORDERS is not published in this run');
+  return database;
 }
 ```
 
@@ -224,6 +237,8 @@ export async function latestPosts(database: D1Database = db) {
 import db from '@stayingupwind/sdk/db';
 
 export async function generateStaticParams() {
+  // Next.js の開発サーバーは、ストレージのない別のプロセスでこれを呼び出す。
+  if (process.env.NODE_ENV === 'development') return [{ slug: 'any' }];
   const { results } = await db.prepare('select slug from posts').all<{ slug: string }>();
   return results.map(({ slug }) => ({ slug }));
 }
@@ -249,6 +264,8 @@ export default async function Post({ params }: { params: Promise<{ slug: string 
 
 - **SDK がインストールされている場合だけです。** `upwind build` がストレージを公開するのは、プロジェクトから `@stayingupwind/sdk` を解決できる場合だけです（直接、上位階層に引き上げられたもの、または上位の pnpm ストアにあるもの）。SDK がないプロジェクトのビルドは従来どおりです。
 - **ページは 1 プロセスでプリレンダリングされます。** ストレージのディレクトリーを一度に使えるランタイムは 1 つだけなので、`upwind build` はアダプターに 1 プロセスでのレンダリングを指示し（`experimental.cpus = 1`）、ビルド時に `this build has the project's local storage in it, so its pages are rendered in one process` と表示します。大きなアプリでは処理時間に影響します。`experimental.cpus` を自分で指定している場合はその値が優先され、プリレンダリング中にストレージを読み取るページは 1 つを除くすべてのプロセスで失敗します。
+- **`upwind dev` では `generateStaticParams` にストレージが公開されません。** Next.js の開発サーバーはこの関数を別のプロセスで呼び出すため、ストレージを読み取ると例外が発生し、ページは 500 を返します。上の例のように、開発サーバーにはストレージを使わない一覧を返してください。
+- **`cacheComponents` を使う場合は、ページでの読み取りもキャッシュしてください。** `<Suspense>` の外にあるキャッシュされない読み取りは、プリレンダリング中に Next.js が拒否します。クエリーを `"use cache"` を付けた関数に移してください。
 - **`next build` を直接実行しても何も公開されません。** アダプターが設定されていれば同じ `.arkor/` バンドルが書き出されます（設定箇所は `next.config`）。ただし、ストレージを読み取るページはプリレンダリングできず、その場合は SDK が理由を明示します。
 - **Vercel 上では**（`VERCEL` が設定されている場合）、`upwind build` はアダプターを指定せず、ストレージも公開しません。
 - **ネイティブ Node.js ターゲット**（`upwind build --target=node`）は Cloudflare のローカルストレージを起動しません。
@@ -304,7 +321,7 @@ export default {
 - **バインディング名** は `^[A-Za-z_$][\w$]{0,63}$` に一致する必要があります。英数字、`_`、`$` からなる 64 文字以内の名前で、数字から始めることはできません。`ARKOR_RESOURCES` など、ホスト自身がすべての Function にバインドする名前は使用できません。
 - 特別な理由がなければ **ローカルと同じ名前**（`UPWIND_D1`、`UPWIND_KV`、`UPWIND_R2`）を使ってください。デフォルトエクスポートは任意の名前で動作しますが、名前で検索する場合はローカルとデプロイ先で名前を合わせる必要があります。
 - **アカウントに作成されるもの。** プロジェクト名が `shop` なら、`UPWIND_D1` は D1 データベース `shop-d1-upwind-d1`、`UPWIND_R2` は R2 バケット `shop-r2-upwind-r2`、`UPWIND_KV` は KV 名前空間 `upwind:shop:kv:UPWIND_KV` になります。データベース名かバケット名が 63 文字を超える場合は短縮され、バインディング名のハッシュが付きます。アカウント上で同名になる 2 つのバインディングは拒否されるので、どちらかの名前を変更してください。
-- **既存のストレージは使えません。** デプロイは新しいストレージを作成します。すでにある D1 データベース、KV 名前空間、R2 バケットはバインドできません。`deploy.bindings` では、Hyperdrive の設定や別の Worker など、アカウントにあるほかのリソースをバインドできますが、この SDK からは参照できません。[アカウントにある既存のリソース](/docs/deploy/cloudflare#resources-already-on-your-account)を参照してください。
+- **既存のストレージは使えません。** デプロイは新しいストレージを作成します。すでにある D1 データベース、KV 名前空間、R2 バケットはバインドできません。`deploy.bindings` では、Hyperdrive の設定や別の Worker など、アカウントにあるほかのリソースをバインドできます。この SDK からは参照できないため、[`cloudflare:workers` から読み取ってください](/docs/deploy/cloudflare#read-them-in-your-code)。
 - **ストレージは空の状態で作成されます。** `.upwind/` の中身は一切アップロードされません。デプロイ先のデータベースに自分でテーブルを作成してください。[データベース（D1）](/docs/storage/database)を参照してください。
 - **トークンには** **D1: Edit** 権限も必要です。 `deploy.storage` にデータベースを指定する場合、すべてのデプロイに共通の権限に加えて必要になります。[Cloudflare にデプロイする](/docs/deploy/cloudflare)を参照してください。
 - **ストレージはデプロイを削除しても残ります。** `upwind destroy --yes` は、デプロイ時に作成したもののうち `deploy.storage` に指定したストレージ以外をすべて削除します。ストレージがデータごと削除されるのは `--include-storage` を付けた場合だけです。

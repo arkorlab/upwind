@@ -31,6 +31,11 @@ import { navigation, pprDocument, seedSite } from './helpers/site.ts';
 
 const PATHNAME = '/docs/content-security-policy';
 const URL_TEXT = `https://site.example${PATHNAME}`;
+const FORWARDING = {
+  previewDomain: 'example',
+  previewHost: 'site.example',
+  clientIp: undefined,
+};
 const CSP = 'content-security-policy';
 const REPORT_ONLY = 'content-security-policy-report-only';
 const OLD_POLICY = `script-src 'self' ${LEGACY_RECOVERY_SCRIPT_CSP_SOURCE}`;
@@ -83,6 +88,8 @@ function composed(example: Example, complete = false, middlewareHeaders?: Header
   const prepared = replayedDocumentHeaders(
     { ...entry.headers, ...folded },
     complete ? judged.response : judged.document,
+    FORWARDING,
+    'over',
   );
   const before = prepared.get(CSP);
   const edge: EdgeContext = {
@@ -90,7 +97,7 @@ function composed(example: Example, complete = false, middlewareHeaders?: Header
     ctx: createExecutionContext(),
     runtime: standaloneRuntime(env, { memory: createEdgeMemory(() => 0) }),
     host: standaloneHost(env),
-    forwarding: { previewDomain: 'example', previewHost: 'site.example', clientIp: undefined },
+    forwarding: FORWARDING,
     app: manifest.app,
     originalUrl: undefined,
     policy: DEFAULT_DELIVERY_POLICY,

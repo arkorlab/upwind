@@ -79,12 +79,12 @@ CLI です。[CLI リファレンス](/docs/reference/cli)を参照してくだ�
 
 Upwind のデフォルト設定を適用した Better Auth です。[認証リファレンス](/docs/reference/auth)を参照してください。
 
-| 項目         | 値                                            |
-| ------------ | --------------------------------------------- |
-| エクスポート | `.`, `./next`, `./client`                     |
-| 依存関係     | `@stayingupwind/sdk`（同じバージョン）        |
-| ピア依存関係 | `better-auth >=1.7.0 <2`, `next >=16.2.0 <17` |
-| Node.js      | `>=24`                                        |
+| 項目         | 値                                                                          |
+| ------------ | --------------------------------------------------------------------------- |
+| エクスポート | `.`, `./next`, `./client`                                                   |
+| 依存関係     | `@stayingupwind/sdk`（同じバージョン）                                      |
+| ピア依存関係 | `better-auth >=1.7.16 <2`（0.8.1 までは `>=1.7.0 <2`）, `next >=16.2.0 <17` |
+| Node.js      | `>=24`                                                                      |
 
 ### `create-upwind`
 
@@ -106,11 +106,11 @@ Upwind のデフォルト設定を適用した Better Auth です。[認証リ�
 
 デプロイ用バンドルを配信する Function です。`next build` が生成したエントリーポイントを使って、`@next/routing` によるルーティング、ミドルウェアの実行、PPR の再開を行います。アダプターが各 Function に組み込むため、アプリからインポートする必要はありません。
 
-| 項目         | 値                                                                                                                                                                                                                                  |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| エクスポート | `./bundle-blobs`、`./cache-host`、`./database-pools`、`./function` に加え、Node.js 向けに `./native`、`./node-bindings`、`./node-container`、`./node-environment`、`./node-rewrite-fetch`、`./node-http-bridge`、`./node-resources` |
-| 依存関係     | `@next/routing` 16.5.3、`@stayingupwind/core`                                                                                                                                                                                       |
-| Node.js      | `>=24`                                                                                                                                                                                                                              |
+| 項目         | 値                                                                                                                                                                                                                                                                                                 |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| エクスポート | `./bundle-blobs`、`./cache-host`、`./database-pools`、`./function` に加え、Node.js 向けに `./native`、`./node-bindings`、`./node-container`、`./node-environment`、`./node-image-source-fetch` :badge[次のリリース]{tone="next"}、`./node-rewrite-fetch`、`./node-http-bridge`、`./node-resources` |
+| 依存関係     | `@next/routing` 16.5.3、`@stayingupwind/core`                                                                                                                                                                                                                                                      |
+| Node.js      | `>=24`                                                                                                                                                                                                                                                                                             |
 
 バンドラーでコンパイルできるよう、TypeScript ソース（`src/`）で公開しています。ホストはアダプターに渡すキャッシュモジュール（`cacheHostModule`）で 2 つのサブパスを読み込みます。`./cache-host` は `createCacheHost` の戻り値に使い、`./bundle-blobs` はビルド時に Function に含めなかった blob を配信する任意の `createBundleBlobReader` に使います。`./native` は実際の `IncomingMessage` と `ServerResponse` オブジェクトを使う Node.js の通信層です。Node.js 向けビルドではアダプターがこれを選びます。
 
@@ -134,7 +134,7 @@ Upwind のデフォルト設定を適用した Better Auth です。[認証リ�
 | `./schema`         | Zod 4 の API のうちスキーマが使う範囲を実装したバリデーター                                                          |
 | `./util`           | バイト列、サイズ制限付きの本文、ID、CRC-32、処理期限                                                                 |
 | `./paas/go-proxy`  | Go プロキシーのバインディング `UPWIND_GO_PROXY` と、それをホストする Function の判定                                 |
-| `./paas/python`    | Python Function のバインディング `UPWIND_PYTHON` と、リクエスト先の Function を指定するヘッダー                      |
+| `./paas/python`    | Python Function のバインディング `UPWIND_PYTHON` と、そのリクエストに付けるヘッダー                                  |
 | `./source-archive` | コンパクトなソースマップと一緒に保存する元のソース                                                                   |
 
 ## 非公開パッケージ

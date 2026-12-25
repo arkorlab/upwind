@@ -167,7 +167,7 @@ func Proxy(w http.ResponseWriter, r *http.Request) {
 | `r.Host`                | リクエスト URL のホスト。                                                                                                                                                                                                                                                                                                |
 | `r.Header`              | リクエストヘッダーからホップバイホップヘッダー（`Connection`、`Keep-Alive`、`Proxy-Authenticate`、`Proxy-Authorization`、`TE`、`Trailer`、`Transfer-Encoding`、`Upgrade`）、`Connection` が指定するヘッダー、すべての `x-next-internal-*` を除いたものです。`X-Forwarded-Proto` にはリクエストのスキームが設定されます。 |
 | `r.Body`                | ストリーミングされるリクエストボディー。                                                                                                                                                                                                                                                                                 |
-| `r.Context()`           | クライアントの切断時にキャンセルされます。                                                                                                                                                                                                                                                                               |
+| `r.Context()`           | クライアントが切断したとき、またはアップロードが途中で切れたときにキャンセルされます。                                                                                                                                                                                                                                   |
 
 それ以外の [Go ルートのリクエストとレスポンスの挙動](/docs/develop/go#the-handler-api)も Proxy と共通です。ステータスコードは 100〜599、ヘッダー値は UTF-8、使えるパスは `/tmp` だけで、環境変数の上限は 8 KiB です。リクエストごとに新しいプログラムが起動します。
 
@@ -204,13 +204,16 @@ var Config = proxy.Config{
 
 ### Worker での条件判定
 
-Workers が同名のリクエストヘッダーを 1 つのカンマ区切りの値にまとめると、条件対象のヘッダーを JavaScript と Go が異なる意味に解釈する可能性があります。そのため、マッチャーがヘッダーや Cookie を調べる場合、パスが一致するリクエストをすべて先に検査し、次の場合は Proxy を実行せず `400 Bad Request` を返します。
+:badge[次のリリース]{tone="next"} ヘッダーの条件は、`proxy.ts` の条件と同じく、カンマも含めた値全体を調べます。例えば `User-Agent` には `.*Chrome/.*`、`Accept` には `.*text/html.*` を指定できます。クライアントが同じヘッダーを複数回送ると、Workers にはカンマで結合された 1 つの値として届きます。条件はその値を調べ、`r.Header.Get` も同じ値を返します。
 
-- 条件の対象のヘッダー値にカンマがある。`Accept-Language` を調べるマッチャーでは `Accept-Language: en-US, en;q=0.9` も該当します。
-- 条件の対象がホップバイホップヘッダー、`Connection` で指定されたヘッダー、または `x-next-internal-` で始まるヘッダーである。
-- `Cookie` ヘッダーにカンマがある、または条件の対象の Cookie が 2 回現れる。
+Go が別の値として読むものを基に、条件を判定してはなりません。そのため、マッチャーがヘッダーや Cookie を調べる場合、パスが一致するリクエストをすべて先に検査し、次の場合は Proxy を実行せず `400 Bad Request` を返します。
 
-候補のマッチャーをすべて検査してから判定するため、順番は影響しません。クエリーやホストの条件にはこの検査を行いません。`Accept-Language` や `Accept` など正当な値にカンマを含むヘッダーは、[サンプル](#a-complete-example)のようにマッチャーから外して Proxy 内で読むのがおすすめです。
+- 条件の対象が、Go には渡されないヘッダーである。ホップバイホップヘッダー、`Connection` で指定されたヘッダー、`x-next-internal-` で始まるヘッダーが該当します。
+- 条件の対象の Cookie が 2 回現れる、またはカンマの後に現れる。クライアントが `Cookie` ヘッダーを 2 つ送ると、カンマの後に現れます。
+
+候補のマッチャーをすべて検査してから判定するため、順番は影響しません。クエリーやホストの条件にはこの検査を行いません。
+
+0.8.1 以前では、カンマがある場合も拒否します。条件の対象のヘッダー値にカンマがある場合と、条件が Cookie を調べるときに `Cookie` ヘッダーのどこかにカンマがある場合です。ブラウザーは `User-Agent`、`Accept`、`Accept-Language` にカンマを含めて送るため、マッチャーがこれらを調べると、ほとんどの訪問者に `400` が返ります。0.8.1 以前では、[サンプル](#a-complete-example)のように、これらのヘッダーは Proxy 内で読んでください。
 
 [Go の Route Handler](/docs/develop/go) もあるアプリでは、Proxy の条件に合わずスキップしたリクエストでも、ルート側で同じヘッダーと Cookie に同じ検査を行います。応答は `400` で、`Bad Request` または `Go proxy conditions require unambiguous request headers` を返します。
 
@@ -268,23 +271,23 @@ Next.js は、再検証ヘッダー（`x-prerender-revalidate`）に対する `M
 
 ## トラブルシューティング
 
-| 症状                                                                                             | 原因と対処                                                                                                                                          |
-| ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Go Proxy requires Next.js 16.5.3, 16.5.2, 16.5.1, 16.5.0, 16.5.0-rc.6, or 16.5.0-rc.5; found …` | `next` を表示されたバージョンのいずれかに固定してください。                                                                                         |
-| `Go Proxy requires the cloudflare target`                                                        | `node` ターゲットでビルドしています。                                                                                                               |
-| `Go Proxy requires Worker app Functions. …`                                                      | ネイティブ Node.js コンテナーが必要なルートがあります。アプリのルートからネイティブ依存関係を取り除くか、`proxy.ts` を使ってください。              |
-| `Go Proxy requires the reserved binding UPWIND_GO_PROXY`                                         | `UPWIND_GO_PROXY` という名前のシークレット、ストレージバインディング、Durable Object、Workflow の名前を変更してください。                           |
-| `condition Type must be a literal string` / `condition Key must be a literal string`             | `proxy.go` 内の条件の `Type` と `Key` を文字列リテラルで書いてください。                                                                            |
-| `expected a static Config literal in proxy.go`                                                   | `var Config` にリテラル値 `proxy.Config{…}` を指定してください。                                                                                    |
-| Go が `nextjs.org/go/proxy` パッケージを見つけられない                                           | `go.mod` がないか、`nextjs.org/go` の行がありません。ファイルがなければ `go mod init` を実行します。`next dev` か `next build` で行が追加されます。 |
-| ``Import `next/go/proxy` is no longer supported``                                                | Proxy が Next.js 16.5.1 より前の名前で SDK をインポートしています。`nextjs.org/go/proxy` をインポートしてください。                                 |
-| 一部のページで訪問者に `400 Bad Request` が返る                                                  | マッチャーがカンマを含むヘッダー（`Accept-Language`）や重複した Cookie を調べています。そのヘッダーは Proxy 内で読んでください。                    |
-| Workers では `/ACCOUNT` で Proxy が動くのに `next start` では動かない                            | Workers の照合は大文字と小文字を区別しません（[マッチャー](#matchers)を参照）。                                                                     |
-| `upwind dev` では動くのにデプロイすると Proxy が動かない                                         | 開発時はネイティブ Go が動きます。`upwind preview` でリクエスト間の状態、`/tmp` の外のファイル、まとめられたヘッダーを確認してください。            |
+| 症状                                                                                             | 原因と対処                                                                                                                                                                                                                                                            |
+| ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Go Proxy requires Next.js 16.5.3, 16.5.2, 16.5.1, 16.5.0, 16.5.0-rc.6, or 16.5.0-rc.5; found …` | `next` を表示されたバージョンのいずれかに固定してください。                                                                                                                                                                                                           |
+| `Go Proxy requires the cloudflare target`                                                        | `node` ターゲットでビルドしています。                                                                                                                                                                                                                                 |
+| `Go Proxy requires Worker app Functions. …`                                                      | ネイティブ Node.js コンテナーが必要なルートがあります。アプリのルートからネイティブ依存関係を取り除くか、`proxy.ts` を使ってください。                                                                                                                                |
+| `Go Proxy requires the reserved binding UPWIND_GO_PROXY`                                         | `UPWIND_GO_PROXY` という名前のシークレット、ストレージバインディング、Durable Object、Workflow の名前を変更してください。                                                                                                                                             |
+| `condition Type must be a literal string` / `condition Key must be a literal string`             | `proxy.go` 内の条件の `Type` と `Key` を文字列リテラルで書いてください。                                                                                                                                                                                              |
+| `expected a static Config literal in proxy.go`                                                   | `var Config` にリテラル値 `proxy.Config{…}` を指定してください。                                                                                                                                                                                                      |
+| Go が `nextjs.org/go/proxy` パッケージを見つけられない                                           | `go.mod` がないか、`nextjs.org/go` の行がありません。ファイルがなければ `go mod init` を実行します。`next dev` か `next build` で行が追加されます。                                                                                                                   |
+| ``Import `next/go/proxy` is no longer supported``                                                | Proxy が Next.js 16.5.1 より前の名前で SDK をインポートしています。`nextjs.org/go/proxy` をインポートしてください。                                                                                                                                                   |
+| 一部のページで訪問者に `400 Bad Request` が返る                                                  | マッチャーが、リクエストに 2 回現れる Cookie を調べています。0.8.1 以前では、カンマを含むヘッダー（`User-Agent`、`Accept`、`Accept-Language`）を調べる場合や、カンマを含む Cookie と一緒に届いた Cookie を調べる場合も該当します。これらは Proxy 内で読んでください。 |
+| Workers では `/ACCOUNT` で Proxy が動くのに `next start` では動かない                            | Workers の照合は大文字と小文字を区別しません（[マッチャー](#matchers)を参照）。                                                                                                                                                                                       |
+| `upwind dev` では動くのにデプロイすると Proxy が動かない                                         | 開発時はネイティブ Go が動きます。`upwind preview` でリクエスト間の状態、`/tmp` の外のファイル、まとめられたヘッダーを確認してください。                                                                                                                              |
 
 ## 完全なサンプル
 
-[identicon のサンプル](https://github.com/arkorlab/upwind/tree/main/examples/next-go)には、訪問者を英語または日本語のホームページに案内する Go Proxy があります。ブラウザーの言語リストにはカンマが含まれるため、マッチャーにはパスのみを指定して、`Accept-Language` は条件から外し、Go で読みます。
+[identicon のサンプル](https://github.com/arkorlab/upwind/tree/main/examples/next-go)には、訪問者を英語または日本語のホームページに案内する Go Proxy があります。マッチャーにはパスのみを指定し、`Accept-Language` は条件ではなく Go で読みます。訪問者の第一希望を見つけるにはリストの重みを比べる必要があり、パターンではできないためです。
 
 ```go title="proxy.go"
 package locale

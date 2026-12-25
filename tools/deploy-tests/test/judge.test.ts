@@ -403,13 +403,6 @@ const RECORDED: Readonly<Record<string, readonly string[]>> = {
     `Error: Duplicate request\n    at ${AT}/searchparams-reuse-loading/searchparams-reuse-loading.test.ts:239:27`,
     `page.waitForSelector: Timeout 10000ms exceeded.\nCall log:\n  - waiting for locator('#params') to be visible\n\n    at Object.waitForElementByCss (${AT}/searchparams-reuse-loading/searchparams-reuse-loading.test.ts:287:38)`,
   ],
-  'test/e2e/app-dir/i18n-hybrid/i18n-hybrid.test.ts': [
-    `Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 404\nReceived: 200\n    at toBe (${AT}/i18n-hybrid/i18n-hybrid.test.ts:71:26)`,
-  ],
-  'test/e2e/skip-trailing-slash-redirect/index.test.ts': [
-    `Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 200\nReceived: 404\n    at Object.toBe (${AT_E2E}/skip-trailing-slash-redirect/index.test.ts:35:26)`,
-    `page.waitForSelector: Timeout 5000ms exceeded.\nCall log:\n  - waiting for locator('#to-another') to be visible\n\n    at Object.elementByCss (${AT_E2E}/skip-trailing-slash-redirect/index.test.ts:127:21)`,
-  ],
   'test/e2e/cancel-request/stream-cancel.test.ts': [
     `Error: thrown: "Exceeded timeout of 2500 ms for a test.\nAdd a timeout value to this test to increase the timeout, if this is a long-running test. See https://jestjs.io/docs/api#testname-fn-timeout."\n    at it (${AT_E2E}/cancel-request/stream-cancel.test.ts:61:5)`,
   ],
@@ -1258,7 +1251,6 @@ describe('the readings of 16.5', () => {
       'a-disconnect-on-cloudflare',
       'a-manifests-crossorigin',
       'an-html-404-for-a-subresource',
-      'app-router-pages-under-i18n',
       'expire-time',
       'googles-tag-manager',
       'metadata-streaming-parallel-routes',

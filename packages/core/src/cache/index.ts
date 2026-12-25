@@ -37,15 +37,19 @@ export {
   IMPLICIT_TAG_PREFIX,
   implicitTagsFor,
   isRouteDescriptor,
+  isUnnameablePathTag,
   KEY_SCHEMA_VERSION,
   keyDescriptorFor,
   kvDataKey,
   kvGenerationKey,
   kvScopeKey,
   kvTagKey,
+  MAX_TAG_CHARACTERS_PER_CALL,
+  MAX_TAG_CHARACTERS_PER_VALUE,
   MAX_TAG_LENGTH,
   MAX_TAGS_PER_CALL,
   MAX_TAGS_PER_ENTRY,
+  MAX_TAGS_PER_FETCH,
   normalizeRoutePathname,
   parseCacheTagsHeader,
   r2BlobKey,
@@ -55,6 +59,7 @@ export {
   r2RecordPrefix,
   sharedShellTagOf,
   TAG_ID_PREFIX,
+  tagCallsOf,
   tagIdFor,
   tagKindOf,
 } from './keys.ts';
@@ -140,6 +145,7 @@ export {
   durationFromRevalidate,
   finiteSeconds,
   NEVER_DEADLINE,
+  NEXT_INFINITE_SECONDS,
   NEXT_ONE_YEAR_SECONDS,
   policyFromBuild,
   policyFromCacheControl,
@@ -152,6 +158,7 @@ export {
   UNBOUNDED_DURATION,
   UNKNOWN_DEADLINE,
   UNKNOWN_DURATION,
+  writtenSeconds,
 } from './timing.ts';
 
 export {

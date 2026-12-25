@@ -51,7 +51,7 @@ import {
 import { inlineAssetFiles, type TracedFile, tracedFiles } from './traced-files.ts';
 import { wasmFunctionLayout, separateWasmRoutes } from './wasm-route-layout.ts';
 import { collectWasm, type WasmChunk, type WasmCollector } from './wasm.ts';
-import { offerEmbeddedWasm } from './workflow.ts';
+import { offerEngineWasm } from './workflow.ts';
 
 /**
  * Building a deployment's Functions out of what the build collected: the app Function holding every
@@ -154,9 +154,9 @@ export interface FunctionsContext {
  * Each Function's chunk table names only what its entries can reach: the table is what Rolldown
  * bundles, so the middleware Function stays small and an app Function carries no other's routes.
  * A chunk whose code another chunk of the table has is loaded from that one's file, so the code is
- * bundled once (`same-chunks.ts`). The WebAssembly a chunk of the table embeds in its own source is
- * offered to the Function's `wasm`, for the patch that takes it out to read it from there
- * (`offerEmbeddedWasm`).
+ * bundled once (`same-chunks.ts`). The WebAssembly of the Workflow SDK's engine, which a chunk of
+ * the table embeds or names, is offered to the Function's `wasm`, for the patch that has the engine
+ * read it from there (`offerEngineWasm`).
  */
 export async function patchFor(
   context: FunctionsContext,
@@ -187,7 +187,7 @@ export async function patchFor(
     instrumentation: context.hook.file,
     cacheHandlers: context.cacheHandlers,
     wasm: wasm.chunks,
-    embeddedWasm: await offerEmbeddedWasm(chunks, wasm.collector),
+    engineWasm: await offerEngineWasm(chunks, context.ctx.projectDir, wasm.collector),
   };
 }
 

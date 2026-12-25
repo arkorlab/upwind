@@ -164,6 +164,26 @@ describe("a preview's cron jobs", () => {
     await running.stop();
   });
 
+  it('go on firing where one fails', async () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(vi.fn());
+    const running = startCronJobs({
+      jobs: [{ path: '/broken', schedule: '* * * * *' }],
+      site: SITE,
+      secret: undefined,
+      fetchImpl: async (input, init) => {
+        await fetchImpl(input, init);
+        return new Response('broken', { status: 500 });
+      },
+    });
+
+    await vi.advanceTimersByTimeAsync(2 * MINUTE);
+
+    expect(asked.map(({ url }) => new URL(url).pathname)).toStrictEqual(['/broken', '/broken']);
+    expect(said).toHaveBeenCalledTimes(2);
+
+    await running.stop();
+  });
+
   it('fire nothing once stopped', async () => {
     const running = startCronJobs({
       jobs: [{ path: '/every-minute', schedule: '* * * * *' }],

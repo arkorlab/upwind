@@ -1,5 +1,3 @@
-import { MAX_TAG_LENGTH } from '@stayingupwind/core/cache';
-
 import type { TagDeltaEntry } from './gateway-contract.ts';
 
 /**
@@ -16,7 +14,8 @@ export interface ScopeSignals {
   readonly invalidatedAt: number | null;
   /**
    * The invalidations past the revision the edge named that took effect within
-   * `RECENT_INVALIDATIONS_MS`, oldest first, `MAX_RECENT_INVALIDATIONS` at the most.
+   * `RECENT_INVALIDATIONS_MS`, oldest first, `MAX_RECENT_INVALIDATIONS` at the most, and as many of
+   * the latest of those as the answer has room for (`signalledTags`).
    */
   readonly tags: readonly TagDeltaEntry[];
   /** Set where more were made than the answer holds: every tagged record before `revision` goes. */
@@ -43,6 +42,8 @@ export const RECENT_INVALIDATIONS_MS = RECENT_INVALIDATION_MINUTES * MS_PER_MINU
 /** The most invalidations an edge is told of at once; past it, `truncated`. */
 export const MAX_RECENT_INVALIDATIONS = 64;
 
+/** The characters of tag an answer has room for with each invalidation. */
+const TAG_ROOM_CHARACTERS = 256;
 /** What JSON writes one character as at its longest: `\u0000`. */
 const JSON_BYTES_PER_CHARACTER = 6;
 /** Room for the rest of an invalidation's record, its tag's id and its moments among them. */
@@ -52,11 +53,35 @@ const ANSWER_ROOM_BYTES = 1024;
 
 /**
  * The longest an answer comes to as JSON, the form an edge keeps a copy of it in:
- * `MAX_RECENT_INVALIDATIONS` records, each of a tag as long as a tag may be in the characters JSON
+ * `MAX_RECENT_INVALIDATIONS` records, each of a tag of `TAG_ROOM_CHARACTERS` in the characters JSON
  * writes longest, and where the scope stands. A tag of ordinary characters comes to a fraction of
- * it; one of control characters comes to six bytes each, and 64 of them to some 100 KiB. A copy read
- * back to no more than this is never too long for an answer the authority gave.
+ * it; one of control characters comes to six bytes each, and 64 of them to some 100 KiB. Tags may be
+ * longer than that (`MAX_TAG_LENGTH`), and an answer is held to this all the same (`signalledTags`):
+ * a copy read back to no more than this is never too long for an answer the authority gave, and an
+ * edge of any version reads it.
  */
 export const MAX_SIGNALS_BYTES =
-  MAX_RECENT_INVALIDATIONS * (MAX_TAG_LENGTH * JSON_BYTES_PER_CHARACTER + RECORD_ROOM_BYTES) +
+  MAX_RECENT_INVALIDATIONS * (TAG_ROOM_CHARACTERS * JSON_BYTES_PER_CHARACTER + RECORD_ROOM_BYTES) +
   ANSWER_ROOM_BYTES;
+
+/**
+ * What an answer tells of `tags`, oldest first: as many of the latest as `MAX_SIGNALS_BYTES` has room
+ * for, `truncated` where that leaves any out, as where more were made than the answer counts.
+ */
+export function signalledTags(
+  tags: readonly TagDeltaEntry[],
+  truncated: boolean,
+): Pick<ScopeSignals, 'tags' | 'truncated'> {
+  const encoder = new TextEncoder();
+  const told: TagDeltaEntry[] = [];
+  let room = MAX_SIGNALS_BYTES - ANSWER_ROOM_BYTES;
+  for (const tag of tags.toReversed()) {
+    // And the comma beside it.
+    room -= encoder.encode(JSON.stringify(tag)).byteLength + 1;
+    if (room < 0) {
+      return { tags: told.toReversed(), truncated: true };
+    }
+    told.push(tag);
+  }
+  return { tags, truncated };
+}
