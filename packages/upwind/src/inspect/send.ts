@@ -1,5 +1,11 @@
 import http from 'node:http';
 
+import { NULL_BODY_STATUSES } from '@stayingupwind/core/request';
+import { isHtmlContentType } from '@stayingupwind/core/util';
+import { decodedBody } from '@stayingupwind/local';
+
+import { type DocumentReading, readDocument } from './document.ts';
+
 /**
  * One request of `upwind inspect`, sent with exactly the headers it names, and its answer read to its
  * last byte.
@@ -16,6 +22,10 @@ export interface Sent {
   readonly status: number;
   /** The answer's headers as `fetch` would have them: each name once, its values joined in order. */
   readonly headers: Headers;
+  /** How long its body was, as it was sent. */
+  readonly bytes: number;
+  /** What was read of it, where it is an HTML document. */
+  readonly document: DocumentReading | undefined;
   /** How long the answer took to begin and to end, from when it was asked. */
   readonly headersMs: number;
   readonly totalMs: number;
@@ -64,18 +74,32 @@ export function send(
         reject(errorOf(error));
         return;
       }
+      // Read to its last byte, each chunk let go of as it comes: a large file is never held whole.
+      // An answer that has no body may still name the type and the coding one would have had.
+      const status = response.statusCode ?? 0;
+      const html = !NULL_BODY_STATUSES.has(status) && isHtmlContentType(said.get('content-type'));
+      const document = html ? readDocument() : undefined;
+      let bytes = 0;
       response.on('error', reject);
-      response.on('end', () => {
+      response.on('data', (chunk: Buffer) => {
+        bytes += chunk.byteLength;
+      });
+      // An application may answer in a coding none was asked for: a document is read undone of it.
+      const body = html ? decodedBody(response) : response;
+      body.on('error', reject);
+      body.on('data', (chunk: Buffer) => {
+        document?.read(chunk);
+      });
+      body.on('end', () => {
         resolve({
-          status: response.statusCode ?? 0,
+          status,
           headers: said,
+          bytes,
+          document: document?.end(),
           headersMs,
           totalMs: performance.now() - started,
         });
       });
-      // Read to its last byte, each chunk let go of as it comes: how long the whole answer took is
-      // what is said, and a large file is never held whole.
-      response.resume();
     });
     const expired = (): void => {
       reject(errorOf(deadline.reason));

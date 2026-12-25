@@ -116,10 +116,18 @@ upwind: Unexpected identifier 'handle'
 
 **Cause.** `upwind` runs on Node.js 24.10 or later, and this machine runs an older one. npm and npx only warn (`EBADENGINE`) and run the command anyway, so 0.7.0 and 0.8.0 fail on syntax the older Node.js cannot parse. :badge[Next release]{tone="next"} Versions after 0.8.0 say so instead: `upwind <version> runs on Node.js 24.10 and later, and this is 22.24.0`, with the command below, and the stage is `unsupported-node`.
 
+A plain `next build` meets the same where `next.config` names the adapter, as `SyntaxError: Unexpected identifier 'bundle'`: Next.js loads the adapter itself. :badge[Next release]{tone="next"} After 0.8.0 it ends with `@stayingupwind/adapter <version> runs on Node.js 24 and later, and this build runs on 22.24.0`.
+
 **Fix.** Switch to Node.js 24.10 or later, or let npx bring one for a single run, which changes nothing installed on the machine:
 
 ```sh
 npx --yes -p "node@^24.10" -p upwind@latest upwind migrate --dry-run
+```
+
+A plain build takes the same Node.js with `-c`:
+
+```sh
+npx --yes -p "node@^24.10" -c "next build"
 ```
 
 ## Starting the dev server
@@ -486,11 +494,13 @@ upwind: VERCEL is set, so this command names no adapter and publishes no storage
 
 ## At request time
 
-| Error                                                                                                                                                     | Cause and fix                                                                                                                                                                                          |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `experimental.optimizeCss is not supported on this platform`                                                                                              | `experimental.optimizeCss` reads built stylesheets from a disk a Function does not have; the first render that needs it fails. Turn it off                                                             |
-| `node:vm.<name> cannot run on workerd, which evaluates no code at run time; the Workflow SDK's workflows run on its QuickJS engine (WORKFLOW_VM=quickjs)` | Something reached `node:vm` in a Function. Under the Workflow SDK, its QuickJS engine is the one that runs on Workers                                                                                  |
-| A page or route answers `500` in the deployment but not under `upwind dev`                                                                                | Read the Function's logs on your host. Code that relies on a writable disk, a long-lived process, or native modules works in development and not in a Function. See [Runtimes](/docs/develop/runtimes) |
+| Error                                                                                                                                                     | Cause and fix                                                                                                                                                                                             |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `experimental.optimizeCss is not supported on this platform`                                                                                              | `experimental.optimizeCss` reads built stylesheets from a disk a Function does not have; the first render that needs it fails. Turn it off                                                                |
+| `node:vm.<name> cannot run on workerd, which evaluates no code at run time; the Workflow SDK's workflows run on its QuickJS engine (WORKFLOW_VM=quickjs)` | Something reached `node:vm` in a Function. Under the Workflow SDK, its QuickJS engine is the one that runs on Workers                                                                                     |
+| `EvalError: Code generation from strings disallowed for this context`                                                                                     | A package calls `eval()` or `new Function()`, which Workers refuse; `firebase-admin/firestore` does as it loads. Use another package, or [build for Node.js](/docs/deploy/node)                           |
+| `Could not load the "sharp" module using the linuxnull-x64 runtime`                                                                                       | `sharp` is a native addon, which a Worker does not load. The build on Node.js did, and installing it for another platform changes nothing. Use another package, or [build for Node.js](/docs/deploy/node) |
+| A page or route answers `500` in the deployment but not under `upwind dev`                                                                                | Read the Function's logs on your host. Code that relies on a writable disk, a long-lived process, or native modules works in development and not in a Function. See [Runtimes](/docs/develop/runtimes)    |
 
 ## Preview, deploy and start
 

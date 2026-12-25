@@ -1,6 +1,6 @@
 ---
 title: Cloudflare Workers で動かす Cache Components
-description: Next.js を Cloudflare Workers で動かしても、`next build` と Cache Components はそのまま使えます。手元で動かせる小さなアプリ、キャッシュの保持とタグによる無効化を確かめる方法、ローカルの確認では分からないことを説明します。
+description: Next.js を Cloudflare Workers で動かしても、`next build` と Cache Components はそのまま使えます。手元で動かせる小さなアプリ、キャッシュの保持とタグによる無効化を確かめる方法を説明します。
 sidebar: Workers で動かす Cache Components
 ---
 
@@ -75,11 +75,11 @@ pass  revalidating their tag replaces both cached ids (page load 2, after 0.6 s)
 pass  the new ids are then kept
 ```
 
-これは 2026-12-24 に、Linux x64 上の Upwind 0.7.0、Next.js 16.5.3、Node.js 24.24.0 で得た結果です。同じアプリをアダプターなしでビルドして `next start` で配信した場合も、同じ 6 項目を通過します。通常の `next build` でビルドすると、Upwind の Function にランタイムキャッシュが組み込まれません。この場合もシェルの項目は通過しますが、リクエスト時の項目は失敗します。CI ではプルリクエストごとに実行しています。読み込み回数と秒数は毎回変わるため、速度の指標にはしないでください。
+これは 2026-12-24 に、Linux x64 上の Upwind 0.7.0、Next.js 16.5.3、Node.js 24.24.0 で得た結果です。同じアプリをアダプターなしでビルドして `next start` で配信した場合も、同じ 6 項目を通過します。通常の `next build` でビルドすると、Upwind の Function にランタイムキャッシュが組み込まれません。この場合もシェルの項目は通過しますが、リクエスト時の項目は失敗します。CI ではプルリクエストごとに実行しています。
 
 ### `revalidateTag` の直後に古いページが返る理由
 
-`revalidateTag(tag, 'max')` は、タグの付いたエントリーを古いものとして扱います。次のリクエストには古いページが返ることがあり、新しいページはその裏で作られます。そのため、無効化が機能していないと判断する前に、ページを複数回読み込む必要があります。利用者自身の書き込みをすぐに見せる必要がある場合は、書き込みを行う Server Action で `updateTag` を呼び出します。各呼び出しの動作は[キャッシュ](/docs/concepts/caching#tags-and-invalidation)にまとめています。
+`revalidateTag(tag, 'max')` は、タグの付いたエントリーを古いものとして扱います。次のリクエストには古いページが返ることがあり、新しいページはその裏で作られます。そのため、無効化が機能していないと判断する前に、ページを複数回読み込む必要があります。利用者自身の書き込みをすぐに見せる必要がある場合は、書き込みを行う Server Action で `updateTag` を呼び出します。デプロイ環境では、リクエストの多い isolate には数秒以内に、リクエストのない isolate には次のリクエストで無効化が伝わります。各呼び出しの動作は[キャッシュ](/docs/concepts/caching#tags-and-invalidation)にまとめています。
 
 ## 自分のアプリで確認する
 
@@ -101,15 +101,6 @@ pass  the new ids are then kept
 
 HTTP 200 を成功とみなさないでください。デプロイや本番サービスの呼び出しは行わないでください。確認したページ、表示された値、値が変わった時点を報告し、複数の isolate と実際の Cloudflare ストレージは未確認であることを明記してください。
 :::
-
-## この確認では分からないこと
-
-| 対象外                                                 | 重要な理由                                                                                                                                                                                                        |
-| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 実際の Cloudflare 環境                                 | プレビューでは各部品の間にネットワークがなく、ストレージも専用のものを使います                                                                                                                                    |
-| 複数の isolate                                         | ほかの isolate に無効化が伝わるのは、無効化を行った isolate より後です。リクエストのない isolate には、次のリクエストで初めて伝わります。[キャッシュ](/docs/concepts/caching#tags-and-invalidation)をご覧ください |
-| `updateTag`、`revalidatePath`、時間による期限切れ      | サンプルが呼び出すのは `revalidateTag(tag, 'max')` だけです                                                                                                                                                       |
-| サインインが必要なページや、自社サービスから読むデータ | サンプルにはどちらもありません                                                                                                                                                                                    |
 
 Workers で使えるほかの選択肢との違いは [Upwind、OpenNext、vinext の比較](/docs/resources/comparison)をご覧ください。
 

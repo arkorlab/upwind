@@ -51,7 +51,7 @@ routes were tested with Bun 1.4.5 on Next.js 16.4.6 and 16.5.1.
 arrangement below as well, where the prefix is reserved inside Next.js's own routing.
 
 ```
-  upwind 0.8.0 dev
+  upwind 0.9.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -144,7 +144,7 @@ is not working.
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.8.0",
+  "upwind": "0.9.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
@@ -376,7 +376,8 @@ nothing, so a change is seen once the project is built again, and it deploys not
   nothing else of this machine's environment: no `.env` file is read for them.
 - **The storage `deploy.storage` names is bound under the same names**, each a D1 database, KV
   namespace or R2 bucket of the preview's own: empty as it starts, as a new deployment's is, and gone
-  when it stops. Nothing of `.upwind/`, which `upwind dev` keeps, is read.
+  when it stops. Nothing of `.upwind/`, which `upwind dev` keeps, is read. A PostgreSQL server the
+  Functions connect to is reached over the network from this machine, on `localhost` too.
 - **`deploy.images` has the edge transform images** as Cloudflare Images does for a deployment, here
   by Miniflare's Images binding: the same widths and formats, in bytes of its own encoder. Without
   it, each image is answered as it is.
@@ -396,10 +397,13 @@ nothing, so a change is seen once the project is built again, and it deploys not
   again, and one missed while the machine slept is not made up.
 - **`--check` asks the build once and ends**, for a job in CI: every route and file of the build, as
   a deployment's edge has to answer it, and each of `deploy.checks`, as a deploy asks it before it
-  switches. It ends with `1` where anything answered otherwise, and listens on a free port unless
-  `--port` names one. It says which phase it is in and how long it has taken as it goes — a line
-  redrawn on a terminal, a line a phase anywhere else — and ends with what it judged, passed, failed
-  and did not judge; `--json` prints that as one JSON object.
+  switches. What a page or a handler that runs for each request answers is the application's own, so
+  it asks for none: it names them, and asks each Route Handler `OPTIONS`, which Next.js answers once
+  the handler's code has loaded. One that needs what a Worker has not, such as a native addon, fails.
+  It ends with `1` where anything answered otherwise, and listens on a free port unless `--port`
+  names one. It says which phase it is in and how long it has taken as it goes — a line redrawn on a
+  terminal, a line a phase anywhere else — and ends with what it judged, passed, failed and did not
+  judge; `--json` prints that as one JSON object.
 - **It listens on the loopback alone**: on `--port`, else `$PORT`, else 3000. A port something
   answers on already is refused rather than moved from. Ctrl-C stops it; a second stops it at once.
 
@@ -625,8 +629,8 @@ CLOUDFLARE_API_TOKEN=… pnpm upwind rollback [--to dpl_…]
   commit after its caller stops waiting. A caught cleanup error cannot silently release this lock.
   A `500` to an upload or a cache seed is handled apart. A first deploy can be answered one where the
   Workers and stores it just made are not there yet, and these leave the same made twice as once, so
-  each is made again for up to two minutes, or 30 seconds where the agent answered the `500` itself.
-  Once it is taken the lock is released as usual; if it never is, the lock is kept.
+  each is made again for up to two minutes. Once it is taken the lock is released as usual; if it never
+  is, the lock is kept.
   First stop every deploy, rollback and destroy of this project on every host, including CI jobs
   that may resume. For an uncertain write, confirm its provider-side outcome has settled; a negative
   read alone does not prove an old operation finished. Then confirm the named bucket is empty and delete
@@ -661,6 +665,7 @@ Deploy
   destroy        Delete everything a deploy made
 
 Project
+  try            Try upwind on a copy of your app
   migrate        Set up an existing Next.js app (also: init)
   telemetry      Show or change anonymous usage data
 
@@ -685,25 +690,30 @@ options every command takes. Help is only printed: it works outside a project, w
 configuration or credentials and without the arguments a command needs, and reads, writes, sends
 and asks nothing.
 
-| Option                                                                                | Commands                                                 |
-| ------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `-p`, `--port`                                                                        | `dev`, `preview`, `start`                                |
-| `-H`, `--hostname`                                                                    | `dev`, `start`                                           |
-| `--target`                                                                            | `build`                                                  |
-| `--origin`, `--cache-dir`, `--keepAliveTimeout`                                       | `start`                                                  |
-| `--remote-ai`                                                                         | `dev`                                                    |
-| `--check`, `--crons`                                                                  | `preview`                                                |
-| `--dry-run`, `--build-only`, `--prebuilt`, `--keep`, `--message`, `--reset-cache-key` | `deploy`                                                 |
-| `--static-assets`                                                                     | `deploy`                                                 |
-| `--json`                                                                              | `preview`, `inspect`, `deploy`, `deployments`, `migrate` |
-| `--env-file`                                                                          | `deploy`, `preview`, `inspect`, `start`, `rollback`      |
-| `--to`                                                                                | `rollback`                                               |
-| `--yes`, `--include-storage`                                                          | `destroy`                                                |
-| `--dry-run`, `--apply`                                                                | `migrate`                                                |
-| `-h`, `--help`, `--help-all`, `-v`, `--version`                                       | all                                                      |
-| `--`                                                                                  | all but `telemetry`                                      |
+| Option                                                                                | Commands                                                        |
+| ------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `-p`, `--port`                                                                        | `dev`, `preview`, `start`                                       |
+| `-H`, `--hostname`                                                                    | `dev`, `start`                                                  |
+| `--target`                                                                            | `build`                                                         |
+| `--origin`, `--cache-dir`, `--keepAliveTimeout`                                       | `start`                                                         |
+| `--remote-ai`                                                                         | `dev`                                                           |
+| `--check`, `--crons`                                                                  | `preview`                                                       |
+| `--dry-run`, `--build-only`, `--prebuilt`, `--keep`, `--message`, `--reset-cache-key` | `deploy`                                                        |
+| `--static-assets`                                                                     | `deploy`                                                        |
+| `--json`                                                                              | `preview`, `inspect`, `deploy`, `deployments`, `migrate`, `try` |
+| `--env-file`                                                                          | `deploy`, `preview`, `inspect`, `start`, `rollback`, `try`      |
+| `--to`                                                                                | `rollback`                                                      |
+| `--yes`, `--include-storage`                                                          | `destroy`                                                       |
+| `--dry-run`, `--apply`                                                                | `migrate`                                                       |
+| `--path`, `--keep`                                                                    | `try`                                                           |
+| `-h`, `--help`, `--help-all`, `-v`, `--version`                                       | all                                                             |
+| `--`                                                                                  | all but `telemetry`                                             |
 
 `--` ends the options: everything after it is the directory, even `--help`.
+
+`upwind try` finds out whether an existing app works with upwind, on a copy of its current commit: it
+makes `migrate`'s changes there, installs, builds, checks and reports, and deletes the copy. The
+app itself is left as it is, and no account is needed.
 
 `upwind migrate` (or `upwind init`) brings an existing Next.js app: it says what it found — the
 Node.js, Next.js, package manager, workspace, scripts, and what Vercel, OpenNext and Wrangler

@@ -5,12 +5,14 @@ import {
   CLOUDFLARE_WORKFLOW_BUNDLE_VERSION,
   type DeploymentBundle,
 } from '@stayingupwind/core/bundle';
-import type { CheckResult, LocalStack, StackOptions } from '@stayingupwind/local';
+import type { CheckResult, LocalStack, OnDemandResult, StackOptions } from '@stayingupwind/local';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { FAILED_SINCE, noteFailedBuild } from '../../src/build/failed.ts';
 import type { CheckResult as PathResult, DeployCheck } from '../../src/deploy/path-checks.ts';
 import { BUNDLE_PATH } from '../../src/deploy/preflight.ts';
 import { ownVersion } from '../../src/manifest.ts';
+import { finishJson, resetJsonOutput, startJsonOutput } from '../../src/output.ts';
 import type { PreviewOptions } from '../../src/preview/args.ts';
 import type { CheckOptions } from '../../src/preview/checks.ts';
 import { runPreview } from '../../src/preview/command.ts';
@@ -34,6 +36,8 @@ const local = vi.hoisted(() => {
   return {
     started: [] as StackOptions[],
     check: (): Promise<CheckResult> => Promise.resolve({ checked: 3, failures: [], skipped: [] }),
+    onDemand: (): Promise<OnDemandResult> =>
+      Promise.resolve({ checked: 0, failures: [], notAsked: [] }),
     disposed: 0,
   };
 });
@@ -60,6 +64,7 @@ vi.mock(import('@stayingupwind/local'), async (importOriginal) => {
       } as unknown as LocalStack);
     },
     checkStack: () => local.check(),
+    checkOnDemand: () => local.onDemand(),
   };
 });
 
@@ -137,6 +142,7 @@ describe('a preview around its stack', () => {
     local.started = [];
     local.disposed = 0;
     local.check = () => Promise.resolve({ checked: 3, failures: [], skipped: [] });
+    local.onDemand = () => Promise.resolve({ checked: 0, failures: [], notAsked: [] });
     paths.failures = [];
     paths.held = false;
     paths.stopped = false;
@@ -238,6 +244,29 @@ describe('a preview around its stack', () => {
     );
   });
 
+  it('checks no build a later one failed over, and serves it with a warning', async () => {
+    const dir = await project({ file: undefined });
+    await noteFailedBuild(dir);
+
+    await expect(runPreview(checking(dir))).resolves.toBe(1);
+    expect(out).toContain(`error: upwind: ${FAILED_SINCE}`);
+    expect(local.started).toStrictEqual([]);
+
+    await expect(
+      runPreview({ ...checking(dir), check: false }, { stopped: Promise.resolve() }),
+    ).resolves.toBe(0);
+    expect(out).toContain(`warn: upwind: ${FAILED_SINCE}`);
+  });
+
+  it('says a check that judged nothing says nothing', async () => {
+    local.check = () => Promise.resolve({ checked: 0, failures: [], skipped: [] });
+
+    const dir = await project({ file: undefined });
+
+    await expect(runPreview(checking(dir))).resolves.toBe(0);
+    expect(out.join('\n')).toContain('nothing of the build could be judged');
+  });
+
   it('shares explicit local store kinds with a built native Workflow preview', async () => {
     const dir = await project({
       file: undefined,
@@ -298,6 +327,61 @@ describe('a preview around its stack', () => {
 
     await expect(runPreview(checking(dir))).resolves.toBe(1);
     expect(out).toContain('error: upwind: /blog: answered 500');
+  });
+
+  it('ends with 1 where the code of a Route Handler does not load, which no other check asks', async () => {
+    const reason = 'answered 500 to OPTIONS: Error: it needs an addon';
+    const failures = [{ path: '/api/thumbnail', reason }];
+    local.onDemand = () => Promise.resolve({ checked: 2, failures, notAsked: [] });
+    const dir = await project({ file: undefined });
+
+    await expect(runPreview(checking(dir))).resolves.toBe(1);
+    expect(out).toContain(`error: upwind: /api/thumbnail: ${reason}`);
+    expect(out.join('\n')).toContain('5 requests judged — 4 passed, 1 failed');
+  });
+
+  it('does not judge a Route Handler that may read what only a deployment binds', async () => {
+    const failures = [
+      { path: '/api/jobs', reason: 'answered 500 to OPTIONS: TypeError: of undefined' },
+    ];
+    local.onDemand = () => Promise.resolve({ checked: 2, failures, notAsked: [] });
+    const bindings = { HYPERDRIVE: { type: 'hyperdrive', id: '0'.repeat(32) } };
+    const dir = await project({ file: undefined, deploy: { bindings } });
+
+    await expect(runPreview(checking(dir))).resolves.toBe(0);
+    expect(out.join('\n')).toContain('/api/jobs: not judged, answered 500 to OPTIONS');
+    expect(out.join('\n')).toContain('4 requests judged — 4 passed, 0 failed; 1 not judged');
+  });
+
+  it('names the routes whose answers it did not ask for, and passes for all that', async () => {
+    const routes = ['/cart', '/api/a', '/api/b', '/api/c', '/api/d', '/api/e', '/blog/[slug]'];
+    const notAsked = routes.map((route) => ({ path: route, reason: 'runs for each request' }));
+    local.onDemand = () => Promise.resolve({ checked: 5, failures: [], notAsked });
+    const dir = await project({ file: undefined });
+    let printed = '';
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation((text, ...rest) => {
+      printed += String(text);
+      const done = rest.at(-1);
+      if (typeof done === 'function') {
+        done();
+      }
+      return true;
+    });
+    startJsonOutput('preview');
+    const exit = await runPreview(checking(dir));
+    await finishJson(exit);
+    resetJsonOutput();
+    stdout.mockRestore();
+
+    expect(exit).toBe(0);
+    expect(out.join('\n')).toContain(
+      'what these routes answer was not seen, as each runs for every request: /cart, /api/a, /api/b, /api/c, /api/d and 2 more — `upwind inspect <path>` asks for one',
+    );
+    expect(JSON.parse(printed)).toMatchObject({
+      ok: true,
+      build: { judged: 8, passed: 8, failed: 0, notJudged: 0 },
+      notAsked,
+    });
   });
 
   it('ends with 1 where a path of deploy.checks fails, as a deploy would not switch to it', async () => {

@@ -46,7 +46,7 @@ sidebar: プレビュー
 
 4. 停止する
 
-   Ctrl-C を押します。プレビューは 10 秒以内に一連のサービスを終了します。もう一度 Ctrl-C を押すとすぐに停止します。`SIGHUP` と `SIGTERM` でも同じように停止します。
+   Ctrl-C を押します。プレビューは 10 秒以内に一連のサービスを終了します。もう一度 Ctrl-C を押すとすぐに停止します。`SIGHUP` と `SIGTERM` でも同じように停止します。バックグラウンドで起動した場合、起動に使った `npx` や `pnpm exec` に `SIGTERM` を送っても終了するのはそのコマンドだけで、0.8.0 は配信を続けます。:badge[次のリリース]{tone="next"} 0.8.0 より後では、起動元が終了すると `upwind dev`、`preview`、`start`、`try` も停止します（Windows を除く）。
 :::
 
 `upwind preview [directory]` は指定したディレクトリーのプロジェクトを配信します。省略時はカレントディレクトリーです。`create-upwind` で作成したアプリでは `preview` スクリプトで実行できます。
@@ -104,6 +104,8 @@ Cloudflare の認証情報（`CLOUDFLARE_API_TOKEN` など）はデプロイ時�
 upwind: the storage deploy.storage names — DB (d1) — is bound to stores of the preview's own, empty as it starts and gone when it stops
 ```
 
+**PostgreSQL など、自分で用意したデータベース**には、手元のマシンから接続します。:badge[次のリリース]{tone="next"} プレビューの Function は TCP 接続を開けるため、ドライバーは接続文字列が指すデータベースに接続します。`localhost` のデータベースも使えますが、デプロイした Function からは[接続できません](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/#troubleshooting)。0.8.1 以前のプレビューは、TCP 接続をすべて拒否します。
+
 ## フラグ
 
 | フラグ                | 既定値                                               | 役割                                                                                                          |
@@ -142,20 +144,23 @@ upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV: 42 of 42 answered as deployed; 2 of 2 deploy.
   what the build lists was asked, in 71 s; no link was followed
 ```
 
-チェック対象は 2 つです。
+チェック対象は 3 つです。
 
 1. **ビルド全体**。プリレンダリング済みの全ルート、ビルドの全ファイル、アプリの全 Function について、デプロイ先のエッジが返すべき応答を確認します。判定できないパスは `<path>: not judged, <reason>` と表示し、失敗には数えません。
 2. **`deploy.checks` の各項目**。デプロイの切り替え前と同じチェックです。5xx が返る、エッジがデプロイなしと応答する、15 秒以内に応答がない、のいずれかで失敗します。リダイレクトはたどらず、3xx と 4xx は合格です。`{ path, expect }` の形で書いたチェックは、指定にないステータスでも失敗します。
+3. **Route Handler を読み込めるかどうか**。:badge[次のリリース]{tone="next"} `next build` は Route Handler を Node.js で読み込みます。そのため、Workers で動かないパッケージを使っていてもビルドは成功し、どのリクエストにも 500 を返すことになります。チェックでは各 Route Handler に `OPTIONS` リクエストを送ります。Next.js はコードの読み込みが終わると自ら応答するため、`GET` や `POST` の処理は実行されません。ファイルが `OPTIONS` をエクスポートしていれば、それは実行されます。5xx が返ると失敗とし、ログに出たエラーを表示します。変数がないために読み込み中にエラーになる Route Handler も失敗します。その変数は `deploy.secrets` か `--env-file` で渡してください。`deploy.bindings` があるプロジェクトでは、プレビューがそれらをバインドしないため、失敗とせず「判定しなかったもの」に入れます。
 
 失敗ごとにパスと理由を表示し、続いて結果の要約を表示します。サービス側でチェックを完了できなかった場合は `<deployment>: the check could not finish: …` と表示します。どちらの場合も終了コード 1 を返し、最後に Issue にそのまま貼り付けられる[失敗時の要約](/docs/reference/cli#global-behaviour)を表示します。
 
 **実行中**は、現在の段階とそれまでの経過時間を標準エラー出力に表示します。段階は、ビルドの読み取り、一連のサービスの起動、`deploy.checks` へのリクエスト、そしてビルドのルート、ファイル、Function の確認で、最後の段階ではそれまでに判定したリクエストの数も示します。ターミナルでは 1 行をその場で書き換えて表示します。CI、パイプ、ファイルへの出力では、段階ごとに 1 行、時間のかかる段階では 30 秒ごとに 1 行を、制御文字なしで出力します。
 
-**終了時**には要約行に続けて、ビルドのリクエストのうち判定した数、合格した数、失敗した数、判定しなかったもの、`deploy.checks` の各項目のステータスと期待値を表示します。リクエストを送るのはビルドに含まれるもの（ルート、ファイル、Function、ブラウザーと同じ形で再度リクエストする一部のルート）だけです。アプリ自身が応答するルートは除外し、判定しなかったものとして数えます。サイトをクロールしたり、リンクをたどったりはしません。
+**終了時**には要約行に続けて、ビルドのリクエストのうち判定した数、合格した数、失敗した数、判定しなかったもの、`deploy.checks` の各項目のステータスと期待値を表示します。リクエストを送るのはビルドに含まれるもの（ルート、ファイル、Function、ブラウザーと同じ形で再度リクエストする一部のルート）だけです。サイトをクロールしたり、リンクをたどったりはしません。リクエストごとに実行されるページと Route Handler も、応答の内容がコード次第なので、リクエストの対象外です。:badge[次のリリース]{tone="next"} 対象外にしたものの名前を表示します。個別に確かめるには [`upwind inspect`](/docs/reference/cli#upwind-inspect) を使います。
 
 **リクエストの送り方** :badge[次のリリース]{tone="next"} 1 人の訪問者として、最大 8 件のページまたはファイルに同時にリクエストを送ります。ページは、ブラウザーと同じ形での再リクエストと、クライアントルーターが取得するパーツも確認します。ファイルは、範囲を指定したリクエストとエンティティタグ付きのリクエストも確認します。0.8.0 以前では、これを想定する全ブラウザーと多数の遷移元ページの組み合わせで 1 件ずつ繰り返します。そのため、ミドルウェアがあるプロジェクトや応答の遅いページが多いプロジェクトでは数分から数時間かかり、長い間 `0 judged` のままになることがあります。
 
-`--check` と併用した **`--json`** は、標準出力に JSON オブジェクトを 1 つ出力します。内容は `command`、`ok`、`exitCode`、`deploymentId`、`elapsedMs`、`build`（`judged`、`passed`、`failed`、`notJudged`）、`failures`、`notJudged`、`deployChecks`（`path`、`expect`、`status`、`ok`、失敗した項目では `reason` も）です。チェックに失敗した場合は `diagnostics` も含まれます。進行状況とその他の行はすべて標準エラー出力に送ります。
+`--check` と併用した **`--json`** は、標準出力に JSON オブジェクトを 1 つ出力します。内容は `command`、`ok`、`exitCode`、`deploymentId`、`elapsedMs`、`build`（`judged`、`passed`、`failed`、`notJudged`）、`failures`、`notJudged`、`deployChecks`（`path`、`expect`、`status`、`ok`、失敗した項目では `reason` も）です。チェックに失敗した場合は `diagnostics` も含まれます。進行状況とその他の行はすべて標準エラー出力に送ります。:badge[次のリリース]{tone="next"} `warnings` には[警告](#warnings)が、`notAsked` にはリクエストごとに実行されるページと Route Handler が、それぞれ配列で入ります。`notAsked` の各要素は `path` と `reason` を持ちます。
+
+**ビルドが失敗した後。**:badge[次のリリース]{tone="next"} アプリのコードのエラーなどで、`upwind build` が何も書き出さないうちに失敗すると、`.arkor/` には 1 つ前のビルドが残ります。この場合、`--check` と `upwind inspect` は古いビルドの結果を報告せず、ビルドし直すよう示して終了コード `1` で停止します。配信するプレビューは、警告を表示したうえで古いビルドを配信します。
 
 :::tip
 `--check` はブラウザーに配信せず、空きポートで待ち受けるので、開発サーバーや別のプレビューと並行して実行できます。CI で固定ポートが必要な場合だけ `--port` を指定してください。

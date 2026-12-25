@@ -1,6 +1,6 @@
 {
   "name": "@stayingupwind/core",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "What the Next.js adapter and runtime are built on: the deployment bundle contract, request classification, the cache vocabulary a runtime speaks, and the wire protocol between a host's edge and an application's Function.",
   "homepage": "https://www.stayingupwind.com",
   "license": "MIT OR Apache-2.0",
@@ -27,6 +27,7 @@
     "./images": "./src/images/index.ts",
     "./manifest": "./src/manifest/index.ts",
     "./next": "./src/next/index.ts",
+    "./node-version": "./src/node-version.ts",
     "./paas": "./src/paas/index.ts",
     "./paas/go-proxy": "./src/paas/go-proxy.ts",
     "./paas/python": "./src/paas/python.ts",

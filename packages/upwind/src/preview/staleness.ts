@@ -144,3 +144,27 @@ export async function changedSinceBuild(
   }
   return { count: changed.length, named: changed.slice(0, NAMED) };
 }
+
+/**
+ * What a build older than the project would serve otherwise than the project is: said of the files
+ * changed since it was written, as far as their times say. Nothing where none is newer.
+ */
+export async function staleness(
+  projectDir: string,
+  bundleDir: string,
+): Promise<string | undefined> {
+  let builtAt: number;
+  try {
+    builtAt = (await stat(path.join(bundleDir, path.basename(BUNDLE_PATH)))).mtimeMs;
+  } catch {
+    return undefined;
+  }
+  const { count, named } = await changedSinceBuild(projectDir, builtAt);
+  if (count === 0) {
+    return undefined;
+  }
+  const more = count - named.length;
+  const rest = more > 0 ? ` and ${String(more)} more` : '';
+  const listed = named.join(', ') + rest;
+  return `the build is older than ${String(count)} ${count === 1 ? 'file' : 'files'} of the project (${listed}), and serves them as they were before; build it again with \`upwind build\``;
+}

@@ -524,6 +524,20 @@ describe('workflow security', () => {
     expect(result.summary).toContain('cloudflare under Node.js 24 26');
   });
 
+  it.each(['opennext', 'vinext'])(
+    'takes %s where a dispatch asks for it, and no night does',
+    (name) => {
+      const asked = plan('v16.4.3', { TARGET: name });
+      const night = plan('', { EVENT: 'schedule', SCHEDULE: STABLE_SCHEDULE });
+
+      expect(asked.status).toBe(0);
+      expect(readFileSync(asked.output, 'utf8')).toContain(
+        `matrix=${JSON.stringify({ include: lanes([name], ['24'], 1) })}\n`,
+      );
+      expect(readFileSync(night.output, 'utf8')).not.toContain(name);
+    },
+  );
+
   it.each(['22', '26 24', '24\nmatrix={}', 'latest'])(
     'refuses a Node.js the lanes do not have: %j',
     (node) => {

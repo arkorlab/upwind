@@ -1,8 +1,8 @@
-import { copyFile, mkdir, rm } from 'node:fs/promises';
+import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { rolldown } from 'rolldown';
+import { type OutputAsset, type OutputChunk, rolldown } from 'rolldown';
 
 /**
  * The adapter as a published package reads: one JavaScript module.
@@ -41,11 +41,36 @@ const EXTERNAL = [
   'next',
 ];
 
+/**
+ * The published `index.js`: the adapter, once `src/node-gate.ts` has let this Node.js through. It is
+ * loaded with `require()`, since a module named in an `import` is parsed before anything runs, and an
+ * `await import()` would keep a CommonJS `next.config.js` from loading this entry: Node.js refuses to
+ * `require()` a module with a top-level `await` (`ERR_REQUIRE_ASYNC_MODULE`).
+ */
+function gatedEntry(output: readonly (OutputChunk | OutputAsset)[]): string {
+  const adapter = output.find((file) => file.fileName === 'adapter.js');
+  if (adapter?.type !== 'chunk' || !adapter.exports.includes('default')) {
+    throw new Error('the build produced no dist/adapter.js with the adapter as its default export');
+  }
+  const names = adapter.exports.filter((name) => name !== 'default');
+  return `import { createRequire } from 'node:module';
+
+import { refuseOldNode } from './node-gate.js';
+
+refuseOldNode();
+const adapter = createRequire(import.meta.url)('./adapter.js');
+
+export default adapter.default;
+export const { ${names.join(', ')} } = adapter;
+`;
+}
+
 async function main(): Promise<void> {
   await rm(OUT_DIR, { recursive: true, force: true });
   const build = await rolldown({
     input: {
-      index: path.join(ROOT, 'src/index.ts'),
+      adapter: path.join(ROOT, 'src/index.ts'),
+      'node-gate': path.join(ROOT, 'src/node-gate.ts'),
       'project-config': path.join(ROOT, 'src/project-config.ts'),
     },
     platform: 'node',
@@ -58,6 +83,7 @@ async function main(): Promise<void> {
     chunkFileNames: '[name]-[hash].js',
   });
   await build.close();
+  await writeFile(path.join(OUT_DIR, 'index.js'), gatedEntry(output));
   // The declarations are standalone: the sources build on `@stayingupwind/core`, which is bundled in
   // above and published as TypeScript, so what `tsc` emitted from them would point at sources a
   // project that installs this package would have to compile.

@@ -1,15 +1,11 @@
-import { readFile, stat } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { constants } from 'node:os';
-import path from 'node:path';
 
-import {
-  appFunctions,
-  type DeploymentBundle,
-  deploymentBundleSchema,
-} from '@stayingupwind/core/bundle';
+import { appFunctions } from '@stayingupwind/core/bundle';
 import type { CronJob } from '@stayingupwind/core/cron';
 import {
+  type CheckFailure,
+  checkOnDemand,
   checkStack,
   type LocalStack,
   type LocalStorage,
@@ -22,22 +18,19 @@ import { authLayout } from '../auth/layout.ts';
 import type { StorageBinding, StorageKind } from '../deploy/config.ts';
 import { readSecrets, reservedNames } from '../deploy/env.ts';
 import { type CheckResult, type DeployCheck, describeResult } from '../deploy/path-checks.ts';
-import {
-  assertWorkerCliBundle,
-  AUTH_SECRETS,
-  BUNDLE_PATH,
-  carriesCacheHost,
-} from '../deploy/preflight.ts';
+import { AUTH_SECRETS, carriesCacheHost } from '../deploy/preflight.ts';
 import { shippedStackScripts } from '../deploy/shipped.ts';
 import { CRON_SECRET } from '../deploy/workers/protocol.ts';
 import { recordStage } from '../diagnostics.ts';
+import { listed } from '../listed.ts';
 import { setJson, toJson } from '../output.ts';
 import type { PreviewOptions } from './args.ts';
+import { ageOf, type Build, buildToServe } from './build.ts';
 import { checkedPaths, failedChecks } from './checks.ts';
 import { type RunningCronJobs, startCronJobs } from './crons.ts';
 import { drawsInPlace, type Progress, startProgress } from './progress.ts';
 import { type PreviewSettings, readPreviewSettings } from './settings.ts';
-import { changedSinceBuild } from './staleness.ts';
+import { unloadedOf } from './unloaded.ts';
 
 /**
  * `upwind preview`: the build `upwind build` left, served on this machine as a deployment of it is
@@ -70,30 +63,6 @@ const DISPOSE_MS = 10_000;
 /** How long a port is asked whether something answers on it already. */
 const PROBE_MS = 1000;
 
-export interface Build {
-  readonly bundleDir: string;
-  readonly bundle: DeploymentBundle;
-}
-
-/** The build in the project, or nothing where no build is there to serve. */
-export async function readBuild(projectDir: string): Promise<Build | undefined> {
-  const file = path.join(projectDir, BUNDLE_PATH);
-  let raw: string;
-  try {
-    raw = await readFile(file, 'utf8');
-  } catch {
-    return undefined;
-  }
-  const parsed = deploymentBundleSchema.safeParse(JSON.parse(raw));
-  if (!parsed.success) {
-    throw new Error(
-      `${BUNDLE_PATH} in ${projectDir} is no bundle this upwind reads (${parsed.error.message}); build it again with \`upwind build\``,
-    );
-  }
-  assertWorkerCliBundle(parsed.data);
-  return { bundleDir: path.dirname(file), bundle: parsed.data };
-}
-
 /**
  * Whether something answers on the port at `localhost` already — a development server, say, which
  * a bind to the loopback alone would not run into on every system.
@@ -117,27 +86,6 @@ function answering(port: number): Promise<boolean> {
   });
 }
 
-/**
- * What a build older than the project would serve otherwise than the project is: said of the files
- * changed since it was written, as far as their times say. Nothing where none is newer.
- */
-async function staleness(projectDir: string, build: Build): Promise<string | undefined> {
-  let builtAt: number;
-  try {
-    builtAt = (await stat(path.join(build.bundleDir, path.basename(BUNDLE_PATH)))).mtimeMs;
-  } catch {
-    return undefined;
-  }
-  const { count, named } = await changedSinceBuild(projectDir, builtAt);
-  if (count === 0) {
-    return undefined;
-  }
-  const more = count - named.length;
-  const rest = more > 0 ? ` and ${String(more)} more` : '';
-  const listed = named.join(', ') + rest;
-  return `the build is older than ${String(count)} ${count === 1 ? 'file' : 'files'} of the project (${listed}), and serves them as they were before; build it again with \`upwind build\``;
-}
-
 /** The stores of `deploy.storage`, by kind, as a stack binds them. */
 export function storageOf(bindings: readonly StorageBinding[]): LocalStorage {
   const named = (kind: StorageKind): string[] =>
@@ -153,11 +101,7 @@ async function warningsOf(
   secrets: ReadonlyMap<string, string>,
 ): Promise<string[]> {
   const { projectDir, crons } = options;
-  const warnings: string[] = [];
-  const stale = await staleness(projectDir, build);
-  if (stale !== undefined) {
-    warnings.push(stale);
-  }
+  const warnings = await ageOf(projectDir, build);
   for (const [name, spec] of appFunctions(build.bundle)) {
     if (!(await carriesCacheHost(build.bundleDir, spec))) {
       warnings.push(
@@ -341,10 +285,11 @@ function sayChecked(input: {
   readonly progress: Progress;
   readonly paths: readonly CheckResult[];
   readonly checked: number;
-  readonly failures: readonly { readonly path: string; readonly reason: string }[];
-  readonly skipped: readonly { readonly path: string; readonly reason: string }[];
+  readonly failures: readonly CheckFailure[];
+  readonly skipped: readonly CheckFailure[];
+  readonly notAsked: readonly CheckFailure[];
 }): void {
-  const { paths, checked, failures, skipped } = input;
+  const { paths, checked, failures, skipped, notAsked } = input;
   for (const { path: asked, reason } of skipped) {
     console.log(`upwind: ${asked}: not judged, ${reason}`);
   }
@@ -365,6 +310,14 @@ function sayChecked(input: {
   );
   if (paths.length > 0) {
     console.log(`  deploy.checks: ${paths.map((result) => describeResult(result)).join('; ')}`);
+  }
+  if (notAsked.length > 0) {
+    console.log(
+      `  what these routes answer was not seen, as each runs for every request: ${listed(notAsked.map(({ path: route }) => route))} — \`upwind inspect <path>\` asks for one`,
+    );
+  }
+  if (checked === 0) {
+    console.log('  nothing of the build could be judged, which says nothing of whether it works');
   }
   console.log(`  what the build lists was asked, in ${String(took)} s; no link was followed`);
 }
@@ -393,7 +346,7 @@ async function check(
   try {
     progress.phase('asking deploy.checks', plural(settings.checks.length, 'path', 'paths'));
     const paths = await checkedPaths(stack.url, settings.checks);
-    const { checked, failures, skipped } = await checkStack(stack, {
+    const build = await checkStack(stack, {
       // Every page and file of the application once: that the edge answers each browser alike is
       // proved by its own tests.
       visitors: 'one',
@@ -403,7 +356,17 @@ async function check(
         progress.phase(name, detail);
       },
     });
+    progress.phase("asking the build's Route Handlers whether they load");
+    const onDemand = await checkOnDemand(stack);
     progress.stop();
+    const { notAsked } = onDemand;
+    const unloaded = unloadedOf(
+      onDemand.failures,
+      settings.bindings.map(({ name }) => name),
+    );
+    const checked = build.checked + onDemand.checked - unloaded.notJudged.length;
+    const failures = [...build.failures, ...unloaded.failures];
+    const skipped = [...build.skipped, ...unloaded.notJudged];
     const pathFailures = paths.filter((result) => !result.ok).length;
     note({
       checked,
@@ -412,7 +375,8 @@ async function check(
       deploy_checks: settings.checks.length,
       deploy_check_failures: pathFailures,
     });
-    sayChecked({ deploymentId: stack.deploymentId, progress, paths, checked, failures, skipped });
+    const found = { paths, checked, failures, skipped, notAsked };
+    sayChecked({ deploymentId: stack.deploymentId, progress, ...found });
     setJson({
       elapsedMs: progress.elapsedMs(),
       build: {
@@ -423,6 +387,7 @@ async function check(
       },
       failures: toJson(failures),
       notJudged: toJson(skipped),
+      notAsked: toJson(notAsked),
       deployChecks: toJson(paths.map((result) => ({ ...result, expect: result.expect ?? null }))),
     });
     const passed = pathFailures === 0 && failures.length === 0;
@@ -474,13 +439,8 @@ async function previewWith(
   io: PreviewIo,
   progress: Progress | undefined,
 ): Promise<number> {
-  const build = await readBuild(options.projectDir);
+  const build = await buildToServe(options.projectDir, options.check);
   if (build === undefined) {
-    note({ stage: 'no-build' });
-    recordStage('no-build');
-    console.error(
-      `upwind: ${BUNDLE_PATH} is not in ${options.projectDir}; build the project first, with \`upwind build\``,
-    );
     return 1;
   }
   const settings = await readPreviewSettings(options.projectDir);
@@ -507,6 +467,7 @@ async function previewWith(
     cron_count: build.bundle.crons?.length ?? 0,
     next_version_built: isVersion(build.bundle.nextVersion) ? build.bundle.nextVersion : 'other',
   });
+  setJson({ warnings });
   for (const warning of warnings) {
     const warn = (): void => {
       console.warn(`upwind: ${warning}`);

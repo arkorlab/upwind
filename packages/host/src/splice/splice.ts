@@ -1,3 +1,4 @@
+import { unsentCookieNames } from '@stayingupwind/core/paas';
 import {
   BEHAVIORAL_RESPONSE_HEADERS,
   CONTENT_DISPOSITION_HEADER,
@@ -12,7 +13,6 @@ import {
   TERMINATION_WINDOW_BYTES,
 } from '@stayingupwind/core/util';
 
-import { unsentCookieNames } from './cookies.ts';
 import type { SpliceOutcome, SplicePhase } from './outcome.ts';
 import { identityWire, type WireEncoding } from './wire.ts';
 
@@ -24,7 +24,7 @@ export interface SpliceOptions {
   readonly upstream: Promise<Response>;
   /**
    * The `Set-Cookie` values the shell's headers carried — what a middleware set. A resume may
-   * repeat them (`cookies.ts`); any other cookie ends the splice.
+   * repeat them (`unsentCookieNames`); any other cookie ends the splice.
    */
   readonly sentCookies?: readonly string[] | undefined;
   /**
@@ -34,7 +34,7 @@ export interface SpliceOptions {
   readonly handedCookies?: string | undefined;
   /**
    * The path the client asked for: a cookie the shell carried naming no path of its own is stored
-   * under it (`cookies.ts`). The root where absent.
+   * under it (`unsentCookieNames`). The root where absent.
    */
   readonly requestPathname?: string | undefined;
   readonly recoveryHtml: Uint8Array;
@@ -277,7 +277,7 @@ class SplicePump {
     // The response headers were committed before the render began, so a cookie set by the resumed
     // part cannot reach the client. Stop before forwarding anything and let the recovery script
     // re-run the request through the application's Worker, where it can set the cookie for real —
-    // unless the shell went out with it already (`cookies.ts`).
+    // unless the shell went out with it already (`core/src/paas/middleware-cookies.ts`).
     const cookies = unsentCookieNames(
       response.headers.getSetCookie(),
       this.#options.sentCookies,

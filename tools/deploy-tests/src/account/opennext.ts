@@ -1,11 +1,17 @@
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import type { EnvEntry } from '../client.ts';
-import { type Adapter, type Deployed, type Deployment, markerPath } from './adapter.ts';
+import {
+  type Adapter,
+  type BuildOptions,
+  type Deployed,
+  type Deployment,
+  markerPath,
+} from './adapter.ts';
 import { NO_TOKEN, PLACEHOLDER_ACCOUNT } from './client.ts';
 import { adapterFile, depend, pinned, readManifest, writeManifest } from './manifest.ts';
-import { applicationEnv, run, type Variables } from './run.ts';
+import { applicationEnv, install, run, type Variables } from './run.ts';
 
 /**
  * OpenNext's Cloudflare adapter, as its documentation sets a project up: its own build around the
@@ -40,11 +46,34 @@ export function wranglerConfig(name: string, env: readonly EnvEntry[]): Record<s
   };
 }
 
-function writeConfig(appDir: string, name: string, env: readonly EnvEntry[]): void {
-  writeFileSync(
-    path.join(appDir, 'wrangler.jsonc'),
-    `${JSON.stringify(wranglerConfig(name, env), undefined, 2)}\n`,
-  );
+/** Written beside the application; with `images`, bound to Cloudflare Images as well. */
+export function writeConfig(
+  appDir: string,
+  name: string,
+  env: readonly EnvEntry[],
+  images = false,
+): void {
+  const config = {
+    ...wranglerConfig(name, env),
+    ...(images && { images: { binding: 'IMAGES' } }),
+  };
+  writeFileSync(path.join(appDir, 'wrangler.jsonc'), `${JSON.stringify(config, undefined, 2)}\n`);
+}
+
+/**
+ * The headers its guide has a project give what a build names by its content, where the application
+ * has none of its own.
+ */
+const ASSET_HEADERS = `/_next/static/*
+  Cache-Control: public,max-age=31536000,immutable
+`;
+
+function writeAssetHeaders(appDir: string): void {
+  const file = path.join(appDir, 'public', '_headers');
+  if (!existsSync(file)) {
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, ASSET_HEADERS);
+  }
 }
 
 /** What both of its clients of Cloudflare's API are told: wrangler's name for the address, and its own. */
@@ -59,7 +88,10 @@ export function cloudflareVariables(api: string): Variables {
   };
 }
 
-async function build(appDir: string, deadline: number | undefined): Promise<{ buildId: string }> {
+async function build(
+  appDir: string,
+  { deadline, images }: BuildOptions,
+): Promise<{ buildId: string }> {
   const manifest = readManifest(appDir);
   const packages = Object.entries(pinned('opennext'));
   for (const [name, version] of packages) {
@@ -71,13 +103,16 @@ async function build(appDir: string, deadline: number | undefined): Promise<{ bu
     path.join(appDir, 'open-next.config.ts'),
   );
   // Read by the build as well, for the date and the flags; the name is the deployment's to give.
-  writeConfig(appDir, 'dt', []);
+  writeConfig(appDir, 'dt', [], images);
+  writeAssetHeaders(appDir);
   const options = { cwd: appDir, env: applicationEnv(), deadline };
-  await run('pnpm', ['install', '--no-frozen-lockfile', '--prod=false'], options);
+  await install(options);
   // It runs `pnpm build`: the script the harness wrote, and the application's own `prebuild` before
   // it, which `applicationEnv` sees to.
   await run('pnpm', ['exec', 'opennextjs-cloudflare', 'build'], options);
-  return { buildId: readFileSync(path.join(appDir, ASSETS, 'BUILD_ID'), 'utf8').trim() };
+  // Where Next.js wrote it, which is where OpenNext reads it as well. Its own copy, among the assets,
+  // is below the application's base path.
+  return { buildId: readFileSync(path.join(appDir, '.next', 'BUILD_ID'), 'utf8').trim() };
 }
 
 async function deploy(deployment: Deployment): Promise<Deployed> {

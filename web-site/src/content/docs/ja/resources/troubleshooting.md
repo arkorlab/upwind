@@ -116,10 +116,18 @@ upwind: Unexpected identifier 'handle'
 
 **原因。** `upwind` には Node.js 24.10 以降が必要ですが、それより古い Node.js で実行しています。npm と npx は警告（`EBADENGINE`）を出すだけでコマンドを実行するため、0.7.0 と 0.8.0 は古い Node.js が解釈できない構文で失敗します。:badge[次のリリース]{tone="next"} 0.8.0 より後のバージョンでは、代わりに `upwind <version> runs on Node.js 24.10 and later, and this is 22.24.0` と下記のコマンドを表示し、stage は `unsupported-node` になります。
 
+`next.config` でアダプターを指定している場合は、素の `next build` も `SyntaxError: Unexpected identifier 'bundle'` で失敗します。Next.js がアダプターを直接読み込むためです。:badge[次のリリース]{tone="next"} 0.8.0 より後では、`@stayingupwind/adapter <version> runs on Node.js 24 and later, and this build runs on 22.24.0` と表示して終了します。
+
 **対処。** Node.js 24.10 以降に切り替えるか、その実行だけで使う Node.js を npx に用意させてください。後者はマシンにインストール済みのものを変更しません。
 
 ```sh
 npx --yes -p "node@^24.10" -p upwind@latest upwind migrate --dry-run
+```
+
+素の `next build` は、同じ Node.js を使って `-c` で実行します。
+
+```sh
+npx --yes -p "node@^24.10" -c "next build"
 ```
 
 ## 開発サーバーの起動時
@@ -486,11 +494,13 @@ upwind: VERCEL is set, so this command names no adapter and publishes no storage
 
 ## リクエスト時
 
-| エラー                                                                                                                                                    | 原因と対処法                                                                                                                                                                                             |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `experimental.optimizeCss is not supported on this platform`                                                                                              | `experimental.optimizeCss` はビルド済みのスタイルシートをディスクから読みます。Function にはそのディスクがないため、初めて必要になるレンダリングで失敗します。無効にしてください                         |
-| `node:vm.<name> cannot run on workerd, which evaluates no code at run time; the Workflow SDK's workflows run on its QuickJS engine (WORKFLOW_VM=quickjs)` | Function 内で `node:vm` に到達した処理があります。Workflow SDK では QuickJS エンジンが Workers 上で動きます                                                                                              |
-| `upwind dev` では正常なページやルートがデプロイ先で `500` を返す                                                                                          | ホスト上の Function のログを確認します。書き込み可能なディスク、常駐プロセス、ネイティブモジュールに依存するコードは開発中に動いても Function では動きません。[ランタイム](/docs/develop/runtimes)を参照 |
+| エラー                                                                                                                                                    | 原因と対処法                                                                                                                                                                                                                                    |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `experimental.optimizeCss is not supported on this platform`                                                                                              | `experimental.optimizeCss` はビルド済みのスタイルシートをディスクから読みます。Function にはそのディスクがないため、初めて必要になるレンダリングで失敗します。無効にしてください                                                                |
+| `node:vm.<name> cannot run on workerd, which evaluates no code at run time; the Workflow SDK's workflows run on its QuickJS engine (WORKFLOW_VM=quickjs)` | Function 内で `node:vm` に到達した処理があります。Workflow SDK では QuickJS エンジンが Workers 上で動きます                                                                                                                                     |
+| `EvalError: Code generation from strings disallowed for this context`                                                                                     | パッケージが `eval()` か `new Function()` を呼び出していますが、Workers はどちらも拒否します。`firebase-admin/firestore` は読み込み時に呼び出します。別のパッケージを使うか、[Node.js 向けにビルド](/docs/deploy/node)してください              |
+| `Could not load the "sharp" module using the linuxnull-x64 runtime`                                                                                       | `sharp` はネイティブアドオンで、Worker では読み込めません。ビルドは Node.js 上で行うため成功します。別のプラットフォーム向けにインストールし直しても解決しません。別のパッケージを使うか、[Node.js 向けにビルド](/docs/deploy/node)してください |
+| `upwind dev` では正常なページやルートがデプロイ先で `500` を返す                                                                                          | ホスト上の Function のログを確認します。書き込み可能なディスク、常駐プロセス、ネイティブモジュールに依存するコードは開発中に動いても Function では動きません。[ランタイム](/docs/develop/runtimes)を参照                                        |
 
 ## プレビュー、デプロイ、起動
 

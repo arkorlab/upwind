@@ -44,11 +44,5 @@ pass  the new ids are then kept
 The number of page loads and the seconds vary from run to run. `verify.mjs` takes another origin as
 its argument: `node verify.mjs https://your-deployment.example`.
 
-## What it does not show
-
-- **Real Cloudflare infrastructure.** `upwind preview` runs Cloudflare's `workerd` on one machine, with
-  no network between the parts and nobody else's traffic.
-- **More than one isolate.** Other isolates learn of an invalidation later than the one that made it.
-  See [Caching](https://www.stayingupwind.com/docs/concepts/caching#tags-and-invalidation).
-- **Other ways to invalidate.** Only `revalidateTag(tag, 'max')` is called. `updateTag`,
-  `revalidatePath` and expiry by time are not.
+On a deployment, a busy isolate learns of an invalidation within a few seconds, and an idle one on its
+next request: see [Caching](https://www.stayingupwind.com/docs/concepts/caching#tags-and-invalidation).

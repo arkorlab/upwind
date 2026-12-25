@@ -27,6 +27,7 @@ import { keptItsLength } from './kept-length.ts';
 import { type FailureAnswer, invokeNodeHandler, type Run } from './node-bridge.ts';
 import { withHeadersChanged } from './reframe.ts';
 import { fetchRewrite } from './rewrite-fetch.ts';
+import { resolvedParams } from './route-parameters.ts';
 import type { Store } from './store.ts';
 
 /**
@@ -69,7 +70,7 @@ export interface HandleInput extends EntryTables {
 export interface RenderParameters {
   readonly params: Readonly<Record<string, string | string[]>>;
   readonly query: Readonly<Record<string, string | string[]>>;
-  /** Only a resume takes them: any other render reads the URL (`spelledParameters`). */
+  /** Only a resume takes them: any other render of the page reads the URL (`readsAsUnresolved`). */
   readonly resumeOnly?: true | undefined;
 }
 
@@ -484,37 +485,6 @@ export interface ResumeInput {
   readonly params?: RenderParameters['params'] | undefined;
 }
 
-/** Whether `value` is spelled as the placeholder of the parameter `name`. */
-function spelledAsPlaceholder(name: string, value: string | readonly string[]): boolean {
-  if (typeof value === 'string') {
-    return value === `[${name}]`;
-  }
-  const [only] = value;
-  return value.length === 1 && (only === `[...${name}]` || only === `[[...${name}]]`);
-}
-
-/**
- * The route parameters a resume hands Next.js. In minimal mode a value spelled as its own
- * placeholder reads as one the platform left unresolved (`getPlaceholderFallbackRouteParams`), and
- * Next.js refuses to resume with one ("postponed state should not be provided when fallback params
- * are provided"): a visitor's `/shop/[id]` would end at its shell. Nothing is unresolved in a
- * resume, which finishes a request, so the value is escaped past that comparison. No spelling
- * gives the page what `next start` does, since Next.js compares the value it encodes for the page:
- * `[id]` reaches the page as `%255Bid%255D` here, and `%5Bid%5D` there.
- */
-function resumedParams(params: RenderParameters['params']): Record<string, string | string[]> {
-  const resumed = copyValues(params);
-  for (const [name, value] of Object.entries(resumed)) {
-    if (spelledAsPlaceholder(name, value)) {
-      resumed[name] =
-        typeof value === 'string'
-          ? encodeURIComponent(value)
-          : value.map((member) => encodeURIComponent(member));
-    }
-  }
-  return resumed;
-}
-
 /** Render what the prerender left out; the response body is the suffix only. */
 export function resume(r: ResumeInput): Promise<Response> {
   const request =
@@ -530,7 +500,7 @@ export function resume(r: ResumeInput): Promise<Response> {
       ...baseRequestMeta(r.input),
       ...(r.postponed !== undefined && {
         postponed: r.postponed,
-        ...(params !== undefined && { params: resumedParams(params) }),
+        ...(params !== undefined && { params: resolvedParams(params) }),
         ...(parameters !== undefined && { query: copyValues(parameters.query) }),
       }),
     },

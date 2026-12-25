@@ -42,7 +42,7 @@ export type LandingSection = (typeof LANDING_SECTIONS)[number];
 
 /** What a reader of the landing page hands an agent, in the order they are offered. */
 export const AGENT_GOALS = [
-  'check_app',
+  'try_app',
   'keep_vercel',
   'opennext',
   'cache_components',

@@ -1,3 +1,5 @@
+export { unsentCookieNames } from '@stayingupwind/core/paas';
+
 export type { SpliceOutcome, SplicePhase } from './outcome.ts';
 export {
   buildRecoveryBytes,
@@ -8,7 +10,6 @@ export {
   recoveryScriptCspSource,
   replaceLegacyRecoverySource,
 } from './recovery.ts';
-export { unsentCookieNames } from './cookies.ts';
 export {
   behavioralHeader,
   createSplice,

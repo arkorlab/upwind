@@ -1,11 +1,14 @@
 import path from 'node:path';
 
-import { appsBelow, holdsApp, isWorkspaceRoot, NEXT_CONFIGS } from './apps.ts';
+import { CRON_SECRET } from '../deploy/workers/protocol.ts';
+import { appsBelow, declaredAbove, holdsApp, isWorkspaceRoot, NEXT_CONFIGS } from './apps.ts';
 import { exists, installedVersion, isRecord, readText, recordIn, stringsOf } from './files.ts';
 import { catalogRange, type Locked, lockedVersion } from './locked.ts';
 import { type Manager, managerOf } from './manager.ts';
 import { openNextOf } from './open-next.ts';
+import { sourceFilesWith } from './source-files.ts';
 import { nextFacts, nodeFacts } from './support.ts';
+import { namesSecret } from './upwind-config.ts';
 
 /**
  * What `upwind migrate` reads of a project before it says anything: its manifest and scripts, the
@@ -64,7 +67,21 @@ export interface ProjectFacts {
     readonly adapter: string | undefined;
     readonly sdk: string | undefined;
   };
-  readonly vercel: { readonly config: boolean; readonly crons: number; readonly linked: boolean };
+  readonly vercel: {
+    readonly config: boolean;
+    readonly crons: number;
+    /** Where there are cron jobs: the files that read `CRON_SECRET`, relative to the project. */
+    readonly cronSecretIn: readonly string[];
+    readonly linked: boolean;
+  };
+  /** Upwind's own configuration file, where the project has one already. */
+  readonly upwindConfig:
+    | {
+        readonly file: string;
+        /** Whether it gives a deployment `CRON_SECRET`, by `deploy.secrets`. */
+        readonly namesCronSecret: boolean;
+      }
+    | undefined;
   readonly openNext: {
     readonly dependency: boolean;
     readonly config: string | undefined;
@@ -78,6 +95,8 @@ export interface ProjectFacts {
 }
 
 const MANIFEST = 'package.json';
+/** Upwind's configuration files, in the adapter's order: the first that is there is the one read. */
+const UPWIND_CONFIGS = ['upwind.config.ts', 'upwind.jsonc', 'upwind.json'];
 
 /** A dependency's range as the manifest declares it, in either list. */
 function declared(manifest: Readonly<Record<string, unknown>>, name: string): string | undefined {
@@ -151,6 +170,7 @@ async function vercelOf(projectDir: string): Promise<ProjectFacts['vercel']> {
   return {
     config: text !== undefined,
     crons,
+    cronSecretIn: crons > 0 ? await sourceFilesWith(projectDir, CRON_SECRET) : [],
     linked: await exists(path.join(projectDir, '.vercel')),
   };
 }
@@ -177,10 +197,21 @@ async function nextOf(
     readonly root: string | undefined;
     readonly manager: Manager;
     readonly lockfiles: readonly string[];
+    readonly isApp: boolean;
   },
 ): Promise<ProjectFacts['next']> {
-  const range = manifest === undefined ? undefined : declared(manifest, 'next');
   const installed = await installedVersion(projectDir, 'next');
+  const own = manifest === undefined ? undefined : declared(manifest, 'next');
+  // One the app has from its workspace's root is that package's in a lockfile, too.
+  const above =
+    own === undefined && installed === undefined && workspace.isApp
+      ? await declaredAbove(projectDir, 'next')
+      : undefined;
+  const range = own ?? above?.range;
+  const holder = above?.root ?? projectDir;
+  const lockfiles = workspace.lockfiles.map((file) =>
+    path.relative(holder, path.resolve(projectDir, file)),
+  );
   const app = typeof manifest?.['name'] === 'string' ? manifest['name'] : undefined;
   const wanted = { name: 'next', app, declared: range ?? '' };
   const root = path.resolve(projectDir, workspace.root ?? '.');
@@ -190,7 +221,7 @@ async function nextOf(
     locked:
       range === undefined || installed !== undefined
         ? undefined
-        : await lockedVersion(projectDir, workspace.lockfiles, wanted),
+        : await lockedVersion(holder, lockfiles, wanted),
     catalog:
       range === undefined ? undefined : await catalogRange(root, workspace.manager, 'next', range),
   });
@@ -202,13 +233,15 @@ export async function readProject(projectDir: string): Promise<ProjectFacts> {
   const value = manifest?.value;
   const workspaceRoot = await workspaceRootOf(projectDir);
   const { manager, lockfiles } = await managerOf(projectDir, value, workspaceRoot);
+  const here = await holdsApp(projectDir);
   const next = await nextOf(projectDir, value, {
     root: workspaceRoot,
     manager: manager.name,
     lockfiles,
+    isApp: here,
   });
   const nextConfig = await firstOf(projectDir, NEXT_CONFIGS);
-  const here = await holdsApp(projectDir);
+  const upwindConfig = await firstOf(projectDir, UPWIND_CONFIGS);
   const workspaceApps = here ? [] : await appsBelow(projectDir);
   return {
     packageJson: manifest === undefined ? undefined : { file: MANIFEST, ...manifest },
@@ -226,6 +259,11 @@ export async function readProject(projectDir: string): Promise<ProjectFacts> {
       sdk: value === undefined ? undefined : declared(value, '@stayingupwind/sdk'),
     },
     vercel: await vercelOf(projectDir),
+    // Not its text, which is the project's own and would be in the JSON report.
+    upwindConfig: upwindConfig && {
+      file: upwindConfig.file,
+      namesCronSecret: namesSecret(upwindConfig.file, upwindConfig.text, CRON_SECRET),
+    },
     openNext: await openNextOf(projectDir, {
       dependency: value !== undefined && declared(value, '@opennextjs/cloudflare') !== undefined,
       nextConfig: nextConfig?.text,

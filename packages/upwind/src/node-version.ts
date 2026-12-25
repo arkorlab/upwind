@@ -1,5 +1,7 @@
 import { readFile } from 'node:fs/promises';
 
+import { newerNodeNeeded } from '@stayingupwind/core/node-version';
+
 /**
  * Whether the Node.js this runs on is one upwind runs on, asked before any command is loaded.
  *
@@ -22,35 +24,13 @@ interface Unsupported {
   readonly next: string;
 }
 
-function numbersOf(version: string): number[] {
-  return version.split('.').map(Number);
-}
-
-function isOlder(version: string, minimum: string): boolean {
-  const running = numbersOf(version);
-  for (const [index, part] of numbersOf(minimum).entries()) {
-    const at = running[index] ?? 0;
-    if (at !== part) {
-      return at < part;
-    }
-  }
-  return false;
-}
-
-/** The lowest Node.js an `engines.node` of `>=24.10` lets through; nothing where it says another way. */
-export function minimumOf(engines: unknown): string | undefined {
-  return typeof engines === 'string'
-    ? /^>=(?<minimum>\d+(?:\.\d+){0,2})$/u.exec(engines)?.groups?.['minimum']
-    : undefined;
-}
-
-/** This package's own `engines.node` minimum, read as `ownVersion` reads its version. */
-async function ownMinimum(): Promise<string | undefined> {
+/** This package's own `engines.node`, read as `ownVersion` reads its version. */
+async function ownEngines(): Promise<unknown> {
   try {
     const manifest = JSON.parse(
       await readFile(new URL('../package.json', import.meta.url), 'utf8'),
     ) as { readonly engines?: { readonly node?: unknown } };
-    return minimumOf(manifest.engines?.node);
+    return manifest.engines?.node;
   } catch {
     return undefined;
   }
@@ -61,12 +41,8 @@ export async function unsupportedNode(
   upwindVersion: string,
   running: NodeJS.ProcessVersions = process.versions,
 ): Promise<Unsupported | undefined> {
-  // Bun names the Node.js it stands in for, which says nothing of what it runs.
-  if (running['bun'] !== undefined) {
-    return undefined;
-  }
-  const minimum = await ownMinimum();
-  if (minimum === undefined || !isOlder(running.node, minimum)) {
+  const minimum = newerNodeNeeded(await ownEngines(), running);
+  if (minimum === undefined) {
     return undefined;
   }
   // Quoted for every shell: `^` is an escape in cmd. And a range, not `node@24`, which a project's own

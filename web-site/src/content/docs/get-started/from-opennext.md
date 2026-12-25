@@ -4,18 +4,18 @@ description: Move a Next.js app from `@opennextjs/cloudflare` to Upwind — what
 sidebar: From OpenNext
 ---
 
-You can move an app that uses `getCloudflareContext()`, but each call has to be replaced, and **your existing KV, R2 and D1 data does not come along by itself**. This page helps you decide whether to move, and then try it on a branch while your OpenNext deployment keeps serving.
+You can move an app from OpenNext on a branch, while your OpenNext deployment keeps serving. `upwind migrate` finds what has to change, the SDK replaces each `getCloudflareContext()` call, and **you copy the data in KV, R2 and D1 to new stores**.
 
 ## Check these first
 
-Stay on OpenNext for now if one of these is true:
+Settle these before you move:
 
-| Your app                                                                     | Why                                                                                                                                                                                                 |
-| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Is on Next.js older than 16.2                                                | Upwind takes `>=16.2.0 <17`. Upgrade Next.js on OpenNext first, as a change of its own                                                                                                              |
-| Must keep using KV namespaces, R2 buckets or D1 databases that already exist | `upwind deploy` creates new, empty stores. You would have to copy the data                                                                                                                          |
-| Defines its own Durable Objects or Workflows, or uses Queues                 | `upwind deploy` does not deploy them yet. It can bind a Durable Object that another Worker owns. See [Resources already on your account](/docs/deploy/cloudflare#resources-already-on-your-account) |
-| Runs on Workers Free                                                         | `upwind deploy` is written for [Workers Paid](/docs/deploy/cloudflare#before-you-begin)                                                                                                             |
+| If your app                                                  | Then                                                                                                                                                                                                                          |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Is on Next.js older than 16.2                                | Upgrade Next.js on OpenNext first, as a change of its own. Upwind takes `>=16.2.0 <17`                                                                                                                                        |
+| Has data in KV namespaces, R2 buckets or D1 databases        | Plan to copy it: `upwind deploy` creates new, empty stores. If the app must keep using the existing ones, stay on OpenNext                                                                                                    |
+| Defines its own Durable Objects or Workflows, or uses Queues | Stay on OpenNext for now: `upwind deploy` does not deploy them yet. It can bind a Durable Object that another Worker owns. See [Resources already on your account](/docs/deploy/cloudflare#resources-already-on-your-account) |
+| Runs on Workers Free                                         | Move to [Workers Paid](/docs/deploy/cloudflare#before-you-begin), which `upwind deploy` is written for                                                                                                                        |
 
 [Upwind, OpenNext and vinext compared](/docs/resources/comparison) covers the wider choice.
 
@@ -27,7 +27,7 @@ In the app's directory:
 npx upwind@latest migrate --dry-run
 ```
 
-It writes nothing. It lists the files that call `getCloudflareContext`, marks each binding in your Wrangler configuration as ready, manual, unsupported or not needed, and shows the change to each file.
+It writes nothing. It lists the files that call `getCloudflareContext`, marks each binding in your Wrangler configuration as ready, manual, unsupported or not needed, and shows the change to each file. :badge[Next release]{tone="next"} It also names the scripts that still run OpenNext, often `preview` and `deploy`, and what to put in their place.
 
 :::caution[Two suggestions to skip, up to 0.8.0]
 - It suggests replacing `getCloudflareContext()` with `import { env } from 'cloudflare:workers'`. In a Next.js route, that import fails the build. Use the SDK, as [below](#replace-getcloudflarecontext).
@@ -87,7 +87,7 @@ It writes nothing. It lists the files that call `getCloudflareContext`, marks ea
  }
 ```
 
-We ran exactly this change on 2026-12-24, from `@opennextjs/cloudflare` 1.21.2 to Upwind 0.7.0 on Next.js 16.5.3. The route counted up under `upwind preview` and answered under `upwind dev`. With 0.8.0 we ran it under `upwind preview` again, with the same result. We tested KV only, and nothing was deployed.
+We ran exactly this change, from `@opennextjs/cloudflare` 1.21.2 to Upwind 0.8.0 on Next.js 16.5.3, and the route counted up under `upwind preview`.
 
 | With OpenNext                       | With Upwind                                                                                                                    |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |

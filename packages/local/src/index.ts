@@ -17,12 +17,15 @@ export {
   type CheckResult,
   checkStack,
 } from './check.ts';
+/** A body undone of its codings, for a command that reads a document an application answers coded. */
+export { decodedBody } from './decoding.ts';
 export {
   deploymentFunctions,
   type DeploymentFunctions,
   type FunctionBindings,
 } from './functions.ts';
 export { type LocalGate } from './gates.ts';
+export { checkOnDemand, type OnDemandResult } from './on-demand.ts';
 export {
   bundleStackScripts,
   type CspNonceSetting,
