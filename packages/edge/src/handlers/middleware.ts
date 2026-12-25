@@ -331,6 +331,18 @@ export function judgeHeaderRulesAhead(
 }
 
 /**
+ * Whether a redirect of `next.config` answers the request, by the rules judged on it as it came
+ * (`judgeHeaderRulesAhead`): the manifest carries one as the rule that sets its `Location`. Next.js
+ * answers it before its middleware, which never hears of the request, so nothing of the middleware's
+ * — an answer of its own, a cookie, a header — may reach the client with it. A rule of `headers()`
+ * that sets a `Location` reads the same, and the Function, handed the request, runs the middleware.
+ */
+export function redirectedAhead(rules: RequestHeaderRules): boolean {
+  const { headers } = rules.response.aheadOfMiddleware ?? rules.response;
+  return Object.hasOwn(headers, 'location');
+}
+
+/**
  * The request as the middleware sees it: the client's own headers, forwarded the way every other
  * upstream request forwards them, and the marker that asks for the middleware alone.
  */
