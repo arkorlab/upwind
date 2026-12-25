@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+
 import type { Plugin } from 'rolldown';
 
 /**
@@ -22,8 +24,18 @@ import type { Plugin } from 'rolldown';
  */
 
 const DIRECTIVE = '"use strict"';
-/** A call of a name nothing has: see above for its length. */
-const STAND_IN = '__$strict$()';
+/** What the name of the call is drawn from: its characters, less the first and the call's own. */
+const DRAWN = DIRECTIVE.length - '_()'.length;
+
+/**
+ * A call of a name nothing has, of the length above. Drawn for each bundle: whatever reads so in a
+ * rendered bundle becomes the directive, and the text of a fixed name would in an application's own
+ * strings too.
+ */
+function drawStandIn(): string {
+  const name = randomBytes(DRAWN).toString('base64url').replaceAll('-', '$').slice(0, DRAWN);
+  return `_${name}()`;
+}
 
 /** White space and comments, and a hashbang where the file opens with one. */
 const BLANK = /(?:^#!.*)?(?:\s|\/\/.*|\/\*[\s\S]*?\*\/)*/uy;
@@ -62,6 +74,7 @@ export function strictDirective(code: string): number | undefined {
 
 /** Last among a bundle's plugins: a module's text is not what it was written as from here on. */
 export function strictModulesPlugin(): Plugin {
+  const standIn = drawStandIn();
   return {
     name: 'arkor-strict-modules',
     transform: {
@@ -71,14 +84,14 @@ export function strictModulesPlugin(): Plugin {
         if (at === undefined) return null;
         // `null`: nothing moved, so the map there is, is still the module's.
         return {
-          code: code.slice(0, at) + STAND_IN + code.slice(at + DIRECTIVE.length),
+          code: code.slice(0, at) + standIn + code.slice(at + DIRECTIVE.length),
           map: null,
         };
       },
     },
     renderChunk(code) {
-      if (!code.includes(STAND_IN)) return null;
-      return { code: code.replaceAll(STAND_IN, () => DIRECTIVE), map: null };
+      if (!code.includes(standIn)) return null;
+      return { code: code.replaceAll(standIn, () => DIRECTIVE), map: null };
     },
   };
 }

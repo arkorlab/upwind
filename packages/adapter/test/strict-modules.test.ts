@@ -247,6 +247,23 @@ describe('a module of a CommonJS bundle', () => {
     expect(place).toMatchObject({ line: 1, column: source.indexOf('Error(') });
     expect(map?.sourcesContent).toContain(source);
   });
+
+  /** Of a bundle built before, say, which an application cannot know the next one's by. */
+  it('says what it says where that reads as what stood in for a directive', async () => {
+    const { transform } = strictModulesPlugin() as unknown as {
+      transform: { handler: (code: string) => { readonly code: string } };
+    };
+    const standIn = transform.handler('"use strict";').code.slice(0, -1);
+    const said = JSON.stringify(standIn);
+    const input = await write('entry.cjs', 'module.exports = require("./says.js");\n');
+    await write('says.js', `"use strict";module.exports = ${said};\n`);
+    const file = path.join(project, 'bundle.cjs');
+    await using bundle = await rolldown({ cwd: project, input, plugins: [strictModulesPlugin()] });
+    await bundle.write({ file, format: 'cjs' });
+
+    expect(standIn).toMatch(/^[\w$]{10}\(\)$/u);
+    expect(load(file)).toBe(standIn);
+  });
 });
 
 /**
