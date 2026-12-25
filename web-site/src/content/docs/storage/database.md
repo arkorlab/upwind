@@ -389,7 +389,7 @@ export default client.connect();
 - **What is not a connection is shared**: options, listeners, models, and what the MongoDB driver knows of a replica set.
 - **Any request may wait for the client you connect at module scope**, whether or not the request that first loaded the module waited for it.
 - **Left as they are:** a single connection you open yourself (`mysql.createConnection()`), and `ioredis`'s `Cluster`. Make those inside the request. A `bullmq` `Worker` waits for jobs as long as it lives, which no request does: run it on a server of your own.
-- **In 0.8.1 and earlier**, the first request to use such a client is answered, and later ones fail with a `502`. Make the client inside the request there.
+- **In 0.9.0 and earlier**, the first request to use such a client is answered, and later ones fail with a `502`. Make the client inside the request there.
 
 ## Limits
 

@@ -254,7 +254,7 @@ export async function GET() {
 - **接続はリクエストの中で開いてください。** Workers では、接続はそれを開いたリクエストだけのものです。モジュールスコープに置いても、後のリクエストでは使えません。
 - **`agent` は指定しないでください。** Function には、`agent` が使うプロキシーや接続プールがありません。
 - **`playwright-core` は Function で読み込めません。**
-- **0.8.1 以前では**、`ws` は `The options.createConnection option is not implemented` で失敗します。代わりにグローバルの `WebSocket` を使ってください。Neon のドライバーも、何も渡さなければこれを使います。
+- **0.9.0 以前では**、`ws` は `The options.createConnection option is not implemented` で失敗します。代わりにグローバルの `WebSocket` を使ってください。Neon のドライバーも、何も渡さなければこれを使います。
 
 ## 制限
 

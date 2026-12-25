@@ -254,7 +254,7 @@ export async function GET() {
 - **Connect inside the request.** On Workers a connection belongs to the request that opened it. One you keep at module scope serves no later request.
 - **Leave `agent` out.** A Function has no proxy or pool of connections for one to use.
 - **`playwright-core` does not load** in a Function.
-- **In 0.8.1 and earlier**, `ws` fails with `The options.createConnection option is not implemented`. Use the global `WebSocket` there, as Neon's driver does when it is given none.
+- **In 0.9.0 and earlier**, `ws` fails with `The options.createConnection option is not implemented`. Use the global `WebSocket` there, as Neon's driver does when it is given none.
 
 ## Limits
 

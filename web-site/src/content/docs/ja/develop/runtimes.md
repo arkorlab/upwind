@@ -89,14 +89,14 @@ const inter = await readFile(
 );
 ```
 
-こうしたファイルは、パッケージ名を付けた `/bundle/node_modules/<name>/…` に同梱されます。パッケージ自身も `__dirname` や `import.meta.url` からこの場所を見つけます。設定は不要です。0.8.1 以前で同梱されるのはパッケージの[型宣言](#type-declarations-a-function-carries)だけで、ほかのファイルを読むと `no such file or directory` で失敗します。
+こうしたファイルは、パッケージ名を付けた `/bundle/node_modules/<name>/…` に同梱されます。パッケージ自身も `__dirname` や `import.meta.url` からこの場所を見つけます。設定は不要です。0.9.0 以前で同梱されるのはパッケージの[型宣言](#type-declarations-a-function-carries)だけで、ほかのファイルを読むと `no such file or directory` で失敗します。
 
 - **対象はトレースされたファイルだけです。** パッケージが読むファイルを Next.js がトレースするのは、そのパッケージが[外部パッケージ](https://nextjs.org/docs/app/api-reference/config/next-config-js/serverExternalPackages)の場合です。`jsdom` や `@react-pdf/renderer` などは Next.js が自動で外部パッケージとして扱います。`pdfkit` などは `serverExternalPackages` に追加してください。追加しないと `next start` でも失敗します。
 - **対象はデータだけです。** パッケージのコードはバンドルされます。README、ライセンス、テストは同梱されません。ネイティブアドオンを含むパッケージのファイルも同梱されません。
 - **`.wasm` ファイル**は、コンパイル済みのモジュールとしても同梱されます。バイト列を読み込んでコンパイルするパッケージやルートがそのまま動きます。
 - **サイズ上限の範囲で同梱します。** Function が [64 MiB](#size-limit) を超えるファイルは同梱せず、`the app Function has no room for node_modules/…: a request that reads one fails` とビルド時に知らせます。
 
-:badge[次のリリース]{tone="next"} **PDF の文字を読み取るには**、`pdfjs-dist` か `pdf-parse` 2 を使い、`serverExternalPackages` に追加してください。追加しないと `next start` でも失敗します。0.8.1 以前では、どちらもビルドが止まります。ページを画像として描画するには canvas が必要ですが、これは[ネイティブアドオン](#native-nodejs-addons)です。
+:badge[次のリリース]{tone="next"} **PDF の文字を読み取るには**、`pdfjs-dist` か `pdf-parse` 2 を使い、`serverExternalPackages` に追加してください。追加しないと `next start` でも失敗します。0.9.0 以前では、どちらもビルドが止まります。ページを画像として描画するには canvas が必要ですが、これは[ネイティブアドオン](#native-nodejs-addons)です。
 
 ### Function に同梱する型宣言
 
@@ -167,7 +167,7 @@ declare module '*.wasm?module' {
 
 ### パッケージの JavaScript に埋め込まれた WebAssembly
 
-:badge[次のリリース]{tone="next"} WebAssembly を文字列として自身の JavaScript に埋め込み、実行時にコンパイルするパッケージがあります。Prisma のクエリーコンパイラー、Shiki、`yoga-layout`、`hash-wasm`、`libsodium-wrappers`、undici などです。Workers はバイト列のコンパイルを拒否します。そこで、ビルド時にバンドルから各モジュールを見つけ、コンパイルできる形でアップロードします。パッケージがそのバイト列をコンパイルしようとすると、Function が代わりにこのモジュールを渡します。設定は不要です。0.8.1 以前では `Wasm code generation disallowed by embedder` で失敗します。
+:badge[次のリリース]{tone="next"} WebAssembly を文字列として自身の JavaScript に埋め込み、実行時にコンパイルするパッケージがあります。Prisma のクエリーコンパイラー、Shiki、`yoga-layout`、`hash-wasm`、`libsodium-wrappers`、undici などです。Workers はバイト列のコンパイルを拒否します。そこで、ビルド時にバンドルから各モジュールを見つけ、コンパイルできる形でアップロードします。パッケージがそのバイト列をコンパイルしようとすると、Function が代わりにこのモジュールを渡します。設定は不要です。0.9.0 以前では `Wasm code generation disallowed by embedder` で失敗します。
 
 ダウンロードした WebAssembly や、実行中に組み立てた WebAssembly は、ビルド時に見つけられないため失敗します。
 
@@ -266,7 +266,7 @@ class handler(BaseHTTPRequestHandler):
 - **Node.js 組み込みモジュール**（`node:` の有無は問いません）。`assert`、`assert/strict`、`async_hooks`、`buffer`、`child_process`、`console`、`constants`、`crypto`、`dgram`、`diagnostics_channel`、`dns`、`events`、`fs`、`fs/promises`、`http`、`http2`、`https`、`inspector`、`module`、`net`、`os`、`path`、`path/posix`、`perf_hooks`、`punycode`、`querystring`、`readline`、`sqlite`、`stream`、`stream/promises`、`stream/web`、`string_decoder`、`timers`、`timers/promises`、`tls`、`tty`、`url`、`util`、`util/types`、`worker_threads`、`zlib`。
 - **Cloudflare のモジュール**。`cloudflare:email`、`cloudflare:node`、`cloudflare:sockets`、`cloudflare:workers`、`cloudflare:workflows`。
 
-:badge[次のリリース]{tone="next"} `vm`、`test`、`sea` を除く Node.js の組み込みモジュールがすべて一覧に入ります。0.8.1 以前の一覧には `cluster`、`dns/promises`、`domain`、`inspector/promises`、`path/win32`、`readline/promises`、`repl`、`stream/consumers`、`sys`、`trace_events`、`v8`、`wasi` がないため、`redis`、`formidable`、`superagent` を使うアプリはビルドに失敗します。インポートできることと動作することは別です。`workerd` が実装していないものは、呼び出すと例外を投げます。
+:badge[次のリリース]{tone="next"} `vm`、`test`、`sea` を除く Node.js の組み込みモジュールがすべて一覧に入ります。0.9.0 以前の一覧には `cluster`、`dns/promises`、`domain`、`inspector/promises`、`path/win32`、`readline/promises`、`repl`、`stream/consumers`、`sys`、`trace_events`、`v8`、`wasi` がないため、`redis`、`formidable`、`superagent` を使うアプリはビルドに失敗します。インポートできることと動作することは別です。`workerd` が実装していないものは、呼び出すと例外を投げます。
 
 それ以外は `X is imported but not known to be provided by the deployment runtime` で失敗します。この一覧は、実際に使われる箇所で動作を確認できたものです。新たなインポートはリクエストが失敗する前にビルド時に確認できます。
 
@@ -310,7 +310,7 @@ try {
 @stayingupwind/adapter: mjml-core loads modules by names it works out while running, and a Function has only the modules it was built with. Whatever needs such a load fails when a request reaches it; the rest works. .arkor/dependencies.json lists them (packageRequires).
 ```
 
-0.8.1 以前のビルドは、どちらも拒否します。アプリ自身のコードにある場合は、引き続き拒否します。
+0.9.0 以前のビルドは、どちらも拒否します。アプリ自身のコードにある場合は、引き続き拒否します。
 
 ### 確認先
 

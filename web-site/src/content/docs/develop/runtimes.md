@@ -89,14 +89,14 @@ const inter = await readFile(
 );
 ```
 
-Such a file travels under its package's name, at `/bundle/node_modules/<name>/…`, and the package finds it there through its own `__dirname` or `import.meta.url`. There is nothing to configure. In 0.8.1 and earlier, only a package's [type declarations](#type-declarations-a-function-carries) travel, and reading another of its files fails with `no such file or directory`.
+Such a file travels under its package's name, at `/bundle/node_modules/<name>/…`, and the package finds it there through its own `__dirname` or `import.meta.url`. There is nothing to configure. In 0.9.0 and earlier, only a package's [type declarations](#type-declarations-a-function-carries) travel, and reading another of its files fails with `no such file or directory`.
 
 - **Traced files only**, as above. Next.js traces what a package reads when the package is [external](https://nextjs.org/docs/app/api-reference/config/next-config-js/serverExternalPackages). It leaves some out of the bundle by itself, `jsdom` and `@react-pdf/renderer` among them. Add others to `serverExternalPackages`, such as `pdfkit`; without it, `next start` fails on them as well.
 - **Data only.** A package's code is bundled. Its readme, its licence and its tests stay behind, and so does everything in a package with a native addon.
 - **A `.wasm` file** is carried compiled as well, so a package or a route that reads its bytes and compiles them works.
 - **Within the size limit.** A file that would put the Function over [64 MiB](#size-limit) is left out, and the build says which: `the app Function has no room for node_modules/…: a request that reads one fails`.
 
-:badge[Next release]{tone="next"} **To read the text of a PDF**, use `pdfjs-dist` or `pdf-parse` 2, and add it to `serverExternalPackages`; without it, `next start` fails on them as well. In 0.8.1 and earlier, both stop the build. Drawing a page as an image needs a canvas, which is a [native addon](#native-nodejs-addons).
+:badge[Next release]{tone="next"} **To read the text of a PDF**, use `pdfjs-dist` or `pdf-parse` 2, and add it to `serverExternalPackages`; without it, `next start` fails on them as well. In 0.9.0 and earlier, both stop the build. Drawing a page as an image needs a canvas, which is a [native addon](#native-nodejs-addons).
 
 ### Type declarations a Function carries
 
@@ -167,7 +167,7 @@ declare module '*.wasm?module' {
 
 ### WebAssembly inside a package's JavaScript
 
-:badge[Next release]{tone="next"} Some packages carry their WebAssembly as text in their own JavaScript, and compile it as they run: Prisma's query compiler, Shiki, `yoga-layout`, `hash-wasm`, `libsodium-wrappers`, undici. Workers refuse to compile bytes. So the build finds each module in the bundle and uploads it compiled, and the Function hands it over when the package compiles those bytes. There is nothing to configure. In 0.8.1 and earlier, these packages fail with `Wasm code generation disallowed by embedder`.
+:badge[Next release]{tone="next"} Some packages carry their WebAssembly as text in their own JavaScript, and compile it as they run: Prisma's query compiler, Shiki, `yoga-layout`, `hash-wasm`, `libsodium-wrappers`, undici. Workers refuse to compile bytes. So the build finds each module in the bundle and uploads it compiled, and the Function hands it over when the package compiles those bytes. There is nothing to configure. In 0.9.0 and earlier, these packages fail with `Wasm code generation disallowed by embedder`.
 
 What the build cannot see still fails: WebAssembly your code downloads, or puts together while it runs.
 
@@ -266,7 +266,7 @@ A module left external — imported at run time rather than bundled — must be 
 - **Node.js built-ins**, with or without `node:`: `assert`, `assert/strict`, `async_hooks`, `buffer`, `child_process`, `console`, `constants`, `crypto`, `dgram`, `diagnostics_channel`, `dns`, `events`, `fs`, `fs/promises`, `http`, `http2`, `https`, `inspector`, `module`, `net`, `os`, `path`, `path/posix`, `perf_hooks`, `punycode`, `querystring`, `readline`, `sqlite`, `stream`, `stream/promises`, `stream/web`, `string_decoder`, `timers`, `timers/promises`, `tls`, `tty`, `url`, `util`, `util/types`, `worker_threads`, `zlib`.
 - **Cloudflare modules**: `cloudflare:email`, `cloudflare:node`, `cloudflare:sockets`, `cloudflare:workers`, `cloudflare:workflows`.
 
-:badge[Next release]{tone="next"} Every Node.js built-in but `vm`, `test` and `sea` is on the list. In 0.8.1 and earlier, `cluster`, `dns/promises`, `domain`, `inspector/promises`, `path/win32`, `readline/promises`, `repl`, `stream/consumers`, `sys`, `trace_events`, `v8` and `wasi` are not, and an app that uses `redis`, `formidable` or `superagent` fails to build over one of them. A built-in that resolves is not one that works: what `workerd` does not implement throws when it is called.
+:badge[Next release]{tone="next"} Every Node.js built-in but `vm`, `test` and `sea` is on the list. In 0.9.0 and earlier, `cluster`, `dns/promises`, `domain`, `inspector/promises`, `path/win32`, `readline/promises`, `repl`, `stream/consumers`, `sys`, `trace_events`, `v8` and `wasi` are not, and an app that uses `redis`, `formidable` or `superagent` fails to build over one of them. A built-in that resolves is not one that works: what `workerd` does not implement throws when it is called.
 
 Anything else fails with `X is imported but not known to be provided by the deployment runtime`. The list is what is known to work where it is reached; a new entry is a question asked at build time rather than by a failing request.
 
@@ -310,7 +310,7 @@ try {
 @stayingupwind/adapter: mjml-core loads modules by names it works out while running, and a Function has only the modules it was built with. Whatever needs such a load fails when a request reaches it; the rest works. .arkor/dependencies.json lists them (packageRequires).
 ```
 
-In 0.8.1 and earlier, the build refuses both. It still refuses such a load in your own code.
+In 0.9.0 and earlier, the build refuses both. It still refuses such a load in your own code.
 
 ### Where to look
 
