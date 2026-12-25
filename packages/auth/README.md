@@ -41,6 +41,11 @@ does not reach GitHub. It reaches a page upwind serves:
 disables this identity issuer, including for local visitors; configure a real provider and signing
 key for remote development. A server started outside `upwind dev` does not enable the issuer.
 
+A tunnel or a forwarded port brings visitors from elsewhere to a loopback address too, so the page
+also asks what each request is for. It answers one for `localhost`, a name under it, a loopback
+address or the `--hostname` you gave, in `Host` and in any `X-Forwarded-Host`. Any other is a `404`,
+with the name in the log of `upwind dev`.
+
 > **upwind is standing in for GitHub**
 > This is not GitHub. Nothing here reaches it, and no account of yours is involved.
 >
@@ -80,6 +85,19 @@ Declared no providers at all? Then it answers to `upwind`:
 import { authClient, DEV_PROVIDER_ID } from '@stayingupwind/auth/client';
 
 await authClient.signIn.social({ provider: DEV_PROVIDER_ID });
+```
+
+## In production
+
+Better Auth keeps some of its rules for production, and a deployment has them all: a limit on how
+often one visitor may ask, `Secure` cookies, and no default key, at whatever `basePath`. It reads
+`NODE_ENV` for that as it is evaluated, and the Function has set it by then.
+
+The limit counts in memory, so each copy of a Function has a count of its own. For a single one, keep
+it in the database, which needs a `rateLimit` table beside the others:
+
+```ts
+export const auth = defineAuth({ rateLimit: { storage: 'database' } });
 ```
 
 ## The route

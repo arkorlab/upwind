@@ -163,6 +163,16 @@ upwind start --hostname 127.0.0.1 --port 3000 --origin https://app.example
 
 With an origin, the server sets `Host`, `X-Forwarded-Host` and `X-Forwarded-Proto` from it. In every case it **removes** from each incoming request the headers a client could use to speak as the platform or a proxy: `Forwarded`, every `X-Forwarded-*`, `X-Real-IP`, `Via`, every `CF-*`, `x-arkor-*`, `x-upwind-*`, `x-middleware-*` (except `x-middleware-prefetch`), `x-nextjs-*`, `x-invoke-*`, Next.js's own internal headers (`x-next-internal-*`, `next-resume`, `x-prerender-revalidate`, `x-prerender-revalidate-if-generated`, `x-next-cache-tags`, `x-next-prelude-metadata`, `x-next-resume-state-length`, `x-next-revalidate-tag-token`, `x-next-revalidated-tags`), `x-matched-path`, `x-now-route-matches`, `x-invocation-id`, and hop-by-hop headers. Any other `x-next-*` or `x-prerender-*` header reaches your app. As a result your app cannot read the client's address from `X-Forwarded-For` or `X-Real-IP` on this target.
 
+**The client's address.** A header of another name reaches your app, `X-Client-IP` for one. Have the proxy set it on every request, over whatever the client sent, as below, and let nothing but the proxy reach the server. Then name it to what needs the address. For Better Auth that is its [rate limit](/docs/storage/auth#what-production-turns-on), which otherwise counts all visitors as one:
+
+```ts title="auth.ts"
+import { defineAuth } from '@stayingupwind/auth';
+
+export const auth = defineAuth({
+  advanced: { ipAddress: { ipAddressHeaders: ['x-client-ip'] } },
+});
+```
+
 **A Server Action's own requests.** Next.js asks your server for the page an action redirects to, and for an action that another page holds. Without `--origin`, those requests go straight to the address the server listens on, as with `next start`, and not to the host a client names. They do not pass your proxy. If the proxy decides who may reach a path, pass `--origin`, so that they go through it too.
 
 ```nginx title="/etc/nginx/conf.d/app.conf"
@@ -174,6 +184,7 @@ server {
   location / {
     proxy_pass http://127.0.0.1:3000;
     proxy_http_version 1.1;
+    proxy_set_header X-Client-IP $remote_addr;
   }
 }
 ```

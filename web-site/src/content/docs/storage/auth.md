@@ -278,6 +278,8 @@ A signing key turns it off because it means you have decided how authentication 
 
 `upwind dev` binds `127.0.0.1` by default, and an explicit non-loopback or wildcard `--hostname` turns the stand-in off, for local visitors too; a server started outside `upwind dev` never has it.
 
+:badge[Next release]{tone="next"} A tunnel or a forwarded port brings visitors from elsewhere to a loopback address too. So the page answers a request for this machine alone: one that names `localhost`, a name under it, a loopback address or the `--hostname` you gave, both in `Host` and in any `X-Forwarded-Host`. Under another name it is a `404`, and `upwind dev` logs the name. To sign in from there, set real credentials and a signing key. Set them before you open a raw TCP tunnel, too: a client behind one can write any `Host` it likes.
+
 ## The database
 
 By default, users, sessions and accounts are stored in the project's D1 database — the one `@stayingupwind/sdk/db` finds, under the same rule: exactly one must be published. Locally that is `UPWIND_D1`, which exists without setup. See [Database (D1)](/docs/storage/database).
@@ -302,6 +304,38 @@ By default, users, sessions and accounts are stored in the project's D1 database
 
    Create them in the deployed database (see [The database](#the-database)).
 :::
+
+### What production turns on
+
+:badge[Next release]{tone="next"} Better Auth keeps some of its rules for production. A deployment on Cloudflare has them all:
+
+- **A [limit](https://better-auth.com/docs/concepts/rate-limit) on how often one visitor may ask**: 100 requests in 10 seconds, and 3 to sign in, to sign up, or to change a password or an email address. Past it the answer is `429`, with the seconds to wait in `X-Retry-After`. Calls to `auth.api` from your own code are not counted. Visitors are told apart by the address that Cloudflare saw, so none can pass for another.
+- **`Secure` cookies**, with names that start with `__Secure-`, unless your base URL is an `http` one.
+- **No default key.** Without a signing key, a `basePath` of your own answers `500` too, with an empty body. The log names the variable to set.
+
+Better Auth counts in memory, so each copy of a Function that Cloudflare runs has a count of its own. For a single count, keep it in the database. It needs one more table there, `rateLimit`, made in the same way as [the others](#the-database):
+
+```ts title="auth.ts"
+import { defineAuth } from '@stayingupwind/auth';
+
+export const auth = defineAuth({
+  rateLimit: { storage: 'database' },
+});
+```
+
+In 0.8.0 a deployment on Cloudflare has none of the three. **The first deploy with them signs everyone out once**, because the session cookie gets a new name, unless the project already sets an `https` base URL (`baseURL`, or `BETTER_AUTH_URL` in the environment). To keep the old name and the sessions, turn the prefix off and keep `Secure`:
+
+```ts title="auth.ts"
+import { defineAuth } from '@stayingupwind/auth';
+
+export const auth = defineAuth({
+  advanced: { useSecureCookies: false, defaultCookieAttributes: { secure: true } },
+});
+```
+
+`upwind preview` runs as production too. It has no visitor's address, so all requests there share one count. Some versions of Safari keep no `Secure` cookie from `http://localhost`: put `BETTER_AUTH_URL=http://localhost:3000`, with the preview's own port, in its `--env-file`, and the cookies are ordinary ones.
+
+The native Node.js server ran as production before, and has no visitor's address either until your proxy names it. See [Behind a reverse proxy](/docs/deploy/node#behind-a-reverse-proxy).
 
 ### With `upwind deploy`
 
@@ -337,6 +371,8 @@ Requirements: `better-auth` `>=1.7.0 <2` and `next` `>=16.2.0 <17` as peer depen
 | `500` `… exports no Better Auth instance …`                                                                    | `auth.ts` exports the instance under another name.                                                                    | Export it as `auth`, or as the default.                                                                                    |
 | `500` `… production run with no signing key …`                                                                 | No `AUTH_SECRET` or other key in the deployment.                                                                      | Set one as a secret.                                                                                                       |
 | The stand-in page appears when you expected GitHub                                                             | No credentials and no key in this run.                                                                                | Set the provider's credentials, or a signing key.                                                                          |
+| The stand-in page is a `404`, and `upwind dev` logs `upwind: the stand-in sign-in page answers only under …`   | The app was opened through a tunnel, a forwarded port or a proxy, under a name that is not this machine's.            | Open it at `localhost`, or set real credentials and a signing key.                                                         |
+| Sign-in answers `429`                                                                                          | Better Auth's limit, which a deployment and `upwind preview` have.                                                    | Wait the seconds `X-Retry-After` says. For tests that sign in often, set `rateLimit: { enabled: false }` where they run.   |
 | GitHub answers instead of the stand-in, or sign-in fails with `OAuth provider requires clientId`               | A key or a credential is set somewhere — an `AUTH_SECRET` in `.env`, say.                                             | Remove it for local work, or register a real OAuth app.                                                                    |
 | Everyone is signed out after a restart                                                                         | `.upwind/auth/secret` was deleted, or could not be written (`upwind: could not keep a development auth secret in …`). | Keep `.upwind/` writable.                                                                                                  |
 | `` `db` found no storage published in this run, … `` from an auth request                                      | Under a plain `next dev`, or no D1 database where it runs.                                                            | Use `upwind dev`; elsewhere set `database`.                                                                                |

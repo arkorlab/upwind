@@ -67,11 +67,12 @@ export const auth = defineAuth({
 
 ### 本番環境
 
-`NODE_ENV` が `production` と完全に一致する場合に本番とみなします。アダプターはビルド時に Function 内の値をリテラル `process.env.NODE_ENV` に置換するため、すべてのデプロイが該当します。
+`NODE_ENV` が `production` と完全に一致する場合に本番とみなします。アダプターはビルド時に `process.env.NODE_ENV` という式をこの値に置き換えるため、すべてのデプロイが該当します。
 
 - 本番で署名キーが未設定でも、デフォルトのシークレットは補いません。ルートは `500` を返します（[toNextHandler](#tonexthandlerconfig) を参照）。
 - 本番ではテーブルを作成しません。
 - ローカル開発以外では代替プロバイダーを追加しません。
+- :badge[次のリリース]{tone="next"} Better Auth 自身の本番用ルールも Cloudflare で有効です。リクエスト数の上限、`Secure` 付きの Cookie、そしてどの `basePath` でも既定の鍵を使わないことです。Better Auth は式ではなく変数を読むため、各 Function は自分のコードを評価する前に変数を設定します。[本番で有効になるもの](/docs/storage/auth#what-production-turns-on)を参照してください。
 
 ## ローカル開発と代替プロバイダー
 
@@ -88,6 +89,8 @@ OAuth 認証情報も署名キーもない場合、`defineAuth` は `upwind-fake
 
 `upwind dev` は待ち受けソケットから得たアドレスに応じて `UPWIND_AUTH_LOCAL_DEV` を設定します。ループバック（`127.0.0.0/8` または `::1`）なら `1`、ワイルドカードを含むそれ以外なら `0` です。`upwind dev` はデフォルトで `127.0.0.1` にバインドするので、代替プロバイダーをそのまま使えます。`--hostname` がループバック以外なら同じマシンからアクセスしても無効です。`upwind dev` 以外で起動したサーバーでも有効になりません。
 
+:badge[次のリリース]{tone="next"} ページは、リクエストの宛先も確かめます。`Host` と `X-Forwarded-Host` にあるすべての名前が、`localhost`、`.localhost` の下の名前、ループバックアドレス、`upwind dev` の `--hostname` のいずれかであれば応答します。トンネル経由などのそれ以外のリクエストには `404` を返し、理由を `warn` レベルでログに出します。
+
 ### 代替プロバイダーの動作
 
 | 動作             | 詳細                                                                                                                                                                                                                                                                                                                                                                                        |
@@ -97,7 +100,7 @@ OAuth 認証情報も署名キーもない場合、`defineAuth` は `upwind-fake
 | ページ           | `email` なしの `GET` では「upwind is standing in for &lt;name&gt;」という HTML フォームを返す（名前は `GitHub` などのプロバイダーの表示名）。入力候補は `dev@localhost`。`cache-control: no-store`                                                                                                                                                                                          |
 | ログイン         | `email` 付きの `GET` では `<basePath>/callback/<id>?code=…&state=…` への `302` を返す。コードは認証用シークレットを使い HMAC-SHA-256 で署名した本人情報で、有効期限は 5 分                                                                                                                                                                                                                  |
 | ユーザー         | `email` は入力どおり、`emailVerified: true`、`name` はアドレスのローカル部から生成（`jane.doe@x` → `jane doe`）。アカウント ID は `<provider>:<email>`                                                                                                                                                                                                                                      |
-| 拒否条件         | ローカル開発以外、リクエストなしで `auth.api` 経由で呼び出した場合、未知の `provider`、空の `state` には `cache-control: no-store` 付きで `404` を返す                                                                                                                                                                                                                                      |
+| 拒否条件         | ローカル開発以外、このマシン宛てでないリクエスト、リクエストなしで `auth.api` 経由で呼び出した場合、未知の `provider`、空の `state` には `cache-control: no-store` 付きで `404` を返す                                                                                                                                                                                                      |
 | ネットワーク通信 | なし。トークン交換とユーザー情報の取得は関数呼び出しで完結                                                                                                                                                                                                                                                                                                                                  |
 | ログ出力         | 認証インスタンスの起動時に Better Auth のロガーから `info` レベルで出力。デフォルトの `warn` レベルでは表示されないため、確認するには `logger: { level: 'info' }` を設定。出力は `upwind is standing in for github: this project has no OAuth credentials and no AUTH_SECRET, so no request leaves this machine. Set them and the real provider answers instead.`（プロバイダー ID を表示） |
 
@@ -286,9 +289,11 @@ export const authClient = createAuthClient({ basePath: UPWIND_AUTH_BASE_PATH });
 | ---------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `AUTH_SECRET`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_SECRETS` | `@stayingupwind/auth`、Better Auth | 署名キー。設定するとゼロ設定モードと開発用シークレットが無効になる。本番では必須                                                                            |
 | `<PROVIDER>_CLIENT_ID`, `_CLIENT_SECRET`, `_CLIENT_KEY`    | `@stayingupwind/auth`              | 宣言済みプロバイダーで 1 つでも指定するとゼロ設定モードが無効になる。`@stayingupwind/auth` は設定の有無のみ確認するため、値はオプションでプロバイダーに渡す |
-| `NODE_ENV`                                                 | `@stayingupwind/auth`              | `production` で本番用ルールを有効化                                                                                                                         |
+| `NODE_ENV`                                                 | `@stayingupwind/auth`、Better Auth | `production` で本番用ルールを有効化                                                                                                                         |
+| `BETTER_AUTH_URL`                                          | Better Auth                        | `baseURL` を設定していないときのベース URL。Better Auth は本番でどちらかを設定するよう求めている。ない場合はリクエストごとにアドレスを読み取る              |
 | `UPWIND_AUTH_SECRET`                                       | `@stayingupwind/auth`              | 内部用。`upwind dev` と `upwind build` が渡す開発用シークレット                                                                                             |
 | `UPWIND_AUTH_LOCAL_DEV`                                    | `@stayingupwind/auth`              | 内部用。`upwind dev` のバインド先がループバックのとき `1`。代替プロバイダーに必須                                                                           |
+| `UPWIND_AUTH_LOCAL_HOST`                                   | `@stayingupwind/auth`              | :badge[次のリリース]{tone="next"} 内部用。バインド先がループバックのときの `upwind dev` の `--hostname`。代替プロバイダーのページが応答する名前の 1 つ      |
 
 空の値は未設定扱いです。Upwind が読み取る全変数は[環境変数リファレンス](/docs/reference/environment-variables)を参照してください。
 

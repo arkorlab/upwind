@@ -94,7 +94,7 @@ Function は Cloudflare Worker です。互換性フラグ `nodejs_compat` と�
 - **`process.env.MY_SECRET` が使えます。** デプロイ時にアップロードしたすべてのシークレットが対象です。Node.js と同様、リクエスト処理の中で読み取ります。
 - **`.env` ファイルは読みません。** プロジェクトの `.env` を置いたファイルシステムはありません。`.env.production` にしかない値を参照できるのはビルド時だけです。実行時にも必要なら `deploy.secrets` に追加してください。
 - **`NEXT_PUBLIC_*` の値はすでにコードに入っています。** ブラウザー用コードにはビルド時に渡っています。リクエスト時にサーバーコードで読む場合はシークレットとしても渡してください。
-- **`NODE_ENV` は `production` です。**
+- **`NODE_ENV` は `production` です。** 同じ名前のシークレットに別の値があっても変わりません。:badge[次のリリース]{tone="next"} ビルド時に値へ置き換わる `process.env.NODE_ENV` という式だけでなく、変数そのものも設定します。Durable Object クラスや Workflow クラスの Worker でも同じです。0.8.0 で決まるのは式だけなので、Better Auth のように別の書き方で変数を読むパッケージには値が見つからず、本番として動きません。
 - **ストレージとサービスはバインディングです。** D1 データベース、KV 名前空間、R2 バケット、Durable Object 名前空間、サービスバインディングはいずれもオブジェクトなので `process.env` には現れません。名前で検索できる `@stayingupwind/sdk` を使って読み取ります。
 
 エッジランタイムのルート（`export const runtime = 'edge'`）では、初回読み込み時に Next.js がビルド時に記録した定数（ビルド ID や Server Actions の暗号鍵など）も `process.env` に設定され、同名のバインディングがあれば上書きされます。

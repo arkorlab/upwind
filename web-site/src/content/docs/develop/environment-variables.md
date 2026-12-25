@@ -94,7 +94,7 @@ So, at request time:
 - **`process.env.MY_SECRET` works** for every secret the deploy uploaded. Read it inside the request, as you would on Node.js.
 - **`.env` files are not read.** There is no file system with your `.env` in it. A value that is only in `.env.production` was seen by the build and by nothing that runs afterwards. Put it in `deploy.secrets`.
 - **`NEXT_PUBLIC_*` values are already in the code.** Browser code got them at build time. Server code that reads one at request time needs it as a secret too.
-- **`NODE_ENV` is `production`.**
+- **`NODE_ENV` is `production`**, even when a secret of that name says something else. :badge[Next release]{tone="next"} The variable itself is set, in the Workers of your Durable Object and Workflow classes too, as well as the expression `process.env.NODE_ENV`, which the build replaces with its value. In 0.8.0 only the expression is, so a package that looks the variable up another way, as Better Auth does, finds nothing and does not run as in production.
 - **Storage and services are bindings, not variables.** A D1 database, a KV namespace, an R2 bucket, a Durable Object namespace or a service binding is an object. It never appears in `process.env`. Read it through `@stayingupwind/sdk`, which finds it by name.
 
 An edge-runtime route (`export const runtime = 'edge'`) also gets the constants Next.js recorded for it at build time — such as the build id and the Server Actions encryption key — assigned onto `process.env` when the route first loads, over any binding of the same name.
