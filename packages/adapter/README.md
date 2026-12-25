@@ -918,6 +918,14 @@ line in the package as npm publishes it, and in the same file minified, and serv
 `tarn` in workerd; the versions it installs are in the workspace's catalog, where an update that no
 longer matches fails.
 
+`ws` opens a WebSocket with a request of `node:http`'s over a connection it makes, and is handed the
+connection back once the server has switched protocols. workerd's `node:http` does neither, so every
+`new WebSocket()` threw `The options.createConnection option is not implemented`: Neon's driver as it is
+given `ws`, `puppeteer-core`, `viem`, `ethers`, `socket.io-client`. The same table has the build give `ws`
+7 and 8 a request that is written to that connection (`upgradeRequest`, in the runtime's
+`websocket-client.ts`). Such a WebSocket is the request's that opened it, as any connection is: nothing
+keeps one made at module scope for the next.
+
 `package-fixes.ts` changes single lines of three packages, each of which fails on Workers as it is:
 `mysql2` compiles its row parser from text unless told not to, `http2-wrapper` reads a class off the
 inside of a TLS socket, and `pdfjs-dist` imports its worker by a path it computes and, in version 5,

@@ -62,6 +62,7 @@
     "@oxc-project/types": "catalog:",
     "@redis/client": "catalog:",
     "@types/node": "catalog:",
+    "@types/ws": "catalog:",
     "drizzle-orm": "catalog:",
     "ioredis": "catalog:",
     "mariadb": "catalog:",
@@ -83,7 +84,8 @@
     "sequelize-pool": "catalog:",
     "tarn": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "ws": "catalog:"
   },
   "peerDependencies": {
     "next": ">=16.2.0 <17"

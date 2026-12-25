@@ -50,6 +50,22 @@ function stateAfter(end: string, fields: string, keep = 'statePerRequest'): Clie
   };
 }
 
+/** `(16).toString('base64');const request =`: the key `ws` sends, and what comes after it. */
+const AFTER_WS_KEY = String.raw`(?<=\(16\)\.toString\(["'\x60]base64["'\x60]\)${NEXT}(?:(?:const|let|var)\s+)?[\w$]+\s*=\s*)`;
+
+/**
+ * What `ws` sends the request with that opens a WebSocket: `http.request`, or `https.request`. Not a
+ * pool, but as little use to a Function as it is written (`websocket-client.ts`).
+ */
+function requestSentBy(method: string, sent: string): ClientCode {
+  const send = String.raw`[\w$]+\s*\?\s*[\w$.()]+\.${method}\s*:\s*[\w$.()]+\.${method}\b`;
+  return {
+    // eslint-disable-next-line security/detect-non-literal-regexp -- built from the literals of the table below.
+    line: new RegExp(`${AFTER_WS_KEY}${send}`, 'gu'),
+    served: (line, runtime) => `${runtime}.${sent}(${line})`,
+  };
+}
+
 /** How the constructor of a MongoDB server's monitor goes on, in every release. */
 const MONITOR_CLOSED = String.raw`this\.s\s*=\s*\{\s*state:\s*[\w$.]+\s*\}${NEXT}this\.address\s*=\s*[\w$]+\.description\.address`;
 
@@ -182,11 +198,14 @@ const CLIENTS: readonly ClientCode[] = [
     line: /this\.on\((?<quote>["'`])validateSize\k<quote>\s*,\s*this\.(?<fill>\w+)\)\s*[,;]\s*this\.\k<fill>\(\)(?=[\s;]*\})/gu,
     served: (line, runtime) => `${line};return ${runtime}.mariadbPool(this,this.opts)`,
   },
+  requestSentBy('request', 'upgradeRequest'),
+  // `ws` 7 has the request ended as it is made.
+  requestSentBy('get', 'upgradeGet'),
 ];
 
 /** What each of them has in it somewhere, asked before any is looked for. */
 const WORDS =
-  /_connectionQueue|_removeIdleScheduled|pendingRetryTimers|[pP]rocessingWaitQueue|[mM]onitorId|connectionLock|this\.initializing|isInitialized|_connectionCounter|lazyConnect|\.create(?:Client|ClientPool|Cluster|Sentinel)\b|validateSize/u;
+  /_connectionQueue|_removeIdleScheduled|pendingRetryTimers|[pP]rocessingWaitQueue|[mM]onitorId|connectionLock|this\.initializing|isInitialized|_connectionCounter|lazyConnect|\.create(?:Client|ClientPool|Cluster|Sentinel)\b|validateSize|Sec-WebSocket-Key/u;
 
 /** `source`, the clients in it calling `runtime`; `undefined` where it has none. */
 export function withClientsPerRequest(

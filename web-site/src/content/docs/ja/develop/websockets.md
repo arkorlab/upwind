@@ -3,7 +3,7 @@ title: WebSocket
 description: Cloudflare の `WebSocketPair`、Durable Object、既存の `ws` や Socket.IO サーバーを使って、App Router の Route Handler で WebSocket 接続を受け付けます。`upwind dev`、プレビュー、デプロイ先で動作します。
 ---
 
-WebSocket の Route Handler は通常の App Router の `GET` です。アップグレード要求を受けると通常の HTTP レスポンスの代わりにステータス `101` とソケットを返します。Upwind は Next.js のルーティング、ミドルウェア、Cookie の処理とエッジを通じて、その `101` をクライアントに届けます。同じルートが `upwind dev`、`upwind preview`、Cloudflare で動きます。ここでは接続を受け付ける 3 つの方法と、ルートに届く前の処理、制限を説明します。
+WebSocket の Route Handler は通常の App Router の `GET` です。アップグレード要求を受けると通常の HTTP レスポンスの代わりにステータス `101` とソケットを返します。Upwind は Next.js のルーティング、ミドルウェア、Cookie の処理とエッジを通じて、その `101` をクライアントに届けます。同じルートが `upwind dev`、`upwind preview`、Cloudflare で動きます。ここでは接続を受け付ける 3 つの方法、ルートに届く前の処理、ほかのサーバーへの接続、制限を説明します。
 
 ## 始める前に
 
@@ -230,6 +230,31 @@ NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--import upwind/websocket-dev" pnpm
 プリロード時に、Next.js のサーバープロセス内で Durable Objects を含むローカルの SDK リソースを一度だけ起動します。これは開発専用で、デプロイ先の Function や `next start` がインポートすることはありません。`upwind dev` では不要ですが、指定しても同じローカルリソースを共有します。
 
 外部へのリライト（別オリジン宛て）には、開発時もほかの環境と同じく Next.js 自身の WebSocket プロキシーを使います。
+
+## ほかのサーバーに接続する
+
+:badge[次のリリース]{tone="next"} サーバーのコードから、別のサーバーに WebSocket で接続することもできます。`ws` 7 と 8 は、Function からも Node.js と同じように接続できます。`ws` を使うパッケージも同様です。別の場所で動くブラウザーを操作する `puppeteer-core`、`ws` を渡した Neon のドライバー、`socket.io-client`、`graphql-ws`、`viem`、`ethers` がそのまま動きます。
+
+```ts title="app/invoice/route.ts"
+import puppeteer from 'puppeteer-core';
+
+export async function GET() {
+  const browser = await puppeteer.connect({ browserWSEndpoint: process.env.BROWSER_URL! });
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<h1>Invoice</h1>');
+    const pdf = await page.pdf();
+    return new Response(pdf as BodyInit, { headers: { 'content-type': 'application/pdf' } });
+  } finally {
+    await browser.disconnect();
+  }
+}
+```
+
+- **接続はリクエストの中で開いてください。** Workers では、接続はそれを開いたリクエストだけのものです。モジュールスコープに置いても、後のリクエストでは使えません。
+- **`agent` は指定しないでください。** Function には、`agent` が使うプロキシーや接続プールがありません。
+- **`playwright-core` は Function で読み込めません。**
+- **0.8.1 以前では**、`ws` は `The options.createConnection option is not implemented` で失敗します。代わりにグローバルの `WebSocket` を使ってください。Neon のドライバーも、何も渡さなければこれを使います。
 
 ## 制限
 

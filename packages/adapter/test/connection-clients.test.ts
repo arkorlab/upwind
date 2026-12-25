@@ -1,4 +1,7 @@
+import { once } from 'node:events';
 import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import type { IncomingMessage } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -6,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
 import { rolldown } from 'rolldown';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { WebSocketServer } from 'ws';
 
 import { appBundleOptions } from '../src/app-bundle.ts';
 import { withClientsPerRequest } from '../src/connection-clients.ts';
@@ -56,6 +60,7 @@ describe('withClientsPerRequest', () => {
     ['@redis/client', 'dist/index.js', REDIS_FACTORIES],
     ['sequelize-pool', 'lib/Pool.js', ['statePerRequest']],
     ['tarn', 'dist/Pool.js', ['statePerRequest']],
+    ['ws', 'lib/websocket.js', ['upgradeRequest']],
   ])('finds the client of %s in %s, as it is published and minified', async (name, file, calls) => {
     const source = path.join(ADAPTER_MODULES, name, file);
 
@@ -94,6 +99,12 @@ describe('withClientsPerRequest', () => {
       'c.createClient=f(a.r(67081)).default.create,c.createClientPool=a.r(78003).RedisClientPool.create,',
       'c.createClient=require("/runtime/connection-clients.ts").redisClients(f(a.r(67081)).default.create),c.createClientPool=require("/runtime/connection-clients.ts").redisClients(a.r(78003).RedisClientPool.create),',
     ],
+    [
+      'ws 7, which has the request it makes end itself',
+      `opts.headers = { 'Sec-WebSocket-Key': key };const key = randomBytes(16).toString('base64');
+  const get = isSecure ? https.get : http.get;`,
+      ' = require("/runtime/connection-clients.ts").upgradeGet(isSecure ? https.get : http.get);',
+    ],
   ])('finds that of %s', (_release, source, end) => {
     expect(withClientsPerRequest(source, RUNTIME)?.toString().endsWith(end)).toBe(true);
   });
@@ -105,6 +116,8 @@ describe('withClientsPerRequest', () => {
     // Another package's factory of the same name, and the options ioredis documents.
     'exports.createClient = createClient;',
     'const redis = new Redis({ lazyConnect: true });',
+    // What sends an ordinary request, and picks how as `ws` does.
+    "headers['Sec-WebSocket-Key'] = key; const request = isHttps ? https.request : http.request;",
   ])('leaves alone what is none of them: %s', (source) => {
     expect(withClientsPerRequest(source, RUNTIME)).toBeUndefined();
   });
@@ -181,6 +194,7 @@ import { createConnection } from 'node:net';
 import { createClient } from '@redis/client';
 import Redis from 'ioredis';
 import { Pool } from 'tarn';
+import WebSocket from 'ws';
 import { afterResponse, installRequestContext, withRequestContext } from ${JSON.stringify(REQUEST_CONTEXT)};
 
 installRequestContext();
@@ -219,6 +233,21 @@ const ask = {
     tarn.release(socket);
     return answer === '+OK\r\n' ? 'kept' : answer;
   },
+  // Made for the visit, since a WebSocket is a connection of the request that opened it.
+  ws: (key) => new Promise((resolve) => {
+    const said = [];
+    const socket = new WebSocket(__ECHO__ + key, 'chat', { headers: { authorization: 'Bearer ' + key } });
+    socket.on('open', () => {
+      socket.send('text');
+      socket.send(new Uint8Array(100_000));
+    });
+    socket.on('message', (data, isBinary) => {
+      said.push(isBinary ? data.length : String(data));
+      if (said.length === 3) socket.close(1000, 'done');
+    });
+    socket.on('error', (error) => resolve(String(error)));
+    socket.on('close', (code, reason) => resolve([socket.protocol, ...said, code, reason].join()));
+  }),
 };
 
 export async function handle(request, ctx) {
@@ -236,9 +265,30 @@ export async function handle(request, ctx) {
 }
 `;
 
+/** A WebSocket server that says who came, and then what it is told. It refuses `/none`. */
+async function startEcho(): Promise<{ readonly server: WebSocketServer; readonly url: string }> {
+  const server = new WebSocketServer({
+    host: '127.0.0.1',
+    port: 0,
+    perMessageDeflate: { threshold: 0 },
+    handleProtocols: () => 'chat',
+    verifyClient: ({ req }: { readonly req: IncomingMessage }) => req.url !== '/none',
+  });
+  server.on('connection', (socket, request) => {
+    socket.send(`${request.url ?? ''} ${request.headers.authorization ?? 'nobody'}`);
+    socket.on('message', (data, isBinary) => {
+      socket.send(data, { binary: isBinary });
+    });
+  });
+  await once(server, 'listening');
+  const { port } = server.address() as AddressInfo;
+  return { server, url: `ws://127.0.0.1:${String(port)}/` };
+}
+
 describe('module-scope clients in workerd', { timeout: 60_000 }, () => {
   let root: string | undefined;
   let wire: RedisWire | undefined;
+  let echo: WebSocketServer | undefined;
   let runtime: Miniflare | undefined;
 
   beforeAll(async () => {
@@ -249,6 +299,8 @@ describe('module-scope clients in workerd', { timeout: 60_000 }, () => {
     await writeFile(entry, APPLICATION);
     const started = await startRedisWire();
     wire = started;
+    const echoing = await startEcho();
+    echo = echoing.server;
     const options = appBundleOptions(
       directory,
       entry,
@@ -278,6 +330,7 @@ describe('module-scope clients in workerd', { timeout: 60_000 }, () => {
         ...options.transform,
         define: {
           ...options.transform?.define,
+          __ECHO__: JSON.stringify(echoing.url),
           __REDIS__: JSON.stringify({ host: '127.0.0.1', port: started.port }),
         },
       },
@@ -313,6 +366,7 @@ describe('module-scope clients in workerd', { timeout: 60_000 }, () => {
     try {
       await runtime?.dispose();
     } finally {
+      echo?.close();
       try {
         await wire?.close();
       } finally {
@@ -363,5 +417,15 @@ describe('module-scope clients in workerd', { timeout: 60_000 }, () => {
     await expect(visit('nothing', 'any', 'left')).resolves.toBe('nothing');
     await expect(visit('redis', 'after-one-left', 'left')).resolves.toBe('kept');
     await expect(visit('redis', 'after-two', 'left')).resolves.toBe('kept');
+  });
+
+  it('opens a WebSocket with ws, and says when a server refuses it', async () => {
+    const visits = ['one', 'two', 'none'].map(async (key) => visit('ws', key));
+
+    await expect(Promise.all(visits)).resolves.toStrictEqual([
+      'chat,/one Bearer one,text,100000,1000,done',
+      'chat,/two Bearer two,text,100000,1000,done',
+      'Error: Unexpected server response: 401',
+    ]);
   });
 });

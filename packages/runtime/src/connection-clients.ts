@@ -1,6 +1,7 @@
 import { heldForOthers, perRequest } from './per-request.ts';
 
 export { heldForOthers } from './per-request.ts';
+export { upgradeGet, upgradeRequest } from './websocket-client.ts';
 
 /**
  * The clients an application makes once, at module scope, that are not PostgreSQL's

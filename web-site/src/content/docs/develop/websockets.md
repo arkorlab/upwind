@@ -3,7 +3,7 @@ title: WebSockets
 description: Accept WebSocket connections in App Router Route Handlers — with Cloudflare's `WebSocketPair`, a Durable Object, or an existing `ws` or Socket.IO server — in `upwind dev`, a preview and a deployment.
 ---
 
-A WebSocket Route Handler is an ordinary App Router `GET` that answers an upgrade request with status `101` and a socket, instead of an HTTP response. Upwind carries that `101` through Next.js's routing, middleware and cookies, and through the edge, to the client. The same route works in `upwind dev`, in `upwind preview` and on Cloudflare. This page shows the three ways to accept a connection, what runs before it, and the limits.
+A WebSocket Route Handler is an ordinary App Router `GET` that answers an upgrade request with status `101` and a socket, instead of an HTTP response. Upwind carries that `101` through Next.js's routing, middleware and cookies, and through the edge, to the client. The same route works in `upwind dev`, in `upwind preview` and on Cloudflare. This page shows the three ways to accept a connection, what runs before it, how to connect to another server, and the limits.
 
 ## Before you begin
 
@@ -230,6 +230,31 @@ NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--import upwind/websocket-dev" pnpm
 The preload starts local SDK resources once in the Next.js server process, Durable Objects included. It is development-only: deployed Functions and `next start` never import it. Under `upwind dev` you do not need it; if it is present anyway, both share the same local resources.
 
 An external rewrite (to another origin) keeps Next.js's own WebSocket proxy, in development as elsewhere.
+
+## Connect to another server
+
+:badge[Next release]{tone="next"} Your server code may be the client of a WebSocket as well. `ws` 7 and 8 connect from a Function as they do on Node.js, and so do the packages that use it: `puppeteer-core` with a browser that runs elsewhere, Neon's driver given `ws`, `socket.io-client`, `graphql-ws`, `viem` and `ethers`.
+
+```ts title="app/invoice/route.ts"
+import puppeteer from 'puppeteer-core';
+
+export async function GET() {
+  const browser = await puppeteer.connect({ browserWSEndpoint: process.env.BROWSER_URL! });
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<h1>Invoice</h1>');
+    const pdf = await page.pdf();
+    return new Response(pdf as BodyInit, { headers: { 'content-type': 'application/pdf' } });
+  } finally {
+    await browser.disconnect();
+  }
+}
+```
+
+- **Connect inside the request.** On Workers a connection belongs to the request that opened it. One you keep at module scope serves no later request.
+- **Leave `agent` out.** A Function has no proxy or pool of connections for one to use.
+- **`playwright-core` does not load** in a Function.
+- **In 0.8.1 and earlier**, `ws` fails with `The options.createConnection option is not implemented`. Use the global `WebSocket` there, as Neon's driver does when it is given none.
 
 ## Limits
 
