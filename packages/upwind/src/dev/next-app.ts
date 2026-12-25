@@ -1,11 +1,11 @@
 import type { Server } from 'node:http';
 import { createRequire } from 'node:module';
-import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import type createNextServer from 'next';
 
 import { packageVersion } from '../manifest.ts';
+import { resolveFromProject } from '../resolve-from-project.ts';
 import { installNextResourceCacheLoader } from '../resources/next-cache-loader.ts';
 import { registerNextTransform } from '../resources/source-loader.ts';
 import { prepareBunExternals } from './bun-externals.ts';
@@ -45,20 +45,6 @@ export interface RunningNext {
   readonly handle: NextHandler;
   readonly version: string | undefined;
   close: () => Promise<void>;
-}
-
-/**
- * Resolve a module as the project would, or nothing when the project has no such package.
- *
- * Rooted at the project's `package.json` so resolution starts in the project directory even when
- * `upwind` was invoked from somewhere else.
- */
-export function resolveFromProject(projectDir: string, specifier: string): string | undefined {
-  try {
-    return createRequire(path.join(projectDir, 'package.json')).resolve(specifier);
-  } catch {
-    return undefined;
-  }
 }
 
 export async function startNextApp(options: {

@@ -78,6 +78,13 @@ const FUNCTIONS: ReadonlySet<string> = new Set([
 ]);
 const CALLS: ReadonlySet<string> = new Set(['CallExpression', 'NewExpression']);
 
+/**
+ * What an ES module the mangler renames wrongly has in its text (`isUnsafe`): the name `eval`,
+ * written out or escaped, or a `catch` with a pattern, or with a comment that may stand before one.
+ * Most that has it is safe all the same, and is read to tell.
+ */
+const MAY_BE_UNSAFE = /\beval\b|\\u(?:00|\{0*)(?:6[15Cc]|76)|\bcatch\s*(?:\/|\(\s*[/[{])/u;
+
 /** A node on the way down, with what the checks below need to know of where it is. */
 interface Visit {
   readonly node: Node;
@@ -345,8 +352,14 @@ export function manglerGetsWrong(id: string, code: string, cache: BuildCache = N
     if (parsed.errors.length > 0) {
       return true;
     }
+    const strict = parsed.module.hasModuleSyntax;
+    // The tree is what costs: the parser builds it here only once it is asked for, and handing one
+    // of a megabyte over and walking it took a first build 0.2 s.
+    if (strict && !MAY_BE_UNSAFE.test(code)) {
+      return false;
+    }
     const { program } = parsed;
-    return walk(program, parsed.module.hasModuleSyntax || isStrict(program)).unsafe;
+    return walk(program, strict || isStrict(program)).unsafe;
   });
 }
 
