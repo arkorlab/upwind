@@ -1,8 +1,10 @@
 /* eslint-disable @typescript-eslint/require-await -- Next.js handler fixtures retain their async contract when completing synchronously. */
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import { once } from 'node:events';
 import { type IncomingMessage, request as httpRequest, type ServerResponse } from 'node:http';
+import type { Socket } from 'node:net';
 import { Transform, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -18,6 +20,9 @@ import {
   type NodeBridgeOptions,
 } from '../../src/native/bridge.ts';
 import { nativeBridgeOptions } from '../../src/native/options.ts';
+
+/** Where Node.js tells of each connection a client begins to open. */
+const CLIENT_SOCKET = 'net.client.socket';
 
 function fixture(options: NodeBridgeOptions = {}): NodeBridge {
   const bridge = createNodeBridge({
@@ -52,6 +57,10 @@ function gate(): { promise: Promise<void>; resolve: () => void } {
       next.resolve(undefined);
     },
   };
+}
+
+async function answersAtOnce(_req: IncomingMessage, res: ServerResponse): Promise<void> {
+  res.end('at once');
 }
 
 async function textOf(req: IncomingMessage): Promise<string> {
@@ -887,6 +896,34 @@ describe('native Node bridge', () => {
     release.resolve();
     const bodies = await Promise.all(streams.map((stream) => stream.text()));
     assert.deepEqual(new Set(bodies), new Set(['open']));
+  });
+
+  it('opens the connections of a burst a few at a time', async () => {
+    const bridge = fixture();
+    await (await bridge.invokeNodeHandler(input(answersAtOnce))).text();
+    const [opening, counts]: [Set<Socket>, number[]] = [new Set(), []];
+    const watched = (message: unknown): void => {
+      const { socket } = message as { readonly socket: Socket };
+      opening.add(socket);
+      counts.push(opening.size);
+      socket.once('connect', () => {
+        opening.delete(socket);
+      });
+    };
+    subscribe(CLIENT_SOCKET, watched);
+    onTestFinished(() => {
+      unsubscribe(CLIENT_SOCKET, watched);
+    });
+
+    const answers = await Promise.all(
+      Array.from({ length: 300 }, () => bridge.invokeNodeHandler(input(answersAtOnce))),
+    );
+    const bodies = await Promise.all(answers.map((answer) => answer.text()));
+
+    assert.deepEqual(new Set(bodies), new Set(['at once']));
+    assert.ok(counts.length > 200);
+    // A server's queue on Windows holds 200 it has not accepted.
+    assert.ok(Math.max(...counts) < 100);
   });
 
   it('waits for a slow first byte however long, where no deadline is given', async () => {

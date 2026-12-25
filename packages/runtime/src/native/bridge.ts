@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto';
 import {
-  Agent,
   type ClientRequest,
   createServer,
   type IncomingMessage,
@@ -17,6 +16,7 @@ import { changesSomething, type InvokeInput, type Run } from '../invocation.ts';
 import { dispositionAsGiven, LOOPBACK_HEADER_BYTES, ownFraming } from '../loopback-framing.ts';
 import { responseHeaders, restoreRequest, singleRedirectLocation } from './headers.ts';
 import { TaskGroup } from './lifetime.ts';
+import { LoopbackAgent } from './loopback-agent.ts';
 
 /** The token is a one-use reference, not a serialization of callback-bearing request metadata. */
 const DISPATCH_HEADER = 'x-upwind-native-dispatch';
@@ -125,7 +125,7 @@ class NativeBridge implements NodeBridge {
   readonly #headersTimeoutMs: number | undefined;
   readonly #report: (error: unknown) => void;
   readonly #tasks: TaskGroup;
-  readonly #agent: Agent;
+  readonly #agent: LoopbackAgent;
   readonly #active = new Map<string, Invocation>();
   readonly #clients = new Set<ClientRequest>();
   #server: Server | undefined;
@@ -146,7 +146,7 @@ class NativeBridge implements NodeBridge {
     this.#tasks = new TaskGroup(this.#report);
     // As many connections as calls, so none waits in the Agent for another to end, which an open
     // stream may never do. Idle ones belong to this bridge alone, never to application's HTTP.
-    this.#agent = new Agent({
+    this.#agent = new LoopbackAgent({
       keepAlive: true,
       maxFreeSockets: Math.min(MAX_IDLE_SOCKETS, this.#limit),
       scheduling: 'lifo',
