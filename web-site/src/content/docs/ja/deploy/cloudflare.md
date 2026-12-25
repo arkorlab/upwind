@@ -527,6 +527,10 @@ export default {
 };
 ```
 
+:::caution[nonce では、挿入した HTML は安全になりません]
+エッジがストレージから配信するページ（ビルド時にプリレンダリングしたページ、その後再生成したページ、部分的にプリレンダリングしたページのシェル）は、nonce を発行する前にレンダリングされています。エッジはその中のすべての `<script>` に nonce を付与し、コンポーネントが書き出したスクリプトと、そのまま挿入した HTML に含まれるスクリプトを区別できません。CMS のフィールドや訪問者のコメントを `dangerouslySetInnerHTML` で挿入する場合などが該当し、その中のスクリプトもポリシーで許可されます。こうした HTML は、レンダリングする前にサニタイズしてください。リクエストごとにレンダリングされる部分では、Next.js が nonce を付与するのは [Next.js 自身のスクリプトと、nonce を渡した `<Script>`](https://nextjs.org/docs/app/guides/content-security-policy#how-nonces-work-in-nextjs) だけです。
+:::
+
 ## キャッシュの鍵をリセットする
 
 `shop-cache` と `shop-cache-read` は鍵を共有し、全デプロイの Function がその鍵のトークンを持ちます。デプロイの公開中に両者の鍵が異なっていると、次のメッセージでデプロイが停止します。

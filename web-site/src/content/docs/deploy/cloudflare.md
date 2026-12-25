@@ -527,6 +527,10 @@ export default {
 };
 ```
 
+:::caution[The nonce does not make inserted HTML safe]
+A page the edge serves from storage — prerendered by the build, regenerated since, or the shell of a partially prerendered page — was rendered before its nonce existed. The edge stamps every `<script>` in it, and cannot tell one your components wrote from one that came in HTML you insert as is, such as `dangerouslySetInnerHTML` with a CMS field or a visitor's comment. The policy then lets that script run too. Sanitize such HTML before you render it. In the part of a page that is rendered for the request, Next.js puts the nonce on [its own scripts and on each `<Script>` you pass it to](https://nextjs.org/docs/app/guides/content-security-policy#how-nonces-work-in-nextjs), and on nothing else.
+:::
+
 ## Resetting the cache key
 
 `shop-cache` and `shop-cache-read` share a key that every deployment's Functions hold a token of. If the two ever hold different keys while a deployment is live, a deploy stops with:
