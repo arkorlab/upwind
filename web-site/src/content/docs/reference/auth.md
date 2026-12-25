@@ -16,13 +16,13 @@ sidebar: Auth
 | `@stayingupwind/auth/next`   | `toNextHandler`                                                                                     |
 | `@stayingupwind/auth/client` | `createAuthClient`, `UPWIND_AUTH_BASE_PATH`, `DEV_PROVIDER_ID`                                      |
 
-| Requirement                   | Value                                                              |
-| ----------------------------- | ------------------------------------------------------------------ |
-| Peer dependency `better-auth` | `>=1.7.0 <2`. Install it yourself; Upwind uses your copy.          |
-| Peer dependency `next`        | `>=16.2.0 <17`                                                     |
-| Router                        | App Router. A Pages Router-only project mounts the handler itself. |
-| Node.js                       | `>=24`                                                             |
-| Dependency                    | `@stayingupwind/sdk`, for the default database                     |
+| Requirement                   | Value                                                                                                                |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Peer dependency `better-auth` | `>=1.7.16 <2` :badge[Next release]{tone="next"} (`>=1.7.0 <2` in 0.8.0). Install it yourself; Upwind uses your copy. |
+| Peer dependency `next`        | `>=16.2.0 <17`                                                                                                       |
+| Router                        | App Router. A Pages Router-only project mounts the handler itself.                                                   |
+| Node.js                       | `>=24`                                                                                                               |
+| Dependency                    | `@stayingupwind/sdk`, for the default database                                                                       |
 
 Better Auth and its dependencies add about 1.1 MB to the app Function in a minimal 0.4.0 project with `better-auth` 1.7.29, and nearly as much again when a page imports the auth config too. The route is an ordinary Route Handler, so Better Auth is evaluated only by the first request that reaches it.
 

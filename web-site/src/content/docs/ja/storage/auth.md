@@ -18,7 +18,7 @@ export const auth = defineAuth({
 
 - **Next.js 16.2 以降と App Router。** `pages/` しかないプロジェクトではルートは自動生成されません。
 - **Node.js 24.10 以降。** Upwind のほかの機能と同じ要件です。
-- **`@stayingupwind/auth` と、バージョン 1.7 以降の `better-auth`。** `better-auth` はピア依存関係です。自分でインストールしたものを Upwind が使います。
+- **`@stayingupwind/auth` と、バージョン 1.7.16 以降の `better-auth`。** `better-auth` はピア依存関係です。自分でインストールしたものを Upwind が使います。1.7 系のそれより前のリリースには[既知の脆弱性](https://better-auth.com/blog/security-release-2026-11-03)があります。0.8.0 は受け入れますが、次のリリースでは対象外です。
 
   ::pm{type="install" pkg="@stayingupwind/auth better-auth"}
 
@@ -27,7 +27,7 @@ export const auth = defineAuth({
 :::prompt{title="Better Auth でサインインを追加する" description="`upwind dev` を使うアプリでコーディングエージェントに貼り付けてください。ローカルなら認証情報なしで動作する GitHub サインイン、サインインボタン、セッションを表示するページを追加します。"}
 `@stayingupwind/auth`（Upwind が設定した Better Auth）を使い、この Next.js アプリにサインイン機能を追加してください。
 
-1. プロジェクトのパッケージマネージャーで `@stayingupwind/auth`（`upwind` と同じバージョン）と `better-auth`（1.7 以上 2 未満）をインストールしてください。
+1. プロジェクトのパッケージマネージャーで `@stayingupwind/auth`（`upwind` と同じバージョン）と `better-auth`（1.7.16 以上 2 未満）をインストールしてください。
 2. `auth.ts` を `app` のあるディレクトリーに作成してください。通常はプロジェクトルート、`app` が `src` 配下にあれば `src` です。内容は `export const auth = defineAuth({ socialProviders: { github: { clientId: process.env.GITHUB_CLIENT_ID ?? '', clientSecret: process.env.GITHUB_CLIENT_SECRET ?? '' } } })` で、`defineAuth` は `@stayingupwind/auth` からインポートします。`basePath`、`secret`、`database` は設定しないでください。
 3. `lib/auth-client.ts` を作成し、`@stayingupwind/auth/client` の関数を使って `authClient = createAuthClient()` をエクスポートしてください。
 4. `app/account/sign-in-button.tsx` にクライアントコンポーネント（`'use client'`）を作成し、ボタンで `authClient.signIn.social({ provider: 'github', callbackURL: '/account' })` を呼び出してください。`app/account/page.tsx` には Server Component を作成し、`await auth.api.getSession({ headers: await headers() })`（`headers` は `next/headers` からインポート）でセッションを取得して、あればユーザーのメールアドレス、なければボタンを表示してください。
@@ -361,7 +361,7 @@ export default {
 | `@stayingupwind/auth/next`   | `toNextHandler(config)` → `{ GET, POST }`                                                                                                                                                                                                                                                                                 |
 | `@stayingupwind/auth/client` | `createAuthClient(options?)`; `UPWIND_AUTH_BASE_PATH` (`'/__upwind/auth'`); `DEV_PROVIDER_ID`                                                                                                                                                                                                                             |
 
-ピア依存関係として `better-auth` `>=1.7.0 <2` と `next` `>=16.2.0 <17`、実行環境として Node.js 24 以降が必要です。完全なシグネチャーは[認証リファレンス](/docs/reference/auth)を参照してください。
+ピア依存関係として `better-auth` 1.7.16 以上 2 未満と `next` `>=16.2.0 <17`、実行環境として Node.js 24 以降が必要です。完全なシグネチャーは[認証リファレンス](/docs/reference/auth)を参照してください。
 
 ## トラブルシューティング
 

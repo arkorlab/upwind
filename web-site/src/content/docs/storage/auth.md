@@ -18,7 +18,7 @@ export const auth = defineAuth({
 
 - **Next.js 16.2 or later, with the App Router.** A project with only `pages/` gets no route written for it.
 - **Node.js 24.10 or later**, as for the rest of Upwind.
-- **`@stayingupwind/auth` and `better-auth` 1.7 or later.** `better-auth` is a peer dependency: you install it, and Upwind uses your copy.
+- **`@stayingupwind/auth` and `better-auth` 1.7.16 or later.** `better-auth` is a peer dependency: you install it, and Upwind uses your copy. The 1.7 releases before it have [known vulnerabilities](https://better-auth.com/blog/security-release-2026-11-03). 0.8.0 accepts them; the next release does not.
 
   ::pm{type="install" pkg="@stayingupwind/auth better-auth"}
 
@@ -27,7 +27,7 @@ export const auth = defineAuth({
 :::prompt{title="Add sign-in with Better Auth" description="Paste into a coding agent in an app that runs `upwind dev`. It adds GitHub sign-in that works locally with no credentials, a sign-in button, and a page that shows the session."}
 Add sign-in to this Next.js app with `@stayingupwind/auth` (Better Auth, set up by Upwind).
 
-1. Install `@stayingupwind/auth` (same version as `upwind`) and `better-auth` (1.7 or later, below 2) with this project's package manager.
+1. Install `@stayingupwind/auth` (same version as `upwind`) and `better-auth` (1.7.16 or later, below 2) with this project's package manager.
 2. Create `auth.ts` in the directory that holds `app` (the project root, or `src` if `app` is under `src`): `export const auth = defineAuth({ socialProviders: { github: { clientId: process.env.GITHUB_CLIENT_ID ?? '', clientSecret: process.env.GITHUB_CLIENT_SECRET ?? '' } } })`, importing `defineAuth` from `@stayingupwind/auth`. Do not set `basePath`, `secret` or `database`.
 3. Create `lib/auth-client.ts` exporting `authClient = createAuthClient()` from `@stayingupwind/auth/client`.
 4. Create `app/account/sign-in-button.tsx`, a client component (`'use client'`) whose button calls `authClient.signIn.social({ provider: 'github', callbackURL: '/account' })`, and `app/account/page.tsx`, a Server Component that reads `await auth.api.getSession({ headers: await headers() })` (`headers` from `next/headers`) and shows the user's email, or the button when there is no session.
@@ -361,7 +361,7 @@ A deploy of a project with an auth config and no signing key warns before anythi
 | `@stayingupwind/auth/next`   | `toNextHandler(config)` → `{ GET, POST }`                                                                                                                                                                                                                                                                                                |
 | `@stayingupwind/auth/client` | `createAuthClient(options?)`; `UPWIND_AUTH_BASE_PATH` (`'/__upwind/auth'`); `DEV_PROVIDER_ID`                                                                                                                                                                                                                                            |
 
-Requirements: `better-auth` `>=1.7.0 <2` and `next` `>=16.2.0 <17` as peer dependencies, Node.js 24 or later. Full signatures are in the [auth reference](/docs/reference/auth).
+Requirements: `better-auth` 1.7.16 or later, below 2, and `next` `>=16.2.0 <17` as peer dependencies, Node.js 24 or later. Full signatures are in the [auth reference](/docs/reference/auth).
 
 ## Troubleshooting
 

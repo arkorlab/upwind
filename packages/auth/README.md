@@ -186,8 +186,9 @@ already makes for `next/og`.
 
 ## Requirements
 
-Next.js 16.2 or later, App Router, and `better-auth` 1.7 or later installed in your project — it is
-a peer dependency, so you keep one copy and upwind uses yours.
+Next.js 16.2 or later, App Router, and `better-auth` 1.7.16 or later installed in your project — it
+is a peer dependency, so you keep one copy and upwind uses yours. The 1.7 releases before it have
+[known vulnerabilities](https://better-auth.com/blog/security-release-2026-11-03).
 
 ## Licence
 

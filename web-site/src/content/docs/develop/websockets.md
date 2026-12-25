@@ -9,7 +9,7 @@ A WebSocket Route Handler is an ordinary App Router `GET` that answers an upgrad
 
 - **`upwind`, `@stayingupwind/adapter` and `@stayingupwind/sdk` at the same version.**
 - **An App Router project.** WebSocket handlers are App Router Route Handlers (`app/**/route.ts`). The Pages Router's API routes are not covered.
-- **For a `ws` or Socket.IO server**: `ws` 8.22.0 or later 8.x (`>=8.22.0 <9`), and for Socket.IO also `socket.io` and `engine.io`.
+- **For a `ws` or Socket.IO server**: `ws` 8.23.4 or later 8.x, and for Socket.IO also `socket.io` and `engine.io`. Your copy of `ws` reads what each client sends, and a client can keep an [older one](https://github.com/websockets/ws/releases/tag/8.23.4) busy at little cost to itself. 0.8.0 accepts `ws` from 8.22.0; the next release does not.
 
 :::prompt{title="Add a WebSocket echo route" description="Paste into a coding agent in your Upwind project. It adds a native WebSocket Route Handler and checks it under `upwind dev`."}
 Add a WebSocket echo endpoint to this Next.js app using Upwind's WebSocket Route Handlers, and check it works locally.
@@ -143,7 +143,7 @@ function handleNodeWebSocket(
 | The callback accepts                                                     | `101`, with the native socket                                   |
 | The callback throws, or its promise rejects                              | The returned promise rejects, so Next.js reports the error      |
 
-- **`ws` is loaded only after a valid upgrade request.** Importing other SDK entry points never loads it. A `ws` it loads that lacks the `Receiver` and `Sender` exports fails with `handleNodeWebSocket requires ws >=8.22.0 <9 with Receiver and Sender exports`; with no `ws` installed, the import of `ws` itself fails.
+- **`ws` is loaded only after a valid upgrade request.** Importing other SDK entry points never loads it. A `ws` it loads that lacks the `Receiver` and `Sender` exports fails with `handleNodeWebSocket requires ws >=… <9 with Receiver and Sender exports`; with no `ws` installed, the import of `ws` itself fails.
 - **It needs a Workers runtime or `upwind dev`.** Anywhere else: `handleNodeWebSocket requires a Workers runtime or upwind dev`.
 - **`head` is always an empty `Buffer`.** Asynchronous `verifyClient` callbacks are awaited.
 - **No server is opened.** The helper listens on no port and makes no extra network request.

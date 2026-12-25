@@ -146,8 +146,10 @@ Workers-native Route Handlers can return `new Response(null, { status: 101, webS
 from a `WebSocketPair`, or forward the upgrade response returned by a Durable Object's `fetch()`.
 Use Cloudflare's native API directly for those endpoints.
 
-For an existing Node WebSocket implementation, install the optional `ws >=8.22.0 <9` peer and import
-the separate `@stayingupwind/sdk/websocket` entry point:
+For an existing Node WebSocket implementation, install the optional `ws >=8.23.4 <9` peer and import
+the separate `@stayingupwind/sdk/websocket` entry point. That copy of `ws` reads what each client
+sends, and a client can keep an
+[older one](https://github.com/websockets/ws/releases/tag/8.23.4) busy at little cost to itself.
 
 ```ts
 // app/api/socket/route.ts
@@ -219,7 +221,7 @@ route-level API locally and in Workers. A plain Next.js development server needs
 preload described by the CLI documentation.
 
 The implementation follows Cloudflare's [WebSocket API](https://developers.cloudflare.com/workers/runtime-apis/websockets/)
-and uses [ws's maintained frame codecs](https://github.com/websockets/ws/blob/8.22.0/wrapper.mjs).
+and uses [ws's maintained frame codecs](https://github.com/websockets/ws/blob/8.23.4/wrapper.mjs).
 Cloudflare's [`node:http` bridge](https://developers.cloudflare.com/workers/runtime-apis/nodejs/http/)
 does not provide raw upgrade sockets.
 
