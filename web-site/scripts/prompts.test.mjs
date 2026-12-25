@@ -98,11 +98,14 @@ for (const relative of ['get-started/client-projects.md', 'ja/get-started/client
       // The diagnosis runs none of the project's code. All that follows does.
       locale === 'ja' ? '許可された場合だけ' : 'Only with approval',
       'npx --yes upwind@latest try /path/to/app --path /products/1 --keep --json',
+      '`--env-file`',
       // For a project with no lockfile. npm runs its scripts for --package-lock-only too.
       'npm install --package-lock-only --ignore-scripts',
       '`verdict`',
       '`copy`',
       'npx upwind preview --port 0',
+      // The copy keeps no --env-file: without it here, a page that needs a value answers 500.
+      '`--env-file`',
       'Ctrl+C',
       locale === 'ja' ? '未検証' : 'untested',
       'existing-app#remove-upwind',
@@ -131,6 +134,8 @@ for (const relative of ['get-started/client-projects.md', 'ja/get-started/client
       '`copy`',
       // A config that names the adapter whatever VERCEL says, as the guide writes it, keeps it in.
       'VERCEL=1 ./node_modules/.bin/next build',
+      // The copy keeps no --env-file: without its values, a build that needs one fails either way.
+      '`--env-file`',
       '`adapterPath`',
       '`notVerified`',
     );
