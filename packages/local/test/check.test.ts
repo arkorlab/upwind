@@ -54,7 +54,7 @@ import {
 } from '@stayingupwind/host/delivery';
 import { scanPreloadLinks } from '@stayingupwind/host/preloads';
 import { recoveryScriptCspSource } from '@stayingupwind/host/splice';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type CheckProgress, type CheckResult, checkStack } from '../src/check.ts';
 import { jarOf, NO_COOKIE_CHANGES } from '../src/cookie-jar.ts';
@@ -74,6 +74,11 @@ import type { RecordedGeneration, Regeneration } from '../src/workers/protocol.t
  * another, held as the middleware chose, a page rewritten onto another route — told apart from what
  * nothing the middleware does explains; and how an export's Function answers a miss.
  */
+
+// `checkStack` asks for every route and part it can reach. That is work, not waiting, and several
+// tests here come close to the default five seconds beside the other packages' tests: one took
+// 5.04 of them in the build of a release, and stopped it.
+vi.setConfig({ testTimeout: 20_000 });
 
 const TEXT = 'text/plain; charset=utf-8';
 const SCRIPT = 'text/javascript; charset=utf-8';
@@ -8770,8 +8775,6 @@ describe('what the check makes of the middleware', () => {
       expect(partsAsked.has('/about|/_index')).toBe(true);
     });
 
-    // `checkStack` asks for every route and part it can reach, which here can take close to the
-    // default five seconds on a busy machine.
     it('has the parts asked for of a route it was rewritten onto whose name holds a semicolon', async () => {
       const routes = [
         await routeOf('/docs/a;b', FRONT, {
@@ -8790,10 +8793,8 @@ describe('what the check makes of the middleware', () => {
 
       expect(result.failures).toStrictEqual([]);
       expect(partsAsked.has('/about|/_extra')).toBe(true);
-    }, 20_000);
+    });
 
-    // `checkStack` asks for every route and part it can reach, which here can take close to the
-    // default five seconds on a busy machine.
     it('is judged as the route a rewrite lands on, where another route is named like it served from a generation', async () => {
       const LITERAL = '<!doctype html><html><head><title>Literal</title></head><body>';
       const literal = '/target;cache=fresh;seq=1';
@@ -8817,7 +8818,7 @@ describe('what the check makes of the middleware', () => {
           reason: "the application's middleware rewrote it to /target, the route /target",
         },
       ]);
-    }, 20_000);
+    });
 
     it('is judged as the route it lands on where that route is regenerated in the foreground', async () => {
       const routes = [
