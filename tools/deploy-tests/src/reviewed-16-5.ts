@@ -49,7 +49,6 @@ const CARRIED_OVER: ReadonlySet<string> = new Set([
   'a-disconnect-on-cloudflare',
   'a-manifests-crossorigin',
   'an-html-404-for-a-subresource',
-  'app-router-pages-under-i18n',
   'expire-time',
   'googles-tag-manager',
   'metadata-streaming-parallel-routes',

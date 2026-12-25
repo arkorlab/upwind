@@ -150,8 +150,7 @@ Read again as they are written, with the targets and Node.js versions each names
 - [Native addons on `cloudflare`](#native-addons-on-cloudflare) (3 and 1), now under both Node.js
   versions: see [below](#native-addons-at-165).
 - What Next.js skips in deploy mode: [a manifest's `crossOrigin`](#a-manifests-crossorigin) (2),
-  [the `_rsc` redirect outside minimal mode](#the-_rsc-redirect-outside-minimal-mode) (1),
-  [App Router pages under `i18n`](#app-router-pages-under-i18n) (4 and 5) and
+  [the `_rsc` redirect outside minimal mode](#the-_rsc-redirect-outside-minimal-mode) (1) and
   [a disconnect on `cloudflare`](#a-disconnect-on-cloudflare) (10). Where 16.5 changes these suites,
   it changes other cases, or how they import `isNextDeploy`, and not the cases read; each failed at
   the assertion recorded.
@@ -175,6 +174,13 @@ Not read again:
   every case passed everywhere.
 - [Native addons on Node.js 26](#native-addons-on-nodejs-26): the fixture's addon calls
   `v8::Isolate::GetCurrent` from 16.5 and builds under Node.js 26.
+
+Read once as Next.js's, and read no more, at any release: App Router pages under `i18n`, which are
+`i18n-hybrid` (4 of 10: "does not resolve /<locale>/blog/first-post") and the App Router half of
+`skip-trailing-slash-redirect` (5 of its 6 "app dir" cases). The routing Next.js writes for an adapter
+puts a locale in front of every path, and an App Router page has none in its own. `next start` finds it
+all the same, and so do the runtime and the edge now, which judge such a path as its router does. A
+case of either suite that fails is a defect of this adapter, and fails its shard.
 
 The readings new at 16.5, below, name no Node.js: none of their causes depends on it, and each held
 under both.
@@ -532,22 +538,6 @@ Under Node.js 26, on `node` (12 cases of `prerender-preview`, `preview-fallback`
 properties of undefined (reading 'prototype')"). So the route answers 500 and sets no preview cookie,
 and the pages read without one render as no preview. v16.5.0-canary.30 and 16.4.4 sign with
 `fast-jwt` instead. On `cloudflare`, workerd's `buffer` still has `SlowBuffer`, and the cases pass.
-
-#### App Router pages under `i18n`
-
-`i18n-hybrid` (4 of 10: "does not resolve /<locale>/blog/first-post") and the App Router half of
-`skip-trailing-slash-redirect` (5 of its 6 "app dir" cases). Both fixtures configure `i18n` and also
-have App Router pages, which Next.js does not localize: `next start` serves the App Router page at
-`/with-app-dir/another` and answers 404 for `/en-CA/blog/first-post`. The routing Next.js writes for
-an adapter does otherwise. `onBuildComplete` marks every dynamic route for localization once `i18n`
-is set (`shouldLocalize = Boolean(config.i18n)`), and `@next/routing`'s `resolveRoutes` puts the
-default locale in front of the path. Given that fixture's build, `resolveRoutes` alone, with no code of
-this adapter's, resolves no route for `/with-app-dir/another` or `/with-app-dir`, and resolves the
-Pages Router's `/another` as `/en/another`. So `/en-CA/blog/first-post` is answered 200 where 404 is
-expected, and `/with-app-dir/another` 404 where 200 is expected; the client navigations to it never
-find `#to-another`. Next.js excludes both suites from deploy mode, and `i18n-hybrid` keeps its
-locale-less case out of a deployed run "until behavior is corrected". v16.5.0-canary.36 routes them
-the same way.
 
 ### The environment
 
