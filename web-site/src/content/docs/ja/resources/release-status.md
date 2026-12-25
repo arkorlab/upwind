@@ -52,7 +52,7 @@ $ curl -s localhost:3000/__upwind
    0.7.0 より古い場合は、0.7.0 で追加されたものも検索してください。対象は、`upwind migrate`、`upwind init`、`upwind inspect`、`upwind telemetry` を実行するか、いずれかの `upwind` コマンドに `--json` を渡すスクリプトや CI のステップと、`upwind.config.ts`、`upwind.jsonc`、`upwind.json` にある `deploy.bindings`、オブジェクトで書いた `deploy.checks` の項目、`documentRewriteHints` です。また、0.7.0 で動作が変わる 2 点も確認してください。`next.config` の `distDir` が `public` またはその中を指していないか（0.7.0 ではビルドが失敗します）、インストール済みの `next` が 16.5.2 より古くないか（0.7.0 では警告が出ます）です。
    0.8.0 より古い場合は、0.8.0 で追加または変更されたものも検索してください。対象は、`import type { UpwindConfig }` のような `@stayingupwind/adapter` からの TypeScript のインポート（それより前には型宣言がありません）、`CLOUDFLARE_AUTH_PROFILE`、`CLOUDFLARE_API_TOKEN` を設定せずに `cf` または Wrangler のログインを前提とするデプロイ用スクリプト、`upwind build --target=node` でビルドするプロジェクトの `deploy.bindings`（0.8.0 ではビルドが失敗します）です。
    0.9.0 より古い場合は、0.8.1 と 0.9.0 で追加または変更されたものも検索してください。対象は、`upwind try` を実行するスクリプトや CI のステップ、`upwind inspect` の終了コードで判断するステップ（0.9.0 では、5xx と途中で途切れたページで `1` になります）、`upwind migrate` の JSON の `next` からデプロイのコマンドを取り出すスクリプト（0.8.1 で `deployPlan` に移りました）、`.nvmrc`、`engines.node`、CI ワークフローで指定された 24.10 より古い Node.js（0.8.1 以降の `upwind` は停止します）です。
-4. 見つかった項目ごとに内容、場所、Upwind 0.5.0、0.6.0、0.7.0、0.8.0、0.8.1、0.9.0 のどれが必要かを報告してください。
+4. 見つかった項目ごとに、内容、場所、必要な Upwind のバージョン、または変更が必要になるバージョンを、0.5.0、0.6.0、0.7.0、0.8.0、0.8.1、0.9.0 のいずれかで報告してください。
 
 インストール、アップグレード、削除、ファイル変更は一切行わないでください。バージョンと見つかった項目の一覧を報告してください。
 :::

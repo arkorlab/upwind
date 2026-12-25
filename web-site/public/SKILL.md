@@ -75,14 +75,14 @@ It copies the app's current commit to a temporary directory, sets Upwind up ther
 
 `error.hint` says what is known to go on from a failure, and `error.log` is the end of the log. Where `needsDecision` is true, `decision` is the user's to make: do not work around it. Do not run the same command again without changing something, unless `retryable` is true.
 
-To find out why something failed, or to look at pages yourself, run it once more with `--keep`. The copy then stays, with what was installed and built, in the directory `copy` names. In the app's directory there:
+To find out why something failed, or to look at pages yourself, run it once more with `--keep`. The copy then stays, with what was installed and built, in the directory `copy` names. Work in the app's directory there, from a shell that has no production values: the trial keeps them out, but these commands read them. If your Node.js is older than 24.10, run `PATH="$(dirname "$(npx --yes -p node@24 -- node -p process.execPath)"):$PATH"` in that shell first.
 
 - **One page, and the error behind a 500:** `./node_modules/.bin/upwind inspect /blog/hello`.
 - **Real pages:** start `./node_modules/.bin/upwind preview --port 0` in the background, keep its process ID, and wait for the line with the address. A 200 does not say that a page shows what it should: check that the body has text you expect from the source. Then `kill` that process ID.
 - **Whether the problem is the app's own:** `VERCEL=1 ./node_modules/.bin/next build` builds the app without Upwind. If that fails the same way, it is.
-- **A build that takes more than `next build`:** The trial runs neither a `prebuild` script nor the other commands of a `build` script, and `manual` names them. Read them, and run in the copy what the build needs, but nothing that writes outside it. The files of a Git submodule, which the copy does not have either, you can copy there from the user's checkout. Then run `./node_modules/.bin/upwind build` and `./node_modules/.bin/upwind preview --check --json`.
+- **A build that takes more than `next build`:** The trial runs neither a `prebuild` script nor the other commands of a `build` script, and `manual` names them. Read them, and run in the copy what the build needs, but nothing that writes outside it. The copy has no files of a Git submodule either: export them there from the user's checkout with `git archive`, at the commit the app records. Then run `./node_modules/.bin/upwind build` and `./node_modules/.bin/upwind preview --check --json`.
 
-The copy keeps no test values: give `inspect` and `preview` the same `--env-file`, and a build the variables themselves. In a workspace, `node_modules/.bin` can be at the root of the copy instead. When you are done, delete the `upwind-try-` directory that holds the copy, and stop nothing that you did not start.
+The copy does not keep the `--env-file`: give `inspect` and `preview` the same one, and a build the variables themselves. In a workspace, `node_modules/.bin` can be at the root of the copy instead. When you are done, delete the `upwind-try-` directory that holds the copy, and stop nothing that you did not start.
 
 Look a message that starts with `upwind:` or `@stayingupwind/adapter:` up in [Troubleshooting](https://www.stayingupwind.com/docs/resources/troubleshooting.md). Do not rewrite application code to get past an error.
 
