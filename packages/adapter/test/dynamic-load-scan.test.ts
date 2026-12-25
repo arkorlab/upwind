@@ -176,6 +176,30 @@ const BOUND: readonly (readonly [string, string])[] = [
   ['its main module', 'export const load = (require) => require.main.require(name);'],
 ];
 
+/** A `require` the module binds that may be a loader it made, which the bundler does not follow. */
+const MADE: readonly (readonly [string, string])[] = [
+  [
+    'by `createRequire`',
+    "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url); export const load = (name) => require(name);",
+  ],
+  [
+    'by `createRequire` under another name',
+    "import { createRequire as make } from 'node:module'; const require = make(import.meta.url); export const load = (name) => require(name);",
+  ],
+  [
+    'where there is none',
+    'const require = globalThis.require ?? createRequire(import.meta.url); export const load = (name) => require(name);',
+  ],
+  [
+    'after its declaration',
+    'let require; if (flag) require = createRequire(import.meta.url); export const load = (name) => require(name);',
+  ],
+  [
+    'as the default of a parameter',
+    'export const load = (name, require = createRequire(import.meta.url)) => require(name);',
+  ],
+];
+
 /** The loader used where a `require` the module binds is out of reach, and what the record shows. */
 const OUT_OF_REACH: readonly (readonly [string, string, string])[] = [
   [
@@ -266,7 +290,7 @@ describe('the scan against the record it stands in front of', () => {
   });
 
   it('reports through the scan what it reports without it', () => {
-    for (const cases of [REPORTED, NOT_REPORTED, PARSED_ANYWAY, BOUND]) {
+    for (const cases of [REPORTED, NOT_REPORTED, PARSED_ANYWAY, BOUND, MADE]) {
       for (const [, source] of cases) {
         expect(dynamicLoadsOf('entry.js', source)).toHaveLength(recorded(source));
       }
@@ -277,6 +301,10 @@ describe('the scan against the record it stands in front of', () => {
 describe('a `require` the module binds itself', () => {
   it.each(BOUND)('is not the loader as %s', (_name, source) => {
     expect(dynamicLoadsOf('entry.js', source)).toStrictEqual([]);
+  });
+
+  it.each(MADE)('is a loader where the module makes one %s', (_name, source) => {
+    expect(dynamicLoadsOf('entry.js', source).map((load) => load.text)).toContain('require(name)');
   });
 
   it.each(OUT_OF_REACH)('leaves the loader what it is %s', (_name, source, text) => {

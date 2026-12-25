@@ -1,6 +1,6 @@
 import type { Node } from '@oxc-project/types';
 
-import { FUNCTION_TYPES, type Visit } from './load-visits.ts';
+import { FUNCTION_TYPES, pushChildren, type Visit } from './load-visits.ts';
 
 /**
  * The scopes in which a module binds a name itself: by a parameter, a declaration, an import, or
@@ -74,10 +74,42 @@ function nearest(visit: Visit, holds: (candidate: Visit) => boolean): Node {
   return at.node;
 }
 
-/** The scope the identifier at `visit` binds its name in; `undefined` where it binds nothing. */
+/** Whether working `value` out calls anything; not what a function it makes calls later. */
+function calls(value: Node): boolean {
+  const pending: Visit[] = [{ node: value, up: undefined, key: undefined, statement: value }];
+  for (let at = pending.pop(); at !== undefined; at = pending.pop()) {
+    if (at.node.type === 'CallExpression') {
+      return true;
+    }
+    if (!FUNCTION_TYPES.has(at.node.type)) {
+      pushChildren(at, pending);
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether the name at `visit` may be given a loader where it is bound: `createRequire` makes one,
+ * by whatever name a module imports it, and a variable bound to nothing is given its value later.
+ */
+function mayHoldLoader({ up }: Visit): boolean {
+  if (up?.node.type === 'AssignmentPattern') {
+    return calls(up.node.right);
+  }
+  // The variable of a loop over a list has no value of its own, and gets each of the list's.
+  if (up?.node.type !== 'VariableDeclarator' || up.up?.key === 'left') {
+    return false;
+  }
+  return up.node.init === null || calls(up.node.init);
+}
+
+/**
+ * The scope the identifier at `visit` binds its name in; `undefined` where it binds nothing, or
+ * may bind a loader (`mayHoldLoader`).
+ */
 export function scopeBoundIn(visit: Visit): Node | undefined {
   const { up, key } = wholePattern(visit);
-  if (up?.up === undefined) {
+  if (up?.up === undefined || mayHoldLoader(visit)) {
     return undefined;
   }
   const scope = BINDING_FIELDS.get(`${up.node.type}.${String(key)}`);
