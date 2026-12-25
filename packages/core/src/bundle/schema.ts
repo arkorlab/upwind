@@ -356,10 +356,10 @@ export type SourceMapRef = z.infer<typeof sourceMapSchema>;
 
 /**
  * What a host needs to know of the Workflow SDK a deployment runs: where the workflow Function
- * takes a queue's messages (`route`, the SDK's flow route under the project's `basePath`), and the
- * `workflow` release the project installed (`sdk`), so that a host whose queue and storage speak
- * one version of the SDK's protocol can refuse a deployment built against another before it
- * takes traffic, rather than fail every run it starts.
+ * takes a queue's messages (`route`, the SDK's flow route, under the project's `basePath` and the
+ * route prefix it gave the SDK), and the `workflow` release the project installed (`sdk`), so that a
+ * host whose queue and storage speak one version of the SDK's protocol can refuse a deployment built
+ * against another before it takes traffic, rather than fail every run it starts.
  */
 export const workflowSchema = z.object({
   route: z.string().startsWith('/'),
