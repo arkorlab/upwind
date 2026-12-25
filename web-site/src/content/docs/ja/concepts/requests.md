@@ -147,6 +147,8 @@ Pages Router のクライアントは `/_next/data/<buildId>/<page>.json` でペ
 - `getServerSideProps` があるページでは、専用のエントリーポイントを Function がレンダリングします。
 - それ以外の `/_next/data` リクエストもすべて Function が処理します。ミドルウェアまたは `i18n` があるアプリでは、上の 2 つも Function が処理します。
 
+ミドルウェアがあると、クライアントはリンク先がどのページになるかを知るために、props を持たないページの props も要求します。Function は `{}` を返し、ページ名を `x-nextjs-matched-path` に入れます。:badge[次のリリース]{tone="next"} 0.8.1 まではこれが `404` になり、該当するリンクごとにブラウザーのコンソールへ表示されます。
+
 `routing.shouldNormalizeNextData` は、ルーティング前に `/_next/data` の URL を Next.js と同様にページ自身のパスへ正規化するかを示します。ホームページの出力名は `/index` で、`/` でも提供します。
 
 ## `/_next/image`
@@ -245,6 +247,8 @@ Next.js のルーターは、最初のルールを判定する前に、ロケー
 - **`next.config` のルールとミドルウェアの matcher** は、ページ、`public/` のファイル、API ルートのどれに行き着くパスでも、ロケールを付けたパスと照合します。ルールと matcher には `next build` がロケールを書き加えるため、自分ではロケールなしで書きます。
 - **`pages/` のページ**はどのロケールでも見つかります。`/about` は既定のロケールのページです。
 - **App Router のページ、Route Handler、API ルート、`public/` のファイル**には固有のロケールがなく、それ自身のパスで見つかります。`/ja/dashboard` ではなく `/dashboard` です。:badge[次のリリース]{tone="next"} 0.8.1 までは、App Router のページと Route Handler がそのパスで `404` を返します。
+
+`/` を開いた訪問者が別のロケールを好む場合は、何よりも先に応答します。`next.config` のリダイレクトより前で、ミドルウェアも実行しません。好みは `NEXT_LOCALE` Cookie で判定し、なければ `Accept-Language` で判定します。応答はそのロケールのルート、または `i18n.domains` にあるそのロケールのドメインへの `307` です。`localeDetection: false` で無効になります。:badge[次のリリース]{tone="next"} 0.8.1 まではミドルウェアを先に実行し、`trailingSlash` の設定にかかわらず `/ja/` へリダイレクトするため、そこから `/ja` への 2 回目のリダイレクトが起きます。
 
 `next start` はこのようなページにも応答しますが、Next.js 自身は App Router での `i18n` を非対応と警告します。App Router のアプリ向けに Next.js が案内しているのは、[`[lang]` セグメントを使う方法](https://nextjs.org/docs/app/guides/internationalization)です。
 

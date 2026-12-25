@@ -147,6 +147,8 @@ The Pages Router's client asks for a page's props at `/_next/data/<buildId>/<pag
 - For a page with `getServerSideProps`, it is an entrypoint of its own, and the Function renders it.
 - Every other `/_next/data` request is the Function's. In an app with a middleware or `i18n`, every one of these is the Function's too.
 
+With a middleware, the client also asks for the props of a page that has none, to learn which page a link leads to. The Function answers `{}`, with the page's name in `x-nextjs-matched-path`. :badge[Next release]{tone="next"} In 0.8.1 and earlier, this is a `404`, which the browser's console shows for each such link.
+
 `routing.shouldNormalizeNextData` says whether `/_next/data` URLs are normalized to the page's own path before routing, as Next.js does. The home page's output is named `/index`, and is offered under `/` too.
 
 ## `/_next/image`
@@ -245,6 +247,8 @@ Next.js's router puts the default locale in front of every path that names none 
 - **The rules of `next.config` and the middleware's matchers** are matched on the path with its locale, whatever the path leads to: a page, a file of `public/` or an API route. `next build` writes the locale into each of them, so you write them without one.
 - **Pages of `pages/`** are found with any locale, and `/about` is the default one's.
 - **App Router pages, Route Handlers, API routes and the files of `public/`** have no locale of their own. They are found at their own path: `/dashboard`, not `/ja/dashboard`. :badge[Next release]{tone="next"} In 0.8.1 and earlier, an App Router page or a Route Handler answers `404` there.
+
+A visitor who asks for `/` and prefers another locale, by the `NEXT_LOCALE` cookie or else `Accept-Language`, is answered first of all: before a redirect of `next.config`, and without the middleware. The answer is a `307` to that locale's root, or to its domain in `i18n.domains`. `localeDetection: false` turns this off. :badge[Next release]{tone="next"} In 0.8.1 and earlier, the middleware runs first, and the redirect goes to `/ja/` whatever `trailingSlash` says, from where a second one leads to `/ja`.
 
 Next.js itself warns that `i18n` is unsupported in the App Router, though `next start` answers such pages. For an App Router app, [a `[lang]` segment](https://nextjs.org/docs/app/guides/internationalization) is the way it documents.
 
