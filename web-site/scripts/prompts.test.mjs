@@ -98,6 +98,8 @@ for (const relative of ['get-started/client-projects.md', 'ja/get-started/client
       // The diagnosis runs none of the project's code. All that follows does.
       locale === 'ja' ? '許可された場合だけ' : 'Only with approval',
       'npx --yes upwind@latest try /path/to/app --path /products/1 --keep --json',
+      // For a project with no lockfile. npm runs its scripts for --package-lock-only too.
+      'npm install --package-lock-only --ignore-scripts',
       '`verdict`',
       '`copy`',
       'npx upwind preview --port 0',
@@ -113,8 +115,8 @@ for (const relative of ['get-started/client-projects.md', 'ja/get-started/client
     const [{ prompt }] = found;
     assert.match(prompt, /Do not change the project|プロジェクトの変更、/u);
     assert.doesNotMatch(prompt, /upwind(?:@latest)? (?:deploy|migrate)\b/u);
-    // With next: latest and no lockfile, a trial stops before it installs anything. What it says to
-    // do, an install, is done in a clone.
+    // With next: latest and no lockfile, a trial stops before it installs anything. The lockfile it
+    // needs is made in a clone, where no script of the project gets to see the shell's variables.
     inOrder(
       prompt,
       '`postinstall`',
@@ -123,6 +125,7 @@ for (const relative of ['get-started/client-projects.md', 'ja/get-started/client
       '`needsDecision`',
       '`next-unknown`',
       'clone',
+      '--ignore-scripts',
       '`--env-file',
       '`--keep`',
       '`copy`',
@@ -147,7 +150,7 @@ test('the Agent Skill keeps a check apart from a trial', async () => {
   assert.match(diagnose, /report the version as unknown/u);
   assert.match(diagnose, /A check ends here\./u);
   // With next: latest and no lockfile, a trial stops before it installs anything: the lockfile it
-  // needs is made in a clone, never in the project.
+  // needs is made in a clone, never in the project, and without running the project's scripts.
   const trial = skill.slice(end, skill.indexOf('## 4. Report'));
   inOrder(
     trial,
@@ -156,7 +159,8 @@ test('the Agent Skill keeps a check apart from a trial', async () => {
     '`verdict`',
     '`next-unknown`',
     'clone the project to a temporary directory',
-    'commit the lockfile in the clone',
+    '--ignore-scripts',
+    'commit it in the clone',
     '`--keep`',
   );
   // The copy the site serves is the source, word for word.
