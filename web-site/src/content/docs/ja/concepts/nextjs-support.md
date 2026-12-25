@@ -137,32 +137,33 @@ next 15.5.0 is outside the versions deployed (>=16.2.0 <17.0.0)
 
 ## 配信できるもの
 
-| 機能                                                                               | 配信方法                                                                                                                                        |
-| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| App Router の Server Components、ストリーミング、Server Actions                    | app Function で処理                                                                                                                             |
-| Partial Prerendering、Cache Components                                             | シェルはストレージから、残りは Function から配信                                                                                                |
-| `"use cache"`、ISR、`revalidateTag`／`updateTag`、キャッシュ対象の `fetch`         | ビルド時に指定したホストのキャッシュモジュールで保持。`upwind build` では Upwind のものを指定。[キャッシュ](/docs/concepts/caching)を参照       |
-| 独自の `cacheHandler`／`cacheHandlers`                                             | Function に同梱。静的エクスポートでは同梱先の Function がない                                                                                   |
-| Pages Router の `getStaticProps`、`getServerSideProps`、API ルート                 | クライアントルーターが要求する `_next/data` 出力も含む                                                                                          |
-| `proxy.ts` と非推奨の `middleware.ts`                                              | エッジがアプリの起動前に実行できるよう、専用の Function にも同梱                                                                                |
-| `export const runtime = 'edge'` を指定したルート                                   | ビルド時の出力を配信するか、リクエストごとに全体をレンダリング。[ランタイム](/docs/develop/runtimes)を参照                                      |
-| `next/image`                                                                       | エッジで最適化                                                                                                                                  |
-| `next/og`                                                                          | ビルド時に描画。動的ルートの場合は Function が描画                                                                                              |
-| WebAssembly                                                                        | アップロード時に 1 回だけコンパイル                                                                                                             |
-| `instrumentation.ts`、ドラフトモード                                               |                                                                                                                                                 |
-| `basePath`, `trailingSlash`, `i18n`                                                |                                                                                                                                                 |
-| 静的エクスポート（`output: 'export'`）                                             | 通常と同じバンドルでサーバー関連の部分が空。[静的エクスポート](/docs/develop/static-export)を参照                                               |
-| cron ジョブ                                                                        | `upwind.config.ts` または `vercel.json` で宣言し、ビルド時に検査。[スケジュール実行](/docs/storage/scheduled-work)を参照                        |
-| Workflow SDK（`"use workflow"`、`workflow` 5.x）                                   | フロールートを専用の Function として実行。World はホストが提供。[ワークフロー](/docs/storage/workflows)を参照                                   |
-| WebSocket ルートハンドラー（`GET` に `101` と `webSocket` を返す）                 | [WebSocket](/docs/develop/websockets) を参照                                                                                                    |
-| Rust ルートハンドラー（`app/**/route.rs`）                                         | [Rust](/docs/develop/rust) を参照                                                                                                               |
-| Go ルートハンドラー（`app/**/route.go`、実験的）                                   | WebAssembly にコンパイル。Next.js 16.5 と `experimental.goRoutes` が必要                                                                        |
-| Go プロキシー（`proxy.go`、実験的）                                                | 専用の Worker。Next.js 16.5 と `experimental.goRoutes` が必要                                                                                   |
-| Python Functions（`api/**/*.py`、実験的）                                          | ホストが動かすコンテナーで実行。`upwind deploy` ではコンテナーを使えない。[Python Functions](/docs/develop/runtimes#python-functions) を参照    |
-| モジュールスコープで作成する PostgreSQL クライアント（`postgres`、`pg` の `Pool`） | リクエストごとに 1 つずつ使用。[PostgreSQL](/docs/storage/database#postgresql) を参照                                                           |
-| モジュールスコープで作成する MySQL、MongoDB、Redis、SMTP クライアント              | :badge[次のリリース]{tone="next"} リクエストごとに 1 つずつ使用。[MySQL、MongoDB、Redis](/docs/storage/database#mysql-mongodb-and-redis) を参照 |
-| MCP のルートハンドラー（`@next/mcp`）                                              | ツールのスキーマは、コードを生成しない MCP SDK の Workers 向けバリデーターで検証                                                                |
-| Webpack ビルド（実験的）                                                           | [バンドラー](#bundlers)を参照                                                                                                                   |
+| 機能                                                                               | 配信方法                                                                                                                                                             |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| App Router の Server Components、ストリーミング、Server Actions                    | app Function で処理                                                                                                                                                  |
+| Partial Prerendering、Cache Components                                             | シェルはストレージから、残りは Function から配信                                                                                                                     |
+| `"use cache"`、ISR、`revalidateTag`／`updateTag`、キャッシュ対象の `fetch`         | ビルド時に指定したホストのキャッシュモジュールで保持。`upwind build` では Upwind のものを指定。[キャッシュ](/docs/concepts/caching)を参照                            |
+| 独自の `cacheHandler`／`cacheHandlers`                                             | Function に同梱。静的エクスポートでは同梱先の Function がない                                                                                                        |
+| Pages Router の `getStaticProps`、`getServerSideProps`、API ルート                 | クライアントルーターが要求する `_next/data` 出力も含む                                                                                                               |
+| `proxy.ts` と非推奨の `middleware.ts`                                              | エッジがアプリの起動前に実行できるよう、専用の Function にも同梱                                                                                                     |
+| `export const runtime = 'edge'` を指定したルート                                   | ビルド時の出力を配信するか、リクエストごとに全体をレンダリング。[ランタイム](/docs/develop/runtimes)を参照                                                           |
+| `next/image`                                                                       | エッジで最適化                                                                                                                                                       |
+| `next/og`                                                                          | ビルド時に描画。動的ルートの場合は Function が描画                                                                                                                   |
+| WebAssembly                                                                        | アップロード時に 1 回だけコンパイル                                                                                                                                  |
+| `instrumentation.ts`、ドラフトモード                                               |                                                                                                                                                                      |
+| `basePath`, `trailingSlash`, `i18n`                                                |                                                                                                                                                                      |
+| 静的エクスポート（`output: 'export'`）                                             | 通常と同じバンドルでサーバー関連の部分が空。[静的エクスポート](/docs/develop/static-export)を参照                                                                    |
+| cron ジョブ                                                                        | `upwind.config.ts` または `vercel.json` で宣言し、ビルド時に検査。[スケジュール実行](/docs/storage/scheduled-work)を参照                                             |
+| Workflow SDK（`"use workflow"`、`workflow` 5.x）                                   | フロールートを専用の Function として実行。World はホストが提供。[ワークフロー](/docs/storage/workflows)を参照                                                        |
+| WebSocket ルートハンドラー（`GET` に `101` と `webSocket` を返す）                 | [WebSocket](/docs/develop/websockets) を参照                                                                                                                         |
+| Rust ルートハンドラー（`app/**/route.rs`）                                         | [Rust](/docs/develop/rust) を参照                                                                                                                                    |
+| Go ルートハンドラー（`app/**/route.go`、実験的）                                   | WebAssembly にコンパイル。Next.js 16.5 と `experimental.goRoutes` が必要                                                                                             |
+| Go プロキシー（`proxy.go`、実験的）                                                | 専用の Worker。Next.js 16.5 と `experimental.goRoutes` が必要                                                                                                        |
+| Python Functions（`api/**/*.py`、実験的）                                          | ホストが動かすコンテナーで実行。`upwind deploy` ではコンテナーを使えない。[Python Functions](/docs/develop/runtimes#python-functions) を参照                         |
+| モジュールスコープで作成する PostgreSQL クライアント（`postgres`、`pg` の `Pool`） | リクエストごとに 1 つずつ使用。[PostgreSQL](/docs/storage/database#postgresql) を参照                                                                                |
+| モジュールスコープで作成する Redis クライアント（`redis`）                         | :badge[次のリリース]{tone="next"} リクエストごとに 1 つずつ使用。[Redis](/docs/storage/database#redis) を参照                                                        |
+| モジュールスコープで作成する MySQL、MongoDB、`ioredis`、SMTP クライアント          | :badge[次のリリース]{tone="next"} リクエストごとに 1 つずつ使用。[MySQL、MongoDB、そのほかのサーバー](/docs/storage/database#mysql-mongodb-and-other-servers) を参照 |
+| MCP のルートハンドラー（`@next/mcp`）                                              | ツールのスキーマは、コードを生成しない MCP SDK の Workers 向けバリデーターで検証                                                                                     |
+| Webpack ビルド（実験的）                                                           | [バンドラー](#bundlers)を参照                                                                                                                                        |
 
 これらの機能を使うために Upwind から何かをインポートする必要はありません。コードは Next.js のままです。Upwind を外すときに置き換えるのは `@stayingupwind/sdk` 経由のストレージと `upwind.config.*` の cron ジョブだけです。
 

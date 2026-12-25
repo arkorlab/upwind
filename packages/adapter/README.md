@@ -895,10 +895,45 @@ drivers as they are. A project that uses neither driver gets the same bundle as 
 PostgreSQL wire server in the test process, bundled both ways a build carries them: into the
 app bundle, and as the linked ES modules a Turbopack chunk imports.
 
+## Redis clients
+
+`redis` (node-redis) documents one client for the process, made at module scope and connected once.
+In a Function, its second request fails as a pooled PostgreSQL connection's does. What
+`createClient` and `createClientPool` make is served one per request as well, by the same means:
+
+- **`modifyConfig`** adds `redis` and `@redis/client` to `serverExternalPackages`, each where the
+  project neither lists it already nor transpiles it. `redis` is made on `@redis/client`, which
+  other packages (`@keyv/redis`) import themselves.
+- **The Function's bundler** resolves the entry of `@redis/client` to a module of its own, which
+  hands whatever imports it the package with those two functions replaced (`scopedRedis`).
+
+`packages/runtime/src/redis-clients.ts` serves them. A request's client is a duplicate of the
+application's, made the first time the request uses it. Where the application has connected its
+own, in whichever request, the duplicate is connected as it is made, and `isReady` is true of it
+from then on, since what is sent before the connection is there waits for it. Closed in one request,
+the client is closed in the next ones, until the application connects it again. What a request's
+client emits, the application's emits, since the listeners are on that one. A view of a client
+(`withTypeMapping()`, `legacy()`, …), a `duplicate()` and a `createPool()` are served the same way.
+
+Two options are not as the application's client has them. Client-side caching is off in a request's
+client: what makes an entry stale is told to the connection that read it, which ends with the
+request. And maintenance notifications are off unless the application turns them on: release 6 looks
+the server's name up over DNS before it asks for them, and does not connect where that fails.
+
+This holds from `redis` 4.1, the first release made on `@redis/client`. `createCluster` and
+`createSentinel` are left as they are. As with `postgres`, webpack bundles a copy that the project
+directory does not resolve into the chunks, where it is served as it is: the one `@keyv/redis`
+brings, under pnpm. The same suite runs 4.7 and 6.4 in workerd against a Redis wire server in the
+test process.
+
+A client that is connected as its module is loaded — `export default client.connect()` — is held by the
+request that loaded it until the connection is made (`heldForOthers`, as for the clients below), since
+every later request waits for that promise.
+
 ## Clients of other servers
 
-The clients for MySQL, MariaDB, MongoDB, Redis and SMTP are made at module scope as well, and fail as a
-`pg` `Pool` would. What they keep of their connections is on the client itself, and most of them are
+The clients for MySQL, MariaDB, MongoDB and SMTP, and `ioredis`, are made at module scope as well, and
+fail as a `pg` `Pool` would. What they keep of their connections is on the client itself, and most of them are
 in the chunks Next.js bundles, with no name left to resolve. So nothing is put in their place: the build
 writes a call into the package's own code (`connection-clients.ts`), found by the words of its
 constructor, which a minifier leaves as they are.
@@ -907,15 +942,14 @@ constructor, which a minifier leaves as they are.
 | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `mysql2`, `mongodb`, `tarn`, `sequelize-pool`, `ioredis`, `nodemailer`'s pool | `statePerRequest`: the fields that hold connections, what waits for one and the timers are the request's own. The client stays one object |
 | `mongodb`'s monitor of a server                                               | `monitorPerRequest`: a request starts one where it asks for a check, so a client whose replica set elects another primary goes on         |
-| `redis`                                                                       | `redisClients`: a request gets a client of its own, made with the same options and listeners, and connected where the application's is    |
 | `mariadb`                                                                     | `mariadbPool`: a pool for each request, since the driver's is in private fields. It opens a connection for a query, and none ahead of one |
-| `mongodb`, `redis`, `bullmq`, `typeorm`, as they connect                      | `heldForOthers`: the request that begins to connect holds it with `waitUntil`, since every later request waits for that promise           |
+| `mongodb`, `bullmq`, `typeorm`, as they connect                               | `heldForOthers`: the request that begins to connect holds it with `waitUntil`, since every later request waits for that promise           |
 
 `knex` and `mssql` keep their connections in `tarn`, `sequelize` 6 in `sequelize-pool`, `mongoose` in
 `mongodb` and `bullmq` in `ioredis`, so they need nothing of their own. A release that writes its
 constructor otherwise is not found and runs as it is. `test/connection-clients.test.ts` looks for each
-line in the package as npm publishes it, and in the same file minified, and serves `ioredis`, `redis` and
-`tarn` in workerd; the versions it installs are in the workspace's catalog, where an update that no
+line in the package as npm publishes it, and in the same file minified, and serves `ioredis`, `tarn` and
+— through the section above — `redis` in workerd; the versions it installs are in the workspace's catalog, where an update that no
 longer matches fails.
 
 `ws` opens a WebSocket with a request of `node:http`'s over a connection it makes, and is handed the

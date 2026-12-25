@@ -367,6 +367,7 @@ A request for `/__upwind/…` can also reach Next.js's router from inside — a 
 | Go Proxy (experimental)                                                   | Dedicated Worker, with support for conditional [matchers](#go-proxy-on-workers)    |
 | Python Functions, `api/**/*.py` (experimental)                            | In a container a host runs ([below](#python-functions))                            |
 | PostgreSQL clients made once, at module scope (`postgres`, `pg`'s `Pool`) | Served one per request ([PostgreSQL](#postgresql))                                 |
+| Redis clients made once, at module scope (`redis`)                        | Served one per request ([Redis](#redis))                                           |
 | MCP Route Handlers (`@next/mcp`)                                          | Tool schemas checked by the MCP SDK's Workers validator                            |
 | `instrumentation.ts`, Draft Mode                                          |                                                                                    |
 | `basePath`, `trailingSlash`, `i18n`                                       |                                                                                    |
@@ -642,6 +643,27 @@ export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 - **Connections are opened per request,** so a database that limits connections is best reached through a connection pooler when many requests run at once.
 
 Only in a Function built for Cloudflare: `next dev`, the prerendering in `next build`, and a Function on Node.js use the drivers as they are.
+
+### Redis
+
+**The one client `redis` (node-redis) documents works as well:** made at module scope, connected once, used by every request. A Function serves each request from a connection of its own, made from the options your code gave:
+
+```ts
+import { createClient } from 'redis';
+
+const client = createClient({ url: process.env.REDIS_URL });
+client.on('error', (error) => console.error('Redis:', error));
+
+export async function redis() {
+  if (!client.isOpen) await client.connect();
+  return client;
+}
+```
+
+- **A request's connection is its own.** It opens when the request first uses the client, and closes when the request and its `after()` work are done. A client your code has connected in one request is open in the next ones too, and its listeners hear the events of every request's connection.
+- **What `createClient` and `createClientPool` make** is served so, from `redis` 4.1 on and from `@redis/client`, which `@keyv/redis` and other packages are made on.
+- **Clusters and sentinels are left as they are:** make them inside the request.
+- **`redis` and `@redis/client` are left out of the server chunks**, on the same terms as `postgres`.
 
 ## Scheduled work
 

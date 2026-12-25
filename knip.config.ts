@@ -19,10 +19,10 @@ const config: KnipConfig = {
       entry: ['tools/native-addon-next-ci.mts'],
     },
     // The native server and the Rust route's Webpack loader are loaded by generated paths.
-    // The PostgreSQL drivers `test/database-pools.test.ts` bundles are imported by the application
-    // it writes, not by a module of its own, and the clients `test/connection-clients.test.ts` looks
-    // into are read as files. `test/published-types.ts` is read by `tsc` alone: it
-    // holds the main entry's declarations to the sources.
+    // The PostgreSQL drivers and Redis clients `test/database-pools.test.ts` bundles are imported by
+    // the application it writes, not by a module of its own, and the clients
+    // `test/connection-clients.test.ts` looks into are read as files. `test/published-types.ts` is
+    // read by `tsc` alone: it holds the main entry's declarations to the sources.
     'packages/adapter': {
       entry: [
         'src/native/server.ts',
@@ -34,7 +34,8 @@ const config: KnipConfig = {
         'drizzle-orm',
         'pg',
         'postgres',
-        '@redis/client',
+        'redis',
+        'redis-4',
         'ioredis',
         'mariadb',
         'mongodb',

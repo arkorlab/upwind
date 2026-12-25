@@ -1,5 +1,5 @@
 import { installActionRedirects } from './action-redirects.ts';
-import { installBoundContexts } from './bound-contexts.ts';
+import { installBoundFunctions } from './bound-functions.ts';
 import { installBuiltinArguments } from './builtin-arguments.ts';
 import { installFetchCacheModes } from './fetch-cache-mode.ts';
 import { installFetchCacheWrites } from './fetch-cache-writes.ts';
@@ -17,16 +17,16 @@ import { installWorkflowSdk } from './workflow.ts';
  * cache hands a write to (`fetch-cache-writes.ts`), the symbol the application's storage bindings
  * are read from, which its modules may look at as they are evaluated (`resources.ts`), the runner
  * Sentry's SDK reads its random values in, which a copy of it resolves at its first read
- * (`random-safe-context.ts`), and, in a deployment that carries the Workflow SDK, the engine its
- * workflows run on (`workflow.ts`). Native Headers also keep Web IDL's pair-iterator alias
- * (`headers-iterator.ts`), Node.js's buffers and ciphers the arguments a call may leave out
- * (`builtin-arguments.ts`), and what a module binds to its context as it is loaded stays callable by
- * every request (`bound-contexts.ts`). Imported first by `function.ts`, for its effect alone.
+ * (`random-safe-context.ts`), the functions a module binds to an async context as it is evaluated,
+ * for every request to call (`bound-functions.ts`), and, in a deployment that carries the Workflow
+ * SDK, the engine its workflows run on (`workflow.ts`). Native Headers also keep Web IDL's
+ * pair-iterator alias (`headers-iterator.ts`), and Node.js's buffers and ciphers the arguments a call
+ * may leave out (`builtin-arguments.ts`). Imported first by `function.ts`, for its effect alone.
  */
 
 installHeadersIterator();
 installBuiltinArguments();
-installBoundContexts();
+installBoundFunctions();
 installTaskScheduler();
 installFetchCacheModes();
 installActionRedirects();

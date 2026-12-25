@@ -365,7 +365,31 @@ export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 - **`next dev`, prerendering and the Node.js target** use the drivers as they are.
 - **`upwind preview` connects too.** :badge[Next release]{tone="next"} In 0.8.1 and earlier, a preview refuses every TCP connection, so these drivers fail in it.
 
-## MySQL, MongoDB and Redis
+## Redis
+
+:badge[Next release]{tone="next"} An app that uses `redis` (node-redis) keeps the one client its documentation describes: made at module scope, connected once, used by every request. In a Function built for Cloudflare, that client serves each request from a connection of its own, made from the options your code gave. The code needs no change:
+
+```ts title="lib/redis.ts"
+import { createClient } from 'redis';
+
+const client = createClient({ url: process.env.REDIS_URL });
+client.on('error', (error) => console.error('Redis:', error));
+
+export async function redis() {
+  if (!client.isOpen) await client.connect();
+  return client;
+}
+```
+
+- **A request's connection is its own.** It opens when the request first uses the client, and closes once the request and the work `after()` runs are done. A client your code has connected in one request is open in the next ones too, and a listener you add with `client.on()` hears the events of every request's connection.
+- **Served this way:** what `createClient` and `createClientPool` make, from `redis` 4.1 and later or from `@redis/client`. A package that uses either, such as `@keyv/redis`, works too.
+- **Left as they are:** `createCluster` and `createSentinel`. Make those inside the request. An `ioredis` client is served per request as well; see [MySQL, MongoDB and other servers](#mysql-mongodb-and-other-servers).
+- **`redis` and `@redis/client` are added to `serverExternalPackages`** by the build. Do not list them in `transpilePackages`: their clients are then not served per request. Nor are those of a copy that `next build --webpack` bundles because the project itself does not resolve it, such as the one `@keyv/redis` brings under pnpm.
+- **`next dev`, prerendering and the Node.js target** use the package as it is.
+
+Up to 0.9.0, a build fails with `redis` 5.9 or later. With an earlier `redis` it succeeds, and a client made at module scope fails from the second request on.
+
+## MySQL, MongoDB and other servers
 
 :badge[Next release]{tone="next"} The clients of other servers work in the same way. Make one at module scope, as its documentation has it, and each request is served over connections of its own:
 
@@ -381,7 +405,7 @@ export default client.connect();
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | MySQL or MariaDB           | `mysql2` 3.13 or later (`createPool`), `mariadb` 3.1 or later. So Drizzle over `mysql2`, and Prisma 7's `@prisma/adapter-mariadb` |
 | MongoDB                    | `mongodb` 4.x to 8.x. So `mongoose`                                                                                               |
-| Redis                      | `redis` 4.x to 6.x, `ioredis` 4.x to 6.x. So a `bullmq` queue                                                                     |
+| Redis, with `ioredis`      | `ioredis` 4.x to 6.x. So a `bullmq` queue. For `redis`, see [Redis](#redis)                                                       |
 | Any of them, or PostgreSQL | `knex` 3.x, `sequelize` 6.x and `typeorm`, over one of these drivers or `pg`                                                      |
 | An SMTP server             | `nodemailer` 6.x to 11.x, made with `pool: true`                                                                                  |
 

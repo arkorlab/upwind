@@ -60,7 +60,6 @@
   },
   "devDependencies": {
     "@oxc-project/types": "catalog:",
-    "@redis/client": "catalog:",
     "@types/node": "catalog:",
     "@types/ws": "catalog:",
     "drizzle-orm": "catalog:",
@@ -81,6 +80,8 @@
     "nodemailer": "catalog:",
     "pg": "catalog:",
     "postgres": "catalog:",
+    "redis": "catalog:",
+    "redis-4": "npm:redis@4.7.1",
     "sequelize-pool": "catalog:",
     "tarn": "catalog:",
     "typescript": "catalog:",

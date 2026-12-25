@@ -21,11 +21,23 @@ We make Upwind, so read this page with that in mind. Facts about the other proje
 | Your app uses KV, R2 or D1 resources that already exist on your Cloudflare account               | OpenNext or vinext. `upwind deploy` creates new, empty stores and does not adopt existing ones                                                  |
 | You need a promise of stability                                                                  | Not Upwind yet. It is before 1.0, and its bundle format can change between minor versions                                                       |
 | You build on Windows                                                                             | Try your app on each. Upwind [needs 0.8.0 or later, and has had little testing there](/docs/resources/common-questions#does-it-work-on-windows) |
-| You are on Vercel and happy there                                                                | Vercel. Upwind adds nothing to a deployment there                                                                                               |
+| You are on Vercel, and want to pay less or to serve from Cloudflare's larger network             | Upwind, on Next.js 16.2 or later. [What the move changes](#from-vercel-to-cloudflare)                                                           |
+| You want to stay on Vercel                                                                       | Vercel. It runs your `next build` as it is, and Upwind adds nothing to a deployment there                                                       |
 | One Node.js server is enough                                                                     | [`next start`](https://nextjs.org/docs/app/getting-started/deploying), which supports every Next.js feature                                     |
 | You are on Next.js 16.2 or later, want to keep `next build`, and use Cache Components on Workers | Upwind                                                                                                                                          |
 
 Whichever you pick, try it on your own app before you decide. You can do that with any of them on a branch, while your current hosting stays as it is.
+
+## From Vercel to Cloudflare
+
+Two reasons to move an app that already works on Vercel, taken from both companies' own pages as they were on 2026-12-25:
+
+- **Price.** [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) starts at $5 a month for the whole account and has no charge for data transfer. [Vercel Pro](https://vercel.com/docs/plans/pro-plan) starts at $20 a month, with $20 more for each additional paid seat. Both include some usage, and both charge for what goes past it.
+- **Network.** Cloudflare's [network](https://www.cloudflare.com/network/) is in more than 330 cities. Vercel's [CDN](https://vercel.com/docs/regions) is in 94.
+
+What you save depends on your team and your traffic, so work it out from your own usage. Vercel Pro includes 1 TB of data transfer, for example, and Vercel's Hobby plan is free, while Upwind needs Workers Paid. More cities put a server closer to more of your visitors, but we have not measured one against the other.
+
+Both advantages are Cloudflare's, so OpenNext and vinext give you them too. What sets Upwind apart is how it gets there: it takes the output of your own `next build` through Next.js's Adapter API, rather than converting or reimplementing it. You can try it without leaving Vercel: [one project can deploy to both](/docs/get-started/existing-app#deploy-on-vercel-too).
 
 ## Side by side
 
@@ -121,6 +133,8 @@ Link the source of every claim about a tool.
 - OpenNext: the [`@opennextjs/cloudflare` package](https://www.npmjs.com/package/@opennextjs/cloudflare) (its `peerDependencies`, and the warning its build prints) and [Cloudflare's OpenNext guide](https://developers.cloudflare.com/workers/framework-guides/web-apps/opennext/)
 - vinext: the [`vinext` package's README](https://www.npmjs.com/package/vinext) and [Cloudflare's Next.js guide](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/)
 - Next.js: [Deploying](https://nextjs.org/docs/app/getting-started/deploying)
+- Vercel: [Pro plan](https://vercel.com/docs/plans/pro-plan), [Flat Rate CDN](https://vercel.com/docs/pricing/flat-rate-cdn) and [Regions](https://vercel.com/docs/regions)
+- Cloudflare: [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) and [Network](https://www.cloudflare.com/network/)
 - Upwind: [Next.js support](/docs/concepts/nextjs-support) and [Release status](/docs/resources/release-status)
 
 Something here out of date, or unfair to another project? [Open an issue](https://github.com/arkorlab/upwind/issues/new).

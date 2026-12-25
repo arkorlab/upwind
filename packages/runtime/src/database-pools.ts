@@ -2,6 +2,8 @@ import { Buffer } from 'node:buffer';
 
 import { perRequest } from './per-request.ts';
 
+export { scopedRedis } from './redis-clients.ts';
+
 /**
  * The PostgreSQL clients an application creates once, at module scope, served one per request.
  *
@@ -25,7 +27,7 @@ import { perRequest } from './per-request.ts';
  * written. Its connections go with the request: workerd closes what a request opened when the
  * request is done, and the client is collected with the request's context, the key it is kept by.
  *
- * The other databases' clients, and Redis's, are in `connection-clients.ts`.
+ * The clients of `redis` are in `redis-clients.ts`, and the other databases' in `connection-clients.ts`.
  */
 
 /** A function, as far as a Proxy over one forwards it. */

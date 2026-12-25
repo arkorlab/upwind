@@ -1,6 +1,7 @@
 /**
- * Which request a client made at module scope is being used by, for the clients served one per request
- * (`database-pools.ts`, `connection-clients.ts`).
+ * Which client a request is served by, where an application keeps one for the process: a request's
+ * own, since workerd ties a connection to the request that opened it (`database-pools.ts`,
+ * `redis-clients.ts`, `connection-clients.ts`).
  *
  * The request is the context object the runtime publishes under
  * `globalThis[Symbol.for('@vercel/request-context')]` (`request-context.ts`), read through that

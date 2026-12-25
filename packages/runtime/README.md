@@ -12,7 +12,7 @@ own, and why it must stay a package on disk rather than be inlined into the adap
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `./function`                                               | The entry: one default export with `fetch` for the deployment runtime                                                                           |
 | `./cache-host`                                             | `CacheHost` — the interface a host implements so that the Function has a cache, and the `CacheHostError` one raises. Nothing here implements it |
-| `./database-pools`                                         | What the adapter hands an application in place of `postgres` and `pg`: their module-scope clients, served one per request                       |
+| `./database-pools`                                         | What the adapter hands an application in place of `postgres`, `pg` and `@redis/client`: their module-scope clients, served one per request      |
 | `./connection-clients`                                     | What the adapter has the clients of other servers call, in their own code: their connections, kept once for each request                        |
 | `./bundle-blobs`                                           | The type of what a host's cache module exports to read a blob of the bundle that the build left out of the Function (`BundleBlobReader`)        |
 | `./native`                                                 | What the native Node server is made of: the bridge that calls a Next.js handler, and the group its background tasks run in                      |
@@ -143,6 +143,15 @@ nothing of the visitor's — but the Function answers with what the render made,
 it: no lease, no upload, no record, no value of the data cache, no invalidation. The render runs
 within the request, so what the application reads of the request for itself — its headers, through
 the request context below — is that request's own.
+
+## Functions bound to an async context
+
+workerd ties a function bound with `AsyncResource`, or with `bind` and `snapshot` of
+`AsyncLocalStorage`, to the request that bound it, and refuses it in any other. A library that binds
+one as it loads, as `redis` 6.4 does for its command timeouts, loads within a request here, and
+would answer that request alone. The runtime wraps what binds a function (`bound-functions.ts`): one
+that workerd refuses runs where the isolate started instead, outside the stores of every request,
+and never in those of the request that bound it.
 
 ## What libraries find on the global
 

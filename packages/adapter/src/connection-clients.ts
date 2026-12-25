@@ -5,10 +5,10 @@ import { type Plugin, RolldownMagicString } from 'rolldown';
 import { jsLiteral } from './codegen.ts';
 
 /**
- * The clients beside PostgreSQL's (`database-pools.ts`) that an application makes once, at module
- * scope, each made to serve every request from connections of its own: `mysql2`'s pool, `mariadb`'s,
- * the MongoDB driver's — and so `mongoose`'s —, `tarn`, which `knex` and `mssql` keep their connections
- * in, `sequelize-pool`, `redis`, `ioredis` — and so `bullmq` — and `nodemailer`'s pool.
+ * The clients beside PostgreSQL's and those of `redis` (`database-pools.ts`) that an application makes
+ * once, at module scope, each made to serve every request from connections of its own: `mysql2`'s pool,
+ * `mariadb`'s, the MongoDB driver's — and so `mongoose`'s —, `tarn`, which `knex` and `mssql` keep
+ * their connections in, `sequelize-pool`, `ioredis` — and so `bullmq` — and `nodemailer`'s pool.
  *
  * On Workers a connection belongs to the request that opened it, and what a client hands the next one
  * is a connection it can neither write to nor close: the query is never answered, and the request ends
@@ -186,14 +186,6 @@ const CLIENTS: readonly ClientCode[] = [
       `(this.isCluster||(this.status="wait",${runtime}.statePerRequest(this,${IOREDIS_STATE})),${line})`,
   },
   {
-    // `@redis/client` 1, 5 and 6, which `redis` 4 to 6 make their clients with. What the factory is read
-    // from is a variable in the source, and the call that loads its module where a minifier has put
-    // it in the place of that variable.
-    // eslint-disable-next-line sonarjs/super-linear-regex -- run once per build over a package's file or a chunk, never over anything a request carries
-    line: /(?<name>[\w$]+\.create(?:Client|ClientPool|Cluster|Sentinel))\s*=\s*(?<create>[^\s,;=][^,;=]*?\.(?:default|RedisClientPool)\.create)\b/gu,
-    served: (_line, runtime, { name, create }) => `${name}=${runtime}.redisClients(${create})`,
-  },
-  {
     // mariadb 3, at the end of its pool's constructor
     line: /this\.on\((?<quote>["'`])validateSize\k<quote>\s*,\s*this\.(?<fill>\w+)\)\s*[,;]\s*this\.\k<fill>\(\)(?=[\s;]*\})/gu,
     served: (line, runtime) => `${line};return ${runtime}.mariadbPool(this,this.opts)`,
@@ -205,7 +197,7 @@ const CLIENTS: readonly ClientCode[] = [
 
 /** What each of them has in it somewhere, asked before any is looked for. */
 const WORDS =
-  /_connectionQueue|_removeIdleScheduled|pendingRetryTimers|[pP]rocessingWaitQueue|[mM]onitorId|connectionLock|this\.initializing|isInitialized|_connectionCounter|lazyConnect|\.create(?:Client|ClientPool|Cluster|Sentinel)\b|validateSize|Sec-WebSocket-Key/u;
+  /_connectionQueue|_removeIdleScheduled|pendingRetryTimers|[pP]rocessingWaitQueue|[mM]onitorId|connectionLock|this\.initializing|isInitialized|_connectionCounter|lazyConnect|validateSize|Sec-WebSocket-Key/u;
 
 /** `source`, the clients in it calling `runtime`; `undefined` where it has none. */
 export function withClientsPerRequest(

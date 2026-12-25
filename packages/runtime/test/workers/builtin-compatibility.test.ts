@@ -1,15 +1,13 @@
-import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks';
 import { Buffer } from 'node:buffer';
 import { createCipheriv, createDecipheriv } from 'node:crypto';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { installBoundContexts } from '../../src/bound-contexts.ts';
 import { installBuiltinArguments } from '../../src/builtin-arguments.ts';
 
 /**
  * Where workerd's built-ins ask for more than Node.js's do, run inside workerd: what each would have
- * thrown is what the packages named in the two modules failed with.
+ * thrown is what the packages named in that module failed with.
  */
 
 describe('installBuiltinArguments', () => {
@@ -51,62 +49,5 @@ describe('installBuiltinArguments', () => {
 
     expect(decrypted).toBe('naïve text');
     expect(same).toStrictEqual(encrypted);
-  });
-});
-
-describe('installBoundContexts', () => {
-  const visitor = new AsyncLocalStorage<string>();
-  const read = (): string | undefined => visitor.getStore();
-
-  beforeAll(installBoundContexts);
-
-  it('runs what is bound in the context it was bound in', () => {
-    const kept = visitor.run('first', () => {
-      return {
-        bound: AsyncResource.bind(read),
-        stored: AsyncLocalStorage.bind(read),
-        snapshot: AsyncLocalStorage.snapshot(),
-        resource: new AsyncResource('test'),
-      };
-    });
-    const seen = visitor.run('second', () => {
-      return [
-        kept.bound(),
-        kept.stored(),
-        kept.snapshot(read),
-        kept.resource.runInAsyncScope(read),
-        kept.resource.bind(read)(),
-        read(),
-      ];
-    });
-
-    expect(seen).toStrictEqual(['first', 'first', 'first', 'first', 'first', 'second']);
-  });
-
-  it('passes on what it is called on and with, and what the function throws', () => {
-    interface Sum {
-      readonly base: number;
-    }
-    function add(this: Sum, more: number): number {
-      if (more < 0) throw new RangeError('less than none');
-      return this.base + more;
-    }
-    const bind = AsyncResource.bind.bind(AsyncResource) as (
-      run: typeof add,
-      type?: string,
-      on?: Sum,
-    ) => typeof add;
-    const bound = bind(add);
-    const boundTo = bind(add, 'test', { base: 40 });
-    const resource = new AsyncResource('test');
-
-    expect(boundTo.call({ base: 1 }, 2)).toBe(42);
-    expect(bound.call({ base: 10 }, 2)).toBe(12);
-    expect(resource.runInAsyncScope(add, { base: 1 }, 2)).toBe(3);
-    expect(AsyncLocalStorage.snapshot()((left: number, right: number) => left * right, 6, 7)).toBe(
-      42,
-    );
-    expect(() => bound.call({ base: 1 }, -1)).toThrow(RangeError);
-    expect(() => resource.runInAsyncScope(add, { base: 1 }, -1)).toThrow(RangeError);
   });
 });

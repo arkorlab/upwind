@@ -1,88 +1,120 @@
-import { createServer, type Socket } from 'node:net';
+import { createServer, type Server, type Socket } from 'node:net';
 
 /**
- * A Redis server as far as a client that sets and gets a key asks for one: it keeps what it is given,
- * says which commands came over which connection, and refuses what it does not know. What it answers
- * reads the same in RESP 2 and 3, but for the map that greets a client which asks for the latter.
+ * A Redis server as far as a suite's commands need one: `HELLO`, with which a client asks for
+ * RESP3, `PING`, and `SET` and `GET` of one set of strings; anything else is answered `OK`. What
+ * each connection asked is recorded, and which connection asked it, so a suite can tell which
+ * requests shared one.
  */
-export interface RedisWire {
-  readonly port: number;
-  /** Every command it was sent but those of a client introducing itself, with its connection. */
-  readonly commands: readonly { readonly connection: number; readonly text: string }[];
-  close: () => Promise<void>;
-}
 
 const CRLF = '\r\n';
-const LOOPBACK = '127.0.0.1';
 
-/** The commands `text` begins with, whole, and what is left of it: arrays of bulk strings. */
-function parsed(text: string): { readonly commands: string[][]; readonly rest: string } {
-  const commands: string[][] = [];
-  let rest = text;
-  for (;;) {
-    const parts = rest.split(CRLF);
-    const count = Number(parts[0]?.slice(1));
-    // The array's own line, two for each string, and the empty one the last of them ends in.
-    const lines = 1 + 2 * count;
-    if (!rest.startsWith('*') || parts.length <= lines) return { commands, rest };
-    commands.push(parts.slice(1, lines).filter((_line, index) => index % 2 === 1));
-    rest = parts.slice(lines).join(CRLF);
+export interface RecordedCommand {
+  readonly connection: number;
+  readonly command: readonly string[];
+}
+
+export interface RedisWire {
+  readonly port: number;
+  readonly commands: RecordedCommand[];
+  /** What it holds, for a suite to change as another client would. */
+  readonly strings: Map<string, string>;
+  close(): Promise<void>;
+}
+
+function bulk(value: string): string {
+  return `$${String(Buffer.byteLength(value))}${CRLF}${value}${CRLF}`;
+}
+
+/** The command `text` starts with, an array of bulk strings, and how much of it that took. */
+function firstCommand(text: string): { command: string[]; length: number } | undefined {
+  const command: string[] = [];
+  let at = 0;
+  /** The next line, without the byte that says what it is. */
+  const line = (): string | undefined => {
+    const end = text.indexOf(CRLF, at);
+    if (end === -1) return undefined;
+    const value = text.slice(at + 1, end);
+    at = end + CRLF.length;
+    return value;
+  };
+  const count = line();
+  if (count === undefined) return undefined;
+  for (let index = 0; index < Number(count); index += 1) {
+    const size = line();
+    if (size === undefined || text.length < at + Number(size) + CRLF.length) return undefined;
+    command.push(text.slice(at, at + Number(size)));
+    at += Number(size) + CRLF.length;
   }
+  return { command, length: at };
 }
 
-function bulk(value: string | undefined): string {
-  return value === undefined ? `$-1${CRLF}` : `$${String(value.length)}${CRLF}${value}${CRLF}`;
-}
-
+/** Listen on a free port of the loopback interface. */
 export async function startRedisWire(): Promise<RedisWire> {
-  const kept = new Map<string, string>();
-  const commands: { connection: number; text: string }[] = [];
+  const commands: RecordedCommand[] = [];
+  const strings = new Map<string, string>();
   const sockets = new Set<Socket>();
   let connections = 0;
 
-  function answer(
-    connection: number,
-    [name = '', key = '', value = '']: readonly string[],
-  ): string {
-    const command = name.toUpperCase();
-    if (command === 'HELLO') return `%1${CRLF}${bulk('server')}${bulk('redis')}`;
-    if (command === 'INFO') return bulk(`redis_version:7.0.0${CRLF}loading:0${CRLF}`);
-    if (command === 'CLIENT') return `+OK${CRLF}`;
-    if (command !== 'SET' && command !== 'GET') return `-ERR unknown command '${name}'${CRLF}`;
-    commands.push({ connection, text: `${command} ${key}` });
-    if (command === 'GET') return bulk(kept.get(key));
-    kept.set(key, value);
-    return `+OK${CRLF}`;
+  function answer([name = '', key = '', value = '']: readonly string[]): string {
+    switch (name) {
+      case 'HELLO': {
+        return `%1${CRLF}${bulk('proto')}:3${CRLF}`;
+      }
+      case 'PING': {
+        return `+PONG${CRLF}`;
+      }
+      case 'SET': {
+        strings.set(key, value);
+        return `+OK${CRLF}`;
+      }
+      case 'GET': {
+        return bulk(strings.get(key) ?? '');
+      }
+      default: {
+        return `+OK${CRLF}`;
+      }
+    }
   }
 
-  const server = createServer((socket) => {
+  const server: Server = createServer((socket) => {
     connections += 1;
     const connection = connections;
     let pending = '';
     sockets.add(socket);
     socket.on('close', () => sockets.delete(socket));
-    socket.on('error', () => socket.destroy());
-    socket.on('data', (data) => {
-      const { commands: asked, rest } = parsed(pending + data.toString('latin1'));
-      pending = rest;
-      socket.write(asked.map((command) => answer(connection, command)).join(''));
+    socket.on('error', () => {
+      // A client that went away: the suite's own assertions say what it expected.
+    });
+    socket.on('data', (chunk: Buffer) => {
+      // The suites' commands are ASCII, so a character is a byte.
+      pending += chunk.toString('latin1');
+      for (let next = firstCommand(pending); next !== undefined; next = firstCommand(pending)) {
+        pending = pending.slice(next.length);
+        const [name = '', ...args] = next.command;
+        const command = [name.toUpperCase(), ...args];
+        commands.push({ connection, command });
+        socket.write(answer(command));
+      }
     });
   });
   await new Promise<void>((resolve) => {
-    server.listen(0, LOOPBACK, resolve);
+    server.listen(0, '127.0.0.1', resolve);
   });
   const address = server.address();
   if (address === null || typeof address === 'string') throw new Error('no port');
   return {
     port: address.port,
     commands,
-    async close() {
-      for (const socket of sockets) socket.destroy();
-      await new Promise<void>((resolve) => {
+    strings,
+    close: async () => {
+      const closed = new Promise<void>((resolve) => {
         server.close(() => {
           resolve();
         });
       });
+      for (const socket of sockets) socket.destroy();
+      await closed;
     },
   };
 }

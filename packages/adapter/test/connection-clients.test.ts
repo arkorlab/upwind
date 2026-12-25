@@ -46,8 +46,6 @@ async function minified(file: string): Promise<string> {
   return output[0].code;
 }
 
-const REDIS_FACTORIES = Array.from({ length: 4 }, () => 'redisClients');
-
 describe('withClientsPerRequest', () => {
   it.each([
     ['ioredis', 'built/Redis.js', ['statePerRequest']],
@@ -57,7 +55,6 @@ describe('withClientsPerRequest', () => {
     ['mongodb', 'lib/sdam/monitor.js', ['monitorPerRequest']],
     ['mysql2', 'lib/base/pool.js', ['statePerRequest']],
     ['nodemailer', 'dist/cjs/smtp-pool/index.js', ['statePerRequest']],
-    ['@redis/client', 'dist/index.js', REDIS_FACTORIES],
     ['sequelize-pool', 'lib/Pool.js', ['statePerRequest']],
     ['tarn', 'dist/Pool.js', ['statePerRequest']],
     ['ws', 'lib/websocket.js', ['upgradeRequest']],
@@ -95,11 +92,6 @@ describe('withClientsPerRequest', () => {
       '();return require("/runtime/connection-clients.ts").mariadbPool(this,this.opts);\n  }',
     ],
     [
-      '`@redis/client`, the call that loads its module in the place of the variable it was in',
-      'c.createClient=f(a.r(67081)).default.create,c.createClientPool=a.r(78003).RedisClientPool.create,',
-      'c.createClient=require("/runtime/connection-clients.ts").redisClients(f(a.r(67081)).default.create),c.createClientPool=require("/runtime/connection-clients.ts").redisClients(a.r(78003).RedisClientPool.create),',
-    ],
-    [
       'ws 7, which has the request it makes end itself',
       `opts.headers = { 'Sec-WebSocket-Key': key };const key = randomBytes(16).toString('base64');
   const get = isSecure ? https.get : http.get;`,
@@ -113,8 +105,7 @@ describe('withClientsPerRequest', () => {
     // A constructor that goes on in another way than those it knows: the call would land inside it.
     'this._freeConnections = new Queue();this._connectionQueue = new Queue(null, { capacity: 5 });',
     'this._connectionCounter = 0; this._waiting = []; this.idling = true;',
-    // Another package's factory of the same name, and the options ioredis documents.
-    'exports.createClient = createClient;',
+    // The options ioredis documents.
     'const redis = new Redis({ lazyConnect: true });',
     // What sends an ordinary request, and picks how as `ws` does.
     "headers['Sec-WebSocket-Key'] = key; const request = isHttps ? https.request : http.request;",
@@ -191,7 +182,7 @@ describe('withPackageFixes', () => {
  */
 const APPLICATION = String.raw`
 import { createConnection } from 'node:net';
-import { createClient } from '@redis/client';
+import { createClient } from 'redis';
 import Redis from 'ioredis';
 import { Pool } from 'tarn';
 import WebSocket from 'ws';
@@ -403,7 +394,7 @@ describe('module-scope clients in workerd', { timeout: 60_000 }, () => {
       }
 
       const connections = [...together, ...later].map((key) => {
-        const asked = wire?.commands.filter(({ text }) => text.endsWith(` ${key}`)) ?? [];
+        const asked = wire?.commands.filter(({ command }) => command[1] === key) ?? [];
         return [...new Set(asked.map(({ connection }) => connection))];
       });
 

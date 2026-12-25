@@ -1,13 +1,14 @@
-import { heldForOthers, perRequest } from './per-request.ts';
+import { perRequest } from './per-request.ts';
 
 export { heldForOthers } from './per-request.ts';
 export { upgradeGet, upgradeRequest } from './websocket-client.ts';
 
 /**
- * The clients an application makes once, at module scope, that are not PostgreSQL's
- * (`database-pools.ts`, which says what happens to a connection the next request uses), served one per
- * request: MySQL's and MariaDB's, MongoDB's, Redis's, `nodemailer`'s pool, and what `knex`, `mssql` and
- * `sequelize` keep their connections in, whichever database those are to.
+ * The clients an application makes once, at module scope, that are neither PostgreSQL's
+ * (`database-pools.ts`, which says what happens to a connection the next request uses) nor those of
+ * `redis` (`redis-clients.ts`), served one per request: MySQL's and MariaDB's, MongoDB's, `ioredis`,
+ * `nodemailer`'s pool, and what `knex`, `mssql` and `sequelize` keep their connections in, whichever
+ * database those are to.
  *
  * The packages call these themselves: the build writes each call into the package's own code
  * (`connection-clients.ts` in the adapter), so nothing here is the package's module, and what an
@@ -101,12 +102,6 @@ interface Emitter {
   on(event: string | symbol, listener: Callable): unknown;
 }
 
-/** A client of the `redis` package: one server's, a cluster's, a sentinel's or a pool of them. */
-interface RedisClient extends Emitter {
-  readonly isOpen: boolean;
-  connect: () => Promise<unknown>;
-}
-
 /** Give a request's own client what the application gave its client: its listeners, and what it set. */
 function likeTemplate<T extends Emitter>(client: T, template: T): T {
   for (const event of template.eventNames()) {
@@ -149,65 +144,6 @@ function servedBy<T extends Emitter>(
     has: (_template, key) => Reflect.has(current(), key),
   });
   return served;
-}
-
-/** The methods of a `redis` client that answer another client, made from it. */
-const REDIS_CLIENT_FROM_CLIENT: ReadonlySet<PropertyKey> = new Set([
-  'asap',
-  'duplicate',
-  'withAbortSignal',
-  'withCommandOptions',
-  'withTypeMapping',
-]);
-
-/** What `connect()` answers: the client it is called on, and nothing in `@redis/client` 1. */
-async function answering<T>(connecting: Promise<unknown>, served: T): Promise<T | undefined> {
-  return (await connecting) === undefined ? undefined : served;
-}
-
-/**
- * `template`, served per request from the clients `create` makes.
- *
- * The application connects its client once, where it makes it, so a request's own connects by itself,
- * the first time it is used while the application's is open. Commands wait for the connection, as they
- * do on any client that is still connecting, and `connect()` then answers the connection being made:
- * the application may ask for one in every request.
- */
-function redisPerRequest<T extends RedisClient>(template: T, create: () => T): T {
-  const connecting = new WeakSet<T>();
-  const own = perRequest(template, () => likeTemplate(create(), template));
-  const current = (): T => {
-    const client = own();
-    if (client === template || !template.isOpen || connecting.has(client)) return client;
-    connecting.add(client);
-    if (client.isOpen) return client;
-    const { connect } = client;
-    const connected = Reflect.apply(connect, client, []);
-    // eslint-disable-next-line unicorn/prefer-await -- The client is used before it is connected.
-    connected.catch(() => {
-      // Said by the client's `error` event, and by every command that waited for the connection.
-    });
-    client.connect = () => (client.isOpen ? connected : Reflect.apply(connect, client, []));
-    return client;
-  };
-  const served: T = servedBy(template, current, (method, args, answer) => {
-    if (method === 'connect') {
-      return heldForOthers(answering(answer as Promise<unknown>, served));
-    }
-    if (!REDIS_CLIENT_FROM_CLIENT.has(method)) return answer;
-    return redisPerRequest(answer as T, () => {
-      const client = current();
-      return Reflect.apply(Reflect.get(client, method) as Callable, client, args) as T;
-    });
-  });
-  return served;
-}
-
-/** A factory of `@redis/client` — `createClient` and those beside it — whose clients are served per request. */
-export function redisClients<T extends RedisClient>(
-  create: (...args: unknown[]) => T,
-): (...args: unknown[]) => T {
-  return (...args) => redisPerRequest(create(...args), () => create(...args));
 }
 
 /** The options of a `mariadb` pool, as far as this module changes them. */

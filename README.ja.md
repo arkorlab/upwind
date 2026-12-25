@@ -367,6 +367,7 @@ Upwind がポートで待ち受け、Next.js は同じプロセス内で、公�
 | Go Proxy（実験的）                                                                      | 専用 Worker で実行。条件付き [matcher](#workers-で-go-proxy-を実行する) に対応                 |
 | Python Functions、`api/**/*.py`（実験的）                                               | ホストが動かすコンテナーで実行（[下記](#python-functions)を参照）                              |
 | モジュールスコープで 1 度だけ作る PostgreSQL クライアント（`postgres`、`pg` の `Pool`） | リクエストごとに分けて使う（[PostgreSQL](#postgresql)を参照）                                  |
+| モジュールスコープで 1 度だけ作る Redis クライアント（`redis`）                         | リクエストごとに分けて使う（[Redis](#redis)を参照）                                            |
 | MCP の Route Handler（`@next/mcp`）                                                     | ツールのスキーマを MCP SDK の Workers 用バリデーターで検証                                     |
 | `instrumentation.ts`、Draft Mode                                                        |                                                                                                |
 | `basePath`、`trailingSlash`、`i18n`                                                     |                                                                                                |
@@ -638,6 +639,27 @@ export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 - **接続はリクエストごとに開きます。** 接続数に上限があるデータベースに多くのリクエストが同時に届く場合は、コネクションプーラーを経由させてください。
 
 これは Cloudflare 向けにビルドした Function だけで行います。`next dev`、`next build` のプリレンダー、Node.js の Function では、ドライバーをそのまま使います。
+
+### Redis
+
+**`redis`（node-redis）が文書化している 1 つだけのクライアントも動きます。** モジュールスコープで作って 1 度だけ接続し、すべてのリクエストで使い回すものです。Function は、コードが渡したオプションから、リクエストごとに専用の接続を作って使います。
+
+```ts
+import { createClient } from 'redis';
+
+const client = createClient({ url: process.env.REDIS_URL });
+client.on('error', (error) => console.error('Redis:', error));
+
+export async function redis() {
+  if (!client.isOpen) await client.connect();
+  return client;
+}
+```
+
+- **接続はリクエストごとに専用です。** リクエストが最初にクライアントを使うときに開き、リクエストと `after()` の処理が終わると閉じます。あるリクエストで接続したクライアントは、以降のリクエストでも接続済みです。リスナーには、すべてのリクエストの接続のイベントが届きます。
+- **`createClient` と `createClientPool` で作るものが対象です。** `redis` 4.1 以降と、`@keyv/redis` などが使う `@redis/client` に対応しています。
+- **クラスターとセンチネルは、そのままです。** リクエストの中で作ってください。
+- **`redis` と `@redis/client` をサーバーのチャンクから外します。** 条件は `postgres` と同じです。
 
 ## 定期実行
 

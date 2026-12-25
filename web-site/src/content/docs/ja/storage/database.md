@@ -365,7 +365,31 @@ export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 - **`next dev`、プリレンダリング、Node.js ターゲット**では、ドライバーをそのまま使います。
 - **`upwind preview` からも接続できます。** :badge[次のリリース]{tone="next"} 0.8.1 以前のプレビューは TCP 接続をすべて拒否するため、これらのドライバーは失敗します。
 
-## MySQL、MongoDB、Redis
+## Redis
+
+:badge[次のリリース]{tone="next"} `redis`（node-redis）は、公式ドキュメントのとおり、モジュールスコープで作って一度だけ接続した 1 つのクライアントを、すべてのリクエストで使い回せます。Cloudflare 向けにビルドした Function では、そのクライアントが、渡されたオプションを使ってリクエストごとに専用の接続を用意します。コードを変更する必要はありません。
+
+```ts title="lib/redis.ts"
+import { createClient } from 'redis';
+
+const client = createClient({ url: process.env.REDIS_URL });
+client.on('error', (error) => console.error('Redis:', error));
+
+export async function redis() {
+  if (!client.isOpen) await client.connect();
+  return client;
+}
+```
+
+- **接続はリクエストごとに独立しています。** リクエストが初めてクライアントを使うときに開き、リクエストと `after()` の処理が終わると閉じます。あるリクエストで `connect()` を呼んだクライアントは、以降のリクエストでも接続済みです。`client.on()` で登録したリスナーは、すべてのリクエストの接続のイベントを受け取ります。
+- **対象は `createClient` と `createClientPool` で作ったものです。** `redis` 4.1 以降と `@redis/client` に対応しています。`@keyv/redis` のように、これらを使うパッケージも動きます。
+- **次のものは対象外です。** `createCluster` と `createSentinel` は、リクエストの処理中に作ってください。`ioredis` のクライアントも、リクエストごとに用意されます。[MySQL、MongoDB、そのほかのサーバー](#mysql-mongodb-and-other-servers)をご覧ください。
+- **`redis` と `@redis/client` はビルド時に `serverExternalPackages` に追加されます。** `transpilePackages` には指定しないでください。指定すると、リクエストごとのクライアントは用意されません。`next build --webpack` で、プロジェクト自身からは解決できないもの（pnpm で `@keyv/redis` が持つ `@redis/client` など）がチャンクにバンドルされる場合も同じです。
+- **`next dev`、プリレンダリング、Node.js ターゲット**では、パッケージをそのまま使います。
+
+0.9.0 までは、`redis` 5.9 以降を使うとビルドに失敗します。それより前の `redis` ではビルドは成功しますが、モジュールスコープで作ったクライアントは 2 つ目のリクエストから失敗します。
+
+## MySQL、MongoDB、そのほかのサーバー
 
 :badge[次のリリース]{tone="next"} ほかのサーバーのクライアントも同じように動作します。公式ドキュメントどおりモジュールスコープで作ると、リクエストごとに専用の接続を使います。
 
@@ -381,7 +405,7 @@ export default client.connect();
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | MySQL、MariaDB             | `mysql2` 3.13 以降（`createPool`）、`mariadb` 3.1 以降。`mysql2` を使う Drizzle と、Prisma 7 の `@prisma/adapter-mariadb` も含みます |
 | MongoDB                    | `mongodb` 4.x から 8.x。`mongoose` も含みます                                                                                        |
-| Redis                      | `redis` 4.x から 6.x、`ioredis` 4.x から 6.x。`bullmq` のキューも含みます                                                            |
+| Redis（`ioredis`）         | `ioredis` 4.x から 6.x。`bullmq` のキューも含みます。`redis` は [Redis](#redis) をご覧ください                                       |
 | 上記のいずれか、PostgreSQL | これらのドライバーか `pg` を使う `knex` 3.x、`sequelize` 6.x、`typeorm`                                                              |
 | SMTP サーバー              | `pool: true` で作る `nodemailer` 6.x から 11.x                                                                                       |
 
