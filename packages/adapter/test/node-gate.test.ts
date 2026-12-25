@@ -6,8 +6,8 @@ import * as source from '../src/index.ts';
 import { refuseOldNode } from '../src/node-gate.ts';
 
 // Built before the unit tests, as `project-config-package.test.ts` says.
-const PUBLISHED = new URL('../dist/index.js', import.meta.url).href;
-const PUBLISHED_CONFIG = new URL('../dist/project-config.js', import.meta.url).href;
+const PUBLISHED = new URL('../dist/index.js', import.meta.url);
+const PUBLISHED_CONFIG = new URL('../dist/project-config.js', import.meta.url);
 
 const on = (node: string): NodeJS.ProcessVersions => ({ ...process.versions, node });
 
@@ -25,19 +25,19 @@ describe('a build on a Node.js the adapter does not run on', () => {
   });
 
   it('is asked first by the published entry, which exports what the sources do', async () => {
-    const published = (await import(PUBLISHED)) as Record<string, unknown>;
+    const published = (await import(PUBLISHED.href)) as Record<string, unknown>;
 
     expect(new Set(Object.keys(published))).toStrictEqual(new Set(Object.keys(source)));
   });
 
   // In a Node.js of its own: Vitest loads modules its own way, which is not what a config file gets.
   it.each([
-    ['a CommonJS config', 'commonjs', `require(url.fileURLToPath('${PUBLISHED}'))`],
-    ['an ES module config', 'module', `(await import('${PUBLISHED}'))`],
+    ['a CommonJS config', 'commonjs', `require(url.fileURLToPath(${JSON.stringify(PUBLISHED)}))`],
+    ['an ES module config', 'module', `(await import(${JSON.stringify(PUBLISHED)}))`],
     [
       'a config that loads ./project-config beside it, which shares its chunks',
       'module',
-      `(await Promise.all([import('${PUBLISHED}'), import('${PUBLISHED_CONFIG}')]))[0]`,
+      `(await Promise.all([import(${JSON.stringify(PUBLISHED)}), import(${JSON.stringify(PUBLISHED_CONFIG)})]))[0]`,
     ],
   ])('is loaded by %s', (_name, type, load) => {
     const code = `console.log(typeof ${load}.createAdapter)`;
