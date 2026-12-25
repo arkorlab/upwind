@@ -232,6 +232,7 @@ They are still the most direct place to see the smallest app that uses a feature
 | `next-large-prerender-bodies`        | 60 pages of 1 MiB each, kept out of the Function so it stays under the size limit                                   |
 | `next-use-cache-concurrency`         | Two requests reading one `"use cache"` entry at once, in one isolate                                                |
 | `next-prerender-on-demand`           | A page and Route Handlers with Cache Components, prerendered by the first request for a new parameter               |
+| `next-parity`                        | One app under each mix of `basePath`, `trailingSlash` and `i18n`, its deployments compared with `next start`        |
 | `next-local`                         | An app served on a local stack as it is deployed, and probed                                                        |
 | `next-workflow`                      | The Workflow SDK: a workflow with steps and a sleep, started from a Route Handler                                   |
 | `next-workflow-run`                  | The Workflow SDK: a workflow with a step, a sleep and a hook, run to its end with the World its `adapter.mjs` names |

@@ -22,6 +22,7 @@ import { goRoutesHold, singleGoRoutesHold } from './go-routes.ts';
 import { importInstalledGoSdk } from './go-sdk.ts';
 import { instrumentationHolds } from './instrumentation.ts';
 import { largePrerenderHolds } from './large-prerender.ts';
+import { parityHolds } from './parity.ts';
 import { prerenderOnDemandHolds } from './prerender-on-demand.ts';
 import { rustRoutesHold, singleRustRoutesHold } from './rust-routes.ts';
 import { checkFixtureVersions, selectFixtures } from './selection.ts';
@@ -306,6 +307,7 @@ const HOLDS: Readonly<Record<FixtureName, Holds>> = {
   'next-workflow-run-latest': workflowCompletes,
   'next-use-cache-concurrency': useCacheConcurrencyHolds,
   'next-prerender-on-demand': prerenderOnDemandHolds,
+  'next-parity': parityHolds,
 };
 
 /**

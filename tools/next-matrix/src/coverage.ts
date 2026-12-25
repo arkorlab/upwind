@@ -264,6 +264,12 @@ export const FIXTURE_COVERAGE = {
     expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT, 'fast-immediates', 'task-timers'],
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },
+  // One application under each setting that moves the path a page is found by, its deployments'
+  // answers held to `next start`'s (`parity.ts`).
+  'next-parity': {
+    expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+    chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+  },
 } as const satisfies Readonly<Record<string, FixtureCoverage>>;
 
 /**

@@ -232,6 +232,7 @@ pnpm dev
 | `next-large-prerender-bodies`        | 1 MiB のページ 60 個を Function の外に置き、サイズ制限内に収める                                                     |
 | `next-use-cache-concurrency`         | 1 つの isolate で 2 つのリクエストが同じ `"use cache"` エントリーを同時に読み取る                                    |
 | `next-prerender-on-demand`           | Cache Components を使うページと Route Handler を、新しいパラメーターへの最初のリクエストでプリレンダリング           |
+| `next-parity`                        | 1 つのアプリを `basePath`、`trailingSlash`、`i18n` の組み合わせごとにビルドし、応答を `next start` と比較            |
 | `next-local`                         | デプロイ先と同じ構成でローカル配信し、動作を確認                                                                     |
 | `next-workflow`                      | Workflow SDK。ステップとスリープを含むワークフローを Route Handler から開始                                          |
 | `next-workflow-run`                  | Workflow SDK。ステップ、スリープ、フックを含むワークフローを、`adapter.mjs` で指定した World を使って最後まで実行    |

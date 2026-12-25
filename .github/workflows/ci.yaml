@@ -281,6 +281,10 @@ jobs:
         run: |
           matrix_next_version="$(node -p 'require("./packages/adapter/node_modules/next/package.json").version')"
           pnpm check:matrix --fixture next-prerender-on-demand --versions "16.2.0,$matrix_next_version"
+      - name: One application under each setting that moves its paths, answered as next start does
+        run: |
+          matrix_next_version="$(node -p 'require("./packages/adapter/node_modules/next/package.json").version')"
+          pnpm check:matrix --fixture next-parity --versions "$matrix_next_version"
       - name: A workflow's run, on the Workflow SDK's engine in workerd
         run: |
           matrix_next_version="$(node -p 'require("./packages/adapter/node_modules/next/package.json").version')"
