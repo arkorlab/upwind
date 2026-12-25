@@ -135,6 +135,23 @@ for (const relative of ['get-started/client-projects.md', 'ja/get-started/client
   });
 }
 
+for (const relative of ['deploy/hosting-providers.md', 'ja/deploy/hosting-providers.md']) {
+  test(`${relative}: the review reads two public pages and starts no migration`, async () => {
+    const { found, markdownUrl, locale } = await prompts(relative);
+    assert.equal(found.length, 1);
+    const [{ prompt }] = found;
+    const contract = markdownUrl.replace('hosting-providers', 'other-hosts');
+    // Every page it may fetch is named once, and it says that fetching them is the exception.
+    assert.deepEqual(
+      (prompt.match(/https:\/\/upwind\.surf[\w./-]+/gu) ?? []).toSorted(),
+      [markdownUrl, contract].toSorted(),
+    );
+    assert.match(prompt, locale === 'ja' ? /例外は/u : /one exception/u);
+    // It is for the platform's own code: the check of an app is another prompt.
+    assert.doesNotMatch(prompt, /migrate|npx/u);
+  });
+}
+
 test('the Agent Skill keeps a check apart from a trial', async () => {
   const skill = await readFile(path.join(SITE, '../skills/upwind/SKILL.md'), 'utf8');
   const start = skill.indexOf('## 1. Diagnose, read-only');

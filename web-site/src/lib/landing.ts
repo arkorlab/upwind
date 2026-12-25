@@ -118,6 +118,7 @@ export const FOOTER_GROUPS = [
       'deploy/node',
       'deploy/cache-components',
       'deploy/preview',
+      'deploy/hosting-providers',
     ],
   },
   {

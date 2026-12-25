@@ -97,6 +97,10 @@ test('a way in from another host finds its guide, in either language', () => {
     ['en', 'agency'],
     ['ja', '受託'],
   ]);
+  finds('deploy/hosting-providers', [
+    ['en', 'hosting provider'],
+    ['ja', 'ホスティング事業者'],
+  ]);
   finds('resources/comparison', [
     ['en', 'vinext'],
     ['ja', '比較'],

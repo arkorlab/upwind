@@ -95,7 +95,7 @@ Upwind のストレージ SDK からは、ホストがデプロイの Function �
 
 ## ホストが実装するもの
 
-ここからはプラットフォーム開発者向けです。ホストとの契約は [`@stayingupwind/core`](https://github.com/arkorlab/upwind/tree/main/packages/core) で定義されています。バンドルのフィールド、マニフェスト、`x-arkor-*` プロトコルは契約の一部なので、変更はまず Issue で議論します（[コントリビューション](/docs/resources/contributing) を参照）。ヘッダーの一覧は [プロトコルリファレンス](/docs/reference/protocol) にあります。
+ここからはプラットフォーム開発者向けです。必要な作業の全体像を先に知りたい場合は、[自社のホスティング基盤で Next.js を提供する](/docs/deploy/hosting-providers)をご覧ください。ホストとの契約は [`@stayingupwind/core`](https://github.com/arkorlab/upwind/tree/main/packages/core) で定義されています。バンドルのフィールド、マニフェスト、`x-arkor-*` プロトコルは契約の一部なので、変更はまず Issue で議論します（[コントリビューション](/docs/resources/contributing) を参照）。ヘッダーの一覧は [プロトコルリファレンス](/docs/reference/protocol) にあります。
 
 ### バンドルを読み取る
 

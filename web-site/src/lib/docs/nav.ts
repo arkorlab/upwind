@@ -99,6 +99,7 @@ const GROUPS = [
       'deploy/node',
       'deploy/vercel',
       'deploy/other-hosts',
+      'deploy/hosting-providers',
       'deploy/ci',
     ],
   },

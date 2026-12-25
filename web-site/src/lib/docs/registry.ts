@@ -186,6 +186,10 @@ const PAGES: Record<DocsSlug, Record<Locale, LoadPage>> = {
     en: async () => import('@/content/docs/deploy/vercel.md'),
     ja: async () => import('@/content/docs/ja/deploy/vercel.md'),
   },
+  'deploy/hosting-providers': {
+    en: async () => import('@/content/docs/deploy/hosting-providers.md'),
+    ja: async () => import('@/content/docs/ja/deploy/hosting-providers.md'),
+  },
   'deploy/other-hosts': {
     en: async () => import('@/content/docs/deploy/other-hosts.md'),
     ja: async () => import('@/content/docs/ja/deploy/other-hosts.md'),

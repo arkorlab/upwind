@@ -120,6 +120,8 @@ export interface Copy {
     readonly title: string;
     readonly items: Readonly<Record<Command, string>>;
     readonly reference: string;
+    /** To the page for who would serve other people's apps: a bundle can go to a host of their own. */
+    readonly hosts: string;
   };
   readonly open: {
     readonly title: string;

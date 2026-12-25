@@ -103,7 +103,7 @@ flowchart TB
 
 - **既存のアプリを移植せずにセルフホストしたい Next.js のチーム。** App Router、Pages Router のどちらでも、Partial Prerendering、`"use cache"`、Server Actions、`next/image`、`next/og`、WebAssembly を使ったアプリを、いつもの `next build` でビルドできます。
 - **確認や保管がしやすいビルド成果物が必要なチーム。** CI の成果物は 1 つのディレクトリーにまとまります。内容を確認したり、差分を取ったり、保管したりでき、そのディレクトリーをそのままデプロイします。
-- **Next.js アプリの配信基盤を開発するチーム。** バンドルにはバージョン付きのスキーマがあり、エッジと Function 間の通信には `x-arkor-*` ヘッダーを使います。Function は [`@stayingupwind/runtime`](packages/runtime) を組み込んで生成されます。`.next/` の内部構造を調べる必要はありません。
+- **Next.js アプリの配信基盤を開発するチーム。** バンドルにはバージョン付きのスキーマがあり、エッジと Function 間の通信には `x-arkor-*` ヘッダーを使います。Function は [`@stayingupwind/runtime`](packages/runtime) を組み込んで生成されます。`.next/` の内部構造を調べる必要はありません。[ホスティング事業者向けの案内](https://upwind.surf/ja/docs/deploy/hosting-providers)をご覧ください。
 
 <details>
 <summary><b>まだ向いていないケース</b></summary>

@@ -215,6 +215,7 @@ ${LIMITS}`,
         '自分の Cloudflare アカウントにデプロイします。新しいデプロイが応答してから切り替わり、`upwind rollback` で前に戻せます。',
     },
     reference: 'CLI リファレンス',
+    hosts: 'ホスティング基盤を開発していますか？',
   },
   open: {
     title: '完全オープンソース',
