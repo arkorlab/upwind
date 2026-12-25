@@ -99,10 +99,14 @@ for (const relative of ['get-started/client-projects.md', 'ja/get-started/client
       locale === 'ja' ? '許可された場合だけ' : 'Only with approval',
       'npx --yes upwind@latest try /path/to/app --path /products/1 --keep --json',
       '`--env-file`',
-      // For a project with no lockfile. npm runs its scripts for --package-lock-only too.
-      'npm install --package-lock-only --ignore-scripts',
+      // The preview runs in another directory, where a relative path is another file.
+      locale === 'ja' ? '絶対パス' : 'absolute path',
+      // For a project that asks for a tag of Next.js and has no lockfile.
+      'npm view next@latest version',
       '`verdict`',
       '`copy`',
+      // For a name in deploy.secrets, the shell's value wins over the file's.
+      locale === 'ja' ? '本番環境の値がないシェル' : 'from a shell without production values',
       'npx upwind preview --port 0',
       // The copy keeps no --env-file: without it here, a page that needs a value answers 500.
       '`--env-file`',
@@ -110,16 +114,19 @@ for (const relative of ['get-started/client-projects.md', 'ja/get-started/client
       locale === 'ja' ? '未検証' : 'untested',
       'existing-app#remove-upwind',
       'npx next build',
+      // A build reads its environment, and takes no --env-file.
+      locale === 'ja' ? 'テスト用の値を設定' : 'the test values set as environment variables',
     );
   });
 
   test(`${relative}: the linked trial leaves the project alone and says how to go on without a lockfile`, async () => {
-    const { found } = await prompts(relative.replace('client-projects', 'existing-app'));
+    const { found, locale } = await prompts(relative.replace('client-projects', 'existing-app'));
     const [{ prompt }] = found;
     assert.match(prompt, /Do not change the project|プロジェクトの変更、/u);
     assert.doesNotMatch(prompt, /upwind(?:@latest)? (?:deploy|migrate)\b/u);
-    // With next: latest and no lockfile, a trial stops before it installs anything. The lockfile it
-    // needs is made in a clone, where no script of the project gets to see the shell's variables.
+    // With next: latest and no lockfile, a trial stops before it installs anything. The version it
+    // needs is looked up outside the project: npm run in it, or in a clone, sends the registry that
+    // its .npmrc names whatever token the file takes from the shell.
     inOrder(
       prompt,
       '`postinstall`',
@@ -127,8 +134,10 @@ for (const relative of ['get-started/client-projects.md', 'ja/get-started/client
       '`verdict`',
       '`needsDecision`',
       '`next-unknown`',
+      locale === 'ja' ? '空のディレクトリーで' : 'from that empty directory',
+      'npm view next@latest version',
       'clone',
-      '--ignore-scripts',
+      '`package.json`',
       '`--env-file',
       '`--keep`',
       '`copy`',
@@ -136,6 +145,7 @@ for (const relative of ['get-started/client-projects.md', 'ja/get-started/client
       'VERCEL=1 ./node_modules/.bin/next build',
       // The copy keeps no --env-file: without its values, a build that needs one fails either way.
       '`--env-file`',
+      locale === 'ja' ? 'ビルドでは環境変数そのものを設定' : 'that build the variables themselves',
       '`adapterPath`',
       '`notVerified`',
     );
@@ -157,8 +167,8 @@ test('the Agent Skill keeps a check apart from a trial', async () => {
   assert.match(diagnose, /report the list and stop/u);
   assert.match(diagnose, /report the version as unknown/u);
   assert.match(diagnose, /A check ends here\./u);
-  // With next: latest and no lockfile, a trial stops before it installs anything: the lockfile it
-  // needs is made in a clone, never in the project, and without running the project's scripts.
+  // With next: latest and no lockfile, a trial stops before it installs anything: the version it
+  // needs is looked up outside the project, whose .npmrc npm would obey, and written into a clone.
   const trial = skill.slice(end, skill.indexOf('## 4. Report'));
   inOrder(
     trial,
@@ -166,8 +176,9 @@ test('the Agent Skill keeps a check apart from a trial', async () => {
     'npx --yes upwind@latest try "$app" --json',
     '`verdict`',
     '`next-unknown`',
+    'from outside the project',
+    'npm view next@latest version',
     'clone the project to a temporary directory',
-    '--ignore-scripts',
     'commit it in the clone',
     '`--keep`',
     // A config that names the adapter whatever VERCEL says, as the guide writes it, keeps it in.
