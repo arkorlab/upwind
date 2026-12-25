@@ -256,6 +256,9 @@ class UpgradeRequest extends EventEmitter {
       message.push(null);
       this.#giveUp();
     };
+    // A server that refuses may drop the connection before its body is whole. The close that follows
+    // gives what came; the `ECONNRESET` before it had nobody listening, and was thrown uncaught.
+    socket.on('error', unheard);
     socket.on('close', () => {
       give(this.#received);
     });

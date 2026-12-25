@@ -223,6 +223,26 @@ describe('upgradeRequest', () => {
     await expect(textOf(message)).resolves.toBe('come back');
   });
 
+  it('gives what came of a refusal’s body where the connection is reset, and throws nothing', async () => {
+    const uncaught = vi.fn();
+    process.on('uncaughtException', uncaught);
+    const port = await serve((socket) => {
+      socket.write('HTTP/1.1 403 Forbidden\r\nContent-Length: 100\r\n\r\nnot');
+      setTimeout(() => {
+        socket.resetAndDestroy();
+      }, 20);
+    });
+    const [event, message] = (await outcome(to(port))) as [string, Message];
+
+    expect(event).toBe('response');
+    // The body ends with the connection, after the error that ended it.
+    await expect(textOf(message)).resolves.toBe('not');
+
+    process.off('uncaughtException', uncaught);
+
+    expect(uncaught).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['closes', (socket: Socket) => socket.end(), 'socket hang up'],
     ['closes half way', (socket: Socket) => socket.end('HTTP/1.1 101 Swi'), 'socket hang up'],
