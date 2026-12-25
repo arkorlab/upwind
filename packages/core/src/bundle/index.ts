@@ -130,6 +130,8 @@ export { localeRoutingOf, matcherPathnames, ruledPathnames } from './ruled-paths
 export {
   headerRuleSetOf,
   headerRulesOf,
+  recordedShellHeaders,
+  renderedHeaders,
   routeHandlerPrerenders,
   type ServableOptions,
   type ServedRewrite,

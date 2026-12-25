@@ -71,9 +71,10 @@ function builtHeadersOf(store: Store, source: GenerationSource): Prerender['init
 
 /**
  * The headers a generation is answered with: as recorded, but for the `Link` of the build's. A host
- * seeds that record with what the rules of `next.config` name for the page, their `Link` in place
- * of the page's (`prerenderResponseHeaders`). Routing lays a request's own ahead of whatever is
- * here (`withRoutingHeaders`), so a rule's would go out twice, and the page's preloads not at all.
+ * from before it kept what a render set alone (`renderedHeaders`) seeded that record with what the
+ * rules of `next.config` name for the page, their `Link` in place of the page's. Routing lays a
+ * request's own ahead of whatever is here (`withRoutingHeaders`), so a rule's would go out twice,
+ * and the page's preloads not at all.
  */
 function answeredHeadersOf(
   store: Store,

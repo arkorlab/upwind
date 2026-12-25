@@ -16,10 +16,9 @@ import {
 } from '@stayingupwind/core/request';
 import { mergeScopedMiddlewareHeaders } from '@stayingupwind/edge/handlers/responses';
 import {
-  DOCUMENT_ENTITY_HEADERS,
-  layStoredConfiguredOver,
-} from '@stayingupwind/edge/internal/handlers/configured-headers.ts';
-import { documentLinkLaying } from '@stayingupwind/edge/internal/handlers/document-link.ts';
+  documentLinksOf,
+  layDocumentRules,
+} from '@stayingupwind/edge/internal/handlers/document-link.ts';
 import { runtimeCacheOf } from '@stayingupwind/host/delivery';
 
 import {
@@ -156,13 +155,13 @@ export function applicationOf(
     },
     laid: (recorded) => {
       const headers = new Headers(filterShellResponseHeaders(Object.entries(recorded)));
-      layStoredConfiguredOver(headers, configured, scope, DOCUMENT_ENTITY_HEADERS);
+      // The rules' `Link` ahead of the page's, and the middleware's in place of a rule's, as the edge
+      // lays them on a document it composes, and on the Function's (`layAfterMiddleware`).
+      const links = documentLinksOf(stack.manifest, rules, decided);
+      layDocumentRules(headers, configured, scope, links.rule);
       if (decided?.kind === 'continue') {
         const added = decided.responseHeaders;
-        // Its `Link` ahead of the page's, or in place of a rule's, as the edge lays it on a document
-        // it composes, and on the Function's (`layAfterMiddleware`), which leaves a rule's off it.
-        const laying = documentLinkLaying(stack.manifest, rules, decided);
-        mergeScopedMiddlewareHeaders(headers, added, scope, laying);
+        mergeScopedMiddlewareHeaders(headers, added, scope, links.middleware);
       }
       removeSharedCacheOverrides(headers);
       return headers;

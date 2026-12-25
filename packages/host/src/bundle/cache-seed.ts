@@ -5,7 +5,7 @@ import {
   type EntrypointKind,
   pagesDataPathnameUnder,
   type Prerender,
-  prerenderResponseHeaders,
+  renderedHeaders,
   sharedShellPathname,
   staticPagesPrivacyOf,
   staticPagesMembersOf,
@@ -362,20 +362,13 @@ export async function seedRouteFor(
   };
   const derived = await deriveEntry(ctx.scopeId, descriptor);
   const generationId = await buildGenerationIdFor(ctx.scopeId, derived.entryId);
-  const responseHeaders = prerenderResponseHeaders(bundle, prerender, patterns);
-  const headers = generationResponseHeaders(
-    kind,
-    prerender.initialStatus ?? HTTP_OK,
-    responseHeaders,
-  );
-  if (indexOf(bundle).staticPages.has(prerender)) {
-    const original = Object.entries(prerender.initialHeaders ?? {}).map<[string, string]>(
-      ([name, value]) => [name, headerText(value) ?? ''],
-    );
-    if (staticPageHasNoTransform([...original, ...responseHeaders])) {
-      // Preserve the prohibition alone; application/CDN freshness never grants sharing authority.
-      headers['cache-control'] = 'no-transform';
-    }
+  // What the render set, as a regeneration records it: whoever answers from the record lays the
+  // rules of `next.config` over it, judged on the request.
+  const rendered = renderedHeaders(prerender);
+  const headers = generationResponseHeaders(kind, prerender.initialStatus ?? HTTP_OK, rendered);
+  if (indexOf(bundle).staticPages.has(prerender) && staticPageHasNoTransform(rendered)) {
+    // Preserve the prohibition alone; application/CDN freshness never grants sharing authority.
+    headers['cache-control'] = 'no-transform';
   }
   const input: SeedEntryInput = {
     descriptor,

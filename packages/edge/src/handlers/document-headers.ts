@@ -20,9 +20,9 @@ import { replaceLegacyRecoverySource, type WireEncoding } from '@stayingupwind/h
 
 import { serverTiming, type ServerTimingEntry } from '../observability/server-timing.ts';
 import type { EdgeContext } from '../strategies/context.ts';
-import { DOCUMENT_ENTITY_HEADERS, layStoredConfiguredOver } from './configured-headers.ts';
 import { acceptsNonce, applyNonceToHeaders, cspMarkers, mintCspNonce } from './csp-nonce.ts';
 import { applyCspReporting } from './csp-reporting-headers.ts';
+import { type DocumentLinks, layDocumentRules } from './document-link.ts';
 import type { DocumentInput } from './document.ts';
 import { mergeScopedMiddlewareHeaders } from './responses.ts';
 
@@ -231,7 +231,7 @@ export interface DocumentHeaderInput {
   readonly hosted: string;
   /** What the application's middleware set, when the edge ran it and it let the request on. */
   readonly middleware: Extract<MiddlewareResult, { kind: 'continue' }> | undefined;
-  /** How the middleware's `Link` meets the one the document is prepared with (`documentLinkLaying`). */
+  /** How the middleware's `Link` meets the one the document is prepared with (`documentLinksOf`). */
   readonly linkLaying: LinkLaying;
   /**
    * Where a hosted application's document complete without a resume came from, as Next.js says it
@@ -361,16 +361,17 @@ export function foldedAsSet(manifest: ProjectManifest): ProjectManifest {
  * later part of the document says anything of them: held to the same names, a `Document-Policy`, an
  * `Access-Control-Allow-Origin` or a header of the application's own went out to a client the
  * Function answered, and was missing where a browser opened the page. So they are laid as on a file,
- * in their own order over what was folded in at deployment: the later of two rules naming one
- * header wins, as in the application's own router.
+ * in their own order: the later of two rules naming one header wins, as in the application's own
+ * router. Their `Link` goes where `link` says (`documentLinksOf`).
  */
 export function replayedDocumentHeaders(
   recorded: Readonly<Record<string, string>>,
   rules: ConfiguredHeaders,
   scope: PassthroughResponseContext,
+  link: DocumentLinks['rule'],
 ): Headers {
   const headers = new Headers(filterShellResponseHeaders(Object.entries(recorded)));
-  layStoredConfiguredOver(headers, rules, scope, DOCUMENT_ENTITY_HEADERS);
+  layDocumentRules(headers, rules, scope, link);
   return headers;
 }
 

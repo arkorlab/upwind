@@ -98,6 +98,7 @@ export interface BuildProjectManifestInput {
   /** Whether they read a path as Next.js's own router does, as its bundle says. */
   readonly routesAsWritten?: boolean | undefined;
   readonly foldedHeaderRules?: readonly HeaderRule[] | undefined;
+  readonly headersAsRendered?: boolean | undefined;
   /** Which path the rules of a build with `i18n` are matched on (`localeRoutingOf`). */
   readonly localeRouting?: LocaleRouting | undefined;
   readonly images?: ImagesConfig | undefined;
@@ -290,11 +291,13 @@ function schemaVersionFor(input: BuildProjectManifestInput): ProjectManifest['sc
 
 /** The rules of `next.config` that set headers, and what they are matched and filled in by. */
 function headerRuleFields(input: BuildProjectManifestInput): Partial<ProjectManifest> {
-  const { foldedHeaderRules, headerRules, localeRouting, routerReferences } = input;
+  const { foldedHeaderRules, headerRules, headersAsRendered, localeRouting, routerReferences } =
+    input;
   return {
     ...(headerRules !== undefined && { headerRules: [...headerRules] }),
     ...(routerReferences !== undefined && { routerReferences }),
     ...(foldedHeaderRules !== undefined && { foldedHeaderRules: [...foldedHeaderRules] }),
+    ...(headersAsRendered === true && { headersAsRendered: true as const }),
     ...(localeRouting !== undefined && { localeRouting }),
   };
 }

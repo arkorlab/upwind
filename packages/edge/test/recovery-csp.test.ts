@@ -89,6 +89,7 @@ function composed(example: Example, complete = false, middlewareHeaders?: Header
     { ...entry.headers, ...folded },
     complete ? judged.response : judged.document,
     FORWARDING,
+    'over',
   );
   const before = prepared.get(CSP);
   const edge: EdgeContext = {

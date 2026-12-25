@@ -52,7 +52,7 @@ import {
   type ShellDelivery,
   USER_AGENT_HEADER,
 } from './document-headers.ts';
-import { documentLinkLaying } from './document-link.ts';
+import { documentLinksOf } from './document-link.ts';
 import { reportOutcome } from './document-report.ts';
 import {
   continuationRequest,
@@ -594,15 +594,15 @@ async function deliverDocument(input: DocumentInput, complete: boolean): Promise
   const deferred = delegateDeferredMetadata(input, shellLookup);
   if (deferred !== undefined) return deferred;
   const rules = documentRules(input);
+  const links = documentLinksOf(manifest, rules.headers, input.middleware);
   let headers: Headers;
   try {
-    headers = replayedDocumentHeaders(recorded, rules, input.edge.forwarding);
+    headers = replayedDocumentHeaders(recorded, rules, input.edge.forwarding, links.rule);
   } catch {
     return delegateCorruptDocument(input, shellLookup);
   }
   const delegated = delegateSandboxedDocument(input, complete, headers, shellLookup);
   if (delegated !== undefined) return delegated;
-  const linkLaying = documentLinkLaying(manifest, rules.headers, input.middleware);
   // Ahead of the resume, which renders with it (`documentNonce`).
   const nonce = documentNonce(input, headers);
   const encoding = negotiateContentEncoding(clientAcceptEncoding(input.request), CONTENT_ENCODINGS);
@@ -678,7 +678,7 @@ async function deliverDocument(input: DocumentInput, complete: boolean): Promise
       headers,
       nonce,
       recorded: [recorded, rules.headers],
-      linkLaying,
+      linkLaying: links.middleware,
       delivery,
       complete,
       body: head
@@ -701,7 +701,7 @@ async function deliverDocument(input: DocumentInput, complete: boolean): Promise
       headers,
       nonce,
       recorded: [recorded, rules.headers],
-      linkLaying,
+      linkLaying: links.middleware,
       delivery,
       complete: false,
       body: null,
@@ -736,7 +736,7 @@ async function deliverDocument(input: DocumentInput, complete: boolean): Promise
     headers,
     nonce,
     recorded: [recorded, rules.headers],
-    linkLaying,
+    linkLaying: links.middleware,
     delivery,
     complete: false,
     body: documentBody(

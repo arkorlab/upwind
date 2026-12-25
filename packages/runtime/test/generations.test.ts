@@ -313,8 +313,17 @@ describe('the Link of a page the build made', () => {
   const PRELOAD = '</font.woff2>; rel=preload; as="font"; crossorigin=""';
   const PRECONNECT = '<https://images.example>; rel=preconnect';
 
+  interface Asked {
+    /** What the page's render set, as the build wrote it down. */
+    readonly own: Prerender['initialHeaders'];
+    /** What routing lays on the answer. */
+    readonly routing?: Headers;
+    /** A host from before it kept a page's own headers alone, which seeded the rule's in place. */
+    readonly ruled?: boolean;
+  }
+
   /** What the build's generation is answered with, where a rule names a `Link` for the page. */
-  async function answeredLink(own: Prerender['initialHeaders'], routing: Headers | undefined) {
+  async function answeredLink({ own, routing, ruled = false }: Asked) {
     const authority = fakeAuthority(SCOPE);
     const prerender = {
       id: PAGE.pathname,
@@ -342,7 +351,13 @@ describe('the Link of a page the build made', () => {
     } as unknown as DeploymentBundle;
     const seeded = await seedRouteFor(bundle, prerender, { scopeId: SCOPE, generatedAt: T0 });
     const { generation } = seeded!.input;
-    await authority.record(PAGE, generation, new TextEncoder().encode('built'), 'build');
+
+    expect(Object.values(generation.headers)).not.toContain(RULE);
+
+    const recorded = ruled
+      ? { ...generation, headers: { ...generation.headers, link: RULE } }
+      : generation;
+    await authority.record(PAGE, recorded, new TextEncoder().encode('built'), 'build');
     const answer = await serve(
       runtimeFor(authority),
       { ...store, prerendersByPathname: new Map([[PAGE.pathname, prerender]]) },
@@ -350,8 +365,6 @@ describe('the Link of a page the build made', () => {
       T0 + SECOND,
     );
 
-    // As the seed records it for a host whose edge answers with the record as it is.
-    expect(generation.headers['link']).toBe(RULE);
     await expect(answer?.clone().text()).resolves.toBe('built');
 
     return withRoutingHeaders(answer!, routing).headers.get('link');
@@ -362,10 +375,13 @@ describe('the Link of a page the build made', () => {
     ['a page with preloads', { Link: PRELOAD }, PRELOAD],
     ['a page with two apart', { link: [PRECONNECT, PRELOAD] }, `${PRECONNECT}, ${PRELOAD}`],
   ])('is its own, after the one routing lays: %s', async (_page, own, link) => {
-    await expect(answeredLink(own, undefined)).resolves.toBe(link);
-    await expect(answeredLink(own, new Headers({ link: RULE }))).resolves.toBe(
-      link === null ? RULE : `${RULE}, ${link}`,
-    );
+    const routing = new Headers({ link: RULE });
+    const both = link === null ? RULE : `${RULE}, ${link}`;
+
+    await expect(answeredLink({ own })).resolves.toBe(link);
+    await expect(answeredLink({ own, routing })).resolves.toBe(both);
+    await expect(answeredLink({ own, ruled: true })).resolves.toBe(link);
+    await expect(answeredLink({ own, routing, ruled: true })).resolves.toBe(both);
   });
 });
 

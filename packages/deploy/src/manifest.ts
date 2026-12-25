@@ -444,13 +444,12 @@ async function assembleWithin(
     return entry === undefined ? [] : [entry];
   });
   const routeKeys = new Set(routes.map((route) => route.pathname));
-  // The edge replays every rule that matches over a route's recorded headers, on each request
-  // (`replayedDocumentHeaders`), so a policy a rule sets replaces the one recorded with the
-  // recovery script permitted: the rule's has to permit it as well. Widened here, beside the
-  // route's own, so that the serving path does no more than it did — and beside the rule's own
-  // headers rather than over them: a file or an image the same rule matches carries no recovery
-  // script, nor does a document the edge serves complete, and each keeps the policy the
-  // application set.
+  // The edge lays every rule that matches over a route's recorded headers, on each request
+  // (`replayedDocumentHeaders`), and a policy one sets has to permit the recovery script as the
+  // route's own does. Widened here, beside the route's own, so that the serving path does no more
+  // than it did — and beside the rule's own headers rather than over them: a file or an image the
+  // same rule matches carries no recovery script, nor does a document the edge serves complete,
+  // and each keeps the policy the application set.
   const headerRules = rules.map((rule) => documentHeaderRule(rule, context.recoverySource));
   const staticFiles = staticFilesOf(bundle, input.previous, patterns);
   const staticFileLocales = staticFileLocalesOf(bundle);
@@ -476,6 +475,8 @@ async function assembleWithin(
     documentRewriteHint: bundle.documentRewriteHint,
     documentRewriteHints: bundle.documentRewriteHints,
     ...(headerRules.length > 0 && { headerRules }),
+    // The routes above hold what each page's render set, and the seeds of the cache do too.
+    headersAsRendered: true,
     // Which path a build with `i18n` has its rules and its middleware's matchers matched on.
     localeRouting: localeRoutingOf(bundle),
     // How the deployment's Functions fill a header's `$` references, which is how the edge fills

@@ -19,8 +19,8 @@ import {
   localeRoutingOf,
   pagesDataPathnameUnder,
   type Prerender,
+  recordedShellHeaders,
   type RouteHas,
-  shellHeaders,
   spelledPrefixOf,
   staticFileLocalesOf,
 } from '@stayingupwind/core/bundle';
@@ -1819,16 +1819,16 @@ type HeldOtherwise = {
 } & { readonly routes?: ProjectManifest['routes'] };
 
 /**
- * What a deploy holds a route of the build's as: with the headers the build's shell is answered
- * with, the rules of `next.config` that name it folded in and, on a page the edge may resume, the
- * edge's recovery script permitted.
+ * What a deploy holds a route of the build's as: with the headers the build's shell was rendered
+ * with, none of a rule of `next.config` among them, and, on a page the edge may resume, the edge's
+ * recovery script permitted.
  */
 function heldAsDeployed(bundle: DeploymentBundle, route: RouteEntry): RouteEntry {
   const prerender = bundle.prerenders.find((each) => each.pathname === route.pathname);
   if (prerender === undefined || state.recovery === undefined) {
     return route;
   }
-  const built = shellHeaders(bundle, prerender);
+  const built = recordedShellHeaders(prerender);
   return {
     ...route,
     headers:
@@ -1952,6 +1952,7 @@ function stackOf(
       pagesDataUnder: { basePath: '', buildId: bundle.buildId },
     }),
     ...(headerRules.length > 0 && { headerRules }),
+    headersAsRendered: true,
     ...(localeRouting !== undefined && { localeRouting }),
     ...(options.assetPrefix !== undefined && {
       staticFileAssetPrefix: { basePath: '', assetPrefix: options.assetPrefix },

@@ -724,6 +724,18 @@ const projectFields = {
    * generation the runtime cache answers with. No manifest is written with them any more.
    */
   foldedHeaderRules: z.array(headerRuleSchema).optional(),
+  /**
+   * Whether the headers held of a page — by its route here, by the cache's record of the build — are
+   * those its render set, and none a rule of `next.config` did, which the edge judges on each
+   * request. A `Link` among them is then the page's own, the preloads React named, and goes out
+   * behind the one routing sets, as Next.js appends it (`app-page-runtime.ts`).
+   *
+   * Absent on a manifest from before, whose unconditional rules are in both: whose a `Link` is
+   * cannot be told there, and a rule's goes out in its place. A reader that does not know the field
+   * drops it and lays the rules it judges over the headers as it did, so no schema version turns
+   * on it.
+   */
+  headersAsRendered: z.literal(true).optional(),
   /** The application's `next/image` configuration: the edge answers `/_next/image` with it. */
   images: imagesConfigSchema.optional(),
   /**

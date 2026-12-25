@@ -144,6 +144,7 @@ describe('the mark of a prelude without its metadata', () => {
       { 'content-type': 'text/html; charset=utf-8', 'x-next-prelude-metadata': '0' },
       NO_RULES,
       SCOPE,
+      'ahead',
     );
 
     expect(headers.get('x-next-prelude-metadata')).toBe('0');
@@ -247,7 +248,7 @@ describe.each(['schema', 'digest'] as const)(
       const other = loaded.routes['/other'];
       const images = loaded.images;
       assert(route !== undefined && other !== undefined && images !== undefined);
-      const documentHeaders = replayedDocumentHeaders(route.headers, NO_RULES, SCOPE);
+      const documentHeaders = replayedDocumentHeaders(route.headers, NO_RULES, SCOPE, 'ahead');
       const imageHeaders = imageResponseHeaders({
         href: '/photo.png',
         contentType: 'image/webp',
@@ -276,7 +277,7 @@ describe.each(['schema', 'digest'] as const)(
       assert(subject.result.kind === 'found');
       const route = subject.result.value.routes['/'];
       assert(route !== undefined);
-      const headers = replayedDocumentHeaders(route.headers, NO_RULES, SCOPE);
+      const headers = replayedDocumentHeaders(route.headers, NO_RULES, SCOPE, 'ahead');
 
       expect(route.headers).toStrictEqual({ 'x-not-replayed': ignored });
       expect(headers.has('x-not-replayed')).toBe(false);

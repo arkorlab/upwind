@@ -24,9 +24,8 @@ import { assetPrefixRewrite } from './static-files.ts';
 
 /**
  * What of a deployment's build the edge serves, and under which headers: the prerenders with a
- * shell to serve, the routing the edge reproduces to pick a dynamic route's class, and the
- * `next.config` header rules — folded into a route's headers when unconditional, carried as rules
- * when they depend on the request.
+ * shell to serve, the routing the edge reproduces to pick a dynamic route's class, the headers each
+ * was rendered with, and the header rules of `next.config`, which the edge judges on each request.
  *
  * Pure functions of the bundle, shared by whoever publishes a manifest from them and by whoever
  * shows what that publication will decide, so the two never disagree.
@@ -246,16 +245,34 @@ export function resumablePrerenders(
 }
 
 /**
- * The headers this page would answer with, as the edge would read them: what the build recorded,
- * under the rules of `next.config` that name it — the same two sources `shellHeaders` folds
- * together, before the allowlist takes anything out.
+ * What a prerender's render answered with, as the build recorded it, under lower-case names: what
+ * is kept of a page, in a route's entry and in the cache's record of it.
  *
- * `conditional` is what to do with a rule that depends on the request. A shell is served with the
- * headers a request cannot change, so folding one in would be an answer given before the question
- * (`shellHeaders`); deciding whether a page can be served at all is the other case, and there a
- * rule that may apply is a rule that has to be reckoned with (`actsThroughHeaders`). A rule whose
- * condition no document meets (`mayHoldForDocument`) cannot apply, and is reckoned with by
- * neither.
+ * Nothing a rule of `next.config` sets is among it. A rule is about the path a request asks for,
+ * and a page is answered at others than its own, wherever a rewrite or a middleware leads to it:
+ * kept with the page, the `X-Robots-Tag: noindex` of `/sites/:path*` went out with the front page a
+ * middleware rewrites to `/sites/acme`, until a regeneration made a record without it. It is about
+ * the path as it is asked for, too, percent-encoded: what a rule captured of `/blog/日本` was kept as
+ * no header can hold it, and the cache refused the build's record with it.
+ */
+export function renderedHeaders(prerender: Prerender): Map<string, string> {
+  const headers = new Map<string, string>();
+  const recorded = Object.entries(prerender.initialHeaders ?? {});
+  for (const [name, value] of recorded) {
+    headers.set(name.toLowerCase(), headerValue(value));
+  }
+  return headers;
+}
+
+/**
+ * The headers this page answers with at its own path: what its render set, under the rules of
+ * `next.config` that name it, for what is decided of a page as it is published.
+ *
+ * `conditional` is what to do with a rule that depends on the request. What every request is
+ * answered with leaves one out (`prerenderResponseHeaders`); deciding whether a page can be served
+ * at all is the other case, and there a rule that may apply is a rule that has to be reckoned with
+ * (`actsThroughHeaders`). A rule whose condition no document meets (`mayHoldForDocument`) cannot
+ * apply, and is reckoned with by neither.
  */
 function applicableHeaders(
   bundle: ServingBundle,
@@ -263,11 +280,7 @@ function applicableHeaders(
   conditional: 'fold' | 'leave',
   patterns: BuildPatternMatcher,
 ): Map<string, string> {
-  const headers = new Map<string, string>();
-  const recorded = Object.entries(prerender.initialHeaders ?? {});
-  for (const [name, value] of recorded) {
-    headers.set(name.toLowerCase(), headerValue(value));
-  }
+  const headers = renderedHeaders(prerender);
   const matching = { references: bundle.routerReferences, patterns };
   const pathnames = ruledPathnames(bundle, prerender.pathname);
   for (const rule of headerPhases(bundle)) {
@@ -288,18 +301,18 @@ function applicableHeaders(
  * navigates away, a `clear-site-data` that empties the browser's storage, a
  * `content-disposition` that downloads the page instead of rendering it.
  *
- * None of those is replayed with a shell (`SHELL_RESPONSE_HEADER_ALLOWLIST`), and for a shell
- * that is caught at request time: the continuation carries the header, the edge sees it and
+ * None of those a render set is replayed with a shell (`SHELL_RESPONSE_HEADER_ALLOWLIST`), and for
+ * a shell that is caught at request time: the continuation carries the header, the edge sees it and
  * condemns the route. A document the build finished starts no continuation, so nothing would
  * ever see it — the page would quietly lose the header for as long as the deployment lives.
  * It stays with the Function, which answers it as the application wrote it.
  *
- * A rule with conditions counts here as one without. The edge does judge those per request
- * (`headerRulesFor`), but what it judges them for is a header it may replay, and these are not:
- * the request that meets the condition would be answered without the header and nothing would
- * notice. One rule takes the page off the edge for every request, which is the safe way round
- * for a header whose whole purpose is to change what the response does. Save a rule no document
- * meets: no request the edge answers with this page can be answered with the header.
+ * One a rule sets counts as one the render did, and a rule with conditions as one without. An edge
+ * lays every header of a rule it judges (`headerRulesFor`), but one from before that held a rule's
+ * to the same names, and would answer the request without the header where nothing would notice. One
+ * rule takes the page off the edge for every request, which is the safe way round for a header whose
+ * whole purpose is to change what the response does. Save a rule no document meets: no request the
+ * edge answers with this page can be answered with the header.
  */
 function actsThroughHeaders(
   bundle: ServingBundle,
@@ -679,14 +692,11 @@ function headerValue(value: string | readonly string[]): string {
 export { headerPhases } from './rule-headers.ts';
 
 /**
- * The response headers the page answers with whatever the request: what the build recorded, and
- * what an unconditional rule of `next.config` that names it adds. Nothing is taken out; what a
- * shell or a generation may keep of them is for `shellHeaders` and the cache to say.
- *
- * The prerender carries what the render set; the rules from `next.config` headers land in the
- * routing phases and are added here for an unconditional rule that matches the pathname. A rule
- * with a `has` or `missing` condition depends on the request, which a response decided before the
- * request is looked at cannot honour here; it travels in the manifest and is judged at the edge.
+ * The response headers the page answers every request at its own path with: what its render set, and
+ * what an unconditional rule of `next.config` that names it adds. For what a deployment decides of
+ * a page — whether its response may be shared, which hints its policies leave standing — and never
+ * for what it keeps of one (`renderedHeaders`). A rule with a `has` or `missing` condition depends
+ * on the request, and is left out.
  */
 export function prerenderResponseHeaders(
   bundle: ServingBundle,
@@ -696,7 +706,12 @@ export function prerenderResponseHeaders(
   return applicableHeaders(bundle, prerender, 'leave', patterns);
 }
 
-/** The response headers a shell is served with, as the application would have sent them. */
+/** The headers a page's shell is kept with: what its render set, of the names a shell goes out with. */
+export function recordedShellHeaders(prerender: Prerender): Record<string, string> {
+  return filterShellResponseHeaders(renderedHeaders(prerender));
+}
+
+/** `prerenderResponseHeaders`, of the names a shell goes out with. */
 export function shellHeaders(
   bundle: DeploymentBundle,
   prerender: Prerender,

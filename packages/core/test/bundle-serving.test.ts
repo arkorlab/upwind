@@ -18,8 +18,10 @@ import {
   edgeServedRewrites,
   headerRulesOf,
   prerenderResponseHeaders,
-  type ServableOptions,
+  recordedShellHeaders,
+  renderedHeaders,
   shellHeaders,
+  type ServableOptions,
 } from '../src/bundle/serving.ts';
 import { spelledPrefixOf } from '../src/bundle/spelled-prefix.ts';
 import { routePathnameOf } from '../src/bundle/spelling.ts';
@@ -1342,6 +1344,36 @@ describe('completePrerenders', () => {
       completeIn({ headerRules: [{ ...EVERY_PATH, headers: { Refresh: '0' } }] }),
     ).toStrictEqual([]);
     expect(completeIn({ headerRules: [downloads] })).toStrictEqual([]);
+  });
+});
+
+/** What a deployment keeps of a page: a rule is judged on the path each request asks for. */
+describe('the headers a page was rendered with', () => {
+  it('are what the build recorded, whatever a rule of next.config sets on the page', () => {
+    const prerender = {
+      ...rootPrerender(),
+      initialHeaders: {
+        'Content-Type': 'text/html; charset=utf-8',
+        Link: ['</a.css>; rel=preload', '</b.css>; rel=preload'],
+        'Cache-Control': 's-maxage=60',
+      },
+    };
+
+    expect(Object.fromEntries(renderedHeaders(prerender))).toStrictEqual({
+      'content-type': 'text/html; charset=utf-8',
+      link: '</a.css>; rel=preload, </b.css>; rel=preload',
+      'cache-control': 's-maxage=60',
+    });
+    expect(recordedShellHeaders(prerender)).toStrictEqual({
+      'content-type': 'text/html; charset=utf-8',
+      link: '</a.css>; rel=preload, </b.css>; rel=preload',
+    });
+  });
+
+  it('are none where the build recorded none', () => {
+    expect(recordedShellHeaders({ ...rootPrerender(), initialHeaders: undefined })).toStrictEqual(
+      {},
+    );
   });
 });
 
