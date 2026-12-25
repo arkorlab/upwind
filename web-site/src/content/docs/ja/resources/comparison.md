@@ -14,18 +14,30 @@ sidebar: OpenNext・vinext との比較
 
 ## どれを選ぶか
 
-| 状況                                                                                    | 最初の候補                                                                                                                                                   |
-| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 新しいアプリで Cloudflare の推奨に沿いたい。Vite でも問題ない                           | [vinext](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/)                                                                        |
-| Next.js 15 を使っている、または Workers での長い実績が必要                              | [OpenNext](https://opennext.js.org/cloudflare)                                                                                                               |
-| Cloudflare アカウントにある既存の KV、R2、D1 を使う                                     | OpenNext または vinext。`upwind deploy` は空のストアを新しく作り、既存のものは引き継ぎません                                                                 |
-| 安定性の保証が必要                                                                      | Upwind はまだ適しません。1.0 より前で、マイナーバージョン間でもバンドルの形式が変わり得ます                                                                  |
-| Windows でビルドする                                                                    | それぞれで自分のアプリを試してください。Upwind は [0.8.0 以降が必要で、まだ十分に試されていません](/docs/resources/common-questions#does-it-work-on-windows) |
-| Vercel を使っていて不満がない                                                           | Vercel。Vercel へのデプロイに Upwind を加える利点はありません                                                                                                |
-| Node.js サーバー 1 台で足りる                                                           | [`next start`](https://nextjs.org/docs/app/getting-started/deploying)。Next.js の全機能に対応します                                                          |
-| Next.js 16.2 以降で、`next build` を維持したまま Workers で Cache Components を使いたい | Upwind                                                                                                                                                       |
+| 状況                                                                                          | 最初の候補                                                                                                                                                   |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 新しいアプリで Cloudflare の推奨に沿いたい。Vite でも問題ない                                 | [vinext](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/)                                                                        |
+| Next.js 15 を使っている、または Workers での長い実績が必要                                    | [OpenNext](https://opennext.js.org/cloudflare)                                                                                                               |
+| Cloudflare アカウントにある既存の KV、R2、D1 を使う                                           | OpenNext または vinext。`upwind deploy` は空のストアを新しく作り、既存のものは引き継ぎません                                                                 |
+| 安定性の保証が必要                                                                            | Upwind はまだ適しません。1.0 より前で、マイナーバージョン間でもバンドルの形式が変わり得ます                                                                  |
+| Windows でビルドする                                                                          | それぞれで自分のアプリを試してください。Upwind は [0.8.0 以降が必要で、まだ十分に試されていません](/docs/resources/common-questions#does-it-work-on-windows) |
+| Vercel を使っていて、費用を抑えたい、または拠点の多い Cloudflare のネットワークから配信したい | Next.js 16.2 以降なら Upwind。[移行で変わること](#from-vercel-to-cloudflare)                                                                                 |
+| Vercel を使い続けたい                                                                         | Vercel。`next build` をそのまま動かせるので、Vercel へのデプロイに Upwind を加える利点はありません                                                           |
+| Node.js サーバー 1 台で足りる                                                                 | [`next start`](https://nextjs.org/docs/app/getting-started/deploying)。Next.js の全機能に対応します                                                          |
+| Next.js 16.2 以降で、`next build` を維持したまま Workers で Cache Components を使いたい       | Upwind                                                                                                                                                       |
 
 どれを選ぶ場合も、決める前にご自身のアプリで試してください。いずれも、現在のホスティングをそのままにしてブランチで試せます。
+
+## Vercel から Cloudflare へ
+
+Vercel で動いているアプリを移す理由として、次の 2 つがあります。いずれも 2026-12-25 時点の両社の公式ページに基づいています。
+
+- **料金。** [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) はアカウント全体で月 5 ドルからで、データ転送は課金されません。[Vercel Pro](https://vercel.com/docs/plans/pro-plan) は月 20 ドルからで、有料シートを 1 つ追加するごとに月 20 ドルかかります。どちらにも一定の利用枠が含まれ、超えた分は課金されます。
+- **ネットワーク。** Cloudflare の[ネットワーク](https://www.cloudflare.com/network/)は 330 を超える都市にあります。Vercel の [CDN](https://vercel.com/docs/regions) は 94 都市です。
+
+どれだけ安くなるかはチームの人数とトラフィックによって変わるので、実際の利用量で計算してください。たとえば Vercel Pro には 1 TB のデータ転送が含まれます。また、Vercel の Hobby プランは無料ですが、Upwind には Workers Paid が必要です。都市が多いほど、より多くの訪問者の近くから配信できますが、両者の速度を比べた測定はしていません。
+
+この 2 つは Cloudflare の利点なので、OpenNext や vinext でも得られます。Upwind の違いは仕組みにあります。変換や再実装をせず、アプリ自身の `next build` の出力を Next.js の Adapter API から受け取ります。Vercel を使い続けながら試すこともできます。[1 つのプロジェクトを両方にデプロイできます](/docs/get-started/existing-app#deploy-on-vercel-too)。
 
 ## 項目ごとの比較
 
@@ -121,6 +133,8 @@ npx upwind@latest migrate --dry-run
 - OpenNext: [`@opennextjs/cloudflare` パッケージ](https://www.npmjs.com/package/@opennextjs/cloudflare)（`peerDependencies` と、ビルド時に表示される警告）、[Cloudflare の OpenNext ガイド](https://developers.cloudflare.com/workers/framework-guides/web-apps/opennext/)
 - vinext: [`vinext` パッケージの README](https://www.npmjs.com/package/vinext)、[Cloudflare の Next.js ガイド](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/)
 - Next.js: [Deploying](https://nextjs.org/docs/app/getting-started/deploying)
+- Vercel: [Pro プラン](https://vercel.com/docs/plans/pro-plan)、[Flat Rate CDN](https://vercel.com/docs/pricing/flat-rate-cdn)、[リージョン](https://vercel.com/docs/regions)
+- Cloudflare: [Workers の料金](https://developers.cloudflare.com/workers/platform/pricing/)、[ネットワーク](https://www.cloudflare.com/network/)
 - Upwind: [Next.js の対応状況](/docs/concepts/nextjs-support)、[リリース状況](/docs/resources/release-status)
 
 情報が古い場合や、ほかのプロジェクトに対して公平でない記述がある場合は、[Issue でお知らせください](https://github.com/arkorlab/upwind/issues/new)。
