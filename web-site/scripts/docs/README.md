@@ -27,6 +27,9 @@ The first paragraph says what the page is for, and for whom.
 - **`status: next-release`** marks a page about something that is in the repository but not in the
   npm release yet. The page says so under its title, and the sidebar marks it. For one section of
   an otherwise released page, put `:badge[Next release]{tone="next"}` at the end of its heading.
+  Once the release that has it is out, the pull request that follows the release lists every mark
+  the release carries, to be taken off
+  ([After a release](../../../CONTRIBUTING.md#after-a-release)).
 
 ## Japanese translations
 
@@ -36,6 +39,11 @@ Translate prose, labels, diagrams and prompts. Preserve command output, API name
 Keep final long vowels in loanwords and compounds, including words ending in -y
 (リポジトリー, ディレクトリー, ライブラリー, プロキシー, クエリー, セキュリティー).
 Keep exact third-party UI labels as written.
+
+Keep each line where the English page has it, as every page does: the two files of a page have the
+same number of lines. `scripts/release.mjs` leans on that. It reads a version on a Japanese line by
+what the English line of the same number says of it. On a page that has lost step it moves only
+what reads the same in any language, such as what the CLI prints, and lists the rest.
 
 ## Links
 

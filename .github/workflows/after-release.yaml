@@ -1,0 +1,315 @@
+name: After a release
+
+# A release is not over when it is published. The site still installs the release before it, and its
+# documentation still names that one as what `npm install` gives: in a banner on every page that
+# shows one, in a table of versions and dates, in the sentence under each `Next release` mark. Those
+# were moved by hand, and each time a page was left behind. So this opens the pull request that
+# moves them.
+#
+# What it moves is what follows a release by rule. `web-site/scripts/release.mjs` decides which
+# mentions those are, and lists the ones that take a sentence instead: a mark to take off, a list of
+# releases to add to. While that list is not empty the pull request is a draft, because the numbers
+# alone would say the new release lacks what it is still marked as waiting for. Merging stays a
+# person's either way.
+#
+# It starts when a person publishes the draft release `publish.yaml` leaves, by which time every
+# package is on npm. A `release` event runs this file as the release's tag has it, so the first
+# release it speaks for is the first one tagged after this file landed. `workflow_dispatch` is for
+# an earlier one, for doing one again, and for rehearsing: it defaults to a dry run, which says
+# what would move and opens nothing.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The release to move the site to (`0.9.0`). Empty for the one npm calls `latest`.
+        required: false
+        type: string
+      dry-run:
+        description: Say what would move, and open nothing.
+        required: false
+        default: true
+        type: boolean
+
+permissions: {}
+
+concurrency:
+  # One at a time, and the one that is running is left to finish: a release published meanwhile has
+  # to find the first one's branch already there or not at all, never half pushed. Of several that
+  # wait, GitHub keeps the newest, which is the one whose pull request is wanted.
+  group: after-release
+  cancel-in-progress: false
+
+jobs:
+  # Everything that reads the registry or runs a tool is here, where nothing can be written. What it
+  # makes is a patch and a description, and the next job takes only those.
+  prepare:
+    name: Move what follows a release
+    if: github.repository == 'arkorlab/upwind'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      base: ${{ steps.base.outputs.commit }}
+      version: ${{ steps.version.outputs.version }}
+      changed: ${{ steps.move.outputs.changed }}
+      left: ${{ steps.move.outputs.left }}
+      title: ${{ steps.move.outputs.title }}
+    steps:
+      - name: The release this is for
+        id: version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          ASKED: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          # A release's tag is `v` and the version: `publish.yaml` accepts no other. Asked for by
+          # hand it is the version itself, and none at all means the one `npm install` gives today.
+          version="${ASKED:-${TAG#v}}"
+          if [ -z "${version}" ]; then
+            version="$(npm view upwind dist-tags.latest)"
+          fi
+          if ! [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            # A prerelease is not what `npm install` gives, so the site stays on the release it has.
+            # Not GitHub's own prerelease flag, which every release before 1.0 carries here.
+            echo "::notice::${version} is not a release the site follows: that is three numbers, as in 0.9.0"
+            version=''
+          fi
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.version.outputs.version != ''
+        with:
+          # `main` as it is now, which is what the pull request changes. A `release` event would
+          # check out the release's tag otherwise, and that is days behind by the time it is published.
+          ref: main
+          persist-credentials: false
+      - name: The commit the change is made on
+        id: base
+        if: steps.version.outputs.version != ''
+        run: echo "commit=$(git rev-parse HEAD)" >> "${GITHUB_OUTPUT}"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.version.outputs.version != ''
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.version.outputs.version != ''
+        with:
+          node-version-file: package.json
+
+      # A `Next release` mark is this release's to take off only if the release has what it marks,
+      # and the script tells by whether the marked line is in the file at the tag. A checkout brings
+      # no tags. Without this one every mark is listed as the release's, and the description says so.
+      - name: The release's tag, to tell what the release carries
+        if: steps.version.outputs.version != ''
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "refs/tags/v${VERSION}:refs/tags/v${VERSION}" ||
+            echo "::warning::no tag v${VERSION} could be fetched, so every mark is listed as one the release carries"
+
+      - name: Move the site and its documentation
+        id: move
+        if: steps.version.outputs.version != ''
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/after-release"
+          mkdir -p "${out}"
+          # The description links every line it lists, and there is no commit to link to until the
+          # next job makes one. `COMMIT` stands for it until then.
+          node web-site/scripts/release.mjs "${VERSION}" \
+            --report "${out}/body.md" \
+            --summary "${out}/summary.json" \
+            --blob "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/COMMIT"
+          {
+            echo "changed=$(jq --raw-output .changed "${out}/summary.json")"
+            echo "pinned=$(jq --raw-output .pinned "${out}/summary.json")"
+            echo "left=$(jq --raw-output .left "${out}/summary.json")"
+            echo "title=$(jq --raw-output .title "${out}/summary.json")"
+          } >> "${GITHUB_OUTPUT}"
+
+      # The site is a project of its own, with its own lockfile and no workspace above it. This
+      # writes that file for the manifest the step before changed and installs nothing: nothing
+      # here builds the site, and the pull request's own CI does. `--no-frozen-lockfile` because
+      # pnpm, finding itself in CI, would otherwise refuse a lockfile that has to change.
+      - name: The lockfile for what the site now installs
+        if: steps.move.outputs.pinned == 'true'
+        working-directory: web-site
+        run: pnpm install --lockfile-only --no-frozen-lockfile
+
+      # A version one digit longer widens a table, and `pnpm format` in CI would stop the pull
+      # request over the padding. So the formatter goes over what changed, and only that: a file
+      # somebody else left unformatted is not this pull request's to fix. `--filter '{.}'` installs
+      # the root's own tools, of which the formatter is one, and none of the workspace's packages.
+      - name: Format what moved
+        if: steps.move.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile --filter '{.}'
+          git diff --name-only -z | xargs -0 --no-run-if-empty pnpm exec oxfmt
+
+      - name: The change, for the job that can push
+        if: steps.move.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          git diff --binary > "${RUNNER_TEMP}/after-release/change.patch"
+          git diff --stat
+      - name: Say what moved
+        if: steps.version.outputs.version != ''
+        env:
+          CHANGED: ${{ steps.move.outputs.changed }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "${CHANGED}" = true ]; then
+            cat "${RUNNER_TEMP}/after-release/body.md" >> "${GITHUB_STEP_SUMMARY}"
+          else
+            echo "Nothing to move: the site and its documentation are at ${VERSION} or later already." >> "${GITHUB_STEP_SUMMARY}"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.move.outputs.changed == 'true'
+        with:
+          name: after-release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/after-release
+          if-no-files-found: error
+          retention-days: 14
+
+  # The one job here that writes. It runs nothing from the registry and no script of the
+  # repository's: it applies the patch, pushes a branch nothing else uses, and opens the pull request.
+  open:
+    name: Open the pull request
+    needs: prepare
+    if: ${{ needs.prepare.outputs.changed == 'true' && !inputs.dry-run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The commit the patch was made on, which `main` may have left behind since.
+          ref: ${{ needs.prepare.outputs.base }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: after-release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/after-release
+
+      - name: Push the change on a branch of its own
+        id: push
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TITLE: ${{ needs.prepare.outputs.title }}
+        run: |
+          set -euo pipefail
+          branch="after-release/${VERSION}"
+          patch="${RUNNER_TEMP}/after-release/change.patch"
+
+          # This job can write and the one that made the patch could not, so the patch is held to
+          # what this workflow is for: what the site installs, its pages and the words around them,
+          # and the two READMEs. Anything else in it is a reason to stop, not something to commit.
+          while IFS=$'\t' read -r _ _ file; do
+            case "${file}" in
+              README.md | README.ja.md | web-site/package.json | web-site/pnpm-lock.yaml | web-site/src/*) ;;
+              *)
+                echo "::error::the change reaches ${file}, which is not this workflow's to change"
+                exit 1
+                ;;
+            esac
+          done < <(git apply --numstat "${patch}")
+
+          # A branch that is there already is an earlier run's, and by now may hold what a person
+          # wrote on top of it. Nothing is pushed over that. Exit code 2 is `ls-remote` saying there
+          # is no such branch; any other failure is not an answer.
+          if git ls-remote --exit-code --heads origin "refs/heads/${branch}" > /dev/null; then
+            echo "::notice::${branch} is there already, so nothing was pushed. Delete the branch to have it made again."
+            echo "pushed=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          else
+            status=$?
+            if [ "${status}" -ne 2 ]; then
+              exit "${status}"
+            fi
+          fi
+
+          git switch --create "${branch}"
+          git apply --index "${patch}"
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit --quiet \
+            --message "${TITLE}" \
+            --message "By \`node web-site/scripts/release.mjs ${VERSION}\`, \`pnpm install --lockfile-only\` in \`web-site/\`
+          and the formatter over what changed. The pull request lists what is left to write."
+          git push origin "HEAD:refs/heads/${branch}"
+          {
+            echo "pushed=true"
+            echo "commit=$(git rev-parse HEAD)"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Open the pull request
+        if: steps.push.outputs.pushed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TITLE: ${{ needs.prepare.outputs.title }}
+          LEFT: ${{ needs.prepare.outputs.left }}
+          COMMIT: ${{ steps.push.outputs.commit }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          branch="after-release/${VERSION}"
+          body="${RUNNER_TEMP}/after-release/body.md"
+          run="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+
+          sed -i "s|/blob/COMMIT/|/blob/${COMMIT}/|g" "${body}"
+          # GitHub takes 65,536 characters of description and refuses one more. Cut at a line, so
+          # that what is left is still a list; the whole of it is in the run's summary.
+          if [ "$(wc -m < "${body}")" -gt 60000 ]; then
+            awk '{ size += length($0) + 1; if (size > 58000) exit; print }' "${body}" > "${body}.cut"
+            printf '\n…and more: [the whole list](%s) is in the summary of the run that opened this.\n' "${run}" >> "${body}.cut"
+            mv "${body}.cut" "${body}"
+          fi
+          {
+            echo
+            echo '---'
+            echo
+            echo "Opened by [\`after-release.yaml\`](${run}) for \`v${VERSION}\`. To finish it, push to \`${branch}\`."
+            echo 'CI does not start by itself on a pull request a workflow opened: someone with write'
+            echo 'access chooses **Approve workflows to run** below, once. A push to the branch by a'
+            echo 'person starts it too.'
+          } >> "${body}"
+
+          set -- --repo "${GITHUB_REPOSITORY}" --base main --head "${branch}" --title "${TITLE}" --body-file "${body}"
+          if [ "${LEFT}" != 0 ]; then
+            # With the numbers moved and a mark still on, a page says the release lacks what it has.
+            # A draft says the pull request is not to be merged as it stands.
+            set -- "$@" --draft
+          fi
+          if ! url="$(gh pr create "$@")"; then
+            # A branch with no pull request would stop every later run at "is there already". Take
+            # it back, so that running this again starts from nothing.
+            git push origin --delete "${branch}" ||
+              echo "::warning::${branch} could not be deleted. Delete it before running this again."
+            echo "::error::no pull request was opened. If GitHub said that Actions may not create pull requests, allow it under Settings → Actions → General → Workflow permissions, and run this again."
+            exit 1
+          fi
+
+          # Whoever published the release, so that the pull request is somebody's. Not worth failing
+          # over: an account that cannot be assigned leaves a pull request that is open all the same.
+          gh pr edit "${url}" --add-assignee "${ACTOR}" > /dev/null ||
+            echo "::warning::the pull request could not be assigned to ${ACTOR}"
+
+          {
+            echo "## ${url}"
+            echo
+            if [ "${LEFT}" != 0 ]; then
+              echo "A draft: ${LEFT} left for a person, listed in it."
+            else
+              echo 'Nothing is left to write. It waits for CI and for somebody to merge it.'
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"
+          echo "::notice::${url}"
