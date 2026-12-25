@@ -10,6 +10,8 @@ import { renderQuery, sameQuery, withRouteParameters } from './render-query.ts';
 import {
   appRouteParameters,
   landedParameters,
+  readsAsUnresolved,
+  resolvedParams,
   routeQuery,
   spelledParameters,
 } from './route-parameters.ts';
@@ -211,7 +213,9 @@ export function resolvedOf(
       url: `${target.pathname}${queryString(renderQuery(target.query))}`,
     };
   }
-  const parameters = renderParametersOf(store, page, target, asked);
+  const pathname = prerenderedName(store, requestPathname);
+  const said = renderParametersOf(store, page, target, asked);
+  const parameters = withValuesEscaped(store, page, pathname, said);
   const apart = parameters?.resumeOnly === true ? undefined : parameters;
   // An App Router page handed its query and its parameters apart is handed the client's own URL.
   const url =
@@ -220,10 +224,31 @@ export function resolvedOf(
       : handlerUrl(store, page, { target, asked, named: apart?.params === undefined });
   return {
     route: page,
-    pathname: prerenderedName(store, requestPathname),
+    pathname,
     url,
     ...(parameters !== undefined && { parameters }),
   };
+}
+
+/**
+ * The parameters of the page at `pathname`, with a value spelled as its own placeholder escaped where
+ * Next.js would read it as a parameter left unresolved (`readsAsUnresolved`): every render is then
+ * handed them, and not a resume alone.
+ */
+function withValuesEscaped(
+  store: Store,
+  route: string,
+  pathname: string,
+  parameters: RenderParameters | undefined,
+): RenderParameters | undefined {
+  if (
+    parameters?.params === undefined ||
+    !readsAsUnresolved(store, route, pathname, parameters.params)
+  ) {
+    return parameters;
+  }
+  const { params, query, rewritten } = parameters;
+  return { params: resolvedParams(params), query, ...(rewritten === true && { rewritten }) };
 }
 
 /**

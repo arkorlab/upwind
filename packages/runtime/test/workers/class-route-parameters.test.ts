@@ -81,6 +81,7 @@ function storeFrom(manifest: Manifest): Store {
     prerendersByPathname: new Map(
       manifest.prerenders.map((prerender) => [prerender.pathname, prerender]),
     ),
+    shellsByRoute: new Map(),
     staticFiles: new Map(),
     ...routerPathnames(manifest),
   } as unknown as Store;

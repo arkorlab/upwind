@@ -46,7 +46,7 @@ Do not deploy anything and do not change the Upwind config. Report the summary l
 
 4. Stop
 
-   Press Ctrl-C. The preview lets its stack go within 10 seconds; a second Ctrl-C stops it at once. It stops the same way on `SIGHUP` and `SIGTERM`.
+   Press Ctrl-C. The preview lets its stack go within 10 seconds; a second Ctrl-C stops it at once. It stops the same way on `SIGHUP` and `SIGTERM`. In the background, `SIGTERM` to the `npx` or `pnpm exec` you started it with ends that command alone, and 0.8.0 goes on serving. :badge[Next release]{tone="next"} After 0.8.0, `upwind dev`, `preview`, `start` and `try` stop once it is gone, except on Windows.
 :::
 
 `upwind preview [directory]` serves the project in the directory you name, or the current one. An app made by `create-upwind` runs it as its `preview` script.

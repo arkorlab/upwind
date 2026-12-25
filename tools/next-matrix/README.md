@@ -42,7 +42,8 @@ version, and `next-websocket` with 16.2.0 and that version, development checks i
 
 The `next-prerender-on-demand` fixture has a page and two Route Handlers under Cache Components.
 Miniflare asks the built Function for parameters the build did not prerender, so the Function
-prerenders each itself, in workerd, and every one has to be answered 200 with its own content.
+prerenders each itself, in workerd, and every one has to be answered 200 with its own content. So does
+the page whose parameter is spelled as its own placeholder (`/page/[id]`).
 Pull-request CI builds it with 16.2.0 and the installed version.
 
 The `next-workflow-run` fixture runs a workflow in Miniflare, from its start through a step, a sleep

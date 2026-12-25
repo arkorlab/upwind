@@ -43,7 +43,9 @@ const EXTERNAL = [
 
 /**
  * The published `index.js`: the adapter, once `src/node-gate.ts` has let this Node.js through. It is
- * loaded with `import()`, since a module named in an `import` is parsed before anything runs.
+ * loaded with `require()`, since a module named in an `import` is parsed before anything runs, and an
+ * `await import()` would keep a CommonJS `next.config.js` from loading this entry: Node.js refuses to
+ * `require()` a module with a top-level `await` (`ERR_REQUIRE_ASYNC_MODULE`).
  */
 function gatedEntry(output: readonly (OutputChunk | OutputAsset)[]): string {
   const adapter = output.find((file) => file.fileName === 'adapter.js');
@@ -51,10 +53,12 @@ function gatedEntry(output: readonly (OutputChunk | OutputAsset)[]): string {
     throw new Error('the build produced no dist/adapter.js with the adapter as its default export');
   }
   const names = adapter.exports.filter((name) => name !== 'default');
-  return `import { refuseOldNode } from './node-gate.js';
+  return `import { createRequire } from 'node:module';
 
-await refuseOldNode();
-const adapter = await import('./adapter.js');
+import { refuseOldNode } from './node-gate.js';
+
+refuseOldNode();
+const adapter = createRequire(import.meta.url)('./adapter.js');
 
 export default adapter.default;
 export const { ${names.join(', ')} } = adapter;

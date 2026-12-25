@@ -12,6 +12,7 @@ import { exists, installedVersion, readText, recordIn, stringsOf } from './files
  * folders are called and whatever the workspace's own patterns say — read, and never run.
  */
 
+const MANIFEST = 'package.json';
 /** How far below an app is looked for: `products/shop/apps/web`. */
 const MAX_DEPTH = 4;
 /** How many directories are looked in, so that a home directory given by mistake ends. */
@@ -81,7 +82,7 @@ const ROUTES: readonly (readonly [string, RegExp])[] = [
  * parent's: one with a name or dependencies, as a `package.json` may only say how modules are read.
  */
 async function holdsRoute(at: string, route: RegExp): Promise<boolean> {
-  const own = recordIn(await readText(path.join(at, 'package.json')));
+  const own = recordIn(await readText(path.join(at, MANIFEST)));
   if (own?.['name'] !== undefined || own?.['dependencies'] !== undefined) {
     return false;
   }
@@ -122,13 +123,33 @@ export async function isWorkspaceRoot(
 }
 
 /**
+ * The range a workspace's root up from `dir` declares a package by, and where that root is: every
+ * package of the workspace finds it there once it is installed.
+ */
+export async function declaredAbove(
+  dir: string,
+  name: string,
+): Promise<{ readonly root: string; readonly range: string } | undefined> {
+  for (let at = path.dirname(dir); at !== path.dirname(at); at = path.dirname(at)) {
+    const manifest = recordIn(await readText(path.join(at, MANIFEST)));
+    if (await isWorkspaceRoot(at, manifest)) {
+      const range =
+        stringsOf(manifest?.['dependencies'])[name] ??
+        stringsOf(manifest?.['devDependencies'])[name];
+      return range === undefined ? undefined : { root: at, range };
+    }
+  }
+  return undefined;
+}
+
+/**
  * Whether a directory holds an app. One that declares Next.js does, but for a workspace's root with
  * neither a config nor routes, which declares it for the apps below. One that only finds Next.js
- * above it does where it has a config, or routes and a script that names Next.js or upwind: any
+ * above it, installed or declared by the workspace's root, does where it has a config, or routes and a script that names Next.js or upwind: any
  * other package of the workspace finds it there too.
  */
 export async function holdsApp(dir: string): Promise<boolean> {
-  const manifest = recordIn(await readText(path.join(dir, 'package.json')));
+  const manifest = recordIn(await readText(path.join(dir, MANIFEST)));
   if (manifest === undefined) {
     return false;
   }
@@ -141,8 +162,12 @@ export async function holdsApp(dir: string): Promise<boolean> {
   }
   const scripts = Object.values(stringsOf(manifest['scripts']));
   const runs = scripts.some((script) => /\b(?:next|upwind)\b/u.test(script));
+  if (root || !(config || (routes && runs))) {
+    return false;
+  }
   return (
-    !root && (config || (routes && runs)) && (await installedVersion(dir, 'next')) !== undefined
+    (await installedVersion(dir, 'next')) !== undefined ||
+    (await declaredAbove(dir, 'next')) !== undefined
   );
 }
 

@@ -51,7 +51,7 @@ routes were tested with Bun 1.4.5 on Next.js 16.4.6 and 16.5.1.
 arrangement below as well, where the prefix is reserved inside Next.js's own routing.
 
 ```
-  upwind 0.8.0 dev
+  upwind 0.8.1 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -144,7 +144,7 @@ is not working.
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.8.0",
+  "upwind": "0.8.1",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
@@ -654,6 +654,7 @@ Deploy
   destroy        Delete everything a deploy made
 
 Project
+  try            Try upwind on a copy of your app
   migrate        Set up an existing Next.js app (also: init)
   telemetry      Show or change anonymous usage data
 
@@ -678,24 +679,29 @@ options every command takes. Help is only printed: it works outside a project, w
 configuration or credentials and without the arguments a command needs, and reads, writes, sends
 and asks nothing.
 
-| Option                                                                                | Commands                                                 |
-| ------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `-p`, `--port`                                                                        | `dev`, `preview`, `start`                                |
-| `-H`, `--hostname`                                                                    | `dev`, `start`                                           |
-| `--target`                                                                            | `build`                                                  |
-| `--origin`, `--cache-dir`, `--keepAliveTimeout`                                       | `start`                                                  |
-| `--remote-ai`                                                                         | `dev`                                                    |
-| `--check`, `--crons`                                                                  | `preview`                                                |
-| `--dry-run`, `--build-only`, `--prebuilt`, `--keep`, `--message`, `--reset-cache-key` | `deploy`                                                 |
-| `--json`                                                                              | `preview`, `inspect`, `deploy`, `deployments`, `migrate` |
-| `--env-file`                                                                          | `deploy`, `preview`, `inspect`, `start`, `rollback`      |
-| `--to`                                                                                | `rollback`                                               |
-| `--yes`, `--include-storage`                                                          | `destroy`                                                |
-| `--dry-run`, `--apply`                                                                | `migrate`                                                |
-| `-h`, `--help`, `--help-all`, `-v`, `--version`                                       | all                                                      |
-| `--`                                                                                  | all but `telemetry`                                      |
+| Option                                                                                | Commands                                                        |
+| ------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `-p`, `--port`                                                                        | `dev`, `preview`, `start`                                       |
+| `-H`, `--hostname`                                                                    | `dev`, `start`                                                  |
+| `--target`                                                                            | `build`                                                         |
+| `--origin`, `--cache-dir`, `--keepAliveTimeout`                                       | `start`                                                         |
+| `--remote-ai`                                                                         | `dev`                                                           |
+| `--check`, `--crons`                                                                  | `preview`                                                       |
+| `--dry-run`, `--build-only`, `--prebuilt`, `--keep`, `--message`, `--reset-cache-key` | `deploy`                                                        |
+| `--json`                                                                              | `preview`, `inspect`, `deploy`, `deployments`, `migrate`, `try` |
+| `--env-file`                                                                          | `deploy`, `preview`, `inspect`, `start`, `rollback`, `try`      |
+| `--to`                                                                                | `rollback`                                                      |
+| `--yes`, `--include-storage`                                                          | `destroy`                                                       |
+| `--dry-run`, `--apply`                                                                | `migrate`                                                       |
+| `--path`, `--keep`                                                                    | `try`                                                           |
+| `-h`, `--help`, `--help-all`, `-v`, `--version`                                       | all                                                             |
+| `--`                                                                                  | all but `telemetry`                                             |
 
 `--` ends the options: everything after it is the directory, even `--help`.
+
+`upwind try` finds out whether an existing app works with upwind, on a copy of its current commit: it
+makes `migrate`'s changes there, installs, builds, checks and reports, and deletes the copy. The
+app itself is left as it is, and no account is needed.
 
 `upwind migrate` (or `upwind init`) brings an existing Next.js app: it says what it found — the
 Node.js, Next.js, package manager, workspace, scripts, and what Vercel, OpenNext and Wrangler

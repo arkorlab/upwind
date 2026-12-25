@@ -16,6 +16,7 @@ import { parseInspectRequest } from '../src/inspect/args.ts';
 import { parseMigrateRequest } from '../src/migrate/args.ts';
 import { parsePreviewRequest } from '../src/preview/args.ts';
 import { parseStartRequest } from '../src/start/args.ts';
+import { parseTryRequest } from '../src/try/args.ts';
 
 /**
  * That each command's parser takes the options its help shows, and no other: both are read from one
@@ -36,6 +37,7 @@ const PARSERS: Readonly<Record<string, readonly [Parser, readonly string[]]>> = 
   rollback: [parseRollbackRequest, []],
   destroy: [parseDestroyRequest, []],
   migrate: [parseMigrateRequest, []],
+  try: [parseTryRequest, []],
 };
 
 /** A value each option that takes one can be given; what it is matters only to the option. */

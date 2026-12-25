@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 
 import { newerNodeNeeded } from '@stayingupwind/core/node-version';
 
@@ -8,13 +8,11 @@ import { newerNodeNeeded } from '@stayingupwind/core/node-version';
  * this the build ends on a `SyntaxError` that never says the Node.js is what is wrong.
  *
  * The published `index.js` asks it first (`scripts/build.ts`). What is here has to keep parsing on the
- * older ones.
+ * older ones, and to stay synchronous: the entry may not wait for it.
  */
-export async function refuseOldNode(
-  running: NodeJS.ProcessVersions = process.versions,
-): Promise<void> {
+export function refuseOldNode(running: NodeJS.ProcessVersions = process.versions): void {
   const manifest = JSON.parse(
-    await readFile(new URL('../package.json', import.meta.url), 'utf8'),
+    readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
   ) as { readonly version?: string; readonly engines?: { readonly node?: string } };
   const minimum = newerNodeNeeded(manifest.engines?.node, running);
   if (minimum !== undefined) {

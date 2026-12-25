@@ -19,6 +19,12 @@ const HTTP_OK = 200;
 const BODY_EXCERPT = 200;
 /** Neither is in `generateStaticParams`. Two, since the first also starts the isolate. */
 const PARAMETERS = ['first', 'second'];
+/**
+ * The page's parameter spelled as its own placeholder, which Next.js takes in minimal mode for one
+ * the platform left unresolved: the page then has nothing to show, and was answered 500. It is given
+ * the value escaped once more than `next start` gives it.
+ */
+const PLACEHOLDER = { path: '/page/%5Bid%5D', says: 'page %255Bid%255D' };
 /** Each route of the fixture, and what its answer for a parameter has to hold. */
 const ROUTES = [
   { path: '/page', says: 'page' },
@@ -59,6 +65,7 @@ export async function prerenderOnDemandHolds(
         );
       }
     }
+    problems.push(...(await problemsOf(runtime, PLACEHOLDER.path, PLACEHOLDER.says)));
     return problems;
   } finally {
     await runtime.dispose();
