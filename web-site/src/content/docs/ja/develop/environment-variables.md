@@ -83,7 +83,7 @@ Upwind 自身が読み取る変数の一覧は[環境変数リファレンス](/
 次の 2 つの変数はビルドの動作を変えます。
 
 - **`VERCEL`。** これが設定済みで `NEXT_ADAPTER_PATH` が未設定なら、`upwind build` はアダプターを指定せず、ストレージも提供しません。次のメッセージが出ます。``upwind: VERCEL is set, so this command names no adapter and publishes no storage — what runs is the project’s own `next build`. …`` この場合は Vercel のビルドになります。[Vercel へのデプロイ](/docs/deploy/vercel)を参照してください。
-- **`NEXT_DEPLOYMENT_ID`。** バンドルに書き込まれるデプロイ ID です。`dpl_…` の形式でないと `@stayingupwind/adapter: NEXT_DEPLOYMENT_ID must be a deployment id (dpl_…), got <value>` でビルドが失敗します。未設定ならアダプターが生成し、次の警告を出します。`@stayingupwind/adapter: NEXT_DEPLOYMENT_ID is not set; using dpl_…. Assets will not carry a deployment id.` :badge[次のリリース]{tone="next"} `next.config` の `deploymentId` は `dpl_…` 形式でなくてもかまいません。Cloudflare 向けのビルドは、別の形式の ID の代わりにビルド固有の ID を使い、そのことを表示します。[Node.js 向けのビルド](/docs/deploy/node)は、`next.config` とこの変数のどちらで設定した ID も、Next.js が受け付ける形式ならそのまま使います。0.8.0 以前では、別の形式の `deploymentId` があると、上の 1 つ目のメッセージでビルドが失敗します。その場合は `deploymentId` を削除してください。
+- **`NEXT_DEPLOYMENT_ID`。** バンドルに書き込まれるデプロイ ID です。`dpl_…` の形式でないと `@stayingupwind/adapter: NEXT_DEPLOYMENT_ID must be a deployment id (dpl_…), got <value>` でビルドが失敗します。未設定ならアダプターが生成し、次の警告を出します。`@stayingupwind/adapter: NEXT_DEPLOYMENT_ID is not set; using dpl_…. Assets will not carry a deployment id.` :badge[次のリリース]{tone="next"} `next.config` の `deploymentId` は `dpl_…` 形式でなくてもかまいません。Cloudflare 向けのビルドは、別の形式の ID の代わりにビルド固有の ID を使い、そのことを表示します。[Node.js 向けのビルド](/docs/deploy/node)は、`next.config` とこの変数のどちらで設定した ID も、Next.js が受け付ける形式ならそのまま使います。0.8.1 以前では、別の形式の `deploymentId` があると、上の 1 つ目のメッセージでビルドが失敗します。その場合は `deploymentId` を削除してください。
 
 ## Cloudflare でのリクエスト時
 
@@ -94,7 +94,7 @@ Function は Cloudflare Worker です。互換性フラグ `nodejs_compat` と�
 - **`process.env.MY_SECRET` が使えます。** デプロイ時にアップロードしたすべてのシークレットが対象です。Node.js と同様、リクエスト処理の中で読み取ります。
 - **`.env` ファイルは読みません。** プロジェクトの `.env` を置いたファイルシステムはありません。`.env.production` にしかない値を参照できるのはビルド時だけです。実行時にも必要なら `deploy.secrets` に追加してください。
 - **`NEXT_PUBLIC_*` の値はすでにコードに入っています。** ブラウザー用コードにはビルド時に渡っています。リクエスト時にサーバーコードで読む場合はシークレットとしても渡してください。
-- **`NODE_ENV` は `production` です。** 式 `process.env.NODE_ENV` はビルド時にこの値へ置き換わるため、デプロイで何を渡しても変わりません。:badge[次のリリース]{tone="next"} 別の書き方で環境を読むコードからも `production` に見えます。`const { NODE_ENV } = process.env`、環境変数のスキーマ、`process.env` を保持するパッケージなどが該当します。こうした読み方では、デプロイのシークレットにある `NODE_ENV` が優先されます。0.8.0 以前では、シークレットとして渡さない限り、このようなコードから `NODE_ENV` は見えません。Durable Object や Cloudflare Workflow のクラスの Worker でも同じです。
+- **`NODE_ENV` は `production` です。** 式 `process.env.NODE_ENV` はビルド時にこの値へ置き換わるため、デプロイで何を渡しても変わりません。:badge[次のリリース]{tone="next"} 別の書き方で環境を読むコードからも `production` に見えます。`const { NODE_ENV } = process.env`、環境変数のスキーマ、`process.env` を保持するパッケージなどが該当します。こうした読み方では、デプロイのシークレットにある `NODE_ENV` が優先されます。0.8.1 以前では、シークレットとして渡さない限り、このようなコードから `NODE_ENV` は見えません。Durable Object や Cloudflare Workflow のクラスの Worker でも同じです。
 - **ストレージとサービスはバインディングです。** D1 データベース、KV 名前空間、R2 バケット、Durable Object 名前空間、サービスバインディングはいずれもオブジェクトなので `process.env` には現れません。名前で検索できる `@stayingupwind/sdk` を使って読み取ります。
 - **`deploy.bindings` で指定したもの**は、代わりに `cloudflare:workers` から読み取ります。[コードから読み取る](/docs/deploy/cloudflare#read-them-in-your-code)を参照してください。
 

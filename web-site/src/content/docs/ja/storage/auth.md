@@ -16,7 +16,7 @@ export const auth = defineAuth();
 
 - **Next.js 16.2 以降と App Router。** `pages/` しかないプロジェクトではルートは自動生成されません。
 - **Node.js 24.10 以降。** Upwind のほかの機能と同じ要件です。
-- **`@stayingupwind/auth` と、バージョン 1.7.16 以降の `better-auth`。** 1.7.16 は、[2026 年 11 月 3 日のセキュリティーリリース](https://better-auth.com/blog/security-release-2026-11-03)の修正を含む最初のバージョンです。`better-auth` はピア依存関係です。自分でインストールしたものを Upwind が使います。0.8.0 までは、この修正を含まない 1.7.0 から 1.7.15 も受け付けます。
+- **`@stayingupwind/auth` と、バージョン 1.7.16 以降の `better-auth`。** 1.7.16 は、[2026 年 11 月 3 日のセキュリティーリリース](https://better-auth.com/blog/security-release-2026-11-03)の修正を含む最初のバージョンです。`better-auth` はピア依存関係です。自分でインストールしたものを Upwind が使います。0.8.1 までは、この修正を含まない 1.7.0 から 1.7.15 も受け付けます。
 
   ::pm{type="install" pkg="@stayingupwind/auth better-auth"}
 
@@ -56,7 +56,7 @@ export const auth = defineAuth();
 
    `defineAuth(options)` は Better Auth のオプションを受け取り、不足分を補って `betterAuth(options)` と同じ結果を返します（[自動で補われる項目](#what-is-filled-in)を参照）。型は宣言どおりに保たれ、`auth.api` とプラグインのエンドポイントにも宣言した型が付きます。
 
-   :badge[次のリリース]{tone="next"} この 2 つの変数を使うだけなら、`github: {}` で十分です。認証情報なしで宣言したプロバイダーには、そのプロバイダー名の環境変数にある認証情報が渡されます。0.8.0 までは型エラーになり、変数も自動では読み取られません。
+   :badge[次のリリース]{tone="next"} この 2 つの変数を使うだけなら、`github: {}` で十分です。認証情報なしで宣言したプロバイダーには、そのプロバイダー名の環境変数にある認証情報が渡されます。0.8.1 までは型エラーになり、変数も自動では読み取られません。
 
 2. `upwind dev` を起動する
 
@@ -117,7 +117,7 @@ export const auth = defineAuth();
 
    `<Suspense>` があると、セッションの読み取りを待たずにページの残りの部分を返せます。[`cacheComponents`](/docs/deploy/cache-components) を有効にしたプロジェクト（Next.js 16.5 の新規アプリでは有効です）では、ビルドに `<Suspense>` が必要です。`connection()` は、セッションをすべてのプリレンダリングの対象から外します。
 
-   :badge[次のリリース]{tone="next"} テーブルは最初のクエリーで作成されます。ルートからのクエリーでも、ページの `auth.api` からのクエリーでも同じです（[データベース](#the-database)を参照）。0.8.0 までは、`/__upwind/auth` へのリクエストだけがテーブルを作成します。そのため新規プロジェクトでは、`auth.api` を呼び出すページを初めて開く前に `/__upwind/auth/get-session` を 1 回開いてください。Better Auth は検出したスキーマの不一致を記憶するため、先にページを開くと `Database schema mismatch … Missing tables user, session, account, verification` というエラーが `upwind dev` の再起動まで続きます。
+   :badge[次のリリース]{tone="next"} テーブルは最初のクエリーで作成されます。ルートからのクエリーでも、ページの `auth.api` からのクエリーでも同じです（[データベース](#the-database)を参照）。0.8.1 までは、`/__upwind/auth` へのリクエストだけがテーブルを作成します。そのため新規プロジェクトでは、`auth.api` を呼び出すページを初めて開く前に `/__upwind/auth/get-session` を 1 回開いてください。Better Auth は検出したスキーマの不一致を記憶するため、先にページを開くと `Database schema mismatch … Missing tables user, session, account, verification` というエラーが `upwind dev` の再起動まで続きます。
 :::
 
 ## 書き込む場所で呼び出し元を確認する
@@ -184,8 +184,8 @@ export { handler as DELETE, handler as GET, handler as PATCH, handler as POST, h
 
 - **`%5F%5Fupwind`** は、Next.js の規則に従って `__upwind` をエスケープしたものです。Next.js は名前が `_` で始まるフォルダーを非公開とみなし、ルーティングの対象から外します。
 - **このファイルは自分で管理できます。** コミットしてください。一度編集したファイルには、Upwind は以後触れません。:badge[次のリリース]{tone="next"} 以前のリリースが生成したルートは、編集していなければ最新の内容に更新されます。設定が JavaScript なら `route.js` になります。
-- :badge[次のリリース]{tone="next"} **`cacheComponents` を有効にしてもビルドできます。** 0.8.0 までのファイルには `export const dynamic = 'force-dynamic';` という行もあり、Next.js はこのようなプロジェクトでのビルドを拒否します。その行を削除してください。
-- :badge[次のリリース]{tone="next"} **すべてのメソッドに応答します。** Better Auth 自身のエンドポイントが使うのは `GET` と `POST` ですが、SCIM などのプラグインは `PUT`、`PATCH`、`DELETE` も使います。0.8.0 までのファイルは `export const { GET, POST } = toNextHandler(config);` で終わり、ほかのメソッドには 405 が返ります。応答させるには、末尾の 2 文を上記のように書き換えてください。
+- :badge[次のリリース]{tone="next"} **`cacheComponents` を有効にしてもビルドできます。** 0.8.1 までのファイルには `export const dynamic = 'force-dynamic';` という行もあり、Next.js はこのようなプロジェクトでのビルドを拒否します。その行を削除してください。
+- :badge[次のリリース]{tone="next"} **すべてのメソッドに応答します。** Better Auth 自身のエンドポイントが使うのは `GET` と `POST` ですが、SCIM などのプラグインは `PUT`、`PATCH`、`DELETE` も使います。0.8.1 までのファイルは `export const { GET, POST } = toNextHandler(config);` で終わり、ほかのメソッドには 405 が返ります。応答させるには、末尾の 2 文を上記のように書き換えてください。
 - **設定を削除するとルートも消えます。** `auth.ts` を削除すると、次の実行時に未編集のルートが削除されます。
 - **`toNextHandler(config)`** は `{ GET, POST }` を返します。どちらも同じハンドラーです。:badge[次のリリース]{tone="next"} `PUT`、`PATCH`、`DELETE` も含まれます。モジュールの `auth` エクスポートかデフォルトエクスポートを受け取り、次のように応答します。
 
@@ -226,7 +226,7 @@ export const authClient = createAuthClient({ basePath: '/api/auth' });
 
 :badge[次のリリース]{tone="next"} **Next.js の `basePath`**（例として `/docs`）があるアプリでは、何も設定する必要はありません。認証は `/docs/__upwind/auth` で提供され、クライアントもそこを呼び出し、プロバイダーもブラウザーをそこに戻します。自分でマウントする場合は、両方にパス全体（`basePath: '/docs/api/auth'`）を指定し、ルートのファイルは `app/api/auth/` に置いてください。
 
-0.8.0 までは、プロバイダーがブラウザーを `/docs` のないパスに戻します。その場合はパス全体を指定して自分でマウントし、ルートで `request.url` のパスの先頭に `/docs` を付け直してから `auth.handler` にリクエストを渡してください。付け直さなければ 404 が返ります。
+0.8.1 までは、プロバイダーがブラウザーを `/docs` のないパスに戻します。その場合はパス全体を指定して自分でマウントし、ルートで `request.url` のパスの先頭に `/docs` を付け直してから `auth.handler` にリクエストを渡してください。付け直さなければ 404 が返ります。
 
 Better Auth のクライアントを直接使う場合は、パッケージからパスを取得します。Next.js の `basePath` があれば、その前に付けてください。
 
@@ -264,7 +264,7 @@ export const authClient = createAuthClient({ basePath: UPWIND_AUTH_BASE_PATH });
 - **Workers では isolate ごとに数えます。** 回数をメモリーに保持するためです。`rateLimit: { storage: 'database' }` を指定すると、`rateLimit` という名前のテーブルで全体の回数を数えます。その場合は、認証リクエストのたびにデータベースを読み書きします。
 - **Node.js サーバーをプロキシーの背後で動かす場合**はアドレスがなく、[プロキシーが書き込むヘッダーの名前を指定](/docs/deploy/node#the-visitors-address)するまで、訪問者全員で 1 つの回数を共有します。
 
-0.8.0 以前では、`rateLimit: { enabled: true }` を指定しない限り、Cloudflare へのデプロイには制限がかかりません。
+0.8.1 以前では、`rateLimit: { enabled: true }` を指定しない限り、Cloudflare へのデプロイには制限がかかりません。
 
 ## 代替プロバイダー
 
@@ -312,7 +312,7 @@ export const authClient = createAuthClient({ basePath: UPWIND_AUTH_BASE_PATH });
 デフォルトでは、ユーザー、セッション、アカウントはプロジェクトの D1 データベースに保存されます。`@stayingupwind/sdk/db` が参照するものと同じで、公開されたデータベースが 1 つだけという条件も同じです。ローカルでは設定なしで使える `UPWIND_D1` です。[データベース（D1）](/docs/storage/database)を参照してください。
 
 - **開発中はテーブルが自動作成されます。** プロジェクトのデータベースに対して Better Auth のマイグレーションが実行され、`user`、`session`、`account`、`verification` のテーブルとインデックス、それにプラグインに必要なものが作成されます。これは開発時に、プロジェクトのデータベースを使う場合だけです。
-- :badge[次のリリース]{tone="next"} **テーブルは最初のクエリーで作成されます。** ルート、自分でマウントしたハンドラー、ページや Server Action やプロキシーの `auth.api` のどこから来たクエリーでも同じです。0.8.0 までは、`/__upwind/auth` へのリクエストだけがテーブルを作成します。ページでセッションを読み取る前や、認証に独自のパスを指定する前に、`/__upwind/auth/get-session` を 1 回開いてください。開かなければ、Better Auth はテーブルがないという結果を記憶し、`upwind dev` の再起動まで `Database schema mismatch` を返し続けます。
+- :badge[次のリリース]{tone="next"} **テーブルは最初のクエリーで作成されます。** ルート、自分でマウントしたハンドラー、ページや Server Action やプロキシーの `auth.api` のどこから来たクエリーでも同じです。0.8.1 までは、`/__upwind/auth` へのリクエストだけがテーブルを作成します。ページでセッションを読み取る前や、認証に独自のパスを指定する前に、`/__upwind/auth/get-session` を 1 回開いてください。開かなければ、Better Auth はテーブルがないという結果を記憶し、`upwind dev` の再起動まで `Database schema mismatch` を返し続けます。
 - **自分で指定した `database` のマイグレーションは自分で実行します。** チームで共有している可能性のあるデータベースに対して、Upwind が DDL を実行することはありません。
 - **デプロイ済みの Function はマイグレーションを実行しません。** ユーザーがサインインする前に、デプロイ先のデータベースに自分でテーブルを作成してください。Better Auth の CLI を使うか、開発時に生成された SQL 文を適用します（ローカルデータベースで `select sql from sqlite_master where sql is not null` を実行するとテーブルとインデックスの一覧が得られます。ローカルランタイム専用の `_cf_METADATA` は除いてください）。手順は[テーブルを作成する](/docs/storage/database#create-your-tables)を参照してください。
 - **D1 データベースが公開されない環境**（Vercel、D1 のないホスト、ネイティブ Node.js ターゲット）では Better Auth のドキュメントに従って `database` を自分で設定してください。
@@ -357,26 +357,26 @@ export default {
 | `@stayingupwind/auth/next`   | `toNextHandler(config)` → `{ GET, POST }`。:badge[次のリリース]{tone="next"} `PUT`、`PATCH`、`DELETE` も含む                                                                                                                                                                                                              |
 | `@stayingupwind/auth/client` | `createAuthClient(options?)`; `UPWIND_AUTH_BASE_PATH` (`'/__upwind/auth'`); `DEV_PROVIDER_ID`                                                                                                                                                                                                                             |
 
-ピア依存関係として `better-auth` `>=1.7.16 <2`（0.8.0 までは `>=1.7.0 <2`）と `next` `>=16.2.0 <17`、実行環境として Node.js 24 以降が必要です。完全なシグネチャーは[認証リファレンス](/docs/reference/auth)を参照してください。
+ピア依存関係として `better-auth` `>=1.7.16 <2`（0.8.1 までは `>=1.7.0 <2`）と `next` `>=16.2.0 <17`、実行環境として Node.js 24 以降が必要です。完全なシグネチャーは[認証リファレンス](/docs/reference/auth)を参照してください。
 
 ## トラブルシューティング
 
 | 表示や症状                                                                                                       | 原因                                                                                                                              | 対処方法                                                                                                                                                                              |
 | ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | サインインのリクエストに 404 が返る                                                                              | クライアントが `/api/auth`（Better Auth のデフォルト）を呼び出しているか、`basePath` を指定したのにマウントしていません。         | `@stayingupwind/auth/client` の `createAuthClient` を使います。独自の `basePath` はマウントしてクライアントにも渡してください。                                                       |
-| Next.js の `basePath` があると、プロバイダーでのサインインが 404 で終わる                                        | 0.8.0 までは、プロバイダーがブラウザーを戻すアドレスに `basePath` が含まれません。                                                | [独自のベースパス](#your-own-base-path)の手順で自分でマウントしてください。:badge[次のリリース]{tone="next"} アドレスに `basePath` が含まれます。                                     |
-| `trailingSlash: true` で認証リクエストがすべて 404 になる                                                        | 0.8.0 までは、Next.js のリダイレクト先である末尾がスラッシュのパスを Better Auth が拒否します。                                   | `auth.ts` で `advanced: { skipTrailingSlashes: true }` を設定してください。:badge[次のリリース]{tone="next"} `defineAuth` が設定します。                                              |
+| Next.js の `basePath` があると、プロバイダーでのサインインが 404 で終わる                                        | 0.8.1 までは、プロバイダーがブラウザーを戻すアドレスに `basePath` が含まれません。                                                | [独自のベースパス](#your-own-base-path)の手順で自分でマウントしてください。:badge[次のリリース]{tone="next"} アドレスに `basePath` が含まれます。                                     |
+| `trailingSlash: true` で認証リクエストがすべて 404 になる                                                        | 0.8.1 までは、Next.js のリダイレクト先である末尾がスラッシュのパスを Better Auth が拒否します。                                   | `auth.ts` で `advanced: { skipTrailingSlashes: true }` を設定してください。:badge[次のリリース]{tone="next"} `defineAuth` が設定します。                                              |
 | `500` `… exports no Better Auth instance …`                                                                      | `auth.ts` がインスタンスを別の名前でエクスポートしています。                                                                      | `auth` という名前かデフォルトでエクスポートしてください。                                                                                                                             |
 | `… production run with no signing key …` または `… this run has no key to sign sessions with …`                  | デプロイ先に `AUTH_SECRET` などの鍵がありません。                                                                                 | 鍵をシークレットとして設定してください。                                                                                                                                              |
-| 生成されたルートについて ``Route segment config "dynamic" is not compatible with `nextConfig.cacheComponents` `` | 0.8.0 までは、ルートが `dynamic` を設定しています。                                                                               | ルートから `export const dynamic = 'force-dynamic';` の行を削除してください。:badge[次のリリース]{tone="next"} この行のないルートが生成され、編集していないルートは書き換えられます。 |
-| Auth.js を使うアプリで `Module not found: Can't resolve '@stayingupwind/auth/next'` になる                       | 0.8.0 までは、`app` と同じ階層の `auth.ts` をすべて Upwind の認証設定とみなしてルートを生成します。                               | そのファイルを `lib/auth.ts` などに移し、`app/%5F%5Fupwind` を削除してください。:badge[次のリリース]{tone="next"} ほかのライブラリーの設定には触れません。                            |
+| 生成されたルートについて ``Route segment config "dynamic" is not compatible with `nextConfig.cacheComponents` `` | 0.8.1 までは、ルートが `dynamic` を設定しています。                                                                               | ルートから `export const dynamic = 'force-dynamic';` の行を削除してください。:badge[次のリリース]{tone="next"} この行のないルートが生成され、編集していないルートは書き換えられます。 |
+| Auth.js を使うアプリで `Module not found: Can't resolve '@stayingupwind/auth/next'` になる                       | 0.8.1 までは、`app` と同じ階層の `auth.ts` をすべて Upwind の認証設定とみなしてルートを生成します。                               | そのファイルを `lib/auth.ts` などに移し、`app/%5F%5Fupwind` を削除してください。:badge[次のリリース]{tone="next"} ほかのライブラリーの設定には触れません。                            |
 | GitHub の代わりに代替プロバイダーのページが表示される                                                            | この実行環境に認証情報も鍵もありません。                                                                                          | プロバイダーの認証情報か署名鍵を設定してください。                                                                                                                                    |
 | 代替プロバイダーではなく GitHub が応答する、または `OAuth provider requires clientId` でサインインが失敗する     | `.env` の `AUTH_SECRET` など、どこかに鍵か認証情報が設定されています。                                                            | ローカル作業中は設定を外すか、実際の OAuth アプリを登録してください。                                                                                                                 |
 | 再起動すると全員がサインアウトする                                                                               | `.upwind/auth/secret` を削除したか、書き込めませんでした（`upwind: could not keep a development auth secret in …`）。             | `.upwind/` に書き込めるようにしてください。                                                                                                                                           |
 | 認証リクエストで `` `db` found no storage published in this run, … ``                                            | `next dev` を直接実行しているか、実行環境に D1 データベースがありません。                                                         | `upwind dev` を使ってください。ほかの環境では `database` を設定します。                                                                                                               |
-| 開発中に `Database schema mismatch` … `Missing tables user, session, account, verification`                      | 0.8.0 までは、`/__upwind/auth` へのリクエストだけがテーブルを作成します。その前に、ページか、独自のパスの認証が呼び出されました。 | 独自の `basePath` を外した状態で `/__upwind/auth/get-session` を 1 回開き、`upwind dev` を再起動してください。:badge[次のリリース]{tone="next"} 最初のクエリーで作成されます。        |
+| 開発中に `Database schema mismatch` … `Missing tables user, session, account, verification`                      | 0.8.1 までは、`/__upwind/auth` へのリクエストだけがテーブルを作成します。その前に、ページか、独自のパスの認証が呼び出されました。 | 独自の `basePath` を外した状態で `/__upwind/auth/get-session` を 1 回開き、`upwind dev` を再起動してください。:badge[次のリリース]{tone="next"} 最初のクエリーで作成されます。        |
 | デプロイ先で `Database schema mismatch` … `Missing tables` または `no such table: user`                          | デプロイ先のデータベースでマイグレーションを実行していません。                                                                    | 上記の手順でテーブルを作成してください。                                                                                                                                              |
-| `upwind build` が `[BetterAuthError]: You are using the default secret …` を表示するが成功する                   | 0.8.0 までは、`next build` がビルド環境に署名鍵のない状態で、本番モードでルートを評価します。                                     | ビルドの修正は不要です。デプロイ先には引き続き `AUTH_SECRET` が必要です。:badge[次のリリース]{tone="next"} ビルド時に表示されなくなります。                                           |
+| `upwind build` が `[BetterAuthError]: You are using the default secret …` を表示するが成功する                   | 0.8.1 までは、`next build` がビルド環境に署名鍵のない状態で、本番モードでルートを評価します。                                     | ビルドの修正は不要です。デプロイ先には引き続き `AUTH_SECRET` が必要です。:badge[次のリリース]{tone="next"} ビルド時に表示されなくなります。                                           |
 | 認証リクエストごとに `[Better Auth]: … Base URL is not set …`                                                    | Better Auth 自身の警告です。`baseURL` がないため、各リクエストからオリジンを取得しています。                                      | ローカルでは問題ありません。デプロイ先では Better Auth のドキュメントに従い `baseURL` または `BETTER_AUTH_URL` を設定します。                                                         |
 
 ## 関連ページ

@@ -18,7 +18,7 @@ sidebar: 認証
 
 | 要件                       | 値                                                                                                          |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| ピア依存関係 `better-auth` | `>=1.7.16 <2`（0.8.0 までは `>=1.7.0 <2`）。自分でインストールしてください。Upwind はそのコピーを使います。 |
+| ピア依存関係 `better-auth` | `>=1.7.16 <2`（0.8.1 までは `>=1.7.0 <2`）。自分でインストールしてください。Upwind はそのコピーを使います。 |
 | ピア依存関係 `next`        | `>=16.2.0 <17`                                                                                              |
 | ルーター                   | App Router。Pages Router のみのプロジェクトではハンドラーを自分でマウント                                   |
 | Node.js                    | `>=24`                                                                                                      |
@@ -62,7 +62,7 @@ export const auth = defineAuth({
 
 ### 署名キーが設定済みとみなされる条件
 
-次のいずれかを指定すると、署名キーが設定済みとみなされます。空の環境変数は未設定扱いです。0.8.0 のオプションでは `undefined` 以外なら `''` も含めて設定済みです。:badge[次のリリース]{tone="next"} オプションでも環境変数でも、空白だけの値と、Better Auth のソースコードにあるデフォルトのキーは未設定として扱います。
+次のいずれかを指定すると、署名キーが設定済みとみなされます。空の環境変数は未設定扱いです。0.8.1 のオプションでは `undefined` 以外なら `''` も含めて設定済みです。:badge[次のリリース]{tone="next"} オプションでも環境変数でも、空白だけの値と、Better Auth のソースコードにあるデフォルトのキーは未設定として扱います。
 
 | 場所       | 名前                                                                  |
 | ---------- | --------------------------------------------------------------------- |
@@ -150,7 +150,7 @@ const { GET: handler } = toNextHandler(config);
 export { handler as DELETE, handler as GET, handler as PATCH, handler as POST, handler as PUT };
 ```
 
-0.8.0 までのファイルには `export const dynamic = 'force-dynamic';` という行もあり、`cacheComponents` を有効にしたプロジェクトでは Next.js がビルドを拒否します。その場合は、この行を削除してください。このファイルは `export const { GET, POST } = toNextHandler(config);` で終わるため、Better Auth の一部のプラグインが使う `PUT`、`PATCH`、`DELETE` には `405` が返ります。応答させるには、末尾の 2 文を上記のように書き換えてください。
+0.8.1 までのファイルには `export const dynamic = 'force-dynamic';` という行もあり、`cacheComponents` を有効にしたプロジェクトでは Next.js がビルドを拒否します。その場合は、この行を削除してください。このファイルは `export const { GET, POST } = toNextHandler(config);` で終わるため、Better Auth の一部のプラグインが使う `PUT`、`PATCH`、`DELETE` には `405` が返ります。応答させるには、末尾の 2 文を上記のように書き換えてください。
 
 以下は CLI が警告を表示して処理を続けるケースです。
 
@@ -169,7 +169,7 @@ export { handler as DELETE, handler as GET, handler as PATCH, handler as POST, h
 
 ### 独自のベースパス
 
-`basePath` を指定すると、生成ルートは `404` を返します。Better Auth の `toNextJsHandler` で自分でハンドラーをマウントし、クライアントにも同じパスを設定してください。:badge[次のリリース]{tone="next"} Next.js の `basePath` が `/docs` などの場合は、両側にパス全体（`/docs/api/auth`）を指定し、ルートのファイルの場所は変えないでください。Next.js はルートに渡すリクエストから `/docs` を取り除き、`defineAuth` のハンドラーがそれを付け直します。0.8.0 までは、[自分のルートで付け直さない](/docs/storage/auth#your-own-base-path)限り、このマウントはすべてのリクエストに `404` を返します。
+`basePath` を指定すると、生成ルートは `404` を返します。Better Auth の `toNextJsHandler` で自分でハンドラーをマウントし、クライアントにも同じパスを設定してください。:badge[次のリリース]{tone="next"} Next.js の `basePath` が `/docs` などの場合は、両側にパス全体（`/docs/api/auth`）を指定し、ルートのファイルの場所は変えないでください。Next.js はルートに渡すリクエストから `/docs` を取り除き、`defineAuth` のハンドラーがそれを付け直します。0.8.1 までは、[自分のルートで付け直さない](/docs/storage/auth#your-own-base-path)限り、このマウントはすべてのリクエストに `404` を返します。
 
 ```ts title="auth.ts"
 import { defineAuth } from '@stayingupwind/auth';
@@ -202,7 +202,7 @@ function toNextHandler(
 ): Readonly<Record<'DELETE' | 'GET' | 'PATCH' | 'POST' | 'PUT', RouteHandler>>;
 ```
 
-認証設定モジュールの名前空間を受け取り、1 つのハンドラーを各メソッドの名前で返します。:badge[次のリリース]{tone="next"} `PUT`、`PATCH`、`DELETE` も含まれます。0.8.0 までは `GET` と `POST` だけです。ハンドラーはリクエストごとに次の処理を順番に行います。
+認証設定モジュールの名前空間を受け取り、1 つのハンドラーを各メソッドの名前で返します。:badge[次のリリース]{tone="next"} `PUT`、`PATCH`、`DELETE` も含まれます。0.8.1 までは `GET` と `POST` だけです。ハンドラーはリクエストごとに次の処理を順番に行います。
 
 | 手順 | 確認内容                                                                                                                                    | 失敗時の応答                                                                                                                                                                                                                                                  |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -286,7 +286,7 @@ export const authClient = createAuthClient({ basePath: UPWIND_AUTH_BASE_PATH });
 
 :badge[次のリリース]{tone="next"} データベースへの最初のクエリーは、生成されたルート、自分でマウントしたハンドラー、`auth.api`、`auth.$context` のどこから来ても、マイグレーションの完了を待ちます。実行は 1 プロセス内の各認証インスタンスにつき 1 回なので、`auth.ts` に追加したプラグインのテーブルも作成されます。失敗すると呼び出し元にエラーが返り、次のクエリーで再試行します。デフォルトのオプションでは `user`、`session`、`account`、`verification` のテーブルと、`session.userId`、`account.userId`、`verification.identifier` のインデックスを作成します。
 
-0.8.0 までは、マイグレーションを行うのは `toNextHandler` だけで、`/__upwind/auth` への最初のリクエストを処理する前に実行します。ページやアクションから呼んだ `auth.api` も、自分でマウントしたハンドラーも実行しません。Better Auth はインスタンスでの初回クエリー時にスキーマを確認し、不一致があればそのインスタンスでマイグレーションするまで記憶します。そのリクエストより前に呼び出されたものは、開発サーバーを再起動するまで `Database schema mismatch`（`Missing tables user, session, account, verification`）を返します。
+0.8.1 までは、マイグレーションを行うのは `toNextHandler` だけで、`/__upwind/auth` への最初のリクエストを処理する前に実行します。ページやアクションから呼んだ `auth.api` も、自分でマウントしたハンドラーも実行しません。Better Auth はインスタンスでの初回クエリー時にスキーマを確認し、不一致があればそのインスタンスでマイグレーションするまで記憶します。そのリクエストより前に呼び出されたものは、開発サーバーを再起動するまで `Database schema mismatch`（`Missing tables user, session, account, verification`）を返します。
 
 独自に設定したデータベースとすべてのデプロイ先のデータベースでは、Better Auth CLI で自分でマイグレーションしてください。デフォルトのデータベースには実行環境で唯一の D1 を使うため、[SDK の規則](/docs/reference/sdk#errors)が適用されます。D1 が 0 個または複数なら最初のクエリーで例外が発生します。
 

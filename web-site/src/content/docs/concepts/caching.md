@@ -122,7 +122,7 @@ Next.js derives an App Router page's implicit tags from its route: `_N_T_/layout
 | `revalidateTag(tag, profile)`        | Marks the entries stale at once, and lets them be served stale until the profile's `expire` passes, regenerating behind |
 | `revalidatePath(path)`               | Invalidates the implicit tag Next.js derives for that path (`_N_T_<path>`)                                              |
 
-A profile with no `expire` sets no such limit: its entries are served stale until they have been regenerated. :badge[Next release]{tone="next"} In 0.8.0 and earlier, such a profile expires them at once.
+A profile with no `expire` sets no such limit: its entries are served stale until they have been regenerated. :badge[Next release]{tone="next"} In 0.8.1 and earlier, such a profile expires them at once.
 
 An invalidation is in force in the isolate that made it before the host has even answered, so the request that invalidated never reads what it invalidated. Other isolates learn of it through their reads of the tags. A Function whose view of the tags is behind an invalidation made in the last ten minutes catches up before it judges a request, waiting at most one second; past that, it judges with what it has, and the catch-up continues behind.
 
@@ -141,7 +141,7 @@ An invalidation that takes effect at once is also listed on the response, in `x-
 
 A page with twenty tagged `fetch` calls passes 128 tags without any one call coming near it, which is why the per-entry limit is higher.
 
-Next.js counts the characters you write, and percent-encodes those outside ASCII afterwards: one Japanese character is nine in the tag it makes. :badge[Next release]{tone="next"} Upwind takes every tag Next.js makes, however long the encoding is. In 0.8.0 and earlier, it holds the encoded tag to 256 characters, so a page whose path has about 28 Japanese characters or more never enters the cache: the edge keeps answering with the build's page, and a server built with `--target=node` does not start.
+Next.js counts the characters you write, and percent-encodes those outside ASCII afterwards: one Japanese character is nine in the tag it makes. :badge[Next release]{tone="next"} Upwind takes every tag Next.js makes, however long the encoding is. In 0.8.1 and earlier, it holds the encoded tag to 256 characters, so a page whose path has about 28 Japanese characters or more never enters the cache: the edge keeps answering with the build's page, and a server built with `--target=node` does not start.
 
 A page of the build's that the cache cannot hold, such as one with more than 1,024 tags, is left out, and the log says `build entry not seeded` and why. The edge then keeps answering with the build's page until the next deploy. :badge[Next release]{tone="next"} A server built with `--target=node` starts without it and renders the page when it is asked for.
 
@@ -199,7 +199,7 @@ What to know before you rely on one:
 
 ### How much a deployment's cache holds
 
-`upwind deploy` gives the cache of each deployment these limits. :badge[Next release]{tone="next"} In 0.8.0 and earlier, they are 50,000 entries, 2 GiB, 600 regenerations and 100,000 tags.
+`upwind deploy` gives the cache of each deployment these limits. :badge[Next release]{tone="next"} In 0.8.1 and earlier, they are 50,000 entries, 2 GiB, 600 regenerations and 100,000 tags.
 
 | Limit                                                                    | Value   |
 | ------------------------------------------------------------------------ | ------- |
@@ -230,7 +230,7 @@ A build with `--target=node` keeps its cache on disk, in one process. `cacheHost
 - `upwind start --cache-dir <dir>`, or `UPWIND_NODE_CACHE_DIR`, puts it elsewhere. Keep it on a disk that survives restarts.
 - One process owns a deployment's cache; a second process that opens it is refused.
 - A new build is a new deployment, with a new scope.
-- :badge[Next release]{tone="next"} Only the disk limits how much the cache holds. Pages and values take up to a quarter of the free space. Past that, once nothing expired or replaced is left to delete, those that have gone longest without a new render are deleted, and made again when they are next asked for. Up to 0.8.0, the server has the limits of a deployment, 50,000 entries, 2 GiB and 600 regenerations a minute, and past them it makes new pages again for each request.
+- :badge[Next release]{tone="next"} Only the disk limits how much the cache holds. Pages and values take up to a quarter of the free space. Past that, once nothing expired or replaced is left to delete, those that have gone longest without a new render are deleted, and made again when they are next asked for. Up to 0.8.1, the server has the limits of a deployment, 50,000 entries, 2 GiB and 600 regenerations a minute, and past them it makes new pages again for each request.
 
 See [Node.js](/docs/deploy/node).
 

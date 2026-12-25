@@ -290,7 +290,7 @@ Next.js 16.4 以降ではテーブルをまとめることがあります（`exp
 | `mainModule`         | エントリーモジュール。app Function と middleware Function はすべて `index.mjs`                                                                                                                                                                                                                                          |
 | `modules`            | モジュールごとの `{ name, type, blob }`。`type` は `esm`、`commonjs`、`text`、`json`、`wasm`、`data` のいずれか                                                                                                                                                                                                         |
 | `compatibilityDate`  | `YYYY-MM-DD` 形式の日付。アダプターは `2026-09-15` に固定。`2024-09-23` より前の日付はスキーマが拒否                                                                                                                                                                                                                    |
-| `compatibilityFlags` | `nodejs_compat` と `global_fetch_strictly_public`、および `fetch_redirect_error` と `enable_request_signal` :badge[次のリリース]{tone="next"}。スキーマは安全なフラグだけを許可。Go プロキシーでは `request_signal_passthrough` を追加。0.8.0 では `enable_request_signal` を追加するのは Go ルートと Go プロキシーだけ |
+| `compatibilityFlags` | `nodejs_compat` と `global_fetch_strictly_public`、および `fetch_redirect_error` と `enable_request_signal` :badge[次のリリース]{tone="next"}。スキーマは安全なフラグだけを許可。Go プロキシーでは `request_signal_passthrough` を追加。0.8.1 では `enable_request_signal` を追加するのは Go ルートと Go プロキシーだけ |
 
 app Function に含まれるモジュールは次のとおりです。
 

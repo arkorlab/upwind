@@ -79,7 +79,7 @@ What each minor release changes for Upwind.
 - **Agent files.** From 16.4, Next.js no longer writes `CLAUDE.md`. `upwind dev` calls 16.4's own `syncAgentRulesForDev`, as `next dev` does: it writes the rules block only when an agent is running, and takes it out when `agentRules` is `false`.
 - **16.4.5** was an earlier security release, and the security floor of Upwind 0.6.0. The floor is now a 16.5 release. See [Security releases](#security-releases).
 - **16.4.2** keeps the Pages Router API template's route module private. The `external-pages-api-dist` patch handles that for a build whose `distDir` is outside the project directory.
-- **Native Functions**, which run a Function that needs a native Node.js addon as a Node.js container, accept only the published bytes of Next.js 16.4.3 to 16.4.6 and 16.5.0 to 16.5.3. Any other version is refused. :badge[Next release]{tone="next"} The message names the addon, these releases and the project's own: `A Function that loads a native Node.js addon (<file>) requires Next.js <releases>; found <version>`. In 0.8.0 and earlier, it names none of them, as in `Unproved Next.js client manifest version or package identity; refusing native publication`.
+- **Native Functions**, which run a Function that needs a native Node.js addon as a Node.js container, accept only the published bytes of Next.js 16.4.3 to 16.4.6 and 16.5.0 to 16.5.3. Any other version is refused. :badge[Next release]{tone="next"} The message names the addon, these releases and the project's own: `A Function that loads a native Node.js addon (<file>) requires Next.js <releases>; found <version>`. In 0.8.1 and earlier, it names none of them, as in `Unproved Next.js client manifest version or package identity; refusing native publication`.
 
 ### 16.5
 
@@ -151,7 +151,7 @@ A host that re-assembles a deployment it already admitted can pass `nextVersionJ
 | `next/og`                                                                | Drawn by the build, or by the Function when the route is dynamic                                                                |
 | WebAssembly                                                              | Compiled once, at upload                                                                                                        |
 | `instrumentation.ts`, Draft Mode                                         |                                                                                                                                 |
-| `basePath`, `trailingSlash`, `i18n`                                      |                                                                                                                                 |
+| `basePath`, `trailingSlash`, `i18n`                                      | `i18n` with the App Router: see [what gets a locale](/docs/concepts/requests#what-i18n-puts-a-locale-in-front-of)               |
 | Static export (`output: 'export'`)                                       | The same bundle, with the server parts empty. See [Static export](/docs/develop/static-export)                                  |
 | Cron jobs                                                                | Declared in `upwind.config.ts` or `vercel.json`, checked at build time. See [Scheduled work](/docs/storage/scheduled-work)      |
 | The Workflow SDK (`"use workflow"`, `workflow` 5.x)                      | Its flow route is a Function of its own; the World is the host's. See [Workflows](/docs/storage/workflows)                      |
@@ -201,7 +201,7 @@ If you customize webpack's server `output.chunkFilename`, it must produce a rela
 @stayingupwind/adapter: cannot bundle Webpack server chunk "<name>". Set output.chunkFilename to a relative .js filename under server/chunks without "." or ".." segments.
 ```
 
-A package your webpack config leaves out (`externals`) does not have to be installed if the code that asks for it can do without it, as `ws` can without `bufferutil`: its `require` fails in the Function as it does under Node.js. :badge[Next release]{tone="next"} In 0.8.0 and earlier, such a build fails with `bufferutil is imported but not known to be provided by the deployment runtime`.
+A package your webpack config leaves out (`externals`) does not have to be installed if the code that asks for it can do without it, as `ws` can without `bufferutil`: its `require` fails in the Function as it does under Node.js. :badge[Next release]{tone="next"} In 0.8.1 and earlier, such a build fails with `bufferutil is imported but not known to be provided by the deployment runtime`.
 
 Not supported with webpack: Native Functions (`Webpack server builds with native Node Functions are not supported`), and Go Route Handlers and the Go Proxy, which need Turbopack. A build whose server runtime is neither Turbopack's nor webpack's fails with `no supported Turbopack or Webpack server runtime found`.
 

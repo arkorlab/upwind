@@ -20,6 +20,7 @@ Sent by the edge to a Function. All are in `PLATFORM_REQUEST_HEADERS` and remove
 | `x-arkor-middleware-done`           | `1`                                        | The edge already ran the middleware; do not run it again                                                                                                      |
 | `x-arkor-middleware-rewrite-status` | an HTTP status other than `200`            | The status the middleware gave its rewrite. Read only when the runtime routes a request whole.                                                                |
 | `x-arkor-header-rules-judged`       | `1`                                        | Beside `-done`: the edge judged `next.config` header rules on the request as the client sent it, and lays them itself                                         |
+| `x-arkor-redirects-judged`          | `1`                                        | Beside `-done`: the edge asked the redirects of `next.config` already; ask none of a rewritten path. :badge[Next release]{tone="next"}                        |
 | `x-arkor-original-url`              | absolute URL                               | The URL the client asked for, when the request's URL is a rewrite of it                                                                                       |
 | `x-arkor-prerender`                 | prerender id                               | Resume this prerender: render only what its postponed state left out                                                                                          |
 | `x-arkor-prerender-escaped`         | prerender id, escaped                      | The same, safe for any id. See [Path values](#path-values).                                                                                                   |
@@ -50,7 +51,7 @@ These headers are left on the request for the app:
 | `x-middleware-set-cookie` | cookies                      | Beside `x-arkor-middleware-done`: the cookies the middleware set, for the render to read            |
 | `content-security-policy` | `script-src 'nonce-<nonce>'` | With `deploy.cspNonce`: the nonce Next.js names its scripts with. :badge[Next release]{tone="next"} |
 
-The edge also writes the headers a proxy writes, for the app to read: `x-forwarded-for` (the visitor's address), `x-forwarded-host`, `x-forwarded-proto` and `via`. The request's URL is under the same host and scheme. :badge[Next release]{tone="next"} The scheme is the one the visitor came over, `http` or `https`; up to 0.8.0 it is always `https`.
+The edge also writes the headers a proxy writes, for the app to read: `x-forwarded-for` (the visitor's address), `x-forwarded-host`, `x-forwarded-proto` and `via`. The request's URL is under the same host and scheme. :badge[Next release]{tone="next"} The scheme is the one the visitor came over, `http` or `https`; up to 0.8.1 it is always `https`.
 
 ### Path values
 
@@ -139,7 +140,9 @@ Where the manifest's middleware matchers cover a request the edge serves itself,
 
 A middleware Function answers any other request `404` with the body `middleware function`.
 
-**After the middleware.** The edge applies the answer. When it hands the request on, it sends the request as the middleware left it (rewritten URL, changed request headers) with `x-arkor-middleware-done: 1`, plus `x-arkor-header-rules-judged`, `x-arkor-middleware-rewrite-status`, `x-arkor-original-url` (after a rewrite) and `x-middleware-set-cookie` as they apply. A Function seeing `-done` does not run the middleware again.
+**After the middleware.** The edge applies the answer. When it hands the request on, it sends the request as the middleware left it (rewritten URL, changed request headers) with `x-arkor-middleware-done: 1`, plus `x-arkor-header-rules-judged`, `x-arkor-redirects-judged`, `x-arkor-middleware-rewrite-status`, `x-arkor-original-url` (after a rewrite) and `x-middleware-set-cookie` as they apply. A Function seeing `-done` does not run the middleware again.
+
+**The redirects of `next.config` come first.** :badge[Next release]{tone="next"} Next.js asks them once, of the request as the client sent it, and answers one that holds before it runs the middleware. So where a rule of the manifest's `reservedRoutes` says `beforeMiddleware` and claims the request, the edge hands it on without running the middleware. Any other request it hands on afterwards says `x-arkor-redirects-judged: 1`, and the Function asks no redirect of the path the middleware left.
 
 ## PPR resume
 
@@ -248,7 +251,7 @@ A Node.js Function is configured through one variable instead, `ARKOR_NODE_RUNTI
 
 A request on `UPWIND_PYTHON` whose upload has no known length also carries `x-upwind-python-body: chunked`: the Function put the upload in chunks itself, inside the ones HTTP sends it in, and the server takes it out of them. The host passes the header and the body on as they are. :badge[Next release]{tone="next"}
 
-The Function's modules are `arkor:app`, `arkor:edge`, `arkor:wasm` and `arkor:cache-host`, and the build defines `__ARKOR_FUNCTION_KIND__` (`'app'`, `'middleware'` or `'workflow'`), `__ARKOR_FUNCTION_NAME__`, `__ARKOR_WORKFLOW_SDK__` (whether any Function of the deployment carries the Workflow SDK), `__ARKOR_BUNDLE_ROOT__`, `__UPWIND_GO_ROUTES__`, `__UPWIND_GO_PROXY__`, `__UPWIND_PYTHON_ROUTES__` and `__UPWIND_RUST_STATUS_FILES__`. Each Function has compatibility date `2026-09-15` and flags `nodejs_compat` and `global_fetch_strictly_public`, and `fetch_redirect_error` and `enable_request_signal` :badge[Next release]{tone="next"}; a Go Proxy adds `request_signal_passthrough`. In 0.8.0, Go routes and a Go Proxy add `enable_request_signal`.
+The Function's modules are `arkor:app`, `arkor:edge`, `arkor:wasm` and `arkor:cache-host`, and the build defines `__ARKOR_FUNCTION_KIND__` (`'app'`, `'middleware'` or `'workflow'`), `__ARKOR_FUNCTION_NAME__`, `__ARKOR_WORKFLOW_SDK__` (whether any Function of the deployment carries the Workflow SDK), `__ARKOR_BUNDLE_ROOT__`, `__UPWIND_GO_ROUTES__`, `__UPWIND_GO_PROXY__`, `__UPWIND_PYTHON_ROUTES__` and `__UPWIND_RUST_STATUS_FILES__`. Each Function has compatibility date `2026-09-15` and flags `nodejs_compat` and `global_fetch_strictly_public`, and `fetch_redirect_error` and `enable_request_signal` :badge[Next release]{tone="next"}; a Go Proxy adds `request_signal_passthrough`. In 0.8.1, Go routes and a Go Proxy add `enable_request_signal`.
 
 ## The manifest
 
@@ -263,8 +266,11 @@ The edge reads a project manifest per deployment, built from the bundle, and rea
 | 8       | Paired Pages members and loading classes | when needed |
 | 9       | Compact tables                           | when needed |
 | 10      | Exact routing                            | when needed |
+| 11      | `localeRouting`, for an app with `i18n`  | when needed |
 
-Fields the edge routes by include `dynamicRoutes`, `trailingSlash`, `reservedRoutes`, `exactPathnames`, `exactFunctions`, `filesystemPages`, `headerRules`, `foldedHeaderRules`, `routerReferences`, `routesAsWritten`, `images`, `htmlLimitedBots`, `htmlLimitedBotPrerenders`, `crawlersStreamed`, the `staticFile*` settings, `spelledPrefix`, `pagesDataPrefix`, `pagesDataBasePath`, `rootRewriteHint`, `documentRewriteHint`, `documentRewriteHints`, `gates` and `gatedPathnames`. The schema is `@stayingupwind/core/manifest`.
+Fields the edge routes by include `dynamicRoutes`, `trailingSlash`, `reservedRoutes`, `exactPathnames`, `exactFunctions`, `filesystemPages`, `headerRules`, `foldedHeaderRules`, `headersAsRendered`, `localeRouting`, `routerReferences`, `routesAsWritten`, `images`, `htmlLimitedBots`, `htmlLimitedBotPrerenders`, `crawlersStreamed`, the `staticFile*` settings, `spelledPrefix`, `pagesDataPrefix`, `pagesDataBasePath`, `rootRewriteHint`, `documentRewriteHint`, `documentRewriteHints`, `gates` and `gatedPathnames`. The schema is `@stayingupwind/core/manifest`.
+
+A field without a version of its own is one an edge may leave unread. :badge[Next release]{tone="next"} `headersAsRendered` says that a page's entry records only the headers its render set, so that every rule of `next.config` is judged for the path asked for. An edge that does not know version 11 passes every request of such a deployment to its Function.
 
 ### Route gate headers
 

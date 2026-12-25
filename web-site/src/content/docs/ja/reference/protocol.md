@@ -20,6 +20,7 @@ sidebar: プロトコル
 | `x-arkor-middleware-done`           | `1`                                        | エッジがミドルウェアを実行済み。再実行しない                                                                                                                      |
 | `x-arkor-middleware-rewrite-status` | `200` 以外の HTTP ステータス               | ミドルウェアが書き換え時に指定したステータス。ランタイムがリクエスト全体のルーティングを行う場合のみ読み取る                                                      |
 | `x-arkor-header-rules-judged`       | `1`                                        | `-done` に併記。クライアントから届いた元のリクエストに対してエッジが `next.config` のヘッダールールを評価済みで、適用もエッジが行う                               |
+| `x-arkor-redirects-judged`          | `1`                                        | `-done` に併記。`next.config` のリダイレクトはエッジが判定済みで、書き換え後のパスに対しては判定しない :badge[次のリリース]{tone="next"}                          |
 | `x-arkor-original-url`              | 絶対 URL                                   | リクエスト URL が書き換えられた場合の、クライアントが要求した元の URL                                                                                             |
 | `x-arkor-prerender`                 | プリレンダリング ID                        | 指定したプリレンダリングを再開し、保留状態で残った部分だけをレンダリング                                                                                          |
 | `x-arkor-prerender-escaped`         | エスケープ済みのプリレンダリング ID        | 同上。任意の ID を安全に送れる。[パスの値](#path-values)を参照                                                                                                    |
@@ -50,7 +51,7 @@ sidebar: プロトコル
 | `x-middleware-set-cookie` | Cookie                       | `x-arkor-middleware-done` に併記。レンダリング時に読み取れるよう、ミドルウェアが設定した Cookie を渡す |
 | `content-security-policy` | `script-src 'nonce-<nonce>'` | `deploy.cspNonce` を使う場合に、Next.js がスクリプトに付ける nonce :badge[次のリリース]{tone="next"}   |
 
-エッジは、プロキシーが付けるヘッダーもアプリが読み取れるように書き込みます。`x-forwarded-for`（訪問者のアドレス）、`x-forwarded-host`、`x-forwarded-proto`、`via` です。リクエストの URL も同じホストとスキームになります。:badge[Next release]{tone="next"} スキームは訪問者が使ったもの（`http` または `https`）です。0.8.0 までは常に `https` です。
+エッジは、プロキシーが付けるヘッダーもアプリが読み取れるように書き込みます。`x-forwarded-for`（訪問者のアドレス）、`x-forwarded-host`、`x-forwarded-proto`、`via` です。リクエストの URL も同じホストとスキームになります。:badge[次のリリース]{tone="next"} スキームは訪問者が使ったもの（`http` または `https`）です。0.8.1 までは常に `https` です。
 
 ### パスの値
 
@@ -139,7 +140,9 @@ Function からエッジに送信します。クライアントに応答が届�
 
 ミドルウェア用 Function はそれ以外のリクエストに対し、本文 `middleware function`、ステータス `404` で応答します。
 
-**ミドルウェア実行後。** エッジは応答を適用します。後段へ渡す場合は、ミドルウェア処理後のリクエスト（書き換え後の URL、変更済みのリクエストヘッダー）に `x-arkor-middleware-done: 1` を付けます。必要に応じて `x-arkor-header-rules-judged`、`x-arkor-middleware-rewrite-status`、`x-arkor-original-url`（書き換え後）、`x-middleware-set-cookie` も付けます。`-done` を受け取った Function はミドルウェアを再実行しません。
+**ミドルウェア実行後。** エッジは応答を適用します。後段へ渡す場合は、ミドルウェア処理後のリクエスト（書き換え後の URL、変更済みのリクエストヘッダー）に `x-arkor-middleware-done: 1` を付けます。必要に応じて `x-arkor-header-rules-judged`、`x-arkor-redirects-judged`、`x-arkor-middleware-rewrite-status`、`x-arkor-original-url`（書き換え後）、`x-middleware-set-cookie` も付けます。`-done` を受け取った Function はミドルウェアを再実行しません。
+
+**`next.config` のリダイレクトが先です。** :badge[次のリリース]{tone="next"} Next.js はリダイレクトを、クライアントから届いたままのリクエストに対して 1 回だけ判定し、該当すればミドルウェアを実行する前に応答します。そのためエッジは、マニフェストの `reservedRoutes` のうち `beforeMiddleware` が付いたルールに該当するリクエストを、ミドルウェアを実行せずに渡します。それ以外で、ミドルウェアの実行後に渡すリクエストには `x-arkor-redirects-judged: 1` を付けます。これを受け取った Function は、ミドルウェア処理後のパスに対してリダイレクトを判定しません。
 
 ## PPR の再開
 
@@ -248,7 +251,7 @@ Node.js の Function は 1 つの変数 `ARKOR_NODE_RUNTIME` で設定します�
 
 `UPWIND_PYTHON` へのリクエストのうち、長さのわからないアップロードには `x-upwind-python-body: chunked` も付きます。Function 自身がアップロードをチャンクに分け、HTTP のチャンクの中に入れて送ったことを示し、サーバーが元に戻します。ホストはこのヘッダーと本文をそのまま渡します。:badge[次のリリース]{tone="next"}
 
-Function のモジュールは `arkor:app`、`arkor:edge`、`arkor:wasm`、`arkor:cache-host` です。ビルド時に `__ARKOR_FUNCTION_KIND__`（`'app'`、`'middleware'`、`'workflow'` のいずれか）、`__ARKOR_FUNCTION_NAME__`、`__ARKOR_WORKFLOW_SDK__`（デプロイ内のいずれかの Function に Workflow SDK が含まれるかどうか）、`__ARKOR_BUNDLE_ROOT__`、`__UPWIND_GO_ROUTES__`、`__UPWIND_GO_PROXY__`、`__UPWIND_PYTHON_ROUTES__`、`__UPWIND_RUST_STATUS_FILES__` を定義します。各 Function の互換性日付は `2026-09-15`、フラグは `nodejs_compat` と `global_fetch_strictly_public`、および `fetch_redirect_error` と `enable_request_signal` :badge[次のリリース]{tone="next"} です。Go プロキシーがあれば `request_signal_passthrough` を追加します。0.8.0 では、Go ルートか Go プロキシーがある場合に `enable_request_signal` を追加します。
+Function のモジュールは `arkor:app`、`arkor:edge`、`arkor:wasm`、`arkor:cache-host` です。ビルド時に `__ARKOR_FUNCTION_KIND__`（`'app'`、`'middleware'`、`'workflow'` のいずれか）、`__ARKOR_FUNCTION_NAME__`、`__ARKOR_WORKFLOW_SDK__`（デプロイ内のいずれかの Function に Workflow SDK が含まれるかどうか）、`__ARKOR_BUNDLE_ROOT__`、`__UPWIND_GO_ROUTES__`、`__UPWIND_GO_PROXY__`、`__UPWIND_PYTHON_ROUTES__`、`__UPWIND_RUST_STATUS_FILES__` を定義します。各 Function の互換性日付は `2026-09-15`、フラグは `nodejs_compat` と `global_fetch_strictly_public`、および `fetch_redirect_error` と `enable_request_signal` :badge[次のリリース]{tone="next"} です。Go プロキシーがあれば `request_signal_passthrough` を追加します。0.8.1 では、Go ルートか Go プロキシーがある場合に `enable_request_signal` を追加します。
 
 ## マニフェスト
 
@@ -263,8 +266,11 @@ Function のモジュールは `arkor:app`、`arkor:edge`、`arkor:wasm`、`arko
 | 8          | 対応する Pages メンバーと読み込み用クラス | 必要時       |
 | 9          | コンパクトなテーブル                      | 必要時       |
 | 10         | 完全一致のルーティング                    | 必要時       |
+| 11         | `i18n` があるアプリの `localeRouting`     | 必要時       |
 
-エッジがルーティングに使うフィールドには `dynamicRoutes`、`trailingSlash`、`reservedRoutes`、`exactPathnames`、`exactFunctions`、`filesystemPages`、`headerRules`、`foldedHeaderRules`、`routerReferences`、`routesAsWritten`、`images`、`htmlLimitedBots`、`htmlLimitedBotPrerenders`、`crawlersStreamed`、`staticFile*` の各設定、`spelledPrefix`、`pagesDataPrefix`、`pagesDataBasePath`、`rootRewriteHint`、`documentRewriteHint`、`documentRewriteHints`、`gates`、`gatedPathnames` があります。スキーマは `@stayingupwind/core/manifest` です。
+エッジがルーティングに使うフィールドには `dynamicRoutes`、`trailingSlash`、`reservedRoutes`、`exactPathnames`、`exactFunctions`、`filesystemPages`、`headerRules`、`foldedHeaderRules`、`headersAsRendered`、`localeRouting`、`routerReferences`、`routesAsWritten`、`images`、`htmlLimitedBots`、`htmlLimitedBotPrerenders`、`crawlersStreamed`、`staticFile*` の各設定、`spelledPrefix`、`pagesDataPrefix`、`pagesDataBasePath`、`rootRewriteHint`、`documentRewriteHint`、`documentRewriteHints`、`gates`、`gatedPathnames` があります。スキーマは `@stayingupwind/core/manifest` です。
+
+専用のバージョンがないフィールドは、エッジが読まなくてもかまいません。:badge[次のリリース]{tone="next"} `headersAsRendered` は、ページのエントリーに記録したヘッダーがレンダリングで設定したものだけであることを示します。`next.config` のルールはすべて、要求されたパスに対して判定します。バージョン 11 を知らないエッジは、そのデプロイへのリクエストをすべて Function に渡します。
 
 ### ルートゲートのヘッダー
 

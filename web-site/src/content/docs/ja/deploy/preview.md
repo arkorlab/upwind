@@ -104,7 +104,7 @@ Cloudflare の認証情報（`CLOUDFLARE_API_TOKEN` など）はデプロイ時�
 upwind: the storage deploy.storage names — DB (d1) — is bound to stores of the preview's own, empty as it starts and gone when it stops
 ```
 
-**PostgreSQL など、自分で用意したデータベース**には、手元のマシンから接続します。:badge[次のリリース]{tone="next"} プレビューの Function は TCP 接続を開けるため、ドライバーは接続文字列が指すデータベースに接続します。`localhost` のデータベースも使えますが、デプロイした Function からは[接続できません](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/#troubleshooting)。0.8.0 以前のプレビューは、TCP 接続をすべて拒否します。
+**PostgreSQL など、自分で用意したデータベース**には、手元のマシンから接続します。:badge[次のリリース]{tone="next"} プレビューの Function は TCP 接続を開けるため、ドライバーは接続文字列が指すデータベースに接続します。`localhost` のデータベースも使えますが、デプロイした Function からは[接続できません](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/#troubleshooting)。0.8.1 以前のプレビューは、TCP 接続をすべて拒否します。
 
 ## フラグ
 
@@ -157,11 +157,11 @@ upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV: 42 of 42 answered as deployed; 2 of 2 deploy.
 
 **リクエストの送り方** :badge[次のリリース]{tone="next"} 1 人の訪問者として、最大 8 件のページまたはファイルに同時にリクエストを送ります。ページは、ブラウザーと同じ形での再リクエストと、クライアントルーターが取得するパーツも確認します。ファイルは、範囲を指定したリクエストとエンティティタグ付きのリクエストも確認します。0.8.0 以前では、これを想定する全ブラウザーと多数の遷移元ページの組み合わせで 1 件ずつ繰り返します。そのため、ミドルウェアがあるプロジェクトや応答の遅いページが多いプロジェクトでは数分から数時間かかり、長い間 `0 judged` のままになることがあります。
 
-**リクエストを作れないもの** :badge[次のリリース]{tone="next"} ビルドの内容には、確認用のリクエストを作れないものがあります。`has` が求める値をパターン（`[0-9]{4}` など）から割り出せない `headers()` のルールや、ブラウザーでの残り方の組み合わせが多すぎる Cookie です。その部分は判定しなかったものとして表示し、パスの残りの部分は判定します。0.8.0 では、このようなパスは失敗になります。`has` や `missing` の異なる `headers()` のルールが 2 つ以上当てはまるパスも、すべて失敗になります。
+**リクエストを作れないもの** :badge[次のリリース]{tone="next"} ビルドの内容には、確認用のリクエストを作れないものがあります。`has` が求める値をパターン（`[0-9]{4}` など）から割り出せない `headers()` のルールや、ブラウザーでの残り方の組み合わせが多すぎる Cookie です。その部分は判定しなかったものとして表示し、パスの残りの部分は判定します。0.8.1 では、このようなパスは失敗になります。`has` や `missing` の異なる `headers()` のルールが 2 つ以上当てはまるパスも、すべて失敗になります。
 
 **終わらないリダイレクト** :badge[次のリリース]{tone="next"} ブラウザーが永遠に回り続けるリダイレクトは失敗になります。`redirects()` のルールがリダイレクト先にも一致する場合、2 つのルールが互いにリダイレクトする場合、ミドルウェアがページやファイルをその URL 自身にリダイレクトする場合です。Next.js はルールの `source` の大文字と小文字を区別しません。そのため `/About` から `/about` へのルールも回り続けますが、`next build` は警告しません。Cookie を設定して一度だけ戻ってくるリダイレクトは合格です。`host` を条件にしたルールがある場合は、サイトのホスト名を `deploy.hostnames` に指定してください。それ以外のホストで回り続けるルールは、判定しなかったものとして表示します。
 
-**`i18n` のあるプロジェクト** :badge[次のリリース]{tone="next"} `next.config` に `i18n` があるプロジェクトも、ほかのプロジェクトと同じように判定します。0.8.0 では、エッジが正しく応答していても、`_next/static` 以下の全ファイルが `Cache-Control` の違いを理由に失敗になります。
+**`i18n` のあるプロジェクト** :badge[次のリリース]{tone="next"} `next.config` に `i18n` があるプロジェクトも、ほかのプロジェクトと同じように判定します。0.8.1 では、エッジが正しく応答していても、`_next/static` 以下の全ファイルが `Cache-Control` の違いを理由に失敗になります。
 
 `--check` と併用した **`--json`** は、標準出力に JSON オブジェクトを 1 つ出力します。内容は `command`、`ok`、`exitCode`、`deploymentId`、`elapsedMs`、`build`（`judged`、`passed`、`failed`、`notJudged`）、`failures`、`notJudged`、`deployChecks`（`path`、`expect`、`status`、`ok`、失敗した項目では `reason` も）です。チェックに失敗した場合は `diagnostics` も含まれます。進行状況とその他の行はすべて標準エラー出力に送ります。:badge[次のリリース]{tone="next"} `warnings` には[警告](#warnings)が配列で入ります。
 
@@ -213,7 +213,7 @@ curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/sync
 | `the project signs users in, and none of AUTH_SECRET, BETTER_AUTH_SECRET, BETTER_AUTH_SECRETS is among the secrets with a value…`                             | 認証設定自体で鍵を指定していない限り、セッションに署名する鍵がなく、サインインは失敗します。環境変数か env ファイルでいずれかを設定してください。                                                                                                                |
 | `PORT is among the secrets, and a preview gives its Functions the port it serves on instead`                                                                  | シークレットから `PORT` を外してください。                                                                                                                                                                                                                       |
 
-**`distDir` を変更している場合** :badge[次のリリース]{tone="next"} `distDir` に何を指定していても、Next.js の出力先ディレクトリーは数えません。0.8.0 以前では `.next` だけを除外するため、別の `distDir` を指定するとビルドの直後でも最初の警告が表示されます。
+**`distDir` を変更している場合** :badge[次のリリース]{tone="next"} `distDir` に何を指定していても、Next.js の出力先ディレクトリーは数えません。0.8.1 以前では `.next` だけを除外するため、別の `distDir` を指定するとビルドの直後でも最初の警告が表示されます。
 
 ## プレビューとデプロイの違い
 

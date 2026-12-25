@@ -420,7 +420,7 @@ Upwind がポートで待ち受け、Next.js は同じプロセス内で、公�
 
 ### ワークフロー
 
-**Workflow SDK。** Workflow SDK を使用する場合、ワークフローとステップは専用の Function 内で SDK の QuickJS エンジンを使って実行され、Run はホストが指定した World（`createAdapter({ workflowWorldModule })`）に保存されます。SDK のキューからその Function への配送はホストが行い、利用者からのリクエストは届きません。0.8.0 では `workflow` 5.11 以前を使う必要があり、それより新しいバージョンでは Run がすべて失敗します。次のリリースでは新しいバージョンも実行できます。ホストが用意するものについては、[アダプターの README（英語）](packages/adapter/README.md#the-workflow-sdk)を参照してください。
+**Workflow SDK。** Workflow SDK を使用する場合、ワークフローとステップは専用の Function 内で SDK の QuickJS エンジンを使って実行され、Run はホストが指定した World（`createAdapter({ workflowWorldModule })`）に保存されます。SDK のキューからその Function への配送はホストが行い、利用者からのリクエストは届きません。0.8.1 では `workflow` 5.11 以前を使う必要があり、それより新しいバージョンでは Run がすべて失敗します。次のリリースでは新しいバージョンも実行できます。ホストが用意するものについては、[アダプターの README（英語）](packages/adapter/README.md#the-workflow-sdk)を参照してください。
 
 **Cloudflare Workflows** は別途サポートしています。アダプターは分離されたネイティブクラスの成果物を生成し、SDK はスコープ付きのインスタンス操作を提供します。`upwind dev` と `upwind preview` では Miniflare 上で実行できます。ホスト環境での実行とリソース分離は、対応するホストが提供します。[アダプター仕様](packages/adapter/README.md#cloudflare-workflows)（英語）を参照してください。
 
@@ -645,7 +645,7 @@ export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 - **postgres.js は Node.js と同じように動きます。** `PGHOST`・`PGUSER`・`PGPASSWORD` など libpq の環境変数を Function の環境から読みます。`sslmode=prefer` の接続は、サーバーが TLS を断れば TLS なしで続けます。`sql.reserve()` は専用の接続を得ます。クライアントから取り出したメソッド（`const { unsafe } = sql`）も、リクエストの接続を使います。クライアントにあるクラス（`sql.PostgresError`）は、そのまま `new` や継承に使えます。
 - **`postgres` をサーバーのチャンクから外します**（`serverExternalPackages`）。Next.js が `pg` に対して既にしているのと同じです。こうすると、ビルドが解決する `postgres` を、ワークスペースのパッケージが持つものも含めて、それぞれ Function が同梱します。ただし、プロジェクトが `transpilePackages` に挙げている場合は外しません。`next build --webpack` では、Next.js がチャンクから外すのは、プロジェクト自身のディレクトリーから同じものに解決できるパッケージだけです。ワークスペースのパッケージからしか解決できないものはチャンクに含まれ、そのクライアントはリクエストごとに分けられません。
 - **自分で接続する `pg` の `Client`** は、そのままです。
-- **postgres.js 4.x は、そのままです。** 4.x はデータベースの型の情報をクライアントごとに持つため、リクエストごとに作るクライアントには、Drizzle などの ORM がコードのクライアントに設定したパーサーが届きません。解決したとおりにバンドルするので、モジュールスコープで作ったクライアントでは上のエラーが起きます。クライアントはリクエストの中で作ってください。また、postgres.js 4.2.0 以降では、Upwind 0.8.0 までの Cloudflare 向けビルドが失敗します（`a load the bundler could not follow: postgres/src/startup.js`）。
+- **postgres.js 4.x は、そのままです。** 4.x はデータベースの型の情報をクライアントごとに持つため、リクエストごとに作るクライアントには、Drizzle などの ORM がコードのクライアントに設定したパーサーが届きません。解決したとおりにバンドルするので、モジュールスコープで作ったクライアントでは上のエラーが起きます。クライアントはリクエストの中で作ってください。また、postgres.js 4.2.0 以降では、Upwind 0.8.1 までの Cloudflare 向けビルドが失敗します（`a load the bundler could not follow: postgres/src/startup.js`）。
 - **接続はリクエストごとに開きます。** 接続数に上限があるデータベースに多くのリクエストが同時に届く場合は、コネクションプーラーを経由させてください。
 
 これは Cloudflare 向けにビルドした Function だけで行います。`next dev`、`next build` のプリレンダー、Node.js の Function では、ドライバーをそのまま使います。

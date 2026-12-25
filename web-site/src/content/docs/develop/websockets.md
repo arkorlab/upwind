@@ -161,7 +161,7 @@ function handleNodeWebSocket(
 - **`ws` is loaded only after a valid upgrade request.** Importing other SDK entry points never loads it. A `ws` it loads that lacks the `Receiver` and `Sender` exports fails with `handleNodeWebSocket requires ws >=8.22.0 <9 with Receiver and Sender exports`; with no `ws` installed, the import of `ws` itself fails.
 - **It needs a Workers runtime or `upwind dev`.** Anywhere else: `handleNodeWebSocket requires a Workers runtime or upwind dev`.
 - **`head` is always an empty `Buffer`.** Asynchronous `verifyClient` callbacks are awaited.
-- :badge[Next release]{tone="next"} **`req.socket.remoteAddress` is the visitor's address**, the one [your app reads in a header](/docs/concepts/requests#the-visitors-address). In 0.8.0 and earlier it is `127.0.0.1` for everybody.
+- :badge[Next release]{tone="next"} **`req.socket.remoteAddress` is the visitor's address**, the one [your app reads in a header](/docs/concepts/requests#the-visitors-address). In 0.8.1 and earlier it is `127.0.0.1` for everybody.
 - **No server is opened.** The helper listens on no port and makes no extra network request.
 
 If the build reports `a load the bundler could not follow` inside `ws`, list `ws` in `serverExternalPackages` in `next.config` (with `socket.io` and `engine.io` for Socket.IO), as Upwind's own WebSocket test app does.

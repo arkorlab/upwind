@@ -63,7 +63,7 @@ Upwind のエッジ `@stayingupwind/edge` は `upwind preview` と `upwind deplo
 静的ファイルには `/_next/static/*`、`public/` の全ファイル、Next.js が出力する小さなファイルが含まれます。各ファイルは SHA-256 を名前とする blob としてストレージに保存され、バンドルに記録された `contentType` を持ちます。
 
 - **不変ファイル**は、Next.js が内容から名前を生成したもの（`immutable: true`）です。無期限にキャッシュでき、デプロイ間で共有できます。アダプターが `supportsImmutableAssets` を有効にするので、Next.js 16.3 以降では `/_next/static/immutable/` 配下に出力されます。
-- **その他のファイル**は `next.config` で指定したヘッダーを付けて配信します。`public/data.json.br` のようにビルド前に圧縮したファイルには、`Content-Encoding` を設定するルールが必要です。:badge[次のリリース]{tone="next"} 0.8.0 までは、このヘッダーがファイルに付きません。
+- **その他のファイル**は `next.config` で指定したヘッダーを付けて配信します。`public/data.json.br` のようにビルド前に圧縮したファイルには、`Content-Encoding` を設定するルールが必要です。:badge[次のリリース]{tone="next"} 0.8.1 までは、このヘッダーがファイルに付きません。
 - **ミドルウェアがファイルのパスに一致した場合**、エッジはまずミドルウェアを実行し、並行してファイルの読み込みを開始します。別のファイルへのリライト、リダイレクト、リライトのステータスを付けたファイルの返却など、ミドルウェアの結果に従って応答します。
 
 `app` Function には `/404`、`/500`、`/_next/` 以外の小さなファイルも含まれます。自身での検索がミスした場合や、これらのファイルにリライトされた場合に応答できるようにするためです。
@@ -133,6 +133,8 @@ Upwind のエッジ `@stayingupwind/edge` は `upwind preview` と `upwind deplo
 
 ミドルウェアが設定した Cookie は `x-middleware-set-cookie` でレンダリング処理に渡されるため、`cookies()` からはクライアントが送信した場合と同様に参照できます。ストレージからのシェルなど、エッジが組み立てるレスポンスにミドルウェアから `cache-control`、`connection`、`content-encoding`、`content-length`、`content-type`、`transfer-encoding` を設定することはできません。本文、エンコード、キャッシュはエッジが管理します。
 
+`next.config` のリダイレクトに該当するリクエストは、ミドルウェアを実行せずに Function へ渡します。Next.js がリダイレクトを先に返すためです。:badge[次のリリース]{tone="next"} 0.8.1 までは、このリクエストでもエッジがミドルウェアを実行します。
+
 その後エッジが `app` Function にリクエストを渡す際は、ミドルウェアが二重に動かないように `x-arkor-middleware-done: 1` を送ります。リライトのステータスが 200 以外の場合は `x-arkor-middleware-rewrite-status` で、元の URL は `x-arkor-original-url` で伝えます。エッジがミドルウェアを実行せずにリクエストを渡した場合、`app` Function が自らミドルウェアを実行し、そのために本文を最大 `proxyClientMaxBodySize`（既定で 10 MiB）までバッファリングします。
 
 `middleware` Function は `x-arkor-middleware: 1` がないリクエストにすべて `404` を返します。
@@ -143,7 +145,7 @@ Pages Router のクライアントは `/_next/data/<buildId>/<page>.json` でペ
 
 - `getStaticProps` があるページでは、ビルド時に JSON がプリレンダリング結果として書き出されており、エッジがストレージから返します。
 - `getServerSideProps` があるページでは、専用のエントリーポイントを Function がレンダリングします。
-- それ以外の `/_next/data` リクエストもすべて Function が処理します。
+- それ以外の `/_next/data` リクエストもすべて Function が処理します。ミドルウェアまたは `i18n` があるアプリでは、上の 2 つも Function が処理します。
 
 `routing.shouldNormalizeNextData` は、ルーティング前に `/_next/data` の URL を Next.js と同様にページ自身のパスへ正規化するかを示します。ホームページの出力名は `/index` で、`/` でも提供します。
 
@@ -189,10 +191,11 @@ Next.js は自分のホスト名に対する `fetch()` を使い、アクショ�
 
 `headers`、`redirects`、`rewrites` は `next.config` の設定を Next.js がコンパイルしたまま `routing` に含まれます。ランタイムは Next.js の `@next/routing` でルーティングするため、`next start` と同じ動作になります。
 
-- **リダイレクト**では、ミドルウェアを実行する前に、Next.js が指定したステータスと `Location` を返します。
+- **リダイレクト**では、ミドルウェアを実行する前に、Next.js が指定したステータスと `Location` を返します。判定するのはクライアントが要求したパスだけです。そのため、リダイレクトの対象になるパスへミドルウェアからリライトできます。たとえば `/en/about` から `/about` へのリダイレクトがあっても、`/about` を `/en/about` へリライトできます。:badge[次のリリース]{tone="next"} 0.8.1 までは、このようなリライトではリダイレクトが繰り返されます。
 - **リライト**先がアプリ内ならそのままたどり、別のオリジンならそのオリジンから内容を取得します。[外部リライトのヘッダー](#headers-on-an-external-rewrite)をご覧ください。
 - **ヘッダールール**は Next.js と同じく、ミドルウェアの実行前にクライアントから届いたままのリクエストに 1 回だけ適用します。エッジがミドルウェアを実行してから渡すリクエストはエッジ自身が判定し（`x-arkor-header-rules-judged`）、Function はどのルールをエッジに任せたかを伝えます。
-- **ルールで設定したヘッダー**は、ページ、ファイル、Function のどれが応答しても、すべて送られます。`Content-Length` や `ETag`、ページの `Content-Encoding` のように、送るバイト列そのものを表すヘッダーだけは Upwind が決めます。:badge[次のリリース]{tone="next"} 0.8.0 までは、ブラウザーで開いたページに付くのは、主なセキュリティーヘッダーと `Link` などの一部だけです。
+- **ルールで設定したヘッダー**は、ページ、ファイル、Function のどれが応答しても、すべて送られます。`Content-Length` や `ETag`、ページの `Content-Encoding` のように、送るバイト列そのものを表すヘッダーだけは Upwind が決めます。:badge[次のリリース]{tone="next"} 0.8.1 までは、ブラウザーで開いたページに付くのは、主なセキュリティーヘッダーと `Link` などの一部だけです。
+- **リライト後**のページには、要求されたパスに対するルールのヘッダーが付き、ページ自身のパスに対するルールのヘッダーは付きません。:badge[次のリリース]{tone="next"} 0.8.1 までは、ストレージから配信するページに両方が付きます。
 - **`Link` ヘッダー**は、ミドルウェアのものがヘッダールールのものを置き換え、ページ自身のプリロードより前に付きます。
 - **静的エクスポート**では Next.js と同様にリライトをたどりません。
 
@@ -232,8 +235,18 @@ export async function GET() {
 これらはバンドルの `config` とルーティングに含まれ、エッジと Function の両方が読みます。
 
 - **`basePath`** の配下に全静的ファイルのパス名が置かれます。ルーティングでは Next.js と同様に取り除いたり戻したりします。エッジは動的ルートのシェルを配信できるかどうかの判定に使います。
-- **`trailingSlash`** と **`skipTrailingSlashRedirect`** は末尾のスラッシュに関するリダイレクトを制御します。ルーティングルールとして処理するのでレンダリングは不要です。静的エクスポートでは `trailingSlash` が各ファイルの配信 URL を決めます。
+- **`trailingSlash`** と **`skipTrailingSlashRedirect`** は末尾のスラッシュに関するリダイレクトを制御します。ルーティングルールとして処理するのでレンダリングは不要です。ミドルウェアやリライトの行き先には、末尾のスラッシュがあってもなくてもかまいません。:badge[次のリリース]{tone="next"} 0.8.1 までは、`trailingSlash` を使うと一部が `404` になります。静的エクスポートでは `trailingSlash` が各ファイルの配信 URL を決めます。
 - **`i18n`** のロケール検出とロケールプレフィックスは Next.js と同様にルーティングで処理します。`i18n` を使うビルドでは[ルートゲート](/docs/develop/route-gates)を利用できません。
+
+### `i18n` でロケールが付くもの
+
+Next.js のルーターは、最初のルールを判定する前に、ロケールを含まないすべてのパスの先頭に既定のロケールを付けます。Upwind も同じように判定します。
+
+- **`next.config` のルールとミドルウェアの matcher** は、ページ、`public/` のファイル、API ルートのどれに行き着くパスでも、ロケールを付けたパスと照合します。ルールと matcher には `next build` がロケールを書き加えるため、自分ではロケールなしで書きます。
+- **`pages/` のページ**はどのロケールでも見つかります。`/about` は既定のロケールのページです。
+- **App Router のページ、Route Handler、API ルート、`public/` のファイル**には固有のロケールがなく、それ自身のパスで見つかります。`/ja/dashboard` ではなく `/dashboard` です。:badge[次のリリース]{tone="next"} 0.8.1 までは、App Router のページと Route Handler がそのパスで `404` を返します。
+
+`next start` はこのようなページにも応答しますが、Next.js 自身は App Router での `i18n` を非対応と警告します。App Router のアプリ向けに Next.js が案内しているのは、[`[lang]` セグメントを使う方法](https://nextjs.org/docs/app/guides/internationalization)です。
 
 ## 複数の Function への分割
 
@@ -252,7 +265,7 @@ Cloudflare では、訪問者の IP アドレスがリクエストヘッダー `
 | `upwind dev`                                               | 接続元のアドレス                                      | なし               |
 | [Node.js サーバー](/docs/deploy/node#the-visitors-address) | 接続元のアドレス。プロキシーの背後ではなし            | なし               |
 
-0.8.0 以前では、`cf-connecting-ip` はアプリに届きません。`upwind dev` と `upwind preview` はリクエスト自身が送ったアドレスをそのまま渡し、Node.js サーバーはアドレスを渡しません。
+0.8.1 以前では、`cf-connecting-ip` はアプリに届きません。`upwind dev` と `upwind preview` はリクエスト自身が送ったアドレスをそのまま渡し、Node.js サーバーはアドレスを渡しません。
 
 ## `x-arkor-*` ヘッダー
 
@@ -281,7 +294,7 @@ Cloudflare では、訪問者の IP アドレスがリクエストヘッダー `
 | `x-arkor-function`                                                                           | app → エッジ        | `421` とともに、ルートを持つ Function を指定                                                           |
 | `x-arkor-ip-country`                                                                         | エッジ → app        | 閲覧者の国。アプリから読めるように残す                                                                 |
 
-このほかに `x-arkor-capture`、`x-arkor-header-rules-*` ヘッダー、`x-arkor-proxied-answer` があります。[プロトコルリファレンス](/docs/reference/protocol)に全ヘッダーの値とルールを記載しています。
+このほかに `x-arkor-capture`、`x-arkor-header-rules-*` ヘッダー、`x-arkor-redirects-judged`、`x-arkor-proxied-answer` があります。[プロトコルリファレンス](/docs/reference/protocol)に全ヘッダーの値とルールを記載しています。
 
 ## 関連ページ
 

@@ -213,7 +213,7 @@ Go が別の値として読むものを基に、条件を判定してはなり�
 
 候補のマッチャーをすべて検査してから判定するため、順番は影響しません。クエリーやホストの条件にはこの検査を行いません。
 
-0.8.0 以前では、カンマがある場合も拒否します。条件の対象のヘッダー値にカンマがある場合と、条件が Cookie を調べるときに `Cookie` ヘッダーのどこかにカンマがある場合です。ブラウザーは `User-Agent`、`Accept`、`Accept-Language` にカンマを含めて送るため、マッチャーがこれらを調べると、ほとんどの訪問者に `400` が返ります。0.8.0 以前では、[サンプル](#a-complete-example)のように、これらのヘッダーは Proxy 内で読んでください。
+0.8.1 以前では、カンマがある場合も拒否します。条件の対象のヘッダー値にカンマがある場合と、条件が Cookie を調べるときに `Cookie` ヘッダーのどこかにカンマがある場合です。ブラウザーは `User-Agent`、`Accept`、`Accept-Language` にカンマを含めて送るため、マッチャーがこれらを調べると、ほとんどの訪問者に `400` が返ります。0.8.1 以前では、[サンプル](#a-complete-example)のように、これらのヘッダーは Proxy 内で読んでください。
 
 [Go の Route Handler](/docs/develop/go) もあるアプリでは、Proxy の条件に合わずスキップしたリクエストでも、ルート側で同じヘッダーと Cookie に同じ検査を行います。応答は `400` で、`Bad Request` または `Go proxy conditions require unambiguous request headers` を返します。
 
@@ -281,7 +281,7 @@ Next.js は、再検証ヘッダー（`x-prerender-revalidate`）に対する `M
 | `expected a static Config literal in proxy.go`                                                   | `var Config` にリテラル値 `proxy.Config{…}` を指定してください。                                                                                                                                                                                                      |
 | Go が `nextjs.org/go/proxy` パッケージを見つけられない                                           | `go.mod` がないか、`nextjs.org/go` の行がありません。ファイルがなければ `go mod init` を実行します。`next dev` か `next build` で行が追加されます。                                                                                                                   |
 | ``Import `next/go/proxy` is no longer supported``                                                | Proxy が Next.js 16.5.1 より前の名前で SDK をインポートしています。`nextjs.org/go/proxy` をインポートしてください。                                                                                                                                                   |
-| 一部のページで訪問者に `400 Bad Request` が返る                                                  | マッチャーが、リクエストに 2 回現れる Cookie を調べています。0.8.0 以前では、カンマを含むヘッダー（`User-Agent`、`Accept`、`Accept-Language`）を調べる場合や、カンマを含む Cookie と一緒に届いた Cookie を調べる場合も該当します。これらは Proxy 内で読んでください。 |
+| 一部のページで訪問者に `400 Bad Request` が返る                                                  | マッチャーが、リクエストに 2 回現れる Cookie を調べています。0.8.1 以前では、カンマを含むヘッダー（`User-Agent`、`Accept`、`Accept-Language`）を調べる場合や、カンマを含む Cookie と一緒に届いた Cookie を調べる場合も該当します。これらは Proxy 内で読んでください。 |
 | Workers では `/ACCOUNT` で Proxy が動くのに `next start` では動かない                            | Workers の照合は大文字と小文字を区別しません（[マッチャー](#matchers)を参照）。                                                                                                                                                                                       |
 | `upwind dev` では動くのにデプロイすると Proxy が動かない                                         | 開発時はネイティブ Go が動きます。`upwind preview` でリクエスト間の状態、`/tmp` の外のファイル、まとめられたヘッダーを確認してください。                                                                                                                              |
 

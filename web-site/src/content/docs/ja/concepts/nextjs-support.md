@@ -79,7 +79,7 @@ $ jq -r .nextVersion .arkor/bundle.json
 - **エージェント用ファイル。** 16.4 以降は Next.js が `CLAUDE.md` を生成しなくなりました。`upwind dev` は 16.4 の `syncAgentRulesForDev` を `next dev` と同様に呼び出します。エージェントの実行中だけルールのブロックを書き込み、`agentRules` が `false` のときは取り除きます。
 - **16.4.5** は以前のセキュリティーリリースで、Upwind 0.6.0 のセキュリティー修正の基準でした。現在の基準は 16.5 系のリリースです。[セキュリティーリリース](#security-releases)をご覧ください。
 - **16.4.2** では Pages Router の API テンプレートがルートモジュールを非公開にしています。`external-pages-api-dist` パッチが、`distDir` がプロジェクトディレクトリーの外にあるビルドでこれに対応します。
-- **ネイティブ Function** は、Node.js のネイティブアドオンが必要な Function を Node.js コンテナーで実行します。対応するのは公開されたままの Next.js 16.4.3〜16.4.6 と 16.5.0〜16.5.3 のみです。それ以外のバージョンは拒否されます。:badge[次のリリース]{tone="next"} メッセージは、アドオン、対応するリリース、プロジェクトのバージョンを示します。`A Function that loads a native Node.js addon (<file>) requires Next.js <releases>; found <version>`。0.8.0 以前のメッセージは `Unproved Next.js client manifest version or package identity; refusing native publication` のように、そのどれも示しません。
+- **ネイティブ Function** は、Node.js のネイティブアドオンが必要な Function を Node.js コンテナーで実行します。対応するのは公開されたままの Next.js 16.4.3〜16.4.6 と 16.5.0〜16.5.3 のみです。それ以外のバージョンは拒否されます。:badge[次のリリース]{tone="next"} メッセージは、アドオン、対応するリリース、プロジェクトのバージョンを示します。`A Function that loads a native Node.js addon (<file>) requires Next.js <releases>; found <version>`。0.8.1 以前のメッセージは `Unproved Next.js client manifest version or package identity; refusing native publication` のように、そのどれも示しません。
 
 ### 16.5
 
@@ -151,7 +151,7 @@ next 15.5.0 is outside the versions deployed (>=16.2.0 <17.0.0)
 | `next/og`                                                                          | ビルド時に描画。動的ルートの場合は Function が描画                                                                                           |
 | WebAssembly                                                                        | アップロード時に 1 回だけコンパイル                                                                                                          |
 | `instrumentation.ts`、ドラフトモード                                               |                                                                                                                                              |
-| `basePath`, `trailingSlash`, `i18n`                                                |                                                                                                                                              |
+| `basePath`, `trailingSlash`, `i18n`                                                | `i18n` と App Router の併用は[ロケールが付くもの](/docs/concepts/requests#what-i18n-puts-a-locale-in-front-of)を参照                         |
 | 静的エクスポート（`output: 'export'`）                                             | 通常と同じバンドルでサーバー関連の部分が空。[静的エクスポート](/docs/develop/static-export)を参照                                            |
 | cron ジョブ                                                                        | `upwind.config.ts` または `vercel.json` で宣言し、ビルド時に検査。[スケジュール実行](/docs/storage/scheduled-work)を参照                     |
 | Workflow SDK（`"use workflow"`、`workflow` 5.x）                                   | フロールートを専用の Function として実行。World はホストが提供。[ワークフロー](/docs/storage/workflows)を参照                                |
@@ -201,7 +201,7 @@ webpack のサーバー用 `output.chunkFilename` をカスタマイズする場
 @stayingupwind/adapter: cannot bundle Webpack server chunk "<name>". Set output.chunkFilename to a relative .js filename under server/chunks without "." or ".." segments.
 ```
 
-webpack の設定の `externals` でバンドルから除外したパッケージは、読み込む側のコードがそれなしでも動くなら、インストールされていなくてもかまいません。`bufferutil` がなくても動く `ws` がその例です。Function でも、その `require` は Node.js と同じように失敗します。:badge[次のリリース]{tone="next"} 0.8.0 以前では、このようなビルドは `bufferutil is imported but not known to be provided by the deployment runtime` で失敗します。
+webpack の設定の `externals` でバンドルから除外したパッケージは、読み込む側のコードがそれなしでも動くなら、インストールされていなくてもかまいません。`bufferutil` がなくても動く `ws` がその例です。Function でも、その `require` は Node.js と同じように失敗します。:badge[次のリリース]{tone="next"} 0.8.1 以前では、このようなビルドは `bufferutil is imported but not known to be provided by the deployment runtime` で失敗します。
 
 webpack ではネイティブ Function（`Webpack server builds with native Node Functions are not supported`）、Turbopack が必要な Go ルートハンドラーと Go プロキシーは使えません。サーバーランタイムが Turbopack と webpack のどちらのものでもないビルドは `no supported Turbopack or Webpack server runtime found` で失敗します。
 

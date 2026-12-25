@@ -210,7 +210,7 @@ export default function Home() {
 | `upwind preview`               | 拒否されます。`<deployment> has Durable Objects of its own (COUNTERS), and a local stack runs none for it`                                                                                                                                                                                     |
 | `upwind deploy`                | 拒否されます。`the build has Durable Objects of its own (COUNTERS), which a self-hosted deployment does not bind yet`。ほかの部分だけデプロイするには `UPWIND_DURABLE_OBJECTS` を指定せずにビルドしてください。                                                                                |
 | `upwind deploy --dry-run`      | 案を表示します。各クラスを置く Worker と必要になる SQLite の初期化を計画に示し、終了コード 0 で終わります。名前空間の所有者やマイグレーションの状態は確認せず、実際のデプロイは引き続き拒否されます。0.7.0 まではドライランも拒否されます。                                                    |
-| `upwind build --target=node`   | 拒否されます。`@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows` :badge[次のリリース]{tone="next"} `UPWIND_DURABLE_OBJECTS` で指定したクラスも拒否されます。0.8.0 まではビルドが通り、クラスを使うルートが 503 を返します。 |
+| `upwind build --target=node`   | 拒否されます。`@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows` :badge[次のリリース]{tone="next"} `UPWIND_DURABLE_OBJECTS` で指定したクラスも拒否されます。0.8.1 まではビルドが通り、クラスを使うルートが 503 を返します。 |
 | Vercel                         | 利用できません。                                                                                                                                                                                                                                                                               |
 
 ## 制限

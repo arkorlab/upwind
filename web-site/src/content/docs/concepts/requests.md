@@ -63,7 +63,7 @@ The middleware runs inside this, before the edge answers anything that depends o
 Static files are `/_next/static/*`, everything in `public/`, and the small files Next.js emits. Each is a blob in storage, named by its SHA-256, with the `contentType` the bundle recorded.
 
 - **Immutable files** — those whose name Next.js derived from their content (`immutable: true`) — are cached forever and can be shared between deployments. The adapter turns on `supportsImmutableAssets`, so from Next.js 16.3 Next.js writes them under `/_next/static/immutable/`.
-- **Other files** are served with the headers `next.config` gives them. A file you compressed before the build, such as `public/data.json.br`, needs a rule that sets its `Content-Encoding`. :badge[Next release]{tone="next"} In 0.8.0 and earlier, that header is left off a file.
+- **Other files** are served with the headers `next.config` gives them. A file you compressed before the build, such as `public/data.json.br`, needs a rule that sets its `Content-Encoding`. :badge[Next release]{tone="next"} In 0.8.1 and earlier, that header is left off a file.
 - **When the middleware matches a file's path**, the edge runs it first, starting the file read beside it, and answers as the middleware decides — a rewrite to another file, a redirect, or the file under the rewrite's status.
 
 The `app` Function also carries `/404`, `/500`, and small files outside `/_next/`, so it can answer its own misses and a rewrite that lands on one.
@@ -133,6 +133,8 @@ When a request matches `middleware.matchers`, the edge calls the `middleware` Fu
 
 Cookies the middleware set travel to the render in `x-middleware-set-cookie`, so `cookies()` sees them as if the client had sent them. The middleware cannot set `cache-control`, `connection`, `content-encoding`, `content-length`, `content-type` or `transfer-encoding` on a response the edge composes, such as a shell from storage: the body, its encoding and its caching are the edge's.
 
+A request that a redirect of `next.config` claims goes to the Function without the middleware, since Next.js answers a redirect first. :badge[Next release]{tone="next"} In 0.8.1 and earlier, the edge runs the middleware for it.
+
 When the edge then hands the request to the `app` Function, it sends `x-arkor-middleware-done: 1` so the middleware does not run twice. A rewrite whose status was not 200 travels as `x-arkor-middleware-rewrite-status`, and the original URL as `x-arkor-original-url`. When the edge hands a request over without running the middleware, the `app` Function runs it itself, buffering up to `proxyClientMaxBodySize` of the body for it (10 MiB by default).
 
 The `middleware` Function answers every request that does not carry `x-arkor-middleware: 1` with `404`.
@@ -143,7 +145,7 @@ The Pages Router's client asks for a page's props at `/_next/data/<buildId>/<pag
 
 - For a page with `getStaticProps`, the build wrote the JSON as a prerender, and the edge answers it from storage.
 - For a page with `getServerSideProps`, it is an entrypoint of its own, and the Function renders it.
-- Every other `/_next/data` request is the Function's.
+- Every other `/_next/data` request is the Function's. In an app with a middleware or `i18n`, every one of these is the Function's too.
 
 `routing.shouldNormalizeNextData` says whether `/_next/data` URLs are normalized to the page's own path before routing, as Next.js does. The home page's output is named `/index`, and is offered under `/` too.
 
@@ -189,10 +191,11 @@ Next.js forwards an action to the page that has it, and fetches the RSC payload 
 
 `headers`, `redirects` and `rewrites` from `next.config` are in `routing` exactly as Next.js compiled them, and the runtime routes with Next.js's own `@next/routing`, so they behave as they do under `next start`.
 
-- **Redirects** are answered with the status and `Location` Next.js gives them, before the middleware runs.
+- **Redirects** are answered with the status and `Location` Next.js gives them, before the middleware runs. They are asked of the path the client asked for and of no other, so a middleware may rewrite to a path that a redirect claims: `/about` to `/en/about`, say, beside a redirect from `/en/about` to `/about`. :badge[Next release]{tone="next"} In 0.8.1 and earlier, such a rewrite is redirected again and again.
 - **Rewrites** within the app are followed; a rewrite to another origin is fetched from there. See [Headers on an external rewrite](#headers-on-an-external-rewrite).
 - **Header rules** are applied once, to the request as the client sent it, before the middleware — as Next.js judges them. The edge judges them itself for requests it hands over after running the middleware (`x-arkor-header-rules-judged`), and the Function says which rules it left to the edge.
-- **Every header a rule sets** goes out with whatever answers the path: a page, a file or a Function. Only what describes the bytes themselves is Upwind's to say, such as `Content-Length` and `ETag`, and the `Content-Encoding` of a page. :badge[Next release]{tone="next"} In 0.8.0 and earlier, a page opened in a browser carries only some of them: the common security headers, `Link` and a few others.
+- **Every header a rule sets** goes out with whatever answers the path: a page, a file or a Function. Only what describes the bytes themselves is Upwind's to say, such as `Content-Length` and `ETag`, and the `Content-Encoding` of a page. :badge[Next release]{tone="next"} In 0.8.1 and earlier, a page opened in a browser carries only some of them: the common security headers, `Link` and a few others.
+- **After a rewrite**, a page carries the headers of the rules for the path that was asked for, never those for its own path. :badge[Next release]{tone="next"} In 0.8.1 and earlier, a page served from storage carries both.
 - **A `Link` header** from the middleware replaces one from a header rule, and is sent ahead of the preloads a page names itself.
 - **A static export** follows no rewrites, as under Next.js.
 
@@ -232,8 +235,18 @@ Up to 0.5.0, the runtime does the reverse on an external rewrite: your app's hea
 These are in the bundle's `config` and routing, and both halves read them:
 
 - **`basePath`.** Every static file's pathname is under it, and routing strips and restores it as Next.js does. The edge uses it to decide whether it can serve a dynamic route's shell.
-- **`trailingSlash`** and **`skipTrailingSlashRedirect`.** The trailing-slash redirect is a routing rule, answered without rendering anything. In a static export, `trailingSlash` decides which URL each exported file is served at.
+- **`trailingSlash`** and **`skipTrailingSlashRedirect`.** The trailing-slash redirect is a routing rule, answered without rendering anything. A middleware or a rewrite may name a page or a file with the slash or without it. :badge[Next release]{tone="next"} In 0.8.1 and earlier, some of these are a `404` with `trailingSlash`. In a static export, `trailingSlash` decides which URL each exported file is served at.
 - **`i18n`.** Locale detection and locale prefixes are routing, as in Next.js. A build with `i18n` cannot use [route gates](/docs/develop/route-gates).
+
+### What `i18n` puts a locale in front of
+
+Next.js's router puts the default locale in front of every path that names none before it reads the first rule, and Upwind judges a request the same way:
+
+- **The rules of `next.config` and the middleware's matchers** are matched on the path with its locale, whatever the path leads to: a page, a file of `public/` or an API route. `next build` writes the locale into each of them, so you write them without one.
+- **Pages of `pages/`** are found with any locale, and `/about` is the default one's.
+- **App Router pages, Route Handlers, API routes and the files of `public/`** have no locale of their own. They are found at their own path: `/dashboard`, not `/ja/dashboard`. :badge[Next release]{tone="next"} In 0.8.1 and earlier, an App Router page or a Route Handler answers `404` there.
+
+Next.js itself warns that `i18n` is unsupported in the App Router, though `next start` answers such pages. For an App Router app, [a `[lang]` segment](https://nextjs.org/docs/app/guides/internationalization) is the way it documents.
 
 ## Splitting across Functions
 
@@ -252,7 +265,7 @@ On Cloudflare, your app reads the visitor's IP address in the `x-forwarded-for` 
 | `upwind dev`                                                 | Where the connection came from                         | None               |
 | [The Node.js server](/docs/deploy/node#the-visitors-address) | Where the connection came from, or none behind a proxy | None               |
 
-In 0.8.0 and earlier, `cf-connecting-ip` never reaches your app, `upwind dev` and `upwind preview` pass on an address the request claims, and the Node.js server gives none.
+In 0.8.1 and earlier, `cf-connecting-ip` never reaches your app, `upwind dev` and `upwind preview` pass on an address the request claims, and the Node.js server gives none.
 
 ## The `x-arkor-*` headers
 
@@ -281,7 +294,7 @@ Every header between the edge and a Function starts with `x-arkor-`. The runtime
 | `x-arkor-function`                                                                           | app → edge        | With `421`: the Function that holds the route                                                 |
 | `x-arkor-ip-country`                                                                         | edge → app        | The visitor's country, left for your app to read                                              |
 
-There are also `x-arkor-capture` and the `x-arkor-header-rules-*` headers, and `x-arkor-proxied-answer`. The [protocol reference](/docs/reference/protocol) documents every header, its values and its rules.
+There are also `x-arkor-capture`, the `x-arkor-header-rules-*` headers, `x-arkor-redirects-judged` and `x-arkor-proxied-answer`. The [protocol reference](/docs/reference/protocol) documents every header, its values and its rules.
 
 ## Related
 

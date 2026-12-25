@@ -511,7 +511,7 @@ Star arkorlab/upwind on GitHub using your current gh account? [y/N]
 - **Network.** Before you answer, nothing about this runs `gh`, checks whether you are signed in, checks whether you have already starred the repository, or contacts GitHub. So someone who has already starred it may still be asked once.
 - **No effect on the deploy.** The deployment's result, what is live and the exit code are settled before the question, and none of them changes. Telemetry for the run is completed before it asks, so the time spent waiting is not counted. Nothing about the question, your answer, or `gh` is sent to telemetry or an error report.
 
-**Account limits to know.** The deploy checks its plan against Workers Paid's limits as Cloudflare documents them, which Upwind holds as 500 Workers per account and 128 variables per Worker. Cloudflare documents Cron Triggers as limited to 5 per account on Workers Free and 1,000 on Workers Paid (the plan of 0.8.0 and older still says 250), and says a new trigger can take up to 15 minutes to fire.
+**Account limits to know.** The deploy checks its plan against Workers Paid's limits as Cloudflare documents them, which Upwind holds as 500 Workers per account and 128 variables per Worker. Cloudflare documents Cron Triggers as limited to 5 per account on Workers Free and 1,000 on Workers Paid (the plan of 0.8.1 and older still says 250), and says a new trigger can take up to 15 minutes to fire.
 
 ```sh
 upwind deploy --dry-run

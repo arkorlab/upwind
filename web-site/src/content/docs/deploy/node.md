@@ -83,7 +83,7 @@ You can also select the target without the flag: set `UPWIND_BUILD_TARGET=node` 
 - **Image optimization.** `/_next/image` resizes and re-encodes with `sharp`, as `next start` does. The build copies `sharp`, its platform binding and `libvips` from beside your project's `next` (of which it is an optional dependency) into the artifact. Without `sharp`, images are served as their sources are, and the server says so once. What `sharp` is handed is held to the limits of Next.js 16.5.2, whichever supported release your app has: a TIFF, or a PNG more than 65,535 pixels on a side, is served as its source is; a PNG with more than 1,000 chunks ahead of its image data is refused with `400`; and of an image's EXIF only the orientation is read. Use `sharp` 0.35.4 or later, which Next.js 16.3.4 and later install: an older one decodes AVIF with a [known vulnerability](https://github.com/advisories/GHSA-rgj7-g3m4-5g8c). :badge[Next release]{tone="next"} The server hands an older one no AVIF: an image whose source is one is served as the source is, and the build names the `sharp` it found and the version to install. A source may be as large as `images.maximumResponseBody` allows, and the `experimental.imgOpt*` options in your `next.config` apply, as under `next start`. `imgOptSafeMode` does not, and the build says so.
 - **Every prerender is included.** Unlike a Cloudflare deployment, nothing is left out of the artifact to be fetched later.
 - **Cloudflare-only modules are refused.** A build whose server code imports a Cloudflare-only module fails with `native output imports a Cloudflare-only module: <file>`.
-- **It ends with warnings of its own.** :badge[Next release]{tone="next"} It names a Next.js [older than the newest security fixes](/docs/concepts/nextjs-support#security-releases), the routes on the [edge runtime](/docs/develop/runtimes#the-edge-runtime), a Next.js 16.2, which classifies no prerender, and a [cache handler of yours](/docs/concepts/caching#your-own-cache-handlers), which is handed no page. Up to 0.8.0, a Node build says none of this.
+- **It ends with warnings of its own.** :badge[Next release]{tone="next"} It names a Next.js [older than the newest security fixes](/docs/concepts/nextjs-support#security-releases), the routes on the [edge runtime](/docs/develop/runtimes#the-edge-runtime), a Next.js 16.2, which classifies no prerender, and a [cache handler of yours](/docs/concepts/caching#your-own-cache-handlers), which is handed no page. Up to 0.8.1, a Node build says none of this.
 
 ## `upwind start` options
 
@@ -120,7 +120,7 @@ upwind start --env-file .env.production --port 8080
 
 The server sets `NODE_ENV=production`, `NEXT_RUNTIME=nodejs` and `NEXT_DEPLOYMENT_ID` (the build's deployment id) for your app. `.env` files in the project are not read by the server on their own; pass them with `--env-file`.
 
-:badge[Next release]{tone="next"} It also sets `NEXT_PRIVATE_RESPONSE_CACHE_TTL=1`, unless you give that variable a value, so that Next.js keeps no page in memory in front of the runtime cache. Up to 0.8.0, a page you have invalidated can still be served as it was for up to 10 seconds.
+:badge[Next release]{tone="next"} It also sets `NEXT_PRIVATE_RESPONSE_CACHE_TTL=1`, unless you give that variable a value, so that Next.js keeps no page in memory in front of the runtime cache. Up to 0.8.1, a page you have invalidated can still be served as it was for up to 10 seconds.
 
 ### Keep-alive behind a load balancer
 
@@ -132,7 +132,7 @@ upwind start --keepAliveTimeout 65000
 
 ### Slow responses and open streams
 
-:badge[Next release]{tone="next"} Like `next start`, the server limits neither how long a route may take to respond nor how many requests are in progress, open event streams among them. To stop waiting for a slow route, set `UPWIND_NODE_HEADERS_TIMEOUT_MS` to the longest it may take to its response headers, counting the upload of the request; past it the response is `504`. A request in progress takes three file descriptors, where `next start` takes one, so for many thousands of open streams check the limit of the process (`LimitNOFILE=` under systemd, `--ulimit nofile=` in Docker). Up to 0.8.0, a route that takes more than 30 seconds gets `504`, unless the variable is set higher, and a request past 256 in progress gets `503`.
+:badge[Next release]{tone="next"} Like `next start`, the server limits neither how long a route may take to respond nor how many requests are in progress, open event streams among them. To stop waiting for a slow route, set `UPWIND_NODE_HEADERS_TIMEOUT_MS` to the longest it may take to its response headers, counting the upload of the request; past it the response is `504`. A request in progress takes three file descriptors, where `next start` takes one, so for many thousands of open streams check the limit of the process (`LimitNOFILE=` under systemd, `--ulimit nofile=` in Docker). Up to 0.8.1, a route that takes more than 30 seconds gets `504`, unless the variable is set higher, and a request past 256 in progress gets `503`.
 
 ## Run without `upwind`
 
@@ -158,7 +158,7 @@ The server keeps the runtime cache — ISR pages, `fetch` cache, tags — and op
 - **Persist it.** Keep the directory across restarts, on a volume in a container, so pages regenerated and images made stay made.
 - **One process per build.** A deployment's cache is opened exclusively: a second server for the same build on the same cache directory is refused. To run several processes, give each its own `--cache-dir`. Servers do not share or coordinate their caches.
 - **A new build is a new cache.** Each build is a new deployment with its own id, so it starts its own cache scope; the old one is left on disk.
-- **Size.** :badge[Next release]{tone="next"} Pages and cached values take up to a quarter of the free disk; past that, those that have gone longest without a new render are deleted first. See [what a full cache does up to 0.8.0](/docs/concepts/caching#the-nodejs-target).
+- **Size.** :badge[Next release]{tone="next"} Pages and cached values take up to a quarter of the free disk; past that, those that have gone longest without a new render are deleted first. See [what a full cache does up to 0.8.1](/docs/concepts/caching#the-nodejs-target).
 - **Images.** An optimized image up to 8 MiB is kept for as long as clients are told they may keep it. The images directory holds up to `images.maximumDiskCacheSize` from your `next.config` (`0` keeps none), or by default up to half the free disk where it is; the least recently used go first, and the directory is looked over every hour.
 
 ## Behind a reverse proxy
@@ -196,11 +196,11 @@ server {
 
 Like `next start`, the server gzip-compresses responses for clients that accept gzip; set `compress: false` in `next.config` to leave compression to your proxy. The build records the setting, so rebuild after changing it: a server started on an existing build keeps that build's choice.
 
-A malformed request gets `400` with a short plain-text reason; an unexpected failure gets `500 Internal Server Error`. :badge[Next release]{tone="next"} A request without a `Host`, as the HTTP/1.0 health check of a load balancer can be, is taken to be for `http://localhost:<port>`, as `next start` takes it. Up to 0.8.0, it gets `400`.
+A malformed request gets `400` with a short plain-text reason; an unexpected failure gets `500 Internal Server Error`. :badge[Next release]{tone="next"} A request without a `Host`, as the HTTP/1.0 health check of a load balancer can be, is taken to be for `http://localhost:<port>`, as `next start` takes it. Up to 0.8.1, it gets `400`.
 
 ### The visitor's address
 
-:badge[Next release]{tone="next"} With no proxy in front, the server sets `X-Forwarded-For` to the address the connection came from, as `next start` does. Behind a proxy it sets none: the connection is the proxy's own, and what a proxy writes in the headers above looks the same as what any client may send. A request is taken for a proxy's when the origin is `https:`, or when it carries `Forwarded`, `Via`, `X-Real-IP`, `CF-Connecting-IP`, `X-Forwarded-For`, `X-Forwarded-Host` or `X-Forwarded-Proto`. In 0.8.0 and earlier the server sets none in either case.
+:badge[Next release]{tone="next"} With no proxy in front, the server sets `X-Forwarded-For` to the address the connection came from, as `next start` does. Behind a proxy it sets none: the connection is the proxy's own, and what a proxy writes in the headers above looks the same as what any client may send. A request is taken for a proxy's when the origin is `https:`, or when it carries `Forwarded`, `Via`, `X-Real-IP`, `CF-Connecting-IP`, `X-Forwarded-For`, `X-Forwarded-Host` or `X-Forwarded-Proto`. In 0.8.1 and earlier the server sets none in either case.
 
 Behind a proxy, have the proxy write the address in a header with a name of your own:
 
@@ -214,7 +214,7 @@ Your app then reads `x-client-ip`. nginx replaces whatever the client sent under
 
 On `SIGINT` or `SIGTERM` the server stops accepting connections and drains for up to **30 seconds**: responses in progress, handler work, `waitUntil` tasks and cache writes. It exits `0` if everything drained, and `1` if it had to stop at the deadline. A crash or the deadline can still interrupt application work — background tasks are not a durable queue. Give your process manager a stop timeout longer than 30 seconds.
 
-:badge[Next release]{tone="next"} Connections with nothing in progress close at once, and each of the others with its response. One stop often arrives as several signals, since a terminal and systemd signal every process of the group, and `upwind start` and package managers pass theirs on: the server drains once, however many come. To end it without waiting, press Ctrl+C again a second or more after the first time; it exits `130`. Up to 0.8.0, the second signal ends the server at once and cuts the responses in progress, and a connection a client keeps open can hold the server for seconds, or until the deadline.
+:badge[Next release]{tone="next"} Connections with nothing in progress close at once, and each of the others with its response. One stop often arrives as several signals, since a terminal and systemd signal every process of the group, and `upwind start` and package managers pass theirs on: the server drains once, however many come. To end it without waiting, press Ctrl+C again a second or more after the first time; it exits `130`. Up to 0.8.1, the second signal ends the server at once and cuts the responses in progress, and a connection a client keeps open can hold the server for seconds, or until the deadline.
 
 ## Run it in production
 

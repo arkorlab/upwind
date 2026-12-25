@@ -385,10 +385,10 @@ export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 
 - **接続はリクエストごとに独立しています。** クエリー、トランザクション、`after()` の処理がその接続を使い、リクエストの完了時に閉じます。接続数に上限があるデータベースには、コネクションプーラーを経由して接続してください。
 - **自分で接続する `pg` の `Client` は対象外です。** リクエストの処理中に作ってください。
-- **postgres.js 4.x も対象外です。** モジュールスコープに置いたクライアントは 2 つ目のリクエストで失敗するため、`postgres(…)` はリクエストの処理中に呼び出してください。また、postgres.js 4.2.0 以降では、Upwind 0.8.0 までの Cloudflare 向けビルドが `the app Function would not run: a load the bundler could not follow: postgres/src/startup.js` で失敗します。修正の提供が続いている 3.x を使ってください。
+- **postgres.js 4.x も対象外です。** モジュールスコープに置いたクライアントは 2 つ目のリクエストで失敗するため、`postgres(…)` はリクエストの処理中に呼び出してください。また、postgres.js 4.2.0 以降では、Upwind 0.8.1 までの Cloudflare 向けビルドが `the app Function would not run: a load the bundler could not follow: postgres/src/startup.js` で失敗します。修正の提供が続いている 3.x を使ってください。
 - **`postgres` はビルド時に `serverExternalPackages` に追加されます。** `transpilePackages` には指定しないでください。指定すると、リクエストごとのクライアントは用意されません。
 - **`next dev`、プリレンダリング、Node.js ターゲット**では、ドライバーをそのまま使います。
-- **`upwind preview` からも接続できます。** :badge[次のリリース]{tone="next"} 0.8.0 以前のプレビューは TCP 接続をすべて拒否するため、これらのドライバーは失敗します。
+- **`upwind preview` からも接続できます。** :badge[次のリリース]{tone="next"} 0.8.1 以前のプレビューは TCP 接続をすべて拒否するため、これらのドライバーは失敗します。
 
 ## 制限
 

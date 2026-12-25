@@ -32,14 +32,14 @@ Cloudflare にデプロイすると、アプリのサーバーコードは Node.
 | `nodejs_compat`                | 有効         | Node.js 組み込みモジュール（`node:buffer`、`node:crypto`、`node:stream`、`node:async_hooks` など）と `process` を提供                                                                                                                         |
 | `global_fetch_strictly_public` | 有効         | 自分のホスト名への `fetch()` が `next start` と同様にフロントドアを経由してアプリに届く。無効だと Next.js 自身へのリクエスト（ページに転送する Server Action、リダイレクト後の RSC ペイロード）がゾーンのオリジンに届き、`522` で失敗するため |
 | `fetch_redirect_error`         | 有効         | :badge[次のリリース]{tone="next"} `fetch(url, { redirect: 'error' })` が Node.js と同じく、サーバーがリダイレクトを返したときに失敗する。無効だと、この `fetch()` は何も送らずに必ず例外を投げるため                                          |
-| `enable_request_signal`        | 有効         | :badge[次のリリース]{tone="next"} 応答の前にクライアントが離れると、`next start` と同様に `request.signal` が中止される。0.8.0 では [Go](/docs/develop/go) を使う場合だけ有効                                                                 |
+| `enable_request_signal`        | 有効         | :badge[次のリリース]{tone="next"} 応答の前にクライアントが離れると、`next start` と同様に `request.signal` が中止される。0.8.1 では [Go](/docs/develop/go) を使う場合だけ有効                                                                 |
 
 `global_fetch_strictly_public` はゾーン全体に適用されます。ゾーン内のどのホスト名への `fetch()` も、必ずそのゾーンの Workers とセキュリティー機能を通り、オリジンには直接届きません。[Go プロキシー](/docs/develop/go-proxy)があるビルドの Function では `request_signal_passthrough` も有効になります。
 
 ### ランタイムが提供するもの
 
 - **Web API**。`fetch`、`Request`、`Response`、`Headers`、`URL`、ストリーム、`crypto.subtle`、`TextEncoder`、`structuredClone`、`WebSocketPair`。
-- **Node.js と同じフォームの読み取り**。:badge[次のリリース]{tone="next"} 空のままのファイル入力は、`formData()` で空の `File` になります。0.8.0 では空文字列です。
+- **Node.js と同じフォームの読み取り**。:badge[次のリリース]{tone="next"} 空のままのファイル入力は、`formData()` で空の `File` になります。0.8.1 では空文字列です。
 - **Node.js 組み込みモジュール**。`nodejs_compat` を有効にすると、すべての組み込みモジュールのインポートを解決できます。ただし `workerd` に未実装のものは使うと例外を投げるスタブです。そこで、ビルド時には動作確認済みのものだけを許可します（[提供が確認できないインポート](#unknown-imports)を参照）。
 - **`process.env`**。Function のテキストとシークレットのバインディングから設定します。[環境変数](/docs/develop/environment-variables#at-request-time-on-cloudflare)をご覧ください。
 - **`globalThis.AsyncLocalStorage`**。Next.js の各モジュールの実行前に `node:async_hooks` から設定します。Next.js はグローバルからこの値を読みますが、`workerd` ではモジュール内にしかないためです。
@@ -183,9 +183,9 @@ Node Container 用の成果物には Containers を実行できるホストが�
 
 判定は厳密です。`.node` の直接読み込み、既知のファイルを指定した `process.dlopen`、`bindings` と `node-gyp-build` のローダーを認識し、不明な動的読み込みは拒否します。成果物の対象は glibc を使う Linux x64 です。Next.js は 16.4.3〜16.4.6 と 16.5.0〜16.5.3、ビルドマシンの Node.js は 24.22.1、24.22.3、24.24.0、26.13.0、26.13.1、26.15.0、26.15.1 に限られます。詳細なルールは [native-functions.md](https://github.com/arkorlab/upwind/blob/main/docs/native-functions.md) をご覧ください。
 
-:badge[次のリリース]{tone="next"} 拒否した読み込みについては、ファイル、行、呼び出しを示し、続けて理由を表示します。`@stayingupwind/adapter: a native addon is loaded in a way this build cannot follow, at <file>:<line>: <call>: <reason>`。0.8.0 以前のメッセージは理由だけです。
+:badge[次のリリース]{tone="next"} 拒否した読み込みについては、ファイル、行、呼び出しを示し、続けて理由を表示します。`@stayingupwind/adapter: a native addon is loaded in a way this build cannot follow, at <file>:<line>: <call>: <reason>`。0.8.1 以前のメッセージは理由だけです。
 
-:badge[次のリリース]{tone="next"} Pages Router だけのプロジェクトも、`app/` ディレクトリーがあるプロジェクトと同じようにビルドできます。0.8.0 以前では、そのようなプロジェクトのほとんどを、ページや API ルートのコードを理由にビルドが拒否します。メッセージの多くは `refusing native publication` で終わります。
+:badge[次のリリース]{tone="next"} Pages Router だけのプロジェクトも、`app/` ディレクトリーがあるプロジェクトと同じようにビルドできます。0.8.1 以前では、そのようなプロジェクトのほとんどを、ページや API ルートのコードを理由にビルドが拒否します。メッセージの多くは `refusing native publication` で終わります。
 
 **現時点でネイティブアドオンに依存するアプリには Node.js ターゲットを使ってください。** `upwind build --target=node` は通常の Node.js サーバーを `.arkor/node/` に書き出し、`upwind start` が配信します。この場合、ネイティブアドオンはサーバーの OS、アーキテクチャー、Node.js ABI に合わせるだけで使えます。[Node.js にデプロイする](/docs/deploy/node)をご覧ください。
 
@@ -210,7 +210,7 @@ class handler(BaseHTTPRequestHandler):
 - **`next.config` のヘッダー、リダイレクト、リライトとミドルウェア**は、ほかのルートと同じように関数にも適用されます。
 - **失敗または終了した関数**は、`sys.exit()` による終了も含めて 500 を返し、トレースバックをログに残します。ほかの関数は動き続けます。:badge[次のリリース]{tone="next"}
 - **途中で切れたアップロード**が完全なものとして扱われることはありません。読み取ると `ConnectionResetError` が発生し、ASGI アプリケーションは `http.disconnect` を受け取ります。:badge[次のリリース]{tone="next"}
-- **[訪問者のアドレス](/docs/concepts/requests#the-visitors-address)**は、WSGI アプリケーションでは `REMOTE_ADDR`、ASGI アプリケーションではスコープの `client`、`handler` では `client_address` に入ります。後の 2 つのポートは 0 です。アドレスが分からない場合は、順に `''`、`None`、`('', 0)` になります。:badge[次のリリース]{tone="next"} 0.8.0 以前では、どの訪問者にも同じ内部のアドレスが入ります。
+- **[訪問者のアドレス](/docs/concepts/requests#the-visitors-address)**は、WSGI アプリケーションでは `REMOTE_ADDR`、ASGI アプリケーションではスコープの `client`、`handler` では `client_address` に入ります。後の 2 つのポートは 0 です。アドレスが分からない場合は、順に `''`、`None`、`('', 0)` になります。:badge[次のリリース]{tone="next"} 0.8.1 以前では、どの訪問者にも同じ内部のアドレスが入ります。
 - **ビルドは次のものを拒否します。** 動的セグメント（`api/users/[id].py`）、`basePath`、静的エクスポート、同じパスに応答する 2 つの関数、Next.js アプリも応答するパスです。
 
 関数はコンテナーで動きます。ビルドは成功しますが、Containers を実行できるホストが必要です。
