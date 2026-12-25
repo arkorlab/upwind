@@ -171,7 +171,7 @@ pnpm build
 pnpm preview   # 別のターミナルで pnpm verify を実行
 ```
 
-この結果から分かることと分からないことは、[Workers で動かす Cache Components](/docs/deploy/cache-components) で説明しています。
+結果の見方と、自分のアプリで確認する方法は、[Workers で動かす Cache Components](/docs/deploy/cache-components) で説明しています。
 
 ## このサイト
 
