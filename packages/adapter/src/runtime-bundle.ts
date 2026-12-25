@@ -1,4 +1,6 @@
-import { type OutputChunk, rolldown } from 'rolldown';
+import { writeFile } from 'node:fs/promises';
+
+import { type OutputOptions, rolldown } from 'rolldown';
 
 import type { BuildCache } from './build-cache.ts';
 import { jsLiteral } from './codegen.ts';
@@ -42,6 +44,8 @@ export interface RuntimeBundleInput {
  */
 export async function bundleRuntimeModule(input: RuntimeBundleInput): Promise<void> {
   const unresolved: string[] = [];
+  // Whether the mangler may rename the runtime wrongly, by the first text there is of it.
+  let doubtful: boolean | undefined;
   await using bundle = await rolldown({
     input: input.entry,
     platform: 'node',
@@ -61,6 +65,17 @@ export async function bundleRuntimeModule(input: RuntimeBundleInput): Promise<vo
         cacheHostModule: input.cacheHostModule,
         requireBundleBlobReader: input.requireBundleBlobReader,
       }),
+      {
+        name: 'arkor-runtime-mangling',
+        renderChunk(code) {
+          if (doubtful !== undefined) {
+            return null;
+          }
+          doubtful = manglerGetsWrong(input.outFile, code, input.cache);
+          // Of a bundle that will be made again there is nothing to minify.
+          return doubtful ? { code: '' } : null;
+        },
+      },
     ],
     transform: {
       target: 'es2024',
@@ -94,9 +109,11 @@ export async function bundleRuntimeModule(input: RuntimeBundleInput): Promise<vo
   });
   // The runtime carries code this package did not write — the cache host a host names, and the
   // packages both import — and the mangler has open bugs that rename some code wrongly
-  // (`manglerGetsWrong`). The bundle is rendered once, as the minifier would be handed it, and read
-  // for them: one that has any is minified without renaming.
-  const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
+  // (`manglerGetsWrong`). The bundle is read for them as the minifier is about to be handed it, in
+  // `renderChunk`, and most have none. Not rendered first and minified second, each time: a
+  // `generate` reads, links and prints every module of the runtime anew, which was a third of the
+  // time this took.
+  let { output } = await bundle.generate(minified(true));
   // Read once the bundle is generated: Rolldown reads the modules then, and not before, so what it
   // could not resolve is said then too. Nothing has been written yet.
   if (unresolved.length > 0) {
@@ -104,11 +121,19 @@ export async function bundleRuntimeModule(input: RuntimeBundleInput): Promise<vo
       `@stayingupwind/adapter: the runtime imports what it cannot resolve\n${unresolved.join('\n')}`,
     );
   }
-  const rendered = output.find((item): item is OutputChunk => item.type === 'chunk');
-  const renaming =
-    rendered !== undefined && !manglerGetsWrong(input.outFile, rendered.code, input.cache);
-  await bundle.write({
-    file: input.outFile,
+  if (doubtful === true) {
+    // What was read has the code in it that nothing reaches, and the rendered bundle has not: it is
+    // read in its turn, and minified without renaming where it has any of that code still.
+    const rendered = await bundle.generate({ format: 'esm', codeSplitting: false });
+    const wrong = manglerGetsWrong(input.outFile, rendered.output[0].code, input.cache);
+    ({ output } = await bundle.generate(minified(!wrong)));
+  }
+  await writeFile(input.outFile, output[0].code);
+}
+
+/** How the runtime's module is written: with its names made short, or only without whitespace. */
+function minified(renaming: boolean): OutputOptions {
+  return {
     format: 'esm',
     codeSplitting: false,
     // Whitespace and syntax, as `app.cjs` is minified, and the names of variables and parameters,
@@ -127,5 +152,5 @@ export async function bundleRuntimeModule(input: RuntimeBundleInput): Promise<vo
     },
     comments: { legal: false },
     sourcemap: false,
-  });
+  };
 }

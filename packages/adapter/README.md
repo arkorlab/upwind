@@ -530,9 +530,10 @@ something other than one module's name, a method of the loader called or kept (`
 see — shown as the assignment that keeps it, or as the whole statement where it is part of none,
 a minified module being one comma expression per statement — a module object's own loader
 (`module.require`, which the object a module gets in the bundle does not have) — found in each
-module as Rolldown rendered it into the bundle, once it had followed what it could, so a binding
-a module itself calls `require`, which Rolldown renames, is not taken for the loader, and a call
-in code the bundle left out is not reported — of those, under `guardedRequires`, the ones whose
+module as Rolldown rendered it into the bundle, once it had followed what it could, so a call
+in code the bundle left out is not reported, and neither is a binding a module itself calls
+`require`, which Rolldown renames in a CommonJS bundle and an ES module keeps
+(`require-bindings.ts`) — of those, under `guardedRequires`, the ones whose
 failure the code handles itself, a call that loads in the block of a `try` whose `catch` and
 `finally` are plain code — no `throw`, `await`, `yield` or `try` of their own, no pattern taking
 the error apart, nothing made and run where it stands, no `Promise.reject(…)` or `eval`, and calls

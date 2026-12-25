@@ -6,6 +6,7 @@ import {
   HEADER_RULES_JUDGED_HEADER,
   HEADER_RULES_LEFT_HEADER,
   MIDDLEWARE_DONE_HEADER,
+  MIDDLEWARE_SET_COOKIE_HEADER,
   MISDIRECTED_STATUS,
   ORIGINAL_URL_HEADER,
   ROUTED_HEADER,
@@ -275,6 +276,31 @@ describe('the header rules ahead of the middleware, where the edge ran it', () =
     expect(response.headers.get('x-target')).toBe('rule');
     expect(response.headers.get('x-changed')).toBe('rule');
     expect(response.headers.has(HEADER_RULES_LEFT_HEADER)).toBe(false);
+  });
+
+  /** The edge sends the middleware's ahead of all this answer carries, a rule's cookies included. */
+  it.each([
+    ['leaves out a rule’s cookie the middleware the edge ran set too', 'choice=rule; Path=/', []],
+    ['keeps one it did not set', 'ruled=1; Path=/', ['ruled=1; Path=/']],
+  ])('%s', async (_, cookie, kept) => {
+    const own = 'own=1; Path=/';
+    const store = deployment();
+    store.manifest.routing.beforeMiddleware = [
+      { sourceRegex: `^${TARGET}$`, headers: { 'set-cookie': cookie } },
+    ];
+    vi.mocked(getStore).mockReturnValue(store);
+    vi.mocked(invokeNodeHandler).mockResolvedValueOnce(
+      new Response('page', { headers: [['set-cookie', own]] }),
+    );
+    const { app } = passing();
+    const handed = {
+      [MIDDLEWARE_DONE_HEADER]: '1',
+      [MIDDLEWARE_SET_COOKIE_HEADER]: 'choice=renewed; Path=/',
+    };
+
+    const response = await handle(app, fromTheEdge(handed));
+
+    expect(response.headers.getSetCookie()).toStrictEqual([...kept, own]);
   });
 
   /** A judging named without the middleware run is no one's: the request is routed whole. */

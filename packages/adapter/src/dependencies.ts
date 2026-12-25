@@ -90,7 +90,9 @@ export interface BundleDependencies {
   readonly compiledWasmModules?: readonly CompiledWasmModule[];
 }
 
-export interface FunctionDependencies extends BundleDependencies {
+export interface FunctionDependencies<
+  Size extends FunctionWeight = FunctionSize,
+> extends BundleDependencies {
   /** The Function's modules, by name, with their type and byte length. */
   readonly modules: readonly {
     readonly name: string;
@@ -98,7 +100,7 @@ export interface FunctionDependencies extends BundleDependencies {
     readonly bytes: number;
   }[];
   /** What the Function weighs, as Cloudflare measures it. */
-  readonly size: FunctionSize;
+  readonly size: Size;
   /** The same record for the Function's edge bundle, when the build put entrypoints on it. */
   readonly edge?: BundleDependencies;
   /**
@@ -118,6 +120,12 @@ export interface FunctionSize {
    */
   readonly gzipBytes: number;
 }
+
+/**
+ * A Function's size before it is known to be uploaded (`deferSizeAudit`): what every limit is asked
+ * of. What it compresses to is asked by none, and left out until the layout is chosen.
+ */
+export type FunctionWeight = Partial<FunctionSize> & Pick<FunctionSize, 'bytes'>;
 
 /** What `bundleApp` collects while it runs, for `functionDependencies` to record afterwards. */
 export interface BundleTrace {
@@ -172,17 +180,17 @@ function displayPath(projectDir: string, file: string): string {
 }
 
 /** The Function as it will be uploaded: the modules it carries, and what they weigh together. */
-export interface FunctionUpload {
+export interface FunctionUpload<Size extends FunctionWeight = FunctionWeight> {
   readonly modules: readonly FunctionModule[];
-  readonly size: FunctionSize;
+  readonly size: Size;
 }
 
-export function functionDependencies(
+export function functionDependencies<Size extends FunctionWeight>(
   projectDir: string,
   distDir: string,
   trace: BundleTrace,
-  upload: FunctionUpload,
-): FunctionDependencies {
+  upload: FunctionUpload<Size>,
+): FunctionDependencies<Size> {
   return {
     ...bundleDependencies(projectDir, distDir, trace),
     modules: upload.modules.map((module) => moduleRecord(module)),
@@ -220,7 +228,10 @@ function mib(bytes: number): string {
  * (`withinTheLimit`), so that it lays them out again exactly where this audit would refuse them, or
  * where a host that takes less (`limitBytes`) would.
  */
-export function overLimit(size: FunctionSize, limitBytes = MAX_FUNCTION_BYTES): string | undefined {
+export function overLimit(
+  size: FunctionWeight,
+  limitBytes = MAX_FUNCTION_BYTES,
+): string | undefined {
   if (size.bytes > limitBytes) {
     return `${mib(size.bytes)}, over the ${mib(limitBytes)} limit`;
   }
@@ -637,7 +648,7 @@ function problemsIn(
 export function auditFunction(
   kind: string,
   sources: { readonly app: string; readonly edge?: string; readonly linked?: string },
-  dependencies: FunctionDependencies,
+  dependencies: FunctionDependencies<FunctionWeight>,
   output = NAMED_OUTPUT,
 ): void {
   auditTarget(kind, sources, dependencies, { output, mode: 'worker' });
@@ -647,7 +658,7 @@ export function auditFunction(
 export function auditNodeFunction(
   kind: string,
   sources: Parameters<typeof auditFunction>[1],
-  dependencies: FunctionDependencies,
+  dependencies: FunctionDependencies<FunctionWeight>,
   output = NAMED_OUTPUT,
 ): void {
   auditTarget(kind, sources, dependencies, { output, mode: 'node' });
@@ -657,7 +668,7 @@ export function auditNodeFunction(
 export function auditNativePlacement(
   kind: string,
   sources: Parameters<typeof auditFunction>[1],
-  dependencies: FunctionDependencies,
+  dependencies: FunctionDependencies<FunctionWeight>,
   output = NAMED_OUTPUT,
 ): void {
   auditTarget(kind, sources, dependencies, { output, mode: 'node-placement' });
@@ -666,7 +677,7 @@ export function auditNativePlacement(
 function auditTarget(
   kind: string,
   sources: Parameters<typeof auditFunction>[1],
-  dependencies: FunctionDependencies,
+  dependencies: FunctionDependencies<FunctionWeight>,
   target: { output: string; mode: AuditMode },
 ): void {
   const { output, mode } = target;

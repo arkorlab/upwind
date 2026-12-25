@@ -376,7 +376,8 @@ nothing, so a change is seen once the project is built again, and it deploys not
   nothing else of this machine's environment: no `.env` file is read for them.
 - **The storage `deploy.storage` names is bound under the same names**, each a D1 database, KV
   namespace or R2 bucket of the preview's own: empty as it starts, as a new deployment's is, and gone
-  when it stops. Nothing of `.upwind/`, which `upwind dev` keeps, is read.
+  when it stops. Nothing of `.upwind/`, which `upwind dev` keeps, is read. A PostgreSQL server the
+  Functions connect to is reached over the network from this machine, on `localhost` too.
 - **`deploy.images` has the edge transform images** as Cloudflare Images does for a deployment, here
   by Miniflare's Images binding: the same widths and formats, in bytes of its own encoder. Without
   it, each image is answered as it is.
@@ -396,10 +397,13 @@ nothing, so a change is seen once the project is built again, and it deploys not
   again, and one missed while the machine slept is not made up.
 - **`--check` asks the build once and ends**, for a job in CI: every route and file of the build, as
   a deployment's edge has to answer it, and each of `deploy.checks`, as a deploy asks it before it
-  switches. It ends with `1` where anything answered otherwise, and listens on a free port unless
-  `--port` names one. It says which phase it is in and how long it has taken as it goes — a line
-  redrawn on a terminal, a line a phase anywhere else — and ends with what it judged, passed, failed
-  and did not judge; `--json` prints that as one JSON object.
+  switches. What a page or a handler that runs for each request answers is the application's own, so
+  it asks for none: it names them, and asks each Route Handler `OPTIONS`, which Next.js answers once
+  the handler's code has loaded. One that needs what a Worker has not, such as a native addon, fails.
+  It ends with `1` where anything answered otherwise, and listens on a free port unless `--port`
+  names one. It says which phase it is in and how long it has taken as it goes — a line redrawn on a
+  terminal, a line a phase anywhere else — and ends with what it judged, passed, failed and did not
+  judge; `--json` prints that as one JSON object.
 - **It listens on the loopback alone**: on `--port`, else `$PORT`, else 3000. A port something
   answers on already is refused rather than moved from. Ctrl-C stops it; a second stops it at once.
 

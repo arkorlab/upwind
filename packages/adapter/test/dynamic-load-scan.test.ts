@@ -53,7 +53,6 @@ const REPORTED: readonly (readonly [string, string])[] = [
   ['an import of a name added to', 'export const load = () => import("./a" + name);'],
   ['the loader after a name on the line before', 'const load = name\nrequire(name);'],
   ['the loader after a keyword', 'module.exports = function () { return require; };'],
-  ['the loader declared', 'var require = other; module.exports = require;'],
   ['the loader as a default', 'module.exports = (load = require) => load;'],
   ['the loader in a condition', 'module.exports = flag ? require : other;'],
   ['the loader as the last value of a case', 'switch (load) { case first, require: use(); }'],
@@ -128,6 +127,154 @@ const PARSED_ANYWAY: readonly (readonly [string, string])[] = [
 ];
 
 /**
+ * A `require` a scope of the module binds itself, which is that scope's value and not the loader.
+ * Rolldown leaves the name as it was written in an ES module chunk.
+ */
+const BOUND: readonly (readonly [string, string])[] = [
+  ['a parameter', 'export function refuse(require, name) { return require(name).split(name); }'],
+  ['an arrow parameter', 'export const refuse = (require) => use(require);'],
+  ['a parameter with a default', 'export const of = (name, require = null) => require(name);'],
+  [
+    'a parameter taken apart',
+    'export function Auth({ user, require = null, socket }) { socket(() => refuse(require, user)); }',
+  ],
+  [
+    'a parameter taken apart by another key',
+    'export const of = ({ a: [require] }) => use(require);',
+  ],
+  [
+    'the rest of the parameters',
+    'export function all(...require) { return require.concat(name); }',
+  ],
+  ['a variable', 'var require = other; module.exports = require;'],
+  [
+    'a variable declared after it is used, in a block',
+    'export function load() { use(require); if (flag) { var require = other; } }',
+  ],
+  ['a constant', 'export function load() { const require = other; return require(name); }'],
+  [
+    'a constant a call gives its value',
+    "const require = options.require.split(','); export const has = (name) => require.includes(name);",
+  ],
+  [
+    'a variable given its value after its declaration',
+    'let require; if (flag) require = other; export const load = (name) => require(name);',
+  ],
+  ['a constant taken apart', 'export function load() { const { require } = other; use(require); }'],
+  [
+    'the variable of a loop',
+    'export const all = () => { for (const require of list) use(require); };',
+  ],
+  ['a variable of a switch', 'switch (name) { case 1: let require = other; use(require); }'],
+  ['a function declared', 'export const load = () => { use(require); function require() {} };'],
+  ["a function's own name", 'export const load = function require() { return require; };'],
+  ['a class declared', 'export const make = () => { class require {} return new require(name); };'],
+  ["a class's own name", 'export const made = class require { static of() { return require; } };'],
+  [
+    'the error of a catch',
+    'export const load = () => { try { use(); } catch (require) { use(require); } };',
+  ],
+  [
+    'a variable of a static block',
+    'export class A { static { use(require); var require = other; } }',
+  ],
+  ['a default import', "import require from './own.js'; export const loaded = require(name);"],
+  ['an import', "import { load as require } from './own.js'; export { require };"],
+  ['the namespace of an import', "import * as require from './own.js'; use(require);"],
+  ['its main module', 'export const load = (require) => require.main.require(name);'],
+];
+
+/** A `require` the module binds that is a loader it made, which the bundler does not follow. */
+const MADE: readonly (readonly [string, string])[] = [
+  [
+    'by `createRequire`',
+    "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url); export const load = (name) => require(name);",
+  ],
+  [
+    'by `createRequire` under another name',
+    "import { createRequire as make } from 'node:module'; const require = make(import.meta.url); export const load = (name) => require(name);",
+  ],
+  [
+    'where there is none',
+    'const require = globalThis.require ?? createRequire(import.meta.url); export const load = (name) => require(name);',
+  ],
+  [
+    'by a method of `node:module`',
+    'const require = (0, nodeModule.createRequire)(file); export const load = (name) => require(name);',
+  ],
+  [
+    'after its declaration',
+    'let require; if (flag) require = createRequire(import.meta.url); export const load = (name) => require(name);',
+  ],
+  [
+    'in a function, over the value it had',
+    'let require = null; const start = () => { require = createRequire(file); }; export const load = (name) => require(name);',
+  ],
+  [
+    'in a function whose parameter it stands over',
+    'export function load(require) { { const require = createRequire(file); return require(name); } }',
+  ],
+  [
+    'as the default of a parameter',
+    'export const load = (name, require = createRequire(import.meta.url)) => require(name);',
+  ],
+];
+
+/** The loader used where a `require` the module binds is out of reach, and what the record shows. */
+const OUT_OF_REACH: readonly (readonly [string, string, string])[] = [
+  [
+    'beside the function whose parameter it is',
+    'export const split = (require) => require(name); export const load = () => require(other);',
+    'require(other)',
+  ],
+  [
+    'in a default, which a variable of the body does not reach',
+    'export function load(from = require(name)) { var require = other; return require(from); }',
+    'require(name)',
+  ],
+  [
+    'after the block that declares it',
+    'export function load() { { let require = other; use(require(name)); } return require(other); }',
+    'require(other)',
+  ],
+  [
+    'after the loop that declares it',
+    'export function load() { for (const require of list) use(require); return require(other); }',
+    'require(other)',
+  ],
+  [
+    'in what a switch compares its cases with, one of which declares it',
+    'switch (require(other)) { case 1: let require = own; use(require(name)); }',
+    'require(other)',
+  ],
+  [
+    'around the function expression named for it',
+    'export const load = [function require() { return require; }, require(other)];',
+    'require(other)',
+  ],
+  [
+    'as the key of what a parameter takes apart',
+    'export const load = ({ [require(other)]: own }) => own;',
+    'require(other)',
+  ],
+  [
+    'as the value of a key of the same name',
+    'export const load = (use) => use({ require: require(other) });',
+    'require(other)',
+  ],
+  [
+    "through the module object, under a parameter of the loader's name",
+    'export const load = (require) => module.require(other);',
+    'module.require(other)',
+  ],
+  [
+    "as an import, under a parameter of the loader's name",
+    'export const load = (require) => import(other);',
+    'import(other)',
+  ],
+];
+
+/**
  * What the record itself makes of a source, with nothing standing in front of it. The comment
  * appended is a use the scan cannot rule out and the parse does not read.
  */
@@ -163,10 +310,24 @@ describe('the scan against the record it stands in front of', () => {
   });
 
   it('reports through the scan what it reports without it', () => {
-    for (const cases of [REPORTED, NOT_REPORTED, PARSED_ANYWAY]) {
+    for (const cases of [REPORTED, NOT_REPORTED, PARSED_ANYWAY, BOUND, MADE]) {
       for (const [, source] of cases) {
         expect(dynamicLoadsOf('entry.js', source)).toHaveLength(recorded(source));
       }
     }
+  });
+});
+
+describe('a `require` the module binds itself', () => {
+  it.each(BOUND)('is not the loader as %s', (_name, source) => {
+    expect(dynamicLoadsOf('entry.js', source)).toStrictEqual([]);
+  });
+
+  it.each(MADE)('is a loader where the module makes one %s', (_name, source) => {
+    expect(dynamicLoadsOf('entry.js', source).map((load) => load.text)).toContain('require(name)');
+  });
+
+  it.each(OUT_OF_REACH)('leaves the loader what it is %s', (_name, source, text) => {
+    expect(dynamicLoadsOf('entry.js', source).map((load) => load.text)).toStrictEqual([text]);
   });
 });

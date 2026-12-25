@@ -4,6 +4,8 @@ import { constants } from 'node:os';
 import { appFunctions } from '@stayingupwind/core/bundle';
 import type { CronJob } from '@stayingupwind/core/cron';
 import {
+  type CheckFailure,
+  checkOnDemand,
   checkStack,
   type LocalStack,
   type LocalStorage,
@@ -20,6 +22,7 @@ import { AUTH_SECRETS, carriesCacheHost } from '../deploy/preflight.ts';
 import { shippedStackScripts } from '../deploy/shipped.ts';
 import { CRON_SECRET } from '../deploy/workers/protocol.ts';
 import { recordStage } from '../diagnostics.ts';
+import { listed } from '../listed.ts';
 import { setJson, toJson } from '../output.ts';
 import type { PreviewOptions } from './args.ts';
 import { ageOf, type Build, buildToServe } from './build.ts';
@@ -27,6 +30,7 @@ import { checkedPaths, failedChecks } from './checks.ts';
 import { type RunningCronJobs, startCronJobs } from './crons.ts';
 import { drawsInPlace, type Progress, startProgress } from './progress.ts';
 import { type PreviewSettings, readPreviewSettings } from './settings.ts';
+import { unloadedOf } from './unloaded.ts';
 
 /**
  * `upwind preview`: the build `upwind build` left, served on this machine as a deployment of it is
@@ -281,10 +285,11 @@ function sayChecked(input: {
   readonly progress: Progress;
   readonly paths: readonly CheckResult[];
   readonly checked: number;
-  readonly failures: readonly { readonly path: string; readonly reason: string }[];
-  readonly skipped: readonly { readonly path: string; readonly reason: string }[];
+  readonly failures: readonly CheckFailure[];
+  readonly skipped: readonly CheckFailure[];
+  readonly notAsked: readonly CheckFailure[];
 }): void {
-  const { paths, checked, failures, skipped } = input;
+  const { paths, checked, failures, skipped, notAsked } = input;
   for (const { path: asked, reason } of skipped) {
     console.log(`upwind: ${asked}: not judged, ${reason}`);
   }
@@ -305,6 +310,11 @@ function sayChecked(input: {
   );
   if (paths.length > 0) {
     console.log(`  deploy.checks: ${paths.map((result) => describeResult(result)).join('; ')}`);
+  }
+  if (notAsked.length > 0) {
+    console.log(
+      `  what these routes answer was not seen, as each runs for every request: ${listed(notAsked.map(({ path: route }) => route))} — \`upwind inspect <path>\` asks for one`,
+    );
   }
   if (checked === 0) {
     console.log('  nothing of the build could be judged, which says nothing of whether it works');
@@ -336,7 +346,7 @@ async function check(
   try {
     progress.phase('asking deploy.checks', plural(settings.checks.length, 'path', 'paths'));
     const paths = await checkedPaths(stack.url, settings.checks);
-    const { checked, failures, skipped } = await checkStack(stack, {
+    const build = await checkStack(stack, {
       // Every page and file of the application once: that the edge answers each browser alike is
       // proved by its own tests.
       visitors: 'one',
@@ -346,7 +356,17 @@ async function check(
         progress.phase(name, detail);
       },
     });
+    progress.phase("asking the build's Route Handlers whether they load");
+    const onDemand = await checkOnDemand(stack);
     progress.stop();
+    const { notAsked } = onDemand;
+    const unloaded = unloadedOf(
+      onDemand.failures,
+      settings.bindings.map(({ name }) => name),
+    );
+    const checked = build.checked + onDemand.checked - unloaded.notJudged.length;
+    const failures = [...build.failures, ...unloaded.failures];
+    const skipped = [...build.skipped, ...unloaded.notJudged];
     const pathFailures = paths.filter((result) => !result.ok).length;
     note({
       checked,
@@ -355,7 +375,8 @@ async function check(
       deploy_checks: settings.checks.length,
       deploy_check_failures: pathFailures,
     });
-    sayChecked({ deploymentId: stack.deploymentId, progress, paths, checked, failures, skipped });
+    const found = { paths, checked, failures, skipped, notAsked };
+    sayChecked({ deploymentId: stack.deploymentId, progress, ...found });
     setJson({
       elapsedMs: progress.elapsedMs(),
       build: {
@@ -366,6 +387,7 @@ async function check(
       },
       failures: toJson(failures),
       notJudged: toJson(skipped),
+      notAsked: toJson(notAsked),
       deployChecks: toJson(paths.map((result) => ({ ...result, expect: result.expect ?? null }))),
     });
     const passed = pathFailures === 0 && failures.length === 0;

@@ -1,5 +1,10 @@
 import { jsLiteral } from './codegen.ts';
-import { AuditError, auditFunction, type FunctionDependencies } from './dependencies.ts';
+import {
+  AuditError,
+  auditFunction,
+  type FunctionDependencies,
+  type FunctionWeight,
+} from './dependencies.ts';
 
 /** Next.js's existing per-entry trace; no package discovery or native module loading. */
 export interface NativeAddonEntryTrace {
@@ -64,7 +69,7 @@ export function nativeAddonAuditError(
 export function auditNativeFunction(input: {
   readonly name: string;
   readonly sources: Parameters<typeof auditFunction>[1];
-  readonly dependencies: FunctionDependencies;
+  readonly dependencies: FunctionDependencies<FunctionWeight>;
   readonly output: string;
   readonly entryTraces: readonly NativeAddonEntryTrace[];
 }): void {
