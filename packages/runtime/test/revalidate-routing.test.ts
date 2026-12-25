@@ -492,9 +492,14 @@ describe('manual revalidation of a shared terminal shell', () => {
     const lease = { kind: 'busy', current: null, attemptId: 'another', leaseExpiresAt: 0 } as const;
     const failed = vi.fn();
     const outcome = { kind: 'busy', lease } as const;
-    const manual = revalidate(terminalDeployment(), '/prefix/b/foo', false, { outcome }).catch(
-      failed,
-    );
+    const waiting = async (): Promise<void> => {
+      try {
+        await revalidate(terminalDeployment(), '/prefix/b/foo', false, { outcome });
+      } catch (error) {
+        failed(error);
+      }
+    };
+    const manual = waiting();
     await vi.advanceTimersByTimeAsync(LEASE_MS);
 
     expect(failed).not.toHaveBeenCalled();

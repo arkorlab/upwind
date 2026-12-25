@@ -4,7 +4,8 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { runMigrate } from '../../src/migrate/command.ts';
-import { lineDiff, rewriteScript } from '../../src/migrate/edits.ts';
+import { rewriteScript } from '../../src/migrate/edits.ts';
+import { lineDiff } from '../../src/migrate/line-diff.ts';
 import { admitsSupportedNext, admitsSupportedNode } from '../../src/migrate/versions.ts';
 import { readWrangler } from '../../src/migrate/wrangler.ts';
 import { type Fixture, PLAIN, written } from './fixtures.ts';

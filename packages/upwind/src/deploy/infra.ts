@@ -43,12 +43,15 @@ const KEY_TAG = ':key-';
 const KEY_BYTES = 32;
 const KEY_ID_LENGTH = 12;
 const CACHE_TOKEN_KEY = 'CACHE_TOKEN_KEY';
+
+function limitBinding(name: string, limit: number): WorkerBinding {
+  return { type: 'plain_text', name, text: String(limit) };
+}
+
 /** The limits of a cache that one account's sites have to themselves, as the cache reads them. */
-const CACHE_LIMITS = Object.entries(OWN_ACCOUNT_CACHE_VARS).map<WorkerBinding>(([name, limit]) => ({
-  type: 'plain_text',
-  name,
-  text: String(limit),
-}));
+const CACHE_LIMITS = Object.entries(OWN_ACCOUNT_CACHE_VARS).map(([name, limit]) =>
+  limitBinding(name, limit),
+);
 
 export interface InfraInput {
   readonly scope: AccountScope;

@@ -190,10 +190,20 @@ function slashedIn(target: string, parameters: readonly Parameter[]): Slashed | 
   ) {
     return undefined;
   }
-  const names = [...absent].map((parameter, index): [Token, string] => {
-    return [parameter, `${SLASHED_GROUP}${ALPHABET.charAt(index)}`];
-  });
-  return { parameters, names: new Map(names), alone };
+  const names = new Map<Token, string>();
+  for (const parameter of absent) {
+    names.set(parameter, `${SLASHED_GROUP}${ALPHABET.charAt(names.size)}`);
+  }
+  return { parameters, names, alone };
+}
+
+/** The headers a rule sets, each value referring to the parameters as the rule's pattern now has them. */
+function headersReferring(headers: NonNullable<Route['headers']>, slashed: Slashed) {
+  const referred: Record<string, string> = {};
+  for (const [name, value] of Object.entries(headers)) {
+    referred[name] = referring(value, slashed);
+  }
+  return referred;
 }
 
 function withSlashes(route: Route, parse: () => Parse): Route {
@@ -216,14 +226,11 @@ function withSlashes(route: Route, parse: () => Parse): Route {
   if (slashed === undefined || patternOf(tokens, AS_BUILT) !== route.sourceRegex) {
     return route;
   }
-  const headers = Object.entries(route.headers ?? {}).map(([name, value]): [string, string] => {
-    return [name, referring(value, slashed)];
-  });
   return {
     ...route,
     sourceRegex: patternOf(tokens, slashed),
     ...(route.destination !== undefined && { destination: referring(route.destination, slashed) }),
-    ...(route.headers !== undefined && { headers: Object.fromEntries(headers) }),
+    ...(route.headers !== undefined && { headers: headersReferring(route.headers, slashed) }),
   };
 }
 

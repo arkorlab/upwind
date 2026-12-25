@@ -119,11 +119,10 @@ describe('condition witnesses preserve the shared routing contract', () => {
 
 /** Rules that set one header on a page, each for a request its `asked` holds for. */
 function rulesOver(...each: readonly (Pick<HeaderRule, 'has' | 'missing'> & { as: string })[]) {
-  return each.map(({ as, ...asked }): HeaderRule => ({
-    sourceRegex: '^/about$',
-    ...asked,
-    headers: { 'X-Witness': as },
-  }));
+  return each.map(({ as, ...asked }): HeaderRule => {
+    const headers = { 'X-Witness': as };
+    return { sourceRegex: '^/about$', ...asked, headers };
+  });
 }
 
 /** What each request made for `rules` sets on the page, and what of them no request proves. */
