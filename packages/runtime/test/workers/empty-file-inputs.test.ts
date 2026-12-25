@@ -25,6 +25,10 @@ const READ = [
   ['last', 'filename=""'],
 ];
 
+/** workerd's own, before the runtime puts its correction in front of it. */
+const native = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Request.prototype), 'formData')
+  ?.value as (this: Body) => Promise<FormData>;
+
 function multipart(
   parts: readonly (readonly [headers: string, content: string])[],
 ): Uint8Array<ArrayBuffer> {
@@ -108,6 +112,42 @@ describe('a file input left empty', () => {
     await expect(entriesOf(await request.formData())).resolves.toStrictEqual([
       ['file', { name: '', type: BINARY, text: 'held' }],
     ]);
+  });
+
+  /** As a client other than a browser may write one, and workerd reads it. */
+  it.each([1, 7, 1000])('is one in a form of bare newlines, %i bytes at a time', async (size) => {
+    const notes = 'filename=""\r\n\r\nfilename=""';
+    const lines = [
+      `--${BOUNDARY}`,
+      'Content-Disposition: form-data; name="notes"',
+      '',
+      notes,
+      `--${BOUNDARY}`,
+      'Content-Disposition: form-data; name="cover"; filename=""',
+      `Content-Type: ${BINARY}`,
+      '',
+      '',
+      `--${BOUNDARY}--`,
+      '',
+    ];
+    const form = new TextEncoder().encode(lines.join('\n'));
+    const request = sent(inChunks(form, size));
+
+    await expect(entriesOf(await request.formData())).resolves.toStrictEqual([
+      ['notes', notes],
+      ['cover', { name: '', type: BINARY, text: '' }],
+    ]);
+  });
+
+  /** A boundary is one no part holds, and workerd takes a line that begins with it for the next. */
+  it('is refused by workerd as ever in a form whose own boundary a part holds', async () => {
+    const body = multipart([
+      [`name="cover"; filename=""\r\nContent-Type: ${BINARY}`, ''],
+      ['name="notes"; filename="notes.txt"', `before\r\n--${BOUNDARY}0\r\nafter`],
+    ]);
+
+    await expect(native.call(sent(body))).rejects.toThrow(TypeError);
+    await expect(sent(body).formData()).rejects.toThrow(TypeError);
   });
 
   it('leaves a form without files to workerd', async () => {

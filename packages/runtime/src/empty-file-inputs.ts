@@ -15,7 +15,8 @@
 const READ_BYTES = 65_536;
 /** More than the headers of a form's part take. Past it they go on as they are. */
 const PART_HEADERS_BYTES = 16_384;
-const PART_HEADERS_END = '\r\n\r\n';
+/** The empty line a part's headers end at, behind the end of the last of them. */
+const EMPTY_LINES = ['\n\r\n', '\n\n'];
 const EMPTY_FILE_NAME = 'filename=""';
 const FORM_TYPE = /^multipart\/form-data\s*;/iu;
 const FORM_BOUNDARY = /;\s*boundary=(?:"([^"]+)"|([^\s";]+))/iu;
@@ -27,6 +28,18 @@ function boundaryOf(contentType: string): string | undefined {
   }
   const [, quoted, plain] = FORM_BOUNDARY.exec(contentType) ?? [];
   return quoted ?? plain;
+}
+
+/**
+ * Where a part's headers end in `bytes`: at the first empty line, whichever way its lines end, as
+ * workerd reads them. Read on past one, what the part holds would be looked through as well.
+ */
+function headersEnd(bytes: Buffer, from: number): number | undefined {
+  const ends = EMPTY_LINES.flatMap((line) => {
+    const at = bytes.indexOf(line, from);
+    return at === -1 ? [] : [at + line.length];
+  });
+  return ends.length === 0 ? undefined : Math.min(...ends);
 }
 
 /** Puts `name` where a form names a file with nothing, as the form's bytes pass. */
@@ -49,11 +62,8 @@ class FileNames {
       const delimiter = bytes.indexOf(this.#delimiter, from);
       return delimiter === -1 ? undefined : delimiter + this.#delimiter.length;
     }
-    const end = bytes.indexOf(PART_HEADERS_END, from);
-    if (end !== -1) {
-      return end + PART_HEADERS_END.length;
-    }
-    return bytes.length - from < PART_HEADERS_BYTES ? undefined : bytes.length;
+    const isMore = bytes.length - from < PART_HEADERS_BYTES;
+    return headersEnd(bytes, from) ?? (isMore ? undefined : bytes.length);
   }
 
   /** What can go on now that `chunk` is in: all but what the next one may finish. */
