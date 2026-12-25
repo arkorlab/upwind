@@ -1,4 +1,4 @@
-import { CARD_FIELD, CREST_FIELD, pageField, reachOf } from './boundary.ts';
+import { CARD_FIELD, CREST_FIELD, PAGE_INSET, pageField, reachOf } from './boundary.ts';
 import {
   type Colour,
   drift,
@@ -91,7 +91,7 @@ function pageEdge(turns: number): PageEdge {
   const reach = reachOf(field.path, 'x', 0, field.height);
   // The sand carries furthest off the points of the arcs, and hardly at all beside the text.
   const carry = (y: number): number => {
-    const out = Math.max(0, (reach(y) - 37) / 28);
+    const out = Math.max(0, (reach(y) - PAGE_INSET - 4) / 28);
     return 0.9 + out * (3.2 + 5 * drift(y * 0.09));
   };
   /*

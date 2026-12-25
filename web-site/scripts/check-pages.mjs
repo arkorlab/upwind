@@ -21,6 +21,8 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 
 import { THEME_CHANGED, THEME_STORAGE_KEY } from '../src/components/docs/theme.ts';
+import { CHECK_COPY } from '../src/content/check.ts';
+import { docsChrome } from '../src/lib/docs/chrome.ts';
 
 const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const START_MS = 60_000;
@@ -50,7 +52,10 @@ function standInClipboard() {
   };
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
-    value: { writeText: answer, write: () => answer('(a page)') },
+    value: {
+      writeText: answer,
+      write: async ([item]) => answer(await (await item.getType('text/plain')).text()),
+    },
   });
 }
 
@@ -117,13 +122,17 @@ async function run(origin) {
       await check(`${locale}: searching the docs for "constructor" leaves the page standing`, () =>
         on(`/${locale}/docs`, 1280, async (page) => {
           await page.locator('header button[aria-haspopup="dialog"]:visible').first().click();
-          const input = page.locator('dialog input[type="search"]');
+          const dialog = page.locator('dialog[open]:has(input[type="search"])');
+          const input = dialog.getByRole('combobox');
+          const result = dialog.locator('#docs-search-results [role="option"] a').first();
           for (const query of ['deploy', 'constructor', 'Durable Object constructor', 'deploy']) {
             await input.fill(query);
-            await page.waitForTimeout(250);
+            // The hidden navigation dialog has links even when the search index failed to load.
+            if (query === 'deploy') {
+              await result.waitFor({ state: 'visible', timeout: 5000 });
+            }
             assert.ok(await input.isVisible(), `the dialog is gone after "${query}"`);
           }
-          assert.ok((await page.locator('dialog a[href*="/docs/"]').count()) > 0, 'no result');
           assert.ok(await page.locator('#content h1').count(), 'the page is gone');
         }),
       );
@@ -131,13 +140,42 @@ async function run(origin) {
 
     // 02: the first field's check grows with what it shows; the step under it once did not move.
     for (const locale of LOCALES) {
-      for (const width of [1024, 1100, 1199, 1200, 1280, 1440]) {
+      for (const width of [1024, 1100, 1199, 1200, 1250, 1280, 1440]) {
         await check(`${locale} ${width}px: the check never runs into the comparison`, () =>
           on(`/${locale}`, width, async (page) => {
             const over = () =>
               page.evaluate(() => {
                 const intro = document.querySelector('#check').parentElement;
                 const proof = document.querySelector('#proof');
+                // Even without a vertical collision a line can reach past the curved edge.
+                // On wide pages check each line's right edge in the SVG's own coordinates.
+                const field = document.querySelector(
+                  'main > div > svg[preserveAspectRatio="none"] > path',
+                );
+                if (field.getBoundingClientRect().width > 0) {
+                  const inverse = field.getScreenCTM().inverse();
+                  const range = document.createRange();
+                  for (const block of [intro, proof]) {
+                    const text = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+                    for (let node = text.nextNode(); node; node = text.nextNode()) {
+                      if (
+                        !node.textContent.trim() ||
+                        node.parentElement.closest('svg,.sr-only,button,pre')
+                      )
+                        continue;
+                      range.selectNodeContents(node);
+                      for (const rect of range.getClientRects()) {
+                        if (!rect.width || !rect.height) continue;
+                        const end = new DOMPoint(rect.right - 1, rect.top + rect.height / 2);
+                        if (!field.isPointInFill(end.matrixTransform(inverse))) {
+                          throw new Error(
+                            `outside the field at x=${Math.round(rect.right)}: ${node.textContent.trim()}`,
+                          );
+                        }
+                      }
+                    }
+                  }
+                }
                 return Math.round(
                   intro.getBoundingClientRect().bottom - proof.getBoundingClientRect().top,
                 );
@@ -160,10 +198,14 @@ async function run(origin) {
             await copy.click();
             await page.waitForTimeout(250);
             seen.cliRefused = await over();
+            const feedback = page.locator('#check [aria-live]');
+            assert.equal(await feedback.textContent(), CHECK_COPY[locale].cliRefused);
             await mode.click();
             await copy.click();
             await page.waitForTimeout(250);
             seen.refused = await over();
+            assert.equal(await feedback.textContent(), CHECK_COPY[locale].refused);
+            assert.notEqual(CHECK_COPY[locale].refused, CHECK_COPY[locale].cliRefused);
             assert.ok(
               Math.max(...Object.values(seen)) <= 0,
               `overlap in px: ${JSON.stringify(seen)}`,
@@ -334,35 +376,62 @@ async function run(origin) {
       );
     }
 
-    // 09: on a phone the copy is made from the menu, which closes; what became of it was said nowhere.
-    for (const does of ['take', 'refuse']) {
-      await check(
-        `ja 390px: "copy page" from the menu says that the clipboard did ${does} it`,
-        () =>
-          on('/ja/docs/get-started/agents', 390, async (page) => {
-            await page.evaluate((value) => {
-              window.clipboardDoes = value;
-            }, does);
-            await page
-              .locator('[data-track-placement="page_actions"] button[aria-haspopup]')
-              .click();
+    // 09: a menu closes before the clipboard answers. Check the actual page and the outcome
+    // of each attempt, including the writeText fallback after a failed Markdown fetch.
+    for (const method of ['write', 'writeText']) {
+      await check(`ja 390px: copy page reports failure, retry and refusal with ${method}`, () =>
+        on('/ja/docs/get-started/agents', 390, async (page) => {
+          if (method === 'writeText') {
+            await page.evaluate(() => {
+              delete navigator.clipboard.write;
+            });
+          }
+          const actions = page.locator('[data-track-placement="page_actions"]');
+          const said = actions.getByRole('status');
+          const labels = docsChrome('ja');
+          const copy = async (word) => {
+            await actions.locator('button[aria-haspopup]').click();
             await page.getByRole('menuitem').first().click();
-            const said = page.locator('[data-track-placement="page_actions"] [role="status"]');
-            await said.waitFor({ state: 'visible' });
-            assert.ok((await said.textContent()).trim() !== '');
+            await said.filter({ hasText: word }).waitFor({ timeout: 5000 });
+            assert.equal(await said.textContent(), word);
             const box = await said.boundingBox();
             assert.ok(box.x >= 0 && box.x + box.width <= 390, 'said off the screen');
-          }),
+          };
+          const markdown = '**/get-started/agents.ja.md';
+          await page.route(markdown, (route) => route.fulfill({ status: 503 }), { times: 1 });
+          await copy(labels.copyFailed);
+          assert.equal(await page.evaluate(() => window.writes.length), 0);
+          const [response] = await Promise.all([
+            page.waitForResponse(markdown, { timeout: 5000 }),
+            copy(labels.copied),
+          ]);
+          const text = await response.text();
+          assert.ok(text.length > 0);
+          assert.equal(await page.evaluate(() => window.writes[0]), text);
+          await page.evaluate(() => {
+            window.clipboardDoes = 'refuse';
+          });
+          await copy(labels.copyFailed);
+        }),
       );
     }
-    await check('ja 1280px: the copy button still says what became of the copy', () =>
+    await check('ja 1280px: a late refusal cannot replace a successful page copy', () =>
       on('/ja/docs/get-started/agents', 1280, async (page) => {
         const button = page.locator('[data-track-placement="page_actions"] button').first();
-        const before = await button.textContent();
+        await page.evaluate(() => {
+          window.clipboardDoes = 'wait';
+        });
         await button.click();
-        await page.waitForFunction(() => window.writes.length === 1);
-        await page.waitForTimeout(300);
-        assert.notEqual(await button.textContent(), before);
+        await page.waitForFunction(() => typeof window.refuse === 'function');
+        await page.evaluate(() => {
+          window.clipboardDoes = 'take';
+        });
+        await button.click();
+        const copied = docsChrome('ja').copied;
+        await button.getByText(copied, { exact: true }).waitFor({ timeout: 5000 });
+        await page.evaluate(() => window.refuse());
+        await page.waitForTimeout(250);
+        assert.equal(await button.textContent(), copied);
       }),
     );
 
@@ -426,11 +495,17 @@ async function run(origin) {
       );
     }
 
-    // 11: a heading that is one long name was wider than a phone, and took the page with it.
-    for (const slug of ['reference/auth', 'storage/workflows']) {
+    // 11: long headings, a URL in the text, and both directions of the pager can widen the page.
+    for (const [slug, width] of [
+      ['reference/auth', 390],
+      ['storage/workflows', 390],
+      ['resources/release-status', 320],
+      ['get-started/quick-start', 320],
+      ['deploy/deployments', 320],
+    ]) {
       for (const locale of LOCALES) {
-        await check(`${locale} 390px ${slug}: the page is no wider than the screen`, () =>
-          on(`/${locale}/docs/${slug}`, 390, async (page) => {
+        await check(`${locale} ${width}px ${slug}: the page is no wider than the screen`, () =>
+          on(`/${locale}/docs/${slug}`, width, async (page) => {
             assert.ok(
               (await scrollsSideways(page)) <= 0,
               `wider by ${await scrollsSideways(page)}px`,
@@ -498,6 +573,23 @@ async function run(origin) {
           });
           assert.ok(seen.box <= 320 && seen.note <= 320, JSON.stringify(seen));
           assert.ok(seen.last <= seen.box || seen.scrolls, JSON.stringify(seen));
+
+          // A clipped header can hide the entire theme switch without widening the document.
+          const session = await page.context().newCDPSession(page);
+          for (const [width, size] of [
+            [320, 20],
+            [375, 24],
+          ]) {
+            await page.setViewportSize({ width, height: 900 });
+            await session.send('Page.setFontSizes', { fontSizes: { standard: size } });
+            await page.evaluate(() => document.fonts.ready);
+            const nav = page.locator('header nav');
+            await nav.locator('button[aria-pressed]').waitFor();
+            for (const control of await nav.locator('a:visible, button:visible').all()) {
+              const rect = await control.boundingBox();
+              assert.ok(rect.x >= 0 && rect.x + rect.width <= width, JSON.stringify(rect));
+            }
+          }
         }),
       );
     }

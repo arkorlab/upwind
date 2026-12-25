@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 
+import { agentLink, AGENTS, LINK_LIMIT } from '../src/lib/agent-links.ts';
+import { docsChrome } from '../src/lib/docs/chrome.ts';
 import { compileDocsPage, docsFile } from './docs/compile.mjs';
 
 /*
@@ -30,30 +32,106 @@ async function prompts(relative) {
   const found = [];
   (function walk(node) {
     if (node?.tagName === 'docs-prompt') {
-      found.push(String(node.properties.prompt));
+      found.push(node.properties);
     }
     for (const child of node?.children ?? []) {
       walk(child);
     }
   })(page.tree);
-  return { found, markdownUrl };
+  // Long links refer to a prompt in the Markdown by title. The prompt extracted from there
+  // must make sense by itself, including where the guide it refers to can be read.
+  const exported = [...page.markdown.matchAll(/^`{4}text\n([\s\S]*?)\n`{4}$/gmu)];
+  assert.deepEqual(
+    exported.map((match) => match[1]),
+    found.map(({ prompt }) => prompt),
+  );
+  return { found, markdownUrl, markdown: page.markdown, locale };
+}
+
+function inOrder(text, ...steps) {
+  let offset = 0;
+  for (const step of steps) {
+    const at = text.indexOf(step, offset);
+    assert.ok(at >= 0, `missing or out of order: ${step}`);
+    offset = at + step.length;
+  }
 }
 
 for (const relative of ['get-started/client-projects.md', 'ja/get-started/client-projects.md']) {
   test(`${relative}: the read-only prompt names its one page once, as the exception it is`, async () => {
-    const { found, markdownUrl } = await prompts(relative);
+    const { found, markdownUrl, markdown, locale } = await prompts(relative);
     assert.equal(found.length, 1);
-    const [prompt] = found;
-    // Once: the compiler ends every prompt with the page's address, and the body once asked again.
+    const [{ prompt, title }] = found;
+    // The guide was once missing from the Markdown and named twice on the copy button.
     assert.equal(prompt.split(markdownUrl).length - 1, 1, 'the guide is named once');
-    assert.ok(
-      prompt
-        .trimEnd()
-        .endsWith(relative.startsWith('ja/') ? '読んでください。' : 'before you start.'),
+    const guide = await readFile(
+      path.join(SITE, 'src/content/docs', relative.replace('client-projects', 'agents')),
+      'utf8',
     );
+    const footer = prompt.split('\n').at(-1);
+    assert.ok(footer.includes(markdownUrl));
+    assert.ok(guide.includes(footer.replace('get-started/client-projects', '<slug>')));
     // It forbids the network, so the one fetch it asks for has to be said to be allowed.
     assert.match(prompt, /one exception|例外は/u);
     assert.equal((prompt.match(/https:\/\/www\.stayingupwind\.com/gu) ?? []).length, 1);
+
+    const reference = docsChrome(locale).promptByReference(markdownUrl, title);
+    assert.ok(markdown.includes(` — ${title}**`));
+    assert.ok(reference.includes(title));
+    assert.equal(reference.split(markdownUrl).length - 1, 1);
+    for (const agent of AGENTS) {
+      assert.ok(agentLink(agent, reference).length <= LINK_LIMIT);
+    }
+  });
+
+  test(`${relative}: keep the copy until the preview and the build without Upwind are done`, async () => {
+    const { markdown, locale } = await prompts(relative);
+    const trial = markdown
+      .split('\n## ')
+      .find((section) => section.includes('#prepare-a-copy-for-a-trial'));
+    assert.ok(trial);
+    assert.doesNotMatch(trial, /upwind(?:@latest)? (?:try|deploy)\b/u);
+    // --check exits. A separate server must be running to inspect the response body.
+    inOrder(
+      trial,
+      'npx --yes upwind@latest migrate /path/to/app --dry-run --json',
+      'existing-app#prepare-a-copy-for-a-trial',
+      '`supported`',
+      'npx --yes upwind@latest migrate --apply --json',
+      '`manual`',
+      '`next`',
+      '`.arkor/bundle.json`',
+      'npx upwind preview --check',
+      'npx upwind preview --port 0',
+      'Ctrl+C',
+      locale === 'ja' ? '未検証' : 'untested',
+      'existing-app#remove-upwind',
+      'npx next build',
+    );
+  });
+
+  test(`${relative}: the linked copy instructions resolve unknown versions before applying`, async () => {
+    const { markdown, found } = await prompts(relative.replace('client-projects', 'existing-app'));
+    const preparation = markdown.slice(0, markdown.indexOf('````text'));
+    inOrder(
+      preparation,
+      '`origin`',
+      '`postinstall`',
+      'migrate --dry-run --json',
+      '`unknown`',
+      '`supported`',
+    );
+    inOrder(
+      found[0].prompt,
+      '`origin`',
+      '`project.next.support`',
+      '`unknown`',
+      '`supported`',
+      'npx --yes upwind@latest migrate --apply --json',
+      '`manual`',
+      'upwind preview --check',
+      'upwind preview --port 0',
+    );
   });
 }
 
@@ -73,6 +151,24 @@ test('the Agent Skill keeps a check apart from a trial', async () => {
   }
   assert.match(diagnose, /report the list and stop/u);
   assert.match(diagnose, /report the version as unknown/u);
+  // With next: latest and no lockfile, --apply exits 1 and supplies no install command.
+  // Check the copy first, resolve the original dependencies if needed, then diagnose again.
+  const trial = skill.slice(skill.indexOf('## 3. Build'), skill.indexOf('## 4. Report'));
+  inOrder(
+    trial,
+    '`postinstall`',
+    'npx --yes upwind@latest migrate --dry-run --json',
+    '`unknown`',
+    'no other blocker',
+    'install the original dependencies',
+    'npx --yes upwind@latest migrate --dry-run --json',
+    'exits 0',
+    '`supported`',
+    'npx --yes upwind@latest migrate --apply --json',
+    'exits 0',
+    '`manual`',
+    'install the migrated dependencies',
+  );
   // The copy the site serves is the source, word for word.
   assert.equal(await readFile(path.join(SITE, 'public/SKILL.md'), 'utf8'), skill);
 });

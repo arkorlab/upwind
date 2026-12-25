@@ -106,7 +106,7 @@ export function MarkdownBody({
     hr: () => <hr className="my-10 border-line" />,
     a: ({ href = '', children }: Props<'a'>) => {
       const classes =
-        'font-medium underline decoration-border underline-offset-4 transition-colors hover:decoration-fg';
+        'font-medium wrap-anywhere underline decoration-border underline-offset-4 transition-colors hover:decoration-fg';
       if (href.startsWith('#')) {
         return (
           <a href={href} className={classes}>

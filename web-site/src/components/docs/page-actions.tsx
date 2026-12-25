@@ -7,7 +7,7 @@ import { currentPage, track } from '@/lib/analytics/client.ts';
 
 import { cx } from './cx.ts';
 import { Icon, type IconName } from './icon.tsx';
-import { useCopyFeedback } from './use-copy-feedback.ts';
+import { useCopyStatus } from './use-copy-feedback.ts';
 
 export interface PageActionsLabels {
   readonly copyPage: string;
@@ -46,8 +46,8 @@ export function PageActions({
   readonly llmsPath: string;
   readonly labels: PageActionsLabels;
 }): ReactNode {
-  const { status, copy } = useCopyFeedback();
-  const [manualStatus, setManualStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [current, setCurrent] = useCopyStatus();
+  const request = useRef<AbortController | null>(null);
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
 
@@ -74,62 +74,49 @@ export function PageActions({
   }, [open]);
 
   useEffect(() => {
-    if (manualStatus === 'idle') {
-      return undefined;
-    }
-    // A refusal stays for longer, as in `use-copy-feedback.ts`: it is the one a reader has to act on.
-    const timer = setTimeout(
-      () => {
-        setManualStatus('idle');
-      },
-      manualStatus === 'failed' ? 10_000 : 2000,
-    );
     return () => {
-      clearTimeout(timer);
+      request.current?.abort();
     };
-  }, [manualStatus]);
+  }, [markdownPath]);
 
-  function copyPage(method: 'button' | 'menu'): void {
+  async function copyPage(method: 'button' | 'menu'): Promise<void> {
     setOpen(false);
+    // A retry supersedes the whole operation, including a slow Markdown fetch. A clipboard
+    // write already in progress cannot be cancelled, but its result belongs to the old attempt.
+    request.current?.abort();
+    request.current = new AbortController();
+    const { signal } = request.current;
+    setCurrent('idle');
     // The page that was copied, whichever page the Markdown and the clipboard answer on.
     const page = currentPage();
-    const done = (copied: boolean): void => {
-      track('docs:page_copy', { copy_method: method, is_success: copied }, undefined, page);
-    };
-    const text = fetch(markdownPath).then(async (response) => {
-      if (!response.ok) {
-        throw new Error(`${response.status}`);
-      }
-      return response.text();
-    });
-    if (typeof ClipboardItem === 'function' && typeof navigator.clipboard?.write === 'function') {
-      const item = new ClipboardItem({
-        'text/plain': text.then((value) => new Blob([value], { type: 'text/plain' })),
+    let copied = false;
+    try {
+      const text = fetch(markdownPath, { signal }).then(async (response) => {
+        if (!response.ok) {
+          throw new Error(`${response.status}`);
+        }
+        return response.text();
       });
-      navigator.clipboard.write([item]).then(
-        () => {
-          setManualStatus('copied');
-          done(true);
-        },
-        () => {
-          setManualStatus('failed');
-          done(false);
-        },
-      );
-      return;
+      if (typeof ClipboardItem === 'function' && typeof navigator.clipboard?.write === 'function') {
+        const data = text.then((value) => new Blob([value], { type: 'text/plain' }));
+        const item = new ClipboardItem({ 'text/plain': data });
+        // Start the write within the click, and observe the fetch even if the clipboard refuses early.
+        await Promise.all([data, navigator.clipboard.write([item])]);
+      } else {
+        const value = await text;
+        signal.throwIfAborted();
+        await navigator.clipboard.writeText(value);
+      }
+      copied = true;
+    } catch {
+      // A failed fetch, a missing clipboard and a refused write all leave the reader without a copy.
     }
-    text.then(
-      (value) => {
-        copy(value, done);
-      },
-      () => {
-        setManualStatus('failed');
-        done(false);
-      },
-    );
+    if (!signal.aborted) {
+      setCurrent(copied ? 'copied' : 'failed');
+    }
+    track('docs:page_copy', { copy_method: method, is_success: copied }, undefined, page);
   }
 
-  const current = manualStatus === 'idle' ? status : manualStatus;
   const word = { idle: labels.copyPage, copied: labels.copied, failed: labels.failed }[current];
   const ask =
     locale === 'ja'
@@ -185,7 +172,7 @@ export function PageActions({
       <button
         type="button"
         onClick={() => {
-          copyPage('button');
+          void copyPage('button');
         }}
         className={cx(control, 'rounded-l-ui px-3 max-sm:hidden')}
       >
@@ -217,7 +204,7 @@ export function PageActions({
             type="button"
             role="menuitem"
             onClick={() => {
-              copyPage('menu');
+              void copyPage('menu');
             }}
             className="flex w-full items-start gap-ui-related rounded-inset px-2 py-2 text-left hover:bg-subtle"
           >

@@ -34,14 +34,14 @@ Next.js、Node.js、Upwind のバージョンとビルド方法を記録して�
 
 ## 提案する前に試す
 
-ここでの作業は発注元のデプロイに触れず、発注元のアカウントも要りません。
+上の依頼文による調査は試用の前に終わります。ここからはコマンドを実行する許可を得て進めます。Node.js 24.10 以降が必要です。発注元のアカウントは不要です。例では npm を使います。ビルドとプレビューには `next` に示されるプロジェクトのパッケージマネージャーを使い、デプロイ関連のコマンドはすべて省きます。
 
-1. [読み取り専用の診断](/docs/get-started/existing-app#let-upwind-migrate-do-it)（`upwind migrate --dry-run`）を実行します。何も書き込まないので、分かるのは変更の候補までで、ビルドはされません。この時点ではプレビューもできません。アプリにアダプターがなく、ビルドしてもプレビューが読む `.arkor/` が作られないためです。
-2. 試すことに合意があり、プロジェクトのコードを実行してよい場合だけ先へ進みます。アプリの使い捨てのコピーを作り、以降はその中で作業します。コピーから先に取り除くものを含め、手順の全体は[コピーで試す](/docs/get-started/existing-app#try-it-on-a-copy)にあります。
-3. コピーの中でだけ `upwind migrate --apply` で移行を適用します。`manual` に挙がった手順のうちインストールやビルドに必要なものを行い、依存関係をインストールして、プロジェクトの `build` スクリプトでビルドします。このビルドで `.arkor/bundle.json` が作られます。
-4. コピーで [`upwind preview --check`](/docs/deploy/preview#check-a-build) を実行します。
-5. ステータスコードでは分からない点を確かめます。動的ページの内容、サインイン前後のページ、再検証した後の値です。[チェックが通っても分からないこと](/docs/deploy/preview#what-a-passing-check-does-not-show)を参照してください。
-6. コピーから [Upwind を削除](/docs/get-started/existing-app#remove-upwind)し、`next build` でビルドします。元に戻す作業の量を、発注元に説明できるようになります。
+1. プロジェクトの外の空のディレクトリーから `npx --yes upwind@latest migrate /path/to/app --dry-run --json` で[読み取り専用の診断](/docs/get-started/existing-app#let-upwind-migrate-do-it)を行います。アプリの絶対パスを指定します。変更候補を示すだけで、ビルドはしません。Next.js のバージョンが不明なこと以外に移行を妨げる条件があれば止めます。
+2. プロジェクトのコードの実行を許可された場合だけ、手動で[試用するコピーを準備](/docs/get-started/existing-app#prepare-a-copy-for-a-trial)します。手順 6 まで同じコピーで作業します。コピーでの診断が成功し、`project.next.support` が `supported` の場合だけ先へ進みます。
+3. コピー内のアプリのディレクトリーで、パスを付けずに `npx --yes upwind@latest migrate --apply --json` を実行します。失敗したら止めます。`manual` のうちインストールとビルドに必要な手順を行い、`next` にあるインストールを実行します。プロジェクトの `build` スクリプトでビルドし、なければ `next` のビルドコマンドを使います。`.arkor/bundle.json` が作られたことを確かめます。
+4. [`npx upwind preview --check`](/docs/deploy/preview#check-a-build) を実行します。チェックが終わるとコマンドは終了します。失敗したら内容を記録して止めます。
+5. `npx upwind preview --port 0` をフォアグラウンドで起動します。表示されたアドレスで動的ページを開き、本文を確認して Ctrl+C でサーバーを止めます。実際のセッションや複数サーバーでの再検証など、[デプロイが必要な項目](/docs/deploy/preview#what-a-passing-check-does-not-show)は未検証と記録します。
+6. コピーから [Upwind を削除](/docs/get-started/existing-app#remove-upwind)し、`npx next build` を実行します。Upwind なしでビルドするまでに必要だった作業を記録してから、コピーを削除します。
 
 ## 発注元に見せるメモ
 

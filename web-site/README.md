@@ -158,7 +158,7 @@ Every event also carries `site_area` (`landing`, `docs`, `other`), `site_locale`
 documentation page, `docs_slug`.
 
 ```bash
-node --test scripts/agent-links.test.mjs scripts/sanitize.test.mjs   # the rules
+node --test scripts/*.test.mjs          # the same tests as the website job in CI
 node scripts/check-analytics.mjs        # what a browser really sends; CHROME_PATH names one that is not Chrome
 node scripts/check-pages.mjs            # the built pages in a browser, after `pnpm build`: widths, refused and late copies
 ```

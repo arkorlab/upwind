@@ -55,6 +55,9 @@ export function ClientQuestionForm({
   const form = useRef<HTMLFormElement>(null);
   const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
   const [problem, setProblem] = useState<'email' | 'question'>();
+  // An edit after FormData was read would be lost when a successful send replaces the form.
+  // Keep the same inputs mounted so a failed send leaves the reader's draft ready to edit.
+  const disabled = !interactive || state === 'sending';
 
   useEffect(() => {
     const element = form.current;
@@ -75,6 +78,9 @@ export function ClientQuestionForm({
 
   async function send(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    if (disabled) {
+      return;
+    }
     const fields = new FormData(event.currentTarget);
     setState('sending');
     setProblem(undefined);
@@ -127,7 +133,7 @@ export function ClientQuestionForm({
       {/* Choices in place of typing. None is required, and each is a checkbox drawn as a frame. */}
       <p className="mt-6 text-ui-body text-muted">{copy.optional}</p>
       {STACK_GROUPS.map((group) => (
-        <fieldset key={group.id} disabled={!interactive} className="mt-4">
+        <fieldset key={group.id} disabled={disabled} className="mt-4">
           <legend className="text-ui-body font-medium">{copy.groups[group.id]}</legend>
           <div className="mt-2 flex flex-wrap gap-2">
             {group.options.map((option) => (
@@ -148,7 +154,7 @@ export function ClientQuestionForm({
           type="email"
           name="email"
           required
-          disabled={!interactive}
+          disabled={disabled}
           maxLength={EMAIL_LIMIT}
           autoComplete="email"
           aria-invalid={problem === 'email'}
@@ -160,7 +166,7 @@ export function ClientQuestionForm({
         <textarea
           name="question"
           required
-          disabled={!interactive}
+          disabled={disabled}
           rows={5}
           maxLength={QUESTION_LIMIT}
           placeholder={copy.example}
@@ -173,6 +179,7 @@ export function ClientQuestionForm({
       <input
         type="text"
         name={TRAP_FIELD}
+        disabled={disabled}
         tabIndex={-1}
         autoComplete="off"
         aria-hidden="true"
@@ -181,7 +188,7 @@ export function ClientQuestionForm({
       <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-3">
         <button
           type="submit"
-          disabled={!interactive || state === 'sending'}
+          disabled={disabled}
           className={buttonClasses({ variant: 'primary', size: 'md' })}
         >
           {state === 'sending' ? copy.sending : copy.send}

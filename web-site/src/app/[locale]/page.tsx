@@ -518,22 +518,25 @@ function Questions({ locale }: { readonly locale: Locale }): ReactNode {
  */
 function Open({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }): ReactNode {
   const { licence } = copy.open;
-  const secondary = cx(buttonClasses({ variant: 'secondary', size: 'md' }), '-ml-px grow');
+  const secondary = cx(
+    buttonClasses({ variant: 'secondary', size: 'md' }),
+    '-ml-px h-auto! min-h-11 grow text-center whitespace-normal! @max-[38rem]:px-2',
+  );
   return (
     <div className="relative overflow-hidden pb-[58cqw] sm:pb-24 wide:pb-32">
       <Ledger name="open" title={copy.open.title}>
         <div className="relative z-1 sm:max-w-[calc(50%-1.25rem)]">
           <p className="-mt-3 mb-8 text-reading text-pretty">{copy.open.body}</p>
           {/* The star and what else a visitor can do there, as one block with one left and right edge. */}
-          <div className="w-fit max-w-full">
+          <div className="@container w-full max-w-[38rem]">
             <a
               href={REPOSITORY_URL}
-              className="flex h-16 items-center justify-center gap-4 border border-inverse-bg bg-inverse-bg px-8 text-[1.25rem] font-semibold whitespace-nowrap text-inverse-fg transition-colors hover:bg-bg hover:text-fg"
+              className="flex min-h-16 items-center justify-center gap-2 border border-inverse-bg bg-inverse-bg px-2 text-center text-[1.25rem] font-semibold text-balance [word-break:auto-phrase] text-inverse-fg transition-colors hover:bg-bg hover:text-fg @min-[21rem]:gap-4 @min-[21rem]:px-6"
             >
-              <GitHubMark className="size-7" />
+              <GitHubMark className="size-7 shrink-0" />
               {copy.open.star}
             </a>
-            <div className="mt-3 grid grid-cols-2 pl-px sm:flex [&>*]:-mt-px sm:[&>*]:mt-0">
+            <div className="mt-3 grid grid-cols-1 pl-px @min-[21rem]:grid-cols-2 @min-[38rem]:flex [&>*]:-mt-px">
               <a href={CONTRIBUTING_URL} className={secondary}>
                 {copy.open.contributing}
               </a>

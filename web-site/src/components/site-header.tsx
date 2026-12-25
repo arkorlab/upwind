@@ -12,7 +12,8 @@ import { Wordmark } from './brand/mark.tsx';
 import { ThemeSwitcher } from './docs/theme-switcher.tsx';
 import { LanguageSwitcher } from './language-switcher.tsx';
 
-const NAV_LINK = 'flex min-h-11 items-center px-3 underline-offset-4 hover:underline';
+const NAV_LINK =
+  'flex min-h-11 items-center px-3 underline-offset-4 hover:underline max-[24rem]:px-1';
 
 /**
  * The bar above the landing page: the name on the black field; the documentation, the two places the
@@ -31,7 +32,7 @@ export function SiteHeader({
   return (
     <header
       data-track-placement="header"
-      className="on-field relative z-10 flex h-17 items-center justify-between px-(--gutter) text-on-field wide:h-20"
+      className="on-field relative z-10 flex min-h-17 flex-wrap items-center justify-between px-(--gutter) py-3 text-on-field wide:min-h-20"
     >
       <a
         href="#content"
@@ -42,7 +43,7 @@ export function SiteHeader({
       <Link href={localePath(locale)}>
         <Wordmark />
       </Link>
-      <nav className="-mr-3 flex items-center text-ui-label font-medium wide:mr-0 wide:bg-bg wide:px-1 wide:text-fg wide:[&_:focus-visible]:outline-fg">
+      <nav className="-mr-3 ml-auto flex items-center text-ui-label font-medium wide:mr-0 wide:bg-bg wide:px-1 wide:text-fg wide:[&_:focus-visible]:outline-fg">
         <Link href={docsHref(locale, '')} className={NAV_LINK}>
           {copy.nav.docs}
         </Link>
@@ -55,7 +56,7 @@ export function SiteHeader({
         <LanguageSwitcher locale={locale} className={`${NAV_LINK} cursor-pointer`} />
         <ThemeSwitcher
           label={docsChrome(locale).theme}
-          className="grid size-11 cursor-pointer place-items-center"
+          className="grid size-11 shrink-0 cursor-pointer place-items-center"
         />
       </nav>
     </header>

@@ -7,7 +7,10 @@
  */
 
 /** From one turn of the page's field to the next, in hundredths of the page's width. */
-const TURN = 108;
+const TURN = 112;
+
+/** Keep the full intro and proof columns on ink even at the narrowest part of the arc. */
+export const PAGE_INSET = 44;
 
 /**
  * The landing page's field, 100 units wide. Each turn swings out to a point, comes back in along the
@@ -19,17 +22,19 @@ export function pageField(turns: number): {
   readonly width: number;
   readonly height: number;
 } {
+  // From the flat edge to (80, TURN + 21) the next run rises by exactly its width.
+  const shoulder = TURN + 21 - (80 - PAGE_INSET);
   const swings = Array.from({ length: turns }, (_, turn) => {
     const y = turn * TURN;
-    return `L80 ${21 + y}C58 ${24 + y} 33 ${38 + y} 33 ${64 + y}V${82 + y}`;
+    return `L80 ${21 + y}C58 ${24 + y} ${PAGE_INSET} ${38 + y} ${PAGE_INSET} ${64 + y}V${shoulder + y}`;
   });
-  const height = 82 + (turns - 1) * TURN + 33;
+  const height = shoulder + (turns - 1) * TURN + PAGE_INSET;
   return { path: `M0 0H59${swings.join('')}L0 ${height}Z`, width: 100, height };
 }
 
 /** The middle of the flat stretch the step at `index` stands on: paper, black, paper, black, … */
 export function stepCentre(index: number): number {
-  return Math.floor(index / 2) * TURN + (index % 2 === 0 ? 74 : 120);
+  return Math.floor(index / 2) * TURN + (index % 2 === 0 ? 76 : 126);
 }
 
 /** Stacked fields: the one above comes down into the one below. 100 units wide. */

@@ -34,14 +34,14 @@ Return three items.
 
 ## Try it before you propose it
 
-Nothing here touches the client's deployment or needs their account.
+The review prompt above stops before this trial. Get permission to run the commands first. You need Node.js 24.10 or later and no client account. The examples use npm. For the build and preview, use the project's package manager as shown in `next`. Skip all deployment commands.
 
-1. Run the [read-only diagnosis](/docs/get-started/existing-app#let-upwind-migrate-do-it), `upwind migrate --dry-run`. It writes nothing, so it shows what would change and builds nothing. A preview is not possible yet: the app has no adapter, and its build writes no `.arkor/` for the preview to read.
-2. Go on only once a trial is agreed and you may run the project's code. Make a disposable copy of the app, and do the rest there. [Try it on a copy](/docs/get-started/existing-app#try-it-on-a-copy) has the whole procedure, with what to take out of the copy first.
-3. In the copy only, apply the migration with `upwind migrate --apply`, do the steps it lists under `manual` that the install or the build needs, install, and build with the project's own `build` script. That build writes `.arkor/bundle.json`.
-4. Run [`upwind preview --check`](/docs/deploy/preview#check-a-build) in the copy.
-5. Look at what a status code cannot tell you: the content of a dynamic page, a page before and after signing in, and a value after it is revalidated. See [what a passing check does not show](/docs/deploy/preview#what-a-passing-check-does-not-show).
-6. [Remove Upwind](/docs/get-started/existing-app#remove-upwind) from the copy and build it with `next build`, so that you can tell the client what going back takes.
+1. From an empty directory outside the project, run the [read-only diagnosis](/docs/get-started/existing-app#let-upwind-migrate-do-it) with `npx --yes upwind@latest migrate /path/to/app --dry-run --json`. Use the app's absolute path. It proposes changes without building. Stop for any blocker except an unknown Next.js version on its own.
+2. Only with approval to run the project's code, [prepare a copy for a trial](/docs/get-started/existing-app#prepare-a-copy-for-a-trial) by hand. Work in that copy through step 6. Continue only if the diagnosis there succeeds with `project.next.support` set to `supported`.
+3. In the copy's app directory, run `npx --yes upwind@latest migrate --apply --json` without a path. Stop if it fails. Do the `manual` steps needed to install and build. Run the install from `next`, then the project's `build` script or, if it has none, the build from `next`. Check that the build produced `.arkor/bundle.json`.
+4. Run [`npx upwind preview --check`](/docs/deploy/preview#check-a-build). It exits after the check. Record any failure and stop if it fails.
+5. Start `npx upwind preview --port 0` in the foreground. Open a dynamic page at the printed address, check the content and stop the server with Ctrl+C. Mark [checks that need a deployment](/docs/deploy/preview#what-a-passing-check-does-not-show), including real sessions and revalidation across servers, as untested.
+6. [Remove Upwind](/docs/get-started/existing-app#remove-upwind) from the copy and run `npx next build`. Record what it took to build without Upwind, then delete the copy.
 
 ## A memo for the client
 

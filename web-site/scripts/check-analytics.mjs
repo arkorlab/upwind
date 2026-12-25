@@ -212,7 +212,7 @@ async function handOff(page, origin) {
     ),
   );
   await hero.getByRole('button', { name: 'Copy prompt' }).click();
-  await hero.getByText('Select and copy the text below.').waitFor();
+  await hero.getByText('Copy failed. Copy the selected prompt manually.').waitFor();
 
   // The command that does the first goal's work without an agent.
   await page
@@ -278,7 +278,28 @@ async function ask(page, origin) {
   await form.getByLabel('Your question').fill(question.question);
   // A choice is sent as its id, and none of the others is.
   await form.getByText('AWS', { exact: true }).click();
-  await form.getByRole('button', { name: 'Send question' }).click();
+  // A correction made while the first request is pending would be lost on a successful reply.
+  // Hold the response, check the controls, then fail once and retry through the real local route.
+  const send = form.getByRole('button', { name: 'Send question' });
+  const pending = Promise.withResolvers();
+  await page.route(
+    '**/ask.json',
+    async (route) => {
+      await pending.promise;
+      await route.fulfill({ status: 502, json: { problem: 'unavailable' } });
+    },
+    { times: 1 },
+  );
+  await send.click();
+  await form.getByRole('button', { name: 'Sending' }).waitFor();
+  assert.equal(await form.locator('input:enabled, textarea:enabled, button:enabled').count(), 0);
+  pending.resolve();
+  await form.getByText('Not sent.').waitFor();
+  assert.equal(await form.getByLabel('Email for the reply').inputValue(), question.email);
+  assert.equal(await form.getByLabel('Your question').inputValue(), question.question);
+  assert.equal(await form.locator('input[type=checkbox]:checked:enabled').count(), 1);
+  assert.equal(await form.locator('input[type=email]:enabled, textarea:enabled').count(), 2);
+  await send.click();
   await until('the question to be received', () => questions.length > 0);
   await page.getByText('Sent. We will reply').waitFor();
   assert.deepEqual(questions, [{ ...question, locale: 'en', stack: ['aws'] }]);
@@ -320,6 +341,8 @@ async function visit(origin) {
     const page = await context.newPage();
     const query = `?repo=${SECRET}/app&token=${SECRET}&utm_source=newsletter&utm_campaign=https://${SECRET}.example&utm_content=${SECRET}&utm_term=${SECRET}`;
     await page.goto(`${origin}/docs/get-started/existing-app${query}#${SECRET}`, {
+      // The first request compiles the docs on a cold dev server.
+      timeout: START_MS,
       referer: `https://github.com/${SECRET}/app?q=${SECRET}`,
     });
     await arrived('$pageview');

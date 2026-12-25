@@ -234,13 +234,13 @@ At the top of every page, **Copy page** copies the page's Markdown to the clipbo
 
 Every page where you are about to do something — install, configure, deploy — has a card headed **Hand this to your coding agent**, with a **Copy prompt** button. The prompt is the task on that page, written for an agent that sees nothing else: the commands, files and values, what not to touch, how to check that it worked, and what to report back.
 
-**Copy prompt** adds one line to the end of what it copies:
+Each prompt names the Markdown page once. If the instructions do not already give its address, the prompt ends with this line.
 
 ```text nocopy
-Read https://www.stayingupwind.com/docs/<slug>.md for the full documentation of this step before you start.
+If you do not already have the full guide, read https://www.stayingupwind.com/docs/<slug>.md before you start.
 ```
 
-That line sends the agent to the page's Markdown before it starts, so the caveats, limits and troubleshooting on the page reach it as well as the steps. The page's Markdown copy gives the prompt without the line; on the page, **Show the prompt** under the card shows exactly what the button copies, line included. If the browser refuses the clipboard, the card says so, opens the prompt and selects it for you to copy.
+This gives the agent the page's caveats and limits alongside the steps. The prompt in the Markdown, the text under **Show the prompt** and what **Copy prompt** copies are the same. If the browser refuses the clipboard, the card says so, opens the prompt and selects it for you to copy.
 
 **Open in Claude Code**, **Codex** and **Cursor** open the agent with the same prompt filled in. Nothing runs until you read it and send it.
 

@@ -366,14 +366,15 @@
     top: 0;
     right: 0;
     width: calc(var(--u) * 68);
-    height: calc(var(--u) * 57);
+    /* Stop with the first strip of sand, before the first heading on paper. */
+    height: calc(var(--u) * 47.5);
   }
 
   .step {
     position: absolute;
     top: calc(var(--u) * var(--at));
     right: var(--gutter);
-    width: calc(var(--u) * 44);
+    width: calc(var(--u) * 42);
     padding: 0;
     transform: translateY(-50%);
   }
@@ -381,7 +382,7 @@
   .step.onField {
     right: auto;
     left: var(--gutter);
-    width: calc(var(--u) * 42);
+    width: calc(var(--u) * 38);
     background: none;
   }
 

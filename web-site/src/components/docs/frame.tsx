@@ -168,7 +168,7 @@ export function Pager({
     <nav
       aria-label={`${labels.previous} / ${labels.next}`}
       data-track-placement="pager"
-      className="mt-ui-section grid gap-ui-stack"
+      className="mt-ui-section grid grid-cols-1 gap-ui-stack"
     >
       {next === undefined ? null : (
         <Link
@@ -184,7 +184,7 @@ export function Pager({
               className="size-4 transition-transform group-hover/pager:translate-x-1"
             />
           </span>
-          <span className="relative max-w-[11em] text-[clamp(1.5rem,2.6vw,2.125rem)]/[1.15] font-[650] tracking-[-0.04em] [word-break:auto-phrase] sm:max-w-[45%]">
+          <span className="relative max-w-[11em] text-[clamp(1.5rem,2.6vw,2.125rem)]/[1.15] font-[650] tracking-[-0.04em] wrap-anywhere [word-break:auto-phrase] sm:max-w-[45%]">
             {next.title}
           </span>
         </Link>
@@ -196,8 +196,8 @@ export function Pager({
           className="flex w-max max-w-full items-center gap-ui-inline py-2 text-ui-label underline-offset-4 hover:underline"
         >
           <Icon name="arrow-left" className="size-4" />
-          <span className="text-muted">{labels.previous}</span>
-          <span className="min-w-0 font-medium">{previous.title}</span>
+          <span className="shrink-0 text-muted">{labels.previous}</span>
+          <span className="min-w-0 font-medium wrap-anywhere">{previous.title}</span>
         </Link>
       )}
     </nav>

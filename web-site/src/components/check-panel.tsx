@@ -49,6 +49,7 @@ export function CheckPanel({
   const field = tone === 'field';
   const cli = mode === 'cli';
   const text = cli ? CHECK_COMMANDS : prompt;
+  const refused = cli ? copy.cliRefused : copy.refused;
   const muted = field ? 'text-on-field-muted' : 'text-muted';
   const shown = useRef(text);
   useEffect(() => {
@@ -156,7 +157,7 @@ export function CheckPanel({
         {outcome === undefined
           ? ''
           : outcome === 'refused'
-            ? copy.refused
+            ? refused
             : cli
               ? copy.cliCopied
               : copy.copied}

@@ -33,6 +33,7 @@ export interface CheckCopy {
   readonly done: string;
   readonly copied: string;
   readonly refused: string;
+  readonly cliRefused: string;
   readonly useCli: string;
   readonly usePrompt: string;
   readonly note: string;
@@ -54,7 +55,8 @@ export const CHECK_COPY: Readonly<Record<Locale, CheckCopy>> = {
     copy: 'Copy prompt',
     done: 'Copied',
     copied: 'Copied. Paste it into your agent with your app open.',
-    refused: 'Select and copy the text below.',
+    refused: 'Copy failed. Copy the selected prompt manually.',
+    cliRefused: 'Copy failed. Copy the selected commands manually.',
     useCli: 'Use the CLI',
     usePrompt: 'Use a prompt',
     note: 'Zero code edits. No Cloudflare account required.',
@@ -72,7 +74,8 @@ export const CHECK_COPY: Readonly<Record<Locale, CheckCopy>> = {
     copy: '依頼文をコピー',
     done: 'コピーしました',
     copied: 'コピーしました。対象アプリを開いたエージェントに貼り付けてください。',
-    refused: '下の依頼文を選択してコピーしてください。',
+    refused: 'コピーできませんでした。選択中の依頼文を手動でコピーしてください。',
+    cliRefused: 'コピーできませんでした。選択中のコマンドを手動でコピーしてください。',
     useCli: 'CLIで確認',
     usePrompt: '依頼文を使う',
     note: 'コードの編集ゼロ。Cloudflareアカウント不要。',
