@@ -77,6 +77,24 @@ function asCanary35(source: string): string {
   return canary.replace(taken, '').replace(status, () => fastPath + status);
 }
 
+/** The canaries' serializer as Next.js minifies it into its server runtime. */
+const MINIFIED = [
+  'async function f(e,t,r,n){t.statusCode=r.status;let a=r.statusText;t.statusMessage=a;',
+  'for(let o of["x-middleware-set-cookie","proxy-authenticate"])t.removeHeader(o);',
+  'let{originalResponse:i}=t,l=r.body;if(!l||"HEAD"===e.method)return void i.end();await p(l,i,n)}',
+].join('');
+/** That of canary 35, up to where it has merged the headers, and from there. */
+const MINIFIED_35 = {
+  headers: [
+    'async function f(e,t,r,n){let{originalResponse:a}=t,o=r[k]?.call(r);if(void 0!==o){',
+    'if(t.statusCode=o.status,t.statusMessage=o.statusText,"HEAD"===e.method){a.end();return}',
+    'return void a.end(o.rawBody)}',
+    't.statusCode=r.status;let l=r.statusText;t.statusMessage=l,r.headers.forEach((r,n)=>{h(e,t,n,r)});',
+    '["x-middleware-set-cookie","proxy-authenticate"].forEach(e=>{t.removeHeader(e)});',
+  ].join(''),
+  body: 'let c=r.body;if(!c||"HEAD"===e.method)return void a.end();await p(c,a,n)}',
+};
+
 function serializer(root = nextRoot, reshape = (source: string): string => source): Send {
   const file = join(root, 'dist/server/send-response.js');
   const exports: { sendResponse?: Send } = {};
@@ -155,37 +173,47 @@ describe('next WebSocket response transport', () => {
   });
 
   it('takes the canaries’ serializer minified, its declarations joined into one', () => {
-    const minified = [
-      'async function f(e,t,r,n){t.statusCode=r.status;let a=r.statusText;t.statusMessage=a;',
-      'for(let o of["x-middleware-set-cookie","proxy-authenticate"])t.removeHeader(o);',
-      'let{originalResponse:i}=t,l=r.body;if(!l||"HEAD"===e.method)return void i.end();await p(l,i,n)}',
-    ].join('');
-
-    expect(webSocketResponseBridge(minified).edits).toBe(1);
+    expect(webSocketResponseBridge(MINIFIED).edits).toBe(1);
   });
 
   it('takes the one after the fast path of canary 35 minified, and leaves the fast path alone', () => {
-    const fast = [
-      'async function f(e,t,r,n){let{originalResponse:a}=t,o=r[k]?.call(r);if(void 0!==o){',
-      'if(t.statusCode=o.status,t.statusMessage=o.statusText,"HEAD"===e.method){a.end();return}',
-      'return void a.end(o.rawBody)}',
-    ].join('');
-    const merged = [
-      't.statusCode=r.status;let l=r.statusText;t.statusMessage=l,r.headers.forEach((r,n)=>{h(e,t,n,r)});',
-      '["x-middleware-set-cookie","proxy-authenticate"].forEach(e=>{t.removeHeader(e)});',
-    ].join('');
-    const send = 'let c=r.body;if(!c||"HEAD"===e.method)return void a.end();await p(c,a,n)}';
     // The same names in the next function of the file, whose body is no answer of Next.js's.
     const next = 'function g(o){let c=o.body;return c}';
+    const { headers, body } = MINIFIED_35;
 
-    const { contents, edits } = webSocketResponseBridge(`${fast}${merged}${send}${next}`);
+    const { contents, edits } = webSocketResponseBridge(`${headers}${body}${next}`);
 
     expect(edits).toBe(1);
-    expect(contents.startsWith(`${fast}${merged}if(r.status===101&&r.webSocket!=null){`)).toBe(
-      true,
-    );
-    expect(contents.endsWith(`return send(r);}${send}${next}`)).toBe(true);
+    expect(contents.startsWith(`${headers}if(r.status===101&&r.webSocket!=null){`)).toBe(true);
+    expect(contents.endsWith(`return send(r);}${body}${next}`)).toBe(true);
   });
+
+  it.each([
+    { label: 'the canaries', next: MINIFIED },
+    { label: 'canary 35', next: `${MINIFIED_35.headers}${MINIFIED_35.body}` },
+  ])('leaves a status the application copies in one chunk with $label', ({ next }) => {
+    // Under the names the minifier gave Next.js's own, on either side of it.
+    const proxy =
+      'function h(t,r){t.statusCode=r.status,t.statusMessage=r.statusText;return t.end(r.body)}';
+
+    const { contents, edits } = webSocketResponseBridge(`${proxy}${next}${proxy}`);
+
+    expect(edits).toBe(1);
+    expect(contents).toBe(`${proxy}${webSocketResponseBridge(next).contents}${proxy}`);
+  });
+
+  it.each(RELEASES)(
+    'refuses a changed copy of the serializer of $label beside one it knows',
+    ({ root, reshape }) => {
+      const send = readFileSync(join(root, 'dist/server/send-response.js'), 'utf8');
+      const known = reshape?.(send) ?? send;
+      const changed = known.replaceAll('response.body', 'bodyOf(response)');
+
+      expect(webSocketResponseBridge(`${known}\n${known}`).edits).toBe(2);
+      expect(() => webSocketResponseBridge(`${known}\n${changed}`)).toThrow(/serializer/u);
+      expect(() => webSocketResponseBridge(`${changed}\n${known}`)).toThrow(/serializer/u);
+    },
+  );
 
   it('refuses a changed serializer or cookie merge instead of silently losing a socket', () => {
     const send = readFileSync(SEND_FILE, 'utf8');
