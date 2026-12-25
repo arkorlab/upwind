@@ -87,7 +87,7 @@ describe('deferred configured headers', () => {
     expect(response.headers.get('x-rule')).toBeNull();
     expect(response.headers.get('connection')).toBeNull();
     expect(response.headers.get('x-precedence')).toBe('configured');
-    expect(response.headers.getSetCookie()).toStrictEqual([ORIGINAL_COOKIE, RULE_COOKIE]);
+    expect(response.headers.getSetCookie()).toStrictEqual([RULE_COOKIE, ORIGINAL_COOKIE]);
     expect([...origin.headers]).toStrictEqual(original);
     await expect(response.text()).resolves.toBe('from the Function');
   });
@@ -118,9 +118,9 @@ describe('deferred configured headers', () => {
     expect(response.headers.get('x-rule')).toBe('configured');
     expect(response.headers.get('x-precedence')).toBe('middleware');
     expect(response.headers.getSetCookie()).toStrictEqual([
-      ORIGINAL_COOKIE,
       RULE_COOKIE,
       MIDDLEWARE_COOKIE,
+      ORIGINAL_COOKIE,
     ]);
     expect(response.headers.has(HEADER_RULES_LEFT_HEADER)).toBe(false);
   });
@@ -153,9 +153,9 @@ describe('deferred configured headers', () => {
     const response = await handedOn(origin, new Headers({ 'set-cookie': MIDDLEWARE_COOKIE }));
 
     expect(response.headers.getSetCookie()).toStrictEqual([
-      ORIGINAL_COOKIE,
       RULE_COOKIE,
       MIDDLEWARE_COOKIE,
+      ORIGINAL_COOKIE,
       laterCookie,
     ]);
     expect(response.headers.get('x-rule')).toBe('configured');
@@ -175,14 +175,14 @@ describe('deferred configured headers', () => {
     );
 
     expect(response.headers.getSetCookie()).toStrictEqual([
-      'choice=handler; Path=/',
       'choice=earlier; Path=/',
       'choice=middleware; Path=/',
+      'choice=handler; Path=/',
       'choice=later; Path=/',
     ]);
   });
 
-  it('keeps earlier rules above a handler cookie when the later rule sets another cookie', async () => {
+  it('keeps a handler cookie above an earlier rule’s when the later rule sets another cookie', async () => {
     const origin = functionAnswer(true);
     origin.headers.set('set-cookie', 'choice=handler; Path=/');
     origin.headers.append('set-cookie', 'later=1; Path=/');
@@ -193,9 +193,9 @@ describe('deferred configured headers', () => {
     });
 
     expect(response.headers.getSetCookie()).toStrictEqual([
-      'choice=handler; Path=/',
       'choice=earlier; Path=/',
       MIDDLEWARE_COOKIE,
+      'choice=handler; Path=/',
       'later=1; Path=/',
     ]);
   });
@@ -209,9 +209,9 @@ describe('deferred configured headers', () => {
     const response = await handedOn(origin, new Headers({ 'set-cookie': MIDDLEWARE_COOKIE }));
 
     expect(response.headers.getSetCookie()).toStrictEqual([
-      ORIGINAL_COOKIE,
       RULE_COOKIE,
       MIDDLEWARE_COOKIE,
+      ORIGINAL_COOKIE,
       'late-a=1; Path=/',
       'late-b=1; Path=/',
     ]);
@@ -225,10 +225,10 @@ describe('deferred configured headers', () => {
     const response = await handedOn(origin, new Headers({ 'set-cookie': MIDDLEWARE_COOKIE }));
 
     expect(response.headers.getSetCookie()).toStrictEqual([
-      ORIGINAL_COOKIE,
-      laterCookie,
       RULE_COOKIE,
       MIDDLEWARE_COOKIE,
+      ORIGINAL_COOKIE,
+      laterCookie,
     ]);
     expect(response.headers.has(HEADER_RULES_AFTER_COOKIE_COUNT_HEADER)).toBe(false);
   });
@@ -244,10 +244,10 @@ describe('deferred configured headers', () => {
       const response = await handedOn(origin, new Headers({ 'set-cookie': MIDDLEWARE_COOKIE }));
 
       expect(response.headers.getSetCookie()).toStrictEqual([
-        ORIGINAL_COOKIE,
-        laterCookie,
         RULE_COOKIE,
         MIDDLEWARE_COOKIE,
+        ORIGINAL_COOKIE,
+        laterCookie,
       ]);
       expect(response.headers.has(HEADER_RULES_AFTER_COOKIE_COUNT_HEADER)).toBe(false);
     },

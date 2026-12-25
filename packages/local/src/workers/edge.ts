@@ -546,12 +546,10 @@ export class Backstage extends WorkerEntrypoint<StandaloneEnv> {
       cspReportingPath: undefined,
     });
     // Handed it as the front line hands a deployment's validation its probe (`frontLineHeaders`).
-    const asked: IncomingRequest = new Request<unknown, IncomingRequestCfProperties>(url, {
-      headers: frontLineHeaders(request.headers),
-      redirect: 'manual',
-      signal: request.signal,
-      cf,
-    });
+    const { method, signal } = request;
+    const headers = frontLineHeaders(request.headers);
+    const init = { method, headers, redirect: 'manual', signal, cf };
+    const asked: IncomingRequest = new Request<unknown, IncomingRequestCfProperties>(url, init);
     return routeRequest({
       request: asked,
       url,

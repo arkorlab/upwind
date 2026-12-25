@@ -415,6 +415,33 @@ describe('a package the build links for the runtime to import', () => {
     expect(linked?.trace.unresolved).toStrictEqual(['fail']);
   });
 
+  it('loads nothing by a parameter of its own called `require`', async () => {
+    const dir = await project();
+    // As `postgres` 4.3 is written: the word names a list, and what is called on it splits it.
+    await writeFile(
+      path.join(dir, 'node_modules', 'esm-package2', 'correct.js'),
+      `function refuse(require, method) {
+  const list = require.split(',');
+  return list.includes('!' + method) || !list.includes(method);
+}
+export function Auth({ method, require = null, load }) {
+  return () => (require && refuse(require, method) ? load(require) : import(method));
+}
+`,
+    );
+    const linked = await bundleLinkedExternals({
+      projectDir: dir,
+      files: [],
+      distDir: path.join(dir, '.next'),
+      workDir: path.join(dir, 'work'),
+      kind: 'app',
+      ids: [ID],
+    });
+
+    // The one load it makes is still told.
+    expect(linked?.trace.dynamicLoads.map((load) => load.text)).toStrictEqual(['import(method)']);
+  });
+
   it('is nothing to carry when no name is linked', async () => {
     const dir = await project();
 

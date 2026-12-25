@@ -180,6 +180,9 @@ interface Reported {
     readonly uncommitted: readonly string[];
     readonly envFilesLeftOut: readonly string[];
   };
+  readonly check?: {
+    readonly failures: readonly { readonly path: string; readonly reason: string }[];
+  };
   readonly verified?: readonly string[];
   readonly writtenByInstall?: readonly {
     readonly file: string;
@@ -702,6 +705,70 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
     for (const [ends, verdict, stage] of cases) {
       await expect(tried(dir, standIn(ends))).resolves.toMatchObject({ exit: 1, verdict, stage });
     }
+  });
+
+  it('says of what failed that it ran without the project’s own values, and shows none', async () => {
+    const dir = repository({ ...COMMITTED, '.env': 'SHOP_KEY=\n' });
+    const failures = [{ path: '/api/shop', reason: 'answered 500: Error: refused key s3cr3t-key' }];
+    const notJudged = [{ path: '/api/stock', reason: 'answered 500: Error: no s3cr3t-key here' }];
+    const ends: Ends = {
+      check: { build: { judged: 3, passed: 2 }, failures, notJudged },
+      checkExit: 1,
+    };
+    const without = await tried(dir, standIn(ends));
+
+    expect(without.error?.code).toBe('without-values');
+    expect(without.error?.hint).toContain('it ran without the values of .env:');
+
+    const given = path.join(scratch, 'given.env');
+    writeFileSync(given, 'SHOP_KEY=s3cr3t-key\n');
+    const report = await tried(dir, standIn(ends), { envFiles: [given] });
+
+    expect(report.verdict).toBe('fails');
+    expect(report.error?.hint).toBeUndefined();
+    expect(JSON.stringify(report)).not.toContain('s3cr3t-key');
+    expect(report.check?.failures).toStrictEqual([
+      { path: '/api/shop', reason: 'answered 500: Error: refused key <SHOP_KEY>' },
+    ]);
+    expect(report.notVerified).toContainEqual({
+      what: '/api/stock',
+      why: 'answered 500: Error: no <SHOP_KEY> here',
+    });
+  });
+
+  it('names the routes nothing was asked of, but those whose pages it asked', async () => {
+    const dir = repository(COMMITTED);
+    const routes = ['/', '/cart', '/blog/[slug]', '/docs/[[...path]]', '/shop/[...path]', '/api/a'];
+    const notAsked = routes.map((route) => ({ path: route, reason: 'runs for each request' }));
+    const stand = standIn({ check: { ...PASSED, notAsked } });
+    const namedBy = async (paths: readonly string[]): Promise<string | undefined> => {
+      const report = await tried(dir, stand, { paths });
+
+      expect(report.verdict).toBe('works');
+
+      const named = report.notVerified?.find(({ why }) => why.includes('was asked for'));
+      return named?.what;
+    };
+
+    // The home page is asked in every run.
+    await expect(namedBy([])).resolves.toBe(
+      '/cart, /blog/[slug], /docs/[[...path]], /shop/[...path], /api/a',
+    );
+    await expect(namedBy(['/blog/a?q=1', '/docs', '/shop'])).resolves.toBe(
+      '/cart, /shop/[...path], /api/a',
+    );
+    await expect(
+      namedBy(['/cart', '/blog/a', '/docs', '/shop/a', '/api/a']),
+    ).resolves.toBeUndefined();
+
+    const { notVerified } = await tried(dir, stand, {
+      paths: ['/cart', '/blog/a', '/docs/a/b', '/shop/a/b'],
+    });
+
+    expect(notVerified).toContainEqual({
+      what: '/api/a',
+      why: 'it runs for each request, and was not asked for: ask it with --path',
+    });
   });
 
   it('asks each page it is given, one that is not there being a failure', async () => {
