@@ -169,7 +169,7 @@ export function CheckPanel({
           type="button"
           onClick={press}
           className={cx(
-            'inline-flex h-13 max-w-full cursor-pointer items-center justify-center gap-3 border px-5 text-ui-title font-semibold whitespace-nowrap transition-colors max-sm:w-full',
+            'inline-flex min-h-13 max-w-full cursor-pointer flex-wrap items-center justify-center gap-x-3 gap-y-1 border px-5 py-1 text-ui-title font-semibold whitespace-nowrap transition-colors max-sm:w-full',
             field
               ? 'border-on-field bg-on-field text-field hover:bg-transparent hover:text-on-field'
               : 'border-inverse-bg bg-inverse-bg text-inverse-fg hover:bg-transparent hover:text-fg',
@@ -198,9 +198,10 @@ export function CheckPanel({
               : copy.copied}
       </p>
       {tucked ? (
-        <div className="relative mt-3">
-          {/* The other way to run the check, on the line that opens the prompt. */}
-          <span className="absolute top-0 right-0 flex min-h-9 items-center">{modeSwitch}</span>
+        <div className="mt-3 flow-root">
+          {/* The other way to run the check, on the line that opens the prompt. It floats, so with
+              enlarged text the two part onto lines of their own instead of overlapping. */}
+          <span className="float-right flex min-h-9 items-center">{modeSwitch}</span>
           <details className="group">
             <summary className="flex min-h-9 w-fit cursor-pointer list-none items-center gap-1.5 text-ui-body font-medium hover:underline [&::-webkit-details-marker]:hidden">
               <Icon name="chevron-right" className="size-4 group-open:rotate-90" />

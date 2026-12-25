@@ -278,6 +278,32 @@ async function run(origin) {
       }),
     );
 
+    // The switch lay over the line that opens the prompt once a reader doubled the text.
+    for (const locale of ['', '/ja']) {
+      await check(
+        `${locale || '/en'} 320px, text at 200%: the fold and the switch keep apart`,
+        () =>
+          on(locale || '/', 320, async (page) => {
+            await page.addStyleTag({ content: 'html { font-size: 200% }' });
+            const apart = await page.evaluate(() => {
+              const fold = document.querySelector('#check summary').getBoundingClientRect();
+              const other = document
+                .querySelector('#check button[aria-pressed]')
+                .getBoundingClientRect();
+              return (
+                fold.right <= other.left || fold.top >= other.bottom || fold.bottom <= other.top
+              );
+            });
+            assert.equal(apart, true);
+            // The label of the button ran out of both its sides.
+            const inside = await page
+              .locator('#check button:not([aria-pressed])')
+              .evaluate((button) => button.scrollWidth <= button.clientWidth);
+            assert.equal(inside, true);
+          }),
+      );
+    }
+
     // The landing page's first prompt stood open above its button, and was what a phone showed first.
     await check(
       'ja 390px: the first prompt is folded, and a refused copy opens and selects it',
