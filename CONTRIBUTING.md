@@ -235,8 +235,8 @@ Once the bump and signer are on `main`:
 ```bash
 git switch main && git pull
 # The name is `v` and the version every package now says — nothing else is accepted.
-git -c gpg.format=openpgp tag -s v0.8.1 -m v0.8.1
-git push origin v0.8.1
+git -c gpg.format=openpgp tag -s v0.9.0 -m v0.9.0
+git push origin v0.9.0
 ```
 
 Pushing the tag is the whole of a release, for every release that publishes no new name. `verify`
