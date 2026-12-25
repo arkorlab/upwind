@@ -7,8 +7,10 @@ import {
   unsentCookies,
 } from '@stayingupwind/core/paas';
 
+import { initUrlOf } from './incoming.ts';
 import { markProxied } from './proxied-mark.ts';
 import { withHeadersChanged } from './reframe.ts';
+import type { RoutedInput } from './serve.ts';
 
 const SET_COOKIE = 'set-cookie';
 const LINK = 'link';
@@ -24,13 +26,13 @@ const COUNT = /^[1-9]\d*$/u;
  * (`layLinkAhead`). Another origin's answer is laid the other way round
  * (`withRoutingHeadersOverProxied`).
  *
- * `handled` is the request the handler answered, as the middleware handed it on: absent for an
- * answer no handler of the application's made.
+ * `handled` is what the handler answered: its request, as the middleware handed it on, and the URL
+ * the client asked for. Absent for an answer no handler of the application's made.
  */
 export function withRoutingHeaders(
   response: Response,
   added: Headers | undefined,
-  handled?: Request,
+  handled?: Pick<RoutedInput, 'initURL' | 'request'>,
 ): Response {
   if (added === undefined) {
     return response;
@@ -43,7 +45,14 @@ export function withRoutingHeaders(
         headers.set(name, value);
       }
     }
-    layCookiesOf(headers, added, handled);
+    layCookiesOf(
+      headers,
+      added,
+      handled && {
+        url: handled.initURL,
+        handed: handled.request.headers.get(MIDDLEWARE_SET_COOKIE_HEADER) ?? undefined,
+      },
+    );
   });
 }
 
@@ -73,15 +82,18 @@ export function withRoutingHeadersOverProxied(
     return response;
   }
   return withHeadersChanged(response, (headers) => {
-    const laid = added === undefined ? [] : layUnder(headers, added);
+    const laid = added === undefined ? [] : layUnder(headers, added, initUrlOf(request));
     if (told) {
       markProxied(headers, laid);
     }
   });
 }
 
-/** Lay on `headers` what of `added` they do not name, cookies beside their own, and say which. */
-function layUnder(headers: Headers, added: Headers): string[] {
+/**
+ * Lay on `headers`, another origin's answer to a client that asked for `url`, what of `added` they
+ * do not name, cookies beside their own, and say which.
+ */
+function layUnder(headers: Headers, added: Headers, url: string): string[] {
   // Security headers are no exception, on purpose: an origin's `Content-Security-Policy` or
   // `X-Frame-Options` stands over the application's, as under `next start`. Under the application's
   // policy, a page with one of its own would break here that works there; and a rewrite to an origin
@@ -96,7 +108,7 @@ function layUnder(headers: Headers, added: Headers): string[] {
     headers.set(name, added.get(name) ?? '');
   }
   if (!oneHop.has(SET_COOKIE)) {
-    layCookiesOf(headers, added);
+    layCookiesOf(headers, added, { url });
   }
   return laid;
 }
@@ -123,10 +135,18 @@ function keptToOneHop(added: Headers): ReadonlySet<string> {
   return names;
 }
 
-function layCookiesOf(headers: Headers, added: Headers, handled?: Request): void {
+/** What the cookies of an answer are weighed against routing's by (`unsentCookies`). */
+interface Weighed {
+  /** What the client asked for: a cookie that names no path is kept under its directory. */
+  readonly url: string;
+  /** The cookies of the middleware's that its handler was handed, and Next.js wrote back on it. */
+  readonly handed?: string | undefined;
+}
+
+function layCookiesOf(headers: Headers, added: Headers, by?: Weighed): void {
   const routed = added.getSetCookie();
   if (routed.length > 0) {
-    layRoutingCookies(headers, routed, laterCookieCount(added, routed.length), handled);
+    layRoutingCookies(headers, routed, laterCookieCount(added, routed.length), by);
   }
 }
 
@@ -139,7 +159,7 @@ function layCookiesOf(headers: Headers, added: Headers, handled?: Request): void
  * writes again after deleting it is still its last write.
  *
  * Its copies of routing's are left out: one written alike, and one Next.js wrote back as the
- * render's own, of what `handled` handed it (`mergeMiddlewareCookies`), with less of it — the copy
+ * render's own, of what it was `handed` (`mergeMiddlewareCookies`), with less of it — the copy
  * of a deletion by `Max-Age=0` has lost the `Max-Age`, and would set the cookie again
  * (`unsentCookies`). The edge lays a middleware it ran by the same rules (`layOwnCookiesLast`).
  *
@@ -150,15 +170,15 @@ function layRoutingCookies(
   headers: Headers,
   routed: readonly string[],
   later: number,
-  handled: Request | undefined,
+  by: Weighed | undefined,
 ): void {
   const ahead = lastWrites(routed.slice(0, routed.length - later));
   const last = routed.slice(routed.length - later);
   const own = unsentCookies(
     headers.getSetCookie(),
     ahead,
-    handled?.headers.get(MIDDLEWARE_SET_COOKIE_HEADER) ?? undefined,
-    handled === undefined ? undefined : new URL(handled.url).pathname,
+    by?.handed,
+    by && new URL(by.url).pathname,
   );
   headers.delete(SET_COOKIE);
   for (const cookie of ahead) headers.append(SET_COOKIE, cookie);

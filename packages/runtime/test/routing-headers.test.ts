@@ -1,13 +1,23 @@
-import { HEADER_RULES_AFTER_COOKIE_COUNT_HEADER } from '@stayingupwind/core/paas';
+import {
+  HEADER_RULES_AFTER_COOKIE_COUNT_HEADER,
+  ORIGINAL_URL_HEADER,
+} from '@stayingupwind/core/paas';
 import { describe, expect, it } from 'vitest';
 
-import { withRoutingHeaders } from '../src/routing-headers.ts';
+import { withRoutingHeaders, withRoutingHeadersOverProxied } from '../src/routing-headers.ts';
 
-/** The request a handler was handed, with the cookies the middleware set for it to read. */
-function handedOn(setCookie: string): Request {
-  return new Request('https://app.test/api/hello', {
-    headers: { 'x-middleware-set-cookie': setCookie },
-  });
+const HANDLED_URL = 'https://app.test/api/hello';
+/** The same deletion, of a cookie under a path it names and of one under the client's. */
+const AT_API = 'choice=; Path=/api; Max-Age=0';
+const NO_PATH = 'choice=; Max-Age=0';
+
+/** What a handler answered: its request, with the cookies the middleware set for it to read. */
+function handedOn(
+  setCookie: string,
+  initURL = HANDLED_URL,
+): { readonly initURL: string; readonly request: Request } {
+  const headers = { 'x-middleware-set-cookie': setCookie };
+  return { initURL, request: new Request(HANDLED_URL, { headers }) };
 }
 
 /**
@@ -125,6 +135,26 @@ describe('the headers routing collected, laid on an answer', () => {
       'theme=dark; Path=/',
       'theme=light; Path=/',
     ]);
+  });
+
+  /**
+   * A browser keeps a cookie that names no path under the directory of what it asked for, whatever
+   * path the middleware rewrote that to: only there is it a copy of one that names its path
+   * (coderabbit).
+   */
+  it.each([
+    ['another path', 'https://app.test/a/b', [AT_API, NO_PATH]],
+    ['one beside it', 'https://app.test/api/other', [AT_API]],
+  ])('weigh a cookie that names no path where the client asked for %s', (_, asked, sent) => {
+    const routed = new Headers({ 'set-cookie': AT_API });
+    const answer = new Response('{}', { headers: { 'set-cookie': NO_PATH } });
+    const rewritten = new Request(HANDLED_URL, { headers: { [ORIGINAL_URL_HEADER]: asked } });
+
+    const own = withRoutingHeaders(answer, routed, handedOn('', asked));
+    const proxied = withRoutingHeadersOverProxied(rewritten, answer, routed);
+
+    expect(own.headers.getSetCookie()).toStrictEqual(sent);
+    expect(proxied.headers.getSetCookie()).toStrictEqual(sent);
   });
 
   /** Routing's own repeats are sent once, at the last of them, which a browser keeps (cubic). */
