@@ -13,7 +13,7 @@ const HALF = 0.5;
 const BAND_INSET = 0.49;
 
 /**
- * `landing:section_view` for each section of the landing page the reader reaches, once each per
+ * `landing:section_view_v2` for each section of the landing page the reader reaches, once each per
  * page view: all of them in order are a funnel, and its steps are where readers stop reading.
  *
  * A section is reached when it crosses the middle of the window, or when half of it is on screen.
@@ -39,7 +39,7 @@ export function LandingSectionViews({ locale }: { readonly locale: Locale }): nu
       }
       reached = depth;
       for (const [offset, section] of LANDING_SECTIONS.slice(from, depth).entries()) {
-        track('landing:section_view', {
+        track('landing:section_view_v2', {
           section_name: section,
           section_index: from + offset + 1,
           section_count: LANDING_SECTIONS.length,

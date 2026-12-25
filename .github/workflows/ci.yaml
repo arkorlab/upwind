@@ -615,10 +615,10 @@ jobs:
           cache: pnpm
           cache-dependency-path: web-site/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - name: Website adapter selection, analytics and agent link rules
+      - name: Website tests and adapter selection
         timeout-minutes: 2
         run: |
-          node --test scripts/agent-links.test.mjs scripts/check-adapter-config.test.mjs scripts/sanitize.test.mjs
+          node --test scripts/*.test.mjs
           node scripts/check-adapter-config.mjs "$RUNNER_TEMP/website-adapter-config-check.json"
       - name: Documentation links, and the Agent Skill against the published CLI
         timeout-minutes: 2
@@ -627,8 +627,19 @@ jobs:
           node scripts/skill.mjs --check
       - run: pnpm run typegen
       - run: pnpm typecheck
+      - name: Website design rules and pictures
+        timeout-minutes: 2
+        run: |
+          node scripts/brand/check.mjs
+          node scripts/brand/render.mjs --check
       # Build the website with its released adapter, independently of workspace packages.
       - run: pnpm build
+      # In the runner's own Chrome, on the build just made (the middleware check below builds again
+      # for itself): where the pages stand between a phone and a desk, and what a copy does when the
+      # clipboard is slow or refuses.
+      - name: Built pages in a browser
+        timeout-minutes: 5
+        run: node scripts/check-pages.mjs
       - name: Compiled Edge middleware behavior
         timeout-minutes: 2
         run: node scripts/check-middleware.mjs

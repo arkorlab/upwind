@@ -34,6 +34,9 @@ export const NPM_URL = 'https://www.npmjs.com/package/upwind';
  * Hunt draws for it. Both URLs, and the alt text, are Product Hunt's embed code as it gave them —
  * the badge's words are English on either page, because they are the words in the image.
  */
+/** The nightly runs of Next.js's own deployment tests against what Upwind builds. */
+export const DAILY_RUNS_URL = `${REPOSITORY_URL}/actions/workflows/deploy-tests.yaml`;
+
 export const PRODUCT_HUNT_URL =
   'https://www.producthunt.com/products/upwind?embed=true&utm_source=badge-featured&utm_medium=badge&utm_campaign=badge-upwind';
 export const PRODUCT_HUNT_BADGE_URL =
@@ -43,8 +46,28 @@ export const PRODUCT_HUNT_BADGE_ALT =
 
 /** What the hero tells a reader to run, and the one command this site asks anybody to trust. */
 export const CREATE_COMMAND = 'pnpm create upwind';
-/** What says how an existing app would change, and writes nothing. Works with any package manager. */
-export const CHECK_COMMAND = 'npx --yes upwind@latest migrate --dry-run';
+/**
+ * What says how an existing app would change, and writes nothing. Works with any package manager.
+ *
+ * It starts npx from a new, empty directory and names the app by its path. Started in the app, npx
+ * obeys the app's own `.npmrc`, which can name the registry `upwind` is downloaded from: a
+ * repository a reader is only evaluating would choose the code this runs. An `mktemp` that fails
+ * ends it before npx, as `cd ""` would have stayed in the app.
+ */
+export const CHECK_COMMAND =
+  '(app="$PWD"; empty="$(mktemp -d)" && cd "$empty" && npx --yes upwind@latest migrate "$app" --dry-run)';
+
+/**
+ * What each step of the landing page prints or changes: the commands' own words, as the
+ * documentation shows them, cut to the lines that say what happened. The same in every language.
+ */
+export const SAMPLES = {
+  dev: '- Local:     http://127.0.0.1:3000\n✓ Next.js 16.5.3 ready in 1188ms',
+  build: 'wrote .arkor/bundle.json\n(8 prerenders, 12 static files, 45 blobs)',
+  preview: 'upwind preview --check',
+  deploy: 'upwind deploy --dry-run',
+  leave: '- "build": "upwind build"\n+ "build": "next build"',
+} as const;
 
 /**
  * The Next.js a reader can run this on.

@@ -171,6 +171,38 @@ Next.js は自身の場所を基準に `adapterPath` を解決します。pnpm �
 
 Upwind は MIT License と Apache License 2.0 のいずれかを選べるオープンソースで、無料です。費用がかかるのは実行環境です。Cloudflare アカウントの利用料、自分のサーバーの費用、利用するホストの料金などが該当します。
 
+- **インストール、ビルド、プレビュー**にアカウントは要らず、費用もかかりません。
+- **自分の Cloudflare アカウントへの `upwind deploy`** は、Workers Paid と、アカウントでの R2 の有効化を前提にしています。デプロイのファイルを R2 バケットに置くためです。2026-12-25 時点の Cloudflare の[料金ページ](https://developers.cloudflare.com/workers/platform/pricing/)では、このプランの最低料金は 1 アカウントあたり月 5 米ドルで、従量分が加わります。Free プランでは検証していません。[デプロイに必要なもの](/docs/deploy/cloudflare#before-you-begin)も参照してください。
+- **[Node.js ターゲット](/docs/deploy/node)**に Cloudflare アカウントは要りません。費用は、動かすサーバーの分だけです。
+
+詳しくは [Upwind には Cloudflare Workers Paid が必要ですか？](/docs/resources/common-questions#does-upwind-need-cloudflare-workers-paid)にあります。
+
+## 今使っている KV・R2・D1 をそのまま接続できますか？
+
+標準の `upwind deploy` では、この Upwind プロジェクトの外で作ったストアを直接バインドできません。`deploy.storage` は初回に新しい空のストアを作り、同じプロジェクトを同じ設定で再デプロイするとそれを再利用します。既存データの自動コピーはありません。
+
+制約の対象は、別の構成で作ったストアを標準 CLI で直接バインドする場合だけです。KV・R2・D1 を使うアプリで Upwind が使えない、という意味ではありません。
+
+| 状況                                                          | 起きること                                                                                                                   |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| OpenNext で運用中の D1 を、同じデータベース ID で使い続ける   | `deploy.storage` が受け付けるのはバインディング名と種類です。既存の ID を指定する設定はありません。                          |
+| 新しいプロジェクトで `storage: { DB: 'd1' }` を指定する       | アプリ用に空の D1 を作ります。旧データベースからはコピーしません。切り替え前に、データの移行やアクセス方法を決めてください。 |
+| 同じ Upwind プロジェクトを、同じ設定のまま再デプロイする      | そのプロジェクトが作ったストアを再利用します。コードをロールバックしても、データは戻りません。                               |
+| 別の管理元が作った同名の KV・R2・D1 がある                    | 自分のプロジェクトのものと確認できなければ、デプロイを止めます。同じ名前を付けても取り込めません。                           |
+| 既存の Hyperdrive や、別の Worker への Service Binding を使う | `deploy.bindings` で指定します。自前の API 経由で使う構成はまた別なので、個別に動作を確認してください。                      |
+
+[デプロイがアカウントに作るもの](/docs/deploy/cloudflare)と [OpenNext からの移行](/docs/get-started/from-opennext)も参照してください。
+
+## どんな場合は移行を待ったほうがいいですか？
+
+次のいずれかに当てはまる場合は、待つのがよいでしょう。
+
+- **Next.js 15、16.0、16.1 を使い続ける必要がある。** Upwind の対象は Next.js 16.2 以降の 16 系です。[Next.js の対応状況](/docs/concepts/nextjs-support)を参照してください。
+- **更新後も、以前の配信用バンドルをホストが読める必要がある。** 1.0 より前は、マイナーリリースでバンドル形式が変わることがあります。[リリース状況](/docs/resources/release-status)を参照してください。
+- **この Upwind プロジェクトの外で作った KV・R2・D1 に、アプリが直接つなぐ必要がある。** 切り替える前に、[上のストレージの制約](#can-i-connect-my-existing-kv-namespace-r2-bucket-or-d1-database)を確認してください。
+
+今の配信を続けたまま評価できます。[読み取り専用の診断](/docs/get-started/existing-app)は、アプリを何も変更しません。
+
 ## 誰が Upwind を開発していますか？
 
 Arkor とコントリビューターが [github.com/arkorlab/upwind](https://github.com/arkorlab/upwind) で開発を進めており、議論や変更内容は誰でも確認できます。[Arkor](https://www.arkor.dev/) も Upwind バンドルを配信するホストの 1 つですが、Upwind は Arkor に依存しません。バンドル形式とエッジと Function 間のプロトコルは [`@stayingupwind/core`](/docs/reference/protocol) に公開されているため、どのホストでも配信できます。

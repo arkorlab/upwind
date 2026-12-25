@@ -345,7 +345,7 @@ const LABELS = {
     details: 'Details',
     diagram: 'Diagram',
     terminal: 'Terminal',
-    read: (url) => `Read ${url} for the full documentation of this step before you start.`,
+    read: (url) => `If you do not already have the full guide, read ${url} before you start.`,
   },
   ja: {
     note: '注記',
@@ -359,8 +359,7 @@ const LABELS = {
     details: '詳細',
     diagram: '図',
     terminal: 'ターミナル',
-    read: (url) =>
-      `作業を始める前に ${url} を開き、この手順のドキュメントを最後まで読んでください。`,
+    read: (url) => `ガイドの全文が手元にない場合は、作業を始める前に ${url} を読んでください。`,
   },
 };
 
@@ -400,7 +399,7 @@ function exportDirective(source, node, labels) {
     }
     case 'prompt': {
       const title = node.attributes?.title ?? labels.prompt;
-      return `**${labels.forAgent} — ${title}**\n\n\`\`\`\`text\n${dedent(body())}\n\`\`\`\``;
+      return `**${labels.forAgent} — ${title}**\n\n\`\`\`\`text\n${labels.promptText(node)}\n\`\`\`\``;
     }
     case 'steps':
     case 'cards': {
@@ -581,7 +580,15 @@ export async function compileDocsPage(
   source,
   { file, siteUrl, pageUrl, markdownUrl, locale = 'en', englishSource },
 ) {
-  const labels = LABELS[locale];
+  // Long agent links point to the Markdown prompt by title. It needs the same guide and
+  // instructions as the copy button, even when the prompt is lifted out of the page.
+  const labels = {
+    ...LABELS[locale],
+    promptText(node) {
+      const text = sourceOfChildren(source, node).trim();
+      return text.includes(markdownUrl) ? text : `${text}\n\n${LABELS[locale].read(markdownUrl)}`;
+    },
+  };
   const processor = unified()
     .use(remarkParse)
     .use(remarkFrontmatter, ['yaml'])
@@ -636,7 +643,9 @@ export async function compileDocsPage(
   let headingIndex = 0;
   const slugger = new GithubSlugger();
   const toc = [];
-  const sections = [{ id: '', heading: '', text: [] }];
+  // `code` is the section's code blocks, kept apart so that they come after its sentences: a search
+  // result then quotes the explanation, and not a sample log or a long id, wherever both match.
+  const sections = [{ id: '', heading: '', text: [], code: [] }];
   for (const node of bodyNodes) {
     if (node.type === 'heading' && node.depth >= 2 && node.depth <= 4) {
       // A `:badge[…]` on a heading is a label beside it, not part of its name: it stays out of the
@@ -647,13 +656,13 @@ export async function compileDocsPage(
       if (node.depth <= 3) {
         toc.push({ depth: node.depth, id, text });
       }
-      sections.push({ id, heading: text, text: [] });
+      sections.push({ id, heading: text, text: [], code: [] });
       continue;
     }
     if (node.type === 'heading' && node.depth === 1) {
       fail(file, node, "the title is the frontmatter's; start the body at ##");
     }
-    sections.at(-1).text.push(plainText(node));
+    sections.at(-1)[node.type === 'code' ? 'code' : 'text'].push(plainText(node));
   }
 
   // Code blocks and directives, which need async work (highlighting), are collected first.
@@ -713,12 +722,11 @@ export async function compileDocsPage(
         if (attributes.title === undefined) {
           fail(file, node, ':::prompt needs title="…"');
         }
-        const prompt = `${sourceOfChildren(source, node).trim()}\n\n${labels.read(markdownUrl)}`;
         node.data = {
           hName: 'docs-prompt',
           hProperties: {
             title: attributes.title,
-            prompt,
+            prompt: labels.promptText(node),
             markdown: markdownUrl,
             description: attributes.description ?? '',
           },
@@ -871,7 +879,7 @@ export async function compileDocsPage(
       .map((section) => ({
         id: section.id,
         heading: section.heading,
-        text: section.text.join(' ').replaceAll(/\s+/gu, ' ').trim(),
+        text: [...section.text, ...section.code].join(' ').replaceAll(/\s+/gu, ' ').trim(),
       }))
       .filter((section) => section.heading !== '' || section.text !== ''),
     markdown,
