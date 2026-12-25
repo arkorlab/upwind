@@ -300,13 +300,26 @@ class Facade {
     if (LISTENING.has(key)) return this.#listen(key, args);
     const client = this.#current();
     if (CLOSING.has(key)) this.#session.close();
+    if (key === 'select' || key === 'SELECT') return this.#select(client, key, args);
     const result = invoke(client, key, args);
-    if (key === 'select' || key === 'SELECT') {
-      // Beside a callback, or options, in some of the releases.
-      const database = args.find((arg) => typeof arg === 'number' || typeof arg === 'string');
-      this.#session.select(database, result);
-    }
     return VIEWS.has(key) ? this.#view(key, args, result as RedisClient) : result;
+  }
+
+  /** Answers with a promise, or to a callback where the client is one of `legacyMode`. */
+  #select(client: RedisClient, key: PropertyKey, args: unknown[]): unknown {
+    // Beside the callback, or options, in some of the releases.
+    const database = args.find((arg) => typeof arg === 'number' || typeof arg === 'string');
+    const callback = args.at(-1);
+    if (typeof callback === 'function') {
+      const answered = (error: unknown, answer: unknown): void => {
+        if (error === null) this.#session.select(database, answer);
+        Reflect.apply(callback, undefined, [error, answer]);
+      };
+      return invoke(client, key, [...args.slice(0, -1), answered]);
+    }
+    const answer = invoke(client, key, args);
+    this.#session.select(database, answer);
+    return answer;
   }
 
   /** Called on what the application holds: `once` calls its listener on what it was called on. */

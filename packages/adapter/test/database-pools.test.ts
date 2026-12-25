@@ -40,6 +40,7 @@ const WAIT_ATTEMPTS = 250;
  * context, as a Function serves it, and `afterResponse` is what `after()` reaches.
  */
 const APPLICATION = `
+import { promisify } from 'node:util';
 import postgres from 'postgres';
 import pg from 'pg';
 import { sql as query } from 'drizzle-orm';
@@ -95,6 +96,8 @@ async function redisClients() {
   const begun = [asked.isReady, refusing.isReady];
   // It sends to this one all the same.
   const waiting = connecting(createClient({ url: __OPTIONAL_REDIS_URL__ }));
+  // Its own methods answer to a callback, as those of release 3 did.
+  const legacy4 = listening(redis4.createClient({ url: __REDIS_URL__ + '/1', legacyMode: true }));
   return {
     errors,
     '/redis': kept,
@@ -108,8 +111,9 @@ async function redisClients() {
     legacy: kept.legacy(),
     // Commands kept apart from their client: a module's, and those \`legacyMode\` moves aside.
     json: kept.json,
-    v4: (await listening(redis4.createClient({ url: __REDIS_URL__, legacyMode: true })).connect()).v4,
-    // On a database other than the one its URL names, and with a method of the application's.
+    v4: (await selecting(legacy4, promisify(legacy4.select))).v4,
+    // On a database other than the one its URL names, as that one is, and with a method of the
+    // application's.
     selected: Object.assign(await selecting(listening(createClient({ url: __REDIS_URL__ + '/1' }))), {
       async getTwice(key) {
         return [await this.get(key), await this.get(key)];
@@ -152,11 +156,11 @@ function connecting(client) {
   return client;
 }
 
-async function selecting(client) {
+async function selecting(client, select = client.select) {
   await client.connect();
-  await client.select(2);
+  await select(2);
   // Which the server does not have, and leaves the client where it is.
-  await client.select(99).catch(() => {});
+  await select(99).catch(() => {});
   return client;
 }
 
@@ -184,9 +188,7 @@ async function redisRoute(pathname) {
     case '/redis-views': {
       await askRedis(clients['/redis'], pathname);
       const bytes = await clients.bytes.get(pathname);
-      const legacy = await new Promise((resolve, reject) => {
-        clients.legacy.get(pathname, (error, value) => (error ? reject(error) : resolve(value)));
-      });
+      const legacy = await promisify(clients.legacy.get)(pathname);
       return { bytes: Buffer.isBuffer(bytes), values: [String(bytes), legacy] };
     }
     case '/redis-commands': {
@@ -208,7 +210,7 @@ async function redisRoute(pathname) {
       };
     }
     case '/redis-selected':
-      return await clients.selected.getTwice(pathname);
+      return [...(await clients.selected.getTwice(pathname)), await clients.v4.get(pathname)];
     case '/redis-cached':
     case '/redis-cached-pool':
     case '/redis-cached-pool-of-client': {
@@ -1019,7 +1021,7 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
       for (let index = 0; index < 3; index += 1) {
         await expect(get('/redis-selected')).resolves.toStrictEqual({
           status: 200,
-          body: ['a value', 'a value'],
+          body: ['a value', 'a value', 'a value'],
         });
       }
       const connections = new Set(redisConnections('GET', '/redis-selected'));
@@ -1031,7 +1033,7 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
         return selected.findLast((sent) => sent.connection === connection)?.command[1];
       });
 
-      expect(databases).toStrictEqual(['2', '2', '2']);
+      expect(databases).toStrictEqual(Array.from({ length: 6 }, () => '2'));
     });
 
     it('is to the code that looks at it what a Redis client is', async () => {
