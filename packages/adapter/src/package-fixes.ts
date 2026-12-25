@@ -1,0 +1,82 @@
+import { type Plugin, RolldownMagicString } from 'rolldown';
+
+/**
+ * Lines of packages that cannot run on Workers as they are written, where the package itself has
+ * another way, or needs none for what a server asks of it.
+ *
+ * Each is found by its own words, in the package's file or in a chunk Turbopack bundled it into, and
+ * replaced on its own: a release that writes the line otherwise is left as it is, and fails as it did
+ * before. Kept to packages an application cannot be expected to replace, each with the failure it had.
+ */
+interface PackageFix {
+  readonly name: string;
+  readonly line: RegExp;
+  /** What goes in its place in `file`; `undefined` where it is to stay as it is there. */
+  readonly instead: (file: string) => string | undefined;
+}
+
+/** The end of a statement or of one of the many a minifier joins by commas. */
+const VALUE = String.raw`[^,;\n]+`;
+
+const FIXES: readonly PackageFix[] = [
+  {
+    // `mysql2` makes a parser for each query's columns out of text: `EvalError: Code generation from
+    // strings disallowed for this context`, on the first query. The option it documents for Workers
+    // has it read rows without, and nothing on Workers can do without the option.
+    name: 'mysql2',
+    // eslint-disable-next-line security/detect-non-literal-regexp -- built from the literal above.
+    line: new RegExp(String.raw`this\.disableEval\s*=\s*${VALUE}`, 'gu'),
+    instead: () => 'this.disableEval=!0',
+  },
+  {
+    // `http2-wrapper` takes a class of Node.js's off the inside of a TLS socket as it is loaded, for
+    // proxies over HTTP/2: `Cannot read properties of undefined (reading 'constructor')`, which is all
+    // an application that imports `got` answered. Without it, what is not such a proxy works.
+    name: 'http2-wrapper',
+    line: /\._handle\._parentWrap\.constructor/gu,
+    instead: () => '._handle?._parentWrap?.constructor',
+  },
+  {
+    // `pdfjs-dist` runs its worker in the same thread on a server, from the file beside its own, by a
+    // name it keeps in a setting: `Setting up fake worker failed`. The two are one release, and no
+    // other file will do, so the file beside it is what is loaded, whatever the setting says.
+    name: 'pdfjs-dist',
+    line: /import\(\s*(?:\/\*[^*]*\*\/\s*)*this\.workerSrc\s*\)/gu,
+    instead: (file) => {
+      const own = /[/\\]pdfjs-dist[/\\](?:.+[/\\])?pdf(?<min>\.min)?\.mjs$/u.exec(file);
+      return own === null ? undefined : `import("./pdf.worker${own.groups?.['min'] ?? ''}.mjs")`;
+    },
+  },
+];
+
+/** What one of the lines has in it, asked before any is looked for. */
+const WORDS = /this\.disableEval|\._parentWrap\.|this\.workerSrc/u;
+
+/** `source`, of `file`, with what Workers cannot run of it replaced; `undefined` where it has none. */
+export function withPackageFixes(source: string, file: string): RolldownMagicString | undefined {
+  const rewritten = new RolldownMagicString(source);
+  let found = false;
+  for (const { line, instead } of FIXES) {
+    for (const { 0: text, index } of source.matchAll(line)) {
+      const replacement = instead(file);
+      if (replacement === undefined) continue;
+      found = true;
+      rewritten.overwrite(index, index + text.length, replacement);
+    }
+  }
+  return found ? rewritten : undefined;
+}
+
+/** Replaces the lines above in what a Function bundles. */
+export function packageFixesPlugin(): Plugin {
+  return {
+    name: 'upwind-package-fixes',
+    transform: {
+      filter: { code: WORDS },
+      handler(source, id) {
+        const code = withPackageFixes(source, id);
+        return code === undefined ? null : { code };
+      },
+    },
+  };
+}

@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { type OutputChunk, type Plugin, rolldown, RolldownMagicString } from 'rolldown';
 
 import { jsLiteral } from './codegen.ts';
+import { connectionClientsPlugin } from './connection-clients.ts';
 import { databasePoolsPlugin } from './database-pools.ts';
 import { bundled, type BundleTrace } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
@@ -13,6 +14,7 @@ import { forbiddenInChunks } from './forbidden-code.ts';
 import { gunzipAtLoadPlugin } from './gunzip-at-load.ts';
 import { mcpServerPlugin } from './mcp-server.ts';
 import type { PackageFiles } from './package-files.ts';
+import { packageFixesPlugin } from './package-fixes.ts';
 import { packagePlacePlugin } from './package-place.ts';
 import { packageVmPlugin } from './package-vm.ts';
 import { externalsPlugin } from './patches/index.ts';
@@ -258,6 +260,8 @@ export async function bundleLinkedExternals(input: {
       globalObjectPlugin(),
       // The PostgreSQL drivers a chunk imports, as the app bundle resolves them (`database-pools.ts`).
       databasePoolsPlugin(),
+      connectionClientsPlugin(),
+      packageFixesPlugin(),
       // And the MCP server's validator (`mcp-server.ts`).
       mcpServerPlugin(),
       typescriptVfsPlugin(input),

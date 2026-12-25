@@ -42,6 +42,17 @@ catalog:
   drizzle-orm: 0.45.4
   pg: 8.23.1
   postgres: 3.4.9
+  # The other clients a Function serves per request, each found by lines of its own code
+  # (`connection-clients.ts` in the adapter): the adapter's suite looks for them in the release
+  # pinned here, so that one that writes them otherwise fails as it is taken. Tests only.
+  '@redis/client': 6.4.0
+  ioredis: 6.2.0
+  mariadb: 3.5.6
+  mongodb: 7.10.1
+  mysql2: 3.27.0
+  nodemailer: 11.1.0
+  sequelize-pool: 8.0.1
+  tarn: 3.1.2
   '@types/node': 24.19.2
   '@types/ws': 8.18.2
   ws: 8.23.4

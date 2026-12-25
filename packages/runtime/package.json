@@ -20,6 +20,7 @@
   "exports": {
     "./bundle-blobs": "./src/bundle-blobs.ts",
     "./cache-host": "./src/cache/host.ts",
+    "./connection-clients": "./src/connection-clients.ts",
     "./database-pools": "./src/database-pools.ts",
     "./function": "./src/function.ts",
     "./native": "./src/native/index.ts",

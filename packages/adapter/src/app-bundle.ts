@@ -1,5 +1,6 @@
 import type { InputOptions, Plugin as RolldownPlugin } from 'rolldown';
 
+import { connectionClientsPlugin } from './connection-clients.ts';
 import { constExportSettersPlugin } from './const-export-setters.ts';
 import { databasePoolsPlugin } from './database-pools.ts';
 import type { KeptMaps } from './kept-maps.ts';
@@ -8,6 +9,7 @@ import { manglePackagesPlugin } from './mangle-packages.ts';
 import { mcpServerPlugin } from './mcp-server.ts';
 import { otelChunksPlugin } from './otel-chunks.ts';
 import type { PackageFiles } from './package-files.ts';
+import { packageFixesPlugin } from './package-fixes.ts';
 import { isInstalledPackage } from './package-limits.ts';
 import { packagePlacePlugin } from './package-place.ts';
 import { packageVmPlugin } from './package-vm.ts';
@@ -75,9 +77,10 @@ export interface AppBundleSinks {
  *
  * Each of these is the reason something that would otherwise fail the build or the Function does
  * not, or the reason the audit knows what it knows: a Next.js file rewritten, a module-loader
- * hook emptied, an optional package resolved to the copy Next.js ships, a PostgreSQL driver's
- * module-scope clients served per request (`database-pools.ts`), the MCP server's validator that
- * compiles no code (`mcp-server.ts`), and the built-ins left to the Function reported as they
+ * hook emptied, an optional package resolved to the copy Next.js ships, a database client made at
+ * module scope served per request (`database-pools.ts`, `connection-clients.ts`), the MCP server's
+ * validator that compiles no code (`mcp-server.ts`), a package's line Workers cannot run replaced
+ * (`package-fixes.ts`), and the built-ins left to the Function reported as they
  * resolve. Dropping one is silent — the bundle still builds, and what it broke shows up in a
  * customer's build or in their running Function — so the set is asserted by name. (The loads the
  * bundler could not follow are read off what it rendered, not collected as it runs: see
@@ -104,6 +107,9 @@ export function appBundlePlugins(
     // the tail of every file the bundle loads for a comment nothing would use.
     ...(context.sourceMaps === true ? [sourceMapsPlugin(context.keptMaps)] : []),
     constExportSettersPlugin(),
+    packageFixesPlugin(),
+    // The other databases' clients, whose pools are found by what is in them (`connection-clients.ts`).
+    connectionClientsPlugin(),
     packageVmPlugin((name) => sinks.vmImporters.add(name)),
     stubPlugin(
       (specifier) => {
