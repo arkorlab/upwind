@@ -3,8 +3,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { ADAPTER_PACKAGE } from '../dev/adapter.ts';
-import { resolveFromProject } from '../dev/next-app.ts';
 import { moduleVersion, ownVersion } from '../manifest.ts';
+import { resolveFromProject } from '../resolve-from-project.ts';
 import {
   type ExistingBinding,
   type ExistingBindingsConfig,
