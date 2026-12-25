@@ -16,7 +16,7 @@ import { setJson, toJson } from '../output.ts';
 import { drawsInPlace, type Progress, startProgress } from '../preview/progress.ts';
 import type { TryOptions } from './args.ts';
 import { childEnvironment, type Environment, variablesOf, writeVariables } from './environment.ts';
-import { excerptOf } from './excerpt.ts';
+import { excerptOf, excerptsOf } from './excerpt.ts';
 import {
   asRun,
   installOf,
@@ -375,13 +375,12 @@ async function checked(trial: Trial, copy: Copied): Promise<void> {
     // It failed at something it lists no path for, which is never taken for a pass.
     failed.push({ path: shown, reason: errorIn(result) ?? `exited ${String(ended.exitCode)}` });
   }
-  // It may quote what a Function logged: without a value of an env file, as any log here.
-  const shownOf = (reason: string): string => excerptOf(reason, copy.scratch.copy, trial.variables);
+  const { copy: root } = copy.scratch;
   trial.report.checked = {
     judged: build.judged,
     passed: build.passed,
-    failures: failed.map((each) => ({ ...each, reason: shownOf(each.reason) })),
-    notJudged: rest.notJudged ?? [],
+    failures: excerptsOf(failed, root, trial.variables),
+    notJudged: excerptsOf(rest.notJudged ?? [], root, trial.variables),
     notAsked: rest.notAsked ?? [],
     warnings: rest.warnings ?? [],
   };

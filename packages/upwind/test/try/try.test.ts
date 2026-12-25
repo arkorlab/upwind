@@ -710,8 +710,9 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
   it('says of what failed that it ran without the project’s own values, and shows none', async () => {
     const dir = repository({ ...COMMITTED, '.env': 'SHOP_KEY=\n' });
     const failures = [{ path: '/api/shop', reason: 'answered 500: Error: refused key s3cr3t-key' }];
+    const notJudged = [{ path: '/api/stock', reason: 'answered 500: Error: no s3cr3t-key here' }];
     const ends: Ends = {
-      check: { build: { judged: 3, passed: 2 }, failures },
+      check: { build: { judged: 3, passed: 2 }, failures, notJudged },
       checkExit: 1,
     };
     const without = await tried(dir, standIn(ends));
@@ -729,6 +730,10 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
     expect(report.check?.failures).toStrictEqual([
       { path: '/api/shop', reason: 'answered 500: Error: refused key <SHOP_KEY>' },
     ]);
+    expect(report.notVerified).toContainEqual({
+      what: '/api/stock',
+      why: 'answered 500: Error: no <SHOP_KEY> here',
+    });
   });
 
   it('names the routes nothing was asked of, but those whose pages it asked', async () => {
