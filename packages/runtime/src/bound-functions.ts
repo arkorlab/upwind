@@ -12,7 +12,9 @@ import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks';
  * request that needs them, so what a module binds as it loads belonged to that request: it was
  * answered, and every one after it failed for as long as the isolate lived.
  *
- * A call workerd refuses runs where the isolate started instead, outside the stores of any request.
+ * A call workerd refuses runs where the request it is made in entered the Function instead: outside
+ * the stores the application has entered since, and still within that request, whose connections
+ * are the ones it may use (`per-request.ts`). Made in no request, it runs where the isolate started.
  * Not where the function was bound: what is stored there is another request's, its cookies and its
  * session, which is what a deployment would hand over with the refusal turned off (the compatibility
  * flag `bind_asynclocalstorage_snapshot_to_request`). Nor where it is called from, which is what a
@@ -32,7 +34,10 @@ const native = {
   snapshot: Reflect.get(AsyncLocalStorage, 'snapshot'),
 };
 
-const shared: { outside: Snapshot } = { outside: (fn, ...args) => fn(...args) };
+/** Where a call workerd refuses runs. */
+const shared: { entry?: () => Snapshot | undefined; outside: Snapshot } = {
+  outside: (fn, ...args) => fn(...args),
+};
 
 /**
  * The context `resource` was made in, for the runtime to run what is a request's own within that
@@ -61,7 +66,7 @@ function runInAsyncScope<This, Result>(
       throw error;
     }
   }
-  return shared.outside(call);
+  return (shared.entry?.() ?? shared.outside)(call);
 }
 
 function bind<Bound extends Callable>(this: AsyncResource, fn: Bound, thisArg?: unknown): Bound {
@@ -73,11 +78,19 @@ function bind<Bound extends Callable>(this: AsyncResource, fn: Bound, thisArg?: 
   function bound(this: unknown, ...args: unknown[]): unknown {
     return run(this, args);
   }
-  return Object.defineProperty(bound, 'length', { value: fn.length }) as Bound;
+  return Object.defineProperties(bound, {
+    length: { value: fn.length },
+    // Node.js no longer has it. workerd does, and an application on it may read it.
+    asyncResource: { value: this, writable: true, enumerable: true, configurable: true },
+  }) as Bound;
 }
 
-/** Installed once per isolate, as it starts and before any of the application is evaluated. */
-export function installBoundFunctions(): void {
+/**
+ * Installed once per isolate, as it starts and before any of the application is evaluated. `entry`
+ * is the context the request being served entered the Function in.
+ */
+export function installBoundFunctions(entry: () => Snapshot | undefined): void {
+  shared.entry = entry;
   // Taken in no request, so workerd lets every one of them enter it.
   shared.outside = native.snapshot();
   AsyncResource.prototype.runInAsyncScope = runInAsyncScope;

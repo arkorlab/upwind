@@ -149,8 +149,8 @@ workerd ties a function bound with `AsyncResource`, or with `bind` and `snapshot
 `AsyncLocalStorage`, to the request that bound it, and refuses it in any other. A library that binds
 one as it loads, as `redis` 6.4 does for its command timeouts, loads within a request here, and
 would answer that request alone. The runtime wraps what binds a function (`bound-functions.ts`): one
-that workerd refuses runs where the isolate started instead, outside the stores of every request,
-and never in those of the request that bound it.
+that workerd refuses runs in the request that calls it instead, outside the stores of the
+application, and never in those of the request that bound it.
 
 ## What libraries find on the global
 
