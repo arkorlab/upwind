@@ -23,7 +23,6 @@ import {
   retainedNodeProofSources,
   type NodeSourceExports,
 } from './node-bundle-closure.ts';
-import { dynamicNodeClosureRefusal } from './node-closure-proof.ts';
 import {
   qualifyNodeJwtCompiler,
   nodeJwtCompilerMetadata,
@@ -39,19 +38,14 @@ import {
   captureNodeManifestIdentity,
   type NodeManifestIdentitySnapshot,
 } from './node-manifest-identity-snapshot.ts';
-import { proveNodeManifests, type NodeManifestProof } from './node-manifest-proof.ts';
+import { proveNodeManifests } from './node-manifest-proof.ts';
 import {
   qualifyNodeNextCacheWrites,
   nodeNextCacheWriteMetadata,
-  type NodeNextCacheWriteProof,
 } from './node-next-cache-write-proof.ts';
-import {
-  qualifyNodeNextErrorInspect,
-  type NodeNextErrorInspectProof,
-} from './node-next-error-inspect-proof.ts';
+import { qualifyNodeNextErrorInspect } from './node-next-error-inspect-proof.ts';
 import {
   qualifyNodeNextRequireHook,
-  nodeNextRequireHookInspection,
   nodeNextRequireHookMetadata,
   type NodeNextRequireHookProof,
 } from './node-next-require-hook-proof.ts';
@@ -70,7 +64,9 @@ import { prepareOriginalNodeModes, type OriginalNodeModeScope } from './node-ori
 import { nodeProofDependencies } from './node-proof-dependencies.ts';
 import { retainedFileIdentity } from './node-proof-diagnostics.ts';
 import { nodeRawFunctionInputs } from './node-raw-function-inputs.ts';
+import { assertPackageClosures, assertRetainedClosures } from './node-retained-closures.ts';
 import {
+  assertNodeWsTargetsAbsent,
   qualifyNodeWsLoaders,
   nodeWsLoaderMetadata,
   type NodeWsLoaderProof,
@@ -269,41 +265,6 @@ async function assertRetainedSourceBytes(
   }
 }
 
-function assertRetainedClosures(
-  projectDir: string,
-  chunk: OutputChunk,
-  manifests: NodeManifestProof,
-  closure: {
-    readonly modules: ReadonlySet<string>;
-    readonly jwt: NodeJwtCompilerProof | undefined;
-    readonly ws: NodeWsLoaderProof | undefined;
-    readonly nextRequireHook: NodeNextRequireHookProof | undefined;
-    readonly nextCacheWrite: NodeNextCacheWriteProof | undefined;
-    readonly nextErrorInspect: NodeNextErrorInspectProof | undefined;
-  },
-): void {
-  const modules = Object.entries(chunk.modules);
-  for (const [file, module] of modules) {
-    if (module.code === null || isNodeProofCompilerModule(file) || closure.modules.has(file))
-      continue;
-    const inspection =
-      nodeNextRequireHookInspection(closure.nextRequireHook, file, module.code) ??
-      manifests.inspectionCode(file, module.code);
-    const refusal = dynamicNodeClosureRefusal(file, inspection, closure.jwt, {
-      ws: closure.ws,
-      nextRequireHook: closure.nextRequireHook,
-      nextCacheWrite: closure.nextCacheWrite,
-      nextErrorInspect: closure.nextErrorInspect,
-    });
-    if (refusal !== undefined) {
-      const identity = retainedFileIdentity(projectDir, file);
-      throw new AuditError(
-        `Original Node graph has ${refusal} in ${identity}; refusing native publication`,
-      );
-    }
-  }
-}
-
 /** The original Node graph as Rolldown retains it, before any proof is made about it. */
 async function originalNodeGraph(input: NodeProofInput) {
   if (input.patch.cacheHandlers !== undefined)
@@ -377,6 +338,9 @@ export async function selectNodeNativeLoads(input: NodeProofInput): Promise<{
 /** Prove the retained original Node graph independently from every Worker patch and stub. */
 export async function proveNodeFunction(input: NodeProofInput): Promise<NodeFunctionProof> {
   const { entryFile, native, graph, hostLoaders, chunk } = await originalNodeGraph(input);
+  // What needs nothing of the rest, which takes up to a minute a page.
+  assertPackageClosures(input.projectDir, chunk);
+  assertNodeWsTargetsAbsent(Object.keys(chunk.modules));
   const compilerRootBinding = await prepareNodeManifestHandlerCompilerRoot(
     Object.freeze({ projectDir: input.projectDir, distDir: input.patch.distDir }),
     Object.keys(chunk.modules).flatMap((id) => {

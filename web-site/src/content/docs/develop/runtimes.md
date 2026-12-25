@@ -185,6 +185,8 @@ The classification is strict. It recognizes direct `.node` loads, `process.dlope
 
 :badge[Next release]{tone="next"} A refused load is named by its file, its line and the call, with the reason after them: `@stayingupwind/adapter: a native addon is loaded in a way this build cannot follow, at <file>:<line>: <call>: <reason>`. In 0.8.0 and earlier, the message is the reason alone.
 
+:badge[Next release]{tone="next"} A project with only the Pages Router builds as one with an `app/` directory does. In 0.8.0 and earlier, the build refuses nearly every such project over the code of its pages and API routes, with a message that mostly ends in `refusing native publication`.
+
 **For an app that depends on native addons today, use the Node.js target**: `upwind build --target=node` writes a plain Node.js server to `.arkor/node/`, and `upwind start` serves it. Native addons then need only match the server's operating system, architecture and Node.js ABI. See [Deploy on Node.js](/docs/deploy/node).
 
 ## Python Functions

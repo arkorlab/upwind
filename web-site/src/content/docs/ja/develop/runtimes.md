@@ -185,6 +185,8 @@ Node Container 用の成果物には Containers を実行できるホストが�
 
 :badge[次のリリース]{tone="next"} 拒否した読み込みについては、ファイル、行、呼び出しを示し、続けて理由を表示します。`@stayingupwind/adapter: a native addon is loaded in a way this build cannot follow, at <file>:<line>: <call>: <reason>`。0.8.0 以前のメッセージは理由だけです。
 
+:badge[次のリリース]{tone="next"} Pages Router だけのプロジェクトも、`app/` ディレクトリーがあるプロジェクトと同じようにビルドできます。0.8.0 以前では、そのようなプロジェクトのほとんどを、ページや API ルートのコードを理由にビルドが拒否します。メッセージの多くは `refusing native publication` で終わります。
+
 **現時点でネイティブアドオンに依存するアプリには Node.js ターゲットを使ってください。** `upwind build --target=node` は通常の Node.js サーバーを `.arkor/node/` に書き出し、`upwind start` が配信します。この場合、ネイティブアドオンはサーバーの OS、アーキテクチャー、Node.js ABI に合わせるだけで使えます。[Node.js にデプロイする](/docs/deploy/node)をご覧ください。
 
 ## Python Functions

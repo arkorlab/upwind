@@ -11,7 +11,11 @@ import { auditFunctionSize } from '../src/dependencies.ts';
 import { buildFunction, type BuildFunctionInput, type BuiltFunction } from '../src/function.ts';
 import { nativeFunctionLayout, nativeRouteOwners } from '../src/native-layout.ts';
 import type { NativeLoad } from '../src/native-loads.ts';
-import { buildNodeFunction, type NodeBuiltFunction } from '../src/node-function.ts';
+import {
+  buildNodeFunction,
+  type NodeFunctionBuild,
+  type NodeFunctionFiles,
+} from '../src/node-function.ts';
 
 vi.mock(import('../src/function.ts'), async (importOriginal) => {
   const actual = await importOriginal();
@@ -70,8 +74,13 @@ function worker(input: BuildFunctionInput): Promise<BuiltFunction> {
   });
 }
 
-function node(): Promise<NodeBuiltFunction> {
+function node(
+  _input: BuildFunctionInput,
+  _selected: readonly NativeLoad[],
+  carries: NodeFunctionFiles = 'proved',
+): Promise<NodeFunctionBuild> {
   return Promise.resolve({
+    carries,
     spec: {
       runtime: 'node-container',
       artifact: { sha256: 'f'.repeat(64), byteLength: 1, contentType: 'application/gzip' },
@@ -97,6 +106,7 @@ function context(routes: RouteCode[]): FunctionsContext {
       projectDir: '/project',
       repoRoot: '/project',
       distDir: '/project/.next',
+      nextVersion: '16.5.3',
       config: { basePath: '' },
     } as unknown as BuildContext,
     outDir: '/project/.arkor',
@@ -355,6 +365,22 @@ describe('native Function ownership', () => {
     },
   );
 
+  it('names the addon, the releases that take one and the release the project has', async () => {
+    const routes = [route('/native')];
+    const own = context(routes);
+    const older = { ...own, ctx: { ...own.ctx, nextVersion: '16.3.8' } };
+
+    await expect(
+      nativeFunctionLayout(older, manifest(routes), {
+        budget: undefined,
+        loads: load('/native'),
+        weighOnly: false,
+      }),
+    ).rejects.toThrow(
+      '(addon.node) requires Next.js 16.4.3, 16.4.4, 16.4.5, 16.4.6, 16.5.0, 16.5.1, 16.5.2, 16.5.3; found 16.3.8',
+    );
+  });
+
   it('refuses a native load with an unrecognized owner', () => {
     expect(() => nativeRouteOwners([route('/worker')], load('unrecognized'), new Set())).toThrow(
       'unknown Function owner',
@@ -411,10 +437,50 @@ describe('what a native Function carries', () => {
     ).toStrictEqual([['/native']]);
   });
 
-  it('keeps the proved closure for a Pages Router Function', async () => {
-    const routes = [route('/blog', 'pages'), route('/api/revalidate', 'pages-api')];
+  it('proves a Pages Router Function of a few pages, whose data are routes of their own', async () => {
+    const files = ['/', '/blog/[slug]', '/ssr', '/_error'];
+    const routes = [
+      ...files.map((id) => route(id, 'pages')),
+      ...files.map((id) => route(`/_next/data/build${id}.json`, 'pages', id)),
+    ];
 
-    await expect(carried(routes, '/blog')).resolves.toStrictEqual(['proved']);
+    await expect(carried(routes, '/')).resolves.toStrictEqual(['proved']);
+  });
+
+  it.each([
+    {
+      what: 'an API route, which no proof covers',
+      routes: [route('/blog', 'pages'), route('/api/revalidate', 'pages-api')],
+    },
+    {
+      what: 'more pages than the proofs are worth trying on',
+      routes: ['/blog', '/a', '/b', '/c', '/_error'].map((id) => route(id, 'pages')),
+    },
+  ])('carries the whole server output for a Function holding $what', async ({ routes }) => {
+    await expect(carried(routes, '/blog')).resolves.toStrictEqual(['server']);
+  });
+
+  it.each([
+    { layout: 'its only Function', others: [], name: 'app' },
+    { layout: 'one beside a Worker', others: [route('/worker')], name: 'app-2' },
+  ])('records what a native Function carries where it is $layout', async ({ others, name }) => {
+    const routes = [route('/blog', 'pages'), ...others];
+    const options = { budget: undefined, loads: load('/blog'), weighOnly: false };
+    const proved = await nativeFunctionLayout(context(routes), manifest(routes), options);
+    vi.mocked(buildNodeFunction).mockImplementation(async (...args) => {
+      const built = await node(...args);
+      return { ...built, carries: 'server', unproved: 'a page reads the clock' };
+    });
+    const refused = await nativeFunctionLayout(context(routes), manifest(routes), options);
+
+    expect([proved.plan, refused.plan]).toStrictEqual([
+      { nativeFunctions: [{ name, routes: ['/blog'], carries: 'proved' }] },
+      {
+        nativeFunctions: [
+          { name, routes: ['/blog'], carries: 'server', unproved: 'a page reads the clock' },
+        ],
+      },
+    ]);
   });
 });
 

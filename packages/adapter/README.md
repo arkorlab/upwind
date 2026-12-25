@@ -680,6 +680,13 @@ An existing graph-audit refusal also names the server entries whose Next.js trac
 addons, when those traces are available. This context is bounded and does not replace the original
 audit error or prove that a traced addon was invoked.
 
+The Function that owns a server entry which loads one is built for a Node.js container instead, which
+its host has to run ([`docs/native-functions.md`](../../docs/native-functions.md)). Its artifact
+carries the whole server output, as `next start` reads it, or, for a few pages of the Pages Router
+alone, the closure the proofs of that document accept. What they refuse does not fail the build:
+`plan.nativeFunctions` in `dependencies.json` records what a Function `carries`, `server` or
+`proved`, and as `unproved` what the proofs refused.
+
 A prerendered response alone does not make its server entry build-only. The Adapter API records
 [bypass, revalidation and fallback conditions separately from static compute](https://nextjs.org/docs/app/api-reference/adapters/output-types);
 Draft Mode or a later render can still need that entry. The adapter keeps those runtime contracts

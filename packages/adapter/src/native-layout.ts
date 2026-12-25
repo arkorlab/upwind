@@ -17,12 +17,24 @@ import {
   type FunctionsContext,
 } from './app-functions.ts';
 import type { RouteCode } from './collect.ts';
-import { AuditError } from './dependencies.ts';
+import { AuditError, displayPath } from './dependencies.ts';
 import { INSTRUMENTATION_NATIVE_OWNER } from './native-addon-entries.ts';
 import type { NativeLoad } from './native-loads.ts';
-import { buildNodeFunction, type NodeFunctionFiles } from './node-function.ts';
+import {
+  buildNodeFunction,
+  type NodeFunctionBuild,
+  type NodeFunctionFiles,
+} from './node-function.ts';
+import { NATIVE_NEXT_RELEASES } from './node-next-release.ts';
 import type { PlanBudget } from './plan.ts';
 import { everyFunction, placedEntrypoints } from './split.ts';
+
+/**
+ * The most pages a Function may have for its proof to be tried, Next.js's own error page among them.
+ * The proofs go through the whole runtime again for every page, in up to a minute each, and the
+ * more pages there are, the less likely every one of them has a shape they know.
+ */
+const MAX_PROVED_PAGES = 4;
 
 /** Preserve the existing module and Pages Router units, including shared middleware/error hooks. */
 export function nativeRouteOwners(
@@ -60,13 +72,37 @@ export function nativeRouteOwners(
 }
 
 /**
- * No proof covers the App Router's manifest consumers: a Node Function holding any App Router route
- * carries the whole server output instead of a proved closure of it.
+ * No proof covers the App Router's manifest consumers, nor an API route as Turbopack compiles one: a
+ * Node Function holding either carries the whole server output instead of a proved closure of it.
  */
 function nodeFunctionFiles(routes: readonly RouteCode[]): NodeFunctionFiles {
-  return routes.some((route) => route.kind === 'app-page' || route.kind === 'app-route')
-    ? 'server'
-    : 'proved';
+  // A page's data is a route of its own, over the page's module.
+  const pages = new Set(routes.map((route) => route.module?.filePath));
+  return pages.size <= MAX_PROVED_PAGES && routes.every((route) => route.kind === 'pages')
+    ? 'proved'
+    : 'server';
+}
+
+/** A native Function as the build's record keeps it: its routes, what it carries, and why. */
+function nativeFunctionRecord(
+  name: string,
+  routes: ReadonlySet<string>,
+  { carries, unproved }: NodeFunctionBuild,
+) {
+  return { name, routes: [...routes], carries, ...(unproved !== undefined && { unproved }) };
+}
+
+/**
+ * A Node Function carries Next.js's own files, some of them rewritten, which is done over the
+ * reviewed bytes of these releases alone. Said here, before each file is refused for its bytes.
+ */
+function assertReviewedRelease({ ctx }: FunctionsContext, loads: readonly NativeLoad[]): void {
+  const reviewed = NATIVE_NEXT_RELEASES.map((release): string => release.version);
+  if (reviewed.includes(ctx.nextVersion)) return;
+  const addons = new Set(loads.map((load) => displayPath(ctx.projectDir, load.binary)));
+  throw new AuditError(
+    `A Function that loads a native Node.js addon (${[...addons].join(', ')}) requires Next.js ${reviewed.join(', ')}; found ${ctx.nextVersion}`,
+  );
 }
 
 /** A native requirement does not license unrelated audit failures or move cache hits to compute. */
@@ -90,6 +126,7 @@ export async function nativeFunctionLayout<
       'Go Proxy requires Worker app Functions. A native Node Container cannot access the private Go Proxy service binding.',
     );
   }
+  assertReviewedRelease(context, options.loads);
   const every = everyFunction(context.ctx.config.basePath, manifest.entrypoints);
   const native = nativeRouteOwners(context.routes, options.loads, every);
   if (manifest.entrypoints.some((entry) => entry.runtime === 'go' && native.has(entry.id))) {
@@ -115,7 +152,7 @@ export async function nativeFunctionLayout<
     return {
       runtimeManifest,
       built: [{ name: PRIMARY_FUNCTION, built }],
-      plan: { nativeFunctions: [{ name: PRIMARY_FUNCTION, routes: [...native] }] },
+      plan: { nativeFunctions: [nativeFunctionRecord(PRIMARY_FUNCTION, native, built)] },
     };
   }
   const workerIds = new Set(workers.map((route) => route.id));
@@ -170,10 +207,14 @@ export async function nativeFunctionLayout<
     );
   const input = await appFunctionInput(context, json, { name, routes: held }, false);
   const carries = nodeFunctionFiles(context.routes.filter((route) => held.has(route.id)));
-  built.push({ name, built: await buildNodeFunction(input, options.loads, carries) });
+  const nativeBuilt = await buildNodeFunction(input, options.loads, carries);
+  built.push({ name, built: nativeBuilt });
   return {
     runtimeManifest,
     built,
-    plan: { ...planned.plan, nativeFunctions: [{ name, routes: [...native] }] },
+    plan: {
+      ...planned.plan,
+      nativeFunctions: [nativeFunctionRecord(name, native, nativeBuilt)],
+    },
   };
 }
