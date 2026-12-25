@@ -135,6 +135,7 @@ describe('the connections of a server that stops', () => {
 
   it('answers a request that had arrived, unread, on a connection that was idle', async () => {
     const { connections, client } = await serving((req, res) => {
+      res.setHeader('content-type', 'text/plain');
       res.end(`answered ${String(req.url)}`);
     });
     const kept = await client();

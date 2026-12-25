@@ -91,8 +91,9 @@ function headerFixture(request: IncomingMessage, response: ServerResponse): bool
       'content-encoding': 'compress',
       'x-copy': '1',
     });
+    const closed = headersClosed.get(request.url);
     response.on('close', () => {
-      headersClosed.get(request.url ?? '')?.();
+      if (typeof closed === 'function') closed();
     });
     response.flushHeaders();
     return true;

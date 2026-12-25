@@ -85,6 +85,13 @@ describe('every workflow', () => {
     ]);
   });
 
+  // It runs what it is told to check out, with the caches a run of its caller may write.
+  it('is told which commit to check by the release alone, of those that call `ci.yaml`', () => {
+    const calling = jobs.filter(({ text }) => text.includes('uses: ./.github/workflows/ci.yaml'));
+
+    expect(calling.map(({ name }) => name)).toStrictEqual(['publish.yaml: checks']);
+  });
+
   it('leaves its token in a checkout only for a job that pushes', () => {
     const keeping = jobs.filter(({ text }) => {
       const checkouts = stepsOf(text).filter((step) => step.includes('uses: actions/checkout@'));

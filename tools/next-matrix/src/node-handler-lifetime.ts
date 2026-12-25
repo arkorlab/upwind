@@ -11,10 +11,10 @@ const CLEANUP_MS = 5000;
 const HTTP_OK = 200;
 const OBSERVER_BINDING = 'OBSERVER';
 const ROOT = path.resolve(import.meta.dirname, '../../..');
-const HOLD = '  retainHandler(dispatch.input, res, handled);';
+const HOLD = '  retainHandler(dispatch.input, res, dispatch.handled);';
 const GUARDED_HOLD = [
   '  if (changesSomething(dispatch.input.request.method)) {',
-  '    dispatch.input.waitUntil(handled);',
+  '    dispatch.input.waitUntil(dispatch.handled);',
   '  }',
 ].join('\n');
 const WORKER = `

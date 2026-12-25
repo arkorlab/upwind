@@ -756,7 +756,7 @@ describe('workflow security', () => {
     const workflow = readFileSync(path.join(repository, '.github/workflows/publish.yaml'), 'utf8');
 
     expect(workflow).not.toMatch(/ref: \$\{\{ inputs\.tag \}\}/u);
-    expect(workflow.match(/ref: \$\{\{ needs\.verify\.outputs\.commit \}\}/gu)).toHaveLength(5);
+    expect(workflow.match(/ref: \$\{\{ needs\.verify\.outputs\.commit \}\}/gu)).toHaveLength(4);
     expect(workflow).toContain('needs: [verify, checks, build]');
     expect(workflow).toContain('needs: [verify, publish]');
     expect(workflow).toContain('needs: [verify, build, provenance]');
@@ -769,9 +769,13 @@ describe('workflow security', () => {
       .slice(1)
       .map((step) => step.split(/^ {6}- /mu, 1)[0] ?? '');
     // One that took no `ref` would check whatever commit the release was started from.
-    const elsewhere = checkouts.filter((step) => !/^ {10}ref: \$\{\{ inputs\.ref\b/mu.test(step));
+    const elsewhere = checkouts.filter(
+      (step) => !/^ {10}ref: \$\{\{ inputs\.revision\b/mu.test(step),
+    );
 
-    expect(releaseJob('checks')).toContain('    uses: ./.github/workflows/ci.yaml\n');
+    expect(releaseJob('checks')).toMatch(
+      /^ {4}uses: \.\/\.github\/workflows\/ci\.yaml\n {4}with:\n {6}revision: \$\{\{ needs\.verify\.outputs\.commit \}\}$/mu,
+    );
     expect(releaseJob('publish')).toContain('    needs: [verify, checks, build]\n');
     expect(checkouts.length).toBeGreaterThan(10);
     expect(elsewhere).toStrictEqual([]);

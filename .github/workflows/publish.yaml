@@ -255,7 +255,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/ci.yaml
     with:
-      ref: ${{ needs.verify.outputs.commit }}
+      revision: ${{ needs.verify.outputs.commit }}
       # High and critical advisories stop a release outright, while low and moderate advisories against
       # build tooling are enforced on `main` without blocking an urgent release over a linter advisory.
       # What travels to a reader is the production closure, which this release attaches as an SBOM.
