@@ -634,6 +634,12 @@ jobs:
           node scripts/brand/render.mjs --check
       # Build the website with its released adapter, independently of workspace packages.
       - run: pnpm build
+      # In the runner's own Chrome, on the build just made (the middleware check below builds again
+      # for itself): where the pages stand between a phone and a desk, and what a copy does when the
+      # clipboard is slow or refuses.
+      - name: Built pages in a browser
+        timeout-minutes: 5
+        run: node scripts/check-pages.mjs
       - name: Compiled Edge middleware behavior
         timeout-minutes: 2
         run: node scripts/check-middleware.mjs

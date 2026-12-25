@@ -77,9 +77,13 @@ export function PageActions({
     if (manualStatus === 'idle') {
       return undefined;
     }
-    const timer = setTimeout(() => {
-      setManualStatus('idle');
-    }, 2000);
+    // A refusal stays for longer, as in `use-copy-feedback.ts`: it is the one a reader has to act on.
+    const timer = setTimeout(
+      () => {
+        setManualStatus('idle');
+      },
+      manualStatus === 'failed' ? 10_000 : 2000,
+    );
     return () => {
       clearTimeout(timer);
     };
@@ -161,7 +165,23 @@ export function PageActions({
   const control =
     'inline-flex h-8 items-center gap-ui-inline border-ui border-border bg-bg text-ui-label font-medium transition-colors hover:bg-subtle';
   return (
-    <div ref={root} data-track-placement="page_actions" className="relative inline-flex">
+    // `ml-auto`: where the breadcrumbs take the whole line and this wraps under them, it stays at the
+    // right, so the menu that opens leftwards from it stays on the screen.
+    <div ref={root} data-track-placement="page_actions" className="relative ml-auto inline-flex">
+      {/*
+        Below `sm` the copy button is not shown and the copy is made from the menu, which closes: this
+        is where its outcome is said there, in sight and to assistive technology. The button says its
+        own from `sm` up.
+      */}
+      <span
+        role="status"
+        className={cx(
+          'mr-ui-related self-center text-ui-caption font-medium sm:hidden',
+          current === 'idle' && 'hidden',
+        )}
+      >
+        {current === 'idle' ? '' : word}
+      </span>
       <button
         type="button"
         onClick={() => {
@@ -191,7 +211,7 @@ export function PageActions({
         <div
           role="menu"
           aria-label={labels.moreActions}
-          className="absolute top-full right-0 z-30 mt-1 w-72 rounded-ui border-ui border-frame bg-bg p-1"
+          className="absolute top-full right-0 z-30 mt-1 w-72 max-w-[calc(100vw-2*var(--spacing-ui-gutter))] rounded-ui border-ui border-frame bg-bg p-1"
         >
           <button
             type="button"

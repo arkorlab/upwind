@@ -49,9 +49,6 @@
   --radius-ui: 0;
   --radius-inset: 0;
 
-  /* Where the page has room for two fields side by side; below it they are stacked. */
-  --breakpoint-wide: 64rem;
-
   --text-ui-caption: 0.8125rem;
   --text-ui-caption--line-height: 1.125rem;
   --text-ui-body: 0.9375rem;

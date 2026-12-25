@@ -2,6 +2,20 @@
 @import '../brand/tokens.css';
 
 /*
+ * Where the landing page has room for two fields side by side; below it they are stacked. Asked of
+ * the page's own width (`.page` in `landing.module.css` is the container), not of the window, and by
+ * the same number as that file's `@container` rule: a scrollbar that takes 15px of a 1,024px window
+ * once left the header transparent over paper, its white mark on white, because the utilities went
+ * by the window and the fields by the page.
+ *
+ * 75rem, not the 64rem of a tablet held sideways: the wide route is drawn in hundredths of the
+ * width, text has a smallest size, and under 75rem the check on the first field (its commands, and
+ * what a copy says back) ran past the stretch of black it stands on and into the next step.
+ */
+@custom-variant wide (@container (min-width: 75rem));
+@custom-variant max-wide (@container not (min-width: 75rem));
+
+/*
  * Dark mode: the system's scheme, unless the reader chose the other one with the header's
  * switch, which puts `dark` or `light` on `<html>` (`components/docs/theme.ts`; an inline script in
  * the root layout restores the choice before the first paint). Every `dark:` utility and the dark
@@ -102,6 +116,17 @@
   }
   .on-field :focus-visible {
     outline-color: var(--color-on-field);
+  }
+  /*
+   * The documentation's header, which is on the field only below `lg`. `max-lg:on-field` on it did
+   * nothing: `.on-field` is a class of this file, not a utility, so no variant of it exists, and the
+   * ring was the text colour on a field of the same colour. Not inside a dialog the header opens
+   * (the search): that one is on paper.
+   */
+  @media (width < 64rem) {
+    [data-narrow-field] :focus-visible:not(dialog *) {
+      outline-color: var(--color-on-field);
+    }
   }
 
   /*

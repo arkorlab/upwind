@@ -138,13 +138,23 @@ function StatusNote({
  * The black field behind the sidebar: full height, and narrower below its shoulder, where the edge
  * turns through the same 45° and the same arc as everywhere else. Still, and without sand: text a
  * reader works in is beside it all the time.
+ *
+ * Two pieces, both sized in rem like the sidebar on it: the shoulder, drawn, and the column under it.
+ * As one `clip-path: path(…)` the shape was in pixels, so a reader whose browser sets text at 24px
+ * got a sidebar half as wide again on a field that had not grown, and its white text on paper.
  */
 function SidebarField(): ReactNode {
   return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none fixed inset-y-0 left-0 z-1 w-75 bg-field [clip-path:path('M0_0H232L300_68C262_71_238_98_238_144V4000H0Z')]"
-    />
+    <div aria-hidden="true" className="pointer-events-none fixed inset-y-0 left-0 z-1 w-75">
+      <svg
+        viewBox="0 0 300 144"
+        preserveAspectRatio="none"
+        className="absolute top-0 left-0 h-36 w-full fill-field"
+      >
+        <path d="M0 0H232L300 68C262 71 238 98 238 144H0Z" />
+      </svg>
+      <div className="absolute top-36 bottom-0 left-0 w-[14.875rem] bg-field" />
+    </div>
   );
 }
 
@@ -242,10 +252,10 @@ export default async function DocsPageRoute(props: DocsParams): Promise<ReactNod
                 />
               )}
               <div className="min-w-0">
-                <h1 className="text-[clamp(2.25rem,5.2vw,4.75rem)]/none font-[650] tracking-display text-balance wrap-break-word [&:lang(ja)]:text-[clamp(1.875rem,4vw,3.5rem)]/[1.18] [&:lang(ja)]:tracking-[-0.035em]">
+                <h1 className="text-[clamp(2.25rem,5.2vw,4.75rem)]/none font-[650] tracking-display text-balance wrap-anywhere [&:lang(ja)]:text-[clamp(1.875rem,4vw,3.5rem)]/[1.18] [&:lang(ja)]:tracking-[-0.035em]">
                   {page.frontmatter.title}
                 </h1>
-                <p className="mt-5 text-lead text-pretty text-muted [&:lang(ja)]:text-[1.125rem]/[1.8]">
+                <p className="mt-5 text-lead text-pretty wrap-anywhere text-muted [&:lang(ja)]:text-[1.125rem]/[1.8]">
                   <InlineText text={page.frontmatter.description} />
                 </p>
                 {page.frontmatter.status === undefined ? null : (

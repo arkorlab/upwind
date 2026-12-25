@@ -85,7 +85,7 @@ const INTENTS: readonly {
       '価格',
       '無料プラン',
     ],
-    unless: ['log', 'ログ'],
+    unless: ['log', 'logs', 'logging', 'ログ'],
     slug: 'resources/faq',
     id: 'what-does-it-cost',
   },
@@ -104,7 +104,7 @@ const INTENTS: readonly {
       '価格',
       '無料プラン',
     ],
-    unless: ['log', 'ログ'],
+    unless: ['log', 'logs', 'logging', 'ログ'],
     slug: 'resources/common-questions',
     id: 'does-upwind-need-cloudflare-workers-paid',
   },
@@ -183,19 +183,26 @@ export function searchTerms(query: string): string[] {
 }
 
 /**
- * Whether a term is in a text. A name of three letters or digits or fewer (`aws`, `kv`, `r2`, `d1`)
+ * Whether a word is in a text. A name of three letters or digits or fewer (`aws`, `kv`, `r2`, `d1`)
  * has to stand as a word: it is otherwise found inside "draws" and "level". Longer words, and
  * Japanese, are found anywhere, which is what finds "deployment" for "deploy".
  */
+function matcher(word: string): (text: string) => boolean {
+  if (!/^[a-z0-9]{1,3}$/u.test(word)) {
+    return (text) => text.includes(word);
+  }
+  const whole = new RegExp(`(?<![a-z0-9])${word}(?![a-z0-9])`, 'u');
+  return (text) => whole.test(text);
+}
+
+/**
+ * Whether a term, or a word that means the same, is in a text. `Object.hasOwn`, because a visitor
+ * may type any word: `SYNONYMS['constructor']` is the function every object inherits, and spreading
+ * it threw while the dialog rendered, which took the whole page down.
+ */
 function finder(term: string): (text: string) => boolean {
-  const words = [term, ...(SYNONYMS[term] ?? [])];
-  const tests = words.map((word) => {
-    if (!/^[a-z0-9]{1,3}$/u.test(word)) {
-      return (text: string) => text.includes(word);
-    }
-    const whole = new RegExp(`(?<![a-z0-9])${word}(?![a-z0-9])`, 'u');
-    return (text: string) => whole.test(text);
-  });
+  const same = Object.hasOwn(SYNONYMS, term) ? (SYNONYMS[term] ?? []) : [];
+  const tests = [term, ...same].map((word) => matcher(word));
   return (text) => tests.some((test) => test(text));
 }
 
@@ -220,10 +227,12 @@ export function search(index: SearchIndex, query: string): SearchResult[] {
   }
   const phrase = terms.join(' ');
   const finders = terms.map((term) => finder(term));
+  const whole = matcher(phrase);
   const intents = INTENTS.filter(
     (intent) =>
-      intent.phrases.some((item) => phrase.includes(item)) &&
-      !(intent.unless ?? []).some((item) => phrase.includes(item)),
+      // By the same rule as the text: "draws" asks nothing about AWS.
+      intent.phrases.some((item) => matcher(item)(phrase)) &&
+      !(intent.unless ?? []).some((item) => matcher(item)(phrase)),
   );
   const results: SearchResult[] = [];
   for (const page of index.pages) {
@@ -242,10 +251,10 @@ export function search(index: SearchIndex, query: string): SearchResult[] {
       for (const found of finders) {
         score += (found(title) ? 10 : 0) + (found(heading) ? 6 : 0) + (found(body) ? 1 : 0);
       }
-      if (title.includes(phrase)) {
+      if (whole(title)) {
         score += 8;
       }
-      if (heading.includes(phrase)) {
+      if (whole(heading)) {
         score += 5;
       }
       if (section.id === '') {

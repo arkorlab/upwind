@@ -1,6 +1,6 @@
 'use client';
 
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { cx } from '@/components/docs/cx.ts';
 import { selectText, useCopyFeedback } from '@/components/docs/use-copy-feedback.ts';
@@ -43,6 +43,17 @@ export function AgentButton({
 }): ReactNode {
   const { status, copy } = useCopyFeedback();
   const [outcome, setOutcome] = useState<'copied' | 'failed'>();
+  // Whether this button is still the one on the page. The picker keys it by goal, so choosing
+  // another goal while the clipboard is answering replaces it, and `textId` then names the prompt of
+  // the new goal: a refusal that came late opened and selected that one, for a reader who had asked
+  // for the other to be copied.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   return (
     <>
       <button
@@ -50,16 +61,22 @@ export function AgentButton({
         onClick={() => {
           const page = currentPage();
           copy(prompt, (copied) => {
-            setOutcome(copied ? 'copied' : 'failed');
-            if (!copied) {
-              onRefused?.();
-              if (textId !== undefined) {
-                // After the frame in which `onRefused` put the text on the page.
-                requestAnimationFrame(() => {
-                  selectText(textId);
-                });
+            if (here.current) {
+              setOutcome(copied ? 'copied' : 'failed');
+              if (!copied) {
+                onRefused?.();
+                if (textId !== undefined) {
+                  // After the frame in which `onRefused` put the text on the page, and only if the
+                  // reader did not choose another goal within it.
+                  requestAnimationFrame(() => {
+                    if (here.current) {
+                      selectText(textId);
+                    }
+                  });
+                }
               }
             }
+            // Counted either way: the press was made, and this is how the clipboard answered it.
             track(
               'landing:agent_prompt_copy',
               { goal_name: goal, is_success: copied },

@@ -127,11 +127,11 @@ Without `--dry-run` or `--apply`, it asks `[y/N]` on a terminal and writes nothi
 
 `upwind deploy --dry-run` is another check, for later. The two differ in what they run and touch:
 
-|                       | `upwind migrate --dry-run` | [`upwind deploy --dry-run`](#upwind-deploy)                |
-| --------------------- | -------------------------- | ---------------------------------------------------------- |
-| Runs the app's code   | No                         | Yes: it builds, unless `--prebuilt`                        |
-| Writes to the project | Nothing                    | The build, in `.arkor/`                                    |
-| Reads your account    | No                         | Only where a token or a login is found; it changes nothing |
+|                       | `upwind migrate --dry-run` | [`upwind deploy --dry-run`](#upwind-deploy)                                                                                                                                                                                                                                                                                                                                                                 |
+| --------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Runs the app's code   | No                         | Yes: it builds, unless `--prebuilt`                                                                                                                                                                                                                                                                                                                                                                         |
+| Writes to the project | Nothing                    | What a build writes: Next.js's own output, the build in `.arkor/` and `.upwind/deploy/cache-host.mjs`. With an `@stayingupwind/auth` config, the build also prepares the [`/__upwind/auth`](/docs/concepts/front-door#__upwindauth) route under `app/` and its secret; once the config is gone, it removes the route it wrote. With `--prebuilt` it builds nothing and reads the build already in `.arkor/` |
+| Reads your account    | No                         | Only where a token or a login is found; it changes nothing                                                                                                                                                                                                                                                                                                                                                  |
 
 Ask for the first to learn whether an app can take Upwind, and the second once it builds.
 

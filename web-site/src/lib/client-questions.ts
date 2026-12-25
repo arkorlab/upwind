@@ -100,6 +100,38 @@ export function readClientQuestion(
   return { email: address, question: text, locale: locale === 'ja' ? 'ja' : 'en', stack };
 }
 
+/** How long the place that keeps questions has to answer. */
+const FORWARD_DEADLINE_MS = 10_000;
+
+/**
+ * Hands a question to the place that keeps them, and says whether that place took it: it answered
+ * 2xx itself, in time.
+ *
+ * A redirect is not followed. `fetch` follows one by default, as a `GET` without the body, so an
+ * address that sends its visitors to a sign-in page answered 200 for that page, the form said
+ * "sent", and the question was nowhere.
+ */
+export async function forwardClientQuestion(
+  destination: string,
+  question: ClientQuestion,
+  deadlineMs: number = FORWARD_DEADLINE_MS,
+): Promise<boolean> {
+  try {
+    const forwarded = await fetch(destination, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(question),
+      redirect: 'manual',
+      signal: AbortSignal.timeout(deadlineMs),
+    });
+    // Read to its end, so that the connection is not left open on an answer nobody reads.
+    await forwarded.body?.cancel();
+    return forwarded.status >= 200 && forwarded.status < 300;
+  } catch {
+    return false;
+  }
+}
+
 export interface ClientQuestionCopy {
   readonly title: string;
   readonly body: string;

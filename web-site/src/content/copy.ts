@@ -96,6 +96,8 @@ export interface Copy {
     /** The link to the page about working with a coding agent: it says what is behind it. */
     readonly allAgents: string;
     readonly copyCommand: string;
+    /** Said under a command the clipboard refused: the command is selected by then. */
+    readonly commandFailed: string;
     readonly commandCopied: string;
   };
   /** Whether an app is supported: the command that says, and what a build may be made of. */

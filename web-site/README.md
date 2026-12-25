@@ -105,7 +105,8 @@ measures nothing, and with them its visitors would only be marked as internal tr
 
 **Questions from the page for agencies.** `/docs/get-started/client-projects` ends in a form only
 where the build and the server are given `CLIENT_QUESTIONS_URL`: an address that takes a JSON `POST`
-of `{ email, question, locale, stack }` and answers 2xx once it has it. `src/app/ask.json/route.ts` sends a
+of `{ email, question, locale, stack }` and answers 2xx itself once it has it: a redirect is not
+followed and counts as not received, so an address behind a sign-in page will not do. `src/app/ask.json/route.ts` sends a
 question there and nowhere else, and no event holds a word of one. Unset, the page has no form.
 
 How it is wired:
@@ -159,6 +160,7 @@ documentation page, `docs_slug`.
 ```bash
 node --test scripts/agent-links.test.mjs scripts/sanitize.test.mjs   # the rules
 node scripts/check-analytics.mjs        # what a browser really sends; CHROME_PATH names one that is not Chrome
+node scripts/check-pages.mjs            # the built pages in a browser, after `pnpm build`: widths, refused and late copies
 ```
 
 To see it working, add `?__posthog_debug=true` to a page's URL and watch the console and the

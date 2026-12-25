@@ -176,6 +176,7 @@ Do not sign in anywhere or deploy.`,
     guide: 'Read the guide',
     allAgents: 'Read how to use Upwind with a coding agent',
     copyCommand: 'Copy',
+    commandFailed: 'Not copied. The command is selected: copy it from there.',
     commandCopied: 'Copied',
   },
   supported: {

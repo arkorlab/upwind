@@ -1,0 +1,583 @@
+/**
+ * What the built pages do in a real browser where a unit test cannot say: where things stand at the
+ * widths between a phone and a desk, and what a copy does when the clipboard is slow or refuses.
+ *
+ *     pnpm build && node scripts/check-pages.mjs
+ *
+ * Serves the build with `upwind preview` on this machine and asks nothing outside it. The clipboard
+ * is a stand-in that can be told to wait or to refuse. Each case is here because the page once got
+ * it wrong, and says how in its name; a case that fails is printed with what was measured.
+ *
+ * The browser is the machine's own Chrome, or the one `CHROME_PATH` names.
+ */
+
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+
+import { chromium } from 'playwright-core';
+
+import { THEME_CHANGED, THEME_STORAGE_KEY } from '../src/components/docs/theme.ts';
+
+const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const START_MS = 60_000;
+const LOCALES = ['ja', 'en'];
+
+async function freePort() {
+  const probe = createServer();
+  await new Promise((resolve) => probe.listen(0, '127.0.0.1', resolve));
+  const { port } = probe.address();
+  await new Promise((resolve) => probe.close(resolve));
+  return port;
+}
+
+/** A clipboard that does as `window.clipboardDoes` says: `'wait'` (until `window.refuse()`), `'refuse'`, or take it. */
+function standInClipboard() {
+  window.writes = [];
+  const answer = (text) => {
+    window.writes.push(text);
+    if (window.clipboardDoes === 'wait') {
+      return new Promise((_resolve, reject) => {
+        window.refuse = () => reject(new DOMException('refused', 'NotAllowedError'));
+      });
+    }
+    return window.clipboardDoes === 'refuse'
+      ? Promise.reject(new DOMException('refused', 'NotAllowedError'))
+      : Promise.resolve();
+  };
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: answer, write: () => answer('(a page)') },
+  });
+}
+
+let failed = 0;
+async function check(name, action) {
+  try {
+    await action();
+    console.log(`ok    ${name}`);
+  } catch (error) {
+    failed += 1;
+    console.log(`FAIL  ${name}\n      ${String(error.message).split('\n').join('\n      ')}`);
+  }
+}
+
+async function run(origin) {
+  const executablePath = process.env['CHROME_PATH'];
+  const browser = await chromium.launch(
+    executablePath === undefined ? { channel: 'chrome' } : { executablePath },
+  );
+
+  /** A page of the site at a width, with the stand-in clipboard, handed to `action`. */
+  async function on(url, width, action, { height = 1000, css } = {}) {
+    const context = await browser.newContext({
+      viewport: { width, height },
+      colorScheme: 'light',
+      locale: url.startsWith('/ja') ? 'ja' : 'en-US',
+    });
+    // Nothing but this machine: the landing page's one outside picture, and analytics, are not asked.
+    await context.route(
+      (address) => address.origin !== origin,
+      (route) => route.abort(),
+    );
+    await context.addInitScript(standInClipboard);
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    try {
+      await page.goto(origin + url);
+      if (css !== undefined) {
+        await page.addStyleTag({ content: css });
+      }
+      await page.evaluate(() => document.fonts.ready);
+      // Until the page's script runs: the picker's choices are disabled before it does.
+      if (/^\/(?:ja|en)$/u.test(url)) {
+        await page.locator('#agents input:enabled').first().waitFor({ state: 'attached' });
+      } else {
+        await page.waitForTimeout(400);
+      }
+      await action(page, context);
+      assert.deepEqual(errors, [], 'the page threw');
+    } finally {
+      await context.close();
+    }
+  }
+
+  const scrollsSideways = (page) =>
+    page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+
+  try {
+    // 01: `constructor` is a key every object answers to; looking a synonym up by it threw in render.
+    for (const locale of LOCALES) {
+      await check(`${locale}: searching the docs for "constructor" leaves the page standing`, () =>
+        on(`/${locale}/docs`, 1280, async (page) => {
+          await page.locator('header button[aria-haspopup="dialog"]:visible').first().click();
+          const input = page.locator('dialog input[type="search"]');
+          for (const query of ['deploy', 'constructor', 'Durable Object constructor', 'deploy']) {
+            await input.fill(query);
+            await page.waitForTimeout(250);
+            assert.ok(await input.isVisible(), `the dialog is gone after "${query}"`);
+          }
+          assert.ok((await page.locator('dialog a[href*="/docs/"]').count()) > 0, 'no result');
+          assert.ok(await page.locator('#content h1').count(), 'the page is gone');
+        }),
+      );
+    }
+
+    // 02: the first field's check grows with what it shows; the step under it once did not move.
+    for (const locale of LOCALES) {
+      for (const width of [1024, 1100, 1199, 1200, 1280, 1440]) {
+        await check(`${locale} ${width}px: the check never runs into the comparison`, () =>
+          on(`/${locale}`, width, async (page) => {
+            const over = () =>
+              page.evaluate(() => {
+                const intro = document.querySelector('#check').parentElement;
+                const proof = document.querySelector('#proof');
+                return Math.round(
+                  intro.getBoundingClientRect().bottom - proof.getBoundingClientRect().top,
+                );
+              });
+            const copy = page.locator('#check button').last();
+            const mode = page.locator('#check button[aria-pressed]');
+            const seen = { rest: await over() };
+            await copy.click();
+            await page.waitForTimeout(250);
+            seen.copied = await over();
+            await mode.click();
+            await page.locator('[data-check-panel="cli"]').waitFor();
+            seen.cli = await over();
+            await copy.click();
+            await page.waitForTimeout(250);
+            seen.cliCopied = await over();
+            await page.evaluate(() => {
+              window.clipboardDoes = 'refuse';
+            });
+            await copy.click();
+            await page.waitForTimeout(250);
+            seen.cliRefused = await over();
+            await mode.click();
+            await copy.click();
+            await page.waitForTimeout(250);
+            seen.refused = await over();
+            assert.ok(
+              Math.max(...Object.values(seen)) <= 0,
+              `overlap in px: ${JSON.stringify(seen)}`,
+            );
+            assert.ok((await scrollsSideways(page)) <= 0, 'the page scrolls sideways');
+          }),
+        );
+      }
+    }
+
+    // 15: a scrollbar that takes room makes the page narrower than the window. The header went by
+    // the window and the fields by the page, so for 15px of widths the mark was white on paper.
+    for (const width of [1024, 1205, 1215, 1280]) {
+      await check(`ja ${width}px with a 15px scrollbar: the mark stands on the field`, () =>
+        on(
+          '/ja',
+          width,
+          async (page) => {
+            const seen = await page.evaluate(() => {
+              const mark = document.querySelector(
+                'header[data-track-placement="header"] a[href^="/"]',
+              );
+              const wrap = mark.closest('header').parentElement;
+              let behind = 'none';
+              for (let at = mark; at !== wrap.parentElement; at = at.parentElement) {
+                const colour = getComputedStyle(at).backgroundColor;
+                if (!/rgba\(.*, 0\)$|transparent/u.test(colour)) {
+                  behind = colour;
+                  break;
+                }
+              }
+              const field = document.querySelector('main svg[preserveAspectRatio="none"]');
+              return {
+                page: wrap.parentElement.clientWidth,
+                behind,
+                fieldDrawn: getComputedStyle(field).display !== 'none',
+                mark: getComputedStyle(mark).color,
+              };
+            });
+            assert.ok(seen.page < width, `no scrollbar took room: ${JSON.stringify(seen)}`);
+            assert.ok(
+              seen.fieldDrawn ? seen.behind === 'none' : seen.behind !== 'none',
+              `the mark has no field behind it: ${JSON.stringify(seen)}`,
+            );
+            assert.notEqual(seen.behind, seen.mark);
+          },
+          // A headless browser's scrollbar takes no room: the same 15px, taken from the page's side.
+          { css: 'body{margin-right:15px}' },
+        ),
+      );
+    }
+
+    // 03: a refusal that arrives after the reader chose another goal is about a prompt no longer shown.
+    await check('ja: a late refusal does not open or select the prompt of another goal', () =>
+      on('/ja', 1280, async (page) => {
+        await page.evaluate(() => {
+          window.clipboardDoes = 'wait';
+        });
+        await page.locator('#agents button').first().click();
+        await page.waitForFunction(() => typeof window.refuse === 'function');
+        await page.locator('#agents label').last().click();
+        await page.waitForFunction(
+          () => document.querySelector('#agents pre').textContent !== window.writes[0],
+        );
+        await page.evaluate(() => window.refuse());
+        await page.waitForTimeout(450);
+        const seen = await page.evaluate(() => ({
+          opened: document.querySelector('#agents details').open,
+          selected: getSelection().toString() !== '',
+          focused: document.activeElement === document.querySelector('#agents pre'),
+        }));
+        assert.deepEqual(seen, { opened: false, selected: false, focused: false });
+      }),
+    );
+    await check('ja: a refusal for the goal still chosen opens and selects its prompt', () =>
+      on('/ja', 1280, async (page) => {
+        await page.evaluate(() => {
+          window.clipboardDoes = 'refuse';
+        });
+        await page.locator('#agents button').first().click();
+        await page.waitForTimeout(450);
+        const seen = await page.evaluate(() => ({
+          opened: document.querySelector('#agents details').open,
+          selected: getSelection().toString() === window.writes[0],
+        }));
+        assert.deepEqual(seen, { opened: true, selected: true });
+      }),
+    );
+
+    // 04: the refusal was said inside the button, which left the command no width: a letter a line.
+    for (const locale of LOCALES) {
+      for (const width of [320, 375]) {
+        for (const section of ['#supported', 'section[data-track-section="start"]']) {
+          await check(
+            `${locale} ${width}px ${section}: a refused command stays readable, and is selected`,
+            () =>
+              on(`/${locale}`, width, async (page) => {
+                await page.evaluate(() => {
+                  window.clipboardDoes = 'refuse';
+                });
+                const button = page.locator(`${section} button`).first();
+                const before = (await button.boundingBox()).height;
+                await button.click();
+                await page.waitForFunction(() => window.writes.length === 1);
+                await page.waitForTimeout(300);
+                const seen = await page.evaluate(
+                  (within) => ({
+                    selected: getSelection().toString(),
+                    said: document.querySelector(`${within} [role="status"]`)?.textContent ?? '',
+                    saidWidth:
+                      document.querySelector(`${within} [role="status"]`)?.getBoundingClientRect()
+                        .width ?? 0,
+                  }),
+                  section,
+                );
+                const after = (await button.boundingBox()).height;
+                assert.equal(seen.selected, await page.evaluate(() => window.writes[0]));
+                assert.ok(!seen.selected.startsWith('$'), 'the prompt sign is selected too');
+                assert.ok(after <= before + 1, `the button grew from ${before}px to ${after}px`);
+                assert.ok(
+                  seen.said !== '' && seen.saidWidth > 100,
+                  `nothing said: ${JSON.stringify(seen)}`,
+                );
+                assert.ok(seen.saidWidth <= width, 'the message is wider than the screen');
+              }),
+          );
+        }
+      }
+    }
+    for (const locale of LOCALES) {
+      await check(`${locale} 320px: a refused prompt in the docs does not widen the page`, () =>
+        on(`/${locale}/docs/get-started/client-projects`, 320, async (page) => {
+          await page.evaluate(() => {
+            window.clipboardDoes = 'refuse';
+          });
+          await page.locator('[data-prompt] button').first().click();
+          await page.waitForFunction(() => window.writes.length === 1);
+          await page.waitForTimeout(300);
+          assert.ok(
+            (await scrollsSideways(page)) <= 0,
+            `wider by ${await scrollsSideways(page)}px`,
+          );
+          const said = page.locator('[data-prompt] [role="status"]').first();
+          assert.ok(await said.isVisible(), 'the refusal is not said');
+          assert.equal(
+            await page.evaluate(() => getSelection().toString().length > 0),
+            true,
+            'the prompt is not selected',
+          );
+        }),
+      );
+    }
+
+    // 08: the menu opens leftwards from its button, which wrapped to the left edge under long breadcrumbs.
+    for (const slug of ['storage/workflows', 'storage/durable-objects']) {
+      await check(`ja 320px ${slug}: the page menu opens on the screen`, () =>
+        on(`/ja/docs/${slug}`, 320, async (page) => {
+          await page.locator('[data-track-placement="page_actions"] button[aria-haspopup]').click();
+          const menu = page.getByRole('menu').first();
+          await menu.waitFor();
+          const box = await menu.boundingBox();
+          assert.ok(box.x >= 0 && box.x + box.width <= 320, JSON.stringify(box));
+          for (const item of await page.getByRole('menuitem').all()) {
+            const at = await item.boundingBox();
+            assert.ok(at.x >= 0 && at.x + at.width <= 320, 'an item is off the screen');
+          }
+        }),
+      );
+    }
+
+    // 09: on a phone the copy is made from the menu, which closes; what became of it was said nowhere.
+    for (const does of ['take', 'refuse']) {
+      await check(
+        `ja 390px: "copy page" from the menu says that the clipboard did ${does} it`,
+        () =>
+          on('/ja/docs/get-started/agents', 390, async (page) => {
+            await page.evaluate((value) => {
+              window.clipboardDoes = value;
+            }, does);
+            await page
+              .locator('[data-track-placement="page_actions"] button[aria-haspopup]')
+              .click();
+            await page.getByRole('menuitem').first().click();
+            const said = page.locator('[data-track-placement="page_actions"] [role="status"]');
+            await said.waitFor({ state: 'visible' });
+            assert.ok((await said.textContent()).trim() !== '');
+            const box = await said.boundingBox();
+            assert.ok(box.x >= 0 && box.x + box.width <= 390, 'said off the screen');
+          }),
+      );
+    }
+    await check('ja 1280px: the copy button still says what became of the copy', () =>
+      on('/ja/docs/get-started/agents', 1280, async (page) => {
+        const button = page.locator('[data-track-placement="page_actions"] button').first();
+        const before = await button.textContent();
+        await button.click();
+        await page.waitForFunction(() => window.writes.length === 1);
+        await page.waitForTimeout(300);
+        assert.notEqual(await button.textContent(), before);
+      }),
+    );
+
+    // 10: below `lg` the docs header is the field, and its focus ring was the field's own colour.
+    for (const width of [390, 820, 1280]) {
+      await check(`en ${width}px, light: every control of the docs header shows its focus`, () =>
+        on('/en/docs', width, async (page) => {
+          const seen = [];
+          for (let press = 0; press < 14; press += 1) {
+            await page.keyboard.press('Tab');
+            const inHeader = await page.evaluate(
+              () =>
+                document.activeElement?.closest('header[data-track-placement="docs_header"]') !==
+                null,
+            );
+            if (!inHeader) {
+              break;
+            }
+            // Past the transition of the colours, which is where the ring used to vanish.
+            await page.waitForTimeout(500);
+            seen.push(
+              await page.evaluate(() => {
+                const element = document.activeElement;
+                const style = getComputedStyle(element);
+                let behind = getComputedStyle(document.body).backgroundColor;
+                // From its parent: the ring is drawn 2px outside the control, on what is around it.
+                for (let at = element.parentElement; at !== null; at = at.parentElement) {
+                  const colour = getComputedStyle(at).backgroundColor;
+                  if (!/rgba\(.*, 0\)$|transparent/u.test(colour)) {
+                    behind = colour;
+                    break;
+                  }
+                  // The name's column from `lg` up: its field is drawn beside it, not around it.
+                  if (at.classList.contains('on-field')) {
+                    const probe = document.createElement('i');
+                    probe.style.backgroundColor = 'var(--color-field)';
+                    document.body.append(probe);
+                    behind = getComputedStyle(probe).backgroundColor;
+                    probe.remove();
+                    break;
+                  }
+                }
+                return {
+                  what: (element.getAttribute('aria-label') ?? element.textContent ?? '')
+                    .trim()
+                    .slice(0, 24),
+                  ring: style.outlineStyle === 'none' ? 'none' : style.outlineColor,
+                  behind,
+                };
+              }),
+            );
+          }
+          assert.ok(seen.length >= 4, `only ${seen.length} controls were reached`);
+          for (const control of seen) {
+            assert.ok(
+              control.ring !== 'none' && control.ring !== control.behind,
+              `no ring to see: ${JSON.stringify(control)}`,
+            );
+          }
+        }),
+      );
+    }
+
+    // 11: a heading that is one long name was wider than a phone, and took the page with it.
+    for (const slug of ['reference/auth', 'storage/workflows']) {
+      for (const locale of LOCALES) {
+        await check(`${locale} 390px ${slug}: the page is no wider than the screen`, () =>
+          on(`/${locale}/docs/${slug}`, 390, async (page) => {
+            assert.ok(
+              (await scrollsSideways(page)) <= 0,
+              `wider by ${await scrollsSideways(page)}px`,
+            );
+          }),
+        );
+      }
+    }
+
+    // 12: the sidebar is sized in rem and its field was cut in px: at a larger text size it outgrew it.
+    for (const size of [16, 24]) {
+      for (const locale of LOCALES) {
+        await check(`${locale}, text at ${size}px: the sidebar is on its field`, () =>
+          on(
+            `/${locale}/docs/storage/durable-objects`,
+            Math.round((1650 * size) / 24) + (size === 16 ? 180 : 0),
+            async (page) => {
+              const seen = await page.evaluate(() => {
+                const aside = document.querySelector('aside[data-track-placement="sidebar"]');
+                const column = aside.previousElementSibling.lastElementChild;
+                return {
+                  shown: getComputedStyle(aside.parentElement).display !== 'none',
+                  aside: Math.round(aside.getBoundingClientRect().right),
+                  column: Math.round(column.getBoundingClientRect().right),
+                  bottom: Math.round(column.getBoundingClientRect().bottom),
+                  window: innerHeight,
+                  links: [...aside.querySelectorAll('a, p, h2, h3, span')].filter(
+                    (element) =>
+                      element.getBoundingClientRect().right > column.getBoundingClientRect().right,
+                  ).length,
+                };
+              });
+              assert.ok(seen.shown, 'the sidebar is not shown at this width');
+              assert.ok(
+                seen.aside <= seen.column && seen.links === 0 && seen.bottom >= seen.window,
+                JSON.stringify(seen),
+              );
+            },
+            { css: `html{font-size:${size}px}` },
+          ),
+        );
+      }
+    }
+
+    // 16: three columns beside the row's name did not fit 320px in English, and the page clips.
+    for (const locale of LOCALES) {
+      await check(`${locale} 320px: the comparison's last column is on the screen`, () =>
+        on(`/${locale}`, 320, async (page) => {
+          const seen = await page.evaluate(() => {
+            const table = document.querySelector('#proof table');
+            const last = table.querySelector('thead th:last-child').getBoundingClientRect();
+            const box = table.parentElement;
+            return {
+              last: Math.round(last.right),
+              box: Math.round(box.getBoundingClientRect().right),
+              scrolls: box.scrollWidth > box.clientWidth,
+              note: Math.round(
+                Math.max(
+                  ...[...document.querySelectorAll('#proof li')].map(
+                    (item) => item.getBoundingClientRect().right,
+                  ),
+                ),
+              ),
+            };
+          });
+          assert.ok(seen.box <= 320 && seen.note <= 320, JSON.stringify(seen));
+          assert.ok(seen.last <= seen.box || seen.scrolls, JSON.stringify(seen));
+        }),
+      );
+    }
+
+    // 17: a choice made in another tab was applied without the event the sand listens for.
+    await check('a scheme chosen in another tab reaches this one, with its event', () =>
+      on('/en', 1280, async (page, context) => {
+        await page.evaluate((event) => {
+          window.heard = 0;
+          addEventListener(event, () => {
+            window.heard += 1;
+          });
+        }, THEME_CHANGED);
+        const other = await context.newPage();
+        await other.goto(`${origin}/en/docs`);
+        for (const [choice, expected] of [
+          ['dark', 'dark'],
+          ['light', 'light'],
+          [null, ''],
+        ]) {
+          const heard = await page.evaluate(() => window.heard);
+          await other.evaluate(
+            ([key, value]) => {
+              if (value === null) {
+                localStorage.removeItem(key);
+              } else {
+                localStorage.setItem(key, value);
+              }
+            },
+            [THEME_STORAGE_KEY, choice],
+          );
+          await page.waitForFunction((count) => window.heard > count, heard);
+          const classes = await page.evaluate(() =>
+            ['dark', 'light']
+              .filter((name) => document.documentElement.classList.contains(name))
+              .join(' '),
+          );
+          assert.equal(classes, expected);
+        }
+      }),
+    );
+  } finally {
+    await browser.close();
+  }
+}
+
+const port = await freePort();
+const origin = `http://127.0.0.1:${port}`;
+const server = spawn(
+  process.execPath,
+  [path.join(SITE, 'node_modules/upwind/dist/cli.js'), 'preview', '--port', String(port)],
+  {
+    cwd: SITE,
+    env: { ...process.env, NEXT_TELEMETRY_DISABLED: '1', UPWIND_TELEMETRY_DISABLED: '1' },
+    stdio: ['ignore', 'ignore', 'inherit'],
+  },
+);
+const stopped = new Promise((resolve) => server.once('exit', resolve));
+try {
+  const deadline = Date.now() + START_MS;
+  for (;;) {
+    assert.equal(server.exitCode, null, 'the preview stopped: run `pnpm build` first');
+    try {
+      if ((await fetch(`${origin}/en`)).ok) {
+        break;
+      }
+    } catch {
+      // Not listening yet.
+    }
+    assert.ok(Date.now() < deadline, 'the preview did not start');
+    await sleep(250);
+  }
+  await run(origin);
+} finally {
+  server.kill('SIGTERM');
+  await stopped;
+}
+if (failed > 0) {
+  console.log(`\n${failed} failed`);
+  process.exitCode = 1;
+} else {
+  console.log('\nevery page case passed');
+}

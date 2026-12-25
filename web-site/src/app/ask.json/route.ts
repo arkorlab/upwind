@@ -1,8 +1,12 @@
-import { clientQuestionsUrl, readClientQuestion } from '@/lib/client-questions.ts';
+import {
+  clientQuestionsUrl,
+  forwardClientQuestion,
+  readClientQuestion,
+} from '@/lib/client-questions.ts';
 
 /**
  * `POST /ask.json`: takes a question from the page for agencies and hands it to wherever this host
- * keeps them (`lib/client-questions.ts`). It answers 200 only once that place has answered 2xx, so
+ * keeps them (`lib/client-questions.ts`). It answers 200 only once that place has itself answered 2xx (a redirect is not followed), so
  * "sent" on the page means received, and not that a request left the browser.
  *
  * Nothing of a question is logged or measured here. A request from another site's page is refused:
@@ -13,7 +17,6 @@ export const dynamic = 'force-dynamic';
 
 /** A question is two short fields; a larger body is not one. */
 const BODY_LIMIT = 16 * 1024;
-const FORWARD_DEADLINE_MS = 10_000;
 
 function answer(status: number, problem?: string): Response {
   return Response.json(problem === undefined ? { ok: true } : { ok: false, problem }, {
@@ -75,15 +78,7 @@ export async function POST(request: Request): Promise<Response> {
   if (typeof question === 'string') {
     return answer(400, question);
   }
-  try {
-    const forwarded = await fetch(destination, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(question),
-      signal: AbortSignal.timeout(FORWARD_DEADLINE_MS),
-    });
-    return forwarded.ok ? answer(200) : answer(502, 'unavailable');
-  } catch {
-    return answer(502, 'unavailable');
-  }
+  return (await forwardClientQuestion(destination, question))
+    ? answer(200)
+    : answer(502, 'unavailable');
 }

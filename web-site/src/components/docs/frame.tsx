@@ -39,6 +39,7 @@ export function DocsHeader({
   return (
     <header
       data-track-placement="docs_header"
+      data-narrow-field
       className="sticky top-0 z-20 max-lg:bg-field max-lg:text-on-field"
     >
       <a
@@ -47,7 +48,7 @@ export function DocsHeader({
       >
         {chrome.skipToContent}
       </a>
-      <div className={`${FRAME} max-lg:on-field flex h-16 items-center`}>
+      <div className={`${FRAME} flex h-16 items-center`}>
         <div className="-ml-3 lg:hidden">
           <MobileNav label={chrome.menu} closeLabel={chrome.closeMenu}>
             {sidebar}

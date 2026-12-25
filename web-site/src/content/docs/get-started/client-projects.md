@@ -7,11 +7,11 @@ description: For agencies and contractors — a read-only review prompt for your
 When the app belongs to a client, the question is not only whether it builds. It is who owns the account, what the client has asked for, and whether they can run it without you. This page helps you answer that before you propose anything.
 
 :::prompt{title="Review this client project" description="Paste into a coding agent you are allowed to use on the client's project. It reads, runs nothing, changes nothing, and stops before anything is sent."}
-Help me decide whether to propose Upwind (the open-source Next.js adapter, https://github.com/arkorlab/upwind) for this client's Next.js project. This is a read-only review. Use only the materials and project files I am authorized to share. Do not open secrets or `.env` files, contact external services, install software, run diagnostics or builds, edit files, deploy, or send messages.
+Help me decide whether to propose Upwind (the open-source Next.js adapter, https://github.com/arkorlab/upwind) for this client's Next.js project. This is a read-only review. Use only the materials and project files I am authorized to share. Do not open secrets or `.env` files, contact external services, install software, run diagnostics or builds, edit files, deploy, or send messages. The one exception is the public Upwind guide whose address ends this prompt: you may fetch that one page, and nothing about this project goes into the request. If you cannot fetch it, say so and go on with what the project shows.
 
 Find the constraints that would change the decision. Who owns the infrastructure? Has the client specified a cloud provider or a particular service? What is painful about the current setup? If a location requirement applies, distinguish visitor location, API processing, server rendering, storage, caches and logs. How soon must changes appear? Who takes over after delivery? Ask at most three high-impact questions if needed, then continue with unknowns marked.
 
-Record the relevant Next.js, Node.js and Upwind versions and the build method. Read https://www.stayingupwind.com/docs/get-started/client-projects.md and compare keeping the current Next.js deployment with a suitable Upwind setup. Examine only dependencies that could affect this decision, such as auth, storage, scheduled work, images, invalidation across servers, staged rollout, CI, or client access. Flag anything that would need replacing if Upwind were removed. If the available evidence cannot establish support, say so.
+Record the relevant Next.js, Node.js and Upwind versions and the build method. Using that guide, compare keeping the current Next.js deployment with a suitable Upwind setup. Examine only dependencies that could affect this decision, such as auth, storage, scheduled work, images, invalidation across servers, staged rollout, CI, or client access. Flag anything that would need replacing if Upwind were removed. If the available evidence cannot establish support, say so.
 
 Return three items.
 
@@ -36,10 +36,12 @@ Return three items.
 
 Nothing here touches the client's deployment or needs their account.
 
-1. Run the [read-only diagnosis](/docs/get-started/existing-app#let-upwind-migrate-do-it) on a copy of the app.
-2. Build the copy and run [`upwind preview --check`](/docs/deploy/preview#check-a-build).
-3. Look at what a status code cannot tell you: the content of a dynamic page, a page before and after signing in, and a value after it is revalidated. See [what a passing check does not show](/docs/deploy/preview#what-a-passing-check-does-not-show).
-4. [Remove Upwind](/docs/get-started/existing-app#remove-upwind) from the copy and build it with `next build`, so that you can tell the client what going back takes.
+1. Run the [read-only diagnosis](/docs/get-started/existing-app#let-upwind-migrate-do-it), `upwind migrate --dry-run`. It writes nothing, so it shows what would change and builds nothing. A preview is not possible yet: the app has no adapter, and its build writes no `.arkor/` for the preview to read.
+2. Go on only once a trial is agreed and you may run the project's code. Make a disposable copy of the app, and do the rest there. [Try it on a copy](/docs/get-started/existing-app#try-it-on-a-copy) has the whole procedure, with what to take out of the copy first.
+3. In the copy only, apply the migration with `upwind migrate --apply`, do the steps it lists under `manual` that the install or the build needs, install, and build with the project's own `build` script. That build writes `.arkor/bundle.json`.
+4. Run [`upwind preview --check`](/docs/deploy/preview#check-a-build) in the copy.
+5. Look at what a status code cannot tell you: the content of a dynamic page, a page before and after signing in, and a value after it is revalidated. See [what a passing check does not show](/docs/deploy/preview#what-a-passing-check-does-not-show).
+6. [Remove Upwind](/docs/get-started/existing-app#remove-upwind) from the copy and build it with `next build`, so that you can tell the client what going back takes.
 
 ## A memo for the client
 

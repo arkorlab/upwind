@@ -256,7 +256,7 @@ The prompt is part of the link, so following one gives the prompt to that agent'
 
 The [home page](https://www.stayingupwind.com/) has a prompt for each thing you may have come to do: check an existing app, try Upwind and keep Vercel, move from OpenNext, use Cache Components, look into an error, or create an app. All but the last two start with `upwind migrate --dry-run`, which writes nothing, and ask before anything else is done.
 
-You can name your app's GitHub repository there. It is optional, and is added to the prompt and to the links. This site fetches nothing from it, and records neither the name nor the prompt.
+Choose what you came to do, copy its prompt, and paste it into an agent that has your app's project open. Nothing about your app is entered on the page: the prompt is the same text for every reader, and the agent learns about the project from where it runs.
 
 ## Tell your agent about these docs
 

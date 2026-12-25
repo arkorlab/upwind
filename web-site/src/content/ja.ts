@@ -168,6 +168,7 @@ ${LIMITS}`,
     guide: 'ガイドを読む',
     allAgents: 'コーディングエージェントでの使い方を読む',
     copyCommand: 'コピー',
+    commandFailed: 'コピーできませんでした。選択されたコマンドをコピーしてください。',
     commandCopied: 'コピーしました',
   },
   supported: {

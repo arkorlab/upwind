@@ -180,6 +180,35 @@
   font-size: 0.7em;
 }
 
+/* The table in a box of its own: whatever a column comes to, in any language or text size, it is
+   the table that scrolls and not the page, which clips what runs past its edge. */
+.resultsBox {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* On the narrowest phones the three columns did not fit beside the row's name in English, and the
+   last, vinext, was cut off at the page's edge: there the columns stand closer. */
+@container (max-width: 24rem) {
+  .results {
+    font-size: 1rem;
+  }
+
+  .results th,
+  .results td {
+    padding-inline: 0.1875rem;
+  }
+
+  .results th[scope='row'] {
+    padding-left: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .results thead th {
+    font-size: var(--text-ui-caption);
+  }
+}
+
 /* What a build may be made of: names in rows, large enough to be run down as a list. */
 .served {
   display: grid;
@@ -265,7 +294,8 @@
   padding: 2rem var(--gutter) 4rem;
 }
 
-@container (min-width: 64rem) {
+/* The same number as the `wide` variant in `app/globals.css`, which says why it is this one. */
+@container (min-width: 75rem) {
   .route {
     height: calc(var(--u) * (var(--length) - 6));
   }

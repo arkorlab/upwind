@@ -153,3 +153,48 @@ test('a technical use of "client" is not taken for a question about agency work'
     );
   }
 });
+
+test('a word every object inherits is searched like any other', () => {
+  // `constructor`, `toString` and `__proto__` are keys an object literal answers to without holding
+  // them: looking a synonym up by them threw, and the throw took the page down with the dialog.
+  for (const locale of ['en', 'ja']) {
+    for (const query of [
+      'constructor',
+      'Durable Object constructor',
+      'toString',
+      '__proto__',
+      'hasOwnProperty',
+    ]) {
+      assert.doesNotThrow(() => search(indexes[locale], query), `${locale}: ${query}`);
+    }
+    assert.ok(
+      search(indexes[locale], 'constructor').some((result) => result.slug.startsWith('storage/')),
+      `${locale}: constructor finds the storage pages that name it`,
+    );
+    // A word the list does hold still brings its synonyms.
+    assert.ok(search(indexes[locale], locale === 'ja' ? '料金' : 'pricing').length > 0);
+  }
+});
+
+test('a short name leads the ranking only where it is asked as a word', () => {
+  assert.equal(search(indexes.en, 'aws')[0]?.slug, 'deploy/node');
+  assert.equal(search(indexes.en, 'deploy to aws lambda')[0]?.slug, 'deploy/node');
+  const draws = search(indexes.en, 'draws');
+  assert.ok(draws.length > 0, 'the word itself is found');
+  assert.notEqual(draws[0].slug, 'deploy/node');
+  assert.ok(
+    draws.every((result) => result.slug !== 'deploy/node' || !result.snippet.includes('AWS')),
+    'no result is there for AWS',
+  );
+  // What keeps a question about logs out of the answer about cost is a word too.
+  assert.notEqual(
+    search(indexes.en, 'cost of logs')[0]?.id,
+    'does-upwind-need-cloudflare-workers-paid',
+  );
+  assert.ok(
+    search(indexes.en, 'catalog cost').some(
+      ({ id }) => id === 'does-upwind-need-cloudflare-workers-paid',
+    ),
+    '"catalog" is not a question about logs',
+  );
+});

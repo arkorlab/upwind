@@ -17,7 +17,7 @@ npx, npm and the other package managers obey the `.npmrc` of the project they ar
 
 Pick the task from what the user asked for. When in doubt it is the first, which changes nothing:
 
-- **Check whether it fits:** step 1, then stop. This is what “check”, “diagnose”, “would it work” and a first ask with no more said mean. Report what would change, what is left to the user, what blocks it and what you could not tell. Do not edit the app, install dependencies, build, sign in or deploy, and do not go on to step 2 unasked. If there are several apps, ask which. A version you cannot find is unknown, not supported.
+- **Check whether it fits:** step 1, then stop. This is what “check”, “diagnose”, “would it work” and a first ask with no more said mean. Report what would change, what is left to the user, what blocks it and what you could not tell. Do not edit the app, install dependencies, build, sign in or deploy, and do not go on to step 2 unasked. A version you cannot find is unknown, not supported: report it as unknown. If there are several apps, ask which; if you cannot ask, list them and stop. Neither is a reason to install or to try anything.
 - **Try it on a copy:** steps 1 to 4, only when the user asks to try it and has said they trust the project. The install, the build and the local preview happen in a disposable copy; the user's working tree and their production stay as they are.
 - **Adopt it:** step 5, when the user chooses to add Upwind to the app itself. Explain the diff. Moving the hosting is a separate decision.
 - **Deploy:** only when the user asks for a deployment, as its own task. Say which account and what will be created first. Neither a check nor a trial includes `deploy`, with `--dry-run` or without.
@@ -44,7 +44,7 @@ On an older Node.js the CLI can stop with a bare `SyntaxError`. This line in pla
 npx --yes -p node@24 -p upwind@latest upwind migrate "$app" --dry-run --json
 ```
 
-On such a machine, `migrate` in step 3 is `npx --yes -p node@24 -p upwind@latest upwind migrate --apply --json`. Put `npx --yes -p node@24 --` before every other command of that step, the install included.
+On such a machine, and only in a trial, `migrate` in step 3 is `npx --yes -p node@24 -p upwind@latest upwind migrate --apply --json`. Put `npx --yes -p node@24 --` before every other command of that step, the install included.
 
 The diagnosis edits nothing in the project, installs nothing into it, runs none of its code and signs in nowhere. npx downloads the CLI to its own cache, and the CLI sends anonymous usage data unless `UPWIND_TELEMETRY_DISABLED=1` is set.
 
@@ -53,9 +53,9 @@ Read the JSON on stdout, not only the exit code:
 - **`blocked` is set:** Find the reason below. Nothing was changed.
 - **`ok` is false with an `error`:** The CLI itself failed. Check the Node.js version first.
 - **`project.next.support` is `unsupported` with a version:** Stop. Report the version found and the range in `project.next.note`. Upgrading Next.js is a separate decision for the user: do not do it unasked.
-- **`project.next.support` is `unknown`:** Not a yes. Find the resolved version in the lockfile or the workspace catalog, or run the diagnosis again after the install in step 2.
+- **`project.next.support` is `unknown`:** Not a yes. Find the resolved version by reading the lockfile or the workspace catalog. If it is in neither, report the version as unknown and say what you read: a check installs nothing to find it out. In a trial, the install of step 3 resolves it in the copy, and the diagnosis can be run again there.
 - **The workspace root, and `project.workspaceApps` lists one app:** Run it again in that directory.
-- **`project.workspaceApps` lists several:** Ask the user which one, and nothing else. If you cannot ask, try each in the copy and say so.
+- **`project.workspaceApps` lists several:** Ask the user which one, and nothing else. If you cannot ask, report the list and stop: a check does not pick one, and does not try them. In a trial the user asked for, where you cannot ask, try each in the copy and say so.
 - **`project.workspaceApps` is empty:** Read the workspace globs in `package.json` or `pnpm-workspace.yaml` and look there for a `package.json` with `next`. It does not mean there is no app.
 - **No `package.json`, or no Next.js anywhere:** Ask where the app is. Do not create one.
 - **`changes`:** The edits it would make, as diffs.

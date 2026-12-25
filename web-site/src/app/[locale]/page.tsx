@@ -172,42 +172,44 @@ function Proof({ copy }: { readonly copy: Copy }): ReactNode {
       <p className={cx(styles['body'], 'mb-6 wide:mb-[1.8cqw]')}>
         {proof.body.replace('{date}', PROOF_SUBJECT.date)}
       </p>
-      <table className={styles['results']}>
-        <thead>
-          <tr>
-            <th scope="col">
-              <span className="sr-only">{proof.check}</span>
-            </th>
-            {PROOF_TOOLS.map((tool) => (
-              <th key={tool} scope="col" translate="no">
-                {tool}
+      <div className={styles['resultsBox']}>
+        <table className={styles['results']}>
+          <thead>
+            <tr>
+              <th scope="col">
+                <span className="sr-only">{proof.check}</span>
               </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {PROOF_CHECKS.map((check) => (
-            <tr key={check.id}>
-              <th scope="row">
-                <Prose>{proof.checks[check.id]}</Prose>
-              </th>
-              {check.results.map((result, index) => {
-                const passed = result === 'pass' || result === 'noted-pass';
-                return (
-                  <td key={PROOF_TOOLS[index]} className={passed ? undefined : 'opacity-60'}>
-                    <Icon
-                      name={passed ? 'check' : 'x'}
-                      label={passed ? proof.pass : proof.fail}
-                      className="inline size-5"
-                    />
-                    {result === 'pass' || result === 'fail' ? null : <sup>{NOTES[result]}</sup>}
-                  </td>
-                );
-              })}
+              {PROOF_TOOLS.map((tool) => (
+                <th key={tool} scope="col" translate="no">
+                  {tool}
+                </th>
+              ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {PROOF_CHECKS.map((check) => (
+              <tr key={check.id}>
+                <th scope="row">
+                  <Prose>{proof.checks[check.id]}</Prose>
+                </th>
+                {check.results.map((result, index) => {
+                  const passed = result === 'pass' || result === 'noted-pass';
+                  return (
+                    <td key={PROOF_TOOLS[index]} className={passed ? undefined : 'opacity-60'}>
+                      <Icon
+                        name={passed ? 'check' : 'x'}
+                        label={passed ? proof.pass : proof.fail}
+                        className="inline size-5"
+                      />
+                      {result === 'pass' || result === 'fail' ? null : <sup>{NOTES[result]}</sup>}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <ul className={styles['note']}>
         <li>{proof.legend}</li>
         <li>
@@ -370,7 +372,7 @@ function Supported({ locale, copy }: { readonly locale: Locale; readonly copy: C
         labels={{
           copy: copy.agent.copyCommand,
           copied: copy.agent.commandCopied,
-          failed: copy.agent.copyFailed,
+          failed: copy.agent.commandFailed,
         }}
       />
       <p className={styles['note']}>
@@ -595,7 +597,7 @@ function Start({ locale, copy }: { readonly locale: Locale; readonly copy: Copy 
             labels={{
               copy: copy.agent.copyCommand,
               copied: copy.agent.commandCopied,
-              failed: copy.agent.copyFailed,
+              failed: copy.agent.commandFailed,
             }}
           />
           <h3 className="mt-4 max-w-[30em] text-ui-body font-normal text-balance text-on-field-muted">

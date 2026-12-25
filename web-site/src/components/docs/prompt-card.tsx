@@ -70,6 +70,7 @@ export function PromptCard({
           variant="primary"
           size="md"
           textId={textId}
+          failedBelow
           leading={<AgentMarks className="gap-1.5 [&>svg]:size-4" />}
           labels={{ copy: labels.copyPrompt, copied: labels.copied, failed: labels.failed }}
           tracking={{ event: 'docs:prompt_copy', properties: { prompt_title: title } }}

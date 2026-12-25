@@ -26,10 +26,12 @@ import { DocsTabPanel, DocsTabs } from './tabs.tsx';
 
 type Props<T extends keyof React.JSX.IntrinsicElements> = ComponentProps<T>;
 
+// `wrap-anywhere`: a heading can be one name with no place to break, `missingProductionSecret(options)`
+// say, and set large on a phone it was wider than the screen and took the whole page with it.
 const HEADING_CLASSES = {
-  h2: 'mt-18 mb-5 scroll-mt-24 text-subheading font-semibold tracking-[-0.045em] first:mt-0',
-  h3: 'mt-8 mb-3 scroll-mt-24 text-ui-section font-semibold tracking-[-0.02em]',
-  h4: 'mt-6 mb-2 scroll-mt-24 text-ui-title font-semibold',
+  h2: 'mt-18 mb-5 scroll-mt-24 text-subheading font-semibold tracking-[-0.045em] wrap-anywhere first:mt-0',
+  h3: 'mt-8 mb-3 scroll-mt-24 text-ui-section font-semibold tracking-[-0.02em] wrap-anywhere',
+  h4: 'mt-6 mb-2 scroll-mt-24 text-ui-title font-semibold wrap-anywhere',
 } as const;
 
 function isExternal(href: string): boolean {
