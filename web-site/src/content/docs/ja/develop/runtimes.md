@@ -269,6 +269,8 @@ class handler(BaseHTTPRequestHandler):
 
 それ以外は `X is imported but not known to be provided by the deployment runtime` で失敗します。この一覧は、実際に使われる箇所で動作を確認できたものです。新たなインポートはリクエストが失敗する前にビルド時に確認できます。
 
+メッセージの末尾には、それをインポートしているプロジェクトのファイルまたはパッケージの名前が `(imported by lib/sandbox.js)` の形で付きます。webpack のビルドでは、代わりにチャンクの名前が付きます。:badge[次のリリース]{tone="next"}
+
 `process` がこの一覧にないのは、Function の `app.cjs` にはモジュールの代わりにグローバルの `process` を渡すため、外部モジュールとして残らないからです。ビルド時に ES モジュールとしてランタイムに委ねるパッケージ（`serverExternalPackages` に指定したパッケージなど）からは、`process` をインポートできます。
 
 ### `vm` とローダーフック

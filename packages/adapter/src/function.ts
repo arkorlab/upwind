@@ -33,6 +33,7 @@ import {
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import type { EdgeInstrumentation } from './edge-instrumentation.ts';
 import { bundleEdge, type EdgeEntry } from './edge.ts';
+import { type ExternalImporters, importersIn } from './external-importers.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
 import { functionSize } from './function-size.ts';
 import { APP_MODULE } from './generated-modules.ts';
@@ -212,6 +213,7 @@ async function bundleApp(
 ): Promise<{
   outFile: string;
   trace: BundleTrace;
+  importers: ExternalImporters | undefined;
   linked: ReadonlySet<string>;
   native: readonly NativeLoad[];
 }> {
@@ -249,6 +251,7 @@ async function bundleApp(
       dynamicLoads: dynamicLoadsInChunk(chunk),
       forbidden: forbiddenInChunks([chunk]),
     },
+    importers: sinks.importers,
     linked: sinks.linked,
     native: await native.retained(chunk),
   };
@@ -273,6 +276,7 @@ async function writeAppBundle(
     patches: [],
     stubs: [],
     externals: new Set(),
+    importers: new Map(),
     wasm: [],
     linked: new Set(),
   };
@@ -576,10 +580,16 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
     }),
   };
   auditWasmLoader(name, input.patch, app.trace.patches);
+  const paths = { projectDir: input.projectDir, distDir };
   const sources = {
     app: await readFile(appFile, 'utf8'),
     ...(edge !== undefined && { edge: await readFile(edge.outFile, 'utf8') }),
     ...(linked !== undefined && { linked: await linkedSource(linked) }),
+    importers: {
+      app: importersIn(app, paths),
+      ...(edge !== undefined && { edge: importersIn(edge, paths) }),
+      ...(linked !== undefined && { linked: importersIn(linked, paths) }),
+    },
   };
   if (app.native.length > 0) {
     auditNativePlacement(name, sources, dependencies, outputNameOf(input.projectDir, distDir));

@@ -155,16 +155,18 @@ function isWorkflowVmImport(source: string, importer: string | undefined): boole
 
 /**
  * What the bundler leaves to the Function's own resolver: every Node built-in a module asks for,
- * under either spelling, is reported as it is resolved. (Rolldown externalizes them itself for
- * the `node` platform; what it cannot resolve at all it externalizes too, with a log — see
- * `bundleApp` — and the audit refuses.)
+ * under either spelling, is reported as it is resolved, with the file that asks. (Rolldown
+ * externalizes them itself for the `node` platform; what it cannot resolve at all it externalizes
+ * too, with a log — see `bundleApp` — and the audit refuses.)
  */
-export function externalsPlugin(onExternal: (specifier: string) => void): Plugin {
+export function externalsPlugin(
+  onExternal: (specifier: string, importer: string | undefined) => void,
+): Plugin {
   return {
     name: 'arkor-externals',
-    resolveId(source) {
+    resolveId(source, importer) {
       if (isBuiltin(source)) {
-        onExternal(source);
+        onExternal(source, importer);
       }
       return null;
     },

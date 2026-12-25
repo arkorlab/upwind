@@ -161,7 +161,7 @@ export function packageOf(file: string): string | undefined {
  * A file as the record names it: from the project for its own, from the package for a
  * dependency's; a module that is not a file (a stub) by its id.
  */
-function displayPath(projectDir: string, file: string): string {
+export function displayPath(projectDir: string, file: string): string {
   if (!path.isAbsolute(file)) {
     // A bundler's own module is marked with a leading NUL, the convention for a virtual one.
     return file.replace(/^\0/u, '');
@@ -596,14 +596,43 @@ export function auditModuleNames(
   }
 }
 
+/** Who asks for an external, asked only of one the audit refuses (`external-importers.ts`). */
+type ImportersOf = (external: string) => readonly string[];
+
+/** What the audit reads of a Function beside its record: each of its bundles, as it was rendered. */
+interface AuditedSources {
+  readonly app: string;
+  readonly edge?: string;
+  readonly linked?: string;
+  readonly importers?: Readonly<Partial<Record<'app' | 'edge' | 'linked', ImportersOf>>>;
+}
+
+/** As many importers as a refusal names. */
+const MAX_IMPORTERS = 3;
+
+/** Who to look at for an external that is refused, after what is said of it. */
+function importedBy(names: readonly string[]): string {
+  if (names.length === 0) {
+    return '';
+  }
+  const shown = names.slice(0, MAX_IMPORTERS).join(', ');
+  const more = names.length - MAX_IMPORTERS;
+  const rest = more > 0 ? ` and ${more} more` : '';
+  return ` (imported by ${shown}${rest})`;
+}
+
 /** What would fail the Function in one of its bundles: the source as rendered, and its record. */
 function problemsIn(
   source: string,
   bundle: BundleDependencies,
   output: string,
-  target: { readonly mode?: AuditMode; readonly linked?: boolean } = {},
+  target: {
+    readonly mode: AuditMode;
+    readonly linked?: boolean;
+    readonly importersOf?: ImportersOf | undefined;
+  },
 ): string[] {
-  const { mode = 'worker', linked = false } = target;
+  const { mode, linked = false, importersOf } = target;
   const forbidden = mode === 'worker' ? FORBIDDEN_IN_APP : [];
   const problems = forbidden
     .filter(([pattern]) => pattern.test(source) && isForbiddenCode(pattern, bundle))
@@ -611,7 +640,7 @@ function problemsIn(
   for (const external of bundle.externals) {
     if (!isAllowedTargetExternal(external, mode, linked)) {
       problems.push(
-        `${external} is imported but not known to be provided by the deployment runtime`,
+        `${external} is imported but not known to be provided by the deployment runtime${importedBy(importersOf?.(external) ?? [])}`,
       );
     }
   }
@@ -637,7 +666,7 @@ function problemsIn(
 /** Fail the build on what would fail the Function: each of its bundles is held to the same rules. */
 export function auditFunction(
   kind: string,
-  sources: { readonly app: string; readonly edge?: string; readonly linked?: string },
+  sources: AuditedSources,
   dependencies: FunctionDependencies,
   output = NAMED_OUTPUT,
 ): void {
@@ -647,7 +676,7 @@ export function auditFunction(
 /** Native proof permits real Node built-ins, never unrelated unresolved/dynamic loads. */
 export function auditNodeFunction(
   kind: string,
-  sources: Parameters<typeof auditFunction>[1],
+  sources: AuditedSources,
   dependencies: FunctionDependencies,
   output = NAMED_OUTPUT,
 ): void {
@@ -657,7 +686,7 @@ export function auditNodeFunction(
 /** Guard-admitted Worker-only routes may be separated before the final strict Node target audit. */
 export function auditNativePlacement(
   kind: string,
-  sources: Parameters<typeof auditFunction>[1],
+  sources: AuditedSources,
   dependencies: FunctionDependencies,
   output = NAMED_OUTPUT,
 ): void {
@@ -666,18 +695,28 @@ export function auditNativePlacement(
 
 function auditTarget(
   kind: string,
-  sources: Parameters<typeof auditFunction>[1],
+  sources: AuditedSources,
   dependencies: FunctionDependencies,
   target: { output: string; mode: AuditMode },
 ): void {
   const { output, mode } = target;
-  const problems = problemsIn(sources.app, dependencies, output, { mode });
+  const { importers = {} } = sources;
+  const problems = problemsIn(sources.app, dependencies, output, {
+    mode,
+    importersOf: importers.app,
+  });
   if (sources.edge !== undefined && dependencies.edge !== undefined) {
-    problems.push(...problemsIn(sources.edge, dependencies.edge, output, { mode }));
+    problems.push(
+      ...problemsIn(sources.edge, dependencies.edge, output, { mode, importersOf: importers.edge }),
+    );
   }
   if (sources.linked !== undefined && dependencies.linked !== undefined) {
     problems.push(
-      ...problemsIn(sources.linked, dependencies.linked, output, { mode, linked: true }),
+      ...problemsIn(sources.linked, dependencies.linked, output, {
+        mode,
+        linked: true,
+        importersOf: importers.linked,
+      }),
     );
   }
   if (problems.length > 0) {

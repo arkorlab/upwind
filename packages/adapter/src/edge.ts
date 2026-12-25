@@ -11,6 +11,7 @@ import { bundled, type BundleTrace } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import type { EdgeInstrumentation } from './edge-instrumentation.ts';
 import { edgeProcessPlugin } from './edge-process.ts';
+import { addImporter, type ExternalImporters } from './external-importers.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
 import type { KeptMaps } from './kept-maps.ts';
 import { externalsPlugin, FUNCTION_BANNER } from './patches/index.ts';
@@ -227,8 +228,14 @@ export function edgeBundleOptions(
     readonly hostInstrumentation?: boolean;
     /** The files Next.js built for the edge runtime, which read its `process` (`edge-process.ts`). */
     readonly chunks?: readonly string[];
+    /** The files that ask for what is left to the Function, for a refusal to name. */
+    readonly importers?: ExternalImporters;
   } = {},
 ): InputOptions {
+  const leave = (specifier: string, importer: string | undefined): void => {
+    onExternal(specifier);
+    addImporter(settings.importers, specifier, importer);
+  };
   return {
     cwd: projectDir,
     input: entryFile,
@@ -242,15 +249,15 @@ export function edgeBundleOptions(
       },
       // Neutral platform does not externalize built-ins itself. Preserve both spellings and
       // their audit records, leaving resolution to the Function rather than bundling a shim.
-      external(specifier: string) {
+      external(specifier: string, importer: string | undefined) {
         if (!isBuiltin(specifier)) return false;
-        onExternal(specifier);
+        leave(specifier, importer);
         return true;
       },
     }),
     plugins: [
       globalObjectPlugin(),
-      externalsPlugin(onExternal),
+      externalsPlugin(leave),
       // No patch reaches this bundle, so there is nothing for the map to be wrong about; see
       // `sourceMapsPlugin` for why order matters where one does.
       ...(settings.sourceMaps === undefined ? [] : [sourceMapsPlugin(settings.sourceMaps.kept)]),
@@ -269,7 +276,7 @@ export function edgeBundleOptions(
     },
     onLog(_level, log) {
       if (log.code === 'UNRESOLVED_IMPORT' && log.exporter !== undefined) {
-        onExternal(log.exporter);
+        leave(log.exporter, log.id);
       }
     },
   };
@@ -323,7 +330,7 @@ export function assertEdgeHostOutput(output: readonly EdgeHostOutput[], sourceMa
 
 export async function bundleEdge(
   input: BundleEdgeInput,
-): Promise<{ outFile: string; trace: BundleTrace }> {
+): Promise<{ outFile: string; trace: BundleTrace; importers: ExternalImporters }> {
   const entryFile = path.join(input.workDir, `${input.kind}-edge-entry.cjs`);
   const outFile = path.join(input.workDir, `${input.kind}-${EDGE_MODULE}`);
   await writeFile(
@@ -334,8 +341,10 @@ export async function bundleEdge(
     }),
   );
   const externals = new Set<string>();
+  const importers: ExternalImporters = new Map();
   await using bundle = await rolldown(
     edgeBundleOptions(input.projectDir, entryFile, (specifier) => externals.add(specifier), {
+      importers,
       sourceMaps: input.sourceMaps === true ? { kept: input.keptMaps } : undefined,
       hostInstrumentation: input.instrumentation !== undefined,
       chunks: [
@@ -383,5 +392,6 @@ export async function bundleEdge(
       dynamicLoads: dynamicLoadsInChunk(chunk),
       forbidden: forbiddenInChunks([chunk]),
     },
+    importers,
   };
 }

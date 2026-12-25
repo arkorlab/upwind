@@ -8,6 +8,7 @@ import { jsLiteral } from './codegen.ts';
 import { databasePoolsPlugin } from './database-pools.ts';
 import { bundled, type BundleTrace } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
+import { addImporter, type ExternalImporters } from './external-importers.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
 import { mcpServerPlugin } from './mcp-server.ts';
 import { externalsPlugin } from './patches/index.ts';
@@ -212,6 +213,7 @@ export interface LinkedExternals {
   /** Each module the Function carries: the name it is imported by, and the file it was written to. */
   readonly modules: readonly { readonly name: string; readonly file: string }[];
   readonly trace: BundleTrace;
+  readonly importers: ExternalImporters;
 }
 
 /**
@@ -238,6 +240,7 @@ export async function bundleLinkedExternals(input: {
     return undefined;
   }
   const externals = new Set<string>();
+  const importers: ExternalImporters = new Map();
   const unresolved = new Set<string>();
   const outDir = path.join(input.workDir, `${input.kind}-linked`);
   await using bundle = await rolldown({
@@ -253,7 +256,10 @@ export async function bundleLinkedExternals(input: {
       // And the MCP server's validator (`mcp-server.ts`).
       mcpServerPlugin(),
       typescriptVfsPlugin(input),
-      externalsPlugin((specifier) => externals.add(specifier)),
+      externalsPlugin((specifier, importer) => {
+        externals.add(specifier);
+        addImporter(importers, specifier, importer);
+      }),
       linkedModuleURLsPlugin(),
     ],
     transform: {
@@ -303,5 +309,6 @@ export async function bundleLinkedExternals(input: {
       dynamicLoads: chunks.flatMap((chunk) => dynamicLoadsInChunk(chunk)),
       forbidden: forbiddenInChunks(chunks),
     },
+    importers,
   };
 }

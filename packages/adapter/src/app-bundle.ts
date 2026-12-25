@@ -2,6 +2,7 @@ import type { InputOptions, Plugin as RolldownPlugin } from 'rolldown';
 
 import { constExportSettersPlugin } from './const-export-setters.ts';
 import { databasePoolsPlugin } from './database-pools.ts';
+import { addImporter, type ExternalImporters } from './external-importers.ts';
 import type { KeptMaps } from './kept-maps.ts';
 import { linkedImportsPlugin } from './linked-externals.ts';
 import { manglePackagesPlugin } from './mangle-packages.ts';
@@ -55,6 +56,8 @@ export interface AppBundleSinks {
   readonly patches: AppliedPatch[];
   readonly stubs: string[];
   readonly externals: Set<string>;
+  /** The files that ask for each of them, where a refusal is to name them. */
+  readonly importers?: ExternalImporters | undefined;
   /** `.wasm` files the bundler resolved itself, as `<file> -> <global>`. */
   readonly wasm: string[];
   /** The names the chunks import packages linked under `.next/node_modules` by (`linked-externals.ts`). */
@@ -117,7 +120,10 @@ export function appBundlePlugins(
           }),
         ]
       : []),
-    externalsPlugin((specifier) => sinks.externals.add(specifier)),
+    externalsPlugin((specifier, importer) => {
+      sinks.externals.add(specifier);
+      addImporter(sinks.importers, specifier, importer);
+    }),
     linkedImportsPlugin(context.patch.distDir, (id) => sinks.linked.add(id)),
     // Last, so that every plugin above reads a module as it was written (`manglePackagesPlugin`).
     manglePackagesPlugin(context.patch.distDir),
@@ -156,6 +162,7 @@ export function appBundleOptions(
     onLog(_level, log) {
       if (log.code === 'UNRESOLVED_IMPORT' && log.exporter !== undefined) {
         sinks.externals.add(log.exporter);
+        addImporter(sinks.importers, log.exporter, log.id);
       }
     },
   };

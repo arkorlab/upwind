@@ -570,9 +570,12 @@ each of a Function's bundles goes through, fails the build on a `require("vm")` 
 outside the list, a module the bundler could not resolve, or a use of the loader outside Next.js's
 own that the code does not guard; a guarded one fails in the Function into its own `catch`, as it
 does under Node.js with the module not installed — which is how `@protobufjs/inquire` loads
-`protobufjs`'s optional modules, and how TypeScript loads a compiler plugin. `auditFunctionSize`
-fails the build on a server bundle over the 64 MiB limit, so that the build says so rather than the
-upload. That limit applies to the uncompressed bundle. `auditModuleNames` fails it on a Function one
+`protobufjs`'s optional modules, and how TypeScript loads a compiler plugin. For a module the
+Function would not have, the refusal names whose code asks for it (`external-importers.ts`): the
+file the bundler met it in, or, in a chunk Turbopack wrote, the file or the package its map says
+the asking module was made of. `auditFunctionSize` fails the build on a server bundle over the 64
+MiB limit, so that the build says so rather than the upload. That limit applies to the uncompressed
+bundle. `auditModuleNames` fails it on a Function one
 of whose modules is named as another's directory — a linked package imported as `<link>/core` and as
 `<link>/core/deep` — because workerd also mounts every module of a Worker under `/bundle` as a file
 system, which cannot hold a file that is a directory too, and then answers every read there with an
