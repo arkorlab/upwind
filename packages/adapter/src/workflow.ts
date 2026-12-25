@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -245,7 +246,7 @@ export async function offerEngineWasm(
 ): Promise<ReadonlySet<string>> {
   const offered = new Set<string>();
   for (const chunk of chunks) {
-    const source = await readFile(chunk, 'utf8');
+    const source = readFileSync(chunk, 'utf8');
     if (!isQuickjsAssetsChunk(source)) {
       continue;
     }

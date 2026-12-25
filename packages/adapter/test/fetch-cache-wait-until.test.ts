@@ -37,6 +37,11 @@ const DEDUPED = [
 const shared = (registration: string): string =>
   [...DEDUPED, registration, WARNING, ...DEDUPED].join(';');
 
+/** What a chunk with a copy of Next.js's `patch-fetch` in it says around the registration. */
+function copyWith(registration: string): string {
+  return `const k=\`cache-set-\${e}\`;${registration}(()=>{});console.warn("Failed to set fetch cache",i);`;
+}
+
 function apply(source: string, file = CHUNK) {
   return fetchCacheWaitUntilPatch.apply(source, file, CONTEXT);
 }
@@ -76,5 +81,34 @@ describe('the write of a fetch cache entry, handed to its request', () => {
     ['the store has another name', REGISTERED.replace('pendingRevalidates', 'pendingWrites')],
   ])('fails the build where %s', (_, moved) => {
     expect(() => apply(`${moved};${WARNING}`)).toThrow(PatchError);
+  });
+
+  it.each([
+    [
+      'the source',
+      'workStore.pendingRevalidates[pendingRevalidateKey] = pendingRevalidatePromise.then(() => cacheSetPromise).finally',
+      `workStore.pendingRevalidates[pendingRevalidateKey]=(${HOOK}(w=>w))(pendingRevalidatePromise.then(() => cacheSetPromise)).finally`,
+    ],
+    [
+      'a minified chunk',
+      't.pendingRevalidates[$k]=a$.then(()=>s).finally',
+      `t.pendingRevalidates[$k]=(${HOOK}(w=>w))(a$.then(()=>s)).finally`,
+    ],
+  ])('is handed to the runtime as %s registers it', (_, registration, handed) => {
+    const { contents, edits } = apply(copyWith(registration));
+
+    expect(contents).toBe(copyWith(handed));
+    expect(edits).toBe(1);
+  });
+
+  it('is found past the longest text an application put in the same chunk', () => {
+    // A table, a key or a file as hexadecimal digits: one name, as far as a pattern can tell, which
+    // took the square of its length to read: a route with 120,000 of them took 107 s to build, and takes 4.
+    const digits = `const file="${'0123456789abcdef'.repeat(6000)}";`;
+
+    const { contents, edits } = apply(`${digits}${REGISTERED};${WARNING}`);
+
+    expect(edits).toBe(1);
+    expect(contents.startsWith(digits)).toBe(true);
   });
 });

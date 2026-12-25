@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -130,7 +131,7 @@ export async function sameChunks(
   const copies = new Map<string, string>();
   const ordered = [...new Set(chunks)].toSorted((a, b) => compareCodeUnits(a, b));
   for (const chunk of ordered) {
-    const source = await readFile(chunk, 'utf8');
+    const source = readFileSync(chunk, 'utf8');
     const digest = createHash('sha256')
       .update(chunkCode(source))
       .update('\0')

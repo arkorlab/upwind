@@ -54,6 +54,9 @@ const COPY =
  * `pendingRevalidates[pendingRevalidateKey] = pendingRevalidatePromise.then(() => cacheSetPromise)
  * .finally(…)`: the write, after any earlier one of the same key, registered in the store. As it
  * reads in the source and after a minifier alike.
+ *
+ * Asked of a copy alone, never of a chunk: a pattern begun with a whole name takes the square of the
+ * longest run of such characters, and a chunk may hold one of an application's (`cache-handlers.ts`).
  */
 const REGISTRATION =
   /(?<![\w$])(?<slot>[\w$]+\[[\w$]+\])\s*=\s*(?<write>[\w$]+\.then\(\(\)\s*=>\s*[\w$]+\))\.finally\($/gu;

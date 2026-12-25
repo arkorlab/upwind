@@ -1,7 +1,9 @@
 import { parseAst } from 'rolldown/parseAst';
+import { parseSync } from 'rolldown/utils';
 
 import { jsLiteral } from '../codegen.ts';
-import { type Patch, Rewrite } from './types.ts';
+import { spellsByEscape, withoutIdleEscapes } from '../escaped-text.ts';
+import { occurrencesOf, type Patch, Rewrite } from './types.ts';
 
 /**
  * One Function holds two copies of Next.js: the module graph built for the Node.js runtime, which
@@ -45,6 +47,8 @@ const SHARED_KEY = /Symbol\.for\((["'])next\.server\.manifests\1\)/gu;
 const NODE_KEY = 'arkor.next.server.manifests.node';
 const LEFTOVERS = [/Symbol\.for\((["'])next\.server\.manifests\1\)/u];
 const KEY = 'next.server.manifests';
+/** The characters the key is written with, any of which an escape could stand for. */
+const KEY_CHARACTERS = /[a-z.]/u;
 
 /** A node of the tree `parseAst` reads, as far as this looks at one. */
 interface Node {
@@ -112,8 +116,59 @@ function visitKeyCalls(source: string, visit: (node: Node) => void): void {
   walk(parseAst(source));
 }
 
+/** What stands for the key as `listedArguments` asks for it: the specifier of an `import()`, in its quotes. */
+const ASKED = '"arkor:manifests-key"';
+const CALL_START = 'Symbol.for(';
+
+/**
+ * Where the key is in each call of `Symbol.for` with it, by the parser alone; `undefined` where only
+ * the syntax tree tells.
+ *
+ * The tree is most of what reading a chunk costs: it is handed over as text, built again as objects
+ * and walked, on every build, for each chunk that holds a copy. What reads like the call is given to
+ * the parser as an `import()` instead, the one expression it lists by itself, and it lists none that
+ * is in a string, a comment or a regular expression.
+ *
+ * The tree still tells where the text cannot: where the key is written in any other way, an escape
+ * included (`"next\x2eserver.manifests"` is the same key, and a call with it that went unseen would
+ * go on addressing the edge graph's object), where the module has an `import()` of that very
+ * specifier, which is none of its copies, where the parser will not have an `import()`, and where it
+ * lists one twice: it does each time it goes back over what it took for the parameters of an arrow
+ * function, `(a = import(…), () => a)`.
+ */
+function listedArguments(source: string): readonly Range[] | undefined {
+  const calls = [...source.matchAll(SHARED_KEY)];
+  if (
+    source.includes(ASKED) ||
+    spellsByEscape(source, KEY_CHARACTERS) ||
+    occurrencesOf(withoutIdleEscapes(source), KEY) !== calls.length
+  ) {
+    return undefined;
+  }
+  // Each call by where its specifier is in what the parser is asked.
+  const places = new Map<number, Range>();
+  let asked = '';
+  let from = 0;
+  for (const { 0: call, index } of calls) {
+    const end = index + call.length;
+    asked += `${source.slice(from, index)}import(`;
+    places.set(asked.length, { start: index + CALL_START.length, end: end - 1 });
+    asked += `${ASKED})`;
+    from = end;
+  }
+  const { errors, module } = parseSync('chunk.js', asked + source.slice(from), { lang: 'js' });
+  const listed = module.dynamicImports
+    .map(({ moduleRequest }) => places.get(moduleRequest.start))
+    .filter((range) => range !== undefined);
+  return errors.length > 0 || new Set(listed).size !== listed.length ? undefined : listed;
+}
+
 /** Where the key is in each call of `Symbol.for` a module makes with it: its copies of the singleton. */
 function keyArguments(source: string, file: string): readonly Range[] {
+  const listed = listedArguments(source);
+  if (listed !== undefined) {
+    return listed;
+  }
   const ranges: Range[] = [];
   visitKeyCalls(source, (node) => {
     const [argument] = node['arguments'] as readonly Node[];
