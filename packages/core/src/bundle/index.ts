@@ -101,6 +101,7 @@ export {
   pagesDataPathnameAtPrefix,
   underBasePath,
 } from './pages-data.ts';
+export { onDemandEntrypoints } from './on-demand.ts';
 export { queryDependent } from './query.ts';
 export { completeAppPageBody } from './page-bodies.ts';
 export { partialFallbackUpgradeOf } from './partial-fallback.ts';
@@ -120,7 +121,9 @@ export {
   routePayloads,
 } from './segments.ts';
 export {
+  isTemplate,
   placeholderSegments,
+  requestedPathname,
   resolvedByName,
   routePathnameOf,
   standsForClass,

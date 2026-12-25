@@ -213,7 +213,7 @@ describe('checking a build before a deploy', () => {
   it('warns of a project that signs users in with no secret in its environment', async () => {
     const dir = projectDir();
     mkdirSync(path.join(dir, 'app'));
-    writeFileSync(path.join(dir, 'auth.ts'), 'export default {};');
+    writeFileSync(path.join(dir, 'auth.ts'), "export { defineAuth } from '@stayingupwind/auth';");
     writeBundle(dir, bundleOf(deployableFunction(dir)));
     const plan = await preflight({ projectDir: dir, settings: SETTINGS, secrets: NO_SECRETS });
 

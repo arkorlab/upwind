@@ -7,9 +7,9 @@ import type { NodeContainerFunctionSpec, SourceMapRef } from '@stayingupwind/cor
 import { rolldown, type Plugin } from 'rolldown';
 
 import { jsLiteral } from './codegen.ts';
-import { AuditError, type FunctionDependencies } from './dependencies.ts';
+import { AuditError } from './dependencies.ts';
 import { bundleEdge } from './edge.ts';
-import type { BuildFunctionInput } from './function.ts';
+import type { BuildFunctionInput, BuiltFunction } from './function.ts';
 import { nativeLoaderSelectorKeys } from './native-loaders.ts';
 import type { NativeLoad } from './native-loads.ts';
 import type { NodeArtifactFiles } from './node-artifact-files.ts';
@@ -35,7 +35,7 @@ const glibcReport = (header: unknown): boolean =>
 
 export interface NodeBuiltFunction {
   readonly spec: NodeContainerFunctionSpec;
-  readonly dependencies: FunctionDependencies;
+  readonly dependencies: BuiltFunction['dependencies'];
   readonly sourceMaps: SourceMapRef[];
   readonly inputs: readonly { readonly file: string; readonly bytes: number }[];
 }

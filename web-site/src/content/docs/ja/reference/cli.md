@@ -91,23 +91,23 @@ upwind try [directory] [--path <path>]... [--env-file <file>]... [--keep] [--jso
 
 **行わないこと。** デプロイは行わず、アカウントも必要ありません。バージョンのアップグレードや、失敗後に別の設定で試すこともしません。ビルドで実行するのは `upwind build` だけです。`prebuild` スクリプトや、`next build` 以外の処理も行う `build` スクリプトは実行せず、レポートに表示します。
 
-`0` で終了するのは、インストールとビルドが成功し、ビルドへのリクエストすべてに正しい応答があり、アプリの動作を示す応答が 1 つ以上あった場合だけです。Ctrl+C を押すと、起動したプログラムを止めてコピーを削除し、`130` で終了します。
+`0` で終了するのは、インストールとビルドが成功し、ビルドへのリクエストすべてに正しい応答があり、アプリの動作を示す応答が 1 つ以上あった場合だけです。リクエストごとに実行されるページと Route Handler には、`--path` で指定したものにだけリクエストし、それ以外はレポートに名前を表示します。Ctrl+C を押すと、起動したプログラムを止めてコピーを削除し、`130` で終了します。
 
 **`--json`。** `command`、`ok`、`exitCode` のほかに、次の項目が含まれます。
 
-| 項目                                | 内容                                                                                                                                                                                                       |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `verdict`                           | `works`、`fails`、またはどちらとも判断できる段階まで進まなかった場合の `stopped`                                                                                                                           |
-| `stage`                             | `finished`、または停止した段階。`not-migratable`、`copy-failed`、`install-failed`、`build-failed`、`check-unfinished`、`checks-failed`、`nothing-judged`、`interrupted` のいずれか                         |
-| `source`                            | `from`（`commit` または `files`）、`commit`、`uncommitted`、`envFilesLeftOut`                                                                                                                              |
-| `changes`、`manual`                 | コピーに加えた変更とその差分、自分で行う手順                                                                                                                                                               |
-| `writtenByInstall`                  | インストールがパッケージマネージャーの設定に書き込んだ内容。形式は `changes` と同じ                                                                                                                        |
-| `steps`、`check`、`pages`           | 各コマンドと所要時間、`preview --check` の結果、リクエストした各ページの結果                                                                                                                               |
-| `verified`、`notVerified`           | 動作を確認できたものと、確認していないもの、できなかったもの、その理由。デプロイは常に `notVerified` に入る                                                                                                |
-| `originalUnchanged`                 | 元のプロジェクトが実行前と同じ状態かどうか                                                                                                                                                                 |
-| `next`、`needsDecision`、`decision` | 次に実行するコマンドと、その前にアプリの所有者が決めること                                                                                                                                                 |
-| `retryable`、`error`                | 何も変えずに後で実行し直せば成功する可能性があるかどうか。`error` には `message` のほか、該当する場合は `code`、`hint`、`log` の最後の数十行が入る。`log` に含まれる `--env-file` の値は変数名に置き換える |
-| `blockers`                          | `not-migratable` の場合のみ。内容は [`upwind migrate`](#upwind-migrate) と同じ                                                                                                                             |
+| 項目                                | 内容                                                                                                                                                                                                                                 |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `verdict`                           | `works`、`fails`、またはどちらとも判断できる段階まで進まなかった場合の `stopped`                                                                                                                                                     |
+| `stage`                             | `finished`、または停止した段階。`not-migratable`、`copy-failed`、`install-failed`、`build-failed`、`check-unfinished`、`checks-failed`、`nothing-judged`、`interrupted` のいずれか                                                   |
+| `source`                            | `from`（`commit` または `files`）、`commit`、`uncommitted`、`envFilesLeftOut`                                                                                                                                                        |
+| `changes`、`manual`                 | コピーに加えた変更とその差分、自分で行う手順                                                                                                                                                                                         |
+| `writtenByInstall`                  | インストールがパッケージマネージャーの設定に書き込んだ内容。形式は `changes` と同じ                                                                                                                                                  |
+| `steps`、`check`、`pages`           | 各コマンドと所要時間、`preview --check` の結果、リクエストした各ページの結果                                                                                                                                                         |
+| `verified`、`notVerified`           | 動作を確認できたものと、確認していないもの、できなかったもの、その理由。デプロイは常に `notVerified` に入る                                                                                                                          |
+| `originalUnchanged`                 | 元のプロジェクトが実行前と同じ状態かどうか                                                                                                                                                                                           |
+| `next`、`needsDecision`、`decision` | 次に実行するコマンドと、その前にアプリの所有者が決めること                                                                                                                                                                           |
+| `retryable`、`error`                | 何も変えずに後で実行し直せば成功する可能性があるかどうか。`error` には `message` のほか、該当する場合は `code`、`hint`、`log` の最後の数十行が入る。`log` と、`check` の各 `reason` に含まれる `--env-file` の値は変数名に置き換える |
+| `blockers`                          | `not-migratable` の場合のみ。内容は [`upwind migrate`](#upwind-migrate) と同じ                                                                                                                                                       |
 
 ## `upwind migrate`
 
@@ -344,7 +344,7 @@ upwind preview [directory] [-p <port>] [--env-file <file>]... [--check [--json] 
 | --------------------- | ---------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | `-p`, `--port <port>` | 整数             | `$PORT`、なければ `3000`。`--check` では `0`（任意の空きポート） | ポート。`--check` では `PORT` を読み取らない                                                      |
 | `--env-file <file>`   | パス、複数指定可 | なし                                                             | Function 用のシークレット。読み取りと拒否の規則は `upwind deploy` と同じ                          |
-| `--check`             | boolean          | オフ                                                             | ビルド結果の全ルートとファイル、`deploy.checks` のパスに 1 回ずつリクエストして停止               |
+| `--check`             | boolean          | オフ                                                             | ビルド結果と `deploy.checks` のパスを一度チェックして停止                                         |
 | `--crons`             | boolean          | オフ                                                             | 配信中にビルド済みの cron ジョブをスケジュールどおりに実行                                        |
 | `--json`              | boolean          | オフ                                                             | `--check` と併用すると、結果の JSON を 1 つ標準出力に出力し、それ以外はすべて標準エラー出力に出力 |
 
@@ -369,7 +369,7 @@ upwind preview [directory] [-p <port>] [--env-file <file>]... [--check [--json] 
 - ログイン機能があるのに `AUTH_SECRET`、`BETTER_AUTH_SECRET`、`BETTER_AUTH_SECRETS` のいずれにも値がない
 - シークレットに `PORT` が含まれる（Function にはプレビューのポートを渡す）
 
-**`--check`。** 実行中は、現在の段階と経過時間を標準エラー出力に表示します。最後に、判定した数、合格した数、失敗した数、判定しなかった数と、`deploy.checks` の各項目のステータスを表示します。出力と `--json` のフィールドは[ビルドをチェックする](/docs/deploy/preview#check-a-build)を参照してください。
+**`--check`。** 実行中は、現在の段階と経過時間を標準エラー出力に表示します。最後に、判定した数、合格した数、失敗した数、判定しなかった数と、`deploy.checks` の各項目のステータスを表示します。チェックの対象、出力、`--json` のフィールドは[ビルドをチェックする](/docs/deploy/preview#check-a-build)を参照してください。
 
 **cron ジョブ。** `--crons` を指定すると、ジョブごとに対象パスへ `GET` リクエストを送ります。`user-agent: upwind-cron/1.0` と `x-vercel-cron-schedule` ヘッダーを付け、`CRON_SECRET` が設定されていれば `Authorization: Bearer <CRON_SECRET>` も付けます。スケジュールは UTC です。
 

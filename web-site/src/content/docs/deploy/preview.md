@@ -104,6 +104,8 @@ A preview's storage is **its own and empty**, as a new deployment's is. It does 
 upwind: the storage deploy.storage names — DB (d1) — is bound to stores of the preview's own, empty as it starts and gone when it stops
 ```
 
+**A database of your own**, such as PostgreSQL, is reached from your machine. :badge[Next release]{tone="next"} A Function can open TCP connections in a preview, so a driver connects to the database its connection string names, one on `localhost` included — which a deployed Function [cannot reach](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/#troubleshooting). In 0.8.1 and earlier, a preview refuses every TCP connection.
+
 ## Flags
 
 | Flag                  | Default                                             | What it does                                                                              |
@@ -142,20 +144,21 @@ upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV: 42 of 42 answered as deployed; 2 of 2 deploy.
   what the build lists was asked, in 71 s; no link was followed
 ```
 
-It asks two things:
+It asks three things:
 
 1. **The whole build**, as a deployment's edge has to answer it: every prerendered route, every file of the build, and every app Function. A path that cannot be judged is printed as `<path>: not judged, <reason>` and does not fail the check.
 2. **Each of `deploy.checks`**, as a deploy asks it before it switches: a path fails when it is answered with a 5xx, when the edge says it has no deployment, or when nothing answers within 15 seconds. Redirects are not followed; a 3xx or 4xx passes. A check written as `{ path, expect }` also fails on a status it does not list.
+3. **Whether each Route Handler loads.** :badge[Next release]{tone="next"} `next build` loads your handlers on Node.js, so one that uses a package Workers cannot run builds, and then answers 500 to every request. The check sends each an `OPTIONS` request. Next.js answers it once the handler's code has loaded, without running your `GET` or `POST`; an `OPTIONS` the file exports does run. A 5xx fails the check, with the error that was logged. A handler that throws as it loads because a variable is missing fails too: give it the variable in `deploy.secrets` or with `--env-file`. In a project with `deploy.bindings`, which a preview does not bind, that handler is not judged instead.
 
 Each failure is printed with its path and reason, then the summary. If the stack itself could not finish the check, it prints `<deployment>: the check could not finish: …`. Either way it exits 1, and ends with [a summary of the failure](/docs/reference/cli#global-behaviour) you can paste into an issue.
 
 **While it runs**, the check shows on stderr which phase it is in and how long it has taken: reading the build, starting the stack, asking `deploy.checks`, then the build's routes, files and Functions with how many requests have been judged so far. On a terminal this is one line redrawn in place. In CI, a pipe or a file, it prints one line per phase and one every 30 seconds in a long phase, with no control characters.
 
-**When it ends**, it prints the summary line and then the build's requests judged, passed and failed, the ones not judged, and each of `deploy.checks` with its status and what was expected. It asks what the build lists — its routes, files and Functions, and some routes again as a browser would ask them — and leaves out a route the application answers itself, which is counted as not judged. It does not crawl the site or follow links.
+**When it ends**, it prints the summary line and then the build's requests judged, passed and failed, the ones not judged, and each of `deploy.checks` with its status and what was expected. It asks what the build lists: its routes, files and Functions, and some routes again as a browser would ask them. It does not crawl the site or follow links. Nor does it ask for a page or a handler that runs for each request, since what that answers is up to your code. :badge[Next release]{tone="next"} It names those: ask for one with [`upwind inspect`](/docs/reference/cli#upwind-inspect).
 
 **How it asks.** :badge[Next release]{tone="next"} It asks as one visitor, up to eight pages or files at a time. Each page is asked for again as a browser asks for it, and for the parts the client router fetches; each file, for a range of it and on its entity tag. In 0.8.0 and earlier it repeats this as every browser it knows and from many pages, one request at a time, so a project with middleware or many slow pages can take minutes to hours, with the count at `0 judged` for much of it.
 
-**`--json`**, with `--check`, prints one JSON object on stdout: `command`, `ok`, `exitCode`, `deploymentId`, `elapsedMs`, `build` (`judged`, `passed`, `failed`, `notJudged`), `failures`, `notJudged` and `deployChecks` (`path`, `expect`, `status`, `ok`, and the `reason` where one failed). A failed check adds `diagnostics`. The progress and every other line go to stderr. :badge[Next release]{tone="next"} `warnings` has the [warnings](#warnings) as an array.
+**`--json`**, with `--check`, prints one JSON object on stdout: `command`, `ok`, `exitCode`, `deploymentId`, `elapsedMs`, `build` (`judged`, `passed`, `failed`, `notJudged`), `failures`, `notJudged` and `deployChecks` (`path`, `expect`, `status`, `ok`, and the `reason` where one failed). A failed check adds `diagnostics`. The progress and every other line go to stderr. :badge[Next release]{tone="next"} `warnings` has the [warnings](#warnings) as an array, and `notAsked` the pages and handlers that run for each request, each with its `path` and a `reason`.
 
 **After a failed build.** :badge[Next release]{tone="next"} When `upwind build` fails before it writes anything, as on an error in the app's code, `.arkor/` keeps the build before it. `--check` and `upwind inspect` then stop with exit code `1` and ask for a new build, rather than report on the old one. A serving preview still serves it, with a warning.
 

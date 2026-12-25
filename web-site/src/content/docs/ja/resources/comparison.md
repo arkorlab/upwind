@@ -76,7 +76,24 @@ Upwind と OpenNext の差を Upwind の優位と読まないでください。O
 
 これらの数値は、デプロイしたアプリの応答速度を示すものではありません。デプロイは行っていません。
 
-**Next.js 自身のテスト。** Next.js のデプロイ用テストスイートを Upwind で実行し、数え方とともに[結果を公開しています](https://www.arkor.dev/adapter-api)。OpenNext と vinext では同じスイートを実行していないため、3 つの優劣を示すものではありません。
+**Next.js 自身のテスト。** 2026-12-25 に、Next.js 16.5.3 のデプロイ用テストスイートを 3 つすべてで実行しました。テストファイルは 1,288 個で、Next.js 自身がデプロイ環境ではスキップするものを除くと 4,905 ケースです。それぞれのツールでビルドできたアプリを、Node.js 24 と workerd を使って、そのツールのローカルの実行環境で配信しました。Cloudflare アカウントは使っていません。
+
+| ケースの結果       | Upwind | OpenNext 1.21.2 | vinext 1.4.9 |
+| ------------------ | ------ | --------------- | ------------ |
+| 成功               | 4,785  | 3,715           | 3,674        |
+| 失敗               | 0      | 1,109           | 1,147        |
+| どちらにも数えない | 120    | 81              | 84           |
+
+順位として読む前に、次の点にご注意ください。
+
+- **私たちは中立ではありません。** Upwind はこのスイートを毎晩実行しながら開発しているため、見つかった問題は修正しています。ほかの 2 つの設定は私たちが用意したもので、各プロジェクトの確認は受けていません。vinext の失敗のうち 1 件はこの設定が原因で、修正後は成功しています。
+- **測っているのは、`next build` と Vercel へのデプロイの挙動に、細部までどれだけ近いかです。** `next build` が出力するメッセージを調べるケースもありますが、vinext は `next build` を実行しません。1 つの挙動を何十通りにも試すテストもあります。失敗があるツールでも、アプリが問題なく動くことはあります。
+- **失敗はいくつかの領域に集中しています。** OpenNext は [Edge ランタイムにまだ対応していません](https://opennext.js.org/cloudflare/get-started)。また、ツールがビルドまたは配信できなかったアプリでは、そのアプリのケースがすべて失敗します。これに当たるテストファイルは、OpenNext で 108 個、vinext で 38 個ありました。どちらのツールでも、Cache Components とプリフェッチの失敗が多くあります。vinext の README は Cache Components を未完成としています。
+- **「どちらにも数えない」は私たちの判断です。** Vercel のインフラだけが行うことを求めるケースや、環境またはテスト自体が原因で成功しないケースです。[理由を付けた一覧](https://github.com/arkorlab/upwind/blob/main/tools/deploy-tests/REVIEWED.md)は Upwind のテスト中に作ったもので、ほかのツールには、同じ形で失敗した場合にだけ適用しています。
+- **「成功」には、Next.js がデプロイ環境では失敗すると見込んでいるケースも少し含まれます。** 見込みに反して最後まで通ったものを、成功に数えています。Upwind で 10 件、OpenNext で 6 件、vinext で 7 件です。
+- **Cloudflare のネットワークでは実行していません。** 複数の拠点での動作、実際の KV、R2、D1、速度は、ローカルの実行ではわかりません。
+
+実行結果は公開しています。[Upwind](https://github.com/arkorlab/upwind/actions/runs/51758240320)（0.8.1 より後のソース [`96e79f1`](https://github.com/arkorlab/upwind/commit/96e79f1c) からビルド）、[OpenNext](https://github.com/arkorlab/upwind/actions/runs/51734164043)、[vinext](https://github.com/arkorlab/upwind/actions/runs/51748103096)。[実行に使ったツール](https://github.com/arkorlab/upwind/tree/main/tools/deploy-tests#to-compare-with)はリポジトリーにあります。Upwind の結果は[専用のページ](https://www.arkor.dev/adapter-api)でも公開しています。
 
 ## 現在の構成を残したまま Upwind を試す
 

@@ -20,3 +20,13 @@ export function excerptOf(tail: string, copy: string, variables: Environment): s
   const lines = text.split('\n').filter((line) => line.trim() !== '');
   return lines.slice(-LOG_LINES).join('\n');
 }
+
+interface Found {
+  readonly path: string;
+  readonly reason: string;
+}
+
+/** What was found, each reason shown as a log is: it may quote what a Function logged. */
+export function excerptsOf(found: readonly Found[], copy: string, variables: Environment): Found[] {
+  return found.map(({ path, reason }) => ({ path, reason: excerptOf(reason, copy, variables) }));
+}
