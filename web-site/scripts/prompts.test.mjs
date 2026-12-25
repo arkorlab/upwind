@@ -101,7 +101,8 @@ for (const relative of ['get-started/client-projects.md', 'ja/get-started/client
       '`--env-file`',
       // The preview runs in another directory, where a relative path is another file.
       locale === 'ja' ? '絶対パス' : 'absolute path',
-      // For a project that asks for a tag of Next.js and has no lockfile.
+      // For a project that asks for a tag of Next.js, which need not be latest, and has no lockfile.
+      locale === 'ja' ? 'そのタグが指すバージョン' : 'the version behind that tag',
       'npm view next@latest version',
       '`verdict`',
       '`copy`',
@@ -134,7 +135,10 @@ for (const relative of ['get-started/client-projects.md', 'ja/get-started/client
       '`verdict`',
       '`needsDecision`',
       '`next-unknown`',
-      locale === 'ja' ? '空のディレクトリーで' : 'from that empty directory',
+      // An app can ask for canary, and another release says nothing about the one it gets.
+      ...(locale === 'ja'
+        ? ['空のディレクトリーで', 'そのタグが指すバージョン']
+        : ['the version behind that tag', 'from that empty directory']),
       'npm view next@latest version',
       'clone',
       '`package.json`',
@@ -176,6 +180,7 @@ test('the Agent Skill keeps a check apart from a trial', async () => {
     'npx --yes upwind@latest try "$app" --json',
     '`verdict`',
     '`next-unknown`',
+    'the version behind that tag',
     'from outside the project',
     'npm view next@latest version',
     'clone the project to a temporary directory',
