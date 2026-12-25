@@ -104,8 +104,8 @@ import {
   withoutBody,
   withWritesLanded,
 } from './serve.ts';
-import { sourceInput } from './source-input.ts';
 import { serveShippedFile } from './shipped-file.ts';
+import { sourceInput } from './source-input.ts';
 import { entrypointKindOf, findShell, getStore, type Store } from './store.ts';
 import { foundRoute, unrouted } from './unrouted.ts';
 import { renderedBy, serveWithBody } from './with-body.ts';
