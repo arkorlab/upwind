@@ -2,6 +2,20 @@ name: Native addon Functions
 
 on:
   pull_request:
+    # What these jobs build and run, and what installs it: for a pull request that changed none of
+    # it they repeat what `main` answered. A merge to `main` runs them whatever it changed, so an
+    # input this list misses is still met there.
+    paths:
+      - '.github/workflows/native-addon-functions.yaml'
+      - 'packages/adapter/**'
+      - 'packages/core/**'
+      - 'packages/runtime/**'
+      - 'tools/native-addon-*'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'tsconfig.base.json'
+      - 'vitest.config.ts'
   push:
     branches: [main]
 
