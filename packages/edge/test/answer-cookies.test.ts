@@ -22,6 +22,8 @@ interface Answered {
   readonly middleware: readonly string[];
   /** One it set on its response alone, which the render is not handed. */
   readonly unhanded?: string;
+  /** Headers the middleware set beside its cookies. */
+  readonly routed?: Readonly<Record<string, string>>;
   /** What the route's answer sets. */
   readonly own: readonly string[];
   /** Headers of the route's answer beside its cookies. */
@@ -39,7 +41,7 @@ async function sent(answered: Answered): Promise<string[]> {
   const answer = new Response('answered', { headers: { ...answered.headers } });
   for (const cookie of own) answer.headers.append('set-cookie', cookie);
   if (rules !== undefined) answer.headers.set(HEADER_RULES_LEFT_HEADER, '1');
-  const responseHeaders = new Headers();
+  const responseHeaders = new Headers({ ...answered.routed });
   for (const cookie of middleware) responseHeaders.append('set-cookie', cookie);
   if (answered.unhanded !== undefined) responseHeaders.append('set-cookie', answered.unhanded);
   const request = new Request(`https://${host}${answered.path ?? '/'}`, { method: 'POST' });
@@ -120,6 +122,14 @@ describe('the cookies of an answer, beside the middleware’s', () => {
     ]);
   });
 
+  /** Next.js writes a cookie back once: one that follows another of its name is no copy of its. */
+  it.each([
+    ['sets otherwise and then as the middleware did', ['choice=own; Path=/', RENEWED]],
+    ['deletes and then sets as the middleware did', [DELETED, RENEWED]],
+  ])('leave the route the last word on one it %s', async (_, own) => {
+    await expect(sent({ middleware: [RENEWED], own })).resolves.toStrictEqual([RENEWED, ...own]);
+  });
+
   /** A cookie that names no path is kept under the page's, and the render's copy at the root. */
   it('keep a copy the browser stores elsewhere than the middleware’s', async () => {
     const asked = { middleware: ['raw=1'], own: ['raw=1; Path=/'] };
@@ -163,6 +173,18 @@ describe('the cookies of an answer, beside the middleware’s', () => {
     });
 
     expect(cookies).toStrictEqual([RENEWED]);
+  });
+
+  /** Its own `Connection` keeps the middleware's to one hop: the client is not sent them. */
+  it('keep one the middleware set too, where the client is not sent the middleware’s', async () => {
+    const cookies = await sent({
+      middleware: [RENEWED],
+      routed: { connection: 'Set-Cookie' },
+      own: [RENEWED],
+      rules: { 'set-cookie': 'rule=1; Path=/' },
+    });
+
+    expect(cookies).toStrictEqual(['rule=1; Path=/', RENEWED]);
   });
 
   it('take nothing of another origin’s for a copy of the middleware’s', async () => {

@@ -100,6 +100,13 @@ describe('the cookies of a handler’s answer, where the runtime ran the middlew
     await expect(sent([renewed], [deleted])).resolves.toStrictEqual([renewed, deleted]);
   });
 
+  it('keep its last word on one it changes and then sets as the middleware did', async () => {
+    const renewed = 'choice=renewed; Path=/';
+    const own = ['choice=own; Path=/', renewed];
+
+    await expect(sent([renewed], own)).resolves.toStrictEqual([renewed, ...own]);
+  });
+
   it('leave out the copy Next.js wrote of one the middleware deleted', async () => {
     const gone = 'gone=; Path=/; Max-Age=0';
 

@@ -50,7 +50,9 @@ interface AnsweredRequest {
  * But for the copies among them of what the middleware set, which Next.js writes back on the
  * render's response, with less of it (`mergeMiddlewareCookies`): the copy of a deletion by
  * `Max-Age=0` has lost the `Max-Age`, and behind the original it would set the cookie again. Those
- * are left out (`unsentCookies`): the client is sent the original.
+ * are left out (`unsentCookies`): the client is sent the original. Only where it is, though: a
+ * middleware's own `Connection` keeps its cookies off the answer (`scopedMiddlewareHeaders`), and a
+ * route's cookie written like one of those is the only one the client gets.
  */
 export function layOwnCookiesLast(
   headers: Headers,
@@ -61,7 +63,9 @@ export function layOwnCookiesLast(
   if (own.count === 0 || routed.length === 0) return;
   const kept = unsentCookies(
     own.answer.headers.getSetCookie().slice(0, own.count),
-    own.middleware.responseHeaders.getSetCookie(),
+    own.middleware.responseHeaders
+      .getSetCookie()
+      .filter((cookie) => routed.includes(rewriteSetCookieForPreview(cookie, forwarding))),
     own.proxied ? undefined : own.middleware.setCookie,
     new URL(request.url).pathname,
   );

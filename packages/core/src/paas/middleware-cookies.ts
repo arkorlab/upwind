@@ -279,6 +279,10 @@ function nameOf(setCookie: string): string {
  * client is sent beside the answer that sets them, `handed` the `x-middleware-set-cookie` the render
  * was given, and `pathname` the path the client asked for, which a cookie naming no path of its own
  * is stored under. Nothing is compared while the answer sets no cookie at all.
+ *
+ * One that follows another of its name is never left out. Next.js writes a cookie back once, under
+ * its name alone (`ResponseCookies`), so that one is the application's own and its last word: left
+ * out as a copy, it would leave the client with the value written before it.
  */
 export function unsentCookies(
   set: readonly string[],
@@ -301,7 +305,15 @@ export function unsentCookies(
       carried.add(storedAs(`${echo}; Path=${storedPathOf(setCookie, defaultPath)}`, defaultPath));
     }
   }
-  return set.filter((setCookie) => !carried.has(storedAs(setCookie, defaultPath)));
+  const written = new Set<string>();
+  return set.filter((setCookie) => {
+    const name = nameOf(setCookie);
+    if (!written.has(name) && carried.has(storedAs(setCookie, defaultPath))) {
+      return false;
+    }
+    written.add(name);
+    return true;
+  });
 }
 
 /** The names of the same (`unsentCookies`), for what a resume that set one is reported as. */
