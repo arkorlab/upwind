@@ -90,7 +90,7 @@ From a new empty directory outside this project, so that npm does not read the p
 
 ## Try it on a copy
 
-:badge[Next release]{tone="next"} `upwind try` answers whether your app works with Upwind before you change it:
+`upwind try`, from 0.9.0, answers whether your app works with Upwind before you change it:
 
 ```sh nocopy
 npx upwind@latest try
@@ -98,7 +98,7 @@ npx upwind@latest try
 
 It copies your current commit to a temporary directory, sets Upwind up there, installs, builds, checks every route the build lists and deletes the copy. Your files stay as they are, nothing is deployed, and no account is needed. The report says what was verified and what was not: uncommitted changes, `.env` values, dynamic pages you did not name with `--path`, and the deployment itself. See [`upwind try`](/docs/reference/cli#upwind-try) for what the copy gets and leaves out.
 
-The command is not in a published release yet. Until it is, the prompt under [Prepare a copy for a trial](#prepare-a-copy-for-a-trial) does the same with `upwind migrate`.
+A project that pins `upwind` to 0.8.1 or older does not have the command. There, the prompt under [Prepare a copy for a trial](#prepare-a-copy-for-a-trial) does the same with `upwind migrate`.
 
 ## Add Upwind
 

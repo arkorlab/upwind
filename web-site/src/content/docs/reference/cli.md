@@ -70,7 +70,7 @@ upwind: summary of this failure, with no secrets, paths, account or log in it â€
 
 ## `upwind try`
 
-:badge[Next release]{tone="next"} Tries Upwind on a copy of your app, and leaves the app as it is. It copies the current commit to a temporary directory, makes the changes [`upwind migrate`](#upwind-migrate) would make, installs, runs `upwind build` and `upwind preview --check`, asks the home page, reports, and deletes the copy.
+Tries Upwind on a copy of your app, and leaves the app as it is. The command is in 0.9.0 and later. It copies the current commit to a temporary directory, makes the changes [`upwind migrate`](#upwind-migrate) would make, installs, runs `upwind build` and `upwind preview --check`, asks the home page, reports, and deletes the copy.
 
 ```console nocopy
 upwind try [directory] [--path <path>]... [--env-file <file>]... [--keep] [--json]

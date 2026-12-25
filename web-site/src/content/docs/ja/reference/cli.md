@@ -70,7 +70,7 @@ upwind: summary of this failure, with no secrets, paths, account or log in it �
 
 ## `upwind try`
 
-:badge[次のリリース]{tone="next"} アプリのコピーで Upwind を試します。元のアプリは変更しません。現在のコミットを一時ディレクトリーにコピーし、[`upwind migrate`](#upwind-migrate) と同じ変更を加え、インストール、`upwind build`、`upwind preview --check`、トップページへのリクエストを順に行います。最後に結果を報告し、コピーを削除します。
+アプリのコピーで Upwind を試します。元のアプリは変更しません。このコマンドは 0.9.0 以降で使えます。現在のコミットを一時ディレクトリーにコピーし、[`upwind migrate`](#upwind-migrate) と同じ変更を加え、インストール、`upwind build`、`upwind preview --check`、トップページへのリクエストを順に行います。最後に結果を報告し、コピーを削除します。
 
 ```console nocopy
 upwind try [directory] [--path <path>]... [--env-file <file>]... [--keep] [--json]
