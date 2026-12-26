@@ -9,7 +9,7 @@ import {
 } from '@stayingupwind/core/manifest';
 
 import { redirects } from './rewritten-path.ts';
-import { type Store, unlocalizedRouteOf } from './store.ts';
+import { entrypointsByPathname, type Store, unlocalizedRouteOf } from './store.ts';
 
 /**
  * The names the build gave what it built, and the escaped spellings of a path that stand for them:
@@ -52,8 +52,7 @@ function ownPages(store: Store): ReadonlySet<string> {
   let pages = ownPagesOf.get(store);
   if (pages === undefined) {
     pages = new Set(
-      store.manifest.entrypoints
-        .map((entry) => entry.pathname)
+      [...entrypointsByPathname(store).keys()]
         .filter((pathname) => !isTemplate(pathname))
         .map((pathname) => unlocalized(store, pathname)),
     );
@@ -182,8 +181,8 @@ function unescapedFileOf(store: Store, pathname: string): string | undefined {
   const name = encodedNameOf(pathname, prefix?.basePath);
   return name !== undefined &&
     spellsPrefixOf(prefix, pathname, name) &&
-    store.pathnames.includes(name) &&
-    !store.pathnames.includes(pathname) &&
+    hasPathname(store.pathnames, name) &&
+    !hasPathname(store.pathnames, pathname) &&
     isPublicFile(store, name)
     ? name
     : undefined;
@@ -197,9 +196,21 @@ function isPublicFile(store: Store, name: string): boolean {
   );
 }
 
+/** The router's lists are fixed by the build. Never add a spelling supplied by one request. */
+const indexedNames = new WeakMap<readonly string[], ReadonlySet<string>>();
+
+export function hasPathname(names: readonly string[], pathname: string): boolean {
+  let indexed = indexedNames.get(names);
+  if (indexed === undefined) {
+    indexed = new Set(names);
+    indexedNames.set(names, indexed);
+  }
+  return indexed.has(pathname);
+}
+
 /** The name `escapedNameOf` finds a pathname with an escape in it under, its prefix unasked. */
 function decodedNameOf(store: Store, pathname: string): string | undefined {
-  const has = (name: string): boolean => store.pathnames.includes(name);
+  const has = (name: string): boolean => hasPathname(store.pathnames, name);
   const built = builtNameOf(pathname);
   const decoded = decodedOnce(pathname);
   const first = decoded === built ? undefined : foundFirst(store, pathname, decoded, has);
@@ -214,7 +225,7 @@ function decodedNameOf(store: Store, pathname: string): string | undefined {
 
 /** What the build named, by kind: the names a file of `public/` is told apart from (`isEscapedFile`). */
 interface Named {
-  readonly entrypoints: ReadonlySet<string>;
+  readonly entrypoints: ReadonlyMap<string, unknown>;
   readonly prerenders: ReadonlyMap<string, unknown>;
   readonly files: ReadonlyMap<string, unknown>;
 }
@@ -223,7 +234,7 @@ interface Named {
  * The names of `public/`'s files written unescaped, those a path can write so — where a URL keeps
  * every character of one (`/icon@2x.png` for `/icon%402x.png`) — and `unescapedFileOf` takes back.
  */
-function unescapedFileNames(store: Store, entrypoints: ReadonlySet<string>): string[] {
+function unescapedFileNames(store: Store, entrypoints: Named['entrypoints']): string[] {
   const basePath = routerPrefix(store)?.basePath ?? '';
   const names: string[] = [];
   for (const name of store.pathnames) {
@@ -282,9 +293,11 @@ export function namesWithSpellings(store: Store): string[] {
   for (const prerender of store.prerendersByPathname.values()) {
     (standsForClass(prerender) ? classes : pages).add(prerender.pathname);
   }
-  const entrypoints = new Set(store.manifest.entrypoints.map((entry) => entry.pathname));
+  const entrypoints = entrypointsByPathname(store);
   const templates = new Set(
-    [...entrypoints, ...classes].filter((pathname) => isTemplate(pathname) && !pages.has(pathname)),
+    [...entrypoints.keys(), ...classes].filter(
+      (pathname) => isTemplate(pathname) && !pages.has(pathname),
+    ),
   );
   const named = { entrypoints, prerenders: store.prerendersByPathname, files: store.staticFiles };
   // The image endpoints are the paths the configuration spells, a URL's spelling already; they are
@@ -324,6 +337,7 @@ export function namesWithSpellings(store: Store): string[] {
     }
   }
   const names = offered.size === counted ? store.pathnames : [...offered];
+  indexedNames.set(names, offered);
   spelledNames.set(store, names);
   return names;
 }

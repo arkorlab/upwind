@@ -4,7 +4,13 @@ import { builtNameOf, keyedParameters, requestPathOf } from '@stayingupwind/core
 
 import { resumeUrl } from './incoming.ts';
 import { prepareStaticQuery, type StaticQuery } from './static-query.ts';
-import { entrypointKindOf, findShell, type Store, unlocalizedRouteOf } from './store.ts';
+import {
+  entrypointKindOf,
+  entrypointsByPathname,
+  findShell,
+  type Store,
+  unlocalizedRouteOf,
+} from './store.ts';
 
 /** A parameter of a route, by the segment that declares it: `[id]`, `[...rest]` or `[[...rest]]`. */
 interface RouteParameter {
@@ -483,7 +489,7 @@ function metadataParametersOf(
   reading: Pick<ParameterReading, 'built' | 'spelled'>,
 ): Record<string, string | string[]> | undefined {
   const template = store.prerendersByPathname.get(route)?.route ?? route;
-  const entrypoint = store.manifest.entrypoints.find((entry) => entry.pathname === template);
+  const entrypoint = entrypointsByPathname(store).get(template);
   if (
     (entrypoint?.kind !== 'app-page' && entrypoint?.kind !== 'app-route') ||
     // EdgeRouteModuleWrapper reads route-handler parameters only from the query, even though
@@ -614,7 +620,7 @@ function escapedRenderParameters(
 ): StaticRouteParameters {
   if (!pathname.includes('%')) return {};
   const template = store.prerendersByPathname.get(route)?.route ?? route;
-  const entrypoint = store.manifest.entrypoints.find((entry) => entry.pathname === template);
+  const entrypoint = entrypointsByPathname(store).get(template);
   const kind = entrypoint?.kind;
   const app = kind === 'app-page' || kind === 'app-route';
   const built = namedByBuild(store, pathname, source);

@@ -9,7 +9,7 @@ import {
   staticResponse,
   withCacheState,
 } from './serve.ts';
-import { hasBundleBlob, type Store } from './store.ts';
+import { entrypointsByPathname, hasBundleBlob, type Store } from './store.ts';
 
 interface PageAnswer {
   readonly document: Prerender;
@@ -70,7 +70,7 @@ export function builtPageResponse(
       !completeAppPageBody({
         prerender,
         document: how.document,
-        entry: store.manifest.entrypoints.find((entry) => entry.pathname === prerender.route),
+        entry: entrypointsByPathname(store).get(prerender.route),
         basePath: store.manifest.config.basePath,
         rscSuffix: store.manifest.routing.rsc.suffix,
       })

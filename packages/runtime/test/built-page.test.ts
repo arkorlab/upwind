@@ -7,7 +7,10 @@ import { HTML_CONTENT_TYPE, type RoutedInput, RSC_CONTENT_TYPE } from '../src/se
 import { hasBundleBlob, type Store } from '../src/store.ts';
 
 vi.mock(import('../src/node-bridge.ts'), () => ({ invokeNodeHandler: vi.fn() }));
-vi.mock(import('../src/store.ts'), () => ({ hasBundleBlob: vi.fn() }));
+vi.mock(import('../src/store.ts'), async (importOriginal) => {
+  const original = await importOriginal();
+  return { ...original, hasBundleBlob: vi.fn() };
+});
 
 const BYTES = new TextEncoder().encode('BUILD-A');
 const DOCUMENT: Prerender = {
