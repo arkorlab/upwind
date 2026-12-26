@@ -9,7 +9,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { serialize } from 'node:v8';
 
-import { HANDED_FILE } from './saved.ts';
+import { HANDED_FILE } from './generate.ts';
 
 interface Adapter {
   readonly name: string;

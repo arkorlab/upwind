@@ -31,7 +31,7 @@ which versions built it. **Nothing below says that it builds now.**
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Machine          | 4 vCPUs (Intel Xeon, 2.10 GHz, a virtual machine), 16,087 MiB of memory, no swap                                                                               |
 | System           | Ubuntu 24.04.5, Linux 6.18.44                                                                                                                                  |
-| Node.js and pnpm | 26.15.1 and 12.18.0. No `NODE_OPTIONS`: V8's heap limit is its own, 2,144 MiB on this machine                                                                  |
+| Node.js and pnpm | 26.15.1, and 12.31.0 to install with (`main` was packed by 12.18.0, the repository's). No `NODE_OPTIONS`: V8's heap limit is its own, 2,144 MiB here           |
 | Application      | Next.js 16.5.3, React 19.3.1, built by Turbopack where it does not say webpack                                                                                 |
 | 0.7.0 to 0.9.0   | `upwind` and `@stayingupwind/adapter` from npm. The `dist` of 0.9.0 is what the tag `v0.9.0` (`fd7aef26`) builds, byte for byte: the tag has no row of its own |
 | `main`           | `489fc820`, packed and installed as a project installs it                                                                                                      |

@@ -14,7 +14,8 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { deserialize } from 'node:v8';
 
-import { DEPLOYMENT, HANDED_FILE } from './saved.ts';
+import { HANDED_FILE } from './generate.ts';
+import { DEPLOYMENT } from './saved.ts';
 
 interface AdapterModule {
   readonly default: Adapter;

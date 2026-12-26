@@ -228,14 +228,21 @@ export function runWatched(spec: WatchedCommand): Promise<WatchedRun> {
   const timer = setTimeout(() => {
     stop('time-limit');
   }, spec.timeoutMs);
+  const stopWatching = (): void => {
+    clearInterval(sampler);
+    clearTimeout(timer);
+  };
   const output = Promise.all([read(child.stdout), read(child.stderr)]);
   return new Promise((resolve, reject) => {
-    child.on('error', reject);
+    // A command that could not be started has no exit.
+    child.on('error', (error) => {
+      stopWatching();
+      reject(error);
+    });
     child.on('exit', (exitCode, signal) => {
       const wallMs = since();
       sample();
-      clearInterval(sampler);
-      clearTimeout(timer);
+      stopWatching();
       phaseMs[phase] = wallMs - phaseStarted;
       void (async () => {
         if (pid !== undefined) await endSession(pid);

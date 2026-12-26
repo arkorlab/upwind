@@ -25,10 +25,11 @@ cd benchmarks/large-app
 #    repository: a build inside it would find the repository's own lockfile.
 node src/generate.ts ~/large-app --routes 100 --server-mib 25
 
-# 2. What builds it.
+# 2. What builds it. pnpm stops until `allowBuilds` says which install scripts may run.
 cd ~/large-app
 printf '{"private":true,"type":"module"}\n' > package.json
-pnpm add next@16.5.3 react@19.3.1 react-dom@19.3.1 upwind@0.9.0
+printf 'packages: []\nallowBuilds: { esbuild: true, workerd: false }\n' > pnpm-workspace.yaml
+pnpm add next@16.5.3 react@19.3.1 react-dom@19.3.1 upwind@0.9.0 @stayingupwind/adapter@0.9.0
 cd -
 
 # 3. Three builds, each from nothing.
@@ -46,10 +47,33 @@ digests of the packages that ran, the machine, and the peak of every phase. Besi
 output and a sample of every process's memory each 50 ms, both written while the build runs, so a
 build that dies leaves them.
 
-To measure this checkout rather than a release, pack it as
-[the build comparison does](../build-comparison/README.md#measure-this-checkouts-upwind) and install
-the tarballs in step 2. To compare two versions, build them in turns, on one machine with nothing
-else running on it.
+To compare two versions, build them in turns, on one machine with nothing else running on it.
+
+### This checkout in place of a release
+
+Once the steps above have run:
+
+```sh
+# 1. The packages of this checkout, as a release would publish them.
+(cd ../.. && pnpm install --frozen-lockfile && pnpm build)
+node ../build-comparison/src/pack-workspace.ts --out ~/upwind-checkout
+
+# 2. All four of them for the release's: the CLI and the adapter bring the other two.
+cd ~/large-app
+cat >> pnpm-workspace.yaml <<END
+overrides:
+  upwind: file:$HOME/upwind-checkout/upwind-0.9.0.tgz
+  '@stayingupwind/adapter': file:$HOME/upwind-checkout/stayingupwind-adapter-0.9.0.tgz
+  '@stayingupwind/core': file:$HOME/upwind-checkout/stayingupwind-core-0.9.0.tgz
+  '@stayingupwind/runtime': file:$HOME/upwind-checkout/stayingupwind-runtime-0.9.0.tgz
+END
+pnpm install --no-frozen-lockfile
+cd -
+
+# 3. The same builds, under a name of their own.
+node src/measure.ts ~/large-app --out ~/large-app-results --runs 3 --label checkout
+node src/table.ts ~/large-app-results
+```
 
 ### The application
 

@@ -15,8 +15,10 @@ import { appFiles, type AppOptions } from './app.ts';
 import { APP_OPTIONS, appOptions } from './options.ts';
 
 export const OPTIONS_FILE = 'large-app.json';
+/** What `saved.ts` keeps of the build in `.next`. It is of no use beside another: both go at once. */
+export const HANDED_FILE = 'handed.v8';
 /** What the generator writes, and so what it takes away before it writes again. */
-const GENERATED = [OPTIONS_FILE, 'app', 'lib', 'data', 'native', '.next', '.arkor'];
+const GENERATED = [OPTIONS_FILE, 'app', 'lib', 'data', 'native', '.next', HANDED_FILE, '.arkor'];
 
 export interface Written {
   readonly files: number;

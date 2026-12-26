@@ -21,10 +21,8 @@ import { deserialize, serialize } from 'node:v8';
 
 import { commandEnv } from '../../build-comparison/src/lib/workspace.ts';
 import type { AppOptions } from './app.ts';
-import { OPTIONS_FILE } from './generate.ts';
+import { HANDED_FILE, OPTIONS_FILE } from './generate.ts';
 
-/** Where an application's own directory keeps what the adapter was handed. */
-export const HANDED_FILE = 'handed.v8';
 /** A build has one deployment, whatever is done with it afterwards (`replay.ts`). */
 export const DEPLOYMENT = { NEXT_DEPLOYMENT_ID: 'dpl_8AiWataLDU3gZGqS16BkY' };
 
@@ -85,8 +83,13 @@ function replace(file: string, text: string): void {
 export function enlarge(app: string, out: string, wanted: number): number {
   if (!existsSync(path.join(app, HANDED_FILE))) throw new Error(`${app} was not saved`);
   if (existsSync(out)) throw new Error(`${out} exists already`);
-  // Linked, not copied: a build of an application this large is, and is only added to.
-  execFileSync('cp', ['-al', app, out]);
+  const options = JSON.parse(readFileSync(path.join(app, OPTIONS_FILE), 'utf8')) as AppOptions;
+  // Linked, not copied: a build of an application this large is, and is only added to. All but the
+  // file of options, which is written last: `measure.ts` takes no application without one, and so
+  // none that this did not finish.
+  mkdirSync(out);
+  const linked = readdirSync(app).filter((name) => name !== OPTIONS_FILE);
+  execFileSync('cp', ['-al', ...linked.map((name) => path.join(app, name)), out]);
   const read = deserialize(readFileSync(path.join(app, HANDED_FILE))) as Handed;
   const handed = JSON.parse(JSON.stringify(read).replaceAll(app, out)) as Handed;
   const { appPages } = handed.outputs;
@@ -129,11 +132,9 @@ export function enlarge(app: string, out: string, wanted: number): number {
   }
   rmSync(path.join(out, HANDED_FILE));
   writeFileSync(path.join(out, HANDED_FILE), serialize(handed));
-  // What `measure.ts` says the application is.
-  const asked = path.join(out, OPTIONS_FILE);
-  const options = JSON.parse(readFileSync(asked, 'utf8')) as AppOptions;
   const routes = own.length + names.size;
-  replace(asked, `${JSON.stringify({ ...options, routes }, null, 2)}\n`);
+  const enlarged: AppOptions = { ...options, routes };
+  writeFileSync(path.join(out, OPTIONS_FILE), `${JSON.stringify(enlarged, null, 2)}\n`);
   return routes;
 }
 

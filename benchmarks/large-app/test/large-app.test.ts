@@ -4,14 +4,15 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { deserialize, serialize } from 'node:v8';
 
 import { appFiles, type AppOptions, DEFAULTS, routesOf } from '../src/app.ts';
-import { readOptions, writeApp } from '../src/generate.ts';
+import { HANDED_FILE, readOptions, writeApp } from '../src/generate.ts';
 import { outcomeOf } from '../src/measure.ts';
 import { appOptions, serverModules } from '../src/options.ts';
-import { enlarge, HANDED_FILE } from '../src/saved.ts';
+import { enlarge } from '../src/saved.ts';
 import { type Measured, rows, spread } from '../src/table.ts';
 import { runWatched, type WatchedCommand } from '../src/watched.ts';
 
@@ -173,6 +174,14 @@ describe('a build watched to its end', () => {
     assert.equal(Math.max(...holders), 1);
   });
 
+  it('is not watched where its command could not be started', async () => {
+    await assert.rejects(watch('', { command: [path.join(directory, 'nowhere')] }), /ENOENT/u);
+    const samples = path.join(directory, 'samples.jsonl');
+    const written = await readFile(samples, 'utf8');
+    await setTimeout(300);
+    assert.equal(await readFile(samples, 'utf8'), written);
+  });
+
   it('is told apart from one that ran out of memory by itself', () => {
     const failed = { exitCode: 134, signal: null, stopped: undefined };
     assert.equal(
@@ -300,26 +309,33 @@ describe('the table of what was measured', () => {
 });
 
 describe('a saved build', () => {
-  it('is made larger by routes of its own under other names', async () => {
-    const app = path.join(directory, 'saved');
+  const PAGE = 'chunks/ssr/app_r0000_page.js';
+
+  /** One route, as Next.js and `saved.ts save` leave it. */
+  async function saved(name: string) {
+    const app = path.join(directory, name);
     const server = path.join(app, '.next', 'server');
     const files = {
-      'chunks/ssr/app_r0000_page.js': 'module.exports=[7,e=>{e.v("r0000")}];\n',
+      [PAGE]: 'module.exports=[7,e=>{e.v("r0000")}];\n',
       'chunks/ssr/shared.js': 'module.exports=[8,e=>{e.v(8)}];\n',
       'app/r0000/page.js': 'require("../../chunks/ssr/app_r0000_page.js")\n',
       'app-paths-manifest.json': '{"/r0000/page":"app/r0000/page.js"}',
       '../app-path-routes-manifest.json': '{"/r0000/page":"/r0000"}',
       '../../large-app.json': JSON.stringify({ ...DEFAULTS, routes: 1 }),
     };
-    for (const [name, text] of Object.entries(files)) {
-      await mkdir(path.dirname(path.join(server, name)), { recursive: true });
-      await writeFile(path.join(server, name), text);
+    for (const [file, text] of Object.entries(files)) {
+      await mkdir(path.dirname(path.join(server, file)), { recursive: true });
+      await writeFile(path.join(server, file), text);
     }
     const handed = {
       outputs: { appPages: [{ pathname: '/r0000', filePath: `${server}/app/r0000/page.js` }] },
     };
     await writeFile(path.join(app, HANDED_FILE), serialize(handed));
+    return { app, server, files, handed };
+  }
 
+  it('is made larger by routes of its own under other names', async () => {
+    const { app, server, files, handed } = await saved('saved');
     const out = path.join(directory, 'enlarged');
     assert.equal(enlarge(app, out, 3), 3);
 
@@ -349,5 +365,20 @@ describe('a saved build', () => {
       await readFile(path.join(server, 'app-paths-manifest.json'), 'utf8'),
       files['app-paths-manifest.json'],
     );
+  });
+
+  it('is not one to measure where making it larger did not end', async () => {
+    const { app, server } = await saved('odd');
+    await writeFile(path.join(server, PAGE), 'exports.page = 7;\n');
+    const out = path.join(directory, 'unfinished');
+    assert.throws(() => enlarge(app, out, 3), /does not end as Turbopack writes them/u);
+    assert.ok((await readdir(out)).includes(HANDED_FILE));
+    await assert.rejects(readOptions(out), /has no large-app\.json/u);
+  });
+
+  it('goes with the build it was kept of', async () => {
+    const { app } = await saved('again');
+    await writeApp(app, SMALL);
+    assert.ok(!(await readdir(app)).some((name) => name === HANDED_FILE || name === '.next'));
   });
 });

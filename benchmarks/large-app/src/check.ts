@@ -9,6 +9,7 @@
  */
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import { request } from '../../build-comparison/src/lib/http.ts';
@@ -40,8 +41,8 @@ function expected(answer: number, given: string | undefined): string | undefined
 async function* probesOf(appDir: string, options: AppOptions): AsyncGenerator<Probe> {
   const routes = routesOf(options);
   for (const { name, kind } of routes.answering) {
-    const file = path.join(appDir, 'lib', name, 'answer.js');
-    const { answer } = (await import(file)) as { answer: Answer };
+    const file = pathToFileURL(path.join(appDir, 'lib', name, 'answer.js'));
+    const { answer } = (await import(file.href)) as { answer: Answer };
     for (const n of ASKED) {
       yield kind === 'page'
         ? {

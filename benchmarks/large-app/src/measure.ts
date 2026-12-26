@@ -28,7 +28,7 @@ import { parseArgs } from 'node:util';
 
 import { stopOnSignals } from '../../build-comparison/src/lib/process.ts';
 import { commandEnv } from '../../build-comparison/src/lib/workspace.ts';
-import { readOptions } from './generate.ts';
+import { HANDED_FILE, readOptions } from './generate.ts';
 import { runWatched, type WatchedRun } from './watched.ts';
 
 const MIB = 1024 ** 2;
@@ -191,7 +191,7 @@ async function main(): Promise<void> {
     : buildCommand(appDir, values.bundler);
   const wrapped = [...values.wrap.split(' ').filter((word) => word !== ''), ...command];
   for (let run = 1; run <= Number(values.runs); run += 1) {
-    for (const name of ['.arkor', '.upwind', ...(values.saved ? [] : ['.next'])]) {
+    for (const name of ['.arkor', '.upwind', ...(values.saved ? [] : ['.next', HANDED_FILE])]) {
       rmSync(path.join(appDir, name), { recursive: true, force: true });
     }
     const startedAt = new Date().toISOString();
