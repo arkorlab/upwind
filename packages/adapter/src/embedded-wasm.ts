@@ -158,8 +158,11 @@ function stringOf(node: Argument | undefined): string | undefined {
 
 /** The module that is this string, between its quotes. */
 function moduleInString(code: string, node: Argument): EmbeddedModule | undefined {
-  const text = { start: node.start + 1, end: node.end - 1 };
   const value = stringOf(node);
+  if (value === undefined) {
+    return undefined;
+  }
+  const text = { start: node.start + 1, end: node.end - 1 };
   const base64 = IN_BASE64.exec(code.slice(text.start, text.end))?.groups?.['base64'];
   if (base64 !== undefined) {
     const decoded = new Uint8Array(Buffer.from(base64, 'base64'));
@@ -172,7 +175,7 @@ function moduleInString(code: string, node: Argument): EmbeddedModule | undefine
     };
     return isModule(module.bytes) ? module : undefined;
   }
-  if (value?.startsWith('asm', 1) !== true) {
+  if (!value.startsWith('asm', 1)) {
     return undefined;
   }
   // The low byte of each: Emscripten's decoder reads U+0100 as a zero.
@@ -207,6 +210,7 @@ function givenToNew(name: string, node: Argument | undefined): Argument | undefi
 function receiverOf(name: string, node: Argument | undefined): Argument | undefined {
   return node?.type === 'CallExpression' &&
     node.callee.type === 'MemberExpression' &&
+    !node.callee.computed &&
     node.callee.property.type === 'Identifier' &&
     node.callee.property.name === name
     ? node.callee.object

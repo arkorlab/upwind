@@ -263,6 +263,7 @@ describe('the WebAssembly in a package’s code', () => {
     ['a stream read as text', decompress('given').replace('.bytes()', '.text()')],
     ['one a signal calls off', decompress('given').replace('"gzip")', '"gzip"), { signal }')],
     ['one with more to its answer', decompress('given').replace(').bytes()', ', {}).bytes()')],
+    ['one whose method a variable names', decompress('given').replace('.bytes()', '[bytes]()')],
   ])('is no reason to touch %s', async (_, expression) => {
     const { code, modules } = await taken(`
       export const bytes = Buffer.from('${BASE64}', 'base64');
@@ -308,6 +309,13 @@ describe('the WebAssembly in a package’s code', () => {
     expect(JSON.stringify(exports['value'])).toBe(source);
     expect(modules).toStrictEqual([]);
     expect(embedded).toStrictEqual([]);
+  });
+
+  it('is not a pattern that finds one', async () => {
+    const { exports, modules } = await taken(`export const value = /${BASE64}/u;`);
+
+    expect(String(exports['value'])).toBe(`/${BASE64}/u`);
+    expect(modules).toStrictEqual([]);
   });
 });
 
