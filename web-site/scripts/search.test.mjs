@@ -78,10 +78,23 @@ test('a question about cost finds the page that answers it', () => {
     ['ja', 'ブログに有料プランは必要ですか'],
     ['ja', 'ログインの料金'],
   ]);
-  assert.equal(top('en', 'Workers Logs pricing', 1)[0], 'develop/observability');
-  // A log's price is another question, whichever plan it names.
-  assert.ok(!top('en', 'Workers Paid logs').includes('resources/faq'));
-  assert.ok(!top('ja', 'Workers Paid ログ').includes('resources/faq'));
+  // A log's price is another question, whichever plan it names: its answer is with the logs.
+  for (const [locale, query] of [
+    ['en', 'Workers Logs pricing'],
+    ['en', 'cost of logs'],
+    ['en', 'Workers Paid logs'],
+    ['ja', 'Workers Paid ログ'],
+    ['ja', 'ログの料金'],
+    ['ja', 'ライブログの料金'],
+    ['ja', 'ログインジェストの料金'],
+  ]) {
+    const [first] = search(indexes[locale], query);
+    assert.equal(
+      `${first?.slug}#${first?.id}`,
+      'develop/observability#turn-on-workers-logs',
+      `${locale} "${query}"`,
+    );
+  }
 });
 
 test('a way in from another host finds its guide, in either language', () => {
