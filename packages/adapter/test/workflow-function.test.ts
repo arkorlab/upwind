@@ -27,6 +27,10 @@ vi.mock(import('../src/runtime-bundle.ts'), () => {
 const ENGINE = Buffer.from([
   0, 97, 115, 109, 1, 0, 0, 0, 5, 3, 1, 0, 1, 7, 5, 1, 1, 109, 2, 0,
 ]).toString('base64');
+/** Its beginning, which is no module without the rest. */
+const BEGINNING = ENGINE.slice(0, 16);
+/** One that has nothing to call, which a package validates to ask whether the engine has SIMD. */
+const HAS_SIMD = 'AGFzbQEAAAABBQFgAAF7AwIBAAoKAQgAQQD9D/1iCw==';
 
 describe('the Function a workflow runs in', () => {
   let directory: string;
@@ -99,9 +103,10 @@ describe('the Function a workflow runs in', () => {
   }
 
   it('carries the engine the SDK has in its code, compiled', async () => {
-    const workflow = await built(
-      `module.exports = { engine: Buffer.from('${ENGINE}', 'base64') };`,
-    );
+    const workflow = await built(`module.exports = {
+      engine: Buffer.from('${ENGINE}', 'base64'),
+      simd: WebAssembly.validate(Buffer.from('${HAS_SIMD}', 'base64')),
+    };`);
 
     expect(workflow?.spec.modules.map(({ type }) => type)).toContain('wasm');
   });
@@ -109,6 +114,21 @@ describe('the Function a workflow runs in', () => {
   it('is not built of an SDK whose engine is not found in it, which could run nothing', async () => {
     await expect(built('module.exports = { engine: undefined };')).rejects.toThrow(
       '@stayingupwind/adapter: found no WebAssembly in `workflow` 5.5.0',
+    );
+  });
+
+  it.each([
+    ['the rest of a module is not beside it', `'${BEGINNING}' + process.env.REST`],
+    ['the rest of a data URI is not', `'data:application/wasm;base64,${BEGINNING}' + rest()`],
+    ['a module is in two', `'${BEGINNING}' + '${ENGINE.slice(BEGINNING.length)}'`],
+  ])('is not built of one whose engine is found in part, where %s', async (_, extension) => {
+    await expect(
+      built(`module.exports = {
+        engine: Buffer.from('${ENGINE}', 'base64'),
+        extension: Buffer.from(${extension}, 'base64'),
+      };`),
+    ).rejects.toThrow(
+      '@stayingupwind/adapter: found only a part of the WebAssembly in `workflow` 5.5.0',
     );
   });
 });

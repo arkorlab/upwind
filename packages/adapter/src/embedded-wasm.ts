@@ -52,6 +52,8 @@ const MAY_EMBED = [
   /asm(?:\\|(?!\s)\p{Cc})/u,
   /\b(?:97|0x61)\b[^,]{0,40},[^,]{0,40}\b(?:115|0x73)\b[^,]{0,40},[^,]{0,40}\b(?:109|0x6d)\b/iu,
 ];
+/** The base64 in a string that begins as a module's does, as far as it goes. */
+const BEGUN = /(?<=["'`,])AGFzbQEAAAA[\w+/-]*/gu;
 /** The whole of a string, between its quotes, that has the header of a module or of gzip in base64. */
 const IN_BASE64 = /^(?:data:[^,]*,)?(?<base64>(?:AGFzbQEAAAA|H4sI)[\w+/-]+={0,2})$/u;
 const GZIP = 'H4sI';
@@ -254,6 +256,18 @@ function read(code: string): {
   }).visit(parseChunk(code));
   /* eslint-enable @typescript-eslint/naming-convention */
   return { modules, decompressions };
+}
+
+/**
+ * Whether the finished code has WebAssembly in it still, for something to compile as it runs: a part
+ * of a module, or a whole one the bundler put together from parts.
+ */
+export function leavesWasm(code: string): boolean {
+  const begun = code.match(BEGUN) ?? [];
+  return begun.some((base64) => {
+    const bytes = new Uint8Array(Buffer.from(base64, 'base64'));
+    return isModule(bytes) || !WebAssembly.validate(bytes);
+  });
 }
 
 /** What the finished code has in it where a stand-in is, in whichever way it was written. */

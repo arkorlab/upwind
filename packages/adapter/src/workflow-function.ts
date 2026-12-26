@@ -3,6 +3,7 @@ import type { AdapterOutput } from 'next';
 
 import { type FunctionsContext, patchFor, runtimeManifestJson } from './app-functions.ts';
 import { type BuildContext, collectEntrypoints } from './collect.ts';
+import { leavesWasm } from './embedded-wasm.ts';
 import { buildFunction, type BuiltFunction } from './function.ts';
 import { carriesMaps } from './source-maps.ts';
 import type { TracedFile } from './traced-files.ts';
@@ -184,11 +185,13 @@ export async function buildWorkflowFunction(
     // so no preview data to verify, whatever routes the build has.
     previewData: false,
   });
-  // A release of the SDK that carries its engine some way this build does not read would build, and
-  // fail every run it starts.
-  if (built.spec.modules.every((module) => module.type !== 'wasm')) {
+  // A release of the SDK that carries its engine, or a part of it, some way this build does not read
+  // would build, and fail every run that reaches it.
+  const carried = built.spec.modules.filter(({ type }) => type === 'wasm');
+  const code = built.spec.modules.filter(({ type }) => type === 'commonjs' || type === 'esm');
+  if (carried.length === 0 || code.some(({ blob }) => leavesWasm(context.blobs.text(blob)))) {
     throw new Error(
-      `@stayingupwind/adapter: found no WebAssembly in \`workflow\` ${build.sdk ?? ''}, whose engine is what a workflow runs on here`,
+      `@stayingupwind/adapter: found ${carried.length === 0 ? 'no' : 'only a part of the'} WebAssembly in \`workflow\` ${build.sdk ?? ''}, whose engine is what a workflow runs on here`,
     );
   }
   return built;
