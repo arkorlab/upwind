@@ -204,7 +204,7 @@ Your app needs Next.js in [the supported range](#which-nextjs). To see whether i
 npx upwind@latest try
 ```
 
-It copies your current commit to a temporary directory, sets Upwind up there, installs, builds, asks what the build lists, reports what worked, and deletes the copy. To set Upwind up in the project itself:
+It copies your current commit to a temporary directory, sets Upwind up there, installs, builds, asks what the build lists, reports what worked, and deletes the copy. Name each dynamic page that matters with `--path /blog/hello`. To set Upwind up in the project itself:
 
 ```bash
 npx upwind@latest migrate
