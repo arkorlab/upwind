@@ -5,12 +5,7 @@ import {
   type ResolveRoutesResult,
   resolveRoutes,
 } from '@next/routing';
-import {
-  type EntrypointKind,
-  isPagesDataPathname,
-  isPagesDataRequestPath,
-} from '@stayingupwind/core/bundle';
-import { encodedNameOf } from '@stayingupwind/core/manifest';
+import { type EntrypointKind, isPagesDataRequestPath } from '@stayingupwind/core/bundle';
 import {
   HEADER_RULES_AFTER_COOKIE_COUNT_HEADER,
   HEADER_RULES_AFTER_HEADER,
@@ -21,12 +16,7 @@ import { NEXT_DATA_HEADER, NULL_BODY_STATUSES, redirectAnswer } from '@stayingup
 import { releaseStream } from '@stayingupwind/core/util';
 
 import { edgeJudgesHeaderRules, isRouteParameterKey, stripPlatformHeaders } from './incoming.ts';
-import {
-  escapedNameOf,
-  hasPathname,
-  namesWithSpellings,
-  prerenderedName,
-} from './name-spellings.ts';
+import { escapedNameOf, prerenderedName } from './name-spellings.ts';
 import type { Resolved } from './outputs.ts';
 import { misdirectedTo } from './placement.ts';
 import { isInternal } from './redirects-ahead.ts';
@@ -41,7 +31,6 @@ import {
 } from './route-parameters.ts';
 import { withRoutingHeaders } from './routing-headers.ts';
 import { routingRoutes } from './routing-routes.ts';
-import type { RoutingTables } from './routing-tables.ts';
 import { HTTP_OK } from './serve.ts';
 import { hasGoRuntime, entrypointKindOf, type Store } from './store.ts';
 
@@ -74,6 +63,7 @@ const SUBRESOURCE_DESTINATIONS: ReadonlySet<string> = new Set([
   'xslt',
 ]);
 
+export { pathnamesFor, routingCandidates } from './routing-candidates.ts';
 export { routingTables, type RoutingTables } from './routing-tables.ts';
 export type MiddlewareInvoker = ResolveRoutesParams['invokeMiddleware'];
 
@@ -450,48 +440,6 @@ export function missesInPlainText(
 
 function withoutTrailingSlash(pathname: string): string {
   return pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
-}
-
-/**
- * `@next/routing` scans its list for an exact match. If the pathname cannot change before that
- * lookup and no dynamic route can also match it, a known name is the only one it can ask for.
- * The router still judges headers and redirects. An escaped page or an unescaped public file
- * (such as /icon@2x.png for /icon%402x.png) needs the ordinary spelling lookup.
- */
-function checksOriginalPath(store: Store, pathname: string, routes: RoutingTables): boolean {
-  const { basePath, i18n } = store.manifest.config;
-  return (
-    routes.dynamicRoutes.length === 0 &&
-    routes.middlewareMatchers?.length === 0 &&
-    (i18n === undefined || i18n === null) &&
-    !pathname.includes('%') &&
-    encodedNameOf(pathname, basePath) === undefined &&
-    !isPagesDataPathname(basePath, pathname) &&
-    routes.beforeMiddleware.every((rule) => rule.destination === undefined) &&
-    routes.beforeFiles.every((rule) => rule.destination === undefined)
-  );
-}
-
-/**
- * The pathnames the router resolves by name for a request: the store's, each with its escaped
- * spellings (`namesWithSpellings`), and the request's own spelling of one of them escaped
- * (`escapedNameOf`); a spelling resolves to the name it spells (`resolvedOf`). Next.js's
- * filesystem check looks a path up as it came and then decoded (`getItem`); `@next/routing`
- * matches the names it is handed as they are, so a member of a route built with
- * `dynamicParams = false`, which resolves by its own name alone, asked for escaped —
- * `/sticks%20%26%20stones`, `/%E8%A8%98%E4%BA%8B` — answered 404 (`prerender-encoding`).
- */
-export function pathnamesFor(store: Store, url: URL, routes?: RoutingTables): string[] {
-  const { pathname } = url;
-  if (routes !== undefined && checksOriginalPath(store, pathname, routes)) {
-    if (hasPathname(store.pathnames, pathname)) return [pathname];
-    // On a miss the router can still look up a rewrite's destination in either of these phases.
-    if (routes.afterFiles.length === 0 && routes.fallback.length === 0) return [];
-  }
-  const names = namesWithSpellings(store);
-  return escapedNameOf(store, pathname) === undefined || hasPathname(names, pathname)
-    ? names
-    : [...names, pathname];
 }
 
 /** A route's own name in brackets (`/[id]`), which only a dynamic route resolves to. */

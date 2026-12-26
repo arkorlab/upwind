@@ -45,7 +45,7 @@ function missingPattern(pattern: string): string {
   return made;
 }
 
-function isPattern(source: string): boolean {
+export function isPattern(source: string): boolean {
   try {
     // eslint-disable-next-line security/detect-non-literal-regexp, require-unicode-regexp -- the application's own, as the router compiles it
     return new RegExp(source) instanceof RegExp;

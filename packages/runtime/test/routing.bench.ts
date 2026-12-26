@@ -1,3 +1,4 @@
+import type { Routing } from '@stayingupwind/core/bundle';
 import { describe, expect, it, vi } from 'vitest';
 
 import { routingOf, untraced } from '../src/resolve-request.ts';
@@ -10,7 +11,9 @@ import { routerPathnames, type Store } from '../src/store.ts';
  */
 vi.mock(import('../src/node-bridge.ts'), () => ({ invokeNodeHandler: vi.fn() }));
 
-function deployment(pages: number, rewrites: number): Store {
+const timing = { time: 500, warmupTime: 100 };
+
+function deployment(pages: number, rewrites: number, rules: Partial<Routing> = {}): Store {
   const entrypoints = Array.from({ length: pages }, (_, index) => {
     const pathname = `/docs/product-${String(index).padStart(5, '0')}`;
     return { id: pathname, pathname, kind: 'app-page' as const };
@@ -39,12 +42,13 @@ function deployment(pages: number, rewrites: number): Store {
       onMatch: [],
       fallback: [],
       shouldNormalizeNextData: true,
+      ...rules,
     },
   };
   return {
     manifest,
     ...routerPathnames(manifest),
-    dynamicRoutes: [],
+    dynamicRoutes: manifest.routing.dynamicRoutes,
     staticFiles: new Map(),
     prerendersByPathname: new Map(),
   } as unknown as Store;
@@ -69,7 +73,6 @@ describe.each([
   { pages: 10_000, rewrites: 0 },
 ])('routing $pages pages with $rewrites afterFiles rewrites', ({ pages, rewrites }) => {
   const store = deployment(pages, rewrites);
-  const timing = { time: 500, warmupTime: 100 };
 
   it('resolves exact names across the table', async ({ bench }) => {
     let next = 0;
@@ -96,5 +99,82 @@ describe.each([
     await expect(route(store, '/missing')).resolves.toBeUndefined();
 
     await bench('miss', () => route(store, '/missing')).run(timing);
+  });
+});
+
+describe('large routing tables with 1000 pages', () => {
+  const pages = 1000;
+  const path = '/docs/product-00500';
+  const literals = deployment(pages, pages).manifest.routing.afterFiles;
+  const pattern = { sourceRegex: '^/other/(.*)$', destination: path };
+
+  it('applies a header from a table of literal paths', async ({ bench }) => {
+    const beforeMiddleware = literals.map(({ destination = '' }) => {
+      const sourceRegex = `^${destination}(?:/)?$`;
+      return { sourceRegex, headers: { 'x-catalog': 'public' } };
+    });
+    const store = deployment(pages, 0, { beforeMiddleware });
+
+    await expect(route(store, path)).resolves.toBe(path);
+
+    await bench('headers', () => route(store, path)).run(timing);
+  });
+
+  it('follows a literal rewrite among conditional and general patterns', async ({ bench }) => {
+    const conditional = {
+      sourceRegex: '^/original-(.+)$',
+      has: [{ type: 'query' as const, key: 'preview' }],
+      destination: '/docs/product-00000',
+    };
+    const afterFiles = [conditional, ...literals, pattern];
+    const store = deployment(pages, 0, { afterFiles });
+
+    await expect(route(store, '/original-500')).resolves.toBe(path);
+
+    await bench('mixed', () => route(store, '/original-500')).run(timing);
+  });
+
+  it('checks a miss with a dynamic route as well as literal rewrites', async ({ bench }) => {
+    const store = deployment(pages, pages, { dynamicRoutes: [pattern] });
+
+    await expect(route(store, '/missing')).resolves.toBeUndefined();
+
+    await bench('dynamic', () => route(store, '/missing')).run(timing);
+  });
+
+  it('selects a matching dynamic route with a fixed first segment', async ({ bench }) => {
+    const dynamicRoutes = literals.map((rule, index) => {
+      const sourceRegex = `^/group-${index}/(?<slug>[^/]+?)(?:/)?$`;
+      return { ...rule, sourceRegex };
+    });
+    const store = deployment(pages, 0, { dynamicRoutes });
+
+    await expect(route(store, '/group-500/abc')).resolves.toBe(path);
+
+    await bench('capture', () => route(store, '/group-500/abc')).run(timing);
+  });
+
+  it('checks a miss with a fixed first segment before a capture', async ({ bench }) => {
+    const afterFiles = literals.map((rule, index) => {
+      const sourceRegex = `^/other-${index}/(.*)$`;
+      return { ...rule, sourceRegex };
+    });
+    const store = deployment(pages, 0, { afterFiles });
+
+    await expect(route(store, '/missing')).resolves.toBeUndefined();
+
+    await bench('prefix', () => route(store, '/missing')).run(timing);
+  });
+
+  it('checks a miss where no rule has a fixed first segment', async ({ bench }) => {
+    const afterFiles = literals.map((rule, index) => {
+      const sourceRegex = `^/(?:docs|other)-${index}/(.*)$`;
+      return { ...rule, sourceRegex };
+    });
+    const store = deployment(pages, 0, { afterFiles });
+
+    await expect(route(store, '/missing')).resolves.toBeUndefined();
+
+    await bench('patterns', () => route(store, '/missing')).run(timing);
   });
 });

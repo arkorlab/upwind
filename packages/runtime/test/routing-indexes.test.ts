@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { escapedNameOf } from '../src/name-spellings.ts';
 import { routingOf, untraced } from '../src/resolve-request.ts';
-import { pathnamesFor, routingTables } from '../src/routing.ts';
+import { pathnamesFor, routingCandidates, routingTables } from '../src/routing.ts';
 import {
   entrypointKindOf,
   entrypointsByPathname,
@@ -166,9 +166,9 @@ describe('routing successive requests through one deployment', () => {
     const store = deployment({ beforeMiddleware: [HEADER, INTERNAL], afterFiles: [REWRITE] });
     const tables = routingTables(store, false, url(FIRST), false);
 
-    expect(pathnamesFor(store, url(FIRST), tables)).toStrictEqual([FIRST]);
-    expect(pathnamesFor(store, url(DATA), tables)).toContain(SECOND);
-    expect(pathnamesFor(store, url('/missing'), tables)).toContain(SECOND);
+    expect(routingCandidates(store, url(FIRST), tables).pathnames).toStrictEqual([FIRST]);
+    expect(routingCandidates(store, url(DATA), tables).pathnames).toContain(SECOND);
+    expect(routingCandidates(store, url('/missing'), tables).pathnames).toStrictEqual([]);
     expect((await resolve(store, FIRST)).resolvedHeaders?.get('x-page')).toBe('one');
     expect((await resolve(store, '/one/')).status).toBe(308);
   });
@@ -190,7 +190,7 @@ describe('routing successive requests through one deployment', () => {
       fallback: [{ sourceRegex: '^/missing$', destination: '/caf%C3%A9' }],
     });
 
-    expect(pathnamesFor(store, missing, tables)).toStrictEqual([]);
+    expect(routingCandidates(store, missing, tables).pathnames).toStrictEqual([]);
     expect((await resolve(store, missing.pathname)).resolvedPathname).toBeUndefined();
     expect((await resolve(fallback, missing.pathname)).resolvedPathname).toBe('/caf%C3%A9');
     expect((await resolve(store, '/%6Fne')).resolvedPathname).toBe('/%6Fne');
@@ -204,10 +204,14 @@ describe('routing successive requests through one deployment', () => {
     };
     const store = deployment({}, PAGES, [file]);
     const path = '/icon@2x.png';
+    const page = deployment({}, [...PAGES, { id: 'icon', pathname: path, kind: 'pages' }], [file]);
+    const tables = routingTables(page, false, url(path), false);
 
     expect((await resolve(store, path)).resolvedPathname).toBe(path);
     expect(escapedNameOf(store, path)).toBe(file.pathname);
     expect((await resolve(store, '/icon@3x.png')).resolvedPathname).toBeUndefined();
+    expect(routingCandidates(page, url(path), tables).pathnames).toStrictEqual([path]);
+    expect(escapedNameOf(page, path)).toBeUndefined();
   });
 
   it('keeps all candidates for middleware, dynamic routes and locale resolution', () => {
@@ -226,7 +230,7 @@ describe('routing successive requests through one deployment', () => {
     for (const store of [middleware, dynamic, localized]) {
       const tables = routingTables(store, false, url(FIRST), false);
 
-      expect(pathnamesFor(store, url(FIRST), tables)).toContain(SECOND);
+      expect(routingCandidates(store, url(FIRST), tables).pathnames).toContain(SECOND);
     }
   });
 
@@ -240,5 +244,205 @@ describe('routing successive requests through one deployment', () => {
     expect(pathnamesFor(store, url(SECOND))).not.toContain('/%6Fne');
     expect(escapedNameOf(store, '/%6Fne')).toBe(FIRST);
     expect(escapedNameOf(store, '/%256Fne')).toBeUndefined();
+  });
+});
+
+describe('selecting rules for the router', () => {
+  it.each(['afterFiles', 'fallback'] as const)(
+    'offers just the matching literal and target of a large %s table',
+    async (phase) => {
+      const rules = Array.from({ length: 1000 }, (_, index) => {
+        return {
+          sourceRegex: `^/old-${index}(?:/)?$`,
+          destination: SECOND,
+        };
+      });
+      const store = deployment({ [phase]: rules });
+      const path = url('/OLD-900/');
+      const tables = routingTables(store, false, path, false);
+      const hit = routingCandidates(store, path, tables);
+      const miss = routingCandidates(store, url('/elsewhere'), tables);
+
+      expect(hit.routes[phase]).toStrictEqual([tables[phase][900]]);
+      expect(hit.pathnames).toStrictEqual([SECOND]);
+      expect(miss.routes[phase]).toStrictEqual([]);
+      expect(miss.pathnames).toStrictEqual([]);
+      expect((await resolve(store, path.pathname)).resolvedPathname).toBe(SECOND);
+      expect(tables[phase]).toHaveLength(rules.length);
+    },
+  );
+
+  it('keeps general patterns, duplicates and conditions in their original order', async () => {
+    const store = deployment({
+      beforeMiddleware: [
+        { sourceRegex: '^/unused$', headers: { 'x-order': 'unused' } },
+        { sourceRegex: '^/old.$', headers: { 'x-order': 'first' } },
+        { sourceRegex: '^/old1$', headers: { 'x-order': 'second' } },
+        { sourceRegex: '^/old[0-9]$', headers: { 'x-order': 'third' } },
+      ],
+      afterFiles: [
+        { sourceRegex: '^/unused$', destination: FIRST },
+        {
+          sourceRegex: '^/OLD1$',
+          has: [{ type: 'query', key: 'choice' }],
+          destination: '/two?picked=$choice',
+        },
+        { sourceRegex: '^/old1$', destination: FIRST },
+        { sourceRegex: '^/old(.*)$', destination: SECOND },
+      ],
+    });
+    const path = url('/old1');
+    const tables = routingTables(store, false, path, false);
+    const { routes } = routingCandidates(store, path, tables);
+
+    expect(routes.beforeMiddleware).toStrictEqual(tables.beforeMiddleware.slice(1));
+    expect(routes.afterFiles).toStrictEqual(tables.afterFiles.slice(1));
+
+    const [plain, chosen, general] = await Promise.all(
+      ['/old1', '/old1?choice=blue', '/old2'].map((name) => resolve(store, name)),
+    );
+
+    expect(plain?.resolvedHeaders?.get('x-order')).toBe('third');
+    expect(plain?.resolvedPathname).toBe(FIRST);
+    expect(chosen?.resolvedPathname).toBe(SECOND);
+    expect(chosen?.invocationTarget?.query['picked']).toBe('blue');
+    expect(general?.resolvedPathname).toBe(SECOND);
+  });
+
+  it('distinguishes an escaped dot and slash from wildcards and alternatives', async () => {
+    const store = deployment({
+      afterFiles: [
+        { sourceRegex: String.raw`^\/a\-b\.txt(?:\/)?$`, destination: FIRST },
+        { sourceRegex: '^/a-b.txt$|^/archive$', destination: SECOND },
+        { sourceRegex: '^/short/?$', destination: FIRST },
+      ],
+    });
+    const paths = ['/A-b.txt/', '/a-bXtxt', '/archive', '/short', '/short/', '/short//'];
+    const results = await Promise.all(paths.map((name) => resolve(store, name)));
+
+    expect(results.map((result) => result.resolvedPathname)).toStrictEqual([
+      FIRST,
+      SECOND,
+      SECOND,
+      FIRST,
+      FIRST,
+      undefined,
+    ]);
+  });
+
+  it.each(['afterFiles', 'fallback'] as const)(
+    'keeps a later %s rule that matches only after a rewrite to an unknown name',
+    async (phase) => {
+      const first = { sourceRegex: '^/old$', destination: '/intermediate' };
+      const next = { sourceRegex: '^/intermediate$', destination: SECOND };
+      const store = deployment({
+        afterFiles: phase === 'afterFiles' ? [first, next] : [first],
+        fallback: phase === 'fallback' ? [next] : [],
+      });
+
+      expect((await resolve(store, '/old')).resolvedPathname).toBe(SECOND);
+    },
+  );
+
+  it('leaves normalization of a destination to the router', async () => {
+    const store = deployment({
+      afterFiles: [
+        { sourceRegex: '^/dot$', destination: '/dir/../one' },
+        { sourceRegex: '^/capture/(one|two)$', destination: '/$1' },
+      ],
+    });
+
+    expect((await resolve(store, '/dot')).resolvedPathname).toBe(FIRST);
+    expect((await resolve(store, '/capture/two')).resolvedPathname).toBe(SECOND);
+  });
+
+  it('keeps dynamic captures for matching segments and alternatives outside them', async () => {
+    const store = deployment({
+      dynamicRoutes: [
+        { sourceRegex: '^/other/(.+)$', destination: SECOND },
+        { sourceRegex: '^/blog/(?<slug>[^/]+?)(?:/)?$', destination: FIRST },
+        { sourceRegex: '^/option/(.+)$|^/outside$', destination: SECOND },
+        { sourceRegex: '^/books/?(.*)$', destination: FIRST },
+        { sourceRegex: '^/extra/(.*)$', destination: SECOND },
+        { sourceRegex: '^/list/(.*)$', destination: FIRST },
+      ],
+    });
+    const path = url('/BLOG/Post/');
+    const tables = routingTables(store, false, path, false);
+    const selected = routingCandidates(store, path, tables);
+    const blog = await resolve(store, path.pathname);
+
+    expect(selected.routes.dynamicRoutes).toStrictEqual(tables.dynamicRoutes.slice(1, 4));
+    expect(blog.resolvedPathname).toBe(FIRST);
+    expect(blog.routeMatches?.['slug']).toBe('Post');
+    expect((await resolve(store, '/outside')).resolvedPathname).toBe(SECOND);
+    expect((await resolve(store, '/bookshelf')).resolvedPathname).toBe(FIRST);
+  });
+
+  it('checks dynamic routes on the rewritten path when it differs from the original', async () => {
+    const target = '/items/one';
+    const store = deployment(
+      {
+        afterFiles: [{ sourceRegex: '^/shortcut$', destination: target }],
+        dynamicRoutes: [{ sourceRegex: '^/items/(?<slug>[^/]+?)$', destination: target }],
+      },
+      [...PAGES, { id: 'item', kind: 'pages', pathname: target }],
+    );
+    const result = await resolve(store, '/shortcut');
+
+    expect(result.resolvedPathname).toBe(target);
+    expect(result.routeMatches?.['slug']).toBe('one');
+  });
+
+  it('can skip literal misses before an unrestricted fallback chain', async () => {
+    const store = deployment({
+      afterFiles: [REWRITE, { sourceRegex: '^/old$', destination: FIRST }],
+      fallback: [
+        { sourceRegex: '^/start$', destination: '/middle' },
+        { sourceRegex: '^/middle$', destination: SECOND },
+      ],
+    });
+    const path = url('/start');
+    const tables = routingTables(store, false, path, false);
+    const selected = routingCandidates(store, path, tables);
+
+    expect(selected.routes.afterFiles).toStrictEqual([]);
+    expect(selected.routes.fallback).toBe(tables.fallback);
+    expect((await resolve(store, path.pathname)).resolvedPathname).toBe(SECOND);
+  });
+
+  it('retains the original table when general expressions dominate', () => {
+    const store = deployment({
+      afterFiles: [
+        { sourceRegex: '^/(one|two)$', destination: FIRST },
+        { sourceRegex: '^/(.*)$', destination: SECOND },
+        REWRITE,
+      ],
+    });
+    const path = url('/third');
+    const tables = routingTables(store, false, path, false);
+    const selected = routingCandidates(store, path, tables);
+
+    expect(selected.routes.afterFiles).toBe(tables.afterFiles);
+    expect(selected.pathnames).toContain(FIRST);
+    expect(selected.pathnames).toContain(SECOND);
+  });
+
+  it('checks a redirect host against the original marked rule after skipping earlier rules', async () => {
+    const store = deployment({
+      beforeMiddleware: [
+        HEADER,
+        {
+          sourceRegex: '^/go$',
+          has: [{ type: 'query', key: 'region' }],
+          headers: { Location: 'https://$region.example.com/landed' },
+          status: 307,
+        },
+      ],
+    });
+    const answer = await resolve(store, '/go?region=east');
+
+    expect(answer.status).toBe(307);
+    expect(answer.resolvedHeaders?.get('location')).toContain('https://east.example.com/landed');
   });
 });

@@ -18,10 +18,10 @@ import {
 import {
   noteLaterHeaderRules,
   parametersDecode,
-  pathnamesFor,
   redirectedBeforeRouting,
   redirectResponse,
   routedHeaders,
+  routingCandidates,
   routingI18n,
   routingTables,
   undecodedResponse,
@@ -84,7 +84,8 @@ export async function routingOf(
     routingI18nOf === undefined
       ? asked.url
       : localizedDataUrl(store.manifest, routingI18nOf, asked.url);
-  const routes = routingTables(store, asked.skipMiddleware, url, asked.skipHeaderRules);
+  const tables = routingTables(store, asked.skipMiddleware, url, asked.skipHeaderRules);
+  const { routes, pathnames } = routingCandidates(store, url, tables);
   // What a middleware the edge ran set, where the rules ahead of it are judged here all the same.
   const handed = asked.skipHeaderRules ? null : asked.headers.get(MIDDLEWARE_SET_COOKIE_HEADER);
   const routed = await resolveRoutes({
@@ -93,9 +94,9 @@ export async function routingOf(
     basePath,
     requestBody: asked.body ?? new ReadableStream(),
     headers: asked.headers,
-    pathnames: pathnamesFor(store, url, routes),
-    ...(routingI18nOf !== undefined && { i18n: routingI18nOf }),
+    pathnames,
     routes,
+    ...(routingI18nOf !== undefined && { i18n: routingI18nOf }),
     invokeMiddleware: middlewareInvoker(input, store, asked.trace, {
       url,
       i18n: routingI18nOf,
@@ -106,7 +107,8 @@ export async function routingOf(
   if (asked.trace.response !== undefined) {
     return answeredItself(asked.trace, routed);
   }
-  return withRequestQueryPassed(keptToTheirHosts(routed, routes, url), url, asked.trace.located);
+  // Destination marks still refer to positions in the complete tables, before candidate selection.
+  return withRequestQueryPassed(keptToTheirHosts(routed, tables, url), url, asked.trace.located);
 }
 
 /**

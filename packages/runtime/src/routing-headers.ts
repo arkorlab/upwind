@@ -194,10 +194,9 @@ function layRoutingCookies(
  * which it cannot tell apart (`layOwnCookiesLast`): a rule's left here would outlast them.
  */
 export function giveWayToMiddleware(added: Headers | undefined, handed: string | null): void {
-  const ruled = added?.getSetCookie() ?? [];
-  if (added === undefined || handed === null || ruled.length === 0) {
-    return;
-  }
+  if (handed === null || added === undefined) return;
+  const ruled = added.getSetCookie();
+  if (ruled.length === 0) return;
   added.delete(SET_COOKIE);
   for (const cookie of unhandedCookies(ruled, handed)) added.append(SET_COOKIE, cookie);
 }
