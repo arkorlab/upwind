@@ -77,9 +77,12 @@ export function ExampleReport({
   function press(): void {
     const address = currentPage();
     copy(prompt, (copied) => {
-      setOutcome(copied ? 'copied' : 'refused');
-      if (!copied) {
-        selectText(`${id}prompt`);
+      // The browser may ask first, and be answered after the report was closed.
+      if (dialog.current?.open === true) {
+        setOutcome(copied ? 'copied' : 'refused');
+        if (!copied) {
+          selectText(`${id}prompt`);
+        }
       }
       track(
         'landing:agent_prompt_copy',
