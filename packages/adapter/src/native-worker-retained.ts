@@ -10,7 +10,7 @@ import type { NativeAddonEntryTrace } from './native-addons.ts';
 import { nativeBindings, walk } from './native-ast.ts';
 import { ownedNativeFiles } from './native-ownership.ts';
 import { textShowsNoNodeWorker } from './native-worker-inert.ts';
-import { renderedWorkerRequires } from './native-worker-requires.ts';
+import { mayWriteToWorkerModule, renderedWorkerRequires } from './native-worker-requires.ts';
 import { mayUseNodeWorker, retainedWorkerCapabilityNodes } from './native-worker.ts';
 
 function nativeTraceFiles(trace: NativeAddonEntryTrace): ReadonlySet<string> {
@@ -85,16 +85,23 @@ export async function assertRetainedNativeWorkerCapability(
   // route that draws an image with `next/og`, which loads none of it. Such a chunk gets here with
   // nothing native in it and, usually, no Worker started in it either: its text says so, and where
   // the text does not, the tree may (`mayUseNodeWorker`).
-  const [first, ...others] = texts.filter(
-    (text) => !textShowsNoNodeWorker(text.code) && mayUseNodeWorker(text.parsed().tree),
-  );
-  if (first === undefined) return;
-  // Read as the one module they are written into: what one of them does to `worker_threads`, the
-  // others find done. One that does not name the module takes no part in that.
-  assertNoNodeWorker(
-    others.length === 0 ? first : together([first, ...others], chunk.modules),
-    options.nodeTarget,
-  );
+  // They are asked one at a time: webpack writes a package that names the module into every page that
+  // uses it, and the trees of all of a large application's pages are more than Node.js's heap holds.
+  const naming: RenderedText[] = [];
+  let writes = false;
+  for (const text of texts) {
+    if (textShowsNoNodeWorker(text.code)) continue;
+    const parsed = text.parsed();
+    if (!mayUseNodeWorker(parsed.tree)) continue;
+    naming.push(text);
+    writes = assertNoNodeWorker(text, parsed, options.nodeTarget) || writes;
+  }
+  // What one of them writes to the module, the others find there. Only then does the answer for one
+  // depend on another, and they are read as the one module they are written into.
+  if (writes && naming.length > 1) {
+    const all = together(naming, chunk.modules);
+    assertNoNodeWorker(all, all.parsed(), options.nodeTarget);
+  }
 }
 
 function together(texts: readonly RenderedText[], modules: OutputChunk['modules']): RenderedText {
@@ -102,8 +109,12 @@ function together(texts: readonly RenderedText[], modules: OutputChunk['modules'
   return { code, modules, parsed: () => parsedText(code) };
 }
 
-function assertNoNodeWorker(text: RenderedText, nodeTarget: boolean): void {
-  const { program, tree } = text.parsed();
+/** Refuses code that may start a Worker, and says of other code whether it may write to the module. */
+function assertNoNodeWorker(
+  text: RenderedText,
+  { program, tree }: ParsedText,
+  nodeTarget: boolean,
+): boolean {
   if (program.type !== 'Program') throw new AuditError('Invalid retained native Worker program');
   const bindings = nativeBindings(program);
   const guards = nodeTarget ? undefined : nativeOperationGuards(program);
@@ -114,4 +125,5 @@ function assertNoNodeWorker(text: RenderedText, nodeTarget: boolean): void {
     }).length > 0
   )
     throw new AuditError('A retained Node Worker has unclassified owned native child dependencies');
+  return mayWriteToWorkerModule(text, tree, bindings);
 }
