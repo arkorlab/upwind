@@ -74,12 +74,12 @@ export const ja = {
   },
   proof: {
     title: 'Next.jsのとおりに動きます。',
-    body: 'Next.js には、デプロイ先での動作を確かめる自身のテストがあります。Upwind はそのうち 4,786 件に合格し、1 件も失敗しません。',
+    body: 'Next.js には、デプロイ先での動作を確かめる自身のテストがあります。Upwind はそのうち 4,786\u00a0件に合格し、1\u00a0件も失敗しません。',
     measure: '測ったもの',
     rows: {
       tests: 'Next.js 自身のテスト（失敗）',
       cache: 'Cache Components の確認（合格）',
-      build: '同じアプリのクリーンビルド',
+      build: '同じアプリのビルド時間',
     },
     seconds: '{n} 秒',
     report: '測り方と結果を見る',
