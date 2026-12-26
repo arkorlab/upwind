@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -328,6 +328,7 @@ describe('a saved build', () => {
       await writeFile(path.join(server, file), text);
     }
     const handed = {
+      projectDir: app,
       outputs: { appPages: [{ pathname: '/r0000', filePath: `${server}/app/r0000/page.js` }] },
     };
     await writeFile(path.join(app, HANDED_FILE), serialize(handed));
@@ -341,6 +342,7 @@ describe('a saved build', () => {
 
     const larger = path.join(out, '.next', 'server');
     const made = deserialize(await readFile(path.join(out, HANDED_FILE))) as typeof handed;
+    assert.equal(made.projectDir, out);
     assert.deepEqual(
       made.outputs.appPages.map(({ filePath }) => path.relative(larger, filePath)),
       ['app/r0000/page.js', 'app/k1r0000/page.js', 'app/k2r0000/page.js'],
@@ -372,8 +374,21 @@ describe('a saved build', () => {
     await writeFile(path.join(server, PAGE), 'exports.page = 7;\n');
     const out = path.join(directory, 'unfinished');
     assert.throws(() => enlarge(app, out, 3), /does not end as Turbopack writes them/u);
-    assert.ok((await readdir(out)).includes(HANDED_FILE));
+    assert.deepEqual(await readdir(out), ['.next']);
     await assert.rejects(readOptions(out), /has no large-app\.json/u);
+  });
+
+  it('is not one to give an adapter in a copy of its application', async () => {
+    const { app } = await saved('original');
+    const copy = path.join(directory, 'copy');
+    await cp(app, copy, { recursive: true });
+    const { status, stderr } = spawnSync(
+      process.execPath,
+      [path.join(import.meta.dirname, '../src/replay.ts'), copy, '--adapter', 'none'],
+      { encoding: 'utf8' },
+    );
+    assert.equal(status, 1);
+    assert.match(stderr, /copy holds a build of .*original: save one of its own/u);
   });
 
   it('goes with the build it was kept of', async () => {

@@ -14,7 +14,15 @@
  * application that large would have. It is not an application to run.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { deserialize, serialize } from 'node:v8';
@@ -34,6 +42,7 @@ const FIRST_ADDED_MODULE = 900_000_000;
 
 /** What of an adapter's input is read here; the rest goes along as it is. */
 interface Handed {
+  readonly projectDir: string;
   readonly outputs: { readonly appPages: { readonly pathname: string }[] };
 }
 
@@ -84,14 +93,16 @@ export function enlarge(app: string, out: string, wanted: number): number {
   if (!existsSync(path.join(app, HANDED_FILE))) throw new Error(`${app} was not saved`);
   if (existsSync(out)) throw new Error(`${out} exists already`);
   const options = JSON.parse(readFileSync(path.join(app, OPTIONS_FILE), 'utf8')) as AppOptions;
-  // Linked, not copied: a build of an application this large is, and is only added to. All but the
-  // file of options, which is written last: `measure.ts` takes no application without one, and so
+  // Linked, not copied: a build of an application this large is, and is only added to. All but what
+  // is written last: `measure.ts` and `replay.ts` take no application without those files, and so
   // none that this did not finish.
   mkdirSync(out);
-  const linked = readdirSync(app).filter((name) => name !== OPTIONS_FILE);
+  const linked = readdirSync(app).filter((name) => name !== OPTIONS_FILE && name !== HANDED_FILE);
   execFileSync('cp', ['-al', ...linked.map((name) => path.join(app, name)), out]);
   const read = deserialize(readFileSync(path.join(app, HANDED_FILE))) as Handed;
-  const handed = JSON.parse(JSON.stringify(read).replaceAll(app, out)) as Handed;
+  // Next.js names every file by its real path, which `app` and `out` need not be.
+  const moved = JSON.stringify(read).replaceAll(read.projectDir, realpathSync(out));
+  const handed = JSON.parse(moved) as Handed;
   const { appPages } = handed.outputs;
   const own = [...new Set(appPages.flatMap(({ pathname }) => ROUTE.exec(pathname)?.[1] ?? []))];
   const server = path.join(out, '.next', 'server');
@@ -130,7 +141,6 @@ export function enlarge(app: string, out: string, wanted: number): number {
     }
     replace(file, JSON.stringify(manifest));
   }
-  rmSync(path.join(out, HANDED_FILE));
   writeFileSync(path.join(out, HANDED_FILE), serialize(handed));
   const routes = own.length + names.size;
   const enlarged: AppOptions = { ...options, routes };

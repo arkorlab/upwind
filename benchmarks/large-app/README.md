@@ -60,12 +60,14 @@ node ../build-comparison/src/pack-workspace.ts --out ~/upwind-checkout
 
 # 2. All four of them for the release's: the CLI and the adapter bring the other two.
 cd ~/large-app
-cat >> pnpm-workspace.yaml <<END
+cat > pnpm-workspace.yaml <<END
+packages: []
+allowBuilds: { esbuild: true, workerd: false }
 overrides:
-  upwind: file:$HOME/upwind-checkout/upwind-0.9.0.tgz
-  '@stayingupwind/adapter': file:$HOME/upwind-checkout/stayingupwind-adapter-0.9.0.tgz
-  '@stayingupwind/core': file:$HOME/upwind-checkout/stayingupwind-core-0.9.0.tgz
-  '@stayingupwind/runtime': file:$HOME/upwind-checkout/stayingupwind-runtime-0.9.0.tgz
+  upwind: 'file:$HOME/upwind-checkout/upwind-0.9.0.tgz'
+  '@stayingupwind/adapter': 'file:$HOME/upwind-checkout/stayingupwind-adapter-0.9.0.tgz'
+  '@stayingupwind/core': 'file:$HOME/upwind-checkout/stayingupwind-core-0.9.0.tgz'
+  '@stayingupwind/runtime': 'file:$HOME/upwind-checkout/stayingupwind-runtime-0.9.0.tgz'
 END
 pnpm install --no-frozen-lockfile
 cd -
