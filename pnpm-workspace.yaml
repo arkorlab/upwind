@@ -77,7 +77,7 @@ catalog:
   # now; v4's workerd was older than the compatibility date a Function is built against
   # (`FUNCTION_COMPATIBILITY_DATE` in `@stayingupwind/adapter`). Keep this aligned with the version
   # Wrangler uses.
-  miniflare: 5.20261208.1
+  miniflare: 5.20261217.1
   next: 16.5.3
   # A whole output chunk's syntax tree, handed over in a buffer rather than as one JSON string
   # (`chunk-ast.ts` in `@stayingupwind/adapter`). Build-time only. The version rolldown parses
