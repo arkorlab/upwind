@@ -1,6 +1,7 @@
 import { installActionRedirects } from './action-redirects.ts';
 import { installBoundFunctions } from './bound-functions.ts';
 import { installBuiltinArguments } from './builtin-arguments.ts';
+import { installConnectingSockets } from './connecting-sockets.ts';
 import { installDebuglog } from './debuglog.ts';
 import { installFetchCacheModes } from './fetch-cache-mode.ts';
 import { installFetchCacheWrites } from './fetch-cache-writes.ts';
@@ -25,14 +26,16 @@ import { installWorkflowSdk } from './workflow.ts';
  * SDK, the engine its workflows run on (`workflow.ts`). Native Headers also keep Web IDL's
  * pair-iterator alias (`headers-iterator.ts`), Node.js's buffers and ciphers the arguments a call
  * may leave out (`builtin-arguments.ts`), `util.debuglog()` its silence for a section nobody asked
- * to hear (`debuglog.ts`), and `tls.connect()` the client that offers HTTP/1.1 among its protocols
- * (`tls-options.ts`). Imported first by `function.ts`, for its effect alone.
+ * to hear (`debuglog.ts`), `tls.connect()` the client that offers HTTP/1.1 among its protocols
+ * (`tls-options.ts`), and a socket its word at once when it is destroyed before it is connected
+ * (`connecting-sockets.ts`). Imported first by `function.ts`, for its effect alone.
  */
 
 installHeadersIterator();
 installBuiltinArguments();
 installDebuglog();
 installTlsOptions();
+installConnectingSockets();
 installBoundFunctions(requestEntry);
 installTaskScheduler();
 installFetchCacheModes();
