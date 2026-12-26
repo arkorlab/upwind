@@ -148,6 +148,8 @@ export const dynamic = 'force-dynamic';
 export const { GET, POST } = toNextHandler(config);
 ```
 
+:badge[次のリリース]{tone="next"} このルートは `dynamic` を指定しません。Next.js は、`cacheComponents: true` のプロジェクトで `dynamic` を受け付けないためです。上のルートは、未編集であれば新しいものに書き換えられます。0.9.0 では、その行を削除してください。
+
 以下は CLI が警告を表示して処理を続けるケースです。
 
 | メッセージ                                                                                                                                                                                      | タイミング                                                                                                     |
