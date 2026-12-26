@@ -85,7 +85,19 @@ describe('route conditions', () => {
       cookie: 'role=admin; role=user',
       matches: false,
     },
+    // `role =admin` has a space before the `=`. The installed Next.js router keeps that space in
+    // the name (`condition-parity.test.ts`), so the pair is the cookie `role ` and not `role`, and
+    // the matcher reads it the same way: a `has: role` does not match. Only SP/HTAB on the ends of
+    // the whole segment is trimmed, never the name across the `=`.
     { condition: { type: 'cookie', key: 'role' }, cookie: 'role =admin', matches: false },
+    // A no-break space is not whitespace to a cookie parser, so `\u00a0session` is its own name:
+    // a sibling cannot satisfy a `has: session` matcher (nor escape a `missing: session` one, so
+    // the middleware still runs) by prefixing one. The matcher must read this as the parser does.
+    {
+      condition: { type: 'cookie', key: 'session' },
+      cookie: '\u{A0}session=forged',
+      matches: false,
+    },
     {
       condition: { type: 'cookie', key: 'token', value: '^a=b$' },
       cookie: 'token=a=b',

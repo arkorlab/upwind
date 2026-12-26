@@ -5,14 +5,31 @@ export interface CookiePair {
   readonly value: string;
 }
 
+/**
+ * Trim only RFC 6265 optional whitespace — SP (0x20) and HTAB (0x09) — from the ends, the bytes a
+ * browser and the origin Function strip around a cookie's name. `String.prototype.trim` also strips
+ * a no-break space, the other Unicode spaces and a BOM, which are not whitespace to a cookie parser
+ * and may sit in a name: trimming them here would fold a name like "<NBSP>__Host-x" onto the real
+ * "__Host-x", so the edge would read two cookies as one. A sibling host on a shared apex could then
+ * set such a name and collapse a victim's `__Host-` session cookie, logging them out of every
+ * protected preview. Match the browser instead and leave every other character in place.
+ */
+export function trimOptionalWhitespace(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && (text[start] === ' ' || text[start] === '\t')) start += 1;
+  while (end > start && (text[end - 1] === ' ' || text[end - 1] === '\t')) end -= 1;
+  return text.slice(start, end);
+}
+
 /** Parse a `Cookie` request header into name/value pairs (values are not decoded). */
 export function parseCookieHeader(header: string | null): CookiePair[] {
-  if (header === null || header.trim() === '') {
+  if (header === null || trimOptionalWhitespace(header) === '') {
     return [];
   }
   const pairs: CookiePair[] = [];
   for (const part of header.split(';')) {
-    const trimmed = part.trim();
+    const trimmed = trimOptionalWhitespace(part);
     if (trimmed === '') {
       continue;
     }
@@ -21,7 +38,10 @@ export function parseCookieHeader(header: string | null): CookiePair[] {
       pairs.push({ name: trimmed, value: '' });
       continue;
     }
-    pairs.push({ name: trimmed.slice(0, separator).trim(), value: trimmed.slice(separator + 1) });
+    pairs.push({
+      name: trimOptionalWhitespace(trimmed.slice(0, separator)),
+      value: trimmed.slice(separator + 1),
+    });
   }
   return pairs;
 }
