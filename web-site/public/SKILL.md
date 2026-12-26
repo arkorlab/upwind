@@ -75,7 +75,7 @@ It copies the app's current commit, or its files as they are if no commit has th
 
 `verdict` says what the run came to:
 
-- **`works`:** All that was asked was answered as it should be, and `verified` lists it. `notVerified` lists what was not asked, with why: uncommitted changes, the values of `.env` files, the routes no `--path` named, and always a deployment. Where a page or a value there matters to this app, run it again with that `--path` or `--env-file` before you report.
+- **`works`:** Nothing failed, and `verified` lists what was seen to work. `notVerified` lists what was not, each with `why`: the routes no `--path` named, a page that answered with a redirect or asked for a sign-in, uncommitted changes, the values of `.env` files, and always a deployment. Where a route or a value that was not tried matters to this app, run it again with that `--path` or `--env-file` before you report.
 - **`fails`:** The build failed, or something was not answered as it should be: see `error`, `check.failures` and `pages`.
 - **`stopped`:** It did not get far enough to say either. `stage` says where, and `error` or `blockers` why. Report it as unfinished, neither passed nor failed. If the only blocker is `next-unknown`, and the app asks for Next.js by a tag such as `latest`, look up the version behind that tag from outside the project, such as with `npm view next@latest version`, clone the project to a temporary directory, write that version into the app's `package.json` there, commit it in the clone, and try the clone.
 
@@ -97,7 +97,7 @@ Look a message that starts with `upwind:` or `@stayingupwind/adapter:` up in [Tr
 Tell the user, briefly, and the answer first:
 
 - whether the app works with Upwind: which app and commit you tried, and the versions of Next.js and Upwind;
-- whether the project is unchanged, from `originalUnchanged`. It compares the manifest, lockfile and configuration before and after, and `git status` where a commit was copied, not the content of each file: say so, and claim nothing where it is missing or `false`;
+- whether the project is unchanged, from `originalUnchanged`. It compares the manifest, lockfile and configuration before and after, and `git status` where a commit was copied, not the content of each file: say so. Where it is `false`, say what changed, and where it is missing, claim nothing;
 - which pages answered, with the status, and the content where you looked at it;
 - what failed or needs manual work, with files;
 - that you deployed nothing, and touched neither its Vercel settings nor its DNS.

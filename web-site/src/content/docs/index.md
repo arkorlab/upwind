@@ -17,7 +17,7 @@ Upwind is the open-source Next.js adapter: it takes what your own `next build` w
 
 **Evaluating Upwind for a client?** [Review a client project](/docs/get-started/client-projects) has a read-only prompt for your agent and a one-page memo to take to the client.
 
-**Check a build before you deploy.** Run `upwind build`, then `upwind preview --check`. It serves the build locally the way a deployment serves it, asks every prerendered route, every file of the build and every app Function, plus any paths in `deploy.checks`, and exits 1 if anything did not answer as deployed. It checks that routes and files respond; it does not check page content, cache invalidation across isolates, or your data in bindings. → [Preview a build](/docs/deploy/preview)
+**Check a build before you deploy.** Run `upwind build`, then `upwind preview --check`. It serves the build locally the way a deployment serves it, asks every prerendered route, every file of the build and every app Function, plus any paths in `deploy.checks`, and exits 1 if anything did not answer as deployed. → [Preview a build](/docs/deploy/preview)
 
 Don't want to run it yourself? [Try managed Arkor hosting on your own arkor.app URL →](https://www.arkor.dev/hosting)
 

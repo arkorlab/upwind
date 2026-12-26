@@ -11,9 +11,9 @@
 
 いつもの `next build` の出力を、そのまま持ち運べる 1 つのデプロイにまとめて配信します。Next.js のフォークも、アプリの書き換えもいりません。
 
-**すでに Next.js アプリがあるなら**、そのディレクトリーで、Node.js 24.10 以降を使って `npx upwind@latest migrate --dry-run` を実行してください。使えるかどうかと、何が変わるかがわかります。ファイルは書き換えません。[続けてローカルで試す](#既存のアプリに-upwind-を入れる)ときも、Cloudflare アカウントは不要です。**新しく作るなら** `pnpm create upwind`
+**すでに Next.js アプリがあるなら**、そのディレクトリーで、Node.js 24.10 以降を使って `npx upwind@latest try` を実行してください。一時的なコピーをビルドして確認し、Upwind で動くかどうかを答えます。アプリは変更せず、Cloudflare アカウントも不要です。[続けて Upwind を入れる](#既存のアプリに-upwind-を入れる)方法は後述します。**新しく作るなら** `pnpm create upwind`
 
-**コーディングエージェントを使うなら**、「`https://upwind.surf/SKILL.md` をセットアップして、このプロジェクトで Upwind を試して」と頼んでください。エージェントは、最初のコマンドの前に [SKILL.md](skills/upwind/SKILL.md) を読み、このリポジトリーではなくユーザーのアプリを対象に作業してください。ユーザーの同意を得るまでは、使い捨てのコピーで試し、アプリが複数あればどれかを尋ね、Next.js は更新せず、`deploy` を含むコマンドは `--dry-run` 付きでも実行しないでください。
+**コーディングエージェントを使うなら**、「`https://upwind.surf/SKILL.md` をセットアップして、このプロジェクトで Upwind を試して」と頼んでください。エージェントは、最初のコマンドの前に [SKILL.md](skills/upwind/SKILL.md) を読み、このリポジトリーではなくユーザーのアプリを対象に作業してください。ユーザーの同意を得るまでは、`upwind try` を使ってコピーで試し、アプリが複数あればどれかを尋ね、Next.js は更新せず、`deploy` を含むコマンドは `--dry-run` 付きでも実行しないでください。
 
 [![npm](https://img.shields.io/npm/v/upwind?logo=npm&logoColor=white&label=npm&color=0a0a0a)](https://www.npmjs.com/package/upwind)
 [![Next.js](https://img.shields.io/npm/dependency-version/@stayingupwind/adapter/peer/next?logo=nextdotjs&logoColor=white&label=Next.js&color=0a0a0a)](#対応する-nextjs)
@@ -51,7 +51,7 @@ Next.js を Vercel にデプロイすると、何もしなくても動きます�
 
 ページのコードが Upwind から何かを import する必要はありません（ストレージ用の SDK を使う場合を除きます）。やめるときも差分 1 つで元に戻せます。
 
-**デプロイの前に、ビルドを確認しましょう。** `upwind build` のあとに `upwind preview --check` を実行します。ビルドをデプロイ先と同じようにローカルで配信し、プリレンダー済みのすべてのルート、ビルドのすべてのファイル、すべてのアプリの Function、そして `deploy.checks` に書いたパスにリクエストを送ります。デプロイ先と同じように応答しなかったものが 1 つでもあれば、終了コード 1 で終了します。確認するのはルートとファイルが応答するかどうかです。ページの内容、isolate をまたぐキャッシュの無効化、バインディング内のデータは確認しません。→ [ビルドのプレビュー](https://upwind.surf/ja/docs/deploy/preview)
+**デプロイの前に、ビルドを確認しましょう。** `upwind build` のあとに `upwind preview --check` を実行します。ビルドをデプロイ先と同じようにローカルで配信し、プリレンダー済みのすべてのルート、ビルドのすべてのファイル、すべてのアプリの Function、そして `deploy.checks` に書いたパスにリクエストを送ります。デプロイ先と同じように応答しなかったものが 1 つでもあれば、終了コード 1 で終了します。→ [ビルドのプレビュー](https://upwind.surf/ja/docs/deploy/preview)
 
 自分で運用したくない場合は、[Arkor のマネージドホスティングを、自分の arkor.app の URL で試せます →](https://www.arkor.dev/ja/hosting)
 
@@ -198,7 +198,13 @@ my-app
 
 ### 既存のアプリに Upwind を入れる
 
-[対応範囲](#対応する-nextjs)の Next.js を使ってください。アプリのディレクトリーで次のコマンドを実行します。
+[対応範囲](#対応する-nextjs)の Next.js を使ってください。アプリを変更する前に Upwind で動くかどうかを確かめるには、アプリのディレクトリーで次のコマンドを実行します。
+
+```bash
+npx upwind@latest try
+```
+
+現在のコミットを一時的なディレクトリーにコピーし、そこで Upwind の設定、インストール、ビルドを行い、ビルドに含まれるものにリクエストを送って結果を報告し、コピーを削除します。確かめたい動的ページは、`--path /blog/hello` のように指定します。プロジェクト自体に Upwind を入れるには、次のコマンドを実行します。
 
 ```bash
 npx upwind@latest migrate
@@ -206,7 +212,7 @@ npx upwind@latest migrate
 
 プロジェクトを調べ、各ファイルに加える変更と、手作業で残る項目を表示します。確認に yes と答えるまでは何も書き込みません。`--dry-run` は表示だけを行い、`--apply` は確認せずに書き込みます。`upwind init` も同じコマンドです。
 
-npx は、実行したディレクトリーの `.npmrc` が指定するレジストリーからダウンロードします。まだ信頼できないチェックアウトを調べるときは、その外にある空のディレクトリーからアプリのパスを渡して実行してください（`npx upwind@latest migrate /path/to/app --dry-run`）。
+まだ信頼できないチェックアウトは、その外にある空のディレクトリーから `npx upwind@latest migrate /path/to/app --dry-run` を実行して調べてください。アプリを読み取るだけで、そのコードは実行しません。
 
 続けて、使っているパッケージマネージャーでインストールし、ビルドして、ローカルの Workers ランタイムで確認します。ここまで Cloudflare アカウントは不要です。
 
@@ -217,8 +223,8 @@ pnpm upwind preview --check   # ビルドの全ルートと全ファイルに応
 pnpm upwind preview           # http://localhost:3000 で配信し、自分のページを確認
 ```
 
-- **今のプロジェクトを変えずに試すなら**、別の場所に clone して、そこで行ってください。[Agent Skill](skills/upwind/SKILL.md)（英語）を使えば、エージェントがこの手順で試します。`npx skills add arkorlab/upwind` で Skill をプロジェクトに入れておけます。
-- **Vercel へのデプロイも続けられます。** Vercel 上の `upwind build` は、いつもの `next build` を実行します。ただし、下の手順 3 のとおり、Vercel では `next.config` でアダプターを指定しないでください。`migrate` は、`vercel.json` か `.vercel/` があれば指定を加えません。
+- **コーディングエージェントに任せるなら**、[Agent Skill](skills/upwind/SKILL.md)（英語）を渡してください。`npx skills add arkorlab/upwind` で Skill をプロジェクトに入れておけます。
+- **Vercel へのデプロイも続けられます。** Vercel 上の `upwind build` は、いつもの `next build` を実行します。`migrate` が加える `adapterPath` は、下の手順 3 のとおり、`VERCEL` が設定されていないときだけアダプターを指定します。`vercel.json` か `.vercel/` があれば、何も加えません。
 
 自分で変更する場合は、次の手順で進めます。
 

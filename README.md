@@ -11,9 +11,9 @@
 
 Upwind turns the `next build` you already run into one self-contained deployment, and serves it. No fork of Next.js, no rewrite of your app.
 
-**Already have a Next.js app?** In its directory, with Node.js 24.10 or later, `npx upwind@latest migrate --dry-run` says whether it fits and what would change, and writes nothing. [Then try it locally](#add-upwind-to-an-existing-app), with no Cloudflare account. **Starting a new one?** `pnpm create upwind`
+**Already have a Next.js app?** In its directory, with Node.js 24.10 or later, `npx upwind@latest try` says whether it works with Upwind. It builds and checks a temporary copy, changes nothing in your app, and needs no Cloudflare account. [Then add Upwind to it](#add-upwind-to-an-existing-app). **Starting a new one?** `pnpm create upwind`
 
-**Working with a coding agent?** Tell it `Set up https://upwind.surf/SKILL.md and try Upwind on this project`. Agents: read [SKILL.md](skills/upwind/SKILL.md) before the first command, and work in the user's app, not in this repository. Until the user agrees to more, try it in a disposable copy, ask which app when there are several, do not upgrade Next.js, and run nothing with `deploy` in it, `--dry-run` included.
+**Working with a coding agent?** Tell it `Set up https://upwind.surf/SKILL.md and try Upwind on this project`. Agents: read [SKILL.md](skills/upwind/SKILL.md) before the first command, and work in the user's app, not in this repository. Until the user agrees to more, try it on a copy with `upwind try`, ask which app when there are several, do not upgrade Next.js, and run nothing with `deploy` in it, `--dry-run` included.
 
 [![npm](https://img.shields.io/npm/v/upwind?logo=npm&logoColor=white&label=npm&color=0a0a0a)](https://www.npmjs.com/package/upwind)
 [![Next.js](https://img.shields.io/npm/dependency-version/@stayingupwind/adapter/peer/next?logo=nextdotjs&logoColor=white&label=Next.js&color=0a0a0a)](#which-nextjs)
@@ -51,7 +51,7 @@ What you do day to day barely changes:
 
 Your pages import nothing from Upwind, unless you choose its storage SDK, and leaving takes one diff.
 
-**Check a build before you deploy.** Run `upwind build`, then `upwind preview --check`. It serves the build locally the way a deployment serves it, asks every prerendered route, every file of the build and every app Function, plus any paths in `deploy.checks`, and exits 1 if anything did not answer as deployed. It checks that routes and files respond; it does not check page content, cache invalidation across isolates, or your data in bindings. → [Preview a build](https://upwind.surf/docs/deploy/preview)
+**Check a build before you deploy.** Run `upwind build`, then `upwind preview --check`. It serves the build locally the way a deployment serves it, asks every prerendered route, every file of the build and every app Function, plus any paths in `deploy.checks`, and exits 1 if anything did not answer as deployed. → [Preview a build](https://upwind.surf/docs/deploy/preview)
 
 Don't want to run it yourself? [Try managed Arkor hosting on your own arkor.app URL →](https://www.arkor.dev/hosting)
 
@@ -198,7 +198,13 @@ my-app
 
 ### Add Upwind to an existing app
 
-Your app needs Next.js in [the supported range](#which-nextjs). In the app's directory, run:
+Your app needs Next.js in [the supported range](#which-nextjs). To see whether it works with Upwind before you change it, run in the app's directory:
+
+```bash
+npx upwind@latest try
+```
+
+It copies your current commit to a temporary directory, sets Upwind up there, installs, builds, asks what the build lists, reports what worked, and deletes the copy. Name each dynamic page that matters with `--path /blog/hello`. To set Upwind up in the project itself:
 
 ```bash
 npx upwind@latest migrate
@@ -206,7 +212,7 @@ npx upwind@latest migrate
 
 It reads the project, shows the changes it would make to each file and what is left for you, and writes nothing until you answer yes. `--dry-run` only shows them, and `--apply` writes them without asking. `upwind init` is the same command.
 
-npx downloads from the registry that the directory's `.npmrc` names. For a checkout you do not trust yet, run it from an empty directory outside it and pass the app's path: `npx upwind@latest migrate /path/to/app --dry-run`.
+To look at a checkout you do not trust yet, run `npx upwind@latest migrate /path/to/app --dry-run` from an empty directory outside it. It reads the app and runs none of its code.
 
 Then install with your package manager, build, and check the build in the local Workers runtime. None of it needs a Cloudflare account:
 
@@ -217,8 +223,8 @@ pnpm upwind preview --check   # asks every route and file of the build, and exit
 pnpm upwind preview           # serves it at http://localhost:3000, to look at your own pages
 ```
 
-- **To leave your project as it is while you try**, do all of this in a second clone of it. [The Agent Skill](skills/upwind/SKILL.md) has a coding agent do exactly that, and `npx skills add arkorlab/upwind` keeps the Skill in your project.
-- **If the app stays on Vercel**, it can: on Vercel, `upwind build` runs your plain `next build`. Do not let `next.config` name the adapter there, as step 3 below says; `migrate` leaves it out where it finds a `vercel.json` or `.vercel/`.
+- **To have a coding agent do it**, give it [the Agent Skill](skills/upwind/SKILL.md). `npx skills add arkorlab/upwind` keeps the Skill in your project.
+- **If the app stays on Vercel**, it can: on Vercel, `upwind build` runs your plain `next build`. The `adapterPath` that `migrate` adds names the adapter only where `VERCEL` is unset, as step 3 below says, and with a `vercel.json` or `.vercel/` it adds none.
 
 To make the changes yourself instead:
 

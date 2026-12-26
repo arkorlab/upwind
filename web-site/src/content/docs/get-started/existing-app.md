@@ -35,7 +35,7 @@ Find out whether this Next.js app runs on Upwind (the Next.js deployment adapter
 4. If the app needs environment variables, do not use mine. Write values made for a test to a file outside the project, and run it again with `--env-file <its absolute path>`.
 5. If it failed, read `error`, `check.failures` and `pages`. To look closer, run it again with `--keep`, which leaves the copy where `copy` says. In the app's directory there, from a shell without my production values, `./node_modules/.bin/upwind inspect <path>` shows the error behind a page, and `VERCEL=1 ./node_modules/.bin/next build` says whether the app builds without Upwind. The copy does not keep the `--env-file`: give `inspect` the same one, and that build the variables themselves. If the log of the build still names Upwind, take `adapterPath` out of the copy's `next.config` and build again. Delete that copy when you are done. Do not change application code.
 
-Where `notVerified` names a page that matters, run it again with that page as a `--path`. Then report the commit and the versions you tried, which pages answered and with what, and every failure and manual step with its file.
+Where `notVerified` names a page that matters and was not asked, run it again with that page as a `--path`. Then report the commit and the versions you tried, which pages answered and with what, and every failure and manual step with its file.
 :::
 
 ## Try it on a copy first

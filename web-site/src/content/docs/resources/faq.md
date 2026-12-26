@@ -172,7 +172,7 @@ Yes: the `upwind` and `create-upwind` commands report anonymous usage data, such
 Upwind is open source, under your choice of the MIT License or the Apache License 2.0, and costs nothing. What you pay for is where it runs: your Cloudflare account's usage, your own server, or a host's pricing.
 
 - **Installing, building and previewing** need no account, and cost nothing.
-- **`upwind deploy` to your own Cloudflare account** is written for Workers Paid, with R2 turned on for the account: a deploy keeps its files in an R2 bucket. On 2026-12-25 Cloudflare's [pricing](https://developers.cloudflare.com/workers/platform/pricing/) gave the plan a minimum charge of 5 US dollars a month for an account, with usage on top. It is not tested on the Free plan. See [what a deploy needs](/docs/deploy/cloudflare#before-you-begin).
+- **`upwind deploy` to your own Cloudflare account** is written for Workers Paid, with R2 turned on for the account: a deploy keeps its files in an R2 bucket. On 2026-12-25 Cloudflare's [pricing](https://developers.cloudflare.com/workers/platform/pricing/) gave the plan a minimum charge of 5 US dollars a month for an account, with usage on top. See [what a deploy needs](/docs/deploy/cloudflare#before-you-begin).
 - **The [Node.js target](/docs/deploy/node)** needs no Cloudflare account: you pay for the server it runs on.
 
 [Does Upwind need Cloudflare Workers Paid?](/docs/resources/common-questions#does-upwind-need-cloudflare-workers-paid) has the longer answer.

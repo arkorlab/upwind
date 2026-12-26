@@ -27,12 +27,7 @@ OpenNext のデプロイを動かしたまま、ブランチで Upwind に移行
 npx upwind@latest migrate --dry-run
 ```
 
-何も書き込みません。`getCloudflareContext` を呼び出すファイルを一覧にし、Wrangler の設定にある各バインディングを ready、manual、unsupported、not needed に分類して、各ファイルの変更内容を表示します。0.9.0 以降は、OpenNext を実行したままのスクリプト（多くは `preview` と `deploy`）と、その置き換え方も示します。
-
-:::caution[0.8.0 までは、従わないほうがよい提案が 2 つあります]
-- `getCloudflareContext()` を `import { env } from 'cloudflare:workers'` に置き換えるよう提案します。Next.js のルートでこのインポートを使うと、ビルドに失敗します。[後述](#replace-getcloudflarecontext)のとおり SDK を使ってください。
-- `WORKER_SELF_REFERENCE` を `deploy.bindings` に残すよう提案します。これは OpenNext 自身のバインディングで、Upwind は使いません。
-:::
+何も書き込みません。`getCloudflareContext` を呼び出すファイルを一覧にし、Wrangler の設定にある各バインディングを ready、manual、unsupported、not needed に分類して、各ファイルの変更内容を表示します。OpenNext を実行したままのスクリプト（多くは `preview` と `deploy`）と、その置き換え方も示します。
 
 ## 変更する
 
@@ -87,7 +82,7 @@ npx upwind@latest migrate --dry-run
  }
 ```
 
-Next.js 16.5.3 で、`@opennextjs/cloudflare` 1.21.2 から Upwind 0.8.0 へこの変更を実際に行い、`upwind preview` でカウントが増えることを確認しました。
+Next.js 16.5.3 で、`@opennextjs/cloudflare` 1.21.2 から Upwind 0.9.0 へこの変更を実際に行い、`upwind preview` でカウントが増えることを確認しました。
 
 | OpenNext の場合                    | Upwind の場合                                                                                                              |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |

@@ -74,7 +74,7 @@ A host that takes `.arkor/` does this. [Arkor](https://www.arkor.dev/) is one su
 
 ## When it is not a fit yet
 
-Upwind is young, and honest about it. It is not the right tool today if any of these is true:
+Something else serves you better today if any of these is true:
 
 - **You need a deployment target Upwind does not have.** A build is served by a host that takes `.arkor/`, by `upwind deploy` (Cloudflare) or by `upwind start` (Node.js). `upwind deploy` targets a Cloudflare account of your own and leaves attaching a custom domain to you, and the Node.js target runs no cron jobs.
 - **You need 1.0 guarantees.** Upwind is before 1.0: the deployment bundle carries a version of its own and its shape is expected to change. No release keeps a compatibility layer for the previous minor version.
