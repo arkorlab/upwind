@@ -75,10 +75,13 @@ test('a question about cost finds the page that answers it', () => {
     ['ja', '料金'],
     ['ja', '無料枠'],
     ['ja', '有料プラン'],
+    ['ja', 'ブログに有料プランは必要ですか'],
+    ['ja', 'ログインの料金'],
   ]);
   assert.equal(top('en', 'Workers Logs pricing', 1)[0], 'develop/observability');
   // A log's price is another question, whichever plan it names.
   assert.ok(!top('en', 'Workers Paid logs').includes('resources/faq'));
+  assert.ok(!top('ja', 'Workers Paid ログ').includes('resources/faq'));
 });
 
 test('a way in from another host finds its guide, in either language', () => {
