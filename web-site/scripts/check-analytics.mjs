@@ -164,20 +164,50 @@ async function handOff(page, origin) {
   const hero = page.locator('#content section[data-track-section="hero"]');
   await until('the page to be interactive', async () => {
     await clipboard(page, true);
-    await hero.getByRole('button', { name: 'Copy prompt' }).click();
+    await hero.locator('#check [data-check-copy]').click();
     await sleep(200);
-    return /run only the read-only check in step 1/u.test((await copied()) ?? '');
+    return /try Upwind on my existing Next\.js app with `upwind try`/u.test((await copied()) ?? '');
   });
   const first = await copied();
   // What is copied is what the panel shows, to the character.
-  assert.equal(await hero.locator('#check pre').textContent(), first);
-  await hero.getByText('Copied. Use it with your app open.').waitFor();
+  assert.equal(await hero.locator('#check [data-check-text]').textContent(), first);
+  await hero.getByText('Copied. Paste it into your coding agent.').waitFor();
   await arrived('landing:agent_prompt_copy');
+  await hero.locator('#check [data-check-prompt] summary').click();
+  await arrived('landing:prompt_view');
+
+  // The example results: opened, turned to another app, looked into, and the same prompt taken from it.
+  await hero.getByRole('button', { name: 'See example results' }).click();
+  await arrived('landing:example_report_view');
+  const report = page.getByRole('dialog', { name: 'Example results' });
+  await report.getByRole('button', { name: 'OpenNext' }).click();
+  await arrived('landing:example_report_select');
+  for (const detail of ['What wasn’t tested', 'View proposed changes', 'View CLI output']) {
+    await report.getByText(detail).filter({ visible: true }).click();
+  }
+  await until('the details of the example results', () => {
+    const seen = events().filter(({ event }) => event === 'landing:example_report_detail_view');
+    return (
+      seen.map(({ properties }) => properties.detail_name).join() ===
+        'unverified,changes,cli_output' &&
+      seen.every(({ properties }) => properties.example_name === 'failure')
+    );
+  });
+  await page.evaluate(() => {
+    globalThis.copiedText = undefined;
+  });
+  await report.getByRole('button', { name: /^Copy prompt/u }).click();
+  await until('the copy of the results’ prompt', async () => (await copied()) === first);
+  await page.keyboard.press('Escape');
 
   // The panel's switch to the commands and back, and a question opened: each is its own event.
   await hero.getByRole('button', { name: 'Use the CLI' }).click();
   await arrived('site:check_mode_switch');
-  await hero.locator('#check button[aria-pressed]').click();
+  await hero.locator('#check [data-check-inspect]').click();
+  await until('the choice of the command that only reads', () =>
+    events().some(({ properties }) => properties.check_mode === 'inspect'),
+  );
+  await hero.locator('#check [data-check-switch]').click();
   await page.locator('#faq-compare summary').click();
   await arrived('landing:faq_toggle');
 
@@ -213,7 +243,7 @@ async function handOff(page, origin) {
         properties.is_success === false,
     ),
   );
-  await hero.getByRole('button', { name: 'Copy prompt' }).click();
+  await hero.locator('#check [data-check-copy]').click();
   await hero.getByText('Copy failed. Copy the selected prompt manually.').waitFor();
 
   // The command that does the first goal's work without an agent.
@@ -260,9 +290,9 @@ async function withoutScript(browser, origin) {
   await page.goto(origin);
   const section = page.locator('#content section[data-track-section="agents"]');
   const shown = await section.locator('pre').textContent();
-  assert.match(shown, /run only the read-only check in step 1/u);
+  assert.match(shown, /try Upwind on my existing Next\.js app/u);
   const controls = await section.locator('input').all();
-  assert.equal(controls.length, 6);
+  assert.equal(controls.length, 7);
   for (const control of controls) {
     assert.ok(await control.isDisabled(), 'a control that does nothing is disabled');
   }
@@ -529,8 +559,13 @@ assert.equal(docs.prompt_title, 'Make this Upwind project deploy on Vercel');
 const copies = all.filter(({ event }) => event === 'landing:agent_prompt_copy');
 assert.deepEqual(
   copies.map(({ properties }) => properties.is_success),
-  [true, true, false, false],
+  [true, true, true, false, false],
 );
+assert.deepEqual(
+  copies.map(({ properties }) => properties.prompt_source),
+  ['hero', 'example_report', 'agents', 'agents', 'hero'],
+);
+assert.equal(copies[1].properties.example_name, 'failure');
 assert.ok(
   all.some(({ event, $set }) => event === '$set' && $set?.$internal_or_test_user === true) ||
     all.some(({ properties }) => properties.$set?.$internal_or_test_user === true),

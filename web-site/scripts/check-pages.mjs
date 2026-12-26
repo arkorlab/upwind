@@ -189,8 +189,8 @@ async function run(origin) {
                   intro.getBoundingClientRect().bottom - proof.getBoundingClientRect().top,
                 );
               });
-            const copy = page.locator('#check button:not([aria-pressed])');
-            const mode = page.locator('#check button[aria-pressed]');
+            const copy = page.locator('#check [data-check-copy]');
+            const mode = page.locator('#check [data-check-switch]');
             const seen = { rest: await over() };
             await copy.click();
             await page.waitForTimeout(250);
@@ -201,13 +201,16 @@ async function run(origin) {
             await copy.click();
             await page.waitForTimeout(250);
             seen.cliCopied = await over();
+            await page.locator('#check [data-check-inspect]').click();
+            seen.inspect = await over();
+            await page.locator('#check [data-check-inspect]').click();
             await page.evaluate(() => {
               window.clipboardDoes = 'refuse';
             });
             await copy.click();
             await page.waitForTimeout(250);
             seen.cliRefused = await over();
-            const feedback = page.locator('#check [aria-live]');
+            const feedback = page.locator('#check [data-check-says]');
             assert.equal(await feedback.textContent(), CHECK_COPY[locale].cliRefused);
             await mode.click();
             await copy.click();
@@ -295,9 +298,11 @@ async function run(origin) {
           on(locale || '/', 320, async (page) => {
             await page.addStyleTag({ content: 'html { font-size: 200% }' });
             const apart = await page.evaluate(() => {
-              const fold = document.querySelector('#check summary').getBoundingClientRect();
+              const fold = document
+                .querySelector('#check [data-check-prompt] summary')
+                .getBoundingClientRect();
               const other = document
-                .querySelector('#check button[aria-pressed]')
+                .querySelector('#check [data-check-switch]')
                 .getBoundingClientRect();
               return (
                 fold.right <= other.left || fold.top >= other.bottom || fold.bottom <= other.top
@@ -306,7 +311,7 @@ async function run(origin) {
             assert.equal(apart, true);
             // The label of the button ran out of both its sides.
             const inside = await page
-              .locator('#check button:not([aria-pressed])')
+              .locator('#check [data-check-copy]')
               .evaluate((button) => button.scrollWidth <= button.clientWidth);
             assert.equal(inside, true);
           }),
@@ -320,7 +325,7 @@ async function run(origin) {
         on('/ja', 390, async (page) => {
           const state = () =>
             page.evaluate(() => {
-              const fold = document.querySelector('#check details');
+              const fold = document.querySelector('#check [data-check-prompt]');
               const text = fold.querySelector('pre');
               return {
                 open: fold.open,
@@ -329,29 +334,97 @@ async function run(origin) {
               };
             });
           assert.deepEqual(await state(), { open: false, shown: false, selected: false });
-          await page.locator('#check summary').click();
+          await page.locator('#check [data-check-prompt] summary').click();
           assert.deepEqual(await state(), { open: true, shown: true, selected: false });
-          await page.locator('#check summary').click();
+          await page.locator('#check [data-check-prompt] summary').click();
           await page.evaluate(() => {
             window.clipboardDoes = 'refuse';
           });
-          await page.locator('#check button:not([aria-pressed])').click();
+          await page.locator('#check [data-check-copy]').click();
           await page.waitForTimeout(450);
           assert.deepEqual(await state(), { open: true, shown: true, selected: true });
           // The commands are read before they are run: they are never folded.
-          await page.locator('#check button[aria-pressed]').click();
+          await page.locator('#check [data-check-switch]').click();
           await page.locator('[data-check-panel="cli"]').waitFor();
-          assert.equal(await page.locator('#check details').count(), 0);
-          assert.equal(await page.locator('#check pre').isVisible(), true);
+          assert.equal(await page.locator('#check [data-check-prompt]').count(), 0);
+          assert.equal(await page.locator('#check [data-check-text]').isVisible(), true);
           // The switch is another button in each mode: the focus goes with it, both ways.
           const onSwitch = () =>
-            page.evaluate(() => document.activeElement?.matches('#check button[aria-pressed]'));
+            page.evaluate(() => document.activeElement?.matches('#check [data-check-switch]'));
           assert.equal(await onSwitch(), true);
           await page.keyboard.press('Enter');
           await page.locator('[data-check-panel="prompt"]').waitFor();
           assert.equal(await onSwitch(), true);
         }),
     );
+
+    // The example report: a dialog that keeps the page where it was, and never wider than the window.
+    for (const [locale, width] of [
+      ['en', 320],
+      ['ja', 320],
+      ['en', 1280],
+      ['ja', 1280],
+    ]) {
+      await check(`${locale} ${width}px: the example report opens, reads and closes in place`, () =>
+        on(`/${locale}`, width, async (page) => {
+          const trigger = page.locator('#check button[aria-haspopup="dialog"]');
+          await trigger.scrollIntoViewIfNeeded();
+          await page.evaluate(() => scrollBy(0, 40));
+          const before = await page.evaluate(() => scrollY);
+          await trigger.focus();
+          await page.keyboard.press('Enter');
+          const dialog = page.locator('#check dialog');
+          await dialog.waitFor();
+          assert.equal(
+            await page.evaluate(() => document.activeElement.closest('dialog') !== null),
+            true,
+          );
+          for (const name of [1, 0]) {
+            await dialog.locator('button[aria-pressed]').nth(name).click();
+            for (const summary of await dialog.locator('summary').all()) {
+              if (await summary.isVisible()) {
+                await summary.click();
+              }
+            }
+            const wide = await dialog.evaluate((element) =>
+              [element, ...element.querySelectorAll('div, pre')]
+                .filter((box) => box.scrollWidth > box.clientWidth + 1 && box.clientWidth > 0)
+                .map((box) => box.className),
+            );
+            assert.deepEqual(wide, []);
+          }
+          await page.keyboard.press('Escape');
+          await dialog.waitFor({ state: 'hidden' });
+          assert.equal(await page.evaluate(() => scrollY), before);
+          assert.equal(
+            await page.evaluate(() => document.activeElement.getAttribute('aria-haspopup')),
+            'dialog',
+          );
+        }),
+      );
+    }
+
+    // The strip behind a phone's clock is the body's colour in Safari, and was white over the black page.
+    for (const scheme of ['light', 'dark']) {
+      await check(
+        `ja 402px, ${scheme}: the field is behind the page, and paper under its text`,
+        () =>
+          on('/ja', 402, async (page) => {
+            await page.emulateMedia({ colorScheme: scheme });
+            const seen = await page.evaluate(() => {
+              const ground = (selector, part) =>
+                getComputedStyle(document.querySelector(selector), part).backgroundColor;
+              return {
+                body: ground('body'),
+                field: ground('section[data-track-section="hero"]', '::before'),
+                paper: ground('[data-opens-on-field]'),
+              };
+            });
+            assert.equal(seen.body, seen.field);
+            assert.notEqual(seen.paper, seen.field);
+          }),
+      );
+    }
 
     // The repository's mark and its stars joined the bar, which broke into two lines on a phone.
     for (const [locale, width] of [

@@ -1,0 +1,299 @@
+{
+  "upwind": "0.9.0",
+  "node": "24.24.0",
+  "createNextApp": "16.5.3",
+  "runs": {
+    "success": {
+      "next": "16.5.3",
+      "report": {
+        "command": "try",
+        "ok": true,
+        "exitCode": 0,
+        "verdict": "works",
+        "stage": "finished",
+        "app": "my-app",
+        "source": {
+          "from": "commit",
+          "commit": "e5efa9cf3168497731cdf1f6433c5706c411837e",
+          "uncommitted": [],
+          "envFilesLeftOut": []
+        },
+        "changes": [
+          {
+            "file": "package.json",
+            "created": false,
+            "what": [
+              "upwind added at 0.9.0",
+              "@stayingupwind/adapter added at 0.9.0",
+              "scripts.dev: next dev → upwind dev",
+              "scripts.build: next build → upwind build"
+            ],
+            "diff": [
+              "    \"scripts\": {",
+              "-     \"dev\": \"next dev\",",
+              "-     \"build\": \"next build\",",
+              "+     \"dev\": \"upwind dev\",",
+              "+     \"build\": \"upwind build\",",
+              "      \"start\": \"next start\",",
+              "  …",
+              "      \"tailwindcss\": \"4.3.3\",",
+              "-     \"typescript\": \"^5\"",
+              "+     \"typescript\": \"^5\",",
+              "+     \"upwind\": \"0.9.0\",",
+              "+     \"@stayingupwind/adapter\": \"0.9.0\"",
+              "    }"
+            ]
+          },
+          {
+            "file": "next.config.ts",
+            "created": false,
+            "what": [
+              "adapterPath names @stayingupwind/adapter, so a plain `next build` writes the same bundle — but on Vercel, whose builds stay its own"
+            ],
+            "diff": [
+              "+ import { createRequire } from 'node:module';",
+              "  import type { NextConfig } from \"next\";",
+              "  …",
+              "  const nextConfig: NextConfig = {",
+              "+   ...(process.env.VERCEL ? {} : { adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter') }),",
+              "    /* config options here */"
+            ]
+          },
+          {
+            "file": ".gitignore",
+            "created": false,
+            "what": ["/.arkor/ ignored", "/.upwind/ ignored"],
+            "diff": [
+              "  next-env.d.ts",
+              "+ ",
+              "+ # the deployment bundle a build writes",
+              "+ /.arkor/",
+              "+ # this machine's own copy of the project's storage",
+              "+ /.upwind/"
+            ]
+          }
+        ],
+        "writtenByInstall": [],
+        "manual": [],
+        "steps": [
+          {
+            "name": "install",
+            "command": "npm install",
+            "ok": true,
+            "ms": 18151
+          },
+          {
+            "name": "build",
+            "command": "npx upwind build",
+            "ok": true,
+            "ms": 5168
+          },
+          {
+            "name": "check",
+            "command": "npx upwind preview --check",
+            "ok": true,
+            "ms": 2385
+          }
+        ],
+        "check": {
+          "judged": 56,
+          "passed": 56,
+          "failures": [],
+          "notJudged": [],
+          "notAsked": [],
+          "warnings": []
+        },
+        "pages": [
+          {
+            "path": "/",
+            "status": 200,
+            "outcome": "answered",
+            "verdict": "worked"
+          }
+        ],
+        "verified": [
+          "`npm install` ends well",
+          "`npx upwind build` ends well",
+          "56 of 56 requests for the build's routes, files and Functions are answered as deployed",
+          "/ is answered 200, whole"
+        ],
+        "notVerified": [
+          {
+            "what": "a deployment",
+            "why": "nothing was deployed, and no Cloudflare account was read or asked for"
+          }
+        ],
+        "originalUnchanged": true,
+        "next": ["npx upwind@0.9.0 migrate my-app --apply"],
+        "needsDecision": true,
+        "decision": "whether to make these changes in the project itself",
+        "retryable": false
+      }
+    },
+    "failure": {
+      "next": "16.5.3",
+      "report": {
+        "command": "try",
+        "ok": false,
+        "exitCode": 1,
+        "verdict": "fails",
+        "stage": "build-failed",
+        "app": "opennext-app",
+        "source": {
+          "from": "commit",
+          "commit": "93992a701fcf443310ed780751cbcf5ad9483213",
+          "uncommitted": [],
+          "envFilesLeftOut": []
+        },
+        "changes": [
+          {
+            "file": "package.json",
+            "created": false,
+            "what": [
+              "upwind added at 0.9.0",
+              "@stayingupwind/adapter added at 0.9.0",
+              "scripts.dev: next dev → upwind dev",
+              "scripts.build: next build → upwind build"
+            ],
+            "diff": [
+              "    \"scripts\": {",
+              "-     \"dev\": \"next dev\",",
+              "-     \"build\": \"next build\",",
+              "+     \"dev\": \"upwind dev\",",
+              "+     \"build\": \"upwind build\",",
+              "      \"start\": \"next start\",",
+              "  …",
+              "      \"typescript\": \"^5\",",
+              "-     \"wrangler\": \"^4.50.0\"",
+              "+     \"wrangler\": \"^4.50.0\",",
+              "+     \"upwind\": \"0.9.0\",",
+              "+     \"@stayingupwind/adapter\": \"0.9.0\"",
+              "    }"
+            ]
+          },
+          {
+            "file": "next.config.ts",
+            "created": false,
+            "what": [
+              "adapterPath names @stayingupwind/adapter, so a plain `next build` writes the same bundle — but on Vercel, whose builds stay its own"
+            ],
+            "diff": [
+              "+ import { createRequire } from 'node:module';",
+              "  import type { NextConfig } from \"next\";",
+              "  …",
+              "  ",
+              "- const nextConfig: NextConfig = {};",
+              "+ const nextConfig: NextConfig = {",
+              "+   ...(process.env.VERCEL ? {} : { adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter') }),",
+              "+ };",
+              "  "
+            ]
+          },
+          {
+            "file": ".gitignore",
+            "created": false,
+            "what": ["/.arkor/ ignored", "/.upwind/ ignored"],
+            "diff": [
+              "  next-env.d.ts",
+              "+ ",
+              "+ # the deployment bundle a build writes",
+              "+ /.arkor/",
+              "+ # this machine's own copy of the project's storage",
+              "+ /.upwind/"
+            ]
+          }
+        ],
+        "writtenByInstall": [],
+        "manual": [
+          "these scripts still run OpenNext, and make its Worker instead of upwind's: preview, deploy. Its build succeeds even once the app reads upwind's storage, and then every page that reads it answers 500 — before you run one, put `upwind build && upwind preview` where it previews and `upwind deploy` where it deploys",
+          "wrangler.jsonc kv_namespaces[0] VISITS: deploy.storage makes a new, empty store under the project’s name; it does not adopt this one or move its data — move the data, or keep reading it from a Worker of your own",
+          "replace OpenNext's getCloudflareContext() in app/api/visits/route.ts, which finds no context on upwind:\n     a KV namespace, R2 bucket or D1 database with the default import of '@stayingupwind/sdk/kv', '/blob' or '/db', which finds the only one of its kind in `upwind dev` and once deployed, and deploy.storage to make it — new and empty;\n     the SDK is not in this app yet: `npm add @stayingupwind/sdk@0.9.0`, in the app's directory, adds it;\n     several of a kind by name, with `kv('NAME')`, `blob('NAME')` or `d1('NAME')`: `upwind dev` and `upwind build` have only UPWIND_KV, UPWIND_R2 and UPWIND_D1, and any other name is undefined there;\n     a binding of deploy.bindings with `const { env } = await import(/* turbopackIgnore: true */ 'cloudflare:workers')` inside the handler, which works once deployed, not in `upwind dev` or a preview;\n     a variable with process.env",
+          "next.config.ts calls initOpenNextCloudflareForDev(), which starts Wrangler's bindings for `next dev` with OpenNext: take the call and its import out once the app is no longer developed with OpenNext"
+        ],
+        "steps": [
+          {
+            "name": "install",
+            "command": "npm install",
+            "ok": true,
+            "ms": 16828
+          },
+          {
+            "name": "build",
+            "command": "npx upwind build",
+            "ok": false,
+            "ms": 5465
+          }
+        ],
+        "pages": [],
+        "verified": ["`npm install` ends well"],
+        "notVerified": [
+          {
+            "what": "4 steps left to you",
+            "why": "none was done in the copy"
+          },
+          {
+            "what": "a deployment",
+            "why": "nothing was deployed, and no Cloudflare account was read or asked for"
+          }
+        ],
+        "originalUnchanged": true,
+        "next": [],
+        "needsDecision": true,
+        "decision": "app/api/visits/route.ts calls OpenNext's getCloudflareContext(), which upwind has not: this may be why, and the steps left to you say what takes its place",
+        "retryable": false,
+        "error": {
+          "message": "`npx upwind build` exited 1",
+          "code": "opennext-context",
+          "hint": "app/api/visits/route.ts calls OpenNext's getCloudflareContext(), which upwind has not: this may be why, and the steps left to you say what takes its place",
+          "log": "./app/globals.css:8:7\nWarning: Parsing CSS source code failed\n   6 | }\n   7 |\n>  8 | @theme inline {\n     |       ^\n   9 |   --color-background: var(--background);\n  10 |   --color-foreground: var(--foreground);\n  11 |   --font-sans: var(--font-geist-sans);\nUnknown at rule: @theme\nGenerated code of PostCSS transform of file content of app/globals.css:\n./app/globals.css:8:7\n   6 | }\n   7 |\n>  8 | @theme inline {\n     |       ^\n   9 |   --color-background: var(--background);\n  10 |   --color-foreground: var(--foreground);\n  11 |   --font-sans: var(--font-geist-sans);\nImport trace:\n  Client Component Browser:\n    ./app/globals.css [Client Component Browser]\n    ./app/layout.tsx [Server Component]\n  Finalizing page optimization ...\n  Running onBuildComplete from upwind\n@stayingupwind/adapter: NEXT_DEPLOYMENT_ID is not set; using dpl_CNKFhZq8AHD8pX9utkk99. Assets will not carry a deployment id.\n⨯ Failed to run onBuildComplete from upwind\n> Build error occurred\nAuditError: @stayingupwind/adapter: the app Function would not run:\n  - a load the bundler could not follow: .next/server/chunks/_1p2gbrf5zvli-._.js:40: import(`${\"__wrangler\".replaceAll(\"_\", \"\")}`)\n    at auditTarget (file://./node_modules/@stayingupwind/adapter/dist/static-files-wQ9tuTuf.js:5201:33)\n    at auditFunction (file://./node_modules/@stayingupwind/adapter/dist/static-files-wQ9tuTuf.js:5174:2)\n    at auditNativeFunction (file://./node_modules/@stayingupwind/adapter/dist/adapter.js:5495:3)\n    at buildFunction (file://./node_modules/@stayingupwind/adapter/dist/adapter.js:5756:2)\n    at async layOutAppFunctions (file://./node_modules/@stayingupwind/adapter/dist/adapter.js:34933:17)\n    at async layOut (file://./node_modules/@stayingupwind/adapter/dist/adapter.js:34892:12)\n    at async withinTheLimit (file://./node_modules/@stayingupwind/adapter/dist/static-files-wQ9tuTuf.js:11473:16)\n    at async appFunctionsOf (file://./node_modules/@stayingupwind/adapter/dist/adapter.js:34884:20)\n    at async onBuildComplete (file://./node_modules/@stayingupwind/adapter/dist/adapter.js:39919:20)\n    at async Object.onBuildComplete (file://./node_modules/@stayingupwind/adapter/dist/adapter.js:40104:4)"
+        }
+      }
+    },
+    "stopped": {
+      "next": "15.5.0",
+      "report": {
+        "command": "try",
+        "ok": false,
+        "exitCode": 1,
+        "blockers": [
+          {
+            "code": "next-unsupported",
+            "message": "Next.js 15.5.0 (package-lock.json) is not one upwind builds (16.2 to 16.x): upgrading it is a change of its own, for the app's owner to decide on and test first (https://nextjs.org/docs/app/guides/upgrading) — upwind upgrades nothing",
+            "needsDecision": true,
+            "found": "15.5.0",
+            "supported": "16.2 to 16.x"
+          }
+        ],
+        "verdict": "stopped",
+        "stage": "not-migratable",
+        "app": "next-15-app",
+        "source": {
+          "from": "commit",
+          "commit": "ffbe0a68f86dc2c7a06fa7ecf8f3096975d3606a",
+          "uncommitted": [],
+          "envFilesLeftOut": []
+        },
+        "changes": [],
+        "writtenByInstall": [],
+        "manual": [],
+        "steps": [],
+        "pages": [],
+        "verified": [],
+        "notVerified": [
+          {
+            "what": "a deployment",
+            "why": "nothing was deployed, and no Cloudflare account was read or asked for"
+          }
+        ],
+        "next": [],
+        "needsDecision": true,
+        "decision": "in the current commit, Next.js 15.5.0 (package-lock.json) is not one upwind builds (16.2 to 16.x): upgrading it is a change of its own, for the app's owner to decide on and test first (https://nextjs.org/docs/app/guides/upgrading) — upwind upgrades nothing",
+        "retryable": false,
+        "error": {
+          "message": "in the current commit, Next.js 15.5.0 (package-lock.json) is not one upwind builds (16.2 to 16.x): upgrading it is a change of its own, for the app's owner to decide on and test first (https://nextjs.org/docs/app/guides/upgrading) — upwind upgrades nothing",
+          "code": "next-unsupported"
+        }
+      }
+    }
+  }
+}

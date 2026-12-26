@@ -26,28 +26,27 @@ App Router and Pages Router are both served, in any mix. So are `proxy.ts` and t
 Upwind runs whatever Next.js your app installed, and refuses nothing. When that version is older than the newest release with security fixes Upwind knows of (16.5.2 for the 0.9.0 packages), `upwind dev` and the adapter both print a warning with a link to the advisory. Upgrade Next.js when you see it.
 :::
 
-### Prepare a copy for a trial
+:::prompt{title="Try Upwind on this app, in a copy" description="Paste into a coding agent working in the app's directory. It installs, builds and checks a temporary copy, which runs the app's code, and leaves your project as it is."}
+Find out whether this Next.js app runs on Upwind (the Next.js deployment adapter, https://github.com/arkorlab/upwind) by trying it on a temporary copy. I trust this project: the trial installs it and runs its code. Do not change the project, sign in anywhere, deploy or push.
 
-Only try a project you trust and have permission to run. Follow these steps by hand to keep the copy for further checks. The agent prompt below deletes its copies when it finishes.
+1. Read the scripts an install runs by itself, such as `postinstall` and `prepare`. If one writes outside the project, as a database migration does, ask me before you go on.
+2. From a new empty directory outside the project, so that npm does not read the project's `.npmrc`, run `npx --yes upwind@latest try <the app's directory> --json`. Add `--path` for each dynamic page and route handler that matters, with a real address, such as `--path /blog/hello`. It copies my last commit, sets Upwind up in the copy, installs, builds, checks, and deletes the copy. That can take many minutes: run it in the background, or with a long time limit. On a Node.js older than 24.10, `upwind` stops and prints the command to run instead.
+3. Read the JSON. If `verdict` is `stopped` and `needsDecision` is true, stop and tell me what there is to decide, such as which app of several, or an upgrade of Next.js. Do not decide it for me. If its only blocker is `next-unknown`, and the app asks for Next.js by a tag such as `latest`, look up the version behind that tag from that empty directory, such as with `npm view next@latest version`, clone the project to a temporary directory, write that version into the app's `package.json` there, commit it in the clone, and try the clone.
+4. If the app needs environment variables, do not use mine. Write values made for a test to a file outside the project, and run it again with `--env-file <its absolute path>`.
+5. If it failed, read `error`, `check.failures` and `pages`. To look closer, run it again with `--keep`, which leaves the copy where `copy` says. In the app's directory there, from a shell without my production values, `./node_modules/.bin/upwind inspect <path>` shows the error behind a page, and `VERCEL=1 ./node_modules/.bin/next build` says whether the app builds without Upwind. The copy does not keep the `--env-file`: give `inspect` the same one, and that build the variables themselves. If the log of the build still names Upwind, take `adapterPath` out of the copy's `next.config` and build again. Delete that copy when you are done. Do not change application code.
 
-1. Clone the last commit into a temporary directory, remove the clone's `origin` and open the same app directory there. Uncommitted changes stay behind. Use a shell without production secrets and replace any live credentials in tracked `.env` files with test values.
-2. Check the install and build scripts, including `postinstall`, `postbuild` and the workspace root's scripts. Remove anything that writes outside the copy, such as a database migration.
-3. In the copy, run `npx --yes upwind@latest migrate --dry-run --json`. If `project.next.support` is `unknown` and that is the only issue, install the original dependencies there with the project's package manager and repeat the diagnosis. Stop if the install fails. Continue only when the diagnosis exits 0 with `supported`.
-
-:::prompt{title="Try Upwind on this app, in a copy" description="Paste into a coding agent working in the app's directory. It diagnoses the app, builds a disposable copy, checks real pages, and leaves your project as it is."}
-Find out whether this Next.js app runs on Upwind (the Next.js deployment adapter, https://github.com/arkorlab/upwind) by trying it in a disposable copy. Do not change this project, sign in anywhere, deploy or push.
-
-1. Run `node -v`. Then, from a new empty directory outside the project, so that npm does not read the project's `.npmrc`, run `npx --yes upwind@latest migrate <the app's directory> --dry-run --json`. It writes nothing. If Node.js is older than 24.10, run `npx --yes -p node@24 -p upwind@latest upwind migrate <the app's directory> --dry-run --json` instead, and put `npx --yes -p node@24 --` before the later commands.
-2. Read the JSON. If `project.workspaceApps` lists one app, run the diagnosis again for that directory. If it lists several, ask me which one. Stop and explain any blocker except an `unknown` Next.js version on its own. Never upgrade Next.js. Continue only if I trust this project and agree to run its code in a copy.
-3. Clone the repository's last commit into a new temporary directory, remove the clone's `origin`, and work in the same subdirectory there. Tell me if I have uncommitted changes, which the copy does not have. If there is no commit to clone, stop and tell me: do not run the trial in my project. Do not copy secrets into it, and run nothing in it from a shell that has production secrets exported: the build and the preview read the environment too. If the repository tracks a `.env` file, the clone has it: before you run anything, replace each credential in it that may be live with a test value. If the repository has submodules, a clone leaves them empty: fill them from my checkout, at the commits that the cloned commit records.
-4. Before installing anything, check the build and install scripts, including those at the workspace root. Remove steps that write outside the copy. In the app's directory of the copy, repeat the diagnosis from step 1 without a path. Only if `project.next.support` is `unknown` with no other blocker, install the original dependencies there with the project's package manager and repeat the diagnosis. Stop if the install fails or the last diagnosis fails or does not say `supported`.
-5. There, run `npx --yes upwind@latest migrate --apply --json` without a path (on an older Node.js, `npx --yes -p node@24 -p upwind@latest upwind migrate --apply --json`). Stop if it fails. Do the steps under `manual` that the install or the build needs, then run the install, build and preview check under `next` in order. Skip every deployment command. Use the project's own `build` script if it has one, so that its other steps and flags count too. If it still runs `next build`, put `upwind build` there first. If it passes a flag `upwind build` does not take, such as `--webpack`, keep it and name the adapter in the copy's `next.config` as this guide shows. Add `--json` to `upwind preview --check`.
-6. Serve the copy with `./node_modules/.bin/upwind preview --port 0` in the background (in a workspace, the command can be in the `node_modules/.bin` of the root instead), which prints the address it took, and request a few real pages, a dynamic one among them. Check the status, that the body arrived whole, and that it has the text you expect. Stop the server by its process ID, and stop nothing you did not start: started through `npx` or `pnpm exec`, it would go on running after you end that command. So on an older Node.js, do not put `npx --yes -p node@24 --` before this command: run `npx --yes -p node@24 -- node -p process.execPath`, and put the directory of the path it prints first in `PATH`. With Yarn Plug'n'Play there is no `node_modules/.bin`: start it with `yarn upwind preview --port 0`, and stop the process of `upwind preview` itself, not only the one that listens on the port, which it starts again.
-7. If the build failed, install and run the original `build` script in a second copy without `migrate`, with the same steps taken out, to see whether the app builds without Upwind.
-8. Delete the copies.
-
-Report the versions, which pages answered and with what, every failure and manual step with its file, and what stays untested, such as sign-in, revalidation and real bindings. Do not call anything working that you did not see work.
+Where `notVerified` names a page that matters, run it again with that page as a `--path`. Then report the commit and the versions you tried, which pages answered and with what, and every failure and manual step with its file.
 :::
+
+## Try it on a copy first
+
+`upwind try` answers whether your app works with Upwind before you change it:
+
+```sh
+npx upwind@latest try
+```
+
+It copies your current commit to a temporary directory, sets Upwind up there, installs, builds, checks every route the build lists and deletes the copy. Your files stay as they are, nothing is deployed, and no account is needed. Commit your changes first to have them in the copy, name the dynamic pages that matter with `--path /blog/hello`, and pass values for a test with `--env-file`. See [`upwind try`](/docs/reference/cli#upwind-try) for what the copy gets and leaves out.
 
 ## Let `upwind migrate` do it
 
@@ -59,7 +58,7 @@ npx upwind@latest migrate --dry-run
 
 `npx` comes with Node.js and works in an app that uses any package manager. `pnpm dlx` and `bunx` run it too. Do not use `yarn dlx`: under Plug'n'Play, its default, `migrate` cannot read the app's `package.json`.
 
-npx downloads from the registry that the directory's `.npmrc` names. For a checkout you do not trust yet, run it from an empty directory outside it and pass the app's path: `npx upwind@latest migrate /path/to/app --dry-run`.
+To look at a checkout you do not trust yet, run it from an empty directory outside, so that npx does not read the checkout's `.npmrc`: `npx upwind@latest migrate /path/to/app --dry-run`.
 
 It reports the Node.js and Next.js the app asks for, the package manager it is installed with, whether it is an app inside a workspace or the workspace's root, its `dev` and `build` scripts, and what it brings from Vercel, OpenNext and Wrangler. Each part of a `wrangler.json`, `wrangler.jsonc` or `wrangler.toml` is marked **ready** (`deploy.bindings` binds it as it is), **manual** (a step for you), **not supported** by `upwind deploy` yet, or **not needed** with Upwind. Each entry names the binding and its kind. Values, ids and connection strings are not printed, and control characters in what it prints from the project are shown escaped. Then it shows the change to each file as a diff.
 
@@ -84,21 +83,8 @@ From a new empty directory outside this project, so that npm does not read the p
 2. If it says it changed nothing because of the Next.js or Node.js version, or because this is a workspace root, stop and tell me what it said.
 3. Ask me before running it again, from the same empty directory, with `--apply` in place of `--dry-run`. Do not answer its question yourself. Ask me too whether I trust this project: the install and the checks after it use its `.npmrc` and run its code.
 4. After I agree to both and it has written the changes, do the steps it left that the install or the build needs, then run the checks it listed at the end, in order, and report each one's result. Leave out `upwind deploy --dry-run` unless I ask for a deployment: it can read Cloudflare credentials.
-5. If this app deploys to Vercel and has no `vercel.json` or `.vercel/`, tell me before you keep an `adapterPath` in next.config: it has to be conditional on the `VERCEL` environment variable.
-6. Do not change application code to make a check pass unless I ask.
+5. Do not change application code to make a check pass unless I ask.
 :::
-
-## Try it on a copy
-
-`upwind try`, from 0.9.0, answers whether your app works with Upwind before you change it:
-
-```sh nocopy
-npx upwind@latest try
-```
-
-It copies your current commit to a temporary directory, sets Upwind up there, installs, builds, checks every route the build lists and deletes the copy. Your files stay as they are, nothing is deployed, and no account is needed. The report says what was verified and what was not: uncommitted changes, `.env` values, dynamic pages you did not name with `--path`, and the deployment itself. See [`upwind try`](/docs/reference/cli#upwind-try) for what the copy gets and leaves out.
-
-A project that pins `upwind` to 0.8.1 or older does not have the command. There, the prompt under [Prepare a copy for a trial](#prepare-a-copy-for-a-trial) does the same with `upwind migrate`.
 
 ## Add Upwind
 

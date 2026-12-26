@@ -88,49 +88,70 @@ for (const relative of ['get-started/client-projects.md', 'ja/get-started/client
     const { markdown, locale } = await prompts(relative);
     const trial = markdown
       .split('\n## ')
-      .find((section) => section.includes('#prepare-a-copy-for-a-trial'));
+      .find((section) => section.includes('existing-app#try-it-on-a-copy-first'));
     assert.ok(trial);
-    assert.doesNotMatch(trial, /upwind(?:@latest)? (?:try|deploy)\b/u);
-    // --check exits. A separate server must be running to inspect the response body.
+    assert.doesNotMatch(trial, /upwind(?:@latest)? deploy\b/u);
+    // The trial's own check exits. A separate server must be running to inspect the response body.
     inOrder(
       trial,
       'npx --yes upwind@latest migrate /path/to/app --dry-run --json',
-      'existing-app#prepare-a-copy-for-a-trial',
-      '`supported`',
-      'npx --yes upwind@latest migrate --apply --json',
-      '`manual`',
-      '`next`',
-      '`.arkor/bundle.json`',
-      'npx upwind preview --check',
+      // The diagnosis runs none of the project's code. All that follows does.
+      locale === 'ja' ? '許可された場合だけ' : 'Only with approval',
+      'npx --yes upwind@latest try /path/to/app --path /products/1 --keep --json',
+      '`--env-file`',
+      // The preview runs in another directory, where a relative path is another file.
+      locale === 'ja' ? '絶対パス' : 'absolute path',
+      // For a project that asks for a tag of Next.js, which need not be latest, and has no lockfile.
+      locale === 'ja' ? 'そのタグが指すバージョン' : 'the version behind that tag',
+      'npm view next@latest version',
+      '`verdict`',
+      '`copy`',
+      // For a name in deploy.secrets, the shell's value wins over the file's.
+      locale === 'ja' ? '本番環境の値がないシェル' : 'from a shell without production values',
       'npx upwind preview --port 0',
+      // The copy keeps no --env-file: without it here, a page that needs a value answers 500.
+      '`--env-file`',
       'Ctrl+C',
       locale === 'ja' ? '未検証' : 'untested',
       'existing-app#remove-upwind',
       'npx next build',
+      // A build reads its environment, and takes no --env-file.
+      locale === 'ja' ? 'テスト用の値を設定' : 'the test values set as environment variables',
     );
   });
 
-  test(`${relative}: the linked copy instructions resolve unknown versions before applying`, async () => {
-    const { markdown, found } = await prompts(relative.replace('client-projects', 'existing-app'));
-    const preparation = markdown.slice(0, markdown.indexOf('````text'));
+  test(`${relative}: the linked trial leaves the project alone and says how to go on without a lockfile`, async () => {
+    const { found, locale } = await prompts(relative.replace('client-projects', 'existing-app'));
+    const [{ prompt }] = found;
+    assert.match(prompt, /Do not change the project|プロジェクトの変更、/u);
+    assert.doesNotMatch(prompt, /upwind(?:@latest)? (?:deploy|migrate)\b/u);
+    // With next: latest and no lockfile, a trial stops before it installs anything. The version it
+    // needs is looked up outside the project: npm run in it, or in a clone, sends the registry that
+    // its .npmrc names whatever token the file takes from the shell.
     inOrder(
-      preparation,
-      '`origin`',
+      prompt,
       '`postinstall`',
-      'migrate --dry-run --json',
-      '`unknown`',
-      '`supported`',
-    );
-    inOrder(
-      found[0].prompt,
-      '`origin`',
-      '`project.next.support`',
-      '`unknown`',
-      '`supported`',
-      'npx --yes upwind@latest migrate --apply --json',
-      '`manual`',
-      'upwind preview --check',
-      'upwind preview --port 0',
+      'npx --yes upwind@latest try',
+      '`verdict`',
+      '`needsDecision`',
+      '`next-unknown`',
+      // An app can ask for canary, and another release says nothing about the one it gets.
+      ...(locale === 'ja'
+        ? ['空のディレクトリーで', 'そのタグが指すバージョン']
+        : ['the version behind that tag', 'from that empty directory']),
+      'npm view next@latest version',
+      'clone',
+      '`package.json`',
+      '`--env-file',
+      '`--keep`',
+      '`copy`',
+      // A config that names the adapter whatever VERCEL says, as the guide writes it, keeps it in.
+      'VERCEL=1 ./node_modules/.bin/next build',
+      // The copy keeps no --env-file: without its values, a build that needs one fails either way.
+      '`--env-file`',
+      locale === 'ja' ? 'ビルドでは環境変数そのものを設定' : 'that build the variables themselves',
+      '`adapterPath`',
+      '`notVerified`',
     );
   });
 }
@@ -155,36 +176,36 @@ for (const relative of ['deploy/hosting-providers.md', 'ja/deploy/hosting-provid
 test('the Agent Skill keeps a check apart from a trial', async () => {
   const skill = await readFile(path.join(SITE, '../skills/upwind/SKILL.md'), 'utf8');
   const start = skill.indexOf('## 1. Diagnose, read-only');
-  const end = skill.indexOf('## 2. Make a disposable copy');
+  const end = skill.indexOf('## 2. Try it on a copy');
   assert.ok(start !== -1 && end > start);
   const diagnose = skill.slice(start, end);
-  // The install is step 3's, in the copy: step 1 once sent a reader to "the install in step 2".
-  assert.doesNotMatch(diagnose, /install in step 2/u);
   for (const line of diagnose.split('\n')) {
-    // Every line of the check that speaks of installing or trying says it is a trial's.
-    if (/after the install|try each/u.test(line)) {
+    // Every line of the check that speaks of trying several apps says it is a trial's.
+    if (/try each/u.test(line)) {
       assert.match(line, /In a trial/u, line);
     }
   }
   assert.match(diagnose, /report the list and stop/u);
   assert.match(diagnose, /report the version as unknown/u);
-  // With next: latest and no lockfile, --apply exits 1 and supplies no install command.
-  // Check the copy first, resolve the original dependencies if needed, then diagnose again.
-  const trial = skill.slice(skill.indexOf('## 3. Build'), skill.indexOf('## 4. Report'));
+  assert.match(diagnose, /A check ends here\./u);
+  // With next: latest and no lockfile, a trial stops before it installs anything: the version it
+  // needs is looked up outside the project, whose .npmrc npm would obey, and written into a clone.
+  const trial = skill.slice(end, skill.indexOf('## 4. Report'));
   inOrder(
     trial,
     '`postinstall`',
-    'npx --yes upwind@latest migrate --dry-run --json',
-    '`unknown`',
-    'no other blocker',
-    'install the original dependencies',
-    'npx --yes upwind@latest migrate --dry-run --json',
-    'exits 0',
-    '`supported`',
-    'npx --yes upwind@latest migrate --apply --json',
-    'exits 0',
-    '`manual`',
-    'install the migrated dependencies',
+    'npx --yes upwind@latest try "$app" --json',
+    '`verdict`',
+    '`next-unknown`',
+    'the version behind that tag',
+    'from outside the project',
+    'npm view next@latest version',
+    'clone the project to a temporary directory',
+    'commit it in the clone',
+    '`--keep`',
+    // A config that names the adapter whatever VERCEL says, as the guide writes it, keeps it in.
+    'VERCEL=1 ./node_modules/.bin/next build',
+    '`adapterPath`',
   );
   // The copy the site serves is the source, word for word.
   assert.equal(await readFile(path.join(SITE, 'public/SKILL.md'), 'utf8'), skill);

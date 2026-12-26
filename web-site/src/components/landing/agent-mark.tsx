@@ -39,11 +39,18 @@ export function AgentMark({
 }
 
 /** The agents' marks in a row, as the leading part of a button: they say who the prompt is for. */
-export function AgentMarks({ className }: { readonly className?: string }): ReactNode {
+export function AgentMarks({
+  className,
+  small = false,
+}: {
+  readonly className?: string;
+  /** Lighter than the words beside them, which are what the button is read by. */
+  readonly small?: boolean;
+}): ReactNode {
   return (
     <span aria-hidden="true" className={cx('flex shrink-0 items-center gap-2', className)}>
       {AGENTS.map((agent) => (
-        <AgentMark key={agent} agent={agent} />
+        <AgentMark key={agent} agent={agent} {...(small ? { className: 'size-4.5' } : {})} />
       ))}
     </span>
   );

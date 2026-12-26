@@ -82,7 +82,7 @@ export function AgentButton({
             // Counted either way: the press was made, and this is how the clipboard answered it.
             track(
               'landing:agent_prompt_copy',
-              { goal_name: goal, is_success: copied },
+              { goal_name: goal, prompt_source: 'agents', is_success: copied },
               undefined,
               page,
             );

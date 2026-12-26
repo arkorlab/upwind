@@ -85,7 +85,6 @@ export function paintRipples(
     colour,
     grain,
     fadeBelow = 1,
-    fadeAbove = 0,
     seed = 7,
   }: {
     readonly colour: Colour;
@@ -93,8 +92,6 @@ export function paintRipples(
     readonly grain: number;
     /** The share of the height, from the top, below which the sand thins to nothing. */
     readonly fadeBelow?: number;
-    /** The share of the height, from the top, over which the sand comes up from nothing. */
-    readonly fadeAbove?: number;
     readonly seed?: number;
   },
 ): void {
@@ -130,8 +127,7 @@ export function paintRipples(
         const below = line - top;
         const tone = tones[ridge]?.[Math.max(0, column - Math.floor(below * SKEW))] ?? 0;
         const fade = fadeBelow >= 1 ? 1 : ease((1 - line / lines) / (1 - fadeBelow));
-        const rise = fadeAbove <= 0 ? 1 : ease(line / lines / fadeAbove);
-        if (random() < tone * Math.exp(-below / depth) * fade * rise) {
+        if (random() < tone * Math.exp(-below / depth) * fade) {
           fillGrain(data, width, rows, column * grain, line * grain, grain, ink);
         }
       }

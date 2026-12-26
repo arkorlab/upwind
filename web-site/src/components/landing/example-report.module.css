@@ -1,0 +1,192 @@
+/*
+ * The example report. A sheet over the whole screen on a phone: one page that scrolls, under a bar
+ * that stays and over the button that stays. Wide, the page is laid open: the field on the left holds
+ * still, and the paper on the right scrolls.
+ */
+.dialog {
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: var(--color-bg);
+  color: var(--color-fg);
+}
+
+.page {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.head,
+.foot {
+  padding-inline: max(var(--gutter), env(safe-area-inset-left))
+    max(var(--gutter), env(safe-area-inset-right));
+  background-color: var(--color-field);
+  color: var(--color-on-field);
+}
+
+.head {
+  padding-bottom: 1.75rem;
+}
+
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  min-height: calc(3.5rem + env(safe-area-inset-top));
+  padding-top: env(safe-area-inset-top);
+  padding-right: 3rem;
+}
+
+.outcome {
+  margin-top: 1.5rem;
+  font-size: clamp(2rem, 9vw, 2.75rem);
+  font-weight: 650;
+  line-height: 1.02;
+  letter-spacing: -0.05em;
+}
+
+.outcome:lang(ja) {
+  font-size: clamp(1.5rem, 6.9vw, 2.25rem);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.035em;
+  font-feature-settings: 'palt';
+}
+
+.body {
+  padding: 2rem var(--gutter) 2.5rem;
+}
+
+.head:lang(ja),
+.body:lang(ja) {
+  word-break: auto-phrase;
+}
+
+.body:focus {
+  outline: none;
+}
+
+.foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding-top: 1rem;
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.close {
+  position: absolute;
+  top: calc(0.375rem + env(safe-area-inset-top));
+  right: calc(var(--gutter) - 0.75rem);
+  z-index: 3;
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  place-items: center;
+  color: var(--color-on-field);
+  cursor: pointer;
+}
+
+.close:focus-visible {
+  outline-color: currentColor;
+}
+
+/* A line of a change that is too long goes on under its own text, and not under its sign. */
+.diff {
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--color-control-border);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  letter-spacing: 0;
+}
+
+.line {
+  display: block;
+  padding-left: 2ch;
+  text-indent: -2ch;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.output {
+  max-height: 24rem;
+  padding: 0.75rem 0.875rem;
+  overflow-y: auto;
+  border: 1px solid var(--color-control-border);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.6;
+  letter-spacing: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A phone held sideways, or a page enlarged: what stays would leave no room for what scrolls. */
+@media (max-height: 37rem) {
+  .bar,
+  .foot {
+    position: static;
+  }
+}
+
+@media (min-width: 60rem) and (min-height: 37.01rem) {
+  .dialog {
+    width: min(70rem, calc(100vw - 6rem));
+    height: min(48rem, calc(100dvh - 5rem));
+    margin: auto;
+  }
+
+  .page {
+    display: grid;
+    grid-template-rows: 1fr auto;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    overflow: hidden;
+  }
+
+  .head,
+  .foot {
+    grid-column: 1;
+    padding-inline: 2rem;
+  }
+
+  .head {
+    min-height: 0;
+    padding-top: 0.75rem;
+    overflow-y: auto;
+  }
+
+  .foot {
+    padding-bottom: 1.25rem;
+  }
+
+  .outcome {
+    margin-top: 3rem;
+    font-size: 3.25rem;
+  }
+
+  .outcome:lang(ja) {
+    font-size: 2.125rem;
+  }
+
+  .body {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+    padding: 2.5rem 4.5rem 2.5rem 2.5rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .close {
+    top: 0.75rem;
+    right: 0.75rem;
+    color: inherit;
+  }
+}

@@ -14,9 +14,9 @@ To have an agent try Upwind on an existing app, tell it:
 Set up https://upwind.surf/SKILL.md and try Upwind on this project.
 ```
 
-[`SKILL.md`](https://upwind.surf/SKILL.md) is a short [Agent Skill](https://agentskills.io) that works from its address, with nothing installed. It has the agent run `upwind migrate --dry-run --json`, which writes nothing, and stop where the app does not fit. It then builds a disposable copy of your last commit, checks real pages in the local Workers runtime, and reports what worked and what is untested. Your project, its Vercel settings and its DNS stay as they are, and it deploys only when you ask.
+[`SKILL.md`](https://upwind.surf/SKILL.md) is a short [Agent Skill](https://agentskills.io) that works from its address, with nothing installed. It has the agent run [`upwind try`](/docs/reference/cli#upwind-try), which builds a temporary copy of your last commit, asks real pages of it in the local Workers runtime and deletes it, then report which pages answered and what, if anything, has to change. If you only ask whether the app fits, it runs `upwind migrate --dry-run --json`, which reads the app and builds nothing. Your project, its Vercel settings and its DNS stay as they are, and it deploys only when you ask.
 
-To keep it in a project you trust, for work after the first try (npx downloads from the registry that the project's `.npmrc` names):
+To keep it in your project, for work after the first try:
 
 ```sh
 npx skills add arkorlab/upwind

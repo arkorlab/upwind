@@ -47,7 +47,9 @@ export interface Copy {
     readonly title: readonly string[];
     /** Where it runs, and what the reader keeps. */
     readonly body: readonly string[];
-    /** What is checked, said in a few words on a link to the page that shows it. */
+    /** What it is built on: the one interface, named where it is easy to find. */
+    readonly builtOn: string;
+    /** What is tested, and how often, on a link to the page that shows it. Upwind's own tests, not a check of the reader's app. */
     readonly badge: string;
   };
   /** Why Upwind: the reasons, and what was measured. */
