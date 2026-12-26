@@ -122,6 +122,20 @@ describe('the WebAssembly in a package’s code', () => {
     expect(embedded).toHaveLength(3);
   });
 
+  it('is not carried where the bundler drops the code it was in', async () => {
+    const other = Uint8Array.from([...SCALE, 0x00, 0x02, 0x01, 0x78]);
+    const { modules, embedded } = await taken(`
+      const engines = {
+        used: '${BASE64}',
+      };
+      const unused = '${Buffer.from(other).toString('base64')}';
+      export const bytes = Buffer.from(engines.used, 'base64');
+    `);
+
+    expect(modules).toStrictEqual([SCALE]);
+    expect(embedded).toStrictEqual([{ file: PACKAGE_FILE, module: wasmModuleName(SCALE_SHA) }]);
+  });
+
   /** shiki reads a stream as its engine is evaluated, which workerd allows no module to. */
   it.each([
     [

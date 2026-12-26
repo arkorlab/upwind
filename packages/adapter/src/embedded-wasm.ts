@@ -1,6 +1,7 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
 
 import type { Argument, CallExpression } from '@oxc-project/types';
+import { sha256Hex } from '@stayingupwind/core/artifact';
 import { standInFor } from '@stayingupwind/core/embedded-wasm';
 import { type Plugin, RolldownMagicString } from 'rolldown';
 import { Visitor } from 'rolldown/utils';
@@ -27,7 +28,9 @@ import { type WasmCollector, wasmModuleName } from './wasm.ts';
  *
  * Only a string that is a module and nothing else, bare or as a data URI (Emscripten's way), and one
  * this build's own engine finds valid. A module inside a longer string is left where it is: that is
- * the text of a script or a page, which a browser is sent and compiles for itself.
+ * the text of a script or a page, which a browser is sent and compiles for itself. A string that is a
+ * whole module is taken for one the Function compiles, which is what a package has it in its code
+ * for; a module a route only sends to a browser is a file's to serve, from `public/`.
  */
 
 /** A string that begins with the header of a module (`\0asm`, version 1) or of gzip, in base64. */
@@ -171,6 +174,14 @@ function within(inner: Span, outer: Span): boolean {
   return outer.start <= inner.start && inner.end <= outer.end;
 }
 
+/** A module that was taken out of `file`, and the text that was left in its place. */
+interface TakenModule {
+  readonly file: string;
+  readonly sha256: string;
+  readonly bytes: Uint8Array;
+  readonly left: string;
+}
+
 /**
  * Takes the WebAssembly out of each module of a bundle, for the Function's `wasm` to carry. Left out
  * of a bundle for Node.js, which compiles what a package hands it.
@@ -179,6 +190,7 @@ export function embeddedWasmPlugin(
   wasm: WasmCollector,
   onEmbedded: (embedded: CompiledWasmModule) => void,
 ): Plugin {
+  const taken: TakenModule[] = [];
   return {
     name: 'upwind-embedded-wasm',
     transform: {
@@ -198,15 +210,29 @@ export function embeddedWasmPlugin(
           rewritten.overwrite(given.end, end, ')');
         }
         for (const module of embedded) {
-          const sha256 = await wasm.embed(module.bytes);
-          onEmbedded({ file: id, module: wasmModuleName(sha256) });
+          const sha256 = await sha256Hex(module.bytes);
           const standIn = standInFor(sha256);
           const plain = !module.gzipped || unneeded.some(({ decoded }) => within(module, decoded));
-          const written = Buffer.from(plain ? standIn : gzipSync(standIn)).toString('base64');
-          rewritten.overwrite(module.start, module.end, written);
+          const left = Buffer.from(plain ? standIn : gzipSync(standIn)).toString('base64');
+          rewritten.overwrite(module.start, module.end, left);
+          taken.push({ file: id, sha256, bytes: module.bytes, left });
         }
         return { code: rewritten };
       },
+    },
+    // Only once the bundle is made is it known which are in it: the bundler drops the code of a
+    // package that nothing uses, and a module nothing asks for would be uploaded all the same.
+    generateBundle(_options, output) {
+      if (taken.length === 0) {
+        return;
+      }
+      const code = Object.values(output).map((file) => (file.type === 'chunk' ? file.code : ''));
+      for (const { file, sha256, bytes, left } of taken) {
+        if (code.some((text) => text.includes(left))) {
+          wasm.embed(sha256, bytes);
+          onEmbedded({ file, module: wasmModuleName(sha256) });
+        }
+      }
     },
   };
 }

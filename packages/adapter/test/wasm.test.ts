@@ -137,8 +137,8 @@ describe('wasmCollector', () => {
     const read = await collector.offer(await file('read.wasm', ADD));
     collector.publish(read, 'wasm_57e7');
 
-    await expect(collector.embed(ADD)).resolves.toBe(read);
-    await expect(collector.embed(OTHER)).resolves.not.toBe(read);
+    collector.embed(read, ADD);
+    collector.embed('of other bytes', OTHER);
 
     expect(
       collector.modules.map(({ bytes, globals, embedded }) => ({ bytes, globals, embedded })),

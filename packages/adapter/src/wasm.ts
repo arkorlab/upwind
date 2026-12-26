@@ -106,12 +106,10 @@ export class WasmCollector {
    * is in the bundle it was taken out of. The digest names it as it would a file's, so the same module
    * reached both ways is one module.
    */
-  async embed(bytes: Uint8Array): Promise<string> {
-    const sha256 = await sha256Hex(bytes);
+  embed(sha256: string, bytes: Uint8Array): void {
     const entry = this.#bySha.get(sha256) ?? { bytes, globals: [] };
     entry.embedded = true;
     this.#bySha.set(sha256, entry);
-    return sha256;
   }
 
   /** Name a module the Function publishes: this is what makes it ship. */
