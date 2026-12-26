@@ -1,5 +1,103 @@
 # @stayingupwind/sdk
 
+**Storage for your Next.js app, with nothing to configure.** On [Upwind](https://upwind.surf), an app has
+a D1 database, a KV namespace and an R2 bucket from the first `upwind dev`, on the runtime a deployment
+uses. This package is how your code reads them.
+
+```bash
+pnpm add @stayingupwind/sdk
+```
+
+```ts
+import db from '@stayingupwind/sdk/db';
+
+export default async function Page() {
+  const { n } = (await db.prepare('select 1 as n').first<{ n: number }>()) ?? { n: 0 };
+  return <p>{n}</p>;
+}
+```
+
+There is no configuration file, no client to construct and no credentials anywhere. `upwind dev` and
+`upwind build` bind a project's local storage before they run any of it; a deployment's Function
+publishes the storage its deployment attached. Both publish it the same way, so this package reads
+it the same way in both places.
+
+[Storage](https://upwind.surf/docs/storage/overview) ·
+[Database](https://upwind.surf/docs/storage/database) ·
+[KV](https://upwind.surf/docs/storage/kv) ·
+[Blob](https://upwind.surf/docs/storage/blob) ·
+[SDK reference](https://upwind.surf/docs/reference/sdk)
+
+## What there is
+
+| Import                                                      | What it is                                                |
+| ----------------------------------------------------------- | --------------------------------------------------------- |
+| `import db from '@stayingupwind/sdk/db'`                    | the project's D1 database, if exactly one is published    |
+| `import kv from '@stayingupwind/sdk/kv'`                    | the project's KV namespace, likewise                      |
+| `import blob from '@stayingupwind/sdk/blob'`                | the project's R2 bucket, likewise                         |
+| `import ai from '@stayingupwind/sdk/ai'`                    | the project's Workers AI binding, likewise                |
+| `import workflow from '@stayingupwind/sdk/workflow'`        | the project's Cloudflare Workflow, likewise               |
+| `d1(name)`, `kv(name)`, `blob(name)`                        | storage by the name it was bound under                    |
+| `ai(name)`, `workflow(name)`, `durableObject(name)`         | those by name, and a Durable Object namespace likewise    |
+| `service(name)`                                             | a private service by its published binding name           |
+| `published()`                                               | everything published, and the names it is published under |
+| `handleNodeWebSocket()` from `@stayingupwind/sdk/websocket` | a `ws` server's upgrade, answered by a Route Handler      |
+| `setLogContext()` from `@stayingupwind/sdk/logs`            | developer-defined identifiers for runtime logs            |
+| `captureException()` from `@stayingupwind/sdk/errors`       | a caught exception sent to the host's reporter            |
+| `setErrorFilter()` from `@stayingupwind/sdk/errors`         | which errors the host's reporter leaves out               |
+
+The default exports are lazy: nothing is resolved until the first time one is used, because a
+module is evaluated before there is any storage to be. Everything else is a plain function.
+
+## The rule for a bare `db`
+
+**Exactly one of a kind, whatever it is called.** With one D1 database published, `db` is it. With
+none, or with more than one, `db` throws and says which of the two happened — with more than one it
+lists them, so the fix is to name the one you meant:
+
+```ts
+import { d1 } from '@stayingupwind/sdk/db';
+
+const orders = d1('ORDERS');
+```
+
+No name is matched and no name is special. That is what lets the same rule serve a project that was
+handed a database without asking for one and a project that declared a single database of its own,
+under a name of its choosing — and it is why `d1('ORDERS')` never quietly falls back to some other
+database when `ORDERS` is not there. A name that is not published, or is published as another kind
+of storage, is `undefined`.
+
+## What it reads
+
+`globalThis[Symbol.for('upwind.resources')]`, which holds a version and the bindings by name —
+never an environment variable, and never a binding of the platform's, whatever an application
+happens to name. Nothing here writes it.
+
+Reading it has three answers, and this package keeps them apart:
+
+- **published** — what you asked for, or `undefined` from `d1`/`kv`/`blob` for a name that is not there.
+- **nothing published** — no storage in this run at all. A plain `next dev` or `next build` is the
+  usual reason; those publish nothing, and the error says so.
+- **a version this package does not read** — `upwind` and `@stayingupwind/sdk` from different
+  releases. A different accident with a different fix, so it is never reported as "nothing published".
+
+## Types
+
+The SDK includes the required storage types: `D1Database`, `KVNamespace` and `R2Bucket` from
+[`@cloudflare/workers-types`](https://www.npmjs.com/package/@cloudflare/workers-types), imported
+rather than assumed as globals — no `tsconfig` of yours needs to know about any of this.
+
+Which means a query builder needs nothing from here either:
+
+```ts
+import db from '@stayingupwind/sdk/db';
+import { drizzle } from 'drizzle-orm/d1';
+
+import * as schema from './schema.ts';
+
+export const orm = drizzle(db, { schema });
+```
+
 ## Report a caught exception
 
 Call `captureException` where code handles a failure that the host should know about, in a browser
@@ -223,157 +321,6 @@ and uses [ws's maintained frame codecs](https://github.com/websockets/ws/blob/8.
 Cloudflare's [`node:http` bridge](https://developers.cloudflare.com/workers/runtime-apis/nodejs/http/)
 does not provide raw upgrade sockets.
 
-## Cloudflare Workflows
-
-Use a published Workflow capability by name, or select the sole Workflow through the subpath:
-
-```ts
-import workflow from '@stayingupwind/sdk/workflow';
-// Multiple Workflows: import { workflow } from '@stayingupwind/sdk'; workflow('JOBS')
-
-const run = await workflow.create({ params: { orderId: 'order-42' } });
-console.log(run.id); // A synchronous string, including when the host uses RPC.
-await run.status();
-await run.sendEvent({ type: 'approved', payload: true });
-```
-
-`workflow<Params>(name)` returns `undefined` for an absent name or a different capability kind.
-The default accessor resolves lazily and requires exactly one published Workflow. Lookup and import
-make no request. Operations call a private host binding scoped to the project's Workflow; application
-code supplies no account credentials, tenant identifier, deployment selector or provider resource ID.
-
-The exported `CloudflareWorkflow` and `CloudflareWorkflowInstance` types cover `create`, `get`,
-`createBatch`, and instance `status`, `pause`, `resume`, `restart`, `terminate`, `sendEvent` and `delete`.
-Batch creation accepts the current `{ count, params }` or `{ instances }` object forms and returns
-`{ created, errors }`; the deprecated array form returns an array of handles, skipping existing or
-repeated IDs. Object-form errors distinguish existing IDs (`10405`) from repeats in the same batch
-(`10415`), following the [native API](https://developers.cloudflare.com/workflows/build/workers-api/#createbatch).
-Termination and restart
-options are forwarded to the host. Ownership checks, instance retention and availability are the
-host's responsibility. Native streaming subscriptions and batch deletion are not part of this client.
-
-Workflow source uses Cloudflare's `WorkflowEntrypoint`, `WorkflowEvent` and `WorkflowStep`, with
-`step.do`, sleeps and event waits. The class is bundled independently from application routes. This
-capability is separate from the `workflow` package's `"use workflow"` API.
-
-An application's own resource and service bindings, with nothing to configure in the SDK.
-
-```ts
-import db from '@stayingupwind/sdk/db';
-
-export default async function Page() {
-  const { n } = (await db.prepare('select 1 as n').first<{ n: number }>()) ?? { n: 0 };
-  return <p>{n}</p>;
-}
-```
-
-There is no configuration file, no client to construct and no credentials anywhere. `upwind dev` and
-`upwind build` bind a project's local storage before they run any of it; a deployment's Function
-publishes the storage its deployment attached. Both publish it the same way, so this package reads
-it the same way in both places.
-
-## What there is
-
-| Import                                                      | What it is                                                |
-| ----------------------------------------------------------- | --------------------------------------------------------- |
-| `import db from '@stayingupwind/sdk/db'`                    | the project's D1 database, if exactly one is published    |
-| `import kv from '@stayingupwind/sdk/kv'`                    | the project's KV namespace, likewise                      |
-| `import blob from '@stayingupwind/sdk/blob'`                | the project's R2 bucket, likewise                         |
-| `import ai from '@stayingupwind/sdk/ai'`                    | the project's Workers AI binding, likewise                |
-| `import workflow from '@stayingupwind/sdk/workflow'`        | the project's Cloudflare Workflow, likewise               |
-| `d1(name)`, `kv(name)`, `blob(name)`                        | storage by the name it was bound under                    |
-| `ai(name)`, `workflow(name)`, `durableObject(name)`         | those by name, and a Durable Object namespace likewise    |
-| `service(name)`                                             | a private service by its published binding name           |
-| `published()`                                               | everything published, and the names it is published under |
-| `handleNodeWebSocket()` from `@stayingupwind/sdk/websocket` | a `ws` server's upgrade, answered by a Route Handler      |
-| `setLogContext()` from `@stayingupwind/sdk/logs`            | developer-defined identifiers for runtime logs            |
-| `captureException()` from `@stayingupwind/sdk/errors`       | a caught exception sent to the host's reporter            |
-| `setErrorFilter()` from `@stayingupwind/sdk/errors`         | which errors the host's reporter leaves out               |
-
-The default exports are lazy: nothing is resolved until the first time one is used, because a
-module is evaluated before there is any storage to be. Everything else is a plain function.
-
-## The rule for a bare `db`
-
-**Exactly one of a kind, whatever it is called.** With one D1 database published, `db` is it. With
-none, or with more than one, `db` throws and says which of the two happened — with more than one it
-lists them, so the fix is to name the one you meant:
-
-```ts
-import { d1 } from '@stayingupwind/sdk/db';
-
-const orders = d1('ORDERS');
-```
-
-No name is matched and no name is special. That is what lets the same rule serve a project that was
-handed a database without asking for one and a project that declared a single database of its own,
-under a name of its choosing — and it is why `d1('ORDERS')` never quietly falls back to some other
-database when `ORDERS` is not there. A name that is not published, or is published as another kind
-of storage, is `undefined`.
-
-## What it reads
-
-`globalThis[Symbol.for('upwind.resources')]`, which holds a version and the bindings by name —
-never an environment variable, and never a binding of the platform's, whatever an application
-happens to name. Nothing here writes it.
-
-Reading it has three answers, and this package keeps them apart:
-
-- **published** — what you asked for, or `undefined` from `d1`/`kv`/`blob` for a name that is not there.
-- **nothing published** — no storage in this run at all. A plain `next dev` or `next build` is the
-  usual reason; those publish nothing, and the error says so.
-- **a version this package does not read** — `upwind` and `@stayingupwind/sdk` from different
-  releases. A different accident with a different fix, so it is never reported as "nothing published".
-
-## Types
-
-The SDK includes the required storage types: `D1Database`, `KVNamespace` and `R2Bucket` from
-[`@cloudflare/workers-types`](https://www.npmjs.com/package/@cloudflare/workers-types), imported
-rather than assumed as globals — no `tsconfig` of yours needs to know about any of this.
-
-Which means a query builder needs nothing from here either:
-
-```ts
-import db from '@stayingupwind/sdk/db';
-import { drizzle } from 'drizzle-orm/d1';
-
-import * as schema from './schema.ts';
-
-export const orm = drizzle(db, { schema });
-```
-
-## Licence
-
-MIT or Apache-2.0, at your option.
-
-## Workers AI inference
-
-A host can publish an opt-in AI binding under a name. It is an inference capability, with only
-`run(model, inputs)`: it does not grant access to account gateways, AI Search, private LoRA assets,
-third-party providers, batches or WebSockets. A third argument is rejected, including in JavaScript.
-Known model inputs and outputs come from Cloudflare's model types; `stream: true` preserves the
-streaming return type. Newly published model names have an `unknown` return type until types catch up,
-and the host still checks whether the model is supported.
-
-```ts
-// app/api/generate/route.ts — only an explicit POST invokes inference.
-import ai from '@stayingupwind/sdk/ai';
-
-export async function POST(request: Request) {
-  const { prompt } = await request.json();
-  if (typeof prompt !== 'string') return new Response('A prompt is required', { status: 400 });
-  const result = await ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', { prompt });
-  return Response.json(result);
-}
-```
-
-The default export selects exactly one published AI binding and resolves lazily. Use `ai('INFERENCE')`
-from `@stayingupwind/sdk` or `@stayingupwind/sdk/ai` when several are published. Missing names and names
-of another kind return `undefined`. The accessor exposes only `run` and forwards streams without
-buffering them. Importing the SDK does not invoke inference or add a request-time lookup to a host.
-
-For local declarations and explicit remote opt-in, see the [CLI documentation](../upwind/README.md#workers-ai).
-
 ## Durable Objects
 
 A host can register a binding name, a project-relative module path and its named class export.
@@ -459,3 +406,68 @@ A missing name or a binding published as another kind returns `undefined`. `publ
 service bindings with `type: 'service'`. Only services explicitly published by the host are
 reachable through this accessor; registration, permissions, deployment versions and local
 service configuration belong to the host. Unconfigured local runs publish no services.
+
+## Cloudflare Workflows
+
+Use a published Workflow capability by name, or select the sole Workflow through the subpath:
+
+```ts
+import workflow from '@stayingupwind/sdk/workflow';
+// Multiple Workflows: import { workflow } from '@stayingupwind/sdk'; workflow('JOBS')
+
+const run = await workflow.create({ params: { orderId: 'order-42' } });
+console.log(run.id); // A synchronous string, including when the host uses RPC.
+await run.status();
+await run.sendEvent({ type: 'approved', payload: true });
+```
+
+`workflow<Params>(name)` returns `undefined` for an absent name or a different capability kind.
+The default accessor resolves lazily and requires exactly one published Workflow. Lookup and import
+make no request. Operations call a private host binding scoped to the project's Workflow; application
+code supplies no account credentials, tenant identifier, deployment selector or provider resource ID.
+
+The exported `CloudflareWorkflow` and `CloudflareWorkflowInstance` types cover `create`, `get`,
+`createBatch`, and instance `status`, `pause`, `resume`, `restart`, `terminate`, `sendEvent` and `delete`.
+Batch creation accepts the current `{ count, params }` or `{ instances }` object forms and returns
+`{ created, errors }`; the deprecated array form returns an array of handles, skipping existing or
+repeated IDs. Object-form errors distinguish existing IDs (`10405`) from repeats in the same batch
+(`10415`), following the [native API](https://developers.cloudflare.com/workflows/build/workers-api/#createbatch).
+Termination and restart
+options are forwarded to the host. Ownership checks, instance retention and availability are the
+host's responsibility. Native streaming subscriptions and batch deletion are not part of this client.
+
+Workflow source uses Cloudflare's `WorkflowEntrypoint`, `WorkflowEvent` and `WorkflowStep`, with
+`step.do`, sleeps and event waits. The class is bundled independently from application routes. This
+capability is separate from the `workflow` package's `"use workflow"` API.
+
+## Workers AI inference
+
+A host can publish an opt-in AI binding under a name. It is an inference capability, with only
+`run(model, inputs)`: it does not grant access to account gateways, AI Search, private LoRA assets,
+third-party providers, batches or WebSockets. A third argument is rejected, including in JavaScript.
+Known model inputs and outputs come from Cloudflare's model types; `stream: true` preserves the
+streaming return type. Newly published model names have an `unknown` return type until types catch up,
+and the host still checks whether the model is supported.
+
+```ts
+// app/api/generate/route.ts — only an explicit POST invokes inference.
+import ai from '@stayingupwind/sdk/ai';
+
+export async function POST(request: Request) {
+  const { prompt } = await request.json();
+  if (typeof prompt !== 'string') return new Response('A prompt is required', { status: 400 });
+  const result = await ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', { prompt });
+  return Response.json(result);
+}
+```
+
+The default export selects exactly one published AI binding and resolves lazily. Use `ai('INFERENCE')`
+from `@stayingupwind/sdk` or `@stayingupwind/sdk/ai` when several are published. Missing names and names
+of another kind return `undefined`. The accessor exposes only `run` and forwards streams without
+buffering them. Importing the SDK does not invoke inference or add a request-time lookup to a host.
+
+For local declarations and explicit remote opt-in, see the [CLI documentation](../upwind/README.md#workers-ai).
+
+## Licence
+
+MIT or Apache-2.0, at your option.

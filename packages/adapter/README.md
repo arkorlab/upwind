@@ -1,40 +1,14 @@
 # @stayingupwind/adapter
 
-## Native Node deployments
+The Next.js deployment adapter behind [Upwind](https://upwind.surf): it turns the output of your own
+`next build` into a deployment for Cloudflare Workers or for Node.js, through Next.js's official
+Adapter API. [Next.js's own deployment tests](https://upwind.surf/docs/resources/comparison) pass on it
+without a failure.
 
-`upwind build --target=node` selects a native Node.js deployment instead of the default Cloudflare
-deployment. A project can also export `createAdapter({ target: 'node' })` from its adapter module.
-An explicit adapter target that conflicts with `UPWIND_BUILD_TARGET` fails the build.
-
-The resulting `.arkor/node/` directory contains `server.mjs`, a dedicated `manifest.json`, the
-shared routing/runtime code, build outputs and traced Node dependencies. Run it with `upwind start`
-or `node .arkor/node/server.mjs`. The directory can be moved independently of the application's
-source and installed packages, on the same operating system and architecture as its native addons.
-It requires neither Cloudflare bindings nor a Workers emulator. Environment files are not copied;
-give secrets to the server at runtime.
-
-The native build retains Node's module loader and native addons. It does not apply Workers-only
-module stubs, task-scheduler rewrites or upload-size limits. Static files still pass through the
-shared router and middleware. PPR, RSC, Server Actions and revalidation use the same runtime
-contracts as the Cloudflare build. `/_next/image` resizes and re-encodes with the `sharp` installed
-beside the project's Next.js, which the build copies into the artifact; without one, an image is
-served as its source is. Answers are compressed as `next start` compresses them — with `gzip` or
-`deflate`, whichever the client's `Accept-Encoding` prefers — unless `next.config` sets
-`compress: false`.
-
-Native deployments use one process and a persistent local cache. Cloudflare Durable Objects,
-Containers, Workflows and storage bindings, host route gates, scheduled jobs and edge CSP nonces
-are not emulated. A build that requires those capabilities fails with a diagnostic. Host-added
-instrumentation and a host Workflow World are currently unsupported; the application's own
-Next.js instrumentation is preserved.
-`cacheHostModule` is rejected for the native target, whose persistent local cache is configured by
-the server's cache-directory option. Function split budgets apply to Cloudflare deployments;
-every native route runs in the same process.
-
-Bundles declare `aiInference: 1` at the top level when their runtime supports publishing inference-only
-AI service bindings. The marker is independent of the bundle version and resource manifest version.
-A host must require it before publishing an AI-enabled deployment, including an uploaded bundle.
-The marker itself does not bind AI or include a host's AI service code in application Functions.
+**To run an app, start with [`upwind`](https://www.npmjs.com/package/upwind).** `npx upwind@latest try`
+tries your app on a copy, and `npx upwind@latest migrate` adds this package and names it for you. This
+page is for a host that builds applications, and for whoever wants to know what the adapter reads and
+writes.
 
 `next build` calls this adapter with a description of the application, and it writes a deployment
 bundle under `<projectDir>/.arkor/` — `bundle.json`, the blobs it names, and the Functions (`app`,
@@ -58,29 +32,14 @@ or by environment, which is how a host builds an application without touching it
 NEXT_ADAPTER_PATH=$(node -e "console.log(require.resolve('@stayingupwind/adapter'))") next build
 ```
 
-With the adapter configured, run `next build --webpack` to build for Cloudflare Workers. The
-Webpack matrix covers SSR and PPR pages using Next.js's default Node.js route runtime, including
-serving a prerendered shell and resuming its dynamic content. Static exports also accept Webpack.
-If you customize Webpack's server `output.chunkFilename`, use a canonical relative `.js` path under
+The adapter is built for Turbopack, Next.js's default bundler, and takes `next build --webpack` as
+well. The webpack matrix covers SSR and PPR pages using Next.js's default Node.js route runtime, including
+serving a prerendered shell and resuming its dynamic content. Static exports also accept webpack.
+If you customize webpack's server `output.chunkFilename`, use a canonical relative `.js` path under
 Next.js's `server/chunks` directory, for example `lazy/[name].js`. The adapter rejects emitted chunk
 names containing `.` or `..` path segments because the Worker's lookup table uses the traced filenames.
 
-## WebSocket route handlers
-
-A dynamic App Router `GET` can return a native Cloudflare `Response` with status `101` and a
-`webSocket`, either from `WebSocketPair` or a Durable Object's `fetch()`. The runtime preserves the
-socket through Next.js's cookie merge, routing headers and the Node HTTP bridge. Middleware and
-rewrites run before the route accepts the connection; a normal HTTP response rejects the handshake.
-Upgrade requests invoke the route directly rather than reading a prerender or response generation.
-Application data caching and revalidation retain their existing semantics.
-
-Make the route dynamic by reading its request headers or using `await connection()`. An upgrade
-cannot be prerendered or cached as an HTTP response. Native Workers manage the accepted connection;
-there is no Node server `upgrade` event or TCP socket exposed by this integration. For opt-in `ws`
-and Socket.IO compatibility, see the [SDK WebSocket helper](../sdk/README.md#websockets-in-route-handlers).
-
-`upwind dev` provides the same route transport locally. Direct `next dev` needs the explicit
-development preload described in the [CLI documentation](../upwind/README.md#websocket-development).
+## How it reads a build
 
 The adapter uses the stable [Next.js Adapter API](https://nextjs.org/docs/app/api-reference/adapters)
 (`modifyConfig`, `onBuildComplete`), whose shape changes only in a major release. This file is
@@ -124,6 +83,59 @@ The host must verify each generation before sharing; a runtime proof retains the
 Function's existing private delivery policy.
 The [core contract](../core/README.md#complete-static-pages-documents) defines the host's remaining
 identity, privacy and request checks.
+
+Bundles declare `aiInference: 1` at the top level when their runtime supports publishing inference-only
+AI service bindings. The marker is independent of the bundle version and resource manifest version.
+A host must require it before publishing an AI-enabled deployment, including an uploaded bundle.
+The marker itself does not bind AI or include a host's AI service code in application Functions.
+
+## Native Node.js deployments
+
+`upwind build --target=node` selects a native Node.js deployment instead of the default Cloudflare
+deployment. A project can also export `createAdapter({ target: 'node' })` from its adapter module.
+An explicit adapter target that conflicts with `UPWIND_BUILD_TARGET` fails the build.
+
+The resulting `.arkor/node/` directory contains `server.mjs`, a dedicated `manifest.json`, the
+shared routing/runtime code, build outputs and traced Node dependencies. Run it with `upwind start`
+or `node .arkor/node/server.mjs`. The directory can be moved independently of the application's
+source and installed packages, on the same operating system and architecture as its native addons.
+It requires neither Cloudflare bindings nor a Workers emulator. Environment files are not copied;
+give secrets to the server at runtime.
+
+The native build retains Node's module loader and native addons. It does not apply Workers-only
+module stubs, task-scheduler rewrites or upload-size limits. Static files still pass through the
+shared router and middleware. PPR, RSC, Server Actions and revalidation use the same runtime
+contracts as the Cloudflare build. `/_next/image` resizes and re-encodes with the `sharp` installed
+beside the project's Next.js, which the build copies into the artifact; without one, an image is
+served as its source is. Answers are compressed as `next start` compresses them — with `gzip` or
+`deflate`, whichever the client's `Accept-Encoding` prefers — unless `next.config` sets
+`compress: false`.
+
+Native deployments use one process and a persistent local cache. Cloudflare Durable Objects,
+Containers, Workflows and storage bindings, host route gates, scheduled jobs and edge CSP nonces
+are not emulated. A build that requires those capabilities fails with a diagnostic. Host-added
+instrumentation and a host Workflow World are currently unsupported; the application's own
+Next.js instrumentation is preserved.
+`cacheHostModule` is rejected for the native target, whose persistent local cache is configured by
+the server's cache-directory option. Function split budgets apply to Cloudflare deployments;
+every native route runs in the same process.
+
+## WebSocket route handlers
+
+A dynamic App Router `GET` can return a native Cloudflare `Response` with status `101` and a
+`webSocket`, either from `WebSocketPair` or a Durable Object's `fetch()`. The runtime preserves the
+socket through Next.js's cookie merge, routing headers and the Node HTTP bridge. Middleware and
+rewrites run before the route accepts the connection; a normal HTTP response rejects the handshake.
+Upgrade requests invoke the route directly rather than reading a prerender or response generation.
+Application data caching and revalidation retain their existing semantics.
+
+Make the route dynamic by reading its request headers or using `await connection()`. An upgrade
+cannot be prerendered or cached as an HTTP response. Native Workers manage the accepted connection;
+there is no Node server `upgrade` event or TCP socket exposed by this integration. For opt-in `ws`
+and Socket.IO compatibility, see the [SDK WebSocket helper](../sdk/README.md#websockets-in-route-handlers).
+
+`upwind dev` provides the same route transport locally. Direct `next dev` needs the explicit
+development preload described in the [CLI documentation](../upwind/README.md#websocket-development).
 
 ## What the adapter reads
 
