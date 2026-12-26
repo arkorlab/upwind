@@ -4,7 +4,9 @@ sidebar: Durable Objects
 description: Next.js アプリと一緒に Durable Object クラスを作成し、SQLite ストレージを使ってローカルで実行し、ルートから `@stayingupwind/sdk/durable-object` で呼び出す方法を紹介します。登録、ローカルでの動作、ビルド、ホストについて説明します。
 ---
 
-Durable Object は、Cloudflare が世界全体で名前ごとに 1 インスタンスだけ実行する、独自に定義したクラスです。各インスタンスは強い整合性を持つ専用ストレージを備えます。カウンター、レート制限、チャットルーム、編集中の文書、キューなど、複数のリクエスト間で状態を一致させたい場合に使います。Upwind ではプロジェクト内にクラスを記述し、ホストがそれを登録します。ルートからは `@stayingupwind/sdk/durable-object` を通じて利用できます。ローカルの `upwind dev` と `upwind build` に加え、対応するデプロイ先でも同様です。このページは、対応ホストを利用するアプリ開発者と、対応を検討するホスト向けです。
+Durable Object は、Cloudflare が世界全体で名前ごとに 1 インスタンスだけ実行する、独自に定義したクラスです。各インスタンスは強い整合性を持つ専用ストレージを備えます。カウンター、レート制限、チャットルーム、編集中の文書、キューなど、複数のリクエスト間で状態を一致させたい場合に使います。Upwind では、クラスをプロジェクトの中に書き、`upwind dev` で動かし、ルートから `@stayingupwind/sdk/durable-object` で呼び出します。
+
+**本番では、** クラスを登録したホストが動かします。自分の Cloudflare アカウントで動かすには、クラスを専用の Worker として Wrangler でデプロイし、`deploy.bindings` で[名前空間をバインド](/docs/deploy/cloudflare#resources-already-on-your-account)します。ルートからは [`env` で読みます](/docs/deploy/cloudflare#read-a-binding-in-your-code)。
 
 ```ts title="app/api/visits/route.ts"
 import { durableObject } from '@stayingupwind/sdk';
@@ -20,7 +22,6 @@ export async function POST() {
 
 ## 始める前に
 
-- **Durable Objects を実行できるホスト、またはローカル開発環境。** ホストが各クラスを登録し、実行します。`upwind deploy` はまだ Durable Objects をバインドできず、ネイティブ Node.js ターゲットでも利用できません。[実行できる環境](#where-they-run)を参照してください。
 - **`upwind`、`@stayingupwind/adapter`、`@stayingupwind/sdk`** をすべて同じリリースでプロジェクトにインストールします。ローカルランタイムはアダプターを使ってクラスをバンドルするため、`upwind dev` でもアダプターが必要です。
 
   ::pm{type="install" pkg="@stayingupwind/sdk"}
@@ -194,22 +195,21 @@ export default function Home() {
 - **各クラスは専用のローカル Worker**（`upwind-object-<NAME>`）で実行され、SQLite 名前空間は `.upwind/` に保存されます。オブジェクトのストレージは再起動しても残り、`.upwind/` を削除すると消えます。
 - **起動するだけではオブジェクトは作成されません。** 名前空間が公開され、最初の呼び出しでコンストラクターが実行されます。
 - **編集すると開発サーバーが再起動します。** クラスやインポート先の変更を検知すると、保存済みデータを維持したまま `upwind dev` が再起動します。TypeScript のパスエイリアスやパッケージの `imports` / `exports` を経由するもの、まだ生成されていないものも対象です。
-- **メソッドが投げたエラーはルートに届きます。** 呼び出しは、クラス自身のメッセージを持つエラーで拒否されます。0.4.0 の `upwind dev` では、代わりにローカルランタイムの `The expression evaluated to a falsy value: (typeHeader === "Promise")` というエラーになっていました。
+- **メソッドが投げたエラーはルートに届きます。** 呼び出しは、クラス自身のメッセージを持つエラーで拒否されます。
 - **あるクラスで問題が起きても、ほかは動作し続けます。** クラスのバンドルや起動に失敗すると、`upwind dev` は `upwind: could not prepare a local Durable Object; other local resources remain available:` に続けて理由を表示します。データベース、KV、バケット、ほかの正常な名前空間は維持し、問題のあるソースの監視を続けて修正時に再起動します。
 - **登録名がデフォルトストアと同じ場合**（`UPWIND_KV` など）、登録名が優先されます。デフォルトストアは専用の別名に移り、データは維持され、SDK のデフォルトエクスポートから引き続き参照できます。
 - **`next dev` を直接実行しても何も公開されません。** `durableObject()` は `undefined` を返し、デフォルトエクスポートは例外を投げます。
 
 ## 実行できる環境
 
-| 環境                           | Durable Objects                                                                                                                                                                                                                             |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `upwind dev` と `upwind build` | `UPWIND_DURABLE_OBJECTS` を使ってローカルで実行します。                                                                                                                                                                                     |
-| 登録に対応するホスト           | 登録情報に従いホストが実行します。配置、分離、保持、更新、削除はホストが管理します。デプロイやロールバックの方法はホストのドキュメントを確認してください。                                                                                  |
-| `upwind preview`               | 拒否されます。`<deployment> has Durable Objects of its own (COUNTERS), and a local stack runs none for it`                                                                                                                                  |
-| `upwind deploy`                | 拒否されます。`the build has Durable Objects of its own (COUNTERS), which a self-hosted deployment does not bind yet`。ほかの部分だけデプロイするには `UPWIND_DURABLE_OBJECTS` を指定せずにビルドしてください。                             |
-| `upwind deploy --dry-run`      | 案を表示します。各クラスを置く Worker と必要になる SQLite の初期化を計画に示し、終了コード 0 で終わります。名前空間の所有者やマイグレーションの状態は確認せず、実際のデプロイは引き続き拒否されます。0.7.0 まではドライランも拒否されます。 |
-| `upwind build --target=node`   | 拒否されます。`@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`                                                                                                         |
-| Vercel                         | 利用できません。                                                                                                                                                                                                                            |
+| 環境                           | Durable Objects                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `upwind dev` と `upwind build` | `UPWIND_DURABLE_OBJECTS` を使ってローカルで実行します。                                                                                                                                                                                                                                                                                                     |
+| 登録に対応するホスト           | 登録情報に従いホストが実行します。配置、分離、保持、更新、削除はホストが管理します。デプロイやロールバックの方法はホストのドキュメントを確認してください。                                                                                                                                                                                                  |
+| `upwind preview`               | 拒否されます。`<deployment> has Durable Objects of its own (COUNTERS), and a local stack runs none for it`                                                                                                                                                                                                                                                  |
+| `upwind deploy`                | 専用の Worker から [`deploy.bindings`](/docs/deploy/cloudflare#resources-already-on-your-account) でバインドします。クラス自体を登録したビルドは拒否します。`the build has Durable Objects of its own (COUNTERS), which a self-hosted deployment does not bind yet`。`--dry-run` は、各クラスを置く Worker と、必要になる SQLite の初期化の案を表示します。 |
+| `upwind build --target=node`   | 拒否されます。`@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`                                                                                                                                                                                                                         |
+| Vercel                         | 利用できません。                                                                                                                                                                                                                                                                                                                                            |
 
 ## 制限
 

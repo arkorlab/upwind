@@ -63,7 +63,7 @@ Where should the application go? (my-upwind-app)
 
 An empty answer or Ctrl-D accepts `my-upwind-app`. If stdin is not a terminal (in CI, or when piped), it uses `my-upwind-app` without asking.
 
-Ctrl-C cancels: it prints `create-upwind: Cancelled.`, writes nothing and exits `1`. Up to 0.7.0, Ctrl-C counts as an empty answer, and creates the application in `my-upwind-app`.
+Ctrl-C cancels: it prints `create-upwind: Cancelled.`, writes nothing and exits `1`.
 
 ## Name rules
 
@@ -114,8 +114,6 @@ allowBuilds:
 pnpm 11 and later refuse to finish an install while a dependency's build script has been neither allowed nor refused (`ERR_PNPM_IGNORED_BUILDS`). This answers the two that every app installs through `upwind`: esbuild's script runs, and workerd's does not, since Miniflare finds its binary without it. Nothing else is allowed, and pnpm's own settings and yours still apply. `packages: []` keeps the directory one project, which pnpm 9 needs before it reads the rest. npm, Yarn and Bun get no such file.
 
 Inside an existing pnpm workspace it writes nothing, because the workspace's settings govern the install. If that install fails, the error says to add `esbuild: true` and `workerd: false` to the workspace's `allowBuilds`. If a pnpm install fails outside a workspace, the error says to answer each package pnpm names under `allowBuilds`.
-
-`create-upwind` 0.6.0 and earlier did not write this file. An application one of them made needs it on pnpm 11 and later: see [Troubleshooting](/docs/resources/troubleshooting#pnpm-stops-at-err_pnpm_ignored_builds).
 
 ## What it writes
 

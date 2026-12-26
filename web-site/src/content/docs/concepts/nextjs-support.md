@@ -1,10 +1,65 @@
 ---
 title: Next.js support
-description: The Next.js versions Upwind builds (`>=16.2.0 <17`), what it serves and what it does not, the bundlers, the security floor, and how every Next.js release is checked against the patches.
+description: Upwind serves App Router, Pages Router, Cache Components and the rest of Next.js `>=16.2.0 <17`, and fails none of Next.js's own deployment tests. Every feature, the few it does not serve, the bundlers, the security floor, and how each Next.js release is checked.
 sidebar: Next.js support
 ---
 
-Upwind does not carry a copy of Next.js. `upwind dev` and `upwind build` run the Next.js your project installed, and the adapter turns what that `next build` writes into a deployment. This page covers which versions that works with and why, what changes from one minor release to the next, which Next.js features are served, which are not, and how the project finds out when a new Next.js release moves something. It is for application developers choosing or upgrading a Next.js version, and for host implementers who need to know what a bundle's `nextVersion` means for them.
+**Upwind serves the Next.js you already use: every 16.2 or later 16.x, App Router and Pages Router, in any mix.** It carries no copy of Next.js. `upwind dev` and `upwind build` run the one your project installed, and the adapter turns what that `next build` writes into a deployment.
+
+To find out about your own app, run `npx upwind@latest try` in it. It [builds and checks a copy](/docs/get-started/existing-app#try-it-on-a-copy-first), and leaves the app as it is.
+
+## What it serves
+
+| Feature                                                                  | How it is served                                                                                                                                                                          |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| App Router: Server Components, streaming, Server Actions                 | By the app Function                                                                                                                                                                       |
+| Partial Prerendering, Cache Components                                   | The shell from storage, the rest from the Function                                                                                                                                        |
+| `"use cache"`, ISR, `revalidateTag` / `updateTag`, cached `fetch`        | Kept by a host's cache module, named at build time; `upwind build` names Upwind's own. See [Caching](/docs/concepts/caching)                                                              |
+| A `cacheHandler` / `cacheHandlers` of your own                           | Bundled into the Function. A static export has no Function to bundle it into                                                                                                              |
+| Pages Router: `getStaticProps`, `getServerSideProps`, API routes         | Including the `_next/data` outputs the client router asks for                                                                                                                             |
+| `proxy.ts`, and the deprecated `middleware.ts`                           | Also a Function of its own, which the edge can run before waking the app                                                                                                                  |
+| Routes with `export const runtime = 'edge'`                              | Served as built, or rendered in full on each request. See [Runtimes](/docs/develop/runtimes)                                                                                              |
+| `next/image`                                                             | Optimized by the edge, not by a Function                                                                                                                                                  |
+| `next/og`                                                                | Drawn by the build, or by the Function when the route is dynamic                                                                                                                          |
+| WebAssembly                                                              | Compiled once, at upload                                                                                                                                                                  |
+| `instrumentation.ts`, Draft Mode                                         |                                                                                                                                                                                           |
+| `basePath`, `trailingSlash`, `i18n`                                      |                                                                                                                                                                                           |
+| Static export (`output: 'export'`)                                       | The same bundle, with the server parts empty. See [Static export](/docs/develop/static-export)                                                                                            |
+| Cron jobs                                                                | Declared in `upwind.config.ts` or `vercel.json`, checked at build time. See [Scheduled work](/docs/storage/scheduled-work)                                                                |
+| The Workflow SDK (`"use workflow"`, `workflow` 5.x)                      | Its flow route is a Function of its own; the World is the host's. See [Workflows](/docs/storage/workflows)                                                                                |
+| WebSocket Route Handlers (a `GET` that answers `101` with a `webSocket`) | See [WebSockets](/docs/develop/websockets)                                                                                                                                                |
+| Rust Route Handlers (`app/**/route.rs`)                                  | See [Rust](/docs/develop/rust)                                                                                                                                                            |
+| Go Route Handlers (`app/**/route.go`), experimental                      | Compiled to WebAssembly. Next.js 16.5 and `experimental.goRoutes`                                                                                                                         |
+| Go Proxy (`proxy.go`), experimental                                      | A Worker of its own. Next.js 16.5 and `experimental.goRoutes`                                                                                                                             |
+| Python Functions (`api/**/*.py`), experimental                           | In a container the host runs; `upwind deploy` does not run one. See [Python Functions](/docs/develop/runtimes#python-functions)                                                           |
+| PostgreSQL, through `pg`, `postgres`, Drizzle or Prisma                  | A client made at module scope works: [each request has connections of its own](/docs/storage/database#postgresql). Prisma 7 takes [one line in its schema](/docs/storage/database#prisma) |
+| Redis, through `redis`                                                   | :badge[Next release]{tone="next"} A client made at module scope works: [each request has a connection of its own](/docs/storage/database#redis)                                           |
+| MCP Route Handlers (`@next/mcp`)                                         | Tool schemas are checked by the MCP SDK's Workers validator, which generates no code                                                                                                      |
+| Webpack builds, experimental                                             | See [Bundlers](#bundlers)                                                                                                                                                                 |
+
+You do not import anything from Upwind for any of these. Your code stays Next.js code. Storage through `@stayingupwind/sdk` and crons in `upwind.config.*` are the only things you would replace if you left.
+
+### What it does not serve
+
+| Feature                                                        | What happens                                                                                                                                                                         |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Revalidating a route on the edge runtime                       | Its outputs are served as built, or rendered in full on each request. They are never regenerated                                                                                     |
+| `experimental.optimizeCss`                                     | It inlines critical CSS from stylesheets on disk, and a Function has no disk. The first render that needs it fails with `experimental.optimizeCss is not supported on this platform` |
+| `partialFallback`                                              | Recorded in the bundle, not acted on. With `cacheComponents` and `partialPrefetching` on, Upwind completes a partial fallback shell for the requested parameters in the background   |
+| `experimental.runtimeServerDeploymentId`                       | Its manifests evaluate, but the Function would need `NEXT_DEPLOYMENT_ID` in `process.env` at request time                                                                            |
+| A cache handler that reads files through `node:fs` at run time | What the handler imports is bundled. A file it reads is not carried                                                                                                                  |
+| A cache handler that is an ES module with top-level `await`    | The Function's bundle is CommonJS, and the bundler refuses it                                                                                                                        |
+
+## Held to Next.js's own tests
+
+Next.js has a test suite for deployments, which checks in detail that an app behaves as it does on Vercel. We run all of it against Upwind every night, on both of its targets. **Upwind fails none of it:**
+
+| Served by                                                              | Passed | Failed | Not counted |
+| ---------------------------------------------------------------------- | ------ | ------ | ----------- |
+| workerd, Cloudflare's runtime, with the build `upwind deploy` makes    | 4,786  | 0      | 119         |
+| Node.js, as [`upwind build --target=node`](/docs/deploy/node) makes it | 4,803  | 0      | 102         |
+
+These are the results of Upwind 0.9.0 with Next.js 16.5.3, on 2026-12-26: the runs for [workerd](https://github.com/arkorlab/upwind/actions/runs/51968340983) and for [Node.js](https://github.com/arkorlab/upwind/actions/runs/51972299688). "Not counted" are mostly tests that need Vercel's own infrastructure: [the list, with reasons](https://github.com/arkorlab/upwind/blob/main/tools/deploy-tests/REVIEWED.md). OpenNext fails 1,109 cases of the suite and vinext 1,147: [the comparison](/docs/resources/comparison#nextjss-own-tests).
 
 ## Which Next.js
 
@@ -47,6 +102,74 @@ $ jq -r .nextVersion .arkor/bundle.json
 16.5.3
 ```
 
+## Bundlers
+
+### Turbopack
+
+Turbopack is Next.js 16's default, and the bundler Upwind is built for. `upwind dev` and `upwind build` leave the choice to Next.js, so they use Turbopack. `upwind dev` refuses `--turbopack` and `--webpack` rather than ignoring them, and `upwind build` does not forward `next build`'s flags.
+
+### Webpack
+
+Upwind builds webpack output for Cloudflare Workers, experimentally. What it covers:
+
+- Static exports.
+- SSR and Partial Prerendering pages on Next.js's default Node.js route runtime, including serving a prerendered shell and resuming its dynamic part.
+- Rust Route Handlers.
+
+To use it, configure `adapterPath` as usual and run `next build --webpack` yourself. `upwind build` does not take `--webpack`. Note that a plain `next build` does not do what `upwind build` adds around the build; see [Caching](/docs/concepts/caching#a-plain-next-build).
+
+If you customize webpack's server `output.chunkFilename`, it must produce a relative `.js` path under Next.js's `server/chunks` directory, such as `lazy/[name].js`. The Function finds chunks through a table keyed by the traced filenames, so a name with `.` or `..` segments, a backslash or another extension fails the build:
+
+```txt
+@stayingupwind/adapter: cannot bundle Webpack server chunk "<name>". Set output.chunkFilename to a relative .js filename under server/chunks without "." or ".." segments.
+```
+
+Not supported with webpack: Native Functions (`Webpack server builds with native Node Functions are not supported`), and Go Route Handlers and the Go Proxy, which need Turbopack. A build whose server runtime is neither Turbopack's nor webpack's fails with `no supported Turbopack or Webpack server runtime found`.
+
+## Security releases
+
+**Upwind tells you when your Next.js lacks security fixes.** `upwind dev` and every build compare it with a **security floor**: the newest Next.js release with security fixes that your release of Upwind knows of. In Upwind 0.9.0 that is **16.5.2**, and for canaries `16.6.0-canary.21`. The warning links to [the advisory of that release](https://nextjs.org/blog/december-2026-security-release). It does not stop the build, so a project that has to stay on an older 16.x can still be deployed.
+
+How a version is judged:
+
+- A release below the floor gets the warning.
+- A canary of the canary floor's own release (`16.6.0-canary.N`) is held to the canary floor. A canary numbered past the floor was not necessarily built after the fixes.
+- Any other prerelease is judged as the release it is numbered as: `16.4.0-canary.N` is below 16.4.5, and `16.5.0-canary.N` below 16.5.2.
+- A version Upwind cannot read gets no warning.
+
+Where the warning appears:
+
+- **At the end of a build**, from the adapter:
+
+  ```txt
+  @stayingupwind/adapter: Next.js 16.5.1 is older than 16.5.2, the first release with the newest Next.js security fixes that this adapter knows of. What answers a request is the Next.js this project installed: where a Server Action's redirect takes the request's headers, and whether a HEAD request ends the stream a Route Handler began, travel into the Function, and which origin a link is prefetched from travels to the browser. Nothing here stands in for them. Upgrade and build again — https://nextjs.org/blog/december-2026-security-release
+  ```
+
+  A static export carries no Next.js server code, but it gets a warning of its own, since one of 16.5.2's fixes is in the client code an export carries: a prefetch of a path that begins `//` left the site's origin ([GHSA-v7pf-f7p7-pj9g](https://github.com/vercel/next.js/security/advisories/GHSA-v7pf-f7p7-pj9g)).
+
+- **In `upwind dev`**, on the line after the banner's `✓ Next.js <version> ready` line. A development run optimizes `/_next/image` itself, where a deployment answers that path without Next.js, so it is exposed to one more class of advisory:
+
+  ```txt
+  upwind: Next.js 16.5.1 is older than 16.5.2, the first release with the newest security fixes that upwind knows of, and a development run is the one that optimizes images itself — https://nextjs.org/blog/december-2026-security-release
+  ```
+
+**Two of the three fixes the warning names are in Upwind's runtime too**, whichever Next.js the project installed:
+
+- **A Server Action's redirect** is followed only on the app's own origin, so the request's headers never go to another ([GHSA-4f2j-f7g9-g3gf](https://github.com/vercel/next.js/security/advisories/GHSA-4f2j-f7g9-g3gf)).
+- **A `HEAD` request to a Route Handler** ends the stream the handler began ([GHSA-88fg-wmqf-r2vf](https://github.com/vercel/next.js/security/advisories/GHSA-88fg-wmqf-r2vf)).
+
+The third, the prefetch above, is in the code the browser runs. Upgrade Next.js to get it.
+
+Each release of Upwind carries the floor of its day, so keep `upwind` and `@stayingupwind/adapter` up to date too.
+
+### Routing advisories
+
+A deployment's requests are routed by Upwind — its edge, and its runtime through the `@next/routing` Upwind ships with — not by Next.js's own server. A fix in Next.js's router never runs in a deployment, so an advisory against routing is fixed in Upwind's runtime instead, whatever Next.js you installed.
+
+[GHSA-492v-c6pp-mqqv](https://github.com/vercel/next.js/security/advisories/GHSA-492v-c6pp-mqqv) is one. A handler Next.js's server does not wrap takes its route parameters from the query keys routing writes them into (`nxtP…`, and `nxtI…` for an interception marker), over what its path matched. Upwind's runtime removes every such key a client sends before it runs the middleware or routes the request, so a page of either router gets only the parameters routing matched from its path.
+
+[GHSA-v3w4-h9c5-whmh](https://github.com/vercel/next.js/security/advisories/GHSA-v3w4-h9c5-whmh) is another. A request can repeat a query key, and a `proxy.ts` matcher with a `has` or `missing` condition on that key has to judge every value, or a request could pass over the middleware that guards a route. On Upwind, `has` holds when any value matches, and `missing` finds the key only when every value does. An empty value matches neither.
+
 ## Release by release
 
 What each minor release changes for Upwind.
@@ -77,7 +200,6 @@ What each minor release changes for Upwind.
 - **A missing client reference manifest** is `{}` before 16.4 and `undefined` from 16.4. The `load-manifest` patch, which replaces Next.js's `node:vm` evaluation of the manifests, keeps each release's answer.
 - **Immutable assets in a static export.** Before 16.4, Next.js turns `supportsImmutableAssets` off for a static export after the adapter has asked for it. The adapter then recognizes the build's immutable assets from the build's own routing rule instead.
 - **Agent files.** From 16.4, Next.js no longer writes `CLAUDE.md`. `upwind dev` calls 16.4's own `syncAgentRulesForDev`, as `next dev` does: it writes the rules block only when an agent is running, and takes it out when `agentRules` is `false`.
-- **16.4.5** was an earlier security release, and the security floor of Upwind 0.6.0. The floor is now a 16.5 release. See [Security releases](#security-releases).
 - **16.4.2** keeps the Pages Router API template's route module private. The `external-pages-api-dist` patch handles that for a build whose `distDir` is outside the project directory.
 - **Native Functions**, which run a Function that needs a native Node.js addon as a Node.js container, accept only the published bytes of Next.js 16.4.3 to 16.4.6 and 16.5.0 to 16.5.3. Any other version is refused with `Unproved Next.js client manifest version or package identity; refusing native publication`.
 
@@ -134,118 +256,6 @@ next 15.5.0 is outside the versions deployed (>=16.2.0 <17.0.0)
 ```
 
 A host that re-assembles a deployment it already admitted can pass `nextVersionJudged` to `@stayingupwind/deploy`'s manifest assembly, so a deployment admitted under the range of its day is not refused after the range moves.
-
-## What it serves
-
-| Feature                                                                  | How it is served                                                                                                                |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| App Router: Server Components, streaming, Server Actions                 | By the app Function                                                                                                             |
-| Partial Prerendering, Cache Components                                   | The shell from storage, the rest from the Function                                                                              |
-| `"use cache"`, ISR, `revalidateTag` / `updateTag`, cached `fetch`        | Kept by a host's cache module, named at build time; `upwind build` names Upwind's own. See [Caching](/docs/concepts/caching)    |
-| A `cacheHandler` / `cacheHandlers` of your own                           | Bundled into the Function. A static export has no Function to bundle it into                                                    |
-| Pages Router: `getStaticProps`, `getServerSideProps`, API routes         | Including the `_next/data` outputs the client router asks for                                                                   |
-| `proxy.ts`, and the deprecated `middleware.ts`                           | Also a Function of its own, which the edge can run before waking the app                                                        |
-| Routes with `export const runtime = 'edge'`                              | Served as built, or rendered in full on each request. See [Runtimes](/docs/develop/runtimes)                                    |
-| `next/image`                                                             | Optimized by the edge, not by a Function                                                                                        |
-| `next/og`                                                                | Drawn by the build, or by the Function when the route is dynamic                                                                |
-| WebAssembly                                                              | Compiled once, at upload                                                                                                        |
-| `instrumentation.ts`, Draft Mode                                         |                                                                                                                                 |
-| `basePath`, `trailingSlash`, `i18n`                                      |                                                                                                                                 |
-| Static export (`output: 'export'`)                                       | The same bundle, with the server parts empty. See [Static export](/docs/develop/static-export)                                  |
-| Cron jobs                                                                | Declared in `upwind.config.ts` or `vercel.json`, checked at build time. See [Scheduled work](/docs/storage/scheduled-work)      |
-| The Workflow SDK (`"use workflow"`, `workflow` 5.x)                      | Its flow route is a Function of its own; the World is the host's. See [Workflows](/docs/storage/workflows)                      |
-| WebSocket Route Handlers (a `GET` that answers `101` with a `webSocket`) | See [WebSockets](/docs/develop/websockets)                                                                                      |
-| Rust Route Handlers (`app/**/route.rs`)                                  | See [Rust](/docs/develop/rust)                                                                                                  |
-| Go Route Handlers (`app/**/route.go`), experimental                      | Compiled to WebAssembly. Next.js 16.5 and `experimental.goRoutes`                                                               |
-| Go Proxy (`proxy.go`), experimental                                      | A Worker of its own. Next.js 16.5 and `experimental.goRoutes`                                                                   |
-| Python Functions (`api/**/*.py`), experimental                           | In a container the host runs; `upwind deploy` does not run one. See [Python Functions](/docs/develop/runtimes#python-functions) |
-| PostgreSQL clients made at module scope (`postgres`, `pg`'s `Pool`)      | Served one per request. See [PostgreSQL](/docs/storage/database#postgresql)                                                     |
-| Redis clients made at module scope (`redis`)                             | :badge[Next release]{tone="next"} Served one per request. See [Redis](/docs/storage/database#redis)                             |
-| MCP Route Handlers (`@next/mcp`)                                         | Tool schemas are checked by the MCP SDK's Workers validator, which generates no code                                            |
-| Webpack builds, experimental                                             | See [Bundlers](#bundlers)                                                                                                       |
-
-You do not import anything from Upwind for any of these. Your code stays Next.js code. Storage through `@stayingupwind/sdk` and crons in `upwind.config.*` are the only things you would replace if you left.
-
-### Not supported
-
-| Feature                                                        | What happens                                                                                                                                                                         |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Revalidating a route on the edge runtime                       | Its outputs are served as built, or rendered in full on each request. They are never regenerated                                                                                     |
-| `experimental.optimizeCss`                                     | It inlines critical CSS from stylesheets on disk, and a Function has no disk. The first render that needs it fails with `experimental.optimizeCss is not supported on this platform` |
-| `partialFallback`                                              | Recorded in the bundle, not acted on. With `cacheComponents` and `partialPrefetching` on, Upwind completes a partial fallback shell for the requested parameters in the background   |
-| `experimental.runtimeServerDeploymentId`                       | Its manifests evaluate, but the Function would need `NEXT_DEPLOYMENT_ID` in `process.env` at request time                                                                            |
-| A cache handler that reads files through `node:fs` at run time | What the handler imports is bundled. A file it reads is not carried                                                                                                                  |
-| A cache handler that is an ES module with top-level `await`    | The Function's bundle is CommonJS, and the bundler refuses it                                                                                                                        |
-
-## Bundlers
-
-### Turbopack
-
-Turbopack is Next.js 16's default, and the bundler Upwind is built for. `upwind dev` and `upwind build` leave the choice to Next.js, so they use Turbopack. `upwind dev` refuses `--turbopack` and `--webpack` rather than ignoring them, and `upwind build` does not forward `next build`'s flags.
-
-### Webpack
-
-Upwind builds webpack output for Cloudflare Workers, experimentally. What it covers:
-
-- Static exports.
-- SSR and Partial Prerendering pages on Next.js's default Node.js route runtime, including serving a prerendered shell and resuming its dynamic part.
-- Rust Route Handlers.
-
-To use it, configure `adapterPath` as usual and run `next build --webpack` yourself. `upwind build` does not take `--webpack`. Note that a plain `next build` does not do what `upwind build` adds around the build; see [Caching](/docs/concepts/caching#a-plain-next-build).
-
-If you customize webpack's server `output.chunkFilename`, it must produce a relative `.js` path under Next.js's `server/chunks` directory, such as `lazy/[name].js`. The Function finds chunks through a table keyed by the traced filenames, so a name with `.` or `..` segments, a backslash or another extension fails the build:
-
-```txt
-@stayingupwind/adapter: cannot bundle Webpack server chunk "<name>". Set output.chunkFilename to a relative .js filename under server/chunks without "." or ".." segments.
-```
-
-Not supported with webpack: Native Functions (`Webpack server builds with native Node Functions are not supported`), and Go Route Handlers and the Go Proxy, which need Turbopack. A build whose server runtime is neither Turbopack's nor webpack's fails with `no supported Turbopack or Webpack server runtime found`.
-
-## Security releases
-
-The range admits Next.js releases with known vulnerabilities, because its floor is about the Adapter API's shape, not about advisories. A project that has to stay on 16.2 is better served by a deployment that works and says what it is than by a build that will not run. So Upwind warns instead of refusing.
-
-It warns against a **security floor**: the newest Next.js release with security fixes that this release of Upwind knows of. In Upwind 0.9.0 that is **16.5.2**, and for canaries `16.6.0-canary.21`. The warning links to [the advisory of that release](https://nextjs.org/blog/december-2026-security-release).
-
-How a version is judged:
-
-- A release below the floor gets the warning.
-- A canary of the canary floor's own release (`16.6.0-canary.N`) is held to the canary floor. A canary numbered past the floor was not necessarily built after the fixes.
-- Any other prerelease is judged as the release it is numbered as: `16.4.0-canary.N` is below 16.4.5, and `16.5.0-canary.N` below 16.5.2.
-- A version Upwind cannot read gets no warning.
-
-Where the warning appears:
-
-- **At the end of a build**, from the adapter:
-
-  ```txt
-  @stayingupwind/adapter: Next.js 16.5.1 is older than 16.5.2, the first release with the newest Next.js security fixes that this adapter knows of. What answers a request is the Next.js this project installed: where a Server Action's redirect takes the request's headers, and whether a HEAD request ends the stream a Route Handler began, travel into the Function, and which origin a link is prefetched from travels to the browser. Nothing here stands in for them. Upgrade and build again — https://nextjs.org/blog/december-2026-security-release
-  ```
-
-  A static export carries no Next.js server code, but it gets a warning of its own, since one of 16.5.2's fixes is in the client code an export carries: a prefetch of a path that begins `//` left the site's origin ([GHSA-v7pf-f7p7-pj9g](https://github.com/vercel/next.js/security/advisories/GHSA-v7pf-f7p7-pj9g)).
-
-- **In `upwind dev`**, on the line after the banner's `✓ Next.js <version> ready` line. A development run optimizes `/_next/image` itself, where a deployment answers that path without Next.js, so it is exposed to one more class of advisory:
-
-  ```txt
-  upwind: Next.js 16.5.1 is older than 16.5.2, the first release with the newest security fixes that upwind knows of, and a development run is the one that optimizes images itself — https://nextjs.org/blog/december-2026-security-release
-  ```
-
-The warning names three fixes, all inside Next.js's own code. It says that nothing stands in for them, but Upwind's runtime does make two of them for itself, whichever Next.js the project installed:
-
-- **A Server Action's redirect** is followed only on the app's own origin, so the request's headers never go to another ([GHSA-4f2j-f7g9-g3gf](https://github.com/vercel/next.js/security/advisories/GHSA-4f2j-f7g9-g3gf)).
-- **A `HEAD` request to a Route Handler** ends the stream the handler began ([GHSA-88fg-wmqf-r2vf](https://github.com/vercel/next.js/security/advisories/GHSA-88fg-wmqf-r2vf)).
-
-Nothing in Upwind supplies the third, the prefetch above, because it is in the code the browser runs. Upgrade Next.js to get it.
-
-The floor moves with every Next.js security release, and only a new Upwind release moves it. A build cannot know that a newer security release exists, so the absence of a warning does not mean you are up to date.
-
-### Routing advisories
-
-A deployment's requests are routed by Upwind — its edge, and its runtime through the `@next/routing` Upwind ships with — not by Next.js's own server. A fix in Next.js's router never runs in a deployment, so an advisory against routing is fixed in Upwind's runtime instead, whatever Next.js you installed.
-
-[GHSA-492v-c6pp-mqqv](https://github.com/vercel/next.js/security/advisories/GHSA-492v-c6pp-mqqv) is one. A handler Next.js's server does not wrap takes its route parameters from the query keys routing writes them into (`nxtP…`, and `nxtI…` for an interception marker), over what its path matched. Upwind's runtime removes every such key a client sends before it runs the middleware or routes the request, so a page of either router gets only the parameters routing matched from its path.
-
-[GHSA-v3w4-h9c5-whmh](https://github.com/vercel/next.js/security/advisories/GHSA-v3w4-h9c5-whmh) is another. A request can repeat a query key, and a `proxy.ts` matcher with a `has` or `missing` condition on that key has to judge every value, or a request could pass over the middleware that guards a route. On Upwind, `has` holds when any value matches, and `missing` finds the key only when every value does. An empty value matches neither.
 
 ## How Upwind keeps up with Next.js
 
@@ -346,7 +356,7 @@ Upgrade this project's Next.js to the newest 16.x release and confirm that the U
 1. Find the package manager from the lockfile (pnpm-lock.yaml, package-lock.json, yarn.lock or bun.lock). Use it for every command.
 2. Record the current version: run `next --version` through the package manager, and note the `next` entry in package.json.
 3. Check that `upwind` and `@stayingupwind/adapter` are in devDependencies. Their supported range is `>=16.2.0 <17`. Do not install Next.js 17 or any canary.
-4. Install the newest 16.x: `next@16`. If `@stayingupwind/adapter` is 0.4.0, stop and tell me to upgrade Upwind first: 0.4.0 cannot build 16.5. If the build has Native Functions — a Function that loads a native Node.js addon — install only a version they accept: on 0.5.0, 16.4.3 to 16.4.6 or 16.5.0; on 0.6.0, 16.5.1 as well; on 0.7.0 and later, 16.5.2 and 16.5.3 as well. If the project has a Go Proxy (`proxy.go`), install only a version it can be built with: on 0.5.0 and 0.6.0, 16.5.1 at the newest; on 0.7.0 and later, 16.5.3. If the project has `eslint-config-next` or other `@next/*` packages, move them to the same version. If Next.js's peer dependencies ask for newer `react` and `react-dom`, upgrade those to what it asks for. Pin the exact Next.js version in package.json, without `^` or `~`.
+4. If a newer release of `upwind` and `@stayingupwind/adapter` is on npm, upgrade both to it first, at the same version. Then install the newest 16.x: `next@16`. If the build has Native Functions (a Function that loads a native Node.js addon), install only a version they accept: 16.4.3 to 16.4.6, or 16.5.0 to 16.5.3. If the project has a Go Proxy (`proxy.go`), install 16.5.3 at the newest. If the project has `eslint-config-next` or other `@next/*` packages, move them to the same version. If Next.js's peer dependencies ask for newer `react` and `react-dom`, upgrade those to what it asks for. Pin the exact Next.js version in package.json, without `^` or `~`.
 5. Run the project's build script (normally `upwind build`). It must finish without an error.
 6. In the build output, look for warnings that start with `@stayingupwind/adapter:`. Report any security-floor warning ("is older than … the first release with the newest Next.js security fixes") and any "does not classify its prerenders" warning.
 7. Run `jq -r .nextVersion .arkor/bundle.json` and confirm it prints the new version.

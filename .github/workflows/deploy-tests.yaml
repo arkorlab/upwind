@@ -1,5 +1,15 @@
 name: Deploy tests
 
+# The site and the README link the list of these runs as the record of the nightly tests. Each says what
+# it ran, so that a canary's failure, or one among the suites Next.js itself leaves out, does not read as
+# the supported release's.
+run-name: >-
+  ${{ github.event_name != 'schedule'
+  && format('{0}: Next.js {1}, {2}', inputs.target, inputs.nextjsRef, inputs.tests == 'all' && inputs.population || 'chosen suites')
+  || github.event.schedule == '23 17 * * *' && 'Nightly: the supported Next.js release'
+  || github.event.schedule == '23 18 * * *' && 'Nightly: the newest Next.js canary'
+  || 'Nightly: the suites Next.js leaves out when deployed' }}
+
 # Next.js's own deploy-mode suite, against whole deployments of what this adapter builds: on a host
 # (`target: host`), or on the runner, on Cloudflare's runtime (`cloudflare`, a local stack on workerd)
 # or on Node.js's (`node`, the native server `upwind start` runs) — `tools/deploy-tests/README.md`.

@@ -1,12 +1,5 @@
 import type { AgentGoal } from '@/lib/analytics/events.ts';
-import type {
-  Command,
-  FooterGroup,
-  ProofCheck,
-  Reason,
-  Served,
-  ServedGroup,
-} from '@/lib/landing.ts';
+import type { Command, FooterGroup, ProofRow, Reason, Served, ServedGroup } from '@/lib/landing.ts';
 
 /**
  * Every word this site puts on a screen.
@@ -49,7 +42,7 @@ export interface Copy {
     readonly body: readonly string[];
     /** What it is built on: the one interface, named where it is easy to find. */
     readonly builtOn: string;
-    /** What is tested, and how often, on a link to the page that shows it. Upwind's own tests, not a check of the reader's app. */
+    /** What the tests of Upwind came to, on a link to the page that shows it: not a check of the reader's app. */
     readonly badge: string;
   };
   /** Why Upwind: the reasons, and what was measured. */
@@ -61,18 +54,14 @@ export interface Copy {
     readonly fromOpennext: string;
   };
   readonly proof: {
+    /** What the figures show, and the first of them in words. */
     readonly title: string;
-    /** What was built and how, where `{date}` is the day. */
     readonly body: string;
-    readonly check: string;
-    readonly checks: Readonly<Record<ProofCheck, string>>;
-    readonly pass: string;
-    readonly fail: string;
-    /** The footnotes of the results that carry one. */
-    /** What a fail means and does not: these conditions only, and the plain app passed everywhere. */
-    readonly legend: string;
-    readonly notedPass: string;
-    readonly notedFail: string;
+    /** Names the first column, for a reader who cannot see the table. */
+    readonly measure: string;
+    readonly rows: Readonly<Record<ProofRow, string>>;
+    /** A time of the table, where `{n}` is the number. */
+    readonly seconds: string;
     readonly report: string;
     /** What is run every day, beside what was measured once. */
     readonly daily: { readonly title: string; readonly body: string; readonly runs: string };

@@ -90,7 +90,7 @@ Better still, add them to a GitHub **environment** (for example `production`) wi
 
 The safe shape is two jobs. The **build** job runs your code — `next build`, your config, every dependency's scripts — and holds no secret. The **deploy** job holds the token and builds nothing: it installs without install scripts, reads your Upwind config only after the token is out of its environment, and deploys exactly what the build job made.
 
-The split keeps the build away from your credentials, not every line of your project. The deploy job still evaluates `upwind.config.ts` and everything it imports. When it does, the `deploy.secrets` values are in its environment. On a Linux runner, a process can also read the token back from its own initial environment (`/proc/<pid>/environ`): taking the token out of `process.env` reduces its reach, but is no boundary. Treat the config and its imports as code you trust with the deploy job's secrets, and keep them small.
+So your app's code never runs where the token is. The one file of yours the deploy job evaluates is `upwind.config.ts`, with what it imports, and it can read that job's secrets: keep it small, or use `upwind.jsonc`, which runs no code.
 
 ```yaml title=".github/workflows/deploy.yaml"
 name: Deploy
@@ -188,7 +188,7 @@ If you accept running the build next to the token, one job is shorter:
     AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
 ```
 
-`upwind deploy` removes the Cloudflare credentials from its environment before your config and your build run, but that is a reduction, not a boundary: code running as the same user can still read a process's original environment. The two-job split is the boundary.
+`upwind deploy` removes the Cloudflare credentials from its environment before your config and your build run. For a build on a machine that never has the token, use the two jobs above.
 
 ### Exit codes in CI
 
