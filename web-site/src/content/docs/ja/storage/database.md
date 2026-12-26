@@ -411,7 +411,7 @@ export default client.connect();
 | Redis（`ioredis`）         | `ioredis` 4.x から 6.x。`bullmq` のキューも含みます。`redis` は [Redis](#redis) をご覧ください                                       |
 | 上記のいずれか、PostgreSQL | これらのドライバーか `pg` を使う `knex` 3.x、`sequelize` 6.x、`typeorm`                                                              |
 | SMTP サーバー              | `pool: true` で作る `nodemailer` 6.x から 11.x                                                                                       |
-| 別の HTTP サーバー         | `undici` 5.x から 8.x の `request`、`fetch`、`Pool`、`Agent`、`Client`。Workers の `fetch` には何も必要ありません                    |
+| 別の HTTP サーバー         | `undici` 5.x から 8.x の `request`、`fetch`、`Pool`、`BalancedPool`、`Agent`、`Client`。Workers の `fetch` には何も必要ありません    |
 
 - **接続はリクエストごとに独立しており**、リクエストの完了時に閉じます。接続数に上限があるサーバーには、プーラーを経由して接続してください。
 - **接続以外は共有します。** オプション、リスナー、モデル、MongoDB ドライバーが把握しているレプリカセットの状態です。

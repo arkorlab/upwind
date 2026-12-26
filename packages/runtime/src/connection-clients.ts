@@ -72,13 +72,16 @@ function madeAgain(held: unknown): unknown {
   return new Kind();
 }
 
+/** What begins a field again for a request, by the description of the symbol it is kept under. */
+type Fields = ReadonlyMap<string | undefined, (held: unknown) => unknown>;
+
 /**
  * What a pool of undici holds of its connections, by the description of the symbol each is kept
  * under, and what each begins as: the clients it opened, the requests that wait for one and how many
  * they are, whether it is to say when it can take more, the clients it is closing and, where a pool
  * first asks a server which protocol it speaks, the answer and the client that asks.
  */
-const UNDICI_POOL: ReadonlyMap<string | undefined, (held: unknown) => unknown> = new Map([
+const UNDICI_POOL: Fields = new Map([
   ['clients', (): unknown => []],
   ['needDrain', (): unknown => false],
   ['protocol', (): unknown => null],
@@ -86,6 +89,17 @@ const UNDICI_POOL: ReadonlyMap<string | undefined, (held: unknown) => unknown> =
   ['queue', madeAgain],
   ['queued', (): unknown => 0],
   ['retiring clients', madeAgain],
+]);
+
+/**
+ * What a balanced pool of undici holds of the requests it was given: those that wait for one of its
+ * pools and how many they are, and whether it is to say when it can take more. The pools it balances
+ * between are not among them: it has the ones it was made with, for every request.
+ */
+const UNDICI_BALANCED_POOL: Fields = new Map([
+  ['needDrain', (): unknown => false],
+  ['queue', madeAgain],
+  ['queued', (): unknown => 0],
 ]);
 
 /** A pool served so: how many fields it had when it was last read, and the state of whoever asks. */
@@ -101,7 +115,7 @@ const undiciPools = new WeakMap<Client, ServedPool>();
  * for each request. What one holds when it is found is of the request that is using the pool: as its
  * constructor left it, for the request it is first used in, or as that request has just set it.
  */
-function poolFieldsPerRequest(pool: Client): void {
+function poolFieldsPerRequest(pool: Client, fields: Fields): void {
   const symbols = Object.getOwnPropertySymbols(pool);
   const served = undiciPools.get(pool) ?? {
     fields: 0,
@@ -111,7 +125,7 @@ function poolFieldsPerRequest(pool: Client): void {
   served.fields = symbols.length;
   undiciPools.set(pool, served);
   for (const symbol of symbols) {
-    const begin = UNDICI_POOL.get(symbol.description);
+    const begin = fields.get(symbol.description);
     const held = Object.getOwnPropertyDescriptor(pool, symbol);
     if (begin === undefined || held === undefined || !('value' in held)) continue;
     const made: unknown = held.value;
@@ -149,11 +163,33 @@ function poolFieldsPerRequest(pool: Client): void {
  * which is then that request's, every other beginning with it unset.
  */
 export function undiciPoolPerRequest<Answer>(pool: Client, dispatch: () => Answer): Answer {
-  poolFieldsPerRequest(pool);
+  poolFieldsPerRequest(pool, UNDICI_POOL);
   try {
     return dispatch();
   } finally {
-    poolFieldsPerRequest(pool);
+    poolFieldsPerRequest(pool, UNDICI_POOL);
+  }
+}
+
+/**
+ * Keep the requests that wait in a balanced pool of undici once for each request, as
+ * `undiciPoolPerRequest` keeps those that wait in a pool. The pools it balances between stay the ones
+ * it has, each of which opens connections for the request that asks.
+ *
+ * A request waits in a balanced pool once every pool of it is busy, for any of them to say that it
+ * can take more, and is sent from the request in which one says so. With the wait shared, that is a
+ * request over a connection of another request, which is gone when that request has answered: of
+ * three requests at once that each asked for more than the pools take at a time, every one was ended
+ * with `your Worker's code had hung`.
+ *
+ * Called by the balanced pool itself around each request it is given, as a pool calls the above.
+ */
+export function undiciBalancedPoolPerRequest<Answer>(pool: Client, dispatch: () => Answer): Answer {
+  poolFieldsPerRequest(pool, UNDICI_BALANCED_POOL);
+  try {
+    return dispatch();
+  } finally {
+    poolFieldsPerRequest(pool, UNDICI_BALANCED_POOL);
   }
 }
 
@@ -257,6 +293,48 @@ export function undiciPipelining(client: Client, ...told: readonly unknown[]): u
   if (told.length === 0) return known.served ? known.pipelining : 0;
   known.pipelining = told[0];
   return undefined;
+}
+
+/** One of undici's own timers, as far as this module gives it what undici asks of one. */
+interface UndiciTimer {
+  /** Begin to wait again, from now. */
+  refresh: () => unknown;
+  /** Wait no more. */
+  clear: () => void;
+}
+
+/**
+ * Have `timer`, which undici has just made to call `callback` with `told` in `delay` milliseconds,
+ * wait by a timer of the request that makes it.
+ *
+ * undici keeps the timers its clients wait by — for a server's headers, for the rest of a body, for
+ * a connection — in one list in its module, and looks through the list from one timer, which it
+ * sets when the list gets its first. On Workers that timer ends with the request that set it. A
+ * timer that was stopped stays in the list until the next look through it, which is a second away
+ * at most, and every request that is answered stops its own. So a request that is answered and ends
+ * before that look leaves one in the list, the list never has one alone again, and the timer is
+ * never set again: from then on none of these timeouts fires in any request of the isolate, and a
+ * server that stops answering holds a request until Workers end it. And the list gains every
+ * request's timers, and before undici 6.20 the connection each one is for.
+ *
+ * Called by the timer's constructor, in the place of what it would do: the timer is never in the
+ * list, and keeps the two things undici asks of one.
+ */
+export function undiciTimer(
+  timer: UndiciTimer,
+  callback: (told: unknown) => void,
+  delay: number,
+  told: unknown,
+): void {
+  let waiting = setTimeout(callback, delay, told);
+  timer.refresh = () => {
+    clearTimeout(waiting);
+    waiting = setTimeout(callback, delay, told);
+    return timer;
+  };
+  timer.clear = () => {
+    clearTimeout(waiting);
+  };
 }
 
 /** A MongoDB driver's monitor of one server, as far as this module touches it. */

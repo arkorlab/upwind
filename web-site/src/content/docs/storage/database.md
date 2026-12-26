@@ -404,14 +404,14 @@ const client = new MongoClient(process.env.MONGODB_URI!);
 export default client.connect();
 ```
 
-| To reach                   | Package                                                                                                                           |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| MySQL or MariaDB           | `mysql2` 3.13 or later (`createPool`), `mariadb` 3.1 or later. So Drizzle over `mysql2`, and Prisma 7's `@prisma/adapter-mariadb` |
-| MongoDB                    | `mongodb` 4.x to 8.x. So `mongoose`                                                                                               |
-| Redis, with `ioredis`      | `ioredis` 4.x to 6.x. So a `bullmq` queue. For `redis`, see [Redis](#redis)                                                       |
-| Any of them, or PostgreSQL | `knex` 3.x, `sequelize` 6.x and `typeorm`, over one of these drivers or `pg`                                                      |
-| An SMTP server             | `nodemailer` 6.x to 11.x, made with `pool: true`                                                                                  |
-| Another HTTP server        | `undici` 5.x to 8.x: `request`, its `fetch`, a `Pool`, an `Agent`, a `Client`. The `fetch` of Workers needs none of this          |
+| To reach                   | Package                                                                                                                                    |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| MySQL or MariaDB           | `mysql2` 3.13 or later (`createPool`), `mariadb` 3.1 or later. So Drizzle over `mysql2`, and Prisma 7's `@prisma/adapter-mariadb`          |
+| MongoDB                    | `mongodb` 4.x to 8.x. So `mongoose`                                                                                                        |
+| Redis, with `ioredis`      | `ioredis` 4.x to 6.x. So a `bullmq` queue. For `redis`, see [Redis](#redis)                                                                |
+| Any of them, or PostgreSQL | `knex` 3.x, `sequelize` 6.x and `typeorm`, over one of these drivers or `pg`                                                               |
+| An SMTP server             | `nodemailer` 6.x to 11.x, made with `pool: true`                                                                                           |
+| Another HTTP server        | `undici` 5.x to 8.x: `request`, its `fetch`, a `Pool`, a `BalancedPool`, an `Agent`, a `Client`. The `fetch` of Workers needs none of this |
 
 - **A request's connections are its own**, and close when it is done. Where the server limits connections, reach it through a pooler.
 - **What is not a connection is shared**: options, listeners, models, and what the MongoDB driver knows of a replica set.

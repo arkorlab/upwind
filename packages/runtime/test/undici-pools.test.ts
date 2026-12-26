@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   undiciClientKind,
@@ -6,6 +6,7 @@ import {
   undiciClientPerRequest,
   undiciPipelining,
   undiciPoolPerRequest,
+  undiciTimer,
 } from '../src/connection-clients.ts';
 import { hideRequests, publishRequests, servedRequest } from './served-request.ts';
 
@@ -241,5 +242,76 @@ describe('undiciPipelining', () => {
     undiciPipelining(apart, 4);
 
     expect(undiciPipelining(apart)).toBe(0);
+  });
+});
+
+/** A timer as undici makes one: what it is asked for is its class's, until the runtime gives it. */
+function timerOfUndici(heard: unknown[]): { refresh: () => unknown; clear: () => void } {
+  const timer = {
+    refresh: (): unknown => {
+      heard.push('the list of undici');
+      return timer;
+    },
+    clear: (): void => {
+      heard.push('the list of undici');
+    },
+  };
+  undiciTimer(
+    timer,
+    (told) => {
+      heard.push(told);
+    },
+    1500,
+    'told',
+  );
+  return timer;
+}
+
+describe('undiciTimer', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('calls what the timer was made to call, with what it was told, when the time is over', () => {
+    const heard: unknown[] = [];
+    timerOfUndici(heard);
+    vi.advanceTimersByTime(1499);
+
+    expect(heard).toStrictEqual([]);
+
+    vi.advanceTimersByTime(1);
+
+    expect(heard).toStrictEqual(['told']);
+  });
+
+  it('begins again from when it is asked to, and once more after it has called', () => {
+    const heard: unknown[] = [];
+    const timer = timerOfUndici(heard);
+    vi.advanceTimersByTime(1000);
+
+    expect(timer.refresh()).toBe(timer);
+
+    vi.advanceTimersByTime(1499);
+
+    expect(heard).toStrictEqual([]);
+
+    vi.advanceTimersByTime(1);
+    timer.refresh();
+    vi.advanceTimersByTime(1500);
+
+    expect(heard).toStrictEqual(['told', 'told']);
+  });
+
+  it('calls nothing once it is stopped', () => {
+    const heard: unknown[] = [];
+    const timer = timerOfUndici(heard);
+    timer.clear();
+    vi.advanceTimersByTime(5000);
+
+    expect(heard).toStrictEqual([]);
   });
 });

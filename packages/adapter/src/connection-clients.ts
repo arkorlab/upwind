@@ -97,6 +97,16 @@ const PIPELINING_READ = String.raw`get pipelining\s*\(\)\s*\{\s*return this\[(?<
 /** And how it goes on, taking another: the same field, given what the setter is given. */
 const PIPELINING_SET = String.raw`\s*set pipelining\s*\((?<given>[\w$]+)\)\s*\{\s*this\[\k<kept>\]\s*=\s*\k<given>\b`;
 
+/** `constructor (callback, delay, arg) {`: how one of undici's own timers is made. */
+const TIMER_MADE = String.raw`constructor\s*\(\s*(?<callback>[\w$]+)\s*,\s*(?<delay>[\w$]+)\s*,\s*(?<told>[\w$]+)\s*\)\s*\{`;
+/** What it keeps of the three and does next, in undici 6.20 to 8. */
+const TIMER_KEPT = String.raw`\s*this\._onTimeout\s*=\s*\k<callback>[\s,;]+this\._idleTimeout\s*=\s*\k<delay>[\s,;]+this\._timerArg\s*=\s*\k<told>[\s,;]+this\.refresh\(\)`;
+/**
+ * And in undici 5.18 to 6.19, which says between the two what state the timer is in: by two fields
+ * up to 5.20, and by one since.
+ */
+const TIMER_KEPT_BEFORE = String.raw`\s*this\.callback\s*=\s*\k<callback>[\s,;]+this\.delay\s*=\s*\k<delay>[\s,;]+this\.opaque\s*=\s*\k<told>[^}]*?this\.refresh\(\)`;
+
 /** What `line`'s last group begins, kept going for the requests that wait for it. */
 function heldFor(line: string): ClientCode {
   return {
@@ -245,11 +255,32 @@ const CLIENTS: readonly ClientCode[] = [
     served: (line, runtime) =>
       `dispatch(opts,handler){return ${runtime}.undiciPoolPerRequest(this,()=>super.dispatch(opts,handler))}${line}`,
   },
+  {
+    // undici's balanced pool: the requests that wait for one of its pools are kept once for each
+    // request, as a pool's own are (`undiciBalancedPoolPerRequest` says what fails without).
+    // `constructor (upstreams = [], { factory = …`: the class is given a `dispatch` ahead of it.
+    line: /constructor(?=\s*\(\s*[\w$]+\s*=\s*\[\]\s*,\s*\{\s*factory\b)/gu,
+    beside: /factory must be a function/u,
+    served: (line, runtime) =>
+      `dispatch(opts,handler){return ${runtime}.undiciBalancedPoolPerRequest(this,()=>super.dispatch(opts,handler))}${line}`,
+  },
+  {
+    // undici's timers of its own, by which a client waits for a server's headers, for the rest of a
+    // body and for a connection: one list of them in the module, looked through from one timer that
+    // is set when the list gets its first. A request's timer ends with the request on Workers, so
+    // the runtime has each wait by a timer of the request that makes it (`undiciTimer` says what
+    // fails without). The constructor of the class hands it over and does nothing more: the timer
+    // is never in the list.
+    // eslint-disable-next-line security/detect-non-literal-regexp -- the three literals above.
+    line: new RegExp(`${TIMER_MADE}(?=${TIMER_KEPT}|${TIMER_KEPT_BEFORE})`, 'gu'),
+    served: (line, runtime, { callback, delay, told }) =>
+      `${line}${runtime}.undiciTimer(this,${callback},${delay},${told});return;`,
+  },
 ];
 
 /** What each of them has in it somewhere, asked before any is looked for. */
 const WORDS =
-  /_connectionQueue|_removeIdleScheduled|pendingRetryTimers|[pP]rocessingWaitQueue|[mM]onitorId|connectionLock|this\.initializing|isInitialized|_connectionCounter|lazyConnect|validateSize|Sec-WebSocket-Key|get pipelining|invalid connections/u;
+  /_connectionQueue|_removeIdleScheduled|pendingRetryTimers|[pP]rocessingWaitQueue|[mM]onitorId|connectionLock|this\.initializing|isInitialized|_connectionCounter|lazyConnect|validateSize|Sec-WebSocket-Key|get pipelining|invalid connections|factory must be a function|_timerArg|this\.opaque\s*=/u;
 
 /** `source`, the clients in it calling `runtime`; `undefined` where it has none. */
 export function withClientsPerRequest(

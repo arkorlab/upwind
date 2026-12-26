@@ -1,7 +1,7 @@
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
-import type { AddressInfo, Socket } from 'node:net';
+import { type AddressInfo, createServer as createTcpServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +24,10 @@ const ADAPTER_MODULES = fileURLToPath(new URL('../node_modules', import.meta.url
 const REQUEST_CONTEXT = fileURLToPath(
   new URL('../../runtime/src/request-context.ts', import.meta.url),
 );
+const CONNECTING_SOCKETS = fileURLToPath(
+  new URL('../../runtime/src/connecting-sockets.ts', import.meta.url),
+);
+const TLS_OPTIONS = fileURLToPath(new URL('../../runtime/src/tls-options.ts', import.meta.url));
 const RUNTIME = '/runtime/connection-clients.ts';
 const RUNTIME_CALL = `require(${JSON.stringify(RUNTIME)})`;
 const CALL = /require\("\/runtime\/connection-clients\.ts"\)\.(?<name>\w+)/gu;
@@ -79,6 +83,7 @@ describe('withClientsPerRequest', () => {
     ['nodemailer', 'dist/cjs/smtp-pool/index.js', ['statePerRequest']],
     ['sequelize-pool', 'lib/Pool.js', ['statePerRequest']],
     ['tarn', 'dist/Pool.js', ['statePerRequest']],
+    ['undici', 'lib/dispatcher/balanced-pool.js', ['undiciBalancedPoolPerRequest']],
     [
       'undici',
       'lib/dispatcher/client.js',
@@ -92,6 +97,7 @@ describe('withClientsPerRequest', () => {
     ],
     ['undici', 'lib/dispatcher/pool.js', ['undiciPoolPerRequest']],
     ['undici', 'lib/dispatcher/round-robin-pool.js', ['undiciPoolPerRequest']],
+    ['undici', 'lib/util/timers.js', ['undiciTimer']],
     ['ws', 'lib/websocket.js', ['upgradeRequest']],
   ])('finds the client of %s in %s, as it is published and minified', async (name, file, calls) => {
     const source = path.join(ADAPTER_MODULES, name, file);
@@ -177,6 +183,113 @@ describe('withClientsPerRequest', () => {
 
   it.each([
     [
+      'undici 5 to 8.0',
+      `constructor (upstreams = [], { factory = defaultFactory, ...opts } = {}) {
+    super()
+
+    if (typeof factory !== 'function') {
+      throw new InvalidArgumentError('factory must be a function.')
+    }`,
+    ],
+    [
+      'undici 7.30 and 8.13',
+      `constructor (upstreams = [], { factory = defaultFactory, connect, tls, ...opts } = {}) {
+    if (typeof factory !== 'function') {
+      throw new InvalidArgumentError('factory must be a function.')
+    }
+
+    super(opts)`,
+    ],
+    [
+      'undici 8 as Turbopack hands it over',
+      'b.exports=class extends f{constructor(a=[],{factory:b=x,connect:c,tls:d,...f}={}){if("function"!=typeof b)throw new e("factory must be a function.");for(let e of(super(f),this[m]=!0,this[t]=-1,a))this.addUpstream(e)}}',
+    ],
+    [
+      'undici 5 as Turbopack hands it over',
+      'b.exports=class extends f{constructor(a=[],{factory:b=x,...c}={}){if(super(),this[q]=c,this[t]=-1,"function"!=typeof b)throw new e("factory must be a function.");this[p]=b}}',
+    ],
+  ])(
+    'has a balanced pool of %s keep what waits in it once for each request',
+    (_release, source) => {
+      expect(withClientsPerRequest(source, RUNTIME)?.toString()).toBe(
+        source.replace(
+          'constructor',
+          () =>
+            `dispatch(opts,handler){return ${RUNTIME_CALL}.undiciBalancedPoolPerRequest(this,()=>super.dispatch(opts,handler))}constructor`,
+        ),
+      );
+    },
+  );
+
+  it.each([
+    [
+      'undici 6.20 to 8',
+      `constructor (callback, delay, arg) {
+    this._onTimeout = callback
+    this._idleTimeout = delay
+    this._timerArg = arg
+
+    this.refresh()
+  }`,
+      'constructor (callback, delay, arg) {',
+      '.undiciTimer(this,callback,delay,arg);return;',
+    ],
+    [
+      'undici 5.21 to 6.19',
+      `constructor (callback, delay, opaque) {
+    this.callback = callback
+    this.delay = delay
+    this.opaque = opaque
+
+    //  -2 not in timer list
+    //  -1 in timer list but inactive
+    //   0 in timer list waiting for time
+    // > 0 in timer list waiting for time to expire
+    this.state = -2
+
+    this.refresh()
+  }`,
+      'constructor (callback, delay, opaque) {',
+      '.undiciTimer(this,callback,delay,opaque);return;',
+    ],
+    [
+      'undici 5.18 to 5.20',
+      `constructor (callback, delay, opaque) {
+    this.callback = callback
+    this.delay = delay
+    this.opaque = opaque
+    this.expires = 0
+    this.active = false
+
+    this.refresh()
+  }`,
+      'constructor (callback, delay, opaque) {',
+      '.undiciTimer(this,callback,delay,opaque);return;',
+    ],
+    [
+      'undici 8 as Turbopack hands it over',
+      'class j{[f]=!0;_state=-2;_idleTimeout=-1;_idleStart=-1;_onTimeout;_timerArg;constructor(a,b,c){this._onTimeout=a,this._idleTimeout=b,this._timerArg=c,this.refresh()}refresh(){-2===this._state&&g.push(this),d&&1!==g.length||i(),this._state=0}clear(){this._state=-1,this._idleStart=-1}}',
+      'constructor(a,b,c){',
+      '.undiciTimer(this,a,b,c);return;',
+    ],
+    [
+      'undici 5 as Turbopack hands it over',
+      'class i{constructor(a,b,c){this.callback=a,this.delay=b,this.opaque=c,this.state=-2,this.refresh()}refresh(){-2===this.state&&(f.push(this),d&&1!==f.length||h()),this.state=0}clear(){this.state=-1}}',
+      'constructor(a,b,c){',
+      '.undiciTimer(this,a,b,c);return;',
+    ],
+  ])(
+    'has a timer of %s wait by one of the request that makes it',
+    (_release, source, made, handed) => {
+      expect(source).toContain(made);
+      expect(withClientsPerRequest(source, RUNTIME)?.toString()).toBe(
+        source.replace(made, () => `${made}${RUNTIME_CALL}${handed}`),
+      );
+    },
+  );
+
+  it.each([
+    [
       'mongodb 4 and 5',
       `this[kMonitorId] = undefined;
         this.s = {
@@ -250,10 +363,21 @@ describe('withClientsPerRequest', () => {
     // A class of an application's own that is made as undici's pool is, with nothing beside it that
     // undici says of its own.
     'class Store { constructor(name, { connections, timeout }) { this.connections = connections; } }',
+    // And one made as its balanced pool is, likewise; and what says the same of a factory, where no
+    // class is made so.
+    'class Group { constructor(members = [], { factory = make, ...rest } = {}) { this.members = members; } }',
+    "class Maker { constructor(factory) { if (typeof factory !== 'function') throw new Error('factory must be a function.'); } }",
     // An origin read as undici's client reads its own, with nothing of undici beside it; and beside
     // what its client says, kept in no field.
     'class Upstream { constructor(url) { this[kOrigin] = urls.parseOrigin(url); } }',
     "if (keepAlive) throw new Error('unsupported keepAlive, use pipelining=0 instead'); const origin = util.parseOrigin(url);",
+    // A timer as Node.js makes its own, and classes of an application's own that keep the same three
+    // things: under other names, under undici's and going on in another way, and with one of them
+    // changed on the way.
+    'class Timeout { constructor(callback, after, args) { this._idleTimeout = after; this._onTimeout = callback; this._timerArgs = args; } }',
+    'class Job { constructor(callback, delay, opaque) { this.run = callback; this.delay = delay; this.opaque = opaque; this.state = -2; this.refresh(); } }',
+    'class Job { constructor(callback, delay, opaque) { this.callback = callback; this.delay = delay; this.opaque = opaque; this.queue(); } }',
+    'class Job { constructor(callback, delay, arg) { this._onTimeout = callback; this._idleTimeout = delay * 2; this._timerArg = arg; this.refresh(); } }',
   ])('leaves alone what is none of them: %s', (source) => {
     expect(withClientsPerRequest(source, RUNTIME)).toBeUndefined();
   });
@@ -608,10 +732,15 @@ describe('module-scope clients in workerd', { timeout: 60_000 }, () => {
  * object for every visit.
  */
 const ASKS_BY_UNDICI = `
-import { Agent, Client, Pool, request } from 'undici';
+import { Agent, BalancedPool, Client, Pool, request } from 'undici';
 import { afterResponse, installRequestContext, withRequestContext } from ${JSON.stringify(REQUEST_CONTEXT)};
+import { installConnectingSockets } from ${JSON.stringify(CONNECTING_SOCKETS)};
+import { installTlsOptions } from ${JSON.stringify(TLS_OPTIONS)};
 
 installRequestContext();
+// What a Function's environment gives every socket, and undici's connections over TLS.
+installTlsOptions();
+installConnectingSockets();
 const pool = new Pool(__ORIGIN__);
 const narrow = new Pool(__ORIGIN__, { connections: 1 });
 const agent = new Agent({ connections: 1 });
@@ -620,8 +749,18 @@ let connected = 0;
 client.on('connect', () => { connected += 1; });
 class Mine extends Client {}
 const mine = new Mine(__ORIGIN__);
+// Two servers under one pool, each allowed a single connection.
+const balanced = new BalancedPool([__ORIGIN__, __OTHER__], { connections: 1 });
+// One that gives up on a server it is not connected to in time.
+const impatient = new Agent({ connect: { timeout: __TIMEOUT_MS__ } });
 const text = async (answer) => (await answer).body.text();
 const get = (key) => ({ path: '/' + key, method: 'GET' });
+// How what was asked ended: answered, refused with a code, or still waiting when the visit gave up.
+const ended = (work) =>
+  Promise.race([
+    work.then(() => 'answered', (error) => String(error.code)),
+    new Promise((resolve) => setTimeout(() => resolve('still waiting'), __GIVEN_UP_MS__)),
+  ]);
 const ask = {
   shared: (key) => text(request(__ORIGIN__ + '/' + key)),
   // With how many connections the pool was found, which earlier visits would have left it.
@@ -635,6 +774,15 @@ const ask = {
   // And how often the client the application made has said that it connected.
   heard: async (key) => (await ask.client(key)) + ', heard ' + connected,
   mine: (key) => text(mine.request(get(key))),
+  // Four at once through the two connections a balanced pool has: two of them wait in the pool itself.
+  balanced: async (key) =>
+    (await Promise.all([1, 2, 3, 4].map((count) => text(balanced.request(get(key + '-' + count)))))).join(' '),
+  // A server that never answers, and one that stops in the middle of its answer: each is given up
+  // on by a timeout of undici's own.
+  late: (key) => ended(request(__ORIGIN__ + '/' + key, { headersTimeout: __TIMEOUT_MS__ })),
+  lateBody: (key) => ended(text(request(__ORIGIN__ + '/' + key, { bodyTimeout: __TIMEOUT_MS__ }))),
+  // And a server that takes a connection and says nothing, asked over TLS: it is never connected to.
+  lateConnect: (key) => ended(request(__SILENT__ + '/' + key, { dispatcher: impatient })),
   // Several in one visit, each a while after the one before was answered: undici frees a connection
   // a turn of the event loop after its answer.
   async inTurn(key) {
@@ -663,6 +811,13 @@ export async function handle(visit, ctx) {
 /** How long the server takes over an answer it is asked to be slow with. */
 const SLOW_MS = 50;
 
+/** How long the application has undici wait for a server, and when a visit gives up on undici. */
+const TIMEOUT_MS = 300;
+const GIVEN_UP_MS = 4000;
+
+/** The status of an answer that is begun and never finished. */
+const OK = 200;
+
 /** What a server was asked: for what, over which of its connections, and to keep that one or not. */
 interface Asked {
   readonly url: string | undefined;
@@ -684,6 +839,12 @@ async function startAnswering(): Promise<{
       connection: connections.get(request.socket),
       keep: request.headers.connection,
     });
+    // One that is never answered, and one whose answer stops after its first bytes.
+    if (request.url?.startsWith('/never') === true) return;
+    if (request.url?.startsWith('/part') === true) {
+      response.writeHead(OK, { 'content-length': '100' }).write('begun');
+      return;
+    }
     // One that is slow to answer is still being answered when the next request arrives.
     setTimeout(
       () => response.end(`asked ${request.url ?? ''}`),
@@ -700,6 +861,9 @@ async function startAnswering(): Promise<{
 describe('undici in workerd', { timeout: 60_000 }, () => {
   let root: string | undefined;
   let answering: Awaited<ReturnType<typeof startAnswering>> | undefined;
+  let other: Awaited<ReturnType<typeof startAnswering>> | undefined;
+  let silent: ReturnType<typeof createTcpServer> | undefined;
+  const taken: Socket[] = [];
   let runtime: Miniflare | undefined;
 
   beforeAll(async () => {
@@ -710,6 +874,15 @@ describe('undici in workerd', { timeout: 60_000 }, () => {
     await writeFile(entry, ASKS_BY_UNDICI);
     const started = await startAnswering();
     answering = started;
+    const second = await startAnswering();
+    other = second;
+    // Takes every connection and never says a word on one: a TLS handshake with it has no end.
+    const mute = createTcpServer((socket) => {
+      taken.push(socket);
+    }).listen(0, '127.0.0.1');
+    silent = mute;
+    await once(mute, 'listening');
+    const { port: mutePort } = mute.address() as AddressInfo;
     const wasm = new WasmCollector();
     const options = appBundleOptions(
       directory,
@@ -738,7 +911,14 @@ describe('undici in workerd', { timeout: 60_000 }, () => {
       ...options,
       transform: {
         ...options.transform,
-        define: { ...options.transform?.define, __ORIGIN__: JSON.stringify(started.origin) },
+        define: {
+          ...options.transform?.define,
+          __ORIGIN__: JSON.stringify(started.origin),
+          __OTHER__: JSON.stringify(second.origin),
+          __SILENT__: JSON.stringify(`https://127.0.0.1:${String(mutePort)}`),
+          __TIMEOUT_MS__: String(TIMEOUT_MS),
+          __GIVEN_UP_MS__: String(GIVEN_UP_MS),
+        },
       },
     });
     const { output } = await bundle.generate({
@@ -785,7 +965,12 @@ describe('undici in workerd', { timeout: 60_000 }, () => {
     try {
       await runtime?.dispose();
     } finally {
+      // Those it never answered are still open.
+      answering?.server.closeAllConnections();
       answering?.server.close();
+      other?.server.close();
+      for (const socket of taken) socket.destroy();
+      silent?.close();
       if (root !== undefined) await rm(root, { recursive: true, force: true });
     }
   });
@@ -885,6 +1070,52 @@ describe('undici in workerd', { timeout: 60_000 }, () => {
     );
     expect(asked.map(({ keep }) => keep)).toStrictEqual(keys.map(() => 'keep-alive'));
     expect(new Set(asked.map(({ connection }) => connection)).size).toBe(keys.length);
+  });
+
+  it('has what waits in a balanced pool sent over a connection of the visit it is of', async () => {
+    // Three visits at once, each with four to send through the two connections it may open: two of
+    // each visit wait in the balanced pool, which is one object for the three.
+    const keys = ['a', 'b', 'c'].map((letter) => `slow-balanced-${letter}`);
+
+    await expect(
+      Promise.all(keys.map(async (key) => visit('balanced', key))),
+    ).resolves.toStrictEqual(
+      keys.map((key) => [1, 2, 3, 4].map((count) => `asked /${key}-${String(count)}`).join(' ')),
+    );
+  });
+
+  it.each([
+    ['late', 'never', 'UND_ERR_HEADERS_TIMEOUT'],
+    ['lateBody', 'part', 'UND_ERR_BODY_TIMEOUT'],
+  ])(
+    'gives up on a server by a timeout of undici in every visit, and not in the first alone: %s',
+    async (by, asked, code) => {
+      // undici looks through its timers from one timer, set in the first visit that waits and gone
+      // with it, and the visits before these were answered: each of these waited for good.
+      const ends = [
+        await visit(by, `${asked}-first`),
+        await visit(by, `${asked}-second`),
+        await visit(by, `${asked}-third`),
+      ];
+
+      expect(ends).toStrictEqual([code, code, code]);
+    },
+  );
+
+  it('gives up on a server it is never connected to, in every visit', async () => {
+    // workerd tells nobody of a socket that is destroyed while it connects, which is how undici
+    // gives up: its timeout came, and the visit went on waiting.
+    const ends = [
+      await visit('lateConnect', 'first'),
+      await visit('lateConnect', 'second'),
+      await visit('lateConnect', 'third'),
+    ];
+
+    expect(ends).toStrictEqual([
+      'UND_ERR_CONNECT_TIMEOUT',
+      'UND_ERR_CONNECT_TIMEOUT',
+      'UND_ERR_CONNECT_TIMEOUT',
+    ]);
   });
 
   it('keeps no connection in a client of a class made from that of undici', async () => {
