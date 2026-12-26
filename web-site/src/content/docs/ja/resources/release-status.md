@@ -60,7 +60,7 @@ $ curl -s localhost:3000/__upwind
 
 ### 0.9.0 にアップグレードする前にお読みください
 
-- **24.10 より古い Node.js では、`upwind` が停止します。** 0.8.1 からは、プロジェクトを読む前に、必要な Node.js と、npx がその実行用に用意する Node.js で同じコマンドを実行する方法を表示します。0.9.0 からは、素の `next build` でも、アダプターが必要な Node.js を示します。[Node.js が古い](/docs/resources/troubleshooting#nodejs-is-too-old)をご覧ください。
+- **24.10 より古い Node.js では、`upwind` が停止します。** 0.8.1 からは、プロジェクトを読む前に、必要な Node.js と、npx がその実行用に用意する Node.js で同じコマンドを実行する方法を表示します。0.9.0 からは、素の `next build` でも、アダプターが必要な Node.js を示します。Vercel プロジェクトの Node.js が 22 の場合は、`package.json` に `"engines": { "node": "24.x" }` を指定してください。[Node.js が古い](/docs/resources/troubleshooting#nodejs-is-too-old)をご覧ください。
 - **`upwind inspect` と `upwind preview --check` は、これまで成功していた場合でも失敗することがあります。** 0.9.0 からは、応答が 5xx の場合とページが最後まで完成しなかった場合に `inspect` が `1` で終了し、Workers で読み込めない Route Handler があると `--check` が失敗します。どちらかの終了コードを読むスクリプトに影響します。[`upwind inspect`](/docs/reference/cli#upwind-inspect)と[ビルドをチェックする](/docs/deploy/preview#check-a-build)をご覧ください。
 - **`upwind migrate --json` を読むスクリプトに影響があります。** 0.8.1 からは、成功した移行の `next` の最後が `upwind preview --check` になり、`upwind deploy --dry-run` は `deployPlan.command` に移りました。このコマンドが Cloudflare の認証情報を読み取ることがあるためです。[`upwind migrate`](/docs/reference/cli#upwind-migrate)をご覧ください。
 - **Next.js のバージョンがわからないと、`upwind migrate` は停止します。** 0.8.1 からは、インストール前でもロックファイルからバージョンを読み取ります。読み取れない場合は `next-unknown` で停止し、何も変更しません。`blockers` には停止した理由がすべて入ります。

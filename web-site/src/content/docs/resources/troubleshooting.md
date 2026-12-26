@@ -130,6 +130,16 @@ A plain build takes the same Node.js with `-c`:
 npx --yes -p "node@^24.10" -c "next build"
 ```
 
+On Vercel, set the version in `package.json`, which Vercel reads before the Node.js version of the project's settings:
+
+```json title="package.json"
+{
+  "engines": { "node": "24.x" }
+}
+```
+
+:badge[Next release]{tone="next"} `upwind build` runs on the Node.js a Vercel project has, 22 included, since what it runs there is your own `next build`. Yarn 1 refuses to install Upwind on Node.js 22, so a project that uses it keeps the line above.
+
 ## Starting the dev server
 
 ### Next.js is not installed

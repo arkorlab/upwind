@@ -122,7 +122,7 @@ Then offer one next step: a look at a page or a sign-in in `upwind preview`, ado
 
 In the app's directory, on a branch if the user works with branches, run `npx --yes upwind@latest migrate --apply --json`. Do the `manual` steps that the install or the build needs, then run the commands in `next`, in order: the install, the build and the check. If a script of the project writes outside it, such as a database migration, ask before you run it.
 
-The `dev` and `build` scripts then need Node.js 24.10 or later on every machine and in CI: if the user's Node.js is older, say so before you change anything. Keep the Vercel setup: on Vercel, `upwind build` runs a plain `next build`, and the `adapterPath` that `migrate` writes applies only where `VERCEL` is unset.
+The `dev` and `build` scripts then need Node.js 24.10 or later on every machine and in CI: if the user's Node.js is older, say so before you change anything. With 0.9.0 that goes for Vercel too: where its project builds with Node.js 22, set `"engines": { "node": "24.x" }` in `package.json`, which Vercel reads before the project's setting, or the next deployment there stops. Keep the Vercel setup otherwise: on Vercel, `upwind build` runs a plain `next build`, and the `adapterPath` that `migrate` writes applies only where `VERCEL` is unset.
 
 Do not touch `AGENTS.md`, `CLAUDE.md` or the hosting configuration, and do not commit or push unless asked.
 

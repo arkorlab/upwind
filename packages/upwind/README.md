@@ -344,7 +344,8 @@ the file traces Vercel's own build does: `next-server.js.nft.json` and
 `next-minimal-server.js.nft.json` are absent from `.next/` when an adapter is named, and written when
 none is. So `upwind build` on Vercel does not name the adapter and publishes no storage for one; what
 runs is the project's own `next build`, and a line says so, because a command that stops doing the one
-thing it is for owes you the reason.
+thing it is for owes you the reason. That build runs on the Node.js the Vercel project has, 22
+included, where every other command asks for 24.10.
 
 That is this command's half of it. The other half is the project's, and it is the half that decides:
 **a `next.config` that names an adapter outranks anything the environment says**, including the

@@ -130,6 +130,16 @@ npx --yes -p "node@^24.10" -p upwind@latest upwind migrate --dry-run
 npx --yes -p "node@^24.10" -c "next build"
 ```
 
+Vercel では、`package.json` でバージョンを指定します。Vercel はこの値を、プロジェクト設定の Node.js バージョンより優先します。
+
+```json title="package.json"
+{
+  "engines": { "node": "24.x" }
+}
+```
+
+:badge[次のリリース]{tone="next"} Vercel での `upwind build` は、プロジェクトの Node.js が 22 でもそのまま動きます。Vercel で実行するのは、プロジェクト自身の `next build` だからです。Yarn 1 は Node.js 22 への Upwind のインストールを拒否するため、Yarn 1 のプロジェクトでは上の指定を残してください。
+
 ## 開発サーバーの起動時
 
 ### Next.js がインストールされていない
