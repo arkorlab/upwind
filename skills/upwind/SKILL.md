@@ -97,6 +97,7 @@ Look a message that starts with `upwind:` or `@stayingupwind/adapter:` up in [Tr
 Tell the user, briefly, and the answer first:
 
 - whether the app works with Upwind: which app and commit you tried, and the versions of Next.js and Upwind;
+- whether the project is unchanged, from `originalUnchanged`. It compares `git status`, the manifest, lockfile and configuration before and after, and not each file: say so, and claim nothing where it is missing or `false`;
 - which pages answered, with the status, and the content where you looked at it;
 - what failed or needs manual work, with files;
 - that the original project, its Vercel settings and its DNS are as they were.

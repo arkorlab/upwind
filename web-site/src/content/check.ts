@@ -107,7 +107,7 @@ export const CHECK_COPY: Readonly<Record<Locale, CheckCopy>> = {
     try: {
       heading: 'Try it on a copy of your app',
       promise: 'Your project stays as it is. Nothing is deployed.',
-      note: 'Needs Node.js 24.10 or later and Git. It copies your current commit, then installs and builds it there, which runs your app’s code. Uncommitted changes and `.env` files are left out. A project not yet committed is copied as its files are. The CLI sends anonymous usage data unless `UPWIND_TELEMETRY_DISABLED=1` is set.',
+      note: 'Needs Node.js 24.10 or later and Git. It copies your current commit, then installs and builds it there, which runs your app’s code, so run it on a project you trust. Uncommitted changes and `.env` files are left out. A project not yet committed is copied as its files are. The CLI sends anonymous usage data unless `UPWIND_TELEMETRY_DISABLED=1` is set.',
     },
     inspect: {
       heading: 'See the changes without building',
@@ -134,7 +134,7 @@ export const CHECK_COPY: Readonly<Record<Locale, CheckCopy>> = {
     try: {
       heading: 'アプリのコピーで試す',
       promise: '元のプロジェクトは変更しません。デプロイもしません。',
-      note: 'Node.js 24.10以上とGitが必要です。今のコミットをコピーし、その中でインストールとビルドを行うため、アプリのコードが実行されます。未コミットの変更と`.env`ファイルは含まれません。まだ一度もコミットしていないプロジェクトは、今のファイルをコピーします。CLIは、`UPWIND_TELEMETRY_DISABLED=1`を設定しない限り匿名の利用情報を送信します。',
+      note: 'Node.js 24.10以上とGitが必要です。今のコミットをコピーし、その中でインストールとビルドを行うため、アプリのコードが実行されます。信頼できるプロジェクトで使ってください。未コミットの変更と`.env`ファイルは含まれません。まだ一度もコミットしていないプロジェクトは、今のファイルをコピーします。CLIは、`UPWIND_TELEMETRY_DISABLED=1`を設定しない限り匿名の利用情報を送信します。',
     },
     inspect: {
       heading: 'ビルドせずに変更内容を確認する',

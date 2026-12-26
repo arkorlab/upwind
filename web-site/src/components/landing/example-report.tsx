@@ -66,7 +66,8 @@ export function ExampleReport({
   const [name, setName] = useState<ExampleName>(examples[0]?.name ?? 'success');
   const [outcome, setOutcome] = useState<'copied' | 'refused'>();
   const { status, copy } = useCopyFeedback();
-  const done = status === 'copied';
+  // `status` outlasts a close by its two seconds, and `outcome` does not.
+  const done = status === 'copied' && outcome === 'copied';
 
   function toTop(): void {
     for (const scroller of [page.current, page.current?.querySelector('[data-report-body]')]) {

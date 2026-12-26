@@ -232,9 +232,9 @@ function paintHero({ pixels, colour, scale }: Surface): void {
     // Hardly any beside the text, and most where the edge turns to run out to the left.
     length: (line) => {
       const down = at(line);
-      return (
-        across * (1.1 + 6.5 * drift(down * 0.07 + 1) * Math.min(1, Math.max(0, down - 26) / 34))
-      );
+      const spread = 1.1 + 6.5 * drift(down * 0.07 + 1) * Math.min(1, Math.max(0, down - 26) / 34);
+      // The edge ends in the corner, and its grains end with it: a last line of them is a cut.
+      return across * spread * Math.min(1, (HERO_FIELD.height - down) / 14);
     },
   });
 }
