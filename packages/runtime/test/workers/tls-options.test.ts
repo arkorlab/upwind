@@ -1,14 +1,15 @@
 import { Buffer } from 'node:buffer';
 import tls from 'node:tls';
 
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { installTlsOptions } from '../../src/tls-options.ts';
 
 /**
  * `tls.connect()` inside workerd, as undici calls it for every server it reaches over HTTPS, with the
- * protocols it can speak and a listener for the session of the connection, and as `mysql2` calls it
- * for every server it reaches over TLS, with a check of the server's name.
+ * protocols it can speak and a listener for the session of the connection, as `mysql2` calls it for
+ * every server it reaches over TLS, with a check of the server's name, and as a client that was told
+ * not to verify a certificate calls it.
  */
 
 /** Nothing listens here: a connection that is begun is all these ask for. */
@@ -112,8 +113,28 @@ describe('installTlsOptions', () => {
     ).toThrow('The options.checkServerIdentity option is not implemented');
   });
 
+  it('verifies for a client that asks for no verification, and says so once', () => {
+    const said: unknown[] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation((line: unknown) => {
+      said.push(line);
+    });
+    const sockets = [false, 0, false].map((rejectUnauthorized) =>
+      begun({ ...NOWHERE, rejectUnauthorized: rejectUnauthorized as boolean }),
+    );
+    for (const socket of sockets) socket.destroy();
+    warn.mockRestore();
+
+    expect(sockets.every((socket) => socket instanceof tls.TLSSocket)).toBe(true);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain('`rejectUnauthorized: false` has no effect on Workers');
+  });
+
   it('leaves out every option that is done anyway, and refuses for one that is not', () => {
-    const anyway = { ALPNProtocols: ['http/1.1'], checkServerIdentity: tls.checkServerIdentity };
+    const anyway = {
+      ALPNProtocols: ['http/1.1'],
+      checkServerIdentity: tls.checkServerIdentity,
+      rejectUnauthorized: false,
+    };
     const socket = begun({ ...NOWHERE, ...anyway });
     socket.destroy();
 

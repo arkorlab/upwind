@@ -23,6 +23,12 @@ import tls from 'node:tls';
  *   stays refused: it would not be run, and what it would have turned away would be let in. That
  *   is also why the refusal is not turned off for every check at once, which workerd has a flag for
  *   (`no_throw_on_not_implemented_tls_options`).
+ * - **A certificate that need not be verified.** `rejectUnauthorized: false` is what many a hosting
+ *   provider's documentation and many an answer have a client pass, to servers whose certificate
+ *   any client could verify as well as to those with one of their own. workerd verifies every
+ *   certificate, so the first kind is reached as it is on Node.js and the second is refused as it
+ *   was, with what workerd says of the certificate where it said the option is not implemented.
+ *   `node:https` on workerd already takes the option and verifies. The log says once that it did.
  *
  * And a session: workerd tells a client of one where it has none to tell of. It listens for the
  * address a connection is tried at, where Node.js listens for a session, and announces the port as
@@ -89,11 +95,38 @@ function isCheckedAnyway(check: unknown): boolean {
   return check === tls.checkServerIdentity || checksNothing(check);
 }
 
+/**
+ * Whether a value of `rejectUnauthorized` asks for less than workerd does, which verifies every
+ * server: anything Node.js takes for `false`. workerd refuses each of them.
+ */
+function asksForLess(value: unknown): boolean {
+  const verifies = Boolean(value);
+  return !verifies;
+}
+
 /** For each option: whether workerd does, whatever it is told, at least what a value of it asks for. */
 const DONE_ANYWAY = new Map<string, (value: unknown) => boolean>([
   ['ALPNProtocols', offersUnasked],
   ['checkServerIdentity', isCheckedAnyway],
+  ['rejectUnauthorized', asksForLess],
 ]);
+
+/** What the log is told, once for each Function that is running, of an option that was left out. */
+const SAID = new Map([
+  [
+    'rejectUnauthorized',
+    '`rejectUnauthorized: false` has no effect on Workers: the certificate of every server is verified, and a server whose certificate cannot be is refused',
+  ],
+]);
+
+function say(option: string): void {
+  const message = SAID.get(option);
+  if (message === undefined) return;
+  SAID.delete(option);
+  // The Function's own log: a client that is refused over its certificate says nothing of why.
+  // eslint-disable-next-line no-console
+  console.warn(JSON.stringify({ level: 'warn', msg: `next-runtime: ${message}` }));
+}
 
 /** The option workerd names where it refuses a call for one it has not implemented. */
 const NOT_IMPLEMENTED = /^The options\.(?<option>\w+) option is not implemented$/u;
@@ -134,7 +167,8 @@ function connectWithoutWhatIsDoneAnyway(connect: Connect, args: readonly unknown
   } catch (error) {
     const option = refusedOption(error);
     const mended = option === undefined ? undefined : withoutOption(args, option);
-    if (mended === undefined) throw error;
+    if (option === undefined || mended === undefined) throw error;
+    say(option);
     return connectWithoutWhatIsDoneAnyway(connect, mended);
   }
 }
