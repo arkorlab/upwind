@@ -11,7 +11,6 @@ import { dynamicNodeClosureRefusal } from '../src/node-closure-proof.ts';
 
 const WORKER = "import {Worker} from 'node:worker_threads';";
 const THREADS = "import threads from 'node:worker_threads';";
-const MEMORY_HANDLE = '__rolldown_external_memory_handle__';
 const UNOWNED_TRACES: readonly NativeAddonEntryTrace[] = [
   { id: '/ordinary', assets: { entry: '/unused/ordinary.mjs' } },
   { id: '/orphan', assets: { binary: '/unused/orphan.node' } },
@@ -30,13 +29,13 @@ function sites(source: string, nodeTarget?: boolean): readonly Node[] {
 /** Authored output metadata only: no bundler, module or child is executed. */
 function chunk(code: string): OutputChunk {
   return {
-    [MEMORY_HANDLE]: () => ({ freed: false }),
     type: 'chunk',
     code,
     name: 'authored',
     isEntry: true,
     exports: [],
     fileName: 'authored.mjs',
+    immutable: false,
     modules: {},
     imports: [],
     dynamicImports: [],

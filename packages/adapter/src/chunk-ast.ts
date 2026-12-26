@@ -5,12 +5,9 @@ import { parseAst } from 'rolldown/parseAst';
 /** The name `parseAst` gives a source it is handed without one. */
 const FILE = 'file.js';
 
-/**
- * `parseAst`'s options, and raw transfer, which `parseSync` reads (`src-js/index.js`) though its
- * declarations leave it out.
- */
-const OPTIONS: ParserOptions & { readonly experimentalRawTransfer: true } = {
-  experimentalRawTransfer: true,
+/** Match Rolldown's `parseAst` options, transferring the result through a buffer. */
+const OPTIONS: ParserOptions = {
+  rawTransfer: true,
   lang: 'js',
   preserveParens: false,
 };
@@ -25,12 +22,9 @@ const OPTIONS: ParserOptions & { readonly experimentalRawTransfer: true } = {
  * `parseAst` sets (`lang: 'js'`, no `ParenthesizedExpression`), it answers that tree node for node,
  * and the analyses that walk it see no difference.
  *
- * Raw transfer is the second answer, not the first. It reserves 6 GiB of address space for each parse
- * and keeps the buffer for reuse, which a chunk `parseAst` reads has no need of. Its deserializer also
- * spreads each list of a body into one call (`body.push(...)`), so it throws on a body of some
- * 200,000 statements, which `parseAst` reads. Where raw transfer cannot read the chunk either — it
- * is not supported, the chunk does not parse, or it throws — `parseAst`'s own error is the one a build
- * reports.
+ * Try raw transfer only on failure. It reserves a large buffer and keeps it for reuse, which a
+ * chunk `parseAst` reads has no need of. If raw transfer is unavailable, reports a syntax error
+ * or throws, the build reports `parseAst`'s original error.
  */
 export function parseChunk(code: string): Program {
   try {

@@ -138,7 +138,7 @@ Development and ordinary CI run on Node.js 26.15.1, while the published packages
 Every workflow's action dependencies, direct and transitive, are locked at full commit SHAs in `.github/workflows/actions.lock`. If you add or remove a workflow or change an action reference, keep the existing SHA references and version comments, and regenerate the lockfile with the official GitHub CLI extension:
 
 ```sh
-gh extension install github/gh-actions-lock --pin v0.4.1
+gh extension install github/gh-actions-lock --pin v0.5.1
 gh actions-lock --no-interactive --no-narrow
 gh actions-lock --verify
 ```

@@ -8,7 +8,7 @@ The [English and Japanese pages](app) are prerendered. [Next.js Proxy](proxy.ts)
 
 ## Run locally
 
-Use Node.js 24 or later, pnpm 12.18.0 and rustup. From the root of this upwind checkout, build the adapter and install the example:
+Use Node.js 24 or later, pnpm 12.30.1 and rustup. From the root of this upwind checkout, build the adapter and install the example:
 
 ```sh
 rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown

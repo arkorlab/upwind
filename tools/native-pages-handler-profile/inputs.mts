@@ -14,7 +14,7 @@ export const FIXTURE_FILES = {
   'next.config.mjs': '0b6d88809a35b3cb0a2691051fdcc64b3bf25bc431d4eb6d23feba4e7659f192',
   'package.json': 'a4f57987141ef909711421b673e8f21cebc3821abc2a0ff0ccf05fb91bd941a6',
   'pages/blog/[slug].js': '65035beb49a70790076434c90fd9f8c12184e1da0fccf61e97346d8a544bf5c4',
-  'pnpm-lock.yaml': '404a690b1c38fb8342c10604979b3e9c9eb48db09359c5a3647ed514630411b6',
+  'pnpm-lock.yaml': 'c7511e9ae22b1edcb0ff46d9f346dbeb279067617cc7aa6ba5991a3f6bc70781',
   'pnpm-workspace.yaml': '88e934fe6ccbe96f25789faf958f3478625f934dd651b8968f3c33a4e1c88d31',
 } as const;
 export const SERVER_MINIFICATION_OFF_CONFIG =
@@ -31,7 +31,7 @@ export const NEXT_RELEASES = {
     source: NEXT_SOURCE,
     files: {
       'package.json': '3d78dd3baf4b7bf415268c2a2176c562121c5661083a9e0e6bcec23b9f5f9730',
-      'pnpm-lock.yaml': '7691c72d7d1718f8b657ef32d2cdea20f870ef69e80477df2ad9164ef558098e',
+      'pnpm-lock.yaml': 'c71336824790e5fc55d53b4af9eb5581630176481f80308278f10f33daff52ea',
     },
   },
   '16.4.5': {
@@ -39,7 +39,7 @@ export const NEXT_RELEASES = {
     source: NEXT_SOURCE,
     files: {
       'package.json': '3485e0e85ad30f937713063acf2496810f118db1a9e1da735d0ec69e9d4f2539',
-      'pnpm-lock.yaml': '6d86e8181c2edef7437aa1309a23df7428b013c19fc5a5d5677a6167fe7b9e5f',
+      'pnpm-lock.yaml': '1c776ad93f3cb08a34e2f65df2fa4d3156ab30700f18a89aab7d01fcbeacd868',
     },
   },
   '16.4.6': {
@@ -47,7 +47,7 @@ export const NEXT_RELEASES = {
     source: NEXT_SOURCE,
     files: {
       'package.json': 'f4beca927791e3e6f52fbd8a14fc678a5b90feec72838d806f63865969d87595',
-      'pnpm-lock.yaml': '64c6b65e4ee830bf42238f0ee291353c59573d09c36543dfe9d11bd9a3ea5b4e',
+      'pnpm-lock.yaml': '1b954d3d57e6ca26004d28302cd67f97b38ff685c2f0d20275acd4a2eb23f3af',
     },
   },
   // 16.5.0 depends on more packages than 16.4.x, so its lock is pnpm's own resolution of its

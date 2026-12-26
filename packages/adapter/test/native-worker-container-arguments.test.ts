@@ -14,7 +14,6 @@ const WORKER = "import {Worker} from 'node:worker_threads';";
 const THREADS = "import threads from 'node:worker_threads';";
 const SCALAR_CHOICE =
   "const chosen=process.env.USE?require('node:worker_threads'):{isMainThread:true,threadId:0};";
-const MEMORY_HANDLE = '__rolldown_external_memory_handle__';
 const UNOWNED_TRACES: readonly NativeAddonEntryTrace[] = [
   { id: '/ordinary', assets: { entry: '/unused/ordinary.mjs' } },
   { id: '/orphan', assets: { binary: '/unused/orphan.node' } },
@@ -41,13 +40,13 @@ function ordinaryAliases(length: number): string {
 /** Authored metadata only; no compiler, module, function or child is executed. */
 function chunk(code: string): OutputChunk {
   return {
-    [MEMORY_HANDLE]: () => ({ freed: false }),
     type: 'chunk',
     code,
     name: 'authored',
     isEntry: true,
     exports: [],
     fileName: 'authored.mjs',
+    immutable: false,
     modules: {},
     imports: [],
     dynamicImports: [],

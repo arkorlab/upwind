@@ -69,7 +69,7 @@ describe('the workflow that deploys to an account', () => {
     const outside = steps('suite').filter((step) => /\b(?:npm|npx|pnpm|playwright)\b/u.test(step));
 
     expect(outside.map((step) => step.trim().split('\n', 1)[0])).toStrictEqual([
-      '- run: npm install --global corepack@0.36.0 && corepack enable',
+      '- run: npm install --global corepack@0.37.0 && corepack enable',
       "- name: Install Chromium, and the applications' pnpm",
     ]);
   });

@@ -142,7 +142,12 @@ if (args[0] === 'install') {
 
 function git(dir: string, ...args: readonly string[]): string {
   const who = ['-c', 'user.name=t', '-c', 'user.email=t@example.com'];
-  return execFileSync('git', [...who, ...args], { cwd: dir, encoding: 'utf8' });
+  // Background maintenance after a commit can remove .git/objects/maintenance.lock while
+  // treeOf reads the fixture, or between the two snapshots.
+  return execFileSync('git', [...who, '-c', 'maintenance.auto=false', ...args], {
+    cwd: dir,
+    encoding: 'utf8',
+  });
 }
 
 /** The fixture as a repository with one commit of it. */

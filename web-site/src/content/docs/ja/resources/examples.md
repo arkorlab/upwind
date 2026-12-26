@@ -28,18 +28,18 @@ cd upwind
 
 | アプリ                  | Node.js    | pnpm                      | 追加要件                                                                                                                                                           |
 | ----------------------- | ---------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `next-go`               | 24 以降    | `12.18.0`                 | Go 1.24 以降                                                                                                                                                       |
-| `next-rust`             | 24 以降    | `12.18.0`                 | rustup、`wasm32-unknown-unknown` ターゲットを追加した Rust `1.100.1`、`wasm-bindgen-cli` `0.2.130`。アダプターのビルドにはリポジトリー本体の依存関係もインストール |
-| `next-cache-components` | 24.10 以降 | `12.18.0`                 | —                                                                                                                                                                  |
+| `next-go`               | 24 以降    | `12.30.1`                 | Go 1.24 以降                                                                                                                                                       |
+| `next-rust`             | 24 以降    | `12.30.1`                 | rustup、`wasm32-unknown-unknown` ターゲットを追加した Rust `1.100.1`、`wasm-bindgen-cli` `0.2.130`。アダプターのビルドにはリポジトリー本体の依存関係もインストール |
+| `next-cache-components` | 24.10 以降 | `12.30.1`                 | —                                                                                                                                                                  |
 | `web-site`              | 24.10 以降 | リポジトリーが指定する 12 | —                                                                                                                                                                  |
 
-3 つのサンプルはいずれも `packageManager` に `pnpm@12.18.0` を指定しているため、Corepack が有効なら各ディレクトリー内の `pnpm` はそのバージョンになります。
+3 つのサンプルはいずれも `packageManager` に `pnpm@12.30.1` を指定しているため、Corepack が有効なら各ディレクトリー内の `pnpm` はそのバージョンになります。
 
 :::prompt{title="Upwind のサンプルアプリを 1 つ動かす" description="エージェントがリポジトリーをクローンし、サンプルとツールチェーンをインストールして起動し、ハンドラーの応答を確認します。"}
 Upwind リポジトリー（ https://github.com/arkorlab/upwind ）の `next-go` サンプルをこのマシンで実行してください。私が `next-rust` を指定した場合は、以下の違いを反映して同じ手順を進めてください。
 
 1. 私が既存のチェックアウトを指定した場合を除き、https://github.com/arkorlab/upwind.git を新しいディレクトリーにクローンしてください。
-2. ツールチェーンを確認してください。Node.js 24 以降と pnpm 12.18.0 が必要です（`pnpm` がなければ `corepack enable` で Corepack を有効にします。バージョンはサンプルの `packageManager` フィールドにあります）。`next-go` なら Go 1.24 以降（`go version`）を確認してください。`next-rust` なら rustup を使い、リポジトリーのルートから `rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown`、`rustup override set 1.100.1 --path examples/next-rust`、`cargo +1.100.1 install --locked --version 0.2.130 wasm-bindgen-cli` を実行してください。足りないツールがあり、システムを変更せずにインストールできない場合は作業を止め、不足しているものを教えてください。
+2. ツールチェーンを確認してください。Node.js 24 以降と pnpm 12.30.1 が必要です（`pnpm` がなければ `corepack enable` で Corepack を有効にします。バージョンはサンプルの `packageManager` フィールドにあります）。`next-go` なら Go 1.24 以降（`go version`）を確認してください。`next-rust` なら rustup を使い、リポジトリーのルートから `rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown`、`rustup override set 1.100.1 --path examples/next-rust`、`cargo +1.100.1 install --locked --version 0.2.130 wasm-bindgen-cli` を実行してください。足りないツールがあり、システムを変更せずにインストールできない場合は作業を止め、不足しているものを教えてください。
 3. `next-rust` の場合のみ、リポジトリーのルートで `pnpm install --frozen-lockfile` と `pnpm --filter @stayingupwind/adapter build` を実行してください。
 4. `examples/next-go`（または `examples/next-rust`）で `pnpm install --frozen-lockfile` を実行してから、`pnpm dev` をバックグラウンドで実行してください。
 5. http://localhost:3000/ が応答するまで待ち、ハンドラーを確認してください。`next-go` の場合、`curl --get --data-urlencode 'seed=東京' --dump-header - --output /tmp/icon.png http://localhost:3000/api/identicon` で 200 が返り、`Content-Type: image/png` と `X-Go-Version` ヘッダーが必要です。`next-rust` の場合、`curl --get --data-urlencode 'color=#f76a41' --dump-header - --output /tmp/palette.svg http://localhost:3000/api/palette` で 200 が返り、`X-Rust-Arch` ヘッダーが必要です。

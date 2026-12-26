@@ -8,7 +8,7 @@
 
 ## ローカルで動かす
 
-Node.js 24 以降、pnpm 12.18.0、rustup を用意してください。upwind をチェックアウトしたディレクトリでアダプターをビルドし、サンプルを起動します。
+Node.js 24 以降、pnpm 12.30.1、rustup を用意してください。upwind をチェックアウトしたディレクトリでアダプターをビルドし、サンプルを起動します。
 
 ```sh
 rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
