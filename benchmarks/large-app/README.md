@@ -1,0 +1,140 @@
+# Very large applications
+
+Writes a Next.js application of the size and shape you ask for, builds it with Upwind, and measures
+the build: how long each part of it took, how much memory its processes held, how much JavaScript
+came of it, and whether the result answers every route correctly.
+
+It exists because of builds that ran out of memory on applications nobody here can have: a few
+hundred megabytes of server code, in one Function. An application of nearly empty pages does not
+show that, however many pages it has, and neither does one string of 400 MiB. The code this writes
+runs: every route answers a number that each of its modules may have a part in, so no bundler can
+drop a function of it, and the answer says whether it was bundled right.
+
+Nothing here deploys, and no part of the repository's own tests runs it: the larger applications
+take minutes and gigabytes. [`REPORT.md`](REPORT.md) has what was measured with it, and on what.
+
+## Run it
+
+Linux, with Node.js 24.10 or later and pnpm. The harness has nothing to install. Memory is read
+from `/proc`.
+
+```sh
+cd benchmarks/large-app
+
+# 1. An application of 100 routes with 25 MiB of server code. Outside this repository: a build inside
+#    it would find the repository's own lockfile.
+node src/generate.ts ~/large-app --routes 100 --server-mib 25
+
+# 2. What builds it.
+cd ~/large-app
+printf '{"private":true,"type":"module"}\n' > package.json
+pnpm add next@16.5.3 react@19.3.1 react-dom@19.3.1 upwind@0.9.0
+cd -
+
+# 3. Three builds, each from nothing.
+node src/measure.ts ~/large-app --out ~/large-app-results --runs 3 --label 0.9.0
+
+# 4. Whether the last of them runs: every route, in the local `workerd`.
+node src/check.ts ~/large-app
+
+# 5. Every run so far as a table: the median of each version, its least and its most.
+node src/table.ts ~/large-app-results
+```
+
+`measure.ts` prints a line for each build, and adds one to `results.jsonl`, with the versions and
+digests of the packages that ran, the machine, and the peak of every phase. Beside it are the build's
+output and a sample of every process's memory each 50 ms, both written while the build runs, so a
+build that dies leaves them.
+
+To measure this checkout rather than a release, pack it as
+[the build comparison does](../build-comparison/README.md#measure-this-checkouts-upwind) and install
+the tarballs in step 2. To compare two versions, build them in turns, on one machine with nothing
+else running on it.
+
+### The application
+
+The same options write the same files, byte for byte.
+
+| Option                     | Default | What it decides                                                                                                                                          |
+| -------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--routes`, `--handlers`   | 20, 0   | Pages rendered per request, and route handlers. Each is a route of its own.                                                                              |
+| `--route-modules`          | 4       | Server modules that one route alone imports, for each of them.                                                                                           |
+| `--shared-modules`         | 0       | Server modules in a pool that routes share.                                                                                                              |
+| `--shared-per-route`       | 0       | How many of the pool each route imports.                                                                                                                 |
+| `--client-modules`         | 0       | Client components of each page's own, which the server renders too.                                                                                      |
+| `--shared-client-modules`  | 0       | Client components of 1 KiB that every page may render: each page's client reference manifest lists all of them.                                          |
+| `--module-kib`             | 32      | The source of each of the others.                                                                                                                        |
+| `--server-mib`             |         | In place of `--module-kib`: about how much server code to make in all.                                                                                   |
+| `--density`                | `dense` | `dense`: all of it syntax. `strings`: nearly all of it text in long strings. `mixed`: about half of each.                                                |
+| `--pages`, `--page-routes` | 20, 1   | Prerendered pages, and the dynamic routes they are divided among.                                                                                        |
+| `--page-kib`               | 2       | The text in each of those pages.                                                                                                                         |
+| `--traced-files`           | 0       | Data files in the trace of every route.                                                                                                                  |
+| `--triggers`               | none    | What makes the adapter analyse the code it bundled, of `og`, `native-trace`, `worker-threads`, `worker-threads-in-pages`, `dynamic-import`, with commas. |
+| `--seed`                   | 1       | Another application of the same shape.                                                                                                                   |
+
+### The build
+
+| Option                           | What it does                                                                                                     |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `--bundler turbopack\|webpack`   | `upwind build`, or `next build --webpack` with the adapter named in `NEXT_ADAPTER_PATH`.                         |
+| `--runs 3`, `--label x`          | How many builds, and what to call them in the results.                                                           |
+| `--stop-above-mib 12000`         | Ends a build that holds more than this. By default, 85% of the machine's memory.                                 |
+| `--timeout-minutes 30`           | Ends a build that takes longer.                                                                                  |
+| `--node-options='…'`             | `NODE_OPTIONS` for the build. The shell's own are left out: a raised heap limit changes what is measured.        |
+| `--wrap 'systemd-run --scope …'` | A command to start the build with, such as one that limits its memory.                                           |
+| `--saved`                        | The adapter alone, on a build kept by `saved.ts` (below).                                                        |
+| `--split-mib 40`                 | With `--saved`: the adapter as a host configures it that takes several Functions, each of at most this many MiB. |
+
+A build this ends is reported as `stopped by this harness`, which is neither a success nor a failure
+of the build.
+
+## What to ask of it
+
+```sh
+# Prerendered pages and little code: does the number of pages cost memory?
+node src/generate.ts <app> --routes 3 --pages 842 --page-routes 4 --page-kib 20 --module-kib 32
+
+# Much code, each part of it one route's.
+node src/generate.ts <app> --routes 100 --server-mib 50
+
+# Much code, all of it every route's: what does splitting routes save?
+node src/generate.ts <app> --routes 40 --route-modules 1 --shared-modules 200 --shared-per-route 200 --server-mib 50
+
+# As many bytes, with little syntax in them.
+node src/generate.ts <app> --routes 100 --server-mib 50 --density strings
+
+# What makes the adapter analyse the code it bundled, one at a time or together.
+node src/generate.ts <app> --routes 100 --server-mib 25 --triggers native-trace,worker-threads
+```
+
+## Larger than the machine
+
+`--server-mib 400` writes an application as large as they come. Next.js holds about 50 MiB of memory
+for each MiB of server code as it compiles one, so building it whole takes a machine with 32 GiB or
+more:
+
+```sh
+node src/generate.ts <app> --routes 335 --server-mib 420
+node src/measure.ts <app> --out <dir> --stop-above-mib 30000 --timeout-minutes 60
+```
+
+On a smaller one, keep what a build that does fit hands the adapter, make more of it, and measure
+the adapter alone:
+
+```sh
+node src/saved.ts save <app>                                   # one `next build`, whose adapter writes down its input
+node src/saved.ts enlarge <app> <larger app> --routes 335      # more routes like them, without Next.js
+node src/measure.ts <larger app> --saved --out <dir>           # the adapter, on that
+node src/measure.ts <larger app> --saved --split-mib 40 --out <dir>
+```
+
+The routes added are copies of the application's own, each with one module more, so that no two
+chunks are the same file. The adapter is handed as many bytes of real chunks as an application of
+that size has. The result is to be built, not run: `check.ts` is for applications that Next.js built.
+
+## Test it
+
+```sh
+pnpm --dir benchmarks/large-app test
+pnpm exec tsc -p benchmarks/large-app      # at the repository's root, whose TypeScript it is
+```

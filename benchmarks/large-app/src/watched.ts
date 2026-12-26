@@ -1,0 +1,259 @@
+/**
+ * Runs one build to its end and watches it: what each process of it held, in which of the build's
+ * phases, and how much JavaScript the adapter had written, kept as it goes along so that a build
+ * that dies leaves what was seen of it.
+ *
+ * Memory is read from `/proc`. `rssBytes` is the sum of every process's resident set, which counts
+ * the pages of a file two processes have mapped twice; `anonBytes` is their anonymous memory, which
+ * no two share, in memory or swapped out. A heap, a native allocation and an `ArrayBuffer` are all
+ * anonymous memory.
+ */
+import { spawn } from 'node:child_process';
+import { appendFileSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { performance } from 'node:perf_hooks';
+import { createInterface } from 'node:readline';
+import type { Readable } from 'node:stream';
+
+import {
+  activeSessions,
+  endSession,
+  SessionWatcher,
+} from '../../build-comparison/src/lib/process.ts';
+
+const SAMPLE_INTERVAL_MS = 50;
+const KIB = 1024;
+
+/** The build's phases, each from the line that says it began. */
+const PHASES = [
+  { name: 'pages', begins: /Compiled successfully in |Finished TypeScript|Collecting page data/u },
+  { name: 'adapter', begins: /Running onBuildComplete from /u },
+] as const;
+export type Phase = 'compile' | (typeof PHASES)[number]['name'];
+
+interface ProcessMemory {
+  readonly parent: number;
+  readonly rssBytes: number;
+  readonly anonBytes: number;
+  readonly hwmBytes: number;
+}
+
+export interface Peak {
+  readonly rssBytes: number;
+  readonly anonBytes: number;
+  /** The most one process of the build held, by the kernel's own high-water mark. */
+  readonly processRssBytes: number;
+}
+
+export interface WatchedRun {
+  readonly command: readonly string[];
+  readonly exitCode: number | null;
+  readonly signal: string | null;
+  /** Why this ended the build before it ended itself, if it did. */
+  readonly stopped: 'memory-safeguard' | 'time-limit' | undefined;
+  readonly wallMs: number;
+  /** How long each phase took, as far as the build came. */
+  readonly phaseMs: Readonly<Partial<Record<Phase, number>>>;
+  readonly peak: Peak;
+  readonly phasePeak: Readonly<Partial<Record<Phase, Peak>>>;
+  /** The JavaScript the adapter bundled, by file, at the largest each was seen. */
+  readonly bundledBytes: Readonly<Record<string, number>>;
+  readonly samples: number;
+}
+
+export interface WatchedCommand {
+  readonly command: readonly string[];
+  readonly appDir: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly logFile: string;
+  /** One JSON line for every sample and every phase. */
+  readonly samplesFile: string;
+  readonly timeoutMs: number;
+  /** The build is ended where its processes hold more than this between them. */
+  readonly stopAboveBytes: number;
+}
+
+function memoryOf(pid: number): ProcessMemory | undefined {
+  let status: string;
+  try {
+    status = readFileSync(`/proc/${pid}/status`, 'latin1');
+  } catch {
+    return undefined;
+  }
+  const number = (field: string): number => {
+    const at = status.indexOf(`\n${field}:`);
+    return at === -1 ? 0 : Number.parseInt(status.slice(at + field.length + 2), 10);
+  };
+  const bytes = (field: string): number => number(field) * KIB;
+  return {
+    parent: number('PPid'),
+    rssBytes: bytes('VmRSS'),
+    anonBytes: bytes('RssAnon') + bytes('RssShmem') + bytes('VmSwap'),
+    hwmBytes: bytes('VmHWM'),
+  };
+}
+
+function commandLineOf(pid: number): string | undefined {
+  try {
+    return readFileSync(`/proc/${pid}/cmdline`, 'latin1');
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Tells a program from the copy of its parent that a process is until it starts one: a fork of a
+ * build that holds 3 GiB has 3 GiB resident as well, for the moment before it runs another program,
+ * and all of it is the memory its parent is counted with.
+ */
+class Programs {
+  readonly #started = new Set<number>();
+
+  has(pid: number, parent: number, among: ReadonlySet<number>): boolean {
+    if (this.#started.has(pid)) return true;
+    if (among.has(parent) && commandLineOf(pid) === commandLineOf(parent)) return false;
+    this.#started.add(pid);
+    return true;
+  }
+}
+
+function larger(peak: Peak | undefined, seen: Peak): Peak {
+  if (peak === undefined) return seen;
+  return {
+    rssBytes: Math.max(peak.rssBytes, seen.rssBytes),
+    anonBytes: Math.max(peak.anonBytes, seen.anonBytes),
+    processRssBytes: Math.max(peak.processRssBytes, seen.processRssBytes),
+  };
+}
+
+/** The JavaScript in the adapter's working directory, which a failed build leaves there. */
+function bundledIn(appDir: string, into: Record<string, number>): void {
+  const workDir = path.join(appDir, '.arkor', 'work');
+  try {
+    for (const name of readdirSync(workDir)) {
+      if (!name.endsWith('.cjs') || name.endsWith('-entry.cjs')) continue;
+      into[name] = Math.max(into[name] ?? 0, statSync(path.join(workDir, name)).size);
+    }
+  } catch {
+    // Not there yet, or already taken away.
+  }
+}
+
+export function runWatched(spec: WatchedCommand): Promise<WatchedRun> {
+  const [file, ...args] = spec.command;
+  if (file === undefined) throw new Error('a build needs a command');
+  writeFileSync(spec.logFile, '');
+  writeFileSync(spec.samplesFile, '');
+  const started = performance.now();
+  const child = spawn(file, args, {
+    cwd: spec.appDir,
+    env: spec.env as NodeJS.ProcessEnv,
+    detached: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const { pid } = child;
+  const watcher = pid === undefined ? undefined : new SessionWatcher(pid);
+  if (pid !== undefined) activeSessions.add(pid);
+
+  let phase: Phase = 'compile';
+  let phaseStarted = 0;
+  const phaseMs: Partial<Record<Phase, number>> = {};
+  const phasePeak: Partial<Record<Phase, Peak>> = {};
+  const bundledBytes: Record<string, number> = {};
+  let peak: Peak = { rssBytes: 0, anonBytes: 0, processRssBytes: 0 };
+  let samples = 0;
+  let stopped: WatchedRun['stopped'];
+  const programs = new Programs();
+
+  const since = (): number => Math.round(performance.now() - started);
+  const record = (line: object): void => {
+    appendFileSync(spec.samplesFile, `${JSON.stringify(line)}\n`);
+  };
+  const enter = (next: Phase): void => {
+    const now = since();
+    phaseMs[phase] = now - phaseStarted;
+    record({ ms: now, ended: phase, began: next });
+    phase = next;
+    phaseStarted = now;
+  };
+  const read = (stream: Readable): Promise<void> =>
+    new Promise((resolve) => {
+      createInterface({ input: stream })
+        .on('line', (line) => {
+          appendFileSync(spec.logFile, `[${(since() / 1000).toFixed(2)}] ${line}\n`);
+          const order = PHASES.findIndex(({ name }) => name === phase);
+          const next = PHASES.slice(order + 1).find(({ begins }) => begins.test(line));
+          if (next !== undefined) enter(next.name);
+        })
+        .on('close', resolve);
+    });
+  const stop = (why: NonNullable<WatchedRun['stopped']>): void => {
+    if (stopped !== undefined || pid === undefined) return;
+    stopped = why;
+    record({ ms: since(), stopped: why });
+    void endSession(pid);
+  };
+  const sample = (): void => {
+    const pids = new Set(watcher?.pids());
+    const processes = [...pids].flatMap((each) => {
+      const memory = memoryOf(each);
+      if (memory === undefined || memory.rssBytes === 0) return [];
+      return programs.has(each, memory.parent, pids) ? [{ pid: each, ...memory }] : [];
+    });
+    const seen: Peak = {
+      rssBytes: processes.reduce((sum, { rssBytes }) => sum + rssBytes, 0),
+      anonBytes: processes.reduce((sum, { anonBytes }) => sum + anonBytes, 0),
+      processRssBytes: Math.max(0, ...processes.map(({ hwmBytes }) => hwmBytes)),
+    };
+    peak = larger(peak, seen);
+    // The high-water mark is the process's own, whichever phase it reached it in: within a phase it
+    // is what the largest process held then.
+    phasePeak[phase] = larger(phasePeak[phase], {
+      ...seen,
+      processRssBytes: Math.max(0, ...processes.map(({ rssBytes }) => rssBytes)),
+    });
+    bundledIn(spec.appDir, bundledBytes);
+    samples += 1;
+    record({
+      ms: since(),
+      phase,
+      rss: seen.rssBytes,
+      anon: seen.anonBytes,
+      processes: processes.map((each) => [each.pid, each.rssBytes, each.anonBytes]),
+    });
+    if (seen.anonBytes > spec.stopAboveBytes) stop('memory-safeguard');
+  };
+
+  const sampler = setInterval(sample, SAMPLE_INTERVAL_MS);
+  const timer = setTimeout(() => {
+    stop('time-limit');
+  }, spec.timeoutMs);
+  const output = Promise.all([read(child.stdout), read(child.stderr)]);
+  return new Promise((resolve, reject) => {
+    child.on('error', reject);
+    child.on('exit', (exitCode, signal) => {
+      const wallMs = since();
+      sample();
+      clearInterval(sampler);
+      clearTimeout(timer);
+      phaseMs[phase] = wallMs - phaseStarted;
+      void (async () => {
+        if (pid !== undefined) await endSession(pid);
+        await output;
+        resolve({
+          command: spec.command,
+          exitCode,
+          signal,
+          stopped,
+          wallMs,
+          phaseMs,
+          // No build held less than its largest process did.
+          peak: { ...peak, rssBytes: Math.max(peak.rssBytes, peak.processRssBytes) },
+          phasePeak,
+          bundledBytes,
+          samples,
+        });
+      })();
+    });
+  });
+}
