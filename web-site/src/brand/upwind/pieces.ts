@@ -1,4 +1,4 @@
-import { CARD_FIELD, CREST_FIELD, PAGE_INSET, pageField, reachOf } from './boundary.ts';
+import { CARD_FIELD, CREST_FIELD, HERO_FIELD, PAGE_INSET, pageField, reachOf } from './boundary.ts';
 import {
   type Colour,
   drift,
@@ -20,6 +20,8 @@ export type Piece =
   | { readonly kind: 'page'; readonly turns: number; readonly strip: number }
   /** The sand under a stacked field. */
   | { readonly kind: 'crest'; readonly seed: number }
+  /** The sand off the first screen's field on a phone. */
+  | { readonly kind: 'hero' }
   /** The sand off a card's field. */
   | { readonly kind: 'card' };
 
@@ -30,8 +32,6 @@ export interface Surface {
   readonly scale: number;
   /** How much of the sand to draw: 1, or less for light grains on a dark page. */
   readonly amount: number;
-  /** The share of a picture's height, from its top, over which its sand comes up from nothing. */
-  readonly rise?: number;
 }
 
 export function paintPiece(piece: Piece, surface: Surface): void {
@@ -41,12 +41,13 @@ export function paintPiece(piece: Piece, surface: Surface): void {
       colour,
       grain: grainSize(scale),
       fadeBelow: 0.5,
-      fadeAbove: surface.rise ?? 0,
     });
   } else if (piece.kind === 'page') {
     paintPageStrip(piece.turns, piece.strip, surface);
   } else if (piece.kind === 'crest') {
     paintCrest(piece.seed, surface);
+  } else if (piece.kind === 'hero') {
+    paintHero(surface);
   } else {
     paintCard(surface);
   }
@@ -214,6 +215,27 @@ function paintCrest(seed: number, { pixels, colour, scale, amount }: Surface): v
       amount < 1
         ? amount * Math.min(1, crestReach(line / unit) / CREST_FIELD.height / 0.3) ** 1.5
         : amount,
+  });
+}
+
+const heroReach = reachOf(HERO_FIELD.path, 'x', 0, HERO_FIELD.height);
+
+function paintHero({ pixels, colour, scale }: Surface): void {
+  // The box is not always square: the shape is stretched to it, as the SVG beside it is.
+  const across = pixels.width / HERO_FIELD.width;
+  const at = (line: number): number => (line / pixels.height) * HERO_FIELD.height;
+  paintDust(pixels, {
+    colour,
+    grain: grainSize(scale),
+    seed: 31,
+    edge: (line) => heroReach(at(line)) * across,
+    // Hardly any beside the text, and most where the edge turns to run out to the left.
+    length: (line) => {
+      const down = at(line);
+      const spread = 1.1 + 6.5 * drift(down * 0.07 + 1) * Math.min(1, Math.max(0, down - 26) / 34);
+      // The edge ends in the corner, and its grains end with it: a last line of them is a cut.
+      return across * spread * Math.min(1, (HERO_FIELD.height - down) / 14);
+    },
   });
 }
 

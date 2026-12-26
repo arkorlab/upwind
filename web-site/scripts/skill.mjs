@@ -47,7 +47,7 @@ function indexOf(skill) {
   return `${JSON.stringify(index, null, 2)}\n`;
 }
 
-/** Every `upwind <command>` the Skill has as code, in a block or a line, with its options. */
+/** Every `upwind <command>` the Skill has as code, by its name or its path in `.bin`, with its options. */
 function commandsIn(skill) {
   const pieces = skill.split('```');
   const blocks = pieces.filter((_, index) => index % 2 === 1);
@@ -58,7 +58,7 @@ function commandsIn(skill) {
     .flatMap((text) => text.split('\n'))
     .flatMap((line) => {
       const words = line.trim().split(' ');
-      const at = words.findLastIndex((word) => word === NAME || word.startsWith(`${NAME}@`));
+      const at = words.findLastIndex((word) => /^(?:\S*\/\.bin\/)?upwind(?:@|$)/u.test(word));
       const command = words[at + 1] ?? '';
       // The name alone, `<command>` and `--help` name no command. Anything else is held to be one, so
       // that a misspelt command is reported and not passed over.

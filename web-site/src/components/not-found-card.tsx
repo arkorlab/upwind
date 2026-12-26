@@ -40,6 +40,7 @@ export function NotFoundCard(): ReactNode {
       // where it was — on the link in the header, a keyboard reader's next Tab going nowhere useful.
       tabIndex={-1}
       data-track-placement="not_found"
+      data-opens-on-field
       className="on-field flex w-full flex-1 flex-col justify-center gap-14 bg-field px-(--gutter) py-24 text-on-field outline-none"
     >
       <NotFoundView />

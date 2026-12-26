@@ -15,6 +15,7 @@ interface Destination<Id extends string> {
 
 /** The guide for each prompt: what the agent is told to read, for the reader to read too. */
 export const GOAL_GUIDES = {
+  try_app: 'get-started/existing-app',
   check_app: 'get-started/existing-app',
   keep_vercel: 'deploy/vercel',
   opennext: 'get-started/from-opennext',

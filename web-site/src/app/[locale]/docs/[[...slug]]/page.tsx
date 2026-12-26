@@ -21,7 +21,7 @@ import { PageActions } from '@/components/docs/page-actions.tsx';
 import { Sidebar, type SidebarGroup } from '@/components/docs/sidebar.tsx';
 import { Toc } from '@/components/docs/toc.tsx';
 import { JsonLd } from '@/components/json-ld.tsx';
-import { CHECK_COPY, CHECK_PROMPT } from '@/content/check.ts';
+import { CHECK_COPY, TRY_PROMPT } from '@/content/check.ts';
 import { dictionary } from '@/content/dictionary.ts';
 import { resolveLocale } from '@/i18n/resolve-locale.ts';
 import { CLIENT_QUESTION_COPY, clientQuestionsUrl } from '@/lib/client-questions.ts';
@@ -263,14 +263,14 @@ export default async function DocsPageRoute(props: DocsParams): Promise<ReactNod
                 )}
               </div>
             </header>
-            {/* On the overview the diagnosis comes straight after what Upwind is, before any reading. */}
+            {/* On the overview the trial comes straight after what Upwind is, before any reading. */}
             {key === '' ? (
               <CheckPanel
-                prompt={CHECK_PROMPT[locale]}
+                prompt={TRY_PROMPT[locale]}
                 copy={CHECK_COPY[locale]}
                 tone="paper"
                 surface="docs"
-                cliGuide={docsHref(locale, 'get-started/existing-app')}
+                cliGuide={`${docsHref(locale, 'reference/cli')}#upwind-try`}
                 className="mb-ui-group border-ui border-frame bg-surface p-ui-card"
               />
             ) : null}

@@ -7,13 +7,14 @@ import greatWave from '@/brand/upwind/prints/great-wave.webp';
 import { FaqToggles } from '@/components/analytics/faq-toggles.tsx';
 import { LandingSectionViews } from '@/components/analytics/landing-section-views.tsx';
 import { PrintSand } from '@/components/brand/print.tsx';
-import { Crest, PageDust, Ripples } from '@/components/brand/sand.tsx';
+import { Crest, HeroField, PageDust, Ripples } from '@/components/brand/sand.tsx';
 import { CheckPanel } from '@/components/check-panel.tsx';
 import { buttonClasses } from '@/components/docs/button.ts';
 import { cx } from '@/components/docs/cx.ts';
 import { GitHubMark, Icon } from '@/components/docs/icon.tsx';
 import { JsonLd } from '@/components/json-ld.tsx';
 import { Command } from '@/components/landing/command.tsx';
+import { exampleReportContent } from '@/components/landing/example-report-content.tsx';
 import { GoalPicker } from '@/components/landing/goal-picker.tsx';
 import { isMarkedLanguage, LanguageMark } from '@/components/landing/language-mark.tsx';
 import oddphin from '@/components/landing/oddphin.webp';
@@ -60,7 +61,7 @@ import styles from '@/components/landing/landing.module.css';
  * The landing page, in one of two languages, rendered from the dictionary it is handed.
  *
  * The first screen says what Upwind is, where it runs and what the reader keeps, and has one filled
- * button, which copies the prompt that checks their app. Under it is why: the reasons, what was
+ * button, which copies the prompt that tries it on a copy of their app. Under it is why: the reasons, what was
  * measured beside the other tools, and the prompts for an agent. On plain paper after that is what a
  * reader looks up. Every list is a list of links into the documentation (`lib/landing.ts`), and the
  * page holds no facts of its own: the words come from `content/`, the names and links from `lib/`.
@@ -71,7 +72,7 @@ import styles from '@/components/landing/landing.module.css';
 
 const LINK = 'inline-flex items-center gap-1.5 font-medium underline-offset-4 hover:underline';
 
-/** The goal the page opens on: the diagnosis, which writes nothing. */
+/** The goal the page opens on: the trial, which builds a copy and leaves the app as it is. */
 const FIRST_GOAL = AGENT_GOALS[0];
 
 function Arrow(): ReactNode {
@@ -109,18 +110,20 @@ function Hero({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }
           tone="field"
           surface="landing"
           folded
-          cliGuide={docsHref(locale, 'get-started/existing-app')}
-          className="mt-6 max-[22.5rem]:mt-0 wide:mt-[1.8cqw]"
+          example={exampleReportContent(locale, CHECK_COPY[locale])}
+          cliGuide={`${docsHref(locale, 'reference/cli')}#upwind-try`}
+          className="mt-6 wide:mt-[1.8cqw]"
         />
-        {/* What backs the line above, in a few words, on a link to the page that shows it. */}
-        <Link
-          href={docsHref(locale, 'concepts/nextjs-support')}
-          className="mt-6 inline-flex min-h-9 items-center gap-2 text-ui-body font-medium text-on-field-muted underline-offset-4 hover:text-on-field hover:underline"
-        >
-          <Icon name="check" className="size-4" />
-          {copy.hero.badge}
-          <Arrow />
-        </Link>
+        {/* What stands behind the page's claims, away from the controls. It is Upwind that is tested. */}
+        <div className={cx(styles['evidence'], 'on-field text-ui-body')}>
+          <p className="text-on-field-muted">{copy.hero.builtOn}</p>
+          <Link
+            href={docsHref(locale, 'concepts/nextjs-support')}
+            className="mt-1.5 inline-block font-medium text-pretty [word-break:auto-phrase] underline-offset-4 hover:underline"
+          >
+            {copy.hero.badge} <Icon name="arrow-right" className="inline size-4 align-[-0.15em]" />
+          </Link>
+        </div>
       </div>
     </section>
   );
@@ -333,15 +336,8 @@ function Route({ locale, copy }: { readonly locale: Locale; readonly copy: Copy 
       <PageDust turns={TURNS} className={styles['dust']} />
       <Hero locale={locale} copy={copy} />
       <div aria-hidden="true" className={styles['art']}>
-        {/*
-          Stacked, in the dark scheme, the field's own sand is black on a black field and hides
-          nothing: the ripples would begin on the line under the hero, as if cut. They come up
-          from it instead.
-        */}
-        <Ripples className="absolute inset-0 size-full max-wide:dark:[--sand-rise:0.2]" />
-        <div className={cx(styles['crest'], 'absolute inset-x-0 top-0')}>
-          <Crest from="field" seed={0} art />
-        </div>
+        <Ripples className="absolute inset-0 size-full" />
+        <HeroField className={styles['crest']} />
       </div>
       {STEPS.map((name, index) => (
         <RouteStep key={name} index={index} locale={locale} copy={copy} />
@@ -382,7 +378,7 @@ function Supported({ locale, copy }: { readonly locale: Locale; readonly copy: C
     <Ledger name="supported" title={supported.title}>
       <Command
         command={CHECK_COMMAND}
-        goal={FIRST_GOAL}
+        goal="check_app"
         labels={{
           copy: copy.agent.copyCommand,
           copied: copy.agent.commandCopied,
@@ -673,7 +669,7 @@ export default async function Home(props: {
   const locale = resolveLocale((await props.params).locale);
   const copy = dictionary(locale);
   return (
-    <div className={styles['page']}>
+    <div data-opens-on-field className={cx(styles['page'], 'bg-bg')}>
       <JsonLd
         data={landingStructuredData({
           name: copy.meta.siteName,
