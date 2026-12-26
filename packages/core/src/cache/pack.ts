@@ -9,7 +9,7 @@ export {
   isSupportedPackSchemaVersion,
   PACK_SCHEMA_VERSION,
 } from './pack-header.ts';
-export type { GenerationPackHeader, GenerationSourceKind, PackArtifactRef } from './schema.ts';
+export type { GenerationPackHeader } from './schema.ts';
 
 /**
  * The delivery record of an entry's current generation: what the edge reads, in one read.

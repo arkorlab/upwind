@@ -3,7 +3,6 @@ import type {
   DeploymentBundle,
   Prerender,
   Route,
-  StaticFile,
 } from '../../src/bundle/schema.ts';
 
 /**
@@ -156,15 +155,6 @@ const FIXTURE_PRERENDERS: readonly Prerender[] = [
     initialHeaders: { ...HEADERS, 'content-type': RSC },
   },
 ];
-
-/** The first static file the fixture ships, for tests that vary one of its fields. */
-export function shippedFile(): StaticFile {
-  const [file] = fixtureBundle().staticFiles;
-  if (file === undefined) {
-    throw new Error('the fixture ships no static file');
-  }
-  return file;
-}
 
 /** The page complete at build time, for tests that vary one of its fields. */
 export function staticPrerender(): Prerender {

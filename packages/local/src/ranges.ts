@@ -1,4 +1,5 @@
 import type { StaticFileEntry } from '@stayingupwind/core/manifest';
+import { type ByteRange, requestedRange } from '@stayingupwind/core/request';
 
 import { type CheckedStack, HTTP_OK } from './answers.ts';
 import {
@@ -11,7 +12,6 @@ import {
   type Subject,
   subjectOf,
 } from './asked-again.ts';
-import { type ByteRange, requestedRange } from './byte-ranges.ts';
 import {
   describedFailure,
   expectationOf,
@@ -77,7 +77,7 @@ function selectionOf(
   tag: string,
 ): ByteRange | null | undefined {
   return (file.status ?? HTTP_OK) === HTTP_OK
-    ? requestedRange(new Headers(sent), tag, file.byteLength)
+    ? requestedRange({ method: 'GET', headers: new Headers(sent) }, tag, file.byteLength)
     : undefined;
 }
 

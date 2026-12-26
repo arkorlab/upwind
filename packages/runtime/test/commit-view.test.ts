@@ -9,7 +9,7 @@ vi.setConfig({ testTimeout: 60_000 });
 
 /**
  * What a deployment's Worker tells the authority of the render's view of the tags as it commits
- * (`upwind/packages/cache/src/function/cache-host.ts`): the revision the view was brought up to,
+ * (`packages/cache/src/function/cache-host.ts`): the revision the view was brought up to,
  * and what it held of each of the generation's tags where the runtime says it (`heldTagRevisions`)
  * — which is all the authority excuses an invalidation recorded after the lease on. A runtime from
  * before says only the revision, and its commit is sent with nothing of what the view held.

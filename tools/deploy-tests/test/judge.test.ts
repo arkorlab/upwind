@@ -364,6 +364,25 @@ const WILDCARD_REQUEST = [
   `    at Object.<anonymous> (${AT}/metadata-streaming-cache-components/metadata-streaming-cache-components-wildcard-bots.test.ts:80:5)`,
 ].join('\n');
 
+const STREAM_CANCEL = 'test/e2e/cancel-request/stream-cancel.test.ts';
+/** The case of `stream-cancel` that `title` names, on one of its routes. */
+function streamCase(route: string, title: string): string {
+  return `streaming responses cancel inner stream after disconnect ${route} ${title}`;
+}
+/** What a stalled stream failed with where the request that asks about it waited for good. */
+const STREAM_TIMEOUT = `Error: thrown: "Exceeded timeout of 2500 ms for a test.\nAdd a timeout value to this test to increase the timeout, if this is a long-running test. See https://jestjs.io/docs/api#testname-fn-timeout."\n    at it (${AT_E2E}/cancel-request/stream-cancel.test.ts:61:5)`;
+/** And where workerd refused what it waited for, so that the route answered 500 (run 51687362033). */
+function streamRefusedAt(line: number, expected: string): string {
+  return [
+    'Error: expect(received).toBe(expected) // Object.is equality',
+    '',
+    `Expected: "${expected}"`,
+    'Received: "Internal Server Error (6cfec02f-a714-4f91-b645-4bc460fd8059)"',
+    `    at Object.toBe (${AT_E2E}/cancel-request/stream-cancel.test.ts:${String(line)}:17)`,
+    '    at processTicksAndRejections (node:internal/process/task_queues:104:5)',
+  ].join('\n');
+}
+
 /**
  * What each reviewed suite failed with where it was read, at 16.4.3 or, for a suite first read whole
  * at 16.5.0, there: cut short, the parts its symptom reads.
@@ -410,9 +429,7 @@ const RECORDED: Readonly<Record<string, readonly string[]>> = {
     `Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 200\nReceived: 404\n    at Object.toBe (${AT_E2E}/skip-trailing-slash-redirect/index.test.ts:35:26)`,
     `page.waitForSelector: Timeout 5000ms exceeded.\nCall log:\n  - waiting for locator('#to-another') to be visible\n\n    at Object.elementByCss (${AT_E2E}/skip-trailing-slash-redirect/index.test.ts:127:21)`,
   ],
-  'test/e2e/cancel-request/stream-cancel.test.ts': [
-    `Error: thrown: "Exceeded timeout of 2500 ms for a test.\nAdd a timeout value to this test to increase the timeout, if this is a long-running test. See https://jestjs.io/docs/api#testname-fn-timeout."\n    at it (${AT_E2E}/cancel-request/stream-cancel.test.ts:61:5)`,
-  ],
+  'test/e2e/cancel-request/stream-cancel.test.ts': [STREAM_TIMEOUT],
   'test/e2e/app-dir/otel-middleware-trace/otel-middleware-trace.test.ts': [EVERY_POLL_REFUSED],
   'test/e2e/app-dir/otel-span-end/otel-span-end.test.ts': [
     logsRefusedAt(`${AT}/otel-span-end/otel-span-end.test.ts:25:42`),
@@ -514,6 +531,17 @@ Received: 400
 /** What a case failed with where its suite's cases each failed their own way. */
 const RECORDED_CASES: Readonly<Record<string, readonly string[]>> = {
   ...Object.fromEntries(SVG_FAILURES.map(({ fullName, message }) => [fullName, [message]])),
+  ...Object.fromEntries(
+    ['middleware', 'edge app route handler', 'edge pages api'].flatMap((route) => {
+      return [
+        [streamCase(route, 'cancels stalled stream'), [STREAM_TIMEOUT, streamRefusedAt(67, '1')]],
+        [
+          streamCase(route, 'cancels stream that never sent data'),
+          [STREAM_TIMEOUT, streamRefusedAt(76, '0')],
+        ],
+      ];
+    }),
+  ),
   'otel-middleware-trace - proxy (nodejs runtime) traces a page rendered after NextResponse.next()':
     [
       traceDiff(
@@ -923,17 +951,10 @@ describe('the reviewed cases', () => {
   });
 });
 
-const STREAM_CANCEL = 'test/e2e/cancel-request/stream-cancel.test.ts';
-const STALLED =
-  'streaming responses cancel inner stream after disconnect middleware cancels stalled stream';
-const PROGRESSING =
-  'streaming responses cancel inner stream after disconnect middleware cancels stream making progress';
-const STREAM_TIMEOUT = `Error: thrown: "Exceeded timeout of 2500 ms for a test."\n    at it (/home/runner/work/upwind/upwind/nextjs/test/e2e/cancel-request/stream-cancel.test.ts:61:5)`;
-
-/** `stream-cancel` on `cloudflare`, its middleware's stalled stream timed out beside `progressing`. */
-function streamCancelVerdict(progressing: string, messages: string[] = []): Verdict {
+/** `stream-cancel` on `cloudflare`: the `stalled` stream of a route beside its `progressing` one. */
+function streamCancelVerdict(route: string, stalled: string, progressing: JestCase): Verdict {
   const result = suiteOf(
-    [jestCase(STALLED, 'failed', [STREAM_TIMEOUT]), jestCase(PROGRESSING, progressing, messages)],
+    [jestCase(streamCase(route, 'cancels stalled stream'), 'failed', [stalled]), progressing],
     {},
     STREAM_CANCEL,
   );
@@ -1294,21 +1315,31 @@ describe('the readings of 16.5', () => {
 });
 
 describe('a reading that needs another case to have passed beside it', () => {
-  it('reads a stalled stream where the same route’s progressing stream passed', () => {
-    const verdict = streamCancelVerdict('passed');
+  const PROGRESSING = streamCase('middleware', 'cancels stream making progress');
+  const FAILURES = [
+    { how: 'timed out', message: STREAM_TIMEOUT },
+    { how: 'answered 500', message: streamRefusedAt(67, '1') },
+  ];
 
-    expect(verdict.unexplained).toStrictEqual([]);
-    expect(verdict.cases.reviewed.environment).toBe(1);
-  });
+  it.each(FAILURES)(
+    'reads a stalled stream that $how where the route’s progressing stream passed',
+    ({ message }) => {
+      const verdict = streamCancelVerdict('middleware', message, jestCase(PROGRESSING, 'passed'));
 
-  /** The same timeout where the route's requests themselves stall: no cancellation is to blame. */
-  it('reads nothing where the progressing stream timed out too', () => {
-    const verdict = streamCancelVerdict('failed', [STREAM_TIMEOUT]);
+      expect(verdict.unexplained).toStrictEqual([]);
+      expect(verdict.cases.reviewed.environment).toBe(1);
+    },
+  );
+
+  /** The same failure where the route's requests themselves fail: no cancellation is to blame. */
+  it.each(FAILURES)('reads nothing where the progressing stream $how too', ({ message }) => {
+    const progressing = jestCase(PROGRESSING, 'failed', [message]);
+    const verdict = streamCancelVerdict('middleware', message, progressing);
 
     expect(verdict.unexplained).toStrictEqual([
       {
         suite: STREAM_CANCEL,
-        fullName: STALLED,
+        fullName: streamCase('middleware', 'cancels stalled stream'),
         why: `reviewed (a-disconnect-on-cloudflare), but "${PROGRESSING}" did not pass beside it`,
       },
       { suite: STREAM_CANCEL, fullName: PROGRESSING, why: 'not reviewed' },
@@ -1316,7 +1347,29 @@ describe('a reading that needs another case to have passed beside it', () => {
   });
 
   it('reads nothing where the progressing stream did not run', () => {
-    expect(streamCancelVerdict('skipped').unexplained).toHaveLength(1);
+    const progressing = jestCase(PROGRESSING, 'skipped');
+    const verdict = streamCancelVerdict('middleware', STREAM_TIMEOUT, progressing);
+
+    expect(verdict.unexplained).toHaveLength(1);
+  });
+
+  it('reads no 500 but where the case asks how much of its own stream was written', () => {
+    const progressing = jestCase(PROGRESSING, 'passed');
+
+    for (const message of [streamRefusedAt(65, '1'), streamRefusedAt(67, '0')]) {
+      expect(streamCancelVerdict('middleware', message, progressing).unexplained).toHaveLength(1);
+    }
+  });
+
+  /** workerd refuses the promise on the edge routes alone: a 500 on another is a failure of its own. */
+  it('reads no 500 of a Node.js route', () => {
+    const route = 'node app route handler';
+    const progressing = jestCase(streamCase(route, 'cancels stream making progress'), 'passed');
+
+    expect(streamCancelVerdict(route, STREAM_TIMEOUT, progressing).unexplained).toStrictEqual([]);
+    expect(
+      streamCancelVerdict(route, streamRefusedAt(67, '1'), progressing).unexplained,
+    ).toHaveLength(1);
   });
 });
 

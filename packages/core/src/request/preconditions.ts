@@ -92,7 +92,7 @@ function namesTheAnswer(condition: string, tag: string): boolean {
  * file satisfies.
  */
 export function requestedRange(
-  request: Request,
+  request: Pick<Request, 'headers' | 'method'>,
   tag: string,
   length: number,
 ): ByteRange | null | undefined {

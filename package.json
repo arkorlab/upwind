@@ -30,8 +30,11 @@
     "knip": "knip",
     "local:check": "node packages/local/src/main.ts check",
     "local:serve": "node packages/local/src/main.ts serve",
-    "lint": "eslint . --max-warnings 0",
-    "lint:fix": "eslint . --max-warnings 0 --fix",
+    "lint": "pnpm lint:compiler-runtime && pnpm lint:cache-local && pnpm lint:remaining",
+    "lint:compiler-runtime": "node --max-old-space-size=8192 node_modules/eslint/bin/eslint.js packages/adapter packages/runtime --max-warnings 0",
+    "lint:cache-local": "node --max-old-space-size=8192 node_modules/eslint/bin/eslint.js packages/cache packages/local --max-warnings 0",
+    "lint:remaining": "node --max-old-space-size=8192 node_modules/eslint/bin/eslint.js . --ignore-pattern \"packages/adapter/**\" --ignore-pattern \"packages/runtime/**\" --ignore-pattern \"packages/cache/**\" --ignore-pattern \"packages/local/**\" --max-warnings 0",
+    "lint:fix": "eslint --max-warnings 0 --fix",
     "test": "vitest run",
     "typecheck": "pnpm -r --no-sort typecheck && tsc --noEmit -p tsconfig.json",
     "check:ai": "node packages/upwind/scripts/check-ai.ts"

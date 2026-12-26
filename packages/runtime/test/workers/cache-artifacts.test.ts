@@ -10,7 +10,7 @@ import { createCacheHost } from '../function-cache-host.ts';
 
 /**
  * What a deployment's Worker keeps of the artifacts it reads through its cache host
- * (`upwind/packages/cache/src/function/artifacts.ts`): each isolate holds what it read, and its
+ * (`packages/cache/src/function/artifacts.ts`): each isolate holds what it read, and its
  * data center keeps a copy in the Cache API, so an artifact already read is not read from the
  * authority again.
  *

@@ -11,7 +11,8 @@ style. What is easiest to get wrong:
   `pnpm build` before anything type-aware: siblings read the SDK and auth packages through their
   `dist/`.
 - **Check what you changed:** `pnpm test packages/<name>`, `pnpm --filter <package> typecheck`,
-  `pnpm lint` (it needs `NODE_OPTIONS=--max-old-space-size=8192`), `pnpm format:write` and `pnpm knip`.
+  `pnpm exec eslint packages/<name>` (`pnpm lint` does every package, in more than ten minutes),
+  `pnpm format:write` and `pnpm knip`.
 - **`web-site/` is its own project**, with its own lockfile and its own `AGENTS.md`. It is built with the
   published `upwind`, not with this source, and a merge to `main` deploys it. Each documentation page
   has an English file and a Japanese one: change both, then run `node web-site/scripts/docs/check.mjs`.

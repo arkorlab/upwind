@@ -121,10 +121,12 @@ fi
 export NEXT_DEPLOYMENT_ID="${NEXT_DEPLOYMENT_ID:-$(
   # The directory travels in the environment and is turned into a URL there: a path interpolated into
   # this source would end the string it sits in the moment somebody's checkout has a quote in its name.
+  # The prefix is read from the module core's `exports` names (`./bundle`): nothing that checks this
+  # repository sees an import in a shell script, so one no package promises could go without a word.
   CORE_DIR="${core_dir}" node --input-type=module -e "
     import { pathToFileURL } from 'node:url';
     const core = pathToFileURL(process.env.CORE_DIR + '/');
-    const { DEPLOYMENT_ID_PREFIX } = await import(new URL('src/bundle/schema.ts', core).href);
+    const { DEPLOYMENT_ID_PREFIX } = await import(new URL('src/bundle/index.ts', core).href);
     const { createId } = await import(new URL('src/util/id.ts', core).href);
     process.stdout.write(createId(DEPLOYMENT_ID_PREFIX));
   "

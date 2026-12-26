@@ -15,7 +15,7 @@ import { resourcesLookup } from '../../src/resources.ts';
 
 /**
  * Stand-ins for a namespace, a bucket and a database: the runtime passes any object through
- * untouched. The fixture's Workers hold real ones (`fixture.test.ts`).
+ * untouched. `fixtures/next-local` is asked for real ones (`probe.mts`).
  */
 const NAMESPACE = { kind: 'namespace' };
 const BUCKET = { kind: 'bucket' };

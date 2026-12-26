@@ -17,7 +17,7 @@ import { createCacheHost } from '../function-cache-host.ts';
 
 /**
  * What a deployment's Worker keeps of the delivery records its commits wrote
- * (`upwind/packages/cache/src/function/record-copies.ts`): the authority hands a published commit
+ * (`packages/cache/src/function/record-copies.ts`): the authority hands a published commit
  * the record its settle wrote, and the Worker keeps it in its data center's Cache API, for another
  * isolate there to read where KV — whose cache goes on answering with the generation it replaced,
  * or with none — is behind it. And what the host says of the entry's generation when it answers a

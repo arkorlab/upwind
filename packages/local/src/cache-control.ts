@@ -64,7 +64,7 @@ export function sharedCacheFailure(
 
 /**
  * Why an answer the edge hands on as the application gave it could be kept by a shared cache it is
- * not for, if it could (`unsharedUnlessPublic`, `oss/edge/src/handlers/responses.ts`): as
+ * not for, if it could (`unsharedUnlessPublic`, `packages/edge/src/handlers/responses.ts`): as
  * `sharedCacheFailure`, but for an answer that says of itself a shared cache may keep all of it
  * (`saidPublic`), to a request `sent` with nothing of a visitor's (`anonymous`) — the application
  * said shared caches may keep it, and the edge hands it on so (decided 2026-10-22). What a CDN

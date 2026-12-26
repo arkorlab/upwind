@@ -10,7 +10,7 @@ import { type CacheHostSource, sha256Of } from './shipped.ts';
  * The host speaks to the runtime the Function runs — it hands the runtime its cache, and the
  * runtime holds its own `fetch` from the moment it loads — so it has to be built against the
  * runtime the Function has, one copy of it, not a copy of its own. The shipped host leaves the
- * runtime and the core out (`scripts/workers.ts`), and before a build names it, those imports are
+ * runtime and the core out (`scripts/shipped.ts`), and before a build names it, those imports are
  * pointed at the files the project's own adapter resolves them to: the runtime the build bundles
  * into the Function is then the one the host was bundled against.
  *

@@ -41,7 +41,7 @@ const CONFIRM_PREBUILT = '`upwind deploy --prebuilt`';
  * upload is found again by its tag.
  */
 
-export { type DeployOutcome, report, took, UNCONFIRMED_EXIT } from './outcome.ts';
+export { type DeployOutcome, report, took } from './outcome.ts';
 
 export interface DeployRun {
   readonly scope: AccountScope;

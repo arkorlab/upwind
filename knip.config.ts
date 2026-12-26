@@ -1,23 +1,18 @@
 import type { KnipConfig } from 'knip';
 
 /**
- * Dead-code detection for every workspace package: CI fails on an unused file or an unused
- * dependency.
+ * Dead-code detection for every workspace package: CI fails on an unused file, an unused
+ * dependency or an export nothing imports, and on a setting below that no longer excuses anything.
  *
- * Unused *exports* are not checked, and cannot be. Everything here is a library, and its readers
- * are a host's own code and the suites that drive it — none of which is in this repository. Knip
- * would report every export that only they use, which is most of them.
+ * What a package's own `exports` names is not asked about: its readers are applications and a
+ * host's own code, none of which is in this repository. `packages/edge` and `packages/cache` name
+ * every module of theirs (`./internal/*`), so an export unused there is found by reading alone.
  */
 const config: KnipConfig = {
-  exclude: ['exports', 'types', 'nsExports', 'nsTypes'],
+  // An export only its own file uses is live code: it costs a word, not a function to maintain.
+  ignoreExportsUsedInFile: true,
+  treatConfigHintsAsErrors: true,
   workspaces: {
-    // `playwright` is installed and run inside the Next.js checkout the deploy-tests workflow makes,
-    // which is not a dependency of this repository and never will be.
-    '.': {
-      ignoreBinaries: ['playwright'],
-      // CI invokes the pinned official native fixture control directly.
-      entry: ['tools/native-addon-next-ci.mts'],
-    },
     // The native server and the Rust route's Webpack loader are loaded by generated paths.
     // The PostgreSQL drivers `test/database-pools.test.ts` bundles are imported by the application
     // it writes, not by a module of its own. `test/published-types.ts` is read by `tsc` alone: it
@@ -36,33 +31,28 @@ const config: KnipConfig = {
     'packages/core': {},
     'packages/host': {},
     'packages/deploy': {},
-    // `cloudflare:workers` and `cloudflare:test` are the Workers runtime's own, not npm packages.
     'packages/cache': {
       // The native file-safety regression creates a FIFO with the host's own utility.
       ignoreBinaries: ['mkfifo'],
-      ignoreDependencies: ['cloudflare'],
     },
-    'packages/edge': { ignoreDependencies: ['cloudflare', 'arkor'] },
-    // A local stack's Workers are bundled by path (`bundleWorker`), so nothing imports them; `cloudflare:*`
-    // is the Workers runtime's own.
-    'packages/local': {
-      entry: ['src/workers/{agent,edge,outbound}.ts'],
-      ignoreDependencies: ['cloudflare'],
-    },
+    'packages/edge': { ignoreDependencies: ['arkor'] },
+    // A local stack's Workers are bundled by path (`bundleWorker`), so nothing imports them.
+    'packages/local': { entry: ['src/workers/{agent,edge,outbound}.ts'] },
     // `templates/` is what this package copies, not what it runs: files nothing imports, on purpose.
     'packages/create-upwind': { ignore: ['templates/**'] },
-    // `arkor:*` are the modules the adapter generates beside the runtime and resolves for it;
-    // `cloudflare:*` are the Workers runtime's own. Neither is an npm package.
+    // `arkor:*` are the modules the adapter generates beside the runtime and resolves for it, not an
+    // npm package.
     'packages/runtime': {
-      // The native compiler selects these through build-time aliases rather than source imports.
-      entry: ['src/native/{function,environment,cache-host}.ts'],
-      ignoreDependencies: ['cloudflare', 'arkor'],
+      // The native compiler selects these through build-time aliases rather than source imports, the
+      // last two in place of the module of the same exports a Worker has (`emit.ts`).
+      entry: ['src/native/{function,environment,cache-host,entry,image-source-fetch}.ts'],
+      ignoreDependencies: ['arkor'],
     },
     // `exports` names the `dist` the SDK entry points are built into — so the sources behind
     // them are named here rather than looked for through files this has not built.
     'packages/sdk': {
       entry: [
-        'src/{index,db,kv,blob,durable-object,ai,service,websocket,errors}.ts',
+        'src/{index,db,kv,blob,durable-object,ai,workflow,service,logs,websocket,errors}.ts',
         'scripts/check-ai-types.ts',
         'test/consumer-types/errors.ts',
         'test/consumer-types/logs.ts',
@@ -76,7 +66,6 @@ const config: KnipConfig = {
       // The Workers a deploy ships are bundled by path, so each is an entry of its own.
       entry: [
         'src/resources/entry.ts',
-        'src/websocket-dev.ts',
         'src/deploy/workers/{agent,edge}.ts',
         // A program the star question's suite runs under a PTY, by path.
         'test/star/driver.ts',
@@ -85,7 +74,6 @@ const config: KnipConfig = {
       // bundle for the Public Suffix List it carries: the command installs it instead.
       ignoreDependencies: ['tldts'],
     },
-    'tools/benchmark': { entry: ['src/main.ts', 'src/publish.ts'] },
     // The readers, and the server a local target serves a fixture with, are started as child
     // processes by path, so nothing here imports them.
     'tools/deploy-tests': {
@@ -103,8 +91,6 @@ const config: KnipConfig = {
       // Local release-verification fixtures use the host's GnuPG installation.
       ignoreBinaries: ['gpg', 'gpgconf'],
     },
-    // The lifetime control is run directly by CI, beside the Next.js matrix runner.
-    'tools/next-matrix': { entry: ['src/node-handler-lifetime.ts'] },
     // The file-safety regression creates a FIFO with the host's own utility.
     'tools/vocabulary': { ignoreBinaries: ['mkfifo'] },
   },

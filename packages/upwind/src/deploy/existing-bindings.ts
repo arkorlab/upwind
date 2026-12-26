@@ -36,8 +36,6 @@ export const EXISTING_BINDING_KINDS = [
   'images',
 ] as const;
 
-export type ExistingBindingKind = (typeof EXISTING_BINDING_KINDS)[number];
-
 /** One binding to a resource on the account, under the name the application reads it by. */
 export type ExistingBinding =
   | { readonly name: string; readonly type: 'hyperdrive'; readonly id: string }

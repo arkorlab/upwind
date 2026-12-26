@@ -69,11 +69,4 @@ export function htmlResponse(chunks: readonly Uint8Array[], init: ResponseInit =
   return new Response(body, { status: init.status ?? 200, headers });
 }
 
-/** A promise that never settles (exercises timeouts). */
-export function neverSettles<T>(): Promise<T> {
-  return new Promise<T>(() => {
-    // Intentionally never settles.
-  });
-}
-
 /** An origin response whose body stalls after the first chunk and whose `cancel()` never settles. */

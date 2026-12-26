@@ -9,21 +9,17 @@ import {
 
 import { PROJECT_NAME } from './names.ts';
 
-interface OwnedBinding {
+interface OwnedObjectPreview {
   readonly binding: string;
   readonly ownerWorker: string;
   readonly classExport: string;
   readonly storage: 'sqlite';
-}
-
-type MigrationPreview =
-  | { readonly kind: 'none' }
-  | { readonly kind: 'initial'; readonly newSqliteClasses: readonly [string] }
-  | { readonly kind: 'initial-if-absent'; readonly newSqliteClasses: readonly [string] };
-
-interface OwnedObjectPreview extends OwnedBinding {
   readonly sourceClass: string;
-  readonly migration: MigrationPreview;
+  /** Only if absent: a dry run does not read what the account already has. */
+  readonly migration: {
+    readonly kind: 'initial-if-absent';
+    readonly newSqliteClasses: readonly [string];
+  };
 }
 
 interface OwnedObjectPlanInput {
@@ -33,10 +29,6 @@ interface OwnedObjectPlanInput {
   readonly exportsByBinding: ReadonlyMap<string, ReadonlySet<string>>;
   /** Binding names only. No secret values or namespace identifiers belong here. */
   readonly reservedBindings: ReadonlySet<string>;
-  /** Omitted means unknown; an explicitly empty inventory is different. */
-  readonly priorOwnedBindings?: readonly (Omit<OwnedBinding, 'storage'> & {
-    readonly storage: string;
-  })[];
 }
 
 type OwnedObjectPlan =
@@ -46,7 +38,7 @@ type OwnedObjectPlan =
     }
   | {
       readonly status: 'preview';
-      readonly priorState: 'unverified' | 'supplied';
+      readonly priorState: 'unverified';
       readonly objects: readonly OwnedObjectPreview[];
     };
 
@@ -103,38 +95,7 @@ function checkDeclarations(input: OwnedObjectPlanInput, problems: string[]) {
   return bindings;
 }
 
-function checkPriorBindings(
-  input: OwnedObjectPlanInput,
-  bindings: ReadonlyMap<string, DurableObjectDeclaration>,
-  problems: string[],
-): ReadonlySet<string> {
-  const priorBindings = new Set<string>();
-  if (input.priorOwnedBindings === undefined) return priorBindings;
-  for (const prior of input.priorOwnedBindings) {
-    if (priorBindings.has(prior.binding)) {
-      problems.push(`Prior Durable Object inventory repeats binding "${prior.binding}".`);
-      continue;
-    }
-    priorBindings.add(prior.binding);
-    if (!bindings.has(prior.binding)) {
-      problems.push(
-        `Prior Durable Object binding "${prior.binding}" is missing from the build; deletion or rename is not supported.`,
-      );
-    } else if (
-      prior.ownerWorker !== ownerName(input.project, prior.binding) ||
-      prior.classExport !== DURABLE_OBJECT_EXPORT ||
-      prior.storage !== 'sqlite'
-    ) {
-      problems.push(
-        `Prior Durable Object binding "${prior.binding}" does not match the proposed owner, export or SQLite storage; adoption is not supported.`,
-      );
-    }
-  }
-
-  return priorBindings;
-}
-
-/** Preview only: even a complete input inventory is not authorization to mutate an account. */
+/** Preview only: a plan is not authorization to mutate an account. */
 export function planOwnedDurableObjects(input: OwnedObjectPlanInput): OwnedObjectPlan {
   if (!PROJECT_NAME.test(input.project)) {
     return {
@@ -145,7 +106,6 @@ export function planOwnedDurableObjects(input: OwnedObjectPlanInput): OwnedObjec
 
   const problems: string[] = [];
   const bindings = checkDeclarations(input, problems);
-  const priorBindings = checkPriorBindings(input, bindings, problems);
   if (problems.length > 0) {
     return { status: 'invalid', problems: problems.toSorted(compareBindings) };
   }
@@ -168,17 +128,12 @@ export function planOwnedDurableObjects(input: OwnedObjectPlanInput): OwnedObjec
       classExport: DURABLE_OBJECT_EXPORT,
       storage: 'sqlite',
       sourceClass: declaration.className,
-      migration: priorBindings.has(binding)
-        ? { kind: 'none' }
-        : {
-            kind: input.priorOwnedBindings === undefined ? 'initial-if-absent' : 'initial',
-            newSqliteClasses: [DURABLE_OBJECT_EXPORT],
-          },
+      migration: { kind: 'initial-if-absent', newSqliteClasses: [DURABLE_OBJECT_EXPORT] },
     });
   }
   return {
     status: 'preview',
-    priorState: input.priorOwnedBindings === undefined ? 'unverified' : 'supplied',
+    priorState: 'unverified',
     objects,
   };
 }

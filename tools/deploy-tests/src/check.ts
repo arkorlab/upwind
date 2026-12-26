@@ -385,6 +385,17 @@ async function suiteEnvScenario(
 
 async function main(groups: readonly CheckGroup[]): Promise<void> {
   const workDir = mkdtempSync(path.join(os.tmpdir(), 'upwind-deploy-tests-check-'));
+  // Above every stand-in application, none of which names a pnpm: Corepack, which CONTRIBUTING.md
+  // installs pnpm with, reads the pin from there, where it would otherwise run the version it was
+  // released with. 0.37.0's is pnpm 11.29.0, which writes over the `next` that the check of a missing
+  // build script puts in `node_modules/.bin`, and the check failed on an unchanged checkout.
+  const { packageManager } = JSON.parse(readFileSync(path.join(REPO, 'package.json'), 'utf8')) as {
+    packageManager: string;
+  };
+  writeFileSync(
+    path.join(workDir, 'package.json'),
+    JSON.stringify({ private: true, packageManager }),
+  );
   const appDir = path.join(workDir, 'application');
   mkdirSync(appDir);
   writeApplication(appDir);
