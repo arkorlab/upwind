@@ -97,7 +97,7 @@ function builtFunction(
     },
     sourceMaps: [],
     inputs: [],
-    embeddedWasm: [],
+    wasm: [],
   };
 }
 

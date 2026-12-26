@@ -67,7 +67,7 @@ function worker(input: BuildFunctionInput): Promise<BuiltFunction> {
     dependencies: own,
     sourceMaps: [],
     inputs: input.entries.map((entry) => ({ file: entry.filePath, bytes: WORKER_ROUTE_BYTES })),
-    embeddedWasm: [],
+    wasm: [],
   });
 }
 

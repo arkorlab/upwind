@@ -391,17 +391,17 @@ async function piecesOf(route: RouteCode, input: SplitInput, weights: Weights): 
       weights.items.set(key, { bytes, code: true });
     }
   }
-  const code = new Set([...files.app, ...files.edge].map((file) => path.resolve(file)));
-  for (const { file, module } of input.single.embeddedWasm) {
-    if (code.has(path.resolve(file))) {
+  // One module, whether a route has the file of it or has it in its code, and none where nothing
+  // reads the file: a trace names more WebAssembly than the Function carries (`WasmCollector`).
+  const reached = new Set(
+    [...files.app, ...files.edge, ...wasmOf(route)].map((file) => path.resolve(file)),
+  );
+  for (const { file, module } of input.single.wasm) {
+    const bytes = weights.modules.get(module);
+    if (bytes !== undefined && reached.has(path.resolve(file))) {
       pieces.push(`w:${module}`);
-      weights.items.set(`w:${module}`, { bytes: weights.modules.get(module) ?? 0, code: true });
+      weights.items.set(`w:${module}`, { bytes, code: true });
     }
-  }
-  for (const file of wasmOf(route)) {
-    const name = `w:${path.resolve(file)}`;
-    pieces.push(name);
-    weights.items.set(name, { bytes: await sizeOf(file), code: true });
   }
   const read = tracedFiles(
     [{ assets: route.assets }],

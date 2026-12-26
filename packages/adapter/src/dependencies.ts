@@ -21,9 +21,8 @@ export interface DependencyInput {
 }
 
 /**
- * A compiled module of the Function's that a bundle reads without a published global: one it imports
- * by name (`object-wasm.ts`), whose `file` it is, or one taken out of the code of `file`
- * (`embedded-wasm.ts`).
+ * A compiled module of the Function's, and the `file` it came from: the `.wasm` that it is
+ * (`object-wasm.ts`, `wasm.ts`), or the code it was taken out of (`embedded-wasm.ts`).
  */
 export interface CompiledWasmModule {
   readonly file: string;
@@ -97,7 +96,7 @@ export interface BundleDependencies {
    * `patches` instead, as the `wasm-loader` patch's table.
    */
   readonly wasmModules: readonly string[];
-  /** The compiled modules read without one: imported by name, or taken out of a package's code. */
+  /** The compiled modules read without a global: imported by name, or taken out of a package's code. */
   readonly compiledWasmModules?: readonly CompiledWasmModule[];
 }
 

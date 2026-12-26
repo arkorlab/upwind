@@ -5,6 +5,7 @@ import { sha256Hex } from '@stayingupwind/core/artifact';
 import { EMBEDDED_WASM_GLOBAL } from '@stayingupwind/core/embedded-wasm';
 import { compareCodeUnits } from '@stayingupwind/core/util';
 
+import type { CompiledWasmModule } from './dependencies.ts';
 import type { EdgeEntry } from './edge.ts';
 import { webpackRustAssetDigest } from './rust-routes/webpack-assets.ts';
 
@@ -126,6 +127,11 @@ export class WasmCollector {
   /** The digest of a file already offered; `undefined` when no trace ever named it. */
   shaFor(filePath: string): string | undefined {
     return this.#byFile.get(path.resolve(filePath));
+  }
+
+  /** The module each file offered is, whether or not it ships. */
+  get files(): CompiledWasmModule[] {
+    return [...this.#byFile].map(([file, sha256]) => ({ file, module: wasmModuleName(sha256) }));
   }
 
   /** The modules that ship: every one something reads, in a stable order. */

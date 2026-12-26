@@ -272,7 +272,7 @@ function builtWith(
     dependencies: {} as BuiltFunction['dependencies'],
     sourceMaps: [],
     inputs,
-    embeddedWasm: [],
+    wasm: [],
   };
 }
 
@@ -338,7 +338,7 @@ describe.each([
 });
 
 describe('a plan of routes whose packages have WebAssembly in their code', () => {
-  it('weighs each module with the route that reaches it, not with what every Function carries', async () => {
+  it('weighs each module once, with the route that reaches it, and none that nothing reads', async () => {
     const pages = ['a', 'b'].map((name) => {
       return {
         id: `/${name}`,
@@ -346,6 +346,12 @@ describe('a plan of routes whose packages have WebAssembly in their code', () =>
         module: wasmModuleName(name.repeat(64)),
       };
     });
+    // Each page's trace names the module's own file beside the code that has it, and one more.
+    const unread = {
+      file: '/project/node_modules/unread.wasm',
+      module: wasmModuleName('c'.repeat(64)),
+    };
+    const files = pages.map(({ file, module }) => ({ file: `${file}.wasm`, module }));
     const single = builtWith(
       [
         { name: 'index.mjs', type: 'esm', bytes: 100 * 1024 },
@@ -355,11 +361,14 @@ describe('a plan of routes whose packages have WebAssembly in their code', () =>
       pages.map(({ file }) => ({ file, bytes: 50 * 1024 })),
     );
     const plan = await planSplit({
-      routes: pages.map(({ id, file }) => routeReading(id, file)),
+      routes: pages.map(({ id, file }) => {
+        const wasm = [`${file}.wasm`, unread.file];
+        return { ...routeReading(id, file), wasm };
+      }),
       shipped: [],
       staticDigests: new Set(),
       manifests: [],
-      single: { ...single, embeddedWasm: pages },
+      single: { ...single, wasm: [...files, unread, ...pages] },
       every: everyFunction('', []),
       base: [],
       projectDir: '/project',
