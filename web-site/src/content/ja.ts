@@ -85,7 +85,7 @@ export const ja = {
     report: '測り方と結果を見る',
     daily: {
       title: '毎晩テストしています。',
-      body: 'Next.js 自身のデプロイテストを、Cloudflare のランタイムと Node.js の両方で毎晩実行しています。対応範囲の Next.js リリースも、毎日ビルドして確かめています。',
+      body: 'Next.js 自身のデプロイテストを、Cloudflare のランタイムと Node.js の両方で毎晩実行しています。対応範囲の Next.js は、すべてのリリースを毎日確認しています。',
       runs: '実行結果を見る',
     },
   },

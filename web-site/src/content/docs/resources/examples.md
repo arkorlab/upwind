@@ -211,7 +211,7 @@ Its [README](https://github.com/arkorlab/upwind/tree/main/examples/next-go#deplo
 
 ## Fixtures
 
-[`fixtures/`](https://github.com/arkorlab/upwind/tree/main/fixtures) is where to see the smallest app that uses a feature. The repository's tests build each one with every Next.js in the supported range. Among them:
+[`fixtures/`](https://github.com/arkorlab/upwind/tree/main/fixtures) is where to see the smallest app that uses a feature. Every day, the repository's tests build them with the oldest and the newest Next.js in the supported range, and with the newest canary. Among them:
 
 | Fixture                                                                                                      | What it uses                                                                                          |
 | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |

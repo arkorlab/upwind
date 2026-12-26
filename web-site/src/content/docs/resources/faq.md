@@ -59,7 +59,7 @@ Yes, beside the App Router or on its own: `getStaticProps`, `getServerSideProps`
 
 ### Does it work with webpack?
 
-`upwind build` builds a static export with webpack, and server-rendered pages experimentally. `upwind dev` uses Turbopack, Next.js 16's default. See [Add Upwind to an existing app](/docs/get-started/existing-app#webpack).
+Yes. Set `adapterPath` in `next.config` and run `next build --webpack`: Upwind takes a static export from it, and, experimentally, server-rendered pages for Cloudflare Workers. `upwind dev` and `upwind build` use Turbopack, Next.js 16's default. See [Add Upwind to an existing app](/docs/get-started/existing-app#webpack).
 
 ### Does it work on Windows?
 

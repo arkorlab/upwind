@@ -59,7 +59,7 @@ Next.js 16.2 以降の 16.x（`>=16.2.0 <17`）です。Next.js の Adapter API 
 
 ### webpack でも使えますか？
 
-`upwind build` は、静的エクスポートを webpack でビルドできます。サーバーレンダリングするページの webpack ビルドは実験的機能です。`upwind dev` は Next.js 16 の標準である Turbopack を使います。[既存のアプリに Upwind を追加する](/docs/get-started/existing-app#webpack)をご覧ください。
+はい。`next.config` に `adapterPath` を設定し、`next build --webpack` を実行してください。静的エクスポートに対応しています。サーバーレンダリングするページも、Cloudflare Workers 向けに実験的にビルドできます。`upwind dev` と `upwind build` は、Next.js 16 の標準である Turbopack を使います。[既存のアプリに Upwind を追加する](/docs/get-started/existing-app#webpack)をご覧ください。
 
 ### Windows で動きますか？
 

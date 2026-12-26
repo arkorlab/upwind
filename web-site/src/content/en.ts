@@ -91,7 +91,7 @@ export const en = {
     report: 'See how each was measured',
     daily: {
       title: 'Tested nightly.',
-      body: 'Next.js’s own deployment tests run against Upwind every night, on Cloudflare’s runtime and on Node.js. Each Next.js release in the supported range is built every day.',
+      body: 'Next.js’s own deployment tests run against Upwind every night, on Cloudflare’s runtime and on Node.js. Every Next.js release in the supported range is checked every day.',
       runs: 'See the runs',
     },
   },
