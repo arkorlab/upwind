@@ -554,7 +554,7 @@ only of what they name, which are taken not to throw — with nothing between th
 constructor, unless the class is constructed where it is made (an `import()` too, where it, or a
 promise chained from it, is awaited there, or where a `catch` of its own chain hands its rejection
 to a function made there whose body is plain, and what the chain calls past that is plain as well,
-unless such a `catch` further on takes what it throws) — the `.wasm` the bundler resolved itself, each with the global the Function publishes it under — and the Function's
+unless such a `catch` further on takes what it throws) — the `.wasm` the bundler resolved itself, each with the global the Function publishes it under, and what was taken out of the code, each with the file it was in — and the Function's
 modules, with what they weigh together before and after gzip. The audit (`auditFunction`), which
 each of a Function's bundles goes through, fails the build on a `require("vm")` or
 `runInNewContext` that survived in its code — not in its text, so a page may say either — a built-in
@@ -829,18 +829,40 @@ evaluated — which imports each module once and publishes it under every name t
   Turbopack's file read into a read of this global — and for a `?module` import the app bundler
   resolved itself, as `@vercel/og`'s edge build writes them.
 
-A deployment whose build reached no WebAssembly at all has no `wasm.mjs` and no `wasm/*` module;
-its Function is byte for byte what it was before. Where a trace merely mentioned a `.wasm` — and
-`@vercel/og` puts 1.4 MiB of it in the trace of every page that imports anything of Next.js's
-metadata — the module itself does not travel unless something was found to read it; the (then
-empty) `wasm.mjs` still does, because what the runtime bundle imports is settled before the app
-bundle has resolved its `?module` imports.
+Where a trace merely mentioned a `.wasm` — and `@vercel/og` puts 1.4 MiB of it in the trace of every
+page that imports anything of Next.js's metadata — the module itself does not travel unless
+something was found to read it. `wasm.mjs` is in every Function, with nothing in it where the build
+reached no WebAssembly: the runtime, which imports it, is bundled alongside the app bundle, and what
+a package carries in its own code is known once that is done.
 
 What this is checked against is Next.js's own `test/e2e/edge-can-use-wasm-files`, whose shape
 `fixtures/next-edge` repeats: `import wasm from './add.wasm?module'` in a middleware and in a
 route with `runtime = 'edge'`, called twice. `fixtures/next-minimal` does the same on the Node.js
 runtime, in both of the forms Turbopack compiles — `?module`, which compiles, and the plain
 import, which instantiates.
+
+### In a package's own code
+
+A package that has to run wherever it is installed often carries its WebAssembly in its JavaScript,
+as base64, and has the decoded bytes compiled as it runs: Prisma 7's query compiler, shiki's regular
+expression engine, hash-wasm, yoga-layout, libsodium-wrappers, the Workflow SDK's QuickJS. workerd
+refuses that ("Wasm code generation disallowed by embedder"), so each such module is taken out of
+the code and carried as any other `.wasm` is, and the package runs as it was published:
+
+- **The Function's bundler** (`embedded-wasm.ts`) finds every string in the code that is a whole
+  module, bare or as a data URI, plain or gzipped, in the build's own chunks and in the packages they
+  leave to the runtime. It gives the module to `wasm.mjs`, which publishes it by its sha256, and
+  leaves in its place the base64 of a stand-in: a valid module of 81 bytes whose one section holds
+  that sha256.
+- **The runtime** (`@stayingupwind/runtime`) answers `new WebAssembly.Module`, `WebAssembly.compile`
+  and `WebAssembly.instantiate` for a stand-in with the module it names, compiled already. The
+  package decodes the stand-in with the decoder it brought, and gets its own module back.
+- **shiki decompresses its engine as its module is evaluated**, with a `DecompressionStream`, and
+  workerd allows no I/O outside a request. That one expression becomes a promise of the bytes it was
+  given, which are not compressed.
+
+`.arkor/dependencies.json` names each module and the file it was in, under the Function's
+`compiledWasmModules`. A Function for Node.js is left as it is: Node.js compiles what it is handed.
 
 ## PostgreSQL clients
 
@@ -1167,12 +1189,11 @@ The webhook route the SDK generates stays an application route.
 
 - **The engine is QuickJS.** workerd's `node:vm` is a stub that throws, and 4.x of the SDK runs
   workflows on nothing else, so a build with `workflow` older than 5 fails, saying so. The runtime
-  sets `WORKFLOW_VM=quickjs` (a project's own value wins), and the `workflow-quickjs-wasm` patch
-  ships the WebAssembly the engine embeds as a base64 string as a compiled module of its own,
-  as every other `.wasm` is: Cloudflare forbids compiling WebAssembly at run time. In the workflow
-  Function, the `node:vm` its chunks import — and never call, on that engine — resolves to a module
-  that throws if it ever is; the application's and the middleware's Functions still refuse it at
-  build time.
+  sets `WORKFLOW_VM=quickjs` (a project's own value wins), and the engine's WebAssembly is carried
+  compiled, as [any package's own](#in-a-packages-own-code) is. A build that finds none in the
+  workflow Function fails, saying so: no workflow would run there. In that Function, the `node:vm`
+  its chunks import — and never call, on that engine — resolves to a module that throws if it ever
+  is; the application's and the middleware's Functions still refuse it at build time.
 - **The SDK's own Worlds stay out.** `@workflow/world-local` keeps its state on a file system and
   `@workflow/world-vercel` reaches Vercel; neither can run in a Function, so `modifyConfig` aliases
   both to modules that refuse (`turbopack.resolveAlias`), which keeps about a megabyte out of every
@@ -1194,14 +1215,14 @@ it, and holds the catalog's own pin to being inside it, since that pin is the ve
 below use when they are given no other. Two checks hold the range itself to Next.js rather than
 leaving it a number somebody wrote once:
 
-| Check                                             | What it answers                                                                                                                                                                                                                                                                                                                                                              |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm check:patches` (`scripts/check-patches.ts`) | the eighteen rewrites that reach Next.js's own package still find what they insist on. A patch is a pure function of a file's source, so this needs no build: the files come out of the published package. With no flags, the installed Next.js — seconds, no network, and what every pull request runs. With `--range`, every release the range admits                      |
-| `pnpm check:matrix` (`tools/next-matrix`)         | the other seven, and the eighteen again, against a real `next build` of the applications under `fixtures/`. `turbopack-runtime`, `webpack-runtime`, `turbopack-root`, `wasm-loader`, `runtime-wasm-loader`, `vercel-og` and `workflow-quickjs-wasm` rewrite what the build _writes_ rather than what Next.js ships, and no reading of a package produces a Turbopack runtime |
+| Check                                             | What it answers                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm check:patches` (`scripts/check-patches.ts`) | the eighteen rewrites that reach Next.js's own package still find what they insist on. A patch is a pure function of a file's source, so this needs no build: the files come out of the published package. With no flags, the installed Next.js — seconds, no network, and what every pull request runs. With `--range`, every release the range admits |
+| `pnpm check:matrix` (`tools/next-matrix`)         | the other six, and the eighteen again, against a real `next build` of the applications under `fixtures/`. `turbopack-runtime`, `webpack-runtime`, `turbopack-root`, `wasm-loader`, `runtime-wasm-loader` and `vercel-og` rewrite what the build _writes_ rather than what Next.js ships, and no reading of a package produces a Turbopack runtime       |
 
-**The first check cannot speak for all twenty-five, and it does not claim to.** It names the seven
+**The first check cannot speak for all twenty-four, and it does not claim to.** It names the six
 it cannot reach and requires every other patch to fire, so one whose target stopped matching is a
-failure rather than a patch quietly reclassified. The seven are the matrix's, and what the build
+failure rather than a patch quietly reclassified. The six are the matrix's, and what the build
 writes is where most of what moves has moved: of the five differences reaching down to 16.2 turned
 up, four were invisible to a package read — the WebAssembly loader's move, the leftover
 `turbopack-runtime` was reading, a chunk where a minifier had renamed `scheduleOnNextTick`, and a

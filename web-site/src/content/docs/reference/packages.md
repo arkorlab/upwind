@@ -136,6 +136,7 @@ The contracts the other packages share. Published as TypeScript source, with `si
 | `./paas/go-proxy`  | The Go proxy's binding, `UPWIND_GO_PROXY`, and which Function hosts it                                             |
 | `./paas/python`    | The Python Functions' binding, `UPWIND_PYTHON`, and the header that names the one a request is for                 |
 | `./source-archive` | Original sources kept beside a compact source map                                                                  |
+| `./embedded-wasm`  | :badge[Next release]{tone="next"} What stands in for WebAssembly taken out of a package's code                     |
 
 ## Private packages
 

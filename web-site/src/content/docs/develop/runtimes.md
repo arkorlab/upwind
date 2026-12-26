@@ -46,7 +46,7 @@ The flag applies to the whole zone: every `fetch()` to any hostname on your zone
 
 - **No native addons.** A Worker cannot load a `.node` file through `process.dlopen`. See [Native Node.js addons](#native-nodejs-addons).
 - **No code generation from strings.** `eval()` and `new Function()` are refused by Workers, and `node:vm` does not work. The build refuses `vm` in a bundle; see [The build-time audits](#the-build-time-audits). It does not refuse the other two: a package that uses one as it loads, as `firebase-admin/firestore` does, builds, and its route answers 500. An MCP server made with `@next/mcp` works: `upwind build` gives its Function the MCP SDK's Workers validator, which checks the tools' schemas without `new Function()`.
-- **No compiling WebAssembly from bytes at request time.** Ship `.wasm` as an import instead; see [WebAssembly](#webassembly). Prisma 7 has [a setting](/docs/storage/database#prisma) that does so.
+- **No compiling WebAssembly from bytes at request time.** Ship `.wasm` as an import instead; see [WebAssembly](#webassembly). Prisma 7 has [a setting](/docs/storage/database#prisma) that does so. :badge[Next release]{tone="next"} [Packages with their own WebAssembly](#packages-with-their-own-webassembly) work as they are.
 - **No long-lived process.** An isolate serves many requests at once and can be discarded between them. Memory you keep in a module is per isolate, not shared. A connection belongs to the request that opened it; a [PostgreSQL client made at module scope](/docs/storage/database#postgresql) is served per request, so it works unchanged. :badge[Next release]{tone="next"} So is a [Redis client](/docs/storage/database#redis).
 - **No listening sockets.** Nothing in a Function can `listen()`.
 
@@ -147,6 +147,12 @@ declare module '*.wasm?module' {
 - **A `.wasm` that is only traced, never read, does not travel.** `@vercel/og` puts 1.4 MiB of WebAssembly in the trace of every page that imports Next.js's metadata; it ships only where an image is drawn.
 
 Do not ship `.wasm` bytes as data and call `WebAssembly.compile()` on them: Workers refuse to compile WebAssembly that was not uploaded as a module.
+
+### Packages with their own WebAssembly :badge[Next release]{tone="next"}
+
+Packages such as Prisma 7, shiki, hash-wasm, yoga-layout and libsodium-wrappers carry WebAssembly in their JavaScript, as base64, and compile it as they run. They work on Upwind as they are, with nothing to set up. The build takes the WebAssembly out of the package's code and ships it like an imported `.wasm`: compiled once, at upload, for the Node.js runtime and the edge runtime alike.
+
+With 0.9.0, add [one line to Prisma 7's schema](/docs/storage/database#prisma), and give shiki its [JavaScript engine](https://shiki.style/guide/regex-engines#javascript-regexp-engine).
 
 ## Native Node.js addons
 
