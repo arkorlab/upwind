@@ -136,13 +136,11 @@ Upwind は Next.js アプリから Worker を作るので、自前の Worker エ
 
 Upwind はビルド中にこうした問題を調べ、見つかった場合は理由と直し方を示してビルドを失敗させます。[ビルドに失敗した場合](/docs/get-started/existing-app#if-the-build-fails)をご覧ください。リクエストに応答して初めて現れる問題は、`upwind preview --check` が見つけます。メッセージの一覧は[トラブルシューティング](/docs/resources/troubleshooting)にあります。
 
-### Arkor Hosting は必要ですか？
+### Arkor Hosting は必要ですか？ Node.js サーバーを複数台で動かせますか？
 
-必要ありません。自分の Cloudflare アカウントにデプロイするか、[Node.js 向けのビルド](/docs/deploy/node)を好きなサーバーやコンテナで動かせます。Arkor はこのサイトを配信しているホストで、自分のアカウントを管理せずに使いたい場合に選べます。
+Arkor Hosting は必要ありません。自分の Cloudflare アカウントにデプロイするか、[Node.js 向けのビルド](/docs/deploy/node)を好きなサーバーやコンテナで動かせます。Arkor はこのサイトを配信しているホストで、自分のアカウントを管理せずに使いたい場合に選べます。
 
-### Node.js サーバーを複数台で動かせますか？
-
-はい。ロードバランサーの後ろに並べて動かせます。`next start` と同じようにキャッシュはサーバーごとに別々なので、1 台でタグを無効化しても、ほかのサーバーには伝わりません。Cloudflare Workers では、1 つのキャッシュをデプロイ全体で使います。
+Node.js サーバーは、ロードバランサーの後ろに複数台並べて動かせます。`next start` と同じようにキャッシュはサーバーごとに別々なので、1 台でタグを無効化しても、ほかのサーバーには伝わりません。Cloudflare Workers では、1 つのキャッシュをデプロイ全体で使います。
 
 ## 開発する
 

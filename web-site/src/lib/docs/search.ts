@@ -91,6 +91,7 @@ const INTENTS: readonly {
   },
   {
     phrases: ['workers paid', 'paid plan', '有料プラン'],
+    unless: ['log', 'logs', 'logging', 'ログ'],
     slug: 'resources/faq',
     id: 'does-upwind-need-cloudflare-workers-paid',
   },

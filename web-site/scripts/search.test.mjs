@@ -77,6 +77,8 @@ test('a question about cost finds the page that answers it', () => {
     ['ja', '有料プラン'],
   ]);
   assert.equal(top('en', 'Workers Logs pricing', 1)[0], 'develop/observability');
+  // A log's price is another question, whichever plan it names.
+  assert.ok(!top('en', 'Workers Paid logs').includes('resources/faq'));
 });
 
 test('a way in from another host finds its guide, in either language', () => {

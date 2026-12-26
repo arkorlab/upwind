@@ -136,13 +136,11 @@ Because `next build` runs on Node.js, and Workers is a different runtime: there 
 
 Upwind looks for these while it builds, and fails the build with the reason and a fix: see [If the build fails](/docs/get-started/existing-app#if-the-build-fails). `upwind preview --check` then finds what only shows when a request is answered. [Troubleshooting](/docs/resources/troubleshooting) lists the messages.
 
-### Do I need Arkor Hosting?
+### Do I need Arkor Hosting, and can I run several Node.js servers?
 
-No. Deploy to your own Cloudflare account, or run the [Node.js build](/docs/deploy/node) on a server or container you choose. Arkor hosts this site, for those who want no account to run.
+You do not need Arkor Hosting. Deploy to your own Cloudflare account, or run the [Node.js build](/docs/deploy/node) on a server or container you choose. Arkor hosts this site, for those who want no account to run.
 
-### Can I run several Node.js servers?
-
-Yes, behind a load balancer. Each server keeps a cache of its own, as with `next start`, so a tag invalidated on one is not invalidated on the others. On Cloudflare Workers, one cache serves the whole deployment.
+You can run several Node.js servers behind a load balancer. Each server keeps a cache of its own, as with `next start`, so a tag invalidated on one is not invalidated on the others. On Cloudflare Workers, one cache serves the whole deployment.
 
 ## Working on your app
 
