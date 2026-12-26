@@ -32,6 +32,14 @@ const DEPENDENCIES = 'node_modules';
 /** Files a build or a tool rewrites as it runs, wherever they are. */
 const WRITTEN_FILES = new Set(['.DS_Store', 'next-env.d.ts']);
 const WRITTEN_SUFFIX = '.tsbuildinfo';
+/**
+ * How the name of a log ends, which the output of a command is kept in. `upwind build > build.log`
+ * leaves the log newer than the bundle, since Next.js prints its routes once the bundle is written,
+ * and the build the notice asks for writes the log again: the notice would never go.
+ */
+const LOG_SUFFIX = '.log';
+/** The directory Next.js serves as it is: a file in it is the application's, whatever it is called. */
+const SERVED_DIRECTORY = 'public';
 /** How many entries are looked at, at most: a larger project is walked only that far. */
 const MAX_ENTRIES = 50_000;
 /** How many files are asked for their times at once. */
@@ -82,11 +90,19 @@ async function entriesOf(directory: string, budget: number): Promise<Dirent[]> {
   return read;
 }
 
+/** Whether the entry of the directory is a log a command wrote, and no file the application serves. */
+function isLog(entry: Dirent, relative: string): boolean {
+  const served = relative === SERVED_DIRECTORY || relative.startsWith(`${SERVED_DIRECTORY}/`);
+  return entry.isFile() && entry.name.endsWith(LOG_SUFFIX) && !served;
+}
+
 /** A directory's entries, relative to the project, within the budget left. */
 async function listing(projectDir: string, relative: string, budget: number): Promise<Listing> {
   const read = await entriesOf(path.join(projectDir, relative), budget);
   const sorted = read.toSorted((a, b) => compareCodeUnits(a.name, b.name));
-  const counted = sorted.filter((entry) => !skipped(entry, relative === ''));
+  const counted = sorted.filter(
+    (entry) => !skipped(entry, relative === '') && !isLog(entry, relative),
+  );
   const named = (entry: Dirent): string =>
     relative === '' ? entry.name : `${relative}/${entry.name}`;
   return {

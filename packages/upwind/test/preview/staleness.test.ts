@@ -90,4 +90,21 @@ describe('what of a project changed after its build', () => {
       named: [],
     });
   });
+
+  it('skips a log, the one the build printed to among them', async () => {
+    const dir = projectOf({
+      // `upwind build > build.log`: Next.js prints its routes once the bundle is written.
+      'build.log': AFTER,
+      'logs/preview.log': AFTER,
+      // Of the project's own, whatever its name says.
+      'lib/log.ts': AFTER,
+      // Served as it is: a file there is the application's.
+      'public/releases/changes.log': AFTER,
+    });
+
+    await expect(changedSinceBuild(dir, BUILT.getTime())).resolves.toStrictEqual({
+      count: 2,
+      named: ['lib/log.ts', 'public/releases/changes.log'],
+    });
+  });
 });

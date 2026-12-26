@@ -221,6 +221,8 @@ A preview says what it would serve differently from your project, instead of lea
 | `the project signs users in, and none of AUTH_SECRET, BETTER_AUTH_SECRET, BETTER_AUTH_SECRETS is among the secrets with a value…`                             | Sign-in will refuse to answer unless your auth configuration names its secret. Set one of them in the environment or an env file.                                                                                                        |
 | `PORT is among the secrets, and a preview gives its Functions the port it serves on instead`                                                                  | Remove `PORT` from the secrets.                                                                                                                                                                                                          |
 
+**A log in the project.** :badge[Next release]{tone="next"} A file whose name ends in `.log` is not counted, unless it is under `public`. In 0.9.0 and earlier it is counted: with `upwind build > build.log` the first warning is printed right after a build, and building again does not clear it. Keep the build's output outside the project.
+
 ## How a preview differs from a deployment
 
 - **Storage starts empty**, and is gone when the preview stops.
