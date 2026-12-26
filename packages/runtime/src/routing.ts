@@ -3,14 +3,14 @@ import {
   normalizeLocalePath,
   type ResolveRoutesParams,
   type ResolveRoutesResult,
-  type Route as RoutingRoute,
   resolveRoutes,
 } from '@next/routing';
 import {
   type EntrypointKind,
+  isPagesDataPathname,
   isPagesDataRequestPath,
-  type Route,
 } from '@stayingupwind/core/bundle';
+import { encodedNameOf } from '@stayingupwind/core/manifest';
 import {
   HEADER_RULES_AFTER_COOKIE_COUNT_HEADER,
   HEADER_RULES_AFTER_HEADER,
@@ -20,21 +20,18 @@ import {
 import { NEXT_DATA_HEADER, NULL_BODY_STATUSES, redirectAnswer } from '@stayingupwind/core/request';
 import { releaseStream } from '@stayingupwind/core/util';
 
-import { markedDestinations } from './destination-hosts.ts';
 import { edgeJudgesHeaderRules, isRouteParameterKey, stripPlatformHeaders } from './incoming.ts';
-import { escapedNameOf, namesWithSpellings, prerenderedName } from './name-spellings.ts';
+import {
+  escapedNameOf,
+  hasPathname,
+  namesWithSpellings,
+  prerenderedName,
+} from './name-spellings.ts';
 import type { Resolved } from './outputs.ts';
 import { misdirectedTo } from './placement.ts';
-import { isInternal, ownRulesLeftOut } from './redirects-ahead.ts';
+import { isInternal } from './redirects-ahead.ts';
 import { withHeadersChanged, withStatus } from './reframe.ts';
 import { renderQuery, withRouteParameters } from './render-query.ts';
-import {
-  AFTER_FILES,
-  BEFORE_FILES,
-  BEFORE_MIDDLEWARE,
-  FALLBACK,
-  markedRewrites,
-} from './rewritten-path.ts';
 import {
   appRouteParameters,
   readsAsUnresolved,
@@ -43,7 +40,8 @@ import {
   spelledParameters,
 } from './route-parameters.ts';
 import { withRoutingHeaders } from './routing-headers.ts';
-import { matcherRoutes, routingRoutes } from './routing-routes.ts';
+import { routingRoutes } from './routing-routes.ts';
+import type { RoutingTables } from './routing-tables.ts';
 import { HTTP_OK } from './serve.ts';
 import { hasGoRuntime, entrypointKindOf, type Store } from './store.ts';
 
@@ -76,7 +74,7 @@ const SUBRESOURCE_DESTINATIONS: ReadonlySet<string> = new Set([
   'xslt',
 ]);
 
-export type RoutingTables = ResolveRoutesParams['routes'];
+export { routingTables, type RoutingTables } from './routing-tables.ts';
 export type MiddlewareInvoker = ResolveRoutesParams['invokeMiddleware'];
 
 type RoutingI18n = NonNullable<Parameters<typeof resolveRoutes>[0]['i18n']>;
@@ -129,72 +127,6 @@ export function routedHeaders(request: Request, url: URL, basePath: string): Hea
     headers.set(NEXT_DATA_HEADER, '1');
   }
   return headers;
-}
-
-/**
- * Whether a rule ahead of the middleware only sets headers: one that neither answers nor rewrites,
- * as core reads the same list (`beforeFilesPhases`). Every rule of `next.config`'s `headers` is one,
- * and so is a header rule `next build` writes itself.
- */
-function isHeaderRule(route: Route): boolean {
-  return route.status === undefined && route.destination === undefined;
-}
-
-/**
- * A table's rules in the shape `@next/routing` takes, each carrying the platform's marks: where a
- * rewrite went (`markedRewrites`), and which rule put something of the request in the host it sends
- * a request to (`markedDestinations`).
- */
-function marked(routes: readonly Route[], table: number): RoutingRoute[] {
-  return markedDestinations(markedRewrites(routingRoutes(routes), table), table);
-}
-
-/**
- * The routing tables as `@next/routing` takes them, with the middleware left out when told to,
- * and without the rules `next build` writes itself, in an application with `i18n` — those are
- * answered ahead of it (`internalRedirect`) — and for a Pages Router data request.
- *
- * Next.js matches those against a data request's own path, which a page's never is: the slash
- * redirects leave a `.json` alone, and where a middleware has the path normalized to the page's
- * first, it gets its trailing slash back where the application keeps one (`maybeAddTrailingSlash`,
- * `resolve-routes.ts`). `@next/routing` normalizes it to the page's without the slash and matches
- * them on that: every data request of an application with `trailingSlash` was redirected to the
- * page's document, and each client navigation became a full page load
- * (`middleware-trailing-slash`).
- *
- * Without the header rules ahead of the middleware either, where the edge judged them itself
- * (`skipHeaderRules`, `edgeJudgesHeaderRules`): Next.js judges them on the request as the client
- * sent it, and this one comes as the middleware the edge ran left it. The redirects ahead of the
- * middleware stay: where the edge ran the middleware for a path one of them claims, and the
- * middleware left the path as it was, the redirect is the one Next.js makes there. Where routing runs
- * the middleware itself, it does not run it for a request one of them claims (`claimedAhead`).
- */
-export function routingTables(
-  store: Store,
-  skipMiddleware: boolean,
-  url: URL,
-  skipHeaderRules: boolean,
-): RoutingTables {
-  const { routing, config } = store.manifest;
-  const internalLeftOut = ownRulesLeftOut(config, url);
-  const ahead =
-    internalLeftOut || skipHeaderRules
-      ? routing.beforeMiddleware.filter((route) => {
-          return (
-            !(internalLeftOut && isInternal(route)) && !(skipHeaderRules && isHeaderRule(route))
-          );
-        })
-      : routing.beforeMiddleware;
-  return {
-    beforeMiddleware: marked(ahead, BEFORE_MIDDLEWARE),
-    middlewareMatchers: skipMiddleware ? [] : matcherRoutes(routing.middlewareMatchers),
-    beforeFiles: marked(routing.beforeFiles, BEFORE_FILES),
-    afterFiles: marked(routing.afterFiles, AFTER_FILES),
-    dynamicRoutes: routingRoutes(store.dynamicRoutes),
-    onMatch: routingRoutes(routing.onMatch),
-    fallback: marked(routing.fallback, FALLBACK),
-    shouldNormalizeNextData: routing.shouldNormalizeNextData,
-  };
 }
 
 /**
@@ -521,6 +453,26 @@ function withoutTrailingSlash(pathname: string): string {
 }
 
 /**
+ * `@next/routing` scans its list for an exact match. If the pathname cannot change before that
+ * lookup and no dynamic route can also match it, a known name is the only one it can ask for.
+ * The router still judges headers and redirects. An escaped page or an unescaped public file
+ * (such as /icon@2x.png for /icon%402x.png) needs the ordinary spelling lookup.
+ */
+function checksOriginalPath(store: Store, pathname: string, routes: RoutingTables): boolean {
+  const { basePath, i18n } = store.manifest.config;
+  return (
+    routes.dynamicRoutes.length === 0 &&
+    routes.middlewareMatchers?.length === 0 &&
+    (i18n === undefined || i18n === null) &&
+    !pathname.includes('%') &&
+    encodedNameOf(pathname, basePath) === undefined &&
+    !isPagesDataPathname(basePath, pathname) &&
+    routes.beforeMiddleware.every((rule) => rule.destination === undefined) &&
+    routes.beforeFiles.every((rule) => rule.destination === undefined)
+  );
+}
+
+/**
  * The pathnames the router resolves by name for a request: the store's, each with its escaped
  * spellings (`namesWithSpellings`), and the request's own spelling of one of them escaped
  * (`escapedNameOf`); a spelling resolves to the name it spells (`resolvedOf`). Next.js's
@@ -529,11 +481,17 @@ function withoutTrailingSlash(pathname: string): string {
  * `dynamicParams = false`, which resolves by its own name alone, asked for escaped —
  * `/sticks%20%26%20stones`, `/%E8%A8%98%E4%BA%8B` — answered 404 (`prerender-encoding`).
  */
-export function pathnamesFor(store: Store, url: URL): string[] {
+export function pathnamesFor(store: Store, url: URL, routes?: RoutingTables): string[] {
+  const { pathname } = url;
+  if (routes !== undefined && checksOriginalPath(store, pathname, routes)) {
+    if (hasPathname(store.pathnames, pathname)) return [pathname];
+    // On a miss the router can still look up a rewrite's destination in either of these phases.
+    if (routes.afterFiles.length === 0 && routes.fallback.length === 0) return [];
+  }
   const names = namesWithSpellings(store);
-  return escapedNameOf(store, url.pathname) === undefined || names.includes(url.pathname)
+  return escapedNameOf(store, pathname) === undefined || hasPathname(names, pathname)
     ? names
-    : [...names, url.pathname];
+    : [...names, pathname];
 }
 
 /** A route's own name in brackets (`/[id]`), which only a dynamic route resolves to. */

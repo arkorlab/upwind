@@ -3,6 +3,7 @@ import { readFileSync, statSync } from 'node:fs';
 import {
   type DeploymentBundle,
   documentPrerenders,
+  type Entrypoint,
   type EntrypointKind,
   type ManifestHead,
   type PackedPrerenders,
@@ -631,7 +632,25 @@ export function variesOnQuery(
   );
 }
 
+const entriesByStore = new WeakMap<Store, Map<string, Entrypoint>>();
+
+/**
+ * A request can ask for the same route at resolution, render and cache lookup. Index only names
+ * from the immutable build, keeping the first entry at a pathname as the original search did.
+ */
+export function entrypointsByPathname(store: Store): ReadonlyMap<string, Entrypoint> {
+  let entries = entriesByStore.get(store);
+  if (entries === undefined) {
+    entries = new Map();
+    for (const entry of store.manifest.entrypoints) {
+      if (!entries.has(entry.pathname)) entries.set(entry.pathname, entry);
+    }
+    entriesByStore.set(store, entries);
+  }
+  return entries;
+}
+
 /** The kind of code a route runs: an App Router page or handler, a Pages Router page or API. */
 export function entrypointKindOf(store: Store, route: string): EntrypointKind | undefined {
-  return store.manifest.entrypoints.find((entry) => entry.pathname === route)?.kind;
+  return entrypointsByPathname(store).get(route)?.kind;
 }

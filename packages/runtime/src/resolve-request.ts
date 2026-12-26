@@ -93,7 +93,7 @@ export async function routingOf(
     basePath,
     requestBody: asked.body ?? new ReadableStream(),
     headers: asked.headers,
-    pathnames: pathnamesFor(store, url),
+    pathnames: pathnamesFor(store, url, routes),
     ...(routingI18nOf !== undefined && { i18n: routingI18nOf }),
     routes,
     invokeMiddleware: middlewareInvoker(input, store, asked.trace, {
