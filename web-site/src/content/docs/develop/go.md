@@ -32,7 +32,7 @@ After `proxy.ts` and rewrites, the selected handler receives the destination URL
 :::prompt{title="Add a Go Route Handler" description="Paste into a coding agent at the root of a Next.js 16.5 app that uses Upwind."}
 Add a Go Route Handler to this Next.js app, served by Upwind on Workers.
 
-1. Check the prerequisites and stop with what is missing if any fails: the file `src/go-route-modules.ts` exists in the adapter this app builds with — `node_modules/@stayingupwind/adapter/`, or the Upwind checkout that `adapterPath` in `next.config` (or `NEXT_ADAPTER_PATH`) points into (otherwise the adapter is too old to have Go support); `node -p "require('next/package.json').version"` prints `16.5.3`, `16.5.2`, `16.5.1`, `16.5.0` or `16.5.0-rc.5`; `go version` prints Go 1.24 or later; the build does not use `--webpack`.
+1. Check the prerequisites and stop with what is missing if any fails: the version in `node_modules/@stayingupwind/adapter/package.json` is 0.9.0 or later; `node -p "require('next/package.json').version"` prints `16.5.3`, `16.5.2`, `16.5.1`, `16.5.0` or `16.5.0-rc.5`; `go version` prints Go 1.24 or later; the build does not use `--webpack`.
 2. In `next.config`, add `goRoutes: true` inside `experimental`, keeping every other setting (an existing `adapterPath` especially).
 3. Create `app/api/hello/[name]/route.go` — under `src/app` instead if the project has `src/app` and no `app` directory — with exactly:
 

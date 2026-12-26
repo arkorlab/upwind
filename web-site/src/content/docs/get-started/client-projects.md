@@ -1,7 +1,7 @@
 ---
 title: Evaluate Upwind for a client project
 sidebar: Client projects
-description: For agencies and contractors — a read-only review prompt for your agent, the constraints that decide whether Upwind fits a client's project, and a one-page memo to take to the client.
+description: For agencies and contractors — what a client gains from Upwind, a read-only review prompt for your agent, the conditions that decide a proposal, and a one-page memo to take to the client.
 ---
 
 When the app belongs to a client, the question is not only whether it builds. It is who owns the account, what the client has asked for, and whether they can run it without you. This page helps you answer that before you propose anything.
@@ -11,7 +11,7 @@ Help me decide whether to propose Upwind (the open-source Next.js adapter, https
 
 Find the constraints that would change the decision. Who owns the infrastructure? Has the client specified a cloud provider or a particular service? What is painful about the current setup? If a location requirement applies, distinguish visitor location, API processing, server rendering, storage, caches and logs. How soon must changes appear? Who takes over after delivery? Ask at most three high-impact questions if needed, then continue with unknowns marked.
 
-Record the relevant Next.js, Node.js and Upwind versions and the build method. Using that guide, compare keeping the current Next.js deployment with a suitable Upwind setup. Examine only dependencies that could affect this decision, such as auth, storage, scheduled work, images, invalidation across servers, staged rollout, CI, or client access. Flag anything that would need replacing if Upwind were removed. If the available evidence cannot establish support, say so.
+Record the relevant Next.js, Node.js and Upwind versions and the build method. Using that guide, say what this client would gain, and compare keeping the current Next.js deployment with a suitable Upwind setup. Examine only dependencies that could affect this decision, such as auth, storage, scheduled work, images, invalidation across servers, staged rollout, CI, or client access. Flag anything that would need replacing if Upwind were removed. If the available evidence cannot establish support, say so.
 
 Return three items.
 
@@ -20,17 +20,25 @@ Return three items.
 3. Only if a maintainer could resolve a blocker, one question in at most three sentences. Omit client names, people, domains, repositories, source code, raw logs and secrets. Leave it for me to review. Do not send it.
 :::
 
+## What the client gains
+
+- **A smaller bill.** Cloudflare's Workers Paid starts at $5 a month for the whole account, and does not charge for data transfer. Vercel Pro starts at $20 a month, plus $20 for each further paid seat. [From Vercel to Cloudflare](/docs/resources/comparison#from-vercel-to-cloudflare)
+- **Their own account.** The app, its domain and its data are on the client's Cloudflare account, or on a server of theirs.
+- **Plain Next.js.** Any Next.js developer can take it over. It behaves as Next.js documents, with [0 failures in Next.js's own deployment tests](/docs/resources/comparison#nextjss-own-tests).
+- **Releases they can undo.** A deploy switches over once the new version answers, and `upwind rollback` goes back to the one before.
+- **A way out.** Removing Upwind is one small diff.
+
 ## What decides it
 
-| The client's constraint          | What Upwind does today                                                                                                                                   | Read                                                                                                          |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| **The client names the cloud**   | It deploys to Cloudflare Workers on an account the client owns, or builds for a Node.js server on any cloud.                                             | [Cloudflare](/docs/deploy/cloudflare), [Node.js](/docs/deploy/node)                                           |
-| **More than one Node.js server** | Each server keeps its own cache, and a tag invalidated on one is not invalidated on the others. Do not cache what every visitor must see change at once. | [What the Node.js target does not provide](/docs/deploy/node#what-this-target-does-not-provide)               |
-| **Data already in KV, R2 or D1** | `upwind deploy` creates new, empty stores and does not adopt existing ones.                                                                              | [Existing KV, R2 and D1](/docs/resources/faq#can-i-connect-my-existing-kv-namespace-r2-bucket-or-d1-database) |
-| **A promise of stability**       | Upwind is before 1.0, and its bundle format can change between minor versions. Pin the version you tested.                                               | [Release status](/docs/resources/release-status)                                                              |
-| **The client takes over**        | The app stays plain Next.js. Removing Upwind is the setup's diff in reverse, and the app then builds with `next build` alone.                            | [Remove Upwind](/docs/get-started/existing-app#remove-upwind)                                                 |
-| **Going back after a release**   | `upwind rollback` switches to the deployment before. It never rolls storage data back.                                                                   | [Deployments and rollback](/docs/deploy/deployments)                                                          |
-| **Cost**                         | Upwind is free. The client pays for where it runs, and `upwind deploy` to Cloudflare is written for Workers Paid.                                        | [What does it cost?](/docs/resources/faq#what-does-it-cost)                                                   |
+| The client's condition           | With Upwind                                                                                                                                               | Read                                                                                              |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| **The client names the cloud**   | It deploys to Cloudflare Workers on an account the client owns, or builds for a Node.js server on any cloud.                                              | [Cloudflare](/docs/deploy/cloudflare), [Node.js](/docs/deploy/node)                               |
+| **Data already in KV, R2 or D1** | `upwind deploy` makes stores for the app, and Cloudflare's tools copy the data in. A store can also stay where it is, behind a Worker that the app calls. | [Copy your data](/docs/get-started/from-opennext#copy-your-data)                                  |
+| **More than one server**         | On Cloudflare, an invalidation reaches every location. Node.js servers each keep a cache of their own, so invalidate on each of them.                     | [Caching](/docs/concepts/caching), [Node.js](/docs/deploy/node#what-this-target-does-not-provide) |
+| **Updates they can plan**        | Next.js's own deployment tests run on Upwind every night, and each release lists what changed. Pin the version you tested.                                | [Release status](/docs/resources/release-status)                                                  |
+| **The client takes over**        | The app stays plain Next.js. Without Upwind it builds with `next build` alone.                                                                            | [Remove Upwind](/docs/get-started/existing-app#remove-upwind)                                     |
+| **Going back after a release**   | `upwind rollback` switches to the deployment before. The data in storage stays as it is.                                                                  | [Deployments and rollback](/docs/deploy/deployments)                                              |
+| **Cost**                         | Upwind is free and open source. The client pays for where it runs: Workers Paid, from $5 a month, or a server.                                            | [What does it cost?](/docs/resources/faq#what-does-it-cost)                                       |
 
 ## Try it before you propose it
 
@@ -39,7 +47,7 @@ The review prompt above stops before this trial. Get permission to run the comma
 1. From an empty directory outside the project, run the [read-only diagnosis](/docs/get-started/existing-app#let-upwind-migrate-do-it) with `npx --yes upwind@latest migrate /path/to/app --dry-run --json`. Use the app's absolute path. It proposes changes without building. Stop for any blocker except an unknown Next.js version on its own.
 2. Read the scripts an install runs by itself, such as `postinstall` and `prepare`, in the app and at the workspace's root. Read them in the last commit, which is what the trial runs, such as with `git show HEAD:package.json`. If one writes outside the project, as a database migration does, stop and ask. Only with approval to run the project's code, [try it on a copy](/docs/get-started/existing-app#try-it-on-a-copy-first) from the same empty directory: `npx --yes upwind@latest try /path/to/app --path /products/1 --keep --json`. Give each dynamic page of the main journeys its own `--path`. If the app needs environment variables, write test values to a file outside the project, and add `--env-file` with its absolute path. The command copies the last commit, sets Upwind up in the copy, installs, builds and checks the pages. The client's project stays as it is, and nothing is deployed. If the diagnosis could not tell the Next.js version, and the app asks for a tag such as `latest`, clone the project first. From the same empty directory, look up the version behind that tag, such as with `npm view next@latest version`, write it into the app's `package.json` in the clone, commit it there, and try the clone.
 3. Save the report. Its commit, `verified` and `notVerified` are the test record for the memo below. Continue if `verdict` is `works`. Otherwise record `error`, `check.failures` and `pages`, delete the `upwind-try-` directory that holds the copy and its logs, and stop.
-4. `--keep` leaves the copy where `copy` says. In the app's directory there, from a shell without production values, start `npx upwind preview --port 0`, with the same `--env-file` if the trial had one. Open a dynamic page at the printed address, check the content and stop the server with Ctrl+C. Mark [checks that need a deployment](/docs/deploy/preview#what-a-passing-check-does-not-show), including real sessions and revalidation across servers, as untested.
+4. `--keep` leaves the copy where `copy` says. In the app's directory there, from a shell without production values, start `npx upwind preview --port 0`, with the same `--env-file` if the trial had one. Open a dynamic page at the printed address, check the content and stop the server with Ctrl+C. Mark [checks that need a deployment](/docs/deploy/preview#add-your-dynamic-pages), including real sessions and revalidation across servers, as untested.
 5. [Remove Upwind](/docs/get-started/existing-app#remove-upwind) from the copy and run `npx next build`, with the test values set as environment variables if the app needs them. Record what it took to build without Upwind, then delete the `upwind-try-` directory that holds the copy and its logs.
 
 ## A memo for the client
@@ -99,6 +107,6 @@ The diagnosis, the four changes it makes, and how to remove them.
 :::
 
 :::card{title="Upwind, OpenNext and vinext compared" href="/docs/resources/comparison"}
-What each one builds with, what we measured, and when to choose something other than Upwind.
+The same tests and the same apps on all three, and how each was measured.
 :::
 ::::

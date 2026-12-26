@@ -4,7 +4,9 @@ sidebar: プライベートサービス
 description: ホストがアプリに提供するプライベートサービスを呼び出します。`service(name)`（`@stayingupwind/sdk/service` からインポート）で、インターネットを経由せずにアクセスできるネイティブの `Fetcher` を取得します。
 ---
 
-プライベートサービスは、社内 API、別の言語で書いたバックエンド、チーム専用サービスなど、ホストが自分のアプリに直接接続する別のアプリケーションです。アプリから `fetch` で呼び出すと、リクエストはサービスバインディングを通り、プラットフォームの外に出ません。サービス側に公開ホスト名や専用のトークンは不要です。`@stayingupwind/sdk/service` を使えば名前でバインディングを取得できます。このページは、サービスを提供するホストと、そのホストを使うアプリ開発者向けです。
+プライベートサービスは、社内 API、別の言語で書いたバックエンド、チーム専用サービスなど、ホストが自分のアプリに直接接続する別のアプリケーションです。アプリから `fetch` で呼び出すと、リクエストはサービスバインディングを通り、プラットフォームの外に出ません。サービス側に公開ホスト名や専用のトークンは不要です。`@stayingupwind/sdk/service` を使えば名前でバインディングを取得できます。
+
+**自分の Cloudflare アカウントでは、** 呼び出す Worker を `deploy.bindings` に [`type: 'service'`](/docs/deploy/cloudflare#resources-already-on-your-account) で指定し、`service()` の代わりに [`env` から読みます](/docs/deploy/cloudflare#read-a-binding-in-your-code)。以下は、サービスを提供するホストを使う場合の説明です。
 
 ```ts title="app/api/orders/route.ts"
 import { service } from '@stayingupwind/sdk/service';
@@ -136,13 +138,13 @@ const services = Object.entries(published()?.resources ?? {})
 
 ## サービスが利用できる環境
 
-| 環境                                      | サービス                                                                                                                                                                                                                                           |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `upwind dev`、`upwind build`              | なし。`service()` は `undefined` を返す                                                                                                                                                                                                            |
-| `upwind preview`                          | なし                                                                                                                                                                                                                                               |
-| `upwind deploy`                           | なし。公開されるのは `deploy.storage` で指定した D1、KV、R2 のストレージだけ。[`deploy.bindings`](/docs/deploy/cloudflare#resources-already-on-your-account) の `service` は別の Worker を Function にバインドするが、`service()` では見つからない |
-| サービスを提供するホスト                  | ホストが指定した名前で各サービスを利用可能                                                                                                                                                                                                         |
-| そのホスト上の Node.js Container Function | 同じ名前で `fetch` だけを持つオブジェクトとして提供。`http:` と `https:` の URL のみ受け付け（それ以外は `invalid Node service URL`）、リダイレクトはたどらない                                                                                    |
+| 環境                                      | サービス                                                                                                                                                                                                              |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `upwind dev`、`upwind build`              | なし。`service()` は `undefined` を返す                                                                                                                                                                               |
+| `upwind preview`                          | なし                                                                                                                                                                                                                  |
+| `upwind deploy`                           | [`deploy.bindings`](/docs/deploy/cloudflare#resources-already-on-your-account) で指定した Worker。コードでは [`env` から読む](/docs/deploy/cloudflare#read-a-binding-in-your-code)。`service()` は `undefined` を返す |
+| サービスを提供するホスト                  | ホストが指定した名前で各サービスを利用可能                                                                                                                                                                            |
+| そのホスト上の Node.js Container Function | 同じ名前で `fetch` だけを持つオブジェクトとして提供。`http:` と `https:` の URL のみ受け付け（それ以外は `invalid Node service URL`）、リダイレクトはたどらない                                                       |
 
 ## ホストの役割
 
@@ -150,12 +152,11 @@ const services = Object.entries(published()?.resources ?? {})
 
 ## トラブルシューティング
 
-| 症状                                              | 原因                                                                                    | 対処方法                                                   |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `service('ORDERS')` が `undefined` になる         | その名前のサービスがない。ローカル開発、`upwind deploy`、名前の誤り、ホストが未提供など | ホストに名前を確認し、利用できない環境向けの代替処理を用意 |
-| `Cannot find module '@stayingupwind/sdk/service'` | インストール済みの SDK が 0.4.0 以前で、`service()` がない                              | `upwind` とアダプターとともに、同じ最新バージョンに更新    |
-| `TypeError`（`fetch` で無効な URL を指定）        | 相対 URL を渡した                                                                       | `new URL('/path', request.url).href` などの絶対 URL を渡す |
-| `invalid Node service URL`                        | Node.js Container Function で HTTP 系以外の URL を使用                                  | `http:` または `https:` の URL を使用                      |
+| 症状                                       | 原因                                                                                    | 対処方法                                                   |
+| ------------------------------------------ | --------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `service('ORDERS')` が `undefined` になる  | その名前のサービスがない。ローカル開発、`upwind deploy`、名前の誤り、ホストが未提供など | ホストに名前を確認し、利用できない環境向けの代替処理を用意 |
+| `TypeError`（`fetch` で無効な URL を指定） | 相対 URL を渡した                                                                       | `new URL('/path', request.url).href` などの絶対 URL を渡す |
+| `invalid Node service URL`                 | Node.js Container Function で HTTP 系以外の URL を使用                                  | `http:` または `https:` の URL を使用                      |
 
 ## 関連ページ
 

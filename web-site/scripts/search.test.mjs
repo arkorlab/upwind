@@ -67,16 +67,34 @@ function finds(page, queries) {
   }
 }
 
-test('a question about cost finds the pages that answer it', () => {
-  for (const page of ['resources/faq', 'resources/common-questions']) {
-    finds(page, [
-      ['en', 'pricing'],
-      ['en', 'free tier'],
-      ['ja', '料金'],
-      ['ja', '無料枠'],
-    ]);
+test('a question about cost finds the page that answers it', () => {
+  finds('resources/faq', [
+    ['en', 'pricing'],
+    ['en', 'free tier'],
+    ['en', 'Workers Paid'],
+    ['ja', '料金'],
+    ['ja', '無料枠'],
+    ['ja', '有料プラン'],
+    ['ja', 'ブログに有料プランは必要ですか'],
+    ['ja', 'ログインの料金'],
+  ]);
+  // A log's price is another question, whichever plan it names: its answer is with the logs.
+  for (const [locale, query] of [
+    ['en', 'Workers Logs pricing'],
+    ['en', 'cost of logs'],
+    ['en', 'Workers Paid logs'],
+    ['ja', 'Workers Paid ログ'],
+    ['ja', 'ログの料金'],
+    ['ja', 'ライブログの料金'],
+    ['ja', 'ログインジェストの料金'],
+  ]) {
+    const [first] = search(indexes[locale], query);
+    assert.equal(
+      `${first?.slug}#${first?.id}`,
+      'develop/observability#turn-on-workers-logs',
+      `${locale} "${query}"`,
+    );
   }
-  assert.equal(top('en', 'Workers Logs pricing', 1)[0], 'develop/observability');
 });
 
 test('a way in from another host finds its guide, in either language', () => {
@@ -191,14 +209,10 @@ test('a short name leads the ranking only where it is asked as a word', () => {
     'no result is there for AWS',
   );
   // What keeps a question about logs out of the answer about cost is a word too.
-  assert.notEqual(
-    search(indexes.en, 'cost of logs')[0]?.id,
-    'does-upwind-need-cloudflare-workers-paid',
-  );
-  assert.ok(
-    search(indexes.en, 'catalog cost').some(
-      ({ id }) => id === 'does-upwind-need-cloudflare-workers-paid',
-    ),
+  assert.notEqual(search(indexes.en, 'cost of logs')[0]?.id, 'what-does-it-cost');
+  assert.equal(
+    search(indexes.en, 'catalog cost')[0]?.id,
+    'what-does-it-cost',
     '"catalog" is not a question about logs',
   );
 });

@@ -303,7 +303,7 @@ pnpm dev
 CLOUDFLARE_ACCOUNT_ID=… CLOUDFLARE_API_TOKEN=… pnpm dev --remote-ai
 ```
 
-認証情報はアプリから見える環境変数から取り除かれます。ただし露出を減らす効果にとどまり、同じユーザーとして動くコードは OS からプロセス起動時の環境を読み取れます。トークンは Workers AI に必要な権限だけに絞り、コードも依存関係も信頼できるアプリにだけ渡してください。認証情報がないとサーバーは `upwind: remote AI requires CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN; local storage remains available` と警告します。接続に失敗した場合や 15 秒以内に接続が始まらない場合は `upwind: could not connect remote AI; check Cloudflare credentials and permissions; local storage remains available` と警告します。詳しくは [Workers AI](/docs/storage/ai) を参照してください。
+認証情報はアプリから見える環境変数から取り除かれます。トークンは Workers AI に必要な権限だけに絞ってください。認証情報がないとサーバーは `upwind: remote AI requires CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN; local storage remains available` と警告します。接続に失敗した場合や 15 秒以内に接続が始まらない場合は `upwind: could not connect remote AI; check Cloudflare credentials and permissions; local storage remains available` と警告します。詳しくは [Workers AI](/docs/storage/ai) を参照してください。
 
 ## WebSocket
 
@@ -337,7 +337,7 @@ Next.js は `next dev` と同じく、リクエストを処理するプロセス
 
 - **`upwind` は Node.js `>=24.10` を宣言しています。**
 - **Node.js 26 でも動作します。** Upwind 自身の開発と CI では Node.js 26.15.1 を使い、ビルドテストは 24.24.0 と 26.15.1 の両方で実行しています。生成するアプリは引き続き Node.js 24 に対応し、その型定義を使います。
-- **Bun での実行は実験的機能です。** `bun --bun upwind dev` はサーバーを Bun で実行します。Fast Refresh と WebSocket ルートも使えます。[Bun で動きますか？](/docs/resources/common-questions#does-it-work-with-bun)をご覧ください。
+- **Bun での実行は実験的機能です。** `bun --bun upwind dev` はサーバーを Bun で実行します。Fast Refresh と WebSocket ルートも使えます。[Bun で動きますか？](/docs/resources/faq#does-it-work-with-bun)をご覧ください。
 - `upwind.config.ts` は Node.js 組み込みの型除去機能で読み込むので、どちらのバージョンでもローダーは不要です。[プロジェクトの設定](/docs/develop/configuration#upwindconfigts)を参照してください。
 
 ## トラブルシューティング

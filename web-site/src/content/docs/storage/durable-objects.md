@@ -4,7 +4,9 @@ sidebar: Durable Objects
 description: Write Durable Object classes beside your Next.js app, run them locally with SQLite storage, and call them from routes with `@stayingupwind/sdk/durable-object` — registrations, local behaviour, builds and hosts.
 ---
 
-A Durable Object is a class of yours that Cloudflare runs as one instance per name, anywhere in the world, with its own strongly consistent storage. Use one where many requests must agree: a counter, a rate limiter, a chat room, a document being edited, a queue. With Upwind you write the class in your project, a host registers it, and your routes reach it through `@stayingupwind/sdk/durable-object` — locally under `upwind dev` and `upwind build`, and in a deployment that hosts it. This page is for app developers using such a host, and for hosts adding them.
+A Durable Object is a class of yours that Cloudflare runs as one instance per name, anywhere in the world, with its own strongly consistent storage. Use one where many requests must agree: a counter, a rate limiter, a chat room, a document being edited, a queue. With Upwind you write the class in your project, run it under `upwind dev`, and call it from your routes through `@stayingupwind/sdk/durable-object`.
+
+**In production,** a host that registers the class runs it. On your own Cloudflare account, deploy the class with Wrangler as a Worker of its own, and [bind its namespace](/docs/deploy/cloudflare#resources-already-on-your-account) in `deploy.bindings`. Your routes then [read it from `env`](/docs/deploy/cloudflare#read-a-binding-in-your-code).
 
 ```ts title="app/api/visits/route.ts"
 import { durableObject } from '@stayingupwind/sdk';
@@ -20,7 +22,6 @@ export async function POST() {
 
 ## Before you begin
 
-- **A host that runs Durable Objects, or local development.** The host registers each class and runs it. `upwind deploy` does not bind Durable Objects yet, and the native Node.js target has none: see [Where they run](#where-they-run).
 - **`upwind`, `@stayingupwind/adapter` and `@stayingupwind/sdk`** installed in the project, all from the same release. The local runtime bundles your class with the adapter, so it must be installed even under `upwind dev`.
 
   ::pm{type="install" pkg="@stayingupwind/sdk"}
@@ -194,22 +195,21 @@ Route Handlers answering `POST` and Server Actions already run at request time.
 - **Each class runs in its own local Worker**, `upwind-object-<NAME>`, with a SQLite namespace kept in `.upwind/`. Objects keep their storage across restarts; deleting `.upwind/` deletes it.
 - **Starting does not construct an object.** The namespace is published; your first call runs the constructor.
 - **Edits restart the dev server.** A change to the class or to anything it imports — including TypeScript path aliases and package `imports`/`exports`, even ones not generated yet — restarts `upwind dev` and keeps the stored data.
-- **An error a method throws reaches your route.** The call rejects with an error that has the class's own message. Under 0.4.0's `upwind dev`, it failed with the local runtime's `The expression evaluated to a falsy value: (typeHeader === "Promise")` instead.
+- **An error a method throws reaches your route.** The call rejects with an error that has the class's own message.
 - **A broken class does not take the rest down.** If a class fails to bundle or start, `upwind dev` prints `upwind: could not prepare a local Durable Object; other local resources remain available:` with the reason, keeps the database, KV and bucket, keeps the other healthy namespaces, and keeps watching the broken source so a fix restarts it.
 - **A registration named like a default store** (say `UPWIND_KV`) keeps its name. The default store moves to an alias of its own, with its data and with the SDK's default export still finding it.
 - **A plain `next dev` publishes nothing**, so `durableObject()` answers `undefined` and the default export throws.
 
 ## Where they run
 
-| Where                           | Durable Objects                                                                                                                                                                                                                                         |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `upwind dev` and `upwind build` | Run locally, from `UPWIND_DURABLE_OBJECTS`.                                                                                                                                                                                                             |
-| A host that registers them      | Run by the host, from its registrations. Placement, isolation, retention, updates and removal are the host's: read its documentation for deploys and rollbacks.                                                                                         |
-| `upwind preview`                | Refused: `<deployment> has Durable Objects of its own (COUNTERS), and a local stack runs none for it`.                                                                                                                                                  |
-| `upwind deploy`                 | Refused: `the build has Durable Objects of its own (COUNTERS), which a self-hosted deployment does not bind yet`. Build without `UPWIND_DURABLE_OBJECTS` to deploy the rest.                                                                            |
-| `upwind deploy --dry-run`       | Previewed: the plan names the Worker each class would live in and the SQLite setup it would need, and exits 0. It does not check who owns the namespace or its migrations, and a real deploy is still refused. Up to 0.7.0, the dry run is refused too. |
-| `upwind build --target=node`    | Refused: `@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`.                                                                                                                         |
-| Vercel                          | Not available.                                                                                                                                                                                                                                          |
+| Where                           | Durable Objects                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `upwind dev` and `upwind build` | Run locally, from `UPWIND_DURABLE_OBJECTS`.                                                                                                                                                                                                                                                                                                                                   |
+| A host that registers them      | Run by the host, from its registrations. Placement, isolation, retention, updates and removal are the host's: read its documentation for deploys and rollbacks.                                                                                                                                                                                                               |
+| `upwind preview`                | Refused: `<deployment> has Durable Objects of its own (COUNTERS), and a local stack runs none for it`.                                                                                                                                                                                                                                                                        |
+| `upwind deploy`                 | Bound from a Worker of its own, [in `deploy.bindings`](/docs/deploy/cloudflare#resources-already-on-your-account). A build that registers the class itself is refused: `the build has Durable Objects of its own (COUNTERS), which a self-hosted deployment does not bind yet`. `--dry-run` proposes the Worker each class would live in, and the SQLite setup it would need. |
+| `upwind build --target=node`    | Refused: `@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`.                                                                                                                                                                                                                                               |
+| Vercel                          | Not available.                                                                                                                                                                                                                                                                                                                                                                |
 
 ## Limits
 

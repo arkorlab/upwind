@@ -4,7 +4,7 @@ description: List what `upwind deploy` made with `upwind deployments`, give the 
 sidebar: Deployments and rollback
 ---
 
-Every `upwind deploy` makes a new **deployment**: a version of the project's edge Worker with that deployment's pointer fixed in it, plus the deployment's own Functions. Older deployments stay on your Cloudflare account, ready to take the traffic again, until a later deploy cleans them up. This page covers the three commands that manage them — `upwind deployments`, `upwind rollback` and `upwind destroy` — and the `keep` setting that decides how far back you can go.
+**`upwind rollback` puts an earlier deployment back without building it again.** Every `upwind deploy` makes a new **deployment**: a version of the project's edge Worker, with Functions of its own. The older ones stay on your Cloudflare account, ready to take the traffic again, until a later deploy cleans them up. This page covers the three commands that manage them — `upwind deployments`, `upwind rollback` and `upwind destroy` — and the `keep` setting that decides how far back you can go.
 
 ## Before you begin
 

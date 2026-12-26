@@ -60,52 +60,58 @@ const SYNONYMS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
+ * A question about logs: 「ログ」, and not the end of 「ブログ」 or the start of 「ログイン」, which
+ * 「ライブログ」 and 「ログインジェスト」 only look like.
+ */
+const LOGS =
+  /(?<![a-z0-9])log(?:s|ging)?(?![a-z0-9])|(?:(?<!ブ)|(?<=ライブ))ログ(?!イン(?!ジェ)|アウト)/u;
+
+/** What something costs, and which plan it needs: of Upwind, or of the logs Cloudflare keeps. */
+const COST: readonly string[] = [
+  'pricing',
+  'price',
+  'cost',
+  'free tier',
+  'workers free',
+  'free plan',
+  '料金',
+  '無料枠',
+  '費用',
+  '価格',
+  '無料プラン',
+];
+const PAID_PLAN: readonly string[] = ['workers paid', 'paid plan', '有料プラン'];
+
+/**
  * Questions with one page for an answer. A query that holds any of the phrases puts that page first,
  * found or not: "pricing" is asked of Upwind far more often than the one page that happens to use
- * the word, of a log's price, is wanted. `unless` is what makes the question another one.
+ * the word, of a log's price, is wanted. `about` is what else the query has to name, and `unless` is
+ * what makes the question another one.
  */
 const INTENTS: readonly {
   readonly phrases: readonly string[];
-  readonly unless?: readonly string[];
+  readonly about?: RegExp;
+  readonly unless?: RegExp;
   readonly slug: string;
   /** The section that answers, where it is not the whole page. */
   readonly id?: string;
 }[] = [
   {
-    phrases: [
-      'pricing',
-      'price',
-      'cost',
-      'free tier',
-      'workers free',
-      'free plan',
-      '料金',
-      '無料枠',
-      '費用',
-      '価格',
-      '無料プラン',
-    ],
-    unless: ['log', 'logs', 'logging', 'ログ'],
+    phrases: COST,
+    unless: LOGS,
     slug: 'resources/faq',
     id: 'what-does-it-cost',
   },
   {
-    phrases: [
-      'pricing',
-      'price',
-      'cost',
-      'free tier',
-      'workers free',
-      'free plan',
-      'workers paid',
-      '料金',
-      '無料枠',
-      '費用',
-      '価格',
-      '無料プラン',
-    ],
-    unless: ['log', 'logs', 'logging', 'ログ'],
-    slug: 'resources/common-questions',
+    phrases: [...COST, ...PAID_PLAN],
+    about: LOGS,
+    slug: 'develop/observability',
+    id: 'turn-on-workers-logs',
+  },
+  {
+    phrases: PAID_PLAN,
+    unless: LOGS,
+    slug: 'resources/faq',
     id: 'does-upwind-need-cloudflare-workers-paid',
   },
   {
@@ -245,7 +251,8 @@ export function search(index: SearchIndex, query: string): SearchResult[] {
     (intent) =>
       // By the same rule as the text: "draws" asks nothing about AWS.
       intent.phrases.some((item) => matcher(item)(phrase)) &&
-      !(intent.unless ?? []).some((item) => matcher(item)(phrase)),
+      (intent.about?.test(phrase) ?? true) &&
+      !intent.unless?.test(phrase),
   );
   const results: SearchResult[] = [];
   for (const page of index.pages) {

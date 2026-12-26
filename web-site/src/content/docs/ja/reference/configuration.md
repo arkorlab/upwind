@@ -18,7 +18,7 @@ Upwind が必要とする情報のほとんどは Next.js のビルドから得�
 | —    | ホスト独自の名前   | ホストが `createAdapter` に `hostConfigFiles` として渡すもの | 全キー           |
 | 4    | `vercel.json`      | 厳密な JSON                                                  | **`crons` のみ** |
 
-`vercel.json` からは `crons` だけを読み取ります。その他の項目は Vercel のデプロイ設定なので、意味の異なる `functions` も含めて無視します。`upwind.json` と `vercel.json` が両方ある場合は `upwind.json` だけを使用します。0.9.0 以降、そのファイルに `crons` キーがなく、`vercel.json` に cron ジョブがある場合、ビルドはそれらがデプロイに含まれないことを警告します。ジョブをコピーするか、実行しない場合は `crons: []` と書いてください。
+`vercel.json` からは `crons` だけを読み取ります。その他の項目は Vercel のデプロイ設定なので、意味の異なる `functions` も含めて無視します。`upwind.json` と `vercel.json` が両方ある場合は `upwind.json` だけを使用します。そのファイルに `crons` キーがなく、`vercel.json` に cron ジョブがある場合、ビルドはそれらがデプロイに含まれないことを警告します。ジョブをコピーするか、実行しない場合は `crons: []` と書いてください。
 
 ファイルがなければ設定は空です。cron ジョブやヒントはなく、以下のデフォルト値が適用されます。
 
@@ -43,7 +43,7 @@ export default async () => ({
 
 ### ファイルの型チェック
 
-0.8.0 から、`@stayingupwind/adapter` は `UpwindConfig`（以下のスキーマの入力形式）と `DeployConfig`（`deploy` ブロック）の型を宣言しています。`import type { UpwindConfig } from '@stayingupwind/adapter'` と書き、エクスポートするオブジェクトの後ろに `satisfies UpwindConfig` を付けてください。例と必要な `moduleResolution` は [TypeScript でファイルをチェックする](/docs/develop/configuration#check-the-file-with-typescript)にあります。0.7.0 以前ではこのインポートが `TS7016`（宣言ファイルなし）で失敗するため、上の例のように通常のオブジェクトをエクスポートしてください。
+`@stayingupwind/adapter` は `UpwindConfig`（以下のスキーマの入力形式）と `DeployConfig`（`deploy` ブロック）の型を宣言しています。`import type { UpwindConfig } from '@stayingupwind/adapter'` と書き、エクスポートするオブジェクトの後ろに `satisfies UpwindConfig` を付けてください。例と必要な `moduleResolution` は [TypeScript でファイルをチェックする](/docs/develop/configuration#check-the-file-with-typescript)にあります。
 
 上の例のように通常のオブジェクトをエクスポートするか、`upwind.jsonc` を使ってください。どちらでもビルドが読み取る全キーを検証し、誤りは[検証エラー](#validation-errors)に示すとおり、デプロイに進む前にビルド時点で検出されます。
 
@@ -81,11 +81,11 @@ export default async () => ({
 | キー                   | 型                                                    | デフォルト   | 制限                                                                                              |
 | ---------------------- | ----------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------- |
 | `crons`                | `{ path: string; schedule: string }[]`                | `[]`         | 最大 100 ジョブ。[`crons`](#crons) を参照                                                         |
+| `deploy`               | object                                                | なし         | [`deploy`](#deploy) を参照                                                                        |
 | `functions.split`      | `boolean \| { maxMiB?: number; maxCodeMiB?: number }` | ホストが決定 | [`functions.split`](#functionssplit) を参照                                                       |
 | `rootRewriteHint`      | `string`                                              | なし         | [`rootRewriteHint`](#rootrewritehint) を参照                                                      |
 | `documentRewriteHint`  | `{ fromPrefix: string; toPrefix: string }`            | なし         | [`documentRewriteHint`](#documentrewritehint) を参照                                              |
 | `documentRewriteHints` | `{ fromPrefix: string; toPrefix: string }[]`          | なし         | `documentRewriteHint` の代わりに 1〜16 組。[`documentRewriteHints`](#documentrewritehints) を参照 |
-| `deploy`               | object                                                | なし         | [`deploy`](#deploy) を参照                                                                        |
 
 `vercel.json` から読み取るのは `crons` だけです。
 
@@ -136,76 +136,6 @@ export default async () => ({
 :::note
 `upwind deploy` はスケジュールを Cloudflare Cron Triggers に変換します。Cloudflare の曜日番号は日曜日が 1 ですが、設定には Vercel と同じく日曜日を 0 として記述してください。Upwind が変換します。
 :::
-
-## functions.split
-
-大規模なアプリのルートを複数のアプリ用 Function に分けるかどうかを制御します。**分割はホストが `createAdapter({ functions: { split } })` で要求した場合に限ります。** プロジェクト側では、分割の無効化やホストの上限を引き下げることはできますが、引き上げることはできません。[大規模なアプリ](/docs/develop/large-apps)を参照してください。
-
-| 値                         | 効果                                                                                           |
-| -------------------------- | ---------------------------------------------------------------------------------------------- |
-| 省略                       | ホストが決定。ホストが `projects: 'opted-in'` を指定している場合、このプロジェクトは分割しない |
-| `false`                    | 分割しない。Rust と Go のルートもメインのアプリ用 Function に残す                              |
-| `true`                     | ホストの上限で分割。ホストが `projects: 'opted-in'` を使う場合に必要                           |
-| `{ maxMiB?, maxCodeMiB? }` | プロジェクトとホストのうち小さい方の上限で分割                                                 |
-
-| 項目         | 型     | 制限           | 説明                                                                     |
-| ------------ | ------ | -------------- | ------------------------------------------------------------------------ |
-| `maxMiB`     | number | 0 より大きい値 | Function の最大サイズ（MiB）                                             |
-| `maxCodeMiB` | number | 0 より大きい値 | Function に含めるコード（起動時にコンパイルする部分）の最大サイズ（MiB） |
-
-このオブジェクトでは他のキーはエラーになります。`vercel.json` から `functions.split` を読み取ることはありません。ホストが分割の上限を設定していないのに分割を指定すると、`@stayingupwind/adapter: upwind.json asks for functions.split, but this host has no size-based split budgets` という警告が出ます。Upwind CLI は分割の上限を設定しません。
-
-```json title="upwind.json"
-{ "functions": { "split": { "maxCodeMiB": 8 } } }
-```
-
-## rootRewriteHint
-
-ミドルウェアが通常 `/` を部分的にプリレンダリングしたページに書き換えるアプリ向けです。対象ページを指定すると、ミドルウェアの実行中にエッジがそのページの準備を始められます。リダイレクトやほかのページへの書き換えを含め、各レスポンスは引き続きミドルウェアが決定します。
-
-| 型     | 制限                                                                                                                                                                      |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| string | 最大 1024 文字。ルート以外の具体的なパス名を、ベースパスや末尾のスラッシュも含めて公開時と同じ形で指定。エラーは `expected a concrete non-root pathname such as /welcome` |
-
-動的ルートから生成した個別のページも対象です。ビルド結果の指定パスにレンダリングを再開できるページがなければ、デプロイにヒントは含まれません。
-
-```json title="upwind.json"
-{ "rootRewriteHint": "/welcome" }
-```
-
-## documentRewriteHint
-
-たとえば `/guides/*` から `/en/guides/*` への書き換えのように、ミドルウェアが通常、複数のページをまとめて書き換える場合に使います。ブラウザーが `/guides/setup` を開くと、ミドルウェアの実行中に `/en/guides/setup` 向けに生成したドキュメントを読み始められます。
-
-| 項目         | 型     | 制限                                                                                            |
-| ------------ | ------ | ----------------------------------------------------------------------------------------------- |
-| `fromPrefix` | string | ルート以外の具体的なパスプレフィックスをリクエスト URL と同じ表記で指定。末尾のスラッシュは省く |
-| `toPrefix`   | string | 同じ規則を適用。`fromPrefix` と異なる値が必要                                                   |
-
-エラーは `expected a concrete non-root path prefix without a trailing slash`、`expected distinct path prefixes` です。
-
-プレフィックスはセグメント単位で照合し、パスの残りは維持します。対象は匿名の HTML `GET` ナビゲーションのみです。プリフェッチと、Cookie、`Authorization` ヘッダー、ホスト指定の認証情報ヘッダーを含むリクエストは除外します。書き換え先はビルド結果に存在し、レンダリングを再開できる具体的なページに限ります。
-
-```json title="upwind.json"
-{ "documentRewriteHint": { "fromPrefix": "/guides", "toPrefix": "/en/guides" } }
-```
-
-## documentRewriteHints
-
-同じような書き換えが複数ある場合に使います。1〜16 組の配列で、各組には [`documentRewriteHint`](#documentrewritehint) と同じ規則が適用されます。`fromPrefix` は組ごとに異なる値にしてください。指定できるのは 2 つのキーのどちらか一方です。
-
-```json title="upwind.json"
-{
-  "documentRewriteHints": [
-    { "fromPrefix": "/guides", "toPrefix": "/en/guides" },
-    { "fromPrefix": "/guides/api", "toPrefix": "/reference" }
-  ]
-}
-```
-
-試すのは一致する最も長いプレフィックスだけなので、1 回のリクエストで先読みするドキュメントは最大 1 つです。上の例では `/guides/api/auth` は `/reference/auth` とみなし、`/en/guides/api/auth` とはみなしません。
-
-エラーは `expected distinct source prefixes`、`choose either documentRewriteHint or documentRewriteHints` と、1 組の場合と同じものです。
 
 ## deploy
 
@@ -305,6 +235,76 @@ export default {
   },
 };
 ```
+
+## functions.split
+
+大規模なアプリのルートを複数のアプリ用 Function に分けるかどうかを制御します。**分割はホストが `createAdapter({ functions: { split } })` で要求した場合に限ります。** プロジェクト側では、分割の無効化やホストの上限を引き下げることはできますが、引き上げることはできません。[大規模なアプリ](/docs/develop/large-apps)を参照してください。
+
+| 値                         | 効果                                                                                           |
+| -------------------------- | ---------------------------------------------------------------------------------------------- |
+| 省略                       | ホストが決定。ホストが `projects: 'opted-in'` を指定している場合、このプロジェクトは分割しない |
+| `false`                    | 分割しない。Rust と Go のルートもメインのアプリ用 Function に残す                              |
+| `true`                     | ホストの上限で分割。ホストが `projects: 'opted-in'` を使う場合に必要                           |
+| `{ maxMiB?, maxCodeMiB? }` | プロジェクトとホストのうち小さい方の上限で分割                                                 |
+
+| 項目         | 型     | 制限           | 説明                                                                     |
+| ------------ | ------ | -------------- | ------------------------------------------------------------------------ |
+| `maxMiB`     | number | 0 より大きい値 | Function の最大サイズ（MiB）                                             |
+| `maxCodeMiB` | number | 0 より大きい値 | Function に含めるコード（起動時にコンパイルする部分）の最大サイズ（MiB） |
+
+このオブジェクトでは他のキーはエラーになります。`vercel.json` から `functions.split` を読み取ることはありません。ホストが分割の上限を設定していないのに分割を指定すると、`@stayingupwind/adapter: upwind.json asks for functions.split, but this host has no size-based split budgets` という警告が出ます。Upwind CLI は分割の上限を設定しません。
+
+```json title="upwind.json"
+{ "functions": { "split": { "maxCodeMiB": 8 } } }
+```
+
+## rootRewriteHint
+
+ミドルウェアが通常 `/` を部分的にプリレンダリングしたページに書き換えるアプリ向けです。対象ページを指定すると、ミドルウェアの実行中にエッジがそのページの準備を始められます。リダイレクトやほかのページへの書き換えを含め、各レスポンスは引き続きミドルウェアが決定します。
+
+| 型     | 制限                                                                                                                                                                      |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| string | 最大 1024 文字。ルート以外の具体的なパス名を、ベースパスや末尾のスラッシュも含めて公開時と同じ形で指定。エラーは `expected a concrete non-root pathname such as /welcome` |
+
+動的ルートから生成した個別のページも対象です。ビルド結果の指定パスにレンダリングを再開できるページがなければ、デプロイにヒントは含まれません。
+
+```json title="upwind.json"
+{ "rootRewriteHint": "/welcome" }
+```
+
+## documentRewriteHint
+
+たとえば `/guides/*` から `/en/guides/*` への書き換えのように、ミドルウェアが通常、複数のページをまとめて書き換える場合に使います。ブラウザーが `/guides/setup` を開くと、ミドルウェアの実行中に `/en/guides/setup` 向けに生成したドキュメントを読み始められます。
+
+| 項目         | 型     | 制限                                                                                            |
+| ------------ | ------ | ----------------------------------------------------------------------------------------------- |
+| `fromPrefix` | string | ルート以外の具体的なパスプレフィックスをリクエスト URL と同じ表記で指定。末尾のスラッシュは省く |
+| `toPrefix`   | string | 同じ規則を適用。`fromPrefix` と異なる値が必要                                                   |
+
+エラーは `expected a concrete non-root path prefix without a trailing slash`、`expected distinct path prefixes` です。
+
+プレフィックスはセグメント単位で照合し、パスの残りは維持します。対象は匿名の HTML `GET` ナビゲーションのみです。プリフェッチと、Cookie、`Authorization` ヘッダー、ホスト指定の認証情報ヘッダーを含むリクエストは除外します。書き換え先はビルド結果に存在し、レンダリングを再開できる具体的なページに限ります。
+
+```json title="upwind.json"
+{ "documentRewriteHint": { "fromPrefix": "/guides", "toPrefix": "/en/guides" } }
+```
+
+## documentRewriteHints
+
+同じような書き換えが複数ある場合に使います。1〜16 組の配列で、各組には [`documentRewriteHint`](#documentrewritehint) と同じ規則が適用されます。`fromPrefix` は組ごとに異なる値にしてください。指定できるのは 2 つのキーのどちらか一方です。
+
+```json title="upwind.json"
+{
+  "documentRewriteHints": [
+    { "fromPrefix": "/guides", "toPrefix": "/en/guides" },
+    { "fromPrefix": "/guides/api", "toPrefix": "/reference" }
+  ]
+}
+```
+
+試すのは一致する最も長いプレフィックスだけなので、1 回のリクエストで先読みするドキュメントは最大 1 つです。上の例では `/guides/api/auth` は `/reference/auth` とみなし、`/en/guides/api/auth` とはみなしません。
+
+エラーは `expected distinct source prefixes`、`choose either documentRewriteHint or documentRewriteHints` と、1 組の場合と同じものです。
 
 ## ファイル以外での設定
 
