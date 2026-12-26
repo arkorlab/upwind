@@ -33,18 +33,35 @@
 .hero {
   position: relative;
   z-index: 3;
-  padding: 1.625rem var(--gutter) 3rem;
-  background-color: var(--color-field);
+  /* How far the last lines stand down into the picture, on the black beside it. */
+  --beside: 8.5rem;
+  padding: 1.625rem var(--gutter) 0;
   color: var(--color-on-field);
+}
+
+.hero::before {
+  position: absolute;
+  inset: 0 0 var(--beside);
+  z-index: -1;
+  background-color: var(--color-field);
+  content: '';
+}
+
+.evidence {
+  max-width: 11.5rem;
+  min-height: var(--beside);
+  margin-top: 1.375rem;
 }
 
 .headline {
   margin-left: -0.04em;
-  font-size: 12.4cqw;
+  /* By the line's own room and not the window's: the gutters do not shrink with a phone, and the
+     first line fills it to the last letter. */
+  font-size: calc((100cqw - 2 * var(--gutter)) * 0.1345);
   font-weight: 650;
   line-height: 0.95;
   /* A step tighter than the other titles: it is the largest thing on the page. */
-  letter-spacing: -0.07em;
+  letter-spacing: -0.058em;
 }
 
 .headline:lang(ja) {
@@ -63,31 +80,16 @@
   text-wrap: pretty;
 }
 
-/* On the narrowest phones (320 by 568) the sentence under the title pushed the one button off the
-   first screen: there it follows the panel, and the words stay as they are. */
-@media (max-width: 22.5rem) {
-  .intro {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .intro > .body {
-    order: 1;
-    margin-top: 1.5rem;
-  }
-
-  .intro > a {
-    order: 2;
-  }
-}
-
 .body:lang(ja) {
-  line-height: 1.85;
+  font-size: 1rem;
+  line-height: 1.75;
+  word-break: auto-phrase;
 }
 
 .art {
   position: relative;
-  height: 96cqw;
+  height: 100cqw;
+  margin-top: -8.5rem;
 }
 
 .step {
@@ -294,6 +296,35 @@
   padding: 2rem var(--gutter) 4rem;
 }
 
+/* A tablet, or a phone held sideways: there is room beside the panel, and the picture takes it. */
+@container (min-width: 48rem) and (max-width: 74.99rem) {
+  .hero {
+    --beside: 24rem;
+  }
+
+  .intro {
+    max-width: 26rem;
+  }
+
+  .evidence {
+    min-height: 0;
+    padding-bottom: 3rem;
+  }
+
+  .art {
+    height: 80cqw;
+    margin-top: -24rem;
+  }
+}
+
+/* Held sideways, the title alone was the whole screen. */
+@media (max-height: 30rem) {
+  .headline,
+  .headline:lang(ja) {
+    font-size: min(calc((100cqw - 2 * var(--gutter)) * 0.118), 18svh);
+  }
+}
+
 /* The same number as the `wide` variant in `app/globals.css`, which says why it is this one. */
 @container (min-width: 75rem) {
   .route {
@@ -316,7 +347,8 @@
     display: block;
   }
 
-  .crest {
+  .crest,
+  .hero::before {
     display: none;
   }
 
@@ -329,7 +361,6 @@
   .hero {
     position: static;
     padding: 0;
-    background: none;
   }
 
   .headline {
@@ -368,6 +399,12 @@
     width: calc(var(--u) * 68);
     /* Stop with the first strip of sand, before the first heading on paper. */
     height: calc(var(--u) * 47.5);
+    margin-top: 0;
+  }
+
+  .evidence {
+    max-width: none;
+    min-height: 0;
   }
 
   .step {

@@ -103,7 +103,7 @@ flowchart TB
 
 - **Next.js teams who want to self-host without porting.** App Router or Pages Router, Partial Prerendering and `"use cache"`, Server Actions, `next/image`, `next/og`, WebAssembly — built by the `next build` you already run.
 - **Teams who want the build to be the artifact.** CI produces one directory you can inspect, diff and keep, and that directory is what gets deployed.
-- **Hosts and platform builders who want to serve Next.js.** The bundle is a versioned schema, the edge ↔ Function protocol is a set of `x-arkor-*` headers, and the Functions are built from [`@stayingupwind/runtime`](packages/runtime). There is nothing to reverse-engineer out of `.next/`.
+- **Hosts and platform builders who want to serve Next.js.** The bundle is a versioned schema, the edge ↔ Function protocol is a set of `x-arkor-*` headers, and the Functions are built from [`@stayingupwind/runtime`](packages/runtime). There is nothing to reverse-engineer out of `.next/`. [What a hosting provider builds](https://upwind.surf/docs/deploy/hosting-providers).
 
 <details>
 <summary><b>Not a fit yet if…</b></summary>

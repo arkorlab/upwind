@@ -44,6 +44,7 @@ export type LandingSection = (typeof LANDING_SECTIONS)[number];
 
 /** What a reader of the landing page hands an agent, in the order they are offered. */
 export const AGENT_GOALS = [
+  'try_app',
   'check_app',
   'keep_vercel',
   'opennext',
@@ -86,6 +87,12 @@ export type OutboundTarget =
   | 'chatgpt'
   | 'other';
 
+/** The runs whose results the landing page shows, by what they came to (`scripts/example-report.mjs`). */
+export type ExampleName = 'success' | 'failure' | 'stopped';
+
+/** Where on the landing page a prompt or a command was taken from. */
+export type PromptSource = 'hero' | 'agents' | 'example_report';
+
 export interface AnalyticsEvents {
   /**
    * A landing-page section was reached: it, or a section below it, crossed the middle of the
@@ -103,11 +110,16 @@ export interface AnalyticsEvents {
   /** The prompt for a goal was copied, by its button. Never the prompt, nor the repository in it. */
   'landing:agent_prompt_copy': {
     readonly goal_name: AgentGoal;
+    readonly prompt_source: PromptSource;
+    /** From the example report: which app's was open. */
+    readonly example_name?: ExampleName;
     readonly is_success: boolean;
   };
   /** The command that checks an app without an agent was copied, by its button. */
   'landing:agent_command_copy': {
     readonly goal_name: AgentGoal;
+    /** The check panel's commands say so; the command further down the page does not. */
+    readonly prompt_source?: PromptSource;
     readonly is_success: boolean;
   };
   /**
@@ -115,6 +127,23 @@ export interface AnalyticsEvents {
    * more: nothing tells this site whether an app opened, or whether the prompt was sent. The link
    * itself holds the prompt, and is not sent; `site:outbound_link_click` leaves these links alone.
    */
+  /** The first screen's prompt was opened to be read. Once a page view. */
+  'landing:prompt_view': {
+    readonly prompt_source: PromptSource;
+  };
+  /** The example results were opened. */
+  'landing:example_report_view': {
+    readonly example_name: ExampleName;
+  };
+  /** Another example was chosen in it. */
+  'landing:example_report_select': {
+    readonly example_name: ExampleName;
+  };
+  /** What it changed, what it did not test, or the CLI's whole answer, was opened. */
+  'landing:example_report_detail_view': {
+    readonly example_name: ExampleName;
+    readonly detail_name: 'changes' | 'unverified' | 'cli_output';
+  };
   /** A goal was chosen in the list of prompts: which jobs readers come with. */
   'landing:agent_goal_select': {
     readonly goal_name: AgentGoal;
@@ -126,7 +155,8 @@ export interface AnalyticsEvents {
   };
   /** The check panel was switched between the prompt and the commands, on either page it is on. */
   'site:check_mode_switch': {
-    readonly check_mode: 'prompt' | 'cli';
+    /** `inspect` is the command that only reads. */
+    readonly check_mode: 'prompt' | 'cli' | 'inspect';
     readonly check_surface: 'landing' | 'docs';
   };
   'site:agent_link_click': {

@@ -44,6 +44,16 @@ export const CREST_FIELD = {
   height: 36,
 } as const;
 
+/**
+ * Under the first screen of a phone, 100 units wide and as tall as its box: the arc comes in from the
+ * right, so the picture stands beside the last lines of text, and the 45° run leaves by the left.
+ */
+export const HERO_FIELD = {
+  path: 'M0 0H100C78 2 61 12 58 34V42L0 100Z',
+  width: 100,
+  height: 100,
+} as const;
+
 /** A card, a banner, a panel: the field on the left, 1200 × 630. */
 export const CARD_FIELD = {
   path: 'M0 0H640L865 225C700 245 590 390 590 630H0Z',

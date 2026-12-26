@@ -1,4 +1,4 @@
-import { CHECK_PROMPT } from './check.ts';
+import { INSPECT_PROMPT, TRY_PROMPT } from './check.ts';
 import type { Copy } from './copy.ts';
 
 const DOCS = 'https://upwind.surf/docs';
@@ -7,8 +7,8 @@ const SKILL = 'https://upwind.surf/SKILL.md';
 /*
  * The prompts for a coding agent. Each is read by an agent that sees nothing else of this page, and
  * by the reader first: it says what to run, what not to touch and what to report. How to run it is the
- * Agent Skill's to say (`public/SKILL.md`). All of them but the last two begin with the diagnosis, which
- * writes nothing; the first goes on to build a copy.
+ * Agent Skill's to say (`public/SKILL.md`). The first tries Upwind on a copy of the app; the four after
+ * it begin with the diagnosis, which writes nothing.
  */
 const CHECK = `Work on my own app, not on a clone of Upwind's repository. If this workspace has more than one Next.js app, ask me which one.
 
@@ -40,12 +40,17 @@ export const en = {
     skipToContent: 'Skip to content',
     docs: 'Docs',
     repository: 'GitHub',
+    stars: '{count} stars',
     npm: 'npm',
   },
   hero: {
     title: ['The open-source', 'Next.js adapter.'],
-    body: 'Keep your own `next build`. Upwind uses the Next.js Adapter API to build your app for Cloudflare Workers or Node.js.',
-    badge: 'Compatibility checked daily against Next.js’s official tests',
+    body: [
+      'Deploy your existing Next.js app to Cloudflare Workers or Node.js.',
+      'Keep your `next build`, Cache Components and streaming.',
+    ],
+    builtOn: 'Built on the official Next.js Adapter API.',
+    badge: 'Tested daily against Next.js’s official test suite',
   },
   why: {
     title: 'Why Upwind?',
@@ -97,11 +102,17 @@ export const en = {
   },
   agent: {
     goals: {
+      try_app: {
+        label: 'Try it on my app',
+        summary:
+          'Installs, builds and checks a temporary copy of your app. You get what worked, what failed and what was not tested. Your project stays as it is.',
+        prompt: TRY_PROMPT.en,
+      },
       check_app: {
-        label: 'Check my existing app',
+        label: 'Check without building',
         summary:
           'Reads your app and stops. You get the proposed changes, the blockers and what still needs testing.',
-        prompt: CHECK_PROMPT.en,
+        prompt: INSPECT_PROMPT.en,
       },
       keep_vercel: {
         label: 'Try it and keep Vercel',
@@ -170,7 +181,7 @@ Do not sign in anywhere or deploy.`,
     choose: 'What the agent should do',
     copyPrompt: 'Copy prompt',
     promptCopied: 'Prompt copied',
-    copied: 'Paste it into your agent with your app open.',
+    copied: 'Use it with your app open.',
     copyFailed: 'Not copied. Select the prompt and copy it.',
     showPrompt: 'Show the prompt',
     guide: 'Read the guide',
@@ -219,6 +230,7 @@ Do not sign in anywhere or deploy.`,
         'Puts it on your Cloudflare account. The site switches over once the new deployment answers, and `upwind rollback` goes back.',
     },
     reference: 'CLI reference',
+    hosts: 'Building a hosting platform?',
   },
   open: {
     title: '100% open-source.',
@@ -249,7 +261,7 @@ Do not sign in anywhere or deploy.`,
     body: 'There is no page at that address.',
     home: 'Back to the front page',
     docs: 'Documentation',
-    existingApp: 'Check an existing app',
+    existingApp: 'Try it on an existing app',
     troubleshooting: 'Troubleshooting',
   },
 } satisfies Copy;

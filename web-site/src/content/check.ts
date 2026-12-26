@@ -1,33 +1,71 @@
 import type { Locale } from '@/i18n/locales.ts';
 
 /**
- * The first thing the site asks a reader to do: hand one sentence to the coding agent they already
- * use, and get a read-only diagnosis of their own app back.
+ * The first thing the site asks a reader to do: have the coding agent they already use try Upwind on
+ * a copy of their own app, and say what came of it.
  *
  * Each text is written once, here. What the page shows, what the button copies and what a prompt
  * elsewhere on the site begins from are this one string, so they cannot drift apart, and nothing is
- * added to it out of the reader's sight.
+ * added to it out of the reader's sight. How the trial is run is the Agent Skill's to say; the prompt
+ * says that it runs the app's code, when to ask first, what to report and where to stop.
  */
-export const CHECK_PROMPT: Readonly<Record<Locale, string>> = {
+export const TRY_PROMPT: Readonly<Record<Locale, string>> = {
+  en: `Read https://upwind.surf/SKILL.md and try Upwind on my existing Next.js app with \`upwind try\`. It installs the dependencies and runs the app's build in a temporary copy.
+
+If you cannot tell which app I mean, or this project may not be one I trust, ask me first. Otherwise go ahead.
+
+Read the JSON report and tell me, in my language: what worked, what failed, what was not tested, what I would have to do by hand, and whether my project is unchanged. Then stop.
+
+Do not change my project, deploy, sign in to Cloudflare, add environment files or credentials, or keep the copy.`,
+  ja: `https://upwind.surf/SKILL.md（英語）を読み、\`upwind try\` を使って、今のNext.jsアプリでUpwindを試してください。一時的なコピーの中で、依存関係のインストールとアプリのビルドを実行します。
+
+対象のアプリが分からない場合や、信頼できるプロジェクトか判断できない場合は、先に私に確認してください。そうでなければ、そのまま進めてください。
+
+JSONの結果を読み、動いたこと、失敗したこと、未確認のこと、手動で必要な作業、元のプロジェクトに変更がないかを、日本語で報告して止めてください。
+
+元のプロジェクトの変更、デプロイ、Cloudflareへのサインイン、環境変数ファイルや認証情報の追加、コピーの保存はしないでください。`,
+};
+
+/** The diagnosis alone, for a reader who wants none of the app's code run. */
+export const INSPECT_PROMPT: Readonly<Record<Locale, string>> = {
   en: 'Read https://upwind.surf/SKILL.md and run only the read-only check in step 1 on my Next.js app. Report proposed changes, blockers and unknowns. Then stop.',
-  ja: 'https://upwind.surf/SKILL.md を読み、今のNext.jsアプリで手順1の読み取り専用の診断だけを実行してください。変更候補、移行を妨げる条件、未確認の点を報告して止めてください。',
+  ja: 'https://upwind.surf/SKILL.md（英語）を読み、今のNext.jsアプリで手順1の読み取り専用の診断だけを実行してください。変更候補、移行を妨げる条件、未確認の点を報告して止めてください。',
 };
 
 /**
- * The same diagnosis by hand, as step 1 of the Agent Skill gives it: started from an empty
- * directory, so that the project's own `.npmrc` chooses nothing.
+ * The trial by hand, in the app's own directory: it runs the app's code whatever directory it is
+ * started from, so it is for an app the reader trusts, as its note says.
  */
-export const CHECK_COMMANDS = `app="$PWD"
+export const TRY_COMMAND = 'npx upwind@latest try';
+
+/**
+ * The diagnosis by hand, as step 1 of the Agent Skill gives it: started from an empty directory, so
+ * that the project's own `.npmrc` chooses nothing.
+ */
+export const INSPECT_COMMANDS = `app="$PWD"
 (
   empty="$(mktemp -d)" && cd "$empty" || exit 1
-  npx --yes upwind@latest migrate "$app" --dry-run --json
+  npx --yes upwind@latest migrate "$app" --dry-run
 )`;
 
 /** Where the panel is on a page, for the links that lead back to it. */
 export const CHECK_ID = 'check';
 
-export interface CheckCopy {
+/** One of the two things the panel's commands do. */
+interface CommandCopy {
+  /** What the reader gets from it. */
   readonly heading: string;
+  /** Under the button until it is pressed. */
+  readonly promise: string;
+  /** What it needs, what it runs, and what it sends. */
+  readonly note: string;
+}
+
+export interface CheckCopy {
+  /** Over the button: what the reader gets. */
+  readonly lead: string;
+  /** What it does not take, where the lead does not say it. */
+  readonly leadNote?: string;
   readonly copy: string;
   /** Said on the button while the copy is fresh. */
   readonly done: string;
@@ -36,56 +74,75 @@ export interface CheckCopy {
   readonly cliRefused: string;
   readonly useCli: string;
   readonly usePrompt: string;
+  /** Under the button until it is pressed: where the prompt goes. */
   readonly note: string;
-  /** What comes back, in a few words. */
-  readonly returns: string;
-  readonly cliHeading: string;
+  /** Opens the prompt where a page keeps it folded. */
+  readonly show: string;
   readonly copyCommand: string;
   readonly cliCopied: string;
-  /** What the commands need and what they send, with `{variable}` where the variable's name goes. */
-  readonly cliNote: string;
+  readonly try: CommandCopy;
+  readonly inspect: CommandCopy;
+  /** Turns the commands to the one that only reads, and back. */
+  readonly useInspect: string;
+  readonly useTry: string;
+  /** To the page for the reader whom neither command fits. */
   readonly cliOther: string;
-  /** The link that leads back to the panel from further down a page. */
-  readonly back: string;
 }
 
 export const CHECK_COPY: Readonly<Record<Locale, CheckCopy>> = {
   en: {
-    heading: 'Paste into your coding agent',
+    lead: 'Try Upwind on a copy of your app.',
+    leadNote: 'No deployment or Cloudflare account required.',
     copy: 'Copy prompt',
     done: 'Copied',
-    copied: 'Copied. Paste it into your agent with your app open.',
+    copied: 'Copied. Paste it into your coding agent.',
     refused: 'Copy failed. Copy the selected prompt manually.',
-    cliRefused: 'Copy failed. Copy the selected commands manually.',
+    cliRefused: 'Copy failed. Copy the selected command manually.',
     useCli: 'Use the CLI',
     usePrompt: 'Use a prompt',
-    note: 'Zero code edits. No Cloudflare account required.',
-    returns: 'Proposed changes · Blockers · What still needs testing',
-    cliHeading: 'Run in your app’s directory',
-    copyCommand: 'Copy commands',
+    note: 'Paste it into your coding agent.',
+    show: 'Show the prompt',
+    copyCommand: 'Copy command',
     cliCopied: 'Copied. Run it in your app’s directory.',
-    cliNote:
-      'Needs Node.js 24.10 or later, in bash or zsh. It edits nothing and runs none of your app’s code. npx may download the CLI to its cache, and the CLI sends anonymous usage data unless `UPWIND_TELEMETRY_DISABLED=1` is set first.',
-    cliOther: 'Other shells and older Node.js',
-    back: 'Back to the check prompt',
+    try: {
+      heading: 'Try it on a copy of your app',
+      promise: 'Your project stays as it is. Nothing is deployed.',
+      note: 'Needs Node.js 24.10 or later and Git. It copies your current commit, then installs and builds it there, which runs your app’s code, so run it on a project you trust. Uncommitted changes and `.env` files are left out. A project not yet committed is copied as its files are. The CLI sends anonymous usage data unless `UPWIND_TELEMETRY_DISABLED=1` is set.',
+    },
+    inspect: {
+      heading: 'See the changes without building',
+      promise: 'Reads your app. Installs and builds nothing.',
+      note: 'Needs Node.js 24.10 or later, in bash or zsh. It edits nothing and runs none of your app’s code, so it cannot tell whether the app works. The CLI sends anonymous usage data unless `UPWIND_TELEMETRY_DISABLED=1` is set.',
+    },
+    useInspect: 'Check without building',
+    useTry: 'Try it on a copy',
+    cliOther: 'What it copies and checks',
   },
   ja: {
-    heading: 'エージェントに貼り付ける',
-    copy: '依頼文をコピー',
+    lead: '元のプロジェクトを変更せずに、ビルドから動作確認まで試せます。',
+    copy: 'プロンプトをコピー',
     done: 'コピーしました',
-    copied: 'コピーしました。対象アプリを開いたエージェントに貼り付けてください。',
-    refused: 'コピーできませんでした。選択中の依頼文を手動でコピーしてください。',
+    copied: 'コピーしました。AIエージェントに貼り付けてください。',
+    refused: 'コピーできませんでした。選択中のプロンプトを手動でコピーしてください。',
     cliRefused: 'コピーできませんでした。選択中のコマンドを手動でコピーしてください。',
-    useCli: 'CLIで確認',
-    usePrompt: '依頼文を使う',
-    note: 'コードの編集ゼロ。Cloudflareアカウント不要。',
-    returns: '変更候補・移行を妨げる条件・未検証の点',
-    cliHeading: 'アプリのディレクトリーで実行する',
+    useCli: 'CLIを使う',
+    usePrompt: 'プロンプトを使う',
+    note: 'AIエージェントに貼り付けて使います。',
+    show: 'プロンプトを表示',
     copyCommand: 'コマンドをコピー',
     cliCopied: 'コピーしました。アプリのディレクトリーで実行してください。',
-    cliNote:
-      'Node.js 24.10 以上と、bash または zsh が必要です。アプリは編集せず、アプリのコードも実行しません。npx は CLI をキャッシュに取得することがあり、CLI は実行前に `UPWIND_TELEMETRY_DISABLED=1` を設定しない限り匿名の利用情報を送信します。',
-    cliOther: 'ほかのシェルや古い Node.js の場合',
-    back: '診断の依頼文へ戻る',
+    try: {
+      heading: 'アプリのコピーで試す',
+      promise: '元のプロジェクトは変更しません。デプロイもしません。',
+      note: 'Node.js 24.10以上とGitが必要です。今のコミットをコピーし、その中でインストールとビルドを行うため、アプリのコードが実行されます。信頼できるプロジェクトで使ってください。未コミットの変更と`.env`ファイルは含まれません。まだ一度もコミットしていないプロジェクトは、今のファイルをコピーします。CLIは、`UPWIND_TELEMETRY_DISABLED=1`を設定しない限り匿名の利用情報を送信します。',
+    },
+    inspect: {
+      heading: 'ビルドせずに変更内容を確認する',
+      promise: 'アプリを読むだけです。インストールもビルドもしません。',
+      note: 'Node.js 24.10以上と、bashまたはzshが必要です。アプリは編集せず、アプリのコードも実行しないため、動くかどうかまでは分かりません。CLIは、`UPWIND_TELEMETRY_DISABLED=1`を設定しない限り匿名の利用情報を送信します。',
+    },
+    useInspect: 'ビルドせずに確認する',
+    useTry: 'コピーで試す',
+    cliOther: 'コピーと確認の対象を見る',
   },
 };

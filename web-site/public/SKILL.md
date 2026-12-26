@@ -55,7 +55,7 @@ A check ends here. Report, say that nothing has been built yet, and offer the tr
 
 ## 2. Try it on a copy
 
-A trial installs the app and builds it, which runs the project's code, its `postinstall` and `prepare` scripts included. Go on when the user asked you to try it and trusts the project; otherwise ask once. Ask too where one of those scripts writes outside the project, as a database migration does.
+A trial installs the app and builds it, which runs the project's code, its `postinstall` and `prepare` scripts included. Go on when the user asked you to try it and trusts the project; otherwise ask once. Read those scripts first, the workspace root's included, in the commit the trial copies (`git show HEAD:./package.json`): the files beside it may differ. Ask too where one of them writes outside the project, as a database migration does.
 
 ```sh
 app="$PWD"
@@ -65,7 +65,7 @@ app="$PWD"
 )
 ```
 
-It copies the app's current commit to a temporary directory, sets Upwind up there, installs, builds, asks the routes, files and Functions of the build in the local Workers runtime, reports, and deletes the copy. It deploys nothing and reads no Cloudflare account.
+It copies the app's current commit, or its files as they are if no commit has the app, to a temporary directory, sets Upwind up there, installs, builds, asks the routes, files and Functions of the build in the local Workers runtime, reports, and deletes the copy. It deploys nothing and reads no Cloudflare account.
 
 - **Give it time.** A small app takes about half a minute, a large one many minutes. Run it in the background, or with a time limit of an hour. It says on stderr what it is doing.
 - **Name pages.** Of what runs for each request, it asks nothing but the home page by itself. Look in `app/` or `pages/` for the dynamic pages and handlers that matter, and add a real address of each, such as `--path /blog/hello --path /api/health`, up to 20. A page you name has to be there: a 404 is a failure.
@@ -97,9 +97,10 @@ Look a message that starts with `upwind:` or `@stayingupwind/adapter:` up in [Tr
 Tell the user, briefly, and the answer first:
 
 - whether the app works with Upwind: which app and commit you tried, and the versions of Next.js and Upwind;
+- whether the project is unchanged, from `originalUnchanged`. It compares the manifest, lockfile and configuration before and after, and `git status` where a commit was copied, not the content of each file: say so. Where it is `false`, say what changed, and where it is missing, claim nothing;
 - which pages answered, with the status, and the content where you looked at it;
 - what failed or needs manual work, with files;
-- that the original project, its Vercel settings and its DNS are as they were. If `originalUnchanged` is false, say what changed in the project instead.
+- that you deployed nothing, and touched neither its Vercel settings nor its DNS.
 
 Then offer one next step: a look at a page or a sign-in in `upwind preview`, adopting Upwind with step 5, or a first deployment.
 

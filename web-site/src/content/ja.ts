@@ -1,4 +1,4 @@
-import { CHECK_PROMPT } from './check.ts';
+import { INSPECT_PROMPT, TRY_PROMPT } from './check.ts';
 import type { Copy } from './copy.ts';
 
 const DOCS = 'https://upwind.surf/docs';
@@ -32,14 +32,19 @@ export const ja = {
   },
   nav: {
     skipToContent: '本文へ',
-    docs: 'ドキュメント',
+    docs: 'Docs',
     repository: 'GitHub',
+    stars: 'スター {count} 件',
     npm: 'npm',
   },
   hero: {
     title: ['オープンソースの', 'Next.jsアダプター。'],
-    body: 'いつもの `next build` をそのままに。UpwindはNext.jsのAdapter APIを使って、Cloudflare WorkersやNode.js向けにアプリをビルドします。',
-    badge: 'Next.js公式テストで毎日互換性を検証しています',
+    body: [
+      '既存のNext.jsアプリを、Cloudflare WorkersやNode.jsにデプロイできます。',
+      '`next build`、Cache Components、ストリーミングはそのまま使えます。',
+    ],
+    builtOn: 'Next.js公式のAdapter APIで動きます。',
+    badge: 'Next.js公式のテストで毎日互換性を確認しています',
   },
   why: {
     title: 'なぜ Upwind か',
@@ -91,10 +96,16 @@ export const ja = {
   },
   agent: {
     goals: {
+      try_app: {
+        label: '今のアプリで試す',
+        summary:
+          'アプリの一時的なコピーで、インストール、ビルド、動作確認を行います。動いたこと、失敗したこと、未確認のことが返ります。元のプロジェクトは変わりません。',
+        prompt: TRY_PROMPT.ja,
+      },
       check_app: {
-        label: '今のアプリを診断する',
+        label: 'ビルドせずに確認する',
         summary: 'アプリを読むだけで止まります。変更候補、移行を妨げる条件、未検証の点が返ります。',
-        prompt: CHECK_PROMPT.ja,
+        prompt: INSPECT_PROMPT.ja,
       },
       keep_vercel: {
         label: 'Vercel を残したまま試す',
@@ -160,11 +171,11 @@ ${LIMITS}`,
     },
     title: 'エージェントに任せる。',
     choose: 'エージェントに頼む作業',
-    copyPrompt: '依頼文をコピー',
+    copyPrompt: 'プロンプトをコピー',
     promptCopied: 'コピーしました',
-    copied: 'アプリを開いたエージェントに貼り付けてください。',
-    copyFailed: 'コピーできませんでした。依頼文を選択してコピーしてください。',
-    showPrompt: '依頼文を表示',
+    copied: 'アプリを開いた状態で使ってください。',
+    copyFailed: 'コピーできませんでした。プロンプトを選択してコピーしてください。',
+    showPrompt: 'プロンプトを表示',
     guide: 'ガイドを読む',
     allAgents: 'コーディングエージェントでの使い方を読む',
     copyCommand: 'コピー',
@@ -211,6 +222,7 @@ ${LIMITS}`,
         '自分の Cloudflare アカウントにデプロイします。新しいデプロイが応答してから切り替わり、`upwind rollback` で前に戻せます。',
     },
     reference: 'CLI リファレンス',
+    hosts: 'ホスティング基盤を開発していますか？',
   },
   open: {
     title: '完全オープンソース',
@@ -247,7 +259,7 @@ ${LIMITS}`,
     body: '指定されたアドレスにはページがありません。',
     home: 'トップへ戻る',
     docs: 'ドキュメント',
-    existingApp: '今のアプリを診断する',
+    existingApp: '今のアプリで試す',
     troubleshooting: 'トラブルシューティング',
   },
 } satisfies Copy;

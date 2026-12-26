@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { KEY_POLL_MS } from '../../src/deploy/agent-client.ts';
-import { oncePerPoll } from '../../src/deploy/agent-session.ts';
+import { oncePerPoll, openAgent } from '../../src/deploy/agent-session.ts';
+import { projectNames } from '../../src/deploy/names.ts';
+import { sha256Of } from '../../src/deploy/shipped.ts';
+import { fakeCloudflare } from './fake-cloudflare.ts';
+import { listingLate } from './late-listing.ts';
 
 /**
  * How the refusals of a run's key are confirmed of the account: by one read at a time, shared by
@@ -115,5 +119,46 @@ describe('the reads that confirm a refusal of the agent', () => {
     account.answer(false);
 
     await expect(next).resolves.toBe(false);
+  });
+});
+
+describe("the agent's upload", () => {
+  it('is known for its own where the account does not list it at once', async () => {
+    const names = projectNames('shop');
+    const script = 'export default {}; // agent';
+    const fake = fakeCloudflare();
+    const late = listingLate(fake, names.agent, 3);
+    const clock = { ms: 0 };
+    // The agent takes the key as it is asked for its health, and then a place the upload has not
+    // reached refuses it once.
+    const statuses = [200, 401, 200];
+    const session = await openAgent({
+      scope: late.scope,
+      names,
+      stores: { bucket: names.artifactsBucket, edgeState: 'kv-edge' },
+      script: { role: 'agent', script, sha256: sha256Of(script) },
+      subdomain: 'example',
+      mode: 'deploy',
+      existing: new Set(),
+      withCache: false,
+      fetch: () => Promise.resolve(new Response('', { status: statuses.shift() ?? 500 })),
+      now: () => clock.ms,
+      sleep: (ms) => {
+        clock.ms += ms;
+        return Promise.resolve();
+      },
+    });
+    const key = fake.scripts.get(names.agent)?.secrets.get('AGENT_KEY');
+
+    await expect(session.client.call('PUT', '/v1/anything')).resolves.toMatchObject({
+      status: 200,
+    });
+    expect(statuses).toStrictEqual([]);
+
+    await session.close();
+
+    // A key nobody holds, in the place of the run's.
+    expect(key).toBeDefined();
+    expect(fake.scripts.get(names.agent)?.secrets.get('AGENT_KEY')).not.toBe(key);
   });
 });

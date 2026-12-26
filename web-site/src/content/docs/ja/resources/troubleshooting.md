@@ -536,7 +536,7 @@ Upwind の全パッケージを現在のリリース（0.9.0）にアップグ�
 - 実行したコマンドと、`upwind:` および `@stayingupwind/adapter:` の全行を含む出力の全文。失敗時に `upwind` が最後に表示する要約がある場合は、それも含めてください
 - 関係しそうなアプリの構成。ルーター、`runtime = 'edge'` のルート、独自のキャッシュハンドラー、モノレポ、pnpm 以外のパッケージマネージャーなど
 
-`preview`、`inspect`、`migrate`、`deploy`、`deployments`、`rollback`、`destroy` は、失敗すると最後に要約を表示します。そのまま貼り付けられます。
+`preview`、`inspect`、`try`、`migrate`、`deploy`、`deployments`、`rollback`、`destroy` は、失敗すると最後に要約を表示します。そのまま貼り付けられます。
 
 ```text nocopy
 upwind: summary of this failure, with no secrets, paths, account or log in it — yours to share if you choose:
