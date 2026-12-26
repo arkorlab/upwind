@@ -365,6 +365,33 @@ export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 - **`next dev`, prerendering and the Node.js target** use the drivers as they are.
 - **`upwind preview` connects too.** In 0.8.1 and earlier, a preview refuses every TCP connection, so these drivers fail in it.
 
+## Redis
+
+:badge[Next release]{tone="next"} An app that uses `redis` (node-redis) keeps the one client its documentation describes: made at module scope, connected once, used by every request. In a Function built for Cloudflare, that client serves each request from a connection of its own, made from the options your code gave. The code needs no change:
+
+```ts title="lib/redis.ts"
+import { createClient } from 'redis';
+
+const client = createClient({ url: process.env.REDIS_URL });
+client.on('error', (error) => console.error('Redis:', error));
+
+export async function redis() {
+  if (!client.isOpen) await client.connect();
+  return client;
+}
+```
+
+- **A request's connection is its own.** It opens when the request first uses the client, and closes once the request and the work `after()` runs are done.
+- **To your code it stays one client.** What one request does to it, the next ones find done: `connect()`, `close()`, `select()`, a listener added with `client.on()`, a method of your own.
+- **Your app can go on without Redis.** One that checks `client.isReady` answers without Redis while it is down, and uses it again once it is back.
+- **Pub/Sub works within a request,** such as in a Route Handler that streams a channel's messages to the browser. Make the subscriber there, with `client.duplicate()`.
+- **Served this way:** what `createClient` and `createClientPool` make, from `redis` 4.1 and later or from `@redis/client`. A package that uses either, such as `@keyv/redis`, works too. Client-side caching (`clientSideCache`) is off, since each connection ends with its request.
+- **Left as they are:** `createCluster` and `createSentinel`. Make those inside the request. An `ioredis` client made at module scope works, but connects again in every request, after a short wait; one made inside the request is faster.
+- **`redis` and `@redis/client` are added to `serverExternalPackages`** by the build. Do not list them in `transpilePackages`: their clients are then not served per request. With pnpm and `next build --webpack`, add `@redis/client` to your own dependencies where only a package of yours, such as `@keyv/redis`, uses it.
+- **`next dev`, prerendering and the Node.js target** use the package as it is.
+
+With 0.9.0, use `ioredis`, or `redis` 5.8 or earlier with a client made inside each request.
+
 ## Limits
 
 Upwind adds no limit of its own to queries: statement size, result size, database size and the number of databases are Cloudflare's D1 limits, which depend on your plan. See [Cloudflare's D1 documentation](https://developers.cloudflare.com/d1/). What Upwind does add:

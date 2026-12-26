@@ -1,5 +1,7 @@
 import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks';
 
+import { nativeSnapshotOf } from './bound-functions.ts';
+
 /**
  * The request context Vercel's runtime exposes to libraries through
  * `globalThis[Symbol.for('@vercel/request-context')]`, provided here so those libraries find it.
@@ -168,7 +170,7 @@ export function requestEntry(): ContextSnapshot | undefined {
   if (scope?.entry === undefined) {
     return undefined;
   }
-  scope.snapshot ??= scope.entry.runInAsyncScope(() => AsyncLocalStorage.snapshot());
+  scope.snapshot ??= nativeSnapshotOf(scope.entry);
   return scope.snapshot;
 }
 

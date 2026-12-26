@@ -325,6 +325,9 @@ const ALLOWED_BUILTINS: ReadonlySet<string> = new Set([
   'buffer',
   // Imported by Sentry's Node SDK and never called from a Function: a stub in workerd.
   'child_process',
+  // Imported by `rate-limiter-flexible` and `prom-client`, for the limiter and the registry an
+  // application shares between the processes of a cluster: a stub in workerd.
+  'cluster',
   'console',
   // workerd implements it with the real values — `O_RDONLY`, `SIGTERM` and the rest — rather than a
   // stub. Required by `graceful-fs`, so by `fs-extra` and everything built on it.
@@ -336,6 +339,11 @@ const ALLOWED_BUILTINS: ReadonlySet<string> = new Set([
   'diagnostics_channel',
   // workerd provides it natively. Imported by OpenTelemetry's Node.js SDK.
   'dns',
+  // workerd provides it natively, but for the choice of servers. Imported by `redis`.
+  'dns/promises',
+  // Imported by `asap`, so by `formidable` and `superagent`, for a process that has entered a
+  // domain, which a Function never does; and by version 2 of `aws-sdk`: a stub in workerd.
+  'domain',
   'events',
   'fs',
   'fs/promises',
@@ -348,8 +356,9 @@ const ALLOWED_BUILTINS: ReadonlySet<string> = new Set([
   'net',
   'os',
   'path',
-  // workerd provides it natively; the match is exact, so the subpath needs a line of its own.
+  // workerd provides both natively; the match is exact, so each subpath needs a line of its own.
   'path/posix',
+  'path/win32',
   'perf_hooks',
   // workerd implements it in full, encoding and decoding both. Deprecated in Node.js and still
   // imported by `tough-cookie`, so by `request` and the HTTP clients that kept its cookie jar.
@@ -360,6 +369,8 @@ const ALLOWED_BUILTINS: ReadonlySet<string> = new Set([
   // Imported by better-auth's Kysely adapter for the SQLite it can drive; not the one here.
   'sqlite',
   'stream',
+  // workerd provides it natively.
+  'stream/consumers',
   'stream/promises',
   'stream/web',
   'string_decoder',
@@ -370,6 +381,8 @@ const ALLOWED_BUILTINS: ReadonlySet<string> = new Set([
   'url',
   'util',
   'util/types',
+  // workerd answers the heap statistics `prom-client` reads, and nothing it serializes.
+  'v8',
   'worker_threads',
   'zlib',
 ]);
