@@ -40,6 +40,12 @@ const WRITTEN_SUFFIX = '.tsbuildinfo';
 const LOG_SUFFIX = '.log';
 /** The directory Next.js serves as it is: a file in it is the application's, whatever it is called. */
 const SERVED_DIRECTORY = 'public';
+/**
+ * Where `next dev` keeps its rules for agents, at the top of the project. It writes them the first
+ * time it starts and again when an upgrade changes them, and no build reads the file: a project
+ * built before then would be told that its build is older than `AGENTS.md`.
+ */
+const AGENT_RULES = 'AGENTS.md';
 /** How many entries are looked at, at most: a larger project is walked only that far. */
 const MAX_ENTRIES = 50_000;
 /** How many files are asked for their times at once. */
@@ -69,7 +75,11 @@ function skipped(entry: Dirent, top: boolean): boolean {
   if (entry.isDirectory()) {
     return entry.name === DEPENDENCIES || (top && WRITTEN_DIRECTORIES.has(entry.name));
   }
-  return WRITTEN_FILES.has(entry.name) || entry.name.endsWith(WRITTEN_SUFFIX);
+  return (
+    WRITTEN_FILES.has(entry.name) ||
+    entry.name.endsWith(WRITTEN_SUFFIX) ||
+    (top && entry.name === AGENT_RULES)
+  );
 }
 
 /** As many of a directory's entries as `budget` allows; none where it cannot be read. */

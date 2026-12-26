@@ -107,4 +107,18 @@ describe('what of a project changed after its build', () => {
       named: ['lib/log.ts', 'public/releases/changes.log'],
     });
   });
+
+  it('skips the rules for agents `next dev` writes at the top of the project', async () => {
+    const dir = projectOf({
+      // Written when the development server first starts, which may be after the build.
+      'AGENTS.md': AFTER,
+      // Beneath the top no tool writes one: it is the project's own.
+      'packages/ui/AGENTS.md': AFTER,
+    });
+
+    await expect(changedSinceBuild(dir, BUILT.getTime())).resolves.toStrictEqual({
+      count: 1,
+      named: ['packages/ui/AGENTS.md'],
+    });
+  });
 });

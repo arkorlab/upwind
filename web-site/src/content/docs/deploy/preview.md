@@ -223,6 +223,8 @@ A preview says what it would serve differently from your project, instead of lea
 
 **A log in the project.** :badge[Next release]{tone="next"} A file whose name ends in `.log` is not counted, unless it is under `public`. In 0.9.0 and earlier it is counted: with `upwind build > build.log` the first warning is printed right after a build, and building again does not clear it. Keep the build's output outside the project.
 
+**`AGENTS.md` at the top of the project.** :badge[Next release]{tone="next"} It is not counted either: Next.js writes its rules for agents into it when its development server starts, and no build reads it. In 0.9.0 and earlier, a project built before `upwind dev` first ran is given the first warning once, naming `AGENTS.md`. The next build clears it.
+
 ## How a preview differs from a deployment
 
 - **Storage starts empty**, and is gone when the preview stops.
