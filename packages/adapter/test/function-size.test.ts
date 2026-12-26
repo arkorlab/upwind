@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type AppFunctions, appFunctionsOf, type FunctionsContext } from '../src/app-functions.ts';
 import { BlobStore } from '../src/blobs.ts';
 import type { BuildContext, RouteCode, ShippedBlob } from '../src/collect.ts';
-import { MAX_FUNCTION_BYTES } from '../src/dependencies.ts';
+import { AuditError, MAX_FUNCTION_BYTES } from '../src/dependencies.ts';
 import type { RuntimeBundleInput } from '../src/runtime-bundle.ts';
 
 /**
@@ -51,6 +51,7 @@ vi.mock(import('node:zlib'), async (importOriginal) => {
 });
 
 const KIB = 1024;
+const MIB = KIB * KIB;
 const BODY_BYTES = 60 * KIB;
 /** Past which the three bodies are together, and within which, its margin taken off, one is. */
 const LIMIT_BYTES = 150 * KIB;
@@ -213,6 +214,29 @@ describe('the compressed size a build records', () => {
     expect(compressed).toHaveLength(functions.built.length);
     // Each holds a module of its Function at a time, which may be tens of megabytes.
     expect(streams.most).toBe(1);
+  });
+
+  it('is worked out for no Function past the limit, which says what it is made of instead', async () => {
+    const filePath = path.join(directory, '.next/server/app/reports/page.js');
+    await mkdir(path.dirname(filePath), { recursive: true });
+    await writeFile(filePath, `module.exports = ${JSON.stringify('x'.repeat(2 * MIB))};\n`);
+    const beside = { sha256: '0'.repeat(64), bytes: new Uint8Array(MAX_FUNCTION_BYTES) };
+    const refused = context({
+      shipped: [{ ...beside, routes: ['/reports'] }],
+      modules: [{ id: '/reports', filePath }],
+    });
+
+    // Refused as it is built, and by a build that may yet leave bodies out and has none it may.
+    for (const layout of [refused, { ...refused, shippedOverLimit: () => Promise.resolve([]) }]) {
+      const laidOut = appFunctionsOf({ ...layout, staticBlobs: [beside] }, MANIFEST, undefined);
+
+      await expect(laidOut).rejects.toBeInstanceOf(AuditError);
+      await expect(laidOut).rejects.toThrow(
+        /^@stayingupwind\/adapter: the app server bundle is 66\.\d MiB, over the 64\.0 MiB limit; its largest modules are blobs\/0{64} \(64\.0 MiB\), app\.cjs \(2\.\d MiB\), [^\n]*\nIts code is \d+ built files and packages, the largest of them \.next\/server\/app\/reports\/page\.js \(2\.0 MiB\), [^\n]*\nHow to make a Function smaller, and when its routes can be split: https:\/\/upwind\.surf\/docs\/develop\/large-apps$/u,
+      );
+    }
+
+    expect(compressed).toStrictEqual([]);
   });
 
   it('is the same where the host leaves nothing to the limit', async () => {

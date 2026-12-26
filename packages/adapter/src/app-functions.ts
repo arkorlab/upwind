@@ -437,8 +437,8 @@ export function runtimeManifestJson(
 }
 
 /** A Function the build will upload as it is: held to Cloudflare's limit, which nothing raises. */
-function finalSize(name: string, built: BuiltFunction): void {
-  auditFunctionSize(name, { modules: built.spec.modules, size: built.dependencies.size });
+function finalSize(name: string, { spec: { modules }, dependencies }: BuiltFunction): void {
+  auditFunctionSize(name, { modules, size: dependencies.size, contents: dependencies });
 }
 
 /**

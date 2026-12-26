@@ -4,13 +4,19 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { rolldown, type OutputChunk } from 'rolldown';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { parseChunk } from '../src/chunk-ast.ts';
 import { AuditError, auditFunction, type FunctionDependencies } from '../src/dependencies.ts';
 import { dynamicLoadsInChunk } from '../src/dynamic-loads.ts';
 import type { NativeAddonEntryTrace } from '../src/native-addons.ts';
 import { nativeLoadsPlugin } from '../src/native-loads.ts';
 import { reviewedFixtureBindingsSource } from './fixtures/native-bindings-source.ts';
+
+vi.mock(import('../src/chunk-ast.ts'), async (importOriginal) => {
+  const original = await importOriginal();
+  return { ...original, parseChunk: vi.fn<typeof parseChunk>(original.parseChunk) };
+});
 
 function dependencies(chunk: OutputChunk): FunctionDependencies {
   const loads = dynamicLoadsInChunk(chunk);
@@ -30,6 +36,36 @@ function dependencies(chunk: OutputChunk): FunctionDependencies {
     guardedRequires: loads.filter((load) => load.guarded).map((load) => describeLoad(load)),
   };
 }
+
+/** What an analysis comes to: the loads it found, or why it refused the Function. */
+async function verdictOf(loads: Promise<unknown>): Promise<unknown> {
+  try {
+    return await loads;
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+
+// A Function's files are compiled apart from its bundle (`compiled-files.ts`), and each is asked by
+// itself what is asked of the Function's code as a whole.
+const READS_A_FIELD =
+  "const chosen=process.env.USE?require('node:worker_threads'):{isMainThread:true};exports.check=()=>chosen.isMainThread;";
+const FILES = {
+  'nothing of Workers': 'exports.a=1;',
+  'the name of the module': "exports.builtin=['fs','worker_threads'];",
+  'the module, as Turbopack has it': `module.exports=[1,(e,t)=>{t.exports=e.x('node:worker_threads',()=>require('node:worker_threads'))}];`,
+  'the module, as webpack has it':
+    "exports.modules={1:(e)=>{e.exports=require('node:worker_threads')}};",
+  'a field of it read': READS_A_FIELD,
+  'a field of it written': "require('node:worker_threads').isMainThread=globalThis.other;",
+  'a field written through a helper':
+    "const load=globalThis.traced(require);load('node:worker_threads').isMainThread=globalThis.other;",
+  'a field read through a helper':
+    "const load=globalThis.traced(require);exports.main=load('node:worker_threads').isMainThread;",
+  'a Worker started':
+    "const {Worker}=require('node:worker_threads');exports.start=(file)=>new Worker(file);",
+};
+const STARTS_A_WORKER = 'A retained Node Worker has unclassified owned native child dependencies';
 
 describe('retained native capability proof', () => {
   let directory: string;
@@ -175,6 +211,71 @@ describe('retained native capability proof', () => {
     await expect(
       proof.retained({ ...chunk, code: 'var t=require("worker_threads");this is not (a program' }),
     ).rejects.toThrow(/./u);
+  });
+
+  it('judges files compiled apart as it does one chunk of them', async () => {
+    const { chunk } = await bundled('module.exports = 42;\n');
+    const proof = nativeLoadsPlugin([{ id: '/native', assets: { entry, binary } }]);
+    const apart: Record<string, unknown> = {};
+    const together: Record<string, unknown> = {};
+    for (const [one, first] of Object.entries(FILES)) {
+      for (const [other, second] of Object.entries(FILES)) {
+        const code = `(()=>{${first}})();\n(()=>{${second}})();`;
+        apart[`${one}, and ${other}`] = await verdictOf(proof.retained(chunk, [first, second]));
+        together[`${one}, and ${other}`] = await verdictOf(proof.retained({ ...chunk, code }));
+      }
+    }
+
+    expect(apart).toStrictEqual(together);
+    // Neither of the first two is refused beside itself, or beside a file that says nothing.
+    expect(apart).toMatchObject({
+      'a field of it read, and a field of it read': [],
+      'a field of it written, and nothing of Workers': [],
+      'a field of it read, and a field of it written': STARTS_A_WORKER,
+      'a field of it read, and a field written through a helper':
+        'A retained Node Worker has ambiguous compiler require provenance',
+      'nothing of Workers, and a Worker started': STARTS_A_WORKER,
+    });
+  });
+
+  it('reads files compiled apart one at a time, but for those one of them may have changed', async () => {
+    const { chunk } = await bundled('module.exports = 42;\n');
+    const proof = nativeLoadsPlugin([{ id: '/native', assets: { entry, binary } }]);
+    const longest = (): number =>
+      Math.max(...vi.mocked(parseChunk).mock.calls.map(([code]) => code.length));
+    vi.mocked(parseChunk).mockClear();
+
+    await proof.retained(
+      chunk,
+      Array.from({ length: 20 }, () => READS_A_FIELD),
+    );
+
+    // Their syntax trees together are more than Node.js's heap holds, of an application of 34 MiB.
+    expect(longest()).toBe(READS_A_FIELD.length);
+
+    await expect(
+      proof.retained(chunk, [READS_A_FIELD, FILES['a field of it written']]),
+    ).rejects.toThrow(STARTS_A_WORKER);
+    expect(longest()).toBeGreaterThan(READS_A_FIELD.length);
+  });
+
+  it('finds a native load in a file compiled apart, and a marker the application spelled there', async () => {
+    const { chunk, loads } = await bundled("module.exports = () => require('./addon.node');\n");
+    const marked = chunk.code;
+    const emptied = { ...chunk, code: '' };
+    const proof = nativeLoadsPlugin([{ id: '/native', assets: { entry, binary } }]);
+    await using build = await rolldown({
+      input: entry,
+      platform: 'neutral',
+      plugins: [proof.plugin],
+    });
+    await build.generate({ format: 'cjs' });
+
+    expect(loads).toHaveLength(1);
+    await expect(proof.retained(emptied, ['exports.a=1;', marked])).resolves.toStrictEqual(loads);
+    await expect(
+      proof.retained(emptied, ['exports.forged = __UPWIND_NATIVE_WORKER_CHILD__("0");']),
+    ).rejects.toThrow('Unrecognized native child marker');
   });
 
   it('still refuses a marker the application spelled where no trace offers a binary', async () => {

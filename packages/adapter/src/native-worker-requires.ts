@@ -4,10 +4,13 @@ import { parseAst } from 'rolldown/parseAst';
 
 import { AuditError } from './dependencies.ts';
 import { type NativeBindings, stringOf, walk } from './native-ast.ts';
-import { retainedWorkerCapabilityNodes } from './native-worker.ts';
+import { retainedWorkerCapabilityNodes, writesToWorkerModule } from './native-worker.ts';
 
 const COMPILER_RUNTIME = '\0rolldown/runtime.js';
 const REQUIRE_EXPORT = '__require';
+
+/** What of a chunk is read here: its code, and the bundler's own module in it, where there is one. */
+type RenderedCode = Pick<OutputChunk, 'code' | 'modules'>;
 
 function globalRequireReferences(node: Node, bindings: NativeBindings): boolean {
   const tree = walk(node);
@@ -26,7 +29,7 @@ function globalRequireReferences(node: Node, bindings: NativeBindings): boolean 
 
 /** Compiler metadata authenticates this refusal origin; an application helper name never does. */
 function authenticatedWorkerRequires(
-  chunk: OutputChunk,
+  chunk: RenderedCode,
   tree: readonly Node[],
   bindings: NativeBindings,
 ): ReadonlySet<Node> {
@@ -57,7 +60,7 @@ function authenticatedWorkerRequires(
 }
 
 /** Unknown helpers are possible origins for refusal only, never authenticated capabilities. */
-function compilerRequireTexts(chunk: OutputChunk): ReadonlySet<string> {
+function compilerRequireTexts(chunk: RenderedCode): ReadonlySet<string> {
   const runtime = chunk.modules[COMPILER_RUNTIME];
   if (runtime?.code === null || runtime?.code === undefined) return new Set();
   const code = runtime.code;
@@ -97,7 +100,7 @@ function unboundRequireInitializer(node: Node, bindings: NativeBindings): boolea
 }
 
 function possibleWorkerRequires(
-  chunk: OutputChunk,
+  chunk: RenderedCode,
   tree: readonly Node[],
   bindings: NativeBindings,
 ): ReadonlySet<Node> {
@@ -123,18 +126,23 @@ function possibleWorkerRequires(
   return declarations;
 }
 
-export function renderedWorkerRequires(
-  chunk: OutputChunk,
+/** How the code may have required the module: by the compiler's own helper, and by what may be one. */
+interface WorkerRequires {
+  readonly authenticated: ReadonlySet<Node>;
+  readonly possible: ReadonlySet<Node>;
+  /** The bindings to read it with where any of `possible` counts as Node's `require`. */
+  readonly refusalBindings: NativeBindings;
+}
+
+function workerRequires(
+  chunk: RenderedCode,
   tree: readonly Node[],
   bindings: NativeBindings,
-): ReadonlySet<Node> {
+): WorkerRequires {
   const authenticated = authenticatedWorkerRequires(chunk, tree, bindings);
   const possible = new Set(authenticated);
   for (const declaration of possibleWorkerRequires(chunk, tree, bindings))
     possible.add(declaration);
-  // Without a loader helper the two provenance checks would walk the same tree with identical
-  // bindings. The caller still checks the actual capabilities of the retained code.
-  if (possible.size === 0) return authenticated;
   const refusalBindings: NativeBindings = {
     ...bindings,
     // Overapproximate even a changed helper only to refuse its ambiguous capability, never to grant it.
@@ -146,6 +154,18 @@ export function renderedWorkerRequires(
       );
     },
   };
+  return { authenticated, possible, refusalBindings };
+}
+
+export function renderedWorkerRequires(
+  chunk: RenderedCode,
+  tree: readonly Node[],
+  bindings: NativeBindings,
+): ReadonlySet<Node> {
+  const { authenticated, possible, refusalBindings } = workerRequires(chunk, tree, bindings);
+  // Without a loader helper the two provenance checks would walk the same tree with identical
+  // bindings. The caller still checks the actual capabilities of the retained code.
+  if (possible.size === 0) return authenticated;
   const knownSites = new Set(retainedWorkerCapabilityNodes(tree, bindings, authenticated));
   if (
     retainedWorkerCapabilityNodes(tree, refusalBindings, possible).some(
@@ -154,4 +174,18 @@ export function renderedWorkerRequires(
   )
     throw new AuditError('A retained Node Worker has ambiguous compiler require provenance');
   return authenticated;
+}
+
+/** Whether the code may write to the module, by any of the ways it may have required it. */
+export function mayWriteToWorkerModule(
+  chunk: RenderedCode,
+  tree: readonly Node[],
+  bindings: NativeBindings,
+): boolean {
+  const { authenticated, possible, refusalBindings } = workerRequires(chunk, tree, bindings);
+  return (
+    writesToWorkerModule(tree, { bindings, requires: authenticated }) ||
+    (possible.size > 0 &&
+      writesToWorkerModule(tree, { bindings: refusalBindings, requires: possible }))
+  );
 }

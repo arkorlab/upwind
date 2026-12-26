@@ -400,7 +400,7 @@ export async function buildWorkerClassFunctions(
       object.trace,
       upload,
     );
-    auditFunctionSize(kind, upload);
+    auditFunctionSize(kind, { ...upload, contents: record });
     auditFunction(kind, { app: object.source }, record);
     dependencies[kind] = record;
     if (object.map !== undefined) {

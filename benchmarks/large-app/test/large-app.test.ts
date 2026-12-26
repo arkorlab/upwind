@@ -1,0 +1,353 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { deserialize, serialize } from 'node:v8';
+
+import { appFiles, type AppOptions, DEFAULTS, routesOf } from '../src/app.ts';
+import { readOptions, writeApp } from '../src/generate.ts';
+import { outcomeOf } from '../src/measure.ts';
+import { appOptions, serverModules } from '../src/options.ts';
+import { enlarge, HANDED_FILE } from '../src/saved.ts';
+import { type Measured, rows, spread } from '../src/table.ts';
+import { runWatched, type WatchedCommand } from '../src/watched.ts';
+
+const SMALL: AppOptions = {
+  ...DEFAULTS,
+  routes: 2,
+  handlers: 1,
+  pages: 3,
+  pageRoutes: 2,
+  routeModules: 3,
+  sharedModules: 4,
+  sharedPerRoute: 2,
+  moduleKib: 4,
+};
+const MIB = 1024 ** 2;
+
+let directory: string;
+
+before(async () => {
+  directory = await mkdtemp(path.join(tmpdir(), 'upwind-large-app-'));
+});
+
+after(async () => {
+  await rm(directory, { recursive: true, force: true });
+});
+
+describe('the generated application', () => {
+  it('is the same for the same options, and another for another seed', () => {
+    const written = [...appFiles(SMALL)];
+    assert.deepEqual([...appFiles(SMALL)], written);
+    assert.notDeepEqual([...appFiles({ ...SMALL, seed: 2 })], written);
+  });
+
+  it('answers through the modules of each route, which Node.js runs as they are', async () => {
+    const app = path.join(directory, 'app');
+    await writeApp(app, SMALL);
+    await writeFile(path.join(app, 'package.json'), '{"type":"module"}\n');
+    const answers = await Promise.all(
+      routesOf(SMALL).answering.map(async ({ name }) => {
+        const file = pathToFileURL(path.join(app, 'lib', name, 'answer.js'));
+        const { answer } = (await import(file.href)) as { answer: (n: number) => number };
+        return answer(7);
+      }),
+    );
+    assert.equal(new Set(answers).size, 3);
+    assert.ok(answers.every((answer) => Number.isSafeInteger(answer) && answer >= 0));
+    assert.deepEqual(await readOptions(app), SMALL);
+  });
+
+  it('is written over one of its own, and not over a project', async () => {
+    const own = path.join(directory, 'own');
+    await writeApp(own, { ...SMALL, routes: 3 });
+    await writeApp(own, SMALL);
+    assert.deepEqual(await readOptions(own), SMALL);
+    assert.ok(!(await readdir(path.join(own, 'app'))).includes('r0002'));
+
+    // One with its pages in `src/app`, and a `lib` as the generator writes one.
+    const project = path.join(directory, 'project');
+    await mkdir(path.join(project, 'lib'), { recursive: true });
+    await writeFile(path.join(project, 'lib', 'db.ts'), 'export {};\n');
+    await assert.rejects(writeApp(project, SMALL), /is not empty and has no large-app\.json/u);
+    assert.deepEqual(await readdir(project, { recursive: true }), ['lib', 'lib/db.ts']);
+  });
+
+  it('has the routes and pages asked for', () => {
+    const { answering, prerendered } = routesOf(SMALL);
+    assert.deepEqual(answering, [
+      { name: 'r0000', kind: 'page' },
+      { name: 'r0001', kind: 'page' },
+      { name: 'h0000', kind: 'handler' },
+    ]);
+    assert.deepEqual(prerendered, ['s0000/0', 's0000/1', 's0001/0']);
+  });
+});
+
+describe('the options of a command line', () => {
+  it('divide the size asked for among the modules', () => {
+    const options = appOptions({ routes: '10', 'route-modules': '4', 'server-mib': '64' });
+    assert.equal(serverModules(options), 40);
+    // 64 MiB of code is some 100 of source, minified.
+    assert.equal(options.moduleKib, 2560);
+    // Modules of the pool that no route imports are in no bundle, and have no share of it.
+    const unused = appOptions({ routes: '10', 'shared-modules': '50', 'server-mib': '64' });
+    assert.equal(unused.moduleKib, 2560);
+  });
+
+  it('refuse what they cannot mean', () => {
+    assert.throws(() => appOptions({ routes: 'many' }), /--routes takes a whole number from 0/u);
+    assert.throws(() => appOptions({ 'module-kib': '0' }), /takes a whole number from 1/u);
+    assert.throws(() => appOptions({ density: 'thick' }), /--density is one of dense/u);
+    assert.throws(() => appOptions({ triggers: 'sharp' }), /--triggers takes og/u);
+    assert.throws(
+      () => appOptions({ 'server-mib': '10', 'module-kib': '32' }),
+      /leave out --module-kib/u,
+    );
+  });
+});
+
+describe('a build watched to its end', () => {
+  const watch = (script: string, limits: Partial<WatchedCommand> = {}) =>
+    runWatched({
+      command: [process.execPath, '-e', script],
+      appDir: directory,
+      env: process.env,
+      logFile: path.join(directory, 'build.log'),
+      samplesFile: path.join(directory, 'samples.jsonl'),
+      timeoutMs: 30_000,
+      stopAboveBytes: 1024 * MIB,
+      ...limits,
+    });
+
+  it('has the time and the memory of each phase, and is judged by how it ended', async () => {
+    const run = await watch(`
+      console.log('✓ Compiled successfully in 1s');
+      setTimeout(() => {
+        console.log('  Running onBuildComplete from upwind');
+        const held = Buffer.alloc(${200 * MIB}, 1);
+        setTimeout(() => {
+          console.error('the app server bundle is 128.4 MiB, over the 64.0 MiB limit');
+          process.exit(held.length > 0 ? 1 : 0);
+        }, 300);
+      }, 300);
+    `);
+    assert.deepEqual(Object.keys(run.phaseMs), ['compile', 'pages', 'adapter']);
+    assert.ok((run.phaseMs.adapter ?? 0) >= 250);
+    assert.ok(
+      (run.phasePeak.adapter?.rssBytes ?? 0) - (run.phasePeak.pages?.rssBytes ?? 0) > 150 * MIB,
+    );
+    const log = await readFile(path.join(directory, 'build.log'), 'utf8');
+    assert.equal(outcomeOf(run, log), 'refused: over the size limit');
+  });
+
+  it('is ended where it holds more than it may, which is no result of the build', async () => {
+    const run = await watch(
+      `const held = Buffer.alloc(${300 * MIB}, 1); setTimeout(() => held.length, 20_000);`,
+      { stopAboveBytes: 200 * MIB },
+    );
+    assert.equal(run.stopped, 'memory-safeguard');
+    assert.equal(outcomeOf(run, ''), 'stopped by this harness');
+  });
+
+  it('is not counted twice while a program it starts is still a copy of it', async () => {
+    // A subshell is a copy of its shell for as long as it lasts, as a build is of itself between the
+    // fork and the program it forks for.
+    await watch('', {
+      command: [
+        'sh',
+        '-c',
+        `held=$(head -c ${String(40 * MIB)} /dev/zero | tr '\\0' a); (sleep 0.4; :); echo "\${#held}"`,
+      ],
+    });
+    const samples = (await readFile(path.join(directory, 'samples.jsonl'), 'utf8'))
+      .trimEnd()
+      .split('\n')
+      .map((line) => JSON.parse(line) as { processes: [number, number, number][] });
+    const holders = samples.map(
+      ({ processes }) => processes.filter(([, rssBytes]) => rssBytes > 30 * MIB).length,
+    );
+    assert.equal(Math.max(...holders), 1);
+  });
+
+  it('is told apart from one that ran out of memory by itself', () => {
+    const failed = { exitCode: 134, signal: null, stopped: undefined };
+    assert.equal(
+      outcomeOf(failed, 'FATAL ERROR: Reached heap limit … JavaScript heap out of memory'),
+      'out of memory',
+    );
+    assert.equal(outcomeOf({ ...failed, exitCode: 0 }, ''), 'built');
+    assert.equal(outcomeOf({ ...failed, exitCode: 1 }, 'TypeError'), 'failed');
+  });
+});
+
+describe('a measurement', () => {
+  it('takes nothing away from a project that was not generated', async () => {
+    const project = path.join(directory, 'measured');
+    const database = path.join(project, '.upwind', 'database');
+    await mkdir(path.dirname(database), { recursive: true });
+    await writeFile(database, 'rows');
+    const { status, stderr } = spawnSync(
+      process.execPath,
+      [path.join(import.meta.dirname, '../src/measure.ts'), project, '--out', `${project}-results`],
+      { encoding: 'utf8' },
+    );
+    assert.equal(status, 1);
+    assert.match(stderr, /has no large-app\.json: it is not an application generate\.ts wrote/u);
+    assert.equal(await readFile(database, 'utf8'), 'rows');
+  });
+});
+
+describe('the table of what was measured', () => {
+  const run = (label: string, mib: number, outcome = 'built'): Measured => ({
+    label,
+    installed: { upwind: { version: '0.9.0', dist: '66e2' } },
+    bundler: 'turbopack',
+    outcome,
+    app: { routes: 40, handlers: 2, pages: 20 },
+    server: { bytes: 13 * MIB },
+    bundledBytes: {},
+    peak: { rssBytes: mib * MIB, anonBytes: 0, processRssBytes: 0 },
+    phasePeak: { adapter: { rssBytes: (mib - 100) * MIB, anonBytes: 0, processRssBytes: 0 } },
+    phaseMs: { adapter: 4100 },
+    wallMs: 14_400,
+  });
+
+  it('has a row for each version of each application, and how far apart its runs were', () => {
+    const stopped = { ...run('0.7.0', 900, 'stopped by this harness'), phasePeak: {}, phaseMs: {} };
+    const alone = { ...run('main', 700), saved: true };
+    const split = { ...alone, splitMib: '40' };
+    const measured = [
+      run('0.9.0', 1800),
+      run('main', 1000),
+      run('0.9.0', 1900),
+      stopped,
+      alone,
+      split,
+    ];
+    assert.deepEqual(rows(measured), [
+      [
+        '0.9.0',
+        'turbopack',
+        '42',
+        '20',
+        '13',
+        '1850 (1800–1900)',
+        '1750 (1700–1800)',
+        '4.1 (4.1–4.1)',
+        '14.4 (14.4–14.4)',
+        'built (2)',
+      ],
+      ['main', 'turbopack', '42', '20', '13', '1000', '900', '4.1', '14.4', 'built (1)'],
+      [
+        '0.7.0',
+        'turbopack',
+        '42',
+        '20',
+        '13',
+        '900',
+        '-',
+        '-',
+        '14.4',
+        'stopped by this harness (1)',
+      ],
+      [
+        'main',
+        'turbopack (adapter alone)',
+        '42',
+        '20',
+        '13',
+        '700',
+        '600',
+        '4.1',
+        '14.4',
+        'built (1)',
+      ],
+      [
+        'main',
+        'turbopack (adapter alone, split at 40 MiB)',
+        '42',
+        '20',
+        '13',
+        '700',
+        '600',
+        '4.1',
+        '14.4',
+        'built (1)',
+      ],
+    ]);
+  });
+
+  it('has two rows for two builds that were called the same', () => {
+    const rebuilt = {
+      ...run('main', 1200),
+      installed: { upwind: { version: '0.9.0', dist: 'a0c1' } },
+    };
+    const table = rows([run('main', 1000), rebuilt, run('main', 1000)]);
+    assert.deepEqual(
+      table.map((row) => row[5]),
+      ['1000 (1000–1000)', '1200'],
+    );
+  });
+
+  it('takes the middle of the runs, and not their mean', () => {
+    assert.equal(spread([9, 1, 2], 0), '2 (1–9)');
+    assert.equal(spread([], 0), '-');
+  });
+});
+
+describe('a saved build', () => {
+  it('is made larger by routes of its own under other names', async () => {
+    const app = path.join(directory, 'saved');
+    const server = path.join(app, '.next', 'server');
+    const files = {
+      'chunks/ssr/app_r0000_page.js': 'module.exports=[7,e=>{e.v("r0000")}];\n',
+      'chunks/ssr/shared.js': 'module.exports=[8,e=>{e.v(8)}];\n',
+      'app/r0000/page.js': 'require("../../chunks/ssr/app_r0000_page.js")\n',
+      'app-paths-manifest.json': '{"/r0000/page":"app/r0000/page.js"}',
+      '../app-path-routes-manifest.json': '{"/r0000/page":"/r0000"}',
+      '../../large-app.json': JSON.stringify({ ...DEFAULTS, routes: 1 }),
+    };
+    for (const [name, text] of Object.entries(files)) {
+      await mkdir(path.dirname(path.join(server, name)), { recursive: true });
+      await writeFile(path.join(server, name), text);
+    }
+    const handed = {
+      outputs: { appPages: [{ pathname: '/r0000', filePath: `${server}/app/r0000/page.js` }] },
+    };
+    await writeFile(path.join(app, HANDED_FILE), serialize(handed));
+
+    const out = path.join(directory, 'enlarged');
+    assert.equal(enlarge(app, out, 3), 3);
+
+    const larger = path.join(out, '.next', 'server');
+    const made = deserialize(await readFile(path.join(out, HANDED_FILE))) as typeof handed;
+    assert.deepEqual(
+      made.outputs.appPages.map(({ filePath }) => path.relative(larger, filePath)),
+      ['app/r0000/page.js', 'app/k1r0000/page.js', 'app/k2r0000/page.js'],
+    );
+    const chunk = await readFile(path.join(larger, 'chunks/ssr/app_k2r0000_page.js'), 'utf8');
+    assert.match(
+      chunk,
+      /^module\.exports=\[7,e=>\{e\.v\("r0000"\)\},9\d{8},\(e\)=>\{e\.v\(\d+\)\}\];$/mu,
+    );
+    assert.deepEqual(
+      JSON.parse(await readFile(path.join(larger, 'app-paths-manifest.json'), 'utf8')),
+      {
+        '/r0000/page': 'app/r0000/page.js',
+        '/k1r0000/page': 'app/k1r0000/page.js',
+        '/k2r0000/page': 'app/k2r0000/page.js',
+      },
+    );
+    assert.equal((await readOptions(out)).routes, 3);
+    // The build it came from is as it was.
+    assert.equal((await readOptions(app)).routes, 1);
+    assert.equal(
+      await readFile(path.join(server, 'app-paths-manifest.json'), 'utf8'),
+      files['app-paths-manifest.json'],
+    );
+  });
+});

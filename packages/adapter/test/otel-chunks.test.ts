@@ -181,13 +181,13 @@ describe('otelChunksPlugin on a 16.5 chunk', () => {
   });
 
   it('makes each copy an external the runtime installs and calls as it did the copy', async () => {
-    const { buildStart, transform } = otelChunksPlugin(chunks);
-    assert.ok(typeof buildStart === 'function' && typeof transform === 'object');
-    await (buildStart as unknown as () => Promise<void>)();
+    const { transform } = otelChunksPlugin(chunks);
+    assert.ok(typeof transform === 'object');
     const handle = transform.handler as unknown as (
       code: string,
-    ) => { code: RolldownMagicString } | null;
-    const code = handle(chunk16x5(`57762,${OWN},${STRICT_COMMONJS}`))?.code.toString() ?? '';
+    ) => Promise<{ code: RolldownMagicString } | null>;
+    const rewritten = await handle(chunk16x5(`57762,${OWN},${STRICT_COMMONJS}`));
+    const code = rewritten?.code.toString() ?? '';
     const chunk = { exports: [] as unknown[] };
     // eslint-disable-next-line sonarjs/code-eval -- the rewritten chunk, which requires nothing as it loads
     runInNewContext(code, { module: chunk });
