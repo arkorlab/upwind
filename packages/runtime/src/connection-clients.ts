@@ -337,6 +337,57 @@ export function undiciTimer(
   };
 }
 
+/** The socket of `pg-cloudflare`, as far as this module looks into it. */
+interface CloudflareSocket {
+  /** Set by its `destroy()`. */
+  readonly destroyed?: boolean;
+  /** The connection of Workers it is on, while it has one. */
+  readonly _cfSocket?: { readonly opened?: PromiseLike<unknown> } | null;
+  emit: (event: string, ...args: unknown[]) => boolean;
+}
+
+/**
+ * Have `socket`, which `pg` connects through on Workers and is destroying because of `reason`, say
+ * what a socket of Node.js says when it is destroyed.
+ *
+ * `pg` gives up on a server by destroying the socket it is opening (`connectionTimeoutMillis`, a
+ * client's and a pool's), and learns that it has from the socket's `error` or `close`. This socket
+ * tells of `close` when Workers have closed its connection, and Workers close a connection they are
+ * still opening only once the attempt has ended. Against a server that drops what it is sent, the
+ * timeout came, nobody was told, and the request went on waiting for as long as it was let. And it
+ * tells of no `reason` at all: a client that gave up on a server that was connected and silent
+ * failed with `Connection terminated unexpectedly`, where Node.js says `timeout expired`.
+ *
+ * So `reason` is told as an `error`, if it is one; and where the connection is not open yet,
+ * `close` after it. What Workers tell of that attempt when it ends is of a socket its client has
+ * given up, and is not passed on. A connection that is open is closed by the package, which tells
+ * of `close` then, as it did. Both are told in the turn the socket is destroyed in, as on Node.js:
+ * Workers have closed an open connection before a timer runs, and `pg` goes by the first of the
+ * two it hears. Called first in the socket's `destroy()`.
+ */
+export function cloudflareSocketDestroyed(socket: CloudflareSocket, reason: unknown): void {
+  // Destroyed a second time, a socket tells of nothing on Node.js either.
+  const opening = socket.destroyed === true ? undefined : socket._cfSocket?.opened;
+  if (opening === undefined) return;
+  const attempt = { ended: false };
+  const ended = (): void => {
+    attempt.ended = true;
+  };
+  // eslint-disable-next-line promise/catch-or-return, unicorn/prefer-await -- Either end of the attempt is its end, and `destroy()` does not wait for one.
+  opening.then(ended, ended);
+  // Behind the answer above: an attempt that had ended when the socket was destroyed has said so.
+  queueMicrotask(() => {
+    if (reason instanceof Error) socket.emit('error', reason);
+    if (attempt.ended) return;
+    socket.emit('close');
+    Reflect.defineProperty(socket, 'emit', {
+      value: () => false,
+      configurable: true,
+      writable: true,
+    });
+  });
+}
+
 /** A MongoDB driver's monitor of one server, as far as this module touches it. */
 interface MongoMonitor extends Client {
   readonly s: { readonly state: string };

@@ -40,6 +40,7 @@ Cloudflare にデプロイすると、アプリのサーバーコードは Node.
 - **Node.js 組み込みモジュール**。`nodejs_compat` を有効にすると、すべての組み込みモジュールのインポートを解決できます。ただし `workerd` に未実装のものは使うと例外を投げるスタブです。そこで、ビルド時には動作確認済みのものだけを許可します（[提供が確認できないインポート](#unknown-imports)を参照）。
 - **`process.env`**。Function のテキストとシークレットのバインディングから設定します。[環境変数](/docs/develop/environment-variables#at-request-time-on-cloudflare)をご覧ください。
 - :badge[次のリリース]{tone="next"} **Node.js と同じ `util.debuglog()`**。`NODE_DEBUG` で指定したセクションだけを出力します。`workerd` はすべてのセクションを出力するため、0.9.0 以前では、これを呼び出すパッケージの出力でログが埋まります。`winston` が使う `readable-stream` 2 と 3 は、ログを 1 行書くたびに前後へ数行を出力します。
+- :badge[次のリリース]{tone="next"} **Node.js と同じく、破棄されたことをすぐに通知するソケット**。クライアントは、到達できないサーバーへの接続を、開きかけのソケットを破棄して打ち切ります。`workerd` は、自身の接続の試行が終わるまでそれを通知しません。そのため 0.9.0 以前では、クライアント自身のタイムアウトが過ぎても待ち続けます。`pg` の `connectionTimeoutMillis`、`ioredis` と `redis` の `connectTimeout` が該当します。
 - **`globalThis.AsyncLocalStorage`**。Next.js の各モジュールの実行前に `node:async_hooks` から設定します。Next.js はグローバルからこの値を読みますが、`workerd` ではモジュール内にしかないためです。
 - **`/bundle` のファイルシステム**。ここは `process.cwd()` でもあります。サーバーコードが `node:fs` で読み込むファイルのうち、`next build` がトレースしたものだけを保持します（後述）。読み取り専用のデータで、書き込めるディスクはありません。
 

@@ -1,6 +1,7 @@
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { createRequire } from 'node:module';
 import { type AddressInfo, createServer as createTcpServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -21,6 +22,13 @@ import { WASM_ENTRY_MODULE, WasmCollector, wasmEntrySource, wasmModuleName } fro
 import { type RedisWire, startRedisWire } from './redis-wire.ts';
 
 const ADAPTER_MODULES = fileURLToPath(new URL('../node_modules', import.meta.url));
+/** `pg-cloudflare` is installed for `pg` and not for this package: found from where `pg` is. */
+const FROM_PG = createRequire(path.join(ADAPTER_MODULES, 'pg/package.json'));
+/** The socket `pg` connects through on Workers. */
+const PG_CLOUDFLARE = path.join(
+  path.dirname(FROM_PG.resolve('pg-cloudflare/package.json')),
+  'dist/index.js',
+);
 const REQUEST_CONTEXT = fileURLToPath(
   new URL('../../runtime/src/request-context.ts', import.meta.url),
 );
@@ -32,6 +40,10 @@ const RUNTIME = '/runtime/connection-clients.ts';
 const RUNTIME_CALL = `require(${JSON.stringify(RUNTIME)})`;
 const CALL = /require\("\/runtime\/connection-clients\.ts"\)\.(?<name>\w+)/gu;
 const REQUEST_TIMEOUT_MS = 10_000;
+/** Nothing listens here: workerd learns that an attempt has ended only after a turn of I/O. */
+const NOWHERE_PORT = 9;
+/** By when Workers have closed a connection, and a refusal has come back. */
+const CLOSED_BY_MS = 500;
 
 /** What of the runtime `source` calls once the build has been over it, in the order it does. */
 function callsIn(source: string): (string | undefined)[] {
@@ -122,6 +134,28 @@ describe('withClientsPerRequest', () => {
     expect(withClientsPerRequest(published, RUNTIME)?.toString()).toContain(
       `this[kUrl]=util.parseOrigin((${RUNTIME_CALL}.undiciClientMade(this,arguments),url))`,
     );
+  });
+
+  it('finds the socket `pg` connects through on Workers, as it is published and minified', async () => {
+    expect(callsIn(await readFile(PG_CLOUDFLARE, 'utf8'))).toStrictEqual([
+      'cloudflareSocketDestroyed',
+    ]);
+    expect(callsIn(await minified(PG_CLOUDFLARE))).toStrictEqual(['cloudflareSocketDestroyed']);
+  });
+
+  it.each([
+    [
+      'pg-cloudflare 1.1 to 1.4',
+      "const mod = await import('cloudflare:sockets');\n    destroy(reason) {\n        log('destroying CF socket', reason);\n        this.destroyed = true;\n        return this.end();\n    }",
+      `destroy(reason) {${RUNTIME_CALL}.cloudflareSocketDestroyed(this,reason);\n        log('destroying CF socket', reason);`,
+    ],
+    [
+      'pg-cloudflare, minified',
+      'let t=await import(`cloudflare:sockets`);destroy(e){return this.destroyed=!0,this.end()}',
+      `destroy(e){${RUNTIME_CALL}.cloudflareSocketDestroyed(this,e);return this.destroyed=!0,this.end()}`,
+    ],
+  ])('has the socket of %s told that it is destroyed', (_release, source, served) => {
+    expect(withClientsPerRequest(source, RUNTIME)?.toString()).toContain(served);
   });
 
   it.each(['lib/dispatcher/agent.js', 'lib/dispatcher/proxy-agent.js'])(
@@ -378,6 +412,10 @@ describe('withClientsPerRequest', () => {
     'class Job { constructor(callback, delay, opaque) { this.run = callback; this.delay = delay; this.opaque = opaque; this.state = -2; this.refresh(); } }',
     'class Job { constructor(callback, delay, opaque) { this.callback = callback; this.delay = delay; this.opaque = opaque; this.queue(); } }',
     'class Job { constructor(callback, delay, arg) { this._onTimeout = callback; this._idleTimeout = delay * 2; this._timerArg = arg; this.refresh(); } }',
+    // A stream that is destroyed as `pg-cloudflare`'s socket is, with no socket of Workers beside
+    // it; and beside one, a socket that is destroyed in another way.
+    'class Upload { destroy(reason) { this.destroyed = true; return this.end(); } }',
+    "import { connect } from 'cloudflare:sockets'; class Line { destroy(reason) { this.destroyed = true; this.socket.close(); } }",
   ])('leaves alone what is none of them: %s', (source) => {
     expect(withClientsPerRequest(source, RUNTIME)).toBeUndefined();
   });
@@ -490,6 +528,7 @@ import { createClient } from 'redis';
 import Redis from 'ioredis';
 import { Pool } from 'tarn';
 import WebSocket from 'ws';
+import { CloudflareSocket } from ${JSON.stringify(PG_CLOUDFLARE)};
 import { afterResponse, installRequestContext, withRequestContext } from ${JSON.stringify(REQUEST_CONTEXT)};
 
 installRequestContext();
@@ -543,6 +582,40 @@ const ask = {
     socket.on('error', (error) => resolve(String(error)));
     socket.on('close', (code, reason) => resolve([socket.protocol, ...said, code, reason].join()));
   }),
+  // The socket \`pg\` connects through on Workers, destroyed as \`pg\` destroys one when its timeout
+  // for connecting is over: \`open\` to a server that says nothing until it is asked, and \`opening\`
+  // where nothing listens, before Workers have learnt that. What it has told of by the end of the
+  // turn it is destroyed in, and what it has told of once Workers have closed it.
+  async pgSocket(key) {
+    const heard = [];
+    const socket = new CloudflareSocket(false);
+    socket.on('error', (error) => heard.push(error.message));
+    socket.on('close', () => heard.push('close'));
+    if (key === 'open') {
+      await new Promise((resolve) => socket.connect(port, host, resolve));
+      await socket._cfSocket.opened;
+    } else {
+      // In the turn its connection is begun in, which is before Workers can have heard of it.
+      let connection = null;
+      await new Promise((begun) => {
+        Object.defineProperty(socket, '_cfSocket', {
+          get: () => connection,
+          set(value) {
+            connection = value;
+            if (value !== null) begun();
+          },
+          configurable: true,
+        });
+        socket.connect(__NOWHERE__, host);
+      });
+    }
+    socket.destroy(new Error('timeout expired'));
+    await Promise.resolve();
+    const atOnce = heard.join(', ');
+    await new Promise((resolve) => setTimeout(resolve, __CLOSED_BY_MS__));
+    // After \`close\`, an open socket goes on to say that the read it had begun has failed: its own word.
+    return atOnce + ' | ' + (key === 'open' ? heard.slice(0, 2) : heard).join(', ');
+  },
 };
 
 export async function handle(request, ctx) {
@@ -627,6 +700,8 @@ describe('module-scope clients in workerd', { timeout: 60_000 }, () => {
           ...options.transform?.define,
           __ECHO__: JSON.stringify(echoing.url),
           __REDIS__: JSON.stringify({ host: '127.0.0.1', port: started.port }),
+          __NOWHERE__: String(NOWHERE_PORT),
+          __CLOSED_BY_MS__: String(CLOSED_BY_MS),
         },
       },
     });
@@ -712,6 +787,17 @@ describe('module-scope clients in workerd', { timeout: 60_000 }, () => {
     await expect(visit('nothing', 'any', 'left')).resolves.toBe('nothing');
     await expect(visit('redis', 'after-one-left', 'left')).resolves.toBe('kept');
     await expect(visit('redis', 'after-two', 'left')).resolves.toBe('kept');
+  });
+
+  it('has the socket of pg tell of its end as on Node.js when it is destroyed for a reason', async () => {
+    // Open: the reason at once, and `close` when Workers have closed. Still opening: both at once,
+    // and nothing of the refusal that comes then.
+    await expect(visit('pgSocket', 'open')).resolves.toBe(
+      'timeout expired | timeout expired, close',
+    );
+    await expect(visit('pgSocket', 'opening')).resolves.toBe(
+      'timeout expired, close | timeout expired, close',
+    );
   });
 
   it('opens a WebSocket with ws, and says when a server refuses it', async () => {

@@ -107,6 +107,10 @@ const TIMER_KEPT = String.raw`\s*this\._onTimeout\s*=\s*\k<callback>[\s,;]+this\
  */
 const TIMER_KEPT_BEFORE = String.raw`\s*this\.callback\s*=\s*\k<callback>[\s,;]+this\.delay\s*=\s*\k<delay>[\s,;]+this\.opaque\s*=\s*\k<told>[^}]*?this\.refresh\(\)`;
 
+/** How `pg-cloudflare`'s socket begins to be destroyed, and what it does then: says so, and ends. */
+const SOCKET_DESTROYED = String.raw`destroy\s*\(\s*(?<reason>[\w$]+)\s*\)\s*\{`;
+const SOCKET_ENDED = String.raw`[^}]*?this\.destroyed${TRUE}${NEXT}(?:return\s+)?this\.end\(\)`;
+
 /** What `line`'s last group begins, kept going for the requests that wait for it. */
 function heldFor(line: string): ClientCode {
   return {
@@ -265,6 +269,16 @@ const CLIENTS: readonly ClientCode[] = [
       `dispatch(opts,handler){return ${runtime}.undiciBalancedPoolPerRequest(this,()=>super.dispatch(opts,handler))}${line}`,
   },
   {
+    // The socket `pg` connects through on Workers (`pg-cloudflare`): destroyed before it is
+    // connected, it says so at once (`cloudflareSocketDestroyed` says what fails without).
+    // `destroy(reason) { …; this.destroyed = true; return this.end(); }`, in 1.1.0 to 1.4.1.
+    // eslint-disable-next-line security/detect-non-literal-regexp -- the two literals above.
+    line: new RegExp(`${SOCKET_DESTROYED}(?=${SOCKET_ENDED})`, 'gu'),
+    beside: /cloudflare:sockets/u,
+    served: (line, runtime, { reason }) =>
+      `${line}${runtime}.cloudflareSocketDestroyed(this,${reason});`,
+  },
+  {
     // undici's timers of its own, by which a client waits for a server's headers, for the rest of a
     // body and for a connection: one list of them in the module, looked through from one timer that
     // is set when the list gets its first. A request's timer ends with the request on Workers, so
@@ -278,9 +292,12 @@ const CLIENTS: readonly ClientCode[] = [
   },
 ];
 
-/** What each of them has in it somewhere, asked before any is looked for. */
+/**
+ * What each of them has in it somewhere, asked before any is looked for. Two are the ends of words
+ * that begin with either case (`processingWaitQueue`, `monitorId`).
+ */
 const WORDS =
-  /_connectionQueue|_removeIdleScheduled|pendingRetryTimers|[pP]rocessingWaitQueue|[mM]onitorId|connectionLock|this\.initializing|isInitialized|_connectionCounter|lazyConnect|validateSize|Sec-WebSocket-Key|get pipelining|invalid connections|factory must be a function|_timerArg|this\.opaque\s*=/u;
+  /_connectionQueue|_removeIdleScheduled|pendingRetryTimers|rocessingWaitQueue|onitorId|connectionLock|this\.initializing|isInitialized|_connectionCounter|lazyConnect|validateSize|Sec-WebSocket-Key|get pipelining|invalid connections|factory must be a function|_timerArg|this\.opaque\s*=|cloudflare:sockets/u;
 
 /** `source`, the clients in it calling `runtime`; `undefined` where it has none. */
 export function withClientsPerRequest(

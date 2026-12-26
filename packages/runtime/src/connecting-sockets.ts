@@ -10,7 +10,8 @@ import process from 'node:process';
  * the socket is how a client gives up on such a server (`connect.timeout` of undici,
  * `connectTimeout` of `redis` and of ioredis), and it is by one of the two events that it learns it
  * has: the timeout came and nobody was told, and the request that asked waited for as long as it
- * was let.
+ * was let. (`pg` connects through a socket of its own on Workers, which
+ * `cloudflareSocketDestroyed` is for.)
  *
  * So a socket destroyed while it is connecting is called back at once. workerd goes on to close what
  * it was opening, and what it tells of that later is not told a second time.
