@@ -45,7 +45,7 @@ The CLI. See [CLI reference](/docs/reference/cli).
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | Binary            | `upwind` → `dist/cli.js`                                                                                                                   |
 | Exports           | `./websocket-dev`, `./package.json`                                                                                                        |
-| Commands          | `dev`, `build`, `start`, `preview`, `inspect`, `deploy`, `deployments`, `rollback`, `destroy`, `migrate` (or `init`), `telemetry`          |
+| Commands          | `dev`, `build`, `start`, `preview`, `inspect`, `deploy`, `deployments`, `rollback`, `destroy`, `try`, `migrate` (or `init`), `telemetry`   |
 | Dependencies      | `@stayingupwind/core`, `@cloudflare/workers-auth`, `jsonc-parser`, `miniflare`, `rolldown`, `smol-toml`, `tldts`, `wrangler`, `ws`, `yaml` |
 | Peer dependencies | `next >=16.2.0 <17`                                                                                                                        |
 | Node.js           | `>=24.10`                                                                                                                                  |

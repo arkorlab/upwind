@@ -536,7 +536,7 @@ See [Preview](/docs/deploy/preview), [Deploy to Cloudflare](/docs/deploy/cloudfl
 - the command you ran and its complete output, including every `upwind:` and `@stayingupwind/adapter:` line, and the summary `upwind` ends a failure with, where it prints one;
 - what your app uses that might matter: the router, `runtime = 'edge'` routes, a custom cache handler, a monorepo, a package manager other than pnpm.
 
-`preview`, `inspect`, `migrate`, `deploy`, `deployments`, `rollback` and `destroy` end a failure with a summary you can paste as it is:
+`preview`, `inspect`, `try`, `migrate`, `deploy`, `deployments`, `rollback` and `destroy` end a failure with a summary you can paste as it is:
 
 ```text nocopy
 upwind: summary of this failure, with no secrets, paths, account or log in it — yours to share if you choose:
