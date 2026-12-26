@@ -21,6 +21,7 @@
   overscroll-behavior: contain;
 }
 
+.bar,
 .head,
 .foot {
   padding-inline: max(var(--gutter), env(safe-area-inset-left))
@@ -30,9 +31,12 @@
 }
 
 .head {
+  /* Not a margin of what is in it, which would show the paper between the bar and the head. */
+  padding-top: 0.75rem;
   padding-bottom: 1.75rem;
 }
 
+/* Beside the head and not in it: it stays over the paper too, where the close button on it is white. */
 .bar {
   position: sticky;
   top: 0;
@@ -41,7 +45,6 @@
   align-items: center;
   min-height: calc(3.5rem + env(safe-area-inset-top));
   padding-top: env(safe-area-inset-top);
-  padding-right: 3rem;
 }
 
 .outcome {
@@ -131,7 +134,6 @@
 
 /* A phone held sideways, or a page enlarged: what stays would leave no room for what scrolls. */
 @media (max-height: 37rem) {
-  .bar,
   .foot {
     position: static;
   }
@@ -146,20 +148,24 @@
 
   .page {
     display: grid;
-    grid-template-rows: 1fr auto;
+    grid-template-rows: auto 1fr auto;
     grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
     overflow: hidden;
   }
 
+  .bar,
   .head,
   .foot {
     grid-column: 1;
     padding-inline: 2rem;
   }
 
+  .bar {
+    padding-top: 0.75rem;
+  }
+
   .head {
     min-height: 0;
-    padding-top: 0.75rem;
     overflow-y: auto;
   }
 
@@ -177,7 +183,7 @@
   }
 
   .body {
-    grid-row: 1 / span 2;
+    grid-row: 1 / span 3;
     grid-column: 2;
     padding: 2.5rem 4.5rem 2.5rem 2.5rem;
     overflow-y: auto;

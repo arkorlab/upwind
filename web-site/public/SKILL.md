@@ -55,7 +55,7 @@ A check ends here. Report, say that nothing has been built yet, and offer the tr
 
 ## 2. Try it on a copy
 
-A trial installs the app and builds it, which runs the project's code, its `postinstall` and `prepare` scripts included. Go on when the user asked you to try it and trusts the project; otherwise ask once. Ask too where one of those scripts writes outside the project, as a database migration does.
+A trial installs the app and builds it, which runs the project's code, its `postinstall` and `prepare` scripts included. Go on when the user asked you to try it and trusts the project; otherwise ask once. Read those scripts first, the workspace root's included, in the commit the trial copies (`git show HEAD:./package.json`): the files beside it may differ. Ask too where one of them writes outside the project, as a database migration does.
 
 ```sh
 app="$PWD"
@@ -97,10 +97,10 @@ Look a message that starts with `upwind:` or `@stayingupwind/adapter:` up in [Tr
 Tell the user, briefly, and the answer first:
 
 - whether the app works with Upwind: which app and commit you tried, and the versions of Next.js and Upwind;
-- whether the project is unchanged, from `originalUnchanged`. It compares `git status`, the manifest, lockfile and configuration before and after, and not each file: say so, and claim nothing where it is missing or `false`;
+- whether the project is unchanged, from `originalUnchanged`. It compares the manifest, lockfile and configuration before and after, and `git status` where a commit was copied, not the content of each file: say so, and claim nothing where it is missing or `false`;
 - which pages answered, with the status, and the content where you looked at it;
 - what failed or needs manual work, with files;
-- that the original project, its Vercel settings and its DNS are as they were.
+- that you deployed nothing, and touched neither its Vercel settings nor its DNS.
 
 Then offer one next step: a look at a page or a sign-in in `upwind preview`, adopting Upwind with step 5, or a first deployment.
 

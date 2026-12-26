@@ -404,6 +404,34 @@ async function run(origin) {
       );
     }
 
+    // The close button is white, and the paper under it was white too once the sheet was scrolled.
+    for (const [width, height] of [
+      [375, 667],
+      [844, 390],
+    ]) {
+      await check(
+        `ja ${width}x${height}: the results keep the field behind their close button`,
+        () =>
+          on('/ja', width, async (page) => {
+            await page.setViewportSize({ width, height });
+            await page.locator('#check button[aria-haspopup="dialog"]').click();
+            const seen = await page.locator('#check dialog').evaluate((dialog) => {
+              const title = document.getElementById(dialog.getAttribute('aria-labelledby'));
+              const bar = title.parentElement;
+              bar.parentElement.scrollTop = bar.parentElement.scrollHeight;
+              const close = [...dialog.children].find((child) => child.matches('button'));
+              const box = close.getBoundingClientRect();
+              const under = document
+                .elementsFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+                .filter((element) => !close.contains(element));
+              return { scrolled: bar.parentElement.scrollTop, onBar: under[0] === bar };
+            });
+            assert.ok(seen.scrolled > 0, JSON.stringify(seen));
+            assert.ok(seen.onBar, JSON.stringify(seen));
+          }),
+      );
+    }
+
     // The prompt in the results' foot, which does not scroll: opened, it was taller than the dialog.
     for (const [width, height] of [
       [375, 667],

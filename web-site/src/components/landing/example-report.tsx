@@ -63,6 +63,8 @@ export function ExampleReport({
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const page = useRef<HTMLDivElement>(null);
+  /** How often the report was closed, which tells one opening of it from the next. */
+  const closes = useRef(0);
   const [name, setName] = useState<ExampleName>(examples[0]?.name ?? 'success');
   const [outcome, setOutcome] = useState<'copied' | 'refused'>();
   const { status, copy } = useCopyFeedback();
@@ -77,9 +79,10 @@ export function ExampleReport({
 
   function press(): void {
     const address = currentPage();
+    const opening = closes.current;
     copy(prompt, (copied) => {
       // The browser may ask first, and be answered after the report was closed.
-      if (dialog.current?.open === true) {
+      if (closes.current === opening) {
         setOutcome(copied ? 'copied' : 'refused');
         if (!copied) {
           selectText(`${id}prompt`);
@@ -124,21 +127,22 @@ export function ExampleReport({
           }
         }}
         onClose={() => {
+          closes.current += 1;
           setOutcome(undefined);
         }}
         className={cx(styles['dialog'], 'backdrop:bg-backdrop')}
       >
         <div ref={page} className={styles['page']}>
+          <div className={cx(styles['bar'], 'on-field')}>
+            <h2 id={`${id}title`} className="text-ui-body font-semibold">
+              {labels.title}
+            </h2>
+          </div>
           <div className={cx(styles['head'], 'on-field')}>
-            <div className={styles['bar']}>
-              <h2 id={`${id}title`} className="text-ui-body font-semibold">
-                {labels.title}
-              </h2>
-            </div>
             <div
               role="group"
               aria-label={labels.choose}
-              className="mt-3 flex flex-wrap gap-2 max-[22.5rem]:gap-1.5"
+              className="flex flex-wrap gap-2 max-[22.5rem]:gap-1.5"
             >
               {examples.map((example) => (
                 <button
