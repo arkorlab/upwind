@@ -65,7 +65,7 @@ app="$PWD"
 )
 ```
 
-It copies the app's current commit to a temporary directory, sets Upwind up there, installs, builds, asks the routes, files and Functions of the build in the local Workers runtime, reports, and deletes the copy. It deploys nothing and reads no Cloudflare account.
+It copies the app's current commit, or its files as they are if no commit has the app, to a temporary directory, sets Upwind up there, installs, builds, asks the routes, files and Functions of the build in the local Workers runtime, reports, and deletes the copy. It deploys nothing and reads no Cloudflare account.
 
 - **Give it time.** A small app takes about half a minute, a large one many minutes. Run it in the background, or with a time limit of an hour. It says on stderr what it is doing.
 - **Name pages.** Of what runs for each request, it asks nothing but the home page by itself. Look in `app/` or `pages/` for the dynamic pages and handlers that matter, and add a real address of each, such as `--path /blog/hello --path /api/health`, up to 20. A page you name has to be there: a 404 is a failure.

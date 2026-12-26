@@ -446,9 +446,15 @@ async function run(origin) {
                 body: ground('body'),
                 field: ground('section[data-track-section="hero"]', '::before'),
                 paper: ground('[data-opens-on-field]'),
+                token: (() => {
+                  const probe = document.body.appendChild(document.createElement('i'));
+                  probe.style.backgroundColor = 'var(--color-bg)';
+                  return getComputedStyle(probe).backgroundColor;
+                })(),
               };
             });
             assert.equal(seen.body, seen.field);
+            assert.equal(seen.paper, seen.token);
             assert.notEqual(seen.paper, seen.field);
           }),
       );

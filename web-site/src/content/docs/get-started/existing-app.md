@@ -46,7 +46,7 @@ Where `notVerified` names a page that matters, run it again with that page as a 
 npx upwind@latest try
 ```
 
-It copies your current commit to a temporary directory, sets Upwind up there, installs, builds, checks every route the build lists and deletes the copy. Your files stay as they are, nothing is deployed, and no account is needed. Commit your changes first to have them in the copy, name the dynamic pages that matter with `--path /blog/hello`, and pass values for a test with `--env-file`. See [`upwind try`](/docs/reference/cli#upwind-try) for what the copy gets and leaves out.
+It copies your current commit to a temporary directory, sets Upwind up there, installs, builds, runs [`upwind preview --check`](/docs/deploy/preview), asks the home page, and deletes the copy. Your files stay as they are, nothing is deployed, and no account is needed. Commit your changes first to have them in the copy: only a project that is in no commit yet is copied as its files are. Dynamic pages and Route Handlers are not asked for by themselves, so name those that matter with `--path /blog/hello`, and read `notVerified` in the report for what was left out. Pass values for a test with `--env-file`. See [`upwind try`](/docs/reference/cli#upwind-try) for what the copy gets and leaves out.
 
 ## Let `upwind migrate` do it
 
