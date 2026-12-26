@@ -34,7 +34,7 @@ Go Proxy は Next.js の実験的な機能（`experimental.goRoutes`）で、Upw
 :::prompt{title="Go Proxy を追加する" description="Upwind を使っている Next.js 16.5 の App Router アプリのルートで、コーディングエージェントに貼り付けてください。"}
 この Next.js アプリに Go Proxy（`proxy.go`）を追加し、Upwind を使って Workers で配信できるようにしてください。`/account` 配下の全ページにレスポンスヘッダー `x-account-page: 1` を追加する Proxy です。
 
-1. 次の前提条件を確認し、満たしていないものがあれば作業を止めて不足点を報告してください。アプリのビルドで使うアダプター（`node_modules/@stayingupwind/adapter/`、または `next.config` の `adapterPath` か `NEXT_ADAPTER_PATH` が指す Upwind のチェックアウト）に `src/go-proxy/entry.mjs` が存在すること（なければ Go 対応前の古いアダプターです）。`node -p "require('next/package.json').version"` が、そのアダプターの `src/go-route-modules.ts` に記載されたバージョン（0.9.0 では `16.5.3`、`16.5.2`、`16.5.1`、`16.5.0`、`16.5.0-rc.6`、`16.5.0-rc.5`）のいずれかを表示すること。`go version` が Go 1.24 以降を表示すること。`proxy.ts`、`proxy.js`、`middleware.ts`、`middleware.js` と `pages` ディレクトリーがなく、`next.config` に `i18n` がないこと。ビルドで `--webpack` を使っていないこと。
+1. 次の前提条件を確認し、満たしていないものがあれば作業を止めて不足点を報告してください。`node_modules/@stayingupwind/adapter/package.json` のバージョンが 0.9.0 以降であること。`node -p "require('next/package.json').version"` が、そのアダプターの `src/go-route-modules.ts` に記載されたバージョン（0.9.0 では `16.5.3`、`16.5.2`、`16.5.1`、`16.5.0`、`16.5.0-rc.6`、`16.5.0-rc.5`）のいずれかを表示すること。`go version` が Go 1.24 以降を表示すること。`proxy.ts`、`proxy.js`、`middleware.ts`、`middleware.js` と `pages` ディレクトリーがなく、`next.config` に `i18n` がないこと。ビルドで `--webpack` を使っていないこと。
 2. `next.config` の `experimental` に `goRoutes: true` を追加し、ほかの設定はすべて維持してください。
 3. プロジェクトに `go.mod` がなければ、`package.json` のパッケージ名から作ったモジュールパス（`example.com/my-app` など）を指定して `go mod init` を実行し、`go` 行が 1.21 以降であることを確認してください。
 4. app ディレクトリーの隣（`app/` ならプロジェクトルート、`src/app/` なら `src/`）に `proxy.go` を次の内容どおりに作ってください。

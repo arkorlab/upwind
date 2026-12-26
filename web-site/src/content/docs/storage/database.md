@@ -360,10 +360,10 @@ export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 ```
 
 - **A request's connections are its own.** Its queries, its transactions and the work `after()` runs use them, and they close when the request is done. Where the database limits connections, reach it through a connection pooler.
-- **Left as they are:** a `pg` `Client` you connect yourself, and postgres.js 4.x. Make those inside the request. Up to 0.8.1, a build fails with postgres.js 4.2 or later.
+- **Left as they are:** a `pg` `Client` you connect yourself, and postgres.js 4.x. Make those inside the request.
 - **`postgres` is added to `serverExternalPackages`** by the build. Do not list it in `transpilePackages`: its clients are then not served per request.
 - **`next dev`, prerendering and the Node.js target** use the drivers as they are.
-- **`upwind preview` connects too.** In 0.8.1 and earlier, a preview refuses every TCP connection, so these drivers fail in it.
+- **`upwind preview` connects too,** so you can test against a real database before a deploy.
 
 ## Limits
 

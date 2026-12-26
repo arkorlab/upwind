@@ -1,10 +1,10 @@
 ---
 title: コーディングエージェントで Upwind を使う
 sidebar: コーディングエージェント
-description: プロジェクトからエージェントに必要な情報を伝える方法、開発サーバーの起動待ちと状態確認、Markdown 版、`llms.ja.txt`、作業別のプロンプトの使い方を説明します。
+description: コーディングエージェントに 1 行頼むだけで、アプリで Upwind を試せます。Markdown 版と `llms.ja.txt`、作業別のプロンプト、JSON の出力、起動を待てる開発サーバーなど、作業に必要なものも紹介します。
 ---
 
-Claude Code、Codex、Cursor などのコーディングエージェントは、プロジェクトで使うものより古い Next.js で学習しており、情報を与えなければ Upwind についても知りません。ここでは情報を伝える 4 つの手段、既存のアプリで Upwind を試すための Agent Skill、プロジェクトの `AGENTS.md`、エージェントが起動を待って状態を読み取れる開発サーバーの `/__upwind` エンドポイント、プレーンな Markdown で読めるこのドキュメントを紹介します。最後に、Upwind アプリで作業するエージェント向けのプロンプトを掲載します。
+Upwind は、人だけでなくコーディングエージェントにも使いやすいように作っています。Claude Code、Codex、Cursor などに 1 行頼むだけで、アプリで Upwind を試し、結果を報告します。エージェントが使うコマンドは結果を JSON で出力し、開発サーバーは準備ができたことを知らせます。このドキュメントはすべてのページを Markdown でも読めて、作業を行うページには、コピーして渡せるプロンプトがあります。
 
 ## Agent Skill
 
@@ -22,111 +22,122 @@ https://upwind.surf/SKILL.md をセットアップして、このプロジェク
 npx skills add arkorlab/upwind
 ```
 
-内容は npm で公開中のリリースに合わせています。0.9.0 からは、`upwind` パッケージにも同じバージョンの Skill が `node_modules/upwind/dist/skills/upwind/SKILL.md` として入ります。`npx skills sync` はプロジェクトの直接の依存関係にある Skill をリンクするので、Upwind を更新すると Skill も変わります。
+`upwind` パッケージにも、同じバージョンの Skill が `node_modules/upwind/dist/skills/upwind/SKILL.md` として入っています。`npx skills sync` はプロジェクトの直接の依存関係にある Skill をリンクするので、Upwind を更新すると Skill も変わります。
 
-## プロジェクトの `AGENTS.md`
+## エージェント向けのドキュメント
 
-`create-upwind` で作ったプロジェクトのルートには `AGENTS.md` があります。中身は **Next.js 自身のファイルと一字一句同じ**です。Upwind 独自の文章ではなく、`create-next-app` が書き出し、`next dev` が管理する次の文章です。
+このサイトのどの部分も、エージェントがブラウザーなしで読める形式で提供しています。
 
-```md title="AGENTS.md"
-<!-- BEGIN:nextjs-agent-rules -->
+### 各ページの Markdown 版
 
-## This is NOT the Next.js you know
+日本語のページ `/ja/docs/<slug>` は、先頭の `/ja` を外して末尾に `.ja.md` を付けると、プレーンな Markdown で取得できます。概要ページには `index` を使います。
 
-This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+| ページ                                           | Markdown 版                                         |
+| ------------------------------------------------ | --------------------------------------------------- |
+| `https://upwind.surf/ja/docs`                    | `https://upwind.surf/docs/index.ja.md`              |
+| `https://upwind.surf/ja/docs/get-started/agents` | `https://upwind.surf/docs/get-started/agents.ja.md` |
+| `https://upwind.surf/ja/docs/<slug>`             | `https://upwind.surf/docs/<slug>.ja.md`             |
 
-This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+Markdown 版は `text/markdown` で配信され、ページの内容を省かず、テキストだけで読めるように整えています。
 
-<!-- END:nextjs-agent-rules -->
-```
+- 最初にタイトルを `# タイトル`、説明を `>` の引用形式で記載します。
+- 他のページへのリンクはそのまま取得できるよう、すべて絶対 URL にします。
+- パッケージマネージャーのコマンドは 1 つの `sh` ブロックにまとめ、pnpm のコマンドに npm、Yarn、Bun での書き方をコメントで添えます。
+- プロンプトカードは `**コーディングエージェント向けプロンプト — <タイトル>**` という段落に続けて、`text` ブロックにプロンプトを記載します。
+- タブ、手順、注記、カードは通常の Markdown で表します。
 
-このブロックは、使っている Next.js が学習時より新しいため、コードを書く前に Next.js パッケージの `node_modules/next/dist/docs/` にあるドキュメントを読むようエージェントに指示します。Next.js 16.5 からは、`next dev` が同じファイルに 2 つ目のブロックも追加し、Next.js CLI が表示するアップグレードの案内に従うよう指示します。
+英語の Markdown 版は `/docs/<slug>.md`、英語の概要は `/docs/index.md` です。
 
-```md title="AGENTS.md"
-<!-- BEGIN:nextjs-agent-upgrade -->
+### `/llms.ja.txt` と `/llms-full.ja.txt`
 
-## Next.js upgrade reminders
+- **[`/llms.ja.txt`](https://upwind.surf/llms.ja.txt)** は [llmstxt.org](https://llmstxt.org) 形式のドキュメント索引です。Upwind の概要、選ぶ理由、必要なものに続き、サイドバーのグループごとに各ページの Markdown 版へのリンクと 1 行の説明を載せています。
+- **[`/llms-full.ja.txt`](https://upwind.surf/llms-full.ja.txt)** は全ページの Markdown をサイドバー順に 1 ファイルにまとめたものです。各ページは `---` の行と、Markdown 版のアドレスを示す HTML コメント `<!-- https://upwind.surf/docs/<slug>.ja.md -->` で始まります。
 
-Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+エージェントには `/llms.ja.txt` を渡してください。必要なページを自分で探せます。`/llms-full.ja.txt` は 1 MB を大きく超えるので、ドキュメント全体の索引を作るツール向けです。英語版の索引と全文はそれぞれ `/llms.txt` と `/llms-full.txt` です。
 
-<!-- END:nextjs-agent-upgrade -->
-```
+### 「ページをコピー」メニュー
 
-各ブロックはそれぞれ `BEGIN` と `END` のコメントで囲まれています。Next.js はブロック内だけを置き換えるので、**マーカーの外側なら `AGENTS.md` に独自の指示を追加できます**。[後述の例](#tell-your-agent-about-these-docs)も参考にしてください。
+各ページ上部の**ページをコピー**で Markdown 版をクリップボードにコピーできます。隣の矢印で他のメニュー項目が開きます。
 
-:::note[`CLAUDE.md`]
-Next.js 16.4 より前は、`AGENTS.md` と、その隣に `@AGENTS.md` と書いた `CLAUDE.md` の 2 ファイルを生成していました。Claude Code がもう一方のファイルを読み込むためです。16.4 以降は `AGENTS.md` だけを生成し、`create-upwind` も同様です。Claude Code で読み込ませたい場合は、今も `CLAUDE.md` に `@AGENTS.md` の 1 行を書けば機能します。
-:::
+| 項目                | 動作                                                                                                                             |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| **ページをコピー**  | チャットやエージェントに貼り付けられるよう、`/docs/<slug>.ja.md` と同じ Markdown をコピーします。                                |
+| **Markdown で表示** | `/docs/<slug>.ja.md` を開きます。                                                                                                |
+| **Claude で開く**   | claude.ai で「このページの内容について質問したいので、先に `<ページの URL>` を読んでください。」から始まる新しい会話を開きます。 |
+| **ChatGPT で開く**  | chatgpt.com で同じことをします。                                                                                                 |
+| **llms.ja.txt**     | 全ページを収録したエージェント向け索引 `/llms.ja.txt` を開きます。                                                               |
 
-### ファイルが生成される仕組み
+### 「プロンプトをコピー」カード
 
-プロジェクト作成時に、`create-next-app` と同じように **`create-upwind` が書き出します**。
+インストール、設定、デプロイなどの作業を行うページには、**コーディングエージェントに任せる**というカードと**プロンプトをコピー**ボタンがあります。プロンプトは、それだけを読んだエージェントが作業できるよう、コマンド、ファイル、値、触れてはいけない箇所、確認方法、報告内容をまとめたものです。
 
-1. まず、ツールのリリース時に基準にした文章を書き込みます。
-2. 依存関係のインストール後、最初のコミットの前に、インストールされた Next.js に自身のブロックで上書きさせます。Next.js の新しいリリースで文面が変わっていても、その文面でコミットされるため、最初の `next dev` で差分が出ません。16.5 以降ではこの段階でアップグレードのブロックも生成します。
-3. Yarn Plug'n'Play のようにパッケージが圧縮されていてインストール後に Next.js を読み込めない場合は、最初のコピーを残して次のように通知します。
-
-   ```text nocopy
-   AGENTS.md holds create-upwind's own copy of Next.js's agent rules: this project's
-   Next.js could not be reached to write its own. The first `upwind dev` brings it up to date.
-   ```
-
-   `--skip-install` の場合は問い合わせ先がなく、通知もありません。
-
-`--no-agents-md` を指定すると、ひな形にこのファイルを含めません。
-
-::pm{type="create" pkg="upwind" args="my-app --no-agents-md"}
-
-その後は **`upwind dev` が最新に保ちます**。`next dev` がこのファイルを管理するのは、`upwind dev` が Next.js を動かすカスタムサーバーでは通らない起動処理の中です。`upwind dev` は自分で書き込まずプロジェクトの Next.js に処理を任せるため、そのリリースの `next dev` と同じ結果になります。動作は Next.js のバージョンによって異なります。
-
-| Next.js | `upwind dev`                                                                                                                                                                         |
-| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 16.2    | 何もしません。この機能は Next.js 16.3 で導入されました。                                                                                                                             |
-| 16.3    | コーディングエージェントがサーバーを起動し、ルールのブロックがないか古い場合に Next.js に書き込ませます。                                                                            |
-| 16.4    | `next dev` と同じ関数を呼び出します。エージェントが起動したときにルールを書き込み、`agentRules` が `false` のときは**削除します**。                                                  |
-| 16.5    | `next dev` と同じ 2 つの関数を同じ順で呼び出します。ルールは**起動のたびに**書き込み、次に `experimental.agentUpgrade` が `false` でなければアップグレードのブロックを書き込みます。 |
-
-コーディングエージェントがサーバーを実行しているかどうかは Next.js 自身が判定します。`upwind dev` によってファイルが変わると、`next dev` と同じように、書き込みや削除を行ったブロックごとにバナーの下に 1 行表示します。文面は独自のものです（`next dev` では `Generated AGENTS.md for AI agents. …` と表示されます）。
+プロンプトには、このページの Markdown 版の URL が 1 回だけ入ります。本文に URL がない場合は、末尾に次の 1 行が加わります。
 
 ```text nocopy
-  ✓ AGENTS.md written for AI coding agents (`agentRules: false` in next.config turns it off)
-  ✓ Agent rules removed from AGENTS.md (`agentRules` is `false` in next.config)
-  ✓ Upgrade instructions written to AGENTS.md (`experimental.agentUpgrade: false` in next.config turns them off)
-  ✓ Upgrade instructions removed from AGENTS.md (`experimental.agentUpgrade` is `false` in next.config)
+ガイドの全文が手元にない場合は、作業を始める前に https://upwind.surf/docs/<slug>.ja.md を読んでください。
 ```
 
-`CLAUDE.md` も生成する Next.js 16.3 では、`AGENTS.md and CLAUDE.md written for …` のように両方のファイル名が表示されます。
+Markdown 版にあるプロンプト、カードの**プロンプトを表示**で読める内容、ボタンでコピーされる内容は同じです。ブラウザーがクリップボードへの書き込みを拒否した場合は、その旨を表示し、手動でコピーできるようにプロンプトを開いて選択します。
 
-このファイルの管理が原因で開発サーバーの起動が失敗することはありません。読み取り専用のチェックアウト、Next.js 側での関数の移動、設定の読み込み失敗などは通知せずにスキップし、サーバーを起動します。
+**アプリで開く**の **Claude Code**、**Codex**、**Cursor** は、同じプロンプトを入力した状態でエージェントを開きます。内容を確認して送信するまで、何も実行されません。
 
-### 自動生成を無効にする
+| リンク          | 開くもの                                                                                                                       | 作業するプロジェクト                                         |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| **Claude Code** | [claude.ai/code](https://support.claude.com/en/articles/14898120-open-the-claude-mobile-app-with-a-link)、または Claude アプリ | 接続した GitHub アカウントから、開いた画面で選ぶリポジトリー |
+| **Codex**       | [Codex デスクトップアプリ](https://developers.openai.com/codex/app/commands)。アプリがない場合は何も開きません                 | アプリで開いているプロジェクト                               |
+| **Cursor**      | cursor.com のページ。そこから[エディター](https://cursor.com/docs/integrations/deeplinks)が開きます                            | エディターで開いているフォルダー                             |
 
-`--no-agents-md` が効くのはプロジェクト作成時だけです。`next dev` が書き込む環境では、`upwind dev` を実行したときにも Next.js が不足するブロックを補います。Next.js 16.5 以降では誰が起動しても最初の実行で、16.5 より前ではエージェントによる最初の実行で書き込みます。継続して無効にするには `next.config` の Next.js 標準の設定を使います。`upwind dev` と `next dev` の両方に適用されます。
+リンクに収まらない長いプロンプトは、どのページで読めるかをエージェントに伝える 1 行に置き換わります。Codex と Cursor では、プロジェクトが手元のマシンにある必要があります。
 
-| 設定                                    | 無効になるもの                                | 設定が有効なコマンド                  |
-| --------------------------------------- | --------------------------------------------- | ------------------------------------- |
-| `agentRules: false`                     | エージェント向けルールのブロック              | `next dev`（16.3 以降）、`upwind dev` |
-| `experimental: { agentUpgrade: false }` | アップグレードのブロック（Next.js 16.5 以降） | `next dev` 16.5、`upwind dev`         |
+### 目的別のプロンプト
 
-```ts title="next.config.ts" {7-8}
-import { createRequire } from 'node:module';
+[トップページ](https://upwind.surf/ja)には、アプリで Upwind を試す、ビルドせずに確認する、Vercel を残す、OpenNext から移行する、Cache Components を使う、エラーを調べる、新しいアプリを作る、という目的ごとのプロンプトがあります。どれも、同意する前にプロジェクトを変更することはありません。
 
-import type { NextConfig } from 'next';
+目的を選んでプロンプトをコピーし、アプリのプロジェクトを開いているエージェントに貼り付けてください。ページにアプリの情報を入力する欄はありません。プロンプトは誰に対しても同じ文面で、エージェントは実行された場所からプロジェクトを把握します。
 
-const config: NextConfig = {
-  adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter'),
-  agentRules: false,
-  experimental: { agentUpgrade: false },
-};
+## エージェントにドキュメントの場所を伝える
 
-export default config;
-```
+このドキュメントの場所を知っていれば、エージェントは Next.js の記憶を頼りに推測せずに調べられます。次の内容を一度渡すか、`AGENTS.md` にセクションを追加してもらってください。
 
-`upwind dev` は Next.js が設定を読み込んだ後、もう一度設定を読み込んでこの 2 つの値を取得します。値はリテラルの `false` にしてください。`NEXT_ADAPTER_PATH` や `UPWIND_DEV_ADDRESS` から計算すると、2 回目には `upwind dev` が変数を元に戻しているため結果が変わります。
+:::prompt{title="プロジェクトのエージェントに Upwind ドキュメントの場所を伝える" description="Upwind プロジェクトで作業するコーディングエージェントに貼り付けてください。AGENTS.md の Next.js が管理するブロックの外に短いセクションを追加します。"}
+このプロジェクトは Upwind（ https://upwind.surf/ja/docs ）を使う Next.js アプリです。`upwind dev` と `upwind build` はプロジェクトの Next.js を実行し、next.config で指定した `@stayingupwind/adapter` が `.arkor/` にデプロイ用バンドルを書き出します。
 
-### コミットする
+プロジェクトのルートの AGENTS.md に「Upwind」というセクションを追加してください。既存の内容の後ろ、すべての `<!-- BEGIN:… -->` / `<!-- END:… -->` ブロックの外側に置いてください（これらは Next.js が管理するため編集しないでください）。ファイルがなければ作成してください。次の内容を数行にまとめてください。
 
-`AGENTS.md` はプロジェクトと一緒にコミットしてください。ブロック自体に書かれているとおり、差分から除いても `next dev` や `upwind dev` が再生成します。このリポジトリーではプルリクエストごとに、`create-upwind` の生成内容が Next.js とバイト単位で一致するか検証しています（`pnpm check:agent-rules`）。
+- Upwind の日本語ドキュメントは https://upwind.surf/ja/docs にあります。各ページの Markdown 版は `https://upwind.surf/docs/<slug>.ja.md` です（概要は https://upwind.surf/docs/index.ja.md ）。全ページの索引は https://upwind.surf/llms.ja.txt 、全文をまとめたファイルは https://upwind.surf/llms-full.ja.txt です。アプリの実行、ビルド、設定、デプロイ、ストレージの読み取り方法を変える前に関連ページを読んでください。
+- ドキュメントは npm の最新リリースを説明しています。https://upwind.surf/docs/resources/release-status.ja.md にあるバージョンを、package.json の `upwind` のバージョンと照合してください。
+- 開発サーバーは `next dev` を直接実行せず、プロジェクトの `dev` スクリプト（`upwind dev`）で起動してください。`http://localhost:<port>/__upwind/health` が 200 を返すまで待ってからリクエストを送ってください。`/__upwind` でアドレス、バージョン、プロジェクトディレクトリーを確認できます。プロジェクトごとに開発サーバーは 1 つだけにし、ビルドスクリプトを実行する前に停止してください。
+- `.arkor/`（ビルド出力）と `.upwind/`（ローカルストレージのデータ）は編集しないでください。`.upwind/` はローカルデータのリセットを依頼された場合だけ削除してください。
+- `upwind` と `@stayingupwind/adapter`（あれば `@stayingupwind/sdk` と `@stayingupwind/auth` も）のバージョンを揃えてください。
+
+他のファイルは変更しないでください。追加したセクションを見せてください。
+:::
+
+## Upwind アプリ向けのプロンプトの書き方
+
+通常の Next.js との違いをプロンプトで伝えると、エージェントが Upwind アプリで作業しやすくなります。伝えるとよい項目と理由を紹介します。
+
+| 指示の例                                                                                          | 理由                                                                                                                               |
+| ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| 「`dev` と `build` スクリプトを使い、`next dev` や `next build` は直接実行しないでください」      | 通常の `next dev` には `/__upwind` もローカルストレージもなく、SDK がストレージを読むと例外が発生します。                          |
+| 「`/__upwind/health` の準備完了を待ってからテストしてください」                                   | アプリのコンパイル中も応答し、Next.js の準備が整ったときだけ `200` を返します。                                                    |
+| 「D1、KV、R2 は `@stayingupwind/sdk` で読み、`wrangler` の設定を追加しないでください」            | SDK は、開発サーバーとデプロイ先が公開するものを設定なしで読み取れます。[ストレージ](/docs/storage/overview)                       |
+| 「`next.config` の `adapterPath` は変更しないでください」                                         | ホストでのビルドを含め、毎回デプロイ用バンドルを生成するための設定です。                                                           |
+| 「ビルドを実行し、`upwind:` または `@stayingupwind/adapter:` で始まる行をすべて報告してください」 | デプロイ後に動かない場合はアダプターがビルドを失敗させ、配信時の挙動に違いがある場合は警告します。その情報がこれらの行にあります。 |
+| 「`.arkor/` と `.upwind/` は編集しないでください」                                                | 前者はビルドのたびに再生成され、後者はローカルデータです。                                                                         |
+
+上記をまとめた、作業開始時に使えるプロンプトです。
+
+:::prompt{title="この Upwind アプリで作業する" description="Upwind プロジェクトのどの作業にも使える最初の指示です。貼り付けてから作業内容を伝えてください。"}
+これは Upwind を使う Next.js アプリです。次に依頼する作業を始める前に、以下を確認してください。
+
+1. AGENTS.md と、そこで案内されている node_modules/next/dist/docs/ 内の Next.js ドキュメントのうち、変更箇所に関係するものを読んでください。
+2. https://upwind.surf/llms.ja.txt を読み、作業に関連する Upwind のページの Markdown 版を取得してください。ドキュメントは npm の最新リリースを説明しています。インストール済みの `upwind` がそれより古い場合は、`upwind <command> --help` でも確認してください。
+3. ロックファイルに対応したパッケージマネージャーを使い、プロジェクトの `dev` スクリプト（`upwind dev` を実行）でアプリを起動してください。開発サーバーのポートで `/__upwind/health` が 200 を返すまで待ってからテストしてください。開発サーバーは一度に 1 つだけ実行し、ビルド前に停止してください。
+4. D1、KV、R2 の読み書きには `@stayingupwind/sdk`（`@stayingupwind/sdk/db`、`/kv`、`/blob`）を使い、wrangler の設定や Cloudflare の認証情報を追加しないでください。PostgreSQL など、アプリがすでに使っているデータベースのドライバーは、そのまま使ってください。
+5. next.config の `adapterPath`、`dev` と `build` の各スクリプト、`.arkor/`、`.upwind/`、AGENTS.md 内の Next.js のブロックを変更しないでください。
+6. 作業が終わったら `build` スクリプトを実行し、`.arkor/bundle.json` の生成を確認してください。出力のうち `upwind:` または `@stayingupwind/adapter:` で始まる行をすべて、変更したファイルと一緒に報告してください。
+:::
 
 ## エージェントに開発サーバーの起動を待たせる
 
@@ -187,121 +198,33 @@ $ curl -s localhost:3000/__upwind
 - **開発サーバーはプロジェクトごとに 1 つです。** ローカルストレージ `.upwind/` を使えるのは一度に 1 プロセスです。同じプロジェクトで 2 つ目の `upwind dev` を実行した場合や開発サーバーの起動中に `upwind build` を実行した場合、コマンドは動きますが、ストレージは公開されずその旨が表示されます。[トラブルシューティング](/docs/resources/troubleshooting)をご覧ください。別のサーバーの起動前やビルド前に、最初のサーバーを停止してください。
 - **停止方法。** `upwind dev` は監視プロセスと子プロセスで動きます。Ctrl-C を押すか、エージェントが起動したプロセスに `SIGINT` または `SIGTERM` を送れば両方停止します。
 
-## エージェント向けのドキュメント
+## プロジェクトの `AGENTS.md`
 
-このサイトのどの部分も、エージェントがブラウザーなしで読める形式で提供しています。
+`create-upwind` で作ったプロジェクトには、`create-next-app` が書き出すものと一字一句同じ `AGENTS.md` があります。使っている Next.js が学習時より新しいことをエージェントに伝え、コードを書く前に `node_modules/next/dist/docs/` のガイドを読むよう指示するファイルです。Next.js 16.5 からは 2 つ目のブロックがあり、Next.js CLI が表示するアップグレードの案内に従うよう指示します。
 
-### 各ページの Markdown 版
+`upwind dev` は `next dev` と同じように、プロジェクトの Next.js に書き込ませて、このファイルを最新に保ちます。Upwind を追加した既存のアプリにも、同じように書き込まれます。Next.js 16.5 では起動のたびに、16.3 と 16.4 ではコーディングエージェントがサーバーを起動したときに確認します。このファイルは、プロジェクトと一緒にコミットしてください。
 
-日本語のページ `/ja/docs/<slug>` は、先頭の `/ja` を外して末尾に `.ja.md` を付けると、プレーンな Markdown で取得できます。概要ページには `index` を使います。
+Next.js が管理するのは `BEGIN` と `END` のコメントの間だけで、ほかの部分には触れません。**独自の指示は、その外側に追加できます**。たとえば、[このドキュメントの場所](#tell-your-agent-about-these-docs)を書いておくと役立ちます。
 
-| ページ                                           | Markdown 版                                         |
-| ------------------------------------------------ | --------------------------------------------------- |
-| `https://upwind.surf/ja/docs`                    | `https://upwind.surf/docs/index.ja.md`              |
-| `https://upwind.surf/ja/docs/get-started/agents` | `https://upwind.surf/docs/get-started/agents.ja.md` |
-| `https://upwind.surf/ja/docs/<slug>`             | `https://upwind.surf/docs/<slug>.ja.md`             |
+### 自動生成を無効にする
 
-Markdown 版は `text/markdown` で配信され、ページの内容を省かず、テキストだけで読めるように整えています。
+`next.config` の 2 つの設定で無効にできます。ルールは `agentRules`、アップグレードの案内は `experimental.agentUpgrade` です。`upwind dev` と `next dev` の両方に効きます。値はリテラルの `false` で書いてください。
 
-- 最初にタイトルを `# タイトル`、説明を `>` の引用形式で記載します。
-- 他のページへのリンクはそのまま取得できるよう、すべて絶対 URL にします。
-- パッケージマネージャーのコマンドは 1 つの `sh` ブロックにまとめ、pnpm のコマンドに npm、Yarn、Bun での書き方をコメントで添えます。
-- プロンプトカードは `**コーディングエージェント向けプロンプト — <タイトル>**` という段落に続けて、`text` ブロックにプロンプトを記載します。
-- タブ、手順、注記、カードは通常の Markdown で表します。
+```ts title="next.config.ts" {7-8}
+import { createRequire } from 'node:module';
 
-英語の Markdown 版は `/docs/<slug>.md`、英語の概要は `/docs/index.md` です。
+import type { NextConfig } from 'next';
 
-### `/llms.ja.txt` と `/llms-full.ja.txt`
+const config: NextConfig = {
+  adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter'),
+  agentRules: false,
+  experimental: { agentUpgrade: false },
+};
 
-- **[`/llms.ja.txt`](https://upwind.surf/llms.ja.txt)** は [llmstxt.org](https://llmstxt.org) 形式のドキュメント索引です。Upwind の概要と 4 つの注意事項に続き、サイドバーのグループごとに各ページの Markdown 版へのリンクと 1 行の説明を載せています。npm リリースにまだ含まれない機能のページには「次のリリース」が付きます。最後の `## Optional` セクションに全文ファイルへのリンクがあります。読み込める量が限られている場合、クライアントはこのセクションを省略できます。
-- **[`/llms-full.ja.txt`](https://upwind.surf/llms-full.ja.txt)** は全ページの Markdown をサイドバー順に 1 ファイルにまとめたものです。各ページは `---` の行と、Markdown 版のアドレスを示す HTML コメント `<!-- https://upwind.surf/docs/<slug>.ja.md -->` で始まります。
-
-必要なページをエージェント自身に探させるときは `/llms.ja.txt`、すべて一度に読ませるときは `/llms-full.ja.txt` を渡してください。英語版の索引と全文はそれぞれ `/llms.txt` と `/llms-full.txt` です。
-
-### 「ページをコピー」メニュー
-
-各ページ上部の**ページをコピー**で Markdown 版をクリップボードにコピーできます。隣の矢印で他のメニュー項目が開きます。
-
-| 項目                | 動作                                                                                                                             |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| **ページをコピー**  | チャットやエージェントに貼り付けられるよう、`/docs/<slug>.ja.md` と同じ Markdown をコピーします。                                |
-| **Markdown で表示** | `/docs/<slug>.ja.md` を開きます。                                                                                                |
-| **Claude で開く**   | claude.ai で「このページの内容について質問したいので、先に `<ページの URL>` を読んでください。」から始まる新しい会話を開きます。 |
-| **ChatGPT で開く**  | chatgpt.com で同じことをします。                                                                                                 |
-| **llms.ja.txt**     | 全ページを収録したエージェント向け索引 `/llms.ja.txt` を開きます。                                                               |
-
-### 「プロンプトをコピー」カード
-
-インストール、設定、デプロイなどの作業を行うページには、**コーディングエージェントに任せる**というカードと**プロンプトをコピー**ボタンがあります。プロンプトは、それだけを読んだエージェントが作業できるよう、コマンド、ファイル、値、触れてはいけない箇所、確認方法、報告内容をまとめたものです。
-
-プロンプトには、このページの Markdown 版の URL が 1 回だけ入ります。本文に URL がない場合は、末尾に次の 1 行が加わります。
-
-```text nocopy
-ガイドの全文が手元にない場合は、作業を始める前に https://upwind.surf/docs/<slug>.ja.md を読んでください。
+export default config;
 ```
 
-エージェントは手順と一緒に注意点や制限も確認できます。Markdown 版にあるプロンプト、カードの**プロンプトを表示**で読める内容、ボタンでコピーされる内容は同じです。ブラウザーがクリップボードへの書き込みを拒否した場合は、その旨を表示し、手動でコピーできるようにプロンプトを開いて選択します。
-
-**アプリで開く**の **Claude Code**、**Codex**、**Cursor** は、同じプロンプトを入力した状態でエージェントを開きます。内容を確認して送信するまで、何も実行されません。
-
-| リンク          | 開くもの                                                                                                                       | 作業するプロジェクト                                         |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
-| **Claude Code** | [claude.ai/code](https://support.claude.com/en/articles/14898120-open-the-claude-mobile-app-with-a-link)、または Claude アプリ | 接続した GitHub アカウントから、開いた画面で選ぶリポジトリー |
-| **Codex**       | [Codex デスクトップアプリ](https://developers.openai.com/codex/app/commands)。アプリがない場合は何も開きません                 | アプリで開いているプロジェクト                               |
-| **Cursor**      | cursor.com のページ。そこから[エディター](https://cursor.com/docs/integrations/deeplinks)が開きます                            | エディターで開いているフォルダー                             |
-
-プロンプトはリンクに含まれるため、リンクを開くと、そのエージェントの提供元にプロンプトが渡ります。リンクに収まらない長いプロンプトは、どのページで読めるかをエージェントに伝える 1 行に置き換わります。Codex と Cursor では、プロジェクトが手元のマシンにある必要があります。
-
-### 目的別のプロンプト
-
-[トップページ](https://upwind.surf/ja)には、既存のアプリを確認する、Vercel を残したまま試す、OpenNext から移行する、Cache Components を使う、エラーを調べる、新しいアプリを作る、という目的ごとのプロンプトがあります。最後の 2 つを除き、何も書き込まない `upwind migrate --dry-run` から始まり、その先へ進む前に確認を求めます。
-
-目的を選んでプロンプトをコピーし、アプリのプロジェクトを開いているエージェントに貼り付けてください。ページにアプリの情報を入力する欄はありません。プロンプトは誰に対しても同じ文面で、エージェントは実行された場所からプロジェクトを把握します。
-
-## エージェントにドキュメントの場所を伝える
-
-このドキュメントの場所を知っていれば、エージェントは Next.js の記憶を頼りに推測せずに調べられます。次の内容を一度渡すか、`AGENTS.md` にセクションを追加してもらってください。
-
-:::prompt{title="プロジェクトのエージェントに Upwind ドキュメントの場所を伝える" description="Upwind プロジェクトで作業するコーディングエージェントに貼り付けてください。AGENTS.md の Next.js が管理するブロックの外に短いセクションを追加します。"}
-このプロジェクトは Upwind（ https://upwind.surf/ja/docs ）を使う Next.js アプリです。`upwind dev` と `upwind build` はプロジェクトの Next.js を実行し、next.config で指定した `@stayingupwind/adapter` が `.arkor/` にデプロイ用バンドルを書き出します。
-
-プロジェクトのルートの AGENTS.md に「Upwind」というセクションを追加してください。既存の内容の後ろ、すべての `<!-- BEGIN:… -->` / `<!-- END:… -->` ブロックの外側に置いてください（これらは Next.js が管理するため編集しないでください）。ファイルがなければ作成してください。次の内容を数行にまとめてください。
-
-- Upwind の日本語ドキュメントは https://upwind.surf/ja/docs にあります。各ページの Markdown 版は `https://upwind.surf/docs/<slug>.ja.md` です（概要は https://upwind.surf/docs/index.ja.md ）。全ページの索引は https://upwind.surf/llms.ja.txt 、全文をまとめたファイルは https://upwind.surf/llms-full.ja.txt です。アプリの実行、ビルド、設定、デプロイ、ストレージの読み取り方法を変える前に関連ページを読んでください。
-- コマンド、フラグ、SDK のエントリーポイントを使う前に https://upwind.surf/docs/resources/release-status.ja.md を確認してください。「次のリリース」とある機能は、このプロジェクトがインストールした npm リリースには含まれていません。package.json の `upwind` のバージョンと照合してください。
-- 開発サーバーは `next dev` を直接実行せず、プロジェクトの `dev` スクリプト（`upwind dev`）で起動してください。`http://localhost:<port>/__upwind/health` が 200 を返すまで待ってからリクエストを送ってください。`/__upwind` でアドレス、バージョン、プロジェクトディレクトリーを確認できます。プロジェクトごとに開発サーバーは 1 つだけにし、ビルドスクリプトを実行する前に停止してください。
-- `.arkor/`（ビルド出力）と `.upwind/`（ローカルストレージのデータ）は編集しないでください。`.upwind/` はローカルデータのリセットを依頼された場合だけ削除してください。
-- `upwind` と `@stayingupwind/adapter`（あれば `@stayingupwind/sdk` と `@stayingupwind/auth` も）のバージョンを揃えてください。
-
-他のファイルは変更しないでください。追加したセクションを見せてください。
-:::
-
-## Upwind アプリ向けのプロンプトの書き方
-
-通常の Next.js との違いをプロンプトで伝えると、エージェントが Upwind アプリで作業しやすくなります。伝えるとよい項目と理由を紹介します。
-
-| 指示の例                                                                                                         | 理由                                                                                                                                         |
-| ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| 「`dev` と `build` スクリプトを使い、`next dev` や `next build` は直接実行しないでください」                     | 通常の `next dev` には `/__upwind` もローカルストレージもなく、SDK がストレージを読むと例外が発生します。                                    |
-| 「`/__upwind/health` の準備完了を待ってからテストしてください」                                                  | アプリのコンパイル中も応答し、Next.js の準備が整ったときだけ `200` を返します。                                                              |
-| 「ストレージは `@stayingupwind/sdk` で読み、データベースクライアントや `wrangler` の設定を追加しないでください」 | SDK は開発サーバーとデプロイ先が公開する D1、KV、R2 を設定なしで読み取れます。[ストレージ](/docs/storage/overview)                           |
-| 「`next.config` の `adapterPath` は変更しないでください」                                                        | ホストでのビルドを含め、毎回デプロイ用バンドルを生成するための設定です。                                                                     |
-| 「ビルドを実行し、`upwind:` または `@stayingupwind/adapter:` で始まる行をすべて報告してください」                | デプロイ後に動かない場合はアダプターがビルドを失敗させ、配信時の挙動に違いがある場合は警告します。その情報がこれらの行にあります。           |
-| 「コマンドや SDK のインポートを使う前にリリース状況のページを確認してください」                                  | 「次のリリース」とある機能はリポジトリーにはあっても npm リリースには未収録です。README だけを読んだエージェントは気付かないことがあります。 |
-| 「`.arkor/` と `.upwind/` は編集しないでください」                                                               | 前者はビルドのたびに再生成され、後者はローカルデータです。                                                                                   |
-
-上記をまとめた、作業開始時に使えるプロンプトです。
-
-:::prompt{title="この Upwind アプリで作業する" description="Upwind プロジェクトのどの作業にも使える最初の指示です。貼り付けてから作業内容を伝えてください。"}
-これは Upwind を使う Next.js アプリです。次に依頼する作業を始める前に、以下を確認してください。
-
-1. AGENTS.md と、そこで案内されている node_modules/next/dist/docs/ 内の Next.js ドキュメントのうち、変更箇所に関係するものを読んでください。
-2. https://upwind.surf/llms.ja.txt を読み、作業に関連する Upwind のページの Markdown 版を取得してください。https://upwind.surf/docs/resources/release-status.ja.md を確認し、「次のリリース」とあるコマンド、フラグ、SDK のエントリーポイントは、インストール済みの `upwind` に含まれていない限り使わないでください。
-3. ロックファイルに対応したパッケージマネージャーを使い、プロジェクトの `dev` スクリプト（`upwind dev` を実行）でアプリを起動してください。開発サーバーのポートで `/__upwind/health` が 200 を返すまで待ってからテストしてください。開発サーバーは一度に 1 つだけ実行し、ビルド前に停止してください。
-4. ストレージの読み書きには `@stayingupwind/sdk`（`@stayingupwind/sdk/db`、`/kv`、`/blob`）だけを使ってください。データベースクライアント、wrangler の設定、Cloudflare の認証情報を追加しないでください。
-5. next.config の `adapterPath`、`dev` と `build` の各スクリプト、`.arkor/`、`.upwind/`、AGENTS.md 内の Next.js のブロックを変更しないでください。
-6. 作業が終わったら `build` スクリプトを実行し、`.arkor/bundle.json` の生成を確認してください。出力のうち `upwind:` または `@stayingupwind/adapter:` で始まる行をすべて、変更したファイルと一緒に報告してください。
-:::
+`create-upwind --no-agents-md` を指定すると、新しいプロジェクトにこのファイルを含めません。上の 2 つの設定がなければ、最初の `upwind dev` で追加されます。
 
 ## 関連ページ
 

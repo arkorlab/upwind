@@ -4,7 +4,9 @@ sidebar: Workers AI
 description: ルートや Durable Objects で `@stayingupwind/sdk/ai` から Cloudflare Workers AI のモデルを実行します。バインディングの宣言、`--remote-ai` での開発中の実推論、ストリーミング、機能の制限、推論を使わないテストを説明します。
 ---
 
-`@stayingupwind/sdk/ai` を使うと、ルートから Cloudflare の [Workers AI](https://developers.cloudflare.com/workers-ai/models/) のモデル（テキスト生成、埋め込み、画像、音声など）を実行できます。利用は任意です。バインディングを宣言するまで機能は公開されず、開発時には自分のアカウントで `upwind dev --remote-ai` を指定するまで Cloudflare に何も送られません。デプロイ後はホストが公開する AI バインディングを使います。ここではバインディングの宣言、開発中に実際のモデルを動かす方法、呼び出し方、制限事項、実際の推論を使わないテストを説明します。
+`@stayingupwind/sdk/ai` を使うと、ルートから Cloudflare の [Workers AI](https://developers.cloudflare.com/workers-ai/models/) のモデル（テキスト生成、埋め込み、画像、音声など）を実行できます。バインディングを宣言するまで機能は公開されません。開発中に Cloudflare へ何かが送られるのも、自分のアカウントで `upwind dev --remote-ai` を指定した場合だけです。
+
+**本番では、** ホストが AI バインディングを公開します。`upwind deploy` でデプロイする場合は、`deploy.secrets` に指定したトークンで [Workers AI の REST API](https://developers.cloudflare.com/workers-ai/get-started/rest-api/) を呼び出すか、AI バインディングを持つ専用の Worker を `deploy.bindings` に [`service` としてバインド](/docs/deploy/cloudflare#resources-already-on-your-account)します。
 
 ```ts title="app/api/summarise/route.ts"
 import ai from '@stayingupwind/sdk/ai';
@@ -321,7 +323,9 @@ test('asks the model for a summary', async () => {
 
 ## デプロイ
 
-Workers AI を提供するホストは各 Function に名前付きのバインディングを公開し、SDK はローカルストレージと同じように読み取ります。呼び出し料金はホストのアカウントに請求されるので、デプロイするルートには[モデルを実行できるユーザーを制限する](#limit-who-can-run-a-model)で説明したログインと回数制限が必要です。`upwind deploy` は AI をバインドしないため、この方法でデプロイした場合はデフォルトエクスポートが例外をスローします。`upwind deploy` で自分の Cloudflare アカウント上の AI を使う機能はまだありません。ネイティブ Node.js ターゲットにも AI バインディングはありません。
+Workers AI を提供するホストは各 Function に名前付きのバインディングを公開し、SDK はローカルストレージと同じように読み取ります。呼び出し料金はホストのアカウントに請求されるので、デプロイするルートには[モデルを実行できるユーザーを制限する](#limit-who-can-run-a-model)で説明したログインと回数制限が必要です。
+
+`upwind deploy` のデプロイと Node.js サーバーには、AI バインディングがありません。デフォルトエクスポートはそこでは例外をスローします。代わりに [Workers AI の REST API](https://developers.cloudflare.com/workers-ai/get-started/rest-api/) を `fetch` で呼び出してください。使えるモデルと入力は同じです。
 
 ## トラブルシューティング
 

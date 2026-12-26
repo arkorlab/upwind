@@ -58,7 +58,7 @@ The [Next.js deployment adapter](/docs/reference/adapter). `upwind build` names 
 
 | Field             | Value                                                                                                                                                              |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Exports           | `.` (`dist/index.js`, with declarations from 0.8.0), `./project-config` (with declarations)                                                                        |
+| Exports           | `.` (`dist/index.js`), `./project-config`, both with declarations                                                                                                  |
 | Dependencies      | `@jridgewell/sourcemap-codec`, `@jridgewell/trace-mapping`, `@stayingupwind/core`, `@stayingupwind/runtime`, `jsonc-parser`, `oxc-parser`, `rolldown`, `smol-toml` |
 | Peer dependencies | `next >=16.2.0 <17`; builds 16.2 to 16.5                                                                                                                           |
 | Node.js           | `>=24`                                                                                                                                                             |

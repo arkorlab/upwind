@@ -63,7 +63,7 @@ Where should the application go? (my-upwind-app)
 
 空のまま確定するか Ctrl-D を押すと `my-upwind-app` になります。CI やパイプ経由など、標準入力が端末でない場合は確認せず `my-upwind-app` を使います。
 
-Ctrl-C を押すと取り消せます。`create-upwind: Cancelled.` と表示し、何も書き込まずに `1` で終了します。0.7.0 までは Ctrl-C も空の回答とみなし、`my-upwind-app` にアプリを作成します。
+Ctrl-C を押すと取り消せます。`create-upwind: Cancelled.` と表示し、何も書き込まずに `1` で終了します。
 
 ## 名前の規則
 
@@ -114,8 +114,6 @@ allowBuilds:
 pnpm 11 以降は、依存関係のビルドスクリプトが許可も拒否もされていないと、インストールを完了しません（`ERR_PNPM_IGNORED_BUILDS`）。このファイルは、どのアプリにも `upwind` を通じてインストールされる 2 つのパッケージについて回答します。esbuild のスクリプトは実行し、workerd のスクリプトは実行しません。Miniflare はこのスクリプトがなくても workerd のバイナリーを見つけられるためです。ほかのパッケージは許可せず、pnpm 自体の設定や自分で追加した設定は引き続き適用されます。`packages: []` はディレクトリーを 1 つのプロジェクトとして扱わせる設定で、pnpm 9 は残りの設定を読む前にこれを必要とします。npm、Yarn、Bun ではこのファイルを書き出しません。
 
 既存の pnpm ワークスペース内では、インストールはワークスペースの設定に従うため、何も書き出しません。そのインストールが失敗した場合は、ワークスペースの `allowBuilds` に `esbuild: true` と `workerd: false` を追加するようエラーで案内します。ワークスペースの外で pnpm のインストールが失敗した場合は、pnpm が示した各パッケージについて `allowBuilds` で許可するか拒否するかを指定するようエラーで案内します。
-
-`create-upwind` 0.6.0 以前は、このファイルを書き出しませんでした。そのバージョンで作成したアプリを pnpm 11 以降で使うには、このファイルが必要です。[トラブルシューティング](/docs/resources/troubleshooting#pnpm-stops-at-err_pnpm_ignored_builds)をご覧ください。
 
 ## 生成されるファイル
 

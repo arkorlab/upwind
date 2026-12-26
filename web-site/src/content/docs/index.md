@@ -1,56 +1,41 @@
 ---
 title: Upwind
 sidebar: Overview
-description: Deploy the Next.js app you already have — built by your own `next build`, served on Cloudflare or Node.js, with no fork and no rewrite.
+description: Run the Next.js app you already have on Cloudflare Workers or Node.js — built by your own `next build`, with no fork and no rewrite.
 ---
 
-Upwind is the open-source Next.js adapter: it takes what your own `next build` writes, through Next.js's official Adapter API, and builds it for Cloudflare Workers or Node.js.
+Upwind is the open-source Next.js adapter. It takes what your own `next build` writes, through Next.js's official Adapter API, and builds it for Cloudflare Workers or for a Node.js server.
 
 :::actions
 ::button[Add Upwind to an existing app]{href="/docs/get-started/existing-app" variant="primary"}
 ::button[Create a new app]{href="/docs/get-started/quick-start"}
 :::
 
-**How it fits together.** Upwind is the open-source adapter that plugs into Next.js's official Adapter API, and the runtime that serves what it builds. Your `next build` writes a deployment bundle, `.arkor/`, for Cloudflare Workers or, with `upwind build --target=node`, for a Node.js server. A host that implements the bundle's published schema can serve it too. Your app stays plain Next.js: nothing in your pages imports Upwind.
-
-::pm{type="create" pkg="upwind" args="my-app"}
-
-**Evaluating Upwind for a client?** [Review a client project](/docs/get-started/client-projects) has a read-only prompt for your agent and a one-page memo to take to the client.
-
-**Check a build before you deploy.** Run `upwind build`, then `upwind preview --check`. It serves the build locally the way a deployment serves it, asks every prerendered route, every file of the build and every app Function, plus any paths in `deploy.checks`, and exits 1 if anything did not answer as deployed. → [Preview a build](/docs/deploy/preview)
-
-Don't want to run it yourself? [Try managed Arkor hosting on your own arkor.app URL →](https://www.arkor.dev/hosting)
-
-:::prompt{title="Set up Upwind in this project" description="Paste into Claude Code, Codex, Cursor or any coding agent. It adds Upwind to the Next.js app in your working directory, or creates one if there is none."}
-Set up Upwind (https://upwind.surf/docs) for the Next.js app in this directory.
-
-1. Check the project first: it must be a Next.js app on Next.js 16.2 or a later 16.x, and Node.js must be 24.10 or later. `npm view upwind peerDependencies.next` prints the range the published version takes; say so if the installed Next.js is newer than the newest release at the time that version was published, rather than calling it supported. If there is no Next.js app here, create one with `pnpm create upwind <name>` (or `npm create upwind@latest`, `yarn create upwind`, `bun create upwind`) and stop there: it comes set up.
-2. Install the CLI and the adapter as dev dependencies with the package manager this project already uses: `upwind` and `@stayingupwind/adapter`.
-3. Change the `build` script to `upwind build` and the `dev` script to `upwind dev`. Leave every other script alone.
-4. In `next.config.ts`, set `adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter')` (import `createRequire` from `node:module`). If the app also deploys to Vercel, set it only when `process.env.VERCEL` is unset.
-5. Add `.arkor/` and `.upwind/` to `.gitignore`.
-6. Run the dev script and confirm that `http://localhost:3000/__upwind/health` answers 200, then run the build script and confirm it writes `.arkor/bundle.json`.
-
-Do not change any page, route or component: Upwind needs none of them changed. Report what you changed and anything the build printed as a warning.
-:::
-
-## What Upwind gives you
+## Why Upwind
 
 ::::cards
-:::card{title="Your Next.js, unchanged" href="/docs/get-started/what-is-upwind"}
-No fork and no wrapper API. `upwind dev` runs your own Next.js dev server, and `upwind build` runs your own `next build` with the adapter plugged in.
+:::card{title="Fails none of Next.js’s own tests" href="/docs/resources/comparison#nextjss-own-tests"}
+All 4,786 deployment test cases it is judged on pass. In the same suite, OpenNext fails 1,109 and vinext 1,147.
 :::
 
-:::card{title="One build, one artifact" href="/docs/concepts/build-output"}
-A build writes `.arkor/`: a versioned `bundle.json`, every static file and prerender as a blob named by its content, and the Functions that run your code.
+:::card{title="Your own Next.js, unchanged" href="/docs/get-started/what-is-upwind"}
+No fork, no wrapper API and no reimplementation. `upwind dev` runs your Next.js dev server, `upwind build` runs your `next build`, and your pages import nothing from Upwind.
+:::
+
+:::card{title="Cache Components on Workers" href="/docs/deploy/cache-components"}
+The prerendered shell comes from storage at once, the rest streams after it, and `revalidateTag` replaces what `"use cache"` holds.
+:::
+
+:::card{title="From $5 a month" href="/docs/resources/comparison#from-vercel-to-cloudflare"}
+That is Cloudflare's Workers Paid, for your whole account and with no charge for data transfer, on a network in more than 330 cities.
+:::
+
+:::card{title="Checked before it is live" href="/docs/deploy/preview"}
+`upwind preview --check` asks the whole build on your machine. `upwind deploy` switches over once the new deployment answers, and `upwind rollback` goes back.
 :::
 
 :::card{title="Storage with nothing to configure" href="/docs/storage/overview"}
 A D1 database, a KV namespace and an R2 bucket, run locally on the runtime a deployment uses, read with `import db from '@stayingupwind/sdk/db'`.
-:::
-
-:::card{title="Deploy to your own Cloudflare account" href="/docs/deploy/cloudflare"}
-`upwind deploy` uploads the bundle, puts the edge in front and the runtime cache behind, and switches over once the new deployment answers.
 :::
 ::::
 
@@ -64,6 +49,8 @@ Upwind sits in three places, and nowhere else:
 - **At build time**, the adapter runs inside your `next build` and writes the bundle. It calls no service and needs no account. [How it works](/docs/concepts/how-it-works)
 - **At request time**, an edge serves files and prerendered shells from storage, and sends what has to run to the Functions built from `@stayingupwind/runtime`. [Requests](/docs/concepts/requests)
 
+The build is one directory, `.arkor/`: a versioned `bundle.json`, every static file and prerender under a name made from its content, and the Functions that run your code. `upwind deploy` puts it on Cloudflare Workers, [`upwind build --target=node`](/docs/deploy/node) makes a Node.js server, and a host that implements the bundle's published schema can serve it too. One of them is [Arkor](https://www.arkor.dev/hosting), which hosts it for you.
+
 ## Where to go next
 
 ::::cards
@@ -75,15 +62,19 @@ Create an app, run it, and build its deployment bundle — in about two minutes.
 Every page has a Markdown copy, there is an `llms.txt`, and every task has a prompt to paste.
 :::
 
-:::card{title="What Upwind serves" href="/docs/concepts/nextjs-support"}
-App Router, Pages Router, PPR, `"use cache"`, Server Actions, `next/image`, `proxy.ts` — and the short list of what it does not.
+:::card{title="Move from OpenNext" href="/docs/get-started/from-opennext"}
+What replaces each binding and each `getCloudflareContext()` call, while the deployment you have stays as it is.
 :::
 
-:::card{title="CLI reference" href="/docs/reference/cli"}
-Every command and every flag of `upwind`, and which of them are in the release you can install today.
+:::card{title="Deploy to your own Cloudflare account" href="/docs/deploy/cloudflare"}
+One command uploads the build, with the edge in front and the runtime cache behind.
+:::
+
+:::card{title="What Upwind serves" href="/docs/concepts/nextjs-support"}
+App Router, Pages Router, PPR, `"use cache"`, Server Actions, `next/image`, `proxy.ts`, and everything else of Next.js.
+:::
+
+:::card{title="Review a client project" href="/docs/get-started/client-projects"}
+A read-only prompt for your agent, and a one-page memo to take to the client.
 :::
 ::::
-
-:::note[Upwind is before 1.0]
-The deployment bundle carries a version of its own, and its shape is expected to change before it settles. No release keeps a compatibility layer for the previous minor version. The most useful thing you can send is a build Upwind has never seen: [open an issue](https://github.com/arkorlab/upwind/issues/new) about what your app does that Upwind does not serve yet.
-:::

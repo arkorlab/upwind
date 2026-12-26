@@ -31,7 +31,7 @@ description: ルートにゲートを設定します。ゲートは、プリレ�
 :::prompt{title="ルートゲートを宣言する" description="Upwind を使っている Next.js アプリのルートでコーディングエージェントに貼り付けてください。"}
 Upwind でビルドするこの Next.js アプリにルートゲートを宣言してください。
 
-1. 前提条件を確認し、不足があれば止めて報告してください。アプリのビルドに使うアダプター（`node_modules/@stayingupwind/adapter/`、または `next.config` の `adapterPath` か `NEXT_ADAPTER_PATH` が指す Upwind のチェックアウト）に `src/gates.ts` があること（なければルートゲート非対応です）。プロジェクトルートと `src/` のどちらにも `proxy.ts`、`proxy.js`、`middleware.ts`、`middleware.js`、`proxy.go` がないこと。`next.config` に `i18n` の設定がないこと。
+1. 前提条件を確認し、不足があれば止めて報告してください。`node_modules/@stayingupwind/adapter/package.json` のバージョンが 0.9.0 以降であること。プロジェクトルートと `src/` のどちらにも `proxy.ts`、`proxy.js`、`middleware.ts`、`middleware.js`、`proxy.go` がないこと。`next.config` に `i18n` の設定がないこと。
 2. プロジェクトのビルドスクリプトで一度ビルドし、`.arkor/bundle.json` の `entrypoints` 配列の全エントリーの `pathname` を列挙してください。ゲートを宣言できるのはこれらの名前だけです。
 3. まだ指定していなければ、どのルートにどの名前のゲートを設定するか私に聞いてください。ゲート名は英小文字で始まり、以降は英小文字、数字、ハイフンを使えます。
 4. 環境変数 `UPWIND_ROUTE_GATES` にルートとゲート名の対応を表す JSON オブジェクト（例 `UPWIND_ROUTE_GATES='{"/dashboard/[team]":"members"}'`）を設定して再ビルドしてください。失敗した場合は、エラーのうち `gates` に言及する行をすべて報告して止めてください。

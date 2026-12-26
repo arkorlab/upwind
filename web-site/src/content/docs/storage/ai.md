@@ -4,7 +4,9 @@ sidebar: Workers AI
 description: Run Cloudflare Workers AI models from routes and Durable Objects with `@stayingupwind/sdk/ai` — declaring bindings, real inference in development with `--remote-ai`, streaming, what the capability refuses, and testing without it.
 ---
 
-`@stayingupwind/sdk/ai` runs Cloudflare's [Workers AI](https://developers.cloudflare.com/workers-ai/models/) models — text generation, embeddings, image, speech — from your routes. It is an opt-in capability: nothing is published until you declare a binding, and nothing reaches Cloudflare in development until you ask for it with `upwind dev --remote-ai` and your own account. Deployed, it is the AI binding your host publishes. This page covers declaring bindings, running real models while you develop, the call itself, what the capability refuses, and how to test without it.
+`@stayingupwind/sdk/ai` runs Cloudflare's [Workers AI](https://developers.cloudflare.com/workers-ai/models/) models — text generation, embeddings, image, speech — from your routes. Nothing is published until you declare a binding, and nothing reaches Cloudflare in development until you ask for it with `upwind dev --remote-ai` and your own account.
+
+**In production,** your host publishes the AI binding. With `upwind deploy`, call the models through [Workers AI's REST API](https://developers.cloudflare.com/workers-ai/get-started/rest-api/), with a token that you name in `deploy.secrets`, or through a Worker of yours that has the AI binding, [bound as a `service`](/docs/deploy/cloudflare#resources-already-on-your-account) in `deploy.bindings`.
 
 ```ts title="app/api/summarise/route.ts"
 import ai from '@stayingupwind/sdk/ai';
@@ -321,7 +323,9 @@ Importing the SDK in a test is safe: the default export resolves nothing until `
 
 ## Deploy
 
-A host that offers Workers AI publishes the binding under a name in each Function, and the SDK reads it as it reads local storage. Calls are then billed to the host's account, so a deployed route needs the sign-in and the limit in [Limit who can run a model](#limit-who-can-run-a-model). `upwind deploy` binds no AI binding, so the default export throws in a deployment it made: AI on your own Cloudflare account through `upwind deploy` is not available yet. The native Node.js target has no AI binding.
+A host that offers Workers AI publishes the binding under a name in each Function, and the SDK reads it as it reads local storage. Calls are then billed to the host's account, so a deployed route needs the sign-in and the limit in [Limit who can run a model](#limit-who-can-run-a-model).
+
+A deployment made by `upwind deploy`, or on Node.js, has no AI binding of its own, so the default export throws there. Call [Workers AI's REST API](https://developers.cloudflare.com/workers-ai/get-started/rest-api/) with `fetch` instead: it takes the same models and inputs.
 
 ## Troubleshooting
 

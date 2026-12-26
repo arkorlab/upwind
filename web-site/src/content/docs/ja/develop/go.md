@@ -32,7 +32,7 @@ Go の Route Handler は Next.js の `experimental.goRoutes` と Upwind 側の�
 :::prompt{title="Go の Route Handler を追加する" description="Upwind を使っている Next.js 16.5 アプリのルートで、コーディングエージェントに貼り付けてください。"}
 この Next.js アプリに Go の Route Handler を追加し、Upwind を使って Workers で配信できるようにしてください。
 
-1. 次の前提条件を確認し、満たしていないものがあれば作業を止めて不足点を報告してください。アプリのビルドで使うアダプター（`node_modules/@stayingupwind/adapter/`、または `next.config` の `adapterPath` か `NEXT_ADAPTER_PATH` が指す Upwind のチェックアウト）に `src/go-route-modules.ts` が存在すること（なければ Go 対応前の古いアダプターです）。`node -p "require('next/package.json').version"` が `16.5.3`、`16.5.2`、`16.5.1`、`16.5.0`、`16.5.0-rc.5` のいずれかを表示すること。`go version` が Go 1.24 以降を表示すること。ビルドで `--webpack` を使っていないこと。
+1. 次の前提条件を確認し、満たしていないものがあれば作業を止めて不足点を報告してください。`node_modules/@stayingupwind/adapter/package.json` のバージョンが 0.9.0 以降であること。`node -p "require('next/package.json').version"` が `16.5.3`、`16.5.2`、`16.5.1`、`16.5.0`、`16.5.0-rc.5` のいずれかを表示すること。`go version` が Go 1.24 以降を表示すること。ビルドで `--webpack` を使っていないこと。
 2. `next.config` の `experimental` に `goRoutes: true` を追加し、ほかの設定（特に既存の `adapterPath`）はすべて維持してください。
 3. `app/api/hello/[name]/route.go` を次の内容どおりに作ってください。`app` ディレクトリーがなく `src/app` がある場合は、`src/app` 配下に置いてください。
 

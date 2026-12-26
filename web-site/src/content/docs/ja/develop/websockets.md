@@ -14,7 +14,7 @@ WebSocket の Route Handler は通常の App Router の `GET` です。アップ
 :::prompt{title="WebSocket のエコールートを追加する" description="Upwind プロジェクトで作業中のコーディングエージェントに貼り付けてください。ネイティブ WebSocket の Route Handler を追加し、`upwind dev` で動作を確認します。"}
 この Next.js アプリに Upwind の WebSocket Route Handler を使ってエコーエンドポイントを追加し、ローカルで動作することを確認してください。
 
-1. このプロジェクトで実行する `upwind` が WebSocket に対応しているか確認してください。`node_modules/upwind/`、またはプロジェクトが `upwind` を実行する Upwind のチェックアウトに `src/websocket-dev.ts` が必要です。古い `upwind` にはこのファイルがなく、WebSocket ルートも使えません。ファイルがなければ作業を止めて報告してください。
+1. `node_modules/upwind/package.json` のバージョンが 0.9.0 以降か確認してください。それより古ければ作業を止め、Upwind を更新するよう私に知らせてください。
 2. 次の内容で `app/api/echo/route.ts` を作成してください。
    - `async function GET(request: Request)` をエクスポートします。
    - `request.headers.get('upgrade')?.toLowerCase()` が `'websocket'` でなければ `new Response('Upgrade required', { status: 426 })` を返します。これでルートも動的になります。

@@ -1,10 +1,64 @@
 ---
 title: Next.js の対応状況
-description: Upwind がビルドできる Next.js のバージョン（`>=16.2.0 <17`）、配信できる機能と未対応の機能、バンドラー、セキュリティー修正の基準バージョン、Next.js の各リリースでのパッチの検証方法を紹介します。
+description: Upwind は App Router、Pages Router、Cache Components をはじめとする Next.js `>=16.2.0 <17` の機能に対応し、Next.js 自身のデプロイテストで 1 件も失敗しません。全機能の一覧、未対応のわずかな機能、バンドラー、セキュリティー修正の基準バージョン、Next.js の各リリースの検証方法を紹介します。
 sidebar: Next.js の対応状況
 ---
 
-Upwind は Next.js を同梱していません。`upwind dev` と `upwind build` はプロジェクトにインストールされた Next.js を実行し、その `next build` の出力をアダプターがデプロイ可能な形にします。このページでは、対応バージョンとその理由、マイナーリリースごとの違い、Next.js の各機能の対応状況、新しい Next.js リリースでの変更を検出する仕組みを説明します。Next.js のバージョンを選択・更新するアプリ開発者と、バンドルの `nextVersion` がどう影響するかを知りたいホストの開発者が対象です。
+**Upwind は、今使っている Next.js にそのまま対応します。16.2 以降の 16.x なら、App Router も Pages Router も、組み合わせても使えます。** Upwind は Next.js を同梱していません。`upwind dev` と `upwind build` はプロジェクトにインストールされた Next.js を実行し、その `next build` の出力をアダプターがデプロイ可能な形にします。
+
+自分のアプリで確かめるには、アプリのディレクトリーで `npx upwind@latest try` を実行してください。[コピーをビルドして確認](/docs/get-started/existing-app#try-it-on-a-copy-first)し、アプリには手を加えません。
+
+## 配信できるもの
+
+| 機能                                                                               | 配信方法                                                                                                                                     |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| App Router の Server Components、ストリーミング、Server Actions                    | app Function で処理                                                                                                                          |
+| Partial Prerendering、Cache Components                                             | シェルはストレージから、残りは Function から配信                                                                                             |
+| `"use cache"`、ISR、`revalidateTag`／`updateTag`、キャッシュ対象の `fetch`         | ビルド時に指定したホストのキャッシュモジュールで保持。`upwind build` では Upwind のものを指定。[キャッシュ](/docs/concepts/caching)を参照    |
+| 独自の `cacheHandler`／`cacheHandlers`                                             | Function に同梱。静的エクスポートでは同梱先の Function がない                                                                                |
+| Pages Router の `getStaticProps`、`getServerSideProps`、API ルート                 | クライアントルーターが要求する `_next/data` 出力も含む                                                                                       |
+| `proxy.ts` と非推奨の `middleware.ts`                                              | エッジがアプリの起動前に実行できるよう、専用の Function にも同梱                                                                             |
+| `export const runtime = 'edge'` を指定したルート                                   | ビルド時の出力を配信するか、リクエストごとに全体をレンダリング。[ランタイム](/docs/develop/runtimes)を参照                                   |
+| `next/image`                                                                       | エッジで最適化                                                                                                                               |
+| `next/og`                                                                          | ビルド時に描画。動的ルートの場合は Function が描画                                                                                           |
+| WebAssembly                                                                        | アップロード時に 1 回だけコンパイル                                                                                                          |
+| `instrumentation.ts`、ドラフトモード                                               |                                                                                                                                              |
+| `basePath`, `trailingSlash`, `i18n`                                                |                                                                                                                                              |
+| 静的エクスポート（`output: 'export'`）                                             | 通常と同じバンドルでサーバー関連の部分が空。[静的エクスポート](/docs/develop/static-export)を参照                                            |
+| cron ジョブ                                                                        | `upwind.config.ts` または `vercel.json` で宣言し、ビルド時に検査。[スケジュール実行](/docs/storage/scheduled-work)を参照                     |
+| Workflow SDK（`"use workflow"`、`workflow` 5.x）                                   | フロールートを専用の Function として実行。World はホストが提供。[ワークフロー](/docs/storage/workflows)を参照                                |
+| WebSocket ルートハンドラー（`GET` に `101` と `webSocket` を返す）                 | [WebSocket](/docs/develop/websockets) を参照                                                                                                 |
+| Rust ルートハンドラー（`app/**/route.rs`）                                         | [Rust](/docs/develop/rust) を参照                                                                                                            |
+| Go ルートハンドラー（`app/**/route.go`、実験的）                                   | WebAssembly にコンパイル。Next.js 16.5 と `experimental.goRoutes` が必要                                                                     |
+| Go プロキシー（`proxy.go`、実験的）                                                | 専用の Worker。Next.js 16.5 と `experimental.goRoutes` が必要                                                                                |
+| Python Functions（`api/**/*.py`、実験的）                                          | ホストが動かすコンテナーで実行。`upwind deploy` ではコンテナーを使えない。[Python Functions](/docs/develop/runtimes#python-functions) を参照 |
+| モジュールスコープで作成する PostgreSQL クライアント（`postgres`、`pg` の `Pool`） | リクエストごとに 1 つずつ使用。[PostgreSQL](/docs/storage/database#postgresql) を参照                                                        |
+| MCP のルートハンドラー（`@next/mcp`）                                              | ツールのスキーマは、コードを生成しない MCP SDK の Workers 向けバリデーターで検証                                                             |
+| Webpack ビルド（実験的）                                                           | [バンドラー](#bundlers)を参照                                                                                                                |
+
+これらの機能を使うために Upwind から何かをインポートする必要はありません。コードは Next.js のままです。Upwind を外すときに置き換えるのは `@stayingupwind/sdk` 経由のストレージと `upwind.config.*` の cron ジョブだけです。
+
+### 未対応の機能
+
+| 機能                                                              | 動作                                                                                                                                                                                                   |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| エッジランタイムのルートの再検証                                  | ビルド時の出力を配信するか、リクエストごとに全体をレンダリング。再生成は行わない                                                                                                                       |
+| `experimental.optimizeCss`                                        | ディスク上のスタイルシートから重要な CSS をインライン化する機能だが、Function にはディスクがない。必要になった最初のレンダリングが `experimental.optimizeCss is not supported on this platform` で失敗 |
+| `partialFallback`                                                 | バンドルに記録するだけ。ただし `cacheComponents` と `partialPrefetching` が有効な場合は、要求されたパラメーターに対して部分的なフォールバックシェルをバックグラウンドで完成させる                      |
+| `experimental.runtimeServerDeploymentId`                          | マニフェストは評価できるが、リクエスト時に Function が `NEXT_DEPLOYMENT_ID` を `process.env` 内に必要とする                                                                                            |
+| 実行時に `node:fs` 経由でファイルを読むキャッシュハンドラー       | インポートしたものは同梱されるが、実行時に読むファイルは同梱されない                                                                                                                                   |
+| トップレベルに `await` がある ES モジュールのキャッシュハンドラー | Function のバンドルは CommonJS のため、バンドラーが拒否                                                                                                                                                |
+
+## Next.js 自身のテストで確かめています
+
+Next.js には、デプロイしたアプリが Vercel 上と同じように動くかを細かく確かめるテストがあります。私たちはその全部を、Upwind の 2 つのターゲットの両方で毎晩実行しています。**Upwind は 1 件も失敗しません。**
+
+| 配信方法                                                              | 合格  | 失敗 | 集計の対象外 |
+| --------------------------------------------------------------------- | ----- | ---- | ------------ |
+| Cloudflare のランタイム workerd（`upwind deploy` と同じビルド）       | 4,785 | 0    | 120          |
+| Node.js（[`upwind build --target=node`](/docs/deploy/node) のビルド） | 4,803 | 0    | 102          |
+
+[2026-12-25 の実行結果](https://github.com/arkorlab/upwind/actions/runs/51854166466)です。Next.js 16.5.3 を、Node.js 24 と、0.9.0 より後の `main` の Upwind で実行しました。同じ実行で、Node.js 26 でも失敗はありませんでした。「集計の対象外」の多くは、Vercel 独自のインフラが必要なテストです（[理由付きの一覧](https://github.com/arkorlab/upwind/blob/main/tools/deploy-tests/REVIEWED.md)、英語）。同じテストで OpenNext は 1,109 件、vinext は 1,147 件に失敗します（[比較](/docs/resources/comparison#nextjss-own-tests)）。
 
 ## 対応する Next.js のバージョン
 
@@ -47,6 +101,74 @@ $ jq -r .nextVersion .arkor/bundle.json
 16.5.3
 ```
 
+## バンドラー
+
+### Turbopack
+
+Turbopack は Next.js 16 の既定のバンドラーで、Upwind はこれを前提に作られています。`upwind dev` と `upwind build` は選択を Next.js に任せるため、Turbopack が使われます。`upwind dev` は `--turbopack` と `--webpack` を指定すると明示的に拒否し、`upwind build` は `next build` のフラグを転送しません。
+
+### Webpack
+
+Upwind は Cloudflare Workers 向けに webpack 出力のビルドに実験的に対応しています。対象は次のとおりです。
+
+- 静的エクスポート。
+- Next.js の既定の Node.js ルートランタイム上の SSR と Partial Prerendering のページ。プリレンダリング済みシェルの配信と動的部分の再開も含みます。
+- Rust ルートハンドラー。
+
+使うには `adapterPath` を通常どおり設定し、`next build --webpack` を直接実行してください。`upwind build` は `--webpack` を受け付けません。通常の `next build` では `upwind build` がビルドの前後に加える処理が行われない点に注意してください。[キャッシュ](/docs/concepts/caching#a-plain-next-build)をご覧ください。
+
+webpack のサーバー用 `output.chunkFilename` をカスタマイズする場合、生成するのは相対パスの `.js` ファイルで、Next.js の `server/chunks` ディレクトリー配下に置く必要があります。たとえば `lazy/[name].js` です。Function はトレースしたファイル名をキーにしたテーブルからチャンクを探すため、`.` や `..` のセグメント、バックスラッシュを含む名前や、ほかの拡張子だとビルドに失敗します。
+
+```txt
+@stayingupwind/adapter: cannot bundle Webpack server chunk "<name>". Set output.chunkFilename to a relative .js filename under server/chunks without "." or ".." segments.
+```
+
+webpack ではネイティブ Function（`Webpack server builds with native Node Functions are not supported`）、Turbopack が必要な Go ルートハンドラーと Go プロキシーは使えません。サーバーランタイムが Turbopack と webpack のどちらのものでもないビルドは `no supported Turbopack or Webpack server runtime found` で失敗します。
+
+## セキュリティーリリース
+
+**使っている Next.js にセキュリティー修正が足りないと、Upwind が知らせます。** `upwind dev` とすべてのビルドが、Next.js のバージョンを**セキュリティー修正の基準バージョン**と比べます。これは使用中の Upwind が把握している、セキュリティー修正を含む最新の Next.js リリースです。Upwind 0.9.0 では **16.5.2**、canary では `16.6.0-canary.21` です。警告には[そのリリースのアドバイザリー](https://nextjs.org/blog/december-2026-security-release)へのリンクが付きます。警告が出てもビルドは止まらないので、古い 16.x にとどまる必要があるプロジェクトもデプロイできます。
+
+バージョンの判定方法は次のとおりです。
+
+- 基準より古い正式版には警告が出ます。
+- canary の基準と同じリリースの canary（`16.6.0-canary.N`）には、canary 用の基準を適用します。番号が基準より先でも、修正後にビルドされたとは限りません。
+- それ以外のプレリリースは、番号が示す正式版として判定します。`16.4.0-canary.N` は 16.4.5 より前、`16.5.0-canary.N` は 16.5.2 より前です。
+- Upwind が解釈できないバージョンには警告が出ません。
+
+警告は次の場所に表示されます。
+
+- **ビルドの最後**に、アダプターが表示します。
+
+  ```txt
+  @stayingupwind/adapter: Next.js 16.5.1 is older than 16.5.2, the first release with the newest Next.js security fixes that this adapter knows of. What answers a request is the Next.js this project installed: where a Server Action's redirect takes the request's headers, and whether a HEAD request ends the stream a Route Handler began, travel into the Function, and which origin a link is prefetched from travels to the browser. Nothing here stands in for them. Upgrade and build again — https://nextjs.org/blog/december-2026-security-release
+  ```
+
+  静的エクスポートは Next.js のサーバーコードを含みませんが、専用の文面で警告を出します。16.5.2 の修正の 1 つが、エクスポートに含まれるクライアントコードにあるためです。`//` で始まるパスをプリフェッチすると、サイトのオリジンの外にアクセスしていました（[GHSA-v7pf-f7p7-pj9g](https://github.com/vercel/next.js/security/advisories/GHSA-v7pf-f7p7-pj9g)）。
+
+- **`upwind dev` では**、バナーの `✓ Next.js <version> ready` の次の行に出ます。開発時は `/_next/image` の最適化を Next.js 自身が行います。デプロイ先では Next.js を介さずにこのパスに応答するため、開発時はその分だけ注意すべきアドバイザリーの種類が増えます。
+
+  ```txt
+  upwind: Next.js 16.5.1 is older than 16.5.2, the first release with the newest security fixes that upwind knows of, and a development run is the one that optimizes images itself — https://nextjs.org/blog/december-2026-security-release
+  ```
+
+**警告に挙がる 3 つの修正のうち 2 つは、Upwind のランタイムでも修正済みです。** インストールした Next.js のバージョンは問いません。
+
+- **Server Action のリダイレクト**は、アプリ自身のオリジン内でだけたどります。リクエストのヘッダーが別のオリジンに送られることはありません（[GHSA-4f2j-f7g9-g3gf](https://github.com/vercel/next.js/security/advisories/GHSA-4f2j-f7g9-g3gf)）。
+- **ルートハンドラーへの `HEAD` リクエスト**では、ハンドラーが開始したストリームを終了します（[GHSA-88fg-wmqf-r2vf](https://github.com/vercel/next.js/security/advisories/GHSA-88fg-wmqf-r2vf)）。
+
+残る 1 つは前述のプリフェッチの問題で、ブラウザーで動くコードの中にあります。修正を取り込むには Next.js を更新してください。
+
+基準は Upwind のリリースごとに新しくなります。`upwind` と `@stayingupwind/adapter` も最新に保ってください。
+
+### ルーティングに関するアドバイザリー
+
+デプロイ先のリクエストをルーティングするのは Upwind のエッジと、同梱の `@next/routing` を使うランタイムです。Next.js 独自のサーバーは使わず、Next.js のルーターの修正はデプロイ先で実行されないため、インストールした Next.js のバージョンにかかわらず、ルーティングの問題は Upwind のランタイム側で修正します。
+
+[GHSA-492v-c6pp-mqqv](https://github.com/vercel/next.js/security/advisories/GHSA-492v-c6pp-mqqv) がその一例です。Next.js のサーバーでラップされていないハンドラーは、パスとの照合結果よりも、ルーティングが書き込むクエリーキー（`nxtP…` と、インターセプト用マーカーの `nxtI…`）を優先してルートパラメーターを取得します。Upwind のランタイムはミドルウェア実行やルーティングの前に、クライアントが送信したこうしたキーをすべて取り除きます。したがって、どちらのルーターのページにもパスから照合したパラメーターだけが届きます。
+
+[GHSA-v3w4-h9c5-whmh](https://github.com/vercel/next.js/security/advisories/GHSA-v3w4-h9c5-whmh) も同様です。リクエストでは同じクエリーキーを繰り返せるため、`proxy.ts` のマッチャーがそのキーに `has` や `missing` の条件を付けている場合は、すべての値を調べる必要があります。調べないと、ルートを保護するミドルウェアを迂回できてしまいます。Upwind では、いずれかの値が一致すれば `has` を満たし、すべての値が一致したときだけ `missing` のキーがあるとみなします。空の値はどちらにも一致しません。
+
 ## リリースごとの違い
 
 各マイナーリリースで Upwind に影響する変更点をまとめます。
@@ -77,7 +199,6 @@ $ jq -r .nextVersion .arkor/bundle.json
 - **クライアント参照マニフェストがないときの値**は 16.4 より前では `{}`、16.4 以降では `undefined` です。`load-manifest` パッチは Next.js が `node:vm` でマニフェストを評価する処理を置き換え、各リリースの戻り値を維持します。
 - **静的エクスポートの不変アセット。** 16.4 より前の Next.js では、静的エクスポート時にアダプターが `supportsImmutableAssets` を要求しても、後で無効化されます。その場合、アダプターはビルド時のルーティングルールから不変アセットを判別します。
 - **エージェント用ファイル。** 16.4 以降は Next.js が `CLAUDE.md` を生成しなくなりました。`upwind dev` は 16.4 の `syncAgentRulesForDev` を `next dev` と同様に呼び出します。エージェントの実行中だけルールのブロックを書き込み、`agentRules` が `false` のときは取り除きます。
-- **16.4.5** は以前のセキュリティーリリースで、Upwind 0.6.0 のセキュリティー修正の基準でした。現在の基準は 16.5 系のリリースです。[セキュリティーリリース](#security-releases)をご覧ください。
 - **16.4.2** では Pages Router の API テンプレートがルートモジュールを非公開にしています。`external-pages-api-dist` パッチが、`distDir` がプロジェクトディレクトリーの外にあるビルドでこれに対応します。
 - **ネイティブ Function** は、Node.js のネイティブアドオンが必要な Function を Node.js コンテナーで実行します。対応するのは公開されたままの Next.js 16.4.3〜16.4.6 と 16.5.0〜16.5.3 のみです。それ以外は `Unproved Next.js client manifest version or package identity; refusing native publication` で拒否されます。
 
@@ -134,117 +255,6 @@ next 15.5.0 is outside the versions deployed (>=16.2.0 <17.0.0)
 ```
 
 一度受け入れたデプロイを再構成するホストは、`nextVersionJudged` を `@stayingupwind/deploy` のマニフェスト組み立て処理に渡せます。当時の範囲で受け入れたデプロイが、対応範囲の変更後に拒否されるのを防げます。
-
-## 配信できるもの
-
-| 機能                                                                               | 配信方法                                                                                                                                     |
-| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| App Router の Server Components、ストリーミング、Server Actions                    | app Function で処理                                                                                                                          |
-| Partial Prerendering、Cache Components                                             | シェルはストレージから、残りは Function から配信                                                                                             |
-| `"use cache"`、ISR、`revalidateTag`／`updateTag`、キャッシュ対象の `fetch`         | ビルド時に指定したホストのキャッシュモジュールで保持。`upwind build` では Upwind のものを指定。[キャッシュ](/docs/concepts/caching)を参照    |
-| 独自の `cacheHandler`／`cacheHandlers`                                             | Function に同梱。静的エクスポートでは同梱先の Function がない                                                                                |
-| Pages Router の `getStaticProps`、`getServerSideProps`、API ルート                 | クライアントルーターが要求する `_next/data` 出力も含む                                                                                       |
-| `proxy.ts` と非推奨の `middleware.ts`                                              | エッジがアプリの起動前に実行できるよう、専用の Function にも同梱                                                                             |
-| `export const runtime = 'edge'` を指定したルート                                   | ビルド時の出力を配信するか、リクエストごとに全体をレンダリング。[ランタイム](/docs/develop/runtimes)を参照                                   |
-| `next/image`                                                                       | エッジで最適化                                                                                                                               |
-| `next/og`                                                                          | ビルド時に描画。動的ルートの場合は Function が描画                                                                                           |
-| WebAssembly                                                                        | アップロード時に 1 回だけコンパイル                                                                                                          |
-| `instrumentation.ts`、ドラフトモード                                               |                                                                                                                                              |
-| `basePath`, `trailingSlash`, `i18n`                                                |                                                                                                                                              |
-| 静的エクスポート（`output: 'export'`）                                             | 通常と同じバンドルでサーバー関連の部分が空。[静的エクスポート](/docs/develop/static-export)を参照                                            |
-| cron ジョブ                                                                        | `upwind.config.ts` または `vercel.json` で宣言し、ビルド時に検査。[スケジュール実行](/docs/storage/scheduled-work)を参照                     |
-| Workflow SDK（`"use workflow"`、`workflow` 5.x）                                   | フロールートを専用の Function として実行。World はホストが提供。[ワークフロー](/docs/storage/workflows)を参照                                |
-| WebSocket ルートハンドラー（`GET` に `101` と `webSocket` を返す）                 | [WebSocket](/docs/develop/websockets) を参照                                                                                                 |
-| Rust ルートハンドラー（`app/**/route.rs`）                                         | [Rust](/docs/develop/rust) を参照                                                                                                            |
-| Go ルートハンドラー（`app/**/route.go`、実験的）                                   | WebAssembly にコンパイル。Next.js 16.5 と `experimental.goRoutes` が必要                                                                     |
-| Go プロキシー（`proxy.go`、実験的）                                                | 専用の Worker。Next.js 16.5 と `experimental.goRoutes` が必要                                                                                |
-| Python Functions（`api/**/*.py`、実験的）                                          | ホストが動かすコンテナーで実行。`upwind deploy` ではコンテナーを使えない。[Python Functions](/docs/develop/runtimes#python-functions) を参照 |
-| モジュールスコープで作成する PostgreSQL クライアント（`postgres`、`pg` の `Pool`） | リクエストごとに 1 つずつ使用。[PostgreSQL](/docs/storage/database#postgresql) を参照                                                        |
-| MCP のルートハンドラー（`@next/mcp`）                                              | ツールのスキーマは、コードを生成しない MCP SDK の Workers 向けバリデーターで検証                                                             |
-| Webpack ビルド（実験的）                                                           | [バンドラー](#bundlers)を参照                                                                                                                |
-
-これらの機能を使うために Upwind から何かをインポートする必要はありません。コードは Next.js のままです。Upwind を外すときに置き換えるのは `@stayingupwind/sdk` 経由のストレージと `upwind.config.*` の cron ジョブだけです。
-
-### 未対応の機能
-
-| 機能                                                              | 動作                                                                                                                                                                                                   |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| エッジランタイムのルートの再検証                                  | ビルド時の出力を配信するか、リクエストごとに全体をレンダリング。再生成は行わない                                                                                                                       |
-| `experimental.optimizeCss`                                        | ディスク上のスタイルシートから重要な CSS をインライン化する機能だが、Function にはディスクがない。必要になった最初のレンダリングが `experimental.optimizeCss is not supported on this platform` で失敗 |
-| `partialFallback`                                                 | バンドルに記録するだけ。ただし `cacheComponents` と `partialPrefetching` が有効な場合は、要求されたパラメーターに対して部分的なフォールバックシェルをバックグラウンドで完成させる                      |
-| `experimental.runtimeServerDeploymentId`                          | マニフェストは評価できるが、リクエスト時に Function が `NEXT_DEPLOYMENT_ID` を `process.env` 内に必要とする                                                                                            |
-| 実行時に `node:fs` 経由でファイルを読むキャッシュハンドラー       | インポートしたものは同梱されるが、実行時に読むファイルは同梱されない                                                                                                                                   |
-| トップレベルに `await` がある ES モジュールのキャッシュハンドラー | Function のバンドルは CommonJS のため、バンドラーが拒否                                                                                                                                                |
-
-## バンドラー
-
-### Turbopack
-
-Turbopack は Next.js 16 の既定のバンドラーで、Upwind はこれを前提に作られています。`upwind dev` と `upwind build` は選択を Next.js に任せるため、Turbopack が使われます。`upwind dev` は `--turbopack` と `--webpack` を指定すると明示的に拒否し、`upwind build` は `next build` のフラグを転送しません。
-
-### Webpack
-
-Upwind は Cloudflare Workers 向けに webpack 出力のビルドに実験的に対応しています。対象は次のとおりです。
-
-- 静的エクスポート。
-- Next.js の既定の Node.js ルートランタイム上の SSR と Partial Prerendering のページ。プリレンダリング済みシェルの配信と動的部分の再開も含みます。
-- Rust ルートハンドラー。
-
-使うには `adapterPath` を通常どおり設定し、`next build --webpack` を直接実行してください。`upwind build` は `--webpack` を受け付けません。通常の `next build` では `upwind build` がビルドの前後に加える処理が行われない点に注意してください。[キャッシュ](/docs/concepts/caching#a-plain-next-build)をご覧ください。
-
-webpack のサーバー用 `output.chunkFilename` をカスタマイズする場合、生成するのは相対パスの `.js` ファイルで、Next.js の `server/chunks` ディレクトリー配下に置く必要があります。たとえば `lazy/[name].js` です。Function はトレースしたファイル名をキーにしたテーブルからチャンクを探すため、`.` や `..` のセグメント、バックスラッシュを含む名前や、ほかの拡張子だとビルドに失敗します。
-
-```txt
-@stayingupwind/adapter: cannot bundle Webpack server chunk "<name>". Set output.chunkFilename to a relative .js filename under server/chunks without "." or ".." segments.
-```
-
-webpack ではネイティブ Function（`Webpack server builds with native Node Functions are not supported`）、Turbopack が必要な Go ルートハンドラーと Go プロキシーは使えません。サーバーランタイムが Turbopack と webpack のどちらのものでもないビルドは `no supported Turbopack or Webpack server runtime found` で失敗します。
-
-## セキュリティーリリース
-
-対応範囲の下限は Adapter API の構造に基づくため、既知の脆弱性がある Next.js リリースも範囲内に含まれます。16.2 にとどまる必要があるプロジェクトでも、バージョンの問題を把握したうえでビルドしてデプロイできるように、Upwind は警告を出して続行します。
-
-警告には**セキュリティー修正の基準バージョン**を使います。これは使用中の Upwind が把握している、セキュリティー修正を含む最新の Next.js リリースです。Upwind 0.9.0 では **16.5.2**、canary では `16.6.0-canary.21` です。警告には[そのリリースのアドバイザリー](https://nextjs.org/blog/december-2026-security-release)へのリンクが付きます。
-
-バージョンの判定方法は次のとおりです。
-
-- 基準より古い正式版には警告が出ます。
-- canary の基準と同じリリースの canary（`16.6.0-canary.N`）には、canary 用の基準を適用します。番号が基準より先でも、修正後にビルドされたとは限りません。
-- それ以外のプレリリースは、番号が示す正式版として判定します。`16.4.0-canary.N` は 16.4.5 より前、`16.5.0-canary.N` は 16.5.2 より前です。
-- Upwind が解釈できないバージョンには警告が出ません。
-
-警告は次の場所に表示されます。
-
-- **ビルドの最後**に、アダプターが表示します。
-
-  ```txt
-  @stayingupwind/adapter: Next.js 16.5.1 is older than 16.5.2, the first release with the newest Next.js security fixes that this adapter knows of. What answers a request is the Next.js this project installed: where a Server Action's redirect takes the request's headers, and whether a HEAD request ends the stream a Route Handler began, travel into the Function, and which origin a link is prefetched from travels to the browser. Nothing here stands in for them. Upgrade and build again — https://nextjs.org/blog/december-2026-security-release
-  ```
-
-  静的エクスポートは Next.js のサーバーコードを含みませんが、専用の文面で警告を出します。16.5.2 の修正の 1 つが、エクスポートに含まれるクライアントコードにあるためです。`//` で始まるパスをプリフェッチすると、サイトのオリジンの外にアクセスしていました（[GHSA-v7pf-f7p7-pj9g](https://github.com/vercel/next.js/security/advisories/GHSA-v7pf-f7p7-pj9g)）。
-
-- **`upwind dev` では**、バナーの `✓ Next.js <version> ready` の次の行に出ます。開発時は `/_next/image` の最適化を Next.js 自身が行います。デプロイ先では Next.js を介さずにこのパスに応答するため、開発時はその分だけ注意すべきアドバイザリーの種類が増えます。
-
-  ```txt
-  upwind: Next.js 16.5.1 is older than 16.5.2, the first release with the newest security fixes that upwind knows of, and a development run is the one that optimizes images itself — https://nextjs.org/blog/december-2026-security-release
-  ```
-
-警告に挙げている修正は 3 つで、いずれも Next.js 自身のコードの中にあります。警告の文面では代わりになるものはないとしていますが、次の 2 つは、インストールした Next.js のバージョンにかかわらず、Upwind のランタイムが独自に対処します。
-
-- **Server Action のリダイレクト**は、アプリ自身のオリジン内でだけたどります。リクエストのヘッダーが別のオリジンに送られることはありません（[GHSA-4f2j-f7g9-g3gf](https://github.com/vercel/next.js/security/advisories/GHSA-4f2j-f7g9-g3gf)）。
-- **ルートハンドラーへの `HEAD` リクエスト**では、ハンドラーが開始したストリームを終了します（[GHSA-88fg-wmqf-r2vf](https://github.com/vercel/next.js/security/advisories/GHSA-88fg-wmqf-r2vf)）。
-
-残る 1 つは前述のプリフェッチの問題です。ブラウザーで動くコードの中にあるため、Upwind では補えません。修正を取り込むには Next.js を更新してください。
-
-基準は Next.js のセキュリティーリリースに合わせて変わりますが、反映されるのは新しい Upwind リリースだけです。ビルド時にはより新しいセキュリティーリリースの存在を把握できないため、警告がなくても最新とは限りません。
-
-### ルーティングに関するアドバイザリー
-
-デプロイ先のリクエストをルーティングするのは Upwind のエッジと、同梱の `@next/routing` を使うランタイムです。Next.js 独自のサーバーは使わず、Next.js のルーターの修正はデプロイ先で実行されないため、インストールした Next.js のバージョンにかかわらず、ルーティングの問題は Upwind のランタイム側で修正します。
-
-[GHSA-492v-c6pp-mqqv](https://github.com/vercel/next.js/security/advisories/GHSA-492v-c6pp-mqqv) がその一例です。Next.js のサーバーでラップされていないハンドラーは、パスとの照合結果よりも、ルーティングが書き込むクエリーキー（`nxtP…` と、インターセプト用マーカーの `nxtI…`）を優先してルートパラメーターを取得します。Upwind のランタイムはミドルウェア実行やルーティングの前に、クライアントが送信したこうしたキーをすべて取り除きます。したがって、どちらのルーターのページにもパスから照合したパラメーターだけが届きます。
-
-[GHSA-v3w4-h9c5-whmh](https://github.com/vercel/next.js/security/advisories/GHSA-v3w4-h9c5-whmh) も同様です。リクエストでは同じクエリーキーを繰り返せるため、`proxy.ts` のマッチャーがそのキーに `has` や `missing` の条件を付けている場合は、すべての値を調べる必要があります。調べないと、ルートを保護するミドルウェアを迂回できてしまいます。Upwind では、いずれかの値が一致すれば `has` を満たし、すべての値が一致したときだけ `missing` のキーがあるとみなします。空の値はどちらにも一致しません。
 
 ## Upwind が Next.js の変更に追従する仕組み
 
@@ -345,7 +355,7 @@ $ jq -r '.app.patches[].patch' .arkor/dependencies.json | sort | uniq -c
 1. ロックファイル（pnpm-lock.yaml、package-lock.json、yarn.lock、bun.lock）からパッケージマネージャーを特定し、すべてのコマンドでそれを使ってください。
 2. 現在のバージョンを記録してください。パッケージマネージャー経由で `next --version` を実行し、package.json の `next` の指定も控えてください。
 3. `upwind` と `@stayingupwind/adapter` が devDependencies にあることを確認してください。対応範囲は `>=16.2.0 <17` です。Next.js 17 や canary はインストールしないでください。
-4. 最新の 16.x（`next@16`）をインストールしてください。ただし `@stayingupwind/adapter` が 0.4.0 の場合は作業を止め、先に Upwind を更新するよう伝えてください。0.4.0 では 16.5 をビルドできません。ビルドにネイティブ Function（Node.js のネイティブアドオンを読み込む Function）がある場合は、その対応バージョンだけをインストールしてください。0.5.0 では 16.4.3〜16.4.6 または 16.5.0、0.6.0 ではこれに加えて 16.5.1、0.7.0 以降ではさらに 16.5.2 と 16.5.3 です。プロジェクトに Go プロキシー（`proxy.go`）がある場合も、ビルドできるバージョンだけをインストールしてください。最新は 0.5.0 と 0.6.0 では 16.5.1、0.7.0 以降では 16.5.3 です。プロジェクトに `eslint-config-next` やほかの `@next/*` パッケージがあれば同じバージョンにそろえてください。Next.js の peer dependencies が新しい `react` と `react-dom` を要求する場合は、指定に合わせて更新してください。package.json では Next.js のバージョンを `^` や `~` なしで固定してください。
+4. npm に `upwind` と `@stayingupwind/adapter` の新しいリリースがあれば、先に両方を同じバージョンに更新してください。次に最新の 16.x（`next@16`）をインストールしてください。ビルドにネイティブ Function（Node.js のネイティブアドオンを読み込む Function）がある場合は、対応している 16.4.3〜16.4.6 または 16.5.0〜16.5.3 だけをインストールしてください。プロジェクトに Go プロキシー（`proxy.go`）がある場合は、16.5.3 より新しいものはインストールしないでください。プロジェクトに `eslint-config-next` やほかの `@next/*` パッケージがあれば同じバージョンにそろえてください。Next.js の peer dependencies が新しい `react` と `react-dom` を要求する場合は、指定に合わせて更新してください。package.json では Next.js のバージョンを `^` や `~` なしで固定してください。
 5. プロジェクトのビルドスクリプト（通常は `upwind build`）を実行し、エラーなく完了することを確認してください。
 6. ビルド出力の中から `@stayingupwind/adapter:` で始まる警告を探してください。セキュリティー修正の基準についての警告（「is older than … the first release with the newest Next.js security fixes」）と「does not classify its prerenders」という警告があれば報告してください。
 7. `jq -r .nextVersion .arkor/bundle.json` を実行し、新しいバージョンが表示されることを確認してください。

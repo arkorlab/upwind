@@ -33,7 +33,7 @@ cargo install --locked --version 0.2.130 wasm-bindgen-cli
 :::prompt{title="Rust の Route Handler を追加する" description="Upwind を使っている Next.js アプリのルートで、コーディングエージェントに貼り付けてください。"}
 この Next.js アプリに Rust の Route Handler を追加し、Upwind で配信できるようにしてください。
 
-1. このアプリのビルドで使うアダプターが Rust ルートに対応しているか確認してください。`node_modules/@stayingupwind/adapter/`、または `next.config` の `adapterPath` か `NEXT_ADAPTER_PATH` が指す Upwind のチェックアウトに `src/rust-routes/compiler.ts` が必要です。なければ Rust 対応前の古いアダプターなので、作業を止めて報告してください。
+1. `node_modules/@stayingupwind/adapter/package.json` のバージョンが 0.9.0 以降か確認してください。それより古ければ作業を止め、Upwind を更新するよう私に知らせてください。
 2. ツールチェーンを確認し、条件を満たさないものがあれば作業を止めて不足点を報告してください。`rustc --version` が 1.85 以降を表示すること。`rustup target list --installed` に `wasm32-unknown-unknown` が含まれること（`rustup target add wasm32-unknown-unknown` で追加）。`wasm-bindgen --version` が 0.2.130 を表示すること（Rust 1.88 以降を使って `cargo install --locked --version 0.2.130 wasm-bindgen-cli` でインストール）。
 3. `app/api/hello/[name]/route.rs` を次の内容どおりに作り、隣に `Cargo.toml` は置かないでください。`app` ディレクトリーがなく `src/app` がある場合は、`src/app` 配下に置いてください。
 
