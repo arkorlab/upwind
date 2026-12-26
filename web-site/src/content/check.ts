@@ -40,11 +40,12 @@ export const TRY_COMMAND = 'npx upwind@latest try';
 
 /**
  * The diagnosis by hand, in the app's own directory: it shows what would change, and writes nothing.
- * `--prefix` is where npx looks for a project's settings. An empty directory there keeps the app's own
- * `.npmrc` from naming the registry `upwind` comes from, or a script for npx to run, as starting from
- * an empty directory does in step 1 of the Agent Skill.
+ * npx takes a project's settings from `--prefix`. With the home directory there, the app's `.npmrc`
+ * does not choose the registry `upwind` comes from: step 1 of the Agent Skill starts from an empty
+ * directory for the same reason. npm resolves `~/` itself, so the command works as it is in cmd and
+ * PowerShell, which have no `mktemp`.
  */
-export const INSPECT_COMMAND = 'npx --prefix "$(mktemp -d)" upwind@latest migrate --dry-run';
+export const INSPECT_COMMAND = 'npx --prefix ~/ upwind@latest migrate --dry-run';
 
 /** Where the panel is on a page, for the links that lead back to it. */
 export const CHECK_ID = 'check';
