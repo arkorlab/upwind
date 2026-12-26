@@ -386,14 +386,17 @@ function Supported({ locale, copy }: { readonly locale: Locale; readonly copy: C
               ) : null}
             </h3>
             <ul className={styles['served']}>
-              {group.items.map(({ id, slug }) => (
-                <li key={id}>
-                  <Link href={docsHref(locale, slug)} className="inline-flex items-center gap-2.5">
-                    {isMarkedLanguage(id) ? <LanguageMark language={id} /> : null}
-                    <Prose>{supported.items[id]}</Prose>
-                    {id in supported.conditions ? (
+              {group.items.map((item) => (
+                <li key={item.id}>
+                  <Link
+                    href={`${docsHref(locale, item.slug)}${'hash' in item ? `#${item.hash}` : ''}`}
+                    className="inline-flex items-center gap-2.5"
+                  >
+                    {isMarkedLanguage(item.id) ? <LanguageMark language={item.id} /> : null}
+                    <Prose>{supported.items[item.id]}</Prose>
+                    {item.id in supported.conditions ? (
                       <span className="text-ui-body font-normal tracking-normal text-muted">
-                        {supported.conditions[id as keyof typeof supported.conditions]}
+                        {supported.conditions[item.id as keyof typeof supported.conditions]}
                       </span>
                     ) : null}
                   </Link>
