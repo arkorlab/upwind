@@ -24,7 +24,8 @@ import { type WasmCollector, wasmModuleName } from './wasm.ts';
  * its own (`wasm.ts`), and a stand-in left in its place, a small module that names it (`standInFor`,
  * in `@stayingupwind/core`). The package decodes the stand-in as it would its own, with whatever
  * decoder it brought, and the runtime answers its compile with the module named (`embedded-wasm.ts`
- * in the runtime). Nothing else of the package is touched.
+ * in the runtime). Nothing else of the package is touched, but for how shiki decompresses its own
+ * (`GUNZIP`).
  *
  * A module is found where it is written whole, in any of the ways packages write one:
  *
@@ -42,17 +43,26 @@ import { type WasmCollector, wasmModuleName } from './wasm.ts';
  * is a file's to serve, from `public/`, as the stand-in says to whoever opens it.
  */
 
-/** What a file has in it that has a module in one of those ways: how each of them begins. */
+/**
+ * What a file has in it that has a module in one of those ways: how each of them begins. It lets
+ * through what is none, to be told apart once it is parsed, and spares the rest the parsing.
+ */
 const MAY_EMBED = [
   /["'`,](?:AGFzbQEAAAA|H4sI)/u,
-  /asm(?:\\x01|\\u0001|\\1|(?!\s)\p{Cc})/u,
-  /\b(?:97|0x61),\s*(?:115|0x73),\s*(?:109|0x6d)\b/u,
+  /asm(?:\\|(?!\s)\p{Cc})/u,
+  /\b(?:97|0x61)\b[^,]{0,40},[^,]{0,40}\b(?:115|0x73)\b[^,]{0,40},[^,]{0,40}\b(?:109|0x6d)\b/iu,
 ];
 /** The whole of a string, between its quotes, that has the header of a module or of gzip in base64. */
 const IN_BASE64 = /^(?:data:[^,]*,)?(?<base64>(?:AGFzbQEAAAA|H4sI)[\w+/-]+={0,2})$/u;
 const GZIP = 'H4sI';
 /** What every module begins with. */
 const MAGIC = encodeUtf8('\0asm');
+/** Where its sections begin, past that and its version. */
+const SECTIONS = 8;
+/** The section that names the function an engine runs as it instantiates a module. */
+const START_SECTION = 8;
+/** What a digit of a section's size counts by, which is LEB128: the lowest first, a byte for each. */
+const SIZE_BASE = 0x80;
 
 /** A place in a module's code. */
 interface Span {
@@ -71,7 +81,6 @@ interface EmbeddedModule extends Span {
  * How shiki decompresses its engine, from 4.6 on, as its module is evaluated:
  *
  * ```js
- * var binary = Uint8Array.from(atob("H4sI…"), c => c.charCodeAt(0));
  * const wasmBinaryPromise = new Response(
  *   new Blob([binary]).stream().pipeThrough(new DecompressionStream("gzip"))
  * ).bytes();
@@ -79,16 +88,15 @@ interface EmbeddedModule extends Span {
  *
  * Reading a stream is I/O, which workerd refuses outside a request, and a package the Function
  * carries as an ES module of its own (`linked-externals.ts`) is evaluated outside of one, whichever
- * request asks for it. So the call becomes a promise of the stand-in, with nothing to decompress.
+ * request asks for it.
  */
 interface Decompression extends Span {
-  /**
-   * Where what it decompresses is decoded: right there, or where the variable was given it in the
-   * same function. The name may be another's in any other, the argument of one that decompresses
-   * whatever it is given.
-   */
-  readonly decoded: Span;
+  readonly blob: Span;
 }
+
+/** What follows the `Blob` instead: the same promise of the same bytes, with no stream to read. */
+const GUNZIP =
+  '.arrayBuffer().then((bytes)=>new Uint8Array(globalThis.process.getBuiltinModule("node:zlib").gunzipSync(bytes)))';
 
 function toBase64(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString('base64');
@@ -99,9 +107,9 @@ function toCharacters(bytes: Uint8Array): string {
   return JSON.stringify(String.fromCodePoint(...bytes)).slice(1, -1);
 }
 
-/** An expression that is these bytes, wherever it is evaluated. */
-function toExpression(type: 'Array' | 'Uint8Array', bytes: Uint8Array): string {
-  return `${type}.from(atob("${toBase64(bytes)}"),(c)=>c.charCodeAt(0))`;
+/** The bytes as a list of numbers, written as the base64 they are looked for by (`tracesOf`). */
+function toList(bytes: Uint8Array): string {
+  return `Array.from(atob("${toBase64(bytes)}"),(c)=>c.charCodeAt(0))`;
 }
 
 /** The bytes decompressed: none, where they are not gzip after all, or not all of it. */
@@ -113,21 +121,45 @@ function gunzipped(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   }
 }
 
+/** Whether a module has a start function: its sections, each an id, its size, and so many bytes. */
+function runsAtOnce(module: Uint8Array): boolean {
+  let at = SECTIONS;
+  while (at < module.length && module[at] !== START_SECTION) {
+    // Every digit but the last has the top bit of its byte set.
+    const written = module.subarray(at + 1);
+    const digits = written.subarray(0, written.findIndex((byte) => byte < SIZE_BASE) + 1);
+    const size = digits.reduceRight((sum, digit) => sum * SIZE_BASE + (digit % SIZE_BASE), 0);
+    at += 1 + digits.length + size;
+  }
+  return at < module.length;
+}
+
 /**
- * Whether these are the bytes of a whole module, with something in it to call. One with nothing is
- * there to ask what an engine can do, as wasm-feature-detect does, or is the header a package writes a
- * module after as it runs.
+ * Whether these are the bytes of a whole module that does something: it has something to call, or
+ * runs as it is instantiated. One that does neither is there to ask what an engine can do, as
+ * wasm-feature-detect does, or is the header a package writes a module after as it runs.
  */
 function isModule(bytes: Uint8Array<ArrayBuffer>): boolean {
   try {
-    return WebAssembly.Module.exports(new WebAssembly.Module(bytes)).length > 0;
+    const module = new WebAssembly.Module(bytes);
+    return WebAssembly.Module.exports(module).length > 0 || runsAtOnce(bytes);
   } catch {
     return false;
   }
 }
 
-/** The module that is the string written at `text`, between its quotes, and read as `value`. */
-function moduleInString(code: string, text: Span, value: string): EmbeddedModule | undefined {
+/** The string that `node` is, in quotes or as a template. */
+function stringOf(node: Argument | undefined): string | undefined {
+  if (node?.type === 'TemplateLiteral') {
+    return node.expressions.length === 0 ? (node.quasis[0]?.value.cooked ?? undefined) : undefined;
+  }
+  return node?.type === 'Literal' && typeof node.value === 'string' ? node.value : undefined;
+}
+
+/** The module that is this string, between its quotes. */
+function moduleInString(code: string, node: Argument): EmbeddedModule | undefined {
+  const text = { start: node.start + 1, end: node.end - 1 };
+  const value = stringOf(node);
   const base64 = IN_BASE64.exec(code.slice(text.start, text.end))?.groups?.['base64'];
   if (base64 !== undefined) {
     const decoded = new Uint8Array(Buffer.from(base64, 'base64'));
@@ -140,7 +172,7 @@ function moduleInString(code: string, text: Span, value: string): EmbeddedModule
     };
     return isModule(module.bytes) ? module : undefined;
   }
-  if (!value.startsWith('asm', 1)) {
+  if (value?.startsWith('asm', 1) !== true) {
     return undefined;
   }
   // The low byte of each: Emscripten's decoder reads U+0100 as a zero.
@@ -158,9 +190,7 @@ function moduleInList({ elements, start, end }: ArrayExpression): EmbeddedModule
     values.every((value) => typeof value === 'number')
       ? Uint8Array.from(values)
       : new Uint8Array();
-  return isModule(bytes)
-    ? { start, end, bytes, write: (standIn) => toExpression('Array', standIn) }
-    : undefined;
+  return isModule(bytes) ? { start, end, bytes, write: toList } : undefined;
 }
 
 /** What `new name(…)` is given, where that is what `node` is. */
@@ -182,14 +212,14 @@ function receiverOf(name: string, node: Argument | undefined): Argument | undefi
     : undefined;
 }
 
-/** What `node` decompresses, where it does as shiki does. */
+/** The `Blob` that `node` decompresses, where it does as shiki does. */
 function decompressedBy(node: CallExpression): Argument | undefined {
   const piped = givenToNew('Response', receiverOf('bytes', node));
-  const parts = givenToNew('Blob', receiverOf('stream', receiverOf('pipeThrough', piped)));
   const through = piped?.type === 'CallExpression' ? piped.arguments[0] : undefined;
-  const format = givenToNew('DecompressionStream', through);
-  return parts?.type === 'ArrayExpression' && format?.type === 'Literal' && format.value === 'gzip'
-    ? (parts.elements[0] ?? undefined)
+  const blob = receiverOf('stream', receiverOf('pipeThrough', piped));
+  return stringOf(givenToNew('DecompressionStream', through)) === 'gzip' &&
+    givenToNew('Blob', blob) !== undefined
+    ? blob
     : undefined;
 }
 
@@ -200,60 +230,27 @@ function read(code: string): {
 } {
   const modules: EmbeddedModule[] = [];
   const decompressions: Decompression[] = [];
-  /** What each variable was last given, in the function being read and in those around it. */
-  const functions = [new Map<string, Span>()];
-  const enter = (): void => {
-    functions.push(new Map());
-  };
-  const leave = (): void => {
-    functions.pop();
-  };
   const found = (module: EmbeddedModule | undefined): void => {
     if (module !== undefined) modules.push(module);
+  };
+  const inString = (node: Argument): void => {
+    found(moduleInString(code, node));
   };
   // The parser's own names for its nodes.
   /* eslint-disable @typescript-eslint/naming-convention */
   new Visitor({
-    FunctionDeclaration: enter,
-    'FunctionDeclaration:exit': leave,
-    FunctionExpression: enter,
-    'FunctionExpression:exit': leave,
-    ArrowFunctionExpression: enter,
-    'ArrowFunctionExpression:exit': leave,
-    Literal({ value, start, end }) {
-      if (typeof value === 'string') {
-        found(moduleInString(code, { start: start + 1, end: end - 1 }, value));
-      }
-    },
-    TemplateLiteral({ expressions, quasis, start, end }) {
-      if (expressions.length === 0) {
-        const value = quasis[0]?.value.cooked ?? '';
-        found(moduleInString(code, { start: start + 1, end: end - 1 }, value));
-      }
-    },
+    Literal: inString,
+    TemplateLiteral: inString,
     ArrayExpression(node) {
       found(moduleInList(node));
     },
-    VariableDeclarator({ id, init }) {
-      if (init !== null && id.type === 'Identifier') functions.at(-1)?.set(id.name, init);
-    },
-    AssignmentExpression({ left, right }) {
-      if (left.type === 'Identifier') functions.at(-1)?.set(left.name, right);
-    },
     CallExpression(node) {
-      const given = decompressedBy(node);
-      const decoded = given?.type === 'Identifier' ? functions.at(-1)?.get(given.name) : given;
-      if (decoded !== undefined) {
-        decompressions.push({ start: node.start, end: node.end, decoded });
-      }
+      const blob = decompressedBy(node);
+      if (blob !== undefined) decompressions.push({ start: node.start, end: node.end, blob });
     },
   }).visit(parseChunk(code));
   /* eslint-enable @typescript-eslint/naming-convention */
   return { modules, decompressions };
-}
-
-function within(inner: Span, outer: Span): boolean {
-  return outer.start <= inner.start && inner.end <= outer.end;
 }
 
 /** What the finished code has in it where a stand-in is, in whichever way it was written. */
@@ -282,19 +279,14 @@ export function embeddedWasmPlugin(
           return null;
         }
         const rewritten = new RolldownMagicString(code);
-        for (const module of modules) {
-          const sha256 = await sha256Hex(module.bytes);
-          const standIn = standInFor(sha256);
-          const decompressed = decompressions.filter(({ decoded }) => within(module, decoded));
-          for (const { start, end } of decompressed) {
-            const promise = `Promise.resolve(${toExpression('Uint8Array', standIn)})`;
-            rewritten.overwrite(start, end, promise);
-          }
-          // Where it was decoded there and then, it went with the call.
-          if (decompressed.every((call) => !within(module, call))) {
-            rewritten.overwrite(module.start, module.end, module.write(standIn));
-          }
-          taken.push({ file: id, sha256, bytes: module.bytes });
+        for (const { start, end, blob } of decompressions) {
+          rewritten.remove(start, blob.start);
+          rewritten.overwrite(blob.end, end, GUNZIP);
+        }
+        for (const { start, end, bytes, write } of modules) {
+          const sha256 = await sha256Hex(bytes);
+          rewritten.overwrite(start, end, write(standInFor(sha256)));
+          taken.push({ file: id, sha256, bytes });
         }
         return { code: rewritten };
       },

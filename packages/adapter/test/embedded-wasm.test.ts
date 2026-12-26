@@ -48,10 +48,34 @@ const EMSCRIPTEN_DECODER = `(text) => Uint8Array.from(text, (character) => {
   const code = character.charCodeAt(0);
   return (~code >> 8) & code;
 })`;
+/** The same as a string can hold it, with an escape only where nothing else would do. */
+const UNESCAPED = CHARACTERS.replaceAll('\n', String.raw`\n`).replaceAll('\r', String.raw`\r`);
+/** The same in escapes, but for the name that every module begins with. */
+const ESCAPES = Array.from(SCALE.subarray(4), (byte) => String.raw`\u{${byte.toString(16)}}`);
 const HEX_NUMBERS = Array.from(SCALE, (byte) => `0x${byte.toString(16).padStart(2, '0')}`);
+/** As an assembler lists them: each with what it is, and in capitals. */
+const LISTED = Array.from(SCALE, (byte) => `0X${byte.toString(16)} /* ${byte.toString(2)} */`);
+/** A module that calls the `env.start` it is given with 13 as it is instantiated, and exports nothing. */
+const START =
+  fromHex(
+    [
+      '0061736d01000000',
+      `00c801036c6962${'61'.repeat(196)}`, // a section of a tool's own, too long for one digit of size
+      '01080260017f00600000', // from an `i32` to nothing, and from nothing to nothing
+      '020d0103656e760573746172740000', // `env.start`, imported
+      '03020101', // a function of the module's own
+      '080101', // which is the one to start with
+      '0a08010600410d10000b', // and its body: `env.start` of 13
+    ].join(''),
+  ) ?? new Uint8Array();
 /** What a package asks an engine with whether it has SIMD: a module, with nothing in it to call. */
 const HAS_SIMD =
   fromHex('0061736d010000000105016000017b030201000a0a0108004100fd0ffd620b') ?? new Uint8Array();
+
+/** What shiki decompresses its engine with, given this. */
+function decompress(given: string): string {
+  return `new Response(new Blob([${given}]).stream().pipeThrough(new DecompressionStream("gzip"))).bytes()`;
+}
 
 const PACKAGE_FILE = '/project/node_modules/package/index.js';
 
@@ -84,6 +108,7 @@ async function taken(source: string) {
     Blob,
     Buffer,
     DecompressionStream,
+    process,
     Response,
     Uint8Array,
   });
@@ -109,7 +134,11 @@ describe('the WebAssembly in a package’s code', () => {
       `import { gunzipSync } from 'node:zlib';
       export const bytes = gunzipSync(Buffer.from('${GZIPPED}', 'base64'));`,
     ],
-    ['as characters', `export const bytes = Buffer.from(${JSON.stringify(CHARACTERS)}, 'latin1');`],
+    ['as characters', `export const bytes = Buffer.from('${UNESCAPED}', 'latin1');`],
+    [
+      'as escapes',
+      String.raw`export const bytes = Buffer.from('\0asm${ESCAPES.join('')}', 'latin1');`,
+    ],
     [
       'as characters without a zero',
       `const decode = ${EMSCRIPTEN_DECODER};
@@ -117,6 +146,10 @@ describe('the WebAssembly in a package’s code', () => {
     ],
     ['as numbers', `export const bytes = Buffer.from([${SCALE.join(',')}]);`],
     ['as numbers in hex', `export const bytes = Buffer.from([${HEX_NUMBERS.join(', ')}]);`],
+    [
+      'as numbers with a comment on each',
+      `export const bytes = Buffer.from([${LISTED.join(',\n')}]);`,
+    ],
     [
       'after text of more than a byte a character',
       `export const greeting = '波の上 🏄';
@@ -155,6 +188,14 @@ describe('the WebAssembly in a package’s code', () => {
     expect(embedded).toStrictEqual([{ file: PACKAGE_FILE, module: wasmModuleName(SCALE_SHA) }]);
   });
 
+  it('is taken out of it where all it does is run as it is instantiated', async () => {
+    const { modules } = await taken(
+      `export const all = '${Buffer.from(START).toString('base64')}';`,
+    );
+
+    expect(modules).toStrictEqual([START]);
+  });
+
   /** shiki reads a stream as its engine is evaluated, which workerd allows no module to. */
   it.each([
     [
@@ -167,9 +208,9 @@ describe('the WebAssembly in a package’s code', () => {
     ],
     [
       'as a minifier writes it',
-      `let b=new Response(new Blob([Uint8Array.from(atob("${GZIPPED}"),a=>a.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream("gzip"))).bytes();export{b as bytes}`,
+      `let b=new Response(new Blob([Uint8Array.from(atob(\`${GZIPPED}\`),a=>a.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream(\`gzip\`))).bytes();export{b as bytes}`,
     ],
-  ])('is not decompressed where shiki does it, %s', async (_, source) => {
+  ])('is decompressed with no stream to read where shiki does it, %s', async (_, source) => {
     const { code, exports, modules } = await taken(source);
 
     expect(modules).toStrictEqual([SCALE]);
@@ -177,15 +218,35 @@ describe('the WebAssembly in a package’s code', () => {
     await expect(exports['bytes']).resolves.toStrictEqual(standInFor(SCALE_SHA));
   });
 
-  it('is decompressed by a function that decompresses whatever it is given', async () => {
-    const text = gzipSync('some text').toString('base64');
+  it.each([
+    [
+      'by a function',
+      `const read = (given) => ${decompress('given')};
+      export const bytes = read(decode(engine));
+      export const other = read(decode(text));`,
+    ],
+    [
+      'where it is chosen',
+      `const read = (chosen) => ${decompress('decode(chosen ? engine : text)')};
+      export const bytes = read(true);
+      export const other = read(false);`,
+    ],
+    [
+      'where a variable is given one after the other',
+      `const read = (chosen) => {
+        let given = decode(text);
+        if (chosen) given = decode(engine);
+        return ${decompress('given')};
+      };
+      export const bytes = read(true);
+      export const other = read(false);`,
+    ],
+  ])('is decompressed %s, and so is anything else', async (_, source) => {
     const { exports, modules } = await taken(`
-      const given = Uint8Array.from(atob("${GZIPPED}"), c => c.charCodeAt(0));
-      const decompress = (given) => new Response(
-        new Blob([given]).stream().pipeThrough(new DecompressionStream("gzip"))
-      ).bytes();
-      export const bytes = decompress(given);
-      export const other = decompress(Uint8Array.from(atob("${text}"), c => c.charCodeAt(0)));
+      const engine = "${GZIPPED}";
+      const text = "${gzipSync('some text').toString('base64')}";
+      const decode = (base64) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      ${source}
     `);
 
     expect(modules).toStrictEqual([SCALE]);
@@ -193,28 +254,28 @@ describe('the WebAssembly in a package’s code', () => {
     await expect(exports['other']).resolves.toStrictEqual(new TextEncoder().encode('some text'));
   });
 
-  it('is decompressed where the variable was given something else since', async () => {
-    const text = gzipSync('some text').toString('base64');
-    const { exports, modules } = await taken(`
-      let given = Uint8Array.from(atob("${GZIPPED}"), c => c.charCodeAt(0));
-      export const { length } = given;
-      given = Uint8Array.from(atob("${text}"), c => c.charCodeAt(0));
-      export const other = new Response(
-        new Blob([given]).stream().pipeThrough(new DecompressionStream("gzip"))
-      ).bytes();
+  it.each([
+    ['another format', decompress('given').replace('gzip', 'deflate')],
+    [
+      'a stream of anything but a `Blob`',
+      decompress('given').replace('new Blob([given])', 'given'),
+    ],
+    ['a stream read as text', decompress('given').replace('.bytes()', '.text()')],
+  ])('is no reason to touch %s', async (_, expression) => {
+    const { code, modules } = await taken(`
+      export const bytes = Buffer.from('${BASE64}', 'base64');
+      export const read = (given) => ${expression};
     `);
 
     expect(modules).toStrictEqual([SCALE]);
-    await expect(exports['other']).resolves.toStrictEqual(new TextEncoder().encode('some text'));
+    expect(code).toContain(expression);
   });
 
   it('stays gzipped for whatever else decompresses it', async () => {
     const { exports, modules } = await taken(`
       import { gunzipSync } from 'node:zlib';
       const binary = Uint8Array.from(atob("${GZIPPED}"), c => c.charCodeAt(0));
-      export const bytes = new Response(
-        new Blob([binary]).stream().pipeThrough(new DecompressionStream("gzip"))
-      ).bytes();
+      export const bytes = ${decompress('binary')};
       export const other = gunzipSync(binary);
     `);
 
@@ -304,6 +365,15 @@ export async function run(value) {
   const bytes = decode(${JSON.stringify(NO_ZEROS)});
   const { instance } = await WebAssembly.instantiate(bytes, { env: { scale: (n) => n * 11 } });
   return instance.exports.run(value);
+}
+`,
+  // None that is known: a module that has nothing to call, and calls what it was given.
+  'at-start': `
+const bytes = Buffer.from('${Buffer.from(START).toString('base64')}', 'base64');
+export async function run(value) {
+  let given = 0;
+  await WebAssembly.instantiate(bytes, { env: { start: (n) => { given = n; } } });
+  return given * value;
 }
 `,
 };
@@ -500,7 +570,7 @@ describe('a Function whose packages carry WebAssembly', { timeout: 60_000 }, () 
     const response = await runtime?.dispatchFetch(`https://app.test${route}`);
 
     // Where shiki finds the digits of `line 42`; then 7, scaled as each package scales it.
-    await expect(response?.text()).resolves.toBe('[5,14,21,35,49,77]');
+    await expect(response?.text()).resolves.toBe('[5,14,21,35,49,77,91]');
   });
 
   it('carries each module once, compiled, and none of it in its code', () => {
@@ -508,8 +578,8 @@ describe('a Function whose packages carry WebAssembly', { timeout: 60_000 }, () 
     const bundles = [code.app, code.edge, code.linked].filter((bundle) => bundle !== undefined);
     const sources = bundles.map((bundle) => sourceOf(blobStore, bundle)).join('\n');
 
-    // shiki's, and the one the others have between them.
-    expect(compiled).toHaveLength(2);
+    // shiki's, the one that runs as it is instantiated, and the one the others have between them.
+    expect(compiled).toHaveLength(3);
     expect(compiled).toContain(wasmModuleName(SCALE_SHA));
     expect(bundles).toHaveLength(3);
     expect(sources).not.toContain(BASE64);
@@ -523,18 +593,12 @@ describe('a Function whose packages carry WebAssembly', { timeout: 60_000 }, () 
       return files?.toSorted((left, right) => left.localeCompare(right));
     });
     const shiki = path.relative(root, fileURLToPath(import.meta.resolve(`${SHIKI}/wasm-inlined`)));
-    const packages = [
-      shiki,
-      'node_modules/at-once/index.js',
-      'node_modules/characters/index.js',
-      'node_modules/data-uri/index.js',
-      'node_modules/numbers/index.js',
-      'node_modules/own-decoder/index.js',
-    ];
+    const own = Object.keys(PACKAGES).map((name) => `node_modules/${name}/index.js`);
+    const packages = [shiki, ...own.toSorted((left, right) => left.localeCompare(right))];
 
     expect(recorded).toStrictEqual([
       packages,
-      Array.from({ length: 6 }, () => '.next/server/edge/chunks/route.js'),
+      packages.map(() => '.next/server/edge/chunks/route.js'),
       packages,
     ]);
   });

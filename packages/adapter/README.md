@@ -859,7 +859,8 @@ and carried as any other `.wasm` is, and the package runs as it was published:
   and `WebAssembly.instantiate` for a stand-in with the module it names, compiled already. The
   package decodes the stand-in with the decoder it brought, and gets its own module back.
 - **shiki decompresses its engine as its module is evaluated**, with a `DecompressionStream`, and
-  workerd allows no I/O outside a request. That one expression becomes a promise of the stand-in.
+  workerd allows no I/O outside a request. That one expression decompresses with `node:zlib` instead,
+  which is none.
 
 `.arkor/dependencies.json` names each module and the file it was in, under the Function's
 `compiledWasmModules`. A Function for Node.js is left as it is: Node.js compiles what it is handed.
