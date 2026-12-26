@@ -33,6 +33,8 @@ const USER_AGENT =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
 const START_MS = 60_000;
 const ARRIVAL_MS = 15_000;
+/** For one click to be found dead and its event sent: PostHog waits 2.75 seconds, then batches for 3. */
+const DEAD_CLICK_MS = 8000;
 
 /** @type {{ url: string, body: string }[]} */
 const requests = [];
@@ -404,8 +406,20 @@ async function visit(origin) {
       nothing.textContent = 'nothing';
       document.querySelector('main')?.prepend(nothing);
     });
-    await page.click('#nothing');
-    await arrived('$dead_click');
+    // Clicked again until one counts: a click is dead only when nothing on the page changes in the
+    // 2.5 seconds after it, and the page can still be changing after the errors above.
+    let clickedAt = 0;
+    await until(
+      '$dead_click',
+      async () => {
+        if (Date.now() - clickedAt > DEAD_CLICK_MS) {
+          clickedAt = Date.now();
+          await page.click('#nothing');
+        }
+        return names().includes('$dead_click');
+      },
+      DEAD_CLICK_MS * 4,
+    );
     await arrived('$$heatmap');
     await arrived('$web_vitals');
 
