@@ -468,6 +468,50 @@ describe('withPackageFixes', () => {
     expect(withPackageFixes(source, 'chunk.js')).toBeUndefined();
   });
 
+  it.each(['dist/cjs/shared/index.js', 'dist/esm/shared/index.js'])(
+    'has nodemailer connect to a server by the name it was given, not by an address it looked up: %s',
+    async (place) => {
+      const file = path.join(ADAPTER_MODULES, 'nodemailer', place);
+      const source = await readFile(file, 'utf8');
+      const fixed = withPackageFixes(source, file)?.toString();
+
+      // Its branch for a server given by address, which makes no lookup, taken for every server.
+      expect(source).toMatch(/isIP\(options\.host\)\) \{\s+\/\/ nothing to do here/u);
+      expect(fixed).toMatch(/if \(!0\) \{\s+\/\/ nothing to do here/u);
+      expect(fixed?.replace('if (!0) {', '')).toBe(
+        source.replace(/if \(!options\.host \|\| [\w$.]+\.isIP\(options\.host\)\) \{/u, ''),
+      );
+      expect(withPackageFixes(await minified(file), 'chunk.js')?.toString()).toMatch(
+        /,!0\)\{(?:let|const) [\w$]+=\{addresses:\[/u,
+      );
+    },
+  );
+
+  it('has nodemailer do so in a chunk as Turbopack minifies it', () => {
+    // Version 7.0.13 out of `.next/server/chunks` of a production build with Next.js 16.5.3.
+    const before =
+      'b.exports.resolveHostname=(a,b)=>{let c;if(!(a=a||{}).host&&a.servername&&(a.host=a.servername),';
+    const after =
+      ')return b(null,p({addresses:[a.host],servername:a.servername||!1},{cached:!1}));';
+
+    expect(
+      withPackageFixes(`${before}!a.host||j.isIP(a.host)${after}`, 'chunk.js')?.toString(),
+    ).toBe(`${before}!0${after}`);
+  });
+
+  it.each([
+    // The same test ahead of anything but the addresses nodemailer makes of the host.
+    'if (!options.host || net.isIP(options.host)) { return connect(options); }',
+    // Two options, and an address of one of them.
+    'if (!from.host || net.isIP(to.host)) { const value = { addresses: [to.host] }; }',
+    // Addresses of another host than the one that was asked about.
+    'if (!options.host || net.isIP(options.host)) { const value = { addresses: [fallback.host] }; }',
+    // Addresses made of a host that was not asked whether it is one.
+    'if (options.direct) { const value = { addresses: [options.host] }; }',
+  ])('leaves alone what is not nodemailer looking a name up: %s', (source) => {
+    expect(withPackageFixes(source, 'chunk.js')).toBeUndefined();
+  });
+
   it('loads http2-wrapper where a TLS socket has none of what Node.js keeps in one', () => {
     const line =
       'module.exports = new TLSSocket(new PassThrough())._handle._parentWrap.constructor;';

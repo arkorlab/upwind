@@ -66,10 +66,28 @@ const FIXES: readonly PackageFix[] = [
       return isLibrary ? '=globalThis.DOMMatrix&&new DOMMatrix()' : undefined;
     },
   },
+  {
+    // `nodemailer` looks a server's name up itself, and from version 10 on connects to the address
+    // it found, with the name beside it for the certificate. On Workers `node:dns` asks a public
+    // resolver over HTTPS, which knows no name of a private network and which not every machine a
+    // preview runs on can reach (`queryA ENOTFOUND <name>`, in every version), and a connection
+    // that is secured from its first byte is checked against what it was made to, the address,
+    // which the certificate of a public server seldom carries (`proxy request failed, cannot
+    // connect to the specified address`). Workers look a name up where they connect to it, as they
+    // do for every other client, so the name is taken as an address is: nodemailer's own branch for
+    // a server it has nothing to look up for.
+    name: 'nodemailer',
+    // The test of that branch alone, told by the addresses it goes on to make of the same host
+    // before anything is closed: in a block of its own as the package has it, or handed straight on
+    // as Turbopack's minifier writes it (`!a.host||j.isIP(a.host))return b(null,p({addresses:[a.host],…`).
+    line: /!(?<options>[\w$]+)\.host\s*\|\|\s*[\w$.]+\.isIP\(\k<options>\.host\)(?=\)[^}]*?\baddresses:\s*\[\k<options>\.host\])/gu,
+    instead: () => '!0',
+  },
 ];
 
 /** What one of the lines has in it, asked before any is looked for. */
-const WORDS = /this\.disableEval|\._parentWrap\.|this\.workerSrc|new DOMMatrix\b/u;
+const WORDS =
+  /this\.disableEval|\._parentWrap\.|this\.workerSrc|new DOMMatrix\b|\{\s*addresses:\s*\[/u;
 
 /** `source`, of `file`, with what Workers cannot run of it replaced; `undefined` where it has none. */
 export function withPackageFixes(source: string, file: string): RolldownMagicString | undefined {
