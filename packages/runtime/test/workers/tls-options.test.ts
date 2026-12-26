@@ -6,12 +6,22 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { installTlsOptions } from '../../src/tls-options.ts';
 
 /**
- * `tls.connect()` inside workerd, as undici calls it for every server it reaches over HTTPS: with the
- * protocols it can speak, and a listener for the session of the connection.
+ * `tls.connect()` inside workerd, as undici calls it for every server it reaches over HTTPS, with the
+ * protocols it can speak and a listener for the session of the connection, and as `mysql2` calls it
+ * for every server it reaches over TLS, with a check of the server's name.
  */
 
 /** Nothing listens here: a connection that is begun is all these ask for. */
 const NOWHERE = { host: '127.0.0.1', port: 9 };
+
+/* eslint-disable func-names, func-style, unicorn/no-useless-undefined -- As mysql2 has it, to the letter: it is known by its text, of which a comment inside would be part. */
+const OF_MYSQL2 = function () {
+  return undefined;
+};
+/* eslint-enable func-names, func-style, unicorn/no-useless-undefined */
+
+/** The fingerprint a client of its own holds a server to, which no option of workerd's can check. */
+const PINNED = 'AB:CD';
 
 function begun(options: tls.ConnectionOptions): tls.TLSSocket {
   const socket = tls.connect(options);
@@ -55,6 +65,62 @@ describe('installTlsOptions', () => {
 
     expect(heard).toStrictEqual([false, true]);
     expect(told).toStrictEqual([Buffer.from('s')]);
+  });
+
+  it.each([
+    ["Node.js's own", tls.checkServerIdentity],
+    ['the one of mysql2, which checks nothing', OF_MYSQL2],
+    // eslint-disable-next-line unicorn/no-useless-undefined -- As the MongoDB driver has it.
+    ['one that returns nothing', () => undefined],
+    ['one that returns no error', () => null],
+    [
+      'one with nothing in it',
+      // eslint-disable-next-line @typescript-eslint/no-empty-function -- What a minifier leaves of the first.
+      () => {},
+    ],
+  ])('begins a connection for a client whose check of the name is %s', (_name, check) => {
+    const socket = begun({
+      ...NOWHERE,
+      checkServerIdentity: check as typeof tls.checkServerIdentity,
+    });
+    socket.destroy();
+
+    expect(socket).toBeInstanceOf(tls.TLSSocket);
+  });
+
+  it.each([
+    [
+      'a check of its own',
+      (_host: string, certificate: tls.PeerCertificate) =>
+        certificate.fingerprint256 === PINNED ? undefined : new Error('not the pinned one'),
+    ],
+    ['one that turns every server away', () => new Error('none')],
+    [
+      'one that answers later',
+      // eslint-disable-next-line @typescript-eslint/no-empty-function -- A promise is no `undefined`: Node.js takes it for a refusal of the server.
+      async () => {},
+    ],
+    [
+      'one that throws',
+      () => {
+        throw new Error('none');
+      },
+    ],
+  ])('leaves %s to workerd, which refuses a check of the name', (_name, check) => {
+    expect(() =>
+      tls.connect({ ...NOWHERE, checkServerIdentity: check as typeof tls.checkServerIdentity }),
+    ).toThrow('The options.checkServerIdentity option is not implemented');
+  });
+
+  it('leaves out every option that is done anyway, and refuses for one that is not', () => {
+    const anyway = { ALPNProtocols: ['http/1.1'], checkServerIdentity: tls.checkServerIdentity };
+    const socket = begun({ ...NOWHERE, ...anyway });
+    socket.destroy();
+
+    expect(socket).toBeInstanceOf(tls.TLSSocket);
+    expect(() => tls.connect({ ...NOWHERE, ...anyway, enableTrace: true })).toThrow(
+      'The options.enableTrace option is not implemented',
+    );
   });
 
   it('goes on taking a port and a host ahead of the options', () => {

@@ -2,31 +2,141 @@ import { Buffer } from 'node:buffer';
 import tls from 'node:tls';
 
 /**
- * `tls.connect()` for a client that offers HTTP/1.1 among the protocols it can speak, and for one
- * that keeps the sessions it is told of. undici is both, and could reach no server over HTTPS.
+ * `tls.connect()` for a client that passes what workerd has not implemented and does not need, and
+ * for one that keeps the sessions it is told of. undici is both, and could reach no server over
+ * HTTPS; `mysql2` is the first, and could reach none over TLS.
  *
- * - workerd refuses a list of protocols outright (`The options.ALPNProtocols option is not
- *   implemented`), and its own connections offer a server none. A server that is offered none speaks
- *   HTTP/1.1, which a client that named `http/1.1` is ready for: undici names it on every connection
- *   it secures. A list without it is left to be refused, since its client would be answered in a
- *   protocol it did not ask for.
- * - workerd tells a client of a session where it has none to tell of: it listens for the address a
- *   connection is tried at, where Node.js listens for a session, and announces the port as one.
- *   undici keeps a session by a weak reference, which a number cannot have (`WeakRef: invalid
- *   target`). That is thrown where workerd has just secured the connection, once for each, into the
- *   log as a rejection nobody handled, and before workerd has put away what later ends the connection
- *   with `Client network socket disconnected before secure TLS connection was established`.
+ * workerd refuses a call that names an option it has not implemented (`The options.ALPNProtocols
+ * option is not implemented`), so that nothing a client relies on is passed over in silence. The
+ * call is made as the client wrote it, and made again without the option only where workerd refused
+ * it and does, whatever it is told, at least what the option asks for:
+ *
+ * - **A list of protocols with HTTP/1.1 in it.** workerd's own connections offer a server none. A
+ *   server that is offered none speaks HTTP/1.1, which a client that named `http/1.1` is ready for:
+ *   undici names it on every connection it secures. A list without it stays refused, since its
+ *   client would be answered in a protocol it did not ask for.
+ * - **A check of the server's name that is Node.js's own, or that checks nothing.** workerd hands a
+ *   client no certificate to check, and checks the name itself on every connection it secures:
+ *   nothing a client passes turns that off. `mysql2` passes a check on every connection it secures,
+ *   Node.js's own where it is asked to verify the name and one that checks nothing where it is not,
+ *   which is its default. Either asks for no more than workerd does. A check of a client's own
+ *   stays refused: it would not be run, and what it would have turned away would be let in. That
+ *   is also why the refusal is not turned off for every check at once, which workerd has a flag for
+ *   (`no_throw_on_not_implemented_tls_options`).
+ *
+ * And a session: workerd tells a client of one where it has none to tell of. It listens for the
+ * address a connection is tried at, where Node.js listens for a session, and announces the port as
+ * one. undici keeps a session by a weak reference, which a number cannot have (`WeakRef: invalid
+ * target`). That is thrown where workerd has just secured the connection, once for each, into the
+ * log as a rejection nobody handled, and before workerd has put away what later ends the connection
+ * with `Client network socket disconnected before secure TLS connection was established`.
  */
+
+type Connect = (...args: unknown[]) => tls.TLSSocket;
 
 /** The protocol a server speaks to a client that offers it none. */
 const UNASKED = 'http/1.1';
 
-/** `options` without its protocols, where the one a server speaks unasked is among them. */
-function withoutProtocols(options: unknown): unknown {
-  if (typeof options !== 'object' || options === null) return options;
-  const { ALPNProtocols: protocols, ...rest } = options as { readonly ALPNProtocols?: unknown };
-  if (!Array.isArray(protocols)) return options;
-  return protocols.some((protocol) => String(protocol) === UNASKED) ? rest : options;
+/** Whether a list of protocols has the one a server speaks unasked. */
+function offersUnasked(protocols: unknown): boolean {
+  return Array.isArray(protocols) && protocols.some((protocol) => String(protocol) === UNASKED);
+}
+
+/**
+ * What a function that takes what it is passed by name alone is written as ahead of its body,
+ * without its space: `(a,b)=>` and `a=>`, then `function(a,b)`, `function name(a,b)` and `name(a,b)`
+ * ahead of a block. One that is `async` or a generator has more ahead of it, and returns what
+ * Node.js takes for a refusal of the server.
+ */
+const ARROW = /^(?:\([\w$,.]*\)|[\w$]+)=>/u;
+const NAMED = /^(?:function )?[\w$]*\([\w$,.]*\)(?=\{)/u;
+
+/**
+ * The bodies that return nothing, without their space: an expression that is nothing, or a block of
+ * at most one statement that returns it. Anything more is a check, a comment included.
+ */
+const NOTHING = new Set([
+  'null',
+  'undefined',
+  'void 0',
+  '{return;}',
+  '{return null;}',
+  '{return null}',
+  '{return undefined;}',
+  '{return undefined}',
+  '{return void 0;}',
+  '{return void 0}',
+  '{return}',
+  '{}',
+]);
+
+/**
+ * Whether `check` takes what it is passed and returns nothing, by its text: `function () { return
+ * undefined; }` of `mysql2`, `() => undefined`, and what a minifier makes of them.
+ */
+function checksNothing(check: unknown): boolean {
+  if (typeof check !== 'function') return false;
+  const text = Function.prototype.toString
+    .call(check)
+    .replaceAll(/\s+/gu, ' ')
+    .replaceAll(/ ?(?<mark>[(){};,]|=>) ?/gu, '$<mark>');
+  const head = (ARROW.exec(text) ?? NAMED.exec(text))?.[0];
+  return head !== undefined && NOTHING.has(text.slice(head.length));
+}
+
+/** Whether a check of the server's name asks for no more than workerd does of every server. */
+function isCheckedAnyway(check: unknown): boolean {
+  return check === tls.checkServerIdentity || checksNothing(check);
+}
+
+/** For each option: whether workerd does, whatever it is told, at least what a value of it asks for. */
+const DONE_ANYWAY = new Map<string, (value: unknown) => boolean>([
+  ['ALPNProtocols', offersUnasked],
+  ['checkServerIdentity', isCheckedAnyway],
+]);
+
+/** The option workerd names where it refuses a call for one it has not implemented. */
+const NOT_IMPLEMENTED = /^The options\.(?<option>\w+) option is not implemented$/u;
+
+function refusedOption(error: unknown): string | undefined {
+  if (!(error instanceof Error) || !('code' in error)) return undefined;
+  if (error.code !== 'ERR_OPTION_NOT_IMPLEMENTED') return undefined;
+  return NOT_IMPLEMENTED.exec(error.message)?.groups?.['option'];
+}
+
+/** `argument` without `option`, where it is the options and has a value of it that is done anyway. */
+function withoutDone(
+  argument: unknown,
+  option: string,
+  doneAnyway: (value: unknown) => boolean,
+): unknown {
+  if (typeof argument !== 'object' || argument === null) return argument;
+  if (!Object.hasOwn(argument, option)) return argument;
+  const { [option]: value, ...rest } = argument as Readonly<Record<string, unknown>>;
+  return doneAnyway(value) ? rest : argument;
+}
+
+/** `args` without `option`, or nothing where no argument has a value of it that is done anyway. */
+function withoutOption(args: readonly unknown[], option: string): unknown[] | undefined {
+  const doneAnyway = DONE_ANYWAY.get(option);
+  if (doneAnyway === undefined) return undefined;
+  const mended = args.map((argument) => withoutDone(argument, option, doneAnyway));
+  return mended.some((argument, index) => argument !== args[index]) ? mended : undefined;
+}
+
+/**
+ * `connect(...args)`, and where workerd refuses an option that is done anyway, the same without it.
+ * Each further call has one option fewer, so there are no more calls than such options.
+ */
+function connectWithoutWhatIsDoneAnyway(connect: Connect, args: readonly unknown[]): tls.TLSSocket {
+  try {
+    return connect(...args);
+  } catch (error) {
+    const option = refusedOption(error);
+    const mended = option === undefined ? undefined : withoutOption(args, option);
+    if (mended === undefined) throw error;
+    return connectWithoutWhatIsDoneAnyway(connect, mended);
+  }
 }
 
 /** `socket`, telling of a session only what is one: Node.js hands a client its bytes. */
@@ -42,8 +152,8 @@ function withoutSessionsThatAreNone(socket: tls.TLSSocket): tls.TLSSocket {
 export function installTlsOptions(): void {
   const native = Object.getOwnPropertyDescriptor(tls, 'connect');
   if (typeof native?.value !== 'function') return;
-  const connect = native.value as (...args: unknown[]) => tls.TLSSocket;
-  const value = (...args: unknown[]): tls.TLSSocket =>
-    withoutSessionsThatAreNone(connect(...args.map((argument) => withoutProtocols(argument))));
+  const connect = native.value as Connect;
+  const value: Connect = (...args) =>
+    withoutSessionsThatAreNone(connectWithoutWhatIsDoneAnyway(connect, args));
   Reflect.defineProperty(tls, 'connect', { ...native, value });
 }
