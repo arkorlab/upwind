@@ -1,5 +1,9 @@
 import { Buffer } from 'node:buffer';
 
+import { perRequest } from './per-request.ts';
+
+export { scopedRedis } from './redis-clients.ts';
+
 /**
  * The PostgreSQL clients an application creates once, at module scope, served one per request.
  *
@@ -22,47 +26,7 @@ import { Buffer } from 'node:buffer';
  * A request's client is never ended here: `after()` work may still be using it once the response is
  * written. Its connections go with the request: workerd closes what a request opened when the
  * request is done, and the client is collected with the request's context, the key it is kept by.
- *
- * The request is the context object the runtime publishes under
- * `globalThis[Symbol.for('@vercel/request-context')]` (`request-context.ts`), read through that
- * global rather than imported: a driver can be bundled into a module of its own, apart from the
- * runtime, and the global is the one thing both see.
  */
-
-const REQUEST_CONTEXT = Symbol.for('@vercel/request-context');
-
-interface RequestContextHolder {
-  readonly get: () => unknown;
-}
-
-/** The request being served, as the object its context is; `undefined` outside one. */
-function servedRequest(): WeakKey | undefined {
-  const holder: unknown = Reflect.get(globalThis, REQUEST_CONTEXT);
-  if (typeof holder !== 'object' || holder === null) return undefined;
-  const { get } = holder as Partial<RequestContextHolder>;
-  if (typeof get !== 'function') return undefined;
-  const context = get();
-  return typeof context === 'object' && context !== null ? context : undefined;
-}
-
-/**
- * Which client a call is served by: `template` outside a request and in the request it was created
- * in, otherwise the request's own, made by `create` the first time the request asks.
- */
-function perRequest<T>(template: T, create: () => T): () => T {
-  const createdIn = servedRequest();
-  const clients = new WeakMap<WeakKey, T>();
-  return () => {
-    const request = servedRequest();
-    if (request === undefined || request === createdIn) return template;
-    let client = clients.get(request);
-    if (client === undefined) {
-      client = create();
-      clients.set(request, client);
-    }
-    return client;
-  };
-}
 
 /** A function, as far as a Proxy over one forwards it. */
 type Callable = (...args: unknown[]) => unknown;

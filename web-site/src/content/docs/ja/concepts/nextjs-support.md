@@ -33,6 +33,7 @@ sidebar: Next.js の対応状況
 | Go プロキシー（`proxy.go`、実験的）                                        | 専用の Worker。Next.js 16.5 と `experimental.goRoutes` が必要                                                                                                                  |
 | Python Functions（`api/**/*.py`、実験的）                                  | ホストが動かすコンテナーで実行。`upwind deploy` ではコンテナーを使えない。[Python Functions](/docs/develop/runtimes#python-functions) を参照                                   |
 | PostgreSQL（`pg`、`postgres`、Drizzle、Prisma）                            | モジュールスコープのクライアントがそのまま動く（[接続はリクエストごと](/docs/storage/database#postgresql)）。Prisma 7 では[スキーマに 1 行](/docs/storage/database#prisma)追加 |
+| Redis（`redis`）                                                           | :badge[次のリリース]{tone="next"} モジュールスコープのクライアントがそのまま動く（[接続はリクエストごと](/docs/storage/database#redis)）                                       |
 | MCP のルートハンドラー（`@next/mcp`）                                      | ツールのスキーマは、コードを生成しない MCP SDK の Workers 向けバリデーターで検証                                                                                               |
 | Webpack ビルド（実験的）                                                   | [バンドラー](#bundlers)を参照                                                                                                                                                  |
 

@@ -442,6 +442,34 @@ export function Auth({ method, require = null, load }) {
     expect(linked?.trace.dynamicLoads.map((load) => load.text)).toStrictEqual(['import(method)']);
   });
 
+  /** Rolldown writes `createRequire` by its own name, whatever the module imports it as. */
+  it('loads by a `require` it makes with `createRequire`, imported under another name', async () => {
+    const dir = await project();
+    await writeFile(
+      path.join(dir, 'node_modules', 'esm-package2', 'correct.js'),
+      `import { createRequire as make } from 'node:module';
+export function load(file, name) {
+  const require = make(file);
+  return [require.resolve(name), require(name)];
+}
+`,
+    );
+    const linked = await bundleLinkedExternals({
+      projectDir: dir,
+      files: [],
+      distDir: path.join(dir, '.next'),
+      workDir: path.join(dir, 'work'),
+      kind: 'app',
+      ids: [ID],
+    });
+
+    expect(linked?.trace.dynamicLoads.map((load) => load.text)).toStrictEqual([
+      'const require = createRequire(file);',
+      'require.resolve(name)',
+      'require(name)',
+    ]);
+  });
+
   it('is nothing to carry when no name is linked', async () => {
     const dir = await project();
 
