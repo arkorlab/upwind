@@ -228,7 +228,7 @@ slow to start though it fits.
 | Copies of the whole bundle                                       | Not what was large. Next to 10 GiB of syntax trees were a string and a buffer of 127 MiB each. A Function past the limit is no longer compressed or read as a string to be refused                                                                                                                                  |
 | Work that grows with the number of routes times the size         | Not found: the time per MiB is the same with 100 routes and with 450                                                                                                                                                                                                                                                |
 | Rolldown's own memory                                            | Yes, most of it (above)                                                                                                                                                                                                                                                                                             |
-| A bundle larger than it has to be                                | Not in these applications: what is bundled is as large as what Next.js wrote. Turbopack wrote no module twice; webpack writes a small module that routes share into each of them (15 MiB of server code with one, 92 with the other, from the same sources)                                                         |
+| A bundle larger than it has to be                                | Not in these applications: what is bundled is as large as what Next.js wrote. Turbopack wrote no module twice; webpack writes a small module that routes share into each of them (16 MiB of server code with one, 93 with the other, from the same sources)                                                         |
 
 The last row says nothing of the application in the report. Why its bundle has 419 MiB with Turbopack
 and 219 with webpack, the reverse of what was seen here, needs the list of its largest files.
@@ -245,3 +245,29 @@ and 219 with webpack, the reverse of what was seen here, needs the list of its l
   code and 98 MiB of client reference manifests, which Next.js writes in 16 and the adapter ships as
   JSON. That application is refused on `main` and with this change, which now says so.
 - The application in the report has not been built with this change.
+
+## The applications
+
+What `src/generate.ts` was given for each of them. What is not named was left at its default. How one
+is built and measured is in [`README.md`](README.md#run-it).
+
+| Application                                                 | Options                                                                                                                                                                  |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1 MiB                                                       | `--routes 3 --handlers 1 --pages 3 --route-modules 2`                                                                                                                    |
+| 13 MiB                                                      | `--routes 40 --module-kib 128`                                                                                                                                           |
+| 33, 64 and 126 MiB                                          | `--routes 100`, and `--module-kib` 128, 256 and 512                                                                                                                      |
+| 156 and 226 MiB                                             | `--module-kib 138`, and `--routes` 450 and 650                                                                                                                           |
+| 151, 220, 302, 424 and 563 MiB, for the adapter alone       | The one of 126 MiB, made larger by `src/saved.ts enlarge` with `--routes` 118, 173, 238, 335 and 445                                                                     |
+| 842 pages of 2 and of 24 KiB                                | `--routes 3 --route-modules 2 --pages 842 --page-routes 4`, and `--page-kib` 2 and 24                                                                                    |
+| Half of the code long strings                               | `--routes 100 --module-kib 113 --density mixed`                                                                                                                          |
+| Nearly all of it long strings                               | `--routes 100 --module-kib 87 --density strings`                                                                                                                         |
+| 40 routes that share 160 modules                            | `--routes 40 --route-modules 1 --shared-modules 160 --shared-per-route 160 --module-kib 400`                                                                             |
+| 100 routes that take 20 each of 400                         | `--routes 100 --route-modules 2 --shared-modules 400 --shared-per-route 20 --module-kib 171`                                                                             |
+| 60 routes, with webpack                                     | `--routes 60 --module-kib 220`, built with `--bundler webpack`                                                                                                           |
+| A native addon and `worker_threads`, 34 MiB                 | `--routes 100 --module-kib 132 --triggers native-trace,worker-threads`                                                                                                   |
+| One trigger at a time, 6 MiB                                | `--routes 8 --handlers 8 --module-kib 128`, and `--triggers` as the table names them                                                                                     |
+| The addon, and `worker_threads` in every page, with webpack | `--triggers native-trace,worker-threads-in-pages`, and `--routes 4 --module-kib 200` for 3 MiB, `--routes 60 --module-kib 220` for 34                                    |
+| 200 routes and 800 client components                        | `--routes 200 --route-modules 1 --shared-client-modules 800 --module-kib 8`                                                                                              |
+| 16 MiB with Turbopack, 93 with webpack                      | `--routes 200 --route-modules 5 --shared-modules 3000 --shared-per-route 150 --module-kib 4`                                                                             |
+| Asked for answers, with every trigger                       | `--routes 8 --handlers 8 --pages 6 --shared-modules 12 --shared-per-route 6 --client-modules 1 --module-kib 98 --triggers og,native-trace,worker-threads,dynamic-import` |
+| Asked for answers, with webpack                             | The same but for `--triggers worker-threads,dynamic-import`                                                                                                              |
