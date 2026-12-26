@@ -14,8 +14,8 @@ This directory is a project of its own. It is outside the repository's pnpm work
 no package of it, and is independent of [`tools/benchmark`](../../tools/benchmark), which measures
 two public deployments over the network. This one measures builds, on one machine.
 
-- [`REPORT.md`](REPORT.md) ([日本語](REPORT.ja.md)) — what the latest results say, in prose ready
-  to quote, and the list of what they do not let anybody claim.
+- [`REPORT.md`](REPORT.md) ([日本語](REPORT.ja.md)) — the latest results, in tables and in sentences
+  ready to quote.
 - [`results/`](results) — measured results, one directory per run: `results.json` (every build,
   every probe), `summary.json` (medians and ranges), and the tables as `summary.md` and, in
   Japanese, `summary.ja.md`.
@@ -129,7 +129,7 @@ every `pnpm run`. The `node_modules` is the one pnpm lays out by default, links 
 | Target     | What builds                                                                                                      | Build command                                                   | Served locally by                                       |
 | ---------- | ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------- |
 | `next`     | Next.js 16.5.3, Turbopack. The reference for behaviour.                                                          | `next build`                                                    | `next start`, on Node.js                                |
-| `upwind`   | The same `next build`, with the published `@stayingupwind/adapter` 0.7.0 on Next.js's Adapter API.               | `upwind build`                                                  | `upwind preview`: edge, cache and Function in `workerd` |
+| `upwind`   | The same `next build`, with the published `@stayingupwind/adapter` 0.9.0 on Next.js's Adapter API.               | `upwind build`                                                  | `upwind preview`: edge, cache and Function in `workerd` |
 | `opennext` | The same `next build` with standalone output, post-processed by `@opennextjs/cloudflare` 1.21.2 into one Worker. | `opennextjs-cloudflare build`, then `wrangler deploy --dry-run` | `opennextjs-cloudflare preview`: `wrangler dev`         |
 | `vinext`   | vinext 1.4.9: the Next.js API surface as a Vite plugin. Next.js is not installed.                                | `vite build`                                                    | `vite preview`, running the built Worker in `workerd`   |
 

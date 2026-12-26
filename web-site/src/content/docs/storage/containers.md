@@ -4,14 +4,15 @@ sidebar: Containers
 description: Run a container image behind a Durable Object — the `container` registration, the class that starts and talks to it, local Docker under `upwind dev`, and what a host provides.
 ---
 
-A Container runs a Linux image of yours — a service in another language, a headless browser, a tool with native dependencies — beside your app, started and addressed by a [Durable Object](/docs/storage/durable-objects). Each object has its own container instance: your route reaches the object as it always does, and the object starts the container and forwards work to it. Upwind builds or pulls the image with your local Docker under `upwind dev` and `upwind build`; a host that supports Containers runs it once deployed. This page covers the registration, the class, local development, and what the host does.
+A Container runs a Linux image of yours — a service in another language, a headless browser, a tool with native dependencies — beside your app, started and addressed by a [Durable Object](/docs/storage/durable-objects). Each object has its own container instance: your route reaches the object as it always does, and the object starts the container and forwards work to it. Upwind builds or pulls the image with your local Docker under `upwind dev` and `upwind build`.
+
+**In production,** a host that supports Containers runs it. On your own Cloudflare account, deploy the object and its container with Wrangler as [a Worker of their own](https://developers.cloudflare.com/containers/get-started/), and [bind the object's namespace](/docs/deploy/cloudflare#resources-already-on-your-account) in `deploy.bindings`.
 
 ## Before you begin
 
 - **Durable Objects working locally.** A Container belongs to a Durable Object registration; set one up first, as in [Durable Objects](/docs/storage/durable-objects).
 - **Docker.** A Docker-compatible CLI on your `PATH` and a running engine it talks to. Images are built and run for `linux/amd64`, so the engine must run amd64 images (on an Arm machine, by emulation).
 - **Network access the first time**, to pull the image Miniflare uses to route the container's outbound traffic, and any base images your Dockerfile names.
-- **A host that runs Containers**, to deploy. `upwind deploy` does not; see [Where they run](#where-they-run).
 
 :::prompt{title="Run a container behind a Durable Object" description="Paste into a coding agent in an app that already runs a local Durable Object under `upwind dev`. It adds a small HTTP container and a route that reaches it."}
 Add a Container to this Next.js app, behind a Durable Object run locally by Upwind. Docker must be running; stop and tell me if `docker info` fails.
@@ -159,13 +160,13 @@ What is recognised as a native load, how the artifact is packaged, and what a No
 
 ## Where they run
 
-| Where                                | Containers                                                                                                                                                                                                                                                               |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `upwind dev` and `upwind build`      | Built or pulled with your local Docker, run locally.                                                                                                                                                                                                                     |
-| A host that supports Containers      | Run by the host.                                                                                                                                                                                                                                                         |
-| `upwind preview` and `upwind deploy` | Refused, as for every Durable Object: `… has Durable Objects of its own (JOBS) …`. `upwind deploy --dry-run`, which previews other Durable Objects, refuses one with a Container too: `Durable Object binding "JOBS" requires a Container; this preview is SQLite-only.` |
-| `upwind build --target=node`         | Refused: `@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`.                                                                                                                                          |
-| Vercel                               | Not available.                                                                                                                                                                                                                                                           |
+| Where                                | Containers                                                                                                                                                                                                                                    |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `upwind dev` and `upwind build`      | Built or pulled with your local Docker, run locally.                                                                                                                                                                                          |
+| A host that supports Containers      | Run by the host.                                                                                                                                                                                                                              |
+| `upwind preview` and `upwind deploy` | Refused where the build registers the object itself: `… has Durable Objects of its own (JOBS) …`. `upwind deploy` binds one that a Worker of its own runs, [in `deploy.bindings`](/docs/deploy/cloudflare#resources-already-on-your-account). |
+| `upwind build --target=node`         | Refused: `@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`.                                                                                                               |
+| Vercel                               | Not available.                                                                                                                                                                                                                                |
 
 ## Troubleshooting
 
