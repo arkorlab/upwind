@@ -51,6 +51,7 @@ The flag applies to the whole zone: every `fetch()` to any hostname on your zone
 - **No compiling WebAssembly from bytes at request time.** Ship `.wasm` as an import instead. What a package carries in its own JavaScript is taken care of; see [WebAssembly](#webassembly).
 - **No long-lived process.** An isolate serves many requests at once and can be discarded between them. Memory you keep in a module is per isolate, not shared. A connection belongs to the request that opened it; a [PostgreSQL client made at module scope](/docs/storage/database#postgresql) is served per request, so it works unchanged. :badge[Next release]{tone="next"} So is a [Redis client](/docs/storage/database#redis), and one of [MySQL, MongoDB, an SMTP server or, with `undici`, another HTTP server](/docs/storage/database#mysql-mongodb-and-other-servers).
 - **No listening sockets.** Nothing in a Function can `listen()`.
+- **No TLS connection to a server whose certificate Cloudflare cannot verify.** Cloudflare secures a connection, not the client, and checks the certificate against the public certificate authorities each time. A `ca` of your own is not used, and `rejectUnauthorized: false` does not turn the check off. See [Connecting over TLS](/docs/storage/database#connecting-over-tls).
 
 ### What libraries find on the global
 

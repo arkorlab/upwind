@@ -51,6 +51,7 @@ Cloudflare にデプロイすると、アプリのサーバーコードは Node.
 - **リクエスト時のバイト列からの WebAssembly コンパイル。** `.wasm` をインポートして同梱してください。パッケージが自身の JavaScript に埋め込んだものは自動で処理します。[WebAssembly](#webassembly) をご覧ください。
 - **常駐プロセス。** 1 つの isolate が同時に多数のリクエストを処理し、リクエストの合間に破棄されることもあります。モジュール内のメモリーは isolate ごとに独立しており、共有されません。接続は、それを開いたリクエストだけのものです。[モジュールスコープで作った PostgreSQL クライアント](/docs/storage/database#postgresql)はリクエストごとに用意されるため、そのまま動きます。:badge[次のリリース]{tone="next"} [Redis クライアント](/docs/storage/database#redis)と、[MySQL、MongoDB、SMTP サーバー、`undici` で接続する別の HTTP サーバーのクライアント](/docs/storage/database#mysql-mongodb-and-other-servers)も同じです。
 - **待ち受けソケット。** Function 内から `listen()` を呼び出すことはできません。
+- **Cloudflare が検証できない証明書のサーバーへの TLS 接続。** 接続を暗号化するのはクライアントではなく Cloudflare で、接続のたびに公開の認証局で証明書を検証します。独自の `ca` は使われず、`rejectUnauthorized: false` を指定しても検証は無効になりません。[TLS で接続する](/docs/storage/database#connecting-over-tls)をご覧ください。
 
 ### ライブラリーが参照するグローバル値
 

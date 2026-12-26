@@ -404,14 +404,14 @@ const client = new MongoClient(process.env.MONGODB_URI!);
 export default client.connect();
 ```
 
-| 接続先                     | パッケージ                                                                                                                           |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| MySQL、MariaDB             | `mysql2` 3.13 以降（`createPool`）、`mariadb` 3.1 以降。`mysql2` を使う Drizzle と、Prisma 7 の `@prisma/adapter-mariadb` も含みます |
-| MongoDB                    | `mongodb` 4.x から 8.x。`mongoose` も含みます                                                                                        |
-| Redis（`ioredis`）         | `ioredis` 4.x から 6.x。`bullmq` のキューも含みます。`redis` は [Redis](#redis) をご覧ください                                       |
-| 上記のいずれか、PostgreSQL | これらのドライバーか `pg` を使う `knex` 3.x、`sequelize` 6.x、`typeorm`                                                              |
-| SMTP サーバー              | `pool: true` で作る `nodemailer` 6.x から 11.x                                                                                       |
-| 別の HTTP サーバー         | `undici` 5.x から 8.x の `request`、`fetch`、`Pool`、`BalancedPool`、`Agent`、`Client`。Workers の `fetch` には何も必要ありません    |
+| 接続先                     | パッケージ                                                                                                                                                                                                                     |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| MySQL、MariaDB             | `mysql2` 3.13 以降（`createPool`）、`mariadb` 3.1 以降。`mysql2` を使う Drizzle と、Prisma 7 の `@prisma/adapter-mariadb` も含みます。TLS で接続する場合は `mysql2` を使ってください（[TLS で接続する](#connecting-over-tls)） |
+| MongoDB                    | `mongodb` 4.x から 8.x。`mongoose` も含みます                                                                                                                                                                                  |
+| Redis（`ioredis`）         | `ioredis` 4.x から 6.x。`bullmq` のキューも含みます。`redis` は [Redis](#redis) をご覧ください                                                                                                                                 |
+| 上記のいずれか、PostgreSQL | これらのドライバーか `pg` を使う `knex` 3.x、`sequelize` 6.x、`typeorm`                                                                                                                                                        |
+| SMTP サーバー              | `pool: true` で作る `nodemailer` 6.x から 11.x                                                                                                                                                                                 |
+| 別の HTTP サーバー         | `undici` 5.x から 8.x の `request`、`fetch`、`Pool`、`BalancedPool`、`Agent`、`Client`。Workers の `fetch` には何も必要ありません                                                                                              |
 
 - **接続はリクエストごとに独立しており**、リクエストの完了時に閉じます。接続数に上限があるサーバーには、プーラーを経由して接続してください。
 - **接続以外は共有します。** オプション、リスナー、モデル、MongoDB ドライバーが把握しているレプリカセットの状態です。
@@ -419,6 +419,23 @@ export default client.connect();
 - **`undici` は、接続を開いたリクエストの中でその接続を使い回します。** `http:` でも `https:` でも同じです。`connections` は 1 つのリクエストが開く接続数の上限になります。通信は HTTP/1.1 で、`allowH2` を指定しても変わりません。
 - **次のものは対象外です。** 自分で開く単独の接続（`mysql.createConnection()`）、`ioredis` の `Cluster`、`undici` の `Client` を継承して作ったクラスのクライアントです。リクエストの処理中に作ってください。`bullmq` の `Worker` はジョブを待ち続けるため、リクエストの中では使えません。自分のサーバーで動かしてください。
 - **0.9.0 以前**では、このようなクライアントを最初に使うリクエストだけが成功し、その後のリクエストは `502` で失敗します。`ioredis` のクライアントは接続し直すため多くは成功しますが、同時に届いたリクエストの一部が失敗します。リクエストの処理中にクライアントを作ってください。`undici` は 0.9.0 以前では動きません。[パッケージの JavaScript に埋め込まれた WebAssembly](/docs/develop/runtimes#webassembly-inside-a-packages-javascript) をご覧ください。
+
+## TLS で接続する
+
+Workers では、接続を暗号化するのはクライアントではなく Cloudflare です。Cloudflare は接続のたびにサーバーの証明書を検証します。公開の認証局が発行したものか、有効期限内か、接続先の名前に対するものかを確かめます。クライアントからこの検証を無効にすることも、独自の認証局を追加することもできません（[Cloudflare の TCP ソケットのドキュメント](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/)）。そのため、ブラウザーが受け入れる証明書を持つサーバーにはクライアントの既定の設定で接続でき、クライアントが証明書そのものを扱う設定は使えません。
+
+| クライアントに渡す設定                                                                                                                                                                  | Workers での動作                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TLS の指定だけ（`ssl: true`、`tls: {}`、`rediss:` のアドレス、`tls=true`、`secure: true`）                                                                                              | 接続できます。:badge[次のリリース]{tone="next"} `mysql2` も接続できます。0.9.0 以前の `mysql2` は TLS ではどのサーバーにも接続できません（`The options.checkServerIdentity option is not implemented`）。                                                                                                                                                                                                                                                                    |
+| `rejectUnauthorized: false`、`tlsAllowInvalidCertificates=true`、`postgres` の `ssl: 'require'`                                                                                         | 指定しても証明書は検証され、検証に通れば接続できます。`pg`、`postgres`、`node:https` のリクエストは 0.9.0 でも同じです。:badge[次のリリース]{tone="next"} この設定を `node:tls` に渡すクライアント（`mysql2`、`ioredis`、`redis`、`mongodb`、`nodemailer`、`undici`）も接続でき、設定に効果がないことをログに 1 度だけ出力します。0.9.0 以前では、これらのクライアントは失敗します（`The options.rejectUnauthorized option is not implemented`）。                           |
+| 独自の認証局（`ca`）、または自己署名証明書のサーバー                                                                                                                                    | 拒否されます。`ca` は使われません。サーバーに公開の認証局の証明書を設定するか、PostgreSQL と MySQL であれば、独自の認証局を登録できる [Hyperdrive](/docs/deploy/cloudflare#resources-already-on-your-account) を経由して接続してください。                                                                                                                                                                                                                                   |
+| クライアント自身による確認（独自の `checkServerIdentity`、`mysql2` の `verifyIdentity: true`、`mariadb` コネクター 3.3 以降、このコネクターを使う Prisma の `@prisma/adapter-mariadb`） | 使えません。Workers はクライアントに証明書を渡さないためです。独自の `checkServerIdentity` は拒否され（`The options.checkServerIdentity option is not implemented`）、それ以外はそれぞれのタイムアウトまで待ちます。名前はいずれにせよ検証されるので、`verifyIdentity` は指定しないでください。:badge[次のリリース]{tone="next"} MariaDB には、`mysql2` か、証明書を読まない `mariadb` コネクター 3.2 で接続してください。                                                   |
+| アドレスと、サーバーの名前（`servername`）の組み合わせ                                                                                                                                  | 名前は使われません。最初のバイトから暗号化する接続では、証明書は接続先、つまりアドレスに対して検証されますが、公開サーバーの証明書にアドレスは含まれません。あとから暗号化する接続（`STARTTLS`）では、`upwind preview` は名前に対して検証しますが、Cloudflare のドキュメントはこの指定（`startTls({ expectedServerHostname })`）をサポート対象外としています。そのため、プレビューでは接続できても、デプロイすると失敗することがあります。ホストには名前を指定してください。 |
+
+- **証明書が原因で拒否されても、クライアントには理由が伝わりません。** `pg` と `postgres` は `internal error; reference = …` を、最初のバイトから暗号化する接続は `proxy request failed, cannot connect to the specified address` を報告します。`ioredis` は再試行の上限に達したことだけを報告します。`upwind preview` は、その近くに `invalid peer certificate: UnknownIssuer` や `certificate not valid for name "…"` のような理由を出力します。
+- **`upwind preview` は、公開の認証局に加えて `NODE_EXTRA_CA_CERTS` が指すファイルの認証局も信頼します。** デプロイ先は信頼しません。このファイルのおかげでプレビューでは接続できていたサーバーは、デプロイすると拒否されます。
+- :badge[次のリリース]{tone="next"} **`nodemailer` は、指定した名前のまま接続します。** `nodemailer` は名前を自分で解決します。Workers では、この解決は公開のリゾルバーへの HTTPS のリクエストになります。0.9.0 以前では、これが 2 つの問題を起こします。自分のネットワーク内だけの名前や別のコンテナーの名前のように、そのリゾルバーが知らない名前は解決できません（`queryA ENOTFOUND …`）。この場合は、ホストにアドレスを指定してください。また、`nodemailer` 10 以降は、解決したアドレスに、表の最後の行のように名前を添えて接続するため、`secure: true` ではサーバーが拒否されます。
+- **Node.js ターゲット**では、Node.js と同じくアプリ自身が接続を暗号化するため、上記の設定はすべて使えます。
 
 ## 制限
 
