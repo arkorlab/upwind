@@ -17,7 +17,7 @@ import {
 
 import { nodeHandlerOf } from '../entries.ts';
 import { descriptorFor } from '../generations.ts';
-import { escapedNameOf } from '../name-spellings.ts';
+import { escapedNameOf, hasPathname } from '../name-spellings.ts';
 import { elsewhere } from '../placement.ts';
 import { staticRenderParameters } from '../route-parameters.ts';
 import {
@@ -150,7 +150,7 @@ function routeOf(store: Store, pathname: string): RouteEntryDescriptor | undefin
   const named = store.prerendersByPathname.get(pathname);
   // The router resolves a closed route's concrete page by name before its dynamic routes. Open
   // fallback seeds are not in pathnames: one of those must still yield to a more specific route.
-  if (named !== undefined && store.pathnames.includes(pathname)) {
+  if (named !== undefined && hasPathname(store.pathnames, pathname)) {
     const shell = findShell(store, named.route, pathname);
     if (shell?.id === named.id) {
       return descriptorFor(store, named.route, manualPathname(store, shell, pathname));
