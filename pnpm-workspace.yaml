@@ -20,7 +20,7 @@ catalog:
   # keychain it is in, and renewing its token. The deploy commands read a login through it where the
   # environment holds no API token (`deploy/login.ts` in `upwind`). Pinned exactly: Cloudflare
   # publishes it for its own CLIs and says its API may change without notice.
-  '@cloudflare/workers-auth': 0.20.3
+  '@cloudflare/workers-auth': 0.20.4
   # Cloudflare's own types for the storage objects `@stayingupwind/sdk` hands an application. They
   # are in that package's public declarations, so they are a dependency of it and not a dev one.
   '@cloudflare/workers-types': 5.20261113.1
