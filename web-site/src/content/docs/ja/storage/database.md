@@ -360,10 +360,37 @@ export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 ```
 
 - **接続はリクエストごとに独立しています。** クエリー、トランザクション、`after()` の処理がその接続を使い、リクエストの完了時に閉じます。接続数に上限があるデータベースには、コネクションプーラーを経由して接続してください。
-- **次のものは対象外です。** 自分で接続する `pg` の `Client` と、postgres.js 4.x です。リクエストの処理中に作ってください。:badge[次のリリース]{tone="next"} 0.8.1 までは、postgres.js 4.2 以降を使うとビルドに失敗します。
+- **次のものは対象外です。** 自分で接続する `pg` の `Client` と、postgres.js 4.x です。リクエストの処理中に作ってください。0.8.1 までは、postgres.js 4.2 以降を使うとビルドに失敗します。
 - **`postgres` はビルド時に `serverExternalPackages` に追加されます。** `transpilePackages` には指定しないでください。指定すると、リクエストごとのクライアントは用意されません。
 - **`next dev`、プリレンダリング、Node.js ターゲット**では、ドライバーをそのまま使います。
-- **`upwind preview` からも接続できます。** :badge[次のリリース]{tone="next"} 0.8.1 以前のプレビューは TCP 接続をすべて拒否するため、これらのドライバーは失敗します。
+- **`upwind preview` からも接続できます。** 0.8.1 以前のプレビューは TCP 接続をすべて拒否するため、これらのドライバーは失敗します。
+
+## Redis
+
+:badge[次のリリース]{tone="next"} `redis`（node-redis）は、公式ドキュメントのとおり、モジュールスコープで作って一度だけ接続した 1 つのクライアントを、すべてのリクエストで使い回せます。Cloudflare 向けにビルドした Function では、そのクライアントが、渡されたオプションを使ってリクエストごとに専用の接続を用意します。コードを変更する必要はありません。
+
+```ts title="lib/redis.ts"
+import { createClient } from 'redis';
+
+const client = createClient({ url: process.env.REDIS_URL });
+client.on('error', (error) => console.error('Redis:', error));
+
+export async function redis() {
+  if (!client.isOpen) await client.connect();
+  return client;
+}
+```
+
+- **接続はリクエストごとに独立しています。** リクエストが初めてクライアントを使うときに開き、リクエストと `after()` の処理が終わると閉じます。
+- **コードから見ると、クライアントは 1 つのままです。** `connect()`、`close()`、`select()`、`client.on()` でのリスナーの登録、独自のメソッドの追加など、あるリクエストで行ったことは、以降のリクエストにも引き継がれます。
+- **Redis が止まっていても、アプリは応答を続けられます。** `client.isReady` を確かめるアプリは、Redis が止まっている間は Redis なしで応答し、復旧すると再び使います。
+- **Pub/Sub はリクエストの処理中に使えます。** チャンネルのメッセージをブラウザーにストリーミングする Route Handler などです。購読用のクライアントは、その中で `client.duplicate()` を使って作ってください。
+- **対象は `createClient` と `createClientPool` で作ったものです。** `redis` 4.1 以降と `@redis/client` に対応しています。`@keyv/redis` のように、これらを使うパッケージも動きます。クライアントサイドキャッシュ（`clientSideCache`）は、接続がリクエストごとに閉じるため、オフになります。
+- **次のものは対象外です。** `createCluster` と `createSentinel` は、リクエストの処理中に作ってください。`ioredis` のクライアントはモジュールスコープに置いても動きますが、リクエストのたびに少し待ってから接続し直します。リクエストの処理中に作るほうが高速です。
+- **`redis` と `@redis/client` はビルド時に `serverExternalPackages` に追加されます。** `transpilePackages` には指定しないでください。指定すると、リクエストごとのクライアントは用意されません。pnpm と `next build --webpack` を使っていて、`@redis/client` を `@keyv/redis` などのパッケージだけが使う場合は、`@redis/client` をプロジェクト自身の依存関係にも追加してください。
+- **`next dev`、プリレンダリング、Node.js ターゲット**では、パッケージをそのまま使います。
+
+0.9.0 では、`ioredis` を使うか、`redis` 5.8 以前のクライアントをリクエストごとに作ってください。
 
 ## 制限
 

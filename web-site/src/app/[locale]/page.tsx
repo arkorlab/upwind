@@ -7,13 +7,14 @@ import greatWave from '@/brand/upwind/prints/great-wave.webp';
 import { FaqToggles } from '@/components/analytics/faq-toggles.tsx';
 import { LandingSectionViews } from '@/components/analytics/landing-section-views.tsx';
 import { PrintSand } from '@/components/brand/print.tsx';
-import { Crest, PageDust, Ripples } from '@/components/brand/sand.tsx';
+import { Crest, HeroField, PageDust, Ripples } from '@/components/brand/sand.tsx';
 import { CheckPanel } from '@/components/check-panel.tsx';
 import { buttonClasses } from '@/components/docs/button.ts';
 import { cx } from '@/components/docs/cx.ts';
 import { GitHubMark, Icon } from '@/components/docs/icon.tsx';
 import { JsonLd } from '@/components/json-ld.tsx';
 import { Command } from '@/components/landing/command.tsx';
+import { exampleReportContent } from '@/components/landing/example-report-content.tsx';
 import { GoalPicker } from '@/components/landing/goal-picker.tsx';
 import { isMarkedLanguage, LanguageMark } from '@/components/landing/language-mark.tsx';
 import oddphin from '@/components/landing/oddphin.webp';
@@ -60,7 +61,7 @@ import styles from '@/components/landing/landing.module.css';
  * The landing page, in one of two languages, rendered from the dictionary it is handed.
  *
  * The first screen says what Upwind is, where it runs and what the reader keeps, and has one filled
- * button, which copies the prompt that checks their app. Under it is why: the reasons, what was
+ * button, which copies the prompt that tries it on a copy of their app. Under it is why: the reasons, what was
  * measured beside the other tools, and the prompts for an agent. On plain paper after that is what a
  * reader looks up. Every list is a list of links into the documentation (`lib/landing.ts`), and the
  * page holds no facts of its own: the words come from `content/`, the names and links from `lib/`.
@@ -71,7 +72,7 @@ import styles from '@/components/landing/landing.module.css';
 
 const LINK = 'inline-flex items-center gap-1.5 font-medium underline-offset-4 hover:underline';
 
-/** The goal the page opens on: the diagnosis, which writes nothing. */
+/** The goal the page opens on: the trial, which builds a copy and leaves the app as it is. */
 const FIRST_GOAL = AGENT_GOALS[0];
 
 function Arrow(): ReactNode {
@@ -92,26 +93,37 @@ function Hero({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }
       </h1>
       <div className={cx(styles['intro'], 'on-field max-wide:mt-5')}>
         <p className={styles['body']}>
-          <Prose>{copy.hero.body}</Prose>
+          {copy.hero.body.map((line, index) => (
+            <span
+              key={line}
+              className="block text-pretty [word-break:auto-phrase] [&_code]:whitespace-nowrap"
+            >
+              {index === 0 ? '' : ' '}
+              <Prose>{line}</Prose>
+            </span>
+          ))}
         </p>
-        {/* The whole of what the agent is handed, and the one button: before any picture on a phone. */}
+        {/* The one button, before any picture on a phone; what it copies opens under it. */}
         <CheckPanel
           prompt={copy.agent.goals[FIRST_GOAL].prompt}
           copy={CHECK_COPY[locale]}
           tone="field"
           surface="landing"
-          cliGuide={docsHref(locale, 'get-started/existing-app')}
-          className="mt-6 max-[22.5rem]:mt-0 wide:mt-[1.8cqw]"
+          folded
+          example={exampleReportContent(locale, CHECK_COPY[locale])}
+          cliGuide={`${docsHref(locale, 'reference/cli')}#upwind-try`}
+          className="mt-6 wide:mt-[1.8cqw]"
         />
-        {/* What backs the line above, in a few words, on a link to the page that shows it. */}
-        <Link
-          href={docsHref(locale, 'concepts/nextjs-support')}
-          className="mt-6 inline-flex min-h-9 items-center gap-2 text-ui-body font-medium text-on-field-muted underline-offset-4 hover:text-on-field hover:underline"
-        >
-          <Icon name="check" className="size-4" />
-          {copy.hero.badge}
-          <Arrow />
-        </Link>
+        {/* What stands behind the page's claims, away from the controls. It is Upwind that is tested. */}
+        <div className={cx(styles['evidence'], 'on-field text-ui-body')}>
+          <p className="text-on-field-muted">{copy.hero.builtOn}</p>
+          <Link
+            href={docsHref(locale, 'concepts/nextjs-support')}
+            className="mt-1.5 inline-block font-medium text-pretty [word-break:auto-phrase] underline-offset-4 hover:underline"
+          >
+            {copy.hero.badge} <Icon name="arrow-right" className="inline size-4 align-[-0.15em]" />
+          </Link>
+        </div>
       </div>
     </section>
   );
@@ -325,9 +337,7 @@ function Route({ locale, copy }: { readonly locale: Locale; readonly copy: Copy 
       <Hero locale={locale} copy={copy} />
       <div aria-hidden="true" className={styles['art']}>
         <Ripples className="absolute inset-0 size-full" />
-        <div className={cx(styles['crest'], 'absolute inset-x-0 top-0')}>
-          <Crest from="field" seed={0} art />
-        </div>
+        <HeroField className={styles['crest']} />
       </div>
       {STEPS.map((name, index) => (
         <RouteStep key={name} index={index} locale={locale} copy={copy} />
@@ -368,7 +378,7 @@ function Supported({ locale, copy }: { readonly locale: Locale; readonly copy: C
     <Ledger name="supported" title={supported.title}>
       <Command
         command={CHECK_COMMAND}
-        goal={FIRST_GOAL}
+        goal="check_app"
         labels={{
           copy: copy.agent.copyCommand,
           copied: copy.agent.commandCopied,
@@ -444,9 +454,13 @@ function Commands({ locale, copy }: { readonly locale: Locale; readonly copy: Co
           </li>
         ))}
       </ol>
-      <p className="mt-10 text-ui-title">
+      <p className="mt-10 flex flex-wrap gap-x-8 gap-y-3 text-ui-title">
         <Link href={reference} className={LINK}>
           {copy.commands.reference}
+          <Arrow />
+        </Link>
+        <Link href={docsHref(locale, 'deploy/hosting-providers')} className={LINK}>
+          {copy.commands.hosts}
           <Arrow />
         </Link>
       </p>
@@ -655,7 +669,7 @@ export default async function Home(props: {
   const locale = resolveLocale((await props.params).locale);
   const copy = dictionary(locale);
   return (
-    <div className={styles['page']}>
+    <div data-opens-on-field className={cx(styles['page'], 'bg-bg')}>
       <JsonLd
         data={landingStructuredData({
           name: copy.meta.siteName,

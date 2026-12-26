@@ -98,6 +98,7 @@ export function GoalPicker({
           textId={textId}
           tone="paper"
           labels={labels}
+          needsApp={goal !== 'new_app'}
           onRefused={() => {
             setOpen(true);
           }}

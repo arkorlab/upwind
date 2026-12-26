@@ -1,4 +1,4 @@
-import { CARD_FIELD, CREST_FIELD, PAGE_INSET, pageField, reachOf } from './boundary.ts';
+import { CARD_FIELD, CREST_FIELD, HERO_FIELD, PAGE_INSET, pageField, reachOf } from './boundary.ts';
 import {
   type Colour,
   drift,
@@ -20,6 +20,8 @@ export type Piece =
   | { readonly kind: 'page'; readonly turns: number; readonly strip: number }
   /** The sand under a stacked field. */
   | { readonly kind: 'crest'; readonly seed: number }
+  /** The sand off the first screen's field on a phone. */
+  | { readonly kind: 'hero' }
   /** The sand off a card's field. */
   | { readonly kind: 'card' };
 
@@ -35,11 +37,17 @@ export interface Surface {
 export function paintPiece(piece: Piece, surface: Surface): void {
   const { pixels, colour, scale } = surface;
   if (piece.kind === 'ripples') {
-    paintRipples(pixels, { colour, grain: grainSize(scale), fadeBelow: 0.5 });
+    paintRipples(pixels, {
+      colour,
+      grain: grainSize(scale),
+      fadeBelow: 0.5,
+    });
   } else if (piece.kind === 'page') {
     paintPageStrip(piece.turns, piece.strip, surface);
   } else if (piece.kind === 'crest') {
     paintCrest(piece.seed, surface);
+  } else if (piece.kind === 'hero') {
+    paintHero(surface);
   } else {
     paintCard(surface);
   }
@@ -70,12 +78,16 @@ interface PageEdge {
   readonly reach: (y: number) => number;
   readonly carry: (y: number) => number;
   readonly lee: (y: number) => Lee | undefined;
+  readonly height: number;
 }
 
 /** How far under a point of the field its sand goes on falling, in hundredths of the page's width. */
 const LEE = 7;
 /** Lines looked back over to find the point a line lies under. */
 const LEE_LOOKS = 28;
+
+/** How far above the field's foot its sand begins to thin out. */
+const FOOT = 6;
 
 const pageEdges = new Map<number, PageEdge>();
 
@@ -134,7 +146,7 @@ function pageEdge(turns: number): PageEdge {
     );
     return { left, top, width: right - left, height };
   });
-  const edge = { strips, reach, carry, lee };
+  const edge = { strips, reach, carry, lee, height: field.height };
   pageEdges.set(turns, edge);
   return edge;
 }
@@ -148,13 +160,16 @@ function paintPageStrip(
   index: number,
   { pixels, colour, scale, amount }: Surface,
 ): void {
-  const { strips, reach, carry, lee } = pageEdge(turns);
+  const { strips, reach, carry, lee, height } = pageEdge(turns);
   const strip = strips[index];
   if (strip === undefined) {
     return;
   }
   const unit = pixels.width / strip.width;
   const at = (line: number): number => strip.top + line / unit;
+  // The field ends in a point, and the last strip with it: sand still falling there would stop on
+  // the strip's last line, as if cut, so it thins out over the last of the field.
+  const foot = (line: number): number => Math.min(1, (height - at(line)) / FOOT) ** 2;
   paintDust(pixels, {
     colour,
     grain: grainSize(scale),
@@ -162,7 +177,8 @@ function paintPageStrip(
     edge: (line) => (reach(at(line)) - strip.left) * unit,
     length: (line) => carry(at(line)) * unit,
     // Under the black strip the light sand comes up slowly, so the change is not a line.
-    amount: (line) => (amount < 1 && index === 1 ? amount * Math.min(1, line / unit / 30) : amount),
+    amount: (line) =>
+      foot(line) * (amount < 1 && index === 1 ? amount * Math.min(1, line / unit / 30) : amount),
   });
   // A second pass over the same pixels: the sand lying under the points, on top of each line's own.
   paintDust(pixels, {
@@ -171,7 +187,7 @@ function paintPageStrip(
     seed: 211 + index,
     edge: (line) => (reach(at(line)) - strip.left) * unit,
     length: (line) => (lee(at(line))?.length ?? 0) * unit,
-    amount: (line) => (lee(at(line))?.left ?? 0) * amount * 0.9,
+    amount: (line) => foot(line) * (lee(at(line))?.left ?? 0) * amount * 0.9,
   });
 }
 
@@ -190,7 +206,36 @@ function paintCrest(seed: number, { pixels, colour, scale, amount }: Surface): v
       const depth = crestReach(x) / CREST_FIELD.height;
       return unit * (2.2 + 5.5 * drift(x * 0.05 + seed * 3)) * (1.25 - depth * 0.75);
     },
-    amount: () => amount,
+    /*
+     * Light sand on a dark page is an outline, not the field's own colour falling. Where the field
+     * has no depth, at the corners, its edge is the line between the two sections, and an outline
+     * there is a straight bright stroke, as if the sand were cut. It comes up with the depth instead.
+     */
+    amount: (line) =>
+      amount < 1
+        ? amount * Math.min(1, crestReach(line / unit) / CREST_FIELD.height / 0.3) ** 1.5
+        : amount,
+  });
+}
+
+const heroReach = reachOf(HERO_FIELD.path, 'x', 0, HERO_FIELD.height);
+
+function paintHero({ pixels, colour, scale }: Surface): void {
+  // The box is not always square: the shape is stretched to it, as the SVG beside it is.
+  const across = pixels.width / HERO_FIELD.width;
+  const at = (line: number): number => (line / pixels.height) * HERO_FIELD.height;
+  paintDust(pixels, {
+    colour,
+    grain: grainSize(scale),
+    seed: 31,
+    edge: (line) => heroReach(at(line)) * across,
+    // Hardly any beside the text, and most where the edge turns to run out to the left.
+    length: (line) => {
+      const down = at(line);
+      const spread = 1.1 + 6.5 * drift(down * 0.07 + 1) * Math.min(1, Math.max(0, down - 26) / 34);
+      // The edge ends in the corner, and its grains end with it: a last line of them is a cut.
+      return across * spread * Math.min(1, (HERO_FIELD.height - down) / 14);
+    },
   });
 }
 

@@ -39,7 +39,7 @@ Upwind takes the Next.js app you run on Vercel to Cloudflare Workers, with your 
 
 ## Side by side
 
-|                                                                                                                   | Upwind 0.8.0                                                    | OpenNext (`@opennextjs/cloudflare` 1.21.2)                                                                                         | vinext 1.4.9                                                            |
+|                                                                                                                   | Upwind 0.9.0                                                    | OpenNext (`@opennextjs/cloudflare` 1.21.2)                                                                                         | vinext 1.4.9                                                            |
 | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | **Build**                                                                                                         | Your `next build`                                               | Your `next build`, then a conversion step                                                                                          | Vite. `next` need not be installed                                      |
 | **Connects to Next.js by**                                                                                        | The Adapter API                                                 | The standalone output                                                                                                              | Its own implementation of the API                                       |
@@ -104,10 +104,10 @@ The suite checks in detail that an app builds and behaves as it does with `next 
 
 ## Try Upwind beside what you have
 
-`upwind migrate --dry-run` reports what would change in your app, and changes no file in it:
+`upwind try` says whether your app works with Upwind. It builds and checks a temporary copy, and changes nothing in the app:
 
 ```sh
-npx upwind@latest migrate --dry-run
+npx upwind@latest try
 ```
 
 If you use OpenNext today, see [Move from OpenNext](/docs/get-started/from-opennext). If you are on Vercel, you can [keep deploying there](/docs/deploy/vercel) from the same repository while you test.

@@ -13,7 +13,7 @@ export interface AgentButtonLabels {
   readonly copy: string;
   /** Said on the button while the copy is fresh. */
   readonly done: string;
-  /** Said under the button once the clipboard took the prompt: where it goes next. */
+  /** Said under the button once the clipboard took the prompt: what it needs, if anything. */
   readonly copied: string;
   readonly failed: string;
 }
@@ -31,6 +31,7 @@ export function AgentButton({
   textId,
   tone,
   labels,
+  needsApp = true,
   onRefused,
 }: {
   readonly goal: AgentGoal;
@@ -38,6 +39,8 @@ export function AgentButton({
   readonly textId?: string;
   readonly tone: 'field' | 'paper';
   readonly labels: AgentButtonLabels;
+  /** Whether the prompt works on an app the reader already has: one that makes an app does not. */
+  readonly needsApp?: boolean;
   /** Called when the clipboard refuses, before the text is selected: a place to show it. */
   readonly onRefused?: () => void;
 }): ReactNode {
@@ -79,7 +82,7 @@ export function AgentButton({
             // Counted either way: the press was made, and this is how the clipboard answered it.
             track(
               'landing:agent_prompt_copy',
-              { goal_name: goal, is_success: copied },
+              { goal_name: goal, prompt_source: 'agents', is_success: copied },
               undefined,
               page,
             );
@@ -95,8 +98,20 @@ export function AgentButton({
         <AgentMarks className="max-sm:gap-1.5" />
         <span>{status === 'copied' ? labels.done : labels.copy}</span>
       </button>
-      <p aria-live="polite" className={cx('mt-3 text-ui-body font-medium', !outcome && 'hidden')}>
-        {outcome === undefined ? '' : labels[outcome]}
+      {/* With no app to open there is nothing to add in sight: the button has said "Copied". */}
+      <p
+        aria-live="polite"
+        className={cx(
+          'mt-3 text-ui-body font-medium',
+          !outcome && 'hidden',
+          outcome === 'copied' && !needsApp && 'sr-only',
+        )}
+      >
+        {outcome === undefined
+          ? ''
+          : outcome === 'copied' && !needsApp
+            ? labels.done
+            : labels[outcome]}
       </p>
     </>
   );

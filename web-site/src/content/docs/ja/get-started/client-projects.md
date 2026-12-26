@@ -34,14 +34,13 @@ Next.js、Node.js、Upwind のバージョンとビルド方法を記録して�
 
 ## 提案する前に試す
 
-上の依頼文による調査は試用の前に終わります。ここからはコマンドを実行する許可を得て進めます。Node.js 24.10 以降が必要です。発注元のアカウントは不要です。例では npm を使います。ビルドとプレビューには `next` に示されるプロジェクトのパッケージマネージャーを使い、デプロイ関連のコマンドはすべて省きます。
+上の依頼文による調査は試用の前に終わります。ここからはコマンドを実行する許可を得て進めます。Node.js 24.10 以降が必要です。発注元のアカウントは不要です。例では npm を使います。
 
 1. プロジェクトの外の空のディレクトリーから `npx --yes upwind@latest migrate /path/to/app --dry-run --json` で[読み取り専用の診断](/docs/get-started/existing-app#let-upwind-migrate-do-it)を行います。アプリの絶対パスを指定します。変更候補を示すだけで、ビルドはしません。Next.js のバージョンが不明なこと以外に移行を妨げる条件があれば止めます。
-2. プロジェクトのコードの実行を許可された場合だけ、手動で[試用するコピーを準備](/docs/get-started/existing-app#prepare-a-copy-for-a-trial)します。手順 6 まで同じコピーで作業します。コピーでの診断が成功し、`project.next.support` が `supported` の場合だけ先へ進みます。
-3. コピー内のアプリのディレクトリーで、パスを付けずに `npx --yes upwind@latest migrate --apply --json` を実行します。失敗したら止めます。`manual` のうちインストールとビルドに必要な手順を行い、`next` にあるインストールを実行します。プロジェクトの `build` スクリプトでビルドし、なければ `next` のビルドコマンドを使います。`.arkor/bundle.json` が作られたことを確かめます。
-4. [`npx upwind preview --check`](/docs/deploy/preview#check-a-build) を実行します。チェックが終わるとコマンドは終了します。失敗したら内容を記録して止めます。
-5. `npx upwind preview --port 0` をフォアグラウンドで起動します。表示されたアドレスで動的ページを開き、本文を確認して Ctrl+C でサーバーを止めます。実際のセッションや複数サーバーでの再検証など、[デプロイが必要な項目](/docs/deploy/preview#what-a-passing-check-does-not-show)は未検証と記録します。
-6. コピーから [Upwind を削除](/docs/get-started/existing-app#remove-upwind)し、`npx next build` を実行します。Upwind なしでビルドするまでに必要だった作業を記録してから、コピーを削除します。
+2. アプリとワークスペースのルートで、`postinstall` や `prepare` など、インストール時に自動で実行されるスクリプトを読みます。試用で実行されるのは最後のコミットの内容なので、`git show HEAD:package.json` などでコミットされたものを確認します。データベースのマイグレーションのように、プロジェクトの外に書き込むものがあれば、止めて確認します。プロジェクトのコードの実行を許可された場合だけ、同じ空のディレクトリーから `npx --yes upwind@latest try /path/to/app --path /products/1 --keep --json` を実行し、[コピーで試します](/docs/get-started/existing-app#try-it-on-a-copy-first)。主要な操作で使う動的ページは、それぞれ `--path` で指定します。アプリに環境変数が必要なら、テスト用の値をプロジェクトの外のファイルに書き、`--env-file` でその絶対パスを指定します。このコマンドは最後のコミットをコピーし、コピーに Upwind を設定して、インストール、ビルド、ページのチェックを行います。発注元のプロジェクトは変更せず、デプロイもしません。手順 1 で Next.js のバージョンが不明で、アプリが `latest` のようなタグを指定している場合は、先にプロジェクトを clone します。同じ空のディレクトリーで、そのタグが指すバージョンを調べ（`latest` なら `npm view next@latest version`）、clone の中のアプリの `package.json` に書いてコミットしてから、その clone を指定します。
+3. レポートを保存します。試したコミット、`verified`、`notVerified` は、下のメモの検証記録になります。`verdict` が `works` なら先へ進みます。それ以外なら `error`、`check.failures`、`pages` の内容を記録し、コピーとログが入った `upwind-try-` で始まるディレクトリーを削除して止めます。
+4. `--keep` を付けたので、コピーは `copy` の示す場所に残っています。その中のアプリのディレクトリーで、本番環境の値がないシェルから `npx upwind preview --port 0` を起動します。試用で `--env-file` を使った場合は、ここでも同じファイルを指定します。表示されたアドレスで動的ページを開き、本文を確認して Ctrl+C でサーバーを止めます。実際のセッションや複数サーバーでの再検証など、[デプロイが必要な項目](/docs/deploy/preview#what-a-passing-check-does-not-show)は未検証と記録します。
+5. コピーから [Upwind を削除](/docs/get-started/existing-app#remove-upwind)し、`npx next build` を実行します。アプリに環境変数が必要なら、テスト用の値を設定してから実行します。Upwind なしでビルドするまでに必要だった作業を記録してから、コピーとログが入った `upwind-try-` で始まるディレクトリーを削除します。
 
 ## 発注元に見せるメモ
 

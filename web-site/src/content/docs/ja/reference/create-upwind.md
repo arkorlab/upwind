@@ -166,14 +166,14 @@ export default config;
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@stayingupwind/adapter": "^0.8.0",
+    "@stayingupwind/adapter": "^0.9.0",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/node": "^24.19.2",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^6.0.3",
-    "upwind": "^0.8.0"
+    "upwind": "^0.9.0"
   }
 }
 ```

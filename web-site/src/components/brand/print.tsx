@@ -74,7 +74,7 @@ export function PrintSand({
             const ink = Math.min(1, Math.max(0, (light - 0.04) * 1.12)) ** 1.7;
             // It thins out at its foot too: the footer below is the same field, with no line between.
             const foot = ease((height - y) / height / (stacked ? 0.3 : 0.22));
-            return ink * foot * (stacked ? ease(y / height / 0.35) : ease(x / width / 0.5));
+            return ink * foot * (stacked ? ease(y / height / 0.5) ** 2 : ease(x / width / 0.5));
           },
         },
       );

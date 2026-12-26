@@ -12,7 +12,7 @@ description: Upwind を設定済みの Next.js アプリを作成し、フロン
 - **アカウントは不要です。** アプリの作成、実行、ビルドにアカウントや認証情報は要りません。`create-upwind` と `upwind` は[匿名の利用状況データ](/docs/reference/environment-variables#telemetry)を送信します。送信を止めるには、`UPWIND_TELEMETRY_DISABLED=1` を設定するなどの方法があります。
 
 :::prompt{title="Upwind アプリを作成して動作を確認する" description="新しいアプリの作成先フォルダーでコーディングエージェントに貼り付けてください。"}
-Upwind 0.8.0 を設定した Next.js アプリを新しく作成し、動作を確認してください。
+Upwind 0.9.0 を設定した Next.js アプリを新しく作成し、動作を確認してください。
 
 1. `pnpm create upwind my-app` を実行してください（別のパッケージマネージャーを使っている環境では `npm create upwind@latest my-app`、`yarn create upwind my-app`、`bun create upwind my-app` のいずれか）。Node.js は 24.10 以降が必要です。条件を満たさない場合は作業を止めて知らせてください。
 2. `dev` スクリプトで開発サーバーをバックグラウンドで起動し、`http://localhost:3000/__upwind/health` が 200 を返すまで待ってください。次に `http://localhost:3000/` にアクセスして 200 が返ることを確認し、開発サーバーを停止してください。
@@ -37,7 +37,7 @@ Upwind 0.8.0 を設定した Next.js アプリを新しく作成し、動作を�
    ```
 
    ```console nocopy
-     upwind 0.8.0 dev
+     upwind 0.9.0 dev
      - Local:     http://127.0.0.1:3000
      - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -115,8 +115,8 @@ my-app
 └── README.md
 ```
 
-- `next`、`react`、`react-dom` はアプリの依存関係です。`create-upwind` のリリース時のバージョンを起点に `^` で範囲を指定します。たとえば 0.8.0 では `next` は `^16.5.3` です。
-- `upwind` と `@stayingupwind/adapter` は `create-upwind` と同じバージョン（`^0.8.0`）の開発依存関係です。プロジェクトの作成と実行を同じリリースで始められます。
+- `next`、`react`、`react-dom` はアプリの依存関係です。`create-upwind` のリリース時のバージョンを起点に `^` で範囲を指定します。たとえば 0.9.0 では `next` は `^16.5.3` です。
+- `upwind` と `@stayingupwind/adapter` は `create-upwind` と同じバージョン（`^0.9.0`）の開発依存関係です。プロジェクトの作成と実行を同じリリースで始められます。
 - ESLint、`src/` ディレクトリー、コンポーネントライブラリーは含まれません。
 - Cloudflare へのデプロイでは自分でサーバーを用意する必要がないため、`start` スクリプトは意図的に省いています。[start スクリプトがないのはなぜですか？](/docs/resources/faq#why-is-there-no-start-script)
 

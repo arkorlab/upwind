@@ -17,7 +17,7 @@ Next.js also keeps a list of [verified adapters](https://nextjs.org/docs/app/get
 
 ## Can I try Cloudflare Workers without leaving Vercel?
 
-Yes. Nothing about trying Upwind touches your Vercel project. Start with `npx upwind@latest migrate --dry-run`, which changes no file in your app. Then add Upwind on a branch, and run `upwind build` and `upwind preview` to serve your app locally in the Workers runtime, with no Cloudflare account.
+Yes. Nothing about trying Upwind touches your Vercel project. Start with `npx upwind@latest try`, which builds and checks a temporary copy and leaves your app as it is. Then add Upwind on a branch, and run `upwind build` and `upwind preview` to serve your app locally in the Workers runtime, with no Cloudflare account.
 
 One repository can also keep deploying to both. Name the adapter in `next.config` only when `VERCEL` is not set, as [Deploy on Vercel](/docs/deploy/vercel#make-nextconfig-conditional) shows. If you name it unconditionally, Vercel's build writes an Upwind bundle instead of a Vercel deployment.
 

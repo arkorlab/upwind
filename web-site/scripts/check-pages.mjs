@@ -97,6 +97,15 @@ async function run(origin) {
       if (css !== undefined) {
         await page.addStyleTag({ content: css });
       }
+      // The Japanese face is asked for by the page's script. Before its stylesheet is there,
+      // `fonts.ready` is about the other faces: a button measured then grew when this one arrived.
+      if (/^\/ja(?:\/|$)/u.test(url)) {
+        await page.waitForFunction(() =>
+          [...document.fonts].some(({ family }) => family.includes('Noto Sans JP')),
+        );
+        // Laying the page out in it is what asks for its files.
+        await page.evaluate(() => document.body.getBoundingClientRect().height);
+      }
       await page.evaluate(() => document.fonts.ready);
       // Until the page's script runs: the picker's choices are disabled before it does.
       if (/^\/(?:ja|en)$/u.test(url)) {
@@ -180,8 +189,8 @@ async function run(origin) {
                   intro.getBoundingClientRect().bottom - proof.getBoundingClientRect().top,
                 );
               });
-            const copy = page.locator('#check button').last();
-            const mode = page.locator('#check button[aria-pressed]');
+            const copy = page.locator('#check [data-check-copy]');
+            const mode = page.locator('#check [data-check-switch]');
             const seen = { rest: await over() };
             await copy.click();
             await page.waitForTimeout(250);
@@ -192,13 +201,16 @@ async function run(origin) {
             await copy.click();
             await page.waitForTimeout(250);
             seen.cliCopied = await over();
+            await page.locator('#check [data-check-inspect]').click();
+            seen.inspect = await over();
+            await page.locator('#check [data-check-inspect]').click();
             await page.evaluate(() => {
               window.clipboardDoes = 'refuse';
             });
             await copy.click();
             await page.waitForTimeout(250);
             seen.cliRefused = await over();
-            const feedback = page.locator('#check [aria-live]');
+            const feedback = page.locator('#check [data-check-says]');
             assert.equal(await feedback.textContent(), CHECK_COPY[locale].cliRefused);
             await mode.click();
             await copy.click();
@@ -275,6 +287,253 @@ async function run(origin) {
         });
         assert.equal(seen.selected, seen.text, JSON.stringify(seen));
         assert.notEqual(seen.selectedText, seen.text, JSON.stringify(seen));
+      }),
+    );
+
+    // The switch lay over the line that opens the prompt once a reader doubled the text.
+    for (const locale of ['', '/ja']) {
+      await check(
+        `${locale || '/en'} 320px, text at 200%: the fold and the switch keep apart`,
+        () =>
+          on(locale || '/', 320, async (page) => {
+            await page.addStyleTag({ content: 'html { font-size: 200% }' });
+            const apart = await page.evaluate(() => {
+              const fold = document
+                .querySelector('#check [data-check-prompt] summary')
+                .getBoundingClientRect();
+              const other = document
+                .querySelector('#check [data-check-switch]')
+                .getBoundingClientRect();
+              return (
+                fold.right <= other.left || fold.top >= other.bottom || fold.bottom <= other.top
+              );
+            });
+            assert.equal(apart, true);
+            // The label of the button ran out of both its sides.
+            const inside = await page
+              .locator('#check [data-check-copy]')
+              .evaluate((button) => button.scrollWidth <= button.clientWidth);
+            assert.equal(inside, true);
+          }),
+      );
+    }
+
+    // The landing page's first prompt stood open above its button, and was what a phone showed first.
+    await check(
+      'ja 390px: the first prompt is folded, and a refused copy opens and selects it',
+      () =>
+        on('/ja', 390, async (page) => {
+          const state = () =>
+            page.evaluate(() => {
+              const fold = document.querySelector('#check [data-check-prompt]');
+              const text = fold.querySelector('pre');
+              return {
+                open: fold.open,
+                shown: text.checkVisibility(),
+                selected: getSelection().toString() === text.textContent,
+              };
+            });
+          assert.deepEqual(await state(), { open: false, shown: false, selected: false });
+          await page.locator('#check [data-check-prompt] summary').click();
+          assert.deepEqual(await state(), { open: true, shown: true, selected: false });
+          await page.locator('#check [data-check-prompt] summary').click();
+          await page.evaluate(() => {
+            window.clipboardDoes = 'refuse';
+          });
+          await page.locator('#check [data-check-copy]').click();
+          await page.waitForTimeout(450);
+          assert.deepEqual(await state(), { open: true, shown: true, selected: true });
+          // The commands are read before they are run: they are never folded.
+          await page.locator('#check [data-check-switch]').click();
+          await page.locator('[data-check-panel="cli"]').waitFor();
+          assert.equal(await page.locator('#check [data-check-prompt]').count(), 0);
+          assert.equal(await page.locator('#check [data-check-text]').isVisible(), true);
+          // The switch is another button in each mode: the focus goes with it, both ways.
+          const onSwitch = () =>
+            page.evaluate(() => document.activeElement?.matches('#check [data-check-switch]'));
+          assert.equal(await onSwitch(), true);
+          await page.keyboard.press('Enter');
+          await page.locator('[data-check-panel="prompt"]').waitFor();
+          assert.equal(await onSwitch(), true);
+        }),
+    );
+
+    // The example report: a dialog that keeps the page where it was, and never wider than the window.
+    for (const [locale, width] of [
+      ['en', 320],
+      ['ja', 320],
+      ['en', 1280],
+      ['ja', 1280],
+    ]) {
+      await check(`${locale} ${width}px: the example report opens, reads and closes in place`, () =>
+        on(`/${locale}`, width, async (page) => {
+          const trigger = page.locator('#check button[aria-haspopup="dialog"]');
+          await trigger.scrollIntoViewIfNeeded();
+          await page.evaluate(() => scrollBy(0, 40));
+          const before = await page.evaluate(() => scrollY);
+          await trigger.focus();
+          await page.keyboard.press('Enter');
+          const dialog = page.locator('#check dialog');
+          await dialog.waitFor();
+          assert.equal(
+            await page.evaluate(() => document.activeElement.closest('dialog') !== null),
+            true,
+          );
+          for (const name of [1, 0]) {
+            await dialog.locator('button[aria-pressed]').nth(name).click();
+            for (const summary of await dialog.locator('summary').all()) {
+              if (await summary.isVisible()) {
+                await summary.click();
+              }
+            }
+            const wide = await dialog.evaluate((element) =>
+              [element, ...element.querySelectorAll('div, pre')]
+                .filter((box) => box.scrollWidth > box.clientWidth + 1 && box.clientWidth > 0)
+                .map((box) => box.className),
+            );
+            assert.deepEqual(wide, []);
+          }
+          await page.keyboard.press('Escape');
+          await dialog.waitFor({ state: 'hidden' });
+          assert.equal(await page.evaluate(() => scrollY), before);
+          assert.equal(
+            await page.evaluate(() => document.activeElement.getAttribute('aria-haspopup')),
+            'dialog',
+          );
+        }),
+      );
+    }
+
+    // The close button is white, and the paper under it was white too once the sheet was scrolled.
+    for (const [width, height] of [
+      [375, 667],
+      [844, 390],
+    ]) {
+      await check(
+        `ja ${width}x${height}: the results keep the field behind their close button`,
+        () =>
+          on('/ja', width, async (page) => {
+            await page.setViewportSize({ width, height });
+            await page.locator('#check button[aria-haspopup="dialog"]').click();
+            const seen = await page.locator('#check dialog').evaluate((dialog) => {
+              const title = document.getElementById(dialog.getAttribute('aria-labelledby'));
+              const bar = title.parentElement;
+              bar.parentElement.scrollTop = bar.parentElement.scrollHeight;
+              const close = [...dialog.children].find((child) => child.matches('button'));
+              const box = close.getBoundingClientRect();
+              const under = document
+                .elementsFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+                .filter((element) => !close.contains(element));
+              return { scrolled: bar.parentElement.scrollTop, onBar: under[0] === bar };
+            });
+            assert.ok(seen.scrolled > 0, JSON.stringify(seen));
+            assert.ok(seen.onBar, JSON.stringify(seen));
+          }),
+      );
+    }
+
+    // The prompt in the results' foot, which does not scroll: opened, it was taller than the dialog.
+    for (const [width, height] of [
+      [375, 667],
+      [960, 600],
+      [1280, 640],
+    ]) {
+      await check(`ja ${width}x${height}: the results' prompt opens inside the window`, () =>
+        on('/ja', width, async (page) => {
+          await page.setViewportSize({ width, height });
+          await page.locator('#check button[aria-haspopup="dialog"]').click();
+          const foot = page.locator('#check dialog details:has(> pre[id$="prompt"])');
+          await foot.locator('summary').click();
+          const seen = await foot.evaluate((details) => {
+            const panel = details.parentElement.parentElement;
+            const text = details.querySelector('pre');
+            text.scrollTop = text.scrollHeight;
+            return {
+              top: panel.getBoundingClientRect().top,
+              bottom: panel.getBoundingClientRect().bottom,
+              end: Math.round(text.scrollHeight - text.clientHeight - text.scrollTop),
+            };
+          });
+          assert.ok(seen.top >= 0 && seen.bottom <= height + 1, JSON.stringify(seen));
+          assert.ok(seen.end <= 1, JSON.stringify(seen));
+        }),
+      );
+    }
+
+    // The strip behind a phone's clock is the body's colour in Safari, and was white over the black page.
+    for (const scheme of ['light', 'dark']) {
+      await check(
+        `ja 402px, ${scheme}: the field is behind the page, and paper under its text`,
+        () =>
+          on('/ja', 402, async (page) => {
+            await page.emulateMedia({ colorScheme: scheme });
+            const seen = await page.evaluate(() => {
+              const ground = (selector, part) =>
+                getComputedStyle(document.querySelector(selector), part).backgroundColor;
+              return {
+                body: ground('body'),
+                field: ground('section[data-track-section="hero"]', '::before'),
+                paper: ground('[data-opens-on-field]'),
+                token: (() => {
+                  const probe = document.body.appendChild(document.createElement('i'));
+                  probe.style.backgroundColor = 'var(--color-bg)';
+                  return getComputedStyle(probe).backgroundColor;
+                })(),
+              };
+            });
+            assert.equal(seen.body, seen.field);
+            assert.equal(seen.paper, seen.token);
+            assert.notEqual(seen.paper, seen.field);
+          }),
+      );
+    }
+
+    // The repository's mark and its stars joined the bar, which broke into two lines on a phone.
+    for (const [locale, width] of [
+      ['en', 320],
+      ['en', 402],
+      ['en', 390],
+      ['ja', 320],
+      ['ja', 375],
+      ['ja', 390],
+      ['ja', 402],
+    ]) {
+      await check(`${locale} ${width}px: the bar with the repository in it is one line`, () =>
+        on(`/${locale}`, width, async (page) => {
+          const seen = await page.evaluate(() => {
+            const bar = document.querySelector('header');
+            const tops = [...bar.querySelectorAll('nav > *, :scope > a:not(.sr-only)')]
+              .filter((item) => item.getClientRects().length > 0)
+              .map((item) => {
+                const box = item.getBoundingClientRect();
+                return Math.round(box.top + box.height / 2);
+              });
+            const link = bar.querySelector('a[href^="https://github.com/"]');
+            return {
+              lines: new Set(tops).size,
+              shown: link.getClientRects().length > 0,
+              named: link.getAttribute('aria-label').startsWith('GitHub'),
+              wide: document.documentElement.scrollWidth > innerWidth,
+            };
+          });
+          assert.deepEqual(seen, { lines: 1, shown: true, named: true, wide: false });
+        }),
+      );
+    }
+
+    // A prompt that makes an app was said to need "your app open", when there is none yet.
+    await check('en: the prompt for a new app does not ask for an app to be open', () =>
+      on('/en', 1280, async (page) => {
+        const said = async () =>
+          (await page.locator('#agents p[aria-live]').last().textContent()) ?? '';
+        await page.locator('#agents button').first().click();
+        await page.waitForTimeout(300);
+        assert.match(await said(), /your app open/u);
+        await page.locator('#agents label').last().click();
+        await page.locator('#agents button').first().click();
+        await page.waitForTimeout(300);
+        assert.doesNotMatch(await said(), /your app/u);
+        assert.notEqual(await said(), '');
       }),
     );
 

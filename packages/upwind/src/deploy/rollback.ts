@@ -397,6 +397,8 @@ async function restage(input: Restaging): Promise<Served | undefined> {
     message: input.message,
     existing: new Set(account.projectWorkers),
     ...crons,
+    sleep: input.io.sleep,
+    now: input.io.now,
   });
   return { versionId: edge.versionId, manifestId: staged.manifestId, crons: crons.crons };
 }

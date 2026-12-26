@@ -38,14 +38,18 @@ export interface Copy {
     readonly skipToContent: string;
     readonly docs: string;
     readonly repository: string;
+    /** Said after the repository's name, with `{count}` where the number goes. */
+    readonly stars: string;
     readonly npm: string;
   };
   readonly hero: {
     /** The headline, broken where it is meant to break. It says what Upwind is, in both languages. */
     readonly title: readonly string[];
     /** Where it runs, and what the reader keeps. */
-    readonly body: string;
-    /** What is checked, said in a few words on a link to the page that shows it. */
+    readonly body: readonly string[];
+    /** What it is built on: the one interface, named where it is easy to find. */
+    readonly builtOn: string;
+    /** What is tested, and how often, on a link to the page that shows it. Upwind's own tests, not a check of the reader's app. */
     readonly badge: string;
   };
   /** Why Upwind: the reasons, and what was measured. */
@@ -118,6 +122,8 @@ export interface Copy {
     readonly title: string;
     readonly items: Readonly<Record<Command, string>>;
     readonly reference: string;
+    /** To the page for who would serve other people's apps: a bundle can go to a host of their own. */
+    readonly hosts: string;
   };
   readonly open: {
     readonly title: string;

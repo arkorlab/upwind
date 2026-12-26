@@ -890,6 +890,51 @@ drivers as they are. A project that uses neither driver gets the same bundle as 
 PostgreSQL wire server in the test process, bundled both ways a build carries them: into the
 app bundle, and as the linked ES modules a Turbopack chunk imports.
 
+## Redis clients
+
+`redis` (node-redis) documents one client for the process, made at module scope and connected once.
+In a Function, its second request fails as a pooled PostgreSQL connection's does. What
+`createClient` and `createClientPool` make is served one per request as well, by the same means:
+
+- **`modifyConfig`** adds `redis` and `@redis/client` to `serverExternalPackages`, each where the
+  project neither lists it already nor transpiles it. `redis` is made on `@redis/client`, which
+  other packages (`@keyv/redis`) import themselves.
+- **The Function's bundler** resolves the entry of `@redis/client` to a module of its own, which
+  hands whatever imports it the package with those two functions replaced (`scopedRedis`).
+
+`packages/runtime/src/redis-clients.ts` serves them. A request's client is a duplicate of the
+application's, made the first time the request uses it. What one request does to the client, the
+next ones find done:
+
+- **Connected or closed.** Where the application has connected its client, in whichever request, a
+  request's own is connected as it is made. Closed in one, it is closed in the next ones, until the
+  application connects it again.
+- **On another database**, once the application has selected one.
+- **With what the application added**, such as a method of its own.
+- **Listened to.** What a request's client emits, the application's emits, since the listeners are
+  on that one. Each is called on the client the application holds.
+
+A view of a client (`withTypeMapping()`, `legacy()`, `v4`, …), a module's commands (`client.json`), a
+`duplicate()` and a `createPool()` are served the same way.
+
+The application did not ask for a request's connection, and cannot wait for it. So what is sent
+first waits, even under `disableOfflineQueue`, and `isReady` is true from the start. While Redis is
+down, both are what they would be on a server: `isReady` is false, and commands are refused under
+`disableOfflineQueue`. The request that finds Redis gone has what waits refused too, where the
+application relied on either. A request that is answered without Redis goes on for a second at most,
+to learn whether it is back.
+
+Two options are not as the application's client has them. Client-side caching is off in a request's
+client: what makes an entry stale is told to the connection that read it, which ends with the
+request. And maintenance notifications are off unless the application turns them on: release 6 looks
+the server's name up over DNS before it asks for them, and does not connect where that fails.
+
+This holds from `redis` 4.1, the first release made on `@redis/client`. `createCluster` and
+`createSentinel` are left as they are. As with `postgres`, webpack bundles a copy that the project
+directory does not resolve into the chunks, where it is served as it is: the one `@keyv/redis`
+brings, under pnpm, unless the project depends on `@redis/client` as well. The same suite runs 4.7,
+5.12 and 6.4 in workerd against a Redis wire server in the test process.
+
 ## MCP route handlers
 
 On Cloudflare, `@next/mcp` validates tool schemas with the MCP SDK's Workers validator. The SDK's

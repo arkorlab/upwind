@@ -142,26 +142,49 @@ How it is wired:
 
 What is captured:
 
-| Event                                                                                                                             | What it answers                                                                                |
-| --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `$pageview`, `$pageleave` (with scroll depth), `$autocapture`, `$rageclick`, `$dead_click`, `$web_vitals`, `$exception`, heatmaps | PostHog's own: traffic, paths, bounce, frustration, performance                                |
-| `landing:section_view_v2`                                                                                                         | How far down the landing page readers get, section by section                                  |
-| `landing:create_command_copy`                                                                                                     | Who copied `pnpm create upwind`                                                                |
-| `landing:agent_prompt_copy`, `landing:agent_command_copy`                                                                         | Which task readers hand to an agent or run themselves, and whether a copy worked               |
-| `landing:agent_goal_select`                                                                                                       | Which job readers choose in the list of prompts                                                |
-| `landing:faq_toggle`                                                                                                              | Which of the landing page's questions are opened, by their fixed ids                           |
-| `site:check_mode_switch`                                                                                                          | Who turns the check panel to the commands or back, on the landing page or in the documentation |
-| `site:agent_link_click`                                                                                                           | Which agent a prompt was opened in, and from where; not whether it opened or was sent          |
-| `site:outbound_link_click`                                                                                                        | Who left for GitHub, npm or an assistant, and from where                                       |
-| `site:internal_link_click`                                                                                                        | Which control readers navigate with: header, sidebar, pager, TOC                               |
-| `site:language_switch_click`, `site:not_found_view`                                                                               | Language changes; broken links                                                                 |
-| `docs:search_*`                                                                                                                   | How much readers search, how often it finds nothing, the result chosen                         |
-| `docs:page_copy`, `docs:code_block_copy`, `docs:prompt_copy`, `docs:heading_link_copy`                                            | What is taken away from a page                                                                 |
-| `docs:article_end_view`                                                                                                           | Whether a page is read to the end                                                              |
-| `docs:tab_click`, `docs:theme_toggle_click`, `docs:mobile_nav_view`, `docs:page_actions_view`                                     | How the documentation's controls are used                                                      |
+| Event                                                                                                                             | What it answers                                                                                                                 |
+| --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `$pageview`, `$pageleave` (with scroll depth), `$autocapture`, `$rageclick`, `$dead_click`, `$web_vitals`, `$exception`, heatmaps | PostHog's own: traffic, paths, bounce, frustration, performance                                                                 |
+| `landing:section_view_v2`                                                                                                         | How far down the landing page readers get, section by section                                                                   |
+| `landing:create_command_copy`                                                                                                     | Who copied `pnpm create upwind`                                                                                                 |
+| `landing:agent_prompt_copy`, `landing:agent_command_copy`                                                                         | Which task readers hand to an agent or run themselves, and whether a copy worked                                                |
+| `landing:prompt_view`                                                                                                             | Who reads the first screen's prompt before taking it                                                                            |
+| `landing:example_report_view`, `landing:example_report_select`, `landing:example_report_detail_view`                              | Who opens the example results, for which outcome, and whether they look at the changes, at what was not tested or at the output |
+| `landing:agent_goal_select`                                                                                                       | Which job readers choose in the list of prompts                                                                                 |
+| `landing:faq_toggle`                                                                                                              | Which of the landing page's questions are opened, by their fixed ids                                                            |
+| `site:check_mode_switch`                                                                                                          | Who turns the check panel to the commands or back, on the landing page or in the documentation                                  |
+| `site:agent_link_click`                                                                                                           | Which agent a prompt was opened in, and from where; not whether it opened or was sent                                           |
+| `site:outbound_link_click`                                                                                                        | Who left for GitHub, npm or an assistant, and from where                                                                        |
+| `site:internal_link_click`                                                                                                        | Which control readers navigate with: header, sidebar, pager, TOC                                                                |
+| `site:language_switch_click`, `site:not_found_view`                                                                               | Language changes; broken links                                                                                                  |
+| `docs:search_*`                                                                                                                   | How much readers search, how often it finds nothing, the result chosen                                                          |
+| `docs:page_copy`, `docs:code_block_copy`, `docs:prompt_copy`, `docs:heading_link_copy`                                            | What is taken away from a page                                                                                                  |
+| `docs:article_end_view`                                                                                                           | Whether a page is read to the end                                                                                               |
+| `docs:tab_click`, `docs:theme_toggle_click`, `docs:mobile_nav_view`, `docs:page_actions_view`                                     | How the documentation's controls are used                                                                                       |
 
 Every event also carries `site_area` (`landing`, `docs`, `other`), `site_locale` and, on a
 documentation page, `docs_slug`.
+
+A copy on the landing page says where it was made, in `prompt_source`: `hero` for the panel, its
+commands included, `example_report` and `agents`. Only the command further down the page has none.
+`goal_name` says which prompt it was. Of its values, `try_app` is `upwind try` on a copy of the app,
+and `check_app` the diagnosis that only reads. None of these events holds what was copied, and a
+copy is not a run: the site cannot know whether a prompt was pasted. `site:check_mode_switch` with
+`inspect` is a reader who chose not to have the app's code run.
+
+Whether the example results lead to more copies is two numbers: of the visits with
+`landing:example_report_view`, the share that has a later `landing:agent_prompt_copy` with
+`is_success`, against the same share of the visits that did not open them. Who opens them is already
+curious, so the difference is not their effect alone: compare the copies of all visits before and after
+the release as well. The hero's link to what is tested is a `site:internal_link_click` with the
+placement `hero`.
+
+### The example results
+
+`src/content/example-reports.json` holds what the released `upwind try` said about three example apps.
+`node scripts/example-report.mjs` makes the apps, runs it and writes the file again, in about two
+minutes. Run it after moving this project to another `upwind`, and read what changed: a test fails where
+the reports hold a step, a file or a reason that `src/lib/example-report.ts` has no words for.
 
 ```bash
 node --test scripts/*.test.mjs          # the same tests as the website job in CI

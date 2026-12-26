@@ -14,15 +14,15 @@ To have an agent try Upwind on an existing app, tell it:
 Set up https://upwind.surf/SKILL.md and try Upwind on this project.
 ```
 
-[`SKILL.md`](https://upwind.surf/SKILL.md) is a short [Agent Skill](https://agentskills.io) that works from its address, with nothing installed. It has the agent run `upwind migrate --dry-run --json`, which writes nothing, and stop where the app does not fit. It then builds a disposable copy of your last commit, checks real pages in the local Workers runtime, and reports what worked and what is untested. Your project, its Vercel settings and its DNS stay as they are, and it deploys only when you ask.
+[`SKILL.md`](https://upwind.surf/SKILL.md) is a short [Agent Skill](https://agentskills.io) that works from its address, with nothing installed. It has the agent run [`upwind try`](/docs/reference/cli#upwind-try), which builds a temporary copy of your last commit, asks real pages of it in the local Workers runtime and deletes it, then report which pages answered and what, if anything, has to change. If you only ask whether the app fits, it runs `upwind migrate --dry-run --json`, which reads the app and builds nothing. Your project, its Vercel settings and its DNS stay as they are, and it deploys only when you ask.
 
-To keep it in a project you trust, for work after the first try (npx downloads from the registry that the project's `.npmrc` names):
+To keep it in your project, for work after the first try:
 
 ```sh
 npx skills add arkorlab/upwind
 ```
 
-It is written for the release on npm. From the first release after 0.8.0, the `upwind` package also carries the Skill of its own version, in `node_modules/upwind/dist/skills/upwind/SKILL.md`; `npx skills sync` links the Skills of a project's direct dependencies, so that one changes when you upgrade.
+It is written for the release on npm. From 0.9.0, the `upwind` package also carries the Skill of its own version, in `node_modules/upwind/dist/skills/upwind/SKILL.md`; `npx skills sync` links the Skills of a project's direct dependencies, so that one changes when you upgrade.
 
 ## `AGENTS.md` in your project
 
@@ -157,7 +157,7 @@ until curl -sf http://localhost:3000/__upwind/health > /dev/null; do sleep 1; do
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.8.0",
+  "upwind": "0.9.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",

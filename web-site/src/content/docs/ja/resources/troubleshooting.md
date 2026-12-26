@@ -11,7 +11,7 @@ Upwind のメッセージには、何が起きたか、なぜ起きたか、ど�
 
 - **どのパッケージが出力したか。** 各メッセージの先頭には出力元を示す `create-upwind:`、`upwind:`（CLI）、`@stayingupwind/adapter:`（`next build` 実行中のアダプター）のいずれかが付きます。`@stayingupwind/sdk` のエラーは `` `db` `` などの使用したアクセサー名か `@stayingupwind/sdk` で始まります。それ以外は Next.js、Node.js、または自分のコードからの出力です。
 - **どのバージョンを使っているか。** `upwind --version` を確認し、プロジェクト内の `upwind`、`@stayingupwind/adapter`、ほかの `@stayingupwind/*` パッケージが同じバージョンか調べてください。混在すると単一のメッセージからは原因を特定できない障害が起こります。各バージョンの内容は[リリース状況](/docs/resources/release-status)をご覧ください。
-- **使っているバージョンにその機能があるか。** このドキュメントは npm 公開版の 0.8.0 を対象とし、:badge[次のリリース]{tone="next"} が付いた箇所ではそれより先に進んだ `main` を説明しています。古いバージョンで手順を試すと「unknown command」、未知のオプション、インポートの解決失敗などのエラーが出ます。[0.7.0 からの変更点](/docs/resources/release-status#what-changed-from-070)と、[0.4.0 のプロジェクトで使えないもの](/docs/resources/release-status#what-changed-from-040)はリリース状況のページにまとめています。
+- **使っているバージョンにその機能があるか。** このドキュメントは npm 公開版の 0.9.0 を対象とし、:badge[次のリリース]{tone="next"} が付いた箇所ではそれより先に進んだ `main` を説明しています。古いバージョンで手順を試すと「unknown command」、未知のオプション、インポートの解決失敗などのエラーが出ます。[0.8.0 からの変更点](/docs/resources/release-status#what-changed-from-080)と、[0.4.0 のプロジェクトで使えないもの](/docs/resources/release-status#what-changed-from-040)はリリース状況のページにまとめています。
 
 :::prompt{title="このプロジェクトの Upwind エラーを診断する" description="エージェントが問題を再現し、このページでメッセージを探して、記載された対処法を適用し検証します。"}
 Upwind を使っているこの Next.js プロジェクトで問題が起きています。原因を突き止めて修正してください。
@@ -114,9 +114,9 @@ https://github.com/arkorlab/upwind/blob/main/docs/telemetry.md
 upwind: Unexpected identifier 'handle'
 ```
 
-**原因。** `upwind` には Node.js 24.10 以降が必要ですが、それより古い Node.js で実行しています。npm と npx は警告（`EBADENGINE`）を出すだけでコマンドを実行するため、0.7.0 と 0.8.0 は古い Node.js が解釈できない構文で失敗します。:badge[次のリリース]{tone="next"} 0.8.0 より後のバージョンでは、代わりに `upwind <version> runs on Node.js 24.10 and later, and this is 22.24.0` と下記のコマンドを表示し、stage は `unsupported-node` になります。
+**原因。** `upwind` には Node.js 24.10 以降が必要ですが、それより古い Node.js で実行しています。npm と npx は警告（`EBADENGINE`）を出すだけでコマンドを実行するため、0.7.0 と 0.8.0 は古い Node.js が解釈できない構文で失敗します。0.8.0 より後のバージョンでは、代わりに `upwind <version> runs on Node.js 24.10 and later, and this is 22.24.0` と下記のコマンドを表示し、stage は `unsupported-node` になります。
 
-`next.config` でアダプターを指定している場合は、素の `next build` も `SyntaxError: Unexpected identifier 'bundle'` で失敗します。Next.js がアダプターを直接読み込むためです。:badge[次のリリース]{tone="next"} 0.8.0 より後では、`@stayingupwind/adapter <version> runs on Node.js 24 and later, and this build runs on 22.24.0` と表示して終了します。
+`next.config` でアダプターを指定している場合は、素の `next build` も `SyntaxError: Unexpected identifier 'bundle'` で失敗します。Next.js がアダプターを直接読み込むためです。0.9.0 以降は、`@stayingupwind/adapter <version> runs on Node.js 24 and later, and this build runs on 22.24.0` と表示して終了します。
 
 **対処。** Node.js 24.10 以降に切り替えるか、その実行だけで使う Node.js を npx に用意させてください。後者はマシンにインストール済みのものを変更しません。
 
@@ -140,7 +140,7 @@ upwind: upwind: failed to bridge Next cache module file:///home/you/app/node_mod
 
 **原因。** `upwind` 0.4.0 の全プロジェクトで発生するバグです。開発サーバーのモジュールフックがアダプター自身のバンドルを Next.js のキャッシュモジュールと誤認します。0.5.0 で修正済みです。
 
-**対処法。** Upwind の全パッケージを現在のリリース（0.8.0）にアップグレードします。回避策としてプロジェクトの `dev` スクリプトを `node --import @stayingupwind/adapter node_modules/upwind/dist/cli.js dev` に変更していた場合は `upwind dev` に戻してください。[0.4.0 からのアップグレード](/docs/resources/release-status#upgrading-from-040)をご覧ください。
+**対処法。** Upwind の全パッケージを現在のリリース（0.9.0）にアップグレードします。回避策としてプロジェクトの `dev` スクリプトを `node --import @stayingupwind/adapter node_modules/upwind/dist/cli.js dev` に変更していた場合は `upwind dev` に戻してください。[0.4.0 からのアップグレード](/docs/resources/release-status#upgrading-from-040)をご覧ください。
 
 ### Next.js がインストールされていない
 
@@ -223,7 +223,7 @@ upwind: upwind: this Next.js devtools restart module has an unsupported exit con
 upwind: Next.js 16.5.1 is older than 16.5.2, the first release with the newest security fixes that upwind knows of, and a development run is the one that optimizes images itself — https://nextjs.org/blog/december-2026-security-release
 ```
 
-**原因。** インストール済みの Next.js が Upwind の把握する最新のセキュリティーリリース（0.8.0 では 16.5.2）より古いためです。上のインストール済みバージョンは一例です。
+**原因。** インストール済みの Next.js が Upwind の把握する最新のセキュリティーリリース（0.9.0 では 16.5.2）より古いためです。上のインストール済みバージョンは一例です。
 
 **対処法。** `next` をアップグレードしてください。そのままでもサーバーは動きますが、更新するまで警告が繰り返し表示されます。
 
@@ -369,7 +369,7 @@ PatchError: @stayingupwind/adapter: load-manifest could not patch /home/you/app/
 
 **最もよくあるのは Next.js 16.5 と Upwind 0.4.0 の組み合わせ**で、上記の `load-manifest` メッセージが表示されます。0.4.0 のアダプターは、ピア依存関係の範囲上は npm が 16.5 をインストールできますが、16.5 をビルドできません。`create-upwind` 0.4.0 で作成したプロジェクトは `^16.4.2` を指定するため 16.5 が入ります。
 
-**対処法。** 0.4.0 を使っている場合は、16.5 をビルドできる現在のリリース（0.8.0）に Upwind の全パッケージを更新します。[0.4.0 からのアップグレード](/docs/resources/release-status#upgrading-from-040)をご覧ください。それ以外は `>=16.2.0 <17` の範囲の Next.js を使います。範囲内でアダプターも最新版なら、Next.js のバージョンを添えて [Issue を作成してください](https://github.com/arkorlab/upwind/issues/new)。
+**対処法。** 0.4.0 を使っている場合は、16.5 をビルドできる現在のリリース（0.9.0）に Upwind の全パッケージを更新します。[0.4.0 からのアップグレード](/docs/resources/release-status#upgrading-from-040)をご覧ください。それ以外は `>=16.2.0 <17` の範囲の Next.js を使います。範囲内でアダプターも最新版なら、Next.js のバージョンを添えて [Issue を作成してください](https://github.com/arkorlab/upwind/issues/new)。
 
 ### Webpack
 
@@ -510,7 +510,7 @@ upwind: VERCEL is set, so this command names no adapter and publishes no storage
 upwind: unknown command `deploy`; the commands are `dev` and `build`
 ```
 
-Upwind の全パッケージを現在のリリース（0.8.0）にアップグレードしてください。これらのコマンドが出力するメッセージは次のとおりです。
+Upwind の全パッケージを現在のリリース（0.9.0）にアップグレードしてください。これらのコマンドが出力するメッセージは次のとおりです。
 
 | メッセージ                                                                                                                                 | 原因と対処法                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -536,11 +536,11 @@ Upwind の全パッケージを現在のリリース（0.8.0）にアップグ�
 - 実行したコマンドと、`upwind:` および `@stayingupwind/adapter:` の全行を含む出力の全文。失敗時に `upwind` が最後に表示する要約がある場合は、それも含めてください
 - 関係しそうなアプリの構成。ルーター、`runtime = 'edge'` のルート、独自のキャッシュハンドラー、モノレポ、pnpm 以外のパッケージマネージャーなど
 
-`preview`、`inspect`、`migrate`、`deploy`、`deployments`、`rollback`、`destroy` は、失敗すると最後に要約を表示します。そのまま貼り付けられます。
+`preview`、`inspect`、`try`、`migrate`、`deploy`、`deployments`、`rollback`、`destroy` は、失敗すると最後に要約を表示します。そのまま貼り付けられます。
 
 ```text nocopy
 upwind: summary of this failure, with no secrets, paths, account or log in it — yours to share if you choose:
-  upwind 0.8.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
+  upwind 0.9.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
   next: upwind deploy --dry-run
 ```
 

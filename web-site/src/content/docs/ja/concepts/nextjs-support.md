@@ -160,6 +160,7 @@ next 15.5.0 is outside the versions deployed (>=16.2.0 <17.0.0)
 | Go プロキシー（`proxy.go`、実験的）                                                | 専用の Worker。Next.js 16.5 と `experimental.goRoutes` が必要                                                                                |
 | Python Functions（`api/**/*.py`、実験的）                                          | ホストが動かすコンテナーで実行。`upwind deploy` ではコンテナーを使えない。[Python Functions](/docs/develop/runtimes#python-functions) を参照 |
 | モジュールスコープで作成する PostgreSQL クライアント（`postgres`、`pg` の `Pool`） | リクエストごとに 1 つずつ使用。[PostgreSQL](/docs/storage/database#postgresql) を参照                                                        |
+| モジュールスコープで作成する Redis クライアント（`redis`）                         | :badge[次のリリース]{tone="next"} リクエストごとに 1 つずつ使用。[Redis](/docs/storage/database#redis) を参照                                |
 | MCP のルートハンドラー（`@next/mcp`）                                              | ツールのスキーマは、コードを生成しない MCP SDK の Workers 向けバリデーターで検証                                                             |
 | Webpack ビルド（実験的）                                                           | [バンドラー](#bundlers)を参照                                                                                                                |
 
@@ -204,7 +205,7 @@ webpack ではネイティブ Function（`Webpack server builds with native Node
 
 対応範囲の下限は Adapter API の構造に基づくため、既知の脆弱性がある Next.js リリースも範囲内に含まれます。16.2 にとどまる必要があるプロジェクトでも、バージョンの問題を把握したうえでビルドしてデプロイできるように、Upwind は警告を出して続行します。
 
-警告には**セキュリティー修正の基準バージョン**を使います。これは使用中の Upwind が把握している、セキュリティー修正を含む最新の Next.js リリースです。Upwind 0.8.0 では **16.5.2**、canary では `16.6.0-canary.21` です。警告には[そのリリースのアドバイザリー](https://nextjs.org/blog/december-2026-security-release)へのリンクが付きます。
+警告には**セキュリティー修正の基準バージョン**を使います。これは使用中の Upwind が把握している、セキュリティー修正を含む最新の Next.js リリースです。Upwind 0.9.0 では **16.5.2**、canary では `16.6.0-canary.21` です。警告には[そのリリースのアドバイザリー](https://nextjs.org/blog/december-2026-security-release)へのリンクが付きます。
 
 バージョンの判定方法は次のとおりです。
 

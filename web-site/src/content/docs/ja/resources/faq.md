@@ -3,7 +3,7 @@ title: よくある質問
 description: Upwind を使い始めるときによくある質問にお答えします。アカウント、`next dev` と `next build`、start スクリプトがない理由、`/__upwind`、`AGENTS.md`、ローカルデータ、対応バージョン、リリース内容を取り上げます。
 ---
 
-各回答には、詳しく解説したページへのリンクがあります。ここでは npm で公開中の 0.8.0 について説明します。0.7.0 からの変更点は[リリース状況](/docs/resources/release-status#what-changed-from-070)をご覧ください。
+各回答には、詳しく解説したページへのリンクがあります。ここでは npm で公開中の 0.9.0 について説明します。0.8.0 からの変更点は[リリース状況](/docs/resources/release-status#what-changed-from-080)をご覧ください。
 
 OpenNext や vinext との違い、移行後にアプリを確認する方法、無効化がほかの isolate に届くかどうかは、[その他のよくある質問](/docs/resources/common-questions)をご覧ください。
 
@@ -58,7 +58,7 @@ Upwind のバージョンは固定し、更新するときはリリースノー�
 - **16.2 から 16.5 までビルドできます。** `create-upwind` で作成したプロジェクトは `^16.5.3` を指定します。Upwind 0.4.0 のままでは 16.5 をビルドできません。[0.4.0 からのアップグレード](/docs/resources/release-status#upgrading-from-040)をご覧ください。
 - **16.2** でも動きますが、プリレンダリング結果を分類する機能がないため、ビルド時に `/_next/static/immutable/*` を無効にし、その旨を表示します。
 - **16.3** で初めて `AGENTS.md` のエージェント向けルールと、ホスト向けのクライアント計装が導入されました。
-- **Upwind は警告を表示します。** 対象は、Upwind が把握している最新のセキュリティーリリース（0.8.0 では 16.5.2）より古い Next.js です。警告で処理が止まることはありません。
+- **Upwind は警告を表示します。** 対象は、Upwind が把握している最新のセキュリティーリリース（0.9.0 では 16.5.2）より古い Next.js です。警告で処理が止まることはありません。
 
 Adapter API だけでは対応できない箇所には、アダプターが Next.js の出力にパッチを当てます。全パッチを対応範囲内の Next.js の各リリースに対して毎日検証しています。[Next.js の対応状況](/docs/concepts/nextjs-support)をご覧ください。
 
@@ -172,7 +172,7 @@ Next.js は自身の場所を基準に `adapterPath` を解決します。pnpm �
 Upwind は MIT License と Apache License 2.0 のいずれかを選べるオープンソースで、無料です。費用がかかるのは実行環境です。Cloudflare アカウントの利用料、自分のサーバーの費用、利用するホストの料金などが該当します。
 
 - **インストール、ビルド、プレビュー**にアカウントは要らず、費用もかかりません。
-- **自分の Cloudflare アカウントへの `upwind deploy`** は、Workers Paid と、アカウントでの R2 の有効化を前提にしています。デプロイのファイルを R2 バケットに置くためです。2026-12-25 時点の Cloudflare の[料金ページ](https://developers.cloudflare.com/workers/platform/pricing/)では、このプランの最低料金は 1 アカウントあたり月 5 米ドルで、従量分が加わります。Free プランでは検証していません。[デプロイに必要なもの](/docs/deploy/cloudflare#before-you-begin)も参照してください。
+- **自分の Cloudflare アカウントへの `upwind deploy`** は、Workers Paid と、アカウントでの R2 の有効化を前提にしています。デプロイのファイルを R2 バケットに置くためです。2026-12-25 時点の Cloudflare の[料金ページ](https://developers.cloudflare.com/workers/platform/pricing/)では、このプランの最低料金は 1 アカウントあたり月 5 米ドルで、従量分が加わります。[デプロイに必要なもの](/docs/deploy/cloudflare#before-you-begin)も参照してください。
 - **[Node.js ターゲット](/docs/deploy/node)**に Cloudflare アカウントは要りません。費用は、動かすサーバーの分だけです。
 
 詳しくは [Upwind には Cloudflare Workers Paid が必要ですか？](/docs/resources/common-questions#does-upwind-need-cloudflare-workers-paid)にあります。

@@ -18,7 +18,7 @@ Four names are looked for directly in the project directory, in this order. **Th
 | —     | a host's own names | Whatever the host passes as `hostConfigFiles` to `createAdapter` | every key        |
 | 4     | `vercel.json`      | Strict JSON                                                      | **`crons` only** |
 
-`vercel.json` is read only for `crons`. Everything else in it is Vercel's deployment configuration and is ignored, including its `functions`, which means something different there. A project that has both an `upwind.json` and a `vercel.json` gets only the `upwind.json`. :badge[Next release]{tone="next"} When that file has no `crons` key and `vercel.json` has cron jobs, the build warns that they are not in the deployment. Copy them over, or write `crons: []` if they are not to run.
+`vercel.json` is read only for `crons`. Everything else in it is Vercel's deployment configuration and is ignored, including its `functions`, which means something different there. A project that has both an `upwind.json` and a `vercel.json` gets only the `upwind.json`. From 0.9.0, when that file has no `crons` key and `vercel.json` has cron jobs, the build warns that they are not in the deployment. Copy them over, or write `crons: []` if they are not to run.
 
 If no file exists, the configuration is empty: no cron jobs, no hints, and the defaults below.
 

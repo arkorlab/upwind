@@ -2,7 +2,7 @@
 
 import { type ReactNode, useEffect, useRef } from 'react';
 
-import { CARD_FIELD, CREST_FIELD } from '@/brand/upwind/boundary.ts';
+import { CARD_FIELD, CREST_FIELD, HERO_FIELD } from '@/brand/upwind/boundary.ts';
 import { pageStrips, type Piece } from '@/brand/upwind/pieces.ts';
 import type { SandReply, SandRequest } from '@/brand/upwind/sand.worker.ts';
 import { cx } from '@/components/docs/cx.ts';
@@ -182,18 +182,15 @@ export function PageDust({
  * The field above coming down into the one below, for fields that are stacked: every section on a
  * phone, and the foot of the page on any screen.
  *
- * `from` is the colour of the field above. `art` says what is below is a picture rather than a flat
- * field, over which the sand stays the field's own colour in both schemes.
+ * `from` is the colour of the field above.
  */
 export function Crest({
   from,
   seed,
-  art = false,
   className,
 }: {
   readonly from: 'field' | 'bg';
   readonly seed: number;
-  readonly art?: boolean;
   readonly className?: string | undefined;
 }): ReactNode {
   return (
@@ -213,9 +210,25 @@ export function Crest({
         className={cx(
           'absolute top-0 left-0 aspect-100/60 w-full',
           from === 'field' ? 'text-field' : 'text-bg',
-          !art && LIGHT_IN_DARK,
+          LIGHT_IN_DARK,
         )}
       />
+    </div>
+  );
+}
+
+/** The first screen's field on a phone, coming down beside its picture. It fills its box. */
+export function HeroField({ className }: { readonly className?: string | undefined }): ReactNode {
+  return (
+    <div aria-hidden="true" className={cx('absolute inset-0', className)}>
+      <svg
+        viewBox={`0 0 ${HERO_FIELD.width} ${HERO_FIELD.height}`}
+        preserveAspectRatio="none"
+        className="absolute inset-0 size-full fill-field"
+      >
+        <path d={HERO_FIELD.path} />
+      </svg>
+      <Canvas piece={{ kind: 'hero' }} className="absolute inset-0 size-full text-field" />
     </div>
   );
 }

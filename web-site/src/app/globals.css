@@ -92,6 +92,25 @@
       Consolas, monospace;
   }
 
+  /* The page stays where it is behind a sheet, and as wide: its scrollbar leaves its room behind. */
+  html:has(dialog[data-sheet][open]) {
+    overflow: hidden;
+
+    /* A phone's sheet covers the page; the dialog of a wide window shows it beside itself. */
+    @media (min-width: 60rem) {
+      scrollbar-gutter: stable;
+    }
+  }
+
+  /*
+   * A page that opens on the field has the field behind it too, and lays its own paper. Safari on
+   * iOS 26 paints the strip behind the clock in the body's colour, not in `theme-color`, and shows
+   * it when the page is pulled past its end: on the paper, a white band stood over the black page.
+   */
+  body:has(> [data-opens-on-field]) {
+    background-color: var(--color-field);
+  }
+
   body {
     background-color: var(--color-bg);
     color: var(--color-fg);
