@@ -165,10 +165,10 @@ What is captured:
 Every event also carries `site_area` (`landing`, `docs`, `other`), `site_locale` and, on a
 documentation page, `docs_slug`.
 
-A prompt copied on the landing page says where it was copied, in `prompt_source` (`hero`,
-`example_report`, `agents`), and which it is, in `goal_name`; a copied command has no `prompt_source`.
-Of the goals, `try_app` is `upwind try` on a copy of the
-app, and `check_app` the diagnosis that only reads. None of these events holds what was copied, and a
+A copy on the landing page says where it was made, in `prompt_source`: `hero` for the panel, its
+commands included, `example_report` and `agents`. Only the command further down the page has none.
+`goal_name` says which prompt it was. Of its values, `try_app` is `upwind try` on a copy of the app,
+and `check_app` the diagnosis that only reads. None of these events holds what was copied, and a
 copy is not a run: the site cannot know whether a prompt was pasted. `site:check_mode_switch` with
 `inspect` is a reader who chose not to have the app's code run.
 
