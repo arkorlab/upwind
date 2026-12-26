@@ -1,5 +1,5 @@
 /** The options of the generated application, as a command line gives them. */
-import { type AppOptions, DEFAULTS, type Trigger, TRIGGERS } from './app.ts';
+import { type AppOptions, DEFAULTS, routesOf, sharedOf, type Trigger, TRIGGERS } from './app.ts';
 import { DENSITIES, type Density } from './modules.ts';
 
 /** Which `parseArgs` option each number of the application is read from. */
@@ -19,6 +19,9 @@ const NUMBERS = {
   'traced-files': 'tracedFiles',
 } as const satisfies Record<string, keyof AppOptions>;
 type NumberField = (typeof NUMBERS)[keyof typeof NUMBERS];
+
+/** What cannot be nothing: a module runs one of its functions, and pages are pages of a route. */
+const AT_LEAST_ONE: ReadonlySet<string> = new Set(['module-kib', 'page-routes']);
 
 /**
  * How many bytes of a bundled Function come of a byte of these modules' source, about, with
@@ -45,8 +48,11 @@ type Values = { readonly [name in keyof typeof APP_OPTIONS]?: string | undefined
 
 function wholeNumber(name: string, value: string): number {
   const number = Number(value);
-  if (!Number.isInteger(number) || number < 0 || value.trim() === '') {
-    throw new Error(`--${name} takes a whole number, and was given ${JSON.stringify(value)}`);
+  const least = AT_LEAST_ONE.has(name) ? 1 : 0;
+  if (!Number.isInteger(number) || number < least || value.trim() === '') {
+    throw new Error(
+      `--${name} takes a whole number from ${least}, and was given ${JSON.stringify(value)}`,
+    );
   }
   return number;
 }
@@ -70,11 +76,13 @@ function triggersOf(value: string): Trigger[] {
   });
 }
 
-/** How many modules of server code the application has, each `moduleKib` of source. */
+/** How many modules of server code the routes import, each `moduleKib` of source. */
 export function serverModules(options: AppOptions): number {
-  const routes = options.routes + options.handlers;
+  const { answering } = routesOf(options);
+  // Of the pool, those that some route picked: the others are written, and no bundle has them.
+  const shared = new Set(answering.flatMap(({ name }) => sharedOf(options, name)));
   return (
-    routes * options.routeModules + options.sharedModules + options.routes * options.clientModules
+    answering.length * options.routeModules + shared.size + options.routes * options.clientModules
   );
 }
 

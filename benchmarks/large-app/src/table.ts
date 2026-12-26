@@ -19,6 +19,8 @@ export interface Measured extends Pick<
   'bundledBytes' | 'peak' | 'phaseMs' | 'phasePeak' | 'wallMs'
 > {
   readonly label: string;
+  /** The packages that ran, each with a digest of its files. */
+  readonly installed: Readonly<Record<string, { readonly version: string; readonly dist: string }>>;
   readonly bundler: string;
   /** The adapter alone ran, on a build that was kept; and into Functions of at most this many MiB. */
   readonly saved?: boolean | undefined;
@@ -71,9 +73,16 @@ function known(values: readonly (number | undefined)[]): number[] {
   return values.filter((value) => value !== undefined);
 }
 
+/** What ran, whatever the run was called: a median is of runs of the same programs. */
+function programs({ installed }: Measured): string[] {
+  return Object.values(installed).map(({ version, dist }) => `${version} ${dist}`);
+}
+
 /** A row for each version, build and application among `measured`, in the order they first ran. */
 export function rows(measured: readonly Measured[]): string[][] {
-  const groups = Map.groupBy(measured, (run) => JSON.stringify([run.label, build(run), run.app]));
+  const groups = Map.groupBy(measured, (run) =>
+    JSON.stringify([run.label, programs(run), build(run), run.app]),
+  );
   return [...groups.values()].map((runs) => {
     const [first] = runs as [Measured, ...Measured[]];
     return [

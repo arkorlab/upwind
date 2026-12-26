@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -60,10 +61,19 @@ describe('the generated application', () => {
     assert.deepEqual(await readOptions(app), SMALL);
   });
 
-  it('is not written over another application', async () => {
-    const other = path.join(directory, 'other');
-    await mkdir(path.join(other, 'app'), { recursive: true });
-    await assert.rejects(writeApp(other, SMALL), /has an application this did not write/u);
+  it('is written over one of its own, and not over a project', async () => {
+    const own = path.join(directory, 'own');
+    await writeApp(own, { ...SMALL, routes: 3 });
+    await writeApp(own, SMALL);
+    assert.deepEqual(await readOptions(own), SMALL);
+    assert.ok(!(await readdir(path.join(own, 'app'))).includes('r0002'));
+
+    // One with its pages in `src/app`, and a `lib` as the generator writes one.
+    const project = path.join(directory, 'project');
+    await mkdir(path.join(project, 'lib'), { recursive: true });
+    await writeFile(path.join(project, 'lib', 'db.ts'), 'export {};\n');
+    await assert.rejects(writeApp(project, SMALL), /is not empty and has no large-app\.json/u);
+    assert.deepEqual(await readdir(project, { recursive: true }), ['lib', 'lib/db.ts']);
   });
 
   it('has the routes and pages asked for', () => {
@@ -83,10 +93,14 @@ describe('the options of a command line', () => {
     assert.equal(serverModules(options), 40);
     // 64 MiB of code is some 100 of source, minified.
     assert.equal(options.moduleKib, 2560);
+    // Modules of the pool that no route imports are in no bundle, and have no share of it.
+    const unused = appOptions({ routes: '10', 'shared-modules': '50', 'server-mib': '64' });
+    assert.equal(unused.moduleKib, 2560);
   });
 
   it('refuse what they cannot mean', () => {
-    assert.throws(() => appOptions({ routes: 'many' }), /--routes takes a whole number/u);
+    assert.throws(() => appOptions({ routes: 'many' }), /--routes takes a whole number from 0/u);
+    assert.throws(() => appOptions({ 'module-kib': '0' }), /takes a whole number from 1/u);
     assert.throws(() => appOptions({ density: 'thick' }), /--density is one of dense/u);
     assert.throws(() => appOptions({ triggers: 'sharp' }), /--triggers takes og/u);
     assert.throws(
@@ -170,20 +184,39 @@ describe('a build watched to its end', () => {
   });
 });
 
+describe('a measurement', () => {
+  it('takes nothing away from a project that was not generated', async () => {
+    const project = path.join(directory, 'measured');
+    const database = path.join(project, '.upwind', 'database');
+    await mkdir(path.dirname(database), { recursive: true });
+    await writeFile(database, 'rows');
+    const { status, stderr } = spawnSync(
+      process.execPath,
+      [path.join(import.meta.dirname, '../src/measure.ts'), project, '--out', `${project}-results`],
+      { encoding: 'utf8' },
+    );
+    assert.equal(status, 1);
+    assert.match(stderr, /has no large-app\.json: it is not an application generate\.ts wrote/u);
+    assert.equal(await readFile(database, 'utf8'), 'rows');
+  });
+});
+
 describe('the table of what was measured', () => {
+  const run = (label: string, mib: number, outcome = 'built'): Measured => ({
+    label,
+    installed: { upwind: { version: '0.9.0', dist: '66e2' } },
+    bundler: 'turbopack',
+    outcome,
+    app: { routes: 40, handlers: 2, pages: 20 },
+    server: { bytes: 13 * MIB },
+    bundledBytes: {},
+    peak: { rssBytes: mib * MIB, anonBytes: 0, processRssBytes: 0 },
+    phasePeak: { adapter: { rssBytes: (mib - 100) * MIB, anonBytes: 0, processRssBytes: 0 } },
+    phaseMs: { adapter: 4100 },
+    wallMs: 14_400,
+  });
+
   it('has a row for each version of each application, and how far apart its runs were', () => {
-    const run = (label: string, mib: number, outcome = 'built'): Measured => ({
-      label,
-      bundler: 'turbopack',
-      outcome,
-      app: { routes: 40, handlers: 2, pages: 20 },
-      server: { bytes: 13 * MIB },
-      bundledBytes: {},
-      peak: { rssBytes: mib * MIB, anonBytes: 0, processRssBytes: 0 },
-      phasePeak: { adapter: { rssBytes: (mib - 100) * MIB, anonBytes: 0, processRssBytes: 0 } },
-      phaseMs: { adapter: 4100 },
-      wallMs: 14_400,
-    });
     const stopped = { ...run('0.7.0', 900, 'stopped by this harness'), phasePeak: {}, phaseMs: {} };
     const alone = { ...run('main', 700), saved: true };
     const split = { ...alone, splitMib: '40' };
@@ -246,6 +279,18 @@ describe('the table of what was measured', () => {
         'built (1)',
       ],
     ]);
+  });
+
+  it('has two rows for two builds that were called the same', () => {
+    const rebuilt = {
+      ...run('main', 1200),
+      installed: { upwind: { version: '0.9.0', dist: 'a0c1' } },
+    };
+    const table = rows([run('main', 1000), rebuilt, run('main', 1000)]);
+    assert.deepEqual(
+      table.map((row) => row[5]),
+      ['1000 (1000–1000)', '1200'],
+    );
   });
 
   it('takes the middle of the runs, and not their mean', () => {

@@ -7,7 +7,7 @@
  * asked for is written beside them, to `large-app.json`, for `measure.ts` to put in its results.
  */
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -16,7 +16,7 @@ import { APP_OPTIONS, appOptions } from './options.ts';
 
 export const OPTIONS_FILE = 'large-app.json';
 /** What the generator writes, and so what it takes away before it writes again. */
-const GENERATED = ['app', 'lib', 'data', 'native', '.next', '.arkor'];
+const GENERATED = [OPTIONS_FILE, 'app', 'lib', 'data', 'native', '.next', '.arkor'];
 
 export interface Written {
   readonly files: number;
@@ -24,11 +24,14 @@ export interface Written {
 }
 
 export async function writeApp(dir: string, options: AppOptions): Promise<Written> {
-  // A directory of something else is not this command's to empty.
-  if (existsSync(path.join(dir, 'app')) && !existsSync(path.join(dir, OPTIONS_FILE))) {
-    throw new Error(`${dir} has an application this did not write`);
-  }
   await mkdir(dir, { recursive: true });
+  // The `lib` of somebody's project is not this command's to take away. The file of options is
+  // written last, so an application that was not finished has none either.
+  if (!existsSync(path.join(dir, OPTIONS_FILE)) && (await readdir(dir)).length > 0) {
+    throw new Error(
+      `${dir} is not empty and has no ${OPTIONS_FILE}: this writes to a new directory, or over an application it finished`,
+    );
+  }
   for (const name of GENERATED) {
     await rm(path.join(dir, name), { recursive: true, force: true });
   }
@@ -51,7 +54,11 @@ export async function writeApp(dir: string, options: AppOptions): Promise<Writte
 }
 
 export async function readOptions(dir: string): Promise<AppOptions> {
-  return JSON.parse(await readFile(path.join(dir, OPTIONS_FILE), 'utf8')) as AppOptions;
+  const file = path.join(dir, OPTIONS_FILE);
+  if (!existsSync(file)) {
+    throw new Error(`${dir} has no ${OPTIONS_FILE}: it is not an application generate.ts wrote`);
+  }
+  return JSON.parse(await readFile(file, 'utf8')) as AppOptions;
 }
 
 if (import.meta.main) {

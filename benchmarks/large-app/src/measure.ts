@@ -6,10 +6,10 @@
  *                       [--stop-above-mib 12000] [--timeout-minutes 30] [--wrap 'command before it']
  *                       [--node-options='--max-old-space-size=8192'] [--saved [--split-mib 40]]
  *
- * The application is built with what is in its `node_modules`, by the command a project runs. Each
- * run starts from nothing: no `.next`, no `.arkor`. With `--saved`, the adapter alone runs, on the
- * build that `saved.ts` kept. A line of `<out>/results.jsonl` is one run, and beside it are the
- * build's output and every sample, written while the build runs.
+ * The application is one `generate.ts` wrote, built with what is in its `node_modules`, by the command
+ * a project runs. Each run starts from nothing: no `.next`, no `.arkor`. With `--saved`, the adapter
+ * alone runs, on the build that `saved.ts` kept. A line of `<out>/results.jsonl` is one run, and
+ * beside it are the build's output and every sample, written while the build runs.
  */
 import { createHash } from 'node:crypto';
 import {
@@ -174,6 +174,15 @@ async function main(): Promise<void> {
   }
   stopOnSignals();
   const appDir = path.resolve(app);
+  // Before anything is taken away: a directory without this file is somebody's project, whose
+  // `.upwind` holds the data of its local database.
+  const asked = await readOptions(appDir);
+  const packages = {
+    next: installed(appDir, 'next'),
+    upwind: installed(appDir, 'upwind'),
+    '@stayingupwind/adapter': installed(appDir, '@stayingupwind/adapter'),
+  };
+  const label = values.label === '' ? packages.upwind.version : values.label;
   const out = path.resolve(values.out);
   mkdirSync(out, { recursive: true });
   const stopAboveMib = Number(values['stop-above-mib'] ?? Math.floor((os.totalmem() / MIB) * 0.85));
@@ -186,7 +195,7 @@ async function main(): Promise<void> {
       rmSync(path.join(appDir, name), { recursive: true, force: true });
     }
     const startedAt = new Date().toISOString();
-    const name = `${startedAt.replaceAll(/[:.]/gu, '-')}${values.label === '' ? '' : `-${values.label}`}`;
+    const name = `${startedAt.replaceAll(/[:.]/gu, '-')}-${label}`;
     // The build's own and no others: a shell that raises Node.js's heap limit would raise it for the
     // build, which then holds more before it collects, and does not fail where a user's would.
     const nodeOptions = values['node-options'] === '' ? undefined : values['node-options'];
@@ -208,27 +217,25 @@ async function main(): Promise<void> {
     const outcome = outcomeOf(watched, log);
     const result = {
       name,
-      label: values.label,
+      label,
       startedAt,
       outcome,
       bundler: values.bundler,
       saved: values.saved,
       splitMib: values['split-mib'],
-      app: await readOptions(appDir),
+      app: asked,
       server: serverJavaScript(appDir),
       functions: functionSizes(appDir),
       ...watched,
       stopAboveMib,
       nodeOptions,
-      installed: Object.fromEntries(
-        ['next', 'upwind', '@stayingupwind/adapter'].map((each) => [each, installed(appDir, each)]),
-      ),
+      installed: packages,
       environment: environment(),
     };
     appendFileSync(path.join(out, 'results.jsonl'), `${JSON.stringify(result)}\n`);
     const bundled = Object.values(watched.bundledBytes).reduce((sum, bytes) => sum + bytes, 0);
     process.stdout.write(
-      `${values.label} ${values.bundler} run ${run}: ${outcome}; ` +
+      `${label} ${values.bundler} run ${run}: ${outcome}; ` +
         `server JS ${mib(result.server.bytes)} MiB, bundled ${mib(bundled)} MiB; ` +
         `peak RSS ${mib(watched.peak.rssBytes)} MiB (compile ${mib(watched.phasePeak.compile?.rssBytes)}, ` +
         `pages ${mib(watched.phasePeak.pages?.rssBytes)}, adapter ${mib(watched.phasePeak.adapter?.rssBytes)}); ` +

@@ -21,8 +21,8 @@ from `/proc`.
 ```sh
 cd benchmarks/large-app
 
-# 1. An application of 100 routes with 25 MiB of server code. Outside this repository: a build inside
-#    it would find the repository's own lockfile.
+# 1. An application of 100 routes with 25 MiB of server code, in a new directory. Outside this
+#    repository: a build inside it would find the repository's own lockfile.
 node src/generate.ts ~/large-app --routes 100 --server-mib 25
 
 # 2. What builds it.
@@ -77,7 +77,7 @@ The same options write the same files, byte for byte.
 | Option                           | What it does                                                                                                     |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `--bundler turbopack\|webpack`   | `upwind build`, or `next build --webpack` with the adapter named in `NEXT_ADAPTER_PATH`.                         |
-| `--runs 3`, `--label x`          | How many builds, and what to call them in the results.                                                           |
+| `--runs 3`, `--label x`          | How many builds, and what to call them in the results: by default, the version of `upwind` that ran.             |
 | `--stop-above-mib 12000`         | Ends a build that holds more than this. By default, 85% of the machine's memory.                                 |
 | `--timeout-minutes 30`           | Ends a build that takes longer.                                                                                  |
 | `--node-options='…'`             | `NODE_OPTIONS` for the build. The shell's own are left out: a raised heap limit changes what is measured.        |
