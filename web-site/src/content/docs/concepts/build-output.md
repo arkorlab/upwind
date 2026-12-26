@@ -225,7 +225,7 @@ The adapter takes the content type from the file name. A metadata file the build
 | `.pdf`, `.mp4`, `.webm`, `.mp3`                   | `application/pdf`, `video/mp4`, `video/webm`, `audio/mpeg`         |
 | anything else                                     | `application/octet-stream`                                         |
 
-These extensions are known from 0.8.0. Up to 0.7.0 they are `application/octet-stream`:
+Documents, archives, models and media have their own types too:
 
 | Extension                        | `contentType`                                                |
 | -------------------------------- | ------------------------------------------------------------ |

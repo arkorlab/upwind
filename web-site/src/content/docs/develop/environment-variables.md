@@ -26,11 +26,10 @@ The full list of variables Upwind itself reads is in the [environment variables 
 :::prompt{title="Give a deployed app its runtime secrets" description="Paste into a coding agent in your Upwind project. It lists the server-side variables the app reads and declares them for `upwind deploy`."}
 Make sure every environment variable this Next.js app reads at request time reaches its deployed Cloudflare Functions.
 
-1. Read the installed version of `upwind` from its `package.json` under `node_modules`. If it is older than 0.5.0, stop and tell me to upgrade Upwind: 0.4.0 has no `upwind deploy` and reads no `deploy` section.
-2. Search server code (Route Handlers, Server Components, Server Actions, `proxy.ts`/`middleware.ts`, `lib/` modules they import, and the auth config) for `process.env.NAME` and `process.env['NAME']`. Ignore `NEXT_PUBLIC_*`, `NODE_ENV` and `NEXT_RUNTIME`.
-3. Find the project's Upwind config file: the first that exists of `upwind.config.ts`, `upwind.jsonc`, `upwind.json` beside `next.config.*`. If none exists, create `upwind.jsonc`, and if the project has a `vercel.json` with `crons`, copy those `crons` into it first: once an Upwind file exists, `vercel.json` is no longer read. Add each name from step 2 to `deploy.secrets` (keep any names already there). Never add a name starting with `CLOUDFLARE_` or `CF_`.
-4. Add every name to `.env.example` with an empty value, creating the file if needed. Do not write any real value anywhere.
-5. Run `upwind deploy --dry-run` with the package manager's exec command, and confirm it does not report `deploy.secrets names …, which neither the environment nor an --env-file sets`. If it does, list the missing names for me instead of inventing values.
+1. Search server code (Route Handlers, Server Components, Server Actions, `proxy.ts`/`middleware.ts`, `lib/` modules they import, and the auth config) for `process.env.NAME` and `process.env['NAME']`. Ignore `NEXT_PUBLIC_*`, `NODE_ENV` and `NEXT_RUNTIME`.
+2. Find the project's Upwind config file: the first that exists of `upwind.config.ts`, `upwind.jsonc`, `upwind.json` beside `next.config.*`. If none exists, create `upwind.jsonc`, and if the project has a `vercel.json` with `crons`, copy those `crons` into it first: once an Upwind file exists, `vercel.json` is no longer read. Add each name from step 1 to `deploy.secrets` (keep any names already there). Never add a name starting with `CLOUDFLARE_` or `CF_`.
+3. Add every name to `.env.example` with an empty value, creating the file if needed. Do not write any real value anywhere.
+4. Run `upwind deploy --dry-run` with the package manager's exec command, and confirm it does not report `deploy.secrets names …, which neither the environment nor an --env-file sets`. If it does, list the missing names for me instead of inventing values.
 
 Do not deploy. Do not change application code, `next.config.*` or `.env*` files other than `.env.example`. Report the names you added and where each one is read.
 :::
@@ -146,7 +145,7 @@ And it warns:
 - When the project signs users in and none of `AUTH_SECRET`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_SECRETS` has a value.
 - When the project declares cron jobs and `CRON_SECRET` has no value: the jobs are then sent with no `Authorization` header.
 
-The Cloudflare credentials themselves (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_KEY`, `CLOUDFLARE_EMAIL`, `CLOUDFLARE_API_USER_SERVICE_KEY` and the four `CF_` names above) are taken out of the environment before the deploy reads `upwind.config.ts` or runs the build. That keeps them out of easy reach, not out of reach: [it is a reduction, not a boundary](/docs/deploy/cloudflare#what-happens-to-your-credentials). Your config runs in the deploy's own process, and on Linux a process can read its starting environment, token included, back from `/proc/self/environ`. Trust `upwind.config.ts` and everything it imports with the token, and build where no token is set, as [Deploy from CI](/docs/deploy/ci#build-without-credentials-deploy-with-them) shows.
+The Cloudflare credentials themselves (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_KEY`, `CLOUDFLARE_EMAIL`, `CLOUDFLARE_API_USER_SERVICE_KEY` and the four `CF_` names above) are [taken out of the environment](/docs/deploy/cloudflare#what-happens-to-your-credentials) before the deploy reads `upwind.config.ts` or runs the build. In CI you can also [build where no token is set](/docs/deploy/ci#build-without-credentials-deploy-with-them).
 
 :::caution[A new value needs a new deploy]
 Secrets belong to a deployment. Changing a secret's value in your CI does nothing to the live site until you run `upwind deploy` again.

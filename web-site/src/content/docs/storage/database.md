@@ -1,7 +1,7 @@
 ---
 title: Database (D1)
 sidebar: Database
-description: Query the project's D1 database with `@stayingupwind/sdk/db` — prepared statements, batches, schema setup, Drizzle, cached pages that follow writes, and what changes when you deploy.
+description: Query the project's D1 database with `@stayingupwind/sdk/db` — prepared statements, batches, schema setup, Drizzle, Prisma, cached pages that follow writes, and what changes when you deploy.
 ---
 
 `@stayingupwind/sdk/db` is the project's SQL database: a Cloudflare D1 database, which speaks SQLite's SQL. Locally, `upwind dev` and `upwind build` give every project one, kept in `.upwind/`. Deployed, it is the D1 database your host attached. This page covers the whole API with examples, how to create your tables, how to use an ORM, how cached pages follow writes, and what to know before you deploy.
@@ -261,6 +261,39 @@ export function latestPosts() {
 - **For several databases**, pass `d1('NAME')` instead of `db`, after checking it is not `undefined`.
 - [`@stayingupwind/auth`](/docs/storage/auth) hands the same database to Better Auth, which reads D1 directly.
 
+### Prisma
+
+Prisma 7 runs on Workers with one more line in its schema, `runtime = "workerd"`:
+
+```prisma title="prisma/schema.prisma"
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+  runtime  = "workerd"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+```
+
+Prisma's adapter for D1 takes the binding:
+
+```ts title="db/prisma.ts"
+import { PrismaD1 } from '@prisma/adapter-d1';
+import db from '@stayingupwind/sdk/db';
+
+import { PrismaClient } from '@/generated/prisma/client';
+
+export const prisma = new PrismaClient({ adapter: new PrismaD1(db) });
+```
+
+- **With PostgreSQL**, the provider is `postgresql` and the adapter is `new PrismaPg({ connectionString: process.env.DATABASE_URL })`, from `@prisma/adapter-pg`. The client can stay at module scope: [each request has connections of its own](#postgresql), and interactive transactions work.
+- **Without that line the build passes and every query fails**, with `CompileError: WebAssembly.Module(): Wasm code generation disallowed by embedder`. Prisma's client for Node.js compiles WebAssembly as it runs, which Workers refuse. So does the client of the older `prisma-client-js` generator: change it to `prisma-client`.
+- **D1 has no transactions for Prisma to use.** Prisma warns about it, and runs the queries of a `$transaction` or a nested write one by one. Send writes that belong together with [`db.batch()`](#batch-statements).
+- **Prisma 8** needs no such line for PostgreSQL. The client `prisma orm init` writes runs on Workers as it is.
+- **For [a Node.js server](/docs/deploy/node)**, leave the line out.
+
 ## Cached pages that read the database
 
 When exactly one D1 database is published, Upwind ties `"use cache"` to it with no code of yours:
@@ -360,10 +393,11 @@ export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 ```
 
 - **A request's connections are its own.** Its queries, its transactions and the work `after()` runs use them, and they close when the request is done. Where the database limits connections, reach it through a connection pooler.
-- **Left as they are:** a `pg` `Client` you connect yourself, and postgres.js 4.x. Make those inside the request. Up to 0.8.1, a build fails with postgres.js 4.2 or later.
+- **Left as they are:** a `pg` `Client` you connect yourself, and postgres.js 4.x. Make those inside the request.
 - **`postgres` is added to `serverExternalPackages`** by the build. Do not list it in `transpilePackages`: its clients are then not served per request.
 - **`next dev`, prerendering and the Node.js target** use the drivers as they are.
-- **`upwind preview` connects too.** In 0.8.1 and earlier, a preview refuses every TCP connection, so these drivers fail in it.
+- **Prisma 7 takes one line in its schema.** See [Prisma](#prisma).
+- **`upwind preview` connects too,** so you can test against a real database before a deploy.
 
 ## Redis
 

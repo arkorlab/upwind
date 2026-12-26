@@ -21,7 +21,7 @@ import oddphin from '@/components/landing/oddphin.webp';
 import { Prose } from '@/components/prose.tsx';
 import { SiteFooter } from '@/components/site-footer.tsx';
 import { SiteHeader } from '@/components/site-header.tsx';
-import { CHECK_COPY, CHECK_ID } from '@/content/check.ts';
+import { CHECK_COPY, INSPECT_COMMAND } from '@/content/check.ts';
 import type { Copy } from '@/content/copy.ts';
 import { dictionary } from '@/content/dictionary.ts';
 import { ANSWERS, FAQ_COPY, LANDING_ANSWERS } from '@/content/faq.ts';
@@ -32,7 +32,8 @@ import { docsHref } from '@/lib/docs/paths.ts';
 import {
   COMMANDS,
   GOAL_GUIDES,
-  PROOF_CHECKS,
+  PROOF_REPORT,
+  PROOF_ROWS,
   PROOF_SUBJECT,
   PROOF_TOOLS,
   REASONS,
@@ -40,7 +41,6 @@ import {
 } from '@/lib/landing.ts';
 import { buildPageMetadata } from '@/lib/metadata.ts';
 import {
-  CHECK_COMMAND,
   CONTRIBUTING_URL,
   CREATE_COMMAND,
   ISSUES_URL,
@@ -118,7 +118,7 @@ function Hero({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }
         <div className={cx(styles['evidence'], 'on-field text-ui-body')}>
           <p className="text-on-field-muted">{copy.hero.builtOn}</p>
           <Link
-            href={docsHref(locale, 'concepts/nextjs-support')}
+            href={`${docsHref(locale, PROOF_REPORT)}#nextjss-own-tests`}
             className="mt-1.5 inline-block font-medium text-pretty [word-break:auto-phrase] underline-offset-4 hover:underline"
           >
             {copy.hero.badge} <Icon name="arrow-right" className="inline size-4 align-[-0.15em]" />
@@ -154,7 +154,7 @@ function Why({ locale, copy }: { readonly locale: Locale; readonly copy: Copy })
                 <Prose>{copy.why.items[reason.id].term}</Prose>
               </Link>
             </dt>
-            <dd className={cx(styles['body'], 'mt-1 text-muted')}>
+            <dd className={cx(styles['body'], 'mt-1 text-muted [&_code]:whitespace-nowrap')}>
               <Prose>{copy.why.items[reason.id].description}</Prose>
             </dd>
           </div>
@@ -174,22 +174,18 @@ function Why({ locale, copy }: { readonly locale: Locale; readonly copy: Copy })
   );
 }
 
-/** The marks of the results that carry a footnote. */
-const NOTES = { 'noted-pass': '*', 'noted-fail': '†' } as const;
-
-function Proof({ copy }: { readonly copy: Copy }): ReactNode {
+function Proof({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }): ReactNode {
   const { proof } = copy;
+  const report = docsHref(locale, PROOF_REPORT);
   return (
     <>
-      <p className={cx(styles['body'], 'mb-6 wide:mb-[1.8cqw]')}>
-        {proof.body.replace('{date}', PROOF_SUBJECT.date)}
-      </p>
+      <p className={cx(styles['body'], 'mb-6 wide:mb-[1.8cqw]')}>{proof.body}</p>
       <div className={styles['resultsBox']}>
         <table className={styles['results']}>
           <thead>
             <tr>
               <th scope="col">
-                <span className="sr-only">{proof.check}</span>
+                <span className="sr-only">{proof.measure}</span>
               </th>
               {PROOF_TOOLS.map((tool) => (
                 <th key={tool} scope="col" translate="no">
@@ -199,44 +195,35 @@ function Proof({ copy }: { readonly copy: Copy }): ReactNode {
             </tr>
           </thead>
           <tbody>
-            {PROOF_CHECKS.map((check) => (
-              <tr key={check.id}>
+            {PROOF_ROWS.map((row) => (
+              <tr key={row.id}>
                 <th scope="row">
-                  <Prose>{proof.checks[check.id]}</Prose>
+                  <Link
+                    href={`${report}#${row.hash}`}
+                    className="underline-offset-4 hover:underline"
+                  >
+                    {proof.rows[row.id]}
+                  </Link>
                 </th>
-                {check.results.map((result, index) => {
-                  const passed = result === 'pass' || result === 'noted-pass';
-                  return (
-                    <td key={PROOF_TOOLS[index]} className={passed ? undefined : 'opacity-60'}>
-                      <Icon
-                        name={passed ? 'check' : 'x'}
-                        label={passed ? proof.pass : proof.fail}
-                        className="inline size-5"
-                      />
-                      {result === 'pass' || result === 'fail' ? null : <sup>{NOTES[result]}</sup>}
-                    </td>
-                  );
-                })}
+                {row.figures.map((figure, index) => (
+                  <td key={PROOF_TOOLS[index]}>
+                    {row.id === 'build' ? proof.seconds.replace('{n}', figure) : figure}
+                  </td>
+                ))}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <ul className={styles['note']}>
-        <li>{proof.legend}</li>
-        <li>
-          {NOTES['noted-pass']} {proof.notedPass}
-        </li>
-        <li>
-          {NOTES['noted-fail']} {proof.notedFail}
-        </li>
-        <li translate="no">{PROOF_SUBJECT.versions}</li>
+      <ul translate="no" className={styles['note']}>
+        <li>{PROOF_SUBJECT.versions}</li>
+        <li>{PROOF_SUBJECT.dates}</li>
       </ul>
       <p className="mt-5 text-ui-title">
-        <a href={PROOF_SUBJECT.report} className={LINK}>
+        <Link href={`${report}#what-we-measured`} className={LINK}>
           {proof.report}
           <Arrow />
-        </a>
+        </Link>
       </p>
       {/* What is run every day, beside what was measured once: the dated table alone would age. */}
       <h3 className={cx(styles['term'], 'mt-10 wide:mt-[3cqw]')}>{proof.daily.title}</h3>
@@ -313,7 +300,7 @@ function RouteStep({
         {
           {
             why: <Why locale={locale} copy={copy} />,
-            proof: <Proof copy={copy} />,
+            proof: <Proof locale={locale} copy={copy} />,
             agents: <Agents locale={locale} copy={copy} />,
           }[name]
         }
@@ -377,7 +364,7 @@ function Supported({ locale, copy }: { readonly locale: Locale; readonly copy: C
   return (
     <Ledger name="supported" title={supported.title}>
       <Command
-        command={CHECK_COMMAND}
+        command={INSPECT_COMMAND}
         goal="check_app"
         labels={{
           copy: copy.agent.copyCommand,
@@ -399,14 +386,17 @@ function Supported({ locale, copy }: { readonly locale: Locale; readonly copy: C
               ) : null}
             </h3>
             <ul className={styles['served']}>
-              {group.items.map(({ id, slug }) => (
-                <li key={id}>
-                  <Link href={docsHref(locale, slug)} className="inline-flex items-center gap-2.5">
-                    {isMarkedLanguage(id) ? <LanguageMark language={id} /> : null}
-                    <Prose>{supported.items[id]}</Prose>
-                    {id in supported.conditions ? (
+              {group.items.map((item) => (
+                <li key={item.id}>
+                  <Link
+                    href={`${docsHref(locale, item.slug)}${'hash' in item ? `#${item.hash}` : ''}`}
+                    className="inline-flex items-center gap-2.5"
+                  >
+                    {isMarkedLanguage(item.id) ? <LanguageMark language={item.id} /> : null}
+                    <Prose>{supported.items[item.id]}</Prose>
+                    {item.id in supported.conditions ? (
                       <span className="text-ui-body font-normal tracking-normal text-muted">
-                        {supported.conditions[id as keyof typeof supported.conditions]}
+                        {supported.conditions[item.id as keyof typeof supported.conditions]}
                       </span>
                     ) : null}
                   </Link>
@@ -499,17 +489,6 @@ function Questions({ locale }: { readonly locale: Locale }): ReactNode {
                     {words.detail}
                     <Arrow />
                   </Link>
-                  {id === 'hold-off' ? (
-                    <>
-                      <Link
-                        href={`${docsHref(locale, ANSWERS['existing-storage'].guide.slug)}#${ANSWERS['existing-storage'].guide.hash}`}
-                        className={LINK}
-                      >
-                        {words.storage}
-                        <Arrow />
-                      </Link>
-                    </>
-                  ) : null}
                 </p>
               </div>
             </details>

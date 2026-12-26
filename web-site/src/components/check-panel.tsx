@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
+import { CommandWords } from '@/components/command-words.tsx';
 import { cx } from '@/components/docs/cx.ts';
 import { Icon } from '@/components/docs/icon.tsx';
 import { selectText, useCopyFeedback } from '@/components/docs/use-copy-feedback.ts';
@@ -10,7 +11,7 @@ import { AgentMarks } from '@/components/landing/agent-mark.tsx';
 import { CopiedLine } from '@/components/landing/copied-line.tsx';
 import { ExampleReport, type ExampleReportContent } from '@/components/landing/example-report.tsx';
 import { Prose } from '@/components/prose.tsx';
-import { CHECK_ID, type CheckCopy, INSPECT_COMMANDS, TRY_COMMAND } from '@/content/check.ts';
+import { CHECK_ID, type CheckCopy, INSPECT_COMMAND, TRY_COMMAND } from '@/content/check.ts';
 import { currentPage, track } from '@/lib/analytics/client.ts';
 
 /** The trial, by an agent or by hand, and the diagnosis by hand, which only reads. */
@@ -70,7 +71,7 @@ export function CheckPanel({
   const field = tone === 'field';
   const cli = mode !== 'prompt';
   const command = mode === 'inspect' ? copy.inspect : copy.try;
-  const text = { prompt, cli: TRY_COMMAND, inspect: INSPECT_COMMANDS }[mode];
+  const text = { prompt, cli: TRY_COMMAND, inspect: INSPECT_COMMAND }[mode];
   const refused = cli ? copy.cliRefused : copy.refused;
   const muted = field ? 'text-on-field-muted' : 'text-muted';
   // The switch stands in another place in each mode, so a press replaces the button that had the
@@ -147,14 +148,14 @@ export function CheckPanel({
       className={cx(
         'max-w-full border px-4 py-3.5 text-[0.9375rem]/[1.6] tracking-normal',
         cli
-          ? 'overflow-x-auto font-mono text-[0.8125rem]/[1.7] whitespace-pre'
+          ? 'font-mono text-[0.8125rem]/[1.7] whitespace-pre-wrap'
           : 'font-sans wrap-anywhere whitespace-pre-wrap',
         field ? 'border-on-field/45' : 'border-control-border bg-bg',
         // Wide, the next step of the page stands under the panel at a fixed place: a long text scrolls.
         tucked && 'wide:max-h-70 wide:overflow-y-auto',
       )}
     >
-      {text}
+      {cli ? <CommandWords command={text} /> : text}
     </pre>
   );
 

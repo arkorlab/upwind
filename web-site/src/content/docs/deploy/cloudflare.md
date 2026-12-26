@@ -1,65 +1,34 @@
 ---
 title: Deploy to Cloudflare
-description: Put your app on a Cloudflare account of your own with `upwind deploy` — the token it needs, the `deploy` settings, what it makes on the account, how a new deployment goes live, secrets, custom domains and every error.
+description: Put your app on a Cloudflare account of your own with `upwind deploy` — what it needs, the first deploy step by step, how a new deployment goes live, the `deploy` settings, secrets, custom domains, storage and every error.
 sidebar: Cloudflare
 ---
 
-`upwind deploy` builds your project and deploys it to a Cloudflare account you own: an edge Worker in front, the runtime cache behind it, and each deployment's Functions as Workers of their own. The edge is switched to a new deployment only after that deployment answers as itself and passes your checks, so a broken build never takes the traffic. This page is for anyone shipping an Upwind app to their own Cloudflare account, from a laptop or from CI.
+`upwind deploy` puts your app on a Cloudflare account you own. **It uploads the new version beside the live one, asks it for the pages you name, and switches the traffic only once they answer**, so a build that fails them never takes over from the one that works. `upwind rollback` goes back.
+
+```sh
+npx wrangler login             # or `cf auth login`, or an API token in CLOUDFLARE_API_TOKEN
+npx upwind deploy --dry-run    # builds the app and prints what a deploy would make
+npx upwind deploy
+```
+
+Your app runs as Workers of its own, behind an edge Worker that sends prerendered pages and files from storage, with one runtime cache for the whole deployment. The account, the domain and the data stay yours.
 
 ## Before you begin
 
-- **A Cloudflare account on Workers Paid.** A deploy holds itself to Workers Paid's limits — 500 Workers per account and 128 variables per Worker — and a Next.js app needs them. On Workers Free, Cloudflare refuses at upload what goes past its lower limits.
-- **A `workers.dev` subdomain chosen on the account.** A deploy reaches the Worker it stages a build through on `workers.dev`, so an account without one is refused before anything is changed. Choose one in the Workers settings of the Cloudflare dashboard.
-- **An API token** with the permissions in [Create an API token](#create-an-api-token). On your own machine, a login of `cf` or Wrangler does instead ([Use a cf or Wrangler login](#use-a-cf-or-wrangler-login)).
-- **Node.js 24.10 or later**, and a project whose `next.config` names `@stayingupwind/adapter` (every app made with `create-upwind` does). `upwind` and `@stayingupwind/adapter` must be the same version.
-- **A project that builds.** Run `upwind build` once first; a deploy runs the same build with a few things added.
+- **A Cloudflare account on [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/)**, from $5 a month for the whole account. A deployment is several Workers, made for that plan's limits.
+- **R2, turned on for the account** in the Cloudflare dashboard. A deploy keeps its files there, and R2 has [a free tier of its own](https://developers.cloudflare.com/r2/pricing/).
+- **A `workers.dev` subdomain**, chosen in the Workers settings of the dashboard. A deploy checks a new version there before it is live.
+- **A login of `wrangler` or `cf`** on your own machine, or **an API token** in CI. See [Credentials](#credentials).
+- **Node.js 24.10 or later**, and a project whose `next.config` names `@stayingupwind/adapter`, at the same version as `upwind`. Every app made with `create-upwind` does, and [Add Upwind to an existing app](/docs/get-started/existing-app) adds it to yours.
 
-### Create an API token
-
-Create a custom token in the Cloudflare dashboard under **My Profile → API Tokens → Create Token** ([Cloudflare's guide](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)). Give it these **Account** permissions, on the account you deploy to:
-
-| Permission                   | Needed for                                                                                                                                                                |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Workers Scripts: Edit**    | Uploading the edge, the cache Workers, the deploy agent and each deployment's Functions; versions and deployments of the edge; its Cron Triggers and `workers.dev` reach. |
-| **Workers KV Storage: Edit** | The edge's and the runtime cache's KV namespaces, and any `kv` store in `deploy.storage`.                                                                                 |
-| **Workers R2 Storage: Edit** | The bucket of every deployment's files, the project lock (an empty R2 bucket), and any `r2` store in `deploy.storage`.                                                    |
-| **D1: Edit**                 | Only when `deploy.storage` names a `d1` database.                                                                                                                         |
-
-The token is read from `CLOUDFLARE_API_TOKEN`. Set `CLOUDFLARE_ACCOUNT_ID` too when the token reaches more than one account; with one account, the deploy finds it. Your account ID is shown in the Cloudflare dashboard, on the account's pages.
-
-:::caution
-Never put the token in a file the project commits, and never pass it as a flag — `upwind deploy` has no flag for it. Read it from your shell, a secret manager or your CI's secrets.
-:::
-
-### Use a cf or Wrangler login
-
-From 0.8.0, you can deploy from your own machine without a token. When `CLOUDFLARE_API_TOKEN` is not set, `upwind deploy`, `deployments`, `rollback` and `destroy` use the login that `cf auth login` left, or else the one that `wrangler login` left:
-
-```sh
-cf auth login   # or: wrangler login
-upwind deploy
-```
-
-- **Which login.** `cf`'s is looked for first, then Wrangler's, and the first one found is used. The run says which, for example `upwind: reaching the account with the cf login`. A login that is there but cannot be used, because its token expired and could not be renewed or its OS keychain could not be read, is reported as a warning, and the other CLI's login is not tried in its place.
-- **Which profile.** The one the CLI itself would use in the project's directory: the profile `CLOUDFLARE_AUTH_PROFILE` names, else the one bound to the directory with `cf auth activate` or `wrangler auth activate`, else the default.
-- **Its token.** It is read where the CLI keeps it, in a file or the OS keychain, before your code runs. It is renewed as it expires, during a long build too, and the renewed token is written back for the CLI, as the CLI itself does.
-- **Permissions and account.** Cloudflare refuses a request the login's scopes do not cover, and the run stops with Cloudflare's answer; if you narrowed them with `--scopes`, log in again without it. Set `CLOUDFLARE_ACCOUNT_ID` when the login reaches more than one account, as with a token.
-
-A set `CLOUDFLARE_API_TOKEN` is always used before a login, and `--build-only` looks for none. In CI, use a token: a login needs a person at a browser.
-
-## What happens to your credentials
-
-`upwind deploy` reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, and then **removes them from its own environment before your `upwind.config.ts` or your build runs**. `upwind preview`, `deployments`, `rollback` and `destroy` do the same. They remove these names as well, so a stray credential does not reach your code either: `CF_ACCOUNT_ID`, `CF_API_KEY`, `CF_API_TOKEN`, `CF_EMAIL`, `CLOUDFLARE_API_KEY`, `CLOUDFLARE_API_USER_SERVICE_KEY` and `CLOUDFLARE_EMAIL`.
-
-A [`cf` or Wrangler login](#use-a-cf-or-wrangler-login) is never in the environment: it stays where its CLI keeps it, which code running as you can read as well.
-
-This is a reduction, not a boundary: code running as the same user can still read a process's original environment from the operating system. When the build must never run next to the token, split the run: build with `upwind deploy --build-only` where no token is set, and deploy with `upwind deploy --prebuilt` where it is. [Deploy from CI](/docs/deploy/ci) shows the split.
+## Deploy for the first time
 
 :::prompt{title="Deploy this app to Cloudflare for the first time" description="Paste into a coding agent in your project, with CLOUDFLARE_API_TOKEN set in its environment, or with a cf or Wrangler login on your machine."}
 Deploy this Upwind app to my Cloudflare account with `upwind deploy`.
 
-1. Check the tools. Read the installed versions of `upwind` and `@stayingupwind/adapter` from their `package.json` under `node_modules` (not the ranges in the project's package.json), and check that they are the same: `upwind deploy` refuses an adapter of another version. If they are older than 0.5.0, stop and tell me to upgrade Upwind: 0.4.0 has no `upwind deploy`.
-2. Check the credentials without printing them: confirm `CLOUDFLARE_API_TOKEN` is set (for example `test -n "$CLOUDFLARE_API_TOKEN" && echo set`). If it is not, and `upwind` is 0.8.0 or later, a login of `cf` or Wrangler does instead: go on, and check that the dry run in step 5 prints `upwind: reaching the account with the` and the login's name. If it does not, stop and ask me to set the token or to log in. If `upwind` is older, it cannot use a login: stop and ask me to set the token. Never write the token, or any secret value, into a file.
+1. Check the tools. Read the installed versions of `upwind` and `@stayingupwind/adapter` from their `package.json` under `node_modules` (not the ranges in the project's package.json), and check that they are the same: `upwind deploy` refuses an adapter of another version.
+2. Check the credentials without printing them: confirm `CLOUDFLARE_API_TOKEN` is set (for example `test -n "$CLOUDFLARE_API_TOKEN" && echo set`). If it is not, a login of `cf` or Wrangler does instead: go on, and check that the dry run in step 5 prints `upwind: reaching the account with the` and the login's name. If it does not, stop and ask me to set the token or to log in. Never write the token, or any secret value, into a file.
 3. Open `upwind.config.ts` (create it at the project root if it does not exist, as `export default { … };`) and add a `deploy` section with `name` set to a name for the project on the account: 2 to 24 lowercase letters, digits and single hyphens, starting with a letter. If the project already has `upwind.jsonc` or `upwind.json`, edit that file instead — only the first of `upwind.config.ts`, `upwind.jsonc`, `upwind.json` is read. Keep any `crons` or other keys that are already there. If the project has none of these files but has a `vercel.json` with `crons`, copy those `crons` into the file you create: once an Upwind file exists, `vercel.json` is no longer read.
 4. If the app signs users in, or declares cron jobs, ask me which secrets it needs (for example `AUTH_SECRET`, `CRON_SECRET`), add their names to `deploy.secrets`, and ask me to set their values in the environment.
 5. Run `upwind deploy --dry-run`. It builds the project and prints the plan. If it lists problems, fix what is in the project and run it again; if a problem is about the account (no workers.dev subdomain, too many Workers, a name taken), stop and tell me.
@@ -68,8 +37,6 @@ Deploy this Upwind app to my Cloudflare account with `upwind deploy`.
 
 Do not change application code, `next.config`, or any other file than the Upwind config. Report the project name you chose, the URL, the deployment id, and every warning the deploy printed.
 :::
-
-## Deploy for the first time
 
 :::steps
 1. Name the project
@@ -86,11 +53,17 @@ Do not change application code, `next.config`, or any other file than the Upwind
 
    A name is 2 to 24 lowercase letters, digits and single hyphens, starting with a letter and ending with a letter or digit. Changing it later deploys a **new** project next to the old one; it does not rename anything.
 
-2. Set the credentials
+2. Log in
+
+   ```sh
+   wrangler login   # or: cf auth login
+   ```
+
+   With an API token, set it in the environment in place of a login. Set `CLOUDFLARE_ACCOUNT_ID` too when either reaches more than one account:
 
    ```sh
    export CLOUDFLARE_API_TOKEN=…   # the token from "Create an API token"
-   export CLOUDFLARE_ACCOUNT_ID=…  # only if the token reaches more than one account
+   export CLOUDFLARE_ACCOUNT_ID=…
    ```
 
 3. See the plan
@@ -158,20 +131,7 @@ upwind: the deploy stopped before building: nothing was built, nothing on the ac
   to see the plan without an account: upwind deploy --dry-run
 ```
 
-**The plan** separates this deployment's Functions, the five Workers that every deployment shares, what this deploy creates, the earlier deployments kept for rollback, and the most Workers the project holds at a switch. A first deploy of an app with one Function creates 6 Workers, not 12. Without a token or a login, the counts that depend on the account are marked as estimates:
-
-```console nocopy
-upwind: shop, deployment dpl_4fJq8ZrT2mKx9WbN3cYhV
-  this deployment: 1 Worker of its own — app as shop-b7kq2mx4ntz6vr3wy5pd2jhce-app
-  shared by every deployment: shop-edge, shop-cache, shop-cache-read, shop-prefetch, shop-agent
-  to create (an estimate, the account was not read): 6 Workers on the project's first deploy, 1 Worker on a later one
-  kept to roll back to: 5 earlier deployments, each with its Functions; with them, this project holds at most 12 Workers (500 is the most a deploy lets an account hold)
-  upwind's own storage: KV upwind:shop:edge-state, upwind:shop:cache-state; R2 shop-artifacts; the R2 bucket upwind--shop--deploy-lock only while a deploy runs
-  reached at: shop-edge on workers.dev
-  account: not read, so nothing about it was checked — what it holds, its limits and what is live there (set CLOUDFLARE_API_TOKEN, or log in with `cf auth login` or `wrangler login`, to check them)
-upwind: a dry run: nothing on the account was changed
-  next: `upwind deploy --prebuilt` deploys this same build; `upwind deploy` builds it again
-```
+**The plan** separates this deployment's Functions, the five Workers that every deployment shares, what this deploy creates, the earlier deployments kept for rollback, and the most Workers the project holds at a switch. A first deploy of an app with one Function creates 6 Workers. Without a token or a login, a dry run marks the counts that depend on the account as estimates.
 
 `--prebuilt` deploys only a build that `upwind deploy --build-only` or `--dry-run` made, with the note that names it. A build from `upwind build` is not one.
 
@@ -196,6 +156,79 @@ upwind: summary of this failure, with no secrets, paths, account or log in it �
   upwind 0.9.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
   next: upwind deploy --dry-run
 ```
+
+## How a deployment goes live
+
+A deploy is built for safety: nothing is routed to a deployment until it has answered. In order, a run:
+
+1. **Builds** the project: `upwind build` with the deployment's id (`dpl_` and 21 more characters) chosen first, so every asset carries it; the runtime cache's host in every Function; and **no storage published while pages prerender**, so a deployment's pages are never rendered from your development database. It writes `.arkor/upwind-deploy.json`, a note naming the build.
+2. **Checks the build and your settings** before touching the account (see [Troubleshooting](#troubleshooting) for what it refuses).
+3. **Takes the project lock** and reads the account. Only one deploy, rollback or destroy of a project runs at a time.
+4. **Finds or makes the stores** and uploads the cache Workers where they changed.
+5. **Stages the deployment**: uploads its files to the bucket and its Functions to Workers, four at a time.
+6. **Uploads a version of the edge** that takes none of the traffic, noted with `--message` (by default `upwind deploy <deployment>`).
+7. **Checks it.** The deploy asks that version, by name, at `/__upwind/deployment` until it answers as the new deployment (up to 90 seconds), then asks it for each of `deploy.checks`. A check fails on a 5xx status, on an answer that says the edge has no deployment, or on no answer; redirects are not followed, and a 3xx or 4xx passes. A check written as `{ path, expect }` also fails on a status it does not list ([Checks](/docs/reference/configuration#checks)).
+8. **Switches.** Only when everything passed does the new version get 100% of the traffic. If anything failed, the version that was live stays live, and the run says what failed.
+9. **Confirms** that the site, unnamed, now answers as the new deployment (up to 60 seconds), narrows the edge's `workers.dev` reach to what `workersDev` says, and sets the Cron Triggers.
+10. **Cleans up** older deployments beyond `keep`, once the new one is confirmed live, and prints what it kept and deleted (see [Deployments and rollback](/docs/deploy/deployments)).
+
+The **first** deployment of a project has nothing to protect, so it is live as it is uploaded, and only confirmed afterwards. If it fails its checks, it stays live and the run fails.
+
+A deploy stopped part way can be run again: what it already wrote is found again, under its digest or the deployment's id.
+
+### Exit codes
+
+| Code  | Meaning                                                                                                                                                                                                                                                  |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`   | The deployment is live and answers as itself. Also: a dry run with nothing in the way, and a `--build-only` build.                                                                                                                                       |
+| `1`   | Anything else: a refusal before the account changed, a failed check (`failed its checks, and nothing was switched`), a first deployment that is live but failing, a run overtaken by another change of the edge, or Cron Triggers that could not be set. |
+| `3`   | The new deployment was given the traffic, and the site did not answer as it in time. It may still be on its way: open `/__upwind/deployment` to see.                                                                                                     |
+| other | The build failed. This is the exit code of `next build`.                                                                                                                                                                                                 |
+
+## Credentials
+
+On your own machine, log in once with Wrangler or `cf`. In CI, set an API token: `CLOUDFLARE_API_TOKEN` is always used before a login.
+
+### Use a cf or Wrangler login
+
+When `CLOUDFLARE_API_TOKEN` is not set, `upwind deploy`, `deployments`, `rollback` and `destroy` use the login that `cf auth login` left, or else the one that `wrangler login` left:
+
+```sh
+cf auth login   # or: wrangler login
+upwind deploy
+```
+
+- **Which login.** `cf`'s is looked for first, then Wrangler's, and the first one found is used. The run says which, for example `upwind: reaching the account with the cf login`. A login that is there but cannot be used, because its token expired and could not be renewed or its OS keychain could not be read, is reported as a warning, and the other CLI's login is not tried in its place.
+- **Which profile.** The one the CLI itself would use in the project's directory: the profile `CLOUDFLARE_AUTH_PROFILE` names, else the one bound to the directory with `cf auth activate` or `wrangler auth activate`, else the default.
+- **Its token.** It is read where the CLI keeps it, in a file or the OS keychain, before your code runs. It is renewed as it expires, during a long build too, and the renewed token is written back for the CLI, as the CLI itself does.
+- **Permissions and account.** Cloudflare refuses a request the login's scopes do not cover, and the run stops with Cloudflare's answer; if you narrowed them with `--scopes`, log in again without it. Set `CLOUDFLARE_ACCOUNT_ID` when the login reaches more than one account, as with a token.
+
+`--build-only` looks for no login. In CI, use a token: a login needs a person at a browser.
+
+### Create an API token
+
+Create a custom token in the Cloudflare dashboard under **My Profile → API Tokens → Create Token** ([Cloudflare's guide](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)). Give it these **Account** permissions, on the account you deploy to:
+
+| Permission                   | Needed for                                                                                                                                                                |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Workers Scripts: Edit**    | Uploading the edge, the cache Workers, the deploy agent and each deployment's Functions; versions and deployments of the edge; its Cron Triggers and `workers.dev` reach. |
+| **Workers KV Storage: Edit** | The edge's and the runtime cache's KV namespaces, and any `kv` store in `deploy.storage`.                                                                                 |
+| **Workers R2 Storage: Edit** | The bucket of every deployment's files, the project lock (an empty R2 bucket), and any `r2` store in `deploy.storage`.                                                    |
+| **D1: Edit**                 | Only when `deploy.storage` names a `d1` database.                                                                                                                         |
+
+The token is read from `CLOUDFLARE_API_TOKEN`. Set `CLOUDFLARE_ACCOUNT_ID` too when the token reaches more than one account; with one account, the deploy finds it. Your account ID is shown in the Cloudflare dashboard, on the account's pages.
+
+:::caution
+Never put the token in a file the project commits, and never pass it as a flag — `upwind deploy` has no flag for it. Read it from your shell, a secret manager or your CI's secrets.
+:::
+
+### What happens to your credentials
+
+`upwind deploy` reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, and then **removes them from its own environment before your `upwind.config.ts` or your build runs**. `upwind preview`, `deployments`, `rollback` and `destroy` do the same. They remove these names as well, so a stray credential does not reach your code either: `CF_ACCOUNT_ID`, `CF_API_KEY`, `CF_API_TOKEN`, `CF_EMAIL`, `CLOUDFLARE_API_KEY`, `CLOUDFLARE_API_USER_SERVICE_KEY` and `CLOUDFLARE_EMAIL`.
+
+A [`cf` or Wrangler login](#use-a-cf-or-wrangler-login) is never in the environment: it stays where its CLI keeps it, which code running as you can read as well.
+
+The build still runs as you, on the machine that has the token. To keep the two apart, split the run: build with `upwind deploy --build-only` where no token is set, and deploy with `upwind deploy --prebuilt` where it is. [Deploy from CI](/docs/deploy/ci) shows the split.
 
 ## The `deploy` settings
 
@@ -247,8 +280,8 @@ Rules for the values:
 
 A config file that does not match prints `@stayingupwind/adapter: <file>: <where>: <what>` and stops the run.
 
-:::note[About the `UpwindConfig` type]
-The adapter exports an `UpwindConfig` type for this file, which its npm package declares from 0.8.0. With it, TypeScript checks what you write ([Check the file with TypeScript](/docs/develop/configuration#check-the-file-with-typescript)). The examples here export a plain object, which works on every version.
+:::tip
+With the `UpwindConfig` type that the adapter exports, TypeScript checks what you write in this file: see [Check the file with TypeScript](/docs/develop/configuration#check-the-file-with-typescript).
 :::
 
 ## What a deploy makes
@@ -278,34 +311,6 @@ At most `functions × (keep + 2) + 5` Workers: each kept deployment's Functions,
 
 - at its peak, before older deployments are cleaned up — delete Workers the account no longer needs;
 - or once cleaned up — lower `deploy.keep` (or `--keep`), or delete Workers the account no longer needs.
-
-## How a deployment goes live
-
-A deploy is built for safety: nothing is routed to a deployment until it has answered. In order, a run:
-
-1. **Builds** the project: `upwind build` with the deployment's id (`dpl_` and 21 more characters) chosen first, so every asset carries it; the runtime cache's host in every Function; and **no storage published while pages prerender**, so a deployment's pages are never rendered from your development database. It writes `.arkor/upwind-deploy.json`, a note naming the build.
-2. **Checks the build and your settings** before touching the account (see [Troubleshooting](#troubleshooting) for what it refuses).
-3. **Takes the project lock** and reads the account. Only one deploy, rollback or destroy of a project runs at a time.
-4. **Finds or makes the stores** and uploads the cache Workers where they changed.
-5. **Stages the deployment**: uploads its files to the bucket and its Functions to Workers, four at a time.
-6. **Uploads a version of the edge** that takes none of the traffic, noted with `--message` (by default `upwind deploy <deployment>`).
-7. **Checks it.** The deploy asks that version, by name, at `/__upwind/deployment` until it answers as the new deployment (up to 90 seconds), then asks it for each of `deploy.checks`. A check fails on a 5xx status, on an answer that says the edge has no deployment, or on no answer; redirects are not followed, and a 3xx or 4xx passes. A check written as `{ path, expect }` also fails on a status it does not list ([Checks](/docs/reference/configuration#checks)).
-8. **Switches.** Only when everything passed does the new version get 100% of the traffic. If anything failed, the version that was live stays live, and the run says what failed.
-9. **Confirms** that the site, unnamed, now answers as the new deployment (up to 60 seconds), narrows the edge's `workers.dev` reach to what `workersDev` says, and sets the Cron Triggers.
-10. **Cleans up** older deployments beyond `keep`, once the new one is confirmed live, and prints what it kept and deleted (see [Deployments and rollback](/docs/deploy/deployments)).
-
-The **first** deployment of a project has nothing to protect, so it is live as it is uploaded, and only confirmed afterwards. If it fails its checks, it stays live and the run fails.
-
-A deploy stopped part way can be run again: what it already wrote is found again, under its digest or the deployment's id.
-
-### Exit codes
-
-| Code  | Meaning                                                                                                                                                                                                                                                  |
-| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`   | The deployment is live and answers as itself. Also: a dry run with nothing in the way, and a `--build-only` build.                                                                                                                                       |
-| `1`   | Anything else: a refusal before the account changed, a failed check (`failed its checks, and nothing was switched`), a first deployment that is live but failing, a run overtaken by another change of the edge, or Cron Triggers that could not be set. |
-| `3`   | The new deployment was given the traffic, and the site did not answer as it in time. It may still be on its way: open `/__upwind/deployment` to see.                                                                                                     |
-| other | The build failed. This is the exit code of `next build`.                                                                                                                                                                                                 |
 
 ## Flags
 
@@ -482,15 +487,41 @@ export default {
 | `secrets-store-secret` | `storeId`, `secretName`             | `secrets_store_secret`; your code calls `await env.NAME.get()`                 |
 | `images`               | none                                | `images`, for your own code; `deploy.images` still binds Images to the edge    |
 
-**Checked before anything changes.** Before it builds, a deploy refuses a binding name that is also a storage name, a secret's name, or a name the deployment binds itself. It also refuses a `service` or `durable-object` that names one of the Workers upwind makes for the project. With a token, before it takes the project lock, it reads the account and refuses a reference that is not there: a Worker, a Hyperdrive configuration, or a secret whose store does not hold it or whose scopes leave out Workers. It reads only metadata and never a secret's value. If the token cannot read a reference, the deploy says it was not checked and continues; Cloudflare checks it when it takes the upload.
+### Read a binding in your code
+
+A Function's bindings are on `env`, from Cloudflare's own `cloudflare:workers` module. Import it inside the function that uses it:
+
+```ts title="lib/database-url.ts"
+/** Hyperdrive's address once deployed, and DATABASE_URL on your machine. */
+export async function databaseUrl(): Promise<string> {
+  if (process.env.DATABASE_URL !== undefined) return process.env.DATABASE_URL;
+  const { env } = await import(/* turbopackIgnore: true */ 'cloudflare:workers');
+  return env.DB.connectionString;
+}
+```
+
+```ts title="cloudflare.d.ts"
+declare module 'cloudflare:workers' {
+  /** The bindings of `deploy.bindings` that this app reads. */
+  export const env: {
+    DB: { connectionString: string };
+  };
+}
+```
+
+`next build` and `upwind dev` load your code on Node.js, which has no such module. So an `import` at the top of a file fails the build, and development needs another way to the same thing, as `DATABASE_URL` is here. The declaration tells TypeScript what your app reads.
+
+### What a deploy checks
+
+Before it builds, a deploy refuses a binding name that is also a storage name, a secret's name, or a name the deployment binds itself. It also refuses a `service` or `durable-object` that names one of the Workers upwind makes for the project. With a token, before it takes the project lock, it reads the account and refuses a reference that is not there: a Worker, a Hyperdrive configuration, or a secret whose store does not hold it or whose scopes leave out Workers. It reads only metadata and never a secret's value. If the token cannot read a reference, the deploy says it was not checked and continues; Cloudflare checks it when it takes the upload.
 
 **The project's own edge.** A `service` binding to `<name>-edge` reaches the Worker that every request to the site goes through. A project's first deploy uploads its Functions before its edge, so a first deploy refuses it: deploy once without it, then add it.
 
 **Permissions.** Checking a Hyperdrive configuration needs **Hyperdrive: Read**, and checking a secret needs **Secrets Store: Read**. Cloudflare's [Secrets Store documentation](https://developers.cloudflare.com/secrets-store/access-control/) says that a token deploying a Worker with a Secrets Store binding needs **Account Secrets Store: Edit**, and that the secret's scopes must include Workers. Upwind never writes a secret.
 
-**Not in `upwind dev` or `upwind preview`.** Neither reaches an account, and neither binds a stand-in. A preview warns that these bindings are only bound once deployed. Code that reads them finds nothing locally, so test them on a deployment.
+**`upwind dev` and `upwind preview` bind none of them**, since neither reaches an account. Test the code that reads one on a deployment's `workers.dev` address, before your domain points at it.
 
-**Not supported yet.** Durable Objects that your app defines itself, Workflows, KV namespaces, R2 buckets and D1 databases that already exist, queues and other binding kinds. `deploy.storage` creates new, empty stores and does not adopt existing ones.
+**Anything else, through a Worker.** Reach a KV namespace, R2 bucket, D1 database or queue you already have through a Worker that has it bound, with a `service` binding. To have it in the app itself, let [`deploy.storage`](#storage) make a store and [copy the data](/docs/get-started/from-opennext#copy-your-data) in.
 
 ## Cron jobs
 
@@ -549,11 +580,11 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 
 The project lock uses one R2 bucket while a command holds it, and two more management API requests per command, against [R2's limits](https://developers.cloudflare.com/r2/platform/limits/). Cloudflare bills Workers, KV, R2, D1 and Images usage on your account as it bills any other.
 
-## What a deploy does not do yet
+## Builds a deploy refuses
 
 These stop a deploy before the account is changed, each with its own message:
 
-- **Durable Objects of your own:** `the build has Durable Objects of its own (…), which a self-hosted deployment does not bind yet`. A namespace that another Worker owns can be bound with `deploy.bindings` (`type: 'durable-object'`, with `scriptName`). `upwind deploy --dry-run` shows a proposal for your own classes: the Worker each one would live in, and the SQLite setup it would need. It is a preview only. It does not check who owns the namespace or its migrations, and a real deploy still refuses the build.
+- **Durable Objects of your own:** `the build has Durable Objects of its own (…), which a self-hosted deployment does not bind yet`. Deploy the classes in a Worker of their own, and bind its namespace with `deploy.bindings` (`type: 'durable-object'`, with `scriptName`). `upwind deploy --dry-run` proposes how to divide them: the Worker each class would live in, and the SQLite setup it would need.
 - **Workflows** with the Workflow SDK: `the build runs workflows, and a self-hosted deployment runs no workflow World yet`.
 - **Cloudflare Workflows:** `the build has Cloudflare Workflows, which require a host that provisions a scoped Workflow execution service`.
 - **Route gates:** ``the build declares route gates, which `upwind deploy` does not bind yet; deploy it with a host that binds those gates``.
@@ -566,7 +597,6 @@ What a deploy can find without a build is listed under `upwind: the deploy stopp
 
 | Message                                                                                                                                                                                              | What to do                                                                                                                                                                                                                                                       |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ``unknown command `deploy`; the commands are `dev` and `build` ``                                                                                                                                    | The installed `upwind` predates `upwind deploy`. Update `upwind` and `@stayingupwind/adapter` together, to the same version.                                                                                                                                     |
 | `CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used, and a deploy reaches your Cloudflare account with one of them`                                                           | Set `CLOUDFLARE_API_TOKEN` in the environment of the run, or log in with [`cf` or Wrangler](#use-a-cf-or-wrangler-login) on your own machine.                                                                                                                    |
 | `the API token reaches no account; give it access to the one to deploy to`                                                                                                                           | Edit the token's account resources in Cloudflare.                                                                                                                                                                                                                |
 | `the API token reaches N accounts; name one in CLOUDFLARE_ACCOUNT_ID`                                                                                                                                | Set `CLOUDFLARE_ACCOUNT_ID`.                                                                                                                                                                                                                                     |

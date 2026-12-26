@@ -14,14 +14,13 @@ description: 再起動しても続きから実行できる複数ステップの�
 | ビルド結果            | QuickJS で動く専用の Function（`functions.workflow`）    | クラスごとに 1 つの Function（`functions.cloudflareWorkflows`）          |
 | デプロイ先での実行者  | World を提供するホスト                                   | Workflow の実行環境を提供するホスト                                      |
 
-`upwind deploy` によるデプロイではまだどちらも実行できません。[ワークフローを実行できる環境](#where-workflows-run)を参照してください。
+自分の Cloudflare アカウントで動かす場合は、Cloudflare Workflows を[専用の Worker](https://developers.cloudflare.com/workflows/get-started/guide/) として Wrangler でデプロイし、アプリからは `deploy.bindings` の [Service Binding](/docs/deploy/cloudflare#resources-already-on-your-account) を通して実行を開始します。
 
 ## 始める前に
 
 - **`upwind` と `@stayingupwind/adapter`** を同じリリースで用意し、新規の Upwind アプリと同様に `next.config` でアダプターを設定します（`adapterPath`）。
 - **Workflow SDK を使う場合** は `workflow` 5.0.0 以降が必要です。以前のバージョンは Workers で動作しないため、ビルドが拒否されます。
 - **Cloudflare Workflows を使う場合** は `@stayingupwind/sdk` を `upwind` と同じリリースで用意します。
-- デプロイには、使う種類のワークフローを実行できる **ホスト** が必要です。
 
 ## Workflow SDK
 
@@ -285,7 +284,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 | `upwind deploy`                                | 拒否されます。`the build runs workflows, and a self-hosted deployment runs no workflow World yet`                                                                                        | 拒否されます。`the build has Cloudflare Workflows, which require a host that provisions a scoped Workflow execution service`        |
 | `upwind build --target=node`                   | ホストの World は拒否されます。`@stayingupwind/adapter: native Node deployments do not support host instrumentation or a host Workflow World; project instrumentation remains supported` | 拒否されます。`@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows` |
 
-`upwind deploy` はワークフローを省略してアプリをデプロイすることはせず、デプロイ自体を拒否します。
+ビルド自体にワークフローがあると、`upwind deploy` はワークフロー抜きでデプロイすることはせず、デプロイを拒否します。
 
 ## トラブルシューティング
 

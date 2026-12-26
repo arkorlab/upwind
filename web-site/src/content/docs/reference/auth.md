@@ -24,7 +24,7 @@ sidebar: Auth
 | Node.js                       | `>=24`                                                             |
 | Dependency                    | `@stayingupwind/sdk`, for the default database                     |
 
-Better Auth and its dependencies add about 1.1 MB to the app Function in a minimal 0.4.0 project with `better-auth` 1.7.29, and nearly as much again when a page imports the auth config too. The route is an ordinary Route Handler, so Better Auth is evaluated only by the first request that reaches it.
+Better Auth 1.7.32 and its dependencies add 1.1 MB to the app Function of a new app, and 0.85 MB more when a page imports the auth config too. The route is an ordinary Route Handler, so Better Auth is evaluated only by the first request that reaches it.
 
 ## defineAuth(options)
 
@@ -50,7 +50,12 @@ A key counts as left out only when it is `undefined`. A provider set to `null` (
 import { defineAuth } from '@stayingupwind/auth';
 
 export const auth = defineAuth({
-  socialProviders: { github: {} },
+  socialProviders: {
+    github: {
+      clientId: process.env.GITHUB_CLIENT_ID ?? '',
+      clientSecret: process.env.GITHUB_CLIENT_SECRET ?? '',
+    },
+  },
 });
 ```
 
@@ -121,13 +126,13 @@ export function SignIn() {
 
 When the project has an auth config, `upwind dev` and `upwind build` write a Route Handler that mounts it at `/__upwind/auth`.
 
-| Item               | Value                                                                                                                                                                                                                                                                                                                                               |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Auth config        | `auth.ts`, `auth.tsx`, `auth.mts`, `auth.js`, `auth.jsx` or `auth.mjs` (first found, in that order) in the directory that holds `app` or `pages`: the project root, or `src`. From 0.9.0, only in a project that has `@stayingupwind/auth` installed, or in a file that names it: the `auth.ts` of another library, such as Auth.js, is left alone. |
-| Route file         | `<app>/%5F%5Fupwind/auth/[...all]/route.ts`, or `route.js` when the auth config is JavaScript. `%5F` keeps the folder routable, since folders starting with `_` are private.                                                                                                                                                                        |
-| When it is written | At the start of `upwind dev` and of `upwind build` (including on Vercel), only if no file is there                                                                                                                                                                                                                                                  |
-| Ownership          | Once you edit it, Upwind never writes it again. A hand-written route in the other language makes Upwind remove its own.                                                                                                                                                                                                                             |
-| Removal            | Deleting the auth config removes the route on the next run, if it is still unchanged, and the folders it created if they are empty                                                                                                                                                                                                                  |
+| Item               | Value                                                                                                                                                                                                                                                                                                                                   |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Auth config        | `auth.ts`, `auth.tsx`, `auth.mts`, `auth.js`, `auth.jsx` or `auth.mjs` (first found, in that order) in the directory that holds `app` or `pages`: the project root, or `src`. Only in a project that has `@stayingupwind/auth` installed, or in a file that names it: the `auth.ts` of another library, such as Auth.js, is left alone. |
+| Route file         | `<app>/%5F%5Fupwind/auth/[...all]/route.ts`, or `route.js` when the auth config is JavaScript. `%5F` keeps the folder routable, since folders starting with `_` are private.                                                                                                                                                            |
+| When it is written | At the start of `upwind dev` and of `upwind build` (including on Vercel), only if no file is there                                                                                                                                                                                                                                      |
+| Ownership          | Once you edit it, Upwind never writes it again. A hand-written route in the other language makes Upwind remove its own.                                                                                                                                                                                                                 |
+| Removal            | Deleting the auth config removes the route on the next run, if it is still unchanged, and the folders it created if they are empty                                                                                                                                                                                                      |
 
 ```ts title="app/%5F%5Fupwind/auth/[...all]/route.ts" nocopy
 // Generated by upwind, because this project has an auth config beside its app.

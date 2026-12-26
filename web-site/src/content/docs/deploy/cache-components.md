@@ -6,7 +6,7 @@ sidebar: Cache Components on Workers
 
 **Yes, you can keep `next build` and Cache Components on Cloudflare Workers.** Upwind runs your project's own `next build` through Next.js's Adapter API and packages the result for Workers. The static shell of a page is served from storage, a Function renders the dynamic parts, and `"use cache"` entries live in a runtime cache that every isolate reads.
 
-This page shows that on a small app, and gives you a way to check the same thing on yours. An HTTP 200 proves nothing here: a page answers 200 whether its cache works or not.
+Run it yourself on a small app in a few minutes, then check the same thing on yours. The check reads what the page shows, because a page answers 200 whether its cache works or not.
 
 ## Before you begin
 
@@ -75,7 +75,7 @@ pass  revalidating their tag replaces both cached ids (page load 2, after 0.6 s)
 pass  the new ids are then kept
 ```
 
-That is our result on 2026-12-25, with Upwind 0.9.0, Next.js 16.5.3 and Node.js 24.24.0 on Linux x64. The same app built without an adapter and served by `next start` passes the same six checks. Built with a plain `next build`, which gives Upwind's Functions no runtime cache, it still passes the shell check and fails the request-time one. CI runs them on every pull request.
+That is our result on 2026-12-25, with Upwind 0.9.0, Next.js 16.5.3 and Node.js 24.24.0 on Linux x64: the same six passes as the app gives under `next start`, without an adapter. CI runs them on every pull request.
 
 ### Why the first page load after `revalidateTag` can be old
 
@@ -87,7 +87,7 @@ That is our result on 2026-12-25, with Upwind 0.9.0, Next.js 16.5.3 and Node.js 
 2. Build with `upwind build`, not a plain `next build`. Only `upwind build` gives the Functions a runtime cache; without one, every `"use cache"` read is a miss. See [A plain `next build`](/docs/concepts/caching#a-plain-next-build).
 3. Run `upwind preview`, load the page twice, and compare the value.
 4. Trigger your own revalidation, then load the page until the value changes.
-5. Repeat steps 3 and 4 on a deployment before you rely on it.
+5. After `upwind deploy`, do steps 3 and 4 on the deployment's address. For the example app, that is `node verify.mjs https://<your deployment>`.
 
 :::prompt{title="Check Cache Components on Workers for this app" description="Paste into a coding agent in an app that already builds with Upwind. It checks the cache by what the page shows, and deploys nothing."}
 Check that Cache Components work in this Next.js app when it runs on the Cloudflare Workers runtime locally. The app already uses Upwind. If `upwind` is not in package.json, stop and tell me.
@@ -102,11 +102,16 @@ Check that Cache Components work in this Next.js app when it runs on the Cloudfl
 Do not treat HTTP 200 as success. Do not deploy, and do not call production services. Report the page, the values you saw and when they changed.
 :::
 
-To weigh Upwind against the alternatives on Workers, see [Upwind, OpenNext and vinext compared](/docs/resources/comparison).
+## The same app on Node.js
 
-## Without Cloudflare
+The app is not tied to Workers. Upwind builds it for a Node.js server too, with the same routing and cache runtime, and it passes the same six checks there:
 
-Cache Components do not need Workers. On one Node.js server, `next build` and `next start` support them with nothing added. With several instances, Next.js recommends a shared cache, because each instance otherwise keeps its own; its [self-hosting guide](https://nextjs.org/docs/app/guides/self-hosting) covers that. Upwind has a [Node.js target](/docs/deploy/node) as well.
+```sh
+pnpm exec upwind build --target=node
+pnpm exec upwind start
+```
+
+[Deploy on Node.js](/docs/deploy/node) covers a proxy, Docker and systemd.
 
 ## Related
 
@@ -120,6 +125,10 @@ Serve and check a build locally, in the runtime Workers use.
 :::
 
 :::card{title="Add Upwind to an existing app" href="/docs/get-started/existing-app"}
-Diagnose an app first, without changing a file.
+Try it on a copy of your app first, without changing a file.
+:::
+
+:::card{title="Upwind, OpenNext and vinext compared" href="/docs/resources/comparison"}
+The same checks on Cache Components, with each tool.
 :::
 ::::

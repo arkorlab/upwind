@@ -2,6 +2,7 @@
 
 import { type ReactNode, useEffect, useId, useRef } from 'react';
 
+import { CommandWords } from '@/components/command-words.tsx';
 import { cx } from '@/components/docs/cx.ts';
 import { selectText, useCopyFeedback } from '@/components/docs/use-copy-feedback.ts';
 import { currentPage, track } from '@/lib/analytics/client.ts';
@@ -76,7 +77,7 @@ export function Command({
             data-track-copy={goal === 'new_app' ? 'create_command' : undefined}
             className="outline-none"
           >
-            {command}
+            <CommandWords command={command} />
           </span>
         </span>
         <span aria-live="polite" className="shrink-0 font-sans text-ui-caption opacity-70">

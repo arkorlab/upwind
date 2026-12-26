@@ -1,24 +1,27 @@
 ---
 title: What is Upwind
 sidebar: What is Upwind
-description: What Upwind does for a Next.js app, where it sits in development, in the build and at request time, who it is for, and the words the rest of these pages use.
+description: Why Next.js teams choose Upwind, what it does in development, in the build and at request time, what it needs, and the words the rest of these pages use.
 ---
 
-Upwind lets you run the Next.js app you already have somewhere other than Vercel, without porting it to another framework and without a fork of Next.js. This page explains the problem it solves, the three places it sits, who it is for and when it is not a fit yet. It ends with a glossary of the words the rest of the documentation uses. If you would rather start by running something, go to the [Quick start](/docs/get-started/quick-start).
+Upwind runs the Next.js app you already have on Cloudflare Workers, or on a Node.js server of your own. It takes the output of your own `next build` through Next.js's official Adapter API, so there is nothing to port and no fork to wait for. If you would rather start by running something, go to the [Quick start](/docs/get-started/quick-start).
 
-## The problem it solves
+## Why Upwind
 
-`next build` writes `.next/`: compiled code, prerendered pages, and manifests that only Next.js's own server knows how to read. On Vercel, the platform knows how to turn that into a running site — which pages are plain files, which need a server, where the cache lives, how middleware runs. Anywhere else, something has to do that job.
+- **It behaves as Next.js does.** Upwind fails none of Next.js's own deployment tests: all 4,786 cases it is judged on pass, on Next.js 16.5.3. In the same suite OpenNext fails 1,109 and vinext 1,147. We run it every night. [The results](/docs/resources/comparison#nextjss-own-tests)
+- **It is your own `next build`.** No fork, no wrapper API and no reimplementation. Next.js hands the adapter what it built, through an interface it made for that, and `upwind dev` runs your project's own Next.js dev server.
+- **Cache Components and Partial Prerendering work on Workers.** The edge sends a page's prerendered shell from storage at once, and a Function streams the rest. `"use cache"` holds, and `revalidateTag` replaces it. [Try the example](/docs/deploy/cache-components)
+- **It costs less than Vercel Pro, on a larger network.** Cloudflare's Workers Paid starts at $5 a month for the whole account and does not charge for data transfer. Vercel Pro starts at $20, and each additional paid seat is $20 more. Cloudflare's network is in more than 330 cities, Vercel's CDN in 94. [From Vercel to Cloudflare](/docs/resources/comparison#from-vercel-to-cloudflare)
+- **You know that a build works before your visitors do.** `upwind preview --check` serves the build on your machine as a deployment serves it, and asks its routes, files and Functions. `upwind deploy` switches over once the new deployment answers, and `upwind rollback` goes back.
+- **Storage needs no configuration.** A D1 database, a KV namespace and an R2 bucket run on your laptop, on the runtime a deployment uses, and you read them with `import db from '@stayingupwind/sdk/db'`. [Storage](/docs/storage/overview)
+- **It works with your coding agent.** One prompt has an agent try Upwind on a copy of your app and report what happened, and every page here has a Markdown copy. [Coding agents](/docs/get-started/agents)
+- **Leaving takes one diff.** Two dev dependencies, two scripts and one line of `next.config` go back to what they were. [See the diff](#leaving-takes-one-diff)
 
-The usual answers each cost something:
+See what it makes of your own app. This builds and checks a temporary copy, and leaves your project as it is:
 
-- **`next start`** is one long-running Node.js server per instance. It serves every static file and every prerendered page itself, keeps its cache in memory and on its own disk, and runs your middleware inside the same process.
-- **A port to another framework** means rewriting the app.
-- **A fork or a wrapper of Next.js** means you run somebody else's copy of the framework, and wait for it to catch up with every Next.js release.
-
-Upwind is that "something" instead, built on Next.js's own official [Adapter API](https://nextjs.org/docs/app/api-reference/adapters). Next.js 16.2 made that API stable: during `next build`, Next.js hands an adapter the build's outputs and lets it adjust the configuration. Upwind's adapter, `@stayingupwind/adapter`, reads those outputs and writes one self-contained **deployment bundle**, `.arkor/`. The runtime that serves the bundle, `@stayingupwind/runtime`, runs your app's server code in small **Functions** behind an **edge** that serves files and prerendered pages straight from storage.
-
-Your app stays plain Next.js. Nothing in your pages imports Upwind — unless you choose to use its storage SDK — and leaving takes [one diff](#leaving-takes-one-diff).
+```sh
+npx upwind@latest try
+```
 
 ## What changes day to day
 
@@ -31,6 +34,20 @@ Very little. You keep writing the same Next.js app; what changes is which comman
 | `upwind build`              | `next build`      | **Your own `next build`**, plus `.arkor/`: the whole deployment in one directory                              |
 | A host that takes `.arkor/` | `vercel deploy`   | The app served from the bundle                                                                                |
 | `upwind deploy`             | `vercel deploy`   | The app on a Cloudflare account of your own                                                                   |
+
+## The problem it solves
+
+`next build` writes `.next/`: compiled code, prerendered pages, and manifests that only Next.js's own server knows how to read. On Vercel, the platform knows how to turn that into a running site — which pages are plain files, which need a server, where the cache lives, how middleware runs. Anywhere else, something has to do that job.
+
+The usual answers each cost something:
+
+- **`next start`** is one long-running Node.js server per instance. It serves every static file and every prerendered page itself, keeps its cache in memory and on its own disk, and runs your middleware inside the same process.
+- **A port to another framework** means rewriting the app.
+- **A fork or a reimplementation of Next.js** means you run somebody else's version of the framework, and wait for it to catch up with every Next.js release.
+
+Upwind does the job through Next.js's own [Adapter API](https://nextjs.org/docs/app/api-reference/adapters), stable since Next.js 16.2: during `next build`, Next.js hands an adapter the build's outputs and lets it adjust the configuration. Upwind's adapter, `@stayingupwind/adapter`, reads those outputs and writes one self-contained **deployment bundle**, `.arkor/`. The runtime that serves the bundle, `@stayingupwind/runtime`, runs your app's server code in small **Functions** behind an **edge** that serves files and prerendered pages straight from storage.
+
+Your app stays plain Next.js. Nothing in your pages imports Upwind, unless you choose to use its storage SDK.
 
 ## Where Upwind sits
 
@@ -66,32 +83,13 @@ A **host** serves the bundle. Its **edge** answers each request first: a static 
 
 A host that takes `.arkor/` does this. [Arkor](https://www.arkor.dev/) is one such host; it builds your app with Upwind, with no Arkor package and no config file. Upwind itself has `upwind deploy` for [your own Cloudflare account](/docs/deploy/cloudflare), `upwind preview` to [serve the bundle on your machine](/docs/deploy/preview), and a [Node.js target](/docs/deploy/node). [Requests](/docs/concepts/requests) follows a request through all of it.
 
-## Who it is for
-
-- **Next.js teams who want to self-host without porting.** App Router or Pages Router, Partial Prerendering and `"use cache"`, Server Actions, `next/image`, `next/og`, WebAssembly — built by the `next build` you already run. [What Upwind serves](/docs/concepts/nextjs-support) has the complete list.
-- **Teams who want the build to be the artifact.** CI produces one directory you can inspect, diff and keep, and that directory is what gets deployed. Every file in it is named by its content, so two builds of the same code share every unchanged file.
-- **Hosts and platform builders who want to serve Next.js.** The bundle is a versioned schema, the edge-to-Function protocol is a set of `x-arkor-*` headers, and the Functions are built from `@stayingupwind/runtime`. There is nothing to reverse-engineer out of `.next/`. [Other hosts](/docs/deploy/other-hosts) and the [protocol reference](/docs/reference/protocol) are written for you.
-
-## When it is not a fit yet
-
-Something else serves you better today if any of these is true:
-
-- **You need a deployment target Upwind does not have.** A build is served by a host that takes `.arkor/`, by `upwind deploy` (Cloudflare) or by `upwind start` (Node.js). `upwind deploy` targets a Cloudflare account of your own and leaves attaching a custom domain to you, and the Node.js target runs no cron jobs.
-- **You need 1.0 guarantees.** Upwind is before 1.0: the deployment bundle carries a version of its own and its shape is expected to change. No release keeps a compatibility layer for the previous minor version.
-- **Your Next.js is older than 16.2, or newer than 16.x.** The adapter supports Next.js `>=16.2.0 <17`. 16.2 is where the Adapter API became stable; earlier versions only have an experimental hook of a different shape.
-- **You build server-rendered routes with webpack.** The adapter is built for Turbopack output; it takes a static export from any bundler, and its webpack support for SSR and PPR on Workers is experimental. See [Add Upwind to an existing app](/docs/get-started/existing-app#webpack).
-- **You rely on one of the few things it does not serve**: `experimental.optimizeCss` (the first render that needs it fails, and says why), revalidating a route on the edge runtime (its outputs are served as built, or rendered in full on every request), `partialFallback` (recorded in the bundle, not acted on), and `experimental.runtimeServerDeploymentId`.
-- **You deploy to Vercel and nowhere else, and plan to stay.** Vercel already knows how to run a `next build`; Upwind adds nothing there. A project that deploys to both sets `adapterPath` conditionally — see [Deploy on Vercel too](/docs/get-started/existing-app#deploy-on-vercel-too). If price or network has you thinking of moving, see [From Vercel to Cloudflare](/docs/resources/comparison#from-vercel-to-cloudflare).
-
-The most useful thing you can send is an app that Upwind does not serve yet: [open an issue](https://github.com/arkorlab/upwind/issues/new) with your Next.js version, your `next.config`, and what was served instead of what you expected.
-
 ## Next.js on its own, and with Upwind
 
 **Upwind does not replace Next.js — it runs yours.** It carries no copy of the framework: `upwind dev` and `upwind build` use the Next.js your project depends on, and refuse to start without one. What changes is what surrounds your app.
 
 |                                         | Next.js on its own                                   | Next.js with Upwind                                                                                                                                                                                                            |
 | --------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Your code**                           | App Router, Pages Router, `next.config`              | **The same.** Nothing to port beyond [what is not supported](#when-it-is-not-a-fit-yet), and nothing you have to import from Upwind                                                                                            |
+| **Your code**                           | App Router, Pages Router, `next.config`              | **The same.** Nothing to port, and nothing you have to import from Upwind                                                                                                                                                      |
 | **Development**                         | `next dev`                                           | `upwind dev`: the same dev server, in the same process, behind a front door that answers `/__upwind`                                                                                                                           |
 | **Build**                               | `next build` → `.next/`                              | `upwind build`: the same `next build`, whose adapter also writes `.arkor/`                                                                                                                                                     |
 | **Production**                          | `next start`: one long-running Node.js server        | No server of your own: an `app` Function, and a `middleware` one when there is a proxy, behind a host's edge. Where the host splits, an app too large for one Function becomes several. With `--target=node`, a Node.js server |
@@ -104,20 +102,29 @@ The most useful thing you can send is an app that Upwind does not serve yet: [op
 | **Local storage**                       | —                                                    | D1, KV and R2 under `.upwind/`, read through `@stayingupwind/sdk`                                                                                                                                                              |
 | **Bundler**                             | Turbopack or webpack                                 | Turbopack. Webpack for a static export, and experimental webpack SSR and PPR on Workers                                                                                                                                        |
 
-## Why Upwind
+## Who it is for
 
-- **It is still your Next.js.** No fork and no wrapper API: the adapter plugs into Next.js's stable Adapter API, and `upwind dev` runs your project's own Next.js in the same process as its front door.
-- **Builds need no account and no credentials.** The adapter calls no service while it writes the bundle, so a build runs anywhere — a laptop, a CI job with no secrets.
-- **Deploys by content.** Every prerendered shell and static file is a blob named by a hash of its content. A file that did not change keeps its name from one deploy to the next, so a host need not upload it again.
-- **Partial Prerendering from storage.** The edge sends a route's prerendered shell at once, and the Function sends only the dynamic part the build left for request time. No visitor is sent the shell twice.
-- **Middleware that need not wake your app.** `proxy.ts` is also built as a small Function of its own, so an edge can run it first. A request it redirects, answers, or rewrites to a file in storage never starts the application.
-- **WebAssembly, compiled once.** A `.wasm` ships as a module compiled at upload, so a new application instance does not recompile it on its first request.
-- **Fails in the build, not after it.** Every Function is audited, and the build fails and says why before an upload would.
-- **Held to Next.js every day.** Where the Adapter API is not enough, the adapter patches Next.js's own output, and every patch is checked against real Next.js releases — on every pull request, and daily from the oldest supported release to the canary.
-- **Answers when nothing else does.** `/__upwind` is answered by the front door, not by your application, so it responds while the app compiles — and while its compile fails.
-- **Releases you can verify.** Every release is published by CI from a signed tag on `main`, and every package carries an [npm provenance](https://www.npmjs.com/package/upwind#provenance) attestation.
-- **Storage with nothing to configure.** A D1 database, a KV namespace and an R2 bucket, run locally on the same runtime a deployment uses and read with `import db from '@stayingupwind/sdk/db'`. [Storage](/docs/storage/overview)
-- **Ready for coding agents.** New projects get Next.js's own `AGENTS.md`, `upwind dev` keeps it current the way `next dev` does, and every page of this documentation has a Markdown copy and a prompt. [Coding agents](/docs/get-started/agents)
+- **Next.js teams who want to self-host without porting.** App Router or Pages Router, Partial Prerendering and `"use cache"`, Server Actions, `next/image`, `next/og`, WebAssembly — built by the `next build` you already run. [What Upwind serves](/docs/concepts/nextjs-support) has the complete list.
+- **Teams who want the build to be the artifact.** CI produces one directory you can inspect, diff and keep, and that directory is what gets deployed. Every file in it is named by its content, so two builds of the same code share every unchanged file.
+- **Hosts and platform builders who want to serve Next.js.** The bundle is a versioned schema, the edge-to-Function protocol is a set of `x-arkor-*` headers, and the Functions are built from `@stayingupwind/runtime`. There is nothing to reverse-engineer out of `.next/`. [Other hosts](/docs/deploy/other-hosts) and the [protocol reference](/docs/reference/protocol) are written for you.
+
+## What it needs
+
+- **Next.js 16.2 or a later 16.x.** 16.2 is where Next.js made the Adapter API stable.
+- **Node.js 24.10 or later**, for development and the build.
+- **A Turbopack build**, which is what Next.js 16 does by default. A static export from webpack works too, and [webpack for server-rendered routes](/docs/get-started/existing-app#webpack) is experimental.
+- **To deploy with `upwind deploy`, a Cloudflare account on Workers Paid.** Building, previewing and checking need no account, and [your own Node.js server](/docs/deploy/node) needs none at all.
+
+App Router and Pages Router are both served, in any mix. [What Upwind serves](/docs/concepts/nextjs-support) lists every Next.js feature, and the few it does not serve. If your app needs one that is not there, [open an issue](https://github.com/arkorlab/upwind/issues/new) with your Next.js version and your `next.config`.
+
+## More that comes with it
+
+- **Every file is named by its content.** A page or a file that did not change keeps its name from one build to the next, so a deploy need not upload it again.
+- **Middleware need not wake your app.** `proxy.ts` is also built as a small Function of its own, and the edge runs it first. A request it redirects, answers, or rewrites to a file in storage never starts the application.
+- **WebAssembly is compiled once.** A `.wasm` ships as a module compiled at upload, so a new application instance does not compile it again on its first request.
+- **Problems stop the build, not your visitors.** Every Function is audited, and a build that could not run where it is deployed fails and says why.
+- **Every Next.js release is tried.** The adapter is checked against real Next.js releases on every pull request, and daily from the oldest supported release to the canary.
+- **Releases can be verified.** CI publishes every release from a signed tag on `main`, and every package carries an [npm provenance](https://www.npmjs.com/package/upwind#provenance) attestation.
 
 ## Leaving takes one diff
 

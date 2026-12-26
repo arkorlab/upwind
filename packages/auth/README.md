@@ -1,13 +1,19 @@
 # @stayingupwind/auth
 
-[Better Auth](https://better-auth.com), with nothing to configure.
+[Better Auth](https://better-auth.com) for your Next.js app on [Upwind](https://upwind.surf), with nothing
+to configure.
 
 ```ts
 // auth.ts, beside your app
 import { defineAuth } from '@stayingupwind/auth';
 
 export const auth = defineAuth({
-  socialProviders: { github: {} },
+  socialProviders: {
+    github: {
+      clientId: process.env.GITHUB_CLIENT_ID ?? '',
+      clientSecret: process.env.GITHUB_CLIENT_SECRET ?? '',
+    },
+  },
 });
 ```
 
@@ -17,6 +23,7 @@ upwind dev
 
 That is a working sign-in. No client id, no client secret, no `AUTH_SECRET`, no database, and no
 route to mount — press your sign-in button and you are signed in.
+[Sign-in, from the first page to production](https://upwind.surf/docs/storage/auth)
 
 ## What it fills in
 
@@ -162,9 +169,8 @@ The auth route is an ordinary Next.js route handler, so it is evaluated by the f
 reaches `/__upwind/auth` and by no other. A request that never touches authentication never
 evaluates Better Auth.
 
-The Function's script does grow: Better Auth and its dependencies added about **1.7 MB** to the app
-Function in a minimal project. That is download and parse, not evaluation — the same trade upwind
-already makes for `next/og`.
+The Function's script does grow: Better Auth 1.7.32 and its dependencies add 1.1 MB to the app
+Function of a new app. That is download and parse, not evaluation.
 
 ## Requirements
 

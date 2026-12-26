@@ -71,7 +71,7 @@ Each job has exactly two fields:
 - **A mistake fails the build**, naming the file and where in it: `@stayingupwind/adapter: upwind.config.ts: crons.1.schedule: invalid cron expression "*/15 * * * * *": expected 5 fields, found 6`. Several mistakes are listed together, separated by `; `.
 - **Other keys are ignored.** A `vercel.json` full of Vercel's settings is fine; only `crons` is read from it.
 
-From 0.8.0, `satisfies UpwindConfig`, a type `@stayingupwind/adapter` exports, checks the object as you write it: [Check the file with TypeScript](/docs/develop/configuration#check-the-file-with-typescript).
+`satisfies UpwindConfig`, a type `@stayingupwind/adapter` exports, checks the object as you write it: [Check the file with TypeScript](/docs/develop/configuration#check-the-file-with-typescript).
 
 ## The schedule syntax
 
