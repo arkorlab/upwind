@@ -9,6 +9,9 @@ import { retainedWorkerCapabilityNodes } from './native-worker.ts';
 const COMPILER_RUNTIME = '\0rolldown/runtime.js';
 const REQUIRE_EXPORT = '__require';
 
+/** What of a chunk is read here: its code, and the bundler's own module in it, where there is one. */
+type RenderedCode = Pick<OutputChunk, 'code' | 'modules'>;
+
 function globalRequireReferences(node: Node, bindings: NativeBindings): boolean {
   const tree = walk(node);
   let found = false;
@@ -26,7 +29,7 @@ function globalRequireReferences(node: Node, bindings: NativeBindings): boolean 
 
 /** Compiler metadata authenticates this refusal origin; an application helper name never does. */
 function authenticatedWorkerRequires(
-  chunk: OutputChunk,
+  chunk: RenderedCode,
   tree: readonly Node[],
   bindings: NativeBindings,
 ): ReadonlySet<Node> {
@@ -57,7 +60,7 @@ function authenticatedWorkerRequires(
 }
 
 /** Unknown helpers are possible origins for refusal only, never authenticated capabilities. */
-function compilerRequireTexts(chunk: OutputChunk): ReadonlySet<string> {
+function compilerRequireTexts(chunk: RenderedCode): ReadonlySet<string> {
   const runtime = chunk.modules[COMPILER_RUNTIME];
   if (runtime?.code === null || runtime?.code === undefined) return new Set();
   const code = runtime.code;
@@ -97,7 +100,7 @@ function unboundRequireInitializer(node: Node, bindings: NativeBindings): boolea
 }
 
 function possibleWorkerRequires(
-  chunk: OutputChunk,
+  chunk: RenderedCode,
   tree: readonly Node[],
   bindings: NativeBindings,
 ): ReadonlySet<Node> {
@@ -124,7 +127,7 @@ function possibleWorkerRequires(
 }
 
 export function renderedWorkerRequires(
-  chunk: OutputChunk,
+  chunk: RenderedCode,
   tree: readonly Node[],
   bindings: NativeBindings,
 ): ReadonlySet<Node> {

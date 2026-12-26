@@ -212,19 +212,20 @@ export function apiFactories(
 }
 
 /**
- * The plugin, for the Functions' bundles: the modules read off `chunks` as the build starts, and
- * every copy of them made the external as each chunk is loaded.
+ * The plugin, for the Functions' bundles: the modules read off `chunks` once, for the first chunk
+ * that may hold a copy, and every copy of them made the external as each chunk is loaded. One plugin
+ * loads a Function's chunks, however many bundles they are compiled in (`compiled-files.ts`): read as
+ * each of those starts, every chunk of the build would be read again for each.
  */
 export function otelChunksPlugin(chunks: readonly string[]): Plugin {
-  let modules: ReadonlySet<number> = new Set();
+  let tracer: Promise<ReadonlySet<number>> | undefined;
   return {
     name: 'arkor-otel-chunks',
-    async buildStart() {
-      modules = await tracerApiModules(chunks);
-    },
     transform: {
       filter: { id: SERVER_CHUNK, code: GLOBAL_KEY },
-      handler(code) {
+      async handler(code) {
+        tracer ??= tracerApiModules(chunks);
+        const modules = await tracer;
         const factories = modules.size === 0 ? [] : apiFactories(code, modules);
         if (factories.length === 0) {
           return null;

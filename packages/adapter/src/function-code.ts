@@ -2,12 +2,14 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { FunctionModule, SourceMapRef } from '@stayingupwind/core/bundle';
-import { type OutputChunk, type Plugin, rolldown } from 'rolldown';
+import { type OutputChunk, type OutputOptions, type Plugin, rolldown } from 'rolldown';
 
 import { type AppBundleSinks, appBundleOptions } from './app-bundle.ts';
 import { appEntrySource } from './app-entry.ts';
 import { type BlobStore, contentTypeFor } from './blobs.ts';
 import { buildPaths } from './build-paths.ts';
+import { apartFrom, assembled, type CompiledFile, FilesApart } from './compiled-files.ts';
+import { composedMap } from './composed-map.ts';
 import { bundled, type BundleTrace } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import { bundleEdge } from './edge.ts';
@@ -19,7 +21,13 @@ import { type NativeLoad, nativeLoadsPlugin } from './native-loads.ts';
 import { type PageRuntimeRequire, withPageRuntimeAsReact } from './page-runtime-react.ts';
 import { auditExternalPagesApiDist } from './patches/external-pages-api-dist.ts';
 import { FUNCTION_BANNER } from './patches/index.ts';
-import { carriesMaps, codeModules, functionSourceMaps, sourcemapOutput } from './source-maps.ts';
+import {
+  carriesMaps,
+  codeModules,
+  functionSourceMaps,
+  SOURCE_MAP_SUFFIX,
+  sourcemapOutput,
+} from './source-maps.ts';
 import { WASM_ENTRY_MODULE, type WasmCollector, wasmEntrySource, wasmModuleName } from './wasm.ts';
 
 /**
@@ -97,7 +105,7 @@ async function bundleApp(
   const native = nativeLoadsPlugin(input.entryTraces ?? [], {
     placementProbe: input.kind === 'app',
   });
-  const { chunk, sinks } =
+  const { chunk, sinks, apart } =
     input.kind === 'middleware'
       ? await withPageRuntimeAsReact((reactOnly) => {
           return writeAppBundle(input, entryFile, outFile, {
@@ -109,25 +117,38 @@ async function bundleApp(
           reactOnly: false,
           nativeCapabilities: native.plugin,
         });
+  // The bundle lists a file compiled apart by what stands in for it: what it is of the Function is
+  // what it was compiled to.
+  const compiled = new Map(apart.map((file) => [file.file, file]));
+  const forbidden = new Set(apart.flatMap((file) => file.forbidden));
+  for (const each of forbiddenInChunks([chunk])) forbidden.add(each);
   return {
     outFile,
     trace: {
-      inputs: Object.entries(chunk.modules).map(([file, module]) => bundled(file, module)),
+      inputs: Object.entries(chunk.modules).map(
+        ([file, module]) => compiled.get(file)?.input ?? bundled(file, module),
+      ),
       externals: [...sinks.externals],
       patches: sinks.patches,
       stubs: sinks.stubs,
       wasmModules: sinks.wasm,
-      dynamicLoads: dynamicLoadsInChunk(chunk),
-      forbidden: forbiddenInChunks([chunk]),
+      dynamicLoads: [...apart.flatMap((file) => file.dynamicLoads), ...dynamicLoadsInChunk(chunk)],
+      forbidden: [...forbidden],
     },
     linked: sinks.linked,
-    native: await native.retained(chunk),
+    native: await native.retained(
+      chunk,
+      apart.map(({ code }) => code),
+    ),
   };
 }
 
 /**
  * One bundle of the app Function's code, written to `outFile`: with the page runtime as React alone
- * (`reactOnly`), every require of it then kept in `pageRuntime` for `bundleApp` to judge.
+ * (`reactOnly`), every require of it then kept in `pageRuntime` for `bundleApp` to judge. The files
+ * the build wrote are compiled apart from it (`compiled-files.ts`), and are in `outFile` with it; not
+ * the middleware's, of which there are few, and whose requires of the page runtime are judged in
+ * the bundle that follows them.
  */
 async function writeAppBundle(
   input: FunctionCodeInput,
@@ -136,10 +157,12 @@ async function writeAppBundle(
   options: { readonly reactOnly: boolean; readonly nativeCapabilities: Plugin },
 ): Promise<{
   readonly chunk: OutputChunk;
+  readonly apart: readonly CompiledFile[];
   readonly sinks: AppBundleSinks;
   readonly pageRuntime: readonly PageRuntimeRequire[];
 }> {
   const { reactOnly, nativeCapabilities } = options;
+  const { patch } = input;
   const sinks: AppBundleSinks = {
     patches: [],
     stubs: [],
@@ -148,24 +171,49 @@ async function writeAppBundle(
     linked: new Set(),
   };
   const pageRuntime: PageRuntimeRequire[] = [];
-  await using bundle = await rolldown(
-    appBundleOptions(
-      input.projectDir,
-      entryFile,
-      {
-        patch: input.patch,
-        nativeCapabilities,
-        wasm: input.wasm,
-        ...(carriesMaps(input.sourceMaps) && { sourceMaps: true, keptMaps: input.keptMaps }),
-        ...(input.kind === 'workflow' && { workflowFunction: true }),
-        ...(input.previewData === false && { previewData: false }),
-        ...(reactOnly && { pageRuntime }),
-      },
-      sinks,
-    ),
+  const bundleOptions = appBundleOptions(
+    input.projectDir,
+    entryFile,
+    {
+      patch,
+      nativeCapabilities,
+      wasm: input.wasm,
+      ...(carriesMaps(input.sourceMaps) && { sourceMaps: true, keptMaps: input.keptMaps }),
+      ...(input.kind === 'workflow' && { workflowFunction: true }),
+      ...(input.previewData === false && { previewData: false }),
+      ...(reactOnly && { pageRuntime }),
+    },
+    sinks,
   );
-  const { output } = await bundle.write({
+  const written = {
     format: 'cjs',
+    // Not mangled as a whole: most of it was minified by the build already, under names a
+    // prerender's postponed state is read back by (`manglePackagesPlugin`, which renames what is
+    // worth renaming one module at a time).
+    minify: { compress: true, mangle: false, codegen: { removeWhitespace: true } },
+    charset: 'ascii',
+    comments: { legal: false },
+    ...sourcemapOutput(carriesMaps(input.sourceMaps)),
+  } as const satisfies OutputOptions;
+  const entries = input.entries.map(({ filePath }) => filePath);
+  const files = await FilesApart.of(
+    input.kind === 'middleware' ? [] : apartFrom(patch, entries),
+    patch.distDir,
+    {
+      input: bundleOptions,
+      output: { ...written, dir: path.dirname(outFile) },
+      forget(file) {
+        const kept = sinks.patches.filter((applied) => applied.file !== file);
+        sinks.patches.splice(0, sinks.patches.length, ...kept);
+      },
+    },
+  );
+  await using bundle = await rolldown({
+    ...bundleOptions,
+    plugins: [files.plugin, bundleOptions.plugins],
+  });
+  const { output } = await bundle.generate({
+    ...written,
     file: outFile,
     // One file, so an `import()` the bundler can follow — `@vercel/og`'s edge build, which the
     // `vercel-og` patch turns Turbopack's external into — is inlined into it rather than split
@@ -174,19 +222,22 @@ async function writeAppBundle(
     // request that renders an image and by no other.
     codeSplitting: false,
     banner: FUNCTION_BANNER,
-    // Not mangled as a whole: most of it was minified by the build already, under names a
-    // prerender's postponed state is read back by (`manglePackagesPlugin`, which renames what is
-    // worth renaming one module at a time).
-    minify: { compress: true, mangle: false, codegen: { removeWhitespace: true } },
-    charset: 'ascii',
-    comments: { legal: false },
-    ...sourcemapOutput(carriesMaps(input.sourceMaps)),
   });
   const chunk = output.find((item): item is OutputChunk => item.type === 'chunk');
   if (chunk === undefined) {
     throw new Error(`@stayingupwind/adapter: the ${nameOf(input)} Function bundled to no chunk`);
   }
-  return { chunk, sinks, pageRuntime };
+  const compiled = files.askedForBy(chunk);
+  const pieces = [...assembled(compiled, { text: chunk.code, map: chunk.map?.toString() })];
+  await writeFile(
+    outFile,
+    pieces.map(({ text }) => text),
+  );
+  const map = carriesMaps(input.sourceMaps)
+    ? composedMap(pieces, path.basename(outFile))
+    : undefined;
+  if (map !== undefined) await writeFile(`${outFile}${SOURCE_MAP_SUFFIX}`, map);
+  return { chunk, apart: compiled.map(([, file]) => file), sinks, pageRuntime };
 }
 
 /** The packages the chunks import from `.next/node_modules`, as modules of the Function's. */

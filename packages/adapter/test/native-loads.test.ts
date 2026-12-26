@@ -31,6 +31,23 @@ function dependencies(chunk: OutputChunk): FunctionDependencies {
   };
 }
 
+/** What an analysis comes to: the loads it found, or why it refused the Function. */
+async function verdictOf(loads: Promise<unknown>): Promise<unknown> {
+  try {
+    return await loads;
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+
+// A Function's files are compiled apart from its bundle (`compiled-files.ts`), and what is asked of
+// its code is asked of all of it: neither of the first two says anything of a Worker on its own.
+const READS_A_FIELD =
+  "const chosen=process.env.USE?require('node:worker_threads'):{isMainThread:true};exports.check=()=>chosen.isMainThread;";
+const WRITES_THE_FIELD = "require('node:worker_threads').isMainThread=globalThis.other;";
+const STARTS_A_WORKER =
+  "const {Worker}=require('node:worker_threads');exports.start=(file)=>new Worker(file);";
+
 describe('retained native capability proof', () => {
   let directory: string;
   let entry: string;
@@ -175,6 +192,48 @@ describe('retained native capability proof', () => {
     await expect(
       proof.retained({ ...chunk, code: 'var t=require("worker_threads");this is not (a program' }),
     ).rejects.toThrow(/./u);
+  });
+
+  it.each([
+    { says: 'nothing', texts: ['exports.a=1;'], verdict: [] },
+    { says: 'what thread it is on', texts: [READS_A_FIELD], verdict: [] },
+    { says: 'what the module is', texts: [WRITES_THE_FIELD], verdict: [] },
+    {
+      says: 'both',
+      texts: [READS_A_FIELD, WRITES_THE_FIELD],
+      verdict: 'A retained Node Worker has unclassified owned native child dependencies',
+    },
+    {
+      says: 'that it starts a Worker',
+      texts: ['exports.a=1;', STARTS_A_WORKER],
+      verdict: 'A retained Node Worker has unclassified owned native child dependencies',
+    },
+  ])('judges files compiled apart that say $says as one chunk', async ({ texts, verdict }) => {
+    const { chunk } = await bundled('module.exports = 42;\n');
+    const proof = nativeLoadsPlugin([{ id: '/native', assets: { entry, binary } }]);
+    const together = { ...chunk, code: texts.map((text) => `(()=>{${text}})();`).join('\n') };
+
+    await expect(verdictOf(proof.retained(chunk, texts))).resolves.toStrictEqual(verdict);
+    await expect(verdictOf(proof.retained(together))).resolves.toStrictEqual(verdict);
+  });
+
+  it('finds a native load in a file compiled apart, and a marker the application spelled there', async () => {
+    const { chunk, loads } = await bundled("module.exports = () => require('./addon.node');\n");
+    const marked = chunk.code;
+    const emptied = { ...chunk, code: '' };
+    const proof = nativeLoadsPlugin([{ id: '/native', assets: { entry, binary } }]);
+    await using build = await rolldown({
+      input: entry,
+      platform: 'neutral',
+      plugins: [proof.plugin],
+    });
+    await build.generate({ format: 'cjs' });
+
+    expect(loads).toHaveLength(1);
+    await expect(proof.retained(emptied, ['exports.a=1;', marked])).resolves.toStrictEqual(loads);
+    await expect(
+      proof.retained(emptied, ['exports.forged = __UPWIND_NATIVE_WORKER_CHILD__("0");']),
+    ).rejects.toThrow('Unrecognized native child marker');
   });
 
   it('still refuses a marker the application spelled where no trace offers a binary', async () => {

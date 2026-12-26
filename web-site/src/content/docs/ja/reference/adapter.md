@@ -265,7 +265,7 @@ Function のビルドでは、API 以外にも Next.js の出力とパッケー�
 | ミドルウェア用 Function 内の `app-page-turbo*.runtime.prod.js`                        | ランタイムに同梱された React に解決                                                                                                          |
 | `@opentelemetry/api` とチャンクにコンパイル済みのコピー                               | アプリのもの、なければ Next.js のもの 1 つに統一（`otel-chunks.ts`）                                                                         |
 | `patch-error-inspect.js`                                                              | `source-map` の require を遅延実行                                                                                                           |
-| `AsyncLocalStorage` のバナー                                                          | `app.cjs` と `edge.cjs` の先頭に `globalThis.AsyncLocalStorage ??= require('node:async_hooks').AsyncLocalStorage` を配置                     |
+| `AsyncLocalStorage` のバナー                                                          | `app.cjs` と `edge.cjs` のどのモジュールよりも先に `globalThis.AsyncLocalStorage ??= require('node:async_hooks').AsyncLocalStorage` を実行   |
 | `.next/server/edge/chunks/**`                                                         | `edge.cjs` 内のサンクが `assets` の順に評価                                                                                                  |
 | `.next/` 配下の `*.json`、`BUILD_ID`、ルートマニフェスト                              | `.next/...` の名前でテキストモジュールとして同梱                                                                                             |
 | `cloudflare:node` `handleAsNodeRequest`                                               | パッチではなくランタイムの Node.js リクエストブリッジ                                                                                        |
