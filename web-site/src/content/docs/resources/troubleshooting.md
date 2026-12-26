@@ -409,11 +409,11 @@ On 0.4.0, a `next build --webpack` with server-rendered routes fails with `only 
 @stayingupwind/adapter: the app server bundle is 70.1 MiB, over the 64.0 MiB limit; its largest modules are <module> (<size>), …
 ```
 
-**Cause.** The adapter holds each Function's bundle to 64 MiB, uncompressed — the Worker size limit Cloudflare documents. The message names the five largest modules. The sizes above are an example.
+**Cause.** The adapter holds each Function's bundle to 64 MiB, uncompressed — the Worker size limit Cloudflare documents. The message names the five largest modules. All of your app's code is one of them, `app.cjs`, so the message also names the five largest of the built files and packages in it, and links to [Large applications](/docs/develop/large-apps) :badge[Next release]{tone="next"}. The sizes above are an example.
 
 A build run by `upwind build` or `upwind deploy` first [leaves its largest prerendered pages out](/docs/develop/large-apps#large-prerendered-pages), and fails only if that is not enough. It does not with `UPWIND_UNSHIPPED_PRERENDER_BODIES=none`.
 
-**Fix.** Look at the named modules: a large dependency imported on the server by mistake, data files bundled in, or a library that has a lighter entry point. If the app is simply large, [split it into several Functions](/docs/develop/large-apps) with `functions.split`, on a host that offers it.
+**Fix.** Look at what the message names: a large dependency imported on the server by mistake, data files bundled in, or a library that has a lighter entry point. If the app is simply large, [split it into several Functions](/docs/develop/large-apps) with `functions.split`, on a host that offers it.
 
 ### Configuration file errors
 

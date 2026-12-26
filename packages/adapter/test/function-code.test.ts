@@ -1,3 +1,4 @@
+import { constants } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appFunctionsOf, type FunctionsContext } from '../src/app-functions.ts';
 import { BlobStore } from '../src/blobs.ts';
 import type { BuildContext, ShippedBlob } from '../src/collect.ts';
-import type { BundledCode } from '../src/function-code.ts';
+import { type BundledCode, sourceOf } from '../src/function-code.ts';
 import { buildFunction, type BuildFunctionInput, type EntryModule } from '../src/function.ts';
 import type { RuntimeBundleInput } from '../src/runtime-bundle.ts';
 import { WasmCollector } from '../src/wasm.ts';
@@ -188,6 +189,17 @@ describe('the code of a Function', () => {
       expect(again).toStrictEqual(first);
     },
   );
+
+  it('is read for the audit unless it is longer than a string may be', async () => {
+    const blob = await blobStore.putText('exports.one = 1;', 'text/javascript');
+    const sourceOfLength = (byteLength: number): string | undefined => {
+      const module = { name: 'app.cjs', type: 'commonjs' as const, blob: { ...blob, byteLength } };
+      return sourceOf(blobStore, { modules: [module] });
+    };
+
+    expect(sourceOfLength(constants.MAX_STRING_LENGTH)).toBe('exports.one = 1;');
+    expect(sourceOfLength(constants.MAX_STRING_LENGTH + 1)).toBeUndefined();
+  });
 
   it('is bundled once where page bodies are left out to fit the limit', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(vi.fn());

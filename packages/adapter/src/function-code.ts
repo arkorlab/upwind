@@ -1,3 +1,4 @@
+import { constants } from 'node:buffer';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -14,6 +15,7 @@ import { bundled, type BundleTrace } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import { bundleEdge } from './edge.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
+import { uncompressedBytes } from './function-size.ts';
 import type { BuildFunctionInput } from './function.ts';
 import { APP_MODULE } from './generated-modules.ts';
 import { bundleLinkedExternals, type LinkedExternals } from './linked-externals.ts';
@@ -402,7 +404,15 @@ export async function functionCode(
   return code;
 }
 
-/** The source of one bundle, as the audit reads it. */
-export function sourceOf(blobStore: BlobStore, bundle: CodeBundle): string {
-  return bundle.modules.map(({ blob }) => blobStore.text(blob)).join('\n');
+/**
+ * The source of one bundle, as the audit reads it; `undefined` for one longer than V8 lets a string
+ * be, which is eight times what a Function may weigh.
+ */
+export function sourceOf(
+  blobStore: BlobStore,
+  { modules }: Pick<CodeBundle, 'modules'>,
+): string | undefined {
+  return uncompressedBytes(modules) > constants.MAX_STRING_LENGTH
+    ? undefined
+    : modules.map(({ blob }) => blobStore.text(blob)).join('\n');
 }

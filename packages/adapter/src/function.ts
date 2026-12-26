@@ -22,7 +22,9 @@ import {
   bundleDependencies,
   type FunctionDependencies,
   functionDependencies,
+  type FunctionSources,
   type FunctionWeight,
+  MAX_FUNCTION_BYTES,
   outputNameOf,
 } from './dependencies.ts';
 import type { EdgeInstrumentation } from './edge-instrumentation.ts';
@@ -341,9 +343,12 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
     ...(linked?.modules ?? []),
   ];
   await addFunctionData(input, modules, code);
+  const bytes = uncompressedBytes(modules);
+  // One past the limit is refused below for what it weighs uncompressed, and compressing it is the
+  // longest thing left to do.
   const size: FunctionWeight =
-    input.deferSizeAudit === true
-      ? { bytes: uncompressedBytes(modules) }
+    input.deferSizeAudit === true || bytes > MAX_FUNCTION_BYTES
+      ? { bytes }
       : await functionSize(input.outDir, modules);
   const dependencies: BuiltFunction['dependencies'] = {
     ...functionDependencies(input.projectDir, distDir, app.trace, { modules, size }),
@@ -355,10 +360,16 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
     }),
   };
   auditWasmLoader(name, input.patch, app.trace.patches);
-  const sources = {
-    app: sourceOf(input.blobStore, app),
-    ...(edge !== undefined && { edge: sourceOf(input.blobStore, edge) }),
-    ...(linked !== undefined && { linked: sourceOf(input.blobStore, linked) }),
+  const sources: FunctionSources = {
+    get app() {
+      return sourceOf(input.blobStore, app);
+    },
+    get edge() {
+      return edge && sourceOf(input.blobStore, edge);
+    },
+    get linked() {
+      return linked && sourceOf(input.blobStore, linked);
+    },
   };
   if (code.native.length > 0) {
     auditNativePlacement(name, sources, dependencies, outputNameOf(input.projectDir, distDir));
@@ -375,7 +386,7 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
     output: outputNameOf(input.projectDir, distDir),
     entryTraces: input.entryTraces ?? [],
   });
-  auditFunctionSize(name, { modules, size }, input.deferSizeAudit === true);
+  auditFunctionSize(name, { modules, size, contents: dependencies }, input.deferSizeAudit === true);
   auditModuleNames(name, modules, input.deferSizeAudit === true);
   return {
     spec: {

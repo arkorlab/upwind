@@ -409,11 +409,11 @@ PatchError: @stayingupwind/adapter: load-manifest could not patch /home/you/app/
 @stayingupwind/adapter: the app server bundle is 70.1 MiB, over the 64.0 MiB limit; its largest modules are <module> (<size>), …
 ```
 
-**原因。** アダプターは各 Function のバンドルを非圧縮で 64 MiB 以内に制限します。Cloudflare が明記する Worker のサイズ上限です。メッセージにはサイズの大きい順に上位 5 モジュールが表示されます。上記のサイズは一例です。
+**原因。** アダプターは各 Function のバンドルを非圧縮で 64 MiB 以内に制限します。Cloudflare が明記する Worker のサイズ上限です。メッセージにはサイズの大きい順に上位 5 モジュールが表示されます。アプリのコードはすべて `app.cjs` という 1 つのモジュールに入るため、その中で大きいビルド済みファイルとパッケージの上位 5 件と、[大規模アプリケーション](/docs/develop/large-apps)へのリンクも表示されます :badge[次のリリース]{tone="next"}。上記のサイズは一例です。
 
 `upwind build` や `upwind deploy` でビルドすると、まず[大きなプリレンダリング済みページを順に除外し](/docs/develop/large-apps#large-prerendered-pages)、それでも上限を超えた場合だけ失敗します。`UPWIND_UNSHIPPED_PRERENDER_BODIES=none` の場合は除外しません。
 
-**対処法。** 表示されたモジュールを調べます。誤ってサーバー側でインポートした大きな依存関係、バンドルに含まれるデータファイル、より軽量なエントリーポイントを持つライブラリーなどがないか確認してください。アプリ自体が大きい場合は、対応ホストで `functions.split` を使って[複数の Function に分割します](/docs/develop/large-apps)。
+**対処法。** メッセージに表示されたものを調べます。誤ってサーバー側でインポートした大きな依存関係、バンドルに含まれるデータファイル、より軽量なエントリーポイントを持つライブラリーなどがないか確認してください。アプリ自体が大きい場合は、対応ホストで `functions.split` を使って[複数の Function に分割します](/docs/develop/large-apps)。
 
 ### 設定ファイルのエラー
 

@@ -1,4 +1,5 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { constants } from 'node:buffer';
+import { mkdtemp, readFile, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -10,7 +11,7 @@ import {
   sourceArchiveIndexLength,
 } from '@stayingupwind/core/source-archive';
 import { rolldown } from 'rolldown';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BlobStore } from '../src/blobs.ts';
 import { projectOnly } from '../src/project-maps.ts';
@@ -145,6 +146,23 @@ describe('the sources kept beside a compact map', () => {
       'throw new Error("original");',
     ]);
     await expect(readFile(file, 'utf8')).resolves.toBe('throw new Error("broken");');
+  });
+
+  it('leaves out the map of a Function that is longer than a string can be, and says so', async () => {
+    const warn = vi.spyOn(console, 'warn').mockReturnValue();
+    const file = path.join(dir, 'app.cjs');
+    // Of nothing that was written, so it takes no room on the disk.
+    await writeFile(`${file}.map`, '');
+    await truncate(`${file}.map`, constants.MAX_STRING_LENGTH + 1);
+
+    await expect(
+      functionSourceMaps(blobs, 'app', { app: file, edge: undefined }),
+    ).resolves.toStrictEqual([]);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      '@stayingupwind/adapter: app.cjs.map is too long to be read, and is left out; a frame in its module reads as far as the module',
+    );
+
+    warn.mockRestore();
   });
 
   it('composes original contents through a chunk before extracting the Function archive', async () => {

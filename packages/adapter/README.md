@@ -564,7 +564,8 @@ own that the code does not guard; a guarded one fails in the Function into its o
 does under Node.js with the module not installed — which is how `@protobufjs/inquire` loads
 `protobufjs`'s optional modules, and how TypeScript loads a compiler plugin. `auditFunctionSize`
 fails the build on a server bundle over the 64 MiB limit, so that the build says so rather than the
-upload. That limit applies to the uncompressed bundle. `auditModuleNames` fails it on a Function one
+upload, and names the five largest of its modules and of the files and packages its code was bundled
+from. That limit applies to the uncompressed bundle. `auditModuleNames` fails it on a Function one
 of whose modules is named as another's directory — a linked package imported as `<link>/core` and as
 `<link>/core/deep` — because workerd also mounts every module of a Worker under `/bundle` as a file
 system, which cannot hold a file that is a directory too, and then answers every read there with an

@@ -547,3 +547,27 @@ describe('the Worker a layout uploads', () => {
     expect(builds().map((one) => one.deferred)).toStrictEqual([true]);
   });
 });
+
+/** What the audit says of a Function of `codeBytes` of code and 70 MiB of its routes' manifests. */
+function refusalOf(codeBytes: number): () => void {
+  const manifests = Array.from({ length: 140 }, (_, at) => {
+    const name = `.next/server/app/r${String(at)}/page_client-reference-manifest.json`;
+    return functionModule(name, 'text', MIB / 2);
+  });
+  const modules = [functionModule('app.cjs', 'commonjs', codeBytes), ...manifests];
+  const bytes = modules.reduce((total, { blob }) => total + blob.byteLength, 0);
+  return () => {
+    auditFunctionSize('app', { modules, size: { bytes } });
+  };
+}
+
+describe('the refusal of a Function past the limit', () => {
+  it('says what the files of one name weigh together, where no module outweighs them', () => {
+    expect(refusalOf(5 * MIB)).toThrow(
+      /^@stayingupwind\/adapter: the app server bundle is 75\.0 MiB, over the 64\.0 MiB limit; its largest modules are app\.cjs \(5\.0 MiB\), [^\n]*\n140 of them are named page_client-reference-manifest\.json, 70\.0 MiB together\nHow to make a Function smaller/u,
+    );
+    expect(refusalOf(71 * MIB)).toThrow(
+      /^@stayingupwind\/adapter: the app server bundle is 141\.0 MiB, over the 64\.0 MiB limit; its largest modules are app\.cjs \(71\.0 MiB\), [^\n]*\nHow to make a Function smaller/u,
+    );
+  });
+});
