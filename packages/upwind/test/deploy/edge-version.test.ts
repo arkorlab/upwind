@@ -83,6 +83,27 @@ function versionUploads(fake: FakeCloudflare): number {
   ).length;
 }
 
+/** The account, listing no deployment of the edge the first `times` it is asked after the upload. */
+function listingLate(fake: FakeCloudflare, times: number): { scope: AccountScope; asked: number } {
+  const late = { asked: 0 };
+  const client = createCloudflareClient({
+    apiToken: 'token',
+    fetch: async (input, init) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : input);
+      const response = await fake.fetch(input, init);
+      if (pathname.endsWith(`/${NAMES.edge}/deployments`)) {
+        late.asked += 1;
+        if (late.asked <= times) {
+          return Response.json({ success: true, errors: [], result: { deployments: [] } });
+        }
+      }
+      return response;
+    },
+    sleep: () => Promise.resolve(),
+  });
+  return Object.assign(late, { scope: { client, accountId: 'account-1' } });
+}
+
 describe("the edge's version for a deployment", () => {
   it('forwards the client abort signal to Go deployments', async () => {
     const fake = fakeCloudflare();
@@ -131,6 +152,46 @@ describe("the edge's version for a deployment", () => {
         (service) => ({ type: 'service', name: functionBinding(service ?? ''), service }),
       ),
     ]);
+  });
+
+  it('is waited for where the account does not list a first deployment yet', async () => {
+    const fake = fakeCloudflare();
+    const late = listingLate(fake, 3);
+    const clock = { ms: 0 };
+    const version = await uploadEdgeVersion(
+      inputOf(fake, createId('dpl'), {
+        scope: late.scope,
+        now: () => clock.ms,
+        sleep: (ms) => {
+          clock.ms += ms;
+          return Promise.resolve();
+        },
+      }),
+    );
+
+    expect(late.asked).toBe(4);
+    expect(version).toStrictEqual({
+      versionId: fake.scripts.get(NAMES.edge)?.deployments[0]?.versions[0]?.version_id,
+      live: true,
+    });
+  });
+
+  it('fails, and says so, where the account never lists it', async () => {
+    const fake = fakeCloudflare();
+    const clock = { ms: 0 };
+    const input = inputOf(fake, createId('dpl'), {
+      scope: listingLate(fake, Infinity).scope,
+      now: () => clock.ms,
+      sleep: (ms) => {
+        clock.ms += ms;
+        return Promise.resolve();
+      },
+    });
+
+    await expect(uploadEdgeVersion(input)).rejects.toThrow(
+      'shop-edge was uploaded, and Cloudflare names no version of it live',
+    );
+    expect(clock.ms).toBe(30_000);
   });
 
   it('is uploaded with no traffic for every later deployment, and with images where asked', async () => {

@@ -400,6 +400,8 @@ async function deployWhileLocked(run: DeployRun): Promise<number> {
       crons,
       cronSecret: cronSecretIn(run.secrets),
       keepSecrets: false,
+      sleep: run.sleep,
+      now: run.now,
     });
     say(`checking ${names.edge} version ${edge.versionId}`);
     let checks: readonly CheckResult[] = [];
