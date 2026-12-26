@@ -60,16 +60,21 @@ export interface ScriptSubdomain {
 /**
  * A Worker with no code yet, reachable only as said: what a deploy makes before it uploads a
  * Function, so that the Function is never on `workers.dev`, not even between its upload and a
- * change of setting.
+ * change of setting. Refused where the name is taken, which an upload is not: that replaces. What
+ * is returned is Cloudflare's own ID for it, which no other Worker has or will have.
  */
 export async function createWorker(
   scope: AccountScope,
   name: string,
   subdomain: ScriptSubdomain,
-): Promise<void> {
-  await scope.client.request('POST', `${account(scope)}/workers/workers`, {
-    body: { name, subdomain },
-  });
+  tags?: readonly string[],
+): Promise<string> {
+  const answer = await scope.client.request<{ readonly id: string }>(
+    'POST',
+    `${account(scope)}/workers/workers`,
+    { body: { name, subdomain, tags } },
+  );
+  return answer.result.id;
 }
 
 /** Upload a version and deploy it at once; creates the Worker where there is none. */

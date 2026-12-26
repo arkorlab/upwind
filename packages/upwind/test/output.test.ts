@@ -62,6 +62,28 @@ async function builtProject(): Promise<string> {
 }
 
 describe('`upwind deploy --json`', () => {
+  it('reports conflicting static flags in JSON', () => {
+    const result = run(['deploy', '--static-assets', '--keep', '3', '--json']);
+
+    expect(result.status).toBe(1);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      stage: 'refused-before-build',
+      // Everything there is to put right, not the first of it.
+      problems: [
+        expect.stringContaining('--keep'),
+        expect.stringContaining('CLOUDFLARE_API_TOKEN'),
+      ],
+    });
+  });
+
+  it('refuses a static deploy without credentials before building', () => {
+    const result = run(['deploy', '--static-assets', '--json']);
+
+    expect(result.status).toBe(1);
+    expect(JSON.parse(result.stdout)).toMatchObject({ stage: 'no-credentials' });
+    expect(result.stderr).toContain('CLOUDFLARE_API_TOKEN is not set');
+  });
+
   it('prints one JSON object of the plan on stdout, and the plan in words on stderr', async () => {
     const dir = await builtProject();
     const result = run(['deploy', dir, '--dry-run', '--prebuilt', '--json']);

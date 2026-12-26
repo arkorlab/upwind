@@ -273,6 +273,7 @@ What it can refuse without a build, such as a missing token or an adapter of ano
 - `upwind deployments` lists what is deployed.
 - `upwind rollback` goes back to an earlier deployment.
 - `upwind destroy` deletes everything `deploy` made.
+- `upwind deploy --static-assets` deploys an app whose every page is prerendered as files alone, as a second site with no Functions, KV or R2.
 
 [The CLI's README](packages/upwind/README.md#upwind-deploy) has the details.
 

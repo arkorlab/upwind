@@ -273,6 +273,7 @@ Webpack を使うには、上の例のように `adapterPath` を設定し、`pn
 - `upwind deployments` でデプロイの一覧を確認できます。
 - `upwind rollback` で以前のデプロイに戻せます。
 - `upwind destroy` で `deploy` が作成したものをすべて削除できます。
+- `upwind deploy --static-assets` は、すべてのページがプリレンダリングされるアプリを、Function、KV、R2 を使わないファイルだけの 2 つ目のサイトとしてデプロイします。
 
 詳細は [CLI の README](packages/upwind/README.md#upwind-deploy)（英語）を参照してください。
 

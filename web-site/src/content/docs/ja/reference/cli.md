@@ -419,19 +419,20 @@ browser navigation GET: 200
 プロジェクトをビルドし、自分の Cloudflare アカウントにデプロイします。前段のエッジ、その背後のランタイムキャッシュ、各デプロイの Function を別々の Worker としてデプロイします。新しいデプロイが応答するとエッジを切り替えます。同じプロジェクトでは、デプロイとロールバックを合わせて一度に 1 件だけ実行できます。[Cloudflare へのデプロイ](/docs/deploy/cloudflare)を参照してください。
 
 ```console nocopy
-upwind deploy [directory] [--dry-run] [--build-only | --prebuilt] [--env-file <file>]... [--keep <n>] [--message <text>] [--reset-cache-key] [--json]
+upwind deploy [directory] [--dry-run] [--build-only | --prebuilt] [--env-file <file>]... [--keep <n>] [--message <text>] [--reset-cache-key] [--static-assets] [--json]
 ```
 
-| オプション          | 型                                   | デフォルト                   | 説明                                                                                                                                                                                              |
-| ------------------- | ------------------------------------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--dry-run`         | boolean                              | オフ                         | ビルドし（`--prebuilt` の場合は省略）、計画を表示。アカウントは変更しない。`CLOUDFLARE_API_TOKEN` も `cf` または Wrangler のログインもなくても動作し、その場合アカウントを読み取らない            |
-| `--build-only`      | boolean                              | オフ                         | デプロイ用にビルドして停止。トークンは不要で、アカウントも `deploy.secrets` の値も読み取らない。`upwind: built <id> for a deploy; the account was not read, and nothing on it was checked` と表示 |
-| `--prebuilt`        | boolean                              | オフ                         | `--build-only` または `--dry-run` でビルドしたものを再ビルドせずデプロイ                                                                                                                          |
-| `--env-file <file>` | パス、複数指定可                     | なし                         | ファイル内の全変数を全 Function のシークレットに設定。後のファイルが優先                                                                                                                          |
-| `--keep <n>`        | 整数 `0`〜`50`                       | `deploy.keep`、なければ `5`  | ロールバック用に保持する過去のデプロイ数                                                                                                                                                          |
-| `--message <text>`  | 文字列、UTF-16 で 200 コード単位以内 | `upwind deploy <deployment>` | デプロイと一緒に記録し、`upwind deployments` で表示するメモ                                                                                                                                       |
-| `--reset-cache-key` | boolean                              | オフ                         | ランタイムキャッシュに新しいキーを付与                                                                                                                                                            |
-| `--json`            | boolean                              | オフ                         | 結果の JSON を 1 つ標準出力に出力し、それ以外はすべて標準エラー出力に出力                                                                                                                         |
+| オプション          | 型                                   | デフォルト                   | 説明                                                                                                                                                                                                                                                                           |
+| ------------------- | ------------------------------------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--dry-run`         | boolean                              | オフ                         | ビルドし（`--prebuilt` の場合は省略）、計画を表示。アカウントは変更しない。`CLOUDFLARE_API_TOKEN` も `cf` または Wrangler のログインもなくても動作し、その場合アカウントを読み取らない。:badge[次のリリース]{tone="next"} `--static-assets` ではトークンがあっても読み取らない |
+| `--build-only`      | boolean                              | オフ                         | デプロイ用にビルドして停止。トークンは不要で、アカウントも `deploy.secrets` の値も読み取らない。`upwind: built <id> for a deploy; the account was not read, and nothing on it was checked` と表示                                                                              |
+| `--prebuilt`        | boolean                              | オフ                         | `--build-only` または `--dry-run` でビルドしたものを再ビルドせずデプロイ                                                                                                                                                                                                       |
+| `--env-file <file>` | パス、複数指定可                     | なし                         | ファイル内の全変数を全 Function のシークレットに設定。後のファイルが優先                                                                                                                                                                                                       |
+| `--keep <n>`        | 整数 `0`〜`50`                       | `deploy.keep`、なければ `5`  | ロールバック用に保持する過去のデプロイ数                                                                                                                                                                                                                                       |
+| `--message <text>`  | 文字列、UTF-16 で 200 コード単位以内 | `upwind deploy <deployment>` | デプロイと一緒に記録し、`upwind deployments` で表示するメモ                                                                                                                                                                                                                    |
+| `--reset-cache-key` | boolean                              | オフ                         | ランタイムキャッシュに新しいキーを付与                                                                                                                                                                                                                                         |
+| `--static-assets`   | boolean                              | オフ                         | :badge[次のリリース]{tone="next"} 全ページがプリレンダリングされるアプリを、ファイルだけの独立したサイト `<name>-static` としてデプロイ。`--build-only`、`--prebuilt`、`--env-file`、`--keep`、`--message`、`--reset-cache-key` とは併用不可                                   |
+| `--json`            | boolean                              | オフ                         | 結果の JSON を 1 つ標準出力に出力し、それ以外はすべて標準エラー出力に出力                                                                                                                                                                                                      |
 
 引数に関するエラーは次のとおりです。
 
@@ -487,14 +488,17 @@ upwind: 2 things stop this deployment:
 
 **`--json`。** 成否にかかわらず標準出力に JSON オブジェクトを 1 つ出力し、ビルドの出力を含め、それ以外はすべて標準エラー出力に出力します。このオブジェクトには常に `command`、`ok`、`exitCode` が含まれます。`mode`（`dry-run`、`build-only`、`deploy` のいずれか）、`prebuilt`、`project`、`deploymentId`、`stage`、`plan`、`outcome`、`warnings`、`problems`、`durationMs`、`took`、`diagnostics`、`error` は、実行がその段階まで進んだ場合や、その形で失敗した場合にだけ含まれます。たとえば、ビルドの前に拒否された実行には `plan` も `outcome` もなく、成功した実行には `problems` がありません。使えない引数で停止したときも JSON オブジェクトを 1 つ出力します。
 
+**静的サイト。** :badge[次のリリース]{tone="next"} `--static-assets` は、プリレンダリングされたページだけのアプリを、Function、KV、R2 なしでデプロイします。計画を 1 行（`upwind: Static Assets plan: 8 pages, as 51 files and one routing Worker, shop-static; no KV or R2`）で表示し、続けて `upwind: the site is published at https://shop-static.<subdomain>.workers.dev` と表示します。チェックは実行しません。終了コードは `0`、`1`、または失敗したビルドの終了コードで、`3` にはなりません。`--json` では、その段階まで進んだ実行に `url` と、`workerName`、`pages`、`files`、`resources`（`workers`、`kv`、`r2`）、`accountRead` を持つ `plan` が含まれ、`outcome` は含まれません。`stage` は `refused-before-build`、`adapter-mismatch`、`no-credentials`、`build-failed`、`refused-locally`、`dry-run`、`refused-by-account`、`deploying`、`unconfirmed`（アップロードは送信済みで、届いている可能性がある）、`activation-failed`、`deployed` のいずれかです。`upwind deployments` と `upwind rollback` は静的サイトを扱いません。[静的サイトをデプロイする](/docs/deploy/cloudflare#deploy-a-static-site)を参照してください。
+
 **デプロイで作成するもの。** プロジェクト名が `shop` の場合を示します。
 
-| リソース                              | 名前                                                                                                                                                                                                                    |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Workers                               | `shop-edge`、`shop-cache`、`shop-cache-read`、`shop-prefetch`、`shop-agent` に加え、デプロイごとに `shop-<label>-app`、`-app-2`…、`-mw`、`-go-proxy`。`<label>` はデプロイ ID を小文字 25 文字の DNS ラベルで表したもの |
-| KV 名前空間                           | `upwind:shop:edge-state`, `upwind:shop:cache-state`                                                                                                                                                                     |
-| R2 バケット                           | `shop-artifacts` とロック用バケット `upwind--shop--deploy-lock`                                                                                                                                                         |
-| `deploy.storage` で指定したストレージ | 宣言した D1 データベース、KV 名前空間、R2 バケット                                                                                                                                                                      |
+| リソース                                            | 名前                                                                                                                                                                                                                    |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workers                                             | `shop-edge`、`shop-cache`、`shop-cache-read`、`shop-prefetch`、`shop-agent` に加え、デプロイごとに `shop-<label>-app`、`-app-2`…、`-mw`、`-go-proxy`。`<label>` はデプロイ ID を小文字 25 文字の DNS ラベルで表したもの |
+| KV 名前空間                                         | `upwind:shop:edge-state`, `upwind:shop:cache-state`                                                                                                                                                                     |
+| R2 バケット                                         | `shop-artifacts` とロック用バケット `upwind--shop--deploy-lock`                                                                                                                                                         |
+| `deploy.storage` で指定したストレージ               | 宣言した D1 データベース、KV 名前空間、R2 バケット                                                                                                                                                                      |
+| `--static-assets` :badge[次のリリース]{tone="next"} | Worker `shop-static` だけ                                                                                                                                                                                               |
 
 `deploy.bindings` で指定するリソースは、すでにアカウントにあるものです。デプロイはバインドするだけで、作成、変更、削除はしません。[アカウントにある既存のリソース](/docs/deploy/cloudflare#resources-already-on-your-account)を参照してください。
 
@@ -571,7 +575,7 @@ upwind rollback --to dpl_… --env-file .env.production
 
 ## `upwind destroy`
 
-サイト、すべてのデプロイ、配信する全ファイルなど、プロジェクト用に `upwind deploy` が作成したものをすべて削除します。
+サイト、すべてのデプロイ、配信する全ファイルなど、プロジェクト用に `upwind deploy` が作成したものをすべて削除します。:badge[次のリリース]{tone="next"} `--static-assets` で作成したサイト `<name>-static` も含みます。
 
 ```console nocopy
 upwind destroy [directory] --yes [--include-storage]
@@ -646,6 +650,7 @@ The choice is kept in /home/you/.config/upwind/choice.json. Read what is collect
 | `--remote-ai`                                                                         | `dev`                                                           |
 | `--check`, `--crons`                                                                  | `preview`                                                       |
 | `--dry-run`, `--build-only`, `--prebuilt`, `--keep`, `--message`, `--reset-cache-key` | `deploy`                                                        |
+| `--static-assets` :badge[次のリリース]{tone="next"}                                   | `deploy`                                                        |
 | `--json`                                                                              | `preview`, `inspect`, `deploy`, `deployments`, `migrate`, `try` |
 | `--env-file`                                                                          | `deploy`, `preview`, `inspect`, `start`, `rollback`, `try`      |
 | `--to`                                                                                | `rollback`                                                      |

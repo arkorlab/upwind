@@ -626,7 +626,7 @@ export default defineConfig([
       'packages/cache/src/standalone/{read-worker,worker}.ts',
       'packages/edge/src/{blob,standalone}/worker.ts',
       'packages/local/src/workers/{agent,edge,outbound}.ts',
-      'packages/upwind/src/deploy/workers/{agent,edge}.ts',
+      'packages/upwind/src/deploy/workers/{agent,edge,static}.ts',
     ],
     rules: { 'import-x/no-default-export': 'off' },
   },

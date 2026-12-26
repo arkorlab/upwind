@@ -39,6 +39,7 @@ export interface DeployMode {
   readonly dryRun: boolean;
   readonly buildOnly: boolean;
   readonly prebuilt: boolean;
+  readonly staticAssets?: true | undefined;
   readonly projectDir?: string | undefined;
   readonly envFiles?: readonly string[] | undefined;
 }
@@ -83,8 +84,9 @@ function deployCommand(mode: DeployMode, cwd: string, flags: readonly string[]):
     mode.projectDir === undefined || path.resolve(mode.projectDir) === path.resolve(cwd)
       ? []
       : [pathWord(mode.projectDir, cwd)];
+  const site = mode.staticAssets === true ? ['--static-assets'] : [];
   const files = (mode.envFiles ?? []).flatMap((file) => ['--env-file', pathWord(file, cwd)]);
-  return ['upwind deploy', ...directory, ...flags, ...files].join(' ');
+  return ['upwind deploy', ...directory, ...site, ...flags, ...files].join(' ');
 }
 
 /** No token and no login, where the deploy has to reach the account. */

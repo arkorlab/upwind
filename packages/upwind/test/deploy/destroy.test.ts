@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createCloudflareClient } from '../../src/deploy/cloudflare/client.ts';
+import { STATIC_ASSETS_TAG } from '../../src/deploy/cloudflare/static-assets.ts';
+import { createWorker } from '../../src/deploy/cloudflare/workers.ts';
 import { runDeploy } from '../../src/deploy/command.ts';
 import { runDestroy } from '../../src/deploy/destroy.ts';
 import { projectNames } from '../../src/deploy/names.ts';
@@ -38,6 +41,21 @@ const PROJECT = 'shop';
 const NAMES = projectNames(PROJECT);
 const STORAGE = { UPWIND_KV: 'kv', UPWIND_D1: 'd1', UPWIND_R2: 'r2' } as const;
 
+/** A Worker of the static site's name put on the account, tagged as it is said to be; its ID. */
+function staticWorker(account: LiveAccount, tags: readonly string[]): Promise<string> {
+  const client = createCloudflareClient({ apiToken: 'token', fetch: account.io.fetch });
+  const scope = { client, accountId: 'account-1' };
+  return createWorker(scope, NAMES.staticSite, { enabled: true, previews_enabled: false }, tags);
+}
+
+/** What was written to the account since its request `from`, each as its method and path. */
+function writes(account: LiveAccount, from: number): readonly string[] {
+  return account.fake.requests
+    .slice(from)
+    .filter((request) => request.method !== 'GET')
+    .map(({ method, path }) => `${method} ${path.replace(/^\/accounts\/[^/]+/u, '')}`);
+}
+
 describe('`upwind destroy`', () => {
   let account: LiveAccount;
   let printed: string[];
@@ -70,7 +88,10 @@ describe('`upwind destroy`', () => {
     return dir;
   }
 
-  const destroy = (dir: string, options: { yes?: boolean; includeStorage?: boolean } = {}) => {
+  const destroy = (
+    dir: string,
+    options: { yes?: boolean; includeStorage?: boolean; fetch?: typeof fetch } = {},
+  ) => {
     return runDestroy(
       {
         projectDir: dir,
@@ -78,7 +99,7 @@ describe('`upwind destroy`', () => {
         includeStorage: options.includeStorage ?? false,
       },
       account.credentials,
-      account.io,
+      { ...account.io, fetch: options.fetch ?? account.io.fetch },
     );
   };
 
@@ -314,5 +335,139 @@ describe('`upwind destroy`', () => {
       objects: [],
     });
     expect(printed.join('\n')).not.toMatch(/storage is left/u);
+  });
+
+  describe('the static site', () => {
+    it('goes with everything else a deploy made, which a deploy beside it was never stopped by', async () => {
+      const id = await staticWorker(account, [STATIC_ASSETS_TAG]);
+      const dir = await deployed();
+      const from = account.fake.requests.length;
+
+      await expect(destroy(dir)).resolves.toBe(0);
+      expect(writes(account, from)).toContain(`DELETE /workers/workers/${id}`);
+      await expect(holdings()).resolves.toStrictEqual({
+        scripts: [],
+        namespaces: [],
+        databases: [],
+        buckets: [],
+        objects: [],
+      });
+    });
+
+    it('goes where it is all there is of the project', async () => {
+      const dir = await deployableProject(PROJECT);
+      await staticWorker(account, [STATIC_ASSETS_TAG]);
+
+      await expect(destroy(dir)).resolves.toBe(0);
+      expect(errors).toStrictEqual([]);
+      expect(printed.join('\n')).toMatch(/deleted shop-static, the static site/u);
+      expect(sorted(account.fake.scripts.keys())).toStrictEqual([]);
+      expect(sorted(account.fake.buckets.keys())).toStrictEqual([]);
+    });
+
+    it('goes from an account whose R2 is refused, where nothing else of the project is', async () => {
+      const dir = await deployableProject(PROJECT);
+      const id = await staticWorker(account, [STATIC_ASSETS_TAG]);
+      account.fake.fail({ path: /\/r2\/buckets/u }, 403, { times: Infinity });
+      const from = account.fake.requests.length;
+
+      await expect(destroy(dir)).resolves.toBe(0);
+      expect(writes(account, from)).toStrictEqual([
+        'POST /r2/buckets',
+        `DELETE /workers/workers/${id}`,
+      ]);
+      expect(printed.join('\n')).toContain('nothing else of shop was found, and R2, ');
+    });
+
+    /** A project may have storage left and no Worker: only the bucket's record says so. */
+    it('goes alone where R2 is refused and the storage was to go too', async () => {
+      const dir = await deployed({ storage: STORAGE });
+
+      await expect(destroy(dir)).resolves.toBe(0);
+
+      await staticWorker(account, [STATIC_ASSETS_TAG]);
+      account.fake.fail({ path: /\/r2\/buckets/u }, 403, { times: Infinity });
+
+      await expect(destroy(dir, { includeStorage: true })).resolves.toBe(1);
+      expect(printed.join('\n')).toContain('deleted shop-static, the static site');
+      expect(printed.join('\n')).not.toMatch(/nothing else/u);
+      expect(errors).toStrictEqual([
+        expect.stringContaining("deleted none of the application's storage: only shop-artifacts, "),
+      ]);
+      expect(sorted(account.fake.scripts.keys())).toStrictEqual([]);
+      expect(account.fake.d1.size).toBe(1);
+    });
+
+    it('goes alone where R2 is refused and other Workers have the project’s names', async () => {
+      const dir = await deployed();
+      const id = await staticWorker(account, [STATIC_ASSETS_TAG]);
+      account.fake.fail({ path: /\/r2\/buckets/u }, 403, { times: Infinity });
+      const from = account.fake.requests.length;
+
+      // The project's own here, and as well somebody else's: only the bucket could say.
+      await expect(destroy(dir)).resolves.toBe(1);
+      expect(writes(account, from)).toStrictEqual([
+        'POST /r2/buckets',
+        `DELETE /workers/workers/${id}`,
+      ]);
+      expect(printed.join('\n')).toContain('deleted shop-static, the static site');
+      expect(errors).toStrictEqual([
+        expect.stringContaining(': only shop-artifacts, in R2, says whether a deploy of shop made'),
+      ]);
+      expect(errors[0]).toContain(NAMES.edge);
+      await expect(destroy(dir)).rejects.toThrow(/could not acquire the project lock/u);
+      expect(account.fake.scripts.has(NAMES.edge)).toBe(true);
+    });
+
+    it('goes alone where another Worker has its name by the time it is deleted', async () => {
+      const dir = await deployableProject(PROJECT);
+      await staticWorker(account, [STATIC_ASSETS_TAG]);
+      const { fetch } = account.fake;
+
+      await expect(
+        destroy(dir, {
+          fetch: async (input, init) => {
+            if (init?.method === 'DELETE' && account.fake.scripts.delete(NAMES.staticSite)) {
+              await staticWorker(account, ['theirs']);
+            }
+            return fetch(input, init);
+          },
+        }),
+      ).resolves.toBe(0);
+      expect(account.fake.scripts.get(NAMES.staticSite)?.tags).toStrictEqual(['theirs']);
+    });
+
+    it('is not touched while another command holds the project', async () => {
+      const dir = await deployableProject(PROJECT);
+      await staticWorker(account, [STATIC_ASSETS_TAG]);
+      account.fake.buckets.set(projectLockBucket(NAMES), new Map());
+
+      await expect(destroy(dir)).rejects.toThrow(/could not acquire the project lock/u);
+      expect(sorted(account.fake.scripts.keys())).toStrictEqual([NAMES.staticSite]);
+    });
+
+    it('is not what an account whose R2 is refused is said to hold where it has none', async () => {
+      const dir = await deployableProject(PROJECT);
+      account.fake.fail({ path: /\/r2\/buckets/u }, 403, { times: Infinity });
+
+      await expect(destroy(dir)).rejects.toThrow(/could not acquire the project lock/u);
+      expect(printed.join('\n')).not.toMatch(/nothing else/u);
+    });
+
+    it('is left where its name is somebody else’s Worker, and said to be', async () => {
+      const dir = await deployableProject(PROJECT);
+      await staticWorker(account, ['theirs']);
+
+      await expect(destroy(dir)).resolves.toBe(0);
+      expect(printed.join('\n')).toMatch(/left shop-static as it is: it does not carry the tag/u);
+      expect(sorted(account.fake.scripts.keys())).toStrictEqual([NAMES.staticSite]);
+    });
+
+    it('is passed over without a word where there is none', async () => {
+      const dir = await deployed();
+
+      await expect(destroy(dir)).resolves.toBe(0);
+      expect(printed.join('\n')).not.toMatch(/static/u);
+    });
   });
 });

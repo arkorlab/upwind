@@ -6,6 +6,8 @@ sidebar: Deployments and rollback
 
 Every `upwind deploy` makes a new **deployment**: a version of the project's edge Worker with that deployment's pointer fixed in it, plus the deployment's own Functions. Older deployments stay on your Cloudflare account, ready to take the traffic again, until a later deploy cleans them up. This page covers the three commands that manage them — `upwind deployments`, `upwind rollback` and `upwind destroy` — and the `keep` setting that decides how far back you can go.
 
+:badge[Next release]{tone="next"} A site made with `upwind deploy --static-assets` has no deployments in this sense: only `upwind destroy` covers it. Its versions are in the Cloudflare dashboard. See [Roll back or remove a static site](/docs/deploy/cloudflare#roll-back-or-remove-a-static-site).
+
 ## Before you begin
 
 - **A project deployed with `upwind deploy`.** These commands find everything by the project's name on the account, so run them in the project directory (or pass it), with the same `deploy.name`.
@@ -201,6 +203,8 @@ In order, it deletes the edge first (so nothing is served half-deleted), the Fun
 | `<name>-artifacts`                                   | Kept, empty, with the record of the storage left; deleted when there is no such storage | Deleted, unless storage was left                                                                                            |
 
 The resources `deploy.bindings` names are never deleted, with or without `--include-storage`. `destroy` refuses to touch what Upwind did not make: `<name>-artifacts was not made by upwind deploy for <name>, so nothing of it is destroyed`, or, with Workers named for the project but no bucket, `the account has Workers named for <name> and no <name>-artifacts saying they are its; delete them by hand if they are`.
+
+:badge[Next release]{tone="next"} The static site `upwind deploy --static-assets` made, the Worker `<name>-static`, is deleted first (`deleted shop-static, the static site`), also when the project has nothing else. A Worker of that name that Upwind did not make is left: `left shop-static as it is: it does not carry the tag upwind-static-assets, …`. If the token cannot use R2, only the static site is deleted. When the account also has Workers with the project's other names, they are left, the command prints `left …: only <name>-artifacts, in R2, says whether a deploy of <name> made them, …` and exits `1`. With `--include-storage` it exits `1` as well, because the record of the application's storage is in R2: `deleted none of the application's storage: only <name>-artifacts, in R2, says what …`.
 
 A destroy stopped part way can be run again; it finds what is left. It takes the project lock like a deploy.
 

@@ -7,6 +7,7 @@ import {
 } from '@stayingupwind/core/manifest';
 import type { LinkLaying, MiddlewareResult } from '@stayingupwind/core/paas';
 import {
+  COMPLETE_DOCUMENT_CACHE_CONTROL,
   EDGE_DEBUG_HEADER,
   EDGE_VALIDATED_HEADER,
   filterShellResponseHeaders,
@@ -63,12 +64,11 @@ const LAYERED_BROTLI_ENCODING = 'br, br';
  */
 const RESUMED_DOCUMENT_CACHE_CONTROL = `${NO_STORE_CACHE_CONTROL}, no-transform`;
 /**
- * A document complete without a resume is the same bytes for every visitor — the build's, or the
- * generation's — so the browser may keep it, as long as it asks again before using it: nothing here
- * is ever answered from a browser's cache unasked. What `no-cache` buys over `no-store` is the
- * back/forward cache, which Safari and Firefox refuse a `no-store` page and keep this one in.
+ * A document complete without a resume is the build's, or the generation's, and nothing here is ever
+ * answered from a browser's cache unasked. Encoded here as a resumed one is, so no intermediary may
+ * encode it again.
  */
-const COMPLETE_DOCUMENT_CACHE_CONTROL = 'private, no-cache, no-transform';
+const WHOLE_DOCUMENT_CACHE_CONTROL = `${COMPLETE_DOCUMENT_CACHE_CONTROL}, no-transform`;
 const NO_STORE_DIRECTIVE = 'no-store';
 
 /** Whether a `cache-control` value has `no-store` among its directives. */
@@ -109,7 +109,7 @@ export function documentCacheControl(
     saysNoStore(document.middleware?.get(CACHE_CONTROL_HEADER) ?? '') ||
     recorded.some((headers) => recordedNoStore(headers));
   return !noStore && document.complete
-    ? COMPLETE_DOCUMENT_CACHE_CONTROL
+    ? WHOLE_DOCUMENT_CACHE_CONTROL
     : RESUMED_DOCUMENT_CACHE_CONTROL;
 }
 

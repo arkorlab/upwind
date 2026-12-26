@@ -77,7 +77,8 @@ function staged(method: string, pathname: string): boolean {
   return method === 'PUT' || SEEDS.has(pathname);
 }
 
-function unknownOutcome(error: unknown): boolean {
+/** Whether a write that failed may have been made all the same, or be made yet. */
+export function unknownOutcome(error: unknown): boolean {
   // A request the credentials gave no token for was never sent: nothing of it can still be running.
   if (error instanceof TokenUnavailableError) {
     return false;

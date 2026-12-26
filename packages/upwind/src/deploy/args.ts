@@ -31,6 +31,8 @@ export interface DeployOptions {
   readonly message: string | undefined;
   /** Say what would be done, and change nothing. */
   readonly dryRun: boolean;
+  /** Deploy the prerendered pages as files alone, as a site of its own (`static-assets-run.ts`). */
+  readonly staticAssets?: true | undefined;
   /**
    * Give the runtime cache a new key where its two Workers hold different ones and a deployment is
    * live, which closes the cache to every deployment but this one.
@@ -93,6 +95,7 @@ export function parseDeployRequest(args: readonly string[]): DeployRequest {
       keep: keepOf(given.value('keep')),
       message,
       dryRun: given.flag('dry-run'),
+      ...(given.flag('static-assets') && { staticAssets: true as const }),
       resetCacheKey: given.flag('reset-cache-key'),
       json: given.flag('json'),
     },

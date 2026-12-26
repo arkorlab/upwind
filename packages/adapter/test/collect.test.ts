@@ -1642,6 +1642,17 @@ describe('bundleConfig', () => {
     expect(assetPrefixPathOf({ assetPrefix: '/docs', basePath: '/docs' })).toBeUndefined();
   });
 
+  it.each([
+    ['https://cdn.example.com', 'https://cdn.example.com'],
+    ['https://cdn.example.com/custom-asset-prefix', 'https://cdn.example.com'],
+    ['/assets', undefined],
+    [undefined, undefined],
+  ])('carries the origin of the asset prefix %s: %s', (assetPrefix, origin) => {
+    const config = { assetPrefix } as unknown as BuildContext['config'];
+
+    expect(bundleConfig(config, undefined).assetOrigin).toBe(origin);
+  });
+
   it('keeps the request-time subset of next.config, i18n domains included', () => {
     const config = bundleConfig(
       {

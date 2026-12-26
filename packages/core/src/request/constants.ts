@@ -379,6 +379,13 @@ export const REVALIDATE_CACHE_CONTROL = 'public, max-age=0, must-revalidate';
  * have made one visitor's.
  */
 export const GATED_CACHE_CONTROL = 'private, max-age=0, must-revalidate';
+/**
+ * What a document complete at build time goes out with, or one a generation holds whole: it is the
+ * same bytes for every visitor, so the browser may keep it, as long as it asks again before using
+ * it. What `no-cache` buys over `no-store` is the back/forward cache, which Safari and Firefox
+ * refuse a `no-store` page and keep this one in.
+ */
+export const COMPLETE_DOCUMENT_CACHE_CONTROL = 'private, no-cache';
 export const CONTINUATION_ACCEPT =
   'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
 

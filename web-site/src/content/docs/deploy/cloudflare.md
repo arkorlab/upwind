@@ -267,6 +267,7 @@ For a project named `shop`, a deploy makes and keeps these on the account. It us
 | `upwind:shop:kv:<BINDING>`                          | KV namespace           | A `kv` store from `deploy.storage`.                                                                                                                                                                                       |
 | `shop-d1-<binding>`, `shop-r2-<binding>`            | D1 database, R2 bucket | A `d1` or `r2` store from `deploy.storage`, the binding name lowercased with other characters turned into hyphens.                                                                                                        |
 | `upwind--shop--deploy-lock`                         | R2 bucket              | The project lock, only while a deploy, rollback or destroy runs.                                                                                                                                                          |
+| `shop-static`                                       | Worker                 | :badge[Next release]{tone="next"} The site `upwind deploy --static-assets` makes, and all it makes. See [Deploy a static site](#deploy-a-static-site).                                                                    |
 
 A deploy runs no database migrations: a `d1` store starts empty, and the next deploy finds the same database with its data.
 
@@ -320,6 +321,7 @@ A deploy stopped part way can be run again: what it already wrote is found again
 | `--keep <n>`        | `deploy.keep`, else `5`      | How many deployments before the live one to keep for this run. A whole number from 0 to 50.                                                                                               |
 | `--message <text>`  | `upwind deploy <deployment>` | What the edge's new version is noted as, and what `upwind deployments` shows. At most 200 characters.                                                                                     |
 | `--reset-cache-key` | off                          | Give the runtime cache a new key. See [Resetting the cache key](#resetting-the-cache-key).                                                                                                |
+| `--static-assets`   | off                          | :badge[Next release]{tone="next"} Deploy an app of prerendered pages as files alone, as the site `<name>-static`. See [Deploy a static site](#deploy-a-static-site).                      |
 | `--json`            | off                          | Print one JSON result on stdout, and everything else on stderr. See [What a deploy prints](#what-a-deploy-prints).                                                                        |
 | `-h`, `--help`      |                              | Print the help of `upwind deploy`, with the flags most runs need.                                                                                                                         |
 | `--help-all`        |                              | Print the same help with every flag.                                                                                                                                                      |
@@ -529,6 +531,62 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 ```
 
 `--reset-cache-key` always makes a new key. Every earlier deployment is then shown as `key reset` by `upwind deployments`, and **cannot be rolled back to**: its Functions hold a token of the old key. Use it only when you have to.
+
+## Deploy a static site :badge[Next release]{tone="next"}
+
+`upwind deploy --static-assets` deploys an app whose every page is finished at build time as files, on [Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/), with one small Worker that picks between a page's HTML and what the Next.js router asks for at the same URL. It makes no Function, KV namespace or R2 bucket, so of [Before you begin](#before-you-begin) it does not need Workers Paid, KV or R2. Without the flag, a deploy is the standard one.
+
+::pm{type="exec" cmd="upwind deploy --static-assets --dry-run"}
+
+::pm{type="exec" cmd="upwind deploy --static-assets"}
+
+- **It is a second site, beside the standard one.** For a project named `shop` it is the Worker `shop-static`, at `https://shop-static.<subdomain>.workers.dev`. Neither kind of deploy reads or changes the other's site, and moving a domain from one to the other is up to you.
+- **It is on `workers.dev` only.** The account needs a `workers.dev` subdomain. The token needs only **Workers Scripts: Edit**.
+- **It goes live at once.** `deploy.checks` do not run, there is no version to switch from, and exit code `3` is never used. Open the site and check it yourself.
+- **A Worker of that name that Upwind did not make is never replaced.** Upwind tags its own with `upwind-static-assets`. Choose another `deploy.name` if `<name>-static` is taken. The first deploy makes the Worker before it sends the files, so one that stops on the way leaves it with nothing in it, for the next deploy to fill or `upwind destroy` to delete.
+
+`--json` and the project directory work as they do for a standard deploy. `--dry-run` builds, checks the build and prints the plan, and never reads the account, with a token or without: a taken name or a missing `workers.dev` subdomain is found by the deploy itself. `--build-only`, `--prebuilt`, `--env-file`, `--keep`, `--message` and `--reset-cache-key` are refused with `--static-assets`.
+
+### What a static site supports
+
+- App Router pages that are fully prerendered, at the default URL settings, with client components, `<Link>` navigation and prefetching.
+- Dynamic routes whose every parameter `generateStaticParams` returns, with `export const dynamicParams = false`. Next.js refuses that setting with `cacheComponents`, so an app that turns it on can have no dynamic route.
+- Pages that called `notFound()` (served with a 404) or `redirect()` (served as the redirect) while they were built, and your own `app/not-found` for every path with nothing at it.
+- Files in `public/`, whatever their names, and metadata the build finishes as a file: `robots`, `sitemap`, `manifest`, `favicon.ico`, and icon and Open Graph image files.
+- `next/image` with the `unoptimized` prop, or `images.unoptimized: true` in `next.config`.
+
+The site redirects a trailing slash as Next.js does. Files under `/_next/static/` are cached for a year, and a browser asks again for each page and gets a 304 if it has not changed. Cloudflare redirects some other spellings of a file's name (`/%73ample.txt`) to the usual one. Pages and files answer `GET` and `HEAD` only.
+
+### What a static site refuses
+
+Settings are checked before the build, and the build before the account is read. Each of these stops the deploy with a message that names it:
+
+| What the project has                                                                                                        | The message says                                                                                            |
+| --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| A page rendered on demand                                                                                                   | `no complete static page and client payload found for …`                                                    |
+| A dynamic route, or part of one, open to parameters the build did not list                                                  | `rendered on demand for parameters the build did not list: …`                                               |
+| ISR: a `revalidate` time                                                                                                    | `ISR requires a runtime for …`                                                                              |
+| Route Handlers (`route.ts`) and generated images (`opengraph-image.tsx`)                                                    | `route handlers and generated metadata images are not supported: …`                                         |
+| Pages Router pages and API routes                                                                                           | `only App Router pages are supported: …`                                                                    |
+| Server Actions                                                                                                              | `Next.js Server Actions require a runtime`                                                                  |
+| `redirects`, `rewrites` or `headers` in `next.config`, and intercepting routes                                              | `Static Assets applies no redirect, rewrite or header rule, …`                                              |
+| `basePath`, `assetPrefix`, `trailingSlash`, `skipTrailingSlashRedirect` or `i18n`                                           | `Static Assets supports the default URL settings only, …`                                                   |
+| Middleware (`proxy.ts`), cron jobs, workflows, Durable Objects or route gates                                               | `the build has …, which need a runtime`                                                                     |
+| `output: 'export'`                                                                                                          | `the build has no routes, which is what output: 'export' leaves. …`                                         |
+| `app/not-found` rendered on demand                                                                                          | `the build has no finished not-found page to answer a path with nothing at it: …`                           |
+| An image for the optimizer                                                                                                  | `Static Assets cannot optimize next/image at …`                                                             |
+| `deploy.hostnames`, `storage`, `bindings`, `secrets`, `cspNonce`, `images`, `workersDev: false`, or `checks` other than `/` | `Static Assets supports workers.dev without custom domains, bindings, secrets or other runtime settings, …` |
+| A file over 25 MiB, or more than 100,000 files                                                                              | `… bytes, and Cloudflare takes files of up to …` or `… files, and Cloudflare takes up to …`                 |
+
+The image check reads the HTML the build wrote, so it cannot see an image that only appears in the browser. On Workers Free, Cloudflare takes 20,000 files; a deploy warns past that. Paths under `/__upwind_static/` are the site's own.
+
+### Roll back or remove a static site
+
+- **Roll back in Cloudflare.** Every deploy is a version of the Worker `<name>-static`. Open it in the Cloudflare dashboard, then **Deployments**, and [roll back](https://developers.cloudflare.com/workers/configuration/versions-and-deployments/rollbacks/) to an earlier one. Let a deploy that is still running end first: it goes live when it is done, over the version you went back to. `upwind deployments` and `upwind rollback` do not cover a static site, and `deploy.keep` and `deploy.logs` have no effect on it.
+- **A tab from before a deploy may miss its files.** A deploy replaces every file, so a page opened earlier can ask for a script of the old build and get a 404. Loading the page again fixes it.
+- **An upload with no answer may have gone through.** If the connection is lost while the site is published, the deploy fails with `<name>-static may already have this build: …`. Deploy again: it uploads the same site, and a first deploy turns the address on only after the upload is answered. When Cloudflare refuses a file or the upload, the message starts with `nothing was published`.
+- **A deploy never brings back a deleted site.** If `<name>-static` is deleted while a deploy of it runs, the deploy fails with `nothing was published: <name>-static was deleted while this deploy ran. …`. Only a deploy that starts with no such Worker makes one. Another Worker that has taken the name by then is left as it is.
+- **`upwind destroy --yes` removes it**, with everything else of the project. A project that only has a static site can be destroyed too.
 
 ## Limits
 

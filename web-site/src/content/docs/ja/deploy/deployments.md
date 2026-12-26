@@ -6,6 +6,8 @@ sidebar: デプロイの管理とロールバック
 
 `upwind deploy` を実行するたびに、新しい**デプロイ**が作成されます。そのデプロイへの参照を固定したプロジェクトのエッジ Worker のバージョンと、デプロイ専用の Function が 1 組になります。古いデプロイは、以降のデプロイで整理されるまで、再びトラフィックを受け取れる状態で自分の Cloudflare アカウントに残ります。ここでは管理用の 3 コマンド（`upwind deployments`、`upwind rollback`、`upwind destroy`）と、どこまで戻れるかを決める `keep` の設定を説明します。
 
+:badge[次のリリース]{tone="next"} `upwind deploy --static-assets` で作ったサイトには、この意味でのデプロイがなく、対象になるのは `upwind destroy` だけです。バージョンは Cloudflare のダッシュボードで管理します。[静的サイトを前のバージョンに戻す、削除する](/docs/deploy/cloudflare#roll-back-or-remove-a-static-site)を参照してください。
+
 ## 始める前に
 
 - **`upwind deploy` でデプロイ済みのプロジェクト**。各コマンドはアカウント上のプロジェクト名ですべてを特定するので、同じ `deploy.name` を使い、プロジェクトディレクトリーで実行するか、そのディレクトリーを引数で指定します。
@@ -201,6 +203,8 @@ upwind: the application's storage is left as it is, and shop-artifacts with the 
 | `<name>-artifacts`                                | 残したストレージの記録だけを保持。残ったストレージがなければ削除 | ストレージが残った場合を除き削除                                                                                   |
 
 `deploy.bindings` に指定したリソースは、`--include-storage` の有無にかかわらず削除されません。`destroy` は Upwind が作成したもの以外には手を加えず、`<name>-artifacts was not made by upwind deploy for <name>, so nothing of it is destroyed` と表示します。プロジェクト名の付いた Worker があるのにバケットがない場合は `the account has Workers named for <name> and no <name>-artifacts saying they are its; delete them by hand if they are` と表示します。
+
+:badge[次のリリース]{tone="next"} `upwind deploy --static-assets` で作成した静的サイト（Worker `<name>-static`）は最初に削除し、`deleted shop-static, the static site` と表示します。プロジェクトにほかのものがない場合も同じです。Upwind が作っていない同名の Worker は残し、`left shop-static as it is: it does not carry the tag upwind-static-assets, …` と表示します。トークンで R2 を使えない場合、削除するのは静的サイトだけです。プロジェクトのほかの名前を持つ Worker もアカウントにあれば、それらは残し、`left …: only <name>-artifacts, in R2, says whether a deploy of <name> made them, …` と表示して終了コード `1` で終わります。`--include-storage` を指定した場合も、アプリのストレージの記録が R2 にあるため、`deleted none of the application's storage: only <name>-artifacts, in R2, says what …` と表示して `1` で終わります。
 
 削除が途中で止まっても、再実行すると残りを検出します。デプロイと同様にプロジェクトのロックを取得します。
 

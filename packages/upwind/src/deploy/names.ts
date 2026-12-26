@@ -76,6 +76,11 @@ export interface ProjectNames {
   readonly prefetch: string;
   /** What a deploy writes the deployment's stores through; nothing else can reach them. */
   readonly agent: string;
+  /**
+   * The site `upwind deploy --static-assets` makes, beside the edge's and with nothing of its. None
+   * of what a standard deploy makes, so nothing that lists that (`account.ts`) counts it.
+   */
+  readonly staticSite: string;
   /** KV namespaces are found by title, and a title may say whose it is. */
   readonly edgeStateTitle: string;
   readonly cacheStateTitle: string;
@@ -96,6 +101,7 @@ export function projectNames(project: string): ProjectNames {
     cacheRead: `${project}-cache-read`,
     prefetch: `${project}-prefetch`,
     agent: `${project}-agent`,
+    staticSite: `${project}-static`,
     edgeStateTitle: `upwind:${project}:edge-state`,
     cacheStateTitle: `upwind:${project}:cache-state`,
     artifactsBucket: `${project}-artifacts`,

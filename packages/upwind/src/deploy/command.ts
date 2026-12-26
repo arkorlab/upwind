@@ -3,13 +3,11 @@ import { note } from '@stayingupwind/telemetry';
 import { recordStage } from '../diagnostics.ts';
 import { type JsonValue, setJson, toJson } from '../output.ts';
 import { noteBundle } from '../telemetry.ts';
-import { type AccountView, readAccount, resolveAccount } from './account.ts';
+import { type AccountView, readAccount } from './account.ts';
 import type { DeployOptions } from './args.ts';
 import { buildForDeploy, readBuildNote } from './build.ts';
-import { createCloudflareClient } from './cloudflare/client.ts';
-import type { AccountScope } from './cloudflare/workers.ts';
 import { type DeploySettings, readDeploySettings } from './config.ts';
-import { type CloudflareCredentials, credentialsName } from './credentials.ts';
+import type { CloudflareCredentials } from './credentials.ts';
 import { type DeployOutcome, deployToAccount, took } from './deploy-run.ts';
 import { readSecrets, reservedNames } from './env.ts';
 import { type BindingCheck, bindingProblems, checkBindings } from './existing-bindings.ts';
@@ -26,6 +24,8 @@ import {
   unusableBinding,
   unusableSecrets,
 } from './readiness.ts';
+import { type DeployIo, messageOf, reportProblems, scopeOf, stageIs } from './run.ts';
+import { runStaticAssetsDeploy } from './static-assets-run.ts';
 
 /**
  * `upwind deploy`: check what can be checked before building, build for a deploy, check the build
@@ -37,21 +37,6 @@ import {
  * out of the environment (`cli.ts`). What can be refused without a build is refused before one
  * (`readiness.ts`): a build takes minutes, and a missing token was found only after it.
  */
-
-/** Where the run has got to: for telemetry, as it was, and for a failure's summary. */
-function stageIs(stage: string): void {
-  note({ stage });
-  recordStage(stage);
-  setJson({ stage });
-}
-
-function reportProblems(problems: readonly string[]): void {
-  const things = problems.length === 1 ? 'one thing stops' : `${problems.length} things stop`;
-  console.error(`upwind: ${things} this deployment:`);
-  for (const problem of problems) {
-    console.error(`  - ${problem}`);
-  }
-}
 
 /**
  * The build to deploy: one made now, or the one `--prebuilt` names, which has to be one a deploy
@@ -96,23 +81,10 @@ async function isNotedBuild(options: DeployOptions, plan: Preflight): Promise<bo
   return false;
 }
 
-/** What a run reaches Cloudflare with, and waits with; a test gives it fakes. */
-export interface DeployIo {
-  readonly fetch?: typeof fetch | undefined;
-  readonly sleep?: ((ms: number) => Promise<void>) | undefined;
-  readonly now?: (() => number) | undefined;
-  /** Told what a deploy that reached the account came to (`DeployOutcome`). */
-  readonly observe?: ((outcome: DeployOutcome) => void) | undefined;
-}
-
 /** What a run has once nothing stops it before the build: its settings and secrets. */
 interface Ready {
   readonly settings: DeploySettings;
   readonly secrets: ReadonlyMap<string, string>;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /**
@@ -190,20 +162,6 @@ function noteFinished(exitCode: number, startedAt: number): void {
     durationMs: Date.now() - startedAt,
     took: took(Date.now() - startedAt),
   });
-}
-
-async function scopeOf(
-  credentials: CloudflareCredentials | undefined,
-  io: DeployIo,
-): Promise<AccountScope | undefined> {
-  if (credentials === undefined) {
-    return undefined;
-  }
-  const client = createCloudflareClient({ apiToken: credentials.apiToken, fetch: io.fetch });
-  return {
-    client,
-    accountId: await resolveAccount(client, credentials.accountId, credentialsName(credentials)),
-  };
 }
 
 /** How a deploy's configuration is shaped, by counts and switches rather than by any of its names. */
@@ -289,8 +247,18 @@ export async function runDeploy(
   credentials: CloudflareCredentials | undefined,
   io: DeployIo = {},
 ): Promise<number> {
-  const startedAt = Date.now();
   setJson({ mode: modeOf(options), prebuilt: options.prebuilt });
+  return options.staticAssets === true
+    ? runStaticAssetsDeploy(options, credentials, io)
+    : runStandardDeploy(options, credentials, io);
+}
+
+async function runStandardDeploy(
+  options: DeployOptions,
+  credentials: CloudflareCredentials | undefined,
+  io: DeployIo,
+): Promise<number> {
+  const startedAt = Date.now();
   const ready = await readyToBuild(options, credentials);
   if (typeof ready === 'number') {
     return ready;

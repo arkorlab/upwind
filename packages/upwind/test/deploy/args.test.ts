@@ -53,6 +53,12 @@ describe('`upwind deploy` arguments', () => {
     });
   });
 
+  it('only selects static assets when asked', () => {
+    expect(parseDeployRequest(['--static-assets', '--dry-run'])).toMatchObject({
+      options: { staticAssets: true, dryRun: true },
+    });
+  });
+
   it('answer for themselves, and refuse what they do not understand', () => {
     expect(parseDeployRequest(['--help'])).toStrictEqual({ answer: 'help' });
     expect(() => parseDeployRequest(['--force'])).toThrow(/Unknown option '--force'/u);
