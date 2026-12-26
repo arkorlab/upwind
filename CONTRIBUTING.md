@@ -81,6 +81,8 @@ upwind/
     ├── workflows/benchmark-publish.yaml # and what records them, apart from what takes them
     ├── workflows/release.yaml           # where a release enters; npm's trusted publisher names this file
     ├── workflows/publish.yaml           # what a release does
+    ├── workflows/after-release.yaml     # and what follows one: the pull request that moves the
+    │                                    #   site and its documentation to it
     ├── workflows/actions.lock           # every action those use, at its commit
     ├── scripts/verify-release.sh        # whether a release tag's signature and commit hold up
     └── release-signers.asc              # OpenPGP keys allowed to sign release tags
@@ -159,8 +161,9 @@ copies it into the CLI's `dist/skills/`. The site serves a committed copy, since
 own directory: after a change, run `node web-site/scripts/skill.mjs`. The CLI's suite holds the Skill
 to the commands and options in this repository, and the site's CI job holds it to the _published_
 CLI, because an agent runs `upwind@latest`. So a new command goes into the Skill after the release
-that has it, not with the change that adds it: once Dependabot has moved `upwind` in `web-site/`, or
-after `pnpm update upwind @stayingupwind/adapter --latest` there.
+that has it, not with the change that adds it: once `upwind` has moved in `web-site/`. The pull
+request that [follows a release](#after-a-release) moves it; so does Dependabot, and so does
+`pnpm update upwind @stayingupwind/adapter --latest` there.
 
 What this repository matched against Next.js by text — the adapter's rewrites of Next.js's own
 output, and the agent rules `create-upwind` copies from it — is checked against Next.js itself,
@@ -350,6 +353,49 @@ before its packages, and publishing them took a temporary input on both workflow
 Two things are load-bearing and easy to break by tidying: the **filename** `release.yaml`, which
 npm's trusted publisher is configured with, and the `release` environment the publishing job
 declares, which npm requires as a claim.
+
+### After a release
+
+Publishing the draft starts [`after-release.yaml`](.github/workflows/after-release.yaml), which
+opens a pull request named `chore(web-site): install <version>, and name it as the release`. It
+holds what follows a release by rule:
+
+- `web-site/package.json` and its lockfile, at the release;
+- every mention that names the release: the banner the CLI prints, the table in Release status with
+  the day npm published each package, the sentence under each `Next release` mark. In the
+  documentation in both languages, in `web-site/src/lib/docs/`, and in the two READMEs here.
+
+It writes no sentences. "From 0.9.0, …" is history and stays. What takes a person is listed in the
+pull request, each with a link to its line:
+
+- every `Next release` mark the release carries, to be rewritten as "From <version>, …";
+- every sentence that counts releases up to the last one ("0.8.0 and 0.9.0", "up to 0.9.0");
+- every mention it could not read;
+- and the "What changed from …" section of Release status, which nobody has written yet.
+
+It reads [`docs/`](docs) and the Agent Skill as well, lists what they still say of the last
+release, and changes neither. Push what is listed to the pull request's branch,
+`after-release/<version>`. **While anything is left the pull request is a draft, and is not to be
+merged**: with the numbers moved and a mark still on, a page says the release lacks what it has.
+
+- **CI waits to be approved.** GitHub starts no workflow on a pull request that a workflow opened
+  until someone with write access chooses "Approve workflows to run" on it. A push to the branch by
+  a person starts CI as well.
+- **The repository has to allow the pull request.** Settings → Actions → General → Workflow
+  permissions → "Allow GitHub Actions to create and approve pull requests". Without it the job
+  fails, says so, and takes its branch back.
+- **For a release tagged before the workflow was on `main`, or to do one again,** dispatch `After a
+  release` with the version. It defaults to a dry run, which puts the description in the run's
+  summary and opens nothing. A branch that is there already is never pushed over: delete it first.
+
+[`web-site/scripts/release.mjs`](web-site/scripts/release.mjs) decides what moves, and runs by hand
+too: `node web-site/scripts/release.mjs 0.10.0 --dry-run` says what a release would move before
+there is one. Its rules read the words around a version, so a sentence that is reworded can stop
+being read. Nothing is lost when it does: a mention no rule reads is listed, never moved. Add a
+rule there when a kind of sentence is listed release after release.
+
+It reads for the release that Release status names, and for no older one. What one pull request
+leaves behind, the next does not list again: `--from 0.8.0` reads for that release instead.
 
 ## Pull request guidelines
 

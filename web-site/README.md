@@ -77,6 +77,13 @@ not published yet would be a row linking to a 404. The row goes in after that re
 it — not in the version bump that precedes it, which lands on `main` first — and that is the whole
 edit: no sentence counts the packages.
 
+The release the pages name follows npm as well, and so does the `upwind` this project installs.
+`node scripts/release.mjs` moves both once a release is out: `package.json`, and every mention that
+names the release, in the documentation, in `src/lib/docs/` and in the READMEs at the repository's
+root. What takes a sentence it lists instead: a `Next release` mark, a list of releases. A workflow
+runs it when a release is published and opens the pull request:
+[After a release](../CONTRIBUTING.md#after-a-release).
+
 ## Analytics
 
 The landing page and the documentation are measured with [PostHog](https://posthog.com), following
