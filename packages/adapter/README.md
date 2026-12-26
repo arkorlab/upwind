@@ -852,8 +852,9 @@ the code and carried as any other `.wasm` is, and the package runs as it was pub
 - **The Function's bundler** (`embedded-wasm.ts`) finds every string in the code that is a whole
   module, bare or as a data URI, plain or gzipped, in the build's own chunks and in the packages they
   leave to the runtime. It gives the module to `wasm.mjs`, which publishes it by its sha256, and
-  leaves in its place the base64 of a stand-in: a valid module of 81 bytes whose one section holds
-  that sha256.
+  leaves in its place the base64 of a stand-in: a small valid module whose one section holds that
+  sha256. A module for browsers is served from `public/`; a route that sent one out of its own code
+  would send the stand-in, which says so.
 - **The runtime** (`@stayingupwind/runtime`) answers `new WebAssembly.Module`, `WebAssembly.compile`
   and `WebAssembly.instantiate` for a stand-in with the module it names, compiled already. The
   package decodes the stand-in with the decoder it brought, and gets its own module back.

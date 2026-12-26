@@ -23,22 +23,27 @@ const CUSTOM_SECTION = 0;
 const SECTION_NAME = encodeUtf8('upwind');
 /** Hex digits of the sha256 a module is named by. */
 const DIGEST_LENGTH = 64;
+/**
+ * What it says to a developer. A route that sends such a module to a browser, rather than have it
+ * compiled, sends the stand-in, and nothing in a browser answers that with the module.
+ */
+const NOTE = encodeUtf8(': compiled into the Function. For browsers use public/');
 /** Everything ahead of the digest: the header, then the section's id, its size and its name. */
 const PREFIX = Uint8Array.of(
   ...HEADER,
   CUSTOM_SECTION,
-  1 + SECTION_NAME.byteLength + DIGEST_LENGTH,
+  1 + SECTION_NAME.byteLength + DIGEST_LENGTH + NOTE.byteLength,
   SECTION_NAME.byteLength,
   ...SECTION_NAME,
 );
 
 /**
  * The stand-in for the module of this sha256, in hex. Its length is a multiple of three and it holds
- * nothing but small numbers and hex digits, so its base64 ends in no padding and has neither of the
+ * nothing but small numbers and plain text, so its base64 ends in no padding and has neither of the
  * characters the URL-safe alphabet writes otherwise: whatever a package decodes its own with reads it.
  */
 export function standInFor(sha256: string): Uint8Array<ArrayBuffer> {
-  return Uint8Array.of(...PREFIX, ...encodeUtf8(sha256));
+  return Uint8Array.of(...PREFIX, ...encodeUtf8(sha256), ...NOTE);
 }
 
 /** The sha256 of the module these bytes stand in for, where they stand in for one. */

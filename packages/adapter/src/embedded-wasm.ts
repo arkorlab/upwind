@@ -20,17 +20,21 @@ import { type WasmCollector, wasmModuleName } from './wasm.ts';
  * all. The build passed all the same, and the first request to reach the package failed.
  *
  * So each module found in the code a Function is bundled from is given to the Function as a file of
- * its own (`wasm.ts`), and its base64 replaced by that of a stand-in, a module of 81 bytes that names
- * it (`standInFor`, in `@stayingupwind/core`). The package decodes the stand-in as it would its own,
+ * its own (`wasm.ts`), and its base64 replaced by that of a stand-in, a small module that names it
+ * (`standInFor`, in `@stayingupwind/core`). The package decodes the stand-in as it would its own,
  * with whatever decoder it brought, and the runtime answers its compile with the module named
- * (`embedded-wasm.ts` in the runtime). Nothing else of the package is touched, and the base64 is no
- * longer in the bundle: 4.6 MB of it in Prisma's case, for a module of 3.4 MB.
+ * (`embedded-wasm.ts` in the runtime). Nothing else of the package is touched.
+ *
+ * The base64 could stay, and the bytes be known by their digest when they are compiled. But an
+ * isolate loads it with the rest of the code, 4.6 MB each time a bundle has Prisma's: in an app with
+ * two Prisma clients, workerd took a sixth longer to start and 40 MB more memory.
  *
  * Only a string that is a module and nothing else, bare or as a data URI (Emscripten's way), and one
  * this build's own engine finds valid. A module inside a longer string is left where it is: that is
  * the text of a script or a page, which a browser is sent and compiles for itself. A string that is a
  * whole module is taken for one the Function compiles, which is what a package has it in its code
- * for; a module a route only sends to a browser is a file's to serve, from `public/`.
+ * for. A module a route only sends to a browser is a file's to serve, from `public/`, as the stand-in
+ * says to whoever opens it.
  */
 
 /** A string that begins with the header of a module (`\0asm`, version 1) or of gzip, in base64. */

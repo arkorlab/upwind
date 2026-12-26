@@ -15,7 +15,7 @@ function base64(bytes: Uint8Array): string {
 }
 
 describe('the stand-in for an embedded module', () => {
-  it('is a module an engine compiles, with nothing in it but the name', () => {
+  it('is a module an engine compiles, with nothing in it but the name and what it is', () => {
     const module = new WebAssembly.Module(standInFor(DIGEST));
 
     expect(WebAssembly.Module.imports(module)).toStrictEqual([]);
@@ -23,7 +23,9 @@ describe('the stand-in for an embedded module', () => {
 
     const [section] = WebAssembly.Module.customSections(module, 'upwind');
 
-    expect(new TextDecoder().decode(section)).toBe(DIGEST);
+    expect(new TextDecoder().decode(section)).toBe(
+      `${DIGEST}: compiled into the Function. For browsers use public/`,
+    );
   });
 
   /**
