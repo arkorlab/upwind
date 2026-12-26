@@ -184,7 +184,7 @@ async function viaAppBundle(root: string, code: string): Promise<string> {
       },
       wasm: new WasmCollector(),
     },
-    { patches: [], stubs: [], externals: new Set(), wasm: [], linked: new Set() },
+    { patches: [], stubs: [], externals: new Set(), wasm: [], embedded: [], linked: new Set() },
   );
   await using bundle = await rolldown(options);
   const { output } = await bundle.generate({ format: 'cjs', codeSplitting: false });
@@ -200,6 +200,7 @@ async function viaLinkedModules(root: string): Promise<string> {
     workDir: path.join(root, 'work'),
     kind: 'app',
     ids: [LINKED, `${LINKED}/validators/ajv`, OTHER],
+    wasm: new WasmCollector(),
   });
   if (linked === undefined) throw new Error('nothing linked');
 

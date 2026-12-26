@@ -20,8 +20,12 @@ export interface DependencyInput {
   readonly bytes: number;
 }
 
-/** A source file carried as a native compiled module, without a published global. */
-interface CompiledWasmModule {
+/**
+ * A compiled module of the Function's that a bundle reads without a published global: one it imports
+ * by name (`object-wasm.ts`), whose `file` it is, or one taken out of the code of `file`
+ * (`embedded-wasm.ts`).
+ */
+export interface CompiledWasmModule {
   readonly file: string;
   readonly module: string;
 }
@@ -32,6 +36,13 @@ export function bundled(
   module: { readonly renderedLength: number },
 ): DependencyInput {
   return { file, bytes: module.renderedLength };
+}
+
+/** What a bundle's trace says of the compiled modules it reads (`CompiledWasmModule`): none, unless any. */
+export function compiledIn(
+  modules: readonly CompiledWasmModule[],
+): Pick<BundleTrace, 'compiledWasmModules'> {
+  return modules.length === 0 ? {} : { compiledWasmModules: modules };
 }
 
 /** What one of a Function's bundles is made of; a Function has one for its code and one for its edge code. */
@@ -86,7 +97,7 @@ export interface BundleDependencies {
    * `patches` instead, as the `wasm-loader` patch's table.
    */
   readonly wasmModules: readonly string[];
-  /** Native compiled modules imported directly by name rather than through a global. */
+  /** The compiled modules read without one: imported by name, or taken out of a package's code. */
   readonly compiledWasmModules?: readonly CompiledWasmModule[];
 }
 

@@ -231,8 +231,9 @@ interface Weights {
   readonly blobsOf: ReadonlyMap<string, readonly string[]>;
   readonly manifests: ReadonlyMap<string, string>;
   /**
-   * The ES modules the one Function carried, by name and size: among them each package the chunks
-   * linked from `.next/node_modules` (`linked-externals.ts`), under the name a chunk imports it by.
+   * The ES modules and the WebAssembly the one Function carried, by name and size: among them each
+   * package the chunks linked from `.next/node_modules` (`linked-externals.ts`), under the name a
+   * chunk imports it by.
    */
   readonly modules: ReadonlyMap<string, number>;
   /** The linked packages each server chunk imports, as read so far. */
@@ -299,7 +300,7 @@ function weightsOf(input: SplitInput): Weights {
   }
   const modules = new Map(
     input.single.spec.modules
-      .filter((module) => module.type === 'esm')
+      .filter((module) => module.type === 'esm' || module.type === 'wasm')
       .map((module) => [module.name, module.blob.byteLength]),
   );
   return { code, items, blobsOf, manifests, modules, linkedIn: new Map() };
@@ -363,8 +364,8 @@ function wasmOf(route: RouteCode): string[] {
 /**
  * The pieces one route needs, by the name the planner weighs them under: the code its trace reaches
  * (`c:` in `app.cjs`, `e:` in `edge.cjs`), the linked packages that code imports (`l:`), its
- * WebAssembly (`w:`), the files it reads (`f:`), its own manifests (`m:`) and the blobs its
- * prerenders name (`b:`).
+ * WebAssembly (`w:`), that code's own included, the files it reads (`f:`), its own manifests (`m:`)
+ * and the blobs its prerenders name (`b:`).
  */
 async function piecesOf(route: RouteCode, input: SplitInput, weights: Weights): Promise<string[]> {
   const pieces: string[] = [];
@@ -388,6 +389,13 @@ async function piecesOf(route: RouteCode, input: SplitInput, weights: Weights): 
     if (bytes !== undefined) {
       pieces.push(key);
       weights.items.set(key, { bytes, code: true });
+    }
+  }
+  const code = new Set([...files.app, ...files.edge].map((file) => path.resolve(file)));
+  for (const { file, module } of input.single.embeddedWasm) {
+    if (code.has(path.resolve(file))) {
+      pieces.push(`w:${module}`);
+      weights.items.set(`w:${module}`, { bytes: weights.modules.get(module) ?? 0, code: true });
     }
   }
   for (const file of wasmOf(route)) {

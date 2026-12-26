@@ -1,0 +1,468 @@
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
+import { gzipSync } from 'node:zlib';
+
+import { standInFor } from '@stayingupwind/core/embedded-wasm';
+import { fromHex } from '@stayingupwind/core/util';
+import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
+import { rolldown } from 'rolldown';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { BlobStore } from '../src/blobs.ts';
+import type { CompiledWasmModule } from '../src/dependencies.ts';
+import { bundleEdge, type EdgeEntry } from '../src/edge.ts';
+import { embeddedWasmPlugin } from '../src/embedded-wasm.ts';
+import { type FunctionCode, functionCode, sourceOf } from '../src/function-code.ts';
+import { FUNCTION_COMPATIBILITY_DATE, FUNCTION_COMPATIBILITY_FLAGS } from '../src/function.ts';
+import { bundleRuntimeModule } from '../src/runtime-bundle.ts';
+import { codeModules } from '../src/source-maps.ts';
+import { WasmCollector, wasmModuleName } from '../src/wasm.ts';
+
+/**
+ * A module whose `run(value)` answers what the `env.scale` it was instantiated with makes of `value`:
+ * nothing but the module itself, given its importer's own function, answers that.
+ */
+const SCALE =
+  fromHex(
+    [
+      '0061736d01000000',
+      '01060160017f017f', // one type of function, from an `i32` to an `i32`
+      '020d0103656e76057363616c650000', // `env.scale`, imported
+      '03020100', // a function of the module's own
+      '0707010372756e0001', // exported as `run`
+      '0a08010600200010000b', // and its body: `env.scale` of what it is given
+    ].join(''),
+  ) ?? new Uint8Array();
+const SCALE_SHA = createHash('sha256').update(SCALE).digest('hex');
+const BASE64 = Buffer.from(SCALE).toString('base64');
+const GZIPPED = gzipSync(SCALE).toString('base64');
+
+const PACKAGE_FILE = '/project/node_modules/package/index.js';
+
+/** What a package's code is once its WebAssembly is out of it, and what was taken. */
+async function taken(source: string) {
+  const wasm = new WasmCollector();
+  const embedded: CompiledWasmModule[] = [];
+  await using bundle = await rolldown({
+    input: PACKAGE_FILE,
+    platform: 'node',
+    plugins: [
+      {
+        name: 'package',
+        resolveId: (id) => (id === PACKAGE_FILE ? id : null),
+        load: (id) => (id === PACKAGE_FILE ? source : null),
+      },
+      embeddedWasmPlugin(wasm, (module) => {
+        embedded.push(module);
+      }),
+    ],
+  });
+  const { output } = await bundle.generate({ format: 'cjs', exports: 'named' });
+  const module = { exports: {} as Record<string, unknown> };
+  // eslint-disable-next-line sonarjs/code-eval -- the source a case below writes, run to be tested
+  runInNewContext(output[0].code, {
+    module,
+    exports: module.exports,
+    require: createRequire(import.meta.url),
+    atob,
+    Blob,
+    Buffer,
+    DecompressionStream,
+    Response,
+    Uint8Array,
+  });
+  return {
+    code: output[0].code,
+    exports: module.exports,
+    modules: wasm.modules.map(({ bytes }) => bytes),
+    embedded,
+  };
+}
+
+describe('the WebAssembly in a package’s code', () => {
+  it.each([
+    ['in quotes', `export const bytes = Buffer.from('${BASE64}', 'base64');`],
+    ['as a template', `export const bytes = Buffer.from(\`${BASE64}\`, 'base64');`],
+    [
+      'as a data URI',
+      `const uri = 'data:application/octet-stream;base64,${BASE64}';
+      export const bytes = Buffer.from(uri.slice(uri.indexOf(',') + 1), 'base64');`,
+    ],
+    [
+      'gzipped',
+      `import { gunzipSync } from 'node:zlib';
+      export const bytes = gunzipSync(Buffer.from('${GZIPPED}', 'base64'));`,
+    ],
+    [
+      'after text of more than a byte a character',
+      `export const greeting = '波の上 🏄';
+      export const bytes = Buffer.from('${BASE64}', 'base64');`,
+    ],
+  ])('is taken out of it, written %s, and its stand-in decoded there', async (_, source) => {
+    const { exports, modules, embedded } = await taken(source);
+
+    expect(modules).toStrictEqual([SCALE]);
+    expect(embedded).toStrictEqual([{ file: PACKAGE_FILE, module: wasmModuleName(SCALE_SHA) }]);
+    expect(exports['bytes']).toStrictEqual(Buffer.from(standInFor(SCALE_SHA)));
+  });
+
+  it('is one module for as many copies of it, and another for any other', async () => {
+    const other = Uint8Array.from([...SCALE, 0x00, 0x02, 0x01, 0x78]);
+    const { modules, embedded } = await taken(
+      `export const all = ['${BASE64}', '${Buffer.from(other).toString('base64')}', '${BASE64}'];`,
+    );
+
+    expect(modules).toHaveLength(2);
+    expect(modules).toStrictEqual(expect.arrayContaining([SCALE, other]));
+    expect(embedded).toHaveLength(3);
+  });
+
+  /** shiki reads a stream as its engine is evaluated, which workerd allows no module to. */
+  it.each([
+    [
+      'as it is published',
+      `var binary = Uint8Array.from(atob("${GZIPPED}"), c => c.charCodeAt(0));
+
+      export const bytes = new Response(
+        new Blob([binary]).stream().pipeThrough(new DecompressionStream("gzip"))
+      ).bytes();`,
+    ],
+    [
+      'as a minifier writes it',
+      `let b=new Response(new Blob([Uint8Array.from(atob("${GZIPPED}"),a=>a.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream("gzip"))).bytes();export{b as bytes}`,
+    ],
+  ])('is not decompressed where shiki does it, %s', async (_, source) => {
+    const { code, exports, modules } = await taken(source);
+
+    expect(modules).toStrictEqual([SCALE]);
+    expect(code).not.toContain('DecompressionStream');
+    await expect(exports['bytes']).resolves.toStrictEqual(standInFor(SCALE_SHA));
+  });
+
+  it('is decompressed by a function that decompresses whatever it is given', async () => {
+    const text = gzipSync('some text').toString('base64');
+    const { exports, modules } = await taken(`
+      const given = Uint8Array.from(atob("${GZIPPED}"), c => c.charCodeAt(0));
+      const decompress = (given) => new Response(
+        new Blob([given]).stream().pipeThrough(new DecompressionStream("gzip"))
+      ).bytes();
+      export const bytes = decompress(given);
+      export const other = decompress(Uint8Array.from(atob("${text}"), c => c.charCodeAt(0)));
+    `);
+
+    expect(modules).toStrictEqual([SCALE]);
+    await expect(exports['bytes']).resolves.toStrictEqual(standInFor(SCALE_SHA));
+    await expect(exports['other']).resolves.toStrictEqual(new TextEncoder().encode('some text'));
+  });
+
+  it.each([
+    // What a browser is sent, and compiles for itself.
+    ['a page with a module in a script of its own', `<script>run(atob("${BASE64}"))</script>`],
+    ['data with a module in it', JSON.stringify({ wasm: BASE64 })],
+    ['a text that begins with a module', `${BASE64}"); run();`],
+    ['a text that ends with one', `const wasm = decode("${BASE64}`],
+    ['a module cut short', BASE64.slice(0, 40)],
+    ['a gzipped module cut short', GZIPPED.slice(0, 40)],
+    ['gzipped data that is no module', gzipSync('{"wasm":false}').toString('base64')],
+  ])('is not %s, which stays as it was', async (_, text) => {
+    const { exports, modules, embedded } = await taken(
+      `export const text = ${JSON.stringify(text)};`,
+    );
+
+    expect(exports['text']).toBe(text);
+    expect(modules).toStrictEqual([]);
+    expect(embedded).toStrictEqual([]);
+  });
+});
+
+/** The packages of the application below, each with `SCALE` in its code and a way of its own to it. */
+const PACKAGES = {
+  // hash-wasm's: a decoder of its own, sized by the string's length; compiled, then instantiated.
+  'own-decoder': `
+const encoded = '${BASE64}';
+const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const values = new Uint8Array(256);
+for (let index = 0; index < ALPHABET.length; index += 1) values[ALPHABET.charCodeAt(index)] = index;
+function decode(text) {
+  const padding = text.endsWith('==') ? 2 : text.endsWith('=') ? 1 : 0;
+  const bytes = new Uint8Array((text.length / 4) * 3 - padding);
+  for (let from = 0, to = 0; from < text.length; from += 4) {
+    const [a, b, c, d] = [0, 1, 2, 3].map((offset) => values[text.charCodeAt(from + offset)]);
+    bytes[to++] = (a << 2) | (b >> 4);
+    bytes[to++] = ((b & 15) << 4) | (c >> 2);
+    bytes[to++] = ((c & 3) << 6) | (d & 63);
+  }
+  return bytes;
+}
+export async function run(value) {
+  const module = await WebAssembly.compile(decode(encoded));
+  const instance = await WebAssembly.instantiate(module, { env: { scale: (n) => n * 2 } });
+  return instance.exports.run(value);
+}
+`,
+  // Emscripten's, and so yoga-layout's: a data URI, instantiated from its bytes.
+  'data-uri': `
+const binary = 'data:application/octet-stream;base64,${BASE64}';
+export async function run(value) {
+  const bytes = Uint8Array.from(atob(binary.split(',')[1]), (c) => c.charCodeAt(0));
+  const { instance } = await WebAssembly.instantiate(bytes, { env: { scale: (n) => n * 3 } });
+  return instance.exports.run(value);
+}
+`,
+  // Prisma 7's: constructed from a `Buffer`. Here as the package is evaluated, the earliest there is.
+  'at-once': `
+const compiled = new WebAssembly.Module(Buffer.from('${BASE64}', 'base64'));
+export async function run(value) {
+  return new WebAssembly.Instance(compiled, { env: { scale: (n) => n * 5 } }).exports.run(value);
+}
+`,
+};
+const SHIKI = '@shikijs/engine-oniguruma';
+
+/** The name Turbopack links a package under for the runtime to import, and a subpath of it. */
+function linkedName(specifier: string): string {
+  const name = specifier.startsWith(SHIKI) ? SHIKI : specifier;
+  return `${name}-0123456789abcdef${specifier.slice(name.length)}`;
+}
+
+const ENVIRONMENT = fileURLToPath(new URL('../../runtime/src/environment.ts', import.meta.url));
+/** As much of the Function's own entry as there is before it serves: `function.ts` in the runtime. */
+const ENTRY = `
+import 'arkor:wasm';
+import ${JSON.stringify(ENVIRONMENT)};
+import app from 'arkor:app';
+import edge from 'arkor:edge';
+
+export default {
+  async fetch(request) {
+    const { pathname } = new URL(request.url);
+    const answer = app.entries[pathname]?.().answer ?? edge.entries[pathname]().handler;
+    return Response.json(await answer());
+  },
+};
+`;
+
+/** A route that has every package do what only its WebAssembly does, importing each by `load`. */
+function routeSource(load: (specifier: string) => string): string {
+  const packages = Object.keys(PACKAGES).map((name) => `await ${load(name)}`);
+  return `
+exports.answer = async () => {
+  const { createOnigurumaEngine } = await ${load(SHIKI)};
+  const engine = await createOnigurumaEngine(${load(`${SHIKI}/wasm-inlined`)});
+  const { captureIndices } = engine.createScanner(['[0-9]+']).findNextMatchSync('line 42', 0);
+  const packages = [${packages.join(', ')}];
+  return [captureIndices[0].start, ...(await Promise.all(packages.map(({ run }) => run(7))))];
+};
+`;
+}
+
+describe('a Function whose packages carry WebAssembly', { timeout: 60_000 }, () => {
+  let root: string;
+  let code: FunctionCode;
+  let edgeEntry: EdgeEntry;
+  let blobStore: BlobStore;
+  let runtime: Miniflare | undefined;
+
+  async function written(file: string, contents: string): Promise<string> {
+    const full = path.join(root, file);
+    await mkdir(path.dirname(full), { recursive: true });
+    await writeFile(full, contents);
+    return full;
+  }
+
+  /** The packages installed, and linked as a Turbopack build links what it leaves to the runtime. */
+  async function installed(): Promise<void> {
+    const shiki = fileURLToPath(new URL('..', import.meta.resolve(SHIKI)));
+    const targets = new Map([[SHIKI, shiki]]);
+    for (const [name, source] of Object.entries(PACKAGES)) {
+      const manifest = JSON.stringify({ name, type: 'module', exports: './index.js' });
+      const file = await written(`node_modules/${name}/package.json`, manifest);
+      await written(`node_modules/${name}/index.js`, source);
+      targets.set(name, path.dirname(file));
+    }
+    await mkdir(path.join(root, 'node_modules/@shikijs'));
+    await symlink(shiki, path.join(root, 'node_modules', SHIKI));
+    await mkdir(path.join(root, '.next/node_modules/@shikijs'), { recursive: true });
+    for (const [name, target] of targets) {
+      await symlink(target, path.join(root, '.next/node_modules', linkedName(name)));
+    }
+  }
+
+  /** An edge route's chunk, which has every package it uses in it. */
+  async function edgeChunk(): Promise<string> {
+    const input = await written(
+      'edge-route.cjs',
+      routeSource((id) => `import('${id}')`),
+    );
+    await using bundle = await rolldown({ input, cwd: root, platform: 'browser' });
+    const { output } = await bundle.generate({ format: 'iife', name: 'route' });
+    return await written(
+      '.next/server/edge/chunks/route.js',
+      `${output[0].code}\n(globalThis._ENTRIES ||= {})['app/edge/route'] = route;\n`,
+    );
+  }
+
+  beforeAll(async () => {
+    const temporary = await mkdtemp(path.join(tmpdir(), 'upwind-embedded-wasm-'));
+    root = await realpath(temporary);
+    const [distDir, outDir, workDir] = ['.next', '.arkor', 'work'].map((name) =>
+      path.join(root, name),
+    ) as [string, string, string];
+    await mkdir(workDir);
+    await written('package.json', '{"name":"embedded-wasm-fixture"}');
+    await installed();
+    const bundled = await written(
+      '.next/server/app/bundled/route.js',
+      routeSource((id) => `import('${id}')`),
+    );
+    const linked = await written(
+      '.next/server/chunks/linked.js',
+      [
+        'const a = { y: (id) => import(id) };',
+        routeSource((id) => `a.y("${linkedName(id)}")`),
+      ].join('\n'),
+    );
+    edgeEntry = {
+      id: '/edge',
+      entryKey: 'app/edge/route',
+      handlerExport: 'answer',
+      files: [await edgeChunk()],
+      wasm: [],
+      inlineAssets: [],
+      env: {},
+    };
+    blobStore = new BlobStore(outDir);
+    await blobStore.init();
+    code = await functionCode(
+      {
+        kind: 'app',
+        projectDir: root,
+        outDir,
+        patch: { projectDir: root, distDir, chunks: [], instrumentation: undefined, wasm: [] },
+        entries: [
+          { id: '/bundled', filePath: bundled },
+          { id: '/linked', filePath: linked },
+        ],
+        edgeEntries: [edgeEntry],
+        wasm: new WasmCollector(),
+        manifests: [],
+        runtimeManifest: '{}',
+        cacheHostModule: undefined,
+        blobs: [],
+        files: [],
+        blobStore,
+      },
+      workDir,
+    );
+    const index = path.join(workDir, 'index.mjs');
+    await bundleRuntimeModule({
+      entry: await written('entry.mjs', ENTRY),
+      outFile: index,
+      moduleName: 'index.mjs',
+      kind: 'app',
+      name: 'app',
+      workflowSdk: false,
+      modules: codeModules('app'),
+      edge: true,
+      cacheHostModule: undefined,
+    });
+    const types = { commonjs: 'CommonJS', esm: 'ESModule', wasm: 'CompiledWasm' } as const;
+    const modules = await Promise.all(
+      [code.app, code.edge, code.linked, { modules: code.wasm }]
+        .flatMap((bundle) => bundle?.modules ?? [])
+        .map(async ({ name, type, blob }) => {
+          return {
+            type: types[type as keyof typeof types],
+            path: `/bundle/${name}`,
+            contents: await readFile(path.join(outDir, 'blobs', blob.sha256)),
+          };
+        }),
+    );
+    runtime = new Miniflare(
+      convertV4MiniflareOptions({
+        log: new Log(LogLevel.NONE),
+        workers: [
+          {
+            name: 'function',
+            compatibilityDate: FUNCTION_COMPATIBILITY_DATE,
+            compatibilityFlags: [...FUNCTION_COMPATIBILITY_FLAGS],
+            modulesRoot: '/bundle',
+            modules: [
+              {
+                type: 'ESModule',
+                path: '/bundle/index.mjs',
+                contents: await readFile(index, 'utf8'),
+              },
+              ...modules,
+            ],
+          },
+        ],
+      }),
+    );
+  });
+
+  afterAll(async () => {
+    await runtime?.dispose();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it.each(['/bundled', '/linked', '/edge'])('runs it in workerd, at %s', async (route) => {
+    const response = await runtime?.dispatchFetch(`https://app.test${route}`);
+
+    // Where shiki finds the digits of `line 42`; then 7, scaled as each package scales it.
+    await expect(response?.text()).resolves.toBe('[5,14,21,35]');
+  });
+
+  it('carries each module once, compiled, and none of it in its code', () => {
+    const compiled = code.wasm.filter(({ type }) => type === 'wasm').map(({ name }) => name);
+    const bundles = [code.app, code.edge, code.linked].filter((bundle) => bundle !== undefined);
+    const sources = bundles.map((bundle) => sourceOf(blobStore, bundle)).join('\n');
+
+    // shiki's, and the one the other three have between them.
+    expect(compiled).toHaveLength(2);
+    expect(compiled).toContain(wasmModuleName(SCALE_SHA));
+    expect(bundles).toHaveLength(3);
+    expect(sources).not.toContain(BASE64);
+    // A stand-in is 108 characters of it, or some 140 of its gzip.
+    expect(/(?:AGFzbQEAAAA|H4sI)[\w+/]{200}/u.exec(sources)?.[0]).toBeUndefined();
+  });
+
+  it('records which file each was in', () => {
+    const recorded = [code.app, code.edge, code.linked].map((bundle) => {
+      const files = bundle?.trace.compiledWasmModules?.map(({ file }) => path.relative(root, file));
+      return files?.toSorted((left, right) => left.localeCompare(right));
+    });
+    const shiki = path.relative(root, fileURLToPath(import.meta.resolve(`${SHIKI}/wasm-inlined`)));
+    const packages = [
+      shiki,
+      'node_modules/at-once/index.js',
+      'node_modules/data-uri/index.js',
+      'node_modules/own-decoder/index.js',
+    ];
+
+    expect(recorded).toStrictEqual([
+      packages,
+      Array.from({ length: 4 }, () => '.next/server/edge/chunks/route.js'),
+      packages,
+    ]);
+  });
+
+  /** Node.js compiles what a package hands it, and its Functions carry no WebAssembly beside them. */
+  it('leaves it in the edge code of a Function on Node.js', async () => {
+    const { outFile, trace } = await bundleEdge({
+      kind: 'node',
+      projectDir: root,
+      distDir: path.join(root, '.next'),
+      workDir: path.join(root, 'work'),
+      entries: [edgeEntry],
+    });
+
+    await expect(readFile(outFile, 'utf8')).resolves.toContain(BASE64);
+    expect(trace.compiledWasmModules).toBeUndefined();
+  });
+});

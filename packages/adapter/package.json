@@ -60,6 +60,7 @@
   },
   "devDependencies": {
     "@oxc-project/types": "catalog:",
+    "@shikijs/engine-oniguruma": "catalog:",
     "@types/node": "catalog:",
     "drizzle-orm": "catalog:",
     "miniflare": "catalog:",

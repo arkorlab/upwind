@@ -22,6 +22,7 @@ import {
   type SplitInput,
   splitBudget,
 } from '../src/split.ts';
+import { wasmModuleName } from '../src/wasm.ts';
 
 /** Every directory a case made, removed once the case has run, however it ended. */
 const roots: string[] = [];
@@ -246,7 +247,7 @@ describe('the manifests each Function of a plan carries', () => {
 function builtWith(
   modules: readonly {
     readonly name: string;
-    readonly type: 'commonjs' | 'esm' | 'text';
+    readonly type: 'commonjs' | 'esm' | 'text' | 'wasm';
     readonly bytes: number;
   }[],
   inputs: BuiltFunction['inputs'],
@@ -271,6 +272,7 @@ function builtWith(
     dependencies: {} as BuiltFunction['dependencies'],
     sourceMaps: [],
     inputs,
+    embeddedWasm: [],
   };
 }
 
@@ -328,6 +330,42 @@ describe.each([
     // Six MiB of packages between them, three with each page: in one Function they would be past
     // the code budget, and counted among what every Function carries they would leave no budget
     // to plan on at all.
+    const code = plan.map((one) => one.codeBytes);
+
+    expect(plan.map((one) => one.ids)).toStrictEqual([['/a'], ['/b']]);
+    expect(code.every((bytes) => bytes > 3 * MIB && bytes < 4 * MIB)).toBe(true);
+  });
+});
+
+describe('a plan of routes whose packages have WebAssembly in their code', () => {
+  it('weighs each module with the route that reaches it, not with what every Function carries', async () => {
+    const pages = ['a', 'b'].map((name) => {
+      return {
+        id: `/${name}`,
+        file: `/project/node_modules/engine-${name}/index.js`,
+        module: wasmModuleName(name.repeat(64)),
+      };
+    });
+    const single = builtWith(
+      [
+        { name: 'index.mjs', type: 'esm', bytes: 100 * 1024 },
+        { name: 'app.cjs', type: 'commonjs', bytes: 200 * 1024 },
+        ...pages.map(({ module }) => ({ name: module, type: 'wasm' as const, bytes: 3 * MIB })),
+      ],
+      pages.map(({ file }) => ({ file, bytes: 50 * 1024 })),
+    );
+    const plan = await planSplit({
+      routes: pages.map(({ id, file }) => routeReading(id, file)),
+      shipped: [],
+      staticDigests: new Set(),
+      manifests: [],
+      single: { ...single, embeddedWasm: pages },
+      every: everyFunction('', []),
+      base: [],
+      projectDir: '/project',
+      distDir: '/project/.next',
+      budget: { maxBytes: 40 * MIB, maxCodeBytes: 4 * MIB },
+    });
     const code = plan.map((one) => one.codeBytes);
 
     expect(plan.map((one) => one.ids)).toStrictEqual([['/a'], ['/b']]);
