@@ -193,11 +193,12 @@ function moduleInList({ elements, start, end }: ArrayExpression): EmbeddedModule
   return isModule(bytes) ? { start, end, bytes, write: toList } : undefined;
 }
 
-/** What `new name(…)` is given, where that is what `node` is. */
+/** The one thing `new name(…)` is given, where that is what `node` is. */
 function givenToNew(name: string, node: Argument | undefined): Argument | undefined {
   return node?.type === 'NewExpression' &&
     node.callee.type === 'Identifier' &&
-    node.callee.name === name
+    node.callee.name === name &&
+    node.arguments.length === 1
     ? node.arguments[0]
     : undefined;
 }
@@ -215,9 +216,11 @@ function receiverOf(name: string, node: Argument | undefined): Argument | undefi
 /** The `Blob` that `node` decompresses, where it does as shiki does. */
 function decompressedBy(node: CallExpression): Argument | undefined {
   const piped = givenToNew('Response', receiverOf('bytes', node));
-  const through = piped?.type === 'CallExpression' ? piped.arguments[0] : undefined;
+  // With options a stream can be called off half way, by a signal, which is not done here.
+  const [through, options] = piped?.type === 'CallExpression' ? piped.arguments : [];
   const blob = receiverOf('stream', receiverOf('pipeThrough', piped));
-  return stringOf(givenToNew('DecompressionStream', through)) === 'gzip' &&
+  return options === undefined &&
+    stringOf(givenToNew('DecompressionStream', through)) === 'gzip' &&
     givenToNew('Blob', blob) !== undefined
     ? blob
     : undefined;

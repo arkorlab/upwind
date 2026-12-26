@@ -261,6 +261,8 @@ describe('the WebAssembly in a package’s code', () => {
       decompress('given').replace('new Blob([given])', 'given'),
     ],
     ['a stream read as text', decompress('given').replace('.bytes()', '.text()')],
+    ['one a signal calls off', decompress('given').replace('"gzip")', '"gzip"), { signal }')],
+    ['one with more to its answer', decompress('given').replace(').bytes()', ', {}).bytes()')],
   ])('is no reason to touch %s', async (_, expression) => {
     const { code, modules } = await taken(`
       export const bytes = Buffer.from('${BASE64}', 'base64');
