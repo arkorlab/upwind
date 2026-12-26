@@ -15,15 +15,15 @@ const CHECK = `Work on my own app, not on a clone of Upwind's repository. If thi
 1. Read ${SKILL} and do its step 1, the read-only diagnosis (\`upwind migrate --dry-run --json\`), on the app, with the command given there: it starts from an empty directory, not from the app's. It writes nothing to the app, installs nothing into it and runs none of its code.
 2. From that output, not from memory, tell me: the Next.js and Node.js versions it found and whether Upwind supports them, what it would change in each file, and every step it leaves to me.`;
 
-const LIMITS = `Do not edit a file, upgrade Next.js, sign in anywhere or deploy. Say what you could not check, and do not call the app ready because one command succeeded.
+const LIMITS = `Do not edit a file, upgrade Next.js, sign in anywhere or deploy. Tell me what the app would gain, from the list in SKILL.md, and what you could not check.
 
 Then offer to try it in a disposable copy of the app, as steps 2 to 4 of SKILL.md say. Wait for my answer before you do.`;
 
 /**
  * The site in English, served on the bare path.
  *
- * Claims only what the packages do: every sentence here is one a reader can check against the
- * readmes this page links to, and none of it describes a host's control plane, a price or a roadmap.
+ * Claims only what the packages do and what was measured: every sentence here is one a reader can
+ * check against the page it links to, a price among them, and none of it describes a roadmap.
  *
  * Backticks are inline code. `components/prose.tsx` is what turns them into `<code>`, so a name
  * written between them is set in the mono face in both languages and in neither's markup.
@@ -50,7 +50,7 @@ export const en = {
       'Keep your `next build`, Cache Components and streaming.',
     ],
     builtOn: 'Built on the official Next.js Adapter API.',
-    badge: 'Tested daily against Next.js’s official test suite',
+    badge: '0 failures in Next.js’s own deployment tests',
   },
   why: {
     title: 'Why Upwind?',
@@ -58,42 +58,37 @@ export const en = {
       build: {
         term: 'Your own `next build`',
         description:
-          'Upwind takes its output through the official Next.js Adapter API. No fork and no reimplementation.',
-      },
-      plain: {
-        term: 'Deploy plain Next.js as it is',
-        description: 'No code to rewrite. Removing Upwind is one small diff.',
+          'Next.js hands Upwind the output through its official Adapter API. No fork, no reimplementation, no code to rewrite.',
       },
       cache: {
         term: 'Cache Components and PPR',
         description: '`"use cache"`, streaming and revalidation by tag work on Workers.',
       },
-      hosts: {
-        term: 'No vendor lock-in',
+      price: {
+        term: 'Costs less than Vercel Pro',
         description:
-          'Build the same Next.js app for Cloudflare Workers or, with `upwind build --target=node`, for a Node.js server.',
+          'Cloudflare’s Workers Paid starts at $5 a month, Vercel Pro at $20. Cloudflare does not charge for data transfer, and its network is in more than 330 cities.',
+      },
+      leave: {
+        term: 'No lock-in',
+        description:
+          'Removing Upwind is one small diff. `upwind build --target=node` builds the same app for a Node.js server.',
       },
     },
     compare: 'See the three side by side',
     fromOpennext: 'Moving from OpenNext',
   },
   proof: {
-    title: 'Compared with OpenNext and vinext, under the same conditions.',
-    body: 'One app with Cache Components, built with each tool and served locally on {date}.',
-    check: 'Check',
-    checks: {
-      shell: 'Static shell arrives first',
-      stream: 'Dynamic content streams',
-      cache: '`"use cache"` holds',
-      revalidate: 'Revalidation by tag',
+    title: 'It behaves as Next.js does.',
+    body: 'Next.js has its own tests for a deployment. Upwind passes 4,786 of them and fails none.',
+    measure: 'Measured',
+    rows: {
+      tests: 'Next.js’s own tests, failed',
+      cache: 'Cache Components checks, passed',
+      build: 'Clean build of the same app',
     },
-    pass: 'pass',
-    fail: 'fail',
-    legend:
-      '“fail” means the check did not pass under these conditions, not that the tool lacks the feature. On a plain app with a static page, a cookie-dependent page and an Open Graph image, all three passed every check.',
-    notedPass: 'Only with a setting that OpenNext’s setup guide does not mention.',
-    notedFail: 'vinext renders the shell on request, not in the build.',
-    report: 'See details',
+    seconds: '{n} s',
+    report: 'See how each was measured',
     daily: {
       title: 'Tested nightly.',
       body: 'Next.js’s own deployment tests run against Upwind every night, on Cloudflare’s runtime and on Node.js. Each Next.js release in the supported range is built every day.',
@@ -192,7 +187,7 @@ Do not sign in anywhere or deploy.`,
   },
   supported: {
     title: 'Is your app supported?',
-    note: 'Run it in your app’s directory, in bash or zsh, with Node.js 24.10 or later. npx starts in an empty directory, so the app’s `.npmrc` does not choose what is downloaded. It writes nothing to the app, and sends anonymous usage data unless `UPWIND_TELEMETRY_DISABLED=1` is set.',
+    note: 'Run it in your app’s directory, with Node.js 24.10 or later. It shows what would change as a diff, and writes nothing. It sends anonymous usage data unless `UPWIND_TELEMETRY_DISABLED=1` is set.',
     groups: { next: 'Next.js', platform: 'Storage and services', languages: 'Other languages' },
     items: {
       app_router: 'App Router',
@@ -213,9 +208,6 @@ Do not sign in anywhere or deploy.`,
     },
     conditions: {
       images: 'transforms with one line of config',
-      database: 'new per project',
-      kv: 'new per project',
-      blob: 'new per project',
     },
     clients: 'Considering Upwind for client work?',
     more: 'Everything Upwind supports',

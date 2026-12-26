@@ -10,7 +10,7 @@ const CHECK = `Upwind のリポジトリーのクローンではなく、私の�
 1. ${SKILL}（英語）を読み、その手順 1 の読み取り専用の診断（\`upwind migrate --dry-run --json\`）を、そこに書かれたコマンドでアプリに対して実行してください。コマンドはアプリのディレクトリーではなく、空のディレクトリーから始めます。アプリには何も書き込まず、何もインストールせず、アプリのコードも実行しません。
 2. 記憶ではなくその出力をもとに、検出された Next.js と Node.js のバージョンと Upwind の対応状況、各ファイルの変更内容、私に残される手順をすべて報告してください。`;
 
-const LIMITS = `ファイルの編集、Next.js のアップグレード、サインイン、デプロイはしないでください。確認できなかったことも伝えてください。コマンドが 1 つ成功しただけで、アプリが動くと判断しないでください。
+const LIMITS = `ファイルの編集、Next.js のアップグレード、サインイン、デプロイはしないでください。SKILL.md の一覧から、このアプリにとっての利点を伝え、確認できなかったことも伝えてください。
 
 報告のあと、SKILL.md の手順 2 から 4 に沿って、アプリの使い捨てのコピーで試すことを提案してください。始める前に私の返事を待ってください。`;
 
@@ -44,7 +44,7 @@ export const ja = {
       '`next build`、Cache Components、ストリーミングはそのまま使えます。',
     ],
     builtOn: 'Next.js公式のAdapter APIで動きます。',
-    badge: 'Next.js公式のテストで毎日互換性を確認しています',
+    badge: 'Next.js自身のデプロイテストに、1件も失敗していません',
   },
   why: {
     title: 'なぜ Upwind か',
@@ -52,44 +52,39 @@ export const ja = {
       build: {
         term: 'いつもの `next build`',
         description:
-          'Upwind は Next.js 公式の Adapter API からビルド結果を受け取ります。フォークも再実装もしていません。',
-      },
-      plain: {
-        term: '素の Next.js をそのままデプロイ',
-        description: 'コードを書き換えません。Upwind を削除するときの差分もわずかです。',
+          'ビルド結果を、公式の Adapter API で Next.js から受け取ります。フォークも再実装もなく、コードの書き換えは要りません。',
       },
       cache: {
         term: 'Cache Components と PPR',
         description: '`"use cache"`、ストリーミング、タグによる再検証が Workers で動きます。',
       },
-      hosts: {
+      price: {
+        term: 'Vercel Pro より安く始められる',
+        description:
+          'Cloudflare の Workers Paid は月 5 ドルから、Vercel Pro は月 20 ドルからです。Cloudflare はデータ転送に課金せず、ネットワークは 330 を超える都市にあります。',
+      },
+      leave: {
         term: 'ベンダーロックインなし',
         description:
-          '同じ Next.js アプリを、Cloudflare Workers 向けにも、`upwind build --target=node` で Node.js サーバー向けにもビルドできます。',
+          'Upwind を削除するときの差分はわずかです。`upwind build --target=node` を使えば、同じアプリを Node.js サーバー向けにもビルドできます。',
       },
     },
-    compare: '3 つの違いを表で見る',
-    fromOpennext: 'OpenNext から移行する場合',
+    compare: '3 つを表で比べる',
+    fromOpennext: 'OpenNext から移行する',
   },
   proof: {
-    title: 'OpenNext、vinextと同条件で比較',
-    body: 'Cache Components を使うアプリを各ツールでビルドし、ローカルで配信して確かめました（{date}）。',
-    check: '確認項目',
-    checks: {
-      shell: '静的シェルが先に届く',
-      stream: '動的な内容がストリーミングされる',
-      cache: '`"use cache"` が保持される',
-      revalidate: 'タグによる再検証',
+    title: 'Next.jsのとおりに動きます。',
+    body: 'Next.js には、デプロイ先での動作を確かめる自身のテストがあります。Upwind はそのうち 4,786 件に合格し、1 件も失敗しません。',
+    measure: '測ったもの',
+    rows: {
+      tests: 'Next.js 自身のテスト（失敗）',
+      cache: 'Cache Components の確認（合格）',
+      build: '同じアプリのクリーンビルド',
     },
-    pass: '合格',
-    fail: '不合格',
-    legend:
-      '「不合格」は、この条件では通らなかったという意味で、その機能がないという意味ではありません。静的ページ、Cookie に依存するページ、Open Graph 画像だけの基本的なアプリでは、3 つとも全項目に合格しました。',
-    notedPass: 'OpenNext のセットアップガイドにない設定を加えた場合だけ合格しました。',
-    notedFail: 'vinext は、シェルをビルド時ではなくリクエスト時に描画します。',
-    report: '詳細を見る',
+    seconds: '{n} 秒',
+    report: '測り方と結果を見る',
     daily: {
-      title: '互換性テストは毎日実行',
+      title: '毎晩テストしています。',
       body: 'Next.js 自身のデプロイテストを、Cloudflare のランタイムと Node.js の両方で毎晩実行しています。対応範囲の Next.js リリースも、毎日ビルドして確かめています。',
       runs: '実行結果を見る',
     },
@@ -184,7 +179,7 @@ ${LIMITS}`,
   },
   supported: {
     title: '手元のアプリに Upwind が対応しているか確かめる',
-    note: 'アプリのディレクトリーで、bash または zsh と Node.js 24.10 以降を使って実行します。npx は空のディレクトリーで起動するので、アプリの `.npmrc` がダウンロード元を決めることはありません。アプリには何も書き込みません。`UPWIND_TELEMETRY_DISABLED=1` を設定しない限り、匿名の利用データを送信します。',
+    note: 'アプリのディレクトリーで、Node.js 24.10 以降を使って実行します。必要な変更を差分で表示するだけで、アプリには何も書き込みません。`UPWIND_TELEMETRY_DISABLED=1` を設定しない限り、匿名の利用データを送信します。',
     groups: { next: 'Next.js', platform: 'ストレージとサービス', languages: 'ほかの言語' },
     items: {
       app_router: 'App Router',
@@ -205,9 +200,6 @@ ${LIMITS}`,
     },
     conditions: {
       images: '画像の変換も設定 1 行',
-      database: 'プロジェクトごとに新規',
-      kv: 'プロジェクトごとに新規',
-      blob: 'プロジェクトごとに新規',
     },
     clients: '受託開発でUpwindを検討していますか？',
     more: '対応していることをすべて見る',

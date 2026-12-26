@@ -27,33 +27,32 @@ export const GOAL_GUIDES = {
 /** Why Upwind, for a reader who knows the other ways to do this: each a claim and where it is shown. */
 export const REASONS = [
   { id: 'build', slug: 'concepts/how-it-works' },
-  { id: 'plain', slug: 'get-started/existing-app', hash: 'remove-upwind' },
   { id: 'cache', slug: 'deploy/cache-components' },
-  { id: 'hosts', slug: 'deploy/node' },
+  { id: 'price', slug: 'resources/comparison', hash: 'from-vercel-to-cloudflare' },
+  { id: 'leave', slug: 'get-started/existing-app', hash: 'remove-upwind' },
 ] as const satisfies readonly Destination<string>[];
 export type Reason = (typeof REASONS)[number]['id'];
 
 /**
- * What the comparison measured on an app with Cache Components, as `resources/comparison` reports
- * it: the tools in the order of its table, and each check's result for each. `noted` is a pass or a
- * fail that page puts a footnote on, and this page does too.
+ * What was measured on all three, as the table `resources/comparison` opens with has it: the tools in
+ * its order, and each row's figures with the heading of that page that says how they were come by.
  */
 export const PROOF_TOOLS = ['Upwind', 'OpenNext', 'vinext'] as const;
-export const PROOF_CHECKS = [
-  { id: 'shell', results: ['pass', 'noted-pass', 'noted-fail'] },
-  { id: 'stream', results: ['pass', 'noted-pass', 'pass'] },
-  { id: 'cache', results: ['pass', 'noted-pass', 'pass'] },
-  { id: 'revalidate', results: ['pass', 'fail', 'pass'] },
+export const PROOF_ROWS = [
+  { id: 'tests', hash: 'nextjss-own-tests', figures: ['0', '1,109', '1,147'] },
+  { id: 'cache', hash: 'cache-components', figures: ['4 / 4', '3 / 4', '3 / 4'] },
+  { id: 'build', hash: 'build-time-and-upload-size', figures: ['2.9', '9.1', '4.4'] },
 ] as const satisfies readonly {
   readonly id: string;
-  readonly results: readonly ('pass' | 'fail' | 'noted-pass' | 'noted-fail')[];
+  readonly hash: string;
+  readonly figures: readonly string[];
 }[];
-export type ProofCheck = (typeof PROOF_CHECKS)[number]['id'];
-/** What was compared, and when: the versions and the day of `resources/comparison`. */
+export type ProofRow = (typeof PROOF_ROWS)[number]['id'];
+/** The page that reports them, and what was measured: its versions and its days. */
+export const PROOF_REPORT = 'resources/comparison' satisfies DocsSlug;
 export const PROOF_SUBJECT = {
-  date: '2026-12-23',
-  versions: 'Upwind 0.7.0, @opennextjs/cloudflare 1.21.2, vinext 1.4.9',
-  report: 'https://github.com/arkorlab/upwind/blob/main/benchmarks/build-comparison/REPORT.md',
+  versions: 'Next.js 16.5.3, Upwind 0.9.0, @opennextjs/cloudflare 1.21.2, vinext 1.4.9',
+  dates: '2026-12-25 / 2026-12-26',
 } as const;
 
 /** The commands, in the order they are run. Each is a heading of the CLI's reference. */

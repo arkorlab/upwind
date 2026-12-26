@@ -10,7 +10,7 @@ import { AgentMarks } from '@/components/landing/agent-mark.tsx';
 import { CopiedLine } from '@/components/landing/copied-line.tsx';
 import { ExampleReport, type ExampleReportContent } from '@/components/landing/example-report.tsx';
 import { Prose } from '@/components/prose.tsx';
-import { CHECK_ID, type CheckCopy, INSPECT_COMMANDS, TRY_COMMAND } from '@/content/check.ts';
+import { CHECK_ID, type CheckCopy, INSPECT_COMMAND, TRY_COMMAND } from '@/content/check.ts';
 import { currentPage, track } from '@/lib/analytics/client.ts';
 
 /** The trial, by an agent or by hand, and the diagnosis by hand, which only reads. */
@@ -70,7 +70,7 @@ export function CheckPanel({
   const field = tone === 'field';
   const cli = mode !== 'prompt';
   const command = mode === 'inspect' ? copy.inspect : copy.try;
-  const text = { prompt, cli: TRY_COMMAND, inspect: INSPECT_COMMANDS }[mode];
+  const text = { prompt, cli: TRY_COMMAND, inspect: INSPECT_COMMAND }[mode];
   const refused = cli ? copy.cliRefused : copy.refused;
   const muted = field ? 'text-on-field-muted' : 'text-muted';
   // The switch stands in another place in each mode, so a press replaces the button that had the
