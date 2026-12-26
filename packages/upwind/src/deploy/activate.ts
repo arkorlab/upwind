@@ -85,6 +85,11 @@ export type Activation =
   /** It is live, being a first, and failed its checks. */
   | { readonly kind: 'failing'; readonly reasons: readonly string[] };
 
+/** Whether the edge's traffic was given to the new version, whether or not it has answered yet. */
+export function servesNew(activation: Activation): boolean {
+  return activation.kind === 'live' || activation.kind === 'unconfirmed';
+}
+
 function waitFor(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);

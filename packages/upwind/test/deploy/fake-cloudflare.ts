@@ -4,8 +4,9 @@
  *
  * It answers the way the API does where a deploy depends on it — the envelope, a 404 for what is not
  * there, a version uploaded without traffic until a deployment gives it some, a secret refused while
- * a Worker's newest version is not its deployed one — and keeps a log of every request, so a test can
- * say what was asked as well as what came of it. `fail` makes the next requests that match answer
+ * a Worker's newest version is not its deployed one, a Durable Object namespace made for a class the
+ * first time a Worker declares it and kept from then on — and keeps a log of every request, so a test
+ * can say what was asked as well as what came of it. `fail` makes the next requests that match answer
  * with a status of the test's choosing, as Cloudflare does when it is busy or broken.
  *
  * A Worker's `workers.dev` name answers too, where the test says how (`workersDev`) and the Worker
@@ -41,6 +42,13 @@ export interface FakeScript {
   }[];
   subdomain: { enabled: boolean; previews_enabled: boolean };
   migrationTag: string | undefined;
+  /**
+   * The namespace of each Durable Object class the Worker has, by the class; none for a Worker a
+   * test made by hand, which is taken to have any class another binds.
+   */
+  readonly namespaces?: Map<string, string>;
+  /** Whether it declared its classes (`exports`), which it has to go on doing. */
+  declares?: boolean;
   readonly secrets: Map<string, string>;
   /** The Worker's Cron Triggers, as they were last set; none where they never were. */
   schedules?: readonly string[];
@@ -84,9 +92,9 @@ export interface FakeCloudflare {
   readonly accounts: { id: string; name: string }[];
   subdomain: string | undefined;
   /**
-   * Whether an upload is refused, as Cloudflare refuses one, where it binds a namespace, a bucket or
-   * a database the account does not hold. Off by default: a suite that uploads Workers bound to
-   * stores it never made opts out by leaving it so.
+   * Whether an upload is refused, as Cloudflare refuses one, where it binds a namespace, a bucket, a
+   * database or a Durable Object class the account does not hold. Off by default: a suite that
+   * uploads Workers bound to stores it never made opts out by leaving it so.
    */
   checkBindings: boolean;
   readonly scripts: Map<string, FakeScript>;
@@ -195,6 +203,7 @@ function emptyScript(name: string): FakeScript {
     deployments: [],
     subdomain: { enabled: true, previews_enabled: true },
     migrationTag: undefined,
+    namespaces: new Map(),
     secrets: new Map(),
   };
 }
@@ -261,6 +270,18 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
     checkBindings: false,
   };
 
+  /**
+   * Whether an upload binds a class that is not there. A Worker's own comes with the upload; another
+   * Worker's has to be there already.
+   */
+  function lacksClass(owner: string | undefined, name = ''): boolean {
+    if (owner === undefined) {
+      return false;
+    }
+    const script = scripts.get(owner);
+    return script === undefined || script.namespaces?.has(name) === false;
+  }
+
   /** A store an upload binds that the account does not hold; nothing where it holds them all. */
   function unheld(metadata: Record<string, unknown>): string | undefined {
     const bindings = (metadata['bindings'] ?? []) as readonly {
@@ -270,6 +291,7 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
       readonly bucket_name?: string;
       readonly id?: string;
       readonly service?: string;
+      readonly class_name?: string;
       readonly script_name?: string;
       readonly store_id?: string;
       readonly secret_name?: string;
@@ -292,7 +314,7 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
           return !scripts.has(binding.service ?? '');
         }
         case 'durable_object_namespace': {
-          return binding.script_name !== undefined && !scripts.has(binding.script_name);
+          return lacksClass(binding.script_name, binding.class_name);
         }
         case 'secrets_store_secret': {
           return !(
@@ -317,6 +339,30 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
     if (binding !== undefined) {
       return refusal(400, 10_041, `the binding ${binding} names nothing the account holds`);
     }
+    const declared = metadata['exports'] as Record<string, unknown> | undefined;
+    const migrations = metadata['migrations'] as
+      | {
+          readonly new_tag?: string;
+          readonly steps?: readonly { readonly new_sqlite_classes?: readonly string[] }[];
+        }
+      | undefined;
+    if (declared !== undefined && migrations !== undefined) {
+      return refusal(400, 10_021, 'a Worker declares its classes or migrates to them, not both');
+    }
+    if (declared === undefined && target.declares === true) {
+      return refusal(400, 10_021, 'the Worker declared its classes, and this upload declares none');
+    }
+    // A class declared again keeps the namespace it has, as one migrated to does.
+    target.declares = declared !== undefined;
+    const classes = [
+      ...Object.keys(declared ?? {}),
+      ...(migrations?.steps ?? []).flatMap((step) => step.new_sqlite_classes ?? []),
+    ];
+    for (const name of classes) {
+      if (target.namespaces?.has(name) === false) {
+        target.namespaces.set(name, nextId('namespace'));
+      }
+    }
     const version: FakeVersion = {
       id: nextId('version'),
       number: target.versions.length + 1,
@@ -326,7 +372,6 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
       createdOn: uploadedOn(),
     };
     target.versions.unshift(version);
-    const migrations = metadata['migrations'] as { new_tag?: string } | undefined;
     if (migrations?.new_tag !== undefined) {
       target.migrationTag = migrations.new_tag;
     }

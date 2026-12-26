@@ -255,18 +255,19 @@ export default {
 
 プロジェクト名が `shop` の場合、デプロイ時にアカウント上に次のリソースを作成して保持します。同名でも自分で作成したもの以外は使いません。成果物用バケットには所有者の印（`upwind/owner.json`）があり、作成したストアもすべてそこに記録されます。
 
-| 名前                                                | 種類                         | 役割                                                                                                                                                                                                   |
-| --------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `shop-edge`                                         | Worker                       | エッジ。各デプロイに対応する**バージョン**があり、そのデプロイへの参照が固定されています。`workersDev` が `false` でなければ `workers.dev` で公開されます。                                            |
-| `shop-<label>-app`、`-app-2`…、`-mw`、`-go-proxy`   | Worker                       | 各デプロイの Function。アプリ（大きければ複数に分割）、ミドルウェアまたはプロキシー、利用していれば Go プロキシーです。`workers.dev` にもプレビュー URL にも公開されず、エッジだけがアクセスできます。 |
-| `shop-cache`、`shop-cache-read`                     | Worker                       | ランタイムキャッシュの管理元と読み取りゲートウェイ。サービスバインディングからのみアクセスできます。                                                                                                   |
-| `shop-prefetch`                                     | Worker                       | ビルドで Function に含めなかったファイルを、その Function がここから読み取ります。                                                                                                                     |
-| `shop-agent`                                        | Worker                       | デプロイ時にこの Worker 経由でストアに書き込みます。`workers.dev` 上で、実行中のデプロイが設定した鍵にだけ応答します。                                                                                 |
-| `upwind:shop:edge-state`、`upwind:shop:cache-state` | KV 名前空間                  | エッジが配信に使う状態とランタイムキャッシュの状態。                                                                                                                                                   |
-| `shop-artifacts`                                    | R2 バケット                  | 全デプロイのファイル。デプロイを整理した後も残ります。                                                                                                                                                 |
-| `upwind:shop:kv:<BINDING>`                          | KV 名前空間                  | `deploy.storage` で指定した `kv` ストア。                                                                                                                                                              |
-| `shop-d1-<binding>`、`shop-r2-<binding>`            | D1 データベース、R2 バケット | `deploy.storage` で指定した `d1` または `r2` ストア。バインディング名を小文字化し、英数字以外をハイフンに変換します。                                                                                  |
-| `upwind--shop--deploy-lock`                         | R2 バケット                  | プロジェクトのロック。デプロイ、ロールバック、削除の実行中だけ存在します。                                                                                                                             |
+| 名前                                                | 種類                         | 役割                                                                                                                                                                                                                                                |
+| --------------------------------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shop-edge`                                         | Worker                       | エッジ。各デプロイに対応する**バージョン**があり、そのデプロイへの参照が固定されています。`workersDev` が `false` でなければ `workers.dev` で公開されます。                                                                                         |
+| `shop-<label>-app`、`-app-2`…、`-mw`、`-go-proxy`   | Worker                       | 各デプロイの Function。アプリ（大きければ複数に分割）、ミドルウェアまたはプロキシー、利用していれば Go プロキシーです。`workers.dev` にもプレビュー URL にも公開されず、エッジだけがアクセスできます。                                              |
+| `shop-cache`、`shop-cache-read`                     | Worker                       | ランタイムキャッシュの管理元と読み取りゲートウェイ。サービスバインディングからのみアクセスできます。                                                                                                                                                |
+| `shop-prefetch`                                     | Worker                       | ビルドで Function に含めなかったファイルを、その Function がここから読み取ります。                                                                                                                                                                  |
+| `shop-agent`                                        | Worker                       | デプロイ時にこの Worker 経由でストアに書き込みます。`workers.dev` 上で、実行中のデプロイが設定した鍵にだけ応答します。                                                                                                                              |
+| `shop-do-<16 進数 24 桁>`                           | Worker                       | :badge[次のリリース]{tone="next"} [独自の Durable Object クラス](/docs/storage/durable-objects#deploy-with-upwind-deploy)ごとに 1 つ。クラスの名前空間とデータを持ち、全デプロイで共有します。`workers.dev` にもプレビュー URL にも公開されません。 |
+| `upwind:shop:edge-state`、`upwind:shop:cache-state` | KV 名前空間                  | エッジが配信に使う状態とランタイムキャッシュの状態。                                                                                                                                                                                                |
+| `shop-artifacts`                                    | R2 バケット                  | 全デプロイのファイル。デプロイを整理した後も残ります。                                                                                                                                                                                              |
+| `upwind:shop:kv:<BINDING>`                          | KV 名前空間                  | `deploy.storage` で指定した `kv` ストア。                                                                                                                                                                                                           |
+| `shop-d1-<binding>`、`shop-r2-<binding>`            | D1 データベース、R2 バケット | `deploy.storage` で指定した `d1` または `r2` ストア。バインディング名を小文字化し、英数字以外をハイフンに変換します。                                                                                                                               |
+| `upwind--shop--deploy-lock`                         | R2 バケット                  | プロジェクトのロック。デプロイ、ロールバック、削除の実行中だけ存在します。                                                                                                                                                                          |
 
 デプロイではデータベースのマイグレーションを実行しません。`d1` ストアは空の状態で作成され、次のデプロイではデータの入った同じデータベースを使います。
 
@@ -274,7 +275,7 @@ export default {
 
 ### プロジェクトが保持する Worker 数
 
-最大 `functions × (keep + 2) + 5` 個です。保持している各デプロイ、公開中のデプロイ、チェック中の新しいデプロイの Function に、上記の 5 個を加えた数です。Function が 1 個、`keep` が既定の 5 なら最大 12 個です。この数は実行計画に表示され、以下のいずれかでアカウント全体が 500 個を超える場合、変更を加える前にデプロイを中止します。
+最大 `functions × (keep + 2) + 5` 個です。保持している各デプロイ、公開中のデプロイ、チェック中の新しいデプロイの Function に、上記の 5 個を加えた数です。:badge[次のリリース]{tone="next"} 独自の Durable Object クラスがあれば、1 つにつき 1 個増えます。Function が 1 個、`keep` が既定の 5 なら最大 12 個です。この数は実行計画に表示され、以下のいずれかでアカウント全体が 500 個を超える場合、変更を加える前にデプロイを中止します。
 
 - 古いデプロイを整理する前のピーク時に超える場合は、アカウントの不要な Worker を削除してください。
 - 整理した後でも超える場合は、`deploy.keep`（または `--keep`）を減らすか、アカウントの不要な Worker を削除してください。
@@ -287,7 +288,7 @@ export default {
 2. アカウントにアクセスする前に**ビルドと設定をチェック**します（拒否される条件は [トラブルシューティング](#troubleshooting) を参照）。
 3. **プロジェクトのロックを取得**し、アカウント情報を読みます。同一プロジェクトでデプロイ、ロールバック、削除を同時に実行することはできません。
 4. **ストアを探し、なければ作成**して、変更のあったキャッシュ用 Worker をアップロードします。
-5. **公開の準備**として、バケットにファイルを、Workers に Function を 4 件ずつ並行してアップロードします。
+5. **公開の準備**として、バケットにファイルを、Workers に Function を 4 件ずつ並行してアップロードします。:badge[次のリリース]{tone="next"} 変更のあった独自の Durable Object クラスは、Function の直前に[全デプロイに対して](/docs/storage/durable-objects#when-a-classs-code-changes)アップロードし、このデプロイを公開しなかった場合は元のコードに戻します。
 6. トラフィックをまだ受け取らない**エッジの新バージョンをアップロード**します。`--message`（既定では `upwind deploy <deployment>`）のメモを付けます。
 7. **チェックします**。バージョンを指定して `/__upwind/deployment` にリクエストを送り、新しいデプロイとして応答するまで最大 90 秒待ちます。続いて `deploy.checks` の各パスにアクセスします。5xx、エッジにデプロイがないことを示す応答、応答なしのいずれかで失敗します。リダイレクトはたどらず、3xx と 4xx は合格です。`{ path, expect }` の形で書いたチェックは、指定にないステータスでも失敗します（[チェック](/docs/reference/configuration#checks)）。
 8. **切り替えます**。すべて合格した場合に限り、トラフィックの 100% を新バージョンに振り向けます。1 つでも失敗した場合は公開中のバージョンを維持し、失敗内容を表示します。
@@ -490,7 +491,7 @@ export default {
 
 **`upwind dev` と `upwind preview` では使えません**。どちらもアカウントにアクセスせず、代わりのものもバインドしません。プレビューでは、これらのバインディングはデプロイ後にしかバインドされないことを警告します。これらを読み取るコードは手元では何も見つけられないため、デプロイ先でテストしてください。
 
-**まだ対応していないもの**。アプリ自身で定義する Durable Objects、Workflows、既存の KV 名前空間、R2 バケット、D1 データベース、キュー、その他の種類のバインディングです。`deploy.storage` は空のストアを新しく作成するもので、既存のストアは取り込みません。
+**まだ対応していないもの**。Workflows、既存の KV 名前空間、R2 バケット、D1 データベース、キュー、その他の種類のバインディングです。`deploy.storage` は空のストアを新しく作成するもので、既存のストアは取り込みません。:badge[次のリリース]{tone="next"} アプリ自身で定義する Durable Objects は、ここに書く必要はありません。[デプロイがビルドから読み取ります](/docs/storage/durable-objects#deploy-with-upwind-deploy)。
 
 ## cron ジョブ
 
@@ -553,7 +554,7 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 
 次の機能があると、アカウントを変更する前に各メッセージを表示してデプロイを中止します。
 
-- **独自の Durable Objects** の場合は `the build has Durable Objects of its own (…), which a self-hosted deployment does not bind yet`。別の Worker が所有する名前空間は `deploy.bindings`（`type: 'durable-object'` と `scriptName`）でバインドできます。`upwind deploy --dry-run` は、自分のクラスについて、それぞれを置く Worker と必要になる SQLite の初期化を案として表示します。これは事前確認だけのものです。名前空間の所有者やマイグレーションの状態は確認せず、実際のデプロイは引き続きこのビルドを拒否します。
+- **独自の Durable Objects** の場合、0.9.0 までは `the build has Durable Objects of its own (…), which a self-hosted deployment does not bind yet`。別の Worker が所有する名前空間は `deploy.bindings`（`type: 'durable-object'` と `scriptName`）でバインドできます。:badge[次のリリース]{tone="next"} [独自のクラスもデプロイします](/docs/storage/durable-objects#deploy-with-upwind-deploy)。拒否するのは [Container](/docs/storage/containers) を使うクラスだけです。`Durable Object binding "…" requires a Container, which a self-hosted deployment does not run yet.`
 - **Workflow SDK のワークフロー**の場合は `the build runs workflows, and a self-hosted deployment runs no workflow World yet`
 - **Cloudflare Workflows** の場合は `the build has Cloudflare Workflows, which require a host that provisions a scoped Workflow execution service`
 - **ルートゲート**の場合は ``the build declares route gates, which `upwind deploy` does not bind yet; deploy it with a host that binds those gates``

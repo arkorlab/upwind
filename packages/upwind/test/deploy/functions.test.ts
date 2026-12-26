@@ -72,6 +72,7 @@ function build(): { readonly dir: string; readonly input: Omit<FunctionsInput, '
           { binding: 'DB', kind: 'd1', id: 'd1-db' },
           { binding: 'FILES', kind: 'r2', id: 'shop-r2-files' },
         ],
+        objects: [],
       },
       token: 'v1.token',
       secrets: new Map([['AUTH_SECRET', 'a secret']]),

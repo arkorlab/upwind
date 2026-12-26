@@ -7,7 +7,7 @@ import { CloudflareApiError, listPages } from './cloudflare/client.ts';
 import type { WorkerBinding } from './cloudflare/form.ts';
 import { type AccountScope, listScripts } from './cloudflare/workers.ts';
 import { isHostBound } from './env.ts';
-import { deploymentOfScript, type ProjectNames } from './names.ts';
+import { deploymentOfScript, isObjectOwner, type ProjectNames } from './names.ts';
 
 /**
  * `deploy.bindings`: resources that are already on the account, bound to every Function of a
@@ -181,7 +181,11 @@ export function bindingProblems(input: {
     if (worker === undefined) {
       continue;
     }
-    if (internal.has(worker) || deploymentOfScript(names.project, worker) !== undefined) {
+    if (
+      internal.has(worker) ||
+      deploymentOfScript(names.project, worker) !== undefined ||
+      isObjectOwner(names.project, worker)
+    ) {
       problems.push(
         `deploy.bindings.${name} names ${worker}, a Worker upwind deploy makes and replaces for ${names.project}; bind a Worker of your own`,
       );

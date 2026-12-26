@@ -85,7 +85,7 @@ const DEPLOY_STORAGE_NOTE =
   'deploy.storage makes a new, empty store under the project’s name; it does not adopt this one or move its data — move the data, or keep reading it from a Worker of your own';
 
 const OWN_OBJECT_NOTE =
-  'a Durable Object class of the app’s own: upwind deploy refuses a build that has one; run the class in a Worker of your own, deployed with Wrangler, and bind it here with scriptName';
+  'a Durable Object class of the app’s own: name it to the build in UPWIND_DURABLE_OBJECTS, and upwind deploy keeps it in a Worker of its own, with a new, empty namespace; it does not adopt this one or move its data — to keep the data, leave the class in a Worker of your own, deployed with Wrangler, and bind it in deploy.bindings with scriptName';
 
 const OWN_WORKER_NOTE =
   'it is this app’s own Worker, which upwind deploy replaces with Workers of its own names: call the code itself, or fetch the site’s address';
@@ -180,7 +180,7 @@ const LISTS: readonly (readonly [readonly string[], Reading])[] = [
       const scriptName = text(entry['script_name']);
       const common = { at, name: text(entry['name']), kind: 'durable_object' };
       if (scriptName === undefined) {
-        return { ...common, readiness: 'unsupported', note: OWN_OBJECT_NOTE };
+        return { ...common, readiness: 'manual', note: OWN_OBJECT_NOTE };
       }
       if (entry['environment'] !== undefined) {
         return {

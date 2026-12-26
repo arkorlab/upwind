@@ -14,7 +14,7 @@ import {
   listScripts,
   type WorkerDeployment,
 } from './cloudflare/workers.ts';
-import { deploymentOfScript, type ProjectNames } from './names.ts';
+import { deploymentOfScript, isObjectOwner, type ProjectNames } from './names.ts';
 import { OWNER_KEY } from './workers/protocol.ts';
 
 /**
@@ -37,7 +37,10 @@ const OWNER_VERSION = 1;
 export interface OwnerMark {
   readonly v: typeof OWNER_VERSION;
   readonly project: string;
-  /** KV namespace ids, by title, and the ids of the storage made for the application. */
+  /**
+   * KV namespace ids, by title, and the ids of the storage made for the application, the Workers
+   * that own its Durable Object classes among it.
+   */
   readonly made: Readonly<Record<string, string>>;
   /**
    * What a deploy was about to make when it wrote the mark, named as `made` names it: written down
@@ -53,7 +56,10 @@ export interface AccountView {
   readonly subdomain: string | undefined;
   /** Every Worker on the account, the project's included. */
   readonly workers: number;
-  /** The project's own Workers already there: its edge, cache, agent and the like, and its Functions. */
+  /**
+   * The project's own Workers already there: its edge, cache, agent and the like, its Functions, and
+   * the owners of its Durable Object classes.
+   */
   readonly projectWorkers: readonly string[];
   readonly edgeState: readonly KvNamespace[];
   readonly cacheState: readonly KvNamespace[];
@@ -182,7 +188,13 @@ export async function readAccount(scope: AccountScope, names: ProjectNames): Pro
   const own = new Set([names.agent, names.cache, names.cacheRead, names.edge, names.prefetch]);
   const projectWorkers = scripts
     .map((script) => script.id)
-    .filter((id) => own.has(id) || deploymentOfScript(names.project, id) !== undefined);
+    .filter((id) => {
+      return (
+        own.has(id) ||
+        deploymentOfScript(names.project, id) !== undefined ||
+        isObjectOwner(names.project, id)
+      );
+    });
   const owner =
     bucket === undefined
       ? undefined

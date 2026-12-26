@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DeployOptions } from '../../src/deploy/args.ts';
 import { runDeploy } from '../../src/deploy/command.ts';
+import { objectOwnerName } from '../../src/deploy/names.ts';
 import { ownVersion } from '../../src/manifest.ts';
 import {
   bundleOf,
@@ -107,12 +108,11 @@ describe('owned Durable Objects through deploy --dry-run', () => {
 
     const initial = [...printed];
 
-    expect(initial.join('\n')).toMatch(
-      /COUNTERS: Counter -> shop-do-[a-f\d]+\/UpwindDurableObject/u,
+    expect(initial.join('\n')).toMatch(/COUNTERS: Counter, in shop-do-[a-f\d]{24}/u);
+    // The class's Worker is one more on a first deploy, and none on a later one.
+    expect(initial.join('\n')).toContain(
+      "7 Workers on the project's first deploy, 1 Worker on a later one",
     );
-    expect(initial.join('\n')).toContain('SQLite initialization only if absent');
-    expect(initial.join('\n')).toContain('owner and migration state were not verified');
-    expect(initial.join('\n')).toContain('normal deploy still refuses');
 
     printed.length = 0;
 
@@ -166,7 +166,10 @@ describe('owned Durable Objects through deploy --dry-run', () => {
     expect(
       fake.requests.every(({ path: requestPath }) => !requestPath.includes('/durable_objects/')),
     ).toBe(true);
-    expect(printed.join('\n')).toContain('owner and migration state were not verified');
+
+    const created = printed.find((text) => text.includes('to create: 7 Workers'));
+
+    expect(created).toContain(objectOwnerName('shop', 'COUNTERS'));
   });
 
   it('refuses a commented-out export before reaching account inspection', async () => {
@@ -211,7 +214,7 @@ describe('owned Durable Objects through deploy --dry-run', () => {
 
     await expect(runDeploy(options, undefined, { fetch })).resolves.toBe(0);
     expect(printed.join('\n')).toContain('account: not read');
-    expect(printed.join('\n')).not.toContain('owned Durable Objects');
+    expect(printed.join('\n')).not.toContain('Durable Objects');
     expect(printed.join('\n')).toContain('nothing on the account was changed');
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -233,8 +236,8 @@ describe('owned Durable Objects through deploy --dry-run', () => {
     expect(fake.requests).toStrictEqual([]);
   });
 
-  it('leaves normal deployment fail-closed before reaching the fake account', async () => {
-    const options = await builtObject(VALID_SOURCE);
+  it('refuses a deploy, not only a dry run, of a class it cannot read, before the account', async () => {
+    const options = await builtObject('export class Counter {}');
     const fake = fakeCloudflare();
 
     await expect(
@@ -244,7 +247,7 @@ describe('owned Durable Objects through deploy --dry-run', () => {
         { fetch: fake.fetch },
       ),
     ).resolves.toBe(1);
-    expect(errors.join('\n')).toContain('which a self-hosted deployment does not bind yet');
+    expect(errors.join('\n')).toContain('missing bundled export "UpwindDurableObject"');
     expect(fake.requests).toStrictEqual([]);
   });
 });

@@ -23,6 +23,7 @@ const STORES = {
   cacheState: 'kv-cache',
   bucket: NAMES.artifactsBucket,
   storage: [],
+  objects: [],
 };
 const KEY_TAG = /^upwind:infra:[\da-f]{16}:key-([\da-f]{12})$/u;
 

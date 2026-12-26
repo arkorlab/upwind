@@ -427,12 +427,6 @@ behind it, and each deployment's Functions as Workers of their own, the edge swi
 deployment only once the new one answers. `--dry-run` builds the project, checks the build and the
 account, and says what a deploy would make there, changing nothing.
 
-If a build declares its own Durable Objects, the dry run also checks their bundled exports and
-shows the proposed owner Workers and conditional SQLite initialization. This is a preview only:
-it does not verify namespace ownership or migration history, and normal deployment still rejects
-these app-owned classes. Existing namespaces named in `deploy.bindings` are separate from this
-proposal and remain untouched.
-
 - **The build is a deploy's own.** It is `upwind build` with the deployment's id chosen first, so
   that every asset carries it; with the runtime cache's host in every Function, named to the
   adapter through the environment, so that the project's `next.config` needs no change; and with no
@@ -458,6 +452,17 @@ proposal and remain untouched.
   API takes. Each is checked before anything changes where the token can read it — one it cannot
   is said to be unchecked, and Cloudflare checks it at upload — and none is made, changed or
   deleted by a deploy, a rollback or a destroy. A preview binds none of them.
+- **Durable Object classes of the application's own are deployed with it.** Those the build was
+  given in `UPWIND_DURABLE_OBJECTS` are each kept in a Worker of their own, `<name>-do-` and a
+  digest of the binding, which every deployment shares: it holds the class's namespace, declared
+  with `exports` rather than migrated to, and so outlives every deployment with its data. The
+  Functions of each deployment, and the classes themselves, are bound to it under the registered
+  name. A class that changed is uploaded just before the Functions, so that a deployment is checked
+  against the class it was built with, and is given back the version it ran where the deployment
+  does not go live; `upwind rollback` gives it the version the deployment gone back to was deployed
+  with. Neither gives back data. A class a build no longer has is left, and said to be; a destroy
+  leaves them too, unless told `--include-storage`. One with a `container` is refused, and none
+  takes over a namespace that is on the account already.
 - **What would be wrong is refused before the account is changed**: a Function built without the
   runtime cache, more Workers than the account can hold beside the ones it has, an account with no
   `workers.dev` subdomain to reach. Each is said, and the run ends. A project that signs users in

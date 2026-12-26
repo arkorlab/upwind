@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { type AccountView, readAccount } from './account.ts';
-import { activate, confirmLive } from './activate.ts';
+import { activate, confirmLive, servesNew } from './activate.ts';
 import { openAgent } from './agent-session.ts';
 import { type AccountScope, getVersion, type ScriptSubdomain } from './cloudflare/workers.ts';
 import type { DeploySettings } from './config.ts';
@@ -13,6 +13,7 @@ import { pointerOf } from './history.ts';
 import { ensureInfra } from './infra.ts';
 import { appRuntimeOf, type ProjectNames, projectNames } from './names.ts';
 import { type DeployOutcome, outcomeOf, report, summarize, UNCONFIRMED_EXIT } from './outcome.ts';
+import { uploadObjects, withObjects } from './owned-durable-objects.ts';
 import type { CheckResult } from './path-checks.ts';
 import { publishPointer } from './pointer.ts';
 import type { Preflight } from './preflight.ts';
@@ -29,16 +30,17 @@ const CONFIRM_PREBUILT = '`upwind deploy --prebuilt`';
 
 /**
  * A deployment made on the account, once the plan has been checked (`command.ts`): its stores and
- * the Workers behind its Functions found or made, the build staged through the deploy agent, its
- * Functions uploaded, its pointer published, the edge's version for it uploaded, checked, and made
- * the live one (`activate.ts`), and the edge's Cron Triggers set to the deployment's cron jobs
- * (`crons.ts`).
+ * the Workers behind its Functions found or made, the build staged through the deploy agent, the
+ * application's Durable Object classes given its code (`owned-durable-objects.ts`), its Functions
+ * uploaded, its pointer published, the edge's version for it uploaded, checked, and made the live
+ * one (`activate.ts`), and the edge's Cron Triggers set to the deployment's cron jobs (`crons.ts`).
  *
- * Nothing a visitor reaches changes before that last step, except the Workers behind the Functions
- * where this version of upwind ships them otherwise — which every deployment still live uses, and
- * which therefore answer every deployment a version of upwind has made. A run stopped anywhere
- * before it can be run again: every write is under a digest or the deployment's id, and every
- * upload is found again by its tag.
+ * Nothing a visitor reaches changes before that last step, but for two things every deployment
+ * still live uses. The Workers behind the Functions change where this version of upwind ships them
+ * otherwise, and answer every deployment a version of upwind has made. The application's Durable
+ * Object classes change where the build has other code for them, and are given back what they ran
+ * where the edge does not switch. A run stopped anywhere before it can be run again: every write is
+ * under a digest or the deployment's id, and every upload is found again by its tag.
  */
 
 export { type DeployOutcome, report, took, UNCONFIRMED_EXIT } from './outcome.ts';
@@ -238,7 +240,13 @@ async function finishLive(
     cronTableOf(plan.bundle.crons),
     plan.bundle.deploymentId,
   );
-  const stores = await ensureStores({ scope, names, account, storage: settings.storage });
+  const stores = await ensureStores({
+    scope,
+    names,
+    account,
+    storage: settings.storage,
+    objects: plan.objects.map((object) => object.binding),
+  });
   const scripts = await shippedWorkers();
   const session = await openAgent({
     scope,
@@ -318,7 +326,13 @@ async function deployWhileLocked(run: DeployRun): Promise<number> {
   const previous = live?.deploymentId;
   const existing = new Set(account.projectWorkers);
   say('finding or making the stores');
-  const stores = await ensureStores({ scope, names, account, storage: settings.storage });
+  const stores = await ensureStores({
+    scope,
+    names,
+    account,
+    storage: settings.storage,
+    objects: plan.objects.map((object) => object.binding),
+  });
   const scripts = await shippedWorkers();
   const infra = await ensureInfra({
     scope,
@@ -360,71 +374,93 @@ async function deployWhileLocked(run: DeployRun): Promise<number> {
       previous,
       now: run.now,
     });
-    const functions = await uploadFunctions({
+    const message = run.message ?? `upwind deploy ${bundle.deploymentId}`;
+    const crons = cronTableOf(bundle.crons);
+    let checks: readonly CheckResult[] = [];
+    const objects = await uploadObjects({
       scope,
-      names,
       bundleDir,
       bundle,
       stores,
-      token: staged.token,
       secrets: run.secrets,
-      logs: settings.logs,
-      existing,
       bindings: settings.bindings,
-    });
-    say(`uploaded ${functions.join(', ')}`);
-    const pointer = await publishPointer({
-      target: remoteTarget(session.client, bundleDir),
-      staged,
-      settings,
-      now: run.now,
-      sleep: run.sleep,
-    });
-    const message = run.message ?? `upwind deploy ${bundle.deploymentId}`;
-    const crons = cronTableOf(bundle.crons);
-    const edge = await uploadEdgeVersion({
-      scope,
-      names,
-      stores,
-      script: scripts.edge,
-      pointer,
-      app: appRuntimeOf(names.project, bundle),
-      goRoutes:
-        bundle.middleware?.runtime === 'go' ||
-        bundle.entrypoints.some((entry) => entry.runtime === 'go'),
-      hostnames: site.hostnames.join(','),
-      images: settings.images,
-      reach,
+      logs: settings.logs,
       message,
-      existing,
-      crons,
-      cronSecret: cronSecretIn(run.secrets),
-      keepSecrets: false,
-      sleep: run.sleep,
-      now: run.now,
     });
-    say(`checking ${names.edge} version ${edge.versionId}`);
-    let checks: readonly CheckResult[] = [];
-    const activation = await activate({
-      scope,
-      edge: names.edge,
-      origin: site.origin,
-      expected: {
-        deploymentId: bundle.deploymentId,
-        manifestId: staged.manifestId,
-        versionId: edge.versionId,
+    if (objects.changed.length > 0) {
+      say(`uploaded Durable Objects: ${objects.changed.join(', ')}`);
+    }
+    const { edge, activation } = await withObjects(
+      objects,
+      async () => {
+        const functions = await uploadFunctions({
+          scope,
+          names,
+          bundleDir,
+          bundle,
+          stores,
+          token: staged.token,
+          secrets: run.secrets,
+          logs: settings.logs,
+          existing,
+          bindings: settings.bindings,
+        });
+        say(`uploaded ${functions.join(', ')}`);
+        const pointer = await publishPointer({
+          target: remoteTarget(session.client, bundleDir),
+          staged,
+          settings,
+          now: run.now,
+          sleep: run.sleep,
+        });
+        const uploaded = await uploadEdgeVersion({
+          scope,
+          names,
+          stores,
+          script: scripts.edge,
+          pointer,
+          app: appRuntimeOf(names.project, bundle),
+          goRoutes:
+            bundle.middleware?.runtime === 'go' ||
+            bundle.entrypoints.some((entry) => entry.runtime === 'go'),
+          hostnames: site.hostnames.join(','),
+          images: settings.images,
+          reach,
+          message,
+          existing,
+          crons,
+          cronSecret: cronSecretIn(run.secrets),
+          keepSecrets: false,
+          sleep: run.sleep,
+          now: run.now,
+        });
+        say(`checking ${names.edge} version ${uploaded.versionId}`);
+        return {
+          edge: uploaded,
+          activation: await activate({
+            scope,
+            edge: names.edge,
+            origin: site.origin,
+            expected: {
+              deploymentId: bundle.deploymentId,
+              manifestId: staged.manifestId,
+              versionId: uploaded.versionId,
+            },
+            first: uploaded.live,
+            checks: settings.checks,
+            message,
+            fetch: run.fetch,
+            sleep: run.sleep,
+            now: run.now,
+            checked: (results) => {
+              checks = results;
+            },
+          }),
+        };
       },
-      first: edge.live,
-      checks: settings.checks,
-      message,
-      fetch: run.fetch,
-      sleep: run.sleep,
-      now: run.now,
-      checked: (results) => {
-        checks = results;
-      },
-    });
-    const switched = activation.kind === 'live' || activation.kind === 'unconfirmed';
+      (result) => result.edge.live || servesNew(result.activation),
+    );
+    const switched = servesNew(activation);
     if (switched && !edge.live) {
       await narrowReach(scope, names.edge, reach);
     }

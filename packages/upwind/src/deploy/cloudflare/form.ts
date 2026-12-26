@@ -72,6 +72,20 @@ export interface WorkerMigrations {
   readonly steps: readonly { readonly new_sqlite_classes?: readonly string[] }[];
 }
 
+/**
+ * The Durable Object classes a Worker keeps, by the name it exports each under, as the upload
+ * declares them. Cloudflare makes a namespace for a class it has none for, and leaves alone one it
+ * has, so the same upload may be made any number of times — where a `migrations` step is applied
+ * once and refused after, and a run would first have to find out which of them a Worker has had, one
+ * whose answer an earlier run never got among them. A Worker says the one or the other, never both,
+ * and one that has said this cannot go back.
+ *
+ * https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/
+ */
+export type WorkerExports = Readonly<
+  Record<string, { readonly type: 'durable-object'; readonly storage: 'sqlite' }>
+>;
+
 /** What the upload says about a Worker beside its modules. */
 export interface WorkerMetadata {
   readonly main_module: string;
@@ -82,6 +96,7 @@ export interface WorkerMetadata {
   /** Binding kinds an update keeps as they are, unnamed: a secret this run never knew stays. */
   readonly keep_bindings?: readonly string[];
   readonly migrations?: WorkerMigrations;
+  readonly exports?: WorkerExports;
   readonly observability?: Readonly<Record<string, unknown>>;
   readonly logpush?: boolean;
   readonly tags?: readonly string[];

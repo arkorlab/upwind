@@ -18,13 +18,19 @@ import {
   type KvNamespace,
   listKvNamespaces,
 } from './cloudflare/storage.ts';
-import type { AccountScope } from './cloudflare/workers.ts';
+import { type AccountScope, createWorker, listScripts } from './cloudflare/workers.ts';
 import type { StorageBinding, StorageKind } from './config.ts';
-import type { ProjectNames } from './names.ts';
+import { objectOwnerName, type ProjectNames } from './names.ts';
+import { UNREACHED } from './uploads.ts';
 
 /**
  * The stores a deployment is served from, found or made: the edge's namespace and the cache's,
- * the bucket of artifacts, and each store the application asked for by name (`deploy.storage`).
+ * the bucket of artifacts, each store the application asked for by name (`deploy.storage`), and the
+ * Worker each of its own Durable Object classes is kept in.
+ *
+ * That Worker is a store as much as a database is: it holds the namespace, and so the data of every
+ * object in it. So it is made here, empty and reached by nothing, and recorded in the mark like the
+ * rest, before any code is uploaded to it (`owned-durable-objects.ts`).
  *
  * Everything is looked up, and every store found is held to the owner mark (`OWNER_KEY`), before
  * anything is made: a refusal leaves the account as it was. Then the bucket is made, where there is
@@ -46,6 +52,14 @@ export interface ProjectStores {
   readonly bucket: string;
   /** Each store the application asked for, by its binding, with what the binding names it by. */
   readonly storage: readonly MadeStorage[];
+  /** The Worker each of the application's Durable Object classes is kept in, by its binding. */
+  readonly objects: readonly ObjectOwner[];
+}
+
+/** The Worker that owns the namespace of one of the application's Durable Object classes. */
+export interface ObjectOwner {
+  readonly binding: string;
+  readonly worker: string;
 }
 
 export interface MadeStorage {
@@ -122,24 +136,35 @@ function markOf(scope: AccountScope, bucket: string, initial: OwnerMark): Mark {
   };
 }
 
+/** What a run makes: a store of a kind `deploy.storage` takes, or a Durable Object class's owner. */
+type StoreKind = StorageKind | 'do';
+
+/** The mark's name for the owner of a Durable Object class: that it is one, and its binding. */
+function ownerMarkName(binding: string): string {
+  return `do:${binding}`;
+}
+
 /** A store the deployment needs: what the mark calls it, and what the account does. */
 interface Wanted {
   readonly recorded: string;
-  readonly kind: StorageKind;
-  /** A namespace's title, or a database's or a bucket's name. */
+  readonly kind: StoreKind;
+  /** A namespace's title, or a database's, a bucket's or a Worker's name. */
   readonly name: string;
   /** Whose it is, for a message: the deployment's, or one of the application's bindings. */
   readonly of: string;
 }
 
-/** The id of an application's database or bucket on the account; nothing where there is none. */
+/** The id of an application's database, bucket or owner Worker on the account; nothing where there is none. */
 async function existingStore(
   scope: AccountScope,
-  kind: 'd1' | 'r2',
+  kind: 'd1' | 'do' | 'r2',
   name: string,
 ): Promise<string | undefined> {
   if (kind === 'd1') {
     return (await findD1Database(scope, name))?.uuid;
+  }
+  if (kind === 'do') {
+    return (await listScripts(scope)).some((script) => script.id === name) ? name : undefined;
   }
   return (await getBucket(scope, name)) === undefined ? undefined : name;
 }
@@ -166,6 +191,10 @@ async function createOnce(scope: AccountScope, wanted: Wanted): Promise<string> 
     }
     case 'r2': {
       return (await createBucket(scope, wanted.name)).name;
+    }
+    case 'do': {
+      await createWorker(scope, wanted.name, UNREACHED);
+      return wanted.name;
     }
   }
 }
@@ -203,7 +232,8 @@ async function create(scope: AccountScope, project: string, wanted: Wanted): Pro
  */
 async function assertOnly(scope: AccountScope, names: ProjectNames, wanted: Wanted): Promise<void> {
   if (wanted.kind !== 'kv') {
-    // A database's name and a bucket's are the account's once: a second is refused as it is made.
+    // A database's name, a bucket's and a Worker's are the account's once: a second is refused as it
+    // is made.
     return;
   }
   const titled = (await listKvNamespaces(scope)).filter(
@@ -236,7 +266,11 @@ function madeStorage(binding: StorageBinding, id = ''): MadeStorage {
 }
 
 /** Every store the deployment needs, as the mark records it and the account names it. */
-function wantedOf(names: ProjectNames, storage: readonly StorageBinding[]): Wanted[] {
+function wantedOf(
+  names: ProjectNames,
+  storage: readonly StorageBinding[],
+  objects: readonly string[],
+): Wanted[] {
   return [
     { recorded: names.edgeStateTitle, kind: 'kv', name: names.edgeStateTitle, of: 'the edge' },
     { recorded: names.cacheStateTitle, kind: 'kv', name: names.cacheStateTitle, of: 'the cache' },
@@ -248,7 +282,18 @@ function wantedOf(names: ProjectNames, storage: readonly StorageBinding[]): Want
         of: binding.name,
       };
     }),
+    ...objects.map((binding) => ownerWanted(names, binding)),
   ];
+}
+
+/** The owner of a Durable Object class, as the mark records it and the account names it. */
+function ownerWanted(names: ProjectNames, binding: string): Wanted {
+  return {
+    recorded: ownerMarkName(binding),
+    kind: 'do',
+    name: objectOwnerName(names.project, binding),
+    of: binding,
+  };
 }
 
 /** The store a name in the mark stands for, as the account names it; nothing for any other name. */
@@ -258,6 +303,9 @@ function recordedAs(names: ProjectNames, recorded: string): Wanted | undefined {
   }
   const colon = recorded.indexOf(':');
   const kind = recorded.slice(0, colon);
+  if (colon !== -1 && kind === 'do') {
+    return ownerWanted(names, recorded.slice(colon + 1));
+  }
   if (colon === -1 || (kind !== 'd1' && kind !== 'kv' && kind !== 'r2')) {
     return undefined;
   }
@@ -319,16 +367,33 @@ function assertOwned(
   return initial;
 }
 
+/**
+ * The classes the mark records an owner of, by their bindings: every one a deploy of the project has
+ * kept, whether or not the build being deployed still has it.
+ */
+export function recordedObjects(mark: OwnerMark | undefined): readonly string[] {
+  const prefix = ownerMarkName('');
+  return Object.keys(mark?.made ?? {})
+    .filter((name) => name.startsWith(prefix))
+    .map((name) => name.slice(prefix.length));
+}
+
+function ownerOf(names: ProjectNames, binding: string): ObjectOwner {
+  return { binding, worker: objectOwnerName(names.project, binding) };
+}
+
 /** Find or make every store the deployment needs, and say what each is. */
 export async function ensureStores(input: {
   readonly scope: AccountScope;
   readonly names: ProjectNames;
   readonly account: AccountView;
   readonly storage: readonly StorageBinding[];
+  /** The bindings of the application's own Durable Object classes; none where it has none. */
+  readonly objects?: readonly string[] | undefined;
 }): Promise<ProjectStores> {
-  const { scope, names, account, storage } = input;
+  const { scope, names, account, storage, objects = [] } = input;
   assertDistinct(names.project, storage);
-  const wanted = wantedOf(names, storage);
+  const wanted = wantedOf(names, storage, objects);
   const namespaces = await listKvNamespaces(scope);
   const found = await Promise.all(wanted.map((one) => existingOf(scope, one, namespaces)));
   const initial = assertOwned(names, account, { wanted, found });
@@ -363,5 +428,6 @@ export async function ensureStores(input: {
     cacheState,
     bucket: names.artifactsBucket,
     storage: storage.map((binding, index) => madeStorage(binding, rest[index])),
+    objects: objects.map((binding) => ownerOf(names, binding)),
   };
 }

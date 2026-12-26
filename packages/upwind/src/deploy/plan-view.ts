@@ -4,18 +4,20 @@ import type { DeploySettings } from './config.ts';
 import { NO_CREDENTIALS } from './credentials.ts';
 import { cronTableOf, triggersOf } from './crons.ts';
 import { type BindingCheck, describeBinding } from './existing-bindings.ts';
-import { projectNames } from './names.ts';
+import { isObjectOwner, objectOwnerName, projectNames } from './names.ts';
 import { MAX_ACCOUNT_WORKERS, PROJECT_WORKERS, type Preflight } from './preflight.ts';
 import { projectLockBucket } from './project-lock.ts';
+import { recordedObjects } from './stores.ts';
 
 /**
  * What a deploy would do, said before it does any of it — `upwind deploy --dry-run`'s whole answer,
  * and the first thing a deploy prints.
  *
  * It keeps apart what a person deploying for the first time takes for one number: the project's own
- * Workers, made once and shared by every deployment; this deployment's Functions, new Workers each
- * time; the earlier deployments kept to roll back to, which keep theirs; and the most the project
- * holds at a switch, while the old and the new are both there. What it says it reads from the plan
+ * Workers, made once and shared by every deployment, and the application's Durable Object classes,
+ * each in a Worker made once for its data; this deployment's Functions, new Workers each time; the
+ * earlier deployments kept to roll back to, which keep theirs; and the most the project holds at a
+ * switch, while the old and the new are both there. What it says it reads from the plan
  * and, where there is a token, the account as it is: where the account was not read, a count that
  * depends on it is said to be an estimate, and how it would differ is said too. It names no price
  * and no plan's allowance it has not checked: the only limits it gives are those a deploy holds
@@ -64,7 +66,7 @@ interface WorkerCount {
   readonly peak: number;
   /** What a deploy of this build's size holds at most, once older deployments are down to `keep`. */
   readonly steady: number;
-  /** The Workers this deploy would make: its Functions, and the project's own not there yet. */
+  /** The Workers this deploy would make: its Functions, and what of the rest is not there yet. */
   readonly added: readonly string[];
 }
 
@@ -82,15 +84,21 @@ export function workersOf(
   const present = new Set(account.projectWorkers);
   // A Worker already there is counted once: a run of a deployment stopped part way has some of its
   // Functions on the account, and the project's own Workers are there after its first deploy.
+  const owners = plan.objects.map((object) => object.ownerWorker);
   const added = [
     ...plan.functions.map((script) => script.scriptName),
     ...ownWorkers(settings),
+    ...owners,
   ].filter((name) => !present.has(name));
   const others = account.workers - account.projectWorkers.length;
+  // The owner of a class this build has not is kept with its data, and is in no build's count.
+  const left = account.projectWorkers.filter(
+    (name) => isObjectOwner(settings.project, name) && !owners.includes(name),
+  ).length;
   return {
     others,
     peak: account.workers + added.length,
-    steady: others + plan.projectedWorkers,
+    steady: others + plan.projectedWorkers + left,
     added,
   };
 }
@@ -172,7 +180,7 @@ export function planJson(input: {
         counted === undefined
           ? {
               estimate: true,
-              first: PROJECT_WORKERS + plan.functions.length,
+              first: PROJECT_WORKERS + plan.functions.length + plan.objects.length,
               later: plan.functions.length,
             }
           : { estimate: false, count: counted.added.length, names: [...counted.added] },
@@ -195,8 +203,8 @@ export function planJson(input: {
     cronJobs: plan.bundle.crons?.length ?? 0,
     images: settings.images,
     reachedAt: reachedAt(settings, account),
-    ...(plan.ownedDurableObjects !== undefined && {
-      ownedDurableObjects: toJson({ ...plan.ownedDurableObjects, deploySupported: false }),
+    ...(plan.objects.length > 0 && {
+      ownedDurableObjects: toJson({ objects: plan.objects, deploySupported: true }),
     }),
   };
 }
@@ -217,7 +225,7 @@ function describeWorkers(
   line(`shared by every deployment: ${ownWorkers(settings).join(', ')}`);
   if (account === undefined) {
     line(
-      `to create (an estimate, the account was not read): ${workers(PROJECT_WORKERS + functions)} on the project's first deploy, ${workers(functions)} on a later one`,
+      `to create (an estimate, the account was not read): ${workers(PROJECT_WORKERS + functions + plan.objects.length)} on the project's first deploy, ${workers(functions)} on a later one`,
     );
   } else {
     const { added, peak } = workersOf(plan, settings, account);
@@ -282,6 +290,36 @@ function describeStorage(settings: DeploySettings, account: AccountView | undefi
   }
 }
 
+/**
+ * The application's own Durable Object classes: where each is kept, and, where the account was read,
+ * those a deploy keeps still that this build no longer has. Neither they nor their data go with the
+ * build: a class dropped by mistake would take its data with it.
+ */
+function describeObjects(
+  plan: Preflight,
+  settings: DeploySettings,
+  account: AccountView | undefined,
+): void {
+  if (plan.objects.length > 0) {
+    line(
+      'Durable Objects, each class in a Worker of its own that every deployment shares, and that outlives them with its data (SQLite):',
+    );
+    for (const object of plan.objects) {
+      line(`  ${object.binding}: ${object.sourceClass}, in ${object.ownerWorker}`);
+    }
+  }
+  const built = new Set(plan.objects.map((object) => object.binding));
+  const left = recordedObjects(account?.owner).filter((binding) => !built.has(binding));
+  if (left.length > 0) {
+    const each = left.map(
+      (binding) => `${binding} in ${objectOwnerName(settings.project, binding)}`,
+    );
+    line(
+      `Durable Objects this build does not have, left as they are with their data: ${each.join(', ')}; \`upwind destroy --include-storage\` deletes them with the project`,
+    );
+  }
+}
+
 function describeAccount(plan: Preflight, settings: DeploySettings, account: AccountView): void {
   const { peak, steady } = workersOf(plan, settings, account);
   line(
@@ -311,20 +349,7 @@ export function describePlan(input: {
   describeWorkers(plan, settings, account);
   describeStorage(settings, account);
   describeBindings(settings, input.bound);
-  if (plan.ownedDurableObjects !== undefined) {
-    line('owned Durable Objects (preview only; normal deploy still refuses these classes):');
-    for (const object of plan.ownedDurableObjects.objects) {
-      line(
-        `  ${object.binding}: ${object.sourceClass} -> ${object.ownerWorker}/${object.classExport}`,
-      );
-      line(
-        '    SQLite initialization only if absent and verified in a later deploy implementation',
-      );
-    }
-    line(
-      '  owner and migration state were not verified; these proposed Workers are not in the counts above',
-    );
-  }
+  describeObjects(plan, settings, account);
   if (secrets.size > 0) {
     // Names only: a plan is printed to logs, and a secret's value is never anyone's to read there.
     line(`secrets: ${[...secrets.keys()].join(', ')}`);

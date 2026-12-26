@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import type { DeploymentBundle } from '@stayingupwind/core/bundle';
+import { type DeploymentBundle, DURABLE_OBJECT_BUNDLE_VERSION } from '@stayingupwind/core/bundle';
 import { compareCodeUnits } from '@stayingupwind/core/util';
 
 import type { DeployOptions } from '../../src/deploy/args.ts';
@@ -12,7 +12,14 @@ import {
   READINESS_PATH,
 } from '../../src/deploy/workers/protocol.ts';
 import { ownVersion } from '../../src/manifest.ts';
-import { bundleOf, deployableFunction, moduleOf, projectDir, writeBundle } from './bundle.ts';
+import {
+  bundleOf,
+  deployableFunction,
+  functionOf,
+  moduleOf,
+  projectDir,
+  writeBundle,
+} from './bundle.ts';
 import {
   bindingText,
   type FakeCloudflare,
@@ -184,12 +191,45 @@ export async function deployableProject(project: string, deploy?: unknown): Prom
   return dir;
 }
 
+/** A Durable Object class as the adapter bundles one: exported under the one name a host binds. */
+export function objectSource(label: string): string {
+  return `class Counter { label() { return ${JSON.stringify(label)}; } }\nexport { Counter as UpwindDurableObject };\nexport default {};`;
+}
+
+/** What a build with Durable Object classes of its own has beside one without: each by its binding. */
+function withClasses(
+  dir: string,
+  bundle: DeploymentBundle,
+  classes: Readonly<Record<string, string>>,
+): DeploymentBundle {
+  const names = Object.keys(classes);
+  if (names.length === 0) {
+    return bundle;
+  }
+  const workerOf = (source: string): ReturnType<typeof functionOf> =>
+    functionOf([moduleOf(dir, 'index.mjs', 'esm', source)]);
+  return {
+    ...bundle,
+    v: DURABLE_OBJECT_BUNDLE_VERSION,
+    routerReferences: 'one-pass',
+    // eslint-disable-next-line unicorn/no-keyword-prefix -- the bundle's own key for the class
+    durableObjects: names.map((name) => ({ name, module: 'src/counter.ts', className: 'Counter' })),
+    functions: {
+      ...bundle.functions,
+      durableObjects: Object.fromEntries(
+        Object.entries(classes).map(([name, source]) => [name, workerOf(source)]),
+      ),
+    },
+  };
+}
+
 /** A build of a new deployment in the project, as `upwind deploy --build-only` leaves one. */
 export function buildIn(
   dir: string,
   extra: Pick<Partial<DeploymentBundle>, 'crons'> = {},
+  classes: Readonly<Record<string, string>> = {},
 ): DeploymentBundle {
-  const bundle = bundleOf(deployableFunction(dir), extra);
+  const bundle = withClasses(dir, bundleOf(deployableFunction(dir), extra), classes);
   const robots = moduleOf(dir, 'robots.txt', 'text', `User-agent: *\n# ${bundle.deploymentId}\n`);
   const built = {
     ...bundle,

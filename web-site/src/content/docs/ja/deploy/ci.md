@@ -214,7 +214,7 @@ jobs:
 
 プルリクエスト用のワークフローにトークンを渡さないでください。フォークからのプルリクエストでトークンにアクセスできてはいけません。
 
-[独自の Durable Objects](/docs/storage/durable-objects#where-they-run) があるビルドは、ドライランでは案の表示だけを行って成功しますが、デプロイは引き続き拒否されます。デプロイできないビルドでジョブを失敗させるには、`--json` を付けてドライランを実行し、`plan.ownedDurableObjects.deploySupported` が `false` なら失敗させてください。
+0.9.0 までは、[独自の Durable Objects](/docs/storage/durable-objects#where-they-run) があるビルドは、ドライランでは案の表示だけを行って成功しますが、デプロイは拒否されます。デプロイできないビルドでジョブを失敗させるには、`--json` を付けてドライランを実行し、`plan.ownedDurableObjects.deploySupported` が `false` なら失敗させてください。:badge[次のリリース]{tone="next"} 独自の Durable Objects もデプロイするため、この値は `true` になります。`UPWIND_DURABLE_OBJECTS` は、ビルドを行うジョブに指定してください。
 
 :::prompt{title="このリポジトリーに Cloudflare へのデプロイ用ワークフローを追加する" description="このリポジトリーで作業するコーディングエージェントに貼り付けてください。"}
 デフォルトブランチへのプッシュのたびに、この Upwind アプリを Cloudflare にデプロイする GitHub Actions ワークフローを追加してください。認証情報はビルドでは使わず、デプロイで使います。

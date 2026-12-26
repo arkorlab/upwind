@@ -331,11 +331,12 @@ describe('`upwind migrate`', () => {
       manual: [
         'triggers.crons',
         'services[1] SELF',
+        'durable_objects.bindings[1] SESSIONS',
         'kv_namespaces[0] CACHE',
         'vars PUBLIC_ORIGIN',
         'env.staging.hyperdrive[0] HYPERDRIVE',
       ],
-      unsupported: ['durable_objects.bindings[1] SESSIONS'],
+      unsupported: [],
       notNeeded: ['main', 'assets ASSETS'],
     });
 

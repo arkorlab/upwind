@@ -577,13 +577,13 @@ upwind rollback --to dpl_… --env-file .env.production
 upwind destroy [directory] --yes [--include-storage]
 ```
 
-| オプション          | 型      | デフォルト | 説明                                                                                                                                                     |
-| ------------------- | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--yes`             | boolean | オフ       | 必須。省略すると `upwind: destroy deletes the project's site, every deployment of it and every file they serve; run it with --yes` と表示して `1` で終了 |
-| `--include-storage` | boolean | オフ       | `deploy.storage` に指定したストレージも**データごと**削除                                                                                                |
+| オプション          | 型      | デフォルト | 説明                                                                                                                                                                            |
+| ------------------- | ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--yes`             | boolean | オフ       | 必須。省略すると `upwind: destroy deletes the project's site, every deployment of it and every file they serve; run it with --yes` と表示して `1` で終了                        |
+| `--include-storage` | boolean | オフ       | `deploy.storage` に指定したストレージも**データごと**削除。:badge[次のリリース]{tone="next"} 独自の [Durable Object クラス](/docs/storage/durable-objects#remove-a-class)も削除 |
 
 :::danger
-`upwind destroy --yes --include-storage` は D1 データベース、KV 名前空間、R2 バケットをデータごと削除します。元に戻せません。
+`upwind destroy --yes --include-storage` は D1 データベース、KV 名前空間、R2 バケット、Durable Objects をデータごと削除します。元に戻せません。
 :::
 
 `CLOUDFLARE_API_TOKEN` か、`cf` または Wrangler のログインが必要です（`upwind: destroy reaches the account with CLOUDFLARE_API_TOKEN or a cf or wrangler login, and CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used`）。終了コードは `0` または `1` です。

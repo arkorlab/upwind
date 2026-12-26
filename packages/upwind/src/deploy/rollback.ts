@@ -4,7 +4,7 @@ import { DeployRefusalError, stageDeployment } from '@stayingupwind/deploy/deplo
 import { recoveryScriptCspSource } from '@stayingupwind/host/splice';
 
 import { type AccountView, bucketRefusal, readAccount, resolveAccount } from './account.ts';
-import { activate, liveVersionOf } from './activate.ts';
+import { activate, liveVersionOf, servesNew } from './activate.ts';
 import type { AgentClient } from './agent-client.ts';
 import { openAgent } from './agent-session.ts';
 import type { RollbackOptions } from './args.ts';
@@ -26,6 +26,7 @@ import {
   wayBackOrder,
 } from './history.ts';
 import { appRuntimeOf, type ProjectNames, projectNames } from './names.ts';
+import { type ObjectReturn, objectsOf, switchBack } from './owned-durable-objects.ts';
 import { publishPointer } from './pointer.ts';
 import { withProjectLock } from './project-lock.ts';
 import {
@@ -47,6 +48,11 @@ import { blobsMissing, type RemoteTarget, storedTarget } from './target.ts';
  * stay served beside it — a page of the live deployment open in a browser keeps loading its own
  * scripts after the rollback. Its Functions are the ones it has had since it was deployed; nothing
  * of it is built or uploaded but a version of the edge, with the new pointer fixed in it.
+ *
+ * Its Durable Object classes, which every deployment shares, are given back the versions it was
+ * deployed with (`owned-durable-objects.ts`), just before it is checked, and what they ran before
+ * where it is not switched to. Their data is left as it is, as a database's is. A deployment whose
+ * class has no such version left cannot be gone back to.
  *
  * Where the live deployment's files cannot be carried over — no bundle of it kept, or one this
  * version cannot read — the rollback says so and goes on without them, its pages still open losing
@@ -107,6 +113,8 @@ interface Served {
   readonly manifestId: string;
   /** The deployment's cron jobs, which the edge fires once its version has the traffic. */
   readonly crons: CronTable;
+  /** Its Durable Object classes that run other code now than it was deployed with. */
+  readonly objects: readonly ObjectReturn[];
 }
 
 function warn(text: string): void {
@@ -324,7 +332,10 @@ function storesOf(
       refused: `the owner mark in ${names.artifactsBucket} records none of the project's namespaces; deploy again before rolling back`,
     };
   }
-  return { stores: { edgeState, cacheState, bucket: names.artifactsBucket, storage: [] } };
+  // What the application's Functions were bound to is theirs already: a rollback uploads none.
+  return {
+    stores: { edgeState, cacheState, bucket: names.artifactsBucket, storage: [], objects: [] },
+  };
 }
 
 interface Restaging {
@@ -358,6 +369,7 @@ async function restage(input: Restaging): Promise<Served | undefined> {
   }
   refuseUnboundGates(kept.bundle);
   refuseMissingGoProxy(kept.bundle, names.project, account.projectWorkers);
+  const objects = await objectsOf(scope, names.project, kept.bundle);
   const app = appRuntimeOf(names.project, kept.bundle);
   const staged = await stageDeployment(target, {
     bundle: kept.bundle,
@@ -400,7 +412,7 @@ async function restage(input: Restaging): Promise<Served | undefined> {
     sleep: input.io.sleep,
     now: input.io.now,
   });
-  return { versionId: edge.versionId, manifestId: staged.manifestId, crons: crons.crons };
+  return { versionId: edge.versionId, manifestId: staged.manifestId, crons: crons.crons, objects };
 }
 
 function messageOf(deploymentId: string): string {
@@ -540,19 +552,23 @@ export async function runRollback(
         console.log(
           `upwind: checking ${names.edge} version ${served.versionId}, of ${deploymentId}`,
         );
-        const activation = await activate({
-          scope,
-          edge: names.edge,
-          origin: site.origin,
-          expected: { deploymentId, versionId: served.versionId, manifestId: served.manifestId },
-          first: false,
-          checks: settings.checks,
-          message: messageOf(deploymentId),
-          fetch: lockedIo.fetch,
-          sleep: lockedIo.sleep,
-          now: lockedIo.now,
+        const message = messageOf(deploymentId);
+        const { versionId, manifestId, objects } = served;
+        const activation = await switchBack(scope, { deploymentId, objects, message }, () => {
+          return activate({
+            scope,
+            edge: names.edge,
+            origin: site.origin,
+            expected: { deploymentId, versionId, manifestId },
+            first: false,
+            checks: settings.checks,
+            message,
+            fetch: lockedIo.fetch,
+            sleep: lockedIo.sleep,
+            now: lockedIo.now,
+          });
         });
-        const switched = activation.kind === 'live' || activation.kind === 'unconfirmed';
+        const switched = servesNew(activation);
         if (switched) {
           await narrowReach(scope, names.edge, reach);
         }
