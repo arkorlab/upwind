@@ -23,8 +23,10 @@ vi.mock(import('../src/runtime-bundle.ts'), () => {
   };
 });
 
-/** A module of WebAssembly with nothing in it but a section named `x`. */
-const ENGINE = Buffer.from([0, 97, 115, 109, 1, 0, 0, 0, 0, 2, 1, 120]).toString('base64');
+/** A module of WebAssembly that has a memory, which it exports as `m`, and nothing else. */
+const ENGINE = Buffer.from([
+  0, 97, 115, 109, 1, 0, 0, 0, 5, 3, 1, 0, 1, 7, 5, 1, 1, 109, 2, 0,
+]).toString('base64');
 
 describe('the Function a workflow runs in', () => {
   let directory: string;

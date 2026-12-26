@@ -150,7 +150,7 @@ declare module '*.wasm?module' {
 
 ### WebAssembly を内蔵するパッケージ :badge[次のリリース]{tone="next"}
 
-Prisma 7、shiki、hash-wasm、yoga-layout、libsodium-wrappers などのパッケージは、WebAssembly を base64 で JavaScript に内蔵し、実行中にコンパイルします。Upwind では、設定もコードの変更もなしで、そのまま動きます。ビルド時に WebAssembly をパッケージのコードから取り出し、インポートした `.wasm` と同じように同梱するためです。コンパイルはアップロード時の 1 回だけで、Node.js ランタイムでもエッジランタイムでも変わりません。
+Prisma 7、shiki、hash-wasm、xxhash-wasm、yoga-layout、libsodium-wrappers などのパッケージは、WebAssembly を JavaScript に内蔵し、実行中にコンパイルします。Upwind では、設定もコードの変更もなしで、そのまま動きます。ビルド時に WebAssembly をパッケージのコードから取り出し、インポートした `.wasm` と同じように同梱するためです。コンパイルはアップロード時の 1 回だけで、Node.js ランタイムでもエッジランタイムでも変わりません。
 
 0.9.0 では、Prisma 7 の[スキーマに 1 行](/docs/storage/database#prisma)を加え、shiki では [JavaScript エンジン](https://shiki.style/guide/regex-engines#javascript-regexp-engine)を使ってください。
 

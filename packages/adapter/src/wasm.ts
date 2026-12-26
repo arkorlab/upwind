@@ -168,7 +168,7 @@ export function wasmEntrySource(modules: readonly WasmModule[]): string {
       `import ${local} from './${wasmModuleName(module.sha256)}';`,
       ...module.globals.map((global) => `globalThis.${global} ??= ${local};`),
       ...(module.embedded === true
-        ? [`(globalThis.${EMBEDDED_WASM_GLOBAL} ??= {})['${module.sha256}'] = ${local};`]
+        ? [`(globalThis.${EMBEDDED_WASM_GLOBAL} ??= new Map()).set('${module.sha256}', ${local});`]
         : []),
     ];
   });

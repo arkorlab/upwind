@@ -41,6 +41,17 @@ const SCALE =
 const SCALE_SHA = createHash('sha256').update(SCALE).digest('hex');
 const BASE64 = Buffer.from(SCALE).toString('base64');
 const GZIPPED = gzipSync(SCALE).toString('base64');
+/** A string of its bytes, and as Emscripten's decoder also reads it: each zero as U+0100. */
+const CHARACTERS = String.fromCodePoint(...SCALE);
+const NO_ZEROS = CHARACTERS.replaceAll('\0', '\u{100}');
+const EMSCRIPTEN_DECODER = `(text) => Uint8Array.from(text, (character) => {
+  const code = character.charCodeAt(0);
+  return (~code >> 8) & code;
+})`;
+const HEX_NUMBERS = Array.from(SCALE, (byte) => `0x${byte.toString(16).padStart(2, '0')}`);
+/** What a package asks an engine with whether it has SIMD: a module, with nothing in it to call. */
+const HAS_SIMD =
+  fromHex('0061736d010000000105016000017b030201000a0a0108004100fd0ffd620b') ?? new Uint8Array();
 
 const PACKAGE_FILE = '/project/node_modules/package/index.js';
 
@@ -98,6 +109,14 @@ describe('the WebAssembly in a package’s code', () => {
       `import { gunzipSync } from 'node:zlib';
       export const bytes = gunzipSync(Buffer.from('${GZIPPED}', 'base64'));`,
     ],
+    ['as characters', `export const bytes = Buffer.from(${JSON.stringify(CHARACTERS)}, 'latin1');`],
+    [
+      'as characters without a zero',
+      `const decode = ${EMSCRIPTEN_DECODER};
+      export const bytes = Buffer.from(decode(${JSON.stringify(NO_ZEROS)}));`,
+    ],
+    ['as numbers', `export const bytes = Buffer.from([${SCALE.join(',')}]);`],
+    ['as numbers in hex', `export const bytes = Buffer.from([${HEX_NUMBERS.join(', ')}]);`],
     [
       'after text of more than a byte a character',
       `export const greeting = '波の上 🏄';
@@ -174,6 +193,36 @@ describe('the WebAssembly in a package’s code', () => {
     await expect(exports['other']).resolves.toStrictEqual(new TextEncoder().encode('some text'));
   });
 
+  it('is decompressed where the variable was given something else since', async () => {
+    const text = gzipSync('some text').toString('base64');
+    const { exports, modules } = await taken(`
+      let given = Uint8Array.from(atob("${GZIPPED}"), c => c.charCodeAt(0));
+      export const { length } = given;
+      given = Uint8Array.from(atob("${text}"), c => c.charCodeAt(0));
+      export const other = new Response(
+        new Blob([given]).stream().pipeThrough(new DecompressionStream("gzip"))
+      ).bytes();
+    `);
+
+    expect(modules).toStrictEqual([SCALE]);
+    await expect(exports['other']).resolves.toStrictEqual(new TextEncoder().encode('some text'));
+  });
+
+  it('stays gzipped for whatever else decompresses it', async () => {
+    const { exports, modules } = await taken(`
+      import { gunzipSync } from 'node:zlib';
+      const binary = Uint8Array.from(atob("${GZIPPED}"), c => c.charCodeAt(0));
+      export const bytes = new Response(
+        new Blob([binary]).stream().pipeThrough(new DecompressionStream("gzip"))
+      ).bytes();
+      export const other = gunzipSync(binary);
+    `);
+
+    expect(modules).toStrictEqual([SCALE]);
+    expect(exports['other']).toStrictEqual(Buffer.from(standInFor(SCALE_SHA)));
+    await expect(exports['bytes']).resolves.toStrictEqual(standInFor(SCALE_SHA));
+  });
+
   it.each([
     // What a browser is sent, and compiles for itself.
     ['a page with a module in a script of its own', `<script>run(atob("${BASE64}"))</script>`],
@@ -183,12 +232,17 @@ describe('the WebAssembly in a package’s code', () => {
     ['a module cut short', BASE64.slice(0, 40)],
     ['a gzipped module cut short', GZIPPED.slice(0, 40)],
     ['gzipped data that is no module', gzipSync('{"wasm":false}').toString('base64')],
-  ])('is not %s, which stays as it was', async (_, text) => {
-    const { exports, modules, embedded } = await taken(
-      `export const text = ${JSON.stringify(text)};`,
-    );
+    ['a question to the engine', Buffer.from(HAS_SIMD).toString('base64')],
+    ['a question to the engine, in numbers', [...HAS_SIMD]],
+    ['a header to write a module after', [...SCALE.subarray(0, 8)]],
+    // As it would be with a number worked out as it runs: nothing but a list of numbers is read.
+    ['a list of more than numbers', [...SCALE.subarray(0, -2), '0', ...SCALE.subarray(-1)]],
+    ['a name that begins as a module does', '\0asm\u{1}'],
+  ])('is not %s, which stays as it was', async (_, value) => {
+    const source = JSON.stringify(value);
+    const { exports, modules, embedded } = await taken(`export const value = ${source};`);
 
-    expect(exports['text']).toBe(text);
+    expect(JSON.stringify(exports['value'])).toBe(source);
     expect(modules).toStrictEqual([]);
     expect(embedded).toStrictEqual([]);
   });
@@ -233,6 +287,23 @@ export async function run(value) {
 const compiled = new WebAssembly.Module(Buffer.from('${BASE64}', 'base64'));
 export async function run(value) {
   return new WebAssembly.Instance(compiled, { env: { scale: (n) => n * 5 } }).exports.run(value);
+}
+`,
+  // xxhash-wasm's: a list of numbers.
+  numbers: `
+const bytes = new Uint8Array([${SCALE.join(',')}]);
+export async function run(value) {
+  const { instance } = await WebAssembly.instantiate(bytes, { env: { scale: (n) => n * 7 } });
+  return instance.exports.run(value);
+}
+`,
+  // Viz.js's: a character for each byte.
+  characters: `
+const decode = ${EMSCRIPTEN_DECODER};
+export async function run(value) {
+  const bytes = decode(${JSON.stringify(NO_ZEROS)});
+  const { instance } = await WebAssembly.instantiate(bytes, { env: { scale: (n) => n * 11 } });
+  return instance.exports.run(value);
 }
 `,
 };
@@ -429,7 +500,7 @@ describe('a Function whose packages carry WebAssembly', { timeout: 60_000 }, () 
     const response = await runtime?.dispatchFetch(`https://app.test${route}`);
 
     // Where shiki finds the digits of `line 42`; then 7, scaled as each package scales it.
-    await expect(response?.text()).resolves.toBe('[5,14,21,35]');
+    await expect(response?.text()).resolves.toBe('[5,14,21,35,49,77]');
   });
 
   it('carries each module once, compiled, and none of it in its code', () => {
@@ -437,13 +508,13 @@ describe('a Function whose packages carry WebAssembly', { timeout: 60_000 }, () 
     const bundles = [code.app, code.edge, code.linked].filter((bundle) => bundle !== undefined);
     const sources = bundles.map((bundle) => sourceOf(blobStore, bundle)).join('\n');
 
-    // shiki's, and the one the other three have between them.
+    // shiki's, and the one the others have between them.
     expect(compiled).toHaveLength(2);
     expect(compiled).toContain(wasmModuleName(SCALE_SHA));
     expect(bundles).toHaveLength(3);
     expect(sources).not.toContain(BASE64);
-    // A stand-in is 108 characters of it, or some 140 of its gzip.
-    expect(/(?:AGFzbQEAAAA|H4sI)[\w+/]{200}/u.exec(sources)?.[0]).toBeUndefined();
+    // A stand-in is 180 characters of it, or some 200 of its gzip.
+    expect(/(?:AGFzbQEAAAA|H4sI)[\w+/]{300}/u.exec(sources)?.[0]).toBeUndefined();
   });
 
   it('records which file each was in', () => {
@@ -455,13 +526,15 @@ describe('a Function whose packages carry WebAssembly', { timeout: 60_000 }, () 
     const packages = [
       shiki,
       'node_modules/at-once/index.js',
+      'node_modules/characters/index.js',
       'node_modules/data-uri/index.js',
+      'node_modules/numbers/index.js',
       'node_modules/own-decoder/index.js',
     ];
 
     expect(recorded).toStrictEqual([
       packages,
-      Array.from({ length: 4 }, () => '.next/server/edge/chunks/route.js'),
+      Array.from({ length: 6 }, () => '.next/server/edge/chunks/route.js'),
       packages,
     ]);
   });

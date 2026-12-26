@@ -844,23 +844,22 @@ import, which instantiates.
 ### In a package's own code
 
 A package that has to run wherever it is installed often carries its WebAssembly in its JavaScript,
-as base64, and has the decoded bytes compiled as it runs: Prisma 7's query compiler, shiki's regular
-expression engine, hash-wasm, yoga-layout, libsodium-wrappers, the Workflow SDK's QuickJS. workerd
-refuses that ("Wasm code generation disallowed by embedder"), so each such module is taken out of
-the code and carried as any other `.wasm` is, and the package runs as it was published:
+and has the bytes compiled as it runs: Prisma 7's query compiler, shiki's regular expression engine,
+hash-wasm, xxhash-wasm, yoga-layout, libsodium-wrappers, the Workflow SDK's QuickJS. workerd refuses
+that ("Wasm code generation disallowed by embedder"), so each such module is taken out of the code
+and carried as any other `.wasm` is, and the package runs as it was published:
 
-- **The Function's bundler** (`embedded-wasm.ts`) finds every string in the code that is a whole
-  module, bare or as a data URI, plain or gzipped, in the build's own chunks and in the packages they
-  leave to the runtime. It gives the module to `wasm.mjs`, which publishes it by its sha256, and
-  leaves in its place the base64 of a stand-in: a small valid module whose one section holds that
-  sha256. A module for browsers is served from `public/`; a route that sent one out of its own code
-  would send the stand-in, which says so.
+- **The Function's bundler** (`embedded-wasm.ts`) finds each module written whole in the code, in the
+  build's own chunks and in the packages they leave to the runtime: a string of base64, bare or as a
+  data URI, plain or gzipped; a string with a character for each byte; or a list of numbers. It gives
+  the module to `wasm.mjs`, which publishes it by its sha256, and leaves a stand-in in its place: a
+  small valid module whose one section holds that sha256. A module for browsers is served from
+  `public/`; a route that sent one out of its own code would send the stand-in, which says so.
 - **The runtime** (`@stayingupwind/runtime`) answers `new WebAssembly.Module`, `WebAssembly.compile`
   and `WebAssembly.instantiate` for a stand-in with the module it names, compiled already. The
   package decodes the stand-in with the decoder it brought, and gets its own module back.
 - **shiki decompresses its engine as its module is evaluated**, with a `DecompressionStream`, and
-  workerd allows no I/O outside a request. That one expression becomes a promise of the bytes it was
-  given, which are not compressed.
+  workerd allows no I/O outside a request. That one expression becomes a promise of the stand-in.
 
 `.arkor/dependencies.json` names each module and the file it was in, under the Function's
 `compiledWasmModules`. A Function for Node.js is left as it is: Node.js compiles what it is handed.

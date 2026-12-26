@@ -29,7 +29,7 @@ function bytesOf(source: unknown): Uint8Array | undefined {
 export function installEmbeddedWasm(): void {
   /** The modules `wasm.mjs` published, by the sha256 their stand-ins name them by. */
   const modules = Reflect.get(globalThis, EMBEDDED_WASM_GLOBAL) as
-    | Readonly<Record<string, WebAssembly.Module | undefined>>
+    | ReadonlyMap<string, WebAssembly.Module>
     | undefined;
   if (modules === undefined) {
     return;
@@ -37,7 +37,7 @@ export function installEmbeddedWasm(): void {
   const carried = (source: unknown): WebAssembly.Module | undefined => {
     const bytes = bytesOf(source);
     const digest = bytes === undefined ? undefined : standInDigest(bytes);
-    return digest === undefined ? undefined : modules[digest];
+    return digest === undefined ? undefined : modules.get(digest);
   };
   const compile = WebAssembly.compile.bind(WebAssembly);
   const instantiate = WebAssembly.instantiate.bind(WebAssembly);

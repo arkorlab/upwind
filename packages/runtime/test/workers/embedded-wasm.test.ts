@@ -29,7 +29,7 @@ function sumOf(instance: WebAssembly.Instance): unknown {
 describe('installEmbeddedWasm', () => {
   /** What `wasm.mjs` does ahead of the runtime, in a Function with a module taken out of its code. */
   beforeEach(() => {
-    Reflect.set(globalThis, EMBEDDED_WASM_GLOBAL, { [DIGEST]: add });
+    Reflect.set(globalThis, EMBEDDED_WASM_GLOBAL, new Map([[DIGEST, add]]));
     installEmbeddedWasm();
   });
 

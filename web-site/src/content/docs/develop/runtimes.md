@@ -150,7 +150,7 @@ Do not ship `.wasm` bytes as data and call `WebAssembly.compile()` on them: Work
 
 ### Packages with their own WebAssembly :badge[Next release]{tone="next"}
 
-Packages such as Prisma 7, shiki, hash-wasm, yoga-layout and libsodium-wrappers carry WebAssembly in their JavaScript, as base64, and compile it as they run. They work on Upwind as they are, with nothing to set up. The build takes the WebAssembly out of the package's code and ships it like an imported `.wasm`: compiled once, at upload, for the Node.js runtime and the edge runtime alike.
+Packages such as Prisma 7, shiki, hash-wasm, xxhash-wasm, yoga-layout and libsodium-wrappers carry WebAssembly in their JavaScript and compile it as they run. They work on Upwind as they are, with nothing to set up. The build takes the WebAssembly out of the package's code and ships it like an imported `.wasm`: compiled once, at upload, for the Node.js runtime and the edge runtime alike.
 
 With 0.9.0, add [one line to Prisma 7's schema](/docs/storage/database#prisma), and give shiki its [JavaScript engine](https://shiki.style/guide/regex-engines#javascript-regexp-engine).
 

@@ -193,9 +193,9 @@ describe('wasmEntrySource', () => {
     ]);
 
     expect(source).toContain("import wasm0 from './wasm/aa.wasm';");
-    expect(source).toContain("(globalThis.__arkorEmbeddedWasm ??= {})['aa'] = wasm0;");
+    expect(source).toContain("(globalThis.__arkorEmbeddedWasm ??= new Map()).set('aa', wasm0);");
     // The other is read by its name alone.
-    expect(source).not.toContain("['bb']");
+    expect(source).not.toContain("'bb'");
   });
 
   it('is a module with nothing in it when nothing was published', () => {
