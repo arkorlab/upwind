@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import {
   appFunctions,
   DEPLOYMENT_ID_PREFIX,
@@ -125,6 +127,28 @@ export function deploymentOfScript(project: string, scriptName: string): string 
   }
   const label = FUNCTION_SUFFIX.exec(scriptName.slice(prefix.length))?.[1];
   return label === undefined ? undefined : deploymentOfLabel(label);
+}
+
+/** How much of a binding's digest names its owner Worker. */
+const OWNER_DIGITS = 24;
+/** What follows the project's name in an owner Worker's: `do` and the binding's digest. */
+const OWNER_SUFFIX = /^do-[\da-f]{24}$/u;
+
+/**
+ * The Worker that owns the namespace of one of the application's Durable Object classes, named by
+ * the binding alone: the same for every deployment, so the namespace and its data are, and the
+ * same however the class or its module is renamed. A digest of the binding rather than the binding
+ * itself, which may be 64 characters of either case where a Worker's name holds 63 of one.
+ */
+export function objectOwnerName(project: string, binding: string): string {
+  const digest = createHash('sha256').update(binding).digest('hex').slice(0, OWNER_DIGITS);
+  return `${project}-do-${digest}`;
+}
+
+/** Whether a Worker is the owner of one of the project's Durable Object classes, by its name alone. */
+export function isObjectOwner(project: string, scriptName: string): boolean {
+  const prefix = `${project}-`;
+  return scriptName.startsWith(prefix) && OWNER_SUFFIX.test(scriptName.slice(prefix.length));
 }
 
 /** One of a deployment's Functions, by the name the build gave it and the Worker it becomes. */

@@ -577,13 +577,13 @@ Deletes everything `upwind deploy` made for the project: its site, every deploym
 upwind destroy [directory] --yes [--include-storage]
 ```
 
-| Option              | Type    | Default | Description                                                                                                                                        |
-| ------------------- | ------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--yes`             | boolean | off     | Required. Without it: `upwind: destroy deletes the project's site, every deployment of it and every file they serve; run it with --yes`, exit `1`. |
-| `--include-storage` | boolean | off     | Also deletes the storage `deploy.storage` names, **with its data**.                                                                                |
+| Option              | Type    | Default | Description                                                                                                                                                                                |
+| ------------------- | ------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--yes`             | boolean | off     | Required. Without it: `upwind: destroy deletes the project's site, every deployment of it and every file they serve; run it with --yes`, exit `1`.                                         |
+| `--include-storage` | boolean | off     | Also deletes the storage `deploy.storage` names, **with its data**. :badge[Next release]{tone="next"} Your own [Durable Object classes](/docs/storage/durable-objects#remove-a-class) too. |
 
 :::danger
-`upwind destroy --yes --include-storage` deletes your D1 databases, KV namespaces and R2 buckets along with their data. There is no undo.
+`upwind destroy --yes --include-storage` deletes your D1 databases, KV namespaces, R2 buckets and Durable Objects along with their data. There is no undo.
 :::
 
 It needs `CLOUDFLARE_API_TOKEN` or a `cf` or Wrangler login (`upwind: destroy reaches the account with CLOUDFLARE_API_TOKEN or a cf or wrangler login, and CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used`). It exits `0` or `1`.

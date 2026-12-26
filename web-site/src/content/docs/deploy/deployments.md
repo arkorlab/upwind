@@ -101,7 +101,8 @@ A deployment that cannot be rolled back to is **passed over** when you did not n
 - it was deployed before `--reset-cache-key` (`key reset`);
 - the bucket keeps no bundle of it, or one this version of Upwind cannot read;
 - its cache scope was retired by a cleanup that stopped before deleting its Functions;
-- its build declares route gates, which a rollback binds none of.
+- its build declares route gates, which a rollback binds none of;
+- the code of one of its Durable Object classes is no longer among the 100 versions Cloudflare keeps of the class's Worker. :badge[Next release]{tone="next"}
 
 The first three are read from the account, and a deployment they rule out is passed over without a word. The rest are found only when the rollback tries to publish the deployment again; one passed over for them is named, with `warning: <why>; trying the deployment before it`.
 
@@ -111,16 +112,17 @@ When no candidate is left, the rollback fails with `no deployment before the liv
 
 A rollback builds nothing and uploads no Function. It publishes the older deployment's bundle again (kept in the bucket) against the live one, uploads **one new version of the edge** for it, and then checks and switches exactly as a deploy does: the version takes no traffic until it answers as itself and passes `deploy.checks`; if it does not, the live deployment stays live.
 
-|                        | After a rollback                                                                                                                                                                                            |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **The edge's traffic** | Goes to the older deployment.                                                                                                                                                                               |
-| **Functions**          | The older deployment's own, as they were deployed — with **the secrets and storage bindings they were deployed with**. A secret you changed since is not in them.                                           |
-| **Your Upwind config** | Read as it is **now**: `hostnames`, `workersDev`, `checks`, `images` and `cspNonce` come from the current file, not from the deployment.                                                                    |
-| **Storage data**       | Unchanged. A rollback never rolls data back; a schema change the newer deployment made stays.                                                                                                               |
-| **Files**              | The live deployment's files stay served beside the older one's, so pages still open in a browser keep working. If the bucket no longer holds some of them, the rollback warns and goes on.                  |
-| **Cron jobs**          | The Cron Triggers are set to the older deployment's jobs.                                                                                                                                                   |
-| **`CRON_SECRET`**      | Read as a deploy reads it — from the environment when `deploy.secrets` names it, and from each `--env-file`. When neither sets it, the edge keeps the one its newest version holds, and the rollback warns. |
-| **Cleanup**            | None. A rollback deletes nothing.                                                                                                                                                                           |
+|                            | After a rollback                                                                                                                                                                                            |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **The edge's traffic**     | Goes to the older deployment.                                                                                                                                                                               |
+| **Functions**              | The older deployment's own, as they were deployed — with **the secrets and storage bindings they were deployed with**. A secret you changed since is not in them.                                           |
+| **Durable Object classes** | :badge[Next release]{tone="next"} Your own go back to the code the older deployment was deployed with, [for every deployment](/docs/storage/durable-objects#when-a-classs-code-changes).                    |
+| **Your Upwind config**     | Read as it is **now**: `hostnames`, `workersDev`, `checks`, `images` and `cspNonce` come from the current file, not from the deployment.                                                                    |
+| **Storage data**           | Unchanged. A rollback never rolls data back; a schema change the newer deployment made stays.                                                                                                               |
+| **Files**                  | The live deployment's files stay served beside the older one's, so pages still open in a browser keep working. If the bucket no longer holds some of them, the rollback warns and goes on.                  |
+| **Cron jobs**              | The Cron Triggers are set to the older deployment's jobs.                                                                                                                                                   |
+| **`CRON_SECRET`**          | Read as a deploy reads it — from the environment when `deploy.secrets` names it, and from each `--env-file`. When neither sets it, the edge keeps the one its newest version holds, and the rollback warns. |
+| **Cleanup**                | None. A rollback deletes nothing.                                                                                                                                                                           |
 
 A deployment rolled back to past a change of `CRON_SECRET` checks its cron requests against the value it was deployed with, while the edge sends the current one, so its routes refuse the jobs until you deploy again. Pass the old value to the rollback, or deploy again.
 
@@ -194,20 +196,21 @@ Without `--yes` it does nothing: `destroy deletes the project's site, every depl
 
 In order, it deletes the edge first (so nothing is served half-deleted), the Functions, the cache Workers (`<name>-cache-read`, `<name>-prefetch`, `<name>-cache` with its Durable Objects), every object in `<name>-artifacts` (through the deploy agent), the agent, and the edge's and cache's KV namespaces. Then:
 
-|                                                      | Without `--include-storage`                                                             | With `--include-storage`                                                                                                    |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| D1 databases and KV namespaces from `deploy.storage` | Kept, with their data                                                                   | Deleted, with their data                                                                                                    |
-| R2 buckets from `deploy.storage`                     | Kept                                                                                    | Deleted if empty; one that still holds objects is kept and listed `which still holds objects: empty it, and run this again` |
-| `<name>-artifacts`                                   | Kept, empty, with the record of the storage left; deleted when there is no such storage | Deleted, unless storage was left                                                                                            |
+|                                                                      | Without `--include-storage`                                                             | With `--include-storage`                                                                                                    |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| D1 databases and KV namespaces from `deploy.storage`                 | Kept, with their data                                                                   | Deleted, with their data                                                                                                    |
+| R2 buckets from `deploy.storage`                                     | Kept                                                                                    | Deleted if empty; one that still holds objects is kept and listed `which still holds objects: empty it, and run this again` |
+| Durable Object classes of your own :badge[Next release]{tone="next"} | Kept, with their data                                                                   | Deleted, with their data                                                                                                    |
+| `<name>-artifacts`                                                   | Kept, empty, with the record of the storage left; deleted when there is no such storage | Deleted, unless storage was left                                                                                            |
 
 The resources `deploy.bindings` names are never deleted, with or without `--include-storage`. `destroy` refuses to touch what Upwind did not make: `<name>-artifacts was not made by upwind deploy for <name>, so nothing of it is destroyed`, or, with Workers named for the project but no bucket, `the account has Workers named for <name> and no <name>-artifacts saying they are its; delete them by hand if they are`.
 
 A destroy stopped part way can be run again; it finds what is left. It takes the project lock like a deploy.
 
-| Flag                | What it does                                                   |
-| ------------------- | -------------------------------------------------------------- |
-| `--yes`             | Required. Without it nothing is deleted.                       |
-| `--include-storage` | Also delete the storage `deploy.storage` names, with its data. |
+| Flag                | What it does                                                                                                                          |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `--yes`             | Required. Without it nothing is deleted.                                                                                              |
+| `--include-storage` | Also delete the storage `deploy.storage` names, with its data. :badge[Next release]{tone="next"} Your own Durable Object classes too. |
 
 ## Troubleshooting
 

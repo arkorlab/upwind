@@ -4,7 +4,7 @@ sidebar: Durable Objects
 description: Write Durable Object classes beside your Next.js app, run them locally with SQLite storage, and call them from routes with `@stayingupwind/sdk/durable-object` — registrations, local behaviour, builds and hosts.
 ---
 
-A Durable Object is a class of yours that Cloudflare runs as one instance per name, anywhere in the world, with its own strongly consistent storage. Use one where many requests must agree: a counter, a rate limiter, a chat room, a document being edited, a queue. With Upwind you write the class in your project, a host registers it, and your routes reach it through `@stayingupwind/sdk/durable-object` — locally under `upwind dev` and `upwind build`, and in a deployment that hosts it. This page is for app developers using such a host, and for hosts adding them.
+A Durable Object is a class of yours that Cloudflare runs as one instance per name, anywhere in the world, with its own strongly consistent storage. Use one where many requests must agree: a counter, a rate limiter, a chat room, a document being edited, a queue. With Upwind you write the class in your project, a host registers it, and your routes reach it through `@stayingupwind/sdk/durable-object` — locally under `upwind dev` and `upwind build`, and in a deployment that hosts it. This page is for app developers, whether such a host or [`upwind deploy`](#deploy-with-upwind-deploy) runs the classes, and for hosts adding them.
 
 ```ts title="app/api/visits/route.ts"
 import { durableObject } from '@stayingupwind/sdk';
@@ -20,7 +20,7 @@ export async function POST() {
 
 ## Before you begin
 
-- **A host that runs Durable Objects, or local development.** The host registers each class and runs it. `upwind deploy` does not bind Durable Objects yet, and the native Node.js target has none: see [Where they run](#where-they-run).
+- **A host that runs Durable Objects, or local development.** The host registers each class and runs it. :badge[Next release]{tone="next"} `upwind deploy` runs them on your own Cloudflare account; up to 0.9.0 it refuses a build that has any. The native Node.js target has none: see [Where they run](#where-they-run).
 - **`upwind`, `@stayingupwind/adapter` and `@stayingupwind/sdk`** installed in the project, all from the same release. The local runtime bundles your class with the adapter, so it must be installed even under `upwind dev`.
 
   ::pm{type="install" pkg="@stayingupwind/sdk"}
@@ -108,6 +108,7 @@ UPWIND_DURABLE_OBJECTS='[{"name":"COUNTERS","module":"src/objects/counter.ts","c
 ```
 
 - **Both commands read it.** `upwind dev` and `upwind build` run each class locally; `upwind build` (and any `next build` with the adapter) also builds each class into the deployment bundle.
+- **`upwind deploy` deploys the classes it names.** :badge[Next release]{tone="next"} See [Deploy with `upwind deploy`](#deploy-with-upwind-deploy).
 - **Put it in the command's environment, not in `.env`.** Local storage starts before Next.js loads `.env` files.
 - **Changing it needs a restart** of `upwind dev`. Editing a class, or anything it imports, restarts the dev server by itself.
 
@@ -199,17 +200,54 @@ Route Handlers answering `POST` and Server Actions already run at request time.
 - **A registration named like a default store** (say `UPWIND_KV`) keeps its name. The default store moves to an alias of its own, with its data and with the SDK's default export still finding it.
 - **A plain `next dev` publishes nothing**, so `durableObject()` answers `undefined` and the default export throws.
 
+## Deploy with `upwind deploy` :badge[Next release]{tone="next"}
+
+`upwind deploy` deploys the classes with the rest of the app, to your own Cloudflare account. Give it the registrations as you give them to `upwind dev`:
+
+```sh
+UPWIND_DURABLE_OBJECTS='[{"name":"COUNTERS","module":"src/objects/counter.ts","className":"Counter"}]' pnpm exec upwind deploy
+```
+
+It is the build that reads them, so set the variable for every deploy. Where you build and deploy apart, set it for the `--build-only` build.
+
+- **Each class has a Worker of its own**, named `<name>-do-` and 24 hex digits made from the registration's `name`. It holds the class's namespace, with SQLite storage, and the data of every object in it. `upwind deploy --dry-run` says which Worker is whose.
+- **Every deployment shares it.** The namespace is made once. Each deployment's Functions are bound to it under the registered `name`, so they reach the same objects. You can rename the class or move its file. Another `name` is another namespace, and starts empty.
+- **Its `env`** has what the app's Functions have: your secrets, `deploy.storage`, `deploy.bindings` and every registered namespace.
+
+### When a class's code changes
+
+Functions belong to one deployment, and a class to all of them: new code of it answers the live deployment as well, from before the switch.
+
+1. A deploy uploads a class that changed just before the new deployment's Functions, so the deployment is checked against the class it was built with.
+2. If the deployment fails its checks, or the run stops on an error, the class is given back the code it ran before. A run that is killed in between leaves the new code there: deploy again.
+
+Cloudflare also lets a running object keep its code for [up to five minutes](https://developers.cloudflare.com/durable-objects/deployments/durable-objects-code-updates/). So old code and new code talk to each other around every deploy:
+
+- **Add before you use, and stop using before you remove.** Add a method in one deploy and call it in the next. Stop calling one in a deploy, and remove it in a later one.
+- **Data is never taken back.** What the newer code wrote stays, a changed table included, after a failed deploy and after a rollback. Change a table so that the older code still works with it.
+- **`upwind rollback` takes the classes back too**, to the code the older deployment was deployed with. It cannot go back to a deployment whose class code is no longer among the 100 versions Cloudflare keeps of a Worker.
+- **A class that did not change keeps running.** It is uploaded again only when its code, its bindings or `deploy.logs` changed. The exception is a class with secrets: Upwind cannot see whether a value changed, so every deploy uploads the class, and its running objects restart. A `secrets-store-secret` in [`deploy.bindings`](/docs/deploy/cloudflare#resources-already-on-your-account) does not cause that.
+
+### Remove a class
+
+A class that a build no longer has is left on the account, with its data, and the plan names it. Its alarms still run. The same happens when you deploy without `UPWIND_DURABLE_OBJECTS`. `upwind destroy` leaves your classes as well. With `--include-storage`, it deletes every class of the project **with its data**.
+
+### What it does not take yet
+
+- **A class with a [Container](/docs/storage/containers).** The deploy refuses the build.
+- **A namespace that is already on your account.** Each class starts with a new, empty one, even if your app had the same class in another Worker. To keep using that Worker's namespace, bind it with [`deploy.bindings`](/docs/deploy/cloudflare#resources-already-on-your-account).
+
 ## Where they run
 
-| Where                           | Durable Objects                                                                                                                                                                                                                                         |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `upwind dev` and `upwind build` | Run locally, from `UPWIND_DURABLE_OBJECTS`.                                                                                                                                                                                                             |
-| A host that registers them      | Run by the host, from its registrations. Placement, isolation, retention, updates and removal are the host's: read its documentation for deploys and rollbacks.                                                                                         |
-| `upwind preview`                | Refused: `<deployment> has Durable Objects of its own (COUNTERS), and a local stack runs none for it`.                                                                                                                                                  |
-| `upwind deploy`                 | Refused: `the build has Durable Objects of its own (COUNTERS), which a self-hosted deployment does not bind yet`. Build without `UPWIND_DURABLE_OBJECTS` to deploy the rest.                                                                            |
-| `upwind deploy --dry-run`       | Previewed: the plan names the Worker each class would live in and the SQLite setup it would need, and exits 0. It does not check who owns the namespace or its migrations, and a real deploy is still refused. Up to 0.7.0, the dry run is refused too. |
-| `upwind build --target=node`    | Refused: `@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`.                                                                                                                         |
-| Vercel                          | Not available.                                                                                                                                                                                                                                          |
+| Where                           | Durable Objects                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `upwind dev` and `upwind build` | Run locally, from `UPWIND_DURABLE_OBJECTS`.                                                                                                                                                                                                                                                                                                                       |
+| A host that registers them      | Run by the host, from its registrations. Placement, isolation, retention, updates and removal are the host's: read its documentation for deploys and rollbacks.                                                                                                                                                                                                   |
+| `upwind preview`                | Refused: `<deployment> has Durable Objects of its own (COUNTERS), and a local stack runs none for it`.                                                                                                                                                                                                                                                            |
+| `upwind deploy`                 | :badge[Next release]{tone="next"} Run on your own Cloudflare account, each class in a Worker of its own: see [Deploy with `upwind deploy`](#deploy-with-upwind-deploy). Up to 0.9.0, refused: `the build has Durable Objects of its own (COUNTERS), which a self-hosted deployment does not bind yet`. Build without `UPWIND_DURABLE_OBJECTS` to deploy the rest. |
+| `upwind deploy --dry-run`       | Nothing is run. The plan names the Worker each class is kept in. In 0.8.0 to 0.9.0 it is only a preview, since a real deploy is refused. Up to 0.7.0, the dry run is refused too.                                                                                                                                                                                 |
+| `upwind build --target=node`    | Refused: `@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`.                                                                                                                                                                                                                                   |
+| Vercel                          | Not available.                                                                                                                                                                                                                                                                                                                                                    |
 
 ## Limits
 
@@ -226,17 +264,18 @@ Everything else — requests per object, storage per object, CPU time — is Clo
 
 ## Troubleshooting
 
-| You see                                                                                                           | Why                                                                                                                           | Fix                                                                                      |
-| ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `durableObject('COUNTERS')` is `undefined`                                                                        | Nothing is published under that name: a plain `next dev`, a missing or misspelled registration, or the class failed to start. | Run `upwind dev` with `UPWIND_DURABLE_OBJECTS` set; read the `upwind:` lines it printed. |
-| `upwind: could not prepare a local Durable Object; … install @stayingupwind/adapter to run local Durable Objects` | The adapter is not installed in the project.                                                                                  | Install `@stayingupwind/adapter` as a dev dependency.                                    |
-| `… the installed adapter does not support Durable Objects; install matching upwind packages`                      | `upwind` and the adapter are from different releases.                                                                         | Install both from the same release.                                                      |
-| `upwind: could not prepare a local Durable Object; …` followed by a JSON or schema error                          | `UPWIND_DURABLE_OBJECTS` is not valid JSON, or a registration breaks the rules above.                                         | Fix the JSON.                                                                            |
-| `@stayingupwind/adapter: invalid Durable Object declarations in UPWIND_DURABLE_OBJECTS`                           | The same, during a build: the build fails.                                                                                    | Fix the JSON.                                                                            |
-| `@stayingupwind/adapter: COUNTERS: the Durable Object module … does not exist or cannot be resolved`              | `module` names no file.                                                                                                       | Use a path relative to the project directory.                                            |
-| `@stayingupwind/adapter: COUNTERS: the Durable Object module must be a file inside the project directory`         | `module` resolves outside the project, through a link for example.                                                            | Move the class into the project.                                                         |
-| `@stayingupwind/adapter: COUNTERS: the Durable Object module … imports what cannot be resolved`                   | An import of the class cannot be found.                                                                                       | Install it, or fix the path; the lines below name each import.                           |
-| `Cannot find module 'cloudflare:workers'` from the type check                                                     | The app's TypeScript has no Cloudflare types.                                                                                 | See [Type-checking the class](#write-the-class).                                         |
+| You see                                                                                                                 | Why                                                                                                                           | Fix                                                                                      |
+| ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `durableObject('COUNTERS')` is `undefined`                                                                              | Nothing is published under that name: a plain `next dev`, a missing or misspelled registration, or the class failed to start. | Run `upwind dev` with `UPWIND_DURABLE_OBJECTS` set; read the `upwind:` lines it printed. |
+| `upwind: could not prepare a local Durable Object; … install @stayingupwind/adapter to run local Durable Objects`       | The adapter is not installed in the project.                                                                                  | Install `@stayingupwind/adapter` as a dev dependency.                                    |
+| `… the installed adapter does not support Durable Objects; install matching upwind packages`                            | `upwind` and the adapter are from different releases.                                                                         | Install both from the same release.                                                      |
+| `upwind: could not prepare a local Durable Object; …` followed by a JSON or schema error                                | `UPWIND_DURABLE_OBJECTS` is not valid JSON, or a registration breaks the rules above.                                         | Fix the JSON.                                                                            |
+| `@stayingupwind/adapter: invalid Durable Object declarations in UPWIND_DURABLE_OBJECTS`                                 | The same, during a build: the build fails.                                                                                    | Fix the JSON.                                                                            |
+| `@stayingupwind/adapter: COUNTERS: the Durable Object module … does not exist or cannot be resolved`                    | `module` names no file.                                                                                                       | Use a path relative to the project directory.                                            |
+| `@stayingupwind/adapter: COUNTERS: the Durable Object module must be a file inside the project directory`               | `module` resolves outside the project, through a link for example.                                                            | Move the class into the project.                                                         |
+| `@stayingupwind/adapter: COUNTERS: the Durable Object module … imports what cannot be resolved`                         | An import of the class cannot be found.                                                                                       | Install it, or fix the path; the lines below name each import.                           |
+| `upwind: warning: COUNTERS may still run the code this run gave it, which the live deployment was not deployed with: …` | A deploy or a rollback did not switch, and the class could not be given back its code.                                        | Deploy again, or give the version it names its traffic back in Cloudflare's dashboard.   |
+| `Cannot find module 'cloudflare:workers'` from the type check                                                           | The app's TypeScript has no Cloudflare types.                                                                                 | See [Type-checking the class](#write-the-class).                                         |
 
 ## Related
 

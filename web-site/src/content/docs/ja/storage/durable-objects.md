@@ -4,7 +4,7 @@ sidebar: Durable Objects
 description: Next.js アプリと一緒に Durable Object クラスを作成し、SQLite ストレージを使ってローカルで実行し、ルートから `@stayingupwind/sdk/durable-object` で呼び出す方法を紹介します。登録、ローカルでの動作、ビルド、ホストについて説明します。
 ---
 
-Durable Object は、Cloudflare が世界全体で名前ごとに 1 インスタンスだけ実行する、独自に定義したクラスです。各インスタンスは強い整合性を持つ専用ストレージを備えます。カウンター、レート制限、チャットルーム、編集中の文書、キューなど、複数のリクエスト間で状態を一致させたい場合に使います。Upwind ではプロジェクト内にクラスを記述し、ホストがそれを登録します。ルートからは `@stayingupwind/sdk/durable-object` を通じて利用できます。ローカルの `upwind dev` と `upwind build` に加え、対応するデプロイ先でも同様です。このページは、対応ホストを利用するアプリ開発者と、対応を検討するホスト向けです。
+Durable Object は、Cloudflare が世界全体で名前ごとに 1 インスタンスだけ実行する、独自に定義したクラスです。各インスタンスは強い整合性を持つ専用ストレージを備えます。カウンター、レート制限、チャットルーム、編集中の文書、キューなど、複数のリクエスト間で状態を一致させたい場合に使います。Upwind ではプロジェクト内にクラスを記述し、ホストがそれを登録します。ルートからは `@stayingupwind/sdk/durable-object` を通じて利用できます。ローカルの `upwind dev` と `upwind build` に加え、対応するデプロイ先でも同様です。このページは、対応ホストか [`upwind deploy`](#deploy-with-upwind-deploy) でクラスを実行するアプリ開発者と、対応を検討するホスト向けです。
 
 ```ts title="app/api/visits/route.ts"
 import { durableObject } from '@stayingupwind/sdk';
@@ -20,7 +20,7 @@ export async function POST() {
 
 ## 始める前に
 
-- **Durable Objects を実行できるホスト、またはローカル開発環境。** ホストが各クラスを登録し、実行します。`upwind deploy` はまだ Durable Objects をバインドできず、ネイティブ Node.js ターゲットでも利用できません。[実行できる環境](#where-they-run)を参照してください。
+- **Durable Objects を実行できるホスト、またはローカル開発環境。** ホストが各クラスを登録し、実行します。:badge[次のリリース]{tone="next"} `upwind deploy` は、クラスを自分の Cloudflare アカウントで実行します。0.9.0 までは、独自の Durable Objects があるビルドを拒否します。ネイティブ Node.js ターゲットでは利用できません。[実行できる環境](#where-they-run)を参照してください。
 - **`upwind`、`@stayingupwind/adapter`、`@stayingupwind/sdk`** をすべて同じリリースでプロジェクトにインストールします。ローカルランタイムはアダプターを使ってクラスをバンドルするため、`upwind dev` でもアダプターが必要です。
 
   ::pm{type="install" pkg="@stayingupwind/sdk"}
@@ -108,6 +108,7 @@ UPWIND_DURABLE_OBJECTS='[{"name":"COUNTERS","module":"src/objects/counter.ts","c
 ```
 
 - **どちらのコマンドもこの変数を読み取ります。** `upwind dev` と `upwind build` は各クラスをローカルで実行します。`upwind build`（およびアダプターを指定した `next build`）は各クラスをビルドしてデプロイ用バンドルにも含めます。
+- **`upwind deploy` は、ここに書いたクラスをデプロイします。** :badge[次のリリース]{tone="next"} [`upwind deploy` でデプロイする](#deploy-with-upwind-deploy)を参照してください。
 - **`.env` には書かず、コマンドの環境変数に指定してください。** ローカルストレージは Next.js が `.env` ファイルを読み込む前に起動します。
 - **登録情報を変更したら `upwind dev` を再起動してください。** クラスやそのインポート先を編集した場合は開発サーバーが自動で再起動します。
 
@@ -199,17 +200,54 @@ export default function Home() {
 - **登録名がデフォルトストアと同じ場合**（`UPWIND_KV` など）、登録名が優先されます。デフォルトストアは専用の別名に移り、データは維持され、SDK のデフォルトエクスポートから引き続き参照できます。
 - **`next dev` を直接実行しても何も公開されません。** `durableObject()` は `undefined` を返し、デフォルトエクスポートは例外を投げます。
 
+## `upwind deploy` でデプロイする :badge[次のリリース]{tone="next"}
+
+`upwind deploy` は、アプリのほかの部分と一緒に、クラスを自分の Cloudflare アカウントにデプロイします。登録情報は `upwind dev` と同じ方法で渡します。
+
+```sh
+UPWIND_DURABLE_OBJECTS='[{"name":"COUNTERS","module":"src/objects/counter.ts","className":"Counter"}]' pnpm exec upwind deploy
+```
+
+登録情報を読み取るのはビルドなので、デプロイのたびに指定してください。ビルドとデプロイを分けている場合は、`--build-only` のビルドに指定します。
+
+- **クラスごとに専用の Worker を 1 つ用意します。** 名前は、`<name>-do-` の後に、登録した `name` から作る 16 進数 24 桁を付けたものです。この Worker が、SQLite ストレージを使うクラスの名前空間と、その中の全オブジェクトのデータを持ちます。どのクラスがどの Worker に入るかは `upwind deploy --dry-run` で確認できます。
+- **その Worker を全デプロイで共有します。** 名前空間を作るのは一度だけです。各デプロイの Function には、登録した `name` でこの名前空間をバインドするため、どのデプロイからも同じオブジェクトにアクセスします。クラス名やファイルの場所は変更できます。`name` を変えると別の名前空間になり、空の状態から始まります。
+- **クラスの `env`** には、アプリの Function と同じものが入ります。シークレット、`deploy.storage`、`deploy.bindings`、登録したすべての名前空間です。
+
+### クラスのコードが変わるとき
+
+Function はデプロイごとに分かれていますが、クラスは全デプロイで 1 つです。新しいコードは、切り替えの前から公開中のデプロイにも応答します。
+
+1. デプロイは、変更のあったクラスを、新しいデプロイの Function の直前にアップロードします。そのため、新しいデプロイのチェックには、一緒にビルドしたクラスが使われます。
+2. チェックに失敗した場合や、エラーで止まった場合は、クラスを直前のコードに戻します。途中で強制終了した場合は新しいコードのまま残るので、もう一度デプロイしてください。
+
+また Cloudflare は、実行中のオブジェクトが元のコードを[最大 5 分間](https://developers.cloudflare.com/durable-objects/deployments/durable-objects-code-updates/)使い続けることを認めています。したがって、どのデプロイの前後でも、古いコードと新しいコードが互いを呼び出します。
+
+- **使う前に追加し、使うのをやめてから削除してください。** メソッドを追加したら、呼び出すのは次のデプロイからにします。削除するときは、先に呼び出しをやめたデプロイを出し、その後のデプロイで削除します。
+- **データは元に戻りません。** 新しいコードが書き込んだものは、変更したテーブルも含めて、デプロイに失敗した後もロールバックした後も残ります。テーブルは、古いコードでも動く形で変更してください。
+- **`upwind rollback` はクラスも戻します。** 戻り先のデプロイと一緒にデプロイしたコードになります。Cloudflare が Worker ごとに保持する 100 件のバージョンに、そのコードが残っていないデプロイには戻せません。
+- **変更のないクラスは動き続けます。** 再びアップロードするのは、コード、バインディング、`deploy.logs` のいずれかが変わったときだけです。ただし、シークレットを渡しているクラスは例外です。値が変わったかどうかを Upwind は確認できないため、デプロイのたびにアップロードし、実行中のオブジェクトは再起動します。[`deploy.bindings`](/docs/deploy/cloudflare#resources-already-on-your-account) の `secrets-store-secret` なら、これは起こりません。
+
+### クラスを削除する
+
+ビルドに含まれなくなったクラスは、データとともにアカウントに残り、実行計画に表示されます。設定済みのアラームも動き続けます。`UPWIND_DURABLE_OBJECTS` を指定せずにデプロイした場合も同じです。`upwind destroy` もクラスを残します。`--include-storage` を付けると、プロジェクトの全クラスを**データごと**削除します。
+
+### まだ対応していないもの
+
+- **[Container](/docs/storage/containers) を使うクラス。** デプロイはビルドを拒否します。
+- **アカウントにすでにある名前空間。** 別の Worker に同じクラスがあっても、クラスは新しい空の名前空間から始まります。その Worker の名前空間を使い続けるには、[`deploy.bindings`](/docs/deploy/cloudflare#resources-already-on-your-account) でバインドしてください。
+
 ## 実行できる環境
 
-| 環境                           | Durable Objects                                                                                                                                                                                                                             |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `upwind dev` と `upwind build` | `UPWIND_DURABLE_OBJECTS` を使ってローカルで実行します。                                                                                                                                                                                     |
-| 登録に対応するホスト           | 登録情報に従いホストが実行します。配置、分離、保持、更新、削除はホストが管理します。デプロイやロールバックの方法はホストのドキュメントを確認してください。                                                                                  |
-| `upwind preview`               | 拒否されます。`<deployment> has Durable Objects of its own (COUNTERS), and a local stack runs none for it`                                                                                                                                  |
-| `upwind deploy`                | 拒否されます。`the build has Durable Objects of its own (COUNTERS), which a self-hosted deployment does not bind yet`。ほかの部分だけデプロイするには `UPWIND_DURABLE_OBJECTS` を指定せずにビルドしてください。                             |
-| `upwind deploy --dry-run`      | 案を表示します。各クラスを置く Worker と必要になる SQLite の初期化を計画に示し、終了コード 0 で終わります。名前空間の所有者やマイグレーションの状態は確認せず、実際のデプロイは引き続き拒否されます。0.7.0 まではドライランも拒否されます。 |
-| `upwind build --target=node`   | 拒否されます。`@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`                                                                                                         |
-| Vercel                         | 利用できません。                                                                                                                                                                                                                            |
+| 環境                           | Durable Objects                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `upwind dev` と `upwind build` | `UPWIND_DURABLE_OBJECTS` を使ってローカルで実行します。                                                                                                                                                                                                                                                                                                                                                               |
+| 登録に対応するホスト           | 登録情報に従いホストが実行します。配置、分離、保持、更新、削除はホストが管理します。デプロイやロールバックの方法はホストのドキュメントを確認してください。                                                                                                                                                                                                                                                            |
+| `upwind preview`               | 拒否されます。`<deployment> has Durable Objects of its own (COUNTERS), and a local stack runs none for it`                                                                                                                                                                                                                                                                                                            |
+| `upwind deploy`                | :badge[次のリリース]{tone="next"} 自分の Cloudflare アカウントで、クラスごとに専用の Worker で実行します。[`upwind deploy` でデプロイする](#deploy-with-upwind-deploy)を参照してください。0.9.0 までは拒否されます。`the build has Durable Objects of its own (COUNTERS), which a self-hosted deployment does not bind yet`。ほかの部分だけデプロイするには `UPWIND_DURABLE_OBJECTS` を指定せずにビルドしてください。 |
+| `upwind deploy --dry-run`      | 実行はしません。各クラスを置く Worker を実行計画に表示します。0.8.0 から 0.9.0 では案の表示だけで、実際のデプロイは拒否されます。0.7.0 まではドライランも拒否されます。                                                                                                                                                                                                                                               |
+| `upwind build --target=node`   | 拒否されます。`@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`                                                                                                                                                                                                                                                                                   |
+| Vercel                         | 利用できません。                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 ## 制限
 
@@ -226,17 +264,18 @@ export default function Home() {
 
 ## トラブルシューティング
 
-| 表示や症状                                                                                                        | 原因                                                                                                            | 対処方法                                                                                        |
-| ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `durableObject('COUNTERS')` が `undefined` になる                                                                 | その名前で何も公開されていません。`next dev` の直接実行、登録漏れやスペルミス、クラスの起動失敗が考えられます。 | `UPWIND_DURABLE_OBJECTS` を設定して `upwind dev` を実行し、`upwind:` で始まる出力を確認します。 |
-| `upwind: could not prepare a local Durable Object; … install @stayingupwind/adapter to run local Durable Objects` | プロジェクトにアダプターがインストールされていません。                                                          | `@stayingupwind/adapter` を開発用の依存関係に追加してください。                                 |
-| `… the installed adapter does not support Durable Objects; install matching upwind packages`                      | `upwind` とアダプターのリリースが異なります。                                                                   | 両方を同じリリースでインストールしてください。                                                  |
-| `upwind: could not prepare a local Durable Object; …` に続く JSON またはスキーマのエラー                          | `UPWIND_DURABLE_OBJECTS` の JSON が無効か、登録情報が上記のルールに違反しています。                             | JSON を修正してください。                                                                       |
-| `@stayingupwind/adapter: invalid Durable Object declarations in UPWIND_DURABLE_OBJECTS`                           | 上記と同じ問題がビルド中に発生し、ビルドが失敗しました。                                                        | JSON を修正してください。                                                                       |
-| `@stayingupwind/adapter: COUNTERS: the Durable Object module … does not exist or cannot be resolved`              | `module` がファイルを指していません。                                                                           | プロジェクトディレクトリーからの相対パスを使ってください。                                      |
-| `@stayingupwind/adapter: COUNTERS: the Durable Object module must be a file inside the project directory`         | `module` がリンクなどを経由してプロジェクト外を指しています。                                                   | クラスをプロジェクト内に移動してください。                                                      |
-| `@stayingupwind/adapter: COUNTERS: the Durable Object module … imports what cannot be resolved`                   | クラスのインポート先が見つかりません。                                                                          | インストールするかパスを修正してください。後続の行に各インポートが表示されます。                |
-| 型チェックで `Cannot find module 'cloudflare:workers'`                                                            | アプリの TypeScript に Cloudflare の型がありません。                                                            | [クラスの型チェック](#write-the-class)を参照してください。                                      |
+| 表示や症状                                                                                                              | 原因                                                                                                            | 対処方法                                                                                                   |
+| ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `durableObject('COUNTERS')` が `undefined` になる                                                                       | その名前で何も公開されていません。`next dev` の直接実行、登録漏れやスペルミス、クラスの起動失敗が考えられます。 | `UPWIND_DURABLE_OBJECTS` を設定して `upwind dev` を実行し、`upwind:` で始まる出力を確認します。            |
+| `upwind: could not prepare a local Durable Object; … install @stayingupwind/adapter to run local Durable Objects`       | プロジェクトにアダプターがインストールされていません。                                                          | `@stayingupwind/adapter` を開発用の依存関係に追加してください。                                            |
+| `… the installed adapter does not support Durable Objects; install matching upwind packages`                            | `upwind` とアダプターのリリースが異なります。                                                                   | 両方を同じリリースでインストールしてください。                                                             |
+| `upwind: could not prepare a local Durable Object; …` に続く JSON またはスキーマのエラー                                | `UPWIND_DURABLE_OBJECTS` の JSON が無効か、登録情報が上記のルールに違反しています。                             | JSON を修正してください。                                                                                  |
+| `@stayingupwind/adapter: invalid Durable Object declarations in UPWIND_DURABLE_OBJECTS`                                 | 上記と同じ問題がビルド中に発生し、ビルドが失敗しました。                                                        | JSON を修正してください。                                                                                  |
+| `@stayingupwind/adapter: COUNTERS: the Durable Object module … does not exist or cannot be resolved`                    | `module` がファイルを指していません。                                                                           | プロジェクトディレクトリーからの相対パスを使ってください。                                                 |
+| `@stayingupwind/adapter: COUNTERS: the Durable Object module must be a file inside the project directory`               | `module` がリンクなどを経由してプロジェクト外を指しています。                                                   | クラスをプロジェクト内に移動してください。                                                                 |
+| `@stayingupwind/adapter: COUNTERS: the Durable Object module … imports what cannot be resolved`                         | クラスのインポート先が見つかりません。                                                                          | インストールするかパスを修正してください。後続の行に各インポートが表示されます。                           |
+| `upwind: warning: COUNTERS may still run the code this run gave it, which the live deployment was not deployed with: …` | デプロイまたはロールバックで切り替えが行われず、クラスを元のコードに戻すこともできませんでした。                | もう一度デプロイするか、表示されたバージョンに Cloudflare のダッシュボードでトラフィックを戻してください。 |
+| 型チェックで `Cannot find module 'cloudflare:workers'`                                                                  | アプリの TypeScript に Cloudflare の型がありません。                                                            | [クラスの型チェック](#write-the-class)を参照してください。                                                 |
 
 ## 関連ページ
 

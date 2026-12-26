@@ -89,7 +89,9 @@ export default createAdapter({
 
 ## 自分の Durable Object クラスをデプロイできますか？
 
-`upwind deploy` では、まだできません。別の Worker が持つ名前空間は、`deploy.bindings` でバインドできます。アプリ自身が定義するクラスがある場合、デプロイはその旨を示して止まります。[Cloudflare のガイド](/docs/deploy/cloudflare)を参照してください。
+:badge[次のリリース]{tone="next"} できます。`upwind deploy` は、クラスごとに専用の Worker を自分のアカウントに用意し、そのデータを全デプロイで共有します。[`upwind deploy` でデプロイする](/docs/storage/durable-objects#deploy-with-upwind-deploy)を参照してください。
+
+0.9.0 まではできません。アプリ自身が定義するクラスがある場合、デプロイはその旨を示して止まります。別の Worker が持つ名前空間は、`deploy.bindings` でバインドできます。[Cloudflare のガイド](/docs/deploy/cloudflare)を参照してください。
 
 ## `next/image` は、最初から画像を最適化しますか？
 

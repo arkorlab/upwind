@@ -1,4 +1,4 @@
-/* eslint-disable unicorn/no-keyword-prefix -- Matches the Durable Object bundle and migration fields. */
+/* eslint-disable unicorn/no-keyword-prefix -- Matches the Durable Object bundle and upload fields. */
 import { DURABLE_OBJECT_EXPORT } from '@stayingupwind/core/bundle';
 import { describe, expect, it } from 'vitest';
 
@@ -14,73 +14,53 @@ const input = {
   reservedBindings: new Set<string>(),
 };
 
-function firstObject() {
-  const plan = planOwnedDurableObjects(input);
-  if (plan.status !== 'preview' || plan.objects[0] === undefined) {
-    throw new Error('Expected a preview with one object');
+function objectsOf(plan: ReturnType<typeof planOwnedDurableObjects>) {
+  if (plan.status !== 'planned') {
+    throw new Error(`Expected a plan, and got ${plan.problems.join(' ')}`);
   }
-  return plan.objects[0];
+  return plan.objects;
 }
 
-describe('owned Durable Object deployment preview', () => {
-  it('previews a stable owner and conditional SQLite initialization while prior state is unknown', () => {
-    const preview = planOwnedDurableObjects(input);
+describe('the Workers a build keeps its Durable Object classes in', () => {
+  it('are named by the project and the binding, and export the one class name', () => {
+    const plan = planOwnedDurableObjects(input);
+    const [object] = objectsOf(plan);
 
-    expect(preview).toStrictEqual({
-      status: 'preview',
-      priorState: 'unverified',
+    expect(plan).toStrictEqual({
+      status: 'planned',
       objects: [
         {
           binding: 'COUNTER',
-          ownerWorker: firstObject().ownerWorker,
+          ownerWorker: object?.ownerWorker,
           sourceClass: 'Counter',
           classExport: DURABLE_OBJECT_EXPORT,
           storage: 'sqlite',
-          migration: { kind: 'initial-if-absent', newSqliteClasses: [DURABLE_OBJECT_EXPORT] },
         },
       ],
     });
-    expect(firstObject().ownerWorker).toMatch(/^shop-do-[a-f\d]{24}$/u);
-    expect(planOwnedDurableObjects(input)).toStrictEqual(preview);
+    expect(object?.ownerWorker).toMatch(/^shop-do-[a-f\d]{24}$/u);
+    expect(planOwnedDurableObjects(input)).toStrictEqual(plan);
   });
 
-  it('distinguishes confirmed empty inventory from unknown prior state', () => {
-    const plan = planOwnedDurableObjects({ ...input, priorOwnedBindings: [] });
-
-    expect(plan).toMatchObject({
-      status: 'preview',
-      priorState: 'supplied',
-      objects: [{ migration: { kind: 'initial', newSqliteClasses: [DURABLE_OBJECT_EXPORT] } }],
-    });
-  });
-
-  it('keeps the owner through source refactoring and adds only new bindings', () => {
-    const prior = firstObject();
+  it('stay the same through source refactoring, whatever is registered beside them', () => {
+    const [before] = objectsOf(planOwnedDurableObjects(input));
     const renamedSource = { ...counter, className: 'CountersV2', module: 'src/state.ts' };
     const events = { ...counter, name: 'EVENTS', className: 'Events' };
-
-    expect(
+    const objects = objectsOf(
       planOwnedDurableObjects({
         ...input,
         declarations: [events, renamedSource],
         exportsByBinding: exportsFor('EVENTS', 'COUNTER'),
-        priorOwnedBindings: [prior],
       }),
-    ).toMatchObject({
-      status: 'preview',
-      objects: [
-        {
-          binding: 'COUNTER',
-          ownerWorker: prior.ownerWorker,
-          sourceClass: 'CountersV2',
-          migration: { kind: 'none' },
-        },
-        { binding: 'EVENTS', migration: { kind: 'initial' } },
-      ],
-    });
+    );
+
+    expect(objects).toMatchObject([
+      { binding: 'COUNTER', ownerWorker: before?.ownerWorker, sourceClass: 'CountersV2' },
+      { binding: 'EVENTS' },
+    ]);
   });
 
-  it('sorts mappings without collapsing bindings that differ only in case', () => {
+  it('are in a stable order, with bindings that differ only in case kept apart', () => {
     const declarations = [{ ...counter, name: 'counter' }, counter];
     const plan = planOwnedDurableObjects({
       ...input,
@@ -96,13 +76,13 @@ describe('owned Durable Object deployment preview', () => {
       }),
     );
 
-    const objects = plan.status === 'preview' ? plan.objects : [];
+    const objects = objectsOf(plan);
 
     expect(objects.map((object) => object.binding)).toStrictEqual(['COUNTER', 'counter']);
     expect(new Set(objects.map((object) => object.ownerWorker)).size).toBe(2);
   });
 
-  it('rejects duplicate and reserved bindings before producing migration suggestions', () => {
+  it('are none for a duplicate or a reserved binding', () => {
     expect(
       planOwnedDurableObjects({
         ...input,
@@ -118,7 +98,7 @@ describe('owned Durable Object deployment preview', () => {
     });
   });
 
-  it('fails closed when a class entry is absent, mismatched or lacks the fixed export', () => {
+  it('are none where a class entry is absent, mismatched or lacks the fixed export', () => {
     expect(planOwnedDurableObjects({ ...input, exportsByBinding: new Map() })).toMatchObject({
       status: 'invalid',
       problems: ['Durable Object binding "COUNTER" has no inspected entry module.'],
@@ -142,56 +122,24 @@ describe('owned Durable Object deployment preview', () => {
     });
   });
 
-  it('rejects a removed or renamed binding instead of proposing deletion or adoption', () => {
-    const renamedBinding = { ...counter, name: 'COUNTER_V2' };
+  it('are none for a class that runs a Container', () => {
+    const container = {
+      image: { reference: 'docker.io/example/jobs:1' },
+      instanceType: 'lite' as const,
+      maxInstances: 1,
+    };
 
     expect(
-      planOwnedDurableObjects({
-        ...input,
-        declarations: [renamedBinding],
-        exportsByBinding: exportsFor('COUNTER_V2'),
-        priorOwnedBindings: [firstObject()],
-      }),
+      planOwnedDurableObjects({ ...input, declarations: [{ ...counter, container }] }),
     ).toStrictEqual({
       status: 'invalid',
       problems: [
-        'Prior Durable Object binding "COUNTER" is missing from the build; deletion or rename is not supported.',
+        'Durable Object binding "COUNTER" requires a Container, which a self-hosted deployment does not run yet.',
       ],
     });
   });
 
-  it('rejects a different prior owner rather than adopting an existing namespace', () => {
-    expect(
-      planOwnedDurableObjects({
-        ...input,
-        priorOwnedBindings: [{ ...firstObject(), ownerWorker: 'different-worker' }],
-      }),
-    ).toStrictEqual({
-      status: 'invalid',
-      problems: [
-        'Prior Durable Object binding "COUNTER" does not match the proposed owner, export or SQLite storage; adoption is not supported.',
-      ],
-    });
-  });
-
-  it('rejects incompatible storage and duplicate entries in a supplied inventory', () => {
-    const prior = firstObject();
-
-    expect(
-      planOwnedDurableObjects({
-        ...input,
-        priorOwnedBindings: [{ ...prior, storage: 'legacy-key-value' }, prior],
-      }),
-    ).toStrictEqual({
-      status: 'invalid',
-      problems: [
-        'Prior Durable Object binding "COUNTER" does not match the proposed owner, export or SQLite storage; adoption is not supported.',
-        'Prior Durable Object inventory repeats binding "COUNTER".',
-      ],
-    });
-  });
-
-  it('rejects invalid project or declaration names', () => {
+  it('are none for an invalid project or declaration name', () => {
     expect(planOwnedDurableObjects({ ...input, project: 'shop/@!' })).toMatchObject({
       status: 'invalid',
     });
@@ -207,13 +155,9 @@ describe('owned Durable Object deployment preview', () => {
     });
   });
 
-  it('keeps empty plans empty without an inventory', () => {
+  it('are none for a build with no class', () => {
     expect(
-      planOwnedDurableObjects({
-        ...input,
-        declarations: [],
-        exportsByBinding: new Map(),
-      }),
-    ).toStrictEqual({ status: 'preview', priorState: 'unverified', objects: [] });
+      planOwnedDurableObjects({ ...input, declarations: [], exportsByBinding: new Map() }),
+    ).toStrictEqual({ status: 'planned', objects: [] });
   });
 });

@@ -89,7 +89,9 @@ Do not assume that a Worker entry of your own carries over: Upwind builds the Wo
 
 ## Can I deploy my own Durable Object classes?
 
-Not yet with `upwind deploy`. A namespace that another Worker owns can be bound with `deploy.bindings`. For classes your app defines, the deploy stops and says so. See [the Cloudflare guide](/docs/deploy/cloudflare).
+:badge[Next release]{tone="next"} Yes: `upwind deploy` puts each class in a Worker of its own on your account, and every deployment shares its data. See [Deploy with `upwind deploy`](/docs/storage/durable-objects#deploy-with-upwind-deploy).
+
+Up to 0.9.0, no: for classes your app defines, the deploy stops and says so. A namespace that another Worker owns can be bound with `deploy.bindings`. See [the Cloudflare guide](/docs/deploy/cloudflare).
 
 ## Does `next/image` optimize images out of the box?
 

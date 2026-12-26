@@ -30,7 +30,8 @@ import { AGENT_PATHS, OWNER_KEY } from './workers/protocol.ts';
  * deployment, the Workers behind them, and the stores.
  *
  * Only what the owner mark says is the project's (`account.ts`), and only with `--yes`. The stores
- * the application asked for (`deploy.storage`) hold its data, not a deployment's, and are deleted
+ * the application asked for (`deploy.storage`) hold its data, not a deployment's, and so do the
+ * Workers its Durable Object classes are kept in, whose namespaces go with them. Those are deleted
  * only with `--include-storage`; without it they are listed, and left — and so is the bucket, with
  * the owner mark and nothing else in it: the record of them, which a later deploy takes them up
  * again by, as the project's, and a later destroy deletes them by.
@@ -116,6 +117,32 @@ async function emptyBucket(
   say(`emptied ${names.artifactsBucket} of ${String(await purge(session.client))} objects`);
 }
 
+/** One of the application's stores deleted with its data; why it was not, where it was left. */
+async function deleteStore(
+  scope: AccountScope,
+  name: string,
+  id: string,
+): Promise<string | undefined> {
+  if (name.startsWith('kv:')) {
+    await deleteKvNamespace(scope, id);
+  } else if (name.startsWith('d1:')) {
+    await deleteD1Database(scope, id);
+  } else if (name.startsWith('do:')) {
+    // `force`: the classes are bound to one another. A class's namespace goes with its Worker.
+    await deleteScript(scope, id, { force: true });
+  } else {
+    try {
+      await deleteBucket(scope, id);
+    } catch (error) {
+      if (error instanceof CloudflareApiError && error.codes.includes(BUCKET_NOT_EMPTY)) {
+        return 'which still holds objects: empty it, and run this again';
+      }
+      throw error;
+    }
+  }
+  return undefined;
+}
+
 /** The application's stores, deleted where asked to, and listed where not. */
 async function applicationStores(
   scope: AccountScope,
@@ -123,28 +150,21 @@ async function applicationStores(
   includeStorage: boolean,
 ): Promise<LeftStore[]> {
   const left: LeftStore[] = [];
-  const made = Object.entries(recorded).filter(([name]) => /^(?:kv|d1|r2):/u.test(name));
+  const made = Object.entries(recorded)
+    .filter(([name]) => /^(?:kv|d1|do|r2):/u.test(name))
+    // The classes first: each is bound to the stores, and an object of one may still be running.
+    .toSorted(([a], [b]) => Number(b.startsWith('do:')) - Number(a.startsWith('do:')));
   for (const [name, id] of made) {
     if (!includeStorage) {
       left.push({ name, id });
       continue;
     }
-    if (name.startsWith('kv:')) {
-      await deleteKvNamespace(scope, id);
-    } else if (name.startsWith('d1:')) {
-      await deleteD1Database(scope, id);
+    const why = await deleteStore(scope, name, id);
+    if (why === undefined) {
+      say(`deleted ${name}`);
     } else {
-      try {
-        await deleteBucket(scope, id);
-      } catch (error) {
-        if (error instanceof CloudflareApiError && error.codes.includes(BUCKET_NOT_EMPTY)) {
-          left.push({ name, id, why: 'which still holds objects: empty it, and run this again' });
-          continue;
-        }
-        throw error;
-      }
+      left.push({ name, id, why });
     }
-    say(`deleted ${name}`);
   }
   return left;
 }

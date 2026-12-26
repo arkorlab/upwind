@@ -14,7 +14,7 @@ import {
   existingBindingsOf,
   uploadBindingOf,
 } from '../../src/deploy/existing-bindings.ts';
-import { functionScriptName, projectNames } from '../../src/deploy/names.ts';
+import { functionScriptName, objectOwnerName, projectNames } from '../../src/deploy/names.ts';
 import { projectLockBucket } from '../../src/deploy/project-lock.ts';
 import { runRollback } from '../../src/deploy/rollback.ts';
 import { bundleOf, deployableFunction, moduleOf, writeBundle } from './bundle.ts';
@@ -197,6 +197,12 @@ describe('a binding to a resource on the account', () => {
         service: functionScriptName(PROJECT, createId('dpl'), 'app'),
       },
       { name: 'EDGE_DO', type: 'durable-object', className: 'X', scriptName: NAMES.edge },
+      {
+        name: 'OWN_DO',
+        type: 'durable-object',
+        className: 'X',
+        scriptName: objectOwnerName(PROJECT, 'COUNTERS'),
+      },
       { name: 'SITE', type: 'service', service: NAMES.edge },
     ];
 
@@ -220,6 +226,9 @@ describe('a binding to a resource on the account', () => {
         /deploy\.bindings\.OLD names shop-[a-z\d]{25}-app, a Worker upwind deploy makes/u,
       ),
       expect.stringMatching(/deploy\.bindings\.EDGE_DO names a Durable Object of shop-edge/u),
+      expect.stringMatching(
+        /deploy\.bindings\.OWN_DO names shop-do-[a-f\d]{24}, a Worker upwind deploy makes/u,
+      ),
     ]);
   });
 });

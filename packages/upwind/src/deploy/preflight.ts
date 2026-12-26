@@ -17,7 +17,7 @@ import type { DeploySettings } from './config.ts';
 import { cronProblems } from './crons.ts';
 import { isHostBound, reservedNames } from './env.ts';
 import { type FunctionScript, functionScripts } from './names.ts';
-import type { planOwnedDurableObjects } from './owned-durable-object-plan.ts';
+import type { OwnedObject } from './owned-durable-object-plan.ts';
 import { CRON_SECRET } from './workers/protocol.ts';
 
 /**
@@ -69,7 +69,7 @@ export const PROJECT_WORKERS = 5;
 /**
  * The text bindings a deploy gives every Function beside its secrets: the deployment's id, the
  * runtime, the cache's token and the response cache's lifetime (`functionBindings`), and the
- * storage manifest where the project has storage.
+ * storage manifest where the project has storage or Durable Object classes.
  */
 const HOST_VARIABLES = 4;
 
@@ -93,16 +93,15 @@ export interface Preflight {
   readonly bundle: DeploymentBundle;
   readonly functions: readonly FunctionScript[];
   /**
-   * Workers the project holds at most, at a deploy's peak: its own, and the Functions of each kept
-   * deployment, the live one, and the one being deployed.
+   * Workers the project holds at most, at a deploy's peak: its own, the owner of each of the
+   * build's Durable Object classes, and the Functions of each kept deployment, the live one, and the
+   * one being deployed.
    */
   readonly projectedWorkers: number;
   /** Every reason the deployment would be refused, in the order found. */
   readonly problems: readonly string[];
-  readonly ownedDurableObjects?: Extract<
-    ReturnType<typeof planOwnedDurableObjects>,
-    { status: 'preview' }
-  >;
+  /** The application's own Durable Object classes, each with the Worker it is kept in. */
+  readonly objects: readonly OwnedObject[];
   /** What may be wrong, where the build cannot say whether it is. */
   readonly warnings: readonly string[];
 }
@@ -165,13 +164,12 @@ interface CheckInput {
   readonly projectDir: string;
   readonly settings: DeploySettings;
   readonly secrets: ReadonlyMap<string, string>;
-  readonly ownedObjectPreview?: true;
   /** The moment a job's trigger is checked from; now, where none is given. */
   readonly now?: (() => number) | undefined;
 }
 
-/** Yield only binding names; never read or copy secret values. */
-function* previewReservedBindings(input: CheckInput, bundle: DeploymentBundle) {
+/** Every name a Function is bound by already. Names alone; never read or copy secret values. */
+function* takenBindings(input: CheckInput, bundle: DeploymentBundle) {
   yield* reservedNames(input.settings.storage);
   for (const { name } of input.settings.bindings) {
     yield name;
@@ -182,8 +180,8 @@ function* previewReservedBindings(input: CheckInput, bundle: DeploymentBundle) {
   }
 }
 
-/** What the build has that this command cannot run yet: workflows, Durable Objects, gates. */
-function unsupported(bundle: DeploymentBundle, previewOwned: boolean): string[] {
+/** What the build has that this command cannot run yet: workflows and gates. */
+function unsupported(bundle: DeploymentBundle): string[] {
   const problems: string[] = [];
   if (
     (bundle.cloudflareWorkflows?.length ?? 0) > 0 ||
@@ -196,18 +194,6 @@ function unsupported(bundle: DeploymentBundle, previewOwned: boolean): string[] 
   if (bundle.functions.workflow !== undefined) {
     problems.push(
       'the build runs workflows, and a self-hosted deployment runs no workflow World yet',
-    );
-  }
-  const objects = new Set((bundle.durableObjects ?? []).map((object) => object.name));
-  const built = bundle.functions.durableObjects;
-  if (built !== undefined) {
-    for (const name of Object.keys(built)) {
-      objects.add(name);
-    }
-  }
-  if (!previewOwned && objects.size > 0) {
-    problems.push(
-      `the build has Durable Objects of its own (${[...objects].join(', ')}), which a self-hosted deployment does not bind yet`,
     );
   }
   if (bundle.gates !== undefined) {
@@ -238,8 +224,8 @@ function beyondLimits(bundle: DeploymentBundle, input: CheckInput): string[] {
   ) {
     problems.push(`Go Proxy requires the reserved binding ${GO_PROXY_BINDING}`);
   }
-  const variables =
-    HOST_VARIABLES + input.secrets.size + (input.settings.storage.length > 0 ? 1 : 0);
+  const listed = input.settings.storage.length > 0 || (bundle.durableObjects?.length ?? 0) > 0;
+  const variables = HOST_VARIABLES + input.secrets.size + (listed ? 1 : 0);
   if (variables > MAX_WORKER_VARIABLES) {
     problems.push(
       `each Function would hold ${variables} variables and secrets, over the ${MAX_WORKER_VARIABLES} a Worker may on Workers Paid`,
@@ -250,6 +236,7 @@ function beyondLimits(bundle: DeploymentBundle, input: CheckInput): string[] {
     specs.push(['middleware', bundle.functions.middleware]);
   }
   if (bundle.functions.goProxy !== undefined) specs.push(['goProxy', bundle.functions.goProxy]);
+  specs.push(...Object.entries(bundle.functions.durableObjects ?? {}));
   for (const [name, candidate] of specs) {
     const spec = workerCliFunction(candidate);
     if (spec.modules.some((module) => module.name === METADATA_PART)) {
@@ -303,6 +290,30 @@ function mayBeWrong(input: CheckInput, bundle: DeploymentBundle): string[] {
   return warnings;
 }
 
+/**
+ * The application's own Durable Object classes, each with the Worker it would be kept in, or every
+ * reason they could not be. What reads the classes is loaded only for a build that has some.
+ */
+async function ownedObjects(
+  input: CheckInput,
+  bundleDir: string,
+  bundle: DeploymentBundle,
+): Promise<{ readonly objects: readonly OwnedObject[]; readonly problems: readonly string[] }> {
+  if ((bundle.durableObjects?.length ?? 0) === 0) {
+    return { objects: [], problems: [] };
+  }
+  const { inspectOwnedDurableObjects } = await import('./owned-durable-object-inspection.ts');
+  const plan = await inspectOwnedDurableObjects({
+    bundleDir,
+    bundle,
+    project: input.settings.project,
+    reservedBindings: new Set(takenBindings(input, bundle)),
+  });
+  return plan.status === 'planned'
+    ? { objects: plan.objects, problems: [] }
+    : { objects: [], problems: plan.problems };
+}
+
 /** Every reason this build, deployed with these settings, would be wrong. */
 export async function preflight(input: CheckInput): Promise<Preflight> {
   const { settings } = input;
@@ -313,20 +324,10 @@ export async function preflight(input: CheckInput): Promise<Preflight> {
       'deploy.workersDev is false and deploy.hostnames names nothing, so nothing would reach the edge',
     );
   }
-  const ownedPlan =
-    input.ownedObjectPreview === true && (bundle.durableObjects?.length ?? 0) > 0
-      ? await (
-          await import('./owned-durable-object-inspection.ts')
-        ).inspectOwnedDurableObjects({
-          bundleDir,
-          bundle,
-          project: settings.project,
-          reservedBindings: new Set(previewReservedBindings(input, bundle)),
-        })
-      : undefined;
+  const owned = await ownedObjects(input, bundleDir, bundle);
   problems.push(
-    ...unsupported(bundle, ownedPlan !== undefined),
-    ...(ownedPlan?.status === 'invalid' ? ownedPlan.problems : []),
+    ...unsupported(bundle),
+    ...owned.problems,
     ...cronProblems(bundle.crons, input.now?.() ?? Date.now()),
     ...clashing(settings),
     ...beyondLimits(bundle, input),
@@ -335,7 +336,8 @@ export async function preflight(input: CheckInput): Promise<Preflight> {
   const functions = functionScripts(settings.project, bundle);
   // At a deploy's peak: the deployments kept and the live one are all still there while the new
   // one's Functions are uploaded, and the oldest of them go only once the new one is live.
-  const projectedWorkers = functions.length * (settings.keep + 2) + PROJECT_WORKERS;
+  const projectedWorkers =
+    functions.length * (settings.keep + 2) + PROJECT_WORKERS + owned.objects.length;
   if (projectedWorkers > MAX_ACCOUNT_WORKERS) {
     problems.push(
       `keeping ${settings.keep} deployments of ${functions.length} Functions each would take ${projectedWorkers} Workers, over the ${MAX_ACCOUNT_WORKERS} an account on Workers Paid may hold; lower deploy.keep`,
@@ -345,9 +347,9 @@ export async function preflight(input: CheckInput): Promise<Preflight> {
     bundleDir,
     bundle,
     functions,
+    objects: owned.objects,
     projectedWorkers,
     problems,
     warnings: mayBeWrong(input, bundle),
-    ...(ownedPlan?.status === 'preview' && { ownedDurableObjects: ownedPlan }),
   };
 }

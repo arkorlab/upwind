@@ -17,22 +17,22 @@ import { compareCodeUnits } from '@stayingupwind/core/util';
 import { functionBindings } from '@stayingupwind/deploy/bindings';
 import { prefetchBlobsOf } from '@stayingupwind/deploy/prefetch';
 
+import { type ApplicationBindings, applicationBindings } from './application-bindings.ts';
 import { type ModulePart, type WorkerBinding, workerForm } from './cloudflare/form.ts';
 import { type AccountScope, putScript } from './cloudflare/workers.ts';
 import type { StorageKind } from './config.ts';
-import { type ExistingBinding, uploadBindingOf } from './existing-bindings.ts';
 import { functionScripts, type ProjectNames } from './names.ts';
 import { workerCliFunction } from './preflight.ts';
-import type { MadeStorage, ProjectStores } from './stores.ts';
+import type { ProjectStores } from './stores.ts';
 import { ensureWorker, holdReach, UNREACHED } from './uploads.ts';
 
 /**
  * A deployment's Functions, each a Worker of its own: made unreachable first (`ensureWorker`), so
  * it is never on `workers.dev` or a preview URL, then uploaded with the modules the build left and
  * the bindings every Function of the deployment is given — its id, the way to its scope of the
- * runtime cache and the token that opens it, the prefetch Worker scoped to its own blobs, the
- * application's storage and its secrets. The edge reaches each by a service binding, and nothing
- * else reaches it at all.
+ * runtime cache and the token that opens it, the prefetch Worker scoped to its own blobs — and what
+ * the application's own code is given (`application-bindings.ts`). The edge reaches each by a
+ * service binding, and nothing else reaches it at all.
  *
  * Each module is read from the build and checked against the digest the bundle names, as staging
  * checks a blob: what is uploaded is what was built.
@@ -46,8 +46,9 @@ const STORAGE_TYPES: Readonly<Record<StorageKind, ResourceType>> = {
   r2: 'r2_bucket',
   d1: 'd1',
 };
+const OBJECT_NAMESPACE: ResourceType = 'durable_object_namespace';
 
-export interface FunctionsInput {
+export interface FunctionsInput extends ApplicationBindings {
   readonly scope: AccountScope;
   readonly names: ProjectNames;
   readonly bundleDir: string;
@@ -55,12 +56,9 @@ export interface FunctionsInput {
   readonly stores: ProjectStores;
   /** The token the deployment's scope of the runtime cache opens to; none without a cache. */
   readonly token: string | undefined;
-  readonly secrets: ReadonlyMap<string, string>;
   /** Whether each Function's logs are kept (Workers Logs). */
   readonly logs: boolean;
   readonly existing: ReadonlySet<string>;
-  /** `deploy.bindings`: resources already on the account, bound to every Function as they are. */
-  readonly bindings?: readonly ExistingBinding[] | undefined;
 }
 
 /** A module's bytes, read from the build and checked against the digest its bundle names. */
@@ -76,22 +74,23 @@ async function partOf(
   return { name: module.name, type: module.type, bytes };
 }
 
-function storageBinding(store: MadeStorage): WorkerBinding {
-  switch (store.kind) {
-    case 'kv': {
-      return { type: 'kv_namespace', name: store.binding, namespace_id: store.id };
-    }
-    case 'r2': {
-      return { type: 'r2_bucket', name: store.binding, bucket_name: store.id };
-    }
-    case 'd1': {
-      return { type: 'd1', name: store.binding, id: store.id };
-    }
+/**
+ * A Worker's modules as its upload sends them, the main one first, each read from the build and
+ * checked against the digest its bundle names.
+ */
+export async function moduleParts(
+  bundleDir: string,
+  scriptName: string,
+  spec: FunctionSpec,
+): Promise<ModulePart[]> {
+  const main = spec.modules.filter((module) => module.name === spec.mainModule);
+  if (main.length !== 1) {
+    throw new Error(
+      `${scriptName}'s main module ${spec.mainModule} is not one of its modules once`,
+    );
   }
-}
-
-function secretBinding([name, text]: readonly [string, string]): WorkerBinding {
-  return { type: 'secret_text', name, text };
+  const ordered = [...main, ...spec.modules.filter((module) => module.name !== spec.mainModule)];
+  return Promise.all(ordered.map((module) => partOf(bundleDir, module)));
 }
 
 /** What every Function of the deployment is bound to. */
@@ -110,13 +109,13 @@ export function bindingsOf(input: FunctionsInput): WorkerBinding[] {
             token,
           },
   });
-  const listed = stores.storage
-    .map((store) => ({ name: store.binding, type: STORAGE_TYPES[store.kind] }))
-    .toSorted((a, b) => compareCodeUnits(a.name, b.name));
+  // What the SDK's accessors find, by name and kind: a binding not listed is one they do not see.
+  const listed = [
+    ...stores.storage.map((store) => ({ name: store.binding, type: STORAGE_TYPES[store.kind] })),
+    ...stores.objects.map(({ binding }) => ({ name: binding, type: OBJECT_NAMESPACE })),
+  ].toSorted((a, b) => compareCodeUnits(a.name, b.name));
   return [
-    ...[...input.secrets].map((secret) => secretBinding(secret)),
-    ...stores.storage.map((store) => storageBinding(store)),
-    ...(input.bindings ?? []).map((binding) => uploadBindingOf(binding)),
+    ...applicationBindings(input),
     ...(listed.length === 0
       ? []
       : [
@@ -163,14 +162,7 @@ async function uploadOne(
   spec: FunctionSpec,
   bindings: readonly WorkerBinding[],
 ): Promise<void> {
-  const main = spec.modules.filter((module) => module.name === spec.mainModule);
-  if (main.length !== 1) {
-    throw new Error(
-      `${scriptName}'s main module ${spec.mainModule} is not one of its modules once`,
-    );
-  }
-  const ordered = [...main, ...spec.modules.filter((module) => module.name !== spec.mainModule)];
-  const parts = await Promise.all(ordered.map((module) => partOf(input.bundleDir, module)));
+  const parts = await moduleParts(input.bundleDir, scriptName, spec);
   await ensureWorker(input.scope, scriptName, UNREACHED, input.existing);
   await putScript(
     input.scope,

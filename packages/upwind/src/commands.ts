@@ -319,12 +319,15 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
     description: 'Delete everything `upwind deploy` made for this project on your account.',
     usage: ['upwind destroy [directory] --yes [options]'],
     examples: [
-      ['upwind destroy --yes', 'Delete all but deploy.storage'],
-      ['upwind destroy --yes --include-storage', 'Delete deploy.storage too, with data'],
+      ['upwind destroy --yes', 'Delete all but its storage'],
+      ['upwind destroy --yes --include-storage', 'Delete its storage too, with data'],
     ],
     options: [
       { long: 'yes', description: 'Confirm the deletion; nothing is deleted without it' },
-      { long: 'include-storage', description: 'Also delete deploy.storage, with its data' },
+      {
+        long: 'include-storage',
+        description: 'Also delete storage and Durable Objects, with data',
+      },
     ],
     environment: [TOKEN, ACCOUNT],
     notes: ['What deploy.bindings refers to is never deleted.'],
