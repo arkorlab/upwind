@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
+import { CommandWords } from '@/components/command-words.tsx';
 import { cx } from '@/components/docs/cx.ts';
 import { Icon } from '@/components/docs/icon.tsx';
 import { selectText, useCopyFeedback } from '@/components/docs/use-copy-feedback.ts';
@@ -147,14 +148,14 @@ export function CheckPanel({
       className={cx(
         'max-w-full border px-4 py-3.5 text-[0.9375rem]/[1.6] tracking-normal',
         cli
-          ? 'overflow-x-auto font-mono text-[0.8125rem]/[1.7] whitespace-pre'
+          ? 'font-mono text-[0.8125rem]/[1.7] whitespace-pre-wrap'
           : 'font-sans wrap-anywhere whitespace-pre-wrap',
         field ? 'border-on-field/45' : 'border-control-border bg-bg',
         // Wide, the next step of the page stands under the panel at a fixed place: a long text scrolls.
         tucked && 'wide:max-h-70 wide:overflow-y-auto',
       )}
     >
-      {text}
+      {cli ? <CommandWords command={text} /> : text}
     </pre>
   );
 
