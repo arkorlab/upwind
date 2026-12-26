@@ -55,10 +55,10 @@ Next.js has a test suite for deployments, which checks in detail that an app beh
 
 | Served by                                                              | Passed | Failed | Not counted |
 | ---------------------------------------------------------------------- | ------ | ------ | ----------- |
-| workerd, Cloudflare's runtime, with the build `upwind deploy` makes    | 4,785  | 0      | 120         |
+| workerd, Cloudflare's runtime, with the build `upwind deploy` makes    | 4,786  | 0      | 119         |
 | Node.js, as [`upwind build --target=node`](/docs/deploy/node) makes it | 4,803  | 0      | 102         |
 
-These are the results of [2026-12-25](https://github.com/arkorlab/upwind/actions/runs/51854166466) for Next.js 16.5.3, on Node.js 24, with the Upwind on `main` after 0.9.0. The same run had no failure on Node.js 26 either. "Not counted" are mostly tests that need Vercel's own infrastructure: [the list, with reasons](https://github.com/arkorlab/upwind/blob/main/tools/deploy-tests/REVIEWED.md). OpenNext fails 1,109 cases of the suite and vinext 1,147: [the comparison](/docs/resources/comparison#nextjss-own-tests).
+These are the results of Upwind 0.9.0 with Next.js 16.5.3, on 2026-12-26: the runs for [workerd](https://github.com/arkorlab/upwind/actions/runs/51968340983) and for [Node.js](https://github.com/arkorlab/upwind/actions/runs/51972299688). "Not counted" are mostly tests that need Vercel's own infrastructure: [the list, with reasons](https://github.com/arkorlab/upwind/blob/main/tools/deploy-tests/REVIEWED.md). OpenNext fails 1,109 cases of the suite and vinext 1,147: [the comparison](/docs/resources/comparison#nextjss-own-tests).
 
 ## Which Next.js
 

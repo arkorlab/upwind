@@ -25,7 +25,7 @@ A lower price to start from, and a larger network. Cloudflare's Workers Paid sta
 
 Yes: this site is built with Upwind and runs on it. Three things stand behind a release:
 
-- **Next.js's own tests, every night.** We run the suite Next.js tests deployments with on both of Upwind's targets, the Workers runtime and Node.js. On 0.9.0, [nothing failed](https://github.com/arkorlab/upwind/actions/runs/51968340983).
+- **Next.js's own tests, every night.** We run the suite Next.js tests deployments with on both of Upwind's targets, the Workers runtime and Node.js. On 0.9.0, nothing failed on [Workers](https://github.com/arkorlab/upwind/actions/runs/51968340983) or on [Node.js](https://github.com/arkorlab/upwind/actions/runs/51972299688).
 - **A new version proves itself before it takes the traffic.** `upwind deploy` puts it beside the live one, asks it for the pages you name in [`deploy.checks`](/docs/reference/configuration#checks), and switches only once they answer. `upwind rollback` goes back, to any of the last five by default.
 - **Packages you can verify.** Every release on npm is built and published by the public repository's CI, with [provenance](https://docs.npmjs.com/generating-provenance-statements).
 

@@ -25,7 +25,7 @@ Upwind はアプリ自身の `next build` を実行し、その出力を Adapter
 
 使えます。このサイトも Upwind でビルドし、Upwind で動かしています。リリースを支えているのは次の 3 つです。
 
-- **Next.js 自身のテストを、毎晩実行しています。** Next.js がデプロイの確認に使うテストスイートを、Upwind の 2 つのターゲットである Workers ランタイムと Node.js の両方で実行します。0.9.0 での[失敗は 0 件](https://github.com/arkorlab/upwind/actions/runs/51968340983)でした。
+- **Next.js 自身のテストを、毎晩実行しています。** Next.js がデプロイの確認に使うテストスイートを、Upwind の 2 つのターゲットである Workers ランタイムと Node.js の両方で実行します。0.9.0 での失敗は、[Workers](https://github.com/arkorlab/upwind/actions/runs/51968340983) でも [Node.js](https://github.com/arkorlab/upwind/actions/runs/51972299688) でも 0 件でした。
 - **新しいバージョンには、動くことを確かめてから切り替わります。** `upwind deploy` は、公開中のバージョンの隣に新しいバージョンを置き、[`deploy.checks`](/docs/reference/configuration#checks) に書いたページをリクエストして、応答を確かめてから切り替えます。`upwind rollback` を使えば、標準で直近 5 つのどれにでも戻せます。
 - **パッケージの出どころを確認できます。** npm のリリースはすべて、公開リポジトリーの CI がビルドし、[プロビナンス](https://docs.npmjs.com/generating-provenance-statements)付きで公開しています。
 

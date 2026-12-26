@@ -55,10 +55,10 @@ Next.js には、デプロイしたアプリが Vercel 上と同じように動�
 
 | 配信方法                                                              | 合格  | 失敗 | 集計の対象外 |
 | --------------------------------------------------------------------- | ----- | ---- | ------------ |
-| Cloudflare のランタイム workerd（`upwind deploy` と同じビルド）       | 4,785 | 0    | 120          |
+| Cloudflare のランタイム workerd（`upwind deploy` と同じビルド）       | 4,786 | 0    | 119          |
 | Node.js（[`upwind build --target=node`](/docs/deploy/node) のビルド） | 4,803 | 0    | 102          |
 
-[2026-12-25 の実行結果](https://github.com/arkorlab/upwind/actions/runs/51854166466)です。Next.js 16.5.3 を、Node.js 24 と、0.9.0 より後の `main` の Upwind で実行しました。同じ実行で、Node.js 26 でも失敗はありませんでした。「集計の対象外」の多くは、Vercel 独自のインフラが必要なテストです（[理由付きの一覧](https://github.com/arkorlab/upwind/blob/main/tools/deploy-tests/REVIEWED.md)、英語）。同じテストで OpenNext は 1,109 件、vinext は 1,147 件に失敗します（[比較](/docs/resources/comparison#nextjss-own-tests)）。
+Upwind 0.9.0 と Next.js 16.5.3 を組み合わせた、2026-12-26 の結果です（[workerd の実行記録](https://github.com/arkorlab/upwind/actions/runs/51968340983)、[Node.js の実行記録](https://github.com/arkorlab/upwind/actions/runs/51972299688)）。「集計の対象外」の多くは、Vercel 独自のインフラが必要なテストです（[理由付きの一覧](https://github.com/arkorlab/upwind/blob/main/tools/deploy-tests/REVIEWED.md)、英語）。同じテストで OpenNext は 1,109 件、vinext は 1,147 件に失敗します（[比較](/docs/resources/comparison#nextjss-own-tests)）。
 
 ## 対応する Next.js のバージョン
 
