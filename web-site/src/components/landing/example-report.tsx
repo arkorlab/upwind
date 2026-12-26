@@ -205,7 +205,7 @@ export function ExampleReport({
                   id={`${id}prompt`}
                   tabIndex={0}
                   translate="no"
-                  className="mb-1 border border-on-field/45 px-3.5 py-3 font-sans text-ui-body tracking-normal wrap-anywhere whitespace-pre-wrap"
+                  className="mb-1 max-h-[min(20rem,30dvh)] overflow-y-auto border border-on-field/45 px-3.5 py-3 font-sans text-ui-body tracking-normal wrap-anywhere whitespace-pre-wrap"
                 >
                   {prompt}
                 </pre>

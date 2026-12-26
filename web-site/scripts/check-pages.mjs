@@ -404,6 +404,34 @@ async function run(origin) {
       );
     }
 
+    // The prompt in the results' foot, which does not scroll: opened, it was taller than the dialog.
+    for (const [width, height] of [
+      [375, 667],
+      [960, 600],
+      [1280, 640],
+    ]) {
+      await check(`ja ${width}x${height}: the results' prompt opens inside the window`, () =>
+        on('/ja', width, async (page) => {
+          await page.setViewportSize({ width, height });
+          await page.locator('#check button[aria-haspopup="dialog"]').click();
+          const foot = page.locator('#check dialog details:has(> pre[id$="prompt"])');
+          await foot.locator('summary').click();
+          const seen = await foot.evaluate((details) => {
+            const panel = details.parentElement.parentElement;
+            const text = details.querySelector('pre');
+            text.scrollTop = text.scrollHeight;
+            return {
+              top: panel.getBoundingClientRect().top,
+              bottom: panel.getBoundingClientRect().bottom,
+              end: Math.round(text.scrollHeight - text.clientHeight - text.scrollTop),
+            };
+          });
+          assert.ok(seen.top >= 0 && seen.bottom <= height + 1, JSON.stringify(seen));
+          assert.ok(seen.end <= 1, JSON.stringify(seen));
+        }),
+      );
+    }
+
     // The strip behind a phone's clock is the body's colour in Safari, and was white over the black page.
     for (const scheme of ['light', 'dark']) {
       await check(
