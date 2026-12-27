@@ -395,11 +395,19 @@ The general forms are:
 @stayingupwind/adapter: the app server bundle is 70.1 MiB, over the 64.0 MiB limit; its largest modules are <module> (<size>), …
 ```
 
-**Cause.** The adapter holds each Function's bundle to 64 MiB, uncompressed — the Worker size limit Cloudflare documents. The message names the five largest modules. The sizes above are an example.
+From the next release, an app that no split brings within the limit fails with one of these instead :badge[Next release]{tone="next"}:
 
-A build run by `upwind build` or `upwind deploy` first [leaves its largest prerendered pages out](/docs/develop/large-apps#large-prerendered-pages), unless `UPWIND_UNSHIPPED_PRERENDER_BODIES=none`. It then [splits the app's routes across several Functions](/docs/develop/large-apps) :badge[Next release]{tone="next"}. It fails only if one Function is still over the limit, and then says which routes that Function holds, and why they were not divided further. 0.9.0 does not split.
+```text nocopy
+@stayingupwind/adapter: /api/report does not fit in a Worker. With what every Worker of this application carries, it comes to about 73.8 MiB, over the 64.0 MiB limit, and a route is not divided between Workers.
+@stayingupwind/adapter: 3 of the 40 routes do not fit in a Worker. …
+@stayingupwind/adapter: no split of the routes brings this application within the 64.0 MiB limit: what every Worker of it carries is past that by itself.
+```
 
-**Fix.** Look at the named modules: a large dependency imported on the server by mistake, data files bundled in, or a library that has a lighter entry point. Where the message says that `functions.split` is `false`, remove it. [When an app cannot be split](/docs/develop/large-apps#when-an-app-cannot-be-split) has a fix for each case.
+**Cause.** The adapter holds each Function's bundle to 64 MiB, uncompressed — the Worker size limit Cloudflare documents. The sizes above are an example.
+
+A build run by `upwind build` or `upwind deploy` first [leaves its largest prerendered pages out](/docs/develop/large-apps#large-prerendered-pages), unless `UPWIND_UNSHIPPED_PRERENDER_BODIES=none`. It then [splits the app's routes across several Functions](/docs/develop/large-apps) :badge[Next release]{tone="next"}. It fails only if a route, or what every Function carries, is over the limit by itself. The error then lists the routes that do not fit and the largest files. 0.9.0 does not split, and names the five largest modules.
+
+**Fix.** Look at the named files: a large dependency imported on the server by mistake, data files bundled in, or a library that has a lighter entry point. Where the message says that `functions.split` is `false`, remove it. [When an app cannot be split](/docs/develop/large-apps#when-an-app-cannot-be-split) has a fix for each case.
 
 ### Configuration file errors
 

@@ -40,13 +40,13 @@ The app is always built as one Function first, exactly as it would be otherwise,
 A build that splits says why, how many Functions it makes, and what each came to:
 
 ```text nocopy
-@stayingupwind/adapter: with every route in it, the app server bundle would be 71.3 MiB, over the 64.0 MiB limit. Building 4 app Functions instead, each with some of the routes (functions.split).
+@stayingupwind/adapter: with every route in it, the app server bundle would be 69.2 MiB, over the 64.0 MiB limit. Building 4 app Functions instead, each with some of the routes (functions.split).
 …
 @stayingupwind/adapter: the routes are split across 4 app Functions
-  app: 19.9 MiB, 19.2 MiB of it code
-  app-2: 19.6 MiB, 18.9 MiB of it code
-  app-3: 19.5 MiB, 18.9 MiB of it code
-  app-4: 17.7 MiB, 17.0 MiB of it code
+  app: 19.3 MiB, 19.1 MiB of it code
+  app-2: 19.3 MiB, 19.2 MiB of it code
+  app-3: 19.6 MiB, 19.4 MiB of it code
+  app-4: 19.1 MiB, 19.0 MiB of it code
 ```
 
 The plan `upwind deploy` prints, and `upwind deploy --dry-run` before anything is deployed, lists the same Workers with their names and sizes.
@@ -104,22 +104,28 @@ Three things are never divided:
 
 - **A route**, with everything it imports.
 - **The Pages Router.** `res.revalidate()` can render any of its pages, so they all stay in one Function.
-- **What every Function carries**: Next.js's own server, `proxy.ts` or `middleware.ts`, `instrumentation.ts` and the error pages.
+- **What every Function carries**: Next.js's own server, `proxy.ts` or `middleware.ts`, `instrumentation.ts`, the error pages with the root layout around them, and the files of `public/` that are 256 KiB or smaller.
 
-Where one of them is over the limit by itself, no split helps, and the build fails. From the next release, it says which routes are in the Function that is too large, what those need, and what every Function carries :badge[Next release]{tone="next"}:
+Where one of them is over the limit by itself, no split helps, and the build fails. From the next release, it fails before it builds the Functions of the split. The error counts the routes that do not fit and names the 20 largest, with the largest files they need and what every Worker carries :badge[Next release]{tone="next"}:
 
 ```text nocopy
-@stayingupwind/adapter: the app-2 server bundle is 71.3 MiB, over the 64.0 MiB limit; its largest modules are app-2.cjs (69.8 MiB), …
-It holds /reports alone, and a route is not divided between Workers. About 65.9 MiB is what that route needs, the largest of it lib/report-data.js (52.4 MiB), …. About 5.4 MiB is in every Worker of this application, whatever routes it holds: Next.js's server, the middleware, the instrumentation hook and the error pages, the largest of it …
+@stayingupwind/adapter: /api/report does not fit in a Worker. With what every Worker of this application carries, it comes to about 73.8 MiB, over the 64.0 MiB limit, and a route is not divided between Workers.
+It needs about 72.0 MiB by itself. The largest files:
+  .next/server/chunks/app_api_report_route_0rgb2066r3odw.js: 71.7 MiB
+  next/dist/compiled/next-server/app-route-turbo.runtime.prod.js: 0.2 MiB, which 2 routes share
+  …
+About 1.8 MiB is in every Worker of this application, whatever its routes: Next.js's server, the instrumentation hook, the middleware, the error pages and the small files of public/.
 How to make a Function smaller, and when its routes can be split: https://upwind.surf/docs/develop/large-apps
 ```
 
-| What it says                                              | What to do                                                                                                                                          |
-| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `It holds <route> alone`                                  | Make that route smaller: start with the files it names ([Making a Function smaller](#making-a-function-smaller)). Or divide it into several routes. |
-| `It holds the Pages Router`                               | Move the heaviest pages to the App Router, whose routes are split one by one.                                                                       |
-| Most of the size `is in every Worker of this application` | Take the large imports out of `proxy.ts`, `middleware.ts` and `instrumentation.ts`.                                                                 |
-| `functions.split is false in <file>`                      | Remove the setting, and the routes are split.                                                                                                       |
+| What it says                                                                          | What to do                                                                                                                                                                                                         |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `<route> does not fit in a Worker`, or `<n> of the <n> routes do not fit in a Worker` | Make those routes smaller, starting with the files the error names ([Making a Function smaller](#making-a-function-smaller)). A file that several of them share is worth the most. Or divide a route into several. |
+| `the Pages Router with all of its pages … does not fit in a Worker`                   | Move the heaviest pages to the App Router, whose routes are split one by one.                                                                                                                                      |
+| `no split of the routes brings this application within the … limit`                   | Make what every Worker carries smaller. The error says how much of it is the instrumentation hook, the middleware and the not-found page with its layout: take the large imports out of those.                     |
+| `the routes of this application do not fit in 32 Workers`                             | Make the largest routes smaller. The error lists them by size.                                                                                                                                                     |
+| `the <function> server bundle is … MiB`, then `It holds <routes>`                     | The plan expected that Function to fit, and it came out over the limit. Start with the files the error names.                                                                                                      |
+| `functions.split is false in <file>`                                                  | Remove the setting, and the routes are split.                                                                                                                                                                      |
 
 ## Large prerendered pages
 
@@ -151,7 +157,7 @@ A project whose `next.config` names an adapter module of its own configures this
 
 - **The unit is a module.** Routes that share a built file go together.
 - **The Pages Router goes whole.** `res.revalidate()` can render any of its pages, so they all stay in one Function. When it asks for an App Router page held by another Function, that page is invalidated instead, as `revalidatePath` would, and its own Function renders it for the next request.
-- **Every Function carries the same base**: the middleware, the instrumentation hook, the not-found page, the Pages Router's error pages, the manifests every route reads, and the routing table, so each routes a request as Next.js would and knows where every route is.
+- **Every Function carries the same base**: the middleware, the instrumentation hook, the not-found page, the Pages Router's error pages, the manifests every route reads, the files outside `/_next/` of at most 256 KiB, and the routing table, so each routes a request as Next.js would and knows where every route is.
 - **Units are merged two at a time**, always the pair whose union adds the least code to the larger of them — routes that share a layout and its libraries first, routes that share nothing last — while the result stays within both sizes. The result is few Functions, each holding routes that share code. Few, not the fewest: the merge is greedy, because finding the fewest is bin packing, which no build should wait on.
 - **Everything is weighed** as the one Function measured it: code, WebAssembly (both against both sizes), and prerendered bodies, files a route reads and a route's own manifests (against the total alone).
 
@@ -179,10 +185,12 @@ A Function handed a request for a route it does not hold answers `421 Misdirecte
 
 Look at what makes the Function heavy first. `.arkor/dependencies.json` lists every package by bytes.
 
+- **See what a chunk is made of.** The errors name the files Turbopack wrote, such as `.next/server/chunks/….js`. `npx next experimental-analyze` (`next analyze` from Next.js 16.4) opens Next.js's [bundle analyzer](https://nextjs.org/docs/app/guides/package-bundling), which shows the server modules of each route and what imports them.
 - **Watch what middleware and instrumentation import.** `proxy.ts`, `middleware.ts` and `instrumentation.ts` are in every app Function of a split build, and in the `middleware` Function too. A large SDK imported there is paid for everywhere.
 - **Import what you use.** A library imported for one helper can bring its whole graph into the bundle.
 - **Keep large data out of code.** A JSON file imported into a module is code; the same file read with `node:fs` is data, which counts against the size but not against startup compilation.
 - **WebAssembly is counted where it is used.** A `.wasm` file travels only to the Functions whose routes import it.
+- **Keep large sets of small files out of `public/`.** A file of 256 KiB or less there is in every app Function, because a middleware rewrite can land on it. An image that a component imports (`import logo from './logo.png'`) is served from `/_next/static/`, and is in none.
 
 ## Splitting on another host
 

@@ -234,7 +234,7 @@ class handler(BaseHTTPRequestHandler):
 | 1 つの Function（非圧縮） | **64 MiB**。Cloudflare の全プラン共通。超えるアプリは[複数の Function に分割](/docs/develop/large-apps)します :badge[次のリリース]{tone="next"} |
 | 圧縮後のサイズ            | 参考値のみ。Cloudflare は 2026-09-04 に圧縮後 3 MB（Free）と 10 MB（Paid）の上限を撤廃                                                          |
 
-上限を超えるとビルドは失敗し、サイズの大きい順に 5 つのモジュールが表示されます。
+分割しても上限に収まらない場合、ビルドは失敗し、[収まらないルートが表示されます](/docs/develop/large-apps#when-an-app-cannot-be-split) :badge[次のリリース]{tone="next"}。0.9.0 のように分割しない場合は、サイズの大きい順に 5 つのモジュールが表示されます。
 
 ```text nocopy
 @stayingupwind/adapter: the app server bundle is 71.3 MiB, over the 64.0 MiB limit; its largest modules are app.cjs (52.0 MiB), …

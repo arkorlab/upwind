@@ -370,14 +370,15 @@ webpack のサーバー側の `output.chunkFilename` を変更する場合は、
 
 デプロイ後に動かないバンドルのビルドは**意図的に失敗させます**。アダプターはアップロード前にすべての Function を検査し、動かないとわかっているものを拒否します。各メッセージは `upwind:` または `@stayingupwind/adapter:` で始まり、原因を示します。初回ビルドでよくあるものを挙げます。
 
-| メッセージ                                                                                | 対処方法                                                                                                                                      |
-| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| ``no `next` is installed in …``                                                           | `next` をアプリ自体にインストールするか、コマンドにアプリのディレクトリーを渡してください。                                                   |
-| `@stayingupwind/adapter is not installed in …`                                            | アダプターをアプリの開発依存関係に追加します。                                                                                                |
-| `… could not patch …: …; this Next.js version is not supported`                           | Next.js がアダプターの想定より新しいバージョンです。`>=16.2.0 <17` の範囲のリリースを使い、問題を報告してください。                           |
-| `the app Function would not run:` に続いて一覧                                            | ランタイムが提供しないインポート、`node:vm` の呼び出し、バンドラーが追跡できなかった読み込みを確認します。                                    |
-| `the app server bundle is … MiB, over the 64.0 MiB limit`                                 | Function が大きすぎてアップロードできません。[アプリを分割できない場合](/docs/develop/large-apps#when-an-app-cannot-be-split)をご覧ください。 |
-| `@stayingupwind/adapter: upwind.config.ts: …`（または `vercel.json`、`upwind.json` など） | ビルドで扱えない cron スケジュールまたは設定値を確認します。                                                                                  |
+| メッセージ                                                                                | 対処方法                                                                                                                                                                                         |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| ``no `next` is installed in …``                                                           | `next` をアプリ自体にインストールするか、コマンドにアプリのディレクトリーを渡してください。                                                                                                      |
+| `@stayingupwind/adapter is not installed in …`                                            | アダプターをアプリの開発依存関係に追加します。                                                                                                                                                   |
+| `… could not patch …: …; this Next.js version is not supported`                           | Next.js がアダプターの想定より新しいバージョンです。`>=16.2.0 <17` の範囲のリリースを使い、問題を報告してください。                                                                              |
+| `the app Function would not run:` に続いて一覧                                            | ランタイムが提供しないインポート、`node:vm` の呼び出し、バンドラーが追跡できなかった読み込みを確認します。                                                                                       |
+| `the app server bundle is … MiB, over the 64.0 MiB limit`                                 | Function が大きすぎてアップロードできません。[アプリを分割できない場合](/docs/develop/large-apps#when-an-app-cannot-be-split)をご覧ください。                                                    |
+| `<route> does not fit in a Worker` :badge[次のリリース]{tone="next"}                      | 1 つのルートが大きすぎます。ルートは分割できません。エラーにはそのルートの大きいファイルが表示されます。[場合ごとの対処法](/docs/develop/large-apps#when-an-app-cannot-be-split)をご覧ください。 |
+| `@stayingupwind/adapter: upwind.config.ts: …`（または `vercel.json`、`upwind.json` など） | ビルドで扱えない cron スケジュールまたは設定値を確認します。                                                                                                                                     |
 
 [トラブルシューティング](/docs/resources/troubleshooting)に各メッセージの原因と対処方法を掲載しています。該当するものがない場合や、ビルドが成功しても `next start` と配信結果が異なる場合は、Next.js のバージョン、`next.config`、メッセージ全文を添えて [Issue を作成してください](https://github.com/arkorlab/upwind/issues/new)。
 

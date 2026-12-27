@@ -234,7 +234,7 @@ After `next build`, the adapter bundles each Function and audits it. Anything th
 | A Function, uncompressed | **64 MiB** — Cloudflare's limit on every plan. An app past it [is split across several](/docs/develop/large-apps) :badge[Next release]{tone="next"}. |
 | Compressed size          | Informational only. Cloudflare removed its 3 MB (Free) and 10 MB (Paid) compressed limits on 2026-09-04.                                             |
 
-Over the limit, the build fails and names the five largest modules:
+Where no split brings the app within the limit, the build fails and [names the routes that do not fit](/docs/develop/large-apps#when-an-app-cannot-be-split) :badge[Next release]{tone="next"}. Without a split, as in 0.9.0, it names the five largest modules:
 
 ```text nocopy
 @stayingupwind/adapter: the app server bundle is 71.3 MiB, over the 64.0 MiB limit; its largest modules are app.cjs (52.0 MiB), …

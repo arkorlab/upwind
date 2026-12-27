@@ -128,7 +128,7 @@ Set `deploy.images` to `true`, and `next/image` transforms images through Cloudf
 
 ### What happens if my app is too large for one Worker?
 
-Upwind splits it across several Workers, and you configure nothing :badge[Next release]{tone="next"}. Few apps get there: a Worker may hold 64 MiB. When a build would go past that, Upwind first leaves the largest prerendered pages out of the Worker, as many as it takes, and serves them from storage. If the app is still too large, `upwind deploy` puts some of its routes in each of several Workers and sends every request to the right one. The build fails only when one route needs more than a Worker holds, and then says which.
+Upwind splits it across several Workers, and you configure nothing :badge[Next release]{tone="next"}. Few apps get there: a Worker may hold 64 MiB. When a build would go past that, Upwind first leaves the largest prerendered pages out of the Worker, as many as it takes, and serves them from storage. If the app is still too large, `upwind deploy` puts some of its routes in each of several Workers and sends every request to the right one. The build fails only when one route, or what all of them share, needs more than a Worker holds, and then says which.
 
 In 0.9.0, an app that is still too large fails the build, which names its five largest modules. See [Large applications](/docs/develop/large-apps).
 

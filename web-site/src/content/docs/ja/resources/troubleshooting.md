@@ -395,11 +395,19 @@ PatchError: @stayingupwind/adapter: load-manifest could not patch /home/you/app/
 @stayingupwind/adapter: the app server bundle is 70.1 MiB, over the 64.0 MiB limit; its largest modules are <module> (<size>), …
 ```
 
-**原因。** アダプターは各 Function のバンドルを非圧縮で 64 MiB 以内に制限します。Cloudflare が明記する Worker のサイズ上限です。メッセージにはサイズの大きい順に上位 5 モジュールが表示されます。上記のサイズは一例です。
+次のリリースからは、分割しても収まらないアプリでは次のいずれかが表示されます :badge[次のリリース]{tone="next"}。
 
-`upwind build` や `upwind deploy` でビルドすると、`UPWIND_UNSHIPPED_PRERENDER_BODIES=none` でない限り、まず[大きなプリレンダリング済みページを順に除外します](/docs/develop/large-apps#large-prerendered-pages)。それでも超える場合は、[アプリのルートを複数の Function に分割します](/docs/develop/large-apps) :badge[次のリリース]{tone="next"}。失敗するのは、分割後も上限を超える Function がある場合だけです。その場合は、その Function が持つルートと、それ以上分割できなかった理由を表示します。0.9.0 は分割しません。
+```text nocopy
+@stayingupwind/adapter: /api/report does not fit in a Worker. With what every Worker of this application carries, it comes to about 73.8 MiB, over the 64.0 MiB limit, and a route is not divided between Workers.
+@stayingupwind/adapter: 3 of the 40 routes do not fit in a Worker. …
+@stayingupwind/adapter: no split of the routes brings this application within the 64.0 MiB limit: what every Worker of it carries is past that by itself.
+```
 
-**対処法。** 表示されたモジュールを調べます。誤ってサーバー側でインポートした大きな依存関係、バンドルに含まれるデータファイル、より軽量なエントリーポイントを持つライブラリーなどがないか確認してください。`functions.split` が `false` であると表示された場合は、その設定を削除します。[アプリを分割できない場合](/docs/develop/large-apps#when-an-app-cannot-be-split)に、場合ごとの対処法があります。
+**原因。** アダプターは各 Function のバンドルを非圧縮で 64 MiB 以内に制限します。Cloudflare が明記する Worker のサイズ上限です。上記のサイズは一例です。
+
+`upwind build` や `upwind deploy` でビルドすると、`UPWIND_UNSHIPPED_PRERENDER_BODIES=none` でない限り、まず[大きなプリレンダリング済みページを順に除外します](/docs/develop/large-apps#large-prerendered-pages)。それでも超える場合は、[アプリのルートを複数の Function に分割します](/docs/develop/large-apps) :badge[次のリリース]{tone="next"}。失敗するのは、1 つのルート、またはすべての Function に入る共通部分が、単独で上限を超える場合だけです。その場合は、収まらないルートと大きいファイルを表示します。0.9.0 は分割せず、サイズの大きい順に上位 5 モジュールを表示します。
+
+**対処法。** 表示されたファイルを調べます。誤ってサーバー側でインポートした大きな依存関係、バンドルに含まれるデータファイル、より軽量なエントリーポイントを持つライブラリーなどがないか確認してください。`functions.split` が `false` であると表示された場合は、その設定を削除します。[アプリを分割できない場合](/docs/develop/large-apps#when-an-app-cannot-be-split)に、場合ごとの対処法があります。
 
 ### 設定ファイルのエラー
 

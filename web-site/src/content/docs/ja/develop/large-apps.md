@@ -40,13 +40,13 @@ description: 1 つの Cloudflare Worker に収まらないアプリは、設定�
 分割したビルドは、理由、Function の数、それぞれのサイズを表示します。
 
 ```text nocopy
-@stayingupwind/adapter: with every route in it, the app server bundle would be 71.3 MiB, over the 64.0 MiB limit. Building 4 app Functions instead, each with some of the routes (functions.split).
+@stayingupwind/adapter: with every route in it, the app server bundle would be 69.2 MiB, over the 64.0 MiB limit. Building 4 app Functions instead, each with some of the routes (functions.split).
 …
 @stayingupwind/adapter: the routes are split across 4 app Functions
-  app: 19.9 MiB, 19.2 MiB of it code
-  app-2: 19.6 MiB, 18.9 MiB of it code
-  app-3: 19.5 MiB, 18.9 MiB of it code
-  app-4: 17.7 MiB, 17.0 MiB of it code
+  app: 19.3 MiB, 19.1 MiB of it code
+  app-2: 19.3 MiB, 19.2 MiB of it code
+  app-3: 19.6 MiB, 19.4 MiB of it code
+  app-4: 19.1 MiB, 19.0 MiB of it code
 ```
 
 `upwind deploy` が表示する計画にも、同じ Worker が名前とサイズ付きで並びます。`upwind deploy --dry-run` なら、デプロイする前に確認できます。
@@ -104,22 +104,28 @@ description: 1 つの Cloudflare Worker に収まらないアプリは、設定�
 
 - **1 つのルート**と、そのルートがインポートするすべて。
 - **Pages Router。** `res.revalidate()` が Pages Router のどのページもレンダリングできるように、すべて同じ Function に置きます。
-- **すべての Function に入る共通部分。** Next.js 自体のサーバー、`proxy.ts` または `middleware.ts`、`instrumentation.ts`、エラーページです。
+- **すべての Function に入る共通部分。** Next.js 自体のサーバー、`proxy.ts` または `middleware.ts`、`instrumentation.ts`、エラーページ（アプリ全体のレイアウト `app/layout` を含む）、`public/` にある 256 KiB 以下のファイルです。
 
-このうちどれかが単独で上限を超えると、分割しても収まらず、ビルドは失敗します。次のリリースからは、大きすぎる Function にどのルートが入っているか、それらのルートに何が必要か、すべての Function に何が入るかも表示します :badge[次のリリース]{tone="next"}。
+このうちどれかが単独で上限を超えると、分割しても収まらず、ビルドは失敗します。次のリリースからは、分割後の Function を作る前に失敗します。エラーには、収まらないルートの数と大きい順に 20 個までのルート名、それらに必要な大きいファイル、すべての Worker に入る共通部分が表示されます :badge[次のリリース]{tone="next"}。
 
 ```text nocopy
-@stayingupwind/adapter: the app-2 server bundle is 71.3 MiB, over the 64.0 MiB limit; its largest modules are app-2.cjs (69.8 MiB), …
-It holds /reports alone, and a route is not divided between Workers. About 65.9 MiB is what that route needs, the largest of it lib/report-data.js (52.4 MiB), …. About 5.4 MiB is in every Worker of this application, whatever routes it holds: Next.js's server, the middleware, the instrumentation hook and the error pages, the largest of it …
+@stayingupwind/adapter: /api/report does not fit in a Worker. With what every Worker of this application carries, it comes to about 73.8 MiB, over the 64.0 MiB limit, and a route is not divided between Workers.
+It needs about 72.0 MiB by itself. The largest files:
+  .next/server/chunks/app_api_report_route_0rgb2066r3odw.js: 71.7 MiB
+  next/dist/compiled/next-server/app-route-turbo.runtime.prod.js: 0.2 MiB, which 2 routes share
+  …
+About 1.8 MiB is in every Worker of this application, whatever its routes: Next.js's server, the instrumentation hook, the middleware, the error pages and the small files of public/.
 How to make a Function smaller, and when its routes can be split: https://upwind.surf/docs/develop/large-apps
 ```
 
-| 表示される内容                                          | 対処                                                                                                                                                            |
-| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `It holds <route> alone`                                | そのルートを小さくします。表示されたファイルから見直してください（[Function を小さくするには](#making-a-function-smaller)）。複数のルートに分けても構いません。 |
-| `It holds the Pages Router`                             | 特に大きいページを App Router に移します。App Router のルートは 1 つずつ分割できます。                                                                          |
-| サイズの大半が `is in every Worker of this application` | `proxy.ts`、`middleware.ts`、`instrumentation.ts` から大きなインポートを取り除きます。                                                                          |
-| `functions.split is false in <file>`                    | この設定を削除すると、ルートが分割されます。                                                                                                                    |
+| 表示される内容                                                                            | 対処                                                                                                                                                                                                                                                  |
+| ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<route> does not fit in a Worker`、または `<n> of the <n> routes do not fit in a Worker` | そのルートを小さくします。エラーに表示されたファイルから見直してください（[Function を小さくするには](#making-a-function-smaller)）。複数のルートが共有するファイルを小さくすると、効果が最も大きくなります。1 つのルートを複数に分けても構いません。 |
+| `the Pages Router with all of its pages … does not fit in a Worker`                       | 特に大きいページを App Router に移します。App Router のルートは 1 つずつ分割できます。                                                                                                                                                                |
+| `no split of the routes brings this application within the … limit`                       | すべての Worker に入る共通部分を小さくします。計測用フック、ミドルウェア、レイアウトを含む not-found ページがそれぞれ占めるサイズが表示されるので、そこから大きなインポートを取り除いてください。                                                     |
+| `the routes of this application do not fit in 32 Workers`                                 | 大きいルートから小さくします。エラーにはルートがサイズ順に並びます。                                                                                                                                                                                  |
+| `the <function> server bundle is … MiB` に続く `It holds <routes>`                        | 計画では収まる見込みだった Function が、実際には上限を超えました。エラーに表示されたファイルから見直してください。                                                                                                                                    |
+| `functions.split is false in <file>`                                                      | この設定を削除すると、ルートが分割されます。                                                                                                                                                                                                          |
 
 ## 大きなプリレンダリング済みページ
 
@@ -151,7 +157,7 @@ UPWIND_UNSHIPPED_PRERENDER_BODIES=large pnpm build
 
 - **分割単位はモジュールです。** ビルド済みファイルを共有するルートはまとめます。
 - **Pages Router は丸ごとまとめます。** `res.revalidate()` が Pages Router のどのページもレンダリングできるように、すべて同じ Function に置きます。別の Function の App Router ページが指定された場合は、`revalidatePath` と同じようにそのページを無効化し、次のリクエスト時にそのページの Function がレンダリングします。
-- **各 Function に同じ共通部分を含めます。** ミドルウェア、計測用フック、not-found ページ、Pages Router のエラーページ、全ルートが読むマニフェスト、ルーティングテーブルです。これにより、すべての Function が Next.js と同じようにリクエストを振り分け、全ルートの配置を把握できます。
+- **各 Function に同じ共通部分を含めます。** ミドルウェア、計測用フック、not-found ページ、Pages Router のエラーページ、全ルートが読むマニフェスト、`/_next/` の外にある 256 KiB 以下のファイル、ルーティングテーブルです。これにより、すべての Function が Next.js と同じようにリクエストを振り分け、全ルートの配置を把握できます。
 - **単位を 2 つずつ統合します。** 両方のサイズを守れる範囲で、大きい方に追加するコード量が最小になる組み合わせを毎回選びます。レイアウトとライブラリーを共有するルートが先で、何も共有しないルートは最後です。結果として、コードを共有するルートを少数の Function にまとめられます。最小個数を求めるには時間のかかるビンパッキング問題を解く必要があるため、ビルドでは貪欲法を採用しています。
 - **サイズは最初に 1 つの Function で測定した値を使います。** コードと WebAssembly は両方のサイズに、プリレンダリング済みの本文、ルートが読むファイル、ルート固有のマニフェストは合計サイズだけに算入します。
 
@@ -179,10 +185,12 @@ UPWIND_UNSHIPPED_PRERENDER_BODIES=large pnpm build
 
 まず、何が容量を占めているかを調べてください。`.arkor/dependencies.json` で各パッケージのバイト数を確認できます。
 
+- **チャンクの中身を調べます。** エラーには、`.next/server/chunks/….js` のように Turbopack が書き出したファイルの名前が表示されます。`npx next experimental-analyze`（Next.js 16.4 以降は `next analyze`）で Next.js の[バンドルアナライザー](https://nextjs.org/docs/app/guides/package-bundling)を開くと、各ルートのサーバー側のモジュールと、それをインポートしている場所がわかります。
 - **ミドルウェアと計測処理のインポートを確認します。** `proxy.ts`、`middleware.ts`、`instrumentation.ts` は分割ビルドのすべての app Function と `middleware` Function に含まれます。ここで大きな SDK をインポートすると、すべての Function が大きくなります。
 - **使うものだけインポートします。** ヘルパー 1 つのためにライブラリーをインポートすると、依存関係全体がバンドルに入ることがあります。
 - **大きなデータはコードの外に置きます。** モジュールにインポートした JSON ファイルはコードになります。同じファイルを `node:fs` で読むとデータとして扱われ、合計サイズには入りますが起動時のコンパイル対象にはなりません。
 - **WebAssembly は使う場所でだけ計上されます。** `.wasm` ファイルはインポートするルートがある Function にだけ含まれます。
+- **小さなファイルを大量に `public/` に置かないでください。** ミドルウェアの書き換え先になる可能性があるため、256 KiB 以下のファイルはすべての app Function に入ります。コンポーネントからインポートした画像（`import logo from './logo.png'`）は `/_next/static/` から配信され、どの Function にも入りません。
 
 ## 別のホストでの分割
 
