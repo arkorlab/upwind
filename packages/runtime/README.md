@@ -174,6 +174,13 @@ servers' APIs count on each part:
   at a redirect, and that request's socket; and **its `set-cookie`** as a list, which cookie jars take
   one by one.
 
+## Debug lines of an application's packages
+
+Packages write for whoever debugs them with `util.debuglog`. Node.js prints the lines of those the
+`NODE_DEBUG` variable names, and workerd prints them all: `readable-stream` wrote every chunk of a file
+into the application's logs, and `needle` the headers of every request. The runtime prints those that
+`NODE_DEBUG` names, as Node.js reads it (`debug-lines.ts`).
+
 ## What libraries find on the global
 
 Two things an application's libraries look for on the global, answered from the request being
