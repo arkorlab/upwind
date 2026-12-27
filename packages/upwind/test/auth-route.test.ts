@@ -119,6 +119,17 @@ describe('the generated auth route', () => {
     },
   );
 
+  it("replaces an earlier release's and nothing beside it", async () => {
+    await writeFile(path.join(dir, 'auth.ts'), "import '@stayingupwind/auth';");
+    await mkdir(path.dirname(routeFile()), { recursive: true });
+    await writeFile(routeFile(), EARLIER_ROUTE);
+    await writeFile(routeFile('route.ts.earlier'), 'kept by hand');
+    await prepareAuth(dir);
+
+    await expect(readFile(routeFile('route.ts.earlier'), 'utf8')).resolves.toBe('kept by hand');
+    await expect(filesBesideRoute()).resolves.toStrictEqual(['route.ts', 'route.ts.earlier']);
+  });
+
   it("goes with the config where it is an earlier release's", async () => {
     await mkdir(path.dirname(routeFile()), { recursive: true });
     await writeFile(routeFile(), EARLIER_ROUTE);
@@ -152,6 +163,26 @@ describe('the generated auth route', () => {
 
       await expect(readFile(routeFile(), 'utf8')).resolves.toBe(edited);
       await expect(filesBesideRoute()).resolves.toStrictEqual(['route.ts']);
+    });
+
+    it('is kept, and told of, where another file has come to its place meanwhile', async () => {
+      const another = 'export const GET = () => new Response();\n';
+      await writeFile(routeFile(), EARLIER_ROUTE);
+      vi.mocked(rename).mockImplementationOnce(async (from, to) => {
+        await writeFile(from, edited);
+        await rename(from, to);
+        await writeFile(from, another);
+      });
+      const warned = vi.spyOn(console, 'warn').mockReturnValue();
+      await prepareAuth(dir);
+
+      await expect(readFile(routeFile(), 'utf8')).resolves.toBe(another);
+
+      const files = await filesBesideRoute();
+      const aside = files.find((name) => name !== 'route.ts') ?? '';
+
+      await expect(readFile(routeFile(aside), 'utf8')).resolves.toBe(edited);
+      expect(warned).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(routeFile(aside)));
     });
   });
 

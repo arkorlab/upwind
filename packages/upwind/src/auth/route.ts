@@ -1,4 +1,14 @@
-import { mkdir, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import {
+  constants,
+  copyFile,
+  mkdir,
+  readFile,
+  rename,
+  rm,
+  rmdir,
+  writeFile,
+} from 'node:fs/promises';
 import path from 'node:path';
 
 import { UPWIND_AUTH_BASE_PATH } from '@stayingupwind/core/paas';
@@ -163,16 +173,22 @@ async function removeGenerated(appDir: string): Promise<void> {
  * Make way for the route where an earlier release's is, and say whether there is room.
  *
  * It is looked at again once it is out of the way, so that what goes is what was looked at: an edit
- * saved since the first look is a file somebody took over, and is put back.
+ * saved since the first look is a file somebody took over, and is put back. Neither move takes the
+ * place of a file that is there: one beside the route is somebody's, whatever it is called.
  */
 async function makeWay(file: string): Promise<boolean> {
-  const aside = `${file}.earlier`;
+  const aside = `${file}.${randomUUID()}`;
   await rename(file, aside);
   if ((await contentsOf(aside)) === EARLIER_SOURCE) {
     await rm(aside);
     return true;
   }
-  await rename(aside, file);
+  try {
+    await copyFile(aside, file, constants.COPYFILE_EXCL);
+    await rm(aside);
+  } catch {
+    console.warn(`upwind: ${file} was changed as it was being replaced, and is at ${aside} now`);
+  }
   return false;
 }
 
