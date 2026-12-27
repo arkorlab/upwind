@@ -23,7 +23,7 @@ Check these first. Each one is a reason the steps below can fail.
 App Router and Pages Router are both served, in any mix. So are `proxy.ts` and the deprecated `middleware.ts`, `"use cache"` and Partial Prerendering, Server Actions, `next/image`, `next/og`, edge-runtime routes and WebAssembly. [What Upwind serves](/docs/concepts/nextjs-support) has the full list, and the short list of what it does not serve. Your npm packages come along as they are, and the few that need a native addon have [a replacement](/docs/develop/npm-packages#native-addons).
 
 :::note[Next.js versions with known security fixes]
-Upwind runs whatever Next.js your app installed, and refuses nothing. When that version is older than the newest release with security fixes Upwind knows of (16.5.2 for the 0.9.0 packages), `upwind dev` and the adapter both print a warning with a link to the advisory. Upgrade Next.js when you see it.
+Upwind runs whatever Next.js your app installed, and refuses nothing. When that version is older than the newest release with security fixes Upwind knows of (16.5.2 for the 0.10.0 packages), `upwind dev` and the adapter both print a warning with a link to the advisory. Upgrade Next.js when you see it.
 :::
 
 :::prompt{title="Try Upwind on this app, in a copy" description="Paste into a coding agent working in the app's directory. It installs, builds and checks a temporary copy, which runs the app's code, and leaves your project as it is."}
@@ -186,7 +186,7 @@ From a new empty directory outside this project, so that npm does not read the p
    ::pm{type="run" script="dev"}
 
    ```console nocopy
-     upwind 0.9.0 dev
+     upwind 0.10.0 dev
      - Local:     http://127.0.0.1:3000
      - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -219,7 +219,7 @@ until curl -sf http://localhost:3000/__upwind/health; do sleep 1; done
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.9.0",
+  "upwind": "0.10.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
@@ -330,7 +330,7 @@ const config: NextConfig = {
 export default config;
 ```
 
-`upwind build` does its half by itself: with `VERCEL` set and `NEXT_ADAPTER_PATH` not, it names no adapter, publishes no storage, runs your project's own `next build`, and says so:
+When `VERCEL` is set and `NEXT_ADAPTER_PATH` is unset, a standard `upwind build` runs the project's own `next build` on the Node.js version Vercel provides, including Node.js 22. It leaves the choice of adapter to `next.config`, skips local storage and prints this message.
 
 ```text nocopy
 upwind: VERCEL is set, so this command names no adapter and publishes no storage — what runs is the project’s own `next build`. A `next.config` that names an adapter still names it; `NEXT_ADAPTER_PATH` names one for this build.

@@ -29,7 +29,7 @@ A new app made with `create-upwind` already has `upwind` and `@stayingupwind/ada
 
 ## Versions
 
-Every package is at **0.9.0**. Versions move in lockstep: one pull request bumps every package to the same version, and one signed tag, `v` and that version, on `main` releases them all, published through npm's trusted publishing with provenance. Install `upwind`, `@stayingupwind/adapter`, `@stayingupwind/sdk` and `@stayingupwind/auth` from the same release. When the adapter installed is not `upwind`'s own version, `upwind build` warns and builds the Functions without the runtime cache's host (see [Adapter reference](/docs/reference/adapter#the-default-export)).
+Every package is at **0.10.0**. One pull request updates all thirteen packages to the same version. Pushing a signed tag such as `v0.10.0` for the release commit on `main` starts the release. The workflow publishes the seven public packages through npm's trusted publishing with provenance. Install `upwind`, `@stayingupwind/adapter`, `@stayingupwind/sdk` and `@stayingupwind/auth` from the same release. When the adapter installed is not `upwind`'s own version, `upwind build` warns and builds the Functions without the runtime cache's host (see [Adapter reference](/docs/reference/adapter#the-default-export)).
 
 A private package is left out of a release until it is ready to be published for the first time.
 
@@ -71,7 +71,7 @@ How app code reaches what its deployment published. See [SDK reference](/docs/re
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | Exports           | `.`, `./db`, `./kv`, `./blob`, `./durable-object`, `./ai`, `./workflow`, `./service`, `./logs`, `./errors`, `./websocket` |
 | Dependencies      | `@cloudflare/workers-types`, `@types/node`                                                                                |
-| Peer dependencies | `ws >=8.23.4 <9` :badge[Next release]{tone="next"} (`>=8.22.0 <9` in 0.9.0), optional, for `./websocket`                  |
+| Peer dependencies | `ws >=8.23.4 <9` (`>=8.22.0 <9` in 0.9.0), optional, for `./websocket`                                                    |
 
 Compiled JavaScript with type declarations; `sideEffects: false`.
 
@@ -79,12 +79,12 @@ Compiled JavaScript with type declarations; `sideEffects: false`.
 
 Better Auth with Upwind's defaults. See [Auth reference](/docs/reference/auth).
 
-| Field             | Value                                                                                                    |
-| ----------------- | -------------------------------------------------------------------------------------------------------- |
-| Exports           | `.`, `./next`, `./client`                                                                                |
-| Dependencies      | `@stayingupwind/sdk` (same version)                                                                      |
-| Peer dependencies | `better-auth >=1.7.16 <2` :badge[Next release]{tone="next"} (`>=1.7.0 <2` in 0.9.0), `next >=16.2.0 <17` |
-| Node.js           | `>=24`                                                                                                   |
+| Field             | Value                                                                  |
+| ----------------- | ---------------------------------------------------------------------- |
+| Exports           | `.`, `./next`, `./client`                                              |
+| Dependencies      | `@stayingupwind/sdk` (same version)                                    |
+| Peer dependencies | `better-auth >=1.7.16 <2` (`>=1.7.0 <2` in 0.9.0), `next >=16.2.0 <17` |
+| Node.js           | `>=24`                                                                 |
 
 ### `create-upwind`
 
@@ -136,7 +136,7 @@ The contracts the other packages share. Published as TypeScript source, with `si
 | `./paas/go-proxy`  | The Go proxy's binding, `UPWIND_GO_PROXY`, and which Function hosts it                                             |
 | `./paas/python`    | The Python Functions' binding, `UPWIND_PYTHON`, and the header that names the one a request is for                 |
 | `./source-archive` | Original sources kept beside a compact source map                                                                  |
-| `./embedded-wasm`  | :badge[Next release]{tone="next"} What stands in for WebAssembly taken out of a package's code                     |
+| `./embedded-wasm`  | What stands in for WebAssembly taken out of a package's code                                                       |
 
 ## Private packages
 

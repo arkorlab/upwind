@@ -193,7 +193,7 @@ Like `next start`, the server gzip-compresses responses for clients that accept 
 
 A malformed request gets `400` with a short plain-text reason; an unexpected failure gets `500 Internal Server Error`.
 
-:badge[Next release]{tone="next"} What fails outside of any request — an exception thrown from a timer, a promise rejection nothing handles — is logged, and the server keeps running, as `next start` does. Up to 0.9.0, that holds only once the server has loaded a page or a route handler; before that, such a failure ends the process.
+What fails outside of any request — an exception thrown from a timer, a promise rejection nothing handles — is logged, and the server keeps running, as `next start` does. Up to 0.9.0, that holds only once the server has loaded a page or a route handler; before that, such a failure ends the process.
 
 ## Shutting down
 

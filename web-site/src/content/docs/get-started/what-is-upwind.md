@@ -138,8 +138,8 @@ Upwind adds two dev dependencies, two script names and one line of `next.config`
 +    "build": "next build"
    },
    "devDependencies": {
--    "@stayingupwind/adapter": "^0.9.0",
--    "upwind": "^0.9.0",
+-    "@stayingupwind/adapter": "^0.10.0",
+-    "upwind": "^0.10.0",
 ```
 
 ```diff title="next.config.ts"

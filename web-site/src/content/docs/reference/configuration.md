@@ -93,18 +93,18 @@ Only `crons` is read from `vercel.json`.
 
 The cron jobs of the deployment. Each job is an HTTP `GET` of a path of your app, sent on a schedule. The dialect is the one Vercel's cron jobs accept, so a `vercel.json` you already have works unchanged. See [Scheduled work](/docs/storage/scheduled-work) for how they are delivered.
 
-| Field      | Type   | Constraints                                                                                                                                                                |
-| ---------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `path`     | string | 1–512 characters. Starts with `/`, then printable ASCII only (`!` to `~`, no spaces). Must not start with `//`. :badge[Next release]{tone="next"} No `\` before the query. |
-| `schedule` | string | Five fields separated by spaces, in UTC. See below.                                                                                                                        |
+| Field      | Type   | Constraints                                                                                                                              |
+| ---------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`     | string | 1–512 characters. Starts with `/`, then printable ASCII only (`!` to `~`, no spaces). Must not start with `//`. No `\` before the query. |
+| `schedule` | string | Five fields separated by spaces, in UTC. See below.                                                                                      |
 
-| Rule                                                              | Error message                                                                  |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Path does not start with `/`                                      | `expected a path beginning with "/"`                                           |
-| Path starts with `//`                                             | `expected a path, not a protocol-relative URL`                                 |
-| :badge[Next release]{tone="next"} Path has a `\` before its query | `expected no "\" in the path, which a URL reads as "/"`                        |
-| The same path twice on the same schedule                          | `<path> is scheduled twice on "<schedule>"` (at `crons.<index>` of the second) |
-| More than 100 jobs                                                | `Too big: expected array to have <=100 items` (at `crons`)                     |
+| Rule                                     | Error message                                                                  |
+| ---------------------------------------- | ------------------------------------------------------------------------------ |
+| Path does not start with `/`             | `expected a path beginning with "/"`                                           |
+| Path starts with `//`                    | `expected a path, not a protocol-relative URL`                                 |
+| Path has a `\` before its query          | `expected no "\" in the path, which a URL reads as "/"`                        |
+| The same path twice on the same schedule | `<path> is scheduled twice on "<schedule>"` (at `crons.<index>` of the second) |
+| More than 100 jobs                       | `Too big: expected array to have <=100 items` (at `crons`)                     |
 
 ### Schedule syntax
 
@@ -140,7 +140,7 @@ Errors read `invalid cron expression "<schedule>": <detail>`, where the detail i
 
 ## deploy
 
-How [`upwind deploy`](/docs/reference/cli) sets up your project on Cloudflare. `upwind preview` reads it too, so a preview uses the same storage, secrets, hostnames and checks. The block is strict: an unknown key inside `deploy` is an error, unlike unknown keys at the top level.
+How [`upwind deploy`](/docs/reference/cli) sets up your project on Cloudflare. `upwind preview` reads the same settings for storage, secrets, hostnames and checks. It uses empty local stores for KV, R2 and D1. An unknown key inside `deploy` is an error, unlike unknown keys at the top level.
 
 | Key          | Type                                                             | Default                    | Constraints                                                                                                     | Description                                                                                                             |
 | ------------ | ---------------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
@@ -164,13 +164,13 @@ If `deploy.name` is absent, the name comes from the package name: the scope is d
 the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.config.ts — 2 to 24 lowercase letters, digits and single hyphens, from a letter
 ```
 
-With no scope in it, one name can be two packages': `@acme/web` and `@other/web` are both `web`. :badge[Next release]{tone="next"} A deploy records the package's whole name on the account, and `upwind deploy`, `rollback` and `destroy` of another package that comes to the same name are refused before anything changes:
+Dropping the scope gives both `@acme/web` and `@other/web` the project name `web`. Starting in 0.10.0, each deploy records the full package name on the account. If that name differs from the current package and `deploy.name` is unset, `upwind deploy`, `rollback` and `destroy` stop before making changes.
 
 ```console nocopy
 the project web was last deployed by the package @acme/web, and this is the package @other/web, whose name comes to the same project name; set deploy.name in upwind.config.ts: to another name, to make this package a project of its own, or to 'web', to go on with that project, as after renaming its package
 ```
 
-`deploy.name` settles it. Where it is set, the project is the one it names, whichever package deployed it last, and the plan says which that was if it is another one. Up to 0.9.0 nothing is recorded or checked, so set `deploy.name` in every package whose name another one may share.
+Set `deploy.name` to choose the project explicitly. If another package deployed it last, the plan names that package. Upwind 0.9.0 and earlier did not record or check the package name. When upgrading, set `deploy.name` before the first deploy if two packages could share a project name.
 
 ### Secrets
 
@@ -182,7 +182,7 @@ deploy.secrets names STRIPE_KEY, which neither the environment nor an --env-file
 
 A secret is refused if:
 
-- it is a Cloudflare credential (any name starting with `CLOUDFLARE_`, or one of `CF_ACCOUNT_ID`, `CF_API_KEY`, `CF_API_TOKEN`, `CF_EMAIL`; :badge[Next release]{tone="next"} or `CF_PAGES_UPLOAD_JWT`, `TUNNEL_MANAGEMENT_TOKEN`, `TUNNEL_TOKEN`, `WRANGLER_BASIN_SQL_AUTH_TOKEN` or `WRANGLER_CF_AUTHORIZATION_TOKEN`);
+- it is a Cloudflare credential (any name starting with `CLOUDFLARE_`, or one of `CF_ACCOUNT_ID`, `CF_API_KEY`, `CF_API_TOKEN`, `CF_EMAIL`, `CF_PAGES_UPLOAD_JWT`, `TUNNEL_MANAGEMENT_TOKEN`, `TUNNEL_TOKEN`, `WRANGLER_BASIN_SQL_AUTH_TOKEN` or `WRANGLER_CF_AUTHORIZATION_TOKEN`);
 - it has a name the deployment binds itself: `ARKOR_CACHE`, `ARKOR_CACHE_READ`, `ARKOR_CACHE_GATEWAY_URL`, `ARKOR_CACHE_READ_GATEWAY_URL`, `ARKOR_CACHE_TOKEN`, `ARKOR_RUNTIME`, `ARKOR_PREFETCH`, `ARKOR_RESOURCE_CHANGES`, `ARKOR_RESOURCES`, `NEXT_DEPLOYMENT_ID`, `NEXT_PRIVATE_RESPONSE_CACHE_TTL`, or one of your `storage` or `bindings` names;
 - its name is not a valid Worker variable name (`^[A-Za-z_]\w{0,127}$`);
 - its value is over 5120 bytes.
@@ -191,16 +191,16 @@ A secret is refused if:
 
 Each entry of `bindings` refers to a resource that is already on the account. A deploy binds it to every Function and never creates, changes or deletes it. Each kind takes only the identifiers that Cloudflare's Workers API takes for it, and any other key is an error, so a Wrangler entry cannot be passed through as it is.
 
-| `type`                                 | Fields                                                                                    |
-| -------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `kv` :badge[Next release]{tone="next"} | `id`: 32 lowercase hexadecimal digits                                                     |
-| `r2` :badge[Next release]{tone="next"} | `bucket`: a bucket's name; `jurisdiction`: the one it was made in, such as `eu`, optional |
-| `d1` :badge[Next release]{tone="next"} | `id`: a UUID, in lowercase                                                                |
-| `hyperdrive`                           | `id`: 32 lowercase hexadecimal digits                                                     |
-| `service`                              | `service`: a Worker name; `entrypoint`: an exported name, optional                        |
-| `durable-object`                       | `className`: the class another Worker exports; `scriptName`: that Worker's name           |
-| `secrets-store-secret`                 | `storeId`: 32 lowercase hexadecimal digits; `secretName`: letters, digits, `_` and `-`    |
-| `images`                               | none                                                                                      |
+| `type`                 | Fields                                                                                    |
+| ---------------------- | ----------------------------------------------------------------------------------------- |
+| `kv`                   | `id`: 32 lowercase hexadecimal digits                                                     |
+| `r2`                   | `bucket`: a bucket's name; `jurisdiction`: the one it was made in, such as `eu`, optional |
+| `d1`                   | `id`: a UUID, in lowercase                                                                |
+| `hyperdrive`           | `id`: 32 lowercase hexadecimal digits                                                     |
+| `service`              | `service`: a Worker name; `entrypoint`: an exported name, optional                        |
+| `durable-object`       | `className`: the class another Worker exports; `scriptName`: that Worker's name           |
+| `secrets-store-secret` | `storeId`: 32 lowercase hexadecimal digits; `secretName`: letters, digits, `_` and `-`    |
+| `images`               | none                                                                                      |
 
 [Deploy to Cloudflare](/docs/deploy/cloudflare#resources-already-on-your-account) says what a deploy checks, the permissions it needs, and what is not supported yet.
 

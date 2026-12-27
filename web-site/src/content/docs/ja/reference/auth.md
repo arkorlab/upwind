@@ -16,13 +16,13 @@ sidebar: 認証
 | `@stayingupwind/auth/next`   | `toNextHandler`                                                                                     |
 | `@stayingupwind/auth/client` | `createAuthClient`, `UPWIND_AUTH_BASE_PATH`, `DEV_PROVIDER_ID`                                      |
 
-| 要件                       | 値                                                                                                                                        |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| ピア依存関係 `better-auth` | `>=1.7.16 <2` :badge[次のリリース]{tone="next"}（0.9.0 は `>=1.7.0 <2`）。自分でインストールしてください。Upwind はそのコピーを使います。 |
-| ピア依存関係 `next`        | `>=16.2.0 <17`                                                                                                                            |
-| ルーター                   | App Router。Pages Router のみのプロジェクトではハンドラーを自分でマウント                                                                 |
-| Node.js                    | `>=24`                                                                                                                                    |
-| 依存関係                   | `@stayingupwind/sdk`（デフォルトのデータベース用）                                                                                        |
+| 要件                       | 値                                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------------------------- |
+| ピア依存関係 `better-auth` | `>=1.7.16 <2`（0.9.0 は `>=1.7.0 <2`）。自分でインストールしてください。Upwind はそのコピーを使います。 |
+| ピア依存関係 `next`        | `>=16.2.0 <17`                                                                                          |
+| ルーター                   | App Router。Pages Router のみのプロジェクトではハンドラーを自分でマウント                               |
+| Node.js                    | `>=24`                                                                                                  |
+| 依存関係                   | `@stayingupwind/sdk`（デフォルトのデータベース用）                                                      |
 
 新しいアプリでは、Better Auth 1.7.32 とその依存関係によって、アプリの Function のサイズが 1.1 MB 増えます。ページからも認証設定をインポートすると、さらに 0.85 MB 増えます。ルートは通常の Route Handler なので、Better Auth が評価されるのは初めてそのルートにリクエストが届いたときです。
 
@@ -77,7 +77,7 @@ export const auth = defineAuth({
 - 本番で署名キーが未設定でも、デフォルトのシークレットは補いません。ルートは `500` を返します（[toNextHandler](#tonexthandlerconfig) を参照）。
 - 本番ではテーブルを作成しません。
 - ローカル開発以外では代替プロバイダーを追加しません。
-- :badge[次のリリース]{tone="next"} Better Auth 自身の本番用ルールも Cloudflare で有効です。リクエスト数の上限、`Secure` 付きの Cookie、そしてどの `basePath` でも既定の鍵を使わないことです。Better Auth は式ではなく変数を読むため、各 Function は自分のコードを評価する前に変数を設定します。[本番で有効になるもの](/docs/storage/auth#what-production-turns-on)を参照してください。
+- Cloudflare では、各 Function がアプリのコードを実行する前に `NODE_ENV` を `production` に設定します。Better Auth はその値を読み取り、リクエスト数の制限と `Secure` 付きの Cookie を有効にします。どの `basePath` でも既定の鍵は使えません。[本番で有効になるもの](/docs/storage/auth#what-production-turns-on)を参照してください。
 
 ## ローカル開発と代替プロバイダー
 
@@ -94,7 +94,7 @@ OAuth 認証情報も署名キーもない場合、`defineAuth` は `upwind-fake
 
 `upwind dev` は待ち受けソケットから得たアドレスに応じて `UPWIND_AUTH_LOCAL_DEV` を設定します。ループバック（`127.0.0.0/8` または `::1`）なら `1`、ワイルドカードを含むそれ以外なら `0` です。`upwind dev` はデフォルトで `127.0.0.1` にバインドするので、代替プロバイダーをそのまま使えます。`--hostname` がループバック以外なら同じマシンからアクセスしても無効です。`upwind dev` 以外で起動したサーバーでも有効になりません。
 
-:badge[次のリリース]{tone="next"} ページは、リクエストの宛先も確かめます。`Host` と `X-Forwarded-Host` にあるすべての名前が、`localhost`、`.localhost` の下の名前、ループバックアドレス、`upwind dev` の `--hostname` のいずれかであれば応答します。トンネル経由などのそれ以外のリクエストには `404` を返し、理由を `warn` レベルでログに出します。
+ログインページは、リクエストごとに宛先のホスト名も確認します。`Host` と `X-Forwarded-Host` にあるすべての名前が、`localhost`、`.localhost` の下の名前、ループバックアドレス、`upwind dev` の `--hostname` のいずれかであれば応答します。トンネル経由などのそれ以外のリクエストには `404` を返し、理由を `warn` レベルでログに出します。
 
 ### 代替プロバイダーの動作
 
@@ -133,7 +133,7 @@ export function SignIn() {
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 認証設定       | `app` または `pages` のあるディレクトリー（プロジェクトルートまたは `src`）で `auth.ts`、`auth.tsx`、`auth.mts`、`auth.js`、`auth.jsx`、`auth.mjs` の順に探し、最初に見つかったファイル。対象になるのは、プロジェクトに `@stayingupwind/auth` がインストールされているか、ファイルの中にその名前がある場合だけです。Auth.js など、ほかのライブラリーの `auth.ts` には触れません |
 | ルートファイル | `<app>/%5F%5Fupwind/auth/[...all]/route.ts`。認証設定が JavaScript なら `route.js`。`_` で始まるフォルダーは非公開になるため、`%5F` を使ってルーティング対象にする                                                                                                                                                                                                              |
-| 生成時期       | `upwind dev` と `upwind build` の開始時（Vercel を含む）に、ファイルが存在しない場合のみ生成                                                                                                                                                                                                                                                                                    |
+| 生成時期       | `upwind dev` と `upwind build` の開始時（Vercel を含む）に、ファイルがなければ生成し、旧バージョンが生成したファイルが未編集であれば更新                                                                                                                                                                                                                                        |
 | 編集後の扱い   | 一度編集すると Upwind は再生成しない。別の言語で手書きのルートを用意すると Upwind が自分で生成したファイルを削除                                                                                                                                                                                                                                                                |
 | 削除           | 認証設定を削除すると次の実行時に未編集のルートを削除。生成したフォルダーも空であれば削除                                                                                                                                                                                                                                                                                        |
 
@@ -146,12 +146,10 @@ import { toNextHandler } from '@stayingupwind/auth/next';
 
 import * as config from '../../../../auth';
 
-export const dynamic = 'force-dynamic';
-
 export const { GET, POST } = toNextHandler(config);
 ```
 
-:badge[次のリリース]{tone="next"} このルートは `dynamic` を指定しません。Next.js は、`cacheComponents: true` のプロジェクトで `dynamic` を受け付けないためです。上のルートは、未編集であれば新しいものに書き換えられます。0.9.0 では、その行を削除してください。
+Upwind 0.10.0 は、0.9.0 以前に生成したルートが未編集なら、`export const dynamic = 'force-dynamic'` の行を削除します。`cacheComponents: true` の場合、Next.js は `dynamic` を受け付けません。ルートを編集済みで Cache Components を使う場合は、この行を自分で削除してください。
 
 以下は CLI が警告を表示して処理を続けるケースです。
 
@@ -300,7 +298,7 @@ export const authClient = createAuthClient({ basePath: UPWIND_AUTH_BASE_PATH });
 | `BETTER_AUTH_URL`                                          | Better Auth                        | `baseURL` を設定していないときのベース URL。Better Auth は本番でどちらかを設定するよう求めている。ない場合はリクエストごとにアドレスを読み取る              |
 | `UPWIND_AUTH_SECRET`                                       | `@stayingupwind/auth`              | 内部用。`upwind dev` と `upwind build` が渡す開発用シークレット                                                                                             |
 | `UPWIND_AUTH_LOCAL_DEV`                                    | `@stayingupwind/auth`              | 内部用。`upwind dev` のバインド先がループバックのとき `1`。代替プロバイダーに必須                                                                           |
-| `UPWIND_AUTH_LOCAL_HOST`                                   | `@stayingupwind/auth`              | :badge[次のリリース]{tone="next"} 内部用。バインド先がループバックのときの `upwind dev` の `--hostname`。代替プロバイダーのページが応答する名前の 1 つ      |
+| `UPWIND_AUTH_LOCAL_HOST`                                   | `@stayingupwind/auth`              | 内部用。バインド先がループバックのときの `upwind dev` の `--hostname`。代替プロバイダーのページが応答する名前の 1 つ                                        |
 
 空の値は未設定扱いです。Upwind が読み取る全変数は[環境変数リファレンス](/docs/reference/environment-variables)を参照してください。
 

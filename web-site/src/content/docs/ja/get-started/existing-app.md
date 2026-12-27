@@ -23,7 +23,7 @@ description: CLI とアダプターをインストールし、スクリプト 2 
 App Router と Pages Router の両方に対応し、混在も可能です。`proxy.ts` と非推奨の `middleware.ts`、`"use cache"` と Partial Prerendering、Server Actions、`next/image`、`next/og`、エッジランタイムのルート、WebAssembly も使えます。全一覧と未対応の機能は [Upwind で配信できるもの](/docs/concepts/nextjs-support)をご覧ください。npm パッケージもそのまま使えます。ネイティブアドオンが必要な一部のパッケージには、[代わりに使えるもの](/docs/develop/npm-packages#native-addons)があります。
 
 :::note[セキュリティー修正が含まれる Next.js のバージョン]
-Upwind はアプリにインストールされた Next.js をバージョンにかかわらず実行します。ただし、Upwind が把握しているセキュリティー修正を含む最新リリース（0.9.0 のパッケージでは 16.5.2）より古い場合は、`upwind dev` とアダプターがどちらもアドバイザリーへのリンク付きで警告します。警告が出たら Next.js を更新してください。
+Upwind はアプリにインストールされた Next.js をバージョンにかかわらず実行します。ただし、Upwind が把握しているセキュリティー修正を含む最新リリース（0.10.0 のパッケージでは 16.5.2）より古い場合は、`upwind dev` とアダプターがどちらもアドバイザリーへのリンク付きで警告します。警告が出たら Next.js を更新してください。
 :::
 
 :::prompt{title="このアプリで Upwind を試す（コピーを使用）" description="アプリのディレクトリーで作業するコーディングエージェントに貼り付けてください。一時的なコピーでインストール、ビルド、チェックを行います。その際にアプリのコードを実行しますが、元のプロジェクトは変更しません。"}
@@ -186,7 +186,7 @@ npm がプロジェクトの `.npmrc` を読み取らないように、プロジ
    ::pm{type="run" script="dev"}
 
    ```console nocopy
-     upwind 0.9.0 dev
+     upwind 0.10.0 dev
      - Local:     http://127.0.0.1:3000
      - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -219,7 +219,7 @@ until curl -sf http://localhost:3000/__upwind/health; do sleep 1; done
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.9.0",
+  "upwind": "0.10.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
@@ -330,7 +330,7 @@ const config: NextConfig = {
 export default config;
 ```
 
-`upwind build` 側は自動で対応します。`VERCEL` が設定済みで `NEXT_ADAPTER_PATH` が未設定なら、アダプターを指定せずストレージも公開せずにプロジェクトの `next build` を実行し、その旨を表示します。
+`VERCEL` が設定済みで `NEXT_ADAPTER_PATH` が未設定なら、通常の `upwind build` は Vercel が提供する Node.js でプロジェクトの `next build` を実行します。Node.js 22 でも動作します。アダプターの指定は `next.config` に任せ、ローカルストレージを公開せずに次のメッセージを表示します。
 
 ```text nocopy
 upwind: VERCEL is set, so this command names no adapter and publishes no storage — what runs is the project’s own `next build`. A `next.config` that names an adapter still names it; `NEXT_ADAPTER_PATH` names one for this build.

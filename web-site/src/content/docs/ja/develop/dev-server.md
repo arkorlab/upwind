@@ -35,7 +35,7 @@ description: '`upwind dev` でアプリを実行します。`/__upwind` に応�
 ::pm{type="run" script="dev"}
 
 ```console nocopy
-  upwind 0.9.0 dev
+  upwind 0.10.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -136,7 +136,7 @@ Next.js 自身の親プロセスが行う処理も `upwind dev` が担います�
 ### バナー
 
 ```console nocopy
-  upwind 0.9.0 dev
+  upwind 0.10.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -165,7 +165,7 @@ Next.js 自身の親プロセスが行う処理も `upwind dev` が担います�
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.9.0",
+  "upwind": "0.10.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
@@ -220,22 +220,22 @@ kill %1
 
 ## `.upwind/` 配下のローカルストレージ
 
-`upwind dev` は Next.js より先にプロジェクトのストレージを起動します。D1 データベース、KV 名前空間、R2 バケットを Miniflare（Cloudflare へのデプロイ時と同じランタイム）でローカル実行し、`@stayingupwind/sdk` を通してコードから使えるようにします。名前はそれぞれ `UPWIND_D1`、`UPWIND_KV`、`UPWIND_R2` です。:badge[次のリリース]{tone="next"} 設定ファイルにストレージの名前を書いている場合は、代わりにその名前でバインドします。設定ファイルを変更すると、サーバーは再起動します。読み書きの方法は[ストレージ](/docs/storage/overview)を参照してください。
+`upwind dev` は Next.js より先にプロジェクトのストレージを起動します。D1 データベース、KV 名前空間、R2 バケットを Miniflare（Cloudflare へのデプロイ時と同じランタイム）でローカル実行し、`@stayingupwind/sdk` を通してコードから使えるようにします。名前はそれぞれ `UPWIND_D1`、`UPWIND_KV`、`UPWIND_R2` です。設定ファイルにストレージの名前を書いている場合は、代わりにその名前でバインドします。設定ファイルを変更すると、サーバーは再起動します。読み書きの方法は[ストレージ](/docs/storage/overview)を参照してください。
 
 すべてプロジェクトディレクトリー内の `.upwind/` に保存されます。ビルドやデプロイが読み取ることのないローカルデータなので、`.gitignore` に追加してください（`create-upwind` で作ったアプリでは追加済みです）。
 
-| パス                       | 内容                                                                                                                                                                      |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.upwind/d1/`              | ローカルの D1 データベース。                                                                                                                                              |
-| `.upwind/kv/`              | ローカルの KV 名前空間。                                                                                                                                                  |
-| `.upwind/r2/`              | ローカルの R2 バケット。                                                                                                                                                  |
-| `.upwind/do/`              | クラスを登録したプロジェクトのローカル Durable Object ストレージ（SQLite）。                                                                                              |
-| `.upwind/workflows/`       | ローカルの Cloudflare Workflow の状態。                                                                                                                                   |
-| `.upwind/owners/`          | ストレージを使用中のプロセスごとに、PID を名前にした空のファイルが 1 つずつ入ります。                                                                                     |
-| `.upwind/kept-stores.json` | :badge[次のリリース]{tone="next"} 名前を付ける前からあるデータを、[設定ファイルに書いたストア](/docs/storage/overview#two-databases-in-one-project)のどれが持っているか。 |
-| `.upwind/auth/secret`      | [認証](/docs/storage/auth)用のローカル署名鍵。自分のユーザーだけが読み取れます。                                                                                          |
-| `.upwind/node-cache/`      | [Node.js ターゲット](/docs/deploy/node)での `upwind start` のキャッシュ。                                                                                                 |
-| `.upwind/deploy/`          | `upwind build` がランタイムキャッシュ用に書き出すファイル。                                                                                                               |
+| パス                       | 内容                                                                                                                                    |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `.upwind/d1/`              | ローカルの D1 データベース。                                                                                                            |
+| `.upwind/kv/`              | ローカルの KV 名前空間。                                                                                                                |
+| `.upwind/r2/`              | ローカルの R2 バケット。                                                                                                                |
+| `.upwind/do/`              | クラスを登録したプロジェクトのローカル Durable Object ストレージ（SQLite）。                                                            |
+| `.upwind/workflows/`       | ローカルの Cloudflare Workflow の状態。                                                                                                 |
+| `.upwind/owners/`          | ストレージを使用中のプロセスごとに、PID を名前にした空のファイルが 1 つずつ入ります。                                                   |
+| `.upwind/kept-stores.json` | 名前を付ける前からあるデータを、[設定ファイルに書いたストア](/docs/storage/overview#two-databases-in-one-project)のどれが持っているか。 |
+| `.upwind/auth/secret`      | [認証](/docs/storage/auth)用のローカル署名鍵。自分のユーザーだけが読み取れます。                                                        |
+| `.upwind/node-cache/`      | [Node.js ターゲット](/docs/deploy/node)での `upwind start` のキャッシュ。                                                               |
+| `.upwind/deploy/`          | `upwind build` がランタイムキャッシュ用に書き出すファイル。                                                                             |
 
 Miniflare は各ストレージディレクトリーに自身のプラグインの名前を付けます。これ以外のディレクトリーも作る場合があります。
 

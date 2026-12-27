@@ -9,19 +9,19 @@ OpenNext のデプロイを動かしたまま、ブランチで Upwind に移行
 - **Next.js のとおりに動きます。** Upwind は Next.js 自身のデプロイ用テストで 1 件も失敗しません。OpenNext 1.21.2 の失敗は [1,109 件](/docs/resources/comparison#nextjss-own-tests)で、Cache Components とプリフェッチに関するものが多くあります。
 - **ビルドは 3 分の 1 の時間で終わります。** 同じアプリのクリーンビルドは、[OpenNext の 9.1 秒に対して 2.9 秒](/docs/resources/comparison#build-time-and-upload-size)でした。
 - **新しいデプロイは、確認に通ってから切り替わります。** `upwind rollback` で以前のデプロイに戻せます。
-- **データは今の場所に置いたまま使えます。** :badge[次のリリース]{tone="next"} Upwind は[今ある KV 名前空間、R2 バケット、D1 データベース](#keep-your-stores)をそのままバインドするので、コピーは要りません。
+- **データは今の場所に置いたまま使えます。** Upwind は[今ある KV 名前空間、R2 バケット、D1 データベース](#keep-your-stores)をそのままバインドするので、コピーは要りません。
 
-変更が必要な箇所は `upwind migrate` が見つけ、`getCloudflareContext()` の呼び出しは SDK に置き換えます。0.9.0 では、引き継ぎたいデータを[コピー](#copy-your-data)します。
+変更が必要な箇所は `upwind migrate` が見つけ、`getCloudflareContext()` の呼び出しは SDK に置き換えます。Upwind 0.10.0 では、今あるストアを `deploy.bindings` に指定します。新しいストアを使う場合は、引き継ぎたいデータを[コピー](#copy-your-data)します。
 
 ## 先に確認すること
 
-| アプリの状況                                            | 対応                                                                                                                                                                                                                                                                                               |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Next.js が 16.2 より古い                                | 先に OpenNext のまま、独立した変更として Next.js を更新してください。Upwind の対応範囲は `>=16.2.0 <17` です                                                                                                                                                                                       |
-| KV 名前空間、R2 バケット、D1 データベースにデータがある | :badge[次のリリース]{tone="next"} [今のストアを使い続けます](#keep-your-stores)。0.9.0 では、`upwind deploy` が作るストアに[コピーする](#copy-your-data)か、そのストアをバインドした Worker から [Service Binding](/docs/deploy/cloudflare#resources-already-on-your-account) でアプリに応答します |
-| 独自の Durable Objects を定義している                   | クラスを専用の Worker としてデプロイし、[`deploy.bindings`](/docs/deploy/cloudflare#resources-already-on-your-account) でバインドします                                                                                                                                                            |
-| Queues や Cloudflare Workflows を使っている             | 専用の Worker に残し、アプリから Service Binding で呼び出します                                                                                                                                                                                                                                    |
-| Workers Free で動かしている                             | `upwind deploy` が前提とする [Workers Paid](/docs/deploy/cloudflare#before-you-begin)（月 5 ドルから）に変更してください                                                                                                                                                                           |
+| アプリの状況                                            | 対応                                                                                                                                                                                                                                                             |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Next.js が 16.2 より古い                                | 先に OpenNext のまま、独立した変更として Next.js を更新してください。Upwind の対応範囲は `>=16.2.0 <17` です                                                                                                                                                     |
+| KV 名前空間、R2 バケット、D1 データベースにデータがある | [今のストアを使い続けます](#keep-your-stores)。0.9.0 では、`upwind deploy` が作るストアに[コピーする](#copy-your-data)か、そのストアをバインドした Worker から [Service Binding](/docs/deploy/cloudflare#resources-already-on-your-account) でアプリに応答します |
+| 独自の Durable Objects を定義している                   | クラスを専用の Worker としてデプロイし、[`deploy.bindings`](/docs/deploy/cloudflare#resources-already-on-your-account) でバインドします                                                                                                                          |
+| Queues や Cloudflare Workflows を使っている             | 専用の Worker に残し、アプリから Service Binding で呼び出します                                                                                                                                                                                                  |
+| Workers Free で動かしている                             | `upwind deploy` が前提とする [Workers Paid](/docs/deploy/cloudflare#before-you-begin)（月 5 ドルから）に変更してください                                                                                                                                         |
 
 ## 変更点を確認する
 
@@ -31,7 +31,7 @@ OpenNext のデプロイを動かしたまま、ブランチで Upwind に移行
 npx upwind@latest migrate --dry-run
 ```
 
-何も書き込みません。`getCloudflareContext` を呼び出すファイルを一覧にし、Wrangler の設定にある各バインディングを ready、manual、unsupported、not needed に分類して、各ファイルの変更内容を表示します。OpenNext を実行したままのスクリプト（多くは `preview` と `deploy`）と、その置き換え方も示します。:badge[次のリリース]{tone="next"} KV 名前空間、R2 バケット、D1 データベースも ready になり、バインドするための設定を表示します。
+何も書き込みません。`getCloudflareContext` を呼び出すファイルを一覧にし、Wrangler の設定にある各バインディングを ready、manual、unsupported、not needed に分類して、各ファイルの変更内容を表示します。OpenNext を実行したままのスクリプト（多くは `preview` と `deploy`）と、その置き換え方も示します。アプリで使う KV 名前空間、R2 バケット、D1 データベースについては、Wrangler の設定に ID やバケット名があれば `deploy.bindings` に書く内容が表示されます。記載がないストアは manual に分類されるので、Cloudflare のダッシュボードで値を確認してください。
 
 ## 変更する
 
@@ -61,7 +61,7 @@ npx upwind@latest migrate --dry-run
 
    Upwind の Worker には、この名前をもとに `shop-edge` や `shop-cache` などの名前が付きます。OpenNext の Worker と区別できる `name` を選んでください。
 
-   `storage` に書いたストアは、新しく空の状態で作られます。:badge[次のリリース]{tone="next"} 今あるストアを使い続けるには、代わりに `bindings` に書きます。[今のストアを使い続ける](#keep-your-stores)をご覧ください。
+   `storage` に書いたストアは、新しく空の状態で作られます。今あるストアを使い続けるには、代わりに `bindings` に書きます。[今のストアを使い続ける](#keep-your-stores)をご覧ください。
 
 4. `getCloudflareContext()` を置き換える
 
@@ -72,7 +72,7 @@ npx upwind@latest migrate --dry-run
    `open-next.config.ts`、`next.config` の `initOpenNextCloudflareForDev()` の呼び出し、`opennextjs-cloudflare` のスクリプト、`@opennextjs/cloudflare` の依存関係を削除します。`wrangler.jsonc` は、記載されているものをすべて移し終えるまで残してください。
 ::::
 
-## 今のストアを使い続ける :badge[次のリリース]{tone="next"}
+## 今のストアを使い続ける
 
 それぞれのストアを、Wrangler の設定にある ID かバケット名で `deploy.bindings` に書きます。書く内容と、それぞれの ID の場所は `upwind migrate --dry-run` が表示します。
 
@@ -128,7 +128,7 @@ Next.js 16.5.3 で、`@opennextjs/cloudflare` 1.21.2 から Upwind 0.9.0 へこ�
 | `env` にあるその他のバインディング | 同じ `env`。バインディングは `deploy.bindings` に書きます（[コードからバインディングを読む](/docs/deploy/cloudflare#read-a-binding-in-your-code)） |
 | `ctx.waitUntil(work)`              | Next.js 自身の `after(() => work)`（`next/server`）                                                                                                |
 
-同じ種類のストアが複数ある場合は、`import { kv } from '@stayingupwind/sdk/kv'` を使い、`kv('HITS')` のように名前で指定します。:badge[次のリリース]{tone="next"} どの環境でも同じように動きます。`upwind dev` と `upwind build` も、設定ファイルに書いた名前でローカルのストアをバインドするためです。**0.9.0 では、デプロイ先と `upwind preview` では動きますが、開発中は動きません。** `upwind dev` と `upwind build` が用意するストアは種類ごとに 1 つで、名前も決まっているため、そこでは `kv('HITS')` は `undefined` になります。KV 名前空間、データベース、バケットのどれかを 2 つ以上使っているアプリでは、移行する前に [1 つのプロジェクトで 2 つのデータベースを使う](/docs/storage/overview#two-databases-in-one-project)を確認してください。
+同じ種類のストアが複数ある場合は、`import { kv } from '@stayingupwind/sdk/kv'` を使い、`kv('HITS')` のように名前で指定します。どの環境でも同じように動きます。`upwind dev` と `upwind build` も、設定ファイルに書いた名前でローカルのストアをバインドするためです。**0.9.0 では、デプロイ先と `upwind preview` では動きますが、開発中は動きません。** `upwind dev` と `upwind build` が用意するストアは種類ごとに 1 つで、名前も決まっているため、そこでは `kv('HITS')` は `undefined` になります。KV 名前空間、データベース、バケットのどれかを 2 つ以上使っているアプリでは、移行する前に [1 つのプロジェクトで 2 つのデータベースを使う](/docs/storage/overview#two-databases-in-one-project)を確認してください。
 
 ## 切り替える前に確認する
 

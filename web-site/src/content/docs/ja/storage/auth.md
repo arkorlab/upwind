@@ -10,7 +10,7 @@ description: Better Auth と `@stayingupwind/auth` を使ってサインイン�
 
 - **Next.js 16.2 以降と App Router。** `pages/` しかないプロジェクトではルートは自動生成されません。
 - **Node.js 24.10 以降。** Upwind のほかの機能と同じ要件です。
-- **`@stayingupwind/auth` と、バージョン 1.7.16 以降の `better-auth`。** `better-auth` はピア依存関係です。自分でインストールしたものを Upwind が使います。1.7 系のそれより前のリリースには[既知の脆弱性](https://better-auth.com/blog/security-release-2026-11-03)があります。0.9.0 は受け入れますが、次のリリースでは対象外です。
+- **`@stayingupwind/auth` と、1.7.16 以上 2 未満の `better-auth` が必要です。** 1.7 系のそれより前のリリースには[既知の脆弱性](https://better-auth.com/blog/security-release-2026-11-03)があるため、Upwind 0.10.0 で必要なバージョンを引き上げました。`better-auth` はピア依存関係なので、プロジェクトにインストールしてください。
 
   ::pm{type="install" pkg="@stayingupwind/auth better-auth"}
 
@@ -145,7 +145,7 @@ Route Handler では `request.headers` を、Server Action では `await headers
 
 ## ルート
 
-`upwind dev` と `upwind build` は認証設定を見つけると、次のファイルがまだない場合に限り、1 ファイルを書き出します。
+`upwind dev` と `upwind build` は認証設定を見つけると、次のルートがなければ作成します。以前のバージョンの Upwind が生成したルートが未編集なら、更新します。
 
 ```ts title="app/%5F%5Fupwind/auth/[...all]/route.ts"
 // このプロジェクトには app と同じ階層に認証設定があるため、upwind が生成しました。
@@ -156,15 +156,13 @@ import { toNextHandler } from '@stayingupwind/auth/next';
 
 import * as config from '../../../../auth';
 
-export const dynamic = 'force-dynamic';
-
 export const { GET, POST } = toNextHandler(config);
 ```
 
 - **`%5F%5Fupwind`** は、Next.js の規則に従って `__upwind` をエスケープしたものです。Next.js は名前が `_` で始まるフォルダーを非公開とみなし、ルーティングの対象から外します。
-- **このファイルは自分で管理できます。** コミットしてください。Upwind は上書きせず、一度編集したファイルには以後触れません。設定が JavaScript なら `route.js` になります。
+- **このファイルをコミットしてください。** 一度編集すると、Upwind はそのファイルに手を加えません。設定が JavaScript なら `route.js` になります。
 - **設定を削除するとルートも消えます。** `auth.ts` を削除すると、次の実行時に未編集のルートが削除されます。
-- :badge[次のリリース]{tone="next"} **`dynamic` を指定しません**。`cacheComponents: true` のプロジェクトでも、そのままビルドできます。Next.js はこの場合に `dynamic` を受け付けないので、0.9.0 ではその行を削除してください。削除しても、すべてのリクエストがハンドラーに届きます。次のリリースは、0.9.0 が生成したルートを、未編集であれば書き換えます。
+- **Cache Components と一緒に使えます。** Upwind 0.10.0 からは、`cacheComponents: true` のときに Next.js が受け付けない `dynamic` を指定しません。0.9.0 が生成したルートを編集している場合は、Cache Components を有効にする前に `export const dynamic = 'force-dynamic'` の行を削除してください。削除してもすべてのリクエストがハンドラーに届きます。
 - **`toNextHandler(config)`** は `{ GET, POST }` を返します。モジュールの `auth` エクスポートかデフォルトエクスポートを受け取り、次のように応答します。
 
 | 条件                                                          | 応答                                                                                                                                                                                                                                                       |
@@ -271,11 +269,11 @@ export const authClient = createAuthClient({ basePath: UPWIND_AUTH_BASE_PATH });
 
 `upwind dev` はデフォルトで `127.0.0.1` にバインドします。`--hostname` にループバック以外のアドレスやワイルドカードを明示すると、ローカルからのアクセスも含めて代替プロバイダーが無効になります。`upwind dev` 以外で起動したサーバーでも利用できません。
 
-:badge[次のリリース]{tone="next"} トンネルやポート転送を使うと、ループバックアドレスにも外部からの訪問者が届きます。そのため、ページはこのマシン宛てのリクエストにだけ応答します。`Host` と、ある場合は `X-Forwarded-Host` に、`localhost`、その下の名前、ループバックアドレス、`--hostname` に指定した名前のいずれかが入っているリクエストです。ほかの名前には `404` を返し、`upwind dev` がその名前をログに出します。そうした名前でサインインするには、実際の認証情報と署名鍵を設定してください。生の TCP トンネルを開く場合も、その前に設定してください。TCP トンネルの先のクライアントは、`Host` に好きな値を書けるためです。
+トンネルやポート転送を使うと、ループバックアドレスにも外部からの訪問者が届きます。そのため、ページはこのマシン宛てのリクエストにだけ応答します。`Host` と、ある場合は `X-Forwarded-Host` に、`localhost`、その下の名前、ループバックアドレス、`--hostname` に指定した名前のいずれかが入っているリクエストです。ほかの名前には `404` を返し、`upwind dev` がその名前をログに出します。そうした名前でサインインするには、実際の認証情報と署名鍵を設定してください。生の TCP トンネルを開く場合も、その前に設定してください。TCP トンネルの先のクライアントは、`Host` に好きな値を書けるためです。
 
 ## データベース
 
-デフォルトでは、ユーザー、セッション、アカウントはプロジェクトの D1 データベースに保存されます。`@stayingupwind/sdk/db` が参照するものと同じで、公開されたデータベースが 1 つだけという条件も同じです。ローカルでは設定なしで使える `UPWIND_D1` です。[データベース（D1）](/docs/storage/database)を参照してください。
+デフォルトでは、ユーザー、セッション、アカウントはプロジェクトの D1 データベースに保存されます。`@stayingupwind/sdk/db` が参照するものと同じで、公開されたデータベースが 1 つだけという条件も同じです。データベース名を設定していない場合は、ローカルの `UPWIND_D1` を使います。[データベース（D1）](/docs/storage/database)を参照してください。
 
 - **開発中はテーブルが自動作成されます。** `/__upwind/auth` への最初のリクエストで、プロジェクトのデータベースに対して Better Auth のマイグレーションが 1 回実行され、`user`、`session`、`account`、`verification` のテーブルとインデックスが作成されます。これは開発時にプロジェクトのデータベースを使い、ルートを通じてアクセスした場合だけです。自分のページやアクションから `auth.api` を呼んでも何も作成されません。Better Auth はインスタンスの初回クエリーでスキーマを検査し、不一致を記憶します。`/__upwind/auth` にリクエストが届く前にセッションを読み取ったページは、`Database schema mismatch` というエラーを `upwind dev` の再起動まで返し続けます。
 - **自分で指定した `database` のマイグレーションは自分で実行します。** チームで共有している可能性のあるデータベースに対して、Upwind が DDL を実行することはありません。
@@ -300,7 +298,7 @@ export const authClient = createAuthClient({ basePath: UPWIND_AUTH_BASE_PATH });
 
 ### 本番で有効になるもの
 
-:badge[次のリリース]{tone="next"} Better Auth には本番だけで働く規則があり、Cloudflare へのデプロイではすべて有効になります。
+Upwind 0.10.0 からは、Cloudflare にデプロイしたアプリに Better Auth の本番用の設定が適用されます。
 
 - **訪問者ごとのリクエスト数の[上限](https://better-auth.com/docs/concepts/rate-limit)。** 10 秒間に 100 回まで、サインイン、サインアップ、パスワードやメールアドレスの変更は 3 回までです。超えると `429` を返し、待つ秒数を `X-Retry-After` に入れます。自分のコードからの `auth.api` の呼び出しは数えません。訪問者は Cloudflare から見えたアドレスで区別するので、ほかの訪問者になりすますことはできません。
 - **`Secure` 付きの Cookie。** 名前は `__Secure-` で始まります。ベース URL が `http` の場合は除きます。
@@ -316,7 +314,7 @@ export const auth = defineAuth({
 });
 ```
 
-0.9.0 では、Cloudflare へのデプロイでこの 3 つがどれも働きません。**有効になった最初のデプロイで、全員が一度サインアウトします。** セッション Cookie の名前が変わるためです。`https` のベース URL（`baseURL`、または環境変数 `BETTER_AUTH_URL`）をすでに設定しているプロジェクトは除きます。以前の名前とセッションを保つには、接頭辞を無効にして `Secure` だけを残します。
+0.9.0 からアップグレードしてセッション Cookie の名前に `__Secure-` が付くと、**Cloudflare への最初のデプロイで全員が一度サインアウトします。** `baseURL` または環境変数 `BETTER_AUTH_URL` ですでに HTTPS のベース URL を指定している場合は、Cookie 名は変わりません。以前の名前のままセッションを維持するには、接頭辞を無効にし、`Secure` を有効にしておきます。
 
 ```ts title="auth.ts"
 import { defineAuth } from '@stayingupwind/auth';
@@ -332,7 +330,7 @@ export const auth = defineAuth({
 
 ### `upwind deploy` を使う場合
 
-`deploy.secrets` にシークレット名、`deploy.storage` に D1 データベースを指定し、値は `upwind deploy` の環境変数か `--env-file` で渡します。
+`deploy.secrets` にシークレット名を指定し、値は `upwind deploy` の環境変数か `--env-file` で渡します。D1 データベースを新しく作る場合は、次の例のように `deploy.storage` に指定します。[既存のデータベース](/docs/deploy/cloudflare#stores-you-already-have)を使う場合は `deploy.bindings` に指定してください。
 
 ```ts title="upwind.config.ts"
 export default {

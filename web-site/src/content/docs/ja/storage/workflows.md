@@ -19,7 +19,7 @@ description: 再起動しても続きから実行できる複数ステップの�
 ## 始める前に
 
 - **`upwind` と `@stayingupwind/adapter`** を同じリリースで用意し、新規の Upwind アプリと同様に `next.config` でアダプターを設定します（`adapterPath`）。
-- **Workflow SDK を使う場合** は `workflow` 5.0.0 以降が必要です。以前のバージョンは Workers で動作しないため、ビルドが拒否されます。Upwind 0.9.0 では 5.11（`workflow@~5.11.0`）を使ってください。5.12 以降の SDK はエンジンをファイルから読み込みますが、0.9.0 はそのファイルを同梱しないため、ビルドは成功しても実行がすべて失敗します。:badge[次のリリース]{tone="next"} 0.9.0 より後のリリースでは `workflow` 5.12 以降も動作します。
+- **Workflow SDK を使う場合は `workflow` 5.0.0 以降が必要です。** それより前のバージョンは Workers で動作しないため、ビルド時にエラーになります。Upwind 0.10.0 からは `workflow` 5.12 以降で必要なエンジンのファイルも同梱します。Upwind 0.9.0 では実行時にエンジンが見つからないため、`workflow@~5.11.0` を使ってください。
 - **Cloudflare Workflows を使う場合** は `@stayingupwind/sdk` を `upwind` と同じリリースで用意します。
 
 ## Workflow SDK
@@ -94,11 +94,11 @@ export async function POST(request: Request) {
 
 SDK を使うアプリをビルドすると、SDK 専用の Function が作成されます。
 
-- **フロールートはアプリから分離されます。** `withWorkflow` が生成する `basePath` 配下の `/.well-known/workflow/v1/flow` は SDK 5 でワークフローとステップの両方を実行するルートです。これだけが `functions.workflow` にビルドされ、バンドルに `workflow: { route, sdk }` として記録されます。アプリの Function にはこのルートがないため、訪問者からのリクエストは届きません。ホストがこのルートを呼び出して SDK のキューを配信します。配信時にはアプリのリダイレクト、リライト、ヘッダールールのいずれも適用されません。SDK が生成する Webhook ルートはアプリのルートとして残ります。:badge[次のリリース]{tone="next"} SDK の `workflows.experimentalRoutePrefix` を設定した場合も同じで、`route` はプレフィックス付きのパスになります。0.9.0 ではこのようなビルドは `node:vm` に関するエラーで失敗します。
-- **エンジンは QuickJS です。** SDK 4 がすべてのワークフローの実行に使う `node:vm` は Workers では動作しません。ランタイムは `WORKFLOW_VM=quickjs` を設定します（自分で設定した場合はそちらが優先）。Cloudflare は実行時に WebAssembly をコンパイルしないため、エンジンの WebAssembly はコンパイル済みモジュールとして同梱されます。:badge[次のリリース]{tone="next"} `workflow` 5.12 以降ではエンジンがバンドルの一部ではなくインストール済みパッケージのファイルになりますが、その場合も同様です。ワークフローの Function では、`node:vm` は呼び出されると例外を投げるモジュールに解決されます。アプリの Function では引き続き `node:vm` はビルド時に拒否されます。
+- **フロールートはアプリから分離されます。** `withWorkflow` が生成する `basePath` 配下の `/.well-known/workflow/v1/flow` は SDK 5 でワークフローとステップの両方を実行するルートです。これだけが `functions.workflow` にビルドされ、バンドルに `workflow: { route, sdk }` として記録されます。アプリの Function にはこのルートがないため、訪問者からのリクエストは届きません。ホストがこのルートを呼び出して SDK のキューを配信します。配信時にはアプリのリダイレクト、リライト、ヘッダールールのいずれも適用されません。SDK が生成する Webhook ルートはアプリのルートとして残ります。SDK の `workflows.experimentalRoutePrefix` を設定した場合も同じで、`route` はプレフィックス付きのパスになります。0.9.0 ではこのようなビルドは `node:vm` に関するエラーで失敗します。
+- **エンジンは QuickJS です。** SDK 4 がすべてのワークフローの実行に使う `node:vm` は Workers では動作しません。ランタイムは `WORKFLOW_VM=quickjs` を設定します（自分で設定した場合はそちらが優先）。Cloudflare は実行時に WebAssembly をコンパイルしないため、エンジンの WebAssembly はコンパイル済みモジュールとして同梱されます。`workflow` 5.12 以降ではエンジンがバンドルの一部ではなくインストール済みパッケージのファイルになりますが、その場合も同様です。ワークフローの Function では、`node:vm` は呼び出されると例外を投げるモジュールに解決されます。アプリの Function では引き続き `node:vm` はビルド時に拒否されます。
 - **SDK 付属の World は除外されます。** `@workflow/world-local` はファイルシステムに状態を保存し、`@workflow/world-vercel` は Vercel に接続するため、どちらも Function では実行できません。ビルド時にこれらの代わりに実行を拒否するモジュールを割り当て、各 Function のサイズを約 1 MB 削減します。自分でエイリアスを設定した場合はそのまま維持されます。
 - **`workflow` がバージョン 5 未満だとビルドが失敗します。** ``@stayingupwind/adapter: `workflow` 4.x.y runs workflows on `node:vm`, which workerd does not implement; 5.0.0 is the first release with an engine that runs there (QuickJS). Upgrade `workflow` and build again.``
-- **エンジンのないワークフローの Function になる場合もビルドが失敗します。** :badge[次のリリース]{tone="next"} そのような Function は起動しても、渡された実行がすべて失敗します。インストールした `workflow` のエンジンが見つからなければ、ビルドがその旨を示します（[トラブルシューティング](#troubleshooting)）。
+- **エンジンのないワークフローの Function になる場合もビルドが失敗します。** そのような Function は起動しても、渡された実行がすべて失敗します。インストールした `workflow` のエンジンが見つからなければ、ビルドがその旨を示します（[トラブルシューティング](#troubleshooting)）。
 
 ### World はホストが提供する
 
@@ -165,7 +165,7 @@ export class Approval extends WorkflowEntrypoint<Env, Params> {
 - **`step.sleep(name, duration)`** と **`step.sleepUntil(name, date)`** はリソースを占有せずに実行を一時停止します。
 - **`step.waitForEvent(name, { type, timeout? })`** は、アプリがその種類のイベントをインスタンスに送るまで実行を一時停止します。
 - **`event.payload`** は実行の作成時に渡した `params` で、`event.instanceId` はその ID です。
-- **`this.env`** にはホストがバインドしたものが入ります。ローカルではプロジェクトのストレージ（`UPWIND_D1`、`UPWIND_KV`、`UPWIND_R2`）、Durable Objects、宣言した AI バインディング、ほかの登録済み Workflow です。:badge[次のリリース]{tone="next"} 設定ファイルに書いたストアは、[その名前](/docs/storage/overview#two-databases-in-one-project)で入ります。
+- **`this.env`** にはホストがバインドしたものが入ります。ローカルではプロジェクトのストレージ（デフォルトでは `UPWIND_D1`、`UPWIND_KV`、`UPWIND_R2`）、Durable Objects、宣言した AI バインディング、ほかの登録済み Workflow です。設定ファイルに書いたストアは、[その名前](/docs/storage/overview#two-databases-in-one-project)で入ります。
 - **クラスは Durable Object と同様に単独でバンドルされます。** アプリ側ではクラス自体をインポートしません。型が必要な場合に限り `import type` を使ってください。
 
 ### 登録する

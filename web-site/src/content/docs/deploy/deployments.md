@@ -8,7 +8,7 @@ sidebar: Deployments and rollback
 
 ## Before you begin
 
-- **A project deployed with `upwind deploy`.** These commands find everything by the project's name on the account, so run them in the project directory (or pass it), with the same `deploy.name`. :badge[Next release]{tone="next"} `rollback` and `destroy` refuse a project that another package deployed last, unless `deploy.name` says it is the one you mean ([The project name](/docs/reference/configuration#the-project-name)).
+- **A project deployed with `upwind deploy`.** These commands find everything by the project's name on the account, so run them in the project directory (or pass it), with the same `deploy.name`. `rollback` and `destroy` refuse a project that another package deployed last, unless `deploy.name` says it is the one you mean ([The project name](/docs/reference/configuration#the-project-name)).
 - **The same API token** as for a deploy, in `CLOUDFLARE_API_TOKEN`, and `CLOUDFLARE_ACCOUNT_ID` when the token reaches more than one account. See [Create an API token](/docs/deploy/cloudflare#create-an-api-token). On your own machine, a [`cf` or Wrangler login](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login) does instead.
 - **The project's dependencies installed.** Each command reads your Upwind config through the project's `@stayingupwind/adapter`, which must be the CLI's version.
 
@@ -34,7 +34,7 @@ Each line is a deployment, its status, the edge version that serves it (with Clo
 | `kept`         | Its edge version and all its Functions are still there, so a rollback can try it.                                                                           |
 | `cleaned up`   | Its Functions are gone. It cannot be rolled back to; deploy its build again instead.                                                                        |
 | `key reset`    | Deployed before `--reset-cache-key` gave the runtime cache a new key. Its Functions hold a token the cache no longer takes, so it cannot be rolled back to. |
-| `unreadable`   | :badge[Next release]{tone="next"} A newer Upwind made it, in a form this one cannot read. A deploy leaves it alone; roll back to it with that version.      |
+| `unreadable`   | A newer Upwind made it, in a form this one cannot read. A deploy leaves it alone; roll back to it with that version.                                        |
 | `out of reach` | Its edge version is older than the newest 100 that Cloudflare lets a deployment of a Worker choose from.                                                    |
 
 `upwind deployments` reads the Workers API and **changes nothing**. It takes no lock, so it runs even while a deploy does. It does not read the bucket or the runtime cache, so a deployment it lists as `kept` can still be refused by a rollback — for a bundle the bucket no longer keeps, or a cache scope a stopped cleanup retired. The rollback then says why.
@@ -53,7 +53,7 @@ After a new deployment goes live, the deploy keeps:
 
 Every other deployment first loses its scope of the runtime cache, then its Functions. The run prints `kept …` and `deleted the Functions of …`. Functions that no edge version names — left by a deploy that stopped after uploading them — are deleted once they are an hour old (`deleted …, which no deployment named`), so a run still in progress keeps its own.
 
-:badge[Next release]{tone="next"} A deployment that this version of Upwind cannot read, because a newer one made it, is left as it is whatever `keep` says, and the run prints `left <deployment> alone: …`. The version that made it cleans it up.
+A deployment that this version of Upwind cannot read, because a newer one made it, is left as it is whatever `keep` says, and the run prints `left <deployment> alone: …`. The version that made it cleans it up.
 
 | Setting                            | Values | Default       | What it does                                                         |
 | ---------------------------------- | ------ | ------------- | -------------------------------------------------------------------- |
@@ -164,9 +164,9 @@ There is **no expiry and no automatic takeover**. A command that crashed, lost t
 upwind: could not acquire the project lock upwind--shop--deploy-lock: …. Another command may hold it, or an interrupted command may have left it; after confirming every deploy, rollback and destroy of this project has stopped and any uncertain provider-side mutation has settled, delete the empty R2 bucket upwind--shop--deploy-lock by hand before running one again; never delete it while a command may still be running
 ```
 
-A request whose outcome is unknown (a timeout on a write, for example) also keeps the lock, stops further writes, and is not retried, because it may still complete after the command stopped waiting. :badge[Next release]{tone="next"} The one write still made takes the deploy agent's key away — or, in a `destroy`, deletes the agent — so that the key of a command that failed does not go on working. The command prints `retained the project lock …` with the requests in doubt.
+A request whose outcome is unknown (a timeout on a write, for example) also keeps the lock, stops further writes, and is not retried, because it may still complete after the command stopped waiting. The one write still made takes the deploy agent's key away — or, in a `destroy`, deletes the agent — so that the key of a command that failed does not go on working. The command prints `retained the project lock …` with the requests in doubt.
 
-:badge[Next release]{tone="next"} **What a broken connection cuts off is sent again**, as when a laptop changes networks, on a new connection and for at least two minutes. Cloudflare carries out no request it did not receive in full, so such a request never keeps the lock. The new deployment's files and Functions are also sent again when their answer is lost, because sending them twice changes nothing. On a slow connection, an upload has an hour, and the deploy says how far it is every 30 seconds. One that stops moving is sent again.
+**What a broken connection cuts off is sent again**, as when a laptop changes networks, on a new connection and for at least two minutes. Cloudflare carries out no request it did not receive in full, so such a request never keeps the lock. The new deployment's files and Functions are also sent again when their answer is lost, because sending them twice changes nothing. On a slow connection, an upload has an hour, and the deploy says how far it is every 30 seconds. One that stops moving is sent again.
 
 :::caution[Releasing a stuck lock]
 1. Stop every deploy, rollback and destroy of the project on every machine, including CI jobs that may resume or retry.
@@ -205,7 +205,7 @@ In order, it deletes the edge first (so nothing is served half-deleted), the Fun
 | R2 buckets from `deploy.storage`                     | Kept                                                                                    | Deleted if empty; one that still holds objects is kept and listed `which still holds objects: empty it, and run this again` |
 | `<name>-artifacts`                                   | Kept, empty, with the record of the storage left; deleted when there is no such storage | Deleted, unless storage was left                                                                                            |
 
-The resources `deploy.bindings` names are never deleted, with or without `--include-storage`. `destroy` refuses to touch what Upwind did not make: `<name>-artifacts was not made by upwind deploy for <name>, so nothing of it is destroyed`, or, with Workers named for the project but no bucket, `the account has Workers named for <name> and no <name>-artifacts saying they are its; delete them by hand if they are`. :badge[Next release]{tone="next"} It also deletes nothing where a Worker under one of the project's names has no version a deploy uploaded: `nothing is destroyed: the Worker <worker> is already on the account, and was not made by upwind deploy for <name>…`. Give that Worker another name or delete it, and run `destroy` again.
+The resources `deploy.bindings` names are never deleted, with or without `--include-storage`. `destroy` refuses to touch what Upwind did not make: `<name>-artifacts was not made by upwind deploy for <name>, so nothing of it is destroyed`, or, with Workers named for the project but no bucket, `the account has Workers named for <name> and no <name>-artifacts saying they are its; delete them by hand if they are`. It also deletes nothing where a Worker under one of the project's names has no version a deploy uploaded: `nothing is destroyed: the Worker <worker> is already on the account, and was not made by upwind deploy for <name>…`. Give that Worker another name or delete it, and run `destroy` again.
 
 A destroy stopped part way can be run again; it finds what is left. It takes the project lock like a deploy.
 

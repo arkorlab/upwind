@@ -53,7 +53,7 @@ npx upwind deploy
 
    名前は英小文字、数字、連続しないハイフンで 2～24 文字とし、英字で始め、英字か数字で終えます。後で変更すると、名前の変更にはならず、元のプロジェクトを残したまま**新しい**プロジェクトがデプロイされます。
 
-   2 つのパッケージが同じ名前になることもあります。たとえば `@acme/web` と `@other/web` は、どちらも `web` です。:badge[次のリリース]{tone="next"} プロジェクトのアーティファクト用バケットには、最後にデプロイしたパッケージのスコープを含む名前が記録されます。別のパッケージの `upwind deploy`、`rollback`、`destroy` は、その設定に `deploy.name` がない限り、何も変更せずに停止します。2 つ目のパッケージには、`deploy.name` で別の名前を付けてください。プロジェクトのパッケージ名を変更した場合は、`deploy.name` に今のプロジェクト名を設定すると、そのまま続けられます。0.9.0 までは確認がなく、2 つ目のパッケージをデプロイすると 1 つ目のサイトが置き換わるので、両方に `deploy.name` を設定してください。
+   2 つのパッケージが同じ名前になることもあります。たとえば `@acme/web` と `@other/web` は、どちらも `web` です。プロジェクトのアーティファクト用バケットには、最後にデプロイしたパッケージのスコープを含む名前が記録されます。別のパッケージの `upwind deploy`、`rollback`、`destroy` は、その設定に `deploy.name` がない限り、何も変更せずに停止します。2 つ目のパッケージには、`deploy.name` で別の名前を付けてください。プロジェクトのパッケージ名を変更した場合は、`deploy.name` に今のプロジェクト名を設定すると、そのまま続けられます。0.9.0 までは確認がなく、2 つ目のパッケージをデプロイすると 1 つ目のサイトが置き換わるので、両方に `deploy.name` を設定してください。
 
 2. ログインする
 
@@ -123,7 +123,7 @@ npx upwind deploy
 
 ### デプロイ時の表示
 
-**ビルドの前**。ビルドしなくても見つけられる問題があれば、デプロイはビルドの前に停止します。アカウントにアクセスするデプロイなのに `CLOUDFLARE_API_TOKEN` も使える `cf` または Wrangler のログインもない、アダプターがないか CLI と同じバージョンでない、ホスト名なしで `deploy.workersDev: false` を指定している、使えないバインディング名がある、`deploy.secrets` の名前に値がどこにも設定されていない、といった場合です。何が問題か、何もビルドも変更もしていないこと、直し方、再実行するコマンドを表示します。トークンの入力を求めたり、トークンを表示したりすることはありません。:badge[次のリリース]{tone="next"} 2 行のまま貼り付けたトークンや、`CLOUDFLARE_ACCOUNT_ID` に設定されたトークンなど、リクエストに使えない値も同じ扱いです。プロジェクトのコードを実行する前にコマンドを停止し、変数の名前だけを表示します。`--dry-run` と `--build-only` はどちらもなくても実行でき、アカウントの情報を読み取らなかったことを表示します。
+**ビルドの前**。ビルドしなくても見つけられる問題があれば、デプロイはビルドの前に停止します。アカウントにアクセスするデプロイなのに `CLOUDFLARE_API_TOKEN` も使える `cf` または Wrangler のログインもない、アダプターがないか CLI と同じバージョンでない、ホスト名なしで `deploy.workersDev: false` を指定している、使えないバインディング名がある、`deploy.secrets` の名前に値がどこにも設定されていない、といった場合です。何が問題か、何もビルドも変更もしていないこと、直し方、再実行するコマンドを表示します。トークンの入力を求めたり、トークンを表示したりすることはありません。2 行のまま貼り付けたトークンや、`CLOUDFLARE_ACCOUNT_ID` に設定されたトークンなど、リクエストに使えない値も同じ扱いです。プロジェクトのコードを実行する前にコマンドを停止し、変数の名前だけを表示します。`--dry-run` と `--build-only` はどちらもなくても実行でき、アカウントの情報を読み取らなかったことを表示します。
 
 ```console nocopy
 upwind: the deploy stopped before building: nothing was built, nothing on the account changed, and whatever is live stays live.
@@ -133,7 +133,7 @@ upwind: the deploy stopped before building: nothing was built, nothing on the ac
   to see the plan without an account: upwind deploy --dry-run
 ```
 
-**実行計画**では、このデプロイの Function、全デプロイで共有する 5 個の Worker、このデプロイで作成するもの、ロールバック用に保持する以前のデプロイ、切り替え時にプロジェクトが保持する最大の Worker 数を分けて表示します。Function が 1 個のアプリを初めてデプロイする場合、作成する Worker は 6 個です。2 回目以降は、このデプロイで置き換わる公開中のデプロイを `live: dpl_4fJq8ZrT2mKx9WbN3cYhV (version 6f1c… at 100%)` のように表示します。:badge[次のリリース]{tone="next"}（0.9.0 ではバージョンだけを表示します。）トークンもログインもないドライランでは、アカウントに依存する数を推定値として示します。
+**実行計画**では、このデプロイの Function、全デプロイで共有する 5 個の Worker、このデプロイで作成するもの、ロールバック用に保持する以前のデプロイ、切り替え時にプロジェクトが保持する最大の Worker 数を分けて表示します。Function が 1 個のアプリを初めてデプロイする場合、作成する Worker は 6 個です。2 回目以降は、このデプロイで置き換わる公開中のデプロイを `live: dpl_4fJq8ZrT2mKx9WbN3cYhV (version 6f1c… at 100%)` のように表示します。（0.9.0 ではバージョンだけを表示します。）トークンもログインもないドライランでは、アカウントに依存する数を推定値として示します。
 
 `--prebuilt` でデプロイできるのは、`upwind deploy --build-only` または `--dry-run` で作成し、それを識別する記録が付いたビルドだけです。`upwind build` によるビルドは対象外です。
 
@@ -155,7 +155,7 @@ upwind: kept dpl_4fJq8ZrT2mKx9WbN3cYhV
 
 ```console nocopy
 upwind: summary of this failure, with no secrets, paths, account or log in it — yours to share if you choose:
-  upwind 0.9.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
+  upwind 0.10.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
   next: upwind deploy --dry-run
 ```
 
@@ -167,7 +167,7 @@ upwind: summary of this failure, with no secrets, paths, account or log in it �
 2. アカウントにアクセスする前に**ビルドと設定をチェック**します（拒否される条件は [トラブルシューティング](#troubleshooting) を参照）。
 3. **プロジェクトのロックを取得**し、アカウント情報を読みます。同一プロジェクトでデプロイ、ロールバック、削除を同時に実行することはできません。
 4. **ストアを探し、なければ作成**して、変更のあったキャッシュ用 Worker をアップロードします。
-5. **公開の準備**として、バケットにファイルを、Workers に Function を 4 件ずつ並行してアップロードします。ブラウザーで開いているページが引き続き動くように、公開中のデプロイの `/_next/static` のファイルも新しいファイルと一緒に配信します。:badge[次のリリース]{tone="next"} バケットに一部のファイルが残っていない場合や、公開中のデプロイのバンドルがないかこのバージョンの Upwind で読めない場合は、警告して続行します。
+5. **公開の準備**として、バケットにファイルを、Workers に Function を 4 件ずつ並行してアップロードします。ブラウザーで開いているページが引き続き動くように、公開中のデプロイの `/_next/static` のファイルも新しいファイルと一緒に配信します。バケットに一部のファイルが残っていない場合や、公開中のデプロイのバンドルがないかこのバージョンの Upwind で読めない場合は、警告して続行します。
 6. トラフィックをまだ受け取らない**エッジの新バージョンをアップロード**します。`--message`（既定では `upwind deploy <deployment>`）のメモを付けます。
 7. **チェックします**。バージョンを指定して `/__upwind/deployment` にリクエストを送り、新しいデプロイとして応答するまで最大 90 秒待ちます。続いて `deploy.checks` の各パスにアクセスします。5xx、エッジにデプロイがないことを示す応答、応答なしのいずれかで失敗します。リダイレクトはたどらず、3xx と 4xx は合格です。`{ path, expect }` の形で書いたチェックは、指定にないステータスでも失敗します（[チェック](/docs/reference/configuration#checks)）。
 8. **切り替えます**。すべて合格した場合に限り、トラフィックの 100% を新バージョンに振り向けます。1 つでも失敗した場合は公開中のバージョンを維持し、失敗内容を表示します。
@@ -178,7 +178,7 @@ upwind: summary of this failure, with no secrets, paths, account or log in it �
 
 途中で停止したデプロイは再実行できます。書き込み済みのものはダイジェストかデプロイ ID で再び見つけられます。
 
-:badge[次のリリース]{tone="next"} 途中で接続が切れても、[切れた分はデプロイが自動で送り直します](/docs/deploy/deployments#one-command-at-a-time)。
+途中で接続が切れても、[切れた分はデプロイが自動で送り直します](/docs/deploy/deployments#one-command-at-a-time)。
 
 ### 終了コード
 
@@ -230,7 +230,7 @@ Cloudflare ダッシュボードの **My Profile → API Tokens → Create Token
 
 `upwind deploy` は `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` を読み取ると、**`upwind.config.ts` やビルドの実行前に、自身の環境から両方を削除します**。`upwind preview`、`deployments`、`rollback`、`destroy` も同様です。意図せず残っていた認証情報がアプリのコードに渡ることを防ぐため、`CF_ACCOUNT_ID`、`CF_API_KEY`、`CF_API_TOKEN`、`CF_EMAIL`、`CLOUDFLARE_API_KEY`、`CLOUDFLARE_API_USER_SERVICE_KEY`、`CLOUDFLARE_EMAIL` も削除します。
 
-:badge[次のリリース]{tone="next"} `cf`、Wrangler、`cloudflared`、Cloudflare の SDK が認証情報を読み取るその他の変数も削除します。対象は `CF_PAGES_UPLOAD_JWT`、`CLOUDFLARE_ACCESS_CLIENT_ID`、`CLOUDFLARE_ACCESS_CLIENT_SECRET`、`CLOUDFLARE_API_HEADERS`、`CLOUDFLARE_CUSTOM_HEADERS`、`TUNNEL_MANAGEMENT_TOKEN`、`TUNNEL_TOKEN`、`WRANGLER_BASIN_SQL_AUTH_TOKEN`、`WRANGLER_CF_AUTHORIZATION_TOKEN` です。ビルド自体でこれらの値が必要な場合は、別の名前で渡してください。
+`cf`、Wrangler、`cloudflared`、Cloudflare の SDK が認証情報を読み取るその他の変数も削除します。対象は `CF_PAGES_UPLOAD_JWT`、`CLOUDFLARE_ACCESS_CLIENT_ID`、`CLOUDFLARE_ACCESS_CLIENT_SECRET`、`CLOUDFLARE_API_HEADERS`、`CLOUDFLARE_CUSTOM_HEADERS`、`TUNNEL_MANAGEMENT_TOKEN`、`TUNNEL_TOKEN`、`WRANGLER_BASIN_SQL_AUTH_TOKEN`、`WRANGLER_CF_AUTHORIZATION_TOKEN` です。ビルド自体でこれらの値が必要な場合は、別の名前で渡してください。
 
 [`cf` または Wrangler のログイン](#use-a-cf-or-wrangler-login)は環境変数には入りません。CLI が保存している場所に置かれたままで、そこはあなたとして動くコードからも読み取れます。
 
@@ -282,7 +282,7 @@ export default {
 - **ホスト名**は小文字で 253 文字以内、ラベルが 2 つ以上必要です（`shop.example.com` は可、`localhost` は不可）。
 - `storage` と `bindings` の**バインディング名**は英字、`_`、`$` のいずれかで始め、続く 63 文字以内に英数字、`_`、`$` を使えます。デプロイ自体が使うバインディング名は指定できません（一覧は [シークレット](#secrets) を参照）。
 - **シークレット名**は英字か `_` で始め、続く 127 文字以内に英数字と `_` を使えます。
-- **チェック用パス**は `/` で始めます（`//` は不可）。空白を除く印字可能な ASCII 文字で 512 文字以内です。クエリー文字列も使えます。:badge[次のリリース]{tone="next"} `\` を使えるのはクエリー文字列の中だけです。それより前の `\` は URL では `/` と読まれるためです。`expect` には 200～499 のステータスを 1～10 個指定します。
+- **チェック用パス**は `/` で始めます（`//` は不可）。空白を除く印字可能な ASCII 文字で 512 文字以内です。クエリー文字列も使えます。`\` を使えるのはクエリー文字列の中だけです。それより前の `\` は URL では `/` と読まれるためです。`expect` には 200～499 のステータスを 1～10 個指定します。
 
 設定ファイルが条件に合わないと `@stayingupwind/adapter: <file>: <where>: <what>` が表示され、処理が停止します。
 
@@ -292,7 +292,7 @@ export default {
 
 ## デプロイで作成されるリソース
 
-プロジェクト名が `shop` の場合、デプロイ時にアカウント上に次のリソースを作成して保持します。同名でも自分で作成したもの以外は使いません。成果物用バケットには所有者の印（`upwind/owner.json`）があり、作成したストアもすべてそこに記録されます。:badge[次のリリース]{tone="next"} Worker は、デプロイがアップロードした各バージョンに付けるタグで見分けます。タグの付いたバージョンが 1 つもない Worker があると、`deploy`、`rollback`、`destroy` は変更を加える前にその名前を示して中止します。これらの名前で自分で作った Worker が上書きまたは削除されることはありません。
+プロジェクト名が `shop` の場合、デプロイ時にアカウント上に次のリソースを作成して保持します。同名でも自分で作成したもの以外は使いません。成果物用バケットには所有者の印（`upwind/owner.json`）があり、作成したストアもすべてそこに記録されます。Worker は、デプロイがアップロードした各バージョンに付けるタグで見分けます。タグの付いたバージョンが 1 つもない Worker があると、`deploy`、`rollback`、`destroy` は変更を加える前にその名前を示して中止します。これらの名前で自分で作った Worker が上書きまたは削除されることはありません。
 
 | 名前                                                | 種類                         | 役割                                                                                                                                                                                                   |
 | --------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -300,7 +300,7 @@ export default {
 | `shop-<label>-app`、`-app-2`…、`-mw`、`-go-proxy`   | Worker                       | 各デプロイの Function。アプリ（大きければ複数に分割）、ミドルウェアまたはプロキシー、利用していれば Go プロキシーです。`workers.dev` にもプレビュー URL にも公開されず、エッジだけがアクセスできます。 |
 | `shop-cache`、`shop-cache-read`                     | Worker                       | ランタイムキャッシュの管理元と読み取りゲートウェイ。サービスバインディングからのみアクセスできます。                                                                                                   |
 | `shop-prefetch`                                     | Worker                       | ビルドで Function に含めなかったファイルを、その Function がここから読み取ります。                                                                                                                     |
-| `shop-agent`                                        | Worker                       | デプロイ時にストアへ書き込む窓口です。`workers.dev` 上で、実行中のデプロイが設定した鍵にだけ応答します。:badge[次のリリース]{tone="next"} 鍵が効くのは、その実行が作成・削除するデプロイだけです。     |
+| `shop-agent`                                        | Worker                       | デプロイ時にストアへ書き込む窓口です。`workers.dev` 上で、実行中のデプロイが設定した鍵にだけ応答します。鍵が効くのは、その実行が作成・削除するデプロイだけです。                                       |
 | `upwind:shop:edge-state`、`upwind:shop:cache-state` | KV 名前空間                  | エッジが配信に使う状態とランタイムキャッシュの状態。                                                                                                                                                   |
 | `shop-artifacts`                                    | R2 バケット                  | 全デプロイのファイル。デプロイを整理した後も残ります。                                                                                                                                                 |
 | `upwind:shop:kv:<BINDING>`                          | KV 名前空間                  | `deploy.storage` で指定した `kv` ストア。                                                                                                                                                              |
@@ -362,14 +362,14 @@ pnpm exec upwind deploy --env-file .env.production
 
 アプリでは開発時と同様に `process.env` から読みます。実行計画には名前だけが表示され、値は表示されません。
 
-| ルール                                                                                                                                                                                                                                         | 違反時のメッセージ                                                                                                 |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| 有効な変数名を使う                                                                                                                                                                                                                             | `X is not a name a Worker's variable can have`                                                                     |
-| 5,120 バイト以内                                                                                                                                                                                                                               | `X is over the 5120 bytes a Worker's variable may hold`                                                            |
-| Cloudflare の認証情報（`CLOUDFLARE_*` と [認証情報の扱い](#what-happens-to-your-credentials) にある名前）は不可                                                                                                                                | `X is a Cloudflare credential, and a deploy never hands one to a Function — rename it if the application needs it` |
-| デプロイ自体が使うバインディング名は不可                                                                                                                                                                                                       | `X is a name the deployment binds for itself, so a secret cannot be called that`                                   |
-| env ファイルに `__proto__` の行を含めない                                                                                                                                                                                                      | ``<file> declares `__proto__`, which no Worker binding can be called``                                             |
-| Function あたり最大 128 変数。デプロイがバインドする 4 個とシークレットに加え、`deploy.storage` に指定があるか、:badge[次のリリース]{tone="next"} `deploy.bindings` にストア、Worker、Durable Object のいずれかがあれば、さらに 1 個を数えます | `each Function would hold N variables and secrets, over the 128 a Worker may on Workers Paid`                      |
+| ルール                                                                                                                                                                                                       | 違反時のメッセージ                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| 有効な変数名を使う                                                                                                                                                                                           | `X is not a name a Worker's variable can have`                                                                     |
+| 5,120 バイト以内                                                                                                                                                                                             | `X is over the 5120 bytes a Worker's variable may hold`                                                            |
+| Cloudflare の認証情報（`CLOUDFLARE_*` と [認証情報の扱い](#what-happens-to-your-credentials) にある名前）は不可                                                                                              | `X is a Cloudflare credential, and a deploy never hands one to a Function — rename it if the application needs it` |
+| デプロイ自体が使うバインディング名は不可                                                                                                                                                                     | `X is a name the deployment binds for itself, so a secret cannot be called that`                                   |
+| env ファイルに `__proto__` の行を含めない                                                                                                                                                                    | ``<file> declares `__proto__`, which no Worker binding can be called``                                             |
+| Function あたり最大 128 変数。デプロイがバインドする 4 個とシークレットに加え、`deploy.storage` に指定があるか、`deploy.bindings` にストア、Worker、Durable Object のいずれかがあれば、さらに 1 個を数えます | `each Function would hold N variables and secrets, over the 128 a Worker may on Workers Paid`                      |
 
 デプロイ自体が使うバインディング名は `ARKOR_CACHE`、`ARKOR_CACHE_READ`、`ARKOR_CACHE_GATEWAY_URL`、`ARKOR_CACHE_READ_GATEWAY_URL`、`ARKOR_CACHE_TOKEN`、`ARKOR_RUNTIME`、`ARKOR_PREFETCH`、`ARKOR_RESOURCE_CHANGES`、`ARKOR_RESOURCES`、`NEXT_PRIVATE_RESPONSE_CACHE_TTL`、`NEXT_DEPLOYMENT_ID` と、`deploy.storage` のバインディング名です。
 
@@ -379,7 +379,7 @@ pnpm exec upwind deploy --env-file .env.production
 
 - サインイン機能があり、シークレットに `AUTH_SECRET`、`BETTER_AUTH_SECRET`、`BETTER_AUTH_SECRETS` のどれもない場合。認証設定でシークレットを直接指定していない限り、サインインを受け付けません。[認証](/docs/storage/auth) を参照してください。
 - cron ジョブがあり `CRON_SECRET` がない場合。`Authorization` ヘッダーなしでジョブを送るため、このヘッダーをチェックするルートは 401 を返します。
-- :badge[次のリリース]{tone="next"} cron ジョブがあり、末尾に改行があるなど、`CRON_SECRET` の値がヘッダーでそのまま送れない場合。[スケジュール実行](/docs/storage/scheduled-work#cron_secret) を参照してください。
+- cron ジョブがあり、末尾に改行があるなど、`CRON_SECRET` の値がヘッダーでそのまま送れない場合。[スケジュール実行](/docs/storage/scheduled-work#cron_secret) を参照してください。
 
 :::prompt{title="デプロイ済みアプリにシークレットを追加する" description="名前を置き換え、値の取得元を指定してから、プロジェクトで作業するコーディングエージェントに貼り付けてください。"}
 デプロイ済みアプリに `STRIPE_SECRET_KEY`（実際の名前に置き換える）というシークレットを追加してください。
@@ -434,7 +434,7 @@ pnpm exec upwind deploy --env-file .env.production
 `workersDev: false` の状態でホスト名がまだ関連付けられていないと、チェック時に新しいデプロイにアクセスできません。既存のプロジェクトでは公開中のデプロイを維持し（終了コード 1）、初回は公開を確認できないまま終了します（終了コード 3）。`workers.dev` を無効にする前にドメインを関連付けてください。
 :::
 
-同じゾーンにあるほかのホスト名は、別のサイトとして扱われます。リライト先やリモート画像など、アプリがそこから取得するリクエストは、訪問者のリクエストと同じくゾーンの Workers とセキュリティー機能を通ります。:badge[次のリリース]{tone="next"} エッジが[自分で取得するもの](/docs/concepts/requests#fetching-from-your-own-zone)も同様です。そのため、`*.example.com/*` のようなワイルドカードのルートをエッジに割り当てていると、`legacy.example.com` へのリライトはエッジに戻ってきます。そのホスト名には、より具体的なルートを個別に設定してください。Cloudflare では [Worker を指定しないルート](https://developers.cloudflare.com/workers/configuration/routing/routes/)も設定でき、その場合リクエストはホスト名のオリジンに届きます。
+同じゾーンにあるほかのホスト名は、別のサイトとして扱われます。リライト先やリモート画像など、アプリがそこから取得するリクエストは、訪問者のリクエストと同じくゾーンの Workers とセキュリティー機能を通ります。エッジが[自分で取得するもの](/docs/concepts/requests#fetching-from-your-own-zone)も同様です。そのため、`*.example.com/*` のようなワイルドカードのルートをエッジに割り当てていると、`legacy.example.com` へのリライトはエッジに戻ってきます。そのホスト名には、より具体的なルートを個別に設定してください。Cloudflare では [Worker を指定しないルート](https://developers.cloudflare.com/workers/configuration/routing/routes/)も設定でき、その場合リクエストはホスト名のオリジンに届きます。
 
 :::prompt{title="デプロイ済みのアプリをカスタムドメインで配信する" description="Cloudflare ダッシュボードでドメインをエッジ Worker に関連付けてから、プロジェクトで作業するコーディングエージェントに貼り付けてください。"}
 Cloudflare ダッシュボードでこのプロジェクトのエッジ Worker（`<deploy.name>-edge`）に `shop.example.com`（自分のホスト名に置き換える）をカスタムドメインとして関連付けました。
@@ -449,7 +449,7 @@ Cloudflare ダッシュボードでこのプロジェクトのエッジ Worker�
 
 ## ストレージ
 
-`deploy.storage` には、全 Function にバインドするストアを指定します。各ストアは D1 データベース、KV 名前空間、R2 バケットのいずれかです。
+D1 データベース、KV 名前空間、R2 バケットを新しく作り、すべての Function にバインドするには、`deploy.storage` に指定します。[すでにあるストア](#stores-you-already-have)は `deploy.bindings` に指定します。
 
 ```ts title="upwind.config.ts"
 export default {
@@ -460,7 +460,7 @@ export default {
 };
 ```
 
-- **最初のデプロイで、空の状態で作られます**。:badge[次のリリース]{tone="next"} すでにあるストアは、代わりに [`deploy.bindings`](#stores-you-already-have) に書けば、データごと使えます。
+- **最初のデプロイで、空の状態で作られます**。すでにあるストアは、代わりに [`deploy.bindings`](#stores-you-already-have) に書けば、データごと使えます。
 - **コードからは推測しません**。プロジェクトで指定していないストレージは作成しません。ストレージ SDK のアクセサーが該当する種類のストアを見つけられないと、それを要求した行でエラーになります。
 - **同じ種類のストアが 1 つだけなら、バインディング名にかかわらず SDK のアクセサーから利用できます**。複数ある場合はコードで使い分けます。[ストレージ](/docs/storage/overview) を参照してください。
 - **データはデプロイをまたいで残ります**。ロールバックしてもデータは戻りません。`upwind destroy` がストアを削除するのは `--include-storage` を指定した場合だけです。
@@ -489,18 +489,18 @@ export default {
 };
 ```
 
-| `type`                                 | フィールド                                                                                         | バインドの形式（Workers のアップロード API）                                            |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `kv` :badge[次のリリース]{tone="next"} | `id`: 名前空間の ID（16 進数 32 桁）                                                               | `kv_namespace`                                                                          |
-| `r2` :badge[次のリリース]{tone="next"} | `bucket`: バケット名、`jurisdiction`: 管轄区域を指定して作ったバケットの場合に `eu` など（省略可） | `r2_bucket`                                                                             |
-| `d1` :badge[次のリリース]{tone="next"} | `id`: データベースの ID（UUID）                                                                    | `d1`                                                                                    |
-| `hyperdrive`                           | `id`: 設定の ID（16 進数 32 桁）                                                                   | `hyperdrive`                                                                            |
-| `service`                              | `service`: Worker、`entrypoint`（省略可）                                                          | `service`                                                                               |
-| `durable-object`                       | `className`、`scriptName`                                                                          | `script_name` 付きの `durable_object_namespace`。別の Worker が所有する名前空間         |
-| `secrets-store-secret`                 | `storeId`、`secretName`                                                                            | `secrets_store_secret`。コードでは `await env.NAME.get()` を呼び出す                    |
-| `images`                               | なし                                                                                               | `images`。自分のコード用。エッジへの Images のバインドは引き続き `deploy.images` で行う |
+| `type`                 | フィールド                                                                                         | バインドの形式（Workers のアップロード API）                                            |
+| ---------------------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `kv`                   | `id`: 名前空間の ID（16 進数 32 桁）                                                               | `kv_namespace`                                                                          |
+| `r2`                   | `bucket`: バケット名、`jurisdiction`: 管轄区域を指定して作ったバケットの場合に `eu` など（省略可） | `r2_bucket`                                                                             |
+| `d1`                   | `id`: データベースの ID（UUID）                                                                    | `d1`                                                                                    |
+| `hyperdrive`           | `id`: 設定の ID（16 進数 32 桁）                                                                   | `hyperdrive`                                                                            |
+| `service`              | `service`: Worker、`entrypoint`（省略可）                                                          | `service`                                                                               |
+| `durable-object`       | `className`、`scriptName`                                                                          | `script_name` 付きの `durable_object_namespace`。別の Worker が所有する名前空間         |
+| `secrets-store-secret` | `storeId`、`secretName`                                                                            | `secrets_store_secret`。コードでは `await env.NAME.get()` を呼び出す                    |
+| `images`               | なし                                                                                               | `images`。自分のコード用。エッジへの Images のバインドは引き続き `deploy.images` で行う |
 
-### すでにあるストアを使う :badge[次のリリース]{tone="next"}
+### すでにあるストアを使う
 
 **今あるデータをそのまま使えます。** KV 名前空間と D1 データベースは ID で、R2 バケットは名前で指定します。
 
@@ -546,7 +546,7 @@ declare module 'cloudflare:workers' {
 
 `next build` と `upwind dev` は、コードを Node.js で読み込みます。Node.js にこのモジュールはないので、ファイルの先頭で `import` するとビルドが失敗します。開発中は、この例の `DATABASE_URL` のように別の方法で同じものにつなぎます。型の宣言は、アプリが読むバインディングを TypeScript に伝えるためのものです。
 
-:badge[次のリリース]{tone="next"} `@stayingupwind/sdk` を使えば、ストアのほか、`service('IMAGES_API')` と `durableObject('REPOS')` も名前で取得でき、動的なインポートは要りません。手元では、後の 2 つは `undefined` になります。
+`@stayingupwind/sdk` を使えば、ストアのほか、`service('IMAGES_API')` と `durableObject('REPOS')` も名前で取得でき、動的なインポートは要りません。手元では、後の 2 つは `undefined` になります。
 
 ### デプロイ前のチェック
 
@@ -556,7 +556,7 @@ declare module 'cloudflare:workers' {
 
 **権限**。KV と R2 は、[すべてのデプロイに共通の権限](#create-an-api-token)だけで足ります。D1 データベースをチェックするには **D1: Read**、Hyperdrive の設定をチェックするには **Hyperdrive: Read**、シークレットをチェックするには **Secrets Store: Read** が必要です。Cloudflare の [Secrets Store のドキュメント](https://developers.cloudflare.com/secrets-store/access-control/) によると、Secrets Store バインディングを持つ Worker をデプロイするトークンには **Account Secrets Store: Edit** が必要で、シークレットのスコープには Workers を含める必要があります。Upwind がシークレットを書き込むことはありません。
 
-**`upwind dev` と `upwind preview` ではバインドされません**。どちらもアカウントにアクセスしないためです。これらを読むコードは、ドメインを向ける前に、デプロイの `workers.dev` のアドレスでテストしてください。:badge[次のリリース]{tone="next"} [すでにあるストア](#stores-you-already-have)だけは例外で、代わりに手元のストアがバインドされます。
+**手元では、** `upwind dev` と `upwind preview` が[指定したストア](#stores-you-already-have)ごとにローカルのストレージを使います。どちらもアカウントにアクセスせず、ほかのリソースはバインドしません。ほかのバインディングが必要なコードは、ドメインを向ける前にデプロイ先の `workers.dev` のアドレスでテストしてください。
 
 **そのほかは Worker を通して使います**。キューなどの既存のリソースは、それをバインドした Worker を用意し、`service` バインディングで呼び出します。0.9.0 では、KV 名前空間、R2 バケット、D1 データベースも同じ方法で使うか、[`deploy.storage`](#storage) でストアを作って[データをコピー](/docs/get-started/from-opennext#copy-your-data)します。
 
@@ -653,14 +653,14 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 | `deploy.workersDev is false and deploy.hostnames names nothing, so nothing would reach the edge`                                                                                                     | ホスト名を追加するか、`workersDev` を再び有効にしてください。                                                                                                                                                                                                         |
 | `deploy.storage names X, which the host binds in every Function itself`                                                                                                                              | バインディング名を変更してください。                                                                                                                                                                                                                                  |
 | `deploy.bindings names X, which the deployment binds in every Function itself; …`、`deploy.bindings and deploy.storage both name X; …`、`deploy.bindings names X, which is also a secret's name; …`  | `deploy.bindings` のバインディング名を変更してください。                                                                                                                                                                                                              |
-| `deploy.bindings.X refers to …, which the account does not hold; …`                                                                                                                                  | アカウントにリソースを作成するか、ID や名前を修正してください。デプロイ時には作成されません。:badge[次のリリース]{tone="next"} 管轄区域を指定して作った R2 バケットでは、`jurisdiction` も指定してください。                                                          |
-| `deploy.bindings.X refers to …, which upwind deploy made for deploy.storage's Y and deletes with the project's storage; …` :badge[次のリリース]{tone="next"}                                         | プロジェクト自身のストアです。`deploy.storage` に残し、`deploy.bindings` から外してください。                                                                                                                                                                         |
+| `deploy.bindings.X refers to …, which the account does not hold; …`                                                                                                                                  | アカウントにリソースを作成するか、ID や名前を修正してください。デプロイ時には作成されません。管轄区域を指定して作った R2 バケットでは、`jurisdiction` も指定してください。                                                                                            |
+| `deploy.bindings.X refers to …, which upwind deploy made for deploy.storage's Y and deletes with the project's storage; …`                                                                           | プロジェクト自身のストアです。`deploy.storage` に残し、`deploy.bindings` から外してください。                                                                                                                                                                         |
 | `deploy.storage's A and B would both be <name>; rename one`                                                                                                                                          | 2 つのバインディング名が同じストア名になります。片方の名前を変更してください。                                                                                                                                                                                        |
 | `the <name> Function is N bytes, over the 67108864 a Worker may be`                                                                                                                                  | Worker に収まらない大きさの Function です。[大規模なアプリ](/docs/develop/large-apps) を参照してください。                                                                                                                                                            |
 | `keeping K deployments of F Functions each would take W Workers, over the 500…; lower deploy.keep`                                                                                                   | `deploy.keep` を減らしてください。                                                                                                                                                                                                                                    |
 | `the account has no workers.dev subdomain…`                                                                                                                                                          | ダッシュボードの Workers 設定で `workers.dev` サブドメインを選んでください。                                                                                                                                                                                          |
-| `the project <name> was last deployed by the package <other>, and this is the package <this>, whose name comes to the same project name…`                                                            | :badge[次のリリース]{tone="next"} 2 つのパッケージが同じプロジェクト名になっています。こちらの `deploy.name` に別の名前を設定してください。パッケージ名を変更しただけの同じプロジェクトなら、`<name>` を設定してください。                                            |
-| `the Worker <worker> is already on the account, and was not made by upwind deploy for <name>…`                                                                                                       | :badge[次のリリース]{tone="next"} 同名の Worker がすでにあり、デプロイでアップロードされたバージョンがありません。その Worker の名前を変えるか削除してください。または別の `deploy.name` を選んでください。`rollback` と `destroy` も中止します。                     |
+| `the project <name> was last deployed by the package <other>, and this is the package <this>, whose name comes to the same project name…`                                                            | 2 つのパッケージが同じプロジェクト名になっています。こちらの `deploy.name` に別の名前を設定してください。パッケージ名を変更しただけの同じプロジェクトなら、`<name>` を設定してください。                                                                              |
+| `the Worker <worker> is already on the account, and was not made by upwind deploy for <name>…`                                                                                                       | 同名の Worker がすでにあり、デプロイでアップロードされたバージョンがありません。その Worker の名前を変えるか削除してください。または別の `deploy.name` を選んでください。`rollback` と `destroy` も中止します。                                                       |
 | `the bucket <name>-artifacts is already on the account, and was not made by upwind deploy for <name>…`                                                                                               | 同名のバケットがすでにあり、このプロジェクトのデプロイによる所有者の印がありません。初回デプロイがバケット作成中に停止した場合（所有者の印がないと表示されます）、バケットは空なので削除して再実行してください。それ以外の場合は別の `deploy.name` を選んでください。 |
 | `… was made by another run as this one went to make it…`                                                                                                                                             | 同じプロジェクトの別のデプロイが実行中です。完了を待って再実行してください。                                                                                                                                                                                          |
 | `could not acquire the project lock upwind--<name>--deploy-lock…`                                                                                                                                    | [デプロイの管理とロールバック](/docs/deploy/deployments) を参照してください。                                                                                                                                                                                         |
@@ -669,9 +669,9 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 | `the edge's traffic is split (…); a deploy switches from one version that takes all of it`                                                                                                           | ダッシュボードでエッジのトラフィックが分割されています。1 バージョンに 100% を割り当てて再実行してください。                                                                                                                                                          |
 | `the edge's deployment changed while this run checked …; this run switched nothing and put nothing back — run it again`                                                                              | 実行中に別の操作でエッジが変更されました。再実行してください。                                                                                                                                                                                                        |
 | `<METHOD> <path> did not reach Cloudflare: fetch failed`、`the deploy agent could not be reached for <METHOD> <path>`                                                                                | 接続が切れました。`GET` ならネットワークを確認してください。アップロードは Node.js 26 で何度も切れることがあるため、24 を使います（`npx -y -p node@24 -c "upwind deploy"`）。ロックで拒否されたら、先に[解除](/docs/deploy/deployments#one-command-at-a-time)します。 |
-| :badge[次のリリース]{tone="next"} `<host> could not be reached: …; trying again` または `the connection to <host> broke off after … MB: …; trying again`                                             | 少なくとも 2 分間は自動で送り直すため、対応は不要です。それでも終了した場合は、VPN やプロキシーも含めてネットワークを確認し、もう一度実行してください。                                                                                                               |
+| `<host> could not be reached: …; trying again` または `the connection to <host> broke off after … MB: …; trying again`                                                                               | 少なくとも 2 分間は自動で送り直すため、対応は不要です。それでも終了した場合は、VPN やプロキシーも含めてネットワークを確認し、もう一度実行してください。                                                                                                               |
 | `Cloudflare answered <METHOD> <path> with <status>: …`                                                                                                                                               | Cloudflare がリクエストを拒否しました。403 なら通常はトークンの権限不足です。429 や 5xx が返った読み取りや、安全に繰り返せる書き込みは、すでに最大 5 回試行しています。                                                                                               |
-| `warning: the files of <deployment>, the live deployment, are not carried over (…); its pages still open may lose them`                                                                              | :badge[次のリリース]{tone="next"} デプロイは続行しています。以前から開いているページは再読み込みが必要な場合があります。理由がバンドルのバージョンなら、公開中のデプロイは新しい Upwind によるものです。すべての環境で同じバージョンを使ってください。                |
+| `warning: the files of <deployment>, the live deployment, are not carried over (…); its pages still open may lose them`                                                                              | デプロイは続行しています。以前から開いているページは再読み込みが必要な場合があります。理由がバンドルのバージョンなら、公開中のデプロイは新しい Upwind によるものです。すべての環境で同じバージョンを使ってください。                                                  |
 | `warning: the deployment is live, and older ones were not cleaned up: …; the next deploy tries again`                                                                                                | 対応は不要です。次回デプロイ時に整理します。                                                                                                                                                                                                                          |
 
 ## 関連ページ

@@ -35,7 +35,7 @@ Do not change `next.config.*`, any page, route or component, or the existing `de
 ::pm{type="run" script="dev"}
 
 ```console nocopy
-  upwind 0.9.0 dev
+  upwind 0.10.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -136,7 +136,7 @@ When you stop the server, the supervisor gives the child 2 seconds to close befo
 ### The banner
 
 ```console nocopy
-  upwind 0.9.0 dev
+  upwind 0.10.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -165,7 +165,7 @@ The front door answers `/__upwind` itself, never your app. It answers while the 
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.9.0",
+  "upwind": "0.10.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
@@ -220,22 +220,22 @@ Under a plain `next dev`, nothing is reserved.
 
 ## Local storage under `.upwind/`
 
-`upwind dev` starts the project's storage before Next.js: a D1 database, a KV namespace and an R2 bucket, run locally on Miniflare (the runtime a Cloudflare deployment uses), and published to your code through `@stayingupwind/sdk`. Their names are `UPWIND_D1`, `UPWIND_KV` and `UPWIND_R2`. :badge[Next release]{tone="next"} Where your configuration file names stores of its own, those are bound in their place, and a change to the file restarts the server. [Storage](/docs/storage/overview) covers how to read and write them.
+`upwind dev` starts the project's storage before Next.js: a D1 database, a KV namespace and an R2 bucket, run locally on Miniflare (the runtime a Cloudflare deployment uses), and published to your code through `@stayingupwind/sdk`. Their names are `UPWIND_D1`, `UPWIND_KV` and `UPWIND_R2`. Where your configuration file names stores of its own, those are bound in their place, and a change to the file restarts the server. [Storage](/docs/storage/overview) covers how to read and write them.
 
 Everything is kept in `.upwind/`, in the project directory. It is local data: no build or deployment reads it, and it belongs in `.gitignore` (a `create-upwind` app already has it there).
 
-| Path                       | What it holds                                                                                                                                                   |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.upwind/d1/`              | The local D1 database.                                                                                                                                          |
-| `.upwind/kv/`              | The local KV namespace.                                                                                                                                         |
-| `.upwind/r2/`              | The local R2 bucket.                                                                                                                                            |
-| `.upwind/do/`              | Local Durable Object storage (SQLite), when the project registers classes.                                                                                      |
-| `.upwind/workflows/`       | Local Cloudflare Workflow state.                                                                                                                                |
-| `.upwind/owners/`          | One empty file per running process that holds the storage, named by its PID.                                                                                    |
-| `.upwind/kept-stores.json` | :badge[Next release]{tone="next"} Which of [the stores you name](/docs/storage/overview#two-databases-in-one-project) holds the data from before you named any. |
-| `.upwind/auth/secret`      | The local signing key for [authentication](/docs/storage/auth), readable by your user only.                                                                     |
-| `.upwind/node-cache/`      | The cache of `upwind start` on the [Node.js target](/docs/deploy/node).                                                                                         |
-| `.upwind/deploy/`          | A file `upwind build` writes for the runtime cache.                                                                                                             |
+| Path                       | What it holds                                                                                                                 |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `.upwind/d1/`              | The local D1 database.                                                                                                        |
+| `.upwind/kv/`              | The local KV namespace.                                                                                                       |
+| `.upwind/r2/`              | The local R2 bucket.                                                                                                          |
+| `.upwind/do/`              | Local Durable Object storage (SQLite), when the project registers classes.                                                    |
+| `.upwind/workflows/`       | Local Cloudflare Workflow state.                                                                                              |
+| `.upwind/owners/`          | One empty file per running process that holds the storage, named by its PID.                                                  |
+| `.upwind/kept-stores.json` | Which of [the stores you name](/docs/storage/overview#two-databases-in-one-project) holds the data from before you named any. |
+| `.upwind/auth/secret`      | The local signing key for [authentication](/docs/storage/auth), readable by your user only.                                   |
+| `.upwind/node-cache/`      | The cache of `upwind start` on the [Node.js target](/docs/deploy/node).                                                       |
+| `.upwind/deploy/`          | A file `upwind build` writes for the runtime cache.                                                                           |
 
 Miniflare names each storage directory after its own plugin, and may create others beside these.
 

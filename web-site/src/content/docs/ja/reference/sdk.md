@@ -24,7 +24,7 @@ sidebar: SDK
 | `@stayingupwind/sdk/errors`         | `captureException`、`setErrorFilter`、それらの型                    |
 | `@stayingupwind/sdk/websocket`      | `handleNodeWebSocket`, `NodeWebSocketUpgrade`                       |
 
-すべてのサブパスを型宣言付きのコンパイル済み JavaScript として配布しています。バインディングの型は依存先の `@cloudflare/workers-types` から直接インポートし、グローバルな型定義を前提にしないため、`tsconfig` の変更は不要です。ただし、型は DOM 版と異なる Cloudflare 版です。バインディングが返す `Response`、`Headers`、`ReadableStream` は Route Handler から返す前や DOM の `Response` に渡す前にキャスト（例 `as unknown as Response`）しないと、`next build` の型チェックが失敗します。実行時には同じオブジェクトです。コード内での型の指定は[型](/docs/storage/overview#types)を参照してください。ほかに `@types/node` に依存し、`/websocket` だけが使う `ws >=8.23.4 <9`（:badge[次のリリース]{tone="next"}、0.9.0 は `>=8.22.0 <9`）は任意のピア依存関係です。ソースコードは [`packages/sdk/src`](https://github.com/arkorlab/upwind/blob/main/packages/sdk/src/index.ts) にあります。
+すべてのサブパスを型宣言付きのコンパイル済み JavaScript として配布しています。バインディングの型は依存先の `@cloudflare/workers-types` から直接インポートし、グローバルな型定義を前提にしないため、`tsconfig` の変更は不要です。ただし、型は DOM 版と異なる Cloudflare 版です。バインディングが返す `Response`、`Headers`、`ReadableStream` は Route Handler から返す前や DOM の `Response` に渡す前にキャスト（例 `as unknown as Response`）しないと、`next build` の型チェックが失敗します。実行時には同じオブジェクトです。コード内での型の指定は[型](/docs/storage/overview#types)を参照してください。ほかに `@types/node` に依存し、`/websocket` だけが使う `ws >=8.23.4 <9`（0.9.0 は `>=8.22.0 <9`）は任意のピア依存関係です。ソースコードは [`packages/sdk/src`](https://github.com/arkorlab/upwind/blob/main/packages/sdk/src/index.ts) にあります。
 
 ## バインディングの提供元
 
