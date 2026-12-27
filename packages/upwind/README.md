@@ -1,9 +1,10 @@
 # upwind
 
-**Run your Next.js app on your own Cloudflare account, or on any Node.js server.**
+**Deploy your existing Next.js app to Cloudflare Workers or Node.js.** Keep your `next build`, Cache
+Components and streaming.
 
-Upwind is an open-source Next.js deployment adapter by [Arkor](https://www.arkor.dev/), and this package
-is its command line. Your app keeps its own Next.js and its own `next build`; the build also writes one
+Upwind is the open-source Next.js adapter by [Arkor](https://www.arkor.dev/), and this package is its
+command line. Your app keeps its own Next.js and its own `next build`; the build also writes one
 deployment, `.arkor/`, which runs on Cloudflare Workers or on Node.js.
 
 - **It behaves as Next.js does.** Next.js has its own tests for a deployment. On Next.js 16.5.3, Upwind
@@ -12,6 +13,9 @@ deployment, `.arkor/`, which runs on Cloudflare Workers or on Node.js.
 - **Cache Components and Partial Prerendering work on Workers.** The edge sends the prerendered shell
   from storage at once, and a Function streams the rest.
   [Run the example](https://upwind.surf/docs/deploy/cache-components)
+- **It handles the Worker size limit.** An app too large for one Worker is split across several as you
+  deploy it, with nothing to configure and no change to your code.
+  [Large applications](https://upwind.surf/docs/develop/large-apps)
 - **It costs less than Vercel Pro, on a larger network.** Workers Paid starts at $5 a month for the whole
   account, with no charge for data transfer. Vercel Pro starts at $20.
 - **Your code stays as it is.** Nothing in your pages imports Upwind, and leaving takes one diff.
@@ -38,9 +42,10 @@ the local Workers runtime. None of this needs a Cloudflare account. **For a new 
 Set up https://upwind.surf/SKILL.md and try Upwind on this project.
 ```
 
-Agents: read [SKILL.md](https://upwind.surf/SKILL.md) before the first command. Until the user
-agrees to more, try it on a copy with `upwind try`, ask which app when there are several, do not upgrade
-Next.js, and run nothing with `deploy` in it, `--dry-run` included.
+Agents: read [SKILL.md](https://upwind.surf/SKILL.md) before the first command, and work on the user's
+app. When in doubt, run only `npx --yes upwind@latest migrate <app> --dry-run --json`, which reads the app
+and writes nothing. Ask which app when there are several, do not upgrade Next.js, and run nothing with
+`deploy` in it, `--dry-run` included.
 
 [Documentation](https://upwind.surf/docs) ·
 [Add Upwind to an existing app](https://upwind.surf/docs/get-started/existing-app) ·
