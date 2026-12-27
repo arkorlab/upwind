@@ -1,0 +1,436 @@
+{
+  "references": [
+    {
+      "target": "next",
+      "cache": "none",
+      "next": {
+        "version": "16.5.3",
+        "commit": "975316f40fa35190800c810527eeeeba42f09310"
+      },
+      "adapterCommit": "80756ca8cc9d6b21b8ec648092fc6e36563c2d75",
+      "run": {
+        "id": 52083657030,
+        "attempt": 1,
+        "startedAt": "2026-12-27T08:48:28Z",
+        "finishedAt": "2026-12-27T10:57:34Z",
+        "selection": "all",
+        "shards": 64
+      }
+    },
+    {
+      "target": "next",
+      "cache": "none",
+      "next": {
+        "version": "16.5.3",
+        "commit": "975316f40fa35190800c810527eeeeba42f09310"
+      },
+      "adapterCommit": "80756ca8cc9d6b21b8ec648092fc6e36563c2d75",
+      "run": {
+        "id": 52083649287,
+        "attempt": 1,
+        "startedAt": "2026-12-27T08:48:24Z",
+        "finishedAt": "2026-12-27T10:25:01Z",
+        "selection": "all",
+        "shards": 64
+      }
+    }
+  ],
+  "withoutAdapter": {
+    "target": "next",
+    "cache": "none",
+    "next": {
+      "version": "16.5.3",
+      "commit": "975316f40fa35190800c810527eeeeba42f09310"
+    },
+    "adapterCommit": "80756ca8cc9d6b21b8ec648092fc6e36563c2d75",
+    "run": {
+      "id": 52083664485,
+      "attempt": 1,
+      "startedAt": "2026-12-27T08:48:33Z",
+      "finishedAt": "2026-12-27T11:11:11Z",
+      "selection": [
+        "test/e2e/app-dir/pages-router-app-not-found/pages-router-app-not-found.test.ts",
+        "test/e2e/app-dir/param-matching-routing/param-matching-routing.test.ts",
+        "test/e2e/app-dir/dynamic-params-request-modes/dynamic-params-request-modes.test.ts",
+        "test/e2e/app-dir/partial-fallback-shell-upgrade/partial-fallback-shell-upgrade.test.ts",
+        "test/e2e/app-dir/turbopack-additional-roots/turbopack-additional-roots.test.ts",
+        "test/e2e/app-dir/static-to-partial-rsc/static-to-partial-rsc.test.ts",
+        "test/e2e/app-dir/metadata-streaming-cache-components/metadata-streaming-cache-components-default-bots.test.ts",
+        "test/e2e/app-dir/metadata-streaming-cache-components/metadata-streaming-cache-components-custom-bots.test.ts",
+        "test/e2e/app-dir/sub-shell-generation-middleware/sub-shell-generation-middleware.test.ts",
+        "test/e2e/app-dir/prerender-encoding/prerender-encoding.test.ts",
+        "test/e2e/app-dir/not-found-with-pages-i18n/not-found-with-pages.test.ts",
+        "test/e2e/app-dir/fallback-shell-revalidation/fallback-shell-revalidation.test.ts",
+        "test/e2e/app-dir/segment-cache/cached-navigations/cached-navigations.test.ts",
+        "test/e2e/app-dir/segment-cache/prefetch-static-shell/prefetch-static-shell.test.ts",
+        "test/e2e/app-dir/segment-cache/prefetch-fallback-static/prefetch-fallback-static.test.ts",
+        "test/e2e/app-dir/on-demand-prerender-error-boundary/on-demand-prerender-error-boundary.test.ts",
+        "test/e2e/app-dir/sub-shell-generation/sub-shell-generation.test.ts",
+        "test/e2e/app-dir/partial-fallback-root-blocking/partial-fallback-root-blocking.test.ts",
+        "test/e2e/app-dir/otel-middleware-trace/otel-middleware-trace.test.ts",
+        "test/e2e/app-dir/cache-components-prerender-matrix/cache-components-prerender-matrix.test.ts",
+        "test/e2e/incremental-cache-path-traversal/index.test.ts",
+        "test/e2e/middleware-rewrites/test/index.test.ts",
+        "test/e2e/compression/compression.test.ts",
+        "test/e2e/preview-fallback/preview-fallback.test.ts",
+        "test/e2e/routing-server/router/docs-route-selection/docs-route-selection.test.ts"
+      ],
+      "shards": 1
+    }
+  },
+  "cases": {
+    "ran": 4905,
+    "comparable": 4778,
+    "beyond-nextjs": 126,
+    "unsteady": 1,
+    "comparableAndAskedOfAnAdapterOnly": 104
+  },
+  "adapters": {
+    "upwind": {
+      "run": {
+        "target": "cloudflare",
+        "cache": "none",
+        "next": {
+          "version": "16.5.3",
+          "commit": "975316f40fa35190800c810527eeeeba42f09310"
+        },
+        "adapterCommit": "80756ca8cc9d6b21b8ec648092fc6e36563c2d75",
+        "run": {
+          "id": 52083649287,
+          "attempt": 1,
+          "startedAt": "2026-12-27T08:48:24Z",
+          "finishedAt": "2026-12-27T09:13:50Z",
+          "selection": "all",
+          "shards": 64
+        }
+      },
+      "A_rawUpstream": {
+        "cases": 4905,
+        "passed": 4777,
+        "failed": 128
+      },
+      "B_comparable": {
+        "cases": 4778,
+        "passed": 4758,
+        "failed": 20
+      },
+      "B_withoutWhatIsAskedOfAnAdapterOnly": {
+        "cases": 4674,
+        "passed": 4654,
+        "failed": 20
+      },
+      "C_failuresOfBThatAreItsOwn": {
+        "unsupportedAsDocumented": 4,
+        "other": 4
+      },
+      "suitesOfB": {
+        "everyCasePassed": 952,
+        "someCasesFailed": 3,
+        "everyCaseFailed": 3
+      },
+      "everyCaseOnce": {
+        "notApplicable": 127,
+        "passed": 4758,
+        "localPreviewLimitation": 12,
+        "documentedUnsupported": 4,
+        "confirmedIncompatibility": 4
+      },
+      "failuresOfBByPhase": {
+        "failedAssertion": 20
+      },
+      "failuresOfBByClassification": {
+        "LOCAL_PREVIEW_LIMITATION": 12,
+        "DOCUMENTED_UNSUPPORTED_FEATURE": 4,
+        "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY": 4
+      },
+      "failuresOfBByGroup": {
+        "UPW-05-exif-local-images": 7,
+        "UPW-06-edge-compression": 5,
+        "UPW-07-native-addons": 4,
+        "UPW-08-edge-instrumentation-twice": 3,
+        "UPW-11-wildcard-bot-prefetch": 1
+      },
+      "causesOfB": 5,
+      "fromTheOriginalRun": {
+        "failedThenPassed": {
+          "UPW-05-exif-local-images": 1
+        },
+        "passedThenFailed": {}
+      }
+    },
+    "opennext": {
+      "run": {
+        "target": "opennext",
+        "cache": "none",
+        "next": {
+          "version": "16.5.3",
+          "commit": "975316f40fa35190800c810527eeeeba42f09310"
+        },
+        "adapterCommit": "80756ca8cc9d6b21b8ec648092fc6e36563c2d75",
+        "run": {
+          "id": 52083649287,
+          "attempt": 1,
+          "startedAt": "2026-12-27T08:48:24Z",
+          "finishedAt": "2026-12-27T09:32:11Z",
+          "selection": "all",
+          "shards": 64
+        }
+      },
+      "A_rawUpstream": {
+        "cases": 4905,
+        "passed": 3835,
+        "failed": 1070
+      },
+      "B_comparable": {
+        "cases": 4778,
+        "passed": 3830,
+        "failed": 948
+      },
+      "B_withoutWhatIsAskedOfAnAdapterOnly": {
+        "cases": 4674,
+        "passed": 3780,
+        "failed": 894
+      },
+      "C_failuresOfBThatAreItsOwn": {
+        "unsupportedAsDocumented": 544,
+        "other": 377
+      },
+      "suitesOfB": {
+        "everyCasePassed": 793,
+        "someCasesFailed": 94,
+        "everyCaseFailed": 71
+      },
+      "everyCaseOnce": {
+        "notApplicable": 127,
+        "passed": 3830,
+        "documentedUnsupported": 544,
+        "confirmedIncompatibility": 351,
+        "unresolved": 26,
+        "localPreviewLimitation": 14,
+        "nextjsImplementationSpecific": 13
+      },
+      "failuresOfBByPhase": {
+        "blockedByBuild": 535,
+        "failedAssertion": 413
+      },
+      "failuresOfBByClassification": {
+        "DOCUMENTED_UNSUPPORTED_FEATURE": 544,
+        "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY": 234,
+        "CONFIRMED_ADAPTER_BUG": 117,
+        "UNRESOLVED": 26,
+        "LOCAL_PREVIEW_LIMITATION": 14,
+        "NEXTJS_IMPLEMENTATION_SPECIFIC": 13
+      },
+      "failuresOfBByGroup": {
+        "ON-EDGE-BUILD-COLLATERAL": 389,
+        "ON-CC-HANG": 144,
+        "ON-EDGE-BUILD": 83,
+        "ON-EDGE-SERVE": 72,
+        "ON-CC-POSTPONED": 31,
+        "ON-PAGES-FALLBACK": 28,
+        "ON-CC-HANG-AND-POSTPONED": 21,
+        "ON-OG-CACHE": 21,
+        "ON-CC-AFTER-HANG": 16,
+        "ON-RENDER-TO-STRING": 13,
+        "ON-LOCALE-FALSE": 12,
+        "ON-MIDDLEWARE-HAS": 11,
+        "ON-NEXT-ERROR": 10,
+        "ON-ESM-EXTERNALS": 10,
+        "ON-READ-EXIF": 9,
+        "ON-HASHED-EXTERNALS": 8,
+        "ON-EVAL": 8,
+        "ON-ESM-JS": 8,
+        "ON-STATIC-404-HTML": 6,
+        "ON-TRAILING-SLASH": 6,
+        "ON-CC-OTHER": 5,
+        "ON-NEXT-DATA-QUERY": 5,
+        "ON-COMPRESSION": 5,
+        "ON-TREE-SHAKING": 4,
+        "ON-SERVICE-WORKER-IMMUTABLE": 3,
+        "ON-READ-ONE-GLOBAL": 3,
+        "ON-UNDICI": 3,
+        "ON-NATIVE-ADDON": 2,
+        "ON-ORIGIN-THEN-OTHER": 2,
+        "ON-SERVER-ASSETS": 1,
+        "ON-STYLED-JSX": 1,
+        "ON-DRAFT-UNLISTED": 1,
+        "ON-CC-SET-IMMEDIATE": 1,
+        "ON-REVALIDATE-REASON": 1,
+        "ON-BASEPATH-EXTERNAL": 1,
+        "ON-INTERCEPTION-REWRITE": 1,
+        "ON-DECODE-ERROR": 1,
+        "ON-PROXY-RESPONSE-HEADERS": 1,
+        "ON-WELL-KNOWN-SLASH": 1
+      },
+      "causesOfB": 39,
+      "fromTheOriginalRun": {
+        "failedThenPassed": {
+          "ON-STUB-ADAPTER": 66,
+          "ON-ASSETS-FIRST": 30,
+          "ON-SERVICE-WORKER": 9,
+          "ON-TYPES": 7,
+          "ON-APP-PATH": 7,
+          "ON-DIST-DIR": 5,
+          "ON-ORIGIN-ENV": 2,
+          "ON-BROWSER-CONNECT": 1
+        },
+        "passedThenFailed": {
+          "ON-READ-EXIF": 2,
+          "ON-PAGES-FALLBACK": 1,
+          "ON-REFERENCE-FAILS": 1,
+          "ON-WELL-KNOWN-SLASH": 1
+        }
+      }
+    },
+    "vinext": {
+      "run": {
+        "target": "vinext",
+        "cache": "none",
+        "next": {
+          "version": "16.5.3",
+          "commit": "975316f40fa35190800c810527eeeeba42f09310"
+        },
+        "adapterCommit": "80756ca8cc9d6b21b8ec648092fc6e36563c2d75",
+        "run": {
+          "id": 52083649287,
+          "attempt": 1,
+          "startedAt": "2026-12-27T08:48:24Z",
+          "finishedAt": "2026-12-27T09:51:02Z",
+          "selection": "all",
+          "shards": 64
+        }
+      },
+      "A_rawUpstream": {
+        "cases": 4905,
+        "passed": 3682,
+        "failed": 1223
+      },
+      "B_comparable": {
+        "cases": 4778,
+        "passed": 3669,
+        "failed": 1109
+      },
+      "B_withoutWhatIsAskedOfAnAdapterOnly": {
+        "cases": 4674,
+        "passed": 3631,
+        "failed": 1043
+      },
+      "C_failuresOfBThatAreItsOwn": {
+        "unsupportedAsDocumented": 504,
+        "other": 456
+      },
+      "suitesOfB": {
+        "everyCasePassed": 639,
+        "everyCaseFailed": 170,
+        "someCasesFailed": 149
+      },
+      "everyCaseOnce": {
+        "notApplicable": 127,
+        "passed": 3669,
+        "documentedUnsupported": 504,
+        "confirmedIncompatibility": 456,
+        "nextjsImplementationSpecific": 135,
+        "localPreviewLimitation": 14
+      },
+      "failuresOfBByPhase": {
+        "failedAssertion": 931,
+        "blockedByBuild": 175,
+        "blockedByStartup": 3
+      },
+      "failuresOfBByClassification": {
+        "DOCUMENTED_UNSUPPORTED_FEATURE": 504,
+        "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY": 304,
+        "CONFIRMED_ADAPTER_BUG": 152,
+        "NEXTJS_IMPLEMENTATION_SPECIFIC": 135,
+        "LOCAL_PREVIEW_LIMITATION": 14
+      },
+      "failuresOfBByGroup": {
+        "V-E1": 115,
+        "V-E11": 91,
+        "V-E2": 89,
+        "V-A3": 73,
+        "V-E4": 50,
+        "V-E3": 50,
+        "V-B2": 46,
+        "V-E8": 39,
+        "V-A27": 37,
+        "V-A6": 27,
+        "V-A23": 26,
+        "V-E6": 25,
+        "V-F7": 24,
+        "V-A2": 22,
+        "V-A4": 21,
+        "V-A17": 21,
+        "V-A20": 19,
+        "V-A8": 18,
+        "V-C1": 17,
+        "V-E10": 17,
+        "V-A1": 16,
+        "V-A30": 16,
+        "V-E5": 16,
+        "V-A9": 15,
+        "V-A22": 13,
+        "V-A26": 12,
+        "V-A11": 12,
+        "V-A21": 12,
+        "V-B3": 12,
+        "V-A10": 11,
+        "V-A16": 10,
+        "V-A31": 10,
+        "V-A7": 10,
+        "V-A12": 9,
+        "V-A28": 9,
+        "V-R3": 9,
+        "V-E12": 8,
+        "V-B1": 8,
+        "V-A29": 8,
+        "V-A24": 7,
+        "V-A14": 7,
+        "V-A25": 6,
+        "V-A32": 5,
+        "V-A18": 5,
+        "V-F6": 5,
+        "V-A19": 5,
+        "V-R4": 5,
+        "V-A33": 4,
+        "V-F8": 4,
+        "V-E7": 3,
+        "V-A15": 3,
+        "V-A13": 3,
+        "V-A5": 3,
+        "V-E9": 1
+      },
+      "causesOfB": 54,
+      "fromTheOriginalRun": {
+        "failedThenPassed": {
+          "V-F2": 10,
+          "V-F10": 2,
+          "V-F1": 1
+        },
+        "passedThenFailed": {
+          "V-A16": 1
+        }
+      }
+    }
+  },
+  "failuresOfBMoreThan": {
+    "opennext than upwind": {
+      "cases": 928,
+      "files": 159,
+      "casesDrawnAgain": [617, 1314],
+      "filesDrawnAgain": [136, 182]
+    },
+    "vinext than upwind": {
+      "cases": 1089,
+      "files": 313,
+      "casesDrawnAgain": [878, 1333],
+      "filesDrawnAgain": [285, 342]
+    },
+    "vinext than opennext": {
+      "cases": 161,
+      "files": 154,
+      "casesDrawnAgain": [-200, 470],
+      "filesDrawnAgain": [123, 186]
+    }
+  }
+}

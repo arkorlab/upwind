@@ -84,7 +84,7 @@
   "ae3202134c25": "upstream marks it with `test.failing` for a deployment made with an adapter (`@gate`): Jest passes it only where its body fails, and Next.js's own server does what the body asks",
   "aeada07d4031": "asks a deployment for x-vercel-cache, a header only Vercel's CDN sends",
   "afe2898033e5": "reads the runtime logs with Vercel's CLI, which refuses every other deployment",
-  "b0cc3946d475": "`next start` does not answer as the test asks on the first full run; not traced further",
+  "b0cc3946d475": "For a deployment the test asks that the first visit of a path generated on demand is already cached as static. Its own comment says that only the platform does so, and `next start` on the first revisit (cached-navigations.test.ts:492-494)",
   "b58f1723b47a": "asks a deployment for x-vercel-cache, a header only Vercel's CDN sends",
   "b68bb2b142fe": "reads the runtime logs with Vercel's CLI, which refuses every other deployment",
   "b6a505b18f44": "asks a deployment for the cache-control Vercel's CDN sends browsers",

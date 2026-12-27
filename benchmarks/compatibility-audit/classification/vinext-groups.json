@@ -851,10 +851,11 @@
     "root_cause": "Fragment refs, scroll-padding and focus of the new segment were not handled.",
     "evidence": [
       "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 2)",
-      "the log of test/e2e/app-dir/navigation-focus/navigation-focus.test.ts in run 51748103096"
+      "the log of test/e2e/app-dir/navigation-focus/navigation-focus.test.ts in run 51748103096",
+      "navigation-focus \"navigation to an interactive segment\" passed in the published run and fails in https://github.com/arkorlab/upwind/actions/runs/52083649287: vinext moves the focus to the new page some 10 ms after the click, each time, and the test passes when it looks before that"
     ],
     "source_refs": ["cloudflare/vinext main after 1.4.9: 2d63a4557 (#5358)", "3ec36dee2 (#5344)"],
-    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/navigation-focus/navigation-focus.test.ts'",
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/navigation-focus/navigation-focus.test.ts' ; benchmarks/compatibility-audit/reproductions/vinext/focus",
     "remediation": "A vinext release with both.",
     "confidence": "high",
     "uncertainty": "router-hash-navigation and the parallel route scroll cases were put here by their symptom.",

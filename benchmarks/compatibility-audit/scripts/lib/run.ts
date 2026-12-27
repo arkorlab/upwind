@@ -89,6 +89,14 @@ function json(file: string): unknown {
   return JSON.parse(readFileSync(file, 'utf8'));
 }
 
+/** The artifacts of one target among those of a `compare` run, which holds every target's. */
+export function artifactsOf(dir: string, target: string): string[] {
+  return readdirSync(dir).filter((entry) => {
+    const file = path.join(dir, entry, 'metadata.json');
+    return existsSync(file) && (json(file) as Metadata).target === target;
+  });
+}
+
 /** The suites a listing names, and the number it says there are of them. */
 function listing(text: string): { suites: string[]; total: number | undefined } {
   const lines = text.split('\n').map((line) => line.trim());

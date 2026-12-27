@@ -1,9 +1,10 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { named, writeCsv, writeJson } from './lib/output.ts';
-import { type Case, casesOf, readRun, type Run } from './lib/run.ts';
+import { difference } from './lib/resample.ts';
+import { artifactsOf, type Case, casesOf, readRun, type Run } from './lib/run.ts';
 
 /**
  * Puts the published runs, the corrected ones and the cause of every failure side by side, a line a
@@ -20,8 +21,8 @@ import { type Case, casesOf, readRun, type Run } from './lib/run.ts';
  * does one filed as ours, which the corrected run was to have no more of.
  *
  * `--without-adapter` holds a run whose suites were told that no adapter of Next.js made the deployment
- * (`nextAdapter=0`); its reference is read, and its other targets are not. A case that runs only when they are told one did is marked, and the
- * comparable cases are counted without those as well.
+ * (`nextAdapter=0`); its reference is read, and its other targets are not. A case that runs only when
+ * they are told one did is marked, and the comparable cases are counted without those as well.
  */
 const { values } = parseArgs({
   options: {
@@ -69,21 +70,13 @@ function json<T>(file: string): T {
   return JSON.parse(readFileSync(file, 'utf8')) as T;
 }
 
-/** The artifacts of one target among those of a `compare` run. */
-function targetOf(dir: string, target: string): string[] {
-  return readdirSync(dir).filter((entry) => {
-    const file = path.join(dir, entry, 'metadata.json');
-    return existsSync(file) && json<{ target: string }>(file).target === target;
-  });
-}
-
 const originals = new Map(
   named(values.original, 'original').map(([n, dir]) => [n, readRun(n, dir)]),
 );
 const correctedRuns = new Map<string, Run>(
   [...Object.values(TARGETS), 'next'].map((target) => [
     target,
-    readRun(target, corrected, targetOf(corrected, target)),
+    readRun(target, corrected, artifactsOf(corrected, target)),
   ]),
 );
 const references = [
@@ -120,7 +113,7 @@ const ran = [...first.values()].filter(({ raw }) => raw !== 'not-run');
 const withoutAdapter = readRun(
   'next, without an adapter',
   values['without-adapter'],
-  targetOf(values['without-adapter'], 'next'),
+  artifactsOf(values['without-adapter'], 'next'),
 );
 const ranWithoutAdapter = new Set(
   casesOf(withoutAdapter)
@@ -331,6 +324,17 @@ function summaryOf(adapter: Adapter): unknown {
   };
 }
 
+/** By how much the second fails more than the first, and how much of it hangs on the choice of files. */
+function between(first: Adapter, second: Adapter): unknown {
+  const failed = (of: readonly Row[], adapter: Adapter): number => count(of, adapter).failed;
+  return difference(
+    [...Map.groupBy(comparable, ({ entry }) => entry.suite).values()].map((suite) => ({
+      failedByFirst: failed(suite, first),
+      failedBySecond: failed(suite, second),
+    })),
+  );
+}
+
 writeJson(path.join(output, 'corrected-summary.json'), {
   references: references.map(({ identity }) => identity),
   withoutAdapter: withoutAdapter.identity,
@@ -340,6 +344,11 @@ writeJson(path.join(output, 'corrected-summary.json'), {
     comparableAndAskedOfAnAdapterOnly: comparable.length - ofAny.length,
   },
   adapters: Object.fromEntries(ADAPTERS.map((adapter) => [adapter, summaryOf(adapter)])),
+  failuresOfBMoreThan: {
+    'opennext than upwind': between('upwind', 'opennext'),
+    'vinext than upwind': between('upwind', 'vinext'),
+    'vinext than opennext': between('opennext', 'vinext'),
+  },
 });
 
 const each = <T>(of: (adapter: Adapter) => readonly T[]): T[] => ADAPTERS.flatMap((a) => of(a));

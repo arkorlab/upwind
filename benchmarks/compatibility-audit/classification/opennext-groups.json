@@ -182,7 +182,7 @@
     "adapter": "opennext",
     "classification": "VERCEL_INFRASTRUCTURE_SPECIFIC",
     "execution_phase": "assertion",
-    "title": "Read: the case reads x-vercel-cache",
+    "title": "The case reads x-vercel-cache",
     "expected": "a header of Vercel",
     "actual": "missing",
     "original_error": "expect(received).toBe(expected) // Object.is equality | Expected: \"HIT\" | Received: null | 563 |       const primed = await fetchDocument(basePathname) || server log: The Workers runtime canceled this request because it detected that your Worker's code had hung",
@@ -201,7 +201,7 @@
     "adapter": "opennext",
     "classification": "VERCEL_INFRASTRUCTURE_SPECIFIC",
     "execution_phase": "assertion",
-    "title": "Read: spans read with the CLI of Vercel",
+    "title": "Spans read with the CLI of Vercel",
     "expected": "spans",
     "actual": "the CLI has no logs of this deployment",
     "original_error": "Error: Runtime logs are only available for deployments made or inspected with the Vercel CLI (not with NEXT_TEST_DEPLOY_SCRIPT_PATH).",
@@ -245,7 +245,8 @@
     "original_error": "page.waitForSelector: Timeout 10000ms exceeded. | Call log: | - waiting for locator('#success') to be visible || server log: received non-pages cache entry",
     "root_cause": "createAssets types a cache file that has html and no json as \"app\"; the fallback html of a Pages Router page has no json, so it comes back as an APP_PAGE entry and the pages handler of Next.js 16.5.3 refuses it",
     "evidence": [
-      "27 case(s): {'failed': 27}; 10 suite(s): prerender.test.ts (5), gssp-redirect-base-path/gssp-redirect-base-path.test.ts (4), gssp-redirect/gssp-redirect.test.ts (4), preview-fallback/preview-fallback.test.ts (4), dynamic-optional-routing-root-fallback/dynamic-optional-routing-root-fallback.test.ts (3), i18n-data-fetching-redirect/redirect-from-context.test.ts (2), i18n-data-fetching-redirect/redirect.test.ts (2), dynamic-optional-routing/dynamic-optional-routing.test.ts (1), fallback-route-params/fallback-route-params.test.ts (1), prerender-crawler.test.ts (1)"
+      "28 case(s): {'failed': 27, 'passed': 1}; 10 suite(s): prerender.test.ts (6), gssp-redirect-base-path/gssp-redirect-base-path.test.ts (4), gssp-redirect/gssp-redirect.test.ts (4), preview-fallback/preview-fallback.test.ts (4), dynamic-optional-routing-root-fallback/dynamic-optional-routing-root-fallback.test.ts (3), i18n-data-fetching-redirect/redirect-from-context.test.ts (2), i18n-data-fetching-redirect/redirect.test.ts (2), dynamic-optional-routing/dynamic-optional-routing.test.ts (1), fallback-route-params/fallback-route-params.test.ts (1), prerender-crawler.test.ts (1)",
+      "prerender.test.ts \"should not error when rewriting to fallback dynamic SSG page\" asks for /some-rewrite/<a random number>. The published run drew 2, whose page is prerendered, and passed. OpenNext failed it in the four later runs, which drew 12, 19, 60 and 99; next start and vinext passed it with 7, 14, 56, 70, 88 and 90"
     ],
     "source_refs": [
       "@opennextjs/aws@4.3.1 packages/open-next/src/build/createAssets.ts:233",
@@ -262,17 +263,19 @@
     "adapter": "opennext",
     "classification": "BENCHMARK_CONFIGURATION_ERROR",
     "execution_phase": "assertion",
-    "title": "Files of public/ do not pass middleware, rewrites and next.config headers",
+    "title": "Files of public/, and those under an assetPrefix, do not pass middleware, rewrites and next.config headers",
     "expected": "Middleware and routes see the request before the file, as in Next.js",
     "actual": "Cloudflare answers with the file (or 404 behind a rewrite) before the Worker is asked",
     "original_error": "expect(received).toContain(expected) // indexOf | Expected substring: \"Render next\" | Received string:    \"· ·(·F·  · ·(·n·00· ·(-· ·F·(· · ·$·]·]·$· ·",
     "root_cause": "The harness leaves `assets.run_worker_first` at its default (false), as the templates of OpenNext do; its documentation says to set it to true, with html_handling and not_found_handling none, where files must be behind middleware",
     "evidence": [
-      "24 case(s): {'failed': 24}; 9 suite(s): middleware-static-files/index.test.ts (7), routing-server/router/rsc-contract/rsc-contract.test.ts (4), custom-routes-catchall/custom-routes-catchall.test.ts (3), i18n-ignore-rewrite-source-locale/rewrites-with-basepath.test.ts (3), i18n-ignore-rewrite-source-locale/rewrites.test.ts (3), app-dir/middleware-rewrite-dynamic/middleware-rewrite-dynamic.test.ts (1), app-dir/no-duplicate-headers-middleware/no-duplicate-headers-middleware.test.ts (1), app-dir/no-duplicate-headers-next-config/no-duplicate-headers-next-config.test.ts (1), routing-server/router/docs-router-contract/docs-router-contract.test.ts (1)"
+      "30 case(s): {'failed': 30}; 14 suite(s): middleware-static-files/index.test.ts (7), routing-server/router/rsc-contract/rsc-contract.test.ts (4), custom-routes-catchall/custom-routes-catchall.test.ts (3), i18n-ignore-rewrite-source-locale/rewrites-with-basepath.test.ts (3), i18n-ignore-rewrite-source-locale/rewrites.test.ts (3), app-dir/middleware-rewrite-dynamic/middleware-rewrite-dynamic.test.ts (1), app-dir/no-duplicate-headers-middleware/no-duplicate-headers-middleware.test.ts (1), app-dir/no-duplicate-headers-next-config/no-duplicate-headers-next-config.test.ts (1), routing-server/router/docs-router-contract/docs-router-contract.test.ts (1), app-dir/asset-prefix/asset-prefix.test.ts (2), app-dir/asset-prefix-absolute/asset-prefix-absolute.test.ts (1), app-dir/asset-prefix-with-basepath/asset-prefix-with-basepath.test.ts (1), invalid-static-asset-404-app/invalid-static-asset-404-app-asset-prefix.test.ts (1), invalid-static-asset-404-pages/invalid-static-asset-404-pages-asset-prefix.test.ts (1)",
+      "https://github.com/arkorlab/upwind/actions/runs/52083649287: all 30 pass with run_worker_first"
     ],
     "source_refs": [
       "opennext.js.org/cloudflare/howtos/assets",
-      "tools/deploy-tests/src/account/opennext.ts"
+      "tools/deploy-tests/src/account/opennext.ts",
+      "next/src/lib/load-custom-routes.ts (next build rewrites what is under the assetPrefix)"
     ],
     "remediation": "`run_worker_first: true` for all fixtures or for those that need it",
     "result_after_remediation": "run_worker_first true with html_handling and not_found_handling none: in the 10 suites tried (this group, service-worker-register, rewrites, invalid-static-asset-404-pages) 33 cases failed before and 5 after, and no case that passed failed",
@@ -344,25 +347,23 @@
     "cause": "shown"
   },
   {
-    "id": "ON-ASSET-PREFIX-404",
+    "id": "ON-STATIC-404-HTML",
     "adapter": "opennext",
     "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
     "execution_phase": "assertion",
-    "title": "assetPrefix is not served, and a missing static file gets the HTML 404 page",
-    "expected": "Files below the prefix answer 200; a missing /_next/static file answers 404 \"Not Found\" as text",
-    "actual": "404; the 404 page of the application",
+    "title": "A missing static file gets the HTML 404 page",
+    "expected": "A missing /_next/static file answers 404 \"Not Found\" as text",
+    "actual": "The 404 page of the application",
     "original_error": "Error: expect(received).toBe(expected) // Object.is equality | Expected: 200 | Received: 404",
-    "root_cause": "No code of the adapter handles assetPrefix; a request no asset matches goes to the Next.js server, which renders its 404 page",
+    "root_cause": "A request no asset matches goes to the Next.js server, which renders its 404 page; next start answers it in its router, before the server renders",
     "evidence": [
-      "12 case(s): {'failed': 12}; 9 suite(s): app-dir/asset-prefix/asset-prefix.test.ts (2), invalid-static-asset-404-app/invalid-static-asset-404-app-asset-prefix.test.ts (2), invalid-static-asset-404-pages/invalid-static-asset-404-pages-asset-prefix.test.ts (2), app-dir/asset-prefix-absolute/asset-prefix-absolute.test.ts (1), app-dir/asset-prefix-with-basepath/asset-prefix-with-basepath.test.ts (1), invalid-static-asset-404-app/invalid-static-asset-404-app-base-path.test.ts (1), invalid-static-asset-404-app/invalid-static-asset-404-app.test.ts (1), invalid-static-asset-404-pages/invalid-static-asset-404-pages-base-path.test.ts (1), invalid-static-asset-404-pages/invalid-static-asset-404-pages.test.ts (1)"
+      "6 case(s): {'failed': 6}; 6 suite(s): invalid-static-asset-404-app (3 suites), invalid-static-asset-404-pages (3 suites)",
+      "https://github.com/arkorlab/upwind/actions/runs/52083649287: fail with run_worker_first as well"
     ],
-    "source_refs": [
-      "opennextjs-cloudflare@1.21.2 packages/cloudflare/src/(no occurrence of assetPrefix)"
-    ],
-    "remediation": "A CDN or rule for the prefix is what Next.js documents for a relative or absolute assetPrefix; the plain-text 404 needs the adapter",
-    "result_after_remediation": "invalid-static-asset-404-pages with run_worker_first: 1 of 1 still fails",
-    "confidence": "medium",
-    "uncertainty": "two behaviours in one group: assetPrefix (5 cases or more) and the body of the 404",
+    "source_refs": [],
+    "remediation": "A change in the adapter",
+    "result_after_remediation": "with run_worker_first the 6 still fail",
+    "confidence": "high",
     "cause": "several, not told apart"
   },
   {
@@ -376,16 +377,41 @@
     "original_error": "Error: expect(received).toBe(expected) // Object.is equality | Expected: \"/\" | Received: \"error: Failed to register a ServiceWorker for scope ('http://localhost:44813/') with script ('http://localhost:44813/_next/static/service-worker/sw.js'): The path of the provided scope ('/') is not under the ma",
     "root_cause": "next build adds the header to the headers of routes-manifest.json; files below /_next/static are answered by Workers Assets without the Worker, and the _headers file (written by the harness, as OpenNext documents) marks them immutable",
     "evidence": [
-      "12 case(s): {'failed': 12}; 3 suite(s): app-dir/service-worker/service-worker-register.test.ts (8), service-worker-pages/service-worker-pages.test.ts (3), app-dir/service-worker-scopes/service-worker-scopes.test.ts (1)"
+      "9 case(s): {'failed': 9}; 2 suite(s): app-dir/service-worker/service-worker-register.test.ts (7), service-worker-pages/service-worker-pages.test.ts (2)",
+      "https://github.com/arkorlab/upwind/actions/runs/52083649287: all 9 pass with run_worker_first"
     ],
     "source_refs": [
       "next/src/build/index.ts:3191-3205",
       "tools/deploy-tests/src/account/opennext.ts"
     ],
     "remediation": "run_worker_first: true",
-    "result_after_remediation": "service-worker-register: 8 failed before, 1 after",
+    "result_after_remediation": "all 9 pass",
     "confidence": "high",
-    "uncertainty": "what is left is \"serves the worker chunk as a revalidated, mutable asset\": the _headers rule for /_next/static/* that OpenNext documents and the harness writes marks it immutable; with a basePath the rule does not match and the case passes. service-worker-pages and service-worker-scopes (4 cases) were not repeated",
+    "uncertainty": "three more cases of the same suites had this in the way of another cause: ON-SERVICE-WORKER-IMMUTABLE",
+    "cause": "shown"
+  },
+  {
+    "id": "ON-SERVICE-WORKER-IMMUTABLE",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "The service worker of Next.js 16.5 is served as immutable for a year",
+    "expected": "Cache-Control with max-age=0, so that a new deployment replaces the service worker",
+    "actual": "public,max-age=31536000,immutable",
+    "original_error": "Error: expect(received).not.toContain(expected) // indexOf | Expected substring: not \"immutable\" | Received string: \"public,max-age=31536000,immutable\"",
+    "root_cause": "The rule for /_next/static/* of the public/_headers file that OpenNext documents, and that its templates and the harness write, covers /_next/static/service-worker/ too. As published these cases failed earlier, on the registration (ON-SERVICE-WORKER), which was ours",
+    "evidence": [
+      "3 case(s); 3 suite(s): app-dir/service-worker/service-worker-register.test.ts (1), service-worker-pages/service-worker-pages.test.ts (1), app-dir/service-worker-scopes/service-worker-scopes.test.ts (1)",
+      "https://github.com/arkorlab/upwind/actions/runs/52083649287"
+    ],
+    "source_refs": [
+      "opennext.js.org/cloudflare/howtos/assets",
+      "tools/deploy-tests/src/account/opennext.ts"
+    ],
+    "remediation": "A rule for /_next/static/service-worker/* in the file OpenNext documents, or a header set by the adapter",
+    "result_after_remediation": "not run",
+    "confidence": "high",
+    "uncertainty": "An application can write the rule by itself; the documentation of OpenNext does not say to",
     "cause": "shown"
   },
   {
@@ -497,7 +523,7 @@
     "adapter": "opennext",
     "classification": "LOCAL_PREVIEW_LIMITATION",
     "execution_phase": "assertion",
-    "title": "Read: images with cyclic EXIF in the Images binding of Miniflare",
+    "title": "Images with cyclic EXIF in the Images binding of Miniflare",
     "expected": "200",
     "actual": "error of the simulation",
     "original_error": "TimeoutError: The operation was aborted due to timeout",
@@ -632,27 +658,51 @@
     "cause": "shown"
   },
   {
+    "id": "ON-WELL-KNOWN-SLASH",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "assertion",
+    "title": "trailingSlash: a file below /.well-known without an extension is redirected to a path with a slash",
+    "expected": "200: Next.js leaves /.well-known out of the redirect",
+    "actual": "308 to /.well-known/acme/challenge/",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality | Expected: 200 | Received: 308",
+    "root_cause": "handleTrailingSlashRedirect asks only whether the last segment looks like a file; the rule of next build that it mirrors also excepts /.well-known. As published, Workers Assets answered with the file before the Worker saw the request",
+    "evidence": [
+      "1 case(s); 1 suite(s): routing-server/router/docs-url-policy/docs-url-policy.test.ts (1)",
+      "https://github.com/arkorlab/upwind/actions/runs/52083649287",
+      "https://github.com/arkorlab/upwind/actions/runs/52068652261 (the same)"
+    ],
+    "source_refs": [
+      "@opennextjs/aws@4.3.1 packages/open-next/src/core/routing/matcher.ts (handleTrailingSlashRedirect)",
+      "next/src/lib/load-custom-routes.ts:797-812"
+    ],
+    "remediation": "A fix in the adapter",
+    "result_after_remediation": "passes when assets answer before the Worker (the published run), and then what ON-ASSETS-FIRST lists fails",
+    "confidence": "high",
+    "cause": "shown"
+  },
+  {
     "id": "ON-DIST-DIR",
     "adapter": "opennext",
-    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "classification": "MISSING_REQUIRED_SETUP",
     "execution_phase": "build",
     "title": "nx-handling, upward-distdir: the output directory is outside of the application",
     "expected": "The build is found where distDir puts it",
     "actual": "ENOENT of .next below the root; with buildOutputPath set to dist/apps/next-nx-test: ENOENT dist/apps/next-nx-test/.open-next/.build/open-next.config.edge.mjs",
     "original_error": "Error: ENOENT: no such file or directory, open '/tmp/next-test-1798178944822-769/.next/server/middleware-manifest.json'",
-    "root_cause": "The harness did not say where the output is, and saying so does not help: the Cloudflare CLI compiles its configuration below the working directory and looks for it below buildOutputPath",
+    "root_cause": "The harness did not set the application up as the Nx guide of OpenNext says: told where the output is, and built before OpenNext (`buildCommand`). OpenNext keeps files of its own beside the output while it has an application built, and the build of nx-handling begins by deleting that directory",
     "evidence": [
       "5 case(s): {'failed': 5}; 2 suite(s): app-dir/nx-handling/nx-handling.test.ts (4), app-dir/upward-distdir/upward-distdir.test.ts (1)"
     ],
     "source_refs": [
       "@opennextjs/aws@4.3.1 packages/open-next/src/build/helper.ts normalizeOptions",
-      "tools/deploy-tests/src/account/opennext.ts"
+      "tools/deploy-tests/src/account/opennext.ts",
+      "https://opennext.js.org/aws/config/nx"
     ],
-    "remediation": "None found",
-    "result_after_remediation": "nx-handling with buildOutputPath: 4 of 4 still fail",
-    "confidence": "medium",
-    "uncertainty": "upward-distdir (1) was not repeated",
-    "cause": "inferred"
+    "remediation": "Done: tools/deploy-tests/src/account/opennext.ts (workspaceConfig)",
+    "result_after_remediation": "all 5 pass in https://github.com/arkorlab/upwind/actions/runs/52083649287",
+    "confidence": "high",
+    "cause": "shown"
   },
   {
     "id": "ON-OUTPUT-EXPORT",
@@ -737,7 +787,7 @@
     "adapter": "opennext",
     "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
     "execution_phase": "assertion",
-    "title": "Read: instrumentation in one global",
+    "title": "Instrumentation in one global",
     "expected": "injected runs once",
     "actual": "injected runs twice",
     "original_error": "Error: expect(received).toEqual(expected) // deep equality | - Expected  - 0 | + Received  + 2 | Object {",
@@ -795,7 +845,7 @@
     "adapter": "opennext",
     "classification": "VERCEL_INFRASTRUCTURE_SPECIFIC",
     "execution_phase": "assertion",
-    "title": "Read: an HTML 404 for a subresource",
+    "title": "An HTML 404 for a subresource",
     "expected": "an HTML page",
     "actual": "a plain answer",
     "original_error": "Error: expect(received).toContain(expected) // indexOf | Expected substring: \"text/html\" | Received string:    \"text/plain; charset=utf-8\"",
@@ -1056,7 +1106,7 @@
       "1 case(s): {'failed': 1}; 1 suite(s): routing-server/router/app-i18n-contract/app-i18n-contract.test.ts (1)"
     ],
     "remediation": "Repeat the case",
-    "result_after_remediation": "not run",
+    "result_after_remediation": "passes in https://github.com/arkorlab/upwind/actions/runs/52083649287",
     "confidence": "high",
     "cause": "shown"
   },

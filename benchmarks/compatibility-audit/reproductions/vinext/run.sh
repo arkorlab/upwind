@@ -44,6 +44,7 @@ while read -r url; do
   curl -s -o body -w "%{http_code} %{content_type}  $url\n" "http://127.0.0.1:$port$url"
   case $url in /metadata) grep -o '<meta [^>]*\(determiner\|verification\)[^>]*>' body || echo '  (no such tags)' ;; /_next/image*) ;; *) [ "$(wc -c < body)" -lt 200 ] && sed 's/^/  /' body && echo ;; esac
 done < "$work/paths.txt"
+if [ -f "$here/$app/check.cjs" ]; then node "$here/$app/check.cjs" "http://127.0.0.1:$port"; fi
 if [ "$app" = behaviour ]; then
   curl -s -o /dev/null -c jar "http://127.0.0.1:$port/api/preview?set"
   # The cookies are `Secure`, so curl would not send them back over http by itself.
