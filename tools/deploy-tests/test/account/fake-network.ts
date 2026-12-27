@@ -1,5 +1,8 @@
 /* eslint-disable unicorn/no-global-object-property-assignment, unicorn/no-top-level-side-effects -- what this is loaded for. */
 
+import http from 'node:http';
+import https, { type RequestOptions } from 'node:https';
+
 /**
  * Loaded into every Node.js process of a check that has no account (`node --import`): what is asked
  * of a Worker — by its name on `workers.dev`, or by a hostname of the zone — is asked of the fake
@@ -19,15 +22,19 @@ const origin = process.env[FAKE_ORIGIN_ENV];
 const domain = process.env[FAKE_DOMAIN_ENV];
 
 if (origin !== undefined && domain !== undefined) {
+  /** Whether it is a Worker of the account that has this name. */
+  const isWorker = (hostname: string): boolean => {
+    if (hostname === 'api.cloudflare.com') {
+      throw new Error('a check without an account asked for Cloudflare');
+    }
+    return hostname.endsWith('.workers.dev') || hostname.endsWith(`.${domain}`);
+  };
   const direct = fetch;
   globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
     const { hostname, pathname } = new URL(request.url);
-    if (hostname === 'api.cloudflare.com') {
-      throw new Error('a check without an account asked for Cloudflare');
-    }
     const populates = pathname === POPULATE && ['127.0.0.1', 'localhost'].includes(hostname);
-    if (!populates && !hostname.endsWith('.workers.dev') && !hostname.endsWith(`.${domain}`)) {
+    if (!populates && !isWorker(hostname)) {
       return direct(input, init);
     }
     const headers = new Headers(request.headers);
@@ -42,4 +49,16 @@ if (origin !== undefined && domain !== undefined) {
       ...(body !== undefined && { body }),
     });
   };
+  const { request: open } = https;
+  // What upwind asks with a credential of its own, of the deploy agent for one: of a URL.
+  const asked = (...args: Parameters<typeof https.request>): http.ClientRequest => {
+    const [url, options] = args as unknown as [unknown, RequestOptions];
+    if (!(url instanceof URL && isWorker(url.hostname))) return open(...args);
+    const headers = {
+      ...(options.headers as http.OutgoingHttpHeaders),
+      [FAKE_URL_HEADER]: url.href,
+    };
+    return http.request(origin, { ...options, headers });
+  };
+  https.request = asked as typeof https.request;
 }
