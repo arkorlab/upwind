@@ -11,6 +11,7 @@ import {
 
 import { isClassShell } from '../store.ts';
 import type { CapturedRender } from './capture.ts';
+import { hostTagsOf } from './host-tags.ts';
 import { RegenerationError } from './lease.ts';
 import { refusedTags } from './tag-bounds.ts';
 
@@ -24,7 +25,10 @@ export function generationClassShell(
     : isClassShell(descriptor.pathname, descriptor.route);
 }
 
-/** The render's tags and the implicit identities under which its entry can be invalidated. */
+/**
+ * The render's tags and the implicit identities under which its entry can be invalidated, as the
+ * host keeps them (`hostTagsOf`).
+ */
 export function generationTagValues(
   descriptor: RouteEntryDescriptor,
   render: CapturedRender,
@@ -46,7 +50,7 @@ export function generationTagValues(
   if (isClass && descriptor.kind === 'app-page') {
     values.add(sharedShellTagOf(entryId));
   }
-  return values;
+  return new Set(hostTagsOf([...values]));
 }
 
 /** Refuse the render's tags before uploading, keeping the pathname and refusal code on its attempt. */

@@ -302,11 +302,12 @@ export function staticFilesOf(
 /**
  * What became of the headers the rules of `next.config` set on a deployment's files
  * (`StaticFileEntry.headers`), for whoever deploys it to say: stored, on so many files — none, where
- * the rules set nothing on any; not applicable, for a build whose rules the edge judges on each
- * request; or left out, and why — the matching a build is allowed ran out (`patterns`), or the
- * manifest would not fit with them (`size`). A deployment they were left out of is published all the
- * same, and its files answer without the headers its application set on them, as every file of such
- * a build did before the field: which is what this is for its deployer to know.
+ * the rules set nothing on any; not applicable, for a build without `i18n`; or left out, and why —
+ * the matching a build is allowed ran out (`patterns`), or the manifest would not fit with them
+ * (`size`). A deployment they were left out of is published all the same. An edge that judges every
+ * rule on each request (`judgesEveryHeaderRule`) lays the same headers without them; one that does
+ * not answers the files without the headers their application set, as it answered every file of such
+ * a build before the field: which is what this is for its deployer to know.
  */
 export type FileHeadersOutcome =
   | { readonly kind: 'not-applicable' }
@@ -384,17 +385,17 @@ function withSets(
 }
 
 /**
- * Each file with what the unconditional rules of `next.config` set on it, where the edge does not
- * judge the build's rules on each request (`shippedFileHeadersOf`): under the pathname it is asked
- * for, which for a file kept from the deployment before, or one a rewrite names, is the path the
- * rules are judged against by this deployment's router — the rules being this deployment's — and,
- * for a file of the build's `_next`, under the asset prefix it is asked for by as well
- * (`assetPrefixSpelling`).
+ * Each file with what the unconditional rules of `next.config` set on it, for a build with `i18n`,
+ * whose rules not every edge judges on each request (`shippedFileHeadersOf`): under the pathname it
+ * is asked for, which for a file kept from the deployment before, or one a rewrite names, is the
+ * path the rules are judged against by this deployment's router — the rules being this
+ * deployment's — and, for a file of the build's `_next`, under the asset prefix it is asked for by
+ * as well (`assetPrefixSpelling`).
  *
  * Every rule against every file is matched within an allowance of its own (`headerPatterns`), and
- * past it no file stores any, as none did before the field: what the files lose is the improvement,
- * where spending the manifest's own allowance on it would refuse a deployment that was published
- * before it. That they lost it is said (`FileHeadersOutcome`).
+ * past it no file stores any, as none did before the field: what the files lose is what such an edge
+ * lays on them, where spending the manifest's own allowance on it would refuse a deployment that was
+ * published before it. That they lost it is said (`FileHeadersOutcome`).
  */
 function withStoredHeaders(
   files: Record<string, StaticFileEntry>,

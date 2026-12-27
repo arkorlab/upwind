@@ -16,6 +16,7 @@ import { bundled, type DependencyInput } from './dependencies.ts';
 import { type DynamicLoad, dynamicLoadsInChunk } from './dynamic-loads.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
 import type { PatchContext } from './patches/index.ts';
+import { namesDeclaration } from './stray-declarations.ts';
 import { GLOBAL_NAME, throwingGlobals } from './throwing-globals.ts';
 
 /**
@@ -81,6 +82,8 @@ export interface CompiledFile {
   readonly input: DependencyInput;
   readonly dynamicLoads: readonly DynamicLoad[];
   readonly forbidden: readonly string[];
+  /** Whether it names a declaration file (`namesDeclaration`). */
+  readonly namesDeclarations: boolean;
 }
 
 /** A file compiled on its own, after its place among those that may be (`FilesApart`). */
@@ -370,6 +373,7 @@ async function compileFiles(
       input: bundled(file, own[1]),
       dynamicLoads: dynamicLoadsInChunk(chunk),
       forbidden: forbiddenInChunks([chunk]),
+      namesDeclarations: namesDeclaration(chunk.code),
     });
   }
   return compiled;

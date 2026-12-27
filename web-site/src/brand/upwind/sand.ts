@@ -85,6 +85,7 @@ export function paintRipples(
     colour,
     grain,
     fadeBelow = 1,
+    margin = 0,
     seed = 7,
   }: {
     readonly colour: Colour;
@@ -92,6 +93,8 @@ export function paintRipples(
     readonly grain: number;
     /** The share of the height, from the top, below which the sand thins to nothing. */
     readonly fadeBelow?: number;
+    /** The share of the width at either side, and of the height at the top, over which it thins out. */
+    readonly margin?: number;
     readonly seed?: number;
   },
 ): void {
@@ -118,7 +121,9 @@ export function paintRipples(
     tops.push(top);
     tones.push(tone);
   }
+  const inside = (from: number): number => (margin === 0 ? 1 : ease(from / margin));
   for (let column = 0; column < columns; column += 1) {
+    const side = inside(Math.min(column, columns - 1 - column) / columns);
     let floor = lines;
     for (let ridge = RIDGES - 1; ridge >= 0 && floor > 0; ridge -= 1) {
       const top = tops[ridge]?.[column] ?? 0;
@@ -126,7 +131,10 @@ export function paintRipples(
       for (let line = Math.max(0, top); line < floor; line += 1) {
         const below = line - top;
         const tone = tones[ridge]?.[Math.max(0, column - Math.floor(below * SKEW))] ?? 0;
-        const fade = fadeBelow >= 1 ? 1 : ease((1 - line / lines) / (1 - fadeBelow));
+        const fade =
+          (fadeBelow >= 1 ? 1 : ease((1 - line / lines) / (1 - fadeBelow))) *
+          side *
+          inside(line / lines);
         if (random() < tone * Math.exp(-below / depth) * fade) {
           fillGrain(data, width, rows, column * grain, line * grain, grain, ink);
         }

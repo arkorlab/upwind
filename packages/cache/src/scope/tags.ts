@@ -1,6 +1,7 @@
 import {
   type GenerationTag,
   type InvalidationState,
+  type TagHistoryMark,
   tagIdFor,
   type TagKind,
   tagKindOf,
@@ -10,25 +11,35 @@ import {
   type CommitRequest,
   invalidationMeaningSchema,
   type TagDeltaEntry,
-  tagDeltaEntrySchema,
   type TagRevision,
   type TagsDeltaResponse,
 } from '@stayingupwind/host/cache';
 
 import { recentFolds } from './folded-invalidations.ts';
-import type { InvalidationRow, TagRow } from './rows.ts';
+import { type InvalidationRow, storedTagRecordSchema, type TagRow } from './rows.ts';
 import { deleteMeta, readMeta, writeMeta } from './state.ts';
-import { readTagHistory, recordTagHistory } from './tag-history.ts';
+import {
+  ledgerHistory,
+  readTagHistory,
+  recordTagHistory,
+  tagsLetGoThrough,
+} from './tag-history.ts';
 
-export { type CondemnationQuery, type Weighed, weighInvalidations } from './invalidation-weight.ts';
+export {
+  type CondemnationQuery,
+  missedInvalidations,
+  type Weighed,
+  weighInvalidations,
+} from './invalidation-weight.ts';
 
 /**
  * Tags, exact and case-sensitive, and what the last invalidation of each did. `entry_tags` names
  * the tags of each entry's *current* generation — the set an invalidation fans out over — and is
  * replaced whole whenever the current generation changes.
  *
- * A tag has a row from its first invalidation on, and keeps it for good: the delta and regional KV
- * record pair it with bounded earlier deadlines, so a later SWR cannot reopen an expired value.
+ * A tag has a row from its first invalidation on, and keeps it until the scope holds as many as it
+ * may and lets go of it for another (`tag-room.ts`): the delta and regional KV record pair it with
+ * bounded earlier deadlines, so a later SWR cannot reopen an expired value.
  * A tag no invalidation has named needs none —
  * an invalidation fans out over `entry_tags`, and condemns a commit by the invalidations recorded —
  * so a generation's tags add no row. Only `markTagInvalidated` adds one, under the scope's quota.
@@ -102,7 +113,7 @@ export function hasCurrentTag(sql: SqlStorage, tagId: string): boolean {
 }
 
 /** How many tags have a row. A scope that holds no count yet counts its rows, once. */
-function heldTags(sql: SqlStorage): number {
+export function heldTags(sql: SqlStorage): number {
   const kept = readMeta(sql, META_TAG_COUNT);
   if (kept !== undefined) {
     return Number(kept);
@@ -113,15 +124,38 @@ function heldTags(sql: SqlStorage): number {
 }
 
 /**
- * Whether the scope may keep a row for each of these tags as well as the rows it has: a tag with
- * one already costs nothing. Asked before anything is written, since a refusal leaves the
- * transaction committed.
+ * Take out the rows of `tagIds`, each of which has one. Their records stay in KV, where a retired
+ * scope finds them by listing its tags', as it does those of the control tags, which have no row.
  */
-export function tagsFit(sql: SqlStorage, refs: readonly TagRef[], limit: number): boolean {
-  const added = new Set(
-    refs.filter((ref) => findTag(sql, ref.tagId) === undefined).map((ref) => ref.tagId),
+export function dropTagRows(sql: SqlStorage, tagIds: readonly string[]): void {
+  writeMeta(sql, META_TAG_COUNT, String(heldTags(sql) - tagIds.length));
+  writeMeta(sql, META_CONTROL_TAGS_SEEN, '1');
+  sql.exec(
+    `DELETE FROM tags WHERE tag_id IN (SELECT value FROM json_each(?))`,
+    JSON.stringify(tagIds),
   );
-  return added.size === 0 || heldTags(sql) + added.size <= limit;
+}
+
+/** What a tag's latest invalidation did, of all its row says. */
+type TagStanding = Pick<TagRow, 'revision' | 'stale_at' | 'hard_expire_at' | 'meaning'>;
+
+/**
+ * What a tag's latest invalidation did: as its row says, or, of a tag the scope has let go of, as the
+ * ledger does for the history window. Nothing of a tag no invalidation has named.
+ */
+export function tagStanding(sql: SqlStorage, tagId: string): TagStanding | undefined {
+  const tag = findTag(sql, tagId);
+  if (tag !== undefined || tagsLetGoThrough(sql) === 0) {
+    return tag;
+  }
+  return sql
+    .exec<TagStanding>(
+      `SELECT revision, stale_at, hard_expire_at, meaning
+       FROM invalidations INDEXED BY invalidations_by_target
+       WHERE target_kind = 'tag' AND target_id = ? ORDER BY revision DESC LIMIT 1`,
+      tagId,
+    )
+    .toArray()[0];
 }
 
 export interface InvalidationWrite {
@@ -187,7 +221,7 @@ export function controlTagProjections(sql: SqlStorage, limit: number): ControlTa
       limit,
     )
     .toArray();
-  return rows.map((row) => ({ ...row, tag: tagDeltaEntrySchema.parse(JSON.parse(row.value)) }));
+  return rows.map((row) => ({ ...row, tag: storedTagRecordSchema.parse(JSON.parse(row.value)) }));
 }
 
 /** Own IDs captured at commit use primary-key reads, regardless of the size of older backlog. */
@@ -200,7 +234,7 @@ export function findControlTagProjection(
 
   return value === undefined
     ? undefined
-    : { key, value, tag: tagDeltaEntrySchema.parse(JSON.parse(value)) };
+    : { key, value, tag: storedTagRecordSchema.parse(JSON.parse(value)) };
 }
 
 export function finishControlTagProjection(
@@ -322,11 +356,24 @@ export function markTagInvalidated(sql: SqlStorage, write: InvalidationWrite): v
   );
 }
 
-export function toDeltaEntry(row: TagRow, sql?: SqlStorage): TagDeltaEntry {
-  const history = sql === undefined ? undefined : readTagHistory(sql, row.tag_id);
+/**
+ * A tag's row, or an invalidation of the ledger's told as one. The ledger says no kind: where the
+ * scope has let go of the tag's row there is none, and the tag is of the kind its value names.
+ */
+interface ToldRow extends Record<string, SqlStorageValue> {
+  tag_id: string;
+  kind: string | null;
+  value: string;
+  revision: number;
+  stale_at: number | null;
+  hard_expire_at: number | null;
+  meaning: string | null;
+}
+
+function entryTold(row: ToldRow, history: TagHistoryMark[] | undefined): TagDeltaEntry {
   return {
     tagId: row.tag_id,
-    kind: tagKindSchema.parse(row.kind),
+    kind: row.kind === null ? tagKindOf(row.value) : tagKindSchema.parse(row.kind),
     value: row.value,
     revision: row.revision,
     staleAt: row.stale_at ?? 0,
@@ -334,6 +381,21 @@ export function toDeltaEntry(row: TagRow, sql?: SqlStorage): TagDeltaEntry {
     meaning: invalidationMeaningSchema.parse(row.meaning ?? 'swr'),
     ...(history !== undefined && history.length > 1 && { history }),
   };
+}
+
+export function toDeltaEntry(row: TagRow, sql: SqlStorage): TagDeltaEntry {
+  return entryTold(row, readTagHistory(sql, row.tag_id));
+}
+
+/** What a reader that asks for the one tag is told of it, where an invalidation has named it. */
+export function readTag(sql: SqlStorage, ref: TagRef): TagDeltaEntry | undefined {
+  const standing = tagStanding(sql, ref.tagId);
+  return standing === undefined || standing.stale_at === null
+    ? undefined
+    : entryTold(
+        { ...standing, tag_id: ref.tagId, kind: ref.kind, value: ref.value },
+        readTagHistory(sql, ref.tagId) ?? ledgerHistory(sql, ref.tagId),
+      );
 }
 
 function tagsOfRevision(sql: SqlStorage, revision: number): TagRow[] {
@@ -359,22 +421,27 @@ function delta(
   page: {
     readonly revision: number;
     readonly truncated: boolean;
-    readonly rows: readonly TagRow[];
+    readonly rows: readonly ToldRow[];
     readonly historical?: boolean;
   },
 ): TagsDeltaResponse {
   return {
     revision: page.revision,
-    floor: 0,
+    floor: tagsLetGoThrough(sql),
     truncated: page.truncated,
-    tags: page.rows.map((row) => toDeltaEntry(row, page.historical === true ? undefined : sql)),
+    tags: page.rows.map((row) =>
+      entryTold(row, page.historical === true ? undefined : readTagHistory(sql, row.tag_id)),
+    ),
     latest: latestInvalidation(sql),
   };
 }
 
 /**
- * Every tag invalidated past `since`, oldest first. Tag rows are never removed, so the floor is
- * the beginning: a reader that fell arbitrarily far behind still gets a complete delta.
+ * Every tag invalidated past `since`, oldest first, but those the scope has let go of since. The floor
+ * is the latest revision of one: a reader that stands there or later has been told of every
+ * invalidation, however far it fell behind, and one that stands before it may have missed some. It
+ * learns of those where it judges what they reached: in the tag's own record, which stays in KV, and in
+ * the records of the entries they condemned.
  *
  * A page ends where a revision does. One invalidation writes every tag it names at one revision,
  * and the reader comes back asking for what is past the revision it was given — so a page cut
@@ -433,7 +500,8 @@ interface RecentQuery {
  *
  * Each invalidation, not each tag's latest: a tag's row keeps the deadlines of the last that named
  * it, and one invalidated at once and then with a window would read as the window alone, though a
- * record from before both is past its deadline, as the authority's own condemnation keeps it.
+ * record from before both is past its deadline, as the authority's own condemnation keeps it. And so
+ * those of a tag whose row the scope has let go of since, which the ledger names by its value.
  *
  * Read first down the revisions past `since`, a few hundred at the most (`RECENT_NEWEST`): an edge
  * asks every moment, and one that heard of the scope lately has few to read, where its window may
@@ -447,11 +515,12 @@ interface RecentQuery {
  */
 function recentDelta(sql: SqlStorage, input: RecentQuery): TagsDeltaResponse {
   const newest = sql
-    .exec<TagRow>(
-      `SELECT t.tag_id AS tag_id, t.kind AS kind, t.value AS value, i.revision AS revision,
-              i.stale_at AS stale_at, i.hard_expire_at AS hard_expire_at, i.meaning AS meaning
+    .exec<ToldRow>(
+      `SELECT i.target_id AS tag_id, t.kind AS kind, COALESCE(t.value, i.target_value) AS value,
+              i.revision AS revision, i.stale_at AS stale_at,
+              i.hard_expire_at AS hard_expire_at, i.meaning AS meaning
        FROM invalidations AS i INDEXED BY invalidations_by_revision
-       JOIN tags AS t ON t.tag_id = i.target_id
+       LEFT JOIN tags AS t ON t.tag_id = i.target_id
        WHERE i.target_kind = 'tag' AND i.revision > ?
        ORDER BY i.revision DESC LIMIT ?`,
       input.since,
@@ -477,13 +546,14 @@ function recentDelta(sql: SqlStorage, input: RecentQuery): TagsDeltaResponse {
 }
 
 /** The invalidations past `since` that took effect from `from` on, newest first (`recentDelta`). */
-function recentWindow(sql: SqlStorage, input: RecentQuery): TagRow[] {
+function recentWindow(sql: SqlStorage, input: RecentQuery): ToldRow[] {
   return sql
-    .exec<TagRow>(
-      `SELECT t.tag_id AS tag_id, t.kind AS kind, t.value AS value, i.revision AS revision,
-              i.stale_at AS stale_at, i.hard_expire_at AS hard_expire_at, i.meaning AS meaning
+    .exec<ToldRow>(
+      `SELECT i.target_id AS tag_id, t.kind AS kind, COALESCE(t.value, i.target_value) AS value,
+              i.revision AS revision, i.stale_at AS stale_at,
+              i.hard_expire_at AS hard_expire_at, i.meaning AS meaning
        FROM invalidations AS i INDEXED BY invalidations_by_stale_at
-       JOIN tags AS t ON t.tag_id = i.target_id
+       LEFT JOIN tags AS t ON t.tag_id = i.target_id
        WHERE i.target_kind = 'tag' AND i.stale_at >= ? AND i.revision > ?
        ORDER BY i.revision DESC LIMIT ?`,
       input.from,

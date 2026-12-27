@@ -14,6 +14,8 @@
  * is made once unless the caller says it may be repeated.
  */
 
+import { carriedByHeader } from '../credentials.ts';
+
 /** Where the API is; a test points a client somewhere else. */
 export const API_BASE_URL = 'https://api.cloudflare.com/client/v4';
 
@@ -96,6 +98,11 @@ export interface RequestOptions {
   readonly timeoutMs?: number | undefined;
   /** Whether making the request twice does no more than making it once; only reads are, unless said. */
   readonly repeatable?: boolean | undefined;
+  /**
+   * Whether it takes a key away: made even after a write whose outcome is unknown, where a project's
+   * lock lets no other write be (`project-lock.ts`).
+   */
+  readonly revokes?: boolean | undefined;
 }
 
 export interface CloudflareClientOptions {
@@ -196,6 +203,14 @@ async function envelopeOf(response: Response): Promise<Envelope | undefined> {
   }
 }
 
+/** The token, refused where no header can carry it: by a message without it, which `fetch`'s is not. */
+function sendable(token: string): string {
+  if (!carriedByHeader(token)) {
+    throw new Error('the token holds a character no header can carry');
+  }
+  return token;
+}
+
 export function createCloudflareClient(options: CloudflareClientOptions): CloudflareClient {
   const base = options.baseUrl ?? API_BASE_URL;
   const send = options.fetch ?? fetch;
@@ -213,11 +228,8 @@ export function createCloudflareClient(options: CloudflareClientOptions): Cloudf
     path: string,
     earlier: number | undefined,
   ): Promise<string> {
-    if (typeof apiToken === 'string') {
-      return apiToken;
-    }
     try {
-      return await apiToken();
+      return sendable(typeof apiToken === 'string' ? apiToken : await apiToken());
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       if (earlier === undefined) {

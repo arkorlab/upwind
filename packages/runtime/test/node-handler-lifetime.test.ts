@@ -1,4 +1,4 @@
-import type { createServer, RequestListener } from 'node:http';
+import type { createServer, RequestListener, ServerOptions } from 'node:http';
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -7,9 +7,11 @@ import { changesSomething, invokeNodeHandler } from '../src/node-bridge.ts';
 type Listener = RequestListener | undefined;
 const transport = vi.hoisted(() => ({ listener: undefined as Listener, delayFinish: false }));
 
-vi.mock(import('node:http'), () => {
+vi.mock(import('node:http'), async (importOriginal) => {
+  const { ServerResponse } = await importOriginal();
   return {
-    createServer: ((listener: RequestListener) => {
+    ServerResponse,
+    createServer: ((_options: ServerOptions, listener: RequestListener) => {
       transport.listener = listener;
       return {
         listen: () => {

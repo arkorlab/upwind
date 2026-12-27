@@ -12,6 +12,7 @@ import { embeddedWasmPlugin } from './embedded-wasm.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
 import { mcpServerPlugin } from './mcp-server.ts';
 import { externalsPlugin } from './patches/index.ts';
+import { namesDeclaration } from './stray-declarations.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from './throwing-globals.ts';
 import type { TracedFile } from './traced-files.ts';
 import { typescriptVfsPlugin } from './vfs-typescript.ts';
@@ -209,6 +210,8 @@ export interface LinkedExternals {
   /** Each module the Function carries: the name it is imported by, and the file it was written to. */
   readonly modules: readonly { readonly name: string; readonly file: string }[];
   readonly trace: BundleTrace;
+  /** Whether one of them names a declaration file (`namesDeclaration`). */
+  readonly namesDeclarations: boolean;
 }
 
 /**
@@ -307,5 +310,6 @@ export async function bundleLinkedExternals(input: {
       dynamicLoads: chunks.flatMap((chunk) => dynamicLoadsInChunk(chunk)),
       forbidden: forbiddenInChunks(chunks),
     },
+    namesDeclarations: chunks.some(({ code }) => namesDeclaration(code)),
   };
 }

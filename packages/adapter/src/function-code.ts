@@ -30,6 +30,7 @@ import {
   SOURCE_MAP_SUFFIX,
   sourcemapOutput,
 } from './source-maps.ts';
+import { namesDeclaration } from './stray-declarations.ts';
 import { WASM_ENTRY_MODULE, type WasmCollector, wasmEntrySource, wasmModuleName } from './wasm.ts';
 
 /**
@@ -51,6 +52,8 @@ type FunctionCodeInput = Omit<BuildFunctionInput, (typeof BESIDE_THE_CODE)[numbe
 interface CodeBundle {
   readonly modules: readonly FunctionModule[];
   readonly trace: BundleTrace;
+  /** Whether it names a declaration file, which the strays of a trace are for (`carriedFiles`). */
+  readonly namesDeclarations: boolean;
 }
 
 /** A Function's code as it was bundled, whatever data goes beside it. */
@@ -94,6 +97,7 @@ async function bundleApp(
 ): Promise<{
   outFile: string;
   trace: BundleTrace;
+  namesDeclarations: boolean;
   linked: ReadonlySet<string>;
   native: readonly NativeLoad[];
 }> {
@@ -138,6 +142,7 @@ async function bundleApp(
       dynamicLoads: [...apart.flatMap((file) => file.dynamicLoads), ...dynamicLoadsInChunk(chunk)],
       forbidden: [...forbidden],
     },
+    namesDeclarations: namesDeclaration(chunk.code) || apart.some((file) => file.namesDeclarations),
     linked: sinks.linked,
     native: await native.retained(
       chunk,
@@ -349,18 +354,15 @@ async function bundleCode(input: FunctionCodeInput, workDir: string): Promise<Fu
   });
   const registered = async (
     module: string,
-    bundle: { readonly outFile: string; readonly trace: BundleTrace },
+    { outFile, trace, namesDeclarations }: Omit<CodeBundle, 'modules'> & { outFile: string },
   ): Promise<CodeBundle> => {
-    const blob = await blobStore.putFile(bundle.outFile, contentTypeFor(bundle.outFile));
-    return { modules: [{ name: module, type: 'commonjs', blob }], trace: bundle.trace };
+    const blob = await blobStore.putFile(outFile, contentTypeFor(outFile));
+    return { modules: [{ name: module, type: 'commonjs', blob }], trace, namesDeclarations };
   };
   return {
     app: await registered(names.app, app),
     edge: edge === undefined ? undefined : await registered(names.edge, edge),
-    linked:
-      linked === undefined
-        ? undefined
-        : { modules: await linkedModules(blobStore, linked), trace: linked.trace },
+    linked: linked && { ...linked, modules: await linkedModules(blobStore, linked) },
     native: app.native,
     wasm: await wasmModules(blobStore, input.wasm),
     // A Function whose routes go to a Container instead is uploaded nowhere, and has no use for maps.
@@ -387,8 +389,8 @@ const NOT_IN_THE_KEY: ReadonlySet<string> = new Set([BESIDE_THE_CODE, SAID_BY_TH
 /**
  * What tells the code of one Function of a build from another's: its routes, by the ids of their
  * traces, and every field of its input that is not named above, so that one added later is in it.
- * What JSON leaves out, a `Map` and a `Set` of the patches' context, is read out of the chunks, which
- * it does not.
+ * What JSON leaves out says no more: a `Map` and a `Set` of the patches' context are read out of the
+ * chunks, which it does not, and the strays (`FilesRead`) are data, whatever the code is.
  */
 function codeKey(input: BuildFunctionInput): string {
   const fields = Object.entries(input).filter(([field]) => !NOT_IN_THE_KEY.has(field));
