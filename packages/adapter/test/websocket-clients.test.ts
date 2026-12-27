@@ -13,6 +13,7 @@ import { type OtherServer, startOtherServer } from './other-server.ts';
  */
 
 const APPLICATION = `
+import net from 'node:net';
 import WebSocket from 'ws';
 
 const url = (path) => __OTHER_URL__.replace('http', 'ws') + path;
@@ -80,6 +81,17 @@ const routes = {
     const { heard } = await conversation(socket, () => socket.close());
     return { heard, protocol: socket.protocol };
   },
+  // Where the application makes the connection itself, it is to nobody here.
+  '/own-connection': async () => {
+    const createConnection = () => net.connect(9, '127.0.0.9');
+    try {
+      const socket = new WebSocket(url('/'), { createConnection });
+      const { heard } = await conversation(socket, () => socket.close());
+      return heard;
+    } catch ({ message }) {
+      return message;
+    }
+  },
   '/refused': () => conversation(new WebSocket(url('/refused'))),
   '/refusal': () =>
     new Promise((resolve) => {
@@ -96,15 +108,20 @@ export const route = (pathname) => routes[pathname]();
 interface Release {
   readonly copy: string;
   readonly pipeline: Pipeline;
+  /** What comes of a connection the application would make itself. */
+  readonly own: unknown;
 }
 
+const NOT_ITS_OWN = 'The options.createConnection option is not implemented';
+
 const RELEASES: readonly Release[] = [
-  { copy: 'ws', pipeline: 'app bundle' },
-  { copy: 'ws', pipeline: 'linked modules' },
-  { copy: 'ws-7', pipeline: 'app bundle' },
+  { copy: 'ws', pipeline: 'app bundle', own: NOT_ITS_OWN },
+  { copy: 'ws', pipeline: 'linked modules', own: NOT_ITS_OWN },
+  // It takes none, and connects as ever.
+  { copy: 'ws-7', pipeline: 'app bundle', own: ['hello whoever'] },
 ];
 
-describe.each(RELEASES)('$copy on workerd, $pipeline', ({ copy, pipeline }) => {
+describe.each(RELEASES)('$copy on workerd, $pipeline', ({ copy, pipeline, own }) => {
   let server: OtherServer | undefined;
   let application: RunningApplication | undefined;
 
@@ -185,5 +202,9 @@ describe.each(RELEASES)('$copy on workerd, $pipeline', ({ copy, pipeline }) => {
       reason: '',
     });
     await expect(answerOf('/refusal')).resolves.toStrictEqual({ statusCode: 401, why: 'none' });
+  });
+
+  it('connects to no server where the application would connect itself', async () => {
+    await expect(answerOf('/own-connection')).resolves.toStrictEqual(own);
   });
 });

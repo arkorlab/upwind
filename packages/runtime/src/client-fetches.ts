@@ -109,12 +109,19 @@ export function sendingPastNext(request: ClientRequest, send: () => boolean): bo
   }
 }
 
-/** The options of a request for a WebSocket without the connection it is to be made over. */
+/**
+ * What the functions `ws` connects with have in common in every release that has any: they say first
+ * which file the server may listen on (`options.path = options.socketPath`). One without it is the
+ * application's own (`createConnection`), which connects where it means to: workerd still refuses it.
+ */
+const OF_WS = /\.path\s*=/u;
+
+/** The options of a request for a WebSocket without the connection `ws` would make for it. */
 function withoutConnection(value: unknown): unknown {
   if (!isRecord(value) || !isRecord(value['headers'])) return value;
   const { createConnection, ...options } = value;
   const upgrade = Object.entries(value['headers']).find(([name]) => /^upgrade$/iu.test(name));
-  return createConnection !== undefined && isWebSocket(upgrade?.[1]) ? options : value;
+  return OF_WS.test(String(createConnection)) && isWebSocket(upgrade?.[1]) ? options : value;
 }
 
 function askingForWebSockets(request: Ask): Ask {

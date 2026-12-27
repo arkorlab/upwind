@@ -2,7 +2,9 @@ import { Blob, Buffer } from 'node:buffer';
 import { isIP } from 'node:net';
 import { ReadableStream as NodeReadableStream } from 'node:stream/web';
 
+import { isLookedUp } from './named-hosts.ts';
 import { perRequest } from './per-request.ts';
+import { asksNoMore, type Check } from './tls-connections.ts';
 import { type HandedWebSocket, openingHeaders, WebSocketFrames } from './websocket-frames.ts';
 
 /**
@@ -22,8 +24,11 @@ import { type HandedWebSocket, openingHeaders, WebSocketFrames } from './websock
  * the body.
  *
  * What `fetch` cannot ask is left to undici, over connections of the request that asks: a tunnel
- * (`CONNECT`), a request to a proxy, which names a whole URL, a protocol other than WebSocket, and a
- * connection of the application's own making (`connect`, given as a function).
+ * (`CONNECT`), a request to a proxy, which names a whole URL, and a protocol other than WebSocket. So
+ * is a server that the application finds or checks in a way of its own, since `fetch` would neither
+ * go there nor ask: by a `connect` function, `lookup` or `socketPath`, by a certificate it pins
+ * (`checkServerIdentity`), or at an address its `interceptors.dns` has from elsewhere than the name
+ * server.
  */
 
 /** A request, as undici keeps it for whoever made it (`lib/core/request.js`), as far as it is read here. */
@@ -80,6 +85,7 @@ type InnerName =
   | 'kBodyTimeout'
   | 'kClose'
   | 'kConnected'
+  | 'kConnector'
   | 'kDestroy'
   | 'kDispatch'
   | 'kHeadersTimeout'
@@ -369,23 +375,35 @@ class Exchange {
   }
 }
 
-/** The functions that connect as undici itself does, whatever options they were made with. */
-const CONNECTORS = new WeakSet();
-
+/** What says which server a connection is to, among the options of undici's own that make them. */
 interface ConnectorOptions {
+  readonly checkServerIdentity?: Check | null;
+  readonly lookup?: unknown;
   readonly socketPath?: string | null;
 }
 
-/** undici's `buildConnector`, each of whose functions is told from one of the application's own. */
+/** What each function of undici's own that connects was made with. */
+const CONNECTORS = new WeakMap<Method, ConnectorOptions>();
+
+/** undici's `buildConnector`, whose functions are told from an application's own by what they are given. */
 export function knownConnectors(
   buildConnector: (options: ConnectorOptions) => Method,
 ): typeof buildConnector {
   return (options) => {
     const connect = buildConnector(options);
-    // No server that `fetch` could ask listens on a file.
-    if (options.socketPath === undefined || options.socketPath === null) CONNECTORS.add(connect);
+    CONNECTORS.set(connect, options);
     return connect;
   };
+}
+
+/** Whether the application finds the server of a client, or checks it, in a way of its own. */
+function isOwn(connect: Method, { hostname, protocol }: URL): boolean {
+  const options = CONNECTORS.get(connect);
+  if (options === undefined) return true;
+  const { checkServerIdentity, lookup, socketPath } = options;
+  if ((lookup ?? socketPath ?? undefined) !== undefined) return true;
+  const check = protocol === 'https:' ? checkServerIdentity : undefined;
+  return typeof check === 'function' && !asksNoMore(check, hostname);
 }
 
 function isForFetch({ method, path, upgrade }: DispatchOptions): boolean {
@@ -395,13 +413,17 @@ function isForFetch({ method, path, upgrade }: DispatchOptions): boolean {
 }
 
 /**
- * Whom to ask. An address that undici has looked up ahead (`interceptors.dns`) comes with the name it
- * is of, which Cloudflare finds it by, and which its certificate is for.
+ * Whom to ask, if `fetch` can. An address that undici has looked up ahead (`interceptors.dns`) comes with
+ * the name it is of, which Cloudflare finds it by, and which its certificate is for. One that the name
+ * server did not give for that name is where the application means to go instead.
  */
-function originOf({ origin, servername }: DispatchOptions, client: URL): string {
+function originOf({ origin, servername }: DispatchOptions, client: URL): string | undefined {
   const asked = new URL(origin ?? client);
-  const isAddress = isIP(asked.hostname.replaceAll(/[[\]]/gu, '')) !== 0;
-  if (isAddress && typeof servername === 'string') asked.hostname = servername;
+  const address = asked.hostname.replaceAll(/[[\]]/gu, '');
+  if (typeof servername === 'string' && isIP(address) !== 0) {
+    if (!isLookedUp(servername, address)) return undefined;
+    asked.hostname = servername;
+  }
   return asked.origin;
 }
 
@@ -415,19 +437,21 @@ export function fetchingUndiciClient(
   Request: RequestClass,
   symbols: Readonly<Record<InnerName, symbol>>,
 ): ClientClass {
-  const { kClose, kConnected, kDestroy, kDispatch, kUrl } = symbols;
+  const { kClose, kConnected, kConnector, kDestroy, kDispatch, kUrl } = symbols;
   return class Client extends RealClient {
     /** What each request of the application's has under way here, which goes with that request. */
     readonly #underWay = perRequest<Map<Exchange, Promise<unknown>>>(new Map(), () => new Map());
     /** The client each request has for what is left to undici: connections are that request's. */
     readonly #connecting: () => Client;
-    /** Whether the application opens the connections itself. */
-    readonly #isConnected: boolean;
+    /** Whether connections are the application's own to make, or to check. */
+    readonly #isOwn: boolean;
 
     constructor(url: unknown, options?: ClientOptions) {
       super(url, options);
-      const connect = options?.connect;
-      this.#isConnected = typeof connect === 'function' && !CONNECTORS.has(connect);
+      // A function is given by an agent, or by the application. Of anything else undici has made one.
+      const given = options?.connect;
+      const connect = typeof given === 'function' ? given : this[kConnector];
+      this.#isOwn = isOwn(connect as Method, this[kUrl] as URL);
       this.#connecting = perRequest<Client>(this, () => {
         const client = new RealClient(url, options);
         client.emit = (name, ...args) => this.emit(name, ...args);
@@ -452,11 +476,11 @@ export function fetchingUndiciClient(
     }
 
     [kDispatch](options: DispatchOptions, handler: unknown): unknown {
-      if (this.#isConnected || !isForFetch(options)) {
-        return Reflect.apply(super[kDispatch] as Method, this.#connecting(), [options, handler]);
-      }
       const url = this[kUrl] as URL;
       const origin = originOf(options, url);
+      if (origin === undefined || this.#isOwn || !isForFetch(options)) {
+        return Reflect.apply(super[kDispatch] as Method, this.#connecting(), [options, handler]);
+      }
       const request = new Request(origin, options, handler);
       const limits = {
         headers: request.headersTimeout ?? (this[symbols.kHeadersTimeout] as number),

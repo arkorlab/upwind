@@ -50,7 +50,7 @@ async function outcome(connect) {
     return await new Promise((resolve, reject) => {
       socket.on('error', reject);
       socket.on('data', (said) => {
-        resolve({ said: String(said), certificate: socket.getPeerCertificate() });
+        resolve({ said: String(said), certificate: socket.getPeerCertificate?.() });
       });
     });
   } catch (error) {
@@ -77,21 +77,36 @@ async function lookedUp() {
 
 const checkServerIdentity = () => undefined;
 
+/** A check of the application's own, of the one certificate that a server named so has. */
+const pinned = (name) => (host, certificate) =>
+  host === name && certificate.fingerprint256 !== 'AB:CD' ? new Error('another certificate') : null;
+
 const ROUTES = {
   /** As \`mysql2\` and many a connection string have it: any certificate, for any name. */
   '/unchecked': (port) =>
     outcome(() =>
       tls.connect({ host: 'localhost', port, rejectUnauthorized: false, checkServerIdentity }),
     ),
+  '/pinned-for-another': (port) =>
+    outcome(() =>
+      tls.connect({ host: 'localhost', port, checkServerIdentity: pinned('db.test') }),
+    ),
   '/positional': (port) => outcome(() => tls.connect(port, 'localhost', { rejectUnauthorized: false })),
-  /** A check of the application's own, of the one certificate it takes. */
   '/pinned': (port) =>
+    outcome(() =>
+      tls.connect({ host: 'localhost', port, checkServerIdentity: pinned('localhost') }),
+    ),
+  '/pinned-positional': (port) =>
+    outcome(() =>
+      tls.connect(port, 'localhost', { checkServerIdentity: pinned('localhost') }),
+    ),
+  /** One that would refuse no certificate there is, and looks at each. */
+  '/watched': (port) =>
     outcome(() =>
       tls.connect({
         host: 'localhost',
         port,
-        checkServerIdentity: (_host, { fingerprint256 }) =>
-          fingerprint256 === 'AB:CD' ? undefined : new Error('another certificate'),
+        checkServerIdentity: (_host, certificate) => void Object.keys(certificate),
       }),
     ),
   /** As the clients of an API do that speak HTTP themselves. */
@@ -109,6 +124,33 @@ const ROUTES = {
   },
   '/turned-looked-up': async (port) =>
     await turned(port, { servername: 'localhost' }, await lookedUp()),
+  /** The same, by a \`lookup\` of its own that has the address, as nodemailer 11 has one. */
+  '/looked-up-before': async (port) => {
+    const address = await lookedUp();
+    const lookup = (_name, _options, answer) => answer(null, [{ address, family: 4 }]);
+    return await outcome(() =>
+      tls.connect({ host: 'localhost', port, servername: 'localhost', lookup }),
+    );
+  },
+  /** One that says no, once it has asked. */
+  '/screened': async (port) => {
+    await lookedUp();
+    const lookup = (name, _options, answer) =>
+      setTimeout(() => answer(new Error('not to ' + name)));
+    return await outcome(() =>
+      tls.connect({ host: 'localhost', port, servername: 'localhost', lookup }),
+    );
+  },
+  /** As Node.js asks one: for every address there is, and for one where a family is named. */
+  '/listed': (port) => {
+    const lookup = (_name, { all }, answer) =>
+      answer(null, all ? ['127.0.0.1', '127.0.0.9'].map((address) => ({ address, family: 4 })) : 'none');
+    return outcome(() => net.connect({ host: 'mail.test', port, lookup }));
+  },
+  '/found': (port) => {
+    const lookup = (_name, { all }, answer) => answer(null, all ? 'none' : '127.0.0.1', 4);
+    return outcome(() => net.connect({ host: 'mail.test', port, family: 4, lookup }));
+  },
   /** One server of many, whichever name it shows a certificate for. */
   '/another-address': (port) =>
     outcome(() => tls.connect({ host: '127.0.0.2', port, servername: 'localhost' })),
@@ -229,7 +271,7 @@ describe('a TLS connection made with node:tls', () => {
     return await response.json();
   }
 
-  it.each(['/unchecked', '/positional', '/looked-up'])(
+  it.each(['/unchecked', '/pinned-for-another', '/positional', '/looked-up', '/looked-up-before'])(
     'is made to a server with a certificate that is taken, and to no other: %s',
     async (pathname) => {
       await expect(outcome(pathname, 'trusted')).resolves.toStrictEqual(CONNECTED);
@@ -245,11 +287,27 @@ describe('a TLS connection made with node:tls', () => {
     },
   );
 
-  it('is refused where the application has a check of its own, which it could not be asked', async () => {
-    await expect(outcome('/pinned', 'trusted')).resolves.toStrictEqual({
-      refused: 'The options.checkServerIdentity option is not implemented',
+  it.each(['/pinned', '/pinned-positional', '/watched'])(
+    'is refused where the application has a check of its own, which it could not be asked: %s',
+    async (pathname) => {
+      await expect(outcome(pathname, 'trusted')).resolves.toStrictEqual({
+        refused: 'The options.checkServerIdentity option is not implemented',
+      });
+    },
+  );
+
+  it('is refused where a lookup of the application refuses the server', async () => {
+    await expect(outcome('/screened', 'trusted')).resolves.toStrictEqual({
+      refused: 'not to localhost',
     });
   });
+
+  it.each(['/listed', '/found'])(
+    'can be turned from one to a server the application finds itself: %s',
+    async (pathname) => {
+      await expect(outcome(pathname, 'turning')).resolves.toStrictEqual({ said: '220 ready' });
+    },
+  );
 
   it('is made for HTTP/1.1, which a server speaks that is told of no protocol', async () => {
     await expect(outcome('/http1', 'trusted')).resolves.toStrictEqual(CONNECTED);

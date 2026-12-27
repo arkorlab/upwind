@@ -25,10 +25,34 @@ const pool = new Pool(__OTHER_URL__, { connections: 1 });
 const agent = new Agent({ headersTimeout: 100, bodyTimeout: 100 });
 // Whoever measures the application, for whom undici asks each socket where it leads.
 subscribe('undici:websocket:open', () => {});
-// It opens its connections itself, and none to anyone here.
+// It opens its connections itself, or looks the servers up, and goes to none of those here.
+const no = (name) => new Error('not to ' + name);
 const guarded = new Pool(__OTHER_URL__, {
-  connect: ({ hostname }, callback) => callback(new Error('not to ' + hostname)),
+  connect: ({ hostname }, callback) => callback(no(hostname)),
 });
+const screened = new Agent({
+  connect: { lookup: (name, _options, callback) => callback(no(name)) },
+});
+// It takes one certificate and no other.
+const pinned = new Agent({
+  connect: { checkServerIdentity: (_name, { fingerprint256 }) => fingerprint256 && undefined },
+});
+
+/** Workers ask a name server of Cloudflare's with \`fetch\`: no server here is where this one says. */
+const NOBODY = '127.0.0.8';
+const { fetch: ask } = globalThis;
+globalThis.fetch = (asked, options) => {
+  const { hostname, searchParams } = new URL(asked.url ?? asked);
+  if (hostname !== 'cloudflare-dns.com') return ask(asked, options);
+  const name = searchParams.get('name');
+  return Response.json({
+    Status: 0,
+    Question: [{ name, type: 1 }],
+    ...(searchParams.get('type') === 'A' && {
+      Answer: [{ name, type: 1, TTL: 60, data: NOBODY }],
+    }),
+  });
+};
 
 /** What a promise fails with. */
 const failure = async (promise) => {
@@ -113,6 +137,10 @@ const routes = {
   },
   '/guarded': async () =>
     (await failure(guarded.request({ path: '/echo', method: 'GET' }))).message,
+  '/screened': async () =>
+    (await failure(request('http://screened.test/', { dispatcher: screened }))).message,
+  '/pinned': async () =>
+    (await failure(request('https://pinned.test/', { dispatcher: pinned }))).message,
   '/web-socket': () =>
     new Promise((resolve, reject) => {
       const socket = new undici.WebSocket(url('/').replace('http', 'ws'));
@@ -126,16 +154,22 @@ const routes = {
     }),
   '/interceptors': async () => {
     const { dns, redirect, retry } = undici.interceptors;
-    const lookup = (_origin, _options, callback) =>
-      callback(null, [{ address: '127.0.0.1', family: 4, ttl: 1000 }]);
     const dispatcher = new Agent().compose(
       redirect({ maxRedirections: 1 }),
       retry({ minTimeout: 5 }),
-      dns({ lookup }),
+      dns(),
     );
     const named = url('/redirect').replace('127.0.0.1', 'localhost');
     const { statusCode } = await request(url('/flaky'), { dispatcher });
     return { url: await asked(request(named, { dispatcher })), statusCode };
+  },
+  // The server is asked by its name, and another address is one that was not meant.
+  '/elsewhere': async () => {
+    const lookup = (_origin, _options, callback) =>
+      callback(null, [{ address: '127.0.0.9', family: 4, ttl: 1000 }]);
+    const dispatcher = new Agent().compose(undici.interceptors.dns({ lookup }));
+    const named = url('/echo').replace('127.0.0.1', 'localhost');
+    return Object.keys(await failure(asked(request(named, { dispatcher }))));
   },
 };
 
@@ -272,6 +306,18 @@ describe('undici on workerd', () => {
     it('asks over the connections an application makes itself, where it makes one', async () => {
       await expect(answerOf(release, '/guarded')).resolves.toBe('not to 127.0.0.1');
       await expect(answerOf(release, '/guarded')).resolves.toBe('not to 127.0.0.1');
+    });
+
+    it('asks no server but the one an application finds itself, or knows by its certificate', async () => {
+      await expect(answerOf(release, '/screened')).resolves.toBe('not to screened.test');
+      await expect(answerOf(release, '/pinned')).resolves.toBe(
+        'The options.checkServerIdentity option is not implemented',
+      );
+      await expect(answerOf(release, '/elsewhere')).resolves.toStrictEqual([
+        'code',
+        'message',
+        'name',
+      ]);
     });
 
     it('opens a WebSocket', async () => {

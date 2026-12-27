@@ -71,7 +71,6 @@ const INSTALLED: ReadonlyMap<string, string> = new Map([
   ['debug-lines', 'installDebugLines'],
   ['event-handlers', 'installEventHandlers'],
   ['named-hosts', 'installNamedHosts'],
-  ['request-context', 'installRequestContext'],
   ['tls-connections', 'installTlsConnections'],
 ]);
 
@@ -82,9 +81,15 @@ const ENVIRONMENT = [...INSTALLED]
   )
   .join('');
 
+/** Where the application's modules find the request they are evaluated in, if in any. */
+const CONTEXT = `
+import { installRequestContext } from ${JSON.stringify(REQUEST_CONTEXT)};
+installRequestContext();
+`;
+
 /** A request is served inside the runtime's request context, as a Function serves it. */
 const ENTRY = `
-import './environment.mjs';
+import './context.mjs';
 import { route } from './routes.mjs';
 import { afterResponse, withRequestContext } from ${JSON.stringify(REQUEST_CONTEXT)};
 
@@ -223,6 +228,15 @@ async function viaLinkedModules(
   return [{ type: 'ESModule', path: '/bundle/application.mjs', contents }, ...modules];
 }
 
+/** The runtime's part, in a module of its own ahead of the application, as a Function has it. */
+async function environmentModule(root: string): Promise<WorkerModule> {
+  const input = path.join(root, 'environment.mjs');
+  await writeFile(input, ENVIRONMENT);
+  await using bundle = await rolldown({ cwd: root, input, platform: 'node', external: /^node:/u });
+  const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
+  return { type: 'ESModule', path: '/bundle/environment.mjs', contents: output[0].code };
+}
+
 /** The application's modules, the first of which has its `handle`. */
 async function bundled(
   root: string,
@@ -234,7 +248,7 @@ async function bundled(
   for (const [name, copy] of Object.entries(packages)) {
     await linkPackage(path.join(ADAPTER_MODULES, copy), path.join(root, 'node_modules', name));
   }
-  await writeFile(path.join(root, 'environment.mjs'), ENVIRONMENT);
+  await writeFile(path.join(root, 'context.mjs'), CONTEXT);
   await writeFile(path.join(root, 'routes.mjs'), application.source);
   const entry = path.join(root, 'application.mjs');
   await writeFile(entry, ENTRY);
@@ -251,6 +265,7 @@ const LEAVES_AFTER = 'x-leaves-after';
 
 function mainModule({ path: application }: WorkerModule): WorkerModule {
   const contents = `
+import './environment.mjs';
 import * as application from ${JSON.stringify(`./${path.posix.basename(application)}`)};
 const { handle } = application.default ?? application;
 export default {
@@ -292,7 +307,7 @@ export async function startApplication(
         compatibilityDate: FUNCTION_COMPATIBILITY_DATE,
         compatibilityFlags: [...FUNCTION_COMPATIBILITY_FLAGS],
         modulesRoot: '/bundle',
-        modules: [mainModule(first), ...modules],
+        modules: [mainModule(first), await environmentModule(root), ...modules],
         bindings: { ...application.environment },
         serviceBindings: { FUNCTION: NAME },
         cf: false,
