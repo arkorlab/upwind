@@ -21,6 +21,7 @@ import mysql from 'mysql2/promise';
 import nodemailer from 'nodemailer';
 import pg from 'pg';
 import { createClient } from 'redis';
+import WebSocket from 'ws';
 
 const { hostname: host, port: at } = new URL(__SILENT_URL__);
 const port = Number(at);
@@ -53,6 +54,12 @@ const routes = {
     await redis.connect();
   },
   nodemailer: () => mail.sendMail({ from: 'a@a.test', to: 'b@b.test', text: 'x' }),
+  ws: () =>
+    new Promise((resolve, reject) => {
+      const socket = new WebSocket(\`ws://\${host}:\${port}\`, { handshakeTimeout: late });
+      socket.on('open', resolve);
+      socket.on('error', reject);
+    }),
 };
 
 export const route = async (pathname) => {
@@ -75,6 +82,7 @@ const GIVEN_UP = [
   ['redis', "Socket timeout timeout. Expecting data, but didn't receive any in 200ms."],
   ['ioredis', 'Connection is closed.'],
   ['nodemailer', 'Greeting never received'],
+  ['ws', 'Opening handshake has timed out'],
 ] as const;
 
 describe('clients of a server that says nothing', () => {
@@ -98,6 +106,7 @@ describe('clients of a server that says nothing', () => {
         nodemailer: 'nodemailer',
         pg: 'pg',
         redis: 'redis',
+        ws: 'ws',
       },
       servers: { __SILENT_URL__: `tcp://127.0.0.1:${String(port)}` },
     });

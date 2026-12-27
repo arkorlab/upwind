@@ -123,6 +123,19 @@ describe('a request made with node:http', () => {
     expect(told).not.toHaveBeenCalled();
   });
 
+  it("goes past Next.js's data cache, and leaves the application's `fetch` as it was", async () => {
+    const application = vi.fn<typeof fetch>().mockResolvedValue(new Response('answered'));
+    vi.stubGlobal('fetch', application);
+    const request = http.get(URL_ASKED);
+
+    await expect(text(await answerTo(request))).resolves.toBe('answered');
+    expect(application).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ href: URL_ASKED }),
+      expect.objectContaining({ next: { internal: true } }),
+    );
+    expect(globalThis.fetch).toBe(application);
+  });
+
   it('has the socket its listeners are given, each once', async () => {
     serve(() => new Response('ok'));
     const request = http.get(URL_ASKED);

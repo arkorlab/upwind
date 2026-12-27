@@ -91,7 +91,8 @@
     "sequelize-pool": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",
-    "ws": "catalog:"
+    "ws": "catalog:",
+    "ws-7": "npm:ws@7.5.16"
   },
   "peerDependencies": {
     "next": ">=16.2.0 <17"

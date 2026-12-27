@@ -551,6 +551,9 @@ importers:
       ws:
         specifier: 'catalog:'
         version: 8.23.4
+      ws-7:
+        specifier: npm:ws@7.5.16
+        version: ws@7.5.16
 
   packages/auth:
     dependencies:
@@ -5392,6 +5395,18 @@ packages:
     engines: {node: '>=22.19.0'}
     hasBin: true
 
+  ws@7.5.16:
+    resolution: {integrity: sha512-8CbXTtQSYrAg8TnuSFQ6ZDRN/hNd5hgzFIaB5M+qintUkMQdDJZ0tfKFUP7J4ZMpv4QKhSohzr+DJvxOJx75PQ==}
+    engines: {node: '>=8.3.0'}
+    peerDependencies:
+      bufferutil: ^4.0.1
+      utf-8-validate: ^5.0.2
+    peerDependenciesMeta:
+      bufferutil:
+        optional: true
+      utf-8-validate:
+        optional: true
+
   ws@8.23.4:
     resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
@@ -9048,6 +9063,8 @@ snapshots:
       - kerberos
       - utf-8-validate
       - vitest
+
+  ws@7.5.16: {}
 
   ws@8.23.4: {}
 

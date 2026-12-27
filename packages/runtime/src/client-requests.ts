@@ -4,6 +4,8 @@ import { nextTick } from 'node:process';
 
 import { splitJoinedCookies } from '@stayingupwind/core/util';
 
+import { installWebSocketRequests, sendingPastNext } from './client-fetches.ts';
+
 /**
  * What a request an application makes with `node:http` tells the application, where workerd makes
  * it with a `fetch` and says less of it than Node.js. Packages that call other servers' APIs count
@@ -154,11 +156,16 @@ function tellingOnceConnected(listen: Listen): Listen {
   return listening;
 }
 
-/** Ahead of everything that listens for the answer. */
-function completingAnswers(emit: Emit): Emit {
+/**
+ * Ahead of everything that listens: for the end of the request, at which workerd sends it, and for the
+ * answer.
+ */
+function completing(emit: Emit): Emit {
   function emitting(this: ClientRequest, name: string | symbol, ...args: unknown[]): boolean {
+    const emitted = (): boolean => Reflect.apply(emit, this, [name, ...args]);
+    if (name === 'finish') return sendingPastNext(this, emitted);
     if (name === 'response') completeAnswer(this, args[0] as IncomingMessage);
-    return Reflect.apply(emit, this, [name, ...args]);
+    return emitted();
   }
   return emitting;
 }
@@ -171,9 +178,10 @@ export function installClientRequests(): void {
     on: tellingOnceConnected(Reflect.get(prototype, 'on') as Listen),
     addListener: tellingOnceConnected(Reflect.get(prototype, 'addListener') as Listen),
     prependListener: tellingOnceConnected(Reflect.get(prototype, 'prependListener') as Listen),
-    emit: completingAnswers(Reflect.get(prototype, 'emit') as Emit),
+    emit: completing(Reflect.get(prototype, 'emit') as Emit),
     abort,
     // Called by the first write.
     _implicitHeader: namingUniqueHeaders(Reflect.get(prototype, '_implicitHeader') as WriteHeader),
   });
+  installWebSocketRequests();
 }
