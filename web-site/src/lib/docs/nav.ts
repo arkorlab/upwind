@@ -60,6 +60,7 @@ const GROUPS = [
       'develop/configuration',
       'develop/environment-variables',
       'develop/runtimes',
+      'develop/npm-packages',
       'develop/websockets',
       'develop/rust',
       'develop/go',

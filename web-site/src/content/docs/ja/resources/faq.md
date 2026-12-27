@@ -102,6 +102,10 @@ Next.js 16.2 以降の 16.x（`>=16.2.0 <17`）です。Next.js の Adapter API 
 
 使えます。アプリのドライバーも今のままです。そのまま動くクライアントと、それぞれの接続方法は、[PostgreSQL、MySQL、MongoDB、Redis](/docs/storage/external-databases)をご覧ください。
 
+### 使っている npm パッケージは Cloudflare Workers で動きますか？
+
+ほとんどのパッケージは、インストールしたまま動きます。PDF や Office のファイル、メール、AI の SDK、サインイン、Markdown などです。`bcrypt` や `better-sqlite3` のように、ネイティブアドオンなしでは何もできないパッケージは、別のものに置き換えます。多くには代わりがあります。確認したパッケージとそれぞれの代わりは、[npm パッケージ](/docs/develop/npm-packages)にまとめています。そこにないパッケージは、`upwind preview` で試せます。ビルドを手元の Workers ランタイムで動かすコマンドです。
+
 ### Hyperdrive の接続や Service Binding は、そのまま使えますか？
 
 使えます。`deploy.bindings` に書き、コードでは [`env` から読みます](/docs/deploy/cloudflare#read-a-binding-in-your-code)。別の Worker の Durable Object、Secrets Store のシークレット、Cloudflare Images も同じ方法でバインドできます。[アカウントにすでにあるリソース](/docs/deploy/cloudflare#resources-already-on-your-account)をご覧ください。
@@ -140,7 +144,9 @@ Upwind は Next.js アプリから Worker を作るので、自前の Worker エ
 
 `next build` は Node.js で動き、Workers はそれとは別のランタイムだからです。Workers では、リクエスト時に読み取れるディスクがなく、`node:vm` でコードを評価できず、ネイティブアドオンも読み込めません。プリレンダリングするページは Node.js でレンダリングされるため、ビルド中には問題が現れません。
 
-Upwind はビルド中にこうした問題を調べ、見つかった場合は理由と直し方を示してビルドを失敗させます。[ビルドに失敗した場合](/docs/get-started/existing-app#if-the-build-fails)をご覧ください。リクエストに応答して初めて現れる問題は、`upwind preview --check` が見つけます。メッセージの一覧は[トラブルシューティング](/docs/resources/troubleshooting)にあります。
+Upwind はビルド中にこうした問題を調べ、見つかった場合は理由と直し方を示してビルドを失敗させます。[ビルドに失敗した場合](/docs/get-started/existing-app#if-the-build-fails)をご覧ください。:badge[次のリリース]{tone="next"} そのコードがなくてもアプリのほかの部分が動く場合は、ビルドを続けてパッケージ名を示します。[ビルドが知らせること](/docs/develop/npm-packages#what-the-build-tells-you)をご覧ください。
+
+リクエストに応答して初めて現れる問題は、`upwind preview --check` が見つけます。メッセージの一覧は[トラブルシューティング](/docs/resources/troubleshooting)にあります。
 
 ### Arkor Hosting は必要ですか？ Node.js サーバーを複数台で動かせますか？
 

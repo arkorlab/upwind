@@ -3,6 +3,7 @@ import { Buffer } from 'node:buffer';
 import { perRequest } from './per-request.ts';
 import { lastingAnswer } from './postgres-answers.ts';
 
+export { scopedBluebirdQueue } from './bluebird-queue.ts';
 export { scopedIoredis } from './ioredis-clients.ts';
 export { lastingMailer, scopedMailPool } from './mail-pools.ts';
 export { scopedMariadbPool } from './mariadb-pools.ts';
@@ -12,12 +13,14 @@ export { scopedRedis } from './redis-clients.ts';
 export { observedStream } from './observed-streams.ts';
 export { scopedCloudflareSocket } from './pg-sockets.ts';
 export { lastingConnections, scopedSequelizePool } from './sequelize-pools.ts';
+export { scopedTarnPool } from './tarn-pools.ts';
 export { fetchingUndiciClient, knownConnectors } from './undici-clients.ts';
 
 /**
  * The database clients an application creates once, at module scope, served one per request: those
  * of PostgreSQL here, those of MySQL, MongoDB and Redis in the modules this one exports from, and
- * the pool `nodemailer` keeps its connections to a mail server in.
+ * the pool `nodemailer` keeps its connections to a mail server in. So are two things that are no
+ * database's: the client of `undici`, and the queue Bluebird keeps the callbacks of its promises in.
  *
  * workerd ties every socket to the request that opened it: a connection opened while one request
  * was served cannot be read or written while another is, and the second request that reaches a
