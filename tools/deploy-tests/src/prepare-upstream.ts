@@ -67,7 +67,7 @@ if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === import.me
   const file = path.resolve(nextDir, SHARED_FORM_TEST);
 
   const source = readFileSync(file, 'utf8');
-  const prepared = prepareFormPrefetch(source);
+  const prepared = source; // Control only. Run the exact upstream test without our patch.
 
   writeFileSync(file, prepared);
 }
