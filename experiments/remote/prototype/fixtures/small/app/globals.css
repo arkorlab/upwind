@@ -1,0 +1,5 @@
+@import 'tailwindcss';
+
+.css-probe {
+  outline-offset: 0px;
+}

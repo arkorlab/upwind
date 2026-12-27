@@ -1,0 +1,19 @@
+{
+  "name": "upwind-remote-prototype",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Experimental: run a project's own next dev on another machine, and keep everything else local.",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "bin": { "upwind-remote": "src/cli.ts" },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "playwright": "1.63.0",
+    "typescript": "^5.9.0"
+  }
+}
