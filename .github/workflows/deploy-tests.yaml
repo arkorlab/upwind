@@ -770,6 +770,9 @@ jobs:
           # On this machine's targets the runner is watched (`runner-watchdog.ts`): where every suite has
           # left its result and the runner still waits minutes later, a Jest process did not exit, and is
           # ended once what it is doing is in the log.
+          # Pin the reviewed cache requirements to the actual checkout, including manual runs.
+          ADAPTER_TEST_NEXT_COMMIT="$(git rev-parse HEAD)"
+          export ADAPTER_TEST_NEXT_COMMIT
           runner=(node run-tests.js)
           if [ "$ADAPTER_TEST_TARGET" != 'host' ]; then
             runner=(node "$ADAPTER_DIR/tools/deploy-tests/src/runner-watchdog.ts" --next-dir . \
