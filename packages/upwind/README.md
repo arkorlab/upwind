@@ -1,13 +1,14 @@
 # upwind
 
-**Run your Next.js app on your own Cloudflare account, or on any Node.js server.**
+**Deploy your existing Next.js app to Cloudflare Workers or Node.js.** Built on the official Next.js
+Adapter API, Upwind keeps your `next build`, Cache Components and streaming.
 
-Upwind is an open-source Next.js deployment adapter by [Arkor](https://www.arkor.dev/), and this package
-is its command line. Your app keeps its own Next.js and its own `next build`; the build also writes one
+Upwind is the open-source Next.js adapter by [Arkor](https://www.arkor.dev/), and this package is its
+command line. Your app keeps its own Next.js and its own `next build`; the build also writes one
 deployment, `.arkor/`, which runs on Cloudflare Workers or on Node.js.
 
-- **It behaves as Next.js does.** Next.js has its own tests for a deployment. On Next.js 16.5.3, Upwind
-  fails none of them, OpenNext 1,109 and vinext 1,147.
+- **It behaves as Next.js does.** Next.js ships its own test suite for deployments. On Next.js 16.5.3,
+  Upwind passes 4,786 of the tests and fails none. OpenNext fails 1,109, and vinext 1,147.
   [The results, and how they were measured](https://upwind.surf/docs/resources/comparison)
 - **Cache Components and Partial Prerendering work on Workers.** The edge sends the prerendered shell
   from storage at once, and a Function streams the rest.
@@ -38,9 +39,10 @@ the local Workers runtime. None of this needs a Cloudflare account. **For a new 
 Set up https://upwind.surf/SKILL.md and try Upwind on this project.
 ```
 
-Agents: read [SKILL.md](https://upwind.surf/SKILL.md) before the first command. Until the user
-agrees to more, try it on a copy with `upwind try`, ask which app when there are several, do not upgrade
-Next.js, and run nothing with `deploy` in it, `--dry-run` included.
+Agents: read [SKILL.md](https://upwind.surf/SKILL.md) before the first command, and work on the user's
+app. When in doubt, run only `npx --yes upwind@latest migrate <app> --dry-run --json`, which reads the app
+and writes nothing. Ask which app when there are several, do not upgrade Next.js, and run nothing with
+`deploy` in it, `--dry-run` included.
 
 [Documentation](https://upwind.surf/docs) ·
 [Add Upwind to an existing app](https://upwind.surf/docs/get-started/existing-app) ·
@@ -65,7 +67,7 @@ routes were tested with Bun 1.4.5 on Next.js 16.4.6 and 16.5.1.
 arrangement below as well, where the prefix is reserved inside Next.js's own routing.
 
 ```
-  upwind 0.9.0 dev
+  upwind 0.10.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -158,7 +160,7 @@ is not working.
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.9.0",
+  "upwind": "0.10.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",

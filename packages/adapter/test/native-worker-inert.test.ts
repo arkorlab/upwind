@@ -93,9 +93,7 @@ describe('a chunk asked, as text, whether it could start a Node Worker', () => {
       .filter(([, source]) => textShowsNoNodeWorker(source));
     const disagreeing = answered.filter(([, source]) => {
       const { program, tree } = treeOf(source);
-      const found = retainedWorkerCapabilityNodes(tree, nativeBindings(program), undefined, {
-        nodeTarget: true,
-      });
+      const found = retainedWorkerCapabilityNodes(tree, nativeBindings(program));
       return mayUseNodeWorker(tree) || found.length > 0;
     });
 

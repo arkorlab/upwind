@@ -25,7 +25,7 @@ const SPACE = /\s/u;
 const IDENTIFIER_CHARACTERS = /[A-Za-z_$]/u;
 /** The properties of the loader that resolve nothing (`PASSIVE_PROPERTIES` in `dynamic-loads.ts`). */
 const PASSIVE =
-  /^\.(?:cache|extensions|length|main|name|toString)(?=[\s!%&()*+,\-./:;<=>?[\]^{|}~]|$)/u;
+  /^\.(?:cache|ensure|extensions|length|main|name|toString)(?=[\s!%&()*+,\-./:;<=>?[\]^{|}~]|$)/u;
 /** After `typeof require`: what leaves it the whole of what is looked at, and not `++` or a call. */
 const LOOKED_AT = /^(?:[!&),:;<=>\]|}]|\?(?!\.)|\+(?!\+)|-(?!-)|$)/u;
 /** `import.meta`, and not `import.defer(…)`, which loads. */

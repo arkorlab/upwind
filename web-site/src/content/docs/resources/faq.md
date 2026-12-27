@@ -15,7 +15,7 @@ Upwind turns the `next build` you already run into one self-contained deployment
 
 Upwind runs your own `next build` and gets its output directly from Next.js, through the Adapter API. OpenNext runs your `next build` too, then converts its standalone output into a Worker. vinext does not run `next build`: it reimplements the Next.js API on Vite.
 
-The results show the difference. In Next.js's own deployment tests, Upwind had no failures, OpenNext 1,109 and vinext 1,147. [Upwind, OpenNext and vinext compared](/docs/resources/comparison) has those results, the build times, and how to choose.
+The results show the difference. In Next.js's own deployment tests, Upwind had no failures, OpenNext 1,109 and vinext 1,147. [Upwind vs OpenNext vs vinext](/docs/resources/comparison) has those results, the build times, and how to choose.
 
 ### What do I gain over Vercel?
 
@@ -102,6 +102,10 @@ With 0.9.0, there are two ways to keep the data you have:
 
 Yes, with the driver your app uses now. [PostgreSQL, MySQL, MongoDB and Redis](/docs/storage/external-databases) says which clients work as they are, and how to connect with each.
 
+### Do my npm packages run on Cloudflare Workers?
+
+Most do, as you install them: PDF and Office files, e-mail, AI SDKs, sign-in, Markdown. A package that is nothing without a native addon, such as `bcrypt` or `better-sqlite3`, needs another in its place, and most have one. [npm packages](/docs/develop/npm-packages) lists the ones that were checked and each replacement. For any other, `upwind preview` runs your build on the Workers runtime, on your machine.
+
 ### Can I keep my Hyperdrive connection and service bindings?
 
 Yes. Name them in `deploy.bindings`, and [read them from `env`](/docs/deploy/cloudflare#read-a-binding-in-your-code) in your code. Durable Objects of another Worker, Secrets Store secrets and Cloudflare Images are bound the same way: see [Resources already on your account](/docs/deploy/cloudflare#resources-already-on-your-account).
@@ -140,7 +144,9 @@ Few apps get there: a Worker may hold 64 MiB. When a build would go past that, U
 
 Because `next build` runs on Node.js, and Workers is a different runtime: there is no disk to read at request time, `node:vm` cannot evaluate code, and native addons do not load. A prerendered page never shows this, since it was rendered on Node.js.
 
-Upwind looks for these while it builds, and fails the build with the reason and a fix: see [If the build fails](/docs/get-started/existing-app#if-the-build-fails). `upwind preview --check` then finds what only shows when a request is answered. [Troubleshooting](/docs/resources/troubleshooting) lists the messages.
+Upwind looks for these while it builds, and fails the build with the reason and a fix: see [If the build fails](/docs/get-started/existing-app#if-the-build-fails). :badge[Next release]{tone="next"} Where the rest of the app runs without that code, the build goes on and names the package: see [What the build tells you](/docs/develop/npm-packages#what-the-build-tells-you).
+
+`upwind preview --check` then finds what only shows when a request is answered. [Troubleshooting](/docs/resources/troubleshooting) lists the messages.
 
 ### Do I need Arkor Hosting, and can I run several Node.js servers?
 
@@ -278,7 +284,7 @@ Yes: the `upwind` and `create-upwind` commands report anonymous usage data, such
 Why people choose it, what it does, and who it is for.
 :::
 
-:::card{title="Upwind, OpenNext and vinext compared" href="/docs/resources/comparison"}
+:::card{title="Upwind vs OpenNext vs vinext" href="/docs/resources/comparison"}
 Test results, build times and prices, with their sources.
 :::
 

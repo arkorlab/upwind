@@ -1,6 +1,7 @@
 import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 
+import type { Program } from '@oxc-project/types';
 import { compareCodeUnits } from '@stayingupwind/core/util';
 import {
   type InputOptions,
@@ -11,11 +12,13 @@ import {
   RolldownMagicString,
 } from 'rolldown';
 
+import { parseChunk } from './chunk-ast.ts';
 import { jsLiteral } from './codegen.ts';
 import { bundled, type DependencyInput } from './dependencies.ts';
 import { type DynamicLoad, dynamicLoadsInChunk } from './dynamic-loads.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
 import type { Ask, Asked, KeptFile, KeptFiles, Reported, Resolution } from './kept-files.ts';
+import { packagesNamed } from './package-files.ts';
 import type { PatchContext } from './patches/index.ts';
 import { namesDeclaration } from './stray-declarations.ts';
 import { GLOBAL_NAME, throwingGlobals } from './throwing-globals.ts';
@@ -88,6 +91,8 @@ export interface CompiledFile {
   readonly forbidden: readonly string[];
   /** Whether it names a declaration file (`namesDeclaration`). */
   readonly namesDeclarations: boolean;
+  /** The packages it has a path into (`packagesNamed`). */
+  readonly named: readonly string[];
   /** Every module it asked for, what the bundle provides and what is left to the runtime. */
   readonly asked: readonly Asked[];
 }
@@ -117,8 +122,7 @@ export interface Reports {
   forget(file: string): void;
   /**
    * Whether what a file is kept under is all that it was compiled from: not where a patch read more
-   * of the build, or the analysis for native addons more of the disk, which the next build could not
-   * tell is as it was.
+   * of the build, or a plugin more of the disk, which the next build could not tell is as it was.
    */
   readonly isWhole: (file: string) => boolean;
   /** What was reported of a file. */
@@ -297,8 +301,8 @@ export class FilesApart {
 
 /** A file as it is kept, which is without what this build says of it: where it is. */
 function asKept(compiled: CompiledFile, reported: Reported): KeptFile {
-  const { code, map, requests, input, dynamicLoads, forbidden, namesDeclarations, asked } =
-    compiled;
+  const { code, map, requests, input, dynamicLoads, asked } = compiled;
+  const { forbidden, namesDeclarations, named } = compiled;
   return {
     code,
     map,
@@ -307,13 +311,15 @@ function asKept(compiled: CompiledFile, reported: Reported): KeptFile {
     dynamicLoads: dynamicLoads.map(({ line, text, guarded }) => ({ line, text, guarded })),
     forbidden,
     namesDeclarations,
+    named,
     asked,
     reported,
   };
 }
 
 function asCompiled(file: string, kept: KeptFile): CompiledFile {
-  const { bytes, dynamicLoads, code, map, requests, forbidden, namesDeclarations, asked } = kept;
+  const { bytes, dynamicLoads, code, map, requests, asked } = kept;
+  const { forbidden, namesDeclarations, named } = kept;
   return {
     file,
     code,
@@ -323,6 +329,7 @@ function asCompiled(file: string, kept: KeptFile): CompiledFile {
     dynamicLoads: dynamicLoads.map((load) => ({ ...load, file })),
     forbidden,
     namesDeclarations,
+    named,
     asked,
   };
 }
@@ -345,6 +352,16 @@ function standInFor(place: number, requests: readonly Request[]): string {
   const asked = requests.map(({ kind, specifier }) => `()=>${kind}(${jsLiteral(specifier)})`);
   const handed = asked.length === 0 ? '' : `,[${asked.join(',')}]`;
   return `${FILES}[${String(place)}].call(exports,exports,module${handed});\n`;
+}
+
+/** Whether `code` is what the bundle holds in place of a file. */
+export function isStandIn(code: string): boolean {
+  return code.startsWith(`${FILES}[`);
+}
+
+/** The syntax of a file's text, which as a function's body may return, and by itself is no program. */
+export function syntaxOf({ code }: Pick<CompiledFile, 'code'>): Program {
+  return parseChunk(`(function(exports,module){${code}\n})();`);
 }
 
 /** The modules of the bundle the files of a batch ask for, by the marker each stands as. */
@@ -489,8 +506,9 @@ async function compileFiles(
       requests: asked,
       input: bundled(file, own[1]),
       dynamicLoads: dynamicLoadsInChunk(chunk),
-      forbidden: forbiddenInChunks([chunk]),
+      forbidden: [...forbiddenInChunks([chunk]).keys()],
       namesDeclarations: namesDeclaration(chunk.code),
+      named: [...packagesNamed(chunk.code)],
       asked: requests.askedBy(file),
     });
   }
