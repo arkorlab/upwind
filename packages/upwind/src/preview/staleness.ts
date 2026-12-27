@@ -70,6 +70,7 @@ export interface Changed {
 
 /** What one directory holds that counts, by name: its directories to walk, and its files. */
 interface Listing {
+  readonly entries: number;
   readonly directories: readonly string[];
   readonly files: readonly string[];
 }
@@ -179,7 +180,7 @@ interface Served {
 }
 
 /**
- * Where the served directory is, told from the entries at the top of the project.
+ * Where the served directory is, told from the directories at the top of the project.
  *
  * It is `public` where there is a directory of that name. Where there is not, the path may open
  * one all the same: on a volume that does not tell cases apart, which macOS and Windows have by
@@ -189,8 +190,8 @@ interface Served {
  * an edit of it would go unsaid. The names are not compared without their case instead: on a
  * volume that does tell cases apart, `Public` is another directory, which nothing serves.
  */
-async function servedFrom(projectDir: string, top: readonly Dirent[]): Promise<Served> {
-  if (top.some((entry) => entry.isDirectory() && entry.name === SERVED_DIRECTORY)) {
+async function servedFrom(projectDir: string, top: readonly string[]): Promise<Served> {
+  if (top.includes(SERVED_DIRECTORY)) {
     return { served: SERVED_DIRECTORY };
   }
   const led = await leadsThrough(projectDir, [SERVED_DIRECTORY]);
@@ -214,10 +215,16 @@ function isLog(entry: Dirent, relative: string, served: string | undefined): boo
 }
 
 /**
- * What the entries read of a directory hold that counts, relative to the project. `served` is the
- * served directory as the walk names it (`servedFrom`), once the walk has come to it.
+ * A directory's entries, relative to the project, within the budget left. `served` is the served
+ * directory as the walk names it (`servedFrom`), once the walk has come to it.
  */
-function listing(relative: string, read: readonly Dirent[], served: string | undefined): Listing {
+async function listing(
+  projectDir: string,
+  relative: string,
+  budget: number,
+  served: string | undefined,
+): Promise<Listing> {
+  const read = await entriesOf(path.join(projectDir, relative), budget);
   const sorted = read.toSorted((a, b) => compareCodeUnits(a.name, b.name));
   const counted = sorted.filter(
     (entry) => !skipped(entry, relative === '') && !isLog(entry, relative, served),
@@ -225,6 +232,7 @@ function listing(relative: string, read: readonly Dirent[], served: string | und
   const named = (entry: Dirent): string =>
     relative === '' ? entry.name : `${relative}/${entry.name}`;
   return {
+    entries: read.length,
     directories: counted.filter((entry) => entry.isDirectory()).map((entry) => named(entry)),
     files: counted.filter((entry) => entry.isFile()).map((entry) => named(entry)),
   };
@@ -270,21 +278,24 @@ export async function changedSinceBuild(
   // Breadth first, each directory's entries by name: the files nearest the project's root are the
   // ones named, and in the same order on every system.
   const queue = [''];
-  // The served directory, told once the top of the project is read, which is first: `sought` stands
-  // for it until the walk comes to the directory.
+  // The served directory, told once the top of the project is listed, which is first: `sought`
+  // stands for it until the walk comes to the directory.
   let served: string | undefined;
   let sought: string | undefined;
   for (let next = queue.shift(); next !== undefined && entries < limit; next = queue.shift()) {
-    const directory = path.join(projectDir, next);
-    const read = await entriesOf(directory, limit - entries);
-    if (next === '') {
-      ({ served, sought } = await servedFrom(projectDir, read));
-    } else if (sought !== undefined && sought === (await placeOf(directory))) {
+    if (sought !== undefined && sought === (await placeOf(path.join(projectDir, next)))) {
       served = next;
       sought = undefined;
     }
-    const listed = listing(next, read, served);
-    entries += read.length;
+    let listed = await listing(projectDir, next, limit - entries, served);
+    if (next === '') {
+      ({ served, sought } = await servedFrom(projectDir, listed.directories));
+      if (served === '') {
+        // The project itself is served, so the logs at its top are the application's: listed again.
+        listed = await listing(projectDir, next, limit - entries, served);
+      }
+    }
+    entries += listed.entries;
     queue.push(...listed.directories);
     changed.push(...(await newer(projectDir, listed.files, builtAtMs)));
   }
