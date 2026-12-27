@@ -1,5 +1,6 @@
 import { jsLiteral } from './codegen.ts';
 import {
+  type AuditedSources,
   AuditError,
   auditFunction,
   type FunctionDependencies,
@@ -68,7 +69,7 @@ export function nativeAddonAuditError(
 /** The existing graph audit, with diagnostic context on its own refusal and nothing else. */
 export function auditNativeFunction(input: {
   readonly name: string;
-  readonly sources: Parameters<typeof auditFunction>[1];
+  readonly sources: AuditedSources;
   readonly dependencies: FunctionDependencies<FunctionWeight>;
   readonly output: string;
   readonly entryTraces: readonly NativeAddonEntryTrace[];

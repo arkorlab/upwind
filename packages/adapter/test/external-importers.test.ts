@@ -274,6 +274,25 @@ describe('a build refused over an import', () => {
     );
   });
 
+  it('names it in a chunk of the build, which is compiled apart from the bundle', async () => {
+    const root = await project();
+    const chunk = await writeChunk(root, 'sandbox_0i9._.js', [
+      external(815, 'node:vm'),
+      { id: 436, code: 'a=>{a.i(815)}', from: { '../../../lib/sandbox.js': SANDBOX } },
+    ]);
+    const patch = {
+      projectDir: root,
+      distDir: path.join(root, '.next'),
+      chunks: [chunk],
+      instrumentation: undefined,
+      wasm: [],
+    };
+
+    await expect(
+      build(root, "exports.table = require('./chunks/sandbox_0i9._.js');\n", { patch }),
+    ).rejects.toThrow(`\n  - node:vm ${REFUSED} (imported by lib/sandbox.js)`);
+  });
+
   it('names it in the edge bundle', async () => {
     const root = await project();
     const chunk = await write(

@@ -565,7 +565,7 @@ describe('app Functions laid out within the size limit', () => {
     await expect(laidOut).rejects.toBeInstanceOf(AuditError);
     // The Function as it would be without them, which is what there is to make smaller.
     await expect(laidOut).rejects.toThrow(
-      /^@stayingupwind\/adapter: the app server bundle is 64\.5 MiB, over the 64\.0 MiB limit; its largest modules are app\.cjs \(64\.0 MiB\), blobs\/a{64} \(0\.5 MiB\)$/u,
+      /^@stayingupwind\/adapter: the app server bundle is 64\.5 MiB, over the 64\.0 MiB limit; its largest modules are app\.cjs \(64\.0 MiB\), blobs\/a{64} \(0\.5 MiB\)$/mu,
     );
     expect(layout.calls.map((call) => call.weighOnly)).toStrictEqual([true]);
     expect(log).toHaveBeenCalledExactlyOnceWith(

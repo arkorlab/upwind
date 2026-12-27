@@ -5,6 +5,7 @@ import type { FunctionModule } from '@stayingupwind/core/bundle';
 
 import type { DynamicLoad } from './dynamic-loads.ts';
 import { FORBIDDEN_IN_APP } from './forbidden-code.ts';
+import { codeParts, heaviest, heaviestKind, MIB, mib } from './heaviest-parts.ts';
 import type { AppliedPatch } from './patches/index.ts';
 
 /**
@@ -195,6 +196,11 @@ export interface FunctionUpload<Size extends FunctionWeight = FunctionWeight> {
   readonly size: Size;
 }
 
+/** What of a Function's record says what its code is made of, as far as it was kept. */
+export type CodeContents = Partial<
+  Pick<FunctionDependencies, 'buildOutput' | 'packages' | 'other' | 'edge' | 'linked'>
+>;
+
 export function functionDependencies<Size extends FunctionWeight>(
   projectDir: string,
   distDir: string,
@@ -208,8 +214,6 @@ export function functionDependencies<Size extends FunctionWeight>(
   };
 }
 
-const KIB = 1024;
-const MIB = KIB * KIB;
 const RAW_LIMIT_MIB = 64;
 /**
  * Cloudflare's per-Function limit: 64 MiB, uncompressed, on every plan.
@@ -224,13 +228,7 @@ const RAW_LIMIT_MIB = 64;
  * reason anybody can act on, which is what the compressed check had become.
  */
 export const MAX_FUNCTION_BYTES = RAW_LIMIT_MIB * MIB;
-const MIB_DIGITS = 1;
-/** Enough to show where the room went without printing the whole record. */
-const HEAVIEST_MODULES = 5;
-
-function mib(bytes: number): string {
-  return `${(bytes / MIB).toFixed(MIB_DIGITS)} MiB`;
-}
+const LARGE_APPS_DOC = 'https://upwind.surf/docs/develop/large-apps';
 
 /**
  * Whether a Function is over the limit, said as the message will say it; `undefined` when under.
@@ -549,6 +547,11 @@ function isForbiddenCode(pattern: RegExp, bundle: BundleDependencies): boolean {
   );
 }
 
+/** Whether a bundle's source still matches; one too long to be read is taken at its record's word. */
+function survives(pattern: RegExp, source: string | undefined): boolean {
+  return source === undefined || pattern.test(source);
+}
+
 export class AuditError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
@@ -586,20 +589,33 @@ export function auditTracedFiles(
  *
  * The message carries the heaviest modules rather than pointing at `dependencies.json`: the
  * build throws here, before that file is written, so in exactly the case where the breakdown is
- * wanted there would be none to read.
+ * wanted there would be none to read. Beside them are the many that are small each and heavy
+ * together, and the heaviest of what the code was bundled from, since all the code of an application
+ * is one module, whose name says nothing of what makes it large.
  */
-export function auditFunctionSize(kind: string, upload: FunctionUpload, deferred = false): void {
+export function auditFunctionSize(
+  kind: string,
+  upload: FunctionUpload & { readonly contents?: CodeContents | undefined },
+  deferred = false,
+): void {
   // A Function the caller is still weighing (`deferSizeAudit`) is held to the limit once it is final.
   const over = deferred ? undefined : overLimit(upload.size);
   if (over === undefined) {
     return;
   }
-  const heaviest = upload.modules
-    .toSorted((left, right) => right.blob.byteLength - left.blob.byteLength)
-    .slice(0, HEAVIEST_MODULES)
-    .map((module) => `${module.name} (${mib(module.blob.byteLength)})`);
+  const modules = upload.modules.map(({ name, blob }) => ({ name, bytes: blob.byteLength }));
+  const parts = codeParts(upload.contents ?? {});
   throw new AuditError(
-    `@stayingupwind/adapter: the ${kind} server bundle is ${over}; its largest modules are ${heaviest.join(', ')}`,
+    [
+      `@stayingupwind/adapter: the ${kind} server bundle is ${over}; its largest modules are ${heaviest(modules)}`,
+      ...heaviestKind(modules),
+      ...(parts.length > 0
+        ? [
+            `Its code is ${String(parts.length)} built files and packages, the largest of them ${heaviest(parts)}`,
+          ]
+        : []),
+      `How to make a Function smaller, and when its routes can be split: ${LARGE_APPS_DOC}`,
+    ].join('\n'),
   );
 }
 
@@ -633,14 +649,6 @@ export function auditModuleNames(
 /** Who asks for an external, asked only of one the audit refuses (`external-importers.ts`). */
 type ImportersOf = (external: string) => readonly string[];
 
-/** What the audit reads of a Function beside its record: each of its bundles, as it was rendered. */
-interface AuditedSources {
-  readonly app: string;
-  readonly edge?: string;
-  readonly linked?: string;
-  readonly importers?: Readonly<Partial<Record<'app' | 'edge' | 'linked', ImportersOf>>>;
-}
-
 /** As many importers as a refusal names. */
 const MAX_IMPORTERS = 3;
 
@@ -655,9 +663,13 @@ function importedBy(names: readonly string[]): string {
   return ` (imported by ${shown}${rest})`;
 }
 
-/** What would fail the Function in one of its bundles: the source as rendered, and its record. */
+/**
+ * What would fail the Function in one of its bundles: the source as rendered, and its record. The
+ * source is asked for only where the record has something to look for in it, which most have not: it
+ * is as long as the application, and is not what the bundle is weighed or uploaded by.
+ */
 function problemsIn(
-  source: string,
+  source: () => string | undefined,
   bundle: BundleDependencies,
   output: string,
   target: {
@@ -669,7 +681,7 @@ function problemsIn(
   const { mode, linked = false, importersOf } = target;
   const forbidden = mode === 'worker' ? FORBIDDEN_IN_APP : [];
   const problems = forbidden
-    .filter(([pattern]) => pattern.test(source) && isForbiddenCode(pattern, bundle))
+    .filter(([pattern]) => isForbiddenCode(pattern, bundle) && survives(pattern, source()))
     .map(([pattern, what]) => `${what} survived bundling (${String(pattern)})`);
   for (const external of bundle.externals) {
     if (!isAllowedTargetExternal(external, mode, linked)) {
@@ -695,6 +707,21 @@ function problemsIn(
     }
   }
   return problems;
+}
+
+/**
+ * The source of each bundle a Function has, `undefined` for one longer than a string can be
+ * (`sourceOf`). Read as it is asked for, which most builds never do (`problemsIn`).
+ */
+export interface FunctionSources {
+  readonly app: string | undefined;
+  readonly edge?: string | undefined;
+  readonly linked?: string | undefined;
+}
+
+/** What the audit reads of a Function beside its record: its sources, and who asks in each for what. */
+export interface AuditedSources extends FunctionSources {
+  readonly importers?: Readonly<Partial<Record<'app' | 'edge' | 'linked', ImportersOf>>>;
 }
 
 /** Fail the build on what would fail the Function: each of its bundles is held to the same rules. */
@@ -735,18 +762,21 @@ function auditTarget(
 ): void {
   const { output, mode } = target;
   const { importers = {} } = sources;
-  const problems = problemsIn(sources.app, dependencies, output, {
+  const problems = problemsIn(() => sources.app, dependencies, output, {
     mode,
     importersOf: importers.app,
   });
-  if (sources.edge !== undefined && dependencies.edge !== undefined) {
+  if (dependencies.edge !== undefined) {
     problems.push(
-      ...problemsIn(sources.edge, dependencies.edge, output, { mode, importersOf: importers.edge }),
+      ...problemsIn(() => sources.edge, dependencies.edge, output, {
+        mode,
+        importersOf: importers.edge,
+      }),
     );
   }
-  if (sources.linked !== undefined && dependencies.linked !== undefined) {
+  if (dependencies.linked !== undefined) {
     problems.push(
-      ...problemsIn(sources.linked, dependencies.linked, output, {
+      ...problemsIn(() => sources.linked, dependencies.linked, output, {
         mode,
         linked: true,
         importersOf: importers.linked,

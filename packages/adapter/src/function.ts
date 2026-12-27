@@ -14,6 +14,7 @@ import {
 import { blobModuleName, type BlobStore, contentTypeFor } from './blobs.ts';
 import { buildCache } from './build-cache.ts';
 import {
+  type AuditedSources,
   auditTracedFiles,
   AuditError,
   auditNativePlacement,
@@ -23,6 +24,7 @@ import {
   type FunctionDependencies,
   functionDependencies,
   type FunctionWeight,
+  MAX_FUNCTION_BYTES,
   outputNameOf,
   type CompiledWasmModule,
 } from './dependencies.ts';
@@ -356,15 +358,13 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
     },
     ...(linked?.modules ?? []),
   ];
-  const sources = {
-    app: sourceOf(input.blobStore, app),
-    ...(edge !== undefined && { edge: sourceOf(input.blobStore, edge) }),
-    ...(linked !== undefined && { linked: sourceOf(input.blobStore, linked) }),
-  };
-  await addFunctionData(input, modules, code, carriedFiles(input, Object.values(sources)));
+  await addFunctionData(input, modules, code, carriedFiles(input, [app, edge, linked]));
+  const bytes = uncompressedBytes(modules);
+  // One past the limit is refused below for what it weighs uncompressed, and compressing it is the
+  // longest thing left to do.
   const size: FunctionWeight =
-    input.deferSizeAudit === true
-      ? { bytes: uncompressedBytes(modules) }
+    input.deferSizeAudit === true || bytes > MAX_FUNCTION_BYTES
+      ? { bytes }
       : await functionSize(input.outDir, modules);
   const dependencies: BuiltFunction['dependencies'] = {
     ...functionDependencies(input.projectDir, distDir, app.trace, { modules, size }),
@@ -377,8 +377,16 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
   };
   auditWasmLoader(name, input.patch, app.trace.patches);
   const paths = { projectDir: input.projectDir, distDir };
-  const audited = {
-    ...sources,
+  const sources: AuditedSources = {
+    get app() {
+      return sourceOf(input.blobStore, app);
+    },
+    get edge() {
+      return edge && sourceOf(input.blobStore, edge);
+    },
+    get linked() {
+      return linked && sourceOf(input.blobStore, linked);
+    },
     importers: {
       app: importersIn(app, paths),
       ...(edge !== undefined && { edge: importersIn(edge, paths) }),
@@ -386,7 +394,7 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
     },
   };
   if (code.native.length > 0) {
-    auditNativePlacement(name, audited, dependencies, outputNameOf(input.projectDir, distDir));
+    auditNativePlacement(name, sources, dependencies, outputNameOf(input.projectDir, distDir));
     if (input.kind !== 'app')
       throw new AuditError(
         `Native Node.js addons are unsupported in the ${input.kind} Function; automatic Container placement is limited to app Functions`,
@@ -395,12 +403,12 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
   }
   auditNativeFunction({
     name,
-    sources: audited,
+    sources,
     dependencies,
     output: outputNameOf(input.projectDir, distDir),
     entryTraces: input.entryTraces ?? [],
   });
-  auditFunctionSize(name, { modules, size }, input.deferSizeAudit === true);
+  auditFunctionSize(name, { modules, size, contents: dependencies }, input.deferSizeAudit === true);
   auditModuleNames(name, modules, input.deferSizeAudit === true);
   return {
     spec: {

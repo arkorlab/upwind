@@ -7,17 +7,18 @@ import { type InputOptions, type OutputChunk, type Plugin, rolldown } from 'roll
 import { buildPaths, type BuildPaths } from './build-paths.ts';
 import { jsLiteral } from './codegen.ts';
 import { constExportSettersPlugin } from './const-export-setters.ts';
-import { bundled, type BundleTrace, type CompiledWasmModule, compiledIn } from './dependencies.ts';
+import { bundled, type BundleTrace } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import type { EdgeInstrumentation } from './edge-instrumentation.ts';
 import { EDGE_LOADER_GLOBALS } from './edge-loaders.ts';
 import { edgeProcessPlugin } from './edge-process.ts';
-import { embeddedWasmPlugin } from './embedded-wasm.ts';
+import { carried, type EmbeddedWasm, embeddedWasmPlugin } from './embedded-wasm.ts';
 import { addImporter, type ExternalImporters } from './external-importers.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
 import type { KeptMaps } from './kept-maps.ts';
 import { externalsPlugin, FUNCTION_BANNER } from './patches/index.ts';
 import { sourceMapsPlugin, sourcemapOutput } from './source-maps.ts';
+import { namesDeclaration } from './stray-declarations.ts';
 import { strictModulesPlugin } from './strict-modules.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from './throwing-globals.ts';
 import type { WasmCollector } from './wasm.ts';
@@ -343,9 +344,12 @@ export function assertEdgeHostOutput(output: readonly EdgeHostOutput[], sourceMa
   }
 }
 
-export async function bundleEdge(
-  input: BundleEdgeInput,
-): Promise<{ outFile: string; trace: BundleTrace; importers: ExternalImporters }> {
+export async function bundleEdge(input: BundleEdgeInput): Promise<{
+  outFile: string;
+  trace: BundleTrace;
+  importers: ExternalImporters;
+  namesDeclarations: boolean;
+}> {
   const entryFile = path.join(input.workDir, `${input.kind}-edge-entry.cjs`);
   const outFile = path.join(input.workDir, `${input.kind}-${EDGE_MODULE}`);
   await writeFile(
@@ -357,12 +361,12 @@ export async function bundleEdge(
   );
   const externals = new Set<string>();
   const importers: ExternalImporters = new Map();
-  const embedded: CompiledWasmModule[] = [];
+  const embedded: EmbeddedWasm[] = [];
   await using bundle = await rolldown(
     edgeBundleOptions(input.projectDir, entryFile, (specifier) => externals.add(specifier), {
       importers,
       ...(input.wasm !== undefined && {
-        embeddedWasm: embeddedWasmPlugin(input.wasm, (module) => {
+        embeddedWasm: embeddedWasmPlugin((module) => {
           embedded.push(module);
         }),
       }),
@@ -410,10 +414,11 @@ export async function bundleEdge(
       wasmModules: input.entries.flatMap((entry) =>
         entry.wasm.map((asset) => `${asset.filePath} -> ${asset.global}`),
       ),
-      ...compiledIn(embedded),
+      ...(input.wasm !== undefined && carried(input.wasm, embedded)),
       dynamicLoads: dynamicLoadsInChunk(chunk),
       forbidden: forbiddenInChunks([chunk]),
     },
     importers,
+    namesDeclarations: namesDeclaration(chunk.code),
   };
 }

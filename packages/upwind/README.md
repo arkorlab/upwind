@@ -1,9 +1,10 @@
 # upwind
 
-**Run your Next.js app on your own Cloudflare account, or on any Node.js server.**
+**Deploy your existing Next.js app to Cloudflare Workers or Node.js.** Keep your `next build`, Cache
+Components and streaming.
 
-Upwind is an open-source Next.js deployment adapter by [Arkor](https://www.arkor.dev/), and this package
-is its command line. Your app keeps its own Next.js and its own `next build`; the build also writes one
+Upwind is the open-source Next.js adapter by [Arkor](https://www.arkor.dev/), and this package is its
+command line. Your app keeps its own Next.js and its own `next build`; the build also writes one
 deployment, `.arkor/`, which runs on Cloudflare Workers or on Node.js.
 
 - **It behaves as Next.js does.** Next.js has its own tests for a deployment. On Next.js 16.5.3, Upwind
@@ -38,9 +39,10 @@ the local Workers runtime. None of this needs a Cloudflare account. **For a new 
 Set up https://upwind.surf/SKILL.md and try Upwind on this project.
 ```
 
-Agents: read [SKILL.md](https://upwind.surf/SKILL.md) before the first command. Until the user
-agrees to more, try it on a copy with `upwind try`, ask which app when there are several, do not upgrade
-Next.js, and run nothing with `deploy` in it, `--dry-run` included.
+Agents: read [SKILL.md](https://upwind.surf/SKILL.md) before the first command, and work on the user's
+app. When in doubt, run only `npx --yes upwind@latest migrate <app> --dry-run --json`, which reads the app
+and writes nothing. Ask which app when there are several, do not upgrade Next.js, and run nothing with
+`deploy` in it, `--dry-run` included.
 
 [Documentation](https://upwind.surf/docs) ·
 [Add Upwind to an existing app](https://upwind.surf/docs/get-started/existing-app) ·

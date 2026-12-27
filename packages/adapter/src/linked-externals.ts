@@ -6,14 +6,15 @@ import { type OutputChunk, type Plugin, rolldown, RolldownMagicString } from 'ro
 
 import { jsLiteral } from './codegen.ts';
 import { databasePoolsPlugin } from './database-pools.ts';
-import { bundled, type BundleTrace, type CompiledWasmModule, compiledIn } from './dependencies.ts';
+import { bundled, type BundleTrace } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
-import { embeddedWasmPlugin } from './embedded-wasm.ts';
+import { carried, type EmbeddedWasm, embeddedWasmPlugin } from './embedded-wasm.ts';
 import { addImporter, type ExternalImporters } from './external-importers.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
 import { http2WrapperPlugin } from './http2-wrapper.ts';
 import { mcpServerPlugin } from './mcp-server.ts';
 import { externalsPlugin } from './patches/index.ts';
+import { namesDeclaration } from './stray-declarations.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from './throwing-globals.ts';
 import type { TracedFile } from './traced-files.ts';
 import { typescriptVfsPlugin } from './vfs-typescript.ts';
@@ -218,6 +219,8 @@ export interface LinkedExternals {
   readonly modules: readonly { readonly name: string; readonly file: string }[];
   readonly trace: BundleTrace;
   readonly importers: ExternalImporters;
+  /** Whether one of them names a declaration file (`namesDeclaration`). */
+  readonly namesDeclarations: boolean;
 }
 
 /**
@@ -248,7 +251,7 @@ export async function bundleLinkedExternals(input: {
   const externals = new Set<string>();
   const importers: ExternalImporters = new Map();
   const unresolved = new Set<string>();
-  const embedded: CompiledWasmModule[] = [];
+  const embedded: EmbeddedWasm[] = [];
   const outDir = path.join(input.workDir, `${input.kind}-linked`);
   await using bundle = await rolldown({
     // Where the runtime that imports them lives: Node.js resolves the name from there, up to the
@@ -265,7 +268,7 @@ export async function bundleLinkedExternals(input: {
       // What `got` 12 to 15 loads (`http2-wrapper.ts`).
       http2WrapperPlugin(),
       typescriptVfsPlugin(input),
-      embeddedWasmPlugin(input.wasm, (module) => {
+      embeddedWasmPlugin((module) => {
         embedded.push(module);
       }),
       pathPlugin(),
@@ -319,10 +322,11 @@ export async function bundleLinkedExternals(input: {
       patches: [],
       stubs: [],
       wasmModules: [],
-      ...compiledIn(embedded),
+      ...carried(input.wasm, embedded),
       dynamicLoads: chunks.flatMap((chunk) => dynamicLoadsInChunk(chunk)),
       forbidden: forbiddenInChunks(chunks),
     },
     importers,
+    namesDeclarations: chunks.some(({ code }) => namesDeclaration(code)),
   };
 }

@@ -123,9 +123,20 @@ export function withFiles(read: FilesRead, more: readonly TracedFile[]): FilesRe
   };
 }
 
+/**
+ * Whether `code` names a declaration file. Asked of a Function's code as each file of it is compiled:
+ * together they are the size of the application, and are read for this by nobody.
+ */
+export function namesDeclaration(code: string): boolean {
+  return DECLARATION_NAME.test(code);
+}
+
 /** The files a Function carries: the strays among them where its code names a declaration file. */
-export function carriedFiles(read: FilesRead, code: readonly string[]): readonly TracedFile[] {
-  return read.withStrays !== undefined && code.some((source) => DECLARATION_NAME.test(source))
+export function carriedFiles(
+  read: FilesRead,
+  code: readonly ({ readonly namesDeclarations: boolean } | undefined)[],
+): readonly TracedFile[] {
+  return read.withStrays !== undefined && code.some((bundle) => bundle?.namesDeclarations === true)
     ? read.withStrays()
     : read.files;
 }
