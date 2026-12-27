@@ -7,7 +7,7 @@ import { docsChrome } from '@/lib/docs/chrome.ts';
 import { docsHref } from '@/lib/docs/paths.ts';
 import { repositoryStars, shortCount } from '@/lib/github-stars.ts';
 import { localePath } from '@/lib/routes.ts';
-import { NPM_URL, REPOSITORY_URL } from '@/lib/site.ts';
+import { COMMUNITY_PATH, NPM_URL, REPOSITORY_URL } from '@/lib/site.ts';
 
 import { Wordmark } from './brand/mark.tsx';
 import { GitHubMark } from './docs/icon.tsx';
@@ -21,8 +21,9 @@ const NAV_LINK =
 const COUNT_FITS = 'max-[22.5rem]:hidden';
 
 /**
- * The bar above the landing page: the name on the black field; the documentation, the two places the
- * project lives, the colour scheme and the language on a flat plate, because the picture is behind.
+ * The bar above the landing page and the community's: the name on the black field; the documentation,
+ * the community, the two places the project lives, the language and the colour scheme on a flat plate,
+ * because the picture is behind.
  * The repository is its mark and its stars, with no frame, on a phone too.
  *
  * The wordmark is a link rather than a heading — the page's heading is its own first line — and the
@@ -50,9 +51,13 @@ export async function SiteHeader({
       <Link href={localePath(locale)}>
         <Wordmark />
       </Link>
-      <nav className="-mr-3 ml-auto flex items-center text-ui-label font-medium wide:mr-0 wide:bg-bg wide:px-1 wide:text-fg wide:[&_:focus-visible]:outline-fg">
+      <nav className="-mr-3 ml-auto flex flex-wrap items-center justify-end text-ui-label font-medium wide:mr-0 wide:bg-bg wide:px-1 wide:text-fg wide:[&_:focus-visible]:outline-fg">
         <Link href={docsHref(locale, '')} className={NAV_LINK}>
           {copy.nav.docs}
+        </Link>
+        {/* A phone's bar has no room for it: there it is in the footer. */}
+        <Link href={localePath(locale, COMMUNITY_PATH)} className={`${NAV_LINK} max-wide:hidden`}>
+          {copy.nav.community}
         </Link>
         {/* The repository, as its mark and how many have starred it; the mark alone when GitHub did not say. */}
         <a

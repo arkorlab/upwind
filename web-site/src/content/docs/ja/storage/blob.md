@@ -253,6 +253,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ key:
 
 - **`writeHttpMetadata(headers)`** は保存済みの `contentType`、`contentLanguage`、`contentDisposition`、`contentEncoding`、`cacheControl`、`cacheExpiry` を対応する HTTP ヘッダーとして書き込みます。
 - **`httpEtag`** は HTTP 用に引用符を付けた ETag です。`etag` は同じ値から引用符を外したものです。
+- **読み取りはクライアントに合わせて進みます。** :badge[次のリリース]{tone="next"} ファイルは、クライアントが受け取る速さに合わせて R2 から読み取られます。0.9.0 までの Node.js ランタイムのルートは R2 が送る速さで読み取るため、受け取りの遅いクライアントにまだ渡していない分が Function のメモリーに残ります。
 - **バケットは非公開です。** 中身にはアプリのルートを通じてしかアクセスできないため、誰が何を読み取れるかはルートで決めます。
 
 ### ユーザーがアップロードするファイル
@@ -355,6 +356,7 @@ export async function putLarge(key: string, data: Uint8Array, contentType: strin
 ## ローカルでの動作
 
 - **バケットは `UPWIND_R2` の 1 つだけです。** `.upwind/` に保存され、`upwind dev` と `upwind build` で共有されます。再起動してもオブジェクトは残ります。空の状態からやり直すには `.upwind/` を削除します。
+- **設定ファイルに書いたバケットも使えます。** :badge[次のリリース]{tone="next"} `deploy.storage` と `deploy.bindings` の R2 バケットは、`UPWIND_R2` の代わりに、それぞれの名前でローカルにバインドされます。最初の 1 つが `UPWIND_R2` のオブジェクトを引き継ぎます。[1 つのプロジェクトで 2 つのデータベースを使う](/docs/storage/overview#two-databases-in-one-project)を参照してください。
 - **API は同じです。** 条件や範囲を指定した読み取り、メタデータ、区切り文字付きの `list`、マルチパートアップロードはデプロイ先と同じように動作し、R2 が拒否するものはローカルランタイムも拒否します（[制限](#limits)を参照）。
 - **一度に使えるのは 1 プロセスだけです。** `upwind dev` の実行中に同じプロジェクトで `upwind build` を実行すると、ストレージは使えません。ビルド前に開発サーバーを停止してください。
 - **`next dev` や `next build` の直接実行、テストランナーではバケットが使えません。** デフォルトエクスポートは `` `blob` found no storage published in this run, so there is no R2 bucket to reach: … `` という例外を投げます。

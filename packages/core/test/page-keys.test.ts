@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import { builtNameOf } from '../src/manifest/built-names.ts';
 import { routeRequestPathOf, staticFileKey } from '../src/manifest/manifest.ts';
-import { pageKeyOf } from '../src/manifest/page-keys.ts';
+import {
+  isExactPathname,
+  isOwnPage,
+  matchedAlike,
+  pageKeyOf,
+  servedPageKey,
+} from '../src/manifest/page-keys.ts';
+import type { ProjectManifest } from '../src/manifest/schema.ts';
 
 /**
  * The path a request asks for a route by (`routeRequestPathOf`), as the edge finds the route: a
@@ -49,7 +56,10 @@ describe('the path a request asks for a route by', () => {
     expect(asked(routeRequestPathOf(manifest, '/a%2F?'))).toBe('/a%252F%3F');
   });
 
-  /** Next.js finds a page of its own ahead of a member, for every path that names the member. */
+  /**
+   * A page of its own is found ahead of a member for every path that names the member, and where the
+   * manifest tells the spellings of a page apart, the edge leaves such a path to the Function.
+   */
   it('names no path for a member a page of its own shadows', () => {
     const manifest = manifestOf(['/docs/a/b', '/docs/a%2Fb'], ['/docs/a/b']);
 
@@ -165,5 +175,78 @@ describe('the path a request asks for a route by', () => {
 
     expect(path).toBe('/docs/foo%2b');
     expect(staticFileKey(manifest, path)).toBeUndefined();
+  });
+});
+
+/**
+ * Next.js matches a page's own name against the path as it is written, and decodes a parameter's
+ * value alone: the edge answers a request with a page it holds where the path is a spelling of that
+ * page's (`servedPageKey`), and leaves any other — and the class whose pattern takes it — to the
+ * Function, by whichever page the path may be read as.
+ */
+describe('the page a path is answered with, and the one it may be read as', () => {
+  /** The build's pages: two of their own, one of them past ASCII, and two members of a class. */
+  const PAGES = ['/dashboard', '/café', '/docs/one', '/docs/a%2Fb'];
+  const manifest = {
+    ...manifestOf(PAGES, ['/docs/fixed']),
+    spelledSegments: [],
+  };
+  const served = (path: string): string | undefined =>
+    servedPageKey(manifest.routes, path, manifest);
+  const read = (path: string): string | undefined => pageKeyOf(manifest.routes, path, manifest);
+
+  it('answers a path a URL writes, and a value escaped as an encoder escapes one', () => {
+    expect(served('/dashboard')).toBe('/dashboard');
+    expect(served('/caf%C3%A9')).toBe('/café');
+    expect(served('/docs/a%2fb')).toBe('/docs/a%2Fb');
+  });
+
+  it.each([
+    ['/%64ashboard', '/dashboard'],
+    ['/docs/%6Fne', '/docs/one'],
+    ['/d%6Fcs/one', '/docs/one'],
+    ['/docs%2Fone', undefined],
+  ])('answers nothing at %s, and still says which page it may be read as', (path, page) => {
+    expect(served(path)).toBeUndefined();
+    expect(read(path)).toBe(page);
+  });
+
+  /** A build whose Functions read a path decoded is answered as it was. */
+  it('answers a page by whatever a path decodes to, on a manifest from before', () => {
+    const { spelledSegments, ...before } = manifest;
+
+    expect(spelledSegments).toStrictEqual([]);
+    expect(servedPageKey(before.routes, '/%64ashboard', before)).toBe('/dashboard');
+  });
+
+  /** A class's shell answers no path the Function may resume a page of the build's own at. */
+  it('keeps a class from a path that may be read as a page the build made', () => {
+    const [told, exact, before] = [
+      manifest,
+      { ...manifest, exactPathnames: { '/docs/fixed': true } },
+      { ...manifest, spelledSegments: undefined },
+    ] as unknown as [ProjectManifest, ProjectManifest, ProjectManifest];
+
+    expect(isExactPathname(told, '/docs/%6Fne')).toBe(true);
+    expect(isExactPathname(told, '/docs/tw%6F')).toBe(false);
+    expect(isExactPathname(told, '/docs/one')).toBe(false);
+    expect(isExactPathname(exact, '/docs/fixed')).toBe(true);
+    expect(isExactPathname(exact, '/docs/%66ixed')).toBe(true);
+    expect(isExactPathname(before, '/docs/%6Fne')).toBe(false);
+  });
+
+  it('tells a page of its own from a member, and one listed as such', () => {
+    expect(isOwnPage(manifest, '/dashboard')).toBe(true);
+    expect(isOwnPage(manifest, '/docs/one')).toBe(false);
+    expect(isOwnPage(manifest, '/docs/fixed')).toBe(true);
+  });
+
+  it('finds the same dynamic routes take a path and a page where only a value is escaped', () => {
+    const routes = [{ sourceRegex: '^/docs/([^/]+?)$' }, { sourceRegex: '^/(.+?)$' }];
+
+    expect(matchedAlike(routes, '/docs/%6Fne', '/docs/one')).toBe(true);
+    expect(matchedAlike(routes, '/DOCS/one', '/docs/one')).toBe(true);
+    expect(matchedAlike(routes, '/d%6Fcs/one', '/docs/one')).toBe(false);
+    expect(matchedAlike(undefined, '/d%6Fcs/one', '/docs/one')).toBe(true);
   });
 });

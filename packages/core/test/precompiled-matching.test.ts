@@ -6,10 +6,10 @@ import {
   documentHeaderRulesFor,
   foldedHeadersFor,
   headerRulesFor,
-  interpolateHeader,
   isReserved,
   matchDynamicRoute,
 } from '../src/manifest/dynamic.ts';
+import { interpolateHeader } from '../src/manifest/header-references.ts';
 import type {
   DynamicRoute,
   MiddlewareMatcher,
@@ -17,7 +17,7 @@ import type {
   ReservedRoute,
   RouteEntry,
 } from '../src/manifest/schema.ts';
-import { middlewareApplies } from '../src/paas/middleware.ts';
+import { middlewareApplies } from '../src/paas/middleware-matchers.ts';
 import { anyConditionHolds, type Conditioned, conditionsHold } from '../src/request/conditions.ts';
 import { requiresLiteral } from '../src/request/required-literal.ts';
 import {
@@ -120,10 +120,20 @@ function wasMatched(condition: RouteHas, url: URL, headers: Headers): boolean {
   }
 }
 
+/** A rule's, for which the router compiles both forms before it tries either: failing one, its text. */
+function ruleMatched(condition: RouteHas, url: URL, headers: Headers): boolean {
+  try {
+    compiled(condition.value ?? '');
+  } catch {
+    return valueOf(condition, url, headers) === condition.value;
+  }
+  return wasMatched(condition, url, headers);
+}
+
 function heldBefore(rule: Conditioned, url: URL, headers: Headers): boolean {
   return (
-    (rule.has ?? []).every((condition) => wasMatched(condition, url, headers)) &&
-    (rule.missing ?? []).every((condition) => !wasMatched(condition, url, headers))
+    (rule.has ?? []).every((condition) => ruleMatched(condition, url, headers)) &&
+    (rule.missing ?? []).every((condition) => !ruleMatched(condition, url, headers))
   );
 }
 
@@ -211,10 +221,12 @@ function middlewareBefore(
   url: URL,
   headers: Headers,
 ): boolean {
+  // In either case: a matcher that excludes `api` covers `/API/x`, which is not that.
+  const inEitherCase = ({ sourceRegex }: MiddlewareMatcher, pathname: string): boolean =>
+    compiled(sourceRegex, 'i').test(pathname) || compiled(sourceRegex).test(pathname);
   const matchesAny = (pathname: string): boolean => {
     return matchers.some(
-      (matcher) =>
-        compiled(matcher.sourceRegex, 'i').test(pathname) && heldBefore(matcher, url, headers),
+      (matcher) => inEitherCase(matcher, pathname) && heldBefore(matcher, url, headers),
     );
   };
   if (matchesAny(url.pathname)) {
@@ -524,7 +536,7 @@ describe('conditions compiled once each', () => {
   const ODD: RouteHas[] = [
     // Neither form compiles: compared as it is spelled.
     { type: 'header', key: 'x-odd', value: '(unclosed' },
-    // The whole-value form compiles and the bare one does not.
+    // The whole-value form compiles and the bare one does not: a rule's is compared as it is spelled.
     { type: 'header', key: 'x-odd', value: 'a)(?:b' },
     { type: 'query', key: 'q', value: '(?<v>yes|true)' },
     { type: 'cookie', key: 'session', value: 'ab+c' },

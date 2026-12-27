@@ -134,7 +134,7 @@ describe('the compressed size a build records', () => {
       routes: [],
       shipped: [small, ...large],
       staticBlobs: [],
-      files: { app: [], middleware: [] },
+      files: { app: { files: [] }, middleware: { files: [] } },
       workflowSdk: false,
       previewData: false,
       ...layout,

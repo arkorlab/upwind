@@ -112,19 +112,37 @@ async function responseOutcome(
   }
 }
 
-/** The bridge's own modules, compiled, beside the bridge under test. */
-interface BridgeModules {
-  readonly tasks: string;
-  readonly invocation: string;
-  readonly reframe: string;
-  readonly websocketResponse: string;
-  readonly websocketUpgrade: string;
+/**
+ * What the bridge under test imports, and what those import: the name each is imported by, as
+ * `compiledBridge` leaves it, and its source. One left out fails every lane as its Worker starts.
+ */
+const BRIDGE_MODULES = {
+  'tasks.mjs': 'packages/runtime/src/tasks.ts',
+  'invocation.ts': 'packages/runtime/src/invocation.ts',
+  'reframe.ts': 'packages/runtime/src/reframe.ts',
+  'paced-response.ts': 'packages/runtime/src/paced-response.ts',
+  'held-end.ts': 'packages/runtime/src/held-end.ts',
+  'websocket-response-bridge.mjs': 'packages/core/src/next/websocket-response-bridge.ts',
+  'websocket-upgrade.mjs': 'packages/core/src/request/websocket.ts',
+};
+
+interface CompiledModule {
+  readonly name: string;
+  readonly contents: string;
+}
+
+function moduleOf({ name, contents }: CompiledModule) {
+  return { type: 'ESModule' as const, path: `/lifetime/${name}`, contents };
+}
+
+async function compiledModule(name: string, file: string): Promise<CompiledModule> {
+  return { name, contents: compiled(await readFile(path.join(ROOT, file), 'utf8')) };
 }
 
 /** Run the actual bridge in workerd; the observer is an in-process service, never the network. */
 async function exercise(
   bridge: string,
-  { tasks, invocation, reframe, websocketResponse, websocketUpgrade }: BridgeModules,
+  imported: readonly CompiledModule[],
   lane: Lane,
 ): Promise<void> {
   const release = Promise.withResolvers<undefined>();
@@ -137,22 +155,10 @@ async function exercise(
       name: 'node-handler-lifetime',
       modulesRoot: '/lifetime',
       modules: [
-        { type: 'ESModule', path: '/lifetime/worker.mjs', contents: WORKER },
-        { type: 'ESModule', path: '/lifetime/node-bridge.mjs', contents: bridge },
-        { type: 'ESModule', path: '/lifetime/tasks.mjs', contents: tasks },
-        { type: 'ESModule', path: '/lifetime/invocation.ts', contents: invocation },
-        { type: 'ESModule', path: '/lifetime/reframe.ts', contents: reframe },
-        {
-          type: 'ESModule',
-          path: '/lifetime/websocket-response-bridge.mjs',
-          contents: websocketResponse,
-        },
-        {
-          type: 'ESModule',
-          path: '/lifetime/websocket-upgrade.mjs',
-          contents: websocketUpgrade,
-        },
-      ],
+        { name: 'worker.mjs', contents: WORKER },
+        { name: 'node-bridge.mjs', contents: bridge },
+        ...imported,
+      ].map((module) => moduleOf(module)),
       // The Function pins these in packages/adapter/src/function.ts.
       compatibilityDate: '2026-09-15',
       compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public'],
@@ -254,18 +260,8 @@ async function exercise(
 const source = await readFile(path.join(ROOT, 'packages/runtime/src/node-bridge.ts'), 'utf8');
 assert.equal(source.split(HOLD).length, 2, 'the bridge lifetime boundary moved');
 const previous = source.replace(HOLD, () => GUARDED_HOLD);
-const tasks = compiled(await readFile(path.join(ROOT, 'packages/runtime/src/tasks.ts'), 'utf8'));
-const invocation = compiled(
-  await readFile(path.join(ROOT, 'packages/runtime/src/invocation.ts'), 'utf8'),
-);
-const reframe = compiled(
-  await readFile(path.join(ROOT, 'packages/runtime/src/reframe.ts'), 'utf8'),
-);
-const websocketResponse = compiled(
-  await readFile(path.join(ROOT, 'packages/core/src/next/websocket-response-bridge.ts'), 'utf8'),
-);
-const websocketUpgrade = compiled(
-  await readFile(path.join(ROOT, 'packages/core/src/request/websocket.ts'), 'utf8'),
+const imported = await Promise.all(
+  Object.entries(BRIDGE_MODULES).map(([name, file]) => compiledModule(name, file)),
 );
 const lanes: Lane[] = [];
 const failures: {
@@ -288,11 +284,7 @@ await mkdir(directory, { recursive: true });
 async function collect(bridge: string, lane: Lane): Promise<void> {
   lanes.push(lane);
   try {
-    await exercise(
-      bridge,
-      { tasks, invocation, reframe, websocketResponse, websocketUpgrade },
-      lane,
-    );
+    await exercise(bridge, imported, lane);
   } catch (error) {
     failures.push({
       kind: lane.kind,

@@ -133,8 +133,9 @@ export interface ScopeLimits {
   readonly attemptsPerMinute: number;
   readonly bodyBytesPerScope: number;
   /**
-   * How many distinct tags the scope keeps a row for. A tag is remembered for good once it is
-   * invalidated, so an application that names a fresh one each time would grow the scope without end.
+   * How many distinct tags the scope keeps a row for. A tag has one from its first invalidation on, so
+   * an application that names a fresh one each time would grow the scope without end: past this many, a
+   * new one takes the place of the one invalidated the longest ago (`scope/tag-room.ts`).
    */
   readonly tagsPerScope: number;
   readonly maxArtifactBytes: number;

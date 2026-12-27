@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppModule, NodeHandler } from '../src/app-module.ts';
 import { handleRequest } from '../src/handle.ts';
 import { dropRouteParameterKeys, resumeUrl, withoutRouteParameterKeys } from '../src/incoming.ts';
+import { MIDDLEWARE_ENTRY_ID } from '../src/middleware-invoke.ts';
 import { invokeNodeHandler } from '../src/node-bridge.ts';
 import { getStore, routerDynamicRoutes, type Store } from '../src/store.ts';
 
@@ -84,8 +85,12 @@ const IMAGES: ImagesConfig = {
   contentDispositionType: 'attachment',
 };
 
-/** The deployment, as much of it as routing a request to either page, or to an image of one, reads. */
+/**
+ * The deployment, as much of it as routing a request to either page, or to an image of one, reads.
+ * With `i18n`, `next build` names a page of the Pages Router for each locale as well.
+ */
 function deployment(localized: boolean): Store {
+  const pages = localized ? [PAGE, ...I18N.locales.map((locale) => `/${locale}${PAGE}`)] : [PAGE];
   const manifest = {
     buildId: 'build',
     config: { basePath: '', i18n: localized ? I18N : null, images: IMAGES },
@@ -100,15 +105,15 @@ function deployment(localized: boolean): Store {
       shouldNormalizeNextData: false,
     },
     entrypoints: [
-      { id: PAGE, kind: 'pages', pathname: PAGE },
+      ...pages.map((pathname) => ({ id: pathname, kind: 'pages', pathname })),
       { id: APP_PAGE, kind: 'app-page', pathname: APP_PAGE },
     ],
   };
   return {
     manifest,
-    pathnames: [PAGE, APP_PAGE, IMAGE_PATH],
+    pathnames: [...pages, APP_PAGE, IMAGE_PATH],
     slashSpellings: new Map(),
-    dynamicRoutes: routerDynamicRoutes(manifest as unknown as Store['manifest']),
+    dynamicRoutes: routerDynamicRoutes(manifest),
     staticFiles: new Map(),
     shellsByRoute: new Map(),
     prerendersById: new Map(),
@@ -120,7 +125,11 @@ function deployment(localized: boolean): Store {
 
 const page: NodeHandler = () => Promise.resolve();
 const APP: AppModule = {
-  entries: { [PAGE]: () => ({ handler: page }), [APP_PAGE]: () => ({ handler: page }) },
+  entries: {
+    [PAGE]: () => ({ handler: page }),
+    [`/en${PAGE}`]: () => ({ handler: page }),
+    [APP_PAGE]: () => ({ handler: page }),
+  },
 };
 
 /** The URL the page `path` routes to is handed, in an application with `i18n` or without. */
@@ -237,6 +246,66 @@ describe('a query key a client sends that Next.js reads a route parameter from',
 
     expect(url).toBe(handed);
     expect(parameterOf(url, name)).toBe(value);
+  });
+});
+
+/** The URL the page a middleware rewrites every request to `to` is handed. */
+async function rewrittenTo(to: string): Promise<string | undefined> {
+  const store = deployment(false);
+  vi.mocked(getStore).mockReturnValue({
+    ...store,
+    manifest: {
+      ...store.manifest,
+      routing: { ...store.manifest.routing, middlewareMatchers: [{ sourceRegex: '^/.*$' }] },
+    },
+  });
+  const headers = { 'x-middleware-rewrite': to };
+  const response = await handleRequest({
+    app: {
+      entries: {
+        ...APP.entries,
+        [MIDDLEWARE_ENTRY_ID]: () => {
+          return {
+            handler: () => Promise.resolve(new Response(null, { headers })),
+          };
+        },
+      },
+    },
+    edge: { entries: {} },
+    request: new Request(`${HOST}/asked`),
+    waitUntil: () => {
+      // Nothing is scheduled for these renders.
+    },
+  });
+  await response.body?.cancel();
+  return vi.mocked(invokeNodeHandler).mock.calls[0]?.[0].url;
+}
+
+/**
+ * A middleware builds the URL it rewrites to from what the visitor wrote: a part of the path, a header
+ * or a cookie put in a query as it stands can hold an `&` of its own, and such a key after it.
+ */
+describe('a query key a middleware’s rewrite carries that Next.js reads a route parameter from', () => {
+  beforeEach(() => {
+    vi.stubGlobal('__ARKOR_FUNCTION_KIND__', 'app');
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it('is not one of the route’s, whichever router the page is of', async () => {
+    const pages = await rewrittenTo(`${HOST}/admin/123?from=x&nxtPid=456&nxtIid=456&q=1`);
+
+    expect(pages).toBe('/asked?from=x&q=1&nxtPid=123');
+    expect(parameterOf(pages, 'id')).toBe('123');
+
+    vi.mocked(invokeNodeHandler).mockClear();
+    const app = await rewrittenTo(`${HOST}/posts/hello?from=x&nxtPslug=other`);
+
+    expect(app).toBe('/asked?from=x&nxtPslug=hello');
+    expect(parameterOf(app, 'slug')).toBe('hello');
   });
 });
 

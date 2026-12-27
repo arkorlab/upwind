@@ -69,6 +69,7 @@ export interface KeptFile {
   readonly bytes: DependencyInput['bytes'];
   readonly dynamicLoads: readonly Omit<DynamicLoad, 'file'>[];
   readonly forbidden: readonly string[];
+  readonly namesDeclarations: boolean;
   readonly asked: readonly Asked[];
   readonly reported: Reported;
 }

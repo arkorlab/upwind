@@ -256,7 +256,7 @@ describe('the code of a Function', () => {
       shippedOverLimit: () => Promise.resolve([small]),
       limitBytes: 128 * KIB,
       staticBlobs: [],
-      files: { app: [], middleware: [] },
+      files: { app: { files: [] }, middleware: { files: [] } },
       workflowSdk: false,
       previewData: false,
     };

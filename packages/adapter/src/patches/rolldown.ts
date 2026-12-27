@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { Plugin } from 'rolldown';
 
 import { buildPaths } from '../build-paths.ts';
+import { jsLiteral } from '../codegen.ts';
 import { arkorWasmGlobal, type WasmCollector } from '../wasm.ts';
 import {
   isStubbedModule,
@@ -211,6 +212,37 @@ export function externalsPlugin(onExternal: (specifier: string) => void): Plugin
         onExternal(source);
       }
       return null;
+    },
+  };
+}
+
+const WORKERS_MODULE = /^cloudflare:/u;
+const WORKERS_MODULE_PREFIX = '\0arkor-workers-module:';
+
+/**
+ * A module of Workers itself (`cloudflare:sockets`) that a package imports, in a bundle that is
+ * CommonJS. `require` answers it with `undefined` there, at the compatibility date a Function is
+ * built for: none has a default export, and that is what `require` gives. postgres.js 4 could make
+ * no socket: "Cannot read properties of undefined (reading 'connect')". It is asked of `process`,
+ * which has the module; an `import()` is as good, and left as it is.
+ */
+export function workersModulesPlugin(onExternal: (specifier: string) => void): Plugin {
+  return {
+    name: 'arkor-workers-modules',
+    resolveId: {
+      filter: { id: WORKERS_MODULE },
+      handler(source, _importer, { kind }) {
+        if (kind === 'dynamic-import') return null;
+        onExternal(source);
+        return WORKERS_MODULE_PREFIX + source;
+      },
+    },
+    load: {
+      filter: { id: new RegExp(`^${WORKERS_MODULE_PREFIX}`, 'u') },
+      handler(id) {
+        const specifier = jsLiteral(id.slice(WORKERS_MODULE_PREFIX.length));
+        return `module.exports = process.getBuiltinModule(${specifier});`;
+      },
     },
   };
 }

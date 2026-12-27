@@ -12,10 +12,13 @@ import {
   applyRetention,
   forgetDeletions,
   letGoOfWithdrawn,
+  type RetentionPlan,
   retiredWithdrawing,
   scopeErasable,
 } from './retention.ts';
-import { deleteMeta, readMeta, writeMeta } from './state.ts';
+import { makeRoom } from './room.ts';
+import { deleteMeta, readMeta, readScope, writeMeta } from './state.ts';
+import { deleteMoreAt, nextRoomAt } from './wanted-room.ts';
 
 export interface TickOptions {
   /** Run retention now rather than when its hour is up. */
@@ -92,6 +95,47 @@ export async function runRetention(
     deleteMeta(run.sql, META_RETENTION_BACKLOG);
     return result;
   });
+  return deletePlanned(run, now, plan, () => {
+    if (plan.more) writeMeta(run.sql, META_RETENTION_BACKLOG, '1');
+  });
+}
+
+/** Whether a write wants room that a full scope is to make now, or what it let go of is to go. */
+export function roomDue(sql: SqlStorage, now: number): boolean {
+  return (nextRoomAt(sql, now) ?? Infinity) <= now;
+}
+
+/**
+ * One run that makes room in a full scope (`room.ts`), beside retention and not in its place: it
+ * lists nothing of storage, and the hour's retention comes when it would have. Said in the
+ * object's log, once a minute at the most: a scope that lets go of entries for their age alone, or
+ * finds none it may, holds less than its deployment asks for.
+ */
+export async function runRoom(run: RetentionRun, now: number): Promise<boolean> {
+  const { sql, limits } = run;
+  const plan = run.transaction(() => makeRoom({ sql, limits, now, history: run.history }));
+  if (plan.made !== undefined) {
+    const scope = readScope(sql);
+    run.log.warn('the scope is full', {
+      entries: scope?.entry_count,
+      entriesPerScope: limits.entriesPerScope,
+      bytes: scope?.body_bytes,
+      bytesPerScope: limits.bodyBytesPerScope,
+      ...plan.made,
+    });
+  }
+  return deletePlanned(run, now, plan, () => {
+    if (plan.more) deleteMoreAt(sql, now + SOON_MS);
+  });
+}
+
+/** Ask storage to delete what a run planned, and forget what it did; `after` if it did. */
+async function deletePlanned(
+  run: RetentionRun,
+  now: number,
+  plan: RetentionPlan,
+  after: () => void,
+): Promise<boolean> {
   try {
     await run.blobs.delete(plan.deletable);
   } catch (error) {
@@ -107,7 +151,7 @@ export async function runRetention(
   // run erases it, rather than the run an interval later.
   return run.transaction(() => {
     forgetDeletions(run.sql, plan.deletable);
-    if (plan.more) writeMeta(run.sql, META_RETENTION_BACKLOG, '1');
+    after();
     return scopeErasable({ sql: run.sql, limits: run.limits, now });
   });
 }

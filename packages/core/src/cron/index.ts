@@ -17,4 +17,10 @@ export {
   nextFireAfterExpression,
   parseCronExpression,
 } from './expression.ts';
-export { type CronJob, cronJobSchema, cronsSchema, MAX_CRONS_PER_PROJECT } from './schema.ts';
+export {
+  type CronJob,
+  cronJobSchema,
+  cronPathSchema,
+  cronsSchema,
+  MAX_CRONS_PER_PROJECT,
+} from './schema.ts';

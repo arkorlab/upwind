@@ -18,6 +18,9 @@ test('keeps the paths that are pages and says only which part of the site any ot
     ['/docs/', '/docs'],
     ['/docs/deploy/cloudflare', '/docs/deploy/cloudflare'],
     ['/ja/docs/deploy/cloudflare/', '/ja/docs/deploy/cloudflare'],
+    ['/community', '/community'],
+    ['/ja/community/', '/ja/community'],
+    ['/community/acme', '/(unknown)'],
     ['/SKILL.md', '/SKILL.md'],
     ['/ja/SKILL.md', '/ja/(unknown)'],
     ['/SKILL.md/acme', '/(unknown)'],
@@ -65,6 +68,20 @@ test('adds where on the site an event happened, from the address it is sent with
     site_locale: 'ja',
     docs_slug: '(unknown)',
   });
+});
+
+test('counts the community page as an area of its own, and no address under it', () => {
+  for (const [path, reported, area] of [
+    ['/ja/community', '/ja/community', 'community'],
+    ['/ja/community/acme', '/ja/(unknown)', 'other'],
+  ]) {
+    const { properties } = sent('$pageview', { $current_url: `${ORIGIN}${path}` });
+    assert.deepEqual(properties, {
+      $current_url: `${ORIGIN}${reported}`,
+      site_area: area,
+      site_locale: 'ja',
+    });
+  }
 });
 
 test('keeps a campaign by name and nothing else in its place', () => {

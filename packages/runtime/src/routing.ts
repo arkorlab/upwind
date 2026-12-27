@@ -1,5 +1,4 @@
 import {
-  detectDomainLocale,
   normalizeLocalePath,
   type ResolveRoutesParams,
   type ResolveRoutesResult,
@@ -7,9 +6,10 @@ import {
   resolveRoutes,
 } from '@next/routing';
 import {
-  type EntrypointKind,
+  type Entrypoint,
   isPagesDataRequestPath,
   type Route,
+  routedPathsUnder,
 } from '@stayingupwind/core/bundle';
 import {
   HEADER_RULES_AFTER_COOKIE_COUNT_HEADER,
@@ -20,14 +20,21 @@ import {
 import { NEXT_DATA_HEADER, NULL_BODY_STATUSES, redirectAnswer } from '@stayingupwind/core/request';
 import { releaseStream } from '@stayingupwind/core/util';
 
+import { defaultLocaleAt, type RoutingI18n } from './data-locale.ts';
 import { markedDestinations } from './destination-hosts.ts';
+import { keepingParameters, keepingValues } from './destination-values.ts';
 import { edgeJudgesHeaderRules, isRouteParameterKey, stripPlatformHeaders } from './incoming.ts';
-import { escapedNameOf, namesWithSpellings, prerenderedName } from './name-spellings.ts';
+import {
+  escapedNameOf,
+  namesClass,
+  namesWithSpellings,
+  prerenderedName,
+} from './name-spellings.ts';
 import type { Resolved } from './outputs.ts';
 import { misdirectedTo } from './placement.ts';
 import { isInternal, ownRulesLeftOut } from './redirects-ahead.ts';
 import { withHeadersChanged, withStatus } from './reframe.ts';
-import { renderQuery, withRouteParameters } from './render-query.ts';
+import { handlerQuery, renderQuery, withRouteParameters } from './render-query.ts';
 import {
   AFTER_FILES,
   BEFORE_FILES,
@@ -37,13 +44,14 @@ import {
 } from './rewritten-path.ts';
 import {
   appRouteParameters,
+  isReadOffPath,
   readsAsUnresolved,
   resolvedParams,
   routeQuery,
   spelledParameters,
 } from './route-parameters.ts';
 import { withRoutingHeaders } from './routing-headers.ts';
-import { matcherRoutes, routingRoutes } from './routing-routes.ts';
+import { routingRoutes } from './routing-routes.ts';
 import { HTTP_OK } from './serve.ts';
 import { hasGoRuntime, entrypointKindOf, type Store } from './store.ts';
 
@@ -78,8 +86,6 @@ const SUBRESOURCE_DESTINATIONS: ReadonlySet<string> = new Set([
 
 export type RoutingTables = ResolveRoutesParams['routes'];
 export type MiddlewareInvoker = ResolveRoutesParams['invokeMiddleware'];
-
-type RoutingI18n = NonNullable<Parameters<typeof resolveRoutes>[0]['i18n']>;
 
 export function routingI18n(i18n: NonNullable<Store['manifest']['config']['i18n']>): RoutingI18n {
   const out: RoutingI18n = { defaultLocale: i18n.defaultLocale, locales: i18n.locales };
@@ -140,13 +146,59 @@ function isHeaderRule(route: Route): boolean {
   return route.status === undefined && route.destination === undefined;
 }
 
+/** What was made of a list of the manifest's rules, by what it was made for (`made`). */
+const madeOf = new WeakMap<readonly Route[], Map<string, RoutingRoute[]>>();
+
 /**
- * A table's rules in the shape `@next/routing` takes, each carrying the platform's marks: where a
- * rewrite went (`markedRewrites`), and which rule put something of the request in the host it sends
- * a request to (`markedDestinations`).
+ * What `make` makes of `routes` for routing to be handed, made once: the rules are the deployment's,
+ * the same for every request, and reading what each captures is more work than following it.
+ * `purpose` tells apart what is made of one list for one table, or for one kind of request, from
+ * what is made of it for another.
+ */
+function made(
+  routes: readonly Route[],
+  purpose: string,
+  make: (routes: readonly Route[]) => RoutingRoute[],
+): RoutingRoute[] {
+  const known = madeOf.get(routes) ?? new Map<string, RoutingRoute[]>();
+  madeOf.set(routes, known);
+  const rules = known.get(purpose) ?? make(routes);
+  known.set(purpose, rules);
+  return rules;
+}
+
+/** The locale of a rule's source, as `next build` adds it to the query of the rule's destination. */
+const LOCALE_PARAMETER = /^nextInternalLocale=\$(?:1|nextInternalLocale)$/u;
+
+/**
+ * A rule without the locale of its source in the query of its destination, where `next build` adds
+ * each capture that names no parameter of the destination's path: `/old`, rewritten to `/new`, goes to
+ * `/en/new?nextInternalLocale=en`, and a handler told the query routing ended on would read the
+ * client asked with it. Next.js's router adds every one but that (`prepareDestination`).
+ */
+function withoutLocaleParameter(route: Route): Route {
+  const { destination = '' } = route;
+  const queryAt = destination.indexOf('?');
+  const written = queryAt === -1 ? [] : destination.slice(queryAt + 1).split('&');
+  const kept = written.filter((pair) => !LOCALE_PARAMETER.test(pair));
+  if (kept.length === written.length) {
+    return route;
+  }
+  const path = destination.slice(0, queryAt);
+  return { ...route, destination: kept.length === 0 ? path : `${path}?${kept.join('&')}` };
+}
+
+/**
+ * A table's rules in the shape `@next/routing` takes, each filling its destination in with the values
+ * it captured as they are (`keepingValues`), and carrying the platform's marks: where a rewrite went
+ * (`markedRewrites`), and which rule put something of the request in the host it sends a request to
+ * (`markedDestinations`).
  */
 function marked(routes: readonly Route[], table: number): RoutingRoute[] {
-  return markedDestinations(markedRewrites(routingRoutes(routes), table), table);
+  const rules = routingRoutes(routes.map((route) => withoutLocaleParameter(route))).map((route) =>
+    keepingValues(route),
+  );
+  return markedDestinations(markedRewrites(rules, table), table);
 }
 
 /**
@@ -177,22 +229,33 @@ export function routingTables(
 ): RoutingTables {
   const { routing, config } = store.manifest;
   const internalLeftOut = ownRulesLeftOut(config, url);
-  const ahead =
-    internalLeftOut || skipHeaderRules
-      ? routing.beforeMiddleware.filter((route) => {
-          return (
-            !(internalLeftOut && isInternal(route)) && !(skipHeaderRules && isHeaderRule(route))
-          );
-        })
-      : routing.beforeMiddleware;
+  const table = (routes: readonly Route[], at: number): RoutingRoute[] =>
+    made(routes, String(at), () => marked(routes, at));
   return {
-    beforeMiddleware: marked(ahead, BEFORE_MIDDLEWARE),
-    middlewareMatchers: skipMiddleware ? [] : matcherRoutes(routing.middlewareMatchers),
-    beforeFiles: marked(routing.beforeFiles, BEFORE_FILES),
-    afterFiles: marked(routing.afterFiles, AFTER_FILES),
-    dynamicRoutes: routingRoutes(store.dynamicRoutes),
-    onMatch: routingRoutes(routing.onMatch),
-    fallback: marked(routing.fallback, FALLBACK),
+    beforeMiddleware: made(
+      routing.beforeMiddleware,
+      `ahead ${String(internalLeftOut)} ${String(skipHeaderRules)}`,
+      (routes) => {
+        return marked(
+          routes.filter((route) => {
+            return (
+              !(internalLeftOut && isInternal(route)) && !(skipHeaderRules && isHeaderRule(route))
+            );
+          }),
+          BEFORE_MIDDLEWARE,
+        );
+      },
+    ),
+    // Handed none, the router invokes the middleware for every request, and the invoker reads the
+    // matchers itself (`middlewareInvoker`); handed an empty list, it invokes it for none.
+    ...((skipMiddleware || routing.middlewareMatchers.length === 0) && { middlewareMatchers: [] }),
+    beforeFiles: table(routing.beforeFiles, BEFORE_FILES),
+    afterFiles: table(routing.afterFiles, AFTER_FILES),
+    dynamicRoutes: made(store.dynamicRoutes, 'dynamic', (routes) =>
+      routingRoutes(routes).map((route) => keepingParameters(route)),
+    ),
+    onMatch: made(routing.onMatch, 'on match', (routes) => routingRoutes(routes)),
+    fallback: table(routing.fallback, FALLBACK),
     shouldNormalizeNextData: routing.shouldNormalizeNextData,
   };
 }
@@ -231,11 +294,12 @@ export function withHeaderRulesLeft(request: Request, response: Response): Respo
 }
 
 /**
- * The kind of entrypoint that answers a route: its own, or, for a member of a route the build
- * closed — which resolves by its own name and names no entrypoint — the route it was built from.
+ * The entrypoint that answers a route: its own, or, for a member of a route the build closed — which
+ * resolves by its own name and names no entrypoint — that of the route it was built from.
  */
-function answeringKind(store: Store, route: string): EntrypointKind | undefined {
-  return entrypointKindOf(store, store.prerendersByPathname.get(route)?.route ?? route);
+function answeringEntrypoint(store: Store, route: string): Entrypoint | undefined {
+  const built = store.prerendersByPathname.get(route)?.route ?? route;
+  return store.manifest.entrypoints.find((entry) => entry.pathname === built);
 }
 
 /**
@@ -259,7 +323,7 @@ export function withRewriteStatus(
   if (
     status === undefined ||
     response.status !== HTTP_OK ||
-    answeringKind(store, route) === 'app-route'
+    answeringEntrypoint(store, route)?.kind === 'app-route'
   ) {
     return response;
   }
@@ -301,66 +365,13 @@ function withoutPrefix(pathname: string, prefix: string): string {
   return rest.startsWith('/') ? rest : `/${rest}`;
 }
 
-/** Next.js's `addPathPrefix`, for a pathname. */
-function withPrefix(pathname: string, prefix: string): string {
-  return prefix !== '' && pathname.startsWith('/') ? `${prefix}${pathname}` : pathname;
-}
-
-/** A path given the trailing slash where the application keeps one (`maybeAddTrailingSlash`). */
-function slashed(config: Config, pathname: string): string {
-  return config.trailingSlash && config.skipProxyUrlNormalize !== true && !pathname.endsWith('/')
-    ? `${pathname}/`
-    : pathname;
-}
-
-/**
- * The path Next.js's router routes in an application with `i18n`: the path asked for, with the
- * default locale put in front of it when it names no locale (`resolve-routes.ts`).
- */
-function localizedPathname(
-  config: Config,
-  locales: string[],
-  defaultLocale: string,
-  path: string,
-): string {
-  const { basePath } = config;
-  const underBase = hasPrefix(path, basePath);
-  const initial = normalizeLocalePath(
-    basePath !== '' && underBase ? withoutPrefix(path, basePath) : path,
-    locales,
-  );
-  if (initial.detectedLocale !== undefined || initial.pathname.startsWith('/_next/')) {
-    return path;
-  }
-  const locale = `/${defaultLocale}`;
-  const localized = withPrefix(
-    initial.pathname === '/' ? locale : `${locale}${initial.pathname}`,
-    underBase ? basePath : '',
-  );
-  return path.endsWith('/') ? slashed(config, localized) : localized;
-}
-
 /**
  * The path Next.js's router matches a rule it marks `internal` against, in an application with
  * `i18n` (`handleRoute`): the path it routes, with the default locale taken out again. `/about/`
  * and `/en-US/about/` are both `/about/`, and the root is the root.
  */
 export function internalPathname(config: Config, i18n: RoutingI18n, url: URL): string {
-  const { basePath } = config;
-  const defaultLocale =
-    detectDomainLocale(i18n.domains, url.hostname)?.defaultLocale ?? i18n.defaultLocale;
-  const routed = localizedPathname(config, i18n.locales, defaultLocale, url.pathname);
-  const bare = basePath === '' ? routed : withoutPrefix(routed, basePath);
-  // The base path the routed path was under, which comes back once the locale is out.
-  const base = bare === routed ? '' : basePath;
-  const { pathname, detectedLocale } = normalizeLocalePath(bare, i18n.locales);
-  const isDefault = detectedLocale === defaultLocale;
-  if (!isDefault && base === '') {
-    return routed;
-  }
-  const rest = isDefault ? pathname : bare;
-  const matched = rest === '/' && base !== '' ? base : withPrefix(rest, base);
-  return routed.endsWith('/') ? slashed(config, matched) : matched;
+  return routedPathsUnder(config, defaultLocaleAt(i18n, url), url.pathname).internal;
 }
 
 /**
@@ -523,22 +534,17 @@ function withoutTrailingSlash(pathname: string): string {
 /**
  * The pathnames the router resolves by name for a request: the store's, each with its escaped
  * spellings (`namesWithSpellings`), and the request's own spelling of one of them escaped
- * (`escapedNameOf`); a spelling resolves to the name it spells (`resolvedOf`). Next.js's
- * filesystem check looks a path up as it came and then decoded (`getItem`); `@next/routing`
- * matches the names it is handed as they are, so a member of a route built with
- * `dynamicParams = false`, which resolves by its own name alone, asked for escaped —
- * `/sticks%20%26%20stones`, `/%E8%A8%98%E4%BA%8B` — answered 404 (`prerender-encoding`).
+ * (`escapedNameOf`); a spelling resolves to the name it spells (`resolvedOf`). Next.js decodes the
+ * values a dynamic route's pattern took off a path; `@next/routing` matches the names it is handed
+ * as they are, so a member of a route built with `dynamicParams = false`, which resolves by its own
+ * name alone, asked for escaped — `/sticks%20%26%20stones`, `/%E8%A8%98%E4%BA%8B` — answered 404
+ * (`prerender-encoding`).
  */
 export function pathnamesFor(store: Store, url: URL): string[] {
   const names = namesWithSpellings(store);
   return escapedNameOf(store, url.pathname) === undefined || names.includes(url.pathname)
     ? names
     : [...names, url.pathname];
-}
-
-/** A route's own name in brackets (`/[id]`), which only a dynamic route resolves to. */
-function isTemplate(pathname: string): boolean {
-  return pathname.includes('[');
 }
 
 /**
@@ -550,11 +556,11 @@ function isTemplate(pathname: string): boolean {
  * routes first (`checkDynamicRoutes` ahead of `matchesPathname`, in its `afterFiles` and `fallback`
  * phases), so a rewrite of `/rewrite-1` to `/ssr-page` was answered by `pages/[id].js`, which
  * matches `/ssr-page` as well. From 16.5 it looks the path up by name first (vercel/next.js#101934),
- * but by the names it is handed as they are, where Next.js's filesystem check finds a page decoded
- * as well (`getItem`): a path a rewrite spells as none of them — escaped otherwise than the runtime
- * spells a name (`namesWithSpellings`) — still lands on a dynamic route that matches it. A path that
- * names a page of its own — an entrypoint, or a file the build wrote for a page — is that page, and
- * the parameters the dynamic route wrote into the query are no parameters of it.
+ * but by the names it is handed as they are: a path a rewrite spells as none of them — with a slash
+ * at its end, or in hex of mixed case, which the runtime spells no name in (`namesWithSpellings`) —
+ * still lands on a dynamic route that matches it. A path that asks for a page of its own
+ * (`escapedNameOf`) — an entrypoint, or a file the build wrote for a page — is that page, and the
+ * parameters the dynamic route wrote into the query are no parameters of it.
  */
 export function landedRoute(
   store: Store,
@@ -568,8 +574,8 @@ export function landedRoute(
   const spelled = withoutTrailingSlash(target.pathname);
   const page = escapedNameOf(store, spelled) ?? spelled;
   if (
-    !isTemplate(route) ||
-    isTemplate(page) ||
+    !namesClass(store, route) ||
+    namesClass(store, page) ||
     (entrypointKindOf(store, page) === undefined && !store.staticFiles.has(page))
   ) {
     return { route, target };
@@ -590,14 +596,19 @@ export function landedRoute(
  * "should have the canonical url pathname on rewrite"). What the build keeps the route's output
  * under is named off the route itself either way (`resolvedPathname`, in `RouteModule.prepare`).
  *
- * A `next.config` rewrite the handler applies again itself, to that URL (`handleRewrites`, in
- * `RouteModule.prepare`), so it is handed that URL as it came — with the route's parameters after
- * it (`withRouteParameters`). A middleware's it cannot, so the path asked
+ * A `next.config` rewrite a handler on the Node.js runtime applies again itself, to that URL
+ * (`handleRewrites`, in `RouteModule.prepare`), so it is handed that URL as it came — with the
+ * route's parameters after it (`withRouteParameters`). A middleware's it cannot, so the path asked
  * for comes with the query routing ended on: what the middleware added, and the route's
  * parameters, which the handler takes from the query and leaves out of `req.url` (`nxtP…`,
  * `normalizeCdnUrl`) — "deployed proxies include query values added while resolving rewrites in
- * the URL passed to the function" (`middleware-rewrites`). A data request's URL is the build's to
- * name (`servePagesData`).
+ * the URL passed to the function" (`middleware-rewrites`). A route handler or an API route on the
+ * edge runtime applies no rewrite, and Next.js's own server hands it the query routing ended on
+ * (`runEdgeFunction`): told only what the client asked, one behind a rewrite that sets
+ * `?role=viewer` was told whatever `role` the client had written instead. Nor does a handler of the
+ * App Router in an application with `i18n`, which has no locale to read off a path and tries the
+ * rewrites, written behind one, on the path without (`RouteModule.prepare` hands it no `i18n`). A
+ * data request's URL is the build's to name (`servePagesData`).
  *
  * A member of a route the build closed resolves by its own name, which names no entrypoint: the
  * route it was built from does, and that is the page whose handler is asked.
@@ -607,38 +618,51 @@ type Target = NonNullable<ResolveRoutesResult['invocationTarget']> & { separated
 function handlerUrl(store: Store, route: string, target: Target, asked: Asked): string {
   // A catch-all with an escaped slash is handed over as metadata, preserving its segment
   // boundaries. A prefixed query would override those arrays after decoding and splitting them
-  // (RouteModule.prepare), so no route parameter is duplicated there for this render.
+  // (RouteModule.prepare), so no route parameter is duplicated there for this render. Nor is one
+  // of a path with a value spelled as its own placeholder, which the handler reads off the path or
+  // the metadata: Next.js takes the query's for parameters left unresolved, and puts each over the
+  // value it has — a catch-all's string over its array, whose page then failed to `join` it.
   const targetQuery =
     target.separated === true
       ? Object.fromEntries(
           Object.entries(target.query).filter(([key]) => key === 'nxtP' || !key.startsWith('nxtP')),
         )
       : target.query;
-  const routed = `${target.pathname}${queryString(targetQuery)}`;
   const { url } = asked;
-  const kind = answeringKind(store, route);
+  const { basePath, i18n } = store.manifest.config;
+  const entrypoint = answeringEntrypoint(store, route);
   if (
-    kind === undefined ||
+    entrypoint === undefined ||
     url.pathname === target.pathname ||
-    isPagesDataRequestPath(store.manifest.config.basePath, url.pathname)
+    isPagesDataRequestPath(basePath, url.pathname)
   ) {
-    return routed;
+    return `${target.pathname}${queryString(handlerQuery(targetQuery, entrypoint?.runtime))}`;
   }
-  const query =
+  const { kind, runtime } = entrypoint;
+  const query = handlerQuery(
     target.separated === true
       ? targetQuery
-      : routeQuery(store, route, target, withoutTrailingSlash(target.pathname));
+      : routeQuery(store, route, target, withoutTrailingSlash(target.pathname)),
+    runtime,
+  );
+  const app = kind === 'app-page' || kind === 'app-route';
   if (asked.rewrite !== undefined) {
-    return `${inLocaleOf(store, url.pathname, target.pathname)}${queryString(query)}`;
+    const pathname = app ? url.pathname : inLocaleOf(store, url.pathname, target.pathname);
+    return `${pathname}${queryString(query)}`;
   }
-  return `${url.pathname}${withRouteParameters(url.search, query)}`;
+  const appliesNone =
+    (runtime === 'edge' && (kind === 'app-route' || kind === 'pages-api')) ||
+    (app && i18n !== null && i18n !== undefined);
+  return appliesNone
+    ? `${url.pathname}${queryString(query)}`
+    : `${url.pathname}${withRouteParameters(url.search, query)}`;
 }
 
 /**
- * The path asked for, in the locale a middleware rewrote it to. The handler reads the locale off
- * the path it is handed (`RouteModule.prepare`), and a rewrite into another one — `url.locale =
- * 'es'` — rendered in the locale the client asked in (`middleware-rewrites`, "should allow to
- * rewrite to a different locale").
+ * The path asked for, in the locale a middleware rewrote it to. A handler of the Pages Router reads
+ * the locale off the path it is handed (`RouteModule.prepare`), and a rewrite into another one —
+ * `url.locale = 'es'` — rendered in the locale the client asked in (`middleware-rewrites`, "should
+ * allow to rewrite to a different locale").
  */
 function inLocaleOf(store: Store, asked: string, target: string): string {
   const { i18n, basePath } = store.manifest.config;
@@ -652,7 +676,7 @@ function inLocaleOf(store: Store, asked: string, target: string): string {
     return asked;
   }
   const rest = normalizeLocalePath(bare(asked), i18n.locales).pathname;
-  return withPrefix(`/${detectedLocale}${rest === '/' ? '' : rest}`, basePath);
+  return `${basePath}/${detectedLocale}${rest === '/' ? '' : rest}`;
 }
 
 /** The URL a request was asked by, and the one a middleware rewrote it to, if it did. */
@@ -708,14 +732,17 @@ export function resolvedOf(
   const params = appRouteParameters(store, page, requestPathname);
   const spelled =
     params === undefined ? spelledParameters(store, page, requestPathname) : undefined;
-  const pathname = prerenderedName(store, requestPathname);
+  const pathname = prerenderedName(store, page, requestPathname);
   const unresolved = readsAsUnresolved(store, page, pathname, params ?? spelled);
   const url = handlerUrl(
     store,
     page,
-    params === undefined ? target : { ...target, separated: true },
+    params === undefined && spelled === undefined ? target : { ...target, separated: true },
     asked,
   );
+  // A handler reads its parameters off the path it is handed, which behind a rewrite is the one the
+  // client asked for, and holds none of them.
+  const holdsThem = url.split('?', 1)[0] === target.pathname;
   return {
     route: page,
     pathname,
@@ -727,9 +754,11 @@ export function resolvedOf(
       },
     }),
     ...(spelled !== undefined && {
-      parameters: unresolved
-        ? { params: resolvedParams(spelled), query: renderQuery(target.query) }
-        : { params: spelled, query: renderQuery(target.query), resumeOnly: true },
+      parameters: {
+        params: unresolved ? resolvedParams(spelled) : spelled,
+        query: renderQuery(target.query),
+        ...(!unresolved && holdsThem && isReadOffPath(spelled) && { resumeOnly: true }),
+      },
     }),
   };
 }
