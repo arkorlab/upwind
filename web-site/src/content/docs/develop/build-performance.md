@@ -54,6 +54,8 @@ With `incremental` in `tsconfig.json`, TypeScript checks the files that have cha
 - what `package.json` says of imports, as `exports`, `imports` and `types` do: your app's, or that of a package of your repository that the app uses;
 - the name such a package is linked by, or an alias such as `"unit": "npm:count@1"`.
 
+A build that was killed, or that ran without Upwind, leaves no word of what these were. So the build after it checks every type as well.
+
 ### How much room it takes
 
 Upwind's part is about as large as your server code: 15 MiB for the 13 MiB application measured below, and 2 MiB of that once a CI has compressed it. What no build has asked for in the three days before the last one is deleted, as Turbopack deletes its own, and so is the oldest of anything past 1 GiB.
