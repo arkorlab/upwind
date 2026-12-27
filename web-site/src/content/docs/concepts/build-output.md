@@ -22,7 +22,7 @@ The schema behind everything here is [`packages/core/src/bundle/schema.ts`](http
 - **A build that fails before the adapter runs leaves the previous `.arkor/` as it was**, `bundle.json` included: a type error or a failed prerender stops `next build` before it calls the adapter. Judge a build by its exit status, not by whether `bundle.json` exists.
 - **It is always at the project root**, beside `next.config`, whatever `distDir` is set to. A `distDir` outside the project works too: the Function carries that build's files under `.upwind-build/`. Only a `distDir` that is the project directory itself, or an ancestor of it, or that is in `public/`, fails the build.
 - **A build that fails in the adapter can leave a partial directory**, with `blobs/` and a `work/` directory but no `bundle.json`. The adapter removes `work/` only when it finishes. Treat a directory without `bundle.json` as no build at all.
-- **Add it to `.gitignore`.** `create-upwind` already does, along with `.upwind/`. A build is reproducible from source; the directory is an artefact to upload or keep in CI, not to commit.
+- **Add it to `.gitignore`.** `create-upwind` already does, along with `.upwind/`. A build is reproducible from source; the directory is an artefact to upload or keep in CI, not to commit. :badge[Next release]{tone="next"} `.arkor/` and `.upwind/` each hold a `.gitignore` of their own that leaves out all they hold, so neither shows up in Git where your own file names neither. With 0.9.0, [a missing line changes what Tailwind CSS builds](/docs/resources/troubleshooting#the-stylesheet-has-classes-that-nothing-uses).
 
 ## Versioning: `v`
 

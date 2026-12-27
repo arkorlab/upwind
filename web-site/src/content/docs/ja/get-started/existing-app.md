@@ -179,7 +179,7 @@ npm がプロジェクトの `.npmrc` を読み取らないように、プロジ
    /.upwind/
    ```
 
-   `.arkor/` はビルドごとに書き換わります。`.upwind/` にはローカルの D1、KV、R2 のデータと開発用の認証シークレットが入り、デプロイ先からは参照されません。どちらも Git には含めません。
+   `.arkor/` はビルドごとに書き換わります。`.upwind/` にはローカルの D1、KV、R2 のデータと開発用の認証シークレットが入り、デプロイ先からは参照されません。どちらも Git には含めません。除外しないと、Tailwind CSS が[中の単語をクラス名として扱います](/docs/resources/troubleshooting#the-stylesheet-has-classes-that-nothing-uses)。
 
 5. 開発サーバーを起動する
 
