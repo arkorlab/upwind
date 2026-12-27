@@ -51,12 +51,17 @@ function restore(appDir: string): void {
   rmSync(saved, { recursive: true });
 }
 
+/** The page of the route at `place`, where the application has as many. */
+export function routePage(appDir: string, place: number): string {
+  return path.join(appDir, 'app', `r${String(place).padStart(4, '0')}`, 'page.js');
+}
+
 /**
  * Changes what a route renders, the first one or that at `place`, to something no build before has
  * compiled, and says what.
  */
 export function edit(appDir: string, place = 0): string {
-  const route = path.join(appDir, 'app', `r${String(place).padStart(4, '0')}`, 'page.js');
+  const route = routePage(appDir, place);
   const page = existsSync(route) ? route : path.join(appDir, 'app', 'page.js');
   const text = readFileSync(page, 'utf8');
   const before = Number(EDITED.exec(text)?.groups?.['at'] ?? 0);

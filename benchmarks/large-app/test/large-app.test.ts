@@ -8,9 +8,9 @@ import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { deserialize, serialize } from 'node:v8';
 
-import { asRepository, faultsOf, type MeasuredChanges } from '../src/agents.ts';
+import { asRepository, checkoutsFor, faultsOf, type MeasuredChanges } from '../src/agents.ts';
 import { appFiles, type AppOptions, DEFAULTS, routesOf } from '../src/app.ts';
-import type { Ended, Work } from '../src/at-once.ts';
+import { type Ended, outputOf, type Work } from '../src/at-once.ts';
 import { beforeOf, edit, prepare } from '../src/before.ts';
 import { HANDED_FILE, readOptions, writeApp } from '../src/generate.ts';
 import { outcomeOf } from '../src/measure.ts';
@@ -324,6 +324,29 @@ describe('what a build finds of the one before it', () => {
   });
 });
 
+/** A run of several changes that took so long. */
+function changesIn(
+  seconds: number,
+  seeded: boolean,
+  faults: readonly string[] = [],
+): MeasuredChanges {
+  return {
+    label: 'main',
+    seeded,
+    changes: 4,
+    atOnce: 2,
+    builds: 1,
+    app: SMALL,
+    installed: { upwind: { version: '0.9.0', dist: '66e2' } },
+    faults,
+    wallMs: seconds * 1000,
+    cpuMs: seconds * 4000,
+    diskBytes: 100 * MIB,
+    peak: { rssBytes: 1000 * MIB, anonBytes: 0, processRssBytes: 0 },
+    each: [{ ms: seconds * 400 }, { ms: seconds * 600 }],
+  } as unknown as MeasuredChanges;
+}
+
 describe('changes built at once', () => {
   /** Stands in for `upwind build`: what it builds is the source, and it says how many ran with it. */
   const UPWIND = `#!/usr/bin/env node
@@ -391,10 +414,29 @@ setTimeout(() => {
     assert.deepEqual(faultsOf(work, builds), ['change-1 #0 failed', 'change-1 #1 failed']);
     const ended = builds.filter(({ checkout }) => checkout === first);
     assert.deepEqual(faultsOf(work, ended), ['2 of 4 builds ended']);
+    const alone = { ...work, checkouts: [first] };
+    assert.deepEqual(faultsOf(alone, ended), []);
+    // In the first build, which the second has written over since: an edit that was made elsewhere.
+    const page = path.join(outputOf(alone, first, 0), 'blobs', 'r0000', 'page.js');
+    await writeFile(page, `${await readFile(page, 'utf8')}<main data-edited="1700000000000">`);
+    const stray = 'change-0 #0 is not what its source said (1700000000000)';
+    assert.deepEqual(faultsOf(alone, ended), [stray]);
     const other = edit(first, 1);
-    assert.deepEqual(faultsOf({ ...work, checkouts: [first] }, ended), [
-      `change-0 is not what its source says (${other})`,
+    assert.deepEqual(faultsOf(alone, ended), [
+      `change-0 #0 is not what its source said (${other}, 1700000000000)`,
+      `change-0 #1 is not what its source said (${other})`,
     ]);
+  });
+
+  it('are made in places of their own, with a route of its own for each', async () => {
+    const app = path.join(directory, 'places');
+    await writeApp(app, { ...SMALL, routes: 2 });
+    assert.deepEqual(checkoutsFor(app, 2), [`${app}-change-0`, `${app}-change-1`]);
+    assert.throws(() => checkoutsFor(app, 3), /3 changes edit a route each, and .+ has 2$/u);
+    await mkdir(`${app}-change-1`);
+    await writeFile(path.join(`${app}-change-1`, 'unfinished'), 'work of somebody else');
+    assert.throws(() => checkoutsFor(app, 2), /places-change-1: there already/u);
+    assert.deepEqual(await readdir(`${app}-change-1`), ['unfinished']);
   });
 
   it('start from a repository that has Next.js take the cache of another checkout, or not', async () => {
@@ -420,27 +462,12 @@ setTimeout(() => {
   });
 
   it('have a table of their own', () => {
-    const run = (seconds: number, seeded: boolean, faults: readonly string[] = []) =>
-      ({
-        label: 'main',
-        seeded,
-        changes: 4,
-        atOnce: 2,
-        builds: 1,
-        app: SMALL,
-        installed: { upwind: { version: '0.9.0', dist: '66e2' } },
-        faults,
-        wallMs: seconds * 1000,
-        cpuMs: seconds * 4000,
-        diskBytes: 100 * MIB,
-        peak: { rssBytes: 1000 * MIB, anonBytes: 0, processRssBytes: 0 },
-        each: [{ ms: seconds * 400 }, { ms: seconds * 600 }],
-      }) as unknown as MeasuredChanges;
     const row = (from: string, ...cells: readonly string[]): string[] => [
       ...['main', from, '4', '2', '1'],
       ...cells,
     ];
-    assert.deepEqual(rowsOfChanges([run(10, false), run(4, true, ['change-0 #0 failed'])]), [
+    const runs = [changesIn(10, false), changesIn(4, true, ['change-0 #0 failed'])];
+    assert.deepEqual(rowsOfChanges(runs), [
       row('nothing', '10.0', '5.0 (4.0–6.0)', '40.0', '1000', '100', 'built (1)'),
       row(
         'another checkout',
@@ -593,6 +620,18 @@ describe('the table of what was measured', () => {
         'built (1)',
       ],
     ]);
+  });
+
+  it('stands apart from that of several changes, where both were measured', async () => {
+    const results = await mkdtemp(path.join(tmpdir(), 'upwind-large-app-tables-'));
+    after(() => rm(results, { recursive: true, force: true }));
+    await writeFile(path.join(results, 'results.jsonl'), `${JSON.stringify(run('main', 700))}\n`);
+    await writeFile(path.join(results, 'agents.jsonl'), `${JSON.stringify(changesIn(9, true))}\n`);
+    const program = path.join(import.meta.dirname, '..', 'src', 'table.ts');
+    const { stdout } = spawnSync(process.execPath, [program, results], { encoding: 'utf8' });
+    const tables = stdout.split('\n\n').map((table) => table.trimEnd().split('\n').length);
+    // Each its headings, the line under them and a row.
+    assert.deepEqual(tables, [3, 3]);
   });
 
   it('has two rows for two builds that were called the same', () => {

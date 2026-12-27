@@ -208,13 +208,18 @@ function linesOf<Line>(name: string): Line[] {
     .map((line) => JSON.parse(line) as Line);
 }
 
-function print(headings: readonly string[], body: readonly string[][]): void {
-  if (body.length === 0) return;
+function tableOf(headings: readonly string[], body: readonly string[][]): string {
   const written = [headings, headings.map(() => '---'), ...body];
-  process.stdout.write(`${written.map((row) => `| ${row.join(' | ')} |`).join('\n')}\n`);
+  return `${written.map((row) => `| ${row.join(' | ')} |`).join('\n')}\n`;
 }
 
 if (import.meta.main) {
-  print(HEADINGS, rows(linesOf<Measured>('results.jsonl')));
-  print(CHANGES_HEADINGS, rowsOfChanges(linesOf<MeasuredChanges>('agents.jsonl')));
+  const builds = rows(linesOf<Measured>('results.jsonl'));
+  const changes = rowsOfChanges(linesOf<MeasuredChanges>('agents.jsonl'));
+  const tables = [
+    ...(builds.length > 0 ? [tableOf(HEADINGS, builds)] : []),
+    ...(changes.length > 0 ? [tableOf(CHANGES_HEADINGS, changes)] : []),
+  ];
+  // An empty line apart: Markdown reads the second as more rows of the first otherwise.
+  process.stdout.write(tables.join('\n'));
 }

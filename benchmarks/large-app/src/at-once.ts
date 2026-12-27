@@ -7,7 +7,7 @@
  * Prints a line of JSON for each build that ended.
  */
 import { spawn } from 'node:child_process';
-import { createWriteStream } from 'node:fs';
+import { createWriteStream, existsSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 
@@ -34,7 +34,16 @@ export interface Ended {
   readonly exitCode: number | null;
 }
 
+/** What a build of a checkout wrote: the last of them where Upwind does, and the others beside it. */
+export function outputOf(work: Work, checkout: string, build: number): string {
+  return path.join(checkout, build === work.builds - 1 ? '.arkor' : `.arkor-${String(build)}`);
+}
+
 async function buildOf(work: Work, checkout: string, build: number): Promise<Ended> {
+  // Moved out of the way of the build that would write over it, to be looked into (`faultsOf`) once
+  // nothing is measured any more.
+  const written = path.join(checkout, '.arkor');
+  if (build > 0 && existsSync(written)) renameSync(written, outputOf(work, checkout, build - 1));
   const edited = edit(checkout, work.checkouts.indexOf(checkout));
   const started = performance.now();
   const log = createWriteStream(path.join(work.logs, `${path.basename(checkout)}-${build}.log`));

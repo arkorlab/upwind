@@ -33,7 +33,8 @@ import { parseArgs } from 'node:util';
 import { stopOnSignals } from '../../build-comparison/src/lib/process.ts';
 import { commandEnv } from '../../build-comparison/src/lib/workspace.ts';
 import type { AppOptions } from './app.ts';
-import type { Ended, Work } from './at-once.ts';
+import { type Ended, outputOf, type Work } from './at-once.ts';
+import { routePage } from './before.ts';
 import { readOptions } from './generate.ts';
 import { environment, installed, mib, seconds } from './measure.ts';
 import { runWatched, type WatchedRun } from './watched.ts';
@@ -78,14 +79,28 @@ function removeWorktree(appDir: string, checkout: string): void {
   run(appDir, 'git', 'worktree', 'remove', '--force', checkout);
 }
 
+/** Where so many changes are made, each beside the application and with a route of its own to edit. */
+export function checkoutsFor(appDir: string, changes: number): string[] {
+  const places = Array.from({ length: changes }, (_, place) => place);
+  const routes = places.filter((place) => existsSync(routePage(appDir, place))).length;
+  if (routes < changes) {
+    throw new Error(`${changes} changes edit a route each, and ${appDir} has ${routes}`);
+  }
+  const checkouts = places.map((place) => `${appDir}-change-${String(place)}`);
+  const there = checkouts.filter((checkout) => existsSync(checkout));
+  if (there.length > 0) {
+    // Not for this to remove: a run that was stopped leaves its own, but so may anybody else.
+    throw new Error(
+      `${there.join(', ')}: there already. Where a run that was stopped left it, \`git worktree remove --force\` it`,
+    );
+  }
+  return checkouts;
+}
+
 /** A new worktree of the repository, with its packages installed. */
-export function worktreeOf(appDir: string, at: number): string {
-  const checkout = `${appDir}-change-${String(at)}`;
-  // Left by a run that was ended. Git removes a worktree of this repository, and nothing else.
-  if (existsSync(checkout)) removeWorktree(appDir, checkout);
+function addWorktree(appDir: string, checkout: string): void {
   run(appDir, 'git', 'worktree', 'add', '--quiet', '--detach', checkout);
   run(checkout, 'pnpm', 'install', '--frozen-lockfile', '--prefer-offline');
-  return checkout;
 }
 
 /** The edits in the files of a directory, in source or as a bundler writes them. */
@@ -99,22 +114,30 @@ function editsIn(directory: string): Set<string> {
   return found;
 }
 
-/** What is wrong with a run: nothing, where every build passed and holds the edits of its source. */
+/** What is wrong with a run: nothing, where every build passed and holds the edits its source had. */
 export function faultsOf(work: Work, builds: readonly Ended[]): string[] {
   const failed = builds.filter(({ exitCode }) => exitCode !== 0);
   const faults = failed.map(({ checkout, build }) => `${path.basename(checkout)} #${build} failed`);
   const expected = work.checkouts.length * work.builds;
   if (builds.length !== expected) faults.push(`${builds.length} of ${expected} builds ended`);
   if (faults.length > 0) return faults;
-  for (const checkout of work.checkouts) {
+  for (const { checkout, build, edited } of builds) {
+    // The source is as the last build found it, and each before that had an edit in place of the last.
     const written = editsIn(path.join(checkout, 'app'));
-    const built = editsIn(path.join(checkout, '.arkor', 'blobs'));
+    const last = builds.find(
+      (each) => each.checkout === checkout && each.build === work.builds - 1,
+    );
+    if (last !== undefined) written.delete(last.edited);
+    written.add(edited);
+    const built = editsIn(path.join(outputOf(work, checkout, build), 'blobs'));
     const wrong = [
       ...[...written].filter((at) => !built.has(at)),
       ...[...built].filter((at) => !written.has(at)),
     ];
     if (wrong.length === 0) continue;
-    faults.push(`${path.basename(checkout)} is not what its source says (${wrong.join(', ')})`);
+    faults.push(
+      `${path.basename(checkout)} #${build} is not what its source said (${wrong.join(', ')})`,
+    );
   }
   return faults;
 }
@@ -191,6 +214,8 @@ async function main(): Promise<void> {
   mkdirSync(env['TMPDIR'] ?? os.tmpdir(), { recursive: true });
   const stopAboveMib = Number(values['stop-above-mib'] ?? Math.floor((os.totalmem() / MIB) * 0.85));
 
+  // Before anything is built, and again before each run.
+  checkoutsFor(appDir, Number(values.changes));
   asRepository(appDir, seeded);
   execFileSync(path.join(appDir, 'node_modules', '.bin', 'upwind'), ['build'], {
     cwd: appDir,
@@ -203,9 +228,10 @@ async function main(): Promise<void> {
     const logs = path.join(out, name);
     mkdirSync(logs, { recursive: true });
     const setUp = performance.now();
-    const places = Array.from({ length: Number(values.changes) }, (_, place) => place);
+    const checkouts = checkoutsFor(appDir, Number(values.changes));
+    for (const checkout of checkouts) addWorktree(appDir, checkout);
     const work: Work = {
-      checkouts: places.map((place) => worktreeOf(appDir, place)),
+      checkouts,
       atOnce: Number(values['at-once']),
       builds: Number(values.builds),
       logs,

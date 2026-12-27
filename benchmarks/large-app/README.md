@@ -91,9 +91,10 @@ It makes the application a Git repository and builds it once, which it does not 
 is given a new worktree beside it, from `<app>-change-0` on, an install from the lockfile, and an
 edit of a route that no other change touches. Counted are the builds: how long all of them took
 together, their processor time, the most memory all of their processes held at one moment, and what
-they left on the disk beside the main checkout's. After them it looks for every edit in what was
-built, and a run in which a build holds another change's edit, or misses its own, is reported as
-wrong. The worktrees are removed when the run ends.
+they left on the disk beside the main checkout's. After them it looks for the edits in what each
+build wrote, and a run in which one holds another change's edit, or misses its own, is reported as
+wrong. The worktrees are removed when the run ends. One that was stopped leaves them, and the next
+says which are there: it removes none that it did not make.
 
 `--seeded` sets `experimental.turbopackSeedCacheFromWorktree` in the application, which
 [the documentation](https://upwind.surf/docs/develop/build-performance#start-a-new-worktree-from-another-checkout)
