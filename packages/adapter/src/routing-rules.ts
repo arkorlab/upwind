@@ -5,9 +5,9 @@ import path from 'node:path';
 import type { DeploymentBundle, Route } from '@stayingupwind/core/bundle';
 
 import type { BuildContext } from './collect.ts';
+import { escapeRegExp } from './escape-regexp.ts';
 import { exists } from './fs.ts';
 import { withOptionalSlashes } from './optional-parameters.ts';
-import { escapeRegExp } from './static-files.ts';
 
 /**
  * The rules of `next.config` as Next.js's own router reads them.
