@@ -180,6 +180,8 @@ export interface RunCalls {
   ): Promise<WorldOutcome<unknown>>;
   getStep(runId: string, stepId: string, resolveData?: string): Promise<WorldOutcome<unknown>>;
   listSteps(runId: string, query: EntityQuery): Promise<WorldOutcome<unknown>>;
+  /** Delete what the run carried, once it has ended: answers the SDK's `DeleteRunDataResult`. */
+  deleteData(runId: string): Promise<WorldOutcome<unknown>>;
   /** The hook its token's object says holds the token (`HookTokenCalls.owner`). */
   hookByToken(runId: string, hookId: string, token: string): Promise<WorldOutcome<unknown>>;
   listHooks(runId: string, query: EntityQuery): Promise<WorldOutcome<unknown>>;

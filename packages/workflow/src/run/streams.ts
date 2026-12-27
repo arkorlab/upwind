@@ -147,6 +147,12 @@ export class Streams {
     }
     requireRoom(this.#sql);
     this.#open(name);
+    if (this.#tables.erased()) {
+      // First written by a step that outlived the run, once the run's data was gone: nothing of it
+      // is kept, and whoever reads it is told that nothing more comes.
+      this.#tables.endStream(name);
+      return;
+    }
     let index = this.#tail(name);
     // One that holds nothing is left out: the SDK's reader counts the chunks it was handed to tell
     // whether it has them all, and would go on asking for one it could not see.
@@ -243,7 +249,7 @@ export class Streams {
       .map((row) => ({ index: row.idx, part: row.part, data: bytesFrom(row, from.index) }));
   }
 
-  /** Delete what every stream holds, and end each: the run's data went as it ended. */
+  /** Delete what every stream holds, and end each: the run's data is gone. */
   erase(): void {
     for (const name of this.names()) {
       this.#tables.endStream(name);
@@ -270,6 +276,11 @@ export class StreamWaiters {
   /** The run was deleted: every reader waiting is woken, to end rather than wait for good. */
   close(): void {
     this.#closed = true;
+    this.wakeAll();
+  }
+
+  /** The run's data was deleted, and every stream ended with it. */
+  wakeAll(): void {
     for (const name of this.#waiting.keys()) {
       this.wake(name);
     }

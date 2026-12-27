@@ -1,6 +1,7 @@
 import type { ListWorkflowRunsParams, WorkflowRun } from '@workflow/world';
 
 import type { WorldOutcome } from '../protocol.ts';
+import { AT_ONCE } from './batches.ts';
 import type { Calls } from './calls.ts';
 
 /**
@@ -15,8 +16,6 @@ import type { Calls } from './calls.ts';
 
 const USUAL_RUNS = 20;
 const MOST_RUNS = 100;
-/** Runs read at once. */
-const READ_AT_ONCE = 6;
 /** The most a page's payloads come to together, beyond the runs read as it was reached: 16 MiB. */
 const PAGE_BYTES = 16_777_216;
 
@@ -57,12 +56,12 @@ export async function listRuns(
   );
   const data: WorkflowRun[] = [];
   let bytes = 0;
-  for (let at = 0; at < runIds.length; at += READ_AT_ONCE) {
+  for (let at = 0; at < runIds.length; at += AT_ONCE) {
     if (bytes > PAGE_BYTES) {
       return { data, cursor: runIds[at - 1] ?? null, hasMore: true };
     }
     const runs = await Promise.all(
-      runIds.slice(at, at + READ_AT_ONCE).map((runId) => runIfThere(calls, runId, resolveData)),
+      runIds.slice(at, at + AT_ONCE).map((runId) => runIfThere(calls, runId, resolveData)),
     );
     for (const run of runs) {
       if (run !== undefined && (statuses === undefined || statuses.includes(run.status))) {

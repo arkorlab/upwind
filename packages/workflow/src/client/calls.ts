@@ -1,4 +1,4 @@
-import type { WorldRefusalError } from '../failures.ts';
+import { worldError, type WorldRefusalError } from '../failures.ts';
 import {
   type HookTokenCalls,
   objectOf,
@@ -48,6 +48,11 @@ export function refusalOf({ failure }: Pick<WorldRefusalError, 'failure'>): Erro
     message,
     Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)),
   );
+}
+
+/** A refusal of the client's own, of a call that is never made. */
+export function refused(message: string, status: number): Error {
+  return refusalOf(worldError(message, { status }));
 }
 
 /** The World could not be reached, or broke off: worth trying again, as the SDK reads these fields. */

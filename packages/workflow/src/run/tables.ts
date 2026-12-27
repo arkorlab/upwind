@@ -3,6 +3,7 @@ import type { Event, Hook, Step, Wait, WorkflowRun } from '@workflow/world';
 import { decode, encode } from '../codec.ts';
 import { hasEnded, payloadOf, slotOf } from '../events.ts';
 import type { Sql } from '../schema-on-demand.ts';
+import { dateOf } from '../time.ts';
 import { EVENT_SIZE, type Page, PAGE_BYTES, pageLength } from './pages.ts';
 import { isFull } from './room.ts';
 
@@ -231,6 +232,11 @@ export class RunTables {
     return run !== undefined && hasEnded(run.entity);
   }
 
+  /** Whether the run's data was deleted: what is still written of it is kept without any. */
+  erased(): boolean {
+    return this.run()?.entity.expiredAt !== undefined;
+  }
+
   unmade(): Unmade | undefined {
     const row = this.#entity(UNMADE);
     return row === undefined ? undefined : (decode(row.json, null) as Unmade);
@@ -433,10 +439,22 @@ export class RunTables {
 
   /**
    * Delete what the run's events carried, and leave the log and the entities as they are: the run
-   * reads as one whose data expired (`expiredAt`). Every payload of a run is bytes, which the SDK
-   * serializes each of an application's values into first, and all of an event's bytes are its blob.
+   * reads as one whose data expired (`expiredAt`), as it did from the first time on. Every payload of
+   * a run is bytes, which the SDK serializes each of an application's values into first, and all of an
+   * event's bytes are its blob. What a hook was resumed with goes by its digest too, which a short
+   * payload could be guessed by.
    */
-  erase(): void {
+  erase(now: number): void {
+    const run = this.run();
+    if (run !== undefined && run.entity.expiredAt === undefined) {
+      this.putRun({ ...run, entity: { ...run.entity, expiredAt: dateOf(now) } });
+    }
     this.#sql.exec('UPDATE events SET blob = NULL WHERE blob IS NOT NULL');
+    this.#sql.exec(
+      `UPDATE entities SET json = json_remove(json, '$.digest')
+       WHERE name > ? AND name < ? AND json_type(json, '$.digest') IS NOT NULL`,
+      RESUME,
+      past(RESUME),
+    );
   }
 }

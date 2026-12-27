@@ -1,4 +1,4 @@
-import type { AnyEventRequest } from '@workflow/world';
+import type { AnyEventRequest, DeleteRunDataResult } from '@workflow/world';
 import { DurableObject } from 'cloudflare:workers';
 
 import { encodedSize } from '../codec.ts';
@@ -23,7 +23,6 @@ import {
   type EventQuery,
   type QueueRequest,
   type StreamWrite,
-  WORKFLOW_DISPATCH_BINDING,
   WORKFLOW_PROJECT_NAME_BINDING,
   WORKFLOW_RUN_BINDING,
   type WorldOutcome,
@@ -34,16 +33,8 @@ import { msOf, SECOND_MS } from '../time.ts';
 import { Admission, startOf } from './admission.ts';
 import { ObjectAlarm, type Wake } from './alarm.ts';
 import { Books } from './books.ts';
-import {
-  againAfterMs,
-  type Answer,
-  deliver,
-  DELIVERY_FAILED,
-  DEPLOYMENT_RETIRED,
-  longMissing,
-  runFailed,
-  START_NOT_QUEUED,
-} from './delivery.ts';
+import { Deliveries } from './deliveries.ts';
+import { runFailed, START_NOT_QUEUED } from './delivery.ts';
 import { EndWaiters } from './end-waiters.ts';
 import { createEvent, type Written } from './machine.ts';
 import { type Delivery, RunQueue } from './queue.ts';
@@ -81,6 +72,7 @@ export class WorkflowRun extends DurableObject<WorkflowEnv> implements RunObject
   readonly #streams: Streams;
   readonly #books: Books;
   readonly #admission: Admission;
+  readonly #deliveries: Deliveries;
   readonly #alarm: ObjectAlarm;
   readonly #endWaiters = new EndWaiters();
   #streamWaiters = new StreamWaiters();
@@ -96,6 +88,9 @@ export class WorkflowRun extends DurableObject<WorkflowEnv> implements RunObject
     this.#streams = new Streams(this.#streamDatabase, this.#tables);
     this.#books = new Books(env, this.#tables);
     this.#admission = new Admission(env, this.#tables);
+    this.#deliveries = new Deliveries(env, this.#tables, this.#queue, (errorCode) => {
+      this.#failRun(errorCode);
+    });
     this.#alarm = new ObjectAlarm(ctx.storage);
   }
 
@@ -145,14 +140,10 @@ export class WorkflowRun extends DurableObject<WorkflowEnv> implements RunObject
     }
   }
 
-  /** What a write that ends the run does besides, in the write itself. */
-  #ending(now: number): void {
-    // Whatever waits is moot: the SDK's handler does nothing for a run that has ended.
-    this.#queue.dropWaiting(now);
-    if (this.#tables.run()?.entity.expiredAt !== undefined) {
-      this.#tables.erase();
-      this.#streams.erase();
-    }
+  /** Delete what the run carried, in the write that ends it or in one after. */
+  #erase(now: number): void {
+    this.#tables.erase(now);
+    this.#streams.erase();
   }
 
   #append(
@@ -168,7 +159,10 @@ export class WorkflowRun extends DurableObject<WorkflowEnv> implements RunObject
       const context = { tables: this.#tables, runId, project, now };
       const outcome = createEvent(context, write.data, write.options, write.tokenHolder);
       if (outcome.ended) {
-        this.#ending(now);
+        this.#queue.drop(now);
+        if (this.#tables.erased()) {
+          this.#erase(now);
+        }
       }
       return outcome;
     });
@@ -180,6 +174,9 @@ export class WorkflowRun extends DurableObject<WorkflowEnv> implements RunObject
     }
     if (written.ended) {
       this.#endWaiters.wake();
+      if (this.#tables.erased()) {
+        this.#streamWaiters.wakeAll();
+      }
     }
     return written;
   }
@@ -320,45 +317,8 @@ export class WorkflowRun extends DurableObject<WorkflowEnv> implements RunObject
     });
   }
 
-  /** What becomes of a message once its delivery came to something. */
-  async #settleDelivery(delivery: Delivery, answer: Answer): Promise<void> {
-    const { deploymentId, key } = delivery;
-    if (answer.kind === 'taken' || this.#tables.over()) {
-      this.#queue.taken(key, Date.now());
-      return;
-    }
-    if (answer.kind === 'wanted') {
-      const now = Date.now();
-      this.#queue.wanted(key, now + answer.afterMs, now);
-      return;
-    }
-    const missing = answer.kind === 'missing';
-    const gone =
-      missing && longMissing(delivery) && !(await projectStub(this.env).holds(deploymentId));
-    const now = Date.now();
-    const afterMs = gone ? undefined : againAfterMs(answer.kind, delivery);
-    if (afterMs === undefined) {
-      this.#logger.error('delivery given up', { deploymentId, attempt: delivery.attempt, missing });
-      this.#failRun(missing ? DEPLOYMENT_RETIRED : DELIVERY_FAILED);
-      this.#queue.taken(key, now);
-    } else if (missing) {
-      this.#queue.missed(key, now + afterMs, now);
-    } else {
-      this.#queue.again(key, now + afterMs, now);
-    }
-  }
-
   async #deliver(delivery: Delivery): Promise<void> {
-    const answer = await deliver(this.env[WORKFLOW_DISPATCH_BINDING], delivery, this.#logger);
-    try {
-      await this.#settleDelivery(delivery, answer);
-    } catch (error) {
-      // The project could not be asked about a deployment, or the rows not be written: the message
-      // goes again, as one whose delivery came to nothing.
-      this.#logger.warn('delivery not settled', { detail: detailOf(error) });
-      const now = Date.now();
-      this.#queue.again(delivery.key, now + (againAfterMs('unanswered', delivery) ?? 0), now);
-    }
+    await this.#deliveries.make(delivery, this.#logger);
     await this.#schedule();
   }
 
@@ -484,6 +444,32 @@ export class WorkflowRun extends DurableObject<WorkflowEnv> implements RunObject
 
   hookState(hookId: string, token: string): Promise<'held' | 'gone' | 'unknown'> {
     return Promise.resolve(this.#tables.hookState(hookId, token));
+  }
+
+  /**
+   * Delete what the run carried, where it has ended, and leave what there was of it: its log, its
+   * steps and its hooks, and its streams by their names, as the SDK has it of a run whose data
+   * expired. In one write, so that none of it is ever left behind for a second.
+   */
+  deleteData(runId: string): Promise<WorldOutcome<DeleteRunDataResult>> {
+    return outcomeOf(() => {
+      this.#check(runId);
+      const run = this.#tables.run()?.entity;
+      if (run === undefined) {
+        return { runId, outcome: 'not_found' };
+      }
+      if (!hasEnded(run)) {
+        return { runId, outcome: 'skipped', reason: 'run_not_terminal', status: run.status };
+      }
+      if (this.#tables.erased()) {
+        return { runId, outcome: 'already_deleted' };
+      }
+      this.#write((now) => {
+        this.#erase(now);
+      });
+      this.#streamWaiters.wakeAll();
+      return { runId, outcome: 'deleted' };
+    });
   }
 
   standing(): Promise<RunStanding> {

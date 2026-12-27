@@ -1,6 +1,7 @@
 import { publishedFunctionEnv } from '@stayingupwind/core/paas';
 import type {
   CreateEventParams,
+  DeleteRunsDataRequest,
   GetChunksOptions,
   ListEventsByCorrelationIdParams,
   ListEventsParams,
@@ -15,7 +16,7 @@ import type {
   World,
 } from '@workflow/world';
 
-import { hookNotFound, worldError } from '../failures.ts';
+import { hookNotFound } from '../failures.ts';
 import { routingRunId } from '../messages.ts';
 import { holdableToken } from '../names.ts';
 import {
@@ -29,7 +30,9 @@ import {
   type WorkflowNamespaces,
   type WorldFailure,
 } from '../protocol.ts';
-import { Calls, refusalOf } from './calls.ts';
+import { inBatches } from './batches.ts';
+import { Calls, refusalOf, refused } from './calls.ts';
+import { deleteRunsData } from './delete-data.ts';
 import { createQueueHandler, deliveryDeadline } from './deliveries.ts';
 import { listRuns } from './run-list.ts';
 
@@ -46,9 +49,6 @@ import { listRuns } from './run-list.ts';
  * that run is kept. A hook is found by its token through the one object that token has, and a list of
  * runs through the one the project has.
  */
-
-/** Messages of one batch queued at once: each is a call to the object of its own run. */
-const QUEUED_AT_ONCE = 6;
 
 /** The most of a stream that one call carries: half of what the run's object takes of one. */
 const STREAM_CALL_BYTES = 8_000_000;
@@ -134,10 +134,6 @@ function queueRequest(
     idempotencyKey,
     delaySeconds,
   };
-}
-
-function refused(message: string, status: number): Error {
-  return refusalOf(worldError(message, { status }));
 }
 
 async function queued(calls: Calls, request: QueueRequest): Promise<string> {
@@ -239,18 +235,9 @@ export function createWorldOver(connect: () => WorkflowNamespaces): World {
       queueName: ValidQueueName,
       messages: readonly { message: QueuePayload; opts?: QueueOptions }[],
     ) => {
-      const results: QueueBatchResult[] = [];
-      for (let at = 0; at < messages.length; at += QUEUED_AT_ONCE) {
-        const batch = messages.slice(at, at + QUEUED_AT_ONCE);
-        results.push(
-          ...(await Promise.all(
-            batch.map(({ message, opts }) =>
-              queuedOrNot(calls, queueRequest(queueName, message, opts)),
-            ),
-          )),
-        );
-      }
-      return results;
+      return inBatches(messages, ({ message, opts }) =>
+        queuedOrNot(calls, queueRequest(queueName, message, opts)),
+      );
     },
     isDeploymentUnavailableError: (error: unknown) =>
       (error as { readonly code?: unknown } | null)?.code === 'DEPLOYMENT_UNAVAILABLE',
@@ -262,6 +249,7 @@ export function createWorldOver(connect: () => WorkflowNamespaces): World {
       waitForTerminalStatus: (runId: string, params?: WaitForTerminalRunStatusParams) =>
         calls.run(runId, (run) => run.waitForRun(runId, params?.resolveData, params?.timeoutMs)),
       list: (params?: ListWorkflowRunsParams) => listRuns(calls, params),
+      deleteDataMany: (request: DeleteRunsDataRequest) => deleteRunsData(calls, request),
     },
     steps: {
       get: (runId: string, stepId: string, params?: Resolving) =>

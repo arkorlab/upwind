@@ -250,6 +250,36 @@ describe('a batch of messages', () => {
   });
 });
 
+describe('a request to delete the data of runs', () => {
+  it('says of a run it could not reach that it may be asked again, and fails none of the rest', async () => {
+    const world = createWorldOver(() => {
+      const objects: Record<string, Partial<RunCalls>> = {
+        wrun_1: { deleteData: (runId) => answered({ runId, outcome: 'deleted' }) },
+        wrun_2: { deleteData: () => Promise.reject(fault('overloaded', { overloaded: true })) },
+      };
+      return { run: namespaceOf((name) => objects[name]) } as unknown as WorkflowNamespaces;
+    });
+
+    await expect(
+      world.runs.deleteDataMany?.({ runIds: ['wrun_2', 'wrun_1'] }),
+    ).resolves.toMatchObject({
+      summary: { requested: 2, deleted: 1, failed: 1 },
+      results: [
+        { runId: 'wrun_2', outcome: 'failed', code: 'TRANSPORT', retryable: true },
+        { runId: 'wrun_1', outcome: 'deleted' },
+      ],
+    });
+  });
+
+  it('fails as a whole where no World is bound, rather than of every run', async () => {
+    publishFunctionEnv({});
+
+    await expect(createWorld().runs.deleteDataMany?.({ runIds: ['wrun_1'] })).rejects.toThrow(
+      'UPWIND_WORKFLOW_RUN',
+    );
+  });
+});
+
 describe('a stream written in one go', () => {
   it('goes in calls of a bounded size, in order, and none of them twice', async () => {
     const writeStream = vi.fn<RunCalls['writeStream']>(() => answered(null));

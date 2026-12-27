@@ -276,15 +276,16 @@ export class RunQueue {
     });
   }
 
-  /** Let the messages go that are waiting, as the run ends: the SDK does nothing on one of those. */
-  dropWaiting(now: number): void {
+  /**
+   * Let the messages go as the run ends: the SDK's handler does nothing on one for a run that has
+   * ended. One that is out is still waited for, and what it carries is not kept until it is back.
+   */
+  drop(now: number): void {
     const messages = this.#messages(now);
     for (const key of messages.keys()) {
-      if (!this.#out.has(key)) {
-        messages.delete(key);
-        this.#sql.exec('DELETE FROM messages WHERE key = ?', key);
-      }
+      this.#sql.exec('DELETE FROM messages WHERE key = ?', key);
     }
+    messages.clear();
   }
 
   /**
