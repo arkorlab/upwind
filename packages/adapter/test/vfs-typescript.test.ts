@@ -542,6 +542,7 @@ describe('vfs TypeScript peer library resolution', () => {
         }),
       );
       runtimes.push(runtime);
+      await runtime.ready;
       const response = await runtime.dispatchFetch('https://vfs.test/', {
         signal: AbortSignal.timeout(5000),
       });

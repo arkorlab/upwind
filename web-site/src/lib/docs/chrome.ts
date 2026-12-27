@@ -133,7 +133,7 @@ const en: DocsChrome = {
     },
   },
   callout: { note: 'Note', tip: 'Tip', caution: 'Caution', danger: 'Danger' },
-  footer: 'Upwind is made by Arkor, and is open source under the MIT and Apache 2.0 licences.',
+  footer: 'Upwind is made by Arkor, and is open source under the MIT and Apache 2.0 licenses.',
 };
 
 const ja: DocsChrome = {
@@ -167,7 +167,7 @@ const ja: DocsChrome = {
   copied: 'コピーしました',
   copyFailed: 'コピーできませんでした',
   copyCode: 'コードをコピー',
-  copyPage: 'ページをMarkdownでコピー',
+  copyPage: 'ページを Markdown でコピー',
   pageActions: 'ページの操作',
   moreActions: 'このページの別の読み方',
   copyPageDescription: 'このページを LLM 向けに Markdown でコピー',
