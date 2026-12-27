@@ -50,6 +50,8 @@ export const JA_PROSE: Readonly<Record<string, string>> = {
     "`next.config.mjs` に `experimental.maxPostponedStateSize: '25mb'` を追加しました。OpenNext のドキュメントにある設定ではありません。",
   'Without it Next.js 16.5.3 asks `node:zlib` to inflate the page’s resume data with a 500 MiB limit, `workerd` refuses any limit above 128 MiB, Next.js falls back to a data-only resume, and the dynamic parts never reach the document: all four features fail. With it, three pass.':
     'この設定がないと、Next.js 16.5.3 はページの再開用データを 500 MiB の上限で展開するよう `node:zlib` に求めますが、`workerd` は 128 MiB を超える上限を受け付けません。Next.js はデータのみの再開にフォールバックし、動的な部分がドキュメントに届かなくなるため、4 つの機能がすべて不合格になります。設定すると 3 つが合格します。',
+  'The original local run did not observe a shell entry change in 20 seconds. This window is a benchmark convention. The framework permits stale responses while revalidating.':
+    '当初のローカル計測では 20 秒間シェルのキャッシュ項目の更新を観測できませんでした。20 秒はベンチマーク上の観測枠です。再検証中に古い応答を返すことは仕様上許されています。',
   'Revalidating the tag of the `"use cache"` entry in the prerendered shell never replaces the shell: the request that regenerates it hangs in `workerd` and is cancelled. The runtime entry’s tag does work. The build itself warns that Cache Components are not fully supported on Cloudflare yet.':
     'プリレンダー済みシェルに含まれる `"use cache"` エントリーのタグを再検証しても、シェルは置き換わりません。シェルを再生成するリクエストが `workerd` 内でハングし、キャンセルされます。リクエスト時に作られるエントリーのタグは機能します。ビルド自体も、Cache Components は Cloudflare ではまだ完全には対応していないと警告します。',
   'Passes only with the undocumented `maxPostponedStateSize` setting above; with the documented setup alone the shell is served and nothing dynamic follows it. The same holds for streaming and for Cache Components.':
@@ -87,6 +89,8 @@ export const JA_PROSE: Readonly<Record<string, string>> = {
     '.next/server（Node.js サーバーの出力。Worker ではありません）',
   'Worker: every module of every Function in `.arkor/bundle.json`, plus the five Workers `upwind deploy` uploads from its own package, the edge and the agent with every deploy and the other three where they changed (identical for every application; they do not come out of the build that was timed). Assets: every static file, prerender body and postponed state the bundle names, each stored once — what a deploy stages in the project’s bucket.':
     'Worker：`.arkor/bundle.json` にある全 Function の全モジュールに、`upwind deploy` が自身のパッケージからアップロードする 5 つの Worker を加えたものです（edge と agent はデプロイのたびに、ほかの 3 つは内容が変わったときにアップロードされます。5 つともどのアプリでも同じで、計測したビルドの出力ではありません）。アセット：バンドルが指す静的ファイル、プリレンダーの本体、postponed state のすべてを、重複なく 1 つずつ数えたものです。デプロイ時にプロジェクトのバケットへ置かれます。',
+  'The timed command is `upwind deploy --build-only`. It sets a deployment ID, leaves prefetch segments out of the Function and writes the note needed by `--prebuilt`. No account is used.':
+    '計測する `upwind deploy --build-only` はデプロイ ID を設定し、Function からプリフェッチセグメントを除き、`--prebuilt` に必要な情報を書き出します。アカウントにはアクセスしません。',
   'This is the bundle `upwind build` writes, the one `upwind preview` serves. The build `upwind deploy` runs also sets a deployment id and leaves prefetch segments out of the Function, which makes the Function slightly smaller; it was not weighed.':
     'これは `upwind build` が書き出すバンドルで、`upwind preview` が配信するものです。`upwind deploy` が実行するビルドは、さらにデプロイ ID を設定し、プリフェッチ用のセグメントを Function から除くため、Function がわずかに小さくなります。そちらは計量していません。',
   'app Function (built by this build)': 'app Function（このビルドの出力）',

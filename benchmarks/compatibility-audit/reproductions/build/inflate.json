@@ -1,0 +1,45 @@
+{
+  "node": "v24.24.0",
+  "workerd": "1.20261217.1",
+  "miniflare": "5.20261217.0",
+  "nodeResponses": [
+    {
+      "limitMiB": 125,
+      "value": "{\"store\":{}}"
+    },
+    {
+      "limitMiB": 128,
+      "value": "{\"store\":{}}"
+    },
+    {
+      "limitMiB": 129,
+      "value": "{\"store\":{}}"
+    },
+    {
+      "limitMiB": 500,
+      "value": "{\"store\":{}}"
+    }
+  ],
+  "workerResponses": [
+    {
+      "limitMiB": 125,
+      "value": "{\"store\":{}}"
+    },
+    {
+      "limitMiB": 128,
+      "value": "{\"store\":{}}"
+    },
+    {
+      "limitMiB": 129,
+      "name": "RangeError",
+      "code": "ERR_OUT_OF_RANGE",
+      "error": "The value of \"options.maxOutputLength\" is out of range. It must be >= 1 and <= 134217728. Received 135266304"
+    },
+    {
+      "limitMiB": 500,
+      "name": "RangeError",
+      "code": "ERR_OUT_OF_RANGE",
+      "error": "The value of \"options.maxOutputLength\" is out of range. It must be >= 1 and <= 134217728. Received 524288000"
+    }
+  ]
+}

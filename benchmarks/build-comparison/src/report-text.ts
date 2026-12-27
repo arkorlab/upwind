@@ -131,7 +131,9 @@ export const EN: ReportText = {
     'static-page': 'Static page',
     'cookie-page': 'Cookie-dependent page',
     'og-image': 'Dynamic OG image',
-    'static-shell-first': 'Static shell arrives first',
+    'static-shell-first': 'Shell arrival and cache age (combined)',
+    'shell-arrival': 'Shell arrives before delayed content',
+    'shell-entry-age': 'Shell cache entry predates server start',
     streaming: 'Dynamic content streams',
     'cache-components': 'Cache Components (`"use cache"`)',
     'tag-revalidation': 'Revalidation by tag',
@@ -159,7 +161,7 @@ export const EN: ReportText = {
     harness: 'harness',
   },
   bothFixtures: 'both',
-  notSupported: 'Not supported:',
+  notSupported: 'Known limitations and earlier observations',
 
   timingHeading: '## Build time and memory',
   scenarios: {
@@ -260,7 +262,9 @@ export const JA: ReportText = {
     'static-page': '静的ページ',
     'cookie-page': 'Cookie で内容が変わるページ',
     'og-image': '動的 OG 画像',
-    'static-shell-first': '静的シェルの先着',
+    'static-shell-first': 'シェルの先着とキャッシュの生成時刻（複合判定）',
+    'shell-arrival': '遅延部分より先にシェルが到着',
+    'shell-entry-age': 'シェルのキャッシュ項目がサーバー起動前に生成済み',
     streaming: '動的コンテンツのストリーミング',
     'cache-components': 'Cache Components（`"use cache"`）',
     'tag-revalidation': 'タグによる再検証',
@@ -288,7 +292,7 @@ export const JA: ReportText = {
     harness: 'ハーネス',
   },
   bothFixtures: '両方',
-  notSupported: '対応していないもの：',
+  notSupported: '既知の制約と過去の観測結果',
 
   timingHeading: '## ビルド時間とメモリー',
   scenarios: {

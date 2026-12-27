@@ -23,6 +23,7 @@ export interface FeatureResult {
 }
 
 export interface ProbeContext {
+  readonly initialResponse?: import('../lib/http.ts').HttpResult;
   /** No trailing slash. */
   readonly baseUrl: string;
   /** Wall-clock time just before the server process was started. */

@@ -111,11 +111,11 @@ export const opennext: Target = {
     {
       fixture: 'cache-components',
       feature: 'tag-revalidation',
-      why: 'Revalidating the tag of the `"use cache"` entry in the prerendered shell never replaces the shell: the request that regenerates it hangs in `workerd` and is cancelled. The runtime entry’s tag does work. The build itself warns that Cache Components are not fully supported on Cloudflare yet.',
+      why: 'The original local run did not observe a shell entry change in 20 seconds. This window is a benchmark convention. The framework permits stale responses while revalidating.',
     },
     {
       fixture: 'cache-components',
-      feature: 'static-shell-first',
+      feature: 'shell-arrival',
       why: 'Passes only with the undocumented `maxPostponedStateSize` setting above; with the documented setup alone the shell is served and nothing dynamic follows it. The same holds for streaming and for Cache Components.',
     },
   ],

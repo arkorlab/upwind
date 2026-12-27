@@ -58,11 +58,14 @@ interface Document {
 
 /** Reads `/` to its end, noting when each marked part of it arrived. */
 async function readDocument(context: ProbeContext): Promise<Document> {
-  const marks = [...SHELL_MARKS, ...DYNAMIC_MARKS];
   const response = await request(`${context.baseUrl}/`, {
     headers: NAVIGATION,
-    markers: marks.map(markerOf),
+    markers: WIRE_MARKERS,
   });
+  return parseDocument(response);
+}
+
+function parseDocument(response: HttpResult): Document {
   const at = (name: string): number | undefined => response.markerAtMs[markerOf(name)];
   const shellTimes = SHELL_MARKS.map(at);
   return {
@@ -97,26 +100,33 @@ function checkDocument(record: FeatureRecorder, label: string, document: Documen
   );
 }
 
-/**
- * The static shell is on the wire before the dynamic parts are ready, and it is the build's own:
- * the cache entry written into it was made before the server started.
- */
+/** Collect the same wire markers on the first successful navigation and on a warm request. */
+export const WIRE_MARKERS = [...SHELL_MARKS, ...DYNAMIC_MARKS].map(markerOf);
+
+function timingOf(document: Document) {
+  return {
+    headers: round(document.response.headersAtMs),
+    firstByte: round(document.response.firstByteAtMs),
+    shell: round(document.shellAtMs),
+    dynamicFast: round(document.fastAtMs),
+    dynamicSlow: round(document.slowAtMs),
+    end: round(document.response.endAtMs),
+  };
+}
+
+/** Arrival order alone says nothing about when HTML was rendered. */
 export function probeStaticShellFirst(context: ProbeContext): Promise<FeatureResult> {
-  return guarded('static-shell-first', 'Static shell arrives first', async (record) => {
+  return guarded('shell-arrival', 'Shell arrives before delayed content', async (record) => {
     const delays = await delaysOf(context.fixtureDir);
     const document = await readDocument(context);
     if (!checkDocument(record, 'document', document)) {
       return;
     }
     const { shellAtMs, fastAtMs, slowAtMs } = document;
-    record.note('timingsMs', {
-      headers: round(document.response.headersAtMs),
-      firstByte: round(document.response.firstByteAtMs),
-      shell: round(shellAtMs),
-      dynamicFast: round(fastAtMs),
-      dynamicSlow: round(slowAtMs),
-      end: round(document.response.endAtMs),
-    });
+    if (context.initialResponse !== undefined) {
+      record.note('firstReadyNavigationMs', timingOf(parseDocument(context.initialResponse)));
+    }
+    record.note('timingsMs', timingOf(document));
     record.note('delaysMs', delays);
     if (
       !record.check(
@@ -140,11 +150,21 @@ export function probeStaticShellFirst(context: ProbeContext): Promise<FeatureRes
       slowAtMs - shellAtMs >= delays.slow * DELAY_FRACTION,
       `shell at ${round(shellAtMs)} ms, slow part at ${round(slowAtMs)} ms`,
     );
+  });
+}
+
+/** Keep the original age requirement separate. A timestamp on cached data cannot date HTML. */
+export function probeShellEntryAge(context: ProbeContext): Promise<FeatureResult> {
+  return guarded('shell-entry-age', 'Shell cache entry predates server start', async (record) => {
+    const document = await readDocument(context);
+    if (!checkDocument(record, 'document', document)) {
+      return;
+    }
     const entry = findFirst(document.response.text, 'cached-shell');
     const createdAtMs = Date.parse(entry?.text ?? '');
     record.note('shellEntry', entry);
     record.check(
-      'the shell is the one the build prerendered (its cache entry predates the server)',
+      'the shell cache entry predates the server',
       Number.isFinite(createdAtMs) && createdAtMs < context.serverStartedAtMs,
       `shell entry created at ${entry?.text ?? 'nothing'}, server started at ${new Date(context.serverStartedAtMs).toISOString()}`,
     );
@@ -220,20 +240,13 @@ interface Entries {
   readonly runtimeCreatedAt: string | undefined;
 }
 
-const ENTRY_COMPLETE = new RegExp(
-  `${markerOf('cached-shell')}[^<>]*>[^<]*</code>[\\s\\S]*${markerOf('cached-runtime')}[^<>]*>[^<]*</code>`,
-  'u',
-);
-
-/** The two cache entries on `/`, read without waiting for the slow part. */
+/** Read to EOF. Closing after the cache markers can cancel response work in a Worker. */
 async function readEntries(context: ProbeContext): Promise<Entries> {
-  const response = await request(`${context.baseUrl}/`, {
-    headers: NAVIGATION,
-    stopWhen: (text) => ENTRY_COMPLETE.test(text),
-  });
+  const response = await request(`${context.baseUrl}/`, { headers: NAVIGATION });
   const shell = findFirst(response.text, 'cached-shell');
   const runtime = findFirst(response.text, 'cached-runtime');
-  let failure = pageFailure(response);
+  let failure =
+    pageFailure(response) ?? (isWholeDocument(response.text) ? undefined : 'incomplete HTML');
   if (failure === undefined && (shell?.id === undefined || runtime?.id === undefined)) {
     failure = 'the document does not carry both cache entries';
   }
@@ -317,18 +330,27 @@ async function pollForChange(
   context: ProbeContext,
   entry: 'shell' | 'runtime',
   previous: string | undefined,
-): Promise<{ entries: Entries | undefined; requests: number; elapsedMs: number }> {
+): Promise<{
+  entries: Entries | undefined;
+  requests: number;
+  elapsedMs: number;
+  failures: string[];
+}> {
   const started = Date.now();
   let requests = 0;
+  const failures: string[] = [];
   while (Date.now() - started < POLL_DEADLINE_MS) {
     const entries = await readEntries(context);
     requests += 1;
+    if (entries.failure !== undefined) {
+      failures.push(entries.failure);
+    }
     if (entries.failure === undefined && entries[entry] !== previous) {
-      return { entries, requests, elapsedMs: Date.now() - started };
+      return { entries, requests, failures, elapsedMs: Date.now() - started };
     }
     await sleep(POLL_INTERVAL_MS);
   }
-  return { entries: undefined, requests, elapsedMs: Date.now() - started };
+  return { entries: undefined, requests, failures, elapsedMs: Date.now() - started };
 }
 
 async function settles(
@@ -385,13 +407,19 @@ export function probeTagRevalidation(context: ProbeContext): Promise<FeatureResu
       }
       const changed = await pollForChange(context, entry, current[entry]);
       record.note(`${entry}Change`, {
+        failures: changed.failures,
         requests: changed.requests,
         elapsedMs: changed.elapsedMs,
         entries: changed.entries,
       });
+      record.check(
+        `every ${entry} poll returned both entries in a complete document`,
+        changed.failures.length === 0,
+        JSON.stringify(changed.failures),
+      );
       if (
         !record.check(
-          `the ${entry} entry was replaced after its tag was revalidated`,
+          `the ${entry} entry was replaced during the polling window after its tag was revalidated`,
           changed.entries !== undefined,
           changed.entries === undefined
             ? `still ${current[entry]} after ${changed.requests} requests over ${changed.elapsedMs} ms`

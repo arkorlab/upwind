@@ -23,6 +23,7 @@ import {
   resolveCommand,
   writeEditToken,
 } from './lib/workspace.ts';
+import { WIRE_MARKERS } from './probes/cache-components.ts';
 import { type FeatureResult, type FixtureName, runProbes } from './probes/index.ts';
 import type { Phase, Step, Target, TargetName } from './targets/types.ts';
 
@@ -310,6 +311,7 @@ export async function runCase(input: CaseInput): Promise<RunRecord> {
     env: { ...env, ...serve.env },
     port,
     logFile: serveLog,
+    ...(fixture === 'cache-components' && { navigationMarkers: WIRE_MARKERS }),
     readyPath: '/',
     readyLog: serve.readyLog,
     readyTimeoutMs: SERVER_READY_TIMEOUT_MS,
@@ -319,6 +321,7 @@ export async function runCase(input: CaseInput): Promise<RunRecord> {
   }
   try {
     const report = await runProbes(fixture, {
+      initialResponse: server.initialResponse,
       baseUrl: server.baseUrl,
       serverStartedAtMs: server.startedAtMs,
       editToken: input.editToken,

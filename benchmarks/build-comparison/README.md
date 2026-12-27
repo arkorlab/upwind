@@ -129,7 +129,7 @@ every `pnpm run`. The `node_modules` is the one pnpm lays out by default, links 
 | Target     | What builds                                                                                                      | Build command                                                   | Served locally by                                       |
 | ---------- | ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------- |
 | `next`     | Next.js 16.5.3, Turbopack. The reference for behaviour.                                                          | `next build`                                                    | `next start`, on Node.js                                |
-| `upwind`   | The same `next build`, with the published `@stayingupwind/adapter` 0.9.0 on Next.js's Adapter API.               | `upwind build`                                                  | `upwind preview`: edge, cache and Function in `workerd` |
+| `upwind`   | The same `next build`, with the published `@stayingupwind/adapter` 0.9.0 on Next.js's Adapter API.               | `upwind deploy --build-only`                                    | `upwind preview`: edge, cache and Function in `workerd` |
 | `opennext` | The same `next build` with standalone output, post-processed by `@opennextjs/cloudflare` 1.21.2 into one Worker. | `opennextjs-cloudflare build`, then `wrangler deploy --dry-run` | `opennextjs-cloudflare preview`: `wrangler dev`         |
 | `vinext`   | vinext 1.4.9: the Next.js API surface as a Vite plugin. Next.js is not installed.                                | `vite build`                                                    | `vite preview`, running the built Worker in `workerd`   |
 
@@ -139,7 +139,16 @@ every `pnpm run`. The `node_modules` is the one pnpm lays out by default, links 
 `wrangler deploy --dry-run` uploads nothing. It is part of the OpenNext build here because
 `opennextjs-cloudflare build` does not write the Worker a deploy uploads: it writes an entry that
 Wrangler bundles when it deploys. The other two Worker targets write their upload during the build.
-`summary.md` times the two commands separately as well as together.
+`summary.md` times the two commands separately as well as together. These are local
+artifact-generation commands. Preview startup, cache population, account checks, remote resource
+provisioning and uploads are outside the timer. OpenNext preview bundles the entry again. The
+dry-run output is weighed but is not served byte-for-byte. Upwind uses the offline
+`--build-only` path and verifies the sidecar's deployment ID against the bundle. The older
+`upwind build` wrote a preview bundle that `--prebuilt` would refuse.
+
+The [audit](../compatibility-audit/reproductions/build/README.md) separates the historical and
+revised protocols. [Manual CI](../../.github/workflows/build-comparison.yaml) runs on one
+runner, uses no production credentials and preserves failed attempts in the artifact.
 
 ## What counts as working
 
@@ -148,15 +157,25 @@ read back over HTTP as it arrives. A page is asked for the way a browser asks wh
 it — the `Accept` and `Sec-Fetch-*` headers of a navigation — because a host may answer that
 differently from a bare request, and it is the request a visitor makes.
 
-| Feature                    | What has to be true                                                                                                                                                                                                                                                                  |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Static page                | `/` answers 200 with a whole document; three requests get the same render; the time written into it predates the server's start, so the build made it.                                                                                                                               |
-| Cookie-dependent page      | No cookie, visitor A, visitor B, no cookie again: each gets its own greeting, rendered after the server started, and none may be stored by a shared cache.                                                                                                                           |
-| Dynamic OG image           | A whole PNG — every chunk's checksum, through `IEND`, pixels that inflate — of 1200×630, with more than one colour in it, and different pixels for a different title.                                                                                                                |
-| Static shell arrives first | The shell and both fallbacks are on the wire at least half of each delay before the delayed parts (200 ms and 800 ms), and the shell's cache entry predates the server's start: it is the build's prerender, not a render on demand.                                                 |
-| Dynamic content streams    | The fast part arrives at least 600 ms before the slow one, the slow one really waited, both were rendered after the server started, and no two requests get the same parts.                                                                                                          |
-| Cache Components           | Three requests see the same shell entry and the same runtime entry, and the runtime entry was made by the running server.                                                                                                                                                            |
-| Revalidation by tag        | Revalidating an unrelated tag changes neither entry. Revalidating `bench-runtime` replaces the runtime entry and leaves the shell's; revalidating `bench-shell` does the reverse. Each new entry postdates its revalidation and then stays. A stale answer or two first is accepted. |
+| Feature                 | What has to be true                                                                                                                                                                                                                                                                     |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Static page             | `/` answers 200 with a whole document; three requests get the same render; the time written into it predates the server's start, so the build made it.                                                                                                                                  |
+| Cookie-dependent page   | No cookie, visitor A, visitor B, no cookie again: each gets its own greeting, rendered after the server started, and none may be stored by a shared cache.                                                                                                                              |
+| Dynamic OG image        | A whole PNG — every chunk's checksum, through `IEND`, pixels that inflate — of 1200×630, with more than one colour in it, and different pixels for a different title.                                                                                                                   |
+| Shell arrives first     | The shell and both fallbacks are on the wire at least half of each delay before the delayed parts (200 ms and 800 ms).                                                                                                                                                                  |
+| Shell cache entry age   | The cached shell value predates server startup. This is evidence about the age of the data. Dating the HTML itself needs a separate inspection of the built output.                                                                                                                     |
+| Dynamic content streams | The fast part arrives at least 600 ms before the slow one, the slow one really waited, both were rendered after the server started, and no two requests get the same parts.                                                                                                             |
+| Cache Components        | Three requests see the same shell entry and the same runtime entry, and the runtime entry was made by the running server.                                                                                                                                                               |
+| Revalidation by tag     | Revalidating an unrelated tag changes neither entry. Revalidating `bench-runtime` replaces the runtime entry and leaves the shell's; revalidating `bench-shell` does the reverse. Each new entry postdates its revalidation and then stays. Stale responses are allowed during polling. |
+
+On Cache Components the first successful readiness navigation is recorded separately from
+the subsequent warm request. Earlier unsuccessful readiness attempts remain in
+`serverWarmup`. The times describe HTTP bytes and marker arrivals, without measuring paint.
+All probes now consume responses through EOF, including cache and tag checks. Each
+`revalidateTag(tag, 'max')` change starts new polls for up to 20 seconds (250 ms between
+complete responses). An outstanding request can finish later. This is an observation window.
+Next.js promises no 20-second bound on background revalidation. A missing change fails the
+fixture requirement and does not establish permanent non-support.
 
 Three more checks guard the harness rather than compare the targets. **Client assets**: every
 script and stylesheet the page names answers, whole. **Source edit**: the page carries the token the

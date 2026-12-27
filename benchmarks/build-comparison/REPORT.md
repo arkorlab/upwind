@@ -1,14 +1,20 @@
 # Upwind, OpenNext and vinext: what each build takes, and what it gives
 
+> **Historical measurement.** See the [audit correction](../compatibility-audit/reproductions/build/README.md).
+> vinext delivered the shell first. Its cached value was newer than the server process.
+> OpenNext's entry did not change within the original observation window, during which the
+> client cut responses short. The old Upwind command wrote a preview bundle. The other
+> commands included Worker bundling. These figures do not establish deployment speed or
+> overall feature support.
+
 **English** · [日本語](REPORT.ja.md)
 
 The same two Next.js apps, built for Cloudflare Workers with Upwind 0.9.0, OpenNext 1.21.2 and vinext
 1.4.9, beside a plain `next build`. Measured on 2026-12-26.
 
-- **Upwind is the one that passes every check.** On an app with Cache Components, OpenNext failed to
-  revalidate the prerendered shell by tag, and vinext does not prerender the shell.
-- **Upwind has the shortest build of the three.** A clean build took 2.9 s, against 4.4 s with
-  vinext and 9.1 s with OpenNext. After one file changed: 1.7 s, 3.1 s and 7.7 s, in that order.
+- The old probe combined early delivery with the age of the cached value. The table below separates them.
+- On `core` the median clean build took 2.87 s for Upwind's preview bundle, 4.35 s for vinext
+  and 7.84 s for OpenNext. Including the subsequent Wrangler bundle brings OpenNext to 9.05 s.
 - **Upwind's build needs the least memory of the three:** 861 MiB at its peak, against 1,069 MiB with
   vinext and 1,253 MiB with OpenNext.
 - **vinext uploads the least:** 3.28 MiB of Worker modules. Upwind's are 5.66 MiB, and OpenNext's
@@ -45,12 +51,13 @@ One clean build of each app on each target, served locally and probed before any
 | Cookie-dependent page | pass    | pass   | pass     | pass   |
 | Dynamic OG image      | pass    | pass   | pass     | pass   |
 
-| `cache-components`         | Next.js | Upwind | OpenNext | vinext   |
-| -------------------------- | ------- | ------ | -------- | -------- |
-| Static shell arrives first | pass    | pass   | pass ¹   | **fail** |
-| Dynamic content streams    | pass    | pass   | pass ¹   | pass     |
-| Cache Components           | pass    | pass   | pass ¹   | pass     |
-| Revalidation by tag        | pass    | pass   | **fail** | pass     |
+| `cache-components`                 | Next.js | Upwind | OpenNext | vinext   |
+| ---------------------------------- | ------- | ------ | -------- | -------- |
+| Shell arrives first                | pass    | pass   | pass ¹   | pass     |
+| Shell cache entry predates startup | pass    | pass   | pass ¹   | **fail** |
+| Dynamic content streams            | pass    | pass   | pass ¹   | pass     |
+| `use cache` entry reuse            | pass    | pass   | pass ¹   | pass     |
+| Tag change during observation      | pass    | pass   | **fail** | pass     |
 
 ¹ With `experimental.maxPostponedStateSize: '25mb'` in `next.config.mjs`, which is not part of
 OpenNext's documented setup. Without it, Next.js asks `node:zlib` to inflate the page's resume data
@@ -58,11 +65,10 @@ with a 500 MiB limit, `workerd` refuses any above 128 MiB, and all four checks f
 
 - **OpenNext** still served the old shell after 20 s of requests, once its tag was revalidated. Its
   build prints that Cache Components are not fully supported on Cloudflare yet.
-- **vinext** renders the shell for each request, not in the build. Its README lists partial shells
-  among its known gaps.
+- **vinext** delivered the shell at 12.2 ms and the delayed parts at 408.8 ms and 1,609.9 ms.
+  The time of creation of a cache entry alone cannot establish when the HTML was rendered.
 
-A build that does less is not a faster build of the same app, so **neither is timed on
-`cache-components`**.
+The original preflight criteria excluded both targets from timing on `cache-components`.
 
 ## Build time
 

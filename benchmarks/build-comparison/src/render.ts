@@ -101,7 +101,18 @@ function featureSection(
   fixture: FixtureName,
   text: ReportText,
 ): string {
-  const names = [...FEATURES[fixture], 'assets', 'source-edit', 'hydration'];
+  // A historical result combined arrival and cache age. Never relabel it as either new probe.
+  const legacy =
+    fixture === 'cache-components' &&
+    summary.features.some((run) => run.features['static-shell-first'] !== undefined);
+  const names = [
+    ...(legacy
+      ? ['static-shell-first', 'streaming', 'cache-components', 'tag-revalidation']
+      : FEATURES[fixture]),
+    'assets',
+    'source-edit',
+    'hydration',
+  ];
   const of = (target: TargetName) =>
     summary.features.find((entry) => entry.fixture === fixture && entry.target === target);
   const rows = names.map((feature) => [

@@ -1,0 +1,23 @@
+{
+  "buildId": "ed23ebf2-1d4a-4d11-bb2d-954b5eace26e",
+  "trailingSlash": false,
+  "routes": [
+    {
+      "route": "/api/revalidate",
+      "status": "skipped",
+      "reason": "api"
+    },
+    {
+      "route": "/",
+      "status": "skipped",
+      "reason": "dynamic"
+    },
+    {
+      "route": "/404",
+      "status": "rendered",
+      "revalidate": false,
+      "router": "app"
+    }
+  ],
+  "pregeneratedConcretePaths": [["/404", ["/404"]]]
+}
