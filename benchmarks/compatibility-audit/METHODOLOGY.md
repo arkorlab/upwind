@@ -83,8 +83,12 @@ Each is set up as its own documentation says, and by no undocumented option:
   [its guide](https://opennext.js.org/cloudflare/howtos/assets) says to do where files are behind middleware.
   Its template does not, because it costs more. In a monorepo it runs in the application's package, or is told
   where the application is.
-- **vinext:** `vinext init --platform=cloudflare`, with the cache its documentation recommends, and without
-  `--prerender`, whose output a Cloudflare deployment does not serve with that cache.
+- **vinext:** `vinext init --platform=cloudflare` with KV for its data cache, and without `--prerender`, whose
+  output a Cloudflare deployment does not serve with that cache. vinext's documentation recommends another
+  cache, the Workers Response Store, and we had meant to use it. On the 226 files where a cache matters it
+  failed 27 more comparable cases than KV: the local preview has no Workers Cache, which the Response Store is
+  built on (`ctx.cache is absent`, in vinext's own log). We would have charged vinext for our simulation, so
+  the main run has KV. [Both are published](results/diagnostics/vinext-cache.csv).
 - **All three** are told the port they are served on, as `next start` is.
 
 Where a tool works better with an option that nobody documents for it, the main run does not have it, and the

@@ -28,13 +28,14 @@
     "adapter": "opennext",
     "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
     "execution_phase": "assertion",
-    "title": "Cache Components: a page prerendered at run time hangs and is answered 500",
+    "title": "Cache Components: a prerender at run time is cut short by the order in which workerd runs tasks",
     "expected": "A dynamic path not in generateStaticParams is prerendered on its first visit and served",
-    "actual": "500: workerd \"your Worker's code had hung\"; later requests for the path get 500, \"This promise was created by a request that has since ended\"",
+    "actual": "In most suites 500: workerd \"your Worker's code had hung\", and later requests for the path get 500, \"This promise was created by a request that has since ended\". In 17 cases no server error: a prefetch or a page without the content the prerender should have made",
     "original_error": "page.waitForSelector: Timeout 5000ms exceeded. | Call log: | - waiting for locator('#root-params') to be visible | 586 | || server log: The Workers runtime canceled this request because it detected that your Worker's code had hung",
     "root_cause": "A prerender of Next.js is a sequence of setTimeout(0) tasks, and the immediates React schedules in one of them have to run before the next, once the microtasks are done. Next.js arranges that with process.nextTick and with _idleStart of a timer. In workerd nextTick is a microtask among the others and a timer has no _idleStart, so the immediates run too early, the prerender is cut short and never completes. The adapter does not compensate; it warns at build that Cache Components are not fully supported. The Batcher of the response cache (one request waiting for the promise of another) only spreads the failure to later requests: with it removed the same 31 cases fail",
     "evidence": [
-      "143 case(s): {'failed': 143}; 23 suite(s): app-dir/param-matching-routing/param-matching-routing.test.ts (19), app-dir/segment-cache/prefetch-static-shell/prefetch-static-shell.test.ts (18), app-dir/segment-cache/vary-params-base-dynamic/vary-params-base-dynamic.test.ts (15), app-dir/segment-cache/prefetch-app-shell/prefetch-app-shell.test.ts (12), app-dir/segment-cache/cached-navigations/cached-navigations.test.ts (11), app-dir/segment-cache/prefetch-fallback-static/prefetch-fallback-static.test.ts (8), app-dir/param-matching-ensure-static/param-matching-ensure-static.partial-prefetching.test.ts (7), app-dir/param-matching-ensure-static/param-matching-ensure-static.test.ts (7), app-dir/partial-fallback-shell-upgrade/partial-fallback-shell-upgrade.test.ts (7), app-dir/fallback-shells/fallback-shells.test.ts (6), app-dir/segment-cache/prefetch-inlining/prefetch-inlining.test.ts (5), app-dir/adapter-route-navigation/adapter-route-navigation.test.ts (4)"
+      "144 case(s); 29 suite(s): app-dir/param-matching-routing/param-matching-routing.test.ts (19), app-dir/segment-cache/prefetch-static-shell/prefetch-static-shell.test.ts (16), app-dir/segment-cache/vary-params-base-dynamic/vary-params-base-dynamic.test.ts (14), app-dir/segment-cache/prefetch-app-shell/prefetch-app-shell.test.ts (12), app-dir/segment-cache/cached-navigations/cached-navigations.test.ts (11), app-dir/segment-cache/vary-params/vary-params.test.ts (9), app-dir/param-matching-ensure-static/param-matching-ensure-static.partial-prefetching.test.ts (7), app-dir/param-matching-ensure-static/param-matching-ensure-static.test.ts (7), app-dir/fallback-shells/fallback-shells.test.ts (6), app-dir/segment-cache/prefetch-inlining/prefetch-inlining.test.ts (5), app-dir/adapter-route-navigation/adapter-route-navigation.test.ts (4), app-dir/ensure-static-navigation-runtime/ensure-static-navigation-runtime.partial-prefetching.test.ts (4)",
+      "results/diagnostics/opennext-cache-components.csv has each case under each change"
     ],
     "source_refs": [
       "next/src/server/app-render/app-render-scheduling.ts",
@@ -45,9 +46,36 @@
     ],
     "reproduction": "benchmarks/compatibility-audit/reproductions/opennext/cache-components-blocking, task-order",
     "remediation": "None by configuration. A scheduler in the adapter",
-    "result_after_remediation": "DIAGNOSIS ONLY, built Worker patched with the task scheduler of Upwind (with maxPostponedStateSize 25mb and NEXT_ENABLE_ADAPTER=0): fallback-shells 14 failed to 0, param-matching-routing 19 failed to 0; minimal application 4 of 5 requests failed to 0. Without the patch, NEXT_ENABLE_ADAPTER=0 and 25mb leave fallback-shells at 6, param-matching-routing at 19, prefetch-app-shell at 12, prefetch-static-shell at 18, cached-navigations at 12",
+    "result_after_remediation": "DIAGNOSIS ONLY, the built Worker patched with the task scheduler of Upwind, with maxPostponedStateSize 25mb and NEXT_ENABLE_ADAPTER=0: 140 of the 144 pass, and no log has the hang any more. With NEXT_ENABLE_ADAPTER=0 and 25mb and no patch, the 85 of them that were tried all fail",
     "confidence": "high",
-    "uncertainty": "the patch was tried on 2 suites and the minimal application; the other suites are here by the same error in their log. The stub adapter of the fixture cache-components is not behind this group: no fixture left in it reads the flag, and the minimal application has no adapterPath"
+    "uncertainty": "4 cases (non-ascii-cache-tags) are here by the error in their log alone: their application reads a host at build that the diagnosis could not reach. Each case was run once with the patch"
+  },
+  {
+    "id": "ON-CC-AFTER-HANG",
+    "adapter": "opennext",
+    "classification": "UNRESOLVED",
+    "execution_phase": "assertion",
+    "title": "Cache Components: fails on the hang, and fails without it too",
+    "expected": "A fallback shell is upgraded in the background after its first visit; a prefetch waits for the page generated on demand and does not use a runtime prefetch instead",
+    "actual": "As published, the hang of ON-CC-HANG. With it removed: the shell is not upgraded, or a runtime prefetch answers where a static one is asserted",
+    "original_error": "page.waitForSelector: Timeout 5000ms exceeded. | Call log: | - waiting for locator('#root-params') to be visible | 586 | || server log: The Workers runtime canceled this request because it detected that your Worker's code had hung",
+    "root_cause": "The first cause is the one of ON-CC-HANG. A second one is behind it and was not established. That the background regeneration of a fallback shell does not happen under OpenNext is a candidate",
+    "evidence": [
+      "16 case(s); 4 suite(s): app-dir/segment-cache/prefetch-fallback-static/prefetch-fallback-static.test.ts (8), app-dir/partial-fallback-shell-upgrade/partial-fallback-shell-upgrade.test.ts (5), app-dir/segment-cache/prefetch-static-shell/prefetch-static-shell.test.ts (2), app-dir/segment-cache/vary-params-base-dynamic/vary-params-base-dynamic.test.ts (1)",
+      "results/diagnostics/opennext-cache-components.csv has each case under each change"
+    ],
+    "source_refs": [
+      "next/src/server/app-render/app-render-scheduling.ts",
+      "next/src/server/node-environment-extensions/fast-set-immediate.external.ts:322-380",
+      "next/src/lib/batcher.ts",
+      "opennextjs-cloudflare@1.21.2 packages/cloudflare/src/cli/build/build.ts:101",
+      "opennextjs-cloudflare@1.21.2 packages/cloudflare/src/cli/build/patches/plugins/use-cache-dedupe.ts"
+    ],
+    "reproduction": "benchmarks/compatibility-audit/reproductions/opennext/cache-components-blocking",
+    "remediation": "None known",
+    "result_after_remediation": "With 25mb and the patch (diagnosis only) all 16 still fail, and no log has the hang",
+    "confidence": "medium",
+    "uncertainty": "The second cause"
   },
   {
     "id": "ON-EDGE-BUILD",
@@ -128,7 +156,8 @@
     "original_error": "Error: expect(received).toBe(expected) // Object.is equality | Expected: \"PUBLISHED\" | Received: \"\" || server log: Failed to parse postponed state",
     "root_cause": "Next.js inflates the resume data with maxOutputLength = 5 x experimental.maxPostponedStateSize (default 100 MB, so 500 MiB); node:zlib of workerd refuses more than 128 MiB. OpenNext neither lowers the setting nor documents it. This repository sets it to 25mb for OpenNext in its build and Cache Components comparison and did not here: the two published tables use different setups",
     "evidence": [
-      "46 case(s): {'failed': 46}; 13 suite(s): app-dir/fallback-shells/fallback-shells.test.ts (8), app-dir/segment-cache/prefetch-runtime/prefetch-runtime.test.ts (7), app-dir/sub-shell-generation/sub-shell-generation.test.ts (6), app-dir/resume-data-cache/resume-data-cache.partial-prefetching.test.ts (5), app-dir/resume-data-cache/resume-data-cache.test.ts (5), app-dir/param-matching-root-params/param-matching-root-params.test.ts (4), app-dir/prefetch-true-instant/prefetch-true-instant.test.ts (2), app-dir/segment-cache/cached-navigations/cached-navigations-partial-prefetching.test.ts (2), app-dir/use-cache-default-profile-expire-zero/use-cache-default-profile-expire-zero.test.ts (2), app-dir/use-cache-short-stale/use-cache-short-stale.test.ts (2), app-dir/draft-mode-resume-data-cache/draft-mode-resume-data-cache.test.ts (1), app-dir/segment-cache/cached-navigations/cached-navigations-global-runtime.test.ts (1)"
+      "31 case(s); 8 suite(s): app-dir/fallback-shells/fallback-shells.test.ts (8), app-dir/resume-data-cache/resume-data-cache.partial-prefetching.test.ts (5), app-dir/resume-data-cache/resume-data-cache.test.ts (5), app-dir/mpa-server-action-html/mpa-server-action-html.test.ts (4), app-dir/param-matching-root-params/param-matching-root-params.test.ts (4), app-dir/use-cache-default-profile-expire-zero/use-cache-default-profile-expire-zero.test.ts (2), app-dir/use-cache-short-stale/use-cache-short-stale.test.ts (2), app-dir/draft-mode-resume-data-cache/draft-mode-resume-data-cache.test.ts (1)",
+      "results/diagnostics/opennext-cache-components.csv has each case under each change"
     ],
     "source_refs": [
       "next/src/server/resume-data-cache/resume-data-cache.ts:288-299",
@@ -137,9 +166,9 @@
     ],
     "reproduction": "benchmarks/compatibility-audit/reproductions/opennext/cache-components-minimal (GET /)",
     "remediation": "experimental.maxPostponedStateSize: \"25mb\", one line of public Next.js configuration, stated as an addition to the documented setup",
-    "result_after_remediation": "sub-shell-generation 6 failed to 0; fallback-shells 14 to 6; param-matching-root-params 6 to 2; minimal application GET / from no dynamic part to complete",
+    "result_after_remediation": "With maxPostponedStateSize 25mb and NEXT_ENABLE_ADAPTER=0: 21 of the 31 pass. The other 10 (resume-data-cache) could not be built where this was tried",
     "confidence": "high",
-    "uncertainty": "the suites not repeated are here by the error in their log; resume-data-cache (10 cases) fetches a host this sandbox does not reach"
+    "uncertainty": "resume-data-cache (10 cases) is here by the error in its log alone: it reads a host at build that the diagnosis could not reach"
   },
   {
     "id": "ON-READ-X-VERCEL-CACHE",
@@ -244,18 +273,19 @@
     "adapter": "opennext",
     "classification": "UNRESOLVED",
     "execution_phase": "assertion",
-    "title": "Cache Components: other failures without a server error that names the cause",
+    "title": "Cache Components: failures left with the resume data read and the task order patched, with no server error",
     "expected": "as asserted",
-    "actual": "prefetches without the expected content, a lost Link header, a caller name missing after revalidation",
+    "actual": "a Link header without the preload of next/font after revalidation; a caller name empty after revalidation; one prefetch without its content",
     "original_error": "Error: expect(received).toBe(expected) // Object.is equality | Expected: true | Received: false",
     "root_cause": "Several causes, not established one by one",
     "evidence": [
-      "22 case(s): {'failed': 22}; 10 suite(s): app-dir/segment-cache/vary-params/vary-params.test.ts (9), app-dir/instant-navigation-testing-api/instant-navigation-testing-api.test.ts (3), app-dir/static-to-partial-rsc/static-to-partial-rsc.test.ts (3), app-dir/cached-navigations-cache-warming/cached-navigations-cache-warming.test.ts (1), app-dir/concurrent-navigations/mismatching-prefetch.test.ts (1), app-dir/proxy-link-header-cache-revalidation/proxy-link-header-cache-revalidation.test.ts (1), app-dir/segment-cache/dynamic-on-hover/dynamic-on-hover.test.ts (1), app-dir/segment-cache/headers-keyed-caches/headers-keyed-caches.test.ts (1), app-dir/segment-cache/optimistic-routing-redirect-prefetch-loop-regression/optimistic-routing-redirect-prefetch-loop-regression.test.ts (1), app-dir/segment-cache/staleness/segment-cache-stale-time.test.ts (1)"
+      "5 case(s); 3 suite(s): app-dir/static-to-partial-rsc/static-to-partial-rsc.test.ts (3), app-dir/concurrent-navigations/mismatching-prefetch.test.ts (1), app-dir/proxy-link-header-cache-revalidation/proxy-link-header-cache-revalidation.test.ts (1)",
+      "results/diagnostics/opennext-cache-components.csv has each case under each change"
     ],
     "source_refs": ["opennextjs-cloudflare@1.21.2 packages/cloudflare/src/cli/build/build.ts:101"],
-    "result_after_remediation": "not run",
+    "result_after_remediation": "With 25mb and the patch (diagnosis only) all 5 still fail",
     "confidence": "low",
-    "uncertainty": "10 suites, so up to 10 causes; vary-params (9) fails the same with NEXT_ENABLE_ADAPTER=0 and maxPostponedStateSize 25mb; the warning of Next.js about setTimeout is in its log, so the task order of ON-CC-HANG is a candidate, not tested"
+    "uncertainty": "3 suites, so up to 3 causes. Something after a revalidation is a candidate for 4 of the 5"
   },
   {
     "id": "ON-OG-CACHE",
@@ -538,20 +568,21 @@
     "adapter": "opennext",
     "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
     "execution_phase": "assertion",
-    "title": "Cache Components: both errors in the log of the suite, not told apart",
+    "title": "Cache Components: the resume data is not read, and the task order matters as well",
     "expected": "As ON-CC-HANG and ON-CC-POSTPONED",
     "actual": "Both errors in one server log",
     "original_error": "Error: expect(received).toEqual(expected) // deep equality | - Expected  -  1 | + Received  + 22 | - Array [] || server log: The Workers runtime canceled this request because it detected that your Worker's code had hung || server log: created by a request that has since ended || server log: Failed to parse postponed state",
-    "root_cause": "mpa-server-action-html and metadata-streaming-cache-components-default-bots were not repeated, so which of the two causes fails a case is not known",
+    "root_cause": "As ON-CC-POSTPONED and ON-CC-HANG. maxPostponedStateSize alone does not make these pass; with the task order patched too, they do",
     "evidence": [
-      "6 case(s): {'failed': 6}; 2 suite(s): app-dir/mpa-server-action-html/mpa-server-action-html.test.ts (5), app-dir/metadata-streaming-cache-components/metadata-streaming-cache-components-default-bots.test.ts (1)"
+      "21 case(s); 8 suite(s): app-dir/segment-cache/prefetch-runtime/prefetch-runtime.test.ts (7), app-dir/sub-shell-generation/sub-shell-generation.test.ts (6), app-dir/prefetch-true-instant/prefetch-true-instant.test.ts (2), app-dir/segment-cache/cached-navigations/cached-navigations-partial-prefetching.test.ts (2), app-dir/metadata-streaming-cache-components/metadata-streaming-cache-components-default-bots.test.ts (1), app-dir/mpa-server-action-html/mpa-server-action-html.test.ts (1), app-dir/segment-cache/cached-navigations/cached-navigations-global-runtime.test.ts (1), app-dir/segment-cache/cached-navigations/cached-navigations-root-params.test.ts (1)",
+      "results/diagnostics/opennext-cache-components.csv has each case under each change"
     ],
     "source_refs": ["opennextjs-cloudflare@1.21.2 packages/cloudflare/src/cli/build/build.ts:101"],
     "reproduction": "benchmarks/compatibility-audit/reproductions/opennext/cache-components-blocking, cache-components-minimal",
     "remediation": "maxPostponedStateSize for the one, none for the other",
-    "result_after_remediation": "not run",
-    "confidence": "medium",
-    "uncertainty": "which of two known causes"
+    "result_after_remediation": "With 25mb and the patch (diagnosis only) all 21 pass. With 25mb alone, 15 of them were tried and fail; the other 6 were not tried with 25mb alone",
+    "confidence": "high",
+    "uncertainty": "Whether the task order alone would be enough was not tried"
   },
   {
     "id": "ON-TRAILING-SLASH",
