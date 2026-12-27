@@ -67,6 +67,7 @@ const INSTALLED: ReadonlyMap<string, string> = new Map([
   ['client-requests', 'installClientRequests'],
   ['connecting-sockets', 'installConnectingSockets'],
   ['debug-lines', 'installDebugLines'],
+  ['event-handlers', 'installEventHandlers'],
   ['named-hosts', 'installNamedHosts'],
   ['request-context', 'installRequestContext'],
   ['tls-connections', 'installTlsConnections'],
