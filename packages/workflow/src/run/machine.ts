@@ -221,7 +221,7 @@ function resumedAlready(write: Write): WriteResult | undefined {
     throw entityConflict(`Resume "${options.resumeId}" was written with another payload`);
   }
   const event = context.tables.event(resume.slot);
-  const hook = context.tables.hook(resume.hookId);
+  const hook = context.tables.hook(resume.hookId, context.now);
   return {
     ...(event !== undefined && {
       event: shownEvent(event, resolveOwn(write)),
@@ -370,7 +370,7 @@ function resultOf(write: Write): WriteResult {
   if (resumed !== undefined) {
     return resumed;
   }
-  requireHook(context, data);
+  requireHook(context, data, run);
   const settled = startedAlready(write) ?? tokenTaken(write);
   if (settled !== undefined) {
     return settled;

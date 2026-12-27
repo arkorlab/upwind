@@ -214,6 +214,8 @@ export function createWorldOver(connect: () => WorkflowNamespaces): World {
       deploymentAffinity: true,
       // A resume is written once under its id, however often it is sent.
       hookResumeDedup: true,
+      // A hook that asks to be kept past its run (`minRetention`) keeps its token until then.
+      hookRetention: { active: true },
     },
     getEnvironment: () => WORKFLOW_ENVIRONMENT,
     getRuntimeDeadline: () => Promise.resolve(deliveryDeadline()),

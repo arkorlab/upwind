@@ -87,7 +87,11 @@ describe('the World of a deployment', () => {
     const { capabilities, queueAuthMode, specVersion } = worldOver({});
 
     expect({ capabilities, queueAuthMode, specVersion }).toStrictEqual({
-      capabilities: { deploymentAffinity: true, hookResumeDedup: true },
+      capabilities: {
+        deploymentAffinity: true,
+        hookResumeDedup: true,
+        hookRetention: { active: true },
+      },
       queueAuthMode: 'skip',
       specVersion: 8,
     });

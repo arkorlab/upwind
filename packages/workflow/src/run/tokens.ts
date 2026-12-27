@@ -45,7 +45,7 @@ export async function claimToken(
   const { owner } = first;
   const state =
     owner.runId === runId
-      ? tables.hookState(owner.hookId, token)
+      ? tables.hookState(owner.hookId, token, Date.now())
       : await runStub(env, owner.runId).hookState(owner.hookId, token);
   if (state === 'held') {
     return { taken: false, holder: owner.runId };

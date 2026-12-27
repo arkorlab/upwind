@@ -11,7 +11,8 @@ import { SchemaOnDemand } from '../schema-on-demand.ts';
  * A token is held by one hook at a time — `createHook({ token })` with one that another run holds is
  * a conflict the workflow sees — and a run's object knows its own hooks alone, so a token is settled
  * here, one claim after another. The run that holds a hook gives the token back once the hook is
- * disposed of, or the run has ended.
+ * disposed of, or the run has ended. That of a hook kept past its run's end (`minRetention`) is taken
+ * over by whoever asks for it once the time is up.
  *
  * A token is taken before its hook is written, so a write that failed in between leaves a claim that
  * no hook stands behind. Whoever asks for the token next asks the run that holds it whether it has

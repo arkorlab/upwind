@@ -136,6 +136,31 @@ export async function createRun(
   return runId;
 }
 
+/** A run under way, its log at `run_started`, on a deployment that takes every delivery. */
+export async function startedRun(): Promise<string> {
+  const runId = await createRun(await deployed());
+  await write(runId, { eventType: 'run_started' });
+  return runId;
+}
+
+/** The event that makes a hook, as `createHook({ token })` writes it. */
+export function hookCreated(
+  hookId: string,
+  token: string,
+  fields: Readonly<Record<string, unknown>> = {},
+): Readonly<Record<string, unknown>> {
+  return { eventType: 'hook_created', correlationId: hookId, eventData: { token, ...fields } };
+}
+
+/** The event that hands a hook `payload`, as `resumeHook()` writes it. */
+export function hookReceived(hookId: string, payload: string): Readonly<Record<string, unknown>> {
+  return {
+    eventType: 'hook_received',
+    correlationId: hookId,
+    eventData: { payload: bytes(payload) },
+  };
+}
+
 /** Queue the run's next turn, as `start()` and a step's end do. */
 export async function queueTurn(
   runId: string,

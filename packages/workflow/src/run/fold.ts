@@ -282,6 +282,7 @@ function hookCreated(folding: Folding): void {
       specVersion: event.specVersion,
       isWebhook: data['isWebhook'] === true,
       isSystem: data['isSystem'] === true,
+      tokenRetentionUntil: eventDate(data['tokenRetentionUntil']),
       ...(run !== undefined && { resumeContext: resumeContextOf(run.entity) }),
     },
     payloads: carried(folding, 'metadata'),

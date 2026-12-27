@@ -1,4 +1,4 @@
-import { DAY_MS, HOUR_MS } from './time.ts';
+import { DAY_MS, HOUR_MS, MINUTE_MS } from './time.ts';
 
 /**
  * What one run may hold, and for how long.
@@ -11,9 +11,13 @@ import { DAY_MS, HOUR_MS } from './time.ts';
  */
 export const MAX_PAYLOAD_BYTES = 7_900_000;
 
-/** How long a run is kept once it has ended, then deleted with everything it holds. */
-const RUN_RETENTION_DAYS = 30;
-export const RUN_RETENTION_MS = RUN_RETENTION_DAYS * DAY_MS;
+/**
+ * How long a run is kept once it has ended, then deleted with everything it holds. It is also as long
+ * as a hook may ask to be kept past its run (`minRetention`), since it is the run that says whose the
+ * hook's token is: hence the minute, for a workflow whose clock is ahead of the World's.
+ */
+export const RUN_RETENTION_DAYS = 30;
+export const RUN_RETENTION_MS = RUN_RETENTION_DAYS * DAY_MS + MINUTE_MS;
 
 /** How long an object that never came to hold a run is kept: a health check's, or a lost start's. */
 export const WITHOUT_RUN_RETENTION_MS = DAY_MS;

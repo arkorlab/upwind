@@ -3,7 +3,7 @@ import type { Event, Hook, Step, Wait, WorkflowRun } from '@workflow/world';
 import { decode, encode } from '../codec.ts';
 import { hasEnded, payloadOf, slotOf } from '../events.ts';
 import type { Sql } from '../schema-on-demand.ts';
-import { dateOf } from '../time.ts';
+import { dateOf, msOf } from '../time.ts';
 import { EVENT_SIZE, type Page, PAGE_BYTES, pageLength } from './pages.ts';
 import { isFull } from './room.ts';
 
@@ -49,7 +49,7 @@ export interface Resume {
   readonly digest?: string | undefined;
 }
 
-/** The run holds the hook, and its token with it. */
+/** The hook was not disposed of: the run holds it, and its token with it (`#held` for how long). */
 const HELD = 0;
 /** The hook is gone, and its token still to be given back. */
 const OWED = 1;
@@ -73,9 +73,16 @@ function past(prefix: string): string {
 
 interface EntityRow extends Record<string, SqlStorageValue> {
   name: string;
-  state: number | null;
   json: string;
 }
+
+/** Which rows of a kind a read takes: a condition of SQL's, and what its `?` stand for. */
+interface Filter {
+  readonly sql: string;
+  readonly values: readonly SqlStorageValue[];
+}
+
+const EVERY: Filter = { sql: 'TRUE', values: [] };
 
 interface EventRow extends Record<string, SqlStorageValue> {
   json: string;
@@ -107,19 +114,19 @@ export class RunTables {
     this.#sql = sql;
   }
 
-  #entity(name: string): EntityRow | undefined {
+  #entity(name: string, only: Filter = EVERY): EntityRow | undefined {
     return this.#sql.rows<EntityRow>(
-      'SELECT name, state, json FROM entities WHERE name = ?',
+      `SELECT name, json FROM entities WHERE name = ? AND ${only.sql}`,
       name,
+      ...only.values,
     )[0];
   }
 
-  #put(name: string, value: unknown, state: number | null = null): void {
+  #put(name: string, value: unknown): void {
     this.#sql.exec(
-      `INSERT INTO entities (name, state, json) VALUES (?, ?, ?)
-       ON CONFLICT (name) DO UPDATE SET state = excluded.state, json = excluded.json`,
+      `INSERT INTO entities (name, json) VALUES (?, ?)
+       ON CONFLICT (name) DO UPDATE SET json = excluded.json`,
       name,
-      state,
       encode(value).json,
     );
   }
@@ -159,18 +166,27 @@ export class RunTables {
     return { entity: { ...kept.entity, ...payloads }, bytes };
   }
 
+  /**
+   * The hooks the run holds at `now`: not one that was disposed of, and once the run is over, only
+   * those that asked to be kept past it (`minRetention`), for as long as they did.
+   */
+  #held(now: number): Filter {
+    return this.over()
+      ? { sql: 'state = ? AND ifnull(kept_until, 0) > ?', values: [HELD, now] }
+      : { sql: 'state = ?', values: [HELD] };
+  }
+
   /** Steps or hooks in the order they were made, their payloads read until the page is full. */
-  #page(prefix: string, query: PageQuery, state?: number): { rows: Listed[]; more: boolean } {
+  #page(prefix: string, query: PageQuery, only = EVERY): { rows: Listed[]; more: boolean } {
     const after = query.after === undefined ? undefined : `${prefix}${query.after}`;
     const [low, high] =
       query.order === 'asc' ? [after ?? prefix, past(prefix)] : [prefix, after ?? past(prefix)];
     const rows = this.#sql.rows<EntityRow>(
-      `SELECT name, state, json FROM entities WHERE name > ? AND name < ?
-         ${state === undefined ? '' : 'AND state = ?'}
+      `SELECT name, json FROM entities WHERE name > ? AND name < ? AND ${only.sql}
        ORDER BY name ${query.order === 'asc' ? 'ASC' : 'DESC'} LIMIT ?`,
       low,
       high,
-      ...(state === undefined ? [] : [state]),
+      ...only.values,
       query.limit + 1,
     );
     return {
@@ -265,10 +281,10 @@ export class RunTables {
     return this.#wholePage(this.#page(STEP, query), resolveData);
   }
 
-  /** The hook of this id, where the run holds it: one disposed of, or whose run ended, is gone. */
-  hook(hookId: string): Kept<Hook> | undefined {
-    const row = this.#entity(`${HOOK}${hookId}`);
-    return row?.state === HELD && !this.over() ? (decode(row.json, null) as Kept<Hook>) : undefined;
+  /** The hook of this id, where the run holds it. */
+  hook(hookId: string, now: number): Kept<Hook> | undefined {
+    const row = this.#entity(`${HOOK}${hookId}`, this.#held(now));
+    return row === undefined ? undefined : (decode(row.json, null) as Kept<Hook>);
   }
 
   /** Whether a hook of this id was ever made: one that is gone is not made again. */
@@ -278,18 +294,25 @@ export class RunTables {
 
   /**
    * Whether the hook holds `token`: `held`; `gone` for good — the hook holds another, was disposed
-   * of, or its run is over, which takes no hook again — or `unknown`: no such hook here, which is
-   * what one still being written looks like as well.
+   * of, or was let go with the run, which takes no hook again once it is over — or `unknown`: no such
+   * hook here, which is what one still being written looks like as well.
    */
-  hookState(hookId: string, token: string): 'held' | 'gone' | 'unknown' {
+  hookState(hookId: string, token: string, now: number): 'held' | 'gone' | 'unknown' {
     if (!this.hadHook(hookId)) {
       return this.over() ? 'gone' : 'unknown';
     }
-    return this.hook(hookId)?.entity.token === token ? 'held' : 'gone';
+    return this.hook(hookId, now)?.entity.token === token ? 'held' : 'gone';
   }
 
   putHook(hook: Kept<Hook>): void {
-    this.#put(`${HOOK}${hook.entity.hookId}`, hook, HELD);
+    const { hookId, tokenRetentionUntil } = hook.entity;
+    this.#sql.exec(
+      'INSERT INTO entities (name, state, kept_until, json) VALUES (?, ?, ?, ?)',
+      `${HOOK}${hookId}`,
+      HELD,
+      tokenRetentionUntil === undefined ? null : msOf(tokenRetentionUntil),
+      encode(hook).json,
+    );
   }
 
   /** Let a hook go for good, its token owed to the next that asks for it (`owedTokens`). */
@@ -298,25 +321,25 @@ export class RunTables {
   }
 
   /** A page of the hooks the run holds. */
-  hooks(query: PageQuery, resolveData?: string): Page<Hook> {
-    return this.over()
-      ? { data: [], cursor: null, hasMore: false }
-      : this.#wholePage(this.#page(HOOK, query, HELD), resolveData);
+  hooks(query: PageQuery, now: number, resolveData?: string): Page<Hook> {
+    return this.#wholePage(this.#page(HOOK, query, this.#held(now)), resolveData);
   }
 
   /**
-   * Tokens the run no longer holds and has not given back, at most `limit`: those of hooks disposed
-   * of, and of every hook once the run is over. Nothing says so but the hooks' own rows, so that a
-   * run that ends with thousands of them writes none of theirs as it does.
+   * Tokens of hooks the run no longer holds at `now` and has not given back, at most `limit`. Nothing
+   * says so but the hooks' own rows, so that a run that ends with thousands of them writes none of
+   * theirs as it does.
    */
-  owedTokens(limit: number): { readonly hookId: string; readonly token: string }[] {
+  owedTokens(limit: number, now: number): { readonly hookId: string; readonly token: string }[] {
+    const held = this.#held(now);
     return this.#sql
       .rows<EntityRow>(
-        'SELECT name, state, json FROM entities WHERE name > ? AND name < ? AND state IN (?, ?) LIMIT ?',
+        `SELECT name, json FROM entities WHERE name > ? AND name < ?
+           AND state != ? AND NOT (${held.sql}) LIMIT ?`,
         HOOK,
         past(HOOK),
-        OWED,
-        this.over() ? HELD : OWED,
+        GONE,
+        ...held.values,
         limit,
       )
       .map((row) => {
@@ -330,7 +353,7 @@ export class RunTables {
     this.#sql.exec('UPDATE entities SET state = ? WHERE name = ?', GONE, `${HOOK}${hookId}`);
   }
 
-  /** A wait of the run's: gone, as a hook is, once the run is over. */
+  /** A wait of the run's: gone once the run is over. */
   wait(waitId: string): Wait | undefined {
     const row = this.over() ? undefined : this.#entity(`${WAIT}${waitId}`);
     return row === undefined ? undefined : (decode(row.json, null) as Wait);

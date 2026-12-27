@@ -4,38 +4,17 @@ import { WorkflowHookToken } from '../../src/hooks/token-object.ts';
 import { MINUTE_MS } from '../../src/time.ts';
 import {
   bytes,
-  createRun,
-  deployed,
   eventually,
+  hookCreated,
+  hookReceived,
   passTime,
+  startedRun,
   stopClock,
   tokenObject,
   unique,
   world,
   write,
 } from './helpers.ts';
-
-function hookCreated(
-  hookId: string,
-  token: string,
-  fields: Readonly<Record<string, unknown>> = {},
-) {
-  return { eventType: 'hook_created', correlationId: hookId, eventData: { token, ...fields } };
-}
-
-function hookReceived(hookId: string, payload: string) {
-  return {
-    eventType: 'hook_received',
-    correlationId: hookId,
-    eventData: { payload: bytes(payload) },
-  };
-}
-
-async function startedRun(): Promise<string> {
-  const runId = await createRun(await deployed());
-  await write(runId, { eventType: 'run_started' });
-  return runId;
-}
 
 async function eventTypesOf(runId: string): Promise<string[]> {
   const { data } = await world.events.list({ runId });
@@ -296,16 +275,6 @@ describe('the hooks of a run', () => {
   it('are asked for by their run alone', async () => {
     await expect(world.hooks.list({})).rejects.toMatchObject({ status: 400 });
     await expect(world.hooks.get('hook_1')).rejects.toMatchObject({ status: 400 });
-  });
-
-  it('are not kept past their hook where they ask to be, and say so', async () => {
-    const runId = await startedRun();
-
-    const kept = hookCreated('hook_1', unique('order'), {
-      tokenRetentionUntil: '2027-01-01T00:00:00Z',
-    });
-
-    await expect(write(runId, kept)).rejects.toMatchObject({ code: 'RETENTION_UNSUPPORTED' });
   });
 
   it('give all of their tokens back, more than are given back at once', async () => {

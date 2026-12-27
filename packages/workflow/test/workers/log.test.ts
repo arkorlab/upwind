@@ -8,6 +8,7 @@ import {
   deployed,
   nextRunId,
   queueTurn,
+  startedRun,
   startOf,
   tablesOf,
   world,
@@ -20,13 +21,6 @@ function typesOf(events: readonly Event[] | undefined): string[] {
 
 function slotsOf(events: readonly Event[] | undefined): number[] {
   return (events ?? []).map((event) => Number(event.eventId.replace('evnt_', '')));
-}
-
-/** A run under way, its log at `run_started`. */
-async function startedRun(): Promise<string> {
-  const runId = await createRun(await deployed());
-  await write(runId, { eventType: 'run_started' });
-  return runId;
 }
 
 async function makeStep(runId: string, stepId: string): Promise<void> {

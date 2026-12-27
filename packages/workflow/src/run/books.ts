@@ -44,7 +44,7 @@ export class Books {
   }
 
   #owesTokens(): boolean {
-    this.#tokensOwed ??= this.#tables.owedTokens(1).length > 0;
+    this.#tokensOwed ??= this.#tables.owedTokens(1, Date.now()).length > 0;
     return this.#tokensOwed;
   }
 
@@ -68,7 +68,7 @@ export class Books {
   async #giveTokensBack(): Promise<void> {
     for (let round = 0; round < TOKEN_ROUNDS && this.#owesTokens(); round += 1) {
       const runId = this.#tables.run()?.entity.runId;
-      const owed = this.#tables.owedTokens(TOKENS_AT_ONCE);
+      const owed = this.#tables.owedTokens(TOKENS_AT_ONCE, Date.now());
       if (runId === undefined || owed.length === 0) {
         this.#tokensOwed = false;
         return;
@@ -82,7 +82,11 @@ export class Books {
     }
   }
 
-  /** A hook was disposed of, or the run ended, and its hooks with it. */
+  /**
+   * A hook was disposed of, or the run ended and its hooks with it, or is to be deleted, and those
+   * that were kept past its end with it. Nothing wakes the object when the time of one of these is
+   * up: whoever asks for its token next is told that it is free (`hookState`).
+   */
   tokensChanged(): void {
     this.#tokensOwed = undefined;
   }

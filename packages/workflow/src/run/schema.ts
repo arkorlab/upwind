@@ -27,10 +27,12 @@ const RUN_STATEMENTS: readonly string[] = [
   // The run itself (`run`), its steps, hooks and waits (`step:<id>`, …), the resumes written under an
   // id (`resume:<id>`), the places its workflow has set attributes at (`attributes:<id>`), the
   // streams that have ended (`stream:<name>`), and, in an object that holds no run, what it is kept
-  // for (`unmade`). `state` is a hook's (`tables.ts`), and nothing for the rest.
+  // for (`unmade`). `state` is a hook's (`tables.ts`), as `kept_until` is, for one that is to outlast
+  // its run, and both are nothing for the rest.
   `CREATE TABLE IF NOT EXISTS entities (
     name TEXT PRIMARY KEY,
     state INTEGER,
+    kept_until INTEGER,
     json TEXT NOT NULL
   ) WITHOUT ROWID`,
   // The run's queue (`queue.ts`): each message until it is taken, and one sent under an idempotency

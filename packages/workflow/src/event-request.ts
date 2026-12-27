@@ -4,7 +4,7 @@ import { requireAttributeChanges, requireAttributeEventSize } from './attributes
 import { encode, encodedSize } from './codec.ts';
 import { type EventData, eventDataOf } from './events.ts';
 import { worldError } from './failures.ts';
-import { MAX_PAYLOAD_BYTES } from './limits.ts';
+import { MAX_PAYLOAD_BYTES, RUN_RETENTION_DAYS, RUN_RETENTION_MS } from './limits.ts';
 import { requireName, requireNameIfGiven } from './names.ts';
 import { msOf, SECOND_MS } from './time.ts';
 
@@ -52,7 +52,7 @@ const REQUIREMENTS: ReadonlyMap<string, Requirement> = new Map<string, Requireme
 /** Names any event may carry, whichever it needs. */
 const NAMES = ['deploymentId', 'workflowName', 'stepName', 'errorCode', 'token'] as const;
 /** The dates an event may name, each a moment the World keeps. */
-const DATES = ['retryAfter', 'resumeAt'] as const;
+const DATES = ['retryAfter', 'resumeAt', 'tokenRetentionUntil'] as const;
 /** The last moment of the year 9999: the last an ISO 8601 date writes in four digits. */
 const LATEST_DATE_MS = msOf('9999-12-31T23:59:59.999Z');
 
@@ -70,9 +70,14 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Whether a date an event names — a `Date`, or the text or number of one — is of these years. */
+/** The moment an event names: a `Date`, or the text or the number of one. */
+function momentOf(value: unknown): number {
+  return typeof value === 'number' ? value : msOf(value as Date | string);
+}
+
+/** Whether a date an event names is of these years. */
 function nameable(value: unknown): boolean {
-  const ms = typeof value === 'number' ? value : msOf(value as Date | string);
+  const ms = momentOf(value);
   return ms >= 0 && ms <= LATEST_DATE_MS;
 }
 
@@ -130,6 +135,17 @@ function requireChanges(eventData: EventData): void {
   });
 }
 
+/** Until when a hook asks to be kept (`minRetention`): no longer than its run is, once it has ended. */
+function requireRetention(eventData: EventData): void {
+  const until = eventData['tokenRetentionUntil'];
+  if (until !== undefined && momentOf(until) > Date.now() + RUN_RETENTION_MS) {
+    throw refused(
+      `A hook is kept for ${String(RUN_RETENTION_DAYS)} days at most (\`minRetention\`)`,
+      'RETENTION_TOO_LONG',
+    );
+  }
+}
+
 function requireEventData(eventType: string, requirement: Requirement, eventData: EventData): void {
   const { names = [] } = requirement;
   for (const name of names) {
@@ -146,12 +162,7 @@ function requireEventData(eventType: string, requirement: Requirement, eventData
   if (eventType === 'wait_created' && eventData['resumeAt'] === undefined) {
     throw refused('A wait names when it is over (`resumeAt`)', 'DATE_OUT_OF_RANGE');
   }
-  // A token kept past its hook (`experimental_minRetention`) is refused by the SDK before it is
-  // sent to a World that does not offer it, as this one does not. One sent all the same would be
-  // free for another hook as soon as its own was gone, which is what it was asked not to be.
-  if (eventData['tokenRetentionUntil'] !== undefined) {
-    throw refused('A hook’s token is not kept past its hook here', 'RETENTION_UNSUPPORTED');
-  }
+  requireRetention(eventData);
 }
 
 /**

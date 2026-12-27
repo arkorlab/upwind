@@ -264,7 +264,7 @@ export class WorkflowRun extends DurableObject<WorkflowEnv> implements RunObject
     } catch (error) {
       // Refused: the token taken for it goes back. Not one the hook has all the same, where this is
       // a write that went through before and whose answer was lost.
-      if (claim.taken && this.#tables.hookState(hookId, token) !== 'held') {
+      if (claim.taken && this.#tables.hookState(hookId, token, Date.now()) !== 'held') {
         await tokenStub(this.env, token).release({ runId, hookId });
       }
       throw error;
@@ -336,6 +336,7 @@ export class WorkflowRun extends DurableObject<WorkflowEnv> implements RunObject
    */
   async #purge(): Promise<void> {
     const runId = this.#tables.run()?.entity.runId ?? this.#tables.unmade()?.runId;
+    this.#books.tokensChanged();
     await this.#books.settle(this.#logger);
     if (this.#books.owes()) {
       throw new Error('what the run holds elsewhere is not given back yet');
@@ -443,7 +444,7 @@ export class WorkflowRun extends DurableObject<WorkflowEnv> implements RunObject
   }
 
   hookState(hookId: string, token: string): Promise<'held' | 'gone' | 'unknown'> {
-    return Promise.resolve(this.#tables.hookState(hookId, token));
+    return Promise.resolve(this.#tables.hookState(hookId, token, Date.now()));
   }
 
   /**

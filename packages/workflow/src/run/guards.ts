@@ -31,13 +31,14 @@ function subjectOf(data: AnyEventRequest): string {
   return data.correlationId ?? '';
 }
 
+function endedAlready({ runId, status }: WorkflowRun): Error {
+  return runExpired(`Workflow run "${runId}" is already in terminal state "${status}"`, runId);
+}
+
 /** The refusals a run that has ended answers, before anything else is looked at. */
 export function refuseOnEndedRun(run: WorkflowRun, data: AnyEventRequest): void {
   if (data.eventType === 'run_started') {
-    throw runExpired(
-      `Workflow run "${run.runId}" is already in terminal state "${run.status}"`,
-      run.runId,
-    );
+    throw endedAlready(run);
   }
   if (endsRun(data.eventType)) {
     throw entityConflict(`Cannot transition run from terminal state "${run.status}"`);
@@ -112,10 +113,23 @@ export function requireStep(
   }
 }
 
-/** The hook of an event that needs one, refused where it is gone or never was. */
-export function requireHook(context: WriteContext, data: AnyEventRequest): void {
-  if (needsHook(data.eventType) && context.tables.hook(subjectOf(data)) === undefined) {
+/**
+ * The hook of an event that needs one, refused where it is gone or never was. One kept past its
+ * run's end is there to say whose its token is, and takes nothing: nobody is left to be given it.
+ */
+export function requireHook(
+  { now, tables }: WriteContext,
+  data: AnyEventRequest,
+  run: WorkflowRun | undefined,
+): void {
+  if (!needsHook(data.eventType)) {
+    return;
+  }
+  if (tables.hook(subjectOf(data), now) === undefined) {
     throw hookNotFound(subjectOf(data));
+  }
+  if (run !== undefined && data.eventType === 'hook_received' && hasEnded(run)) {
+    throw endedAlready(run);
   }
 }
 

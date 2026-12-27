@@ -68,12 +68,14 @@ export function stepsPage(tables: RunTables, query: EntityQuery): Page<Step> {
 }
 
 export function hooksPage(tables: RunTables, query: EntityQuery): Page<Hook> {
-  return tables.hooks(pageQueryOf(query.pagination), query.resolveData);
+  return tables.hooks(pageQueryOf(query.pagination), Date.now(), query.resolveData);
 }
 
 /** The hook a token is held for, as the token's object names it. */
 export function hookByTokenOf(tables: RunTables, hookId: string, token: string): Hook {
-  const hook = tables.hookState(hookId, token) === 'held' ? tables.hook(hookId) : undefined;
+  const now = Date.now();
+  const held = tables.hookState(hookId, token, now) === 'held';
+  const hook = held ? tables.hook(hookId, now) : undefined;
   if (hook === undefined) {
     throw hookNotFound(token);
   }
