@@ -1,0 +1,1049 @@
+[
+  {
+    "id": "ON-EDGE-BUILD-COLLATERAL",
+    "adapter": "opennext",
+    "classification": "DOCUMENTED_UNSUPPORTED_FEATURE",
+    "execution_phase": "build",
+    "title": "Suites about something else whose fixture has one Edge route: no case of the suite ran",
+    "expected": "The case is about routing, caching, middleware, streaming...",
+    "actual": "The whole application is not built, so every case fails with the same build error",
+    "original_error": "✘ [ERROR] Could not resolve \"/tmp/next-test-1798178433549-982/.open-next/server-functions/default/.next/server/edge/chunks/[root-of-the-server]__0qh30p3jm08li._.js\"",
+    "root_cause": "Same cause as ON-EDGE-BUILD. The behaviour the case names was never exercised with OpenNext, so these cases say nothing about it.",
+    "evidence": [
+      "389 case(s): {'failed': 389}; 14 suite(s): app-dir/app/index.test.ts (103), app-dir/app-static/app-static.test.ts (91), middleware-general/test/node-runtime.test.ts (68), middleware-general/test/index.test.ts (66), app-dir/app-middleware/app-middleware.test.ts (23), app-dir/app-middleware-proxy/app-middleware-proxy.test.ts (17), react-version/react-version.test.ts (5), streaming-ssr/index.test.ts (5), instrumentation-hook/instrumentation-hook.test.ts (4), react-current-version/react-current-version.test.ts (3), app-dir/app/useReportWebVitals.test.ts (1), app-dir/rsc-basic/rsc-basic-blocking-ssr.test.ts (1)",
+      "middleware-general: the only Edge file is pages/api/edge-search-params.js, 134 cases; app-dir/app 104; app-static 91"
+    ],
+    "source_refs": [
+      "@opennextjs/aws@4.3.1 packages/open-next/src/build/copyTracedFiles.ts:195-210",
+      "opennext.js.org/cloudflare (Overview: Edge runtime not supported; get-started step 9: remove any `export const runtime = \"edge\"`)"
+    ],
+    "reproduction": "benchmarks/compatibility-audit/reproductions/opennext/edge-route",
+    "remediation": "Report as \"blocked by an Edge route in the same fixture\"; a diagnostic lane that removes the Edge declarations shows what the other cases do",
+    "result_after_remediation": "not run: the lane without Edge declarations was queued and then left out",
+    "confidence": "high",
+    "uncertainty": "high for the cause of the failure; how the behaviour under test would do is not known"
+  },
+  {
+    "id": "ON-CC-HANG",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "Cache Components: a page prerendered at run time hangs and is answered 500",
+    "expected": "A dynamic path not in generateStaticParams is prerendered on its first visit and served",
+    "actual": "500: workerd \"your Worker's code had hung\"; later requests for the path get 500, \"This promise was created by a request that has since ended\"",
+    "original_error": "page.waitForSelector: Timeout 5000ms exceeded. | Call log: | - waiting for locator('#root-params') to be visible | 586 | || server log: The Workers runtime canceled this request because it detected that your Worker's code had hung",
+    "root_cause": "A prerender of Next.js is a sequence of setTimeout(0) tasks, and the immediates React schedules in one of them have to run before the next, once the microtasks are done. Next.js arranges that with process.nextTick and with _idleStart of a timer. In workerd nextTick is a microtask among the others and a timer has no _idleStart, so the immediates run too early, the prerender is cut short and never completes. The adapter does not compensate; it warns at build that Cache Components are not fully supported. The Batcher of the response cache (one request waiting for the promise of another) only spreads the failure to later requests: with it removed the same 31 cases fail",
+    "evidence": [
+      "143 case(s): {'failed': 143}; 23 suite(s): app-dir/param-matching-routing/param-matching-routing.test.ts (19), app-dir/segment-cache/prefetch-static-shell/prefetch-static-shell.test.ts (18), app-dir/segment-cache/vary-params-base-dynamic/vary-params-base-dynamic.test.ts (15), app-dir/segment-cache/prefetch-app-shell/prefetch-app-shell.test.ts (12), app-dir/segment-cache/cached-navigations/cached-navigations.test.ts (11), app-dir/segment-cache/prefetch-fallback-static/prefetch-fallback-static.test.ts (8), app-dir/param-matching-ensure-static/param-matching-ensure-static.partial-prefetching.test.ts (7), app-dir/param-matching-ensure-static/param-matching-ensure-static.test.ts (7), app-dir/partial-fallback-shell-upgrade/partial-fallback-shell-upgrade.test.ts (7), app-dir/fallback-shells/fallback-shells.test.ts (6), app-dir/segment-cache/prefetch-inlining/prefetch-inlining.test.ts (5), app-dir/adapter-route-navigation/adapter-route-navigation.test.ts (4)"
+    ],
+    "source_refs": [
+      "next/src/server/app-render/app-render-scheduling.ts",
+      "next/src/server/node-environment-extensions/fast-set-immediate.external.ts:322-380",
+      "next/src/lib/batcher.ts",
+      "opennextjs-cloudflare@1.21.2 packages/cloudflare/src/cli/build/build.ts:101",
+      "opennextjs-cloudflare@1.21.2 packages/cloudflare/src/cli/build/patches/plugins/use-cache-dedupe.ts"
+    ],
+    "reproduction": "benchmarks/compatibility-audit/reproductions/opennext/cache-components-blocking, task-order",
+    "remediation": "None by configuration. A scheduler in the adapter",
+    "result_after_remediation": "DIAGNOSIS ONLY, built Worker patched with the task scheduler of Upwind (with maxPostponedStateSize 25mb and NEXT_ENABLE_ADAPTER=0): fallback-shells 14 failed to 0, param-matching-routing 19 failed to 0; minimal application 4 of 5 requests failed to 0. Without the patch, NEXT_ENABLE_ADAPTER=0 and 25mb leave fallback-shells at 6, param-matching-routing at 19, prefetch-app-shell at 12, prefetch-static-shell at 18, cached-navigations at 12",
+    "confidence": "high",
+    "uncertainty": "the patch was tried on 2 suites and the minimal application; the other suites are here by the same error in their log. The stub adapter of the fixture cache-components is not behind this group: no fixture left in it reads the flag, and the minimal application has no adapterPath"
+  },
+  {
+    "id": "ON-EDGE-BUILD",
+    "adapter": "opennext",
+    "classification": "DOCUMENTED_UNSUPPORTED_FEATURE",
+    "execution_phase": "build",
+    "title": "The suite tests the Edge runtime: OpenNext stops while bundling",
+    "expected": "An Edge runtime page or API route is built and served",
+    "actual": "`opennextjs-cloudflare build` stops: \"<page> cannot use the edge runtime\" or \"Could not resolve .next/server/edge/chunks/...\"",
+    "original_error": "✘ [ERROR] Could not resolve \"/tmp/next-test-1798177943034-279/.open-next/server-functions/default/.next/server/edge/chunks/[root-of-the-server]__06j_r1yfn6whk._.js\"",
+    "root_cause": "The fixture declares runtime edge/experimental-edge. OpenNext for Cloudflare supports the Node.js runtime only and says so.",
+    "evidence": [
+      "83 case(s): {'failed': 83}; 17 suite(s): module-layer/module-layer.test.ts (13), import-conditions/import-conditions.test.ts (12), middleware-request-header-overrides/test/index.test.ts (9), edge-pages-support/index.test.ts (8), switchable-runtime/index.test.ts (6), edge-compiler-can-import-blob-assets/index.test.ts (5), og-api/index.test.ts (5), streaming-ssr-edge/streaming-ssr-edge.test.ts (5), next-image-new/loader-config-edge-runtime/loader-config-edge-runtime.test.ts (4), app-dir/edge-x-middleware-set-cookie/edge-x-middleware-set-cookie.test.ts (3), edge-runtime-uses-edge-light-import-specifier-for-packages/edge-runtime-uses-edge-light-import-specifier-for-packages.test.ts (3), app-dir/edge-runtime-node-compatibility/edge-runtime-node-compatibility.test.ts (2)",
+      "every fixture checked by grep: each has a file with runtime edge (edge-can-use-wasm-files declares it in the test file)"
+    ],
+    "source_refs": [
+      "@opennextjs/aws@4.3.1 packages/open-next/src/build/copyTracedFiles.ts:195-210",
+      "opennext.js.org/cloudflare (Overview: Edge runtime not supported; get-started step 9: remove any `export const runtime = \"edge\"`)"
+    ],
+    "reproduction": "benchmarks/compatibility-audit/reproductions/opennext/edge-route",
+    "remediation": "None inside a fair lane: count as unsupported by design and show it apart from defects",
+    "result_after_remediation": "edge-runtime-pages-api-route with webpack: 2 of 2 still fail; the minimal application with webpack: build stops",
+    "confidence": "high"
+  },
+  {
+    "id": "ON-EDGE-SERVE",
+    "adapter": "opennext",
+    "classification": "DOCUMENTED_UNSUPPORTED_FEATURE",
+    "execution_phase": "assertion",
+    "title": "An Edge route in an application that OpenNext did build: 500 at run time",
+    "expected": "The Edge page or route answers",
+    "actual": "500, \"Cannot read properties of undefined (reading 'default')\" in the server log",
+    "original_error": "page.waitForSelector: Timeout 5000ms exceeded. | Call log: | - waiting for locator('form#form-complex-argument button[type=\"submit\"]') to be visible | 586 |",
+    "root_cause": "The build passes over an Edge App Router entry in silence and its module is not in the Worker",
+    "evidence": [
+      "72 case(s): {'failed': 72}; 31 suite(s): app-dir/app-routes/app-custom-routes.test.ts (8), app-dir/metadata-streaming-edge-bots/metadata-streaming-edge-bots.test.ts (7), app-dir/actions-unrecognized/actions-unrecognized.test.ts (6), app-dir/actions/app-action-node-middleware.test.ts (5), app-dir/actions/app-action.test.ts (5), app-dir/draft-mode/draft-mode.test.ts (5), app-dir/next-image/next-image.test.ts (4), app-dir/next-after-app-deploy/index.test.ts (3), app-dir/next-font/next-font.test.ts (3), app-dir/edge-route-catchall/edge-route-catchall.test.ts (2), app-dir/edge-route-rewrite/edge-route-rewrite.test.ts (2), app-dir/not-found/conflict-route/index.test.ts (2)"
+    ],
+    "source_refs": [
+      "opennext.js.org/cloudflare (Overview: Edge runtime not supported; get-started step 9: remove any `export const runtime = \"edge\"`)"
+    ],
+    "reproduction": "benchmarks/compatibility-audit/reproductions/opennext/edge-route",
+    "remediation": "As ON-EDGE-BUILD. An adapter that refused at build time would be clearer.",
+    "result_after_remediation": "with webpack the build stops instead: app-simple-routes went from 1 failed of 2 to 2 of 2, so the 281 cases that pass beside the 72 in these 31 suites would be lost",
+    "confidence": "high",
+    "uncertainty": "assigned by the error in the log of the suite together with an Edge file in its fixture, not case by case"
+  },
+  {
+    "id": "ON-STUB-ADAPTER",
+    "adapter": "opennext",
+    "classification": "BENCHMARK_CONFIGURATION_ERROR",
+    "execution_phase": "assertion",
+    "title": "app-dir/cache-components: the harness left NEXT_ENABLE_ADAPTER=1, so the fixture built with a stub Next.js adapter",
+    "expected": "The fixture is built as it is for a builder that is no Next.js adapter",
+    "actual": "next build runs my-adapter.mjs of the fixture; paths hang, prerendered routes answer at run time",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality | Expected: \"at buildtime\" | Received: \"\" || server log: The Workers runtime canceled this request because it detected that your Worker's code had hung",
+    "root_cause": "next.config.js of the fixture sets adapterPath to a stub unless NEXT_ENABLE_ADAPTER is 0. The harness of Next.js passes 0 to a builder that is no adapter (test/lib/next-modes/next-deploy.ts:745-749); ours left 1",
+    "evidence": [
+      "66 case(s): {'failed': 66}; 12 suite(s): app-dir/cache-components/cache-components.test.ts (23), app-dir/cache-components/cache-components.routes.test.ts (10), app-dir/cache-components/cache-components.node-crypto.test.ts (9), app-dir/cache-components/cache-components.date.test.ts (5), app-dir/cache-components/cache-components.params.test.ts (4), app-dir/cache-components/cache-components.cookies.test.ts (3), app-dir/cache-components/cache-components.search.test.ts (3), app-dir/cache-components/cache-components.server-action.test.ts (3), app-dir/cache-components/cache-components.connection.test.ts (2), app-dir/cache-components/cache-components.web-crypto.test.ts (2), app-dir/cache-components/cache-components.draft-mode.test.ts (1), app-dir/cache-components/cache-components.random.test.ts (1)"
+    ],
+    "source_refs": [
+      "test/e2e/app-dir/cache-components/next.config.js",
+      "test/lib/next-modes/next-deploy.ts:745-749",
+      "results/diagnostics/opennext-adapter-flag.json"
+    ],
+    "remediation": "NEXT_ENABLE_ADAPTER=0 for OpenNext and vinext",
+    "result_after_remediation": "measured by agent C: the 66 fail with 1 and pass with 0; one more case of the fixture fails with both (ON-CC-SET-IMMEDIATE)",
+    "confidence": "high",
+    "uncertainty": "measured by agent C, not repeated by me: the fixture needs a host this sandbox did not reach for me"
+  },
+  {
+    "id": "ON-CC-POSTPONED",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "assertion",
+    "title": "Cache Components: the postponed state of a partially prerendered page is not read",
+    "expected": "The dynamic part of the page is resumed",
+    "actual": "\"Failed to parse postponed state\" (RangeError) in the log; the dynamic part never arrives",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality | Expected: \"PUBLISHED\" | Received: \"\" || server log: Failed to parse postponed state",
+    "root_cause": "Next.js inflates the resume data with maxOutputLength = 5 x experimental.maxPostponedStateSize (default 100 MB, so 500 MiB); node:zlib of workerd refuses more than 128 MiB. OpenNext neither lowers the setting nor documents it. This repository sets it to 25mb for OpenNext in its build and Cache Components comparison and did not here: the two published tables use different setups",
+    "evidence": [
+      "46 case(s): {'failed': 46}; 13 suite(s): app-dir/fallback-shells/fallback-shells.test.ts (8), app-dir/segment-cache/prefetch-runtime/prefetch-runtime.test.ts (7), app-dir/sub-shell-generation/sub-shell-generation.test.ts (6), app-dir/resume-data-cache/resume-data-cache.partial-prefetching.test.ts (5), app-dir/resume-data-cache/resume-data-cache.test.ts (5), app-dir/param-matching-root-params/param-matching-root-params.test.ts (4), app-dir/prefetch-true-instant/prefetch-true-instant.test.ts (2), app-dir/segment-cache/cached-navigations/cached-navigations-partial-prefetching.test.ts (2), app-dir/use-cache-default-profile-expire-zero/use-cache-default-profile-expire-zero.test.ts (2), app-dir/use-cache-short-stale/use-cache-short-stale.test.ts (2), app-dir/draft-mode-resume-data-cache/draft-mode-resume-data-cache.test.ts (1), app-dir/segment-cache/cached-navigations/cached-navigations-global-runtime.test.ts (1)"
+    ],
+    "source_refs": [
+      "next/src/server/resume-data-cache/resume-data-cache.ts:288-299",
+      "benchmarks/build-comparison/overlays/opennext/cache-components/next.config.mjs",
+      "benchmarks/build-comparison/src/targets/opennext.ts:106-119"
+    ],
+    "reproduction": "benchmarks/compatibility-audit/reproductions/opennext/cache-components-minimal (GET /)",
+    "remediation": "experimental.maxPostponedStateSize: \"25mb\", one line of public Next.js configuration, stated as an addition to the documented setup",
+    "result_after_remediation": "sub-shell-generation 6 failed to 0; fallback-shells 14 to 6; param-matching-root-params 6 to 2; minimal application GET / from no dynamic part to complete",
+    "confidence": "high",
+    "uncertainty": "the suites not repeated are here by the error in their log; resume-data-cache (10 cases) fetches a host this sandbox does not reach"
+  },
+  {
+    "id": "ON-READ-X-VERCEL-CACHE",
+    "adapter": "opennext",
+    "classification": "VERCEL_INFRASTRUCTURE_SPECIFIC",
+    "execution_phase": "assertion",
+    "title": "Read: the case reads x-vercel-cache",
+    "expected": "a header of Vercel",
+    "actual": "missing",
+    "original_error": "expect(received).toBe(expected) // Object.is equality | Expected: \"HIT\" | Received: null | 563 |       const primed = await fetchDocument(basePathname) || server log: The Workers runtime canceled this request because it detected that your Worker's code had hung",
+    "root_cause": "A header of the CDN of Vercel",
+    "evidence": [
+      "34 case(s): {'read': 34}; 2 suite(s): app-dir/cache-components-prerender-matrix/cache-components-prerender-matrix.test.ts (33), app-dir/partial-fallback-shell-upgrade/partial-fallback-shell-upgrade.test.ts (1)"
+    ],
+    "source_refs": ["tools/deploy-tests/src/reviewed-16-5.ts"],
+    "remediation": "Right to leave out; 19 more cases of this kind were counted as failed for OpenNext (ON-REFERENCE-FAILS)",
+    "result_after_remediation": "not counted",
+    "confidence": "high"
+  },
+  {
+    "id": "ON-READ-RUNTIME-LOGS",
+    "adapter": "opennext",
+    "classification": "VERCEL_INFRASTRUCTURE_SPECIFIC",
+    "execution_phase": "assertion",
+    "title": "Read: spans read with the CLI of Vercel",
+    "expected": "spans",
+    "actual": "the CLI has no logs of this deployment",
+    "original_error": "Error: Runtime logs are only available for deployments made or inspected with the Vercel CLI (not with NEXT_TEST_DEPLOY_SCRIPT_PATH).",
+    "root_cause": "The test reads the runtime logs of Vercel",
+    "evidence": [
+      "34 case(s): {'read': 34}; 3 suite(s): app-dir/otel-middleware-trace/otel-middleware-trace.test.ts (28), app-dir/on-request-error-render-scope/on-request-error-render-scope.test.ts (4), app-dir/otel-span-end/otel-span-end.test.ts (2)"
+    ],
+    "source_refs": ["tools/deploy-tests/src/reviewed-16-5.ts"],
+    "remediation": "Right to leave out",
+    "result_after_remediation": "not counted",
+    "confidence": "high"
+  },
+  {
+    "id": "ON-REFERENCE-FAILS",
+    "adapter": "opennext",
+    "classification": "VERCEL_INFRASTRUCTURE_SPECIFIC",
+    "execution_phase": "assertion",
+    "title": "Cache Components and prerender cases that plain next start fails too",
+    "expected": "x-vercel-cache, headers of the CDN, spans of the CLI, statuses only the routing of Vercel gives",
+    "actual": "fail for OpenNext, for next start as well",
+    "original_error": "page.waitForSelector: Timeout 5000ms exceeded. | Call log: | - waiting for locator('#t7 .span') to be visible || server log: Failed to parse postponed state",
+    "root_cause": "The assertion needs the infrastructure of Vercel or the adapter API; 33 cases of cache-components-prerender-matrix (17), otel-span-end (4), prerender (4) and others. OpenNext met another error first in most of them, which is why the symptom reviewed for Upwind did not match",
+    "evidence": [
+      "33 case(s): {'failed': 33}; 9 suite(s): app-dir/cache-components-prerender-matrix/cache-components-prerender-matrix.test.ts (17), app-dir/otel-span-end/otel-span-end.test.ts (4), prerender.test.ts (4), app-dir/partial-fallback-shell-upgrade/partial-fallback-shell-upgrade.test.ts (2), app-dir/revalidation-sync-io/revalidation-sync-io.test.ts (2), app-dir/cache-components-allow-otel-spans/cache-components-allow-otel-spans.test.ts (1), app-dir/metadata-streaming-cache-components/metadata-streaming-cache-components-custom-bots.test.ts (1), app-dir/segment-cache/cached-navigations/cached-navigations.test.ts (1), app-dir/use-cache-route-handler-only/use-cache-route-handler-only.test.ts (1)"
+    ],
+    "source_refs": ["results/excluded-cases.csv"],
+    "remediation": "Decide by the reference for all three",
+    "result_after_remediation": "not counted",
+    "confidence": "high"
+  },
+  {
+    "id": "ON-PAGES-FALLBACK",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "assertion",
+    "title": "Pages Router getStaticPaths fallback: true answers 500 on the first visit of a path",
+    "expected": "The fallback page, then the data",
+    "actual": "500, \"Invariant: received non-pages cache entry in pages handler\"",
+    "original_error": "page.waitForSelector: Timeout 10000ms exceeded. | Call log: | - waiting for locator('#success') to be visible || server log: received non-pages cache entry",
+    "root_cause": "createAssets types a cache file that has html and no json as \"app\"; the fallback html of a Pages Router page has no json, so it comes back as an APP_PAGE entry and the pages handler of Next.js 16.5.3 refuses it",
+    "evidence": [
+      "27 case(s): {'failed': 27}; 10 suite(s): prerender.test.ts (5), gssp-redirect-base-path/gssp-redirect-base-path.test.ts (4), gssp-redirect/gssp-redirect.test.ts (4), preview-fallback/preview-fallback.test.ts (4), dynamic-optional-routing-root-fallback/dynamic-optional-routing-root-fallback.test.ts (3), i18n-data-fetching-redirect/redirect-from-context.test.ts (2), i18n-data-fetching-redirect/redirect.test.ts (2), dynamic-optional-routing/dynamic-optional-routing.test.ts (1), fallback-route-params/fallback-route-params.test.ts (1), prerender-crawler.test.ts (1)"
+    ],
+    "source_refs": [
+      "@opennextjs/aws@4.3.1 packages/open-next/src/build/createAssets.ts:233",
+      "next/src/server/route-modules/pages/pages-handler.ts:749-751"
+    ],
+    "reproduction": "benchmarks/compatibility-audit/reproductions/opennext/pages-router (GET /post/new)",
+    "remediation": "A fix in the adapter",
+    "result_after_remediation": "none by configuration; minimal application fails the same way with Turbopack and webpack, next start passes",
+    "confidence": "high"
+  },
+  {
+    "id": "ON-ASSETS-FIRST",
+    "adapter": "opennext",
+    "classification": "BENCHMARK_CONFIGURATION_ERROR",
+    "execution_phase": "assertion",
+    "title": "Files of public/ do not pass middleware, rewrites and next.config headers",
+    "expected": "Middleware and routes see the request before the file, as in Next.js",
+    "actual": "Cloudflare answers with the file (or 404 behind a rewrite) before the Worker is asked",
+    "original_error": "expect(received).toContain(expected) // indexOf | Expected substring: \"Render next\" | Received string:    \"· ·(·F·  · ·(·n·00· ·(-· ·F·(· · ·$·]·]·$· ·",
+    "root_cause": "The harness leaves `assets.run_worker_first` at its default (false), as the templates of OpenNext do; its documentation says to set it to true, with html_handling and not_found_handling none, where files must be behind middleware",
+    "evidence": [
+      "24 case(s): {'failed': 24}; 9 suite(s): middleware-static-files/index.test.ts (7), routing-server/router/rsc-contract/rsc-contract.test.ts (4), custom-routes-catchall/custom-routes-catchall.test.ts (3), i18n-ignore-rewrite-source-locale/rewrites-with-basepath.test.ts (3), i18n-ignore-rewrite-source-locale/rewrites.test.ts (3), app-dir/middleware-rewrite-dynamic/middleware-rewrite-dynamic.test.ts (1), app-dir/no-duplicate-headers-middleware/no-duplicate-headers-middleware.test.ts (1), app-dir/no-duplicate-headers-next-config/no-duplicate-headers-next-config.test.ts (1), routing-server/router/docs-router-contract/docs-router-contract.test.ts (1)"
+    ],
+    "source_refs": [
+      "opennext.js.org/cloudflare/howtos/assets",
+      "tools/deploy-tests/src/account/opennext.ts"
+    ],
+    "remediation": "`run_worker_first: true` for all fixtures or for those that need it",
+    "result_after_remediation": "run_worker_first true with html_handling and not_found_handling none: in the 10 suites tried (this group, service-worker-register, rewrites, invalid-static-asset-404-pages) 33 cases failed before and 5 after, and no case that passed failed",
+    "confidence": "high",
+    "uncertainty": "default of the templates, so a user meets this behaviour too: a choice to state. The documentation names a higher cost, as every asset request runs the Worker"
+  },
+  {
+    "id": "ON-CC-OTHER",
+    "adapter": "opennext",
+    "classification": "UNRESOLVED",
+    "execution_phase": "assertion",
+    "title": "Cache Components: other failures without a server error that names the cause",
+    "expected": "as asserted",
+    "actual": "prefetches without the expected content, a lost Link header, a caller name missing after revalidation",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality | Expected: true | Received: false",
+    "root_cause": "Several causes, not established one by one",
+    "evidence": [
+      "22 case(s): {'failed': 22}; 10 suite(s): app-dir/segment-cache/vary-params/vary-params.test.ts (9), app-dir/instant-navigation-testing-api/instant-navigation-testing-api.test.ts (3), app-dir/static-to-partial-rsc/static-to-partial-rsc.test.ts (3), app-dir/cached-navigations-cache-warming/cached-navigations-cache-warming.test.ts (1), app-dir/concurrent-navigations/mismatching-prefetch.test.ts (1), app-dir/proxy-link-header-cache-revalidation/proxy-link-header-cache-revalidation.test.ts (1), app-dir/segment-cache/dynamic-on-hover/dynamic-on-hover.test.ts (1), app-dir/segment-cache/headers-keyed-caches/headers-keyed-caches.test.ts (1), app-dir/segment-cache/optimistic-routing-redirect-prefetch-loop-regression/optimistic-routing-redirect-prefetch-loop-regression.test.ts (1), app-dir/segment-cache/staleness/segment-cache-stale-time.test.ts (1)"
+    ],
+    "source_refs": ["opennextjs-cloudflare@1.21.2 packages/cloudflare/src/cli/build/build.ts:101"],
+    "result_after_remediation": "not run",
+    "confidence": "low",
+    "uncertainty": "10 suites, so up to 10 causes; vary-params (9) fails the same with NEXT_ENABLE_ADAPTER=0 and maxPostponedStateSize 25mb; the warning of Next.js about setTimeout is in its log, so the task order of ON-CC-HANG is a candidate, not tested"
+  },
+  {
+    "id": "ON-OG-CACHE",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "build",
+    "title": "metadata-dynamic-routes: \"Could not resolve react-server-dom-webpack/client\"",
+    "expected": "The application is built",
+    "actual": "esbuild stops on react-server-dom-webpack required by next/dist/server/og/cache-image-response.js and app-render/react-server.node.js",
+    "original_error": "✘ [ERROR] Could not resolve \"react-server-dom-webpack/client\"",
+    "root_cause": "The name exists only as an alias inside the builds of Next.js; the adapter bundles these traced files of next/dist with esbuild, which has no such alias",
+    "evidence": [
+      "21 case(s): {'failed': 21}; 1 suite(s): app-dir/metadata-dynamic-routes/index.test.ts (21)"
+    ],
+    "source_refs": ["next/dist/server/og/cache-image-response.js:19"],
+    "remediation": "A fix in the adapter",
+    "result_after_remediation": "not run",
+    "confidence": "medium",
+    "uncertainty": "what makes the file reachable in this fixture was not reduced; the fixture has an Edge twitter-image as well"
+  },
+  {
+    "id": "ON-RENDER-TO-STRING",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "assertion",
+    "title": "react-dom/server has no renderToString in the Worker",
+    "expected": "renderToString works in getServerSideProps / _document code",
+    "actual": "500, renderToString is not a function",
+    "original_error": "Error: expect(received).toMatch(expected) | Expected pattern: /saved:.*?Hello world/ | Received string:  \"Internal Server Error\"",
+    "root_cause": "The shim-react plugin replaces react-dom-server-legacy.browser.production.js with an empty module, so server.edge of react-dom has no renderToString under the default workerd condition",
+    "evidence": [
+      "17 case(s): {'failed': 17}; 2 suite(s): getserversideprops/test/index.test.ts (14), app-tree/app-tree.test.ts (3)"
+    ],
+    "source_refs": [
+      "opennextjs-cloudflare@1.21.2 packages/cloudflare/src/cli/build/patches/plugins/shim-react.ts"
+    ],
+    "reproduction": "benchmarks/compatibility-audit/reproductions/opennext/pages-router (GET /render)",
+    "remediation": "`cloudflare.useWorkerdCondition: false` in open-next.config.ts gives it back",
+    "result_after_remediation": "minimal application: GET /render 500 before, 200 after useWorkerdCondition: false; app-tree with the same: 3 failed before, 3 passed after",
+    "confidence": "high",
+    "uncertainty": "not the compatibility date: 2026-11-10 gives the identical 14 failures in getserversideprops"
+  },
+  {
+    "id": "ON-ASSET-PREFIX-404",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "assetPrefix is not served, and a missing static file gets the HTML 404 page",
+    "expected": "Files below the prefix answer 200; a missing /_next/static file answers 404 \"Not Found\" as text",
+    "actual": "404; the 404 page of the application",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality | Expected: 200 | Received: 404",
+    "root_cause": "No code of the adapter handles assetPrefix; a request no asset matches goes to the Next.js server, which renders its 404 page",
+    "evidence": [
+      "12 case(s): {'failed': 12}; 9 suite(s): app-dir/asset-prefix/asset-prefix.test.ts (2), invalid-static-asset-404-app/invalid-static-asset-404-app-asset-prefix.test.ts (2), invalid-static-asset-404-pages/invalid-static-asset-404-pages-asset-prefix.test.ts (2), app-dir/asset-prefix-absolute/asset-prefix-absolute.test.ts (1), app-dir/asset-prefix-with-basepath/asset-prefix-with-basepath.test.ts (1), invalid-static-asset-404-app/invalid-static-asset-404-app-base-path.test.ts (1), invalid-static-asset-404-app/invalid-static-asset-404-app.test.ts (1), invalid-static-asset-404-pages/invalid-static-asset-404-pages-base-path.test.ts (1), invalid-static-asset-404-pages/invalid-static-asset-404-pages.test.ts (1)"
+    ],
+    "source_refs": [
+      "opennextjs-cloudflare@1.21.2 packages/cloudflare/src/(no occurrence of assetPrefix)"
+    ],
+    "remediation": "A CDN or rule for the prefix is what Next.js documents for a relative or absolute assetPrefix; the plain-text 404 needs the adapter",
+    "result_after_remediation": "invalid-static-asset-404-pages with run_worker_first: 1 of 1 still fails",
+    "confidence": "medium",
+    "uncertainty": "two behaviours in one group: assetPrefix (5 cases or more) and the body of the 404"
+  },
+  {
+    "id": "ON-SERVICE-WORKER",
+    "adapter": "opennext",
+    "classification": "BENCHMARK_CONFIGURATION_ERROR",
+    "execution_phase": "assertion",
+    "title": "The service worker of Next.js 16.5 is served without Service-Worker-Allowed",
+    "expected": "Registered at scope /",
+    "actual": "The browser refuses the scope; the file is also marked immutable",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality | Expected: \"/\" | Received: \"error: Failed to register a ServiceWorker for scope ('http://localhost:44813/') with script ('http://localhost:44813/_next/static/service-worker/sw.js'): The path of the provided scope ('/') is not under the ma",
+    "root_cause": "next build adds the header to the headers of routes-manifest.json; files below /_next/static are answered by Workers Assets without the Worker, and the _headers file (written by the harness, as OpenNext documents) marks them immutable",
+    "evidence": [
+      "12 case(s): {'failed': 12}; 3 suite(s): app-dir/service-worker/service-worker-register.test.ts (8), service-worker-pages/service-worker-pages.test.ts (3), app-dir/service-worker-scopes/service-worker-scopes.test.ts (1)"
+    ],
+    "source_refs": [
+      "next/src/build/index.ts:3191-3205",
+      "tools/deploy-tests/src/account/opennext.ts"
+    ],
+    "remediation": "run_worker_first: true",
+    "result_after_remediation": "service-worker-register: 8 failed before, 1 after",
+    "confidence": "high",
+    "uncertainty": "what is left is \"serves the worker chunk as a revalidated, mutable asset\": the _headers rule for /_next/static/* that OpenNext documents and the harness writes marks it immutable; with a basePath the rule does not match and the case passes. service-worker-pages and service-worker-scopes (4 cases) were not repeated"
+  },
+  {
+    "id": "ON-LOCALE-FALSE",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "assertion",
+    "title": "`locale: false` redirects and rewrites do not match the default locale",
+    "expected": "/old matches a `/:locale/old` source with `locale: false`",
+    "actual": "404",
+    "original_error": "page.waitForSelector: Timeout 5000ms exceeded. | Call log: | - waiting for locator('#current-locale') to be visible | 586 |",
+    "root_cause": "Next.js puts the default locale before the path when it matches such a route; the adapter matches the raw path",
+    "evidence": [
+      "12 case(s): {'failed': 12}; 4 suite(s): i18n-ignore-redirect-source-locale/redirects-with-basepath.test.ts (4), i18n-ignore-redirect-source-locale/redirects.test.ts (4), i18n-ignore-rewrite-source-locale/rewrites-with-basepath.test.ts (2), i18n-ignore-rewrite-source-locale/rewrites.test.ts (2)"
+    ],
+    "source_refs": [
+      "@opennextjs/aws@4.3.1 packages/open-next/src/core/routing/matcher.ts:~340,409,427"
+    ],
+    "reproduction": "benchmarks/compatibility-audit/reproductions/opennext/i18n-locale-false",
+    "remediation": "A fix in the adapter",
+    "result_after_remediation": "minimal application: /old answers 404 with OpenNext, 307 with next start",
+    "confidence": "high",
+    "uncertainty": "6 cases about public files under a locale are in ON-ASSETS-FIRST: run_worker_first fixed the 3 that were repeated; the ones of the default locale still fail with it"
+  },
+  {
+    "id": "ON-MIDDLEWARE-HAS",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "assertion",
+    "title": "`has` and `missing` of a middleware matcher are ignored",
+    "expected": "The middleware runs only where the conditions hold",
+    "actual": "It runs for every request the path matches",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality | Expected: 200 | Received: 401",
+    "root_cause": "The adapter keeps only `regexp` of each matcher",
+    "evidence": [
+      "11 case(s): {'failed': 11}; 2 suite(s): middleware-custom-matchers/test/index.test.ts (6), app-dir/repeated-query-matchers/repeated-query-matchers.test.ts (5)"
+    ],
+    "source_refs": ["@opennextjs/aws@4.3.1 packages/open-next/src/core/routing/util.ts:263-270"],
+    "reproduction": "benchmarks/compatibility-audit/reproductions/opennext/pages-router (GET / without the header)",
+    "remediation": "A fix in the adapter",
+    "result_after_remediation": "minimal application: the middleware answers GET / without the header with OpenNext, not with next start",
+    "confidence": "high"
+  },
+  {
+    "id": "ON-NEXT-ERROR",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "build",
+    "title": "typescript, 404-page-custom-error: the development server is bundled, with Turbopack only",
+    "expected": "The application is built",
+    "actual": "Could not resolve \"./dev/next-dev-server\", \"./router-utils/setup-dev-bundler\", \"../../lib/upgrade/nudge\"",
+    "original_error": "✘ [ERROR] Could not resolve \"./dev/next-dev-server\"",
+    "root_cause": "An application whose pages/_error comes from next/error reaches next/dist/server/next.js in the traced files of a Turbopack build; the adapter bundles it, and the files of the development server it requires are not in the trace. Two pages reproduce it",
+    "evidence": [
+      "10 case(s): {'failed': 10}; 2 suite(s): typescript/typescript.test.ts (7), 404-page-custom-error/404-page-custom-error.test.ts (3)"
+    ],
+    "source_refs": [
+      "next/dist/server/next.js:220",
+      "next/dist/server/lib/router-server.js:170,180"
+    ],
+    "reproduction": "benchmarks/compatibility-audit/reproductions/opennext/custom-error",
+    "remediation": "webpack for such an application (not for the lane: it loses more than it gains); a fix in the adapter",
+    "result_after_remediation": "with webpack: 404-page-custom-error 3 failed to 3 passed, typescript 7 failed to 8 passed; minimal application the same",
+    "confidence": "high",
+    "uncertainty": "which import of next/error leads there was not traced"
+  },
+  {
+    "id": "ON-ESM-EXTERNALS",
+    "adapter": "opennext",
+    "classification": "NEXTJS_IMPLEMENTATION_SPECIFIC",
+    "execution_phase": "build",
+    "title": "esm-externals: packages with import(\"fail\") behind Math.random() < 0",
+    "expected": "The page renders with the external packages",
+    "actual": "esbuild: Could not resolve \"fail\"",
+    "original_error": "✘ [ERROR] Could not resolve \"fail\"",
+    "root_cause": "The packages carry an import that cannot be resolved on purpose, to prove that Next.js left them external. Every adapter that makes one bundle meets it; Next.js documents no such rule",
+    "evidence": [
+      "10 case(s): {'failed': 10}; 1 suite(s): esm-externals/esm-externals.test.ts (10)"
+    ],
+    "source_refs": ["test/e2e/esm-externals/node_modules/*/correct.*"],
+    "remediation": "Mark an unresolved import inside node_modules as external",
+    "result_after_remediation": "not run",
+    "confidence": "medium",
+    "uncertainty": "a real package with an optional dependency would fail the same way, so an adapter can be blamed for it"
+  },
+  {
+    "id": "ON-ESM-JS",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "build",
+    "title": "app-esm-js: the same unresolved files, and the ones of the development server",
+    "expected": "The application is built",
+    "actual": "Could not resolve react-server-dom-webpack/client, ./dev/next-dev-server ...",
+    "original_error": "✘ [ERROR] Could not resolve \"./dev/next-dev-server\"",
+    "root_cause": "The fixture imports next/* with the .js extension; the adapter bundles files that Next.js itself aliases or excludes",
+    "evidence": ["8 case(s): {'failed': 8}; 1 suite(s): app-dir/app-esm-js/index.test.ts (8)"],
+    "source_refs": ["next/dist/server/next.js:220"],
+    "remediation": "A fix in the adapter",
+    "result_after_remediation": "not run",
+    "confidence": "medium"
+  },
+  {
+    "id": "ON-READ-EXIF",
+    "adapter": "opennext",
+    "classification": "LOCAL_PREVIEW_LIMITATION",
+    "execution_phase": "assertion",
+    "title": "Read: images with cyclic EXIF in the Images binding of Miniflare",
+    "expected": "200",
+    "actual": "error of the simulation",
+    "original_error": "TimeoutError: The operation was aborted due to timeout",
+    "root_cause": "The local simulation of Cloudflare Images refuses the file",
+    "evidence": [
+      "8 case(s): {'read': 8}; 1 suite(s): app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts (8)"
+    ],
+    "source_refs": ["tools/deploy-tests/src/reviewed-images.ts"],
+    "remediation": "Right to leave out of a local lane",
+    "result_after_remediation": "not counted",
+    "confidence": "medium",
+    "uncertainty": "next start passes 7 of the 8, so by the reference they are not excused; that the real binding accepts it was not checked"
+  },
+  {
+    "id": "ON-EVAL",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "next-mcp-core: ajv compiles schemas with new Function",
+    "expected": "The MCP endpoint answers",
+    "actual": "500, code generation from strings disallowed",
+    "original_error": "Error: Invalid MCP response (500):",
+    "root_cause": "workerd does not allow eval outside startup; a dependency of the fixture needs it",
+    "evidence": [
+      "8 case(s): {'failed': 8}; 1 suite(s): app-dir/next-mcp-core/next-mcp-core.test.ts (8)"
+    ],
+    "source_refs": ["developers.cloudflare.com/workers/runtime-apis/web-standards/"],
+    "remediation": "None in an adapter (a platform limit)",
+    "result_after_remediation": "not run",
+    "confidence": "high"
+  },
+  {
+    "id": "ON-HASHED-EXTERNALS",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "build",
+    "title": "Externals that Turbopack names with a hash are not resolved",
+    "expected": "The application is built",
+    "actual": "Could not resolve \"<package>-<hash>\"",
+    "original_error": "✘ [ERROR] Could not resolve \"sibling-639f6b1f4617eee0\"",
+    "root_cause": "Turbopack writes externals under a hashed alias in .next/node_modules; the adapter does not map it back in these fixtures",
+    "evidence": [
+      "8 case(s): {'failed': 8}; 2 suite(s): app-dir/turbopack-additional-roots/turbopack-additional-roots.test.ts (6), twoslash/index.test.ts (2)"
+    ],
+    "source_refs": ["test/e2e/twoslash", "test/e2e/turbopack-additional-roots"],
+    "remediation": "A fix in the adapter",
+    "result_after_remediation": "twoslash with webpack: 2 of 2 still fail",
+    "confidence": "medium"
+  },
+  {
+    "id": "ON-APP-PATH",
+    "adapter": "opennext",
+    "classification": "BENCHMARK_CONFIGURATION_ERROR",
+    "execution_phase": "build",
+    "title": "Applications below the root or with their own output directory: OpenNext run in the wrong place",
+    "expected": "OpenNext is run in the directory of the Next.js application",
+    "actual": "ENOENT .next/server/middleware-manifest.json: the harness runs it at the root of the fixture",
+    "original_error": "Error: ENOENT: no such file or directory, open '/tmp/next-test-1798177884839-478/.next/server/middleware-manifest.json'",
+    "root_cause": "The fixtures say in vercel.json where the application and its output are; Upwind reads that file, and the harness gives OpenNext neither the directory nor appPath/buildOutputPath",
+    "evidence": [
+      "7 case(s): {'failed': 7}; 3 suite(s): app-dir/non-root-project-monorepo/non-root-project-monorepo.test.ts (4), relay-graphql-swc-multi-project/relay-graphql-swc-multi-project.test.ts (2), app-dir/import-meta-glob-monorepo/import-meta-glob-monorepo.test.ts (1)"
+    ],
+    "source_refs": [
+      "tools/deploy-tests/src/account/opennext.ts",
+      "@opennextjs/aws@4.3.1 packages/open-next/src/build/helper.ts normalizeOptions"
+    ],
+    "remediation": "Run OpenNext in the directory of the application, or write appPath/buildOutputPath into open-next.config.ts",
+    "result_after_remediation": "non-root-project-monorepo with appPath/buildOutputPath apps/web: 4 failed before, 4 passed after",
+    "confidence": "high",
+    "uncertainty": "relay-graphql-swc-multi-project (2) and import-meta-glob-monorepo (1) are the same by their vercel.json, not repeated"
+  },
+  {
+    "id": "ON-TYPES",
+    "adapter": "opennext",
+    "classification": "BENCHMARK_CONFIGURATION_ERROR",
+    "execution_phase": "build",
+    "title": "use-params: the open-next.config.ts the harness adds fails the type check of the fixture",
+    "expected": "The application is type checked as it is",
+    "actual": "error TS2304: Cannot find name 'Fetcher'",
+    "original_error": "##[error]node_modules/.pnpm/@opennextjs+cloudflare@1.21.2_next@16.5.3_@types+node@26.1.0_react-dom@19.3.1_react@19._e86a9ce1c1a4e154d50ac7956a2bdc62/node_modules/@opennextjs/cloudflare/dist/api/cloudflare-context.d.ts(8,18): error TS2304: Cannot find name 'Fetcher'.",
+    "root_cause": "The fixture includes **/*.ts and has skipLibCheck false, so the added file drags the declarations of @opennextjs/cloudflare into its type check; they need ambient Workers types. The templates of OpenNext have skipLibCheck: true",
+    "evidence": ["7 case(s): {'failed': 7}; 1 suite(s): app-dir/use-params/use-params.test.ts (7)"],
+    "source_refs": ["tools/deploy-tests/src/account/opennext.ts"],
+    "remediation": "Exclude open-next.config.ts from the tsconfig of a fixture (`wrangler types`, the documented way, does not help: 7 of 7 still fail, its declarations conflict with lib dom)",
+    "result_after_remediation": "with open-next.config.ts excluded: 7 failed before, 7 passed after",
+    "confidence": "high"
+  },
+  {
+    "id": "ON-CC-HANG-AND-POSTPONED",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "Cache Components: both errors in the log of the suite, not told apart",
+    "expected": "As ON-CC-HANG and ON-CC-POSTPONED",
+    "actual": "Both errors in one server log",
+    "original_error": "Error: expect(received).toEqual(expected) // deep equality | - Expected  -  1 | + Received  + 22 | - Array [] || server log: The Workers runtime canceled this request because it detected that your Worker's code had hung || server log: created by a request that has since ended || server log: Failed to parse postponed state",
+    "root_cause": "mpa-server-action-html and metadata-streaming-cache-components-default-bots were not repeated, so which of the two causes fails a case is not known",
+    "evidence": [
+      "6 case(s): {'failed': 6}; 2 suite(s): app-dir/mpa-server-action-html/mpa-server-action-html.test.ts (5), app-dir/metadata-streaming-cache-components/metadata-streaming-cache-components-default-bots.test.ts (1)"
+    ],
+    "source_refs": ["opennextjs-cloudflare@1.21.2 packages/cloudflare/src/cli/build/build.ts:101"],
+    "reproduction": "benchmarks/compatibility-audit/reproductions/opennext/cache-components-blocking, cache-components-minimal",
+    "remediation": "maxPostponedStateSize for the one, none for the other",
+    "result_after_remediation": "not run",
+    "confidence": "medium",
+    "uncertainty": "which of two known causes"
+  },
+  {
+    "id": "ON-TRAILING-SLASH",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "assertion",
+    "title": "trailingSlash: what follows a second question mark is lost in the redirect",
+    "expected": "/linker?href=/about/?hello=world is redirected to /linker/ with its whole query",
+    "actual": "the query stops at the second question mark",
+    "original_error": "expect(received).toBe(expected) // Object.is equality | Expected: \"/about/?hello=world\" | Received: \"/about/\" | 81 |     async (linkPage, expectedHref) => {",
+    "root_cause": "The redirect splits the URL with split(\"?\") and puts back the second part alone; the branch that removes a slash uses indexOf and is right",
+    "evidence": [
+      "6 case(s): {'failed': 6}; 1 suite(s): trailing-slashes/with-trailing-slash.test.ts (6)"
+    ],
+    "source_refs": ["@opennextjs/aws@4.3.1 packages/open-next/src/core/routing/matcher.ts:627-633"],
+    "remediation": "A fix in the adapter",
+    "result_after_remediation": "not run",
+    "confidence": "high"
+  },
+  {
+    "id": "ON-DIST-DIR",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "build",
+    "title": "nx-handling, upward-distdir: the output directory is outside of the application",
+    "expected": "The build is found where distDir puts it",
+    "actual": "ENOENT of .next below the root; with buildOutputPath set to dist/apps/next-nx-test: ENOENT dist/apps/next-nx-test/.open-next/.build/open-next.config.edge.mjs",
+    "original_error": "Error: ENOENT: no such file or directory, open '/tmp/next-test-1798178944822-769/.next/server/middleware-manifest.json'",
+    "root_cause": "The harness did not say where the output is, and saying so does not help: the Cloudflare CLI compiles its configuration below the working directory and looks for it below buildOutputPath",
+    "evidence": [
+      "5 case(s): {'failed': 5}; 2 suite(s): app-dir/nx-handling/nx-handling.test.ts (4), app-dir/upward-distdir/upward-distdir.test.ts (1)"
+    ],
+    "source_refs": [
+      "@opennextjs/aws@4.3.1 packages/open-next/src/build/helper.ts normalizeOptions",
+      "tools/deploy-tests/src/account/opennext.ts"
+    ],
+    "remediation": "None found",
+    "result_after_remediation": "nx-handling with buildOutputPath: 4 of 4 still fail",
+    "confidence": "medium",
+    "uncertainty": "upward-distdir (1) was not repeated"
+  },
+  {
+    "id": "ON-OUTPUT-EXPORT",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "build",
+    "title": "`output: 'export'` is not built",
+    "expected": "The static export is built and served",
+    "actual": "ENOENT .next/standalone/.next/server/pages-manifest.json",
+    "original_error": "Error: ENOENT: no such file or directory, open '/tmp/next-test-1798179002651-548/.next/standalone/.next/server/pages-manifest.json'",
+    "root_cause": "The adapter needs the standalone output, which an export does not have",
+    "evidence": [
+      "5 case(s): {'failed': 5}; 3 suite(s): middleware-src-node/middleware-src-node.test.ts (2), middleware-src/middleware-src.test.ts (2), app-dir/use-cache-output-export/use-cache-output-export.test.ts (1)"
+    ],
+    "source_refs": ["opennextjs-cloudflare@1.21.2 packages/cloudflare/src/cli/build"],
+    "remediation": "An export needs no adapter: it can be served as static assets. An early message would help",
+    "result_after_remediation": "not run",
+    "confidence": "high",
+    "uncertainty": "next start fails the 5 as well (it does not serve an export), so none counts; 4 of the 5 cases read only the text \"Statically exporting\" of next build"
+  },
+  {
+    "id": "ON-COMPRESSION",
+    "adapter": "opennext",
+    "classification": "LOCAL_PREVIEW_LIMITATION",
+    "execution_phase": "assertion",
+    "title": "The response is not compressed by the local preview",
+    "expected": "content-encoding gzip/br",
+    "actual": "content-encoding: identity",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality | Expected: \"gzip\" | Received: \"identity\"",
+    "root_cause": "next start compresses, so the reference passes. On Cloudflare compression is done by the edge of Cloudflare, not by the Worker; Upwind and vinext are excused for the same 5 cases (read:environment:compression-at-cloudflares-edge). OpenNext is not, because it sends \"identity\" where the reviewed symptom expects no header",
+    "evidence": ["5 case(s): {'failed': 5}; 1 suite(s): compression/compression.test.ts (5)"],
+    "source_refs": ["tools/deploy-tests/src/reviewed-16-5.ts", "tools/deploy-tests/src/judge.ts"],
+    "remediation": "Judge the three by the cause; report as not counted",
+    "result_after_remediation": "the three products fail the same 5 cases for the same reason; whatever is decided has to hold for all",
+    "confidence": "high"
+  },
+  {
+    "id": "ON-TREE-SHAKING",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "build",
+    "title": "turbopackModuleFragments: esbuild \"Cannot assign to b because it is a constant\"",
+    "expected": "The application is built",
+    "actual": "esbuild stops on a chunk Turbopack wrote",
+    "original_error": "✘ [ERROR] Cannot assign to \"e\" because it is a constant",
+    "root_cause": "Turbopack writes a setter for a const binding (a=>b=a) with an experimental option; Node.js loads the file, as the setter is not called, and esbuild, with which the adapter bundles it, refuses it",
+    "evidence": [
+      "4 case(s): {'failed': 4}; 4 suite(s): app-dir/treeshake-client/treeshake-client.test.ts (1), app-dir/treeshake-mw/mw.test.ts (1), app-dir/turbopack-tree-shaking-chunkgroup/turbopack-tree-shaking-chunkgroup.test.ts (1), turbopack-tree-shaking-pages/turbopack-tree-shaking-pages.test.ts (1)"
+    ],
+    "source_refs": [
+      "test/e2e/app-dir/treeshake-mw/next.config.js",
+      "the log of treeshake-mw, .open-next/middleware/.next/server/chunks/[root-of-the-server]__*.js:1:8355"
+    ],
+    "remediation": "A fix in the adapter (or in Turbopack)",
+    "result_after_remediation": "treeshake-mw with webpack: 1 failed to 1 passed, but the option is one of Turbopack, so that run does not test the same thing",
+    "confidence": "medium",
+    "uncertainty": "an experimental flag of Turbopack: few applications set it"
+  },
+  {
+    "id": "ON-GATE-BODY-FAILED",
+    "adapter": "opennext",
+    "classification": "TEST_HARNESS_BUG",
+    "execution_phase": "assertion",
+    "title": "Cases upstream marks as failing on such a deployment, failed as announced, counted as failed",
+    "expected": "Upstream expects the body to fail; Jest reports the case as passed",
+    "actual": "The harness turns it into a failure: \"its body failed, which upstream expects of Vercel alone\"",
+    "root_cause": "The list of gates was written from the results of Upwind, whose bodies complete",
+    "evidence": [
+      "4 case(s): {'failed': 4}; 2 suite(s): routing-server/router/proxy-normalization-config/proxy-normalization-config.test.ts (2), routing-server/router/rsc-contract/rsc-contract.test.ts (2)"
+    ],
+    "source_refs": ["tools/deploy-tests/src/judge.ts"],
+    "remediation": "Take all gate cases out of the count for everybody, or accept the result of Jest",
+    "result_after_remediation": "next start fails the 4 as well: not counted for anybody",
+    "confidence": "high"
+  },
+  {
+    "id": "ON-READ-ONE-GLOBAL",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "Read: instrumentation in one global",
+    "expected": "injected runs once",
+    "actual": "injected runs twice",
+    "original_error": "Error: expect(received).toEqual(expected) // deep equality | - Expected  - 0 | + Received  + 2 | Object {",
+    "root_cause": "register of the injected files runs twice in the Worker. next start passes the 3 cases, so \"Vercel\" is not the reason to leave them out",
+    "evidence": [
+      "3 case(s): {'read': 3}; 1 suite(s): app-dir/inject-instrumentation/inject-instrumentation.test.ts (3)"
+    ],
+    "source_refs": ["tools/deploy-tests/src/reviewed-16-5.ts"],
+    "remediation": "Count them for all three",
+    "result_after_remediation": "3 cases more against OpenNext if counted",
+    "confidence": "medium"
+  },
+  {
+    "id": "ON-UNDICI",
+    "adapter": "opennext",
+    "classification": "NEXTJS_IMPLEMENTATION_SPECIFIC",
+    "execution_phase": "assertion",
+    "title": "undici-fetch: the globals are the ones of undici",
+    "expected": "Headers, Request, Response are the classes of undici",
+    "actual": "They are the ones of workerd",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality | Expected: true | Received: false",
+    "root_cause": "The case reads which implementation the global is, which is a property of Node.js",
+    "evidence": ["3 case(s): {'failed': 3}; 1 suite(s): undici-fetch/index.test.ts (3)"],
+    "source_refs": ["test/e2e/undici-fetch"],
+    "remediation": "None",
+    "result_after_remediation": "not run",
+    "confidence": "high"
+  },
+  {
+    "id": "ON-IMAGES",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "/_next/image of a local URL served by a Route Handler answers 404",
+    "expected": "200 or 400 according to the content",
+    "actual": "404",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality | Expected: 200 | Received: 404",
+    "root_cause": "The image handler of the adapter reads a local image from the static assets only",
+    "evidence": [
+      "2 case(s): {'failed': 2}; 1 suite(s): app-dir/avif-svg-signature-confusion/avif-svg-signature-confusion.test.ts (2)"
+    ],
+    "source_refs": [
+      "opennextjs-cloudflare@1.21.2 packages/cloudflare/src/cli/templates/images.ts:51,228"
+    ],
+    "remediation": "A fix in the adapter",
+    "result_after_remediation": "not run",
+    "confidence": "medium",
+    "uncertainty": "next start fails both cases too, with other values (400), so neither counts; for the plain SVG case Upwind is excused as read:vercel:svg-rejection-by-the-image-optimizer"
+  },
+  {
+    "id": "ON-READ-HTML-404",
+    "adapter": "opennext",
+    "classification": "VERCEL_INFRASTRUCTURE_SPECIFIC",
+    "execution_phase": "assertion",
+    "title": "Read: an HTML 404 for a subresource",
+    "expected": "an HTML page",
+    "actual": "a plain answer",
+    "original_error": "Error: expect(received).toContain(expected) // indexOf | Expected substring: \"text/html\" | Received string:    \"text/plain; charset=utf-8\"",
+    "root_cause": "The answer of the CDN of Vercel",
+    "evidence": [
+      "2 case(s): {'read': 2}; 1 suite(s): app-dir/not-found-non-document/not-found-non-document.test.ts (2)"
+    ],
+    "source_refs": ["tools/deploy-tests/src/reviewed-16-5.ts"],
+    "remediation": "Same reading for all three",
+    "result_after_remediation": "not counted",
+    "confidence": "medium"
+  },
+  {
+    "id": "ON-ORIGIN-ENV",
+    "adapter": "opennext",
+    "classification": "TEST_HARNESS_BUG",
+    "execution_phase": "assertion",
+    "title": "on-demand-prerender-error-boundary: the fixture needs VERCEL_URL or PORT",
+    "expected": "The fixture finds its own origin",
+    "actual": "500, \"The fixture requires VERCEL_URL or PORT\"",
+    "original_error": "expect(received).toBe(expected) // Object.is equality | Expected: 200 | Received: 404 | 414 |           `/test-data?key=${encodeURIComponent(`started-${pathname}`)}`",
+    "root_cause": "`next start` and Vercel give one of the two; Upwind publishes PORT to its Functions itself; the harness gives neither to OpenNext (nor to vinext)",
+    "evidence": [
+      "2 case(s): {'failed': 2}; 1 suite(s): app-dir/on-demand-prerender-error-boundary/on-demand-prerender-error-boundary.test.ts (2)"
+    ],
+    "source_refs": [
+      "test/e2e/app-dir/on-demand-prerender-error-boundary/origin.ts",
+      "packages/local/src/runtime-port.ts",
+      "tools/deploy-tests/src/account/opennext.ts"
+    ],
+    "remediation": "Give every adapter PORT in the preview",
+    "result_after_remediation": "with PORT: these 2 pass; the 2 of ON-ORIGIN-THEN-OTHER go on to fail",
+    "confidence": "high"
+  },
+  {
+    "id": "ON-ORIGIN-THEN-OTHER",
+    "adapter": "opennext",
+    "classification": "UNRESOLVED",
+    "execution_phase": "assertion",
+    "title": "on-demand-prerender-error-boundary: two cases that fail with PORT as well",
+    "expected": "200 on recovery; the failed background prerender is reported",
+    "actual": "first \"requires VERCEL_URL or PORT\"; with PORT 500 instead of 200, and 404 instead of 200",
+    "original_error": "expect(received).toBe(expected) // Object.is equality | Expected: 200 | Received: 500 | 345 |     const recovered = await next.browserWithResponse(pathname)",
+    "root_cause": "The first obstacle is ours (ON-ORIGIN-ENV); what remains was not reduced",
+    "evidence": [
+      "2 case(s): {'failed': 2}; 1 suite(s): app-dir/on-demand-prerender-error-boundary/on-demand-prerender-error-boundary.test.ts (2)"
+    ],
+    "source_refs": [
+      "test/e2e/app-dir/on-demand-prerender-error-boundary/on-demand-prerender-error-boundary.test.ts:347,384"
+    ],
+    "result_after_remediation": "fail with PORT as well",
+    "confidence": "low"
+  },
+  {
+    "id": "ON-RUNTIME-LOGS",
+    "adapter": "opennext",
+    "classification": "VERCEL_INFRASTRUCTURE_SPECIFIC",
+    "execution_phase": "assertion",
+    "title": "Spans read from the runtime logs with the CLI of Vercel (rewrite to an external origin)",
+    "expected": "Spans captured",
+    "actual": "\"Runtime logs are only available for deployments made with the Vercel CLI\"",
+    "original_error": "The spans of trace(s)  were captured, but no later poll confirmed that no more were added within 360000ms. | Missing expected spans: [] | Spans that haven't ended: [] | Captured so far:",
+    "root_cause": "The same cause as the 34 read cases; the message has one more line, so the reviewed symptom does not match",
+    "evidence": [
+      "2 case(s): {'failed': 2}; 1 suite(s): app-dir/otel-middleware-trace/otel-middleware-trace.test.ts (2)"
+    ],
+    "source_refs": ["tools/deploy-tests/src/reviewed-16-5.ts"],
+    "remediation": "Judge by the cause",
+    "result_after_remediation": "next start fails both as well: not counted",
+    "confidence": "high"
+  },
+  {
+    "id": "ON-NATIVE-ADDON",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "A native addon cannot be loaded",
+    "expected": "sqlite native module works at build and run time",
+    "actual": "\"bindings: found no package.json above file:///bundle/worker.js\"",
+    "original_error": "page.waitForSelector: Timeout 5000ms exceeded. | Call log: | - waiting for locator('#blog') to be visible",
+    "root_cause": "A limit of the platform for all three: no Worker loads a native addon. Upwind is excused for the same 2 cases (read:environment:native-addons-on-cloudflare); OpenNext is counted as failed because its message differs",
+    "evidence": ["2 case(s): {'failed': 2}; 1 suite(s): prerender-native-module.test.ts (2)"],
+    "source_refs": ["tools/deploy-tests/src/reviewed-16-5.ts"],
+    "remediation": "Judge by the cause",
+    "result_after_remediation": "next start passes both, so by the reference they count for all three, Upwind included",
+    "confidence": "high"
+  },
+  {
+    "id": "ON-NEXT-DATA-QUERY",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "assertion",
+    "title": "adapter-route-i18n: __nextDataReq is seen in the query of a data request",
+    "expected": "The query as sent",
+    "actual": "query has __nextDataReq: \"1\"",
+    "original_error": "Error: expect(received).toEqual(expected) // deep equality | - Expected  - 0 | + Received  + 1 | Object {",
+    "root_cause": "The adapter adds its marker to the query and does not take it out before the application reads it",
+    "evidence": [
+      "1 case(s): {'failed': 1}; 1 suite(s): adapter-route-i18n/adapter-route-i18n.test.ts (1)"
+    ],
+    "source_refs": ["@opennextjs/aws@4.3.1 packages/open-next/src/core/routing/matcher.ts:772"],
+    "remediation": "A fix in the adapter",
+    "result_after_remediation": "not run",
+    "confidence": "high"
+  },
+  {
+    "id": "ON-CC-SET-IMMEDIATE",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "Cache Components: awaiting setImmediate of node:timers/promises answers 500",
+    "expected": "200",
+    "actual": "500, \"originalSetImmediatePromisify is not a function\"",
+    "original_error": "expect(received).toBe(expected) // Object.is equality | Expected: 200 | Received: 500 | 280 |     }) || server log: originalSetImmediatePromisify is not a function",
+    "root_cause": "Next.js takes setImmediate[util.promisify.custom] as it loads; workerd 1.20261217.1 has none (asked it: typeof is undefined, in Node.js 24 function)",
+    "evidence": [
+      "1 case(s): {'failed': 1}; 1 suite(s): app-dir/cache-components/cache-components.routes.test.ts (1)"
+    ],
+    "source_refs": [
+      "next/src/server/node-environment-extensions/fast-set-immediate.external.ts:50,784"
+    ],
+    "reproduction": "reproductions/opennext/task-order/worker.mjs on workerd: {\"type\":\"function\",\"custom\":\"undefined\"}",
+    "remediation": "An adapter shim",
+    "result_after_remediation": "not run",
+    "confidence": "high"
+  },
+  {
+    "id": "ON-DRAFT-UNLISTED",
+    "adapter": "opennext",
+    "classification": "UNRESOLVED",
+    "execution_phase": "assertion",
+    "title": "dynamic-params-request-modes: draft preview of a path not listed",
+    "expected": "200 in draft mode",
+    "actual": "404",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality | Expected: 200 | Received: 404",
+    "root_cause": "Not reduced",
+    "evidence": [
+      "1 case(s): {'failed': 1}; 1 suite(s): app-dir/dynamic-params-request-modes/dynamic-params-request-modes.test.ts (1)"
+    ],
+    "result_after_remediation": "not run",
+    "confidence": "low"
+  },
+  {
+    "id": "ON-INTERCEPTION-REWRITE",
+    "adapter": "opennext",
+    "classification": "UNRESOLVED",
+    "execution_phase": "assertion",
+    "title": "interception-dynamic-segment-middleware: the rewrite header names the plain route",
+    "expected": "\"/en/(.)foo/p/1\"",
+    "actual": "\"/en/foo/p/1\"",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality | Expected: \"/en/(.)foo/p/1\" | Received: \"/en/foo/p/1\"",
+    "root_cause": "The rewrite to the intercepted route is not reported",
+    "evidence": [
+      "1 case(s): {'failed': 1}; 1 suite(s): app-dir/interception-dynamic-segment-middleware/interception-dynamic-segment-middleware.test.ts (1)"
+    ],
+    "result_after_remediation": "not run",
+    "confidence": "low",
+    "uncertainty": "cause not reduced"
+  },
+  {
+    "id": "ON-BASEPATH-EXTERNAL",
+    "adapter": "opennext",
+    "classification": "UNRESOLVED",
+    "execution_phase": "assertion",
+    "title": "basePath: a rewrite with basePath: false",
+    "expected": "The rewrite is applied outside the base path",
+    "actual": "404",
+    "original_error": "Error: expect(received).toContain(expected) // indexOf | Expected substring: \"Example Domain\" | Received string:    \"<!DOCTYPE html><html data-dpl-id=\\\"dpl_DsNrtoPivPBxbBXJw3ZYT\\\"><head><meta charSet=\\\"utf-8\\\" data-next-head=\\\"\\\"/><meta name=\\\"viewport\\\" content=\\\"width=device-width\\\" data-next-head",
+    "root_cause": "Not reduced: either the assets answer first or the matcher asks for the base path",
+    "evidence": ["1 case(s): {'failed': 1}; 1 suite(s): basepath/redirect-and-rewrite.test.ts (1)"],
+    "source_refs": ["@opennextjs/aws@4.3.1 packages/open-next/src/core/routing/matcher.ts"],
+    "result_after_remediation": "not run",
+    "confidence": "medium"
+  },
+  {
+    "id": "ON-VERCEL-PARAMS",
+    "adapter": "opennext",
+    "classification": "VERCEL_INFRASTRUCTURE_SPECIFIC",
+    "execution_phase": "assertion",
+    "title": "incremental-cache-path-traversal: the split parameters of an adapter deployment",
+    "expected": "The parameters as the routing of Vercel gives them",
+    "actual": "The answer `next start` gives",
+    "original_error": "Error: expect(received).toEqual(expected) // deep equality | - Expected  - 3 | + Received  + 1 | Object {",
+    "root_cause": "The expectation is switched by NEXT_ENABLE_ADAPTER=1 in deploy mode, which the harness sets for every adapter though only Upwind is a Next.js adapter",
+    "evidence": [
+      "1 case(s): {'failed': 1}; 1 suite(s): incremental-cache-path-traversal/index.test.ts (1)"
+    ],
+    "source_refs": ["scripts/e2e-deploy.sh", "test/e2e/**/incremental-cache-path-traversal"],
+    "remediation": "Set NEXT_ENABLE_ADAPTER=1 only for an adapter that uses the adapter API",
+    "result_after_remediation": "next start gives the same answer as OpenNext and fails: not counted",
+    "confidence": "high"
+  },
+  {
+    "id": "ON-DECODE-ERROR",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "assertion",
+    "title": "middleware-trailing-slash: a path that cannot be decoded answers 500",
+    "expected": "400",
+    "actual": "500 (DecodeError)",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality | Expected: 400 | Received: 500",
+    "root_cause": "The adapter handles DecodeError for dynamic routes but not on this way",
+    "evidence": [
+      "1 case(s): {'failed': 1}; 1 suite(s): middleware-trailing-slash/test/index.test.ts (1)"
+    ],
+    "source_refs": ["@opennextjs/aws@4.3.1 packages/open-next/src/core/requestHandler.ts:344"],
+    "remediation": "A fix in the adapter",
+    "result_after_remediation": "not run",
+    "confidence": "medium"
+  },
+  {
+    "id": "ON-REVALIDATE-REASON",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "revalidate-reason: a stale page is revalidated with reason on-demand",
+    "expected": "\"stale\"",
+    "actual": "\"on-demand\"",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality | Expected: \"revalidate reason: stale\" | Received: \"revalidate reason: on-demand\"",
+    "root_cause": "The queue of the adapter revalidates by an on-demand request to itself",
+    "evidence": [
+      "1 case(s): {'failed': 1}; 1 suite(s): revalidate-reason/revalidate-reason.test.ts (1)"
+    ],
+    "source_refs": [
+      "opennextjs-cloudflare@1.21.2 packages/cloudflare/src/api/durable-objects/queue.ts"
+    ],
+    "remediation": "By design of the queue",
+    "result_after_remediation": "not run",
+    "confidence": "high"
+  },
+  {
+    "id": "ON-BROWSER-CONNECT",
+    "adapter": "opennext",
+    "classification": "ENVIRONMENT_OR_RESOURCE_FAILURE",
+    "execution_phase": "hook",
+    "title": "app-i18n-contract: the browser of the runner was gone",
+    "expected": "a browser",
+    "actual": "browserType.connect: ECONNREFUSED ::1",
+    "original_error": "browserType.connect: WebSocket error: connect ECONNREFUSED ::1:39683 | Call log: | - <ws connecting> ws://[::1]:39683/1585392d7bc50e198779418a97d25b04 | - <ws error> ws://[::1]:39683/1585392d7bc50e198779418a97d25b04 error connect ECONNREFUSED ::1:39683",
+    "root_cause": "The Playwright server of the CI machine did not answer: nothing of OpenNext",
+    "evidence": [
+      "1 case(s): {'failed': 1}; 1 suite(s): routing-server/router/app-i18n-contract/app-i18n-contract.test.ts (1)"
+    ],
+    "remediation": "Repeat the case",
+    "result_after_remediation": "not run",
+    "confidence": "high"
+  },
+  {
+    "id": "ON-FAILING-TEST-PASSED",
+    "adapter": "opennext",
+    "classification": "TEST_HARNESS_BUG",
+    "execution_phase": "assertion",
+    "title": "docs-route-selection: /_error answers 404 as documented, and is counted as failed",
+    "expected": "`// @gate !(deploy && adapter)`: upstream expects this body to fail here",
+    "actual": "The body passes (404), so Jest fails the `.failing` case",
+    "original_error": "Error: Failing test passed even though it was supposed to fail. Remove `.failing` to remove error.",
+    "root_cause": "OpenNext and vinext answer as `next start` does and are counted as failed; Upwind does not, and is counted as passed",
+    "evidence": [
+      "1 case(s): {'failed': 1}; 1 suite(s): routing-server/router/docs-route-selection/docs-route-selection.test.ts (1)"
+    ],
+    "source_refs": ["tools/deploy-tests/src/reviewed.ts", "test/e2e/**/docs-route-selection"],
+    "remediation": "Treat as the other gates: not counted, for all three",
+    "result_after_remediation": "the reference gives \"Failing test passed\" too: OpenNext behaves as next start; not counted for anybody, and the pass of Upwind goes as well",
+    "confidence": "high"
+  },
+  {
+    "id": "ON-PROXY-RESPONSE-HEADERS",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "docs-router-contract: headers of next.config are missing from a response the middleware gives itself",
+    "expected": "\"config-headers\"",
+    "actual": "null",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality | Expected: \"config-headers\" | Received: null",
+    "root_cause": "The headers of next.config.js are not on a direct response of the middleware; next start passes the case",
+    "evidence": [
+      "1 case(s): {'failed': 1}; 1 suite(s): routing-server/router/docs-router-contract/docs-router-contract.test.ts (1)"
+    ],
+    "source_refs": ["@opennextjs/aws@4.3.1 packages/open-next/src/core/routingHandler.ts"],
+    "remediation": "A fix in the adapter",
+    "result_after_remediation": "fails with run_worker_first as well",
+    "confidence": "medium"
+  },
+  {
+    "id": "ON-SERVER-ASSETS",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "assertion",
+    "title": "new URL(\"./file\", import.meta.url) in an API route: the file is not in the Worker",
+    "expected": "The API route reads the file",
+    "actual": "500, \"no such file or directory, readAll /server/assets/my-data.<hash>.json\"",
+    "original_error": "Error: expect(received).toEqual(expected) // deep equality | Expected: 200 | Received: 500",
+    "root_cause": "The asset of the server is not given to the file system of the Worker",
+    "evidence": [
+      "1 case(s): {'failed': 1}; 1 suite(s): server-asset-modules/server-asset-modules.test.ts (1)"
+    ],
+    "source_refs": ["test/e2e/server-asset-modules"],
+    "remediation": "A fix in the adapter",
+    "result_after_remediation": "not run",
+    "confidence": "medium"
+  },
+  {
+    "id": "ON-STYLED-JSX",
+    "adapter": "opennext",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "build",
+    "title": "styled-jsx-dynamic: \"Could not resolve styled-jsx/style.js\"",
+    "expected": "The application is built and shows its dynamic styles",
+    "actual": "esbuild stops on styled-jsx/style.js",
+    "original_error": "✘ [ERROR] Could not resolve \"styled-jsx/style.js\"",
+    "root_cause": "With the strict node_modules of pnpm the application does not see styled-jsx, a dependency of next. Next.js warns at build and resolves the name at run time through its require hook; the adapter bundles without that alias",
+    "evidence": ["1 case(s): {'failed': 1}; 1 suite(s): styled-jsx-dynamic/index.test.ts (1)"],
+    "source_refs": ["next/src/server/require-hook.ts (defaultOverrides)"],
+    "remediation": "A fix in the adapter, or styled-jsx as a dependency of the application",
+    "result_after_remediation": "with webpack: 1 of 1 still fails",
+    "confidence": "medium",
+    "uncertainty": "an application installed with npm, whose node_modules are flat, probably does not meet it: not tried"
+  }
+]

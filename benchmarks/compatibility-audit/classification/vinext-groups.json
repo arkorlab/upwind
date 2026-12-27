@@ -1,0 +1,1728 @@
+[
+  {
+    "id": "V-R1",
+    "adapter": "vinext",
+    "letter": "V",
+    "classification": "VERCEL_INFRASTRUCTURE_SPECIFIC",
+    "execution_phase": "assertion",
+    "title": "Runtime logs are read with the Vercel CLI",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: Error: Runtime logs are only available for deployments made or inspected with the Vercel CLI (not with NEXT_TEST_DEPLOY_SCRIPT_PATH).",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: Error: Runtime logs are only available for deployments made or inspected with the Vercel CLI (not with NEXT_TEST_DEPLOY_SCRIPT_PATH).",
+    "original_error": "Error: Runtime logs are only available for deployments made or inspected with the Vercel CLI (not with NEXT_TEST_DEPLOY_SCRIPT_PATH).",
+    "root_cause": "The test helper reads a deployment's runtime logs through the Vercel CLI and refuses any deployment made with NEXT_TEST_DEPLOY_SCRIPT_PATH.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 58)",
+      "the log of test/e2e/app-dir/on-request-error-render-scope/on-request-error-render-scope.test.ts in run 51748103096"
+    ],
+    "source_refs": ["vercel/next.js@16.5.3 test/lib/vercel-runtime-logs.ts"],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/on-request-error-render-scope/on-request-error-render-scope.test.ts'",
+    "remediation": "None: leave out for every adapter.",
+    "confidence": "high"
+  },
+  {
+    "id": "V-R2",
+    "adapter": "vinext",
+    "letter": "V",
+    "classification": "VERCEL_INFRASTRUCTURE_SPECIFIC",
+    "execution_phase": "assertion",
+    "title": "The test requires Vercel's x-vercel-cache response header",
+    "expected": "x-vercel-cache HIT / MISS / PRERENDER",
+    "actual": "no such header",
+    "original_error": "expect(received).toBe(expected) // Object.is equality\n\nExpected: \"HIT\"\nReceived: null\n\n  563 |       const primed = await fetchDocument(basePathname)\n  564 |       if (isNextDeploy) {\n> 565 |         expect(primed.response.headers.get('x-vercel-cache')).toBe('HIT')\n      |                                                               ^\n  566 |       }\n  567 |\n  568 |       // A fresh mutated value on every attempt: if the param is wrongly",
+    "root_cause": "Only Vercel's CDN sends x-vercel-cache.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 12)",
+      "the log of test/e2e/app-dir/cache-components-prerender-matrix/cache-components-prerender-matrix.test.ts in run 51748103096"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/cache-components-prerender-matrix/cache-components-prerender-matrix.test.ts'",
+    "remediation": "None: leave out for every adapter.",
+    "result_after_remediation": "measured (suites that need the refused host left out): node: 0 of 26 pass",
+    "confidence": "high",
+    "experiments": {
+      "node": {
+        "read -> failed": 26
+      }
+    }
+  },
+  {
+    "id": "V-R3",
+    "adapter": "vinext",
+    "letter": "G",
+    "classification": "LOCAL_PREVIEW_LIMITATION",
+    "execution_phase": "assertion",
+    "title": "Miniflare's Images binding times out on an image with cyclic EXIF",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: TimeoutError: The operation was aborted due to timeout",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: TimeoutError: The operation was aborted due to timeout",
+    "original_error": "TimeoutError: The operation was aborted due to timeout",
+    "root_cause": "The local simulation of Cloudflare Images hangs; the request is aborted by the timeout.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 19)",
+      "the log of test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts in run 51748103096"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts'",
+    "remediation": "Leave uncounted for every adapter.",
+    "result_after_remediation": "measured (suites that need the refused host left out): node: 2 of 10 pass",
+    "confidence": "medium",
+    "uncertainty": "Not verified against the real Images product.",
+    "experiments": {
+      "node": {
+        "read -> failed": 8,
+        "read -> passed": 2
+      }
+    }
+  },
+  {
+    "id": "V-R4",
+    "adapter": "vinext",
+    "letter": "G",
+    "classification": "LOCAL_PREVIEW_LIMITATION",
+    "execution_phase": "assertion",
+    "title": "Compression is applied by Cloudflare's edge, not by the local preview",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: \"gzip\"",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: null",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: \"gzip\"\nReceived: null",
+    "root_cause": "A Worker's response is compressed by the CDN in front of it, which the preview does not have.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 59)",
+      "the log of test/e2e/compression/compression.test.ts in run 51748103096"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/compression/compression.test.ts'",
+    "remediation": "Leave uncounted for every adapter.",
+    "confidence": "medium",
+    "uncertainty": "Not verified on a deployment."
+  },
+  {
+    "id": "V-R5",
+    "adapter": "vinext",
+    "letter": "V",
+    "classification": "VERCEL_INFRASTRUCTURE_SPECIFIC",
+    "execution_phase": "assertion",
+    "title": "The test requires the error code of Vercel's image optimizer",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: 200",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: 400",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 200\nReceived: 400",
+    "root_cause": "The body of the refusal is Vercel's own text.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 41)",
+      "the log of test/e2e/app-dir/avif-svg-signature-confusion/avif-svg-signature-confusion.test.ts in run 51748103096"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/avif-svg-signature-confusion/avif-svg-signature-confusion.test.ts'",
+    "remediation": "Leave uncounted for every adapter.",
+    "result_after_remediation": "measured (suites that need the refused host left out): node: 0 of 1 pass",
+    "confidence": "high",
+    "experiments": {
+      "node": {
+        "read -> failed": 1
+      }
+    }
+  },
+  {
+    "id": "V-F1",
+    "adapter": "vinext",
+    "letter": "F",
+    "classification": "TEST_HARNESS_BUG",
+    "execution_phase": "startup",
+    "title": "deployment-skew: the preview process was not given the application environment",
+    "expected": "the application is served",
+    "actual": "Error: Neither NEXT_PUBLIC_BUILD_ID nor NEXT_DEPLOYMENT_ID is set",
+    "original_error": "Custom deploy script failed: Node.js v24.24.0 builds and serves the application\nbuild command: pnpm --config.enable-pre-post-scripts=true run build\nProgress: resolved 0, reused 1, downloaded 0, added 0\nPackages are hard linked from the content-addressable store to the virtual store.\n  Content-addressable store is at: ~/pnpm/store/v11\n  Virtual store is at:             node_modules/.pnpm\nPackages: +324\n++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++\nProgress: resolved 324, reused 329, downloaded 0, added 324, done\nIgnored build scripts: workerd@1.20261217.1.\nRun \"pnpm approve-builds\" to pick which dependencies should be allowed to run s",
+    "root_cause": "The harness gave the preview only its own variables, so next.config.js, which Vite's preview evaluates again, threw before the server started.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 61)",
+      "the log of test/e2e/app-dir/segment-cache/deployment-skew/deployment-skew.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "tools/deploy-tests/src/local-server.ts (fixed in 655cb8e)",
+      "https://github.com/arkorlab/upwind/actions/runs/51758237948"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/segment-cache/deployment-skew/deployment-skew.test.ts'",
+    "remediation": "Done: the preview gets the environment of the test and NEXT_DEPLOYMENT_ID. The OpenNext preview still does not.",
+    "result_after_remediation": "1 of 1 passes in run 51758237948",
+    "confidence": "high"
+  },
+  {
+    "id": "V-F2",
+    "adapter": "vinext",
+    "letter": "F",
+    "classification": "TEST_HARNESS_BUG",
+    "execution_phase": "build",
+    "title": "Workspace fixtures: the application is in a package, the harness builds the workspace root",
+    "expected": "the page of apps/web",
+    "actual": "404 for every request, or an empty text",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: \"FROM-PROJECT-DIR\"\nReceived: \"\"",
+    "root_cause": "The fixture's build script builds one of its packages (`pnpm run --dir apps/web build`). For Upwind the harness runs that script and finds the bundle in the package; for vinext and OpenNext it runs the adapter at the workspace root, where there is no application.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 20)",
+      "the log of test/e2e/app-dir/import-meta-glob-monorepo/import-meta-glob-monorepo.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "tools/deploy-tests/scripts/e2e-deploy.sh (~315)",
+      "tools/deploy-tests/src/account/vinext.ts (`appDir`)"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/import-meta-glob-monorepo/import-meta-glob-monorepo.test.ts'",
+    "remediation": "Find the package the build script names for every adapter and run init, build and preview there.",
+    "result_after_remediation": "base-subdir: 9 of 10 pass; upward-distdir has no manifest in its package and was not decided; measured (suites that need the refused host left out): base-subdir: 9 of 10 pass, node: 0 of 1 pass",
+    "confidence": "high",
+    "uncertainty": "vinext's own script has the same limit, so its own runs fail these cases too.",
+    "experiments": {
+      "base-subdir": {
+        "failed -> passed": 9,
+        "failed -> failed": 1
+      },
+      "node": {
+        "failed -> failed": 1
+      }
+    }
+  },
+  {
+    "id": "V-F3",
+    "adapter": "vinext",
+    "letter": "F",
+    "classification": "TEST_HARNESS_BUG",
+    "execution_phase": "assertion",
+    "title": "/_error answers 404 as documented, and the inverted gate counts that as a failure",
+    "expected": "the documented 404 (the test's own comment cites the docs)",
+    "actual": "404, reported as \"Failing test passed even though it was supposed to fail\"",
+    "original_error": "Error: Failing test passed even though it was supposed to fail. Remove `.failing` to remove error.",
+    "root_cause": "The case is marked `@gate !(deploy && adapter)`: with NEXT_ENABLE_ADAPTER=1 it passes only when its body fails, because Vercel's adapter deployments wrongly answer /_error with 200. vinext answers the documented 404. The harness has a reading for this (`deploy-gate`), but the case is not listed since Upwind answers as Vercel does.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 58)",
+      "the log of test/e2e/routing-server/router/docs-route-selection/docs-route-selection.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "vercel/next.js@16.5.3 test/e2e/routing-server/router/docs-route-selection/docs-route-selection.test.ts:70-79",
+      "tools/deploy-tests/src/reviewed.ts"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/routing-server/router/docs-route-selection/docs-route-selection.test.ts'",
+    "remediation": "Read every \"Failing test passed\" of a deploy gate the same way for every adapter.",
+    "result_after_remediation": "Passes",
+    "confidence": "high"
+  },
+  {
+    "id": "V-F4",
+    "adapter": "vinext",
+    "letter": "V",
+    "classification": "VERCEL_INFRASTRUCTURE_SPECIFIC",
+    "execution_phase": "assertion",
+    "title": "Deploy gates: only a deployment on Vercel is expected to answer so",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: ",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: ",
+    "root_cause": "Upstream registers the case as failing when deployed, for what Vercel does not do. vinext's body fails too, which Jest reports as passed and the harness turns into a failure.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 34)",
+      "the log of test/e2e/app-dir/metadata-streaming-parallel-routes/metadata-streaming-parallel-routes.test.ts in run 51748103096"
+    ],
+    "source_refs": ["tools/deploy-tests/src/judge.ts (passedCase)"],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/metadata-streaming-parallel-routes/metadata-streaming-parallel-routes.test.ts'",
+    "remediation": "Leave the case out for every adapter, or accept both outcomes.",
+    "confidence": "high"
+  },
+  {
+    "id": "V-F5",
+    "adapter": "vinext",
+    "letter": "V",
+    "classification": "VERCEL_INFRASTRUCTURE_SPECIFIC",
+    "execution_phase": "assertion",
+    "title": "Cases that need x-vercel-cache or its cache keys, failed at an earlier assertion",
+    "expected": "fresh content for a parameter in the cache key, then x-vercel-cache",
+    "actual": "the shell of another parameter value, or no prerendered shell",
+    "original_error": "expect(received).not.toBe(expected) // Object.is equality\n\nExpected: not \"root layout (en): 1798184677434.000\"\n\n  499 |       }\n  500 |       if (mustBeFresh) {\n> 501 |         expect(`${name}: ${secondBadges[name]}`).not.toBe(\n      |                                                      ^\n  502 |           `${name}: ${firstBadges[name]}`\n  503 |         )\n  504 |       } else {",
+    "root_cause": "Every one of these cases requires Vercel's x-vercel-cache header further down, so no adapter can pass it; the harness does not count them for Upwind. For vinext they are counted as failed because an earlier assertion about which values a cached shell holds failed first.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 12)",
+      "the log of test/e2e/app-dir/cache-components-prerender-matrix/cache-components-prerender-matrix.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "tools/deploy-tests/src/reviewed.ts (x-vercel-cache)",
+      "cloudflare/vinext@1.4.9 README.md:26-33 (\"Known gaps\")"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/cache-components-prerender-matrix/cache-components-prerender-matrix.test.ts'",
+    "remediation": "Exclude a case that cannot be passed outside Vercel for every adapter, whatever its first failing assertion.",
+    "result_after_remediation": "measured (suites that need the refused host left out): node: 0 of 24 pass",
+    "confidence": "high",
+    "uncertainty": "The earlier assertion does show a difference of vinext (Cache Components are documented as incomplete).",
+    "experiments": {
+      "node": {
+        "failed -> failed": 24
+      }
+    }
+  },
+  {
+    "id": "V-F6",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "`instrumentationInject` is not implemented",
+    "expected": "injected: first, second",
+    "actual": "injected: none",
+    "original_error": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 4\n+ Received  + 1\n\n  Object {\n-   \"injected\": Array [\n-     \"first\",\n-     \"second\",\n-   ],\n+   \"injected\": Array [],\n    \"instrumentation\": \"user\",\n  }",
+    "root_cause": "Next.js 16.5.0 added the option; vinext 1.4.9 does not know it, so no injected module runs. For Upwind 3 of the 5 cases are read as `instrumentation-in-one-global` and not counted.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 26)",
+      "the log of test/e2e/app-dir/inject-instrumentation/inject-instrumentation.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "vercel/next.js@16.5.3 docs/01-app/03-api-reference/05-config/01-next-config-js/instrumentationInject.mdx (v16.5.0)",
+      "no match for the name in cloudflare/vinext@1.4.9 packages/vinext/src",
+      "tools/deploy-tests/src/reviewed.ts (instrumentation-in-one-global)"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/inject-instrumentation/inject-instrumentation.test.ts'",
+    "remediation": "Count the 3 cases for both adapters, or for neither.",
+    "result_after_remediation": "measured (suites that need the refused host left out): node: 0 of 5 pass",
+    "confidence": "high",
+    "experiments": {
+      "node": {
+        "failed -> failed": 5
+      }
+    }
+  },
+  {
+    "id": "V-F7",
+    "adapter": "vinext",
+    "letter": "D",
+    "classification": "NEXTJS_IMPLEMENTATION_SPECIFIC",
+    "execution_phase": "assertion",
+    "title": "The case is left out of vinext's own run as one a custom adapter cannot answer",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: locator.waitFor: Timeout 20000ms exceeded.",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: locator.waitFor: Timeout 20000ms exceeded.",
+    "original_error": "locator.waitFor: Timeout 20000ms exceeded.\nCall log:\n  - waiting for locator('[data-testid=\"route-loading\"], [data-testid=\"params-fallback\"]').first() to be visible\n\n  1286 |         '[data-testid=\"route-loading\"], [data-testid=\"params-fallback\"]'\n  1287 |       )\n> 1288 |       await shell.first().waitFor({ state: 'visible' })\n       |                           ^\n  1289 |\n  1290 |       // The concrete param value is NOT matched.\n  1291 |       const paramValue = page.locator('[data-testid=\"param-value\"]')\n\nTest Suites: 1 failed, 1 total\nTests:       22 failed, 1 skipped, 14 passed, 37 total\nSnapshots:   1 passed, 1 total\nTime:        491.775 s\nRan all test suites matching /test\\/e2e\\/app-d",
+    "root_cause": "instant-navigation-testing-api needs next build's testing API in the client router (`exposeTestingApiInProductionBuild`), segment-cache-memory-pressure needs its cache limits, repeated-forward-slashes-error a log line of its server.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 27)",
+      "the log of test/e2e/app-dir/instant-navigation-testing-api/instant-navigation-testing-api.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "cloudflare/vinext@1.4.9 scripts/nextjs-deploy-manifest.mjs",
+      "vercel/next.js@16.5.3 docs/01-app/02-guides/instant-navigation.mdx"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/instant-navigation-testing-api/instant-navigation-testing-api.test.ts'",
+    "remediation": "Name the exclusion; keep the cases in a separate line.",
+    "result_after_remediation": "measured (suites that need the refused host left out): node: 0 of 22 pass",
+    "confidence": "high",
+    "uncertainty": "`instant()` of @next/playwright is a documented API of 16.4+, so a reader can also call the 21 waits a missing feature.",
+    "experiments": {
+      "node": {
+        "failed -> failed": 22
+      }
+    }
+  },
+  {
+    "id": "V-F8",
+    "adapter": "vinext",
+    "letter": "V",
+    "classification": "ENVIRONMENT_OR_RESOURCE_FAILURE",
+    "execution_phase": "startup",
+    "title": "Native Node.js addon: no Worker can load one",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: \"Hello World\"",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: \"\"",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: \"Hello World\"\nReceived: \"\"",
+    "root_cause": "The application loads a .node binding. workerd has no native addons, on Cloudflare as well as locally; Upwind's failures are read as `native-addons-on-cloudflare`.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 20)",
+      "the log of test/e2e/app-dir/turbopack-reports/turbopack-reports.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "tools/deploy-tests/src/reviewed.ts (native-addons-on-cloudflare)",
+      "cloudflare/vinext@1.4.9 README.md:26-33 (\"Known gaps\")"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/turbopack-reports/turbopack-reports.test.ts'",
+    "remediation": "Leave out for every adapter measured on workerd.",
+    "confidence": "high"
+  },
+  {
+    "id": "V-F9",
+    "adapter": "vinext",
+    "letter": "V",
+    "classification": "VERCEL_INFRASTRUCTURE_SPECIFIC",
+    "execution_phase": "assertion",
+    "title": "The image optimizer's refusal has to carry Vercel's error code",
+    "expected": "INVALID_IMAGE_OPTIMIZE_REQUEST",
+    "actual": "The requested resource isn't a valid image.",
+    "original_error": "Error: expect(received).toContain(expected) // indexOf\n\nExpected substring: \"INVALID_IMAGE_OPTIMIZE_REQUEST\"\nReceived string:    \"The requested resource isn't a valid image.\"",
+    "root_cause": "The request is refused as it should be; the body is not the text of Vercel.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 41)",
+      "the log of test/e2e/app-dir/avif-svg-signature-confusion/avif-svg-signature-confusion.test.ts in run 51748103096"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/avif-svg-signature-confusion/avif-svg-signature-confusion.test.ts'",
+    "remediation": "Leave uncounted for every adapter.",
+    "result_after_remediation": "measured (suites that need the refused host left out): node: 0 of 1 pass",
+    "confidence": "high",
+    "experiments": {
+      "node": {
+        "failed -> failed": 1
+      }
+    }
+  },
+  {
+    "id": "V-F10",
+    "adapter": "vinext",
+    "letter": "F",
+    "classification": "MISSING_REQUIRED_SETUP",
+    "execution_phase": "assertion",
+    "title": "The application has to know its own address, and the preview's Worker is given neither PORT nor VERCEL_URL",
+    "expected": "200",
+    "actual": "500 or 404: Error: The fixture requires VERCEL_URL or PORT",
+    "original_error": "expect(received).toBe(expected) // Object.is equality\n\nExpected: 200\nReceived: 404\n\n  414 |           `/test-data?key=${encodeURIComponent(`started-${pathname}`)}`\n  415 |         )\n> 416 |         expect(started.status).toBe(200)\n      |                                ^\n  417 |         expect(await started.text()).toBe('started')\n  418 |       }, 30_000)\n  419 |     } finally {",
+    "root_cause": "The fixture fetches from itself and throws \"The fixture requires VERCEL_URL or PORT\". `next start` sets PORT, Vercel VERCEL_URL, vinext's own test script exports PORT, and Upwind's local server gives its Function PORT. The harness gives nothing to the Workers of vinext and OpenNext.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 57)",
+      "the log of test/e2e/app-dir/on-demand-prerender-error-boundary/on-demand-prerender-error-boundary.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "vercel/next.js@16.5.3 test/e2e/app-dir/on-demand-prerender-error-boundary/origin.ts",
+      "packages/local/src/runtime-port.ts (Upwind)",
+      "tools/deploy-tests/src/local-server.ts (serveLocally: no port in `entries`)",
+      "cloudflare/vinext@1.4.9 scripts/e2e-deploy.sh (export PORT)"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/on-demand-prerender-error-boundary/on-demand-prerender-error-boundary.test.ts'",
+    "remediation": "Choose the port first and pass it as a text binding PORT to every adapter.",
+    "result_after_remediation": "base-port: 2 of 2 pass; measured (suites that need the refused host left out): base: 0 of 2 pass, base-port: 2 of 2 pass, prerender: 0 of 2 pass",
+    "confidence": "high",
+    "uncertainty": "Two further cases of the suite (recovers at the same URL, reports a failed background prerender) stopped on the same error, and still fail with PORT given: they are in V-A30.",
+    "experiments": {
+      "base": {
+        "failed -> failed": 2
+      },
+      "base-port": {
+        "failed -> passed": 2
+      },
+      "prerender": {
+        "failed -> failed": 2
+      }
+    }
+  },
+  {
+    "id": "V-A1",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "build",
+    "title": "`navigation` and `prefetch` are missing from the next/cache shim",
+    "expected": "the application builds",
+    "actual": "[MISSING_EXPORT] \"navigation\" is not exported by \".../vinext/dist/shims/cache.js\"",
+    "original_error": "Custom deploy script failed: Node.js v24.24.0 builds and serves the application\nbuild command: pnpm --config.enable-pre-post-scripts=true run build\nProgress: resolved 0, reused 1, downloaded 0, added 0\nPackages are hard linked from the content-addressable store to the virtual store.\n  Content-addressable store is at: ~/pnpm/store/v11\n  Virtual store is at:             node_modules/.pnpm\nPackages: +325\n++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++\nProgress: resolved 325, reused 330, downloaded 0, added 325, done\nIgnored build scripts: workerd@1.20261217.1.\nRun \"pnpm approve-builds\" to pick which dependencies should be allowed to run s",
+    "root_cause": "Next.js 16.4.0 added both functions to next/cache. vinext 1.4.9's shim does not export them, so Rolldown stops the build with MISSING_EXPORT and every case of the suite fails.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 31)",
+      "the log of test/e2e/app-dir/cached-navigations-sync-io/cached-navigations-sync-io.partial-prefetching.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "vercel/next.js@16.5.3 docs/01-app/03-api-reference/04-functions/navigation.mdx (v16.4.0)",
+      "vercel/next.js@16.5.3 docs/01-app/03-api-reference/04-functions/prefetch.mdx (v16.4.0)",
+      "cloudflare/vinext@1.4.9 packages/vinext/src/shims/cache.ts",
+      "cloudflare/vinext main after 1.4.9: de1d8c5b8 (#5458) exports both"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/cached-navigations-sync-io/cached-navigations-sync-io.partial-prefetching.test.ts'",
+    "remediation": "A vinext release with #5458. Nothing in the harness can fix it.",
+    "result_after_remediation": "base-shim (both exports added as empty functions, a diagnosis only): 16 of 16 pass; measured (suites that need the refused host left out): base-shim: 16 of 16 pass, node: 0 of 5 pass",
+    "confidence": "high",
+    "uncertainty": "91 further cases stop on the same build error and are in V-E11.",
+    "experiments": {
+      "base-shim": {
+        "failed -> passed": 16
+      },
+      "node": {
+        "failed -> failed": 5
+      }
+    }
+  },
+  {
+    "id": "V-A2",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "assertion",
+    "title": "fetch() with cache: 'force-cache' or 'default' throws on workerd",
+    "expected": "200",
+    "actual": "500: TypeError: Unsupported cache mode: force-cache",
+    "original_error": "page.waitForSelector: Timeout 10000ms exceeded.\nCall log:\n  - waiting for locator('#fetched-data') to be visible\n\n  586 |\n  587 |     return this.startChain(async () => {\n> 588 |       const el = await page.waitForSelector(selector, {\n      |                             ^\n  589 |         timeout,\n  590 |         state,\n  591 |       })\n\nTest Suites: 1 failed, 1 total\nTests:       5 failed, 8 skipped, 64 passed, 77 total\nSnapshots:   0 total\nTime:        96.277 s\nRan all test suites matching /test\\/e2e\\/app-dir\\/actions\\/app-action-node-middleware.test.ts/i with tests matching \"^(?!(?:app-dir action handling fetch actions should invalidate client cache when path is revalidated|app-dir action ",
+    "root_cause": "vinext's patched fetch passes the `cache` option on to workerd's fetch, which refuses every mode but no-store and no-cache: \"Unsupported cache mode\". Production Workers do the same.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 37)",
+      "the log of test/e2e/app-dir/actions/app-action-node-middleware.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "cloudflare/vinext@1.4.9 packages/vinext/src/shims/fetch-cache.ts (stripNextFromInit)",
+      "cloudflare/vinext main after 1.4.9: fbd872837 (#5271)"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/actions/app-action-node-middleware.test.ts'",
+    "remediation": "A vinext release with #5271.",
+    "confidence": "high"
+  },
+  {
+    "id": "V-A3",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "startup",
+    "title": "Module code runs in the Worker's global scope: a top-level await on a timer or on IO stops the Worker",
+    "expected": "200",
+    "actual": "500; \"Disallowed operation called within global scope\"",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: \"hello\"\nReceived: \"\"",
+    "root_cause": "vinext bundles middleware, pages and packages as modules that workerd evaluates before any request. workerd forbids timers, random values and IO there, so the Worker does not start and every request answers 500. OpenNext fails the 68 middleware cases too; Upwind evaluates modules within a request.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 54)",
+      "the log of test/e2e/app-dir/cache-components-dynamic-imports/cache-components-dynamic-imports.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "vercel/next.js@16.5.3 test/e2e/middleware-general/app/middleware-node.js",
+      "https://developers.cloudflare.com/workers/runtime-apis/handlers/ (global scope)"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/cache-components-dynamic-imports/cache-components-dynamic-imports.test.ts'",
+    "remediation": "None in the harness. The harness should report a Worker that does not start as one root cause.",
+    "result_after_remediation": "measured (suites that need the refused host left out): node: 71 of 73 pass",
+    "confidence": "high",
+    "experiments": {
+      "node": {
+        "failed -> passed": 71,
+        "failed -> failed": 2
+      }
+    }
+  },
+  {
+    "id": "V-A4",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "Files read from the project with fs are not in the Worker",
+    "expected": "200",
+    "actual": "Error: no such file or directory, readAll '/bundle/...'",
+    "original_error": "expect(received).toBe(expected) // Object.is equality\n\nExpected: \"hello from app/dashboard/deployments/[id]. ID is: 123\"\nReceived: \"Reload to try again, or go back.\"\n\n  560 |     const $ = await next.render$('/dashboard/deployments/123')\n  561 |     // Should include the page text with the parameter\n> 562 |     expect($('p').text()).toBe(\n      |                           ^\n  563 |       'hello from app/dashboard/deployments/[id]. ID is: 123'\n  564 |     )\n  565 |   })\n\nTest Suites: 1 failed, 1 total\nTests:       2 failed, 5 skipped, 101 passed, 108 total\nSnapshots:   0 total\nTime:        79.518 s\nRan all test suites matching /test\\/e2e\\/app-dir\\/app\\/index.test.ts/i.\nTest results written to",
+    "root_cause": "The application reads a file of its project (`path.join(process.cwd(), ...)`). next build traces such files into the deployment; vinext's Worker bundle does not hold them.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 31)",
+      "the log of test/e2e/app-dir/app/index.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "the log of test/e2e/server-asset-modules/server-asset-modules.test.ts in run 51748103096"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/app/index.test.ts'",
+    "remediation": "None in the harness.",
+    "result_after_remediation": "measured (suites that need the refused host left out): node: 3 of 3 pass",
+    "confidence": "high",
+    "experiments": {
+      "node": {
+        "failed -> passed": 3
+      }
+    }
+  },
+  {
+    "id": "V-A5",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "fetch(new URL('./asset', import.meta.url)) does not load a bundled asset",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: SyntaxError: Unexpected token 'I', \"Internal S\"... is not valid JSON",
+    "actual": "Fetch API cannot load: file:///bundle/...",
+    "original_error": "SyntaxError: Unexpected token 'I', \"Internal S\"... is not valid JSON",
+    "root_cause": "The URL stays a file: URL in the Worker, and workerd's fetch has no file scheme.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 40)",
+      "the log of test/e2e/edge-compiler-can-import-blob-assets/index.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "the log of test/e2e/edge-compiler-can-import-blob-assets/index.test.ts in run 51748103096"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/edge-compiler-can-import-blob-assets/index.test.ts'",
+    "remediation": "None on our side: count it. A change of vinext would be needed.",
+    "result_after_remediation": "measured (suites that need the refused host left out): node: 0 of 3 pass",
+    "confidence": "high",
+    "experiments": {
+      "node": {
+        "failed -> failed": 3
+      }
+    }
+  },
+  {
+    "id": "V-A6",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "assertion",
+    "title": "Redirects and HTTP errors inside Suspense answer 200 where Next.js has prerendered the status",
+    "expected": "307 / 308 / 401 / 403 / 404",
+    "actual": "200",
+    "original_error": "expect(received).toBe(expected) // Object.is equality\n\nExpected: 403\nReceived: 200\n\n  41 |         )\n  42 |\n> 43 |         expect(response.status).toBe(status)\n     |                                 ^\n  44 |         expect(response.headers.get('location')).toBe(location)\n  45 |         expect(response.headers.get('content-type')).toContain('text/html')\n  46 |         if (boundary === 'suspense') {",
+    "root_cause": "Next.js renders these static pages at build time and stores the status. This setup renders them on request, where the shell is sent with 200 before the error is known.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 22)",
+      "the log of test/e2e/prerendered-http-status-codes/index.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "vercel/next.js@16.5.3 test/e2e/prerendered-http-status-codes/index.test.ts:4-6",
+      "cloudflare/vinext main after 1.4.9: 9621f17de (#5486)"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/prerendered-http-status-codes/index.test.ts'",
+    "remediation": "None on our side: count it. A change of vinext would be needed.",
+    "result_after_remediation": "measured (suites that need the refused host left out): base: 0 of 27 pass, node: 27 of 27 pass, prerender: 0 of 27 pass",
+    "confidence": "high",
+    "uncertainty": "--prerender does not change it on Cloudflare (0 of 27) and does on Node.js (27 of 27), where vinext start serves the stored pages.",
+    "experiments": {
+      "base": {
+        "failed -> failed": 27
+      },
+      "node": {
+        "failed -> passed": 27
+      },
+      "prerender": {
+        "failed -> failed": 27
+      }
+    }
+  },
+  {
+    "id": "V-A7",
+    "adapter": "vinext",
+    "letter": "B",
+    "classification": "NEXTJS_IMPLEMENTATION_SPECIFIC",
+    "execution_phase": "assertion",
+    "title": "A redirect answers with the right status and location, without a content-type",
+    "expected": "text/html",
+    "actual": "no content-type",
+    "root_cause": "The test also wants `content-type: text/html` on the redirect; vinext sends a redirect without a body.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 22)",
+      "the log of test/e2e/prerendered-http-status-codes/index.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "vercel/next.js@16.5.3 test/e2e/prerendered-http-status-codes/index.test.ts:45"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/prerendered-http-status-codes/index.test.ts'",
+    "remediation": "Report beside the result, not as a missing feature: the test pins an internal of next build or its router.",
+    "result_after_remediation": "measured (suites that need the refused host left out): base: 0 of 10 pass, node: 10 of 10 pass, prerender: 0 of 10 pass",
+    "confidence": "high",
+    "experiments": {
+      "base": {
+        "failed -> failed": 10
+      },
+      "node": {
+        "failed -> passed": 10
+      },
+      "prerender": {
+        "failed -> failed": 10
+      }
+    }
+  },
+  {
+    "id": "V-A8",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "assertion",
+    "title": "Documented metadata options are missing or joined",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: \"Canonical title\"",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: undefined",
+    "original_error": "expect(received).toBe(expected) // Object.is equality\n\nExpected: \"Canonical title\"\nReceived: undefined\n\n  37 |       expect({ [selector]: link.length }).toEqual({ [selector]: 1 })\n  38 |       for (const [key, value] of Object.entries(attributes))\n> 39 |         expect(link.attr(key)).toBe(value)\n     |                                ^\n  40 |     }\n  41 |   }\n  42 |",
+    "root_cause": "og:determiner, article:expiration_time, book:isbn, music:*, video:actor, profile:first_name and others are not written; several verification values are joined into one tag.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 19)",
+      "the log of test/e2e/app-dir/metadata-options/metadata-options.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "vercel/next.js@16.5.3 docs/01-app/03-api-reference/04-functions/generate-metadata.mdx",
+      "vercel/next.js@16.5.3 test/e2e/app-dir/metadata-options"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/metadata-options/metadata-options.test.ts'",
+    "remediation": "None on our side: count it. A change of vinext would be needed.",
+    "result_after_remediation": "measured (suites that need the refused host left out): node: 0 of 18 pass",
+    "confidence": "high",
+    "experiments": {
+      "node": {
+        "failed -> failed": 18
+      }
+    }
+  },
+  {
+    "id": "V-A9",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "assertion",
+    "title": "Unrecognized Server Action ids answer 404 instead of 400 or 409",
+    "expected": "409 (unknown), 400 (malformed)",
+    "actual": "404",
+    "original_error": "page.waitForSelector: Timeout 10000ms exceeded.\nCall log:\n  - waiting for locator('#action-not-found-error') to be visible",
+    "root_cause": "vinext answered every unknown or malformed id with 404.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 22)",
+      "the log of test/e2e/app-dir/action-forward-loop/action-forward-loop.test.ts in run 51748103096"
+    ],
+    "source_refs": ["cloudflare/vinext main after 1.4.9: 07bc1e9b6 (#5368)", "68c4e68dc (#5449)"],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/action-forward-loop/action-forward-loop.test.ts'",
+    "remediation": "A vinext release with both.",
+    "result_after_remediation": "measured (suites that need the refused host left out): node: 0 of 16 pass",
+    "confidence": "high",
+    "experiments": {
+      "node": {
+        "failed -> failed": 16
+      }
+    }
+  },
+  {
+    "id": "V-A10",
+    "adapter": "vinext",
+    "letter": "B",
+    "classification": "NEXTJS_IMPLEMENTATION_SPECIFIC",
+    "execution_phase": "assertion",
+    "title": "The redirect of a Server Action works, with 303 instead of 200 on the router's own request",
+    "expected": "200 with x-action-redirect",
+    "actual": "303 with x-action-redirect",
+    "original_error": "expect(received).toEqual(expected) // deep equality\n\nExpected: 200\nReceived: 303\n\n  1194 |         expect(request.url()).toEqual(`${next.url}${initialPagePath}`)\n  1195 |         expect(request.method()).toEqual('POST')\n> 1196 |         expect(response.status()).toEqual(200)\n       |                                   ^\n  1197 |\n  1198 |         const headers = await response.allHeaders()\n  1199 |         expect(headers['x-action-redirect']).toBeDefined()",
+    "root_cause": "The assertion is on the internal response between the client router and the server. The browser reaches the target in both.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 37)",
+      "the log of test/e2e/app-dir/actions/app-action-node-middleware.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "cloudflare/vinext main after 1.4.9: 46e599133 (#5136) changes it to 200",
+      "vercel/next.js@16.5.3 test/e2e/app-dir/actions/app-action.test.ts:1190-1200"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/actions/app-action-node-middleware.test.ts'",
+    "remediation": "Report beside the result, not as a missing feature: the test pins an internal of next build or its router.",
+    "result_after_remediation": "measured (suites that need the refused host left out): node: 0 of 3 pass",
+    "confidence": "high",
+    "experiments": {
+      "node": {
+        "failed -> failed": 3
+      }
+    }
+  },
+  {
+    "id": "V-A11",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "navigator.serviceWorker.register(new URL(...)) does not bundle a service worker",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: \"/\"",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: \"error: Failed to register a ServiceWorker for scope ('http://localhost:42267/_next/static/media/') with script ('http://localhost:42267/_next/static/",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: \"/\"\nReceived: \"error: Failed to register a ServiceWorker for scope ('http://localhost:42267/_next/static/media/') with script ('http://localhost:42267/_next/static/media/pwa-root.CJOHPuwx.ts'): The script has an unsupported MIME type ('video/mp2t').\"",
+    "root_cause": "Next.js bundles the worker and serves it at /_next/static/service-worker with a scope; vinext leaves a media asset whose scope the browser refuses.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 52)",
+      "the log of test/e2e/app-dir/service-worker-scopes/service-worker-scopes.test.ts in run 51748103096"
+    ],
+    "source_refs": ["vercel/next.js@16.5.3 docs/01-app/02-guides/progressive-web-apps.mdx"],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/service-worker-scopes/service-worker-scopes.test.ts'",
+    "remediation": "None on our side: count it. A change of vinext would be needed.",
+    "confidence": "high"
+  },
+  {
+    "id": "V-A12",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "onRouterTransitionStart receives no context (fromRoutes, prefetchIntent)",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: page.waitForSelector: Timeout 5000ms exceeded.",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: page.waitForSelector: Timeout 5000ms exceeded.",
+    "original_error": "page.waitForSelector: Timeout 5000ms exceeded.\nCall log:\n  - waiting for locator('#some-page') to be visible\n\n  586 |\n  587 |     return this.startChain(async () => {\n> 588 |       const el = await page.waitForSelector(selector, {\n      |                             ^\n  589 |         timeout,\n  590 |         state,\n  591 |       })",
+    "root_cause": "The third argument documented for instrumentation-client is missing, and injected modules are not isolated from one another.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 6)",
+      "the log of test/e2e/instrumentation-client-hook/instrumentation-client-hook.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "vercel/next.js@16.5.3 docs/01-app/03-api-reference/03-file-conventions/instrumentation-client.mdx",
+      "cloudflare/vinext@1.4.9 packages/vinext/src/check.ts (instrumentationClientInject: supported)"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/instrumentation-client-hook/instrumentation-client-hook.test.ts'",
+    "remediation": "None on our side: count it. A change of vinext would be needed.",
+    "confidence": "high"
+  },
+  {
+    "id": "V-A13",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "assertion",
+    "title": "A middleware matcher `has` on a repeated query parameter reads one value only",
+    "expected": "401",
+    "actual": "200",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 401\nReceived: 200",
+    "root_cause": "With `?x=private&x=public` the guard does not run for one order of the values and the protected route answers 200.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 38)",
+      "the log of test/e2e/app-dir/repeated-query-matchers/repeated-query-matchers.test.ts in run 51748103096"
+    ],
+    "source_refs": ["vercel/next.js@16.5.3 test/e2e/app-dir/repeated-query-matchers"],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/repeated-query-matchers/repeated-query-matchers.test.ts'",
+    "remediation": "None on our side: count it. A change of vinext would be needed.",
+    "result_after_remediation": "measured (suites that need the refused host left out): node: 0 of 3 pass",
+    "confidence": "high",
+    "uncertainty": "Affects who is let in, so worth telling the vinext project through its own channels.",
+    "experiments": {
+      "node": {
+        "failed -> failed": 3
+      }
+    }
+  },
+  {
+    "id": "V-A14",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "assertion",
+    "title": "Missing files under /_next/static answer with an HTML page instead of a plain 404",
+    "expected": "Not Found (text/plain)",
+    "actual": "an empty or HTML body, status 404",
+    "original_error": "Error: expect(received).toContain(expected) // indexOf\n\nExpected substring: \"text/plain\"\nReceived string:    \"text/html; charset=utf-8\"",
+    "root_cause": "Next.js answers `Not Found` as text for subresources.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 42)",
+      "the log of test/e2e/app-dir/not-found-non-document-dynamic/not-found-non-document-dynamic.test.ts in run 51748103096"
+    ],
+    "source_refs": ["cloudflare/vinext main after 1.4.9: a54bca883 (#5135)", "f5325c88a (#5262)"],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/not-found-non-document-dynamic/not-found-non-document-dynamic.test.ts'",
+    "remediation": "A vinext release with both.",
+    "result_after_remediation": "measured (suites that need the refused host left out): node: 5 of 6 pass",
+    "confidence": "high",
+    "experiments": {
+      "node": {
+        "failed -> failed": 1,
+        "failed -> passed": 5
+      }
+    }
+  },
+  {
+    "id": "V-A15",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "assertion",
+    "title": "styled-jsx styles are missing from the server HTML of Pages Router pages",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: /color:(?:blue|#00f)/",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: \"<!DOCTYPE html>",
+    "original_error": "Error: expect(received).toMatch(expected)\n\nExpected pattern: /color:(?:blue|#00f)/\nReceived string:  \"<!DOCTYPE html>\n<html>\n<head>\n  <meta charset=\\\"utf-8\\\" data-next-head=\\\"\\\" /><meta name=\\\"viewport\\\" content=\\\"width=device-width\\\" data-next-head=\\\"\\\" />\n  <link rel=\\\"modulepreload\\\" href=\\\"/_next/static/chunks/CQ6sfGUK.js\\\" />\n  <script type=\\\"module\\\" defer src=\\\"/_next/static/chunks/CQ6sfGUK.js\\\" crossorigin></script>\n  <link rel=\\\"modulepreload\\\" href=\\\"/_next/static/chunks/qfCcwhNL.js\\\" />\n  <script type=\\\"module\\\" defer src=\\\"/_next/static/chunks/qfCcwhNL.js\\\" crossorigin></script>\n  <link rel=\\\"modulepreload\\\" href=\\\"/_next/static/chunks/BuZ41adm.js\\\" />\n  <script type=\\\"module\\\" d",
+    "root_cause": "The styles only appear in the browser.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 16)",
+      "the log of test/e2e/streaming-ssr/index.test.ts in run 51748103096"
+    ],
+    "source_refs": ["cloudflare/vinext main after 1.4.9: f769c9b4f (#5309)"],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/streaming-ssr/index.test.ts'",
+    "remediation": "A vinext release with #5309.",
+    "confidence": "high"
+  },
+  {
+    "id": "V-A16",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "assertion",
+    "title": "Scroll and focus after a navigation",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: \"/scrollable-segment\"",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: null",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: \"/scrollable-segment\"\nReceived: null",
+    "root_cause": "Fragment refs, scroll-padding and focus of the new segment were not handled.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 2)",
+      "the log of test/e2e/app-dir/navigation-focus/navigation-focus.test.ts in run 51748103096"
+    ],
+    "source_refs": ["cloudflare/vinext main after 1.4.9: 2d63a4557 (#5358)", "3ec36dee2 (#5344)"],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/navigation-focus/navigation-focus.test.ts'",
+    "remediation": "A vinext release with both.",
+    "confidence": "high",
+    "uncertainty": "router-hash-navigation and the parallel route scroll cases were put here by their symptom."
+  },
+  {
+    "id": "V-A17",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "assertion",
+    "title": "next/legacy/image: noscript copy, blur placeholder and srcset",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: Error: expect(received).toMatch(expected)",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: null",
+    "original_error": "Error: expect(received).toMatch(expected)\n\nMatcher error: received value must be a string\n\nReceived has value: null",
+    "root_cause": "The legacy component renders one <img> without the noscript copy and other placeholders.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 16)",
+      "the log of test/e2e/next-image-legacy/asset-prefix/asset-prefix.test.ts in run 51748103096"
+    ],
+    "source_refs": ["cloudflare/vinext main after 1.4.9: e7cf8633b (#5300)", "1ee782d87 (#5294)"],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/next-image-legacy/asset-prefix/asset-prefix.test.ts'",
+    "remediation": "A vinext release with both.",
+    "confidence": "high"
+  },
+  {
+    "id": "V-A18",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "assertion",
+    "title": "next/image from node_modules: error 500 and config not applied",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: page.waitForSelector: Timeout 5000ms exceeded.",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: page.waitForSelector: Timeout 5000ms exceeded.",
+    "original_error": "page.waitForSelector: Timeout 5000ms exceeded.\nCall log:\n  - waiting for locator('#image-from-node-modules') to be visible",
+    "root_cause": "The package is CommonJS with __esModule: its default import is the module object, and React stops with \"Element type is invalid ... got: object\".",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 21)",
+      "the log of test/e2e/next-image-legacy/image-from-node-modules/image-from-node-modules.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "cloudflare/vinext main after 1.4.9: 3f65a8ff6 (#5287)",
+      "22c6e1abb (#5316)",
+      "the log of test/e2e/next-image-new/image-from-node-modules/image-from-node-modules.test.ts in run 51748103096"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/next-image-legacy/image-from-node-modules/image-from-node-modules.test.ts'",
+    "remediation": "None on our side: count it. A change of vinext would be needed.",
+    "confidence": "high"
+  },
+  {
+    "id": "V-A19",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_ADAPTER_BUG",
+    "execution_phase": "assertion",
+    "title": "The image optimizer turns PNG into JPEG when the client names neither AVIF nor WebP",
+    "expected": "image/png",
+    "actual": "image/jpeg",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: \"image/png\"\nReceived: \"image/jpeg\"",
+    "root_cause": "negotiateImageFormat() returns image/jpeg for every other Accept header, whatever the source; Next.js keeps the type of the source.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 28)",
+      "the log of test/e2e/app-dir/next-image/next-image.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "cloudflare/vinext@1.4.9 packages/vinext/src/server/image-optimization.ts:395-400",
+      "vercel/next.js@16.5.3 packages/next/src/server/image-optimizer.ts"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/next-image/next-image.test.ts'",
+    "remediation": "None on our side: count it. A change of vinext would be needed.",
+    "confidence": "high",
+    "uncertainty": "Shown in the source and in the preview; not requested from a deployment."
+  },
+  {
+    "id": "V-A20",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "Client navigation or refresh shows stale or missing state",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: Expected no network requests to be initiated.",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: Expected no network requests to be initiated.",
+    "original_error": "Expected no network requests to be initiated.\n\nURL: http://localhost:42355/adr\nHeaders: {\"access-control-allow-origin\":\"http://localhost:42355\",\"vary\":\"RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint\",\"cache-control\":\"no-cache, no-store, max-age=0, must-revalidate\",\"content-type\":\"text/x-component\",\"x-vinext-build-id\":\"00336c1de79ac644a63f063c95baa94b\",\"x-vinext-rsc-build-id\":\"00336c1de79ac644a63f063c95baa94b\",\"x-vinext-rsc-compatibility-id\":\"dpl_1ZvN8msfXh1Fyj1aD65mo\",\"date\":\"Fri, 25 Dec 2026 08:14:22 GMT\",\"conne",
+    "root_cause": "Back before hydration, shallow pushState with useSearchParams, discarded actions, retained parallel slots and similar.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 28)",
+      "the log of test/e2e/app-dir/actions-discarded-navigation-revert/actions-discarded-navigation-revert.test.ts in run 51748103096"
+    ],
+    "source_refs": ["cloudflare/vinext main after 1.4.9: f0dda7715 (#5360)", "09dd428e8 (#5468)"],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/actions-discarded-navigation-revert/actions-discarded-navigation-revert.test.ts'",
+    "remediation": "None on our side: count it. A change of vinext would be needed.",
+    "result_after_remediation": "measured (suites that need the refused host left out): node: 0 of 13 pass",
+    "confidence": "medium",
+    "uncertainty": "Several causes; each suite was read only by its assertion.",
+    "experiments": {
+      "node": {
+        "failed -> failed": 13
+      }
+    }
+  },
+  {
+    "id": "V-A21",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "Parallel routes: slot matching and defaults differ",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: \"rgb(255, 0, 0)\"",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: null",
+    "original_error": "expect(received).toBe(expected) // Object.is equality\n\nExpected: \"rgb(255, 0, 0)\"\nReceived: null\n\n  448 |             `window.getComputedStyle(document.getElementById(\"red-text\")).color`\n  449 |           )\n> 450 |         ).toBe('rgb(255, 0, 0)')\n      |           ^\n  451 |\n  452 |         // the more page will now be using the page's `default.tsx` file, which re-exports the root page.\n  453 |         await browser",
+    "root_cause": "Pruned matchers, split and named-only slots, slot CSS and metadata order.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 17)",
+      "the log of test/e2e/app-dir/parallel-routes-and-interception/parallel-routes-and-interception.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "vercel/next.js@16.5.3 docs/01-app/03-api-reference/03-file-conventions/parallel-routes.mdx"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/parallel-routes-and-interception/parallel-routes-and-interception.test.ts'",
+    "remediation": "None on our side: count it. A change of vinext would be needed.",
+    "confidence": "medium",
+    "uncertainty": "explicitParallelRouteChildren and parallelRouteMetadata are undocumented flags; those cases are in V-E4."
+  },
+  {
+    "id": "V-A22",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "CSS order and duplicated chunk requests",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: 0",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: 1",
+    "original_error": "expect(received).toHaveLength(expected)\n\nExpected length: 0\nReceived length: 1\nReceived array:  [{\"_guid\": \"handle@65a2888eed306b31ef4e3dfaf3b6f49a\", \"_type\": \"ElementHandle\"}]\n\n  51 |\n  52 |       expect(styleTags).toHaveLength(1)\n> 53 |       expect(linkTags).toHaveLength(0)\n     |                        ^\n  54 |     })\n  55 |\n  56 |     it('should apply font styles correctly via className', async () => {\n\nTest Suites: 1 failed, 1 total\nTests:       3 failed, 3 passed, 6 total\nSnapshots:   0 total\nTime:        17.08 s\nRan all test suites matching /test\\/e2e\\/app-dir\\/app-inline-css\\/index.test.ts/i.\nTest results written to: test/e2e/app-dir/app-inline-css/index.test.ts.results.json\nForce e",
+    "root_cause": "Global CSS, CSS modules and next/dynamic CSS are ordered or requested otherwise.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 3)",
+      "the log of test/e2e/app-dir/app-inline-css/index.test.ts in run 51748103096"
+    ],
+    "source_refs": ["cloudflare/vinext main after 1.4.9: 74f3a6da0 (#5052)", "1df5641cc (#4739)"],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/app-inline-css/index.test.ts'",
+    "remediation": "None on our side: count it. A change of vinext would be needed.",
+    "result_after_remediation": "measured (suites that need the refused host left out): node: 3 of 7 pass",
+    "confidence": "medium",
+    "experiments": {
+      "node": {
+        "failed -> passed": 3,
+        "failed -> failed": 4
+      }
+    }
+  },
+  {
+    "id": "V-A23",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "build",
+    "title": "A build that Next.js refuses succeeds: documented errors of the application",
+    "expected": "the build fails",
+    "actual": "the build succeeds",
+    "original_error": "Error: expect(received).rejects.toThrow()\n\nReceived promise resolved instead of rejected\nResolved to value: undefined",
+    "root_cause": "The test expects next build to stop with an error of nextjs.org/docs/messages (missing Suspense around useSearchParams, invalid route segment config, invalid global CSS, unknown cache kind, query strings of local images, and so on). vinext builds the application.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 60)",
+      "the log of test/e2e/app-dir/app-edge/app-edge-invalid-reexport.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "vercel/next.js@16.5.3 errors/",
+      "cloudflare/vinext main after 1.4.9: 509316f9c (#5473)",
+      "23f55c0e6 (#5325)",
+      "f55a0a294 (#5336)",
+      "b1088c3c4 (#5452)",
+      "43ad0ec4c (#5471)"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/app-edge/app-edge-invalid-reexport.test.ts'",
+    "remediation": "None on our side: count it. A change of vinext would be needed.",
+    "result_after_remediation": "measured (suites that need the refused host left out): base: 0 of 4 pass, node: 1 of 25 pass, prerender: 0 of 4 pass",
+    "confidence": "high",
+    "uncertainty": "Only an application Next.js refuses is affected; no correct application behaves differently because of it.",
+    "experiments": {
+      "base": {
+        "failed -> failed": 4
+      },
+      "node": {
+        "failed -> failed": 24,
+        "failed -> passed": 1
+      },
+      "prerender": {
+        "failed -> failed": 4
+      }
+    }
+  },
+  {
+    "id": "V-A24",
+    "adapter": "vinext",
+    "letter": "C",
+    "classification": "NEXTJS_IMPLEMENTATION_SPECIFIC",
+    "execution_phase": "build-output-assertion",
+    "title": "The build stops as it should; the test wants next build's wording",
+    "expected": "the text of next build",
+    "actual": "vinext's or Vite's text for the same error",
+    "original_error": "Error: expect(received).toMatch(expected)\n\nExpected pattern: /You cannot have two parallel pages that resolve to the same path\\. Please check \\/\\(group-a\\)(\\/page)? and \\/\\(group-b\\)(\\/page)?\\./i\nReceived string:  \"Node.js v24.24.0 builds and serves the application\nbuild command: pnpm --config.enable-pre-post-scripts=true run build\nProgress: resolved 0, reused 1, downloaded 0, added 0\nPackages are hard linked from the content-addressable store to the virtual store.\n  Content-addressable store is at: ~/pnpm/store/v11\n  Virtual store is at:             node_modules/.pnpm\nPackages: +324\n++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++\nProg",
+    "root_cause": "vinext stops with its own message for the same mistake (two routes with one path, a proxy without its export, an unreadable favicon, a missing package).",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 46)",
+      "the log of test/e2e/app-dir/conflicting-page-segments/conflicting-page-segments.test.ts in run 51748103096"
+    ],
+    "source_refs": ["cloudflare/vinext@1.4.9 packages/vinext/src/routing/route-validation.ts"],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/conflicting-page-segments/conflicting-page-segments.test.ts'",
+    "remediation": "Report beside the result: the test reads the log of next build.",
+    "result_after_remediation": "measured (suites that need the refused host left out): node: 0 of 1 pass",
+    "confidence": "high",
+    "uncertainty": "proxy-missing-export prints Next.js's text, indented by Vite's error formatting; in vinext's own run it is indented the same way.",
+    "experiments": {
+      "node": {
+        "failed -> failed": 1
+      }
+    }
+  },
+  {
+    "id": "V-A25",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "build",
+    "title": "The build does not check the types of next.config.ts",
+    "expected": "the build fails with \"Type error\"",
+    "actual": "the build succeeds",
+    "original_error": "Error: expect(received).rejects.toThrow()\n\nReceived promise resolved instead of rejected\nResolved to value: undefined",
+    "root_cause": "vinext does not run the TypeScript checker as next build does.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 35)",
+      "the log of test/e2e/app-dir/next-config-ts-native-mts/type-error/next-config-ts-type-error-cjs.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "cloudflare/vinext@1.4.9 docs/reference/differences.mdx (Toolchain: \"Next.js compiler toolchain\" replaced; the type check is not named)"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/next-config-ts-native-mts/type-error/next-config-ts-type-error-cjs.test.ts'",
+    "remediation": "None on our side: count it. A change of vinext would be needed.",
+    "confidence": "high",
+    "uncertainty": "Only an application with type errors is affected. vinext 1.4.9 documents the other toolchain in general and nowhere says that types go unchecked."
+  },
+  {
+    "id": "V-A26",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "Pages Router: data requests, preview mode, i18n and head details",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: \"_document\"",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: \"page\"",
+    "original_error": "Error: expect(received).toEqual(expected) // deep equality\n\nExpected: \"_document\"\nReceived: \"page\"",
+    "root_cause": "isPreview and previewData in getStaticProps and API routes, locale of a redirect, AppTree, script order.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 28)",
+      "the log of test/e2e/app-document-import-order/app-document-import-order.test.ts in run 51748103096"
+    ],
+    "source_refs": ["cloudflare/vinext main after 1.4.9: 6c46bdacb (#5467)"],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-document-import-order/app-document-import-order.test.ts'",
+    "remediation": "None on our side: count it. A change of vinext would be needed.",
+    "confidence": "medium",
+    "uncertainty": "Each case has its own cause; two of the five preview cases also parse the internal preview cookie."
+  },
+  {
+    "id": "V-A27",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "Resolution and compilation of modules",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: \"\"",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: \"useRouter,usePathname,useSearchParams,useParams,useSelectedLayoutSegment\"",
+    "original_error": "expect(received).toBe(expected) // Object.is equality\n\nExpected: \"\"\nReceived: \"useRouter,usePathname,useSearchParams,useParams,useSelectedLayoutSegment\"\n\n  53 |     // `next/navigation` must resolve to `navigation.react-server` here, which\n  54 |     // omits the client hooks entirely.\n> 55 |     expect(leaked.attr('data-leaked-client-navigation')).toBe('')\n     |                                                          ^\n  56 |   })\n  57 |\n  58 |   it('should preserve Pages Router API exports for ESM and CommonJS imports', async () => {",
+    "root_cause": "ESM and CommonJS interop, dynamic requires of missing packages, import attributes, require.context, Flow, tilde imports in Sass, import.meta.env, aliases to false, PostCSS configs in CommonJS.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 62)",
+      "the log of test/e2e/app-dir/app-esm-js/index.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "cloudflare/vinext main after 1.4.9: 7974c667a (#5445)",
+      "3f65a8ff6 (#5287)",
+      "22c6e1abb (#5316)",
+      "1d1c18369 (#5464)"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/app-esm-js/index.test.ts'",
+    "remediation": "None on our side: count it. A change of vinext would be needed.",
+    "result_after_remediation": "measured (suites that need the refused host left out): node: 0 of 9 pass",
+    "confidence": "medium",
+    "uncertainty": "Separate causes under one heading; the build-stopping ones are named in the suites list.",
+    "experiments": {
+      "node": {
+        "failed -> failed": 9
+      }
+    }
+  },
+  {
+    "id": "V-A28",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "Rewrites, proxy and headers",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: 200",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: 404",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 200\nReceived: 404",
+    "root_cause": "Header and URL details between proxy, rewrites and the router.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 36)",
+      "the log of test/e2e/app-dir/asset-prefix-absolute/asset-prefix-absolute.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "cloudflare/vinext main after 1.4.9: db5fc249f (#5357)",
+      "2d174979a (#4736)",
+      "b82041369 (#5470)"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/asset-prefix-absolute/asset-prefix-absolute.test.ts'",
+    "remediation": "None on our side: count it. A change of vinext would be needed.",
+    "result_after_remediation": "measured (suites that need the refused host left out): node: 1 of 2 pass",
+    "confidence": "medium",
+    "uncertainty": "Separate causes.",
+    "experiments": {
+      "node": {
+        "failed -> passed": 1,
+        "failed -> failed": 1
+      }
+    }
+  },
+  {
+    "id": "V-A29",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "Metadata is streamed into the body where Next.js puts it in the head of a static page",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: \"index page\"",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: \"\"",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: \"index page\"\nReceived: \"\"",
+    "root_cause": "A static page is rendered on request with streamed metadata.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 29)",
+      "the log of test/e2e/app-dir/metadata-static-generation/metadata-static-generation.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "cloudflare/vinext main after 1.4.9: 7adc925cb (#5459)",
+      "3afdd69a1 (#5527)",
+      "890e585c0 (#5484)"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/metadata-static-generation/metadata-static-generation.test.ts'",
+    "remediation": "None on our side: count it. A change of vinext would be needed.",
+    "result_after_remediation": "measured (suites that need the refused host left out): base: 0 of 5 pass, prerender: 0 of 5 pass",
+    "confidence": "medium",
+    "experiments": {
+      "base": {
+        "failed -> failed": 5
+      },
+      "prerender": {
+        "failed -> failed": 5
+      }
+    }
+  },
+  {
+    "id": "V-A30",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "Caching and revalidation at runtime",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: < 10000",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: 10032",
+    "original_error": "Error: expect(received).toBeLessThan(expected)\n\nExpected: < 10000\nReceived:   10032",
+    "root_cause": "use cache keys and lifetimes, sync IO in revalidation, error recovery of on-demand prerenders, POST to a prerendered page, after().",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 17)",
+      "the log of test/e2e/app-dir/app-rendering/rendering.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "cloudflare/vinext main after 1.4.9: 5dd9a9ff7 (#5477)",
+      "243d2447f (#5448)",
+      "def413eec (#5351)",
+      "8eca8687a (#5362)"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/app-rendering/rendering.test.ts'",
+    "remediation": "None on our side: count it. A change of vinext would be needed.",
+    "result_after_remediation": "measured (suites that need the refused host left out): base: 0 of 8 pass, base-port: 0 of 8 pass, node: 0 of 1 pass, prerender: 0 of 8 pass",
+    "confidence": "medium",
+    "uncertainty": "Separate causes.",
+    "experiments": {
+      "base": {
+        "failed -> failed": 8
+      },
+      "base-port": {
+        "failed -> failed": 8
+      },
+      "node": {
+        "failed -> failed": 1
+      },
+      "prerender": {
+        "failed -> failed": 8
+      }
+    }
+  },
+  {
+    "id": "V-A31",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "Other single differences of behaviour",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: ArrayContaining [ObjectContaining {\"navigationURL\": StringMatching /\\/report-web-vitals$/}]",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: [{\"delta\": \"76\", \"entries\": \"[object PerformancePaintTiming]\", \"id\": \"v4-1798185349142-4691094488388\", \"name\": \"FCP\", \"navigationType\": \"navigate\", \"r",
+    "original_error": "Error: expect(received).toEqual(expected) // deep equality\n\nExpected: ArrayContaining [ObjectContaining {\"navigationURL\": StringMatching /\\/report-web-vitals$/}]\nReceived: [{\"delta\": \"76\", \"entries\": \"[object PerformancePaintTiming]\", \"id\": \"v4-1798185349142-4691094488388\", \"name\": \"FCP\", \"navigationType\": \"navigate\", \"rating\": \"good\", \"value\": \"76\"}, {\"delta\": \"19.29999999998836\", \"entries\": \"[object PerformanceNavigationTiming]\", \"id\": \"v4-1798185349142-3355961110606\", \"name\": \"TTFB\", \"navigationType\": \"navigate\", \"rating\": \"good\", \"value\": \"19.29999999998836\"}, {\"delta\": \"48\", \"entries\": \"[object PerformancePaintTiming]\", \"id\": \"v4-1798185349283-3957872618287\", \"name\": \"FCP\", \"navigationT",
+    "root_cause": "One suite each; see the suites list.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 34)",
+      "the log of test/e2e/app-dir/app/useReportWebVitals.test.ts in run 51748103096"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/app/useReportWebVitals.test.ts'",
+    "remediation": "None on our side: count it. A change of vinext would be needed.",
+    "result_after_remediation": "measured (suites that need the refused host left out): node: 0 of 2 pass",
+    "confidence": "medium",
+    "uncertainty": "Read by assertion only.",
+    "experiments": {
+      "node": {
+        "failed -> failed": 2
+      }
+    }
+  },
+  {
+    "id": "V-E10",
+    "adapter": "vinext",
+    "letter": "E",
+    "classification": "DOCUMENTED_UNSUPPORTED_FEATURE",
+    "execution_phase": "build",
+    "title": "Cache Components: the build does not refuse what next build refuses",
+    "expected": "the build fails",
+    "actual": "the build succeeds",
+    "original_error": "expect(received).rejects.toThrow()\n\nReceived promise resolved instead of rejected\nResolved to value: undefined\n\n  87 |\n  88 |     it('should reject request APIs after the prerender is interrupted with synchronously dynamic APIs', async () => {\n> 89 |       await expect(next.start()).rejects.toThrow()\n     |             ^\n  90 |       const expectError = createExpectError(next.cliOutput)\n  91 |\n  92 |       expectError(\n\nTest Suites: 1 failed, 1 total\nTests:       2 failed, 2 total\nSnapshots:   0 total\nTime:        23.24 s\nRan all test suites matching /test\\/e2e\\/app-dir\\/cache-components-request-apis\\/cache-components-request-apis.test.ts/i.\nTest results written to: test/e2e/app-dir/cache-co",
+    "root_cause": "The test expects the build to stop for an application that breaks a rule of Cache Components (unsupported segment config, unknown cache kind, a cache that hangs, missing root params, instant validation). vinext builds it.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 13)",
+      "the log of test/e2e/app-dir/cache-components-request-apis/cache-components-request-apis.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "cloudflare/vinext@1.4.9 README.md:26-33 (\"Known gaps\") (\"some dev/build cache semantics\")",
+      "cloudflare/vinext@1.4.9 packages/vinext/src/check.ts (cacheComponents: partial)",
+      "cloudflare/vinext main after 1.4.9: 5dd9a9ff7 (#5477)",
+      "02ad33486 (#5529)"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/cache-components-request-apis/cache-components-request-apis.test.ts'",
+    "remediation": "None on our side: count it as unsupported, with the document that says so.",
+    "result_after_remediation": "measured (suites that need the refused host left out): base: 0 of 1 pass, node: 0 of 10 pass, prerender: 0 of 1 pass",
+    "confidence": "high",
+    "uncertainty": "Only an application Next.js refuses is affected.",
+    "experiments": {
+      "base": {
+        "failed -> failed": 1
+      },
+      "node": {
+        "failed -> failed": 10
+      },
+      "prerender": {
+        "failed -> failed": 1
+      }
+    }
+  },
+  {
+    "id": "V-E1",
+    "adapter": "vinext",
+    "letter": "E",
+    "classification": "DOCUMENTED_UNSUPPORTED_FEATURE",
+    "execution_phase": "assertion",
+    "title": "Cache Components: nothing is prerendered at build time, no static shell",
+    "expected": "at buildtime",
+    "actual": "at runtime",
+    "original_error": "Error: expect(received).toEqual(expected) // deep equality\n\nExpected: 0\nReceived: 6537819",
+    "root_cause": "The test compares a value of build time with one of request time. This setup has no build-time prerender (`--prerender` is off by default on Cloudflare), and vinext documents partial shells and resuming as incomplete.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 50)",
+      "the log of test/e2e/app-dir/cache-components-allow-otel-spans/cache-components-allow-otel-spans.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "cloudflare/vinext@1.4.9 README.md:26-33 (\"Known gaps\")",
+      "cloudflare/vinext@1.4.9 packages/vinext/src/check.ts (cacheComponents: partial, \"behavior is incomplete\")",
+      "cloudflare/vinext@1.4.9 docs/deploying/cloudflare.mdx:59-72 (--no-prerender)"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/cache-components-allow-otel-spans/cache-components-allow-otel-spans.test.ts'",
+    "remediation": "None on our side: count it as unsupported, with the document that says so.",
+    "result_after_remediation": "measured (suites that need the refused host left out): base: 0 of 19 pass, node: 5 of 22 pass, prerender: 0 of 19 pass",
+    "confidence": "high",
+    "experiments": {
+      "base": {
+        "failed -> failed": 19
+      },
+      "node": {
+        "failed -> passed": 5,
+        "failed -> failed": 17
+      },
+      "prerender": {
+        "failed -> failed": 19
+      }
+    }
+  },
+  {
+    "id": "V-E2",
+    "adapter": "vinext",
+    "letter": "E",
+    "classification": "DOCUMENTED_UNSUPPORTED_FEATURE",
+    "execution_phase": "assertion",
+    "title": "Segment cache: per-segment prefetching, app shells, vary params, optimistic routing, cached navigations",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: true",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: false",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: true\nReceived: false",
+    "root_cause": "The tests count and order the router's own prefetch requests. check.ts says of each flag that vinext \"does not implement\" it.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 30)",
+      "the log of test/e2e/app-dir/cached-navigations-cache-warming/cached-navigations-cache-warming.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "cloudflare/vinext@1.4.9 packages/vinext/src/check.ts (experimental.prefetchInlining, appShells, varyParams, optimisticRouting, cachedNavigations)",
+      "cloudflare/vinext@1.4.9 README.md:26-33 (\"Known gaps\")"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/cached-navigations-cache-warming/cached-navigations-cache-warming.test.ts'",
+    "remediation": "None on our side: count it as unsupported, with the document that says so.",
+    "result_after_remediation": "measured (suites that need the refused host left out): node: 0 of 2 pass",
+    "confidence": "high",
+    "uncertainty": "What the user sees is the same page, later or with another number of requests; prefetching itself is documented.",
+    "experiments": {
+      "node": {
+        "failed -> failed": 2
+      }
+    }
+  },
+  {
+    "id": "V-E3",
+    "adapter": "vinext",
+    "letter": "E",
+    "classification": "DOCUMENTED_UNSUPPORTED_FEATURE",
+    "execution_phase": "assertion",
+    "title": "webpack and Turbopack loaders, custom image loaderFile and other bundler configuration",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: Error: TIMED OUT: rgb(0, 0, 255)",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: Error: TIMED OUT: rgb(0, 0, 255)",
+    "original_error": "Error: TIMED OUT: rgb(0, 0, 255)\n\nrgb(0, 0, 0)\n\nundefined",
+    "root_cause": "vinext runs on Vite and ignores loaders and plugins of next.config.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 29)",
+      "the log of test/e2e/app-dir/emotion-js/index.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "cloudflare/vinext@1.4.9 README.md:907 (\"What's NOT supported\")",
+      "cloudflare/vinext@1.4.9 packages/vinext/src/check.ts (turbopack.rules, webpack, images.loaderFile, swcPlugins, relay, emotion)"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/emotion-js/index.test.ts'",
+    "remediation": "None on our side: count it as unsupported, with the document that says so.",
+    "result_after_remediation": "measured (suites that need the refused host left out): node: 0 of 1 pass",
+    "confidence": "high",
+    "experiments": {
+      "node": {
+        "failed -> failed": 1
+      }
+    }
+  },
+  {
+    "id": "V-E4",
+    "adapter": "vinext",
+    "letter": "E",
+    "classification": "DOCUMENTED_UNSUPPORTED_FEATURE",
+    "execution_phase": "assertion",
+    "title": "Undocumented experimental features of Next.js",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: page.waitForSelector: Timeout 5000ms exceeded.",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: page.waitForSelector: Timeout 5000ms exceeded.",
+    "original_error": "page.waitForSelector: Timeout 5000ms exceeded.\nCall log:\n  - waiting for locator('#nested-sidebar') to be visible",
+    "root_cause": "The suite turns on an export or a flag that is nowhere in the Next.js documentation (unstable_paramMatching, experimental_prepare, externalBrowserRuntime, explicitParallelRouteChildren, parallelRouteMetadata, react@experimental channels).",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 43)",
+      "the log of test/e2e/app-dir/explicit-parallel-route-children-detection/explicit-parallel-route-children-detection.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "cloudflare/vinext@1.4.9 README.md:907 (\"What's NOT supported\") (\"bug-for-bug parity with undocumented behavior\")",
+      "no match for these names in vercel/next.js@16.5.3 docs/"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/explicit-parallel-route-children-detection/explicit-parallel-route-children-detection.test.ts'",
+    "remediation": "Name as experimental in the comparison, or leave out for every adapter.",
+    "result_after_remediation": "measured (suites that need the refused host left out): node: 0 of 14 pass",
+    "confidence": "high",
+    "experiments": {
+      "node": {
+        "failed -> failed": 14
+      }
+    }
+  },
+  {
+    "id": "V-E8",
+    "adapter": "vinext",
+    "letter": "E",
+    "classification": "DOCUMENTED_UNSUPPORTED_FEATURE",
+    "execution_phase": "assertion",
+    "title": "`unstable_paramMatching`: an undocumented export that closes parameters",
+    "expected": "404 for a value that is not generated",
+    "actual": "200",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 404\nReceived: 200",
+    "root_cause": "The pages export unstable_paramMatching, which is in no page of the Next.js documentation and in no file of vinext 1.4.9, so vinext admits every value.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 41)",
+      "the log of test/e2e/app-dir/param-matching-ensure-static/param-matching-ensure-static.partial-prefetching.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "cloudflare/vinext@1.4.9 README.md:907 (\"What's NOT supported\") (\"bug-for-bug parity with undocumented behavior\")",
+      "vercel/next.js@16.5.3 test/e2e/app-dir/param-matching-routing/app/[lang]/closed/[slug]/page.tsx:1"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/param-matching-ensure-static/param-matching-ensure-static.partial-prefetching.test.ts'",
+    "remediation": "Name as experimental in the comparison, or leave out for every adapter.",
+    "confidence": "high",
+    "uncertainty": "7 of the 39 cases read the private router state in addition."
+  },
+  {
+    "id": "V-E9",
+    "adapter": "vinext",
+    "letter": "E",
+    "classification": "DOCUMENTED_UNSUPPORTED_FEATURE",
+    "execution_phase": "assertion",
+    "title": "dynamicParams = false: the route-tree prefetch of an unlisted value answers 200",
+    "expected": "404",
+    "actual": "200",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 404\nReceived: 200",
+    "root_cause": "The document of an unlisted value is a 404; the prefetch of its route tree is answered with the tree of its segments.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 52)",
+      "the log of test/e2e/app-dir/segment-cache-dynamic-params/segment-cache-dynamic-params.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "cloudflare/vinext@1.4.9 docs/reference/differences.mdx:103 (\"gets the route's tree ... where Next.js answers 404\")"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/segment-cache-dynamic-params/segment-cache-dynamic-params.test.ts'",
+    "remediation": "None on our side: count it as unsupported, with the document that says so.",
+    "confidence": "high"
+  },
+  {
+    "id": "V-E5",
+    "adapter": "vinext",
+    "letter": "E",
+    "classification": "DOCUMENTED_UNSUPPORTED_FEATURE",
+    "execution_phase": "assertion",
+    "title": "Local fonts of next/font: names, CSS and preloads are made otherwise",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: Custom deploy script failed: Node.js v24.24.0 builds and serves the application",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: Custom deploy script failed: Node.js v24.24.0 builds and serves the application",
+    "original_error": "Custom deploy script failed: Node.js v24.24.0 builds and serves the application\nbuild command: pnpm --config.enable-pre-post-scripts=true run build\nProgress: resolved 0, reused 1, downloaded 0, added 0\nPackages are hard linked from the content-addressable store to the virtual store.\n  Content-addressable store is at: ~/pnpm/store/v11\n  Virtual store is at:             node_modules/.pnpm\nPackages: +324\n++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++\nProgress: resolved 324, reused 329, downloaded 0, added 324, done\nIgnored build scripts: workerd@1.20261217.1.\nRun \"pnpm approve-builds\" to pick which dependencies should be allowed to run s",
+    "root_cause": "vinext injects local font CSS at runtime; a source without `./` stops the build.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 23)",
+      "the log of test/e2e/app-dir/next-font/next-font.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "cloudflare/vinext@1.4.9 README.md:26-33 (\"Known gaps\") (build-time font optimization)",
+      "cloudflare/vinext@1.4.9 packages/vinext/src/check.ts (next/font/local)"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/next-font/next-font.test.ts'",
+    "remediation": "None on our side: count it as unsupported, with the document that says so.",
+    "confidence": "high",
+    "uncertainty": "The build error is one missing resolution rule; the 16 cases then never ran."
+  },
+  {
+    "id": "V-E6",
+    "adapter": "vinext",
+    "letter": "E",
+    "classification": "DOCUMENTED_UNSUPPORTED_FEATURE",
+    "execution_phase": "assertion",
+    "title": "The edge runtime is not a runtime of its own",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: > 1798186553448",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: 1798186553448",
+    "original_error": "Error: expect(received).toBeGreaterThan(expected)\n\nExpected: > 1798186553448\nReceived:   1798186553448",
+    "root_cause": "The test tells `runtime = 'edge'` from Node.js by package conditions, globals or which handler ran. vinext runs both in one Worker.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 8)",
+      "the log of test/e2e/app-dir/next-after-app-deploy/index.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "cloudflare/vinext@1.4.9 README.md:26-33 (\"Known gaps\") (\"`runtime` doesn't choose where a route runs\")",
+      "cloudflare/vinext@1.4.9 packages/vinext/src/check.ts (cacheHandlers: unsupported)"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/next-after-app-deploy/index.test.ts'",
+    "remediation": "None on our side: count it as unsupported, with the document that says so.",
+    "confidence": "high"
+  },
+  {
+    "id": "V-E7",
+    "adapter": "vinext",
+    "letter": "E",
+    "classification": "DOCUMENTED_UNSUPPORTED_FEATURE",
+    "execution_phase": "assertion",
+    "title": "useOffline: the retry is documented as deferred",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: page.waitForSelector: Timeout 5000ms exceeded.",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: page.waitForSelector: Timeout 5000ms exceeded.",
+    "original_error": "page.waitForSelector: Timeout 5000ms exceeded.\nCall log:\n  - waiting for locator('#destination-content') to be visible",
+    "root_cause": "The hook exists, the retry of a navigation does not.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 4)",
+      "the log of test/e2e/app-dir/use-offline/use-offline.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "cloudflare/vinext@1.4.9 packages/vinext/src/check.ts (next/offline: \"offline retry behavior deferred\")"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/use-offline/use-offline.test.ts'",
+    "remediation": "None on our side: count it as unsupported, with the document that says so.",
+    "confidence": "high"
+  },
+  {
+    "id": "V-B1",
+    "adapter": "vinext",
+    "letter": "B",
+    "classification": "NEXTJS_IMPLEMENTATION_SPECIFIC",
+    "execution_phase": "hook",
+    "title": "worker: the test requires ?dpl= on every script URL",
+    "expected": "?dpl= on every /_next/ URL",
+    "actual": "hashed .js URLs without it",
+    "original_error": "browserContext.newPage: tracing.start: page.close: browserContext.newPage: tracing.start: page.close: browserContext.newPage: tracing.start: page.close: browserContext.newPage: tracing.start: page.close: browserContext.newPage: tracing.start: page.close: browserContext.newPage: tracing.start: page.close: browserContext.newPage: tracing.start: page.close: page.goto: Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: \"dpl_C6PKqXtA5rDpkiXsa95SX\"\nReceived: undefined",
+    "root_cause": "`page.on('request')` throws for the first /_next/ script without `?dpl=`, which fails all eight cases at once. vinext leaves the deployment id off content-hashed scripts on purpose; the harness prints NEXT_SUPPORTS_IMMUTABLE_ASSETS: 0, which makes the test expect it.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 26)",
+      "the log of test/e2e/app-dir/worker/worker.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "cloudflare/vinext@1.4.9 packages/vinext/src/server/pages-asset-tags.ts:276",
+      "vercel/next.js@16.5.3 test/e2e/app-dir/worker/worker.test.ts"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/worker/worker.test.ts'",
+    "remediation": "Report beside the result, not as a missing feature: the test pins an internal of next build or its router.",
+    "result_after_remediation": "base-immutable (marker 1): 8 of 8 still fail, now because other /_next/ URLs do carry ?dpl=. Neither value of the marker fits.; measured (suites that need the refused host left out): base: 0 of 8 pass, base-immutable: 0 of 8 pass",
+    "confidence": "high",
+    "uncertainty": "Unaffected by the fix of the preview environment (still 8 of 8 in run 51758237948). Whether the workers themselves run was not tested apart.",
+    "experiments": {
+      "base": {
+        "failed -> failed": 8
+      },
+      "base-immutable": {
+        "failed -> failed": 8
+      }
+    }
+  },
+  {
+    "id": "V-B2",
+    "adapter": "vinext",
+    "letter": "B",
+    "classification": "NEXTJS_IMPLEMENTATION_SPECIFIC",
+    "execution_phase": "assertion",
+    "title": "The assertion is on Next.js's internal wire format or client internals",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: 200",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: 307",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 200\nReceived: 307",
+    "root_cause": "Private router state, Flight payload fields, window.next components, internal headers, HTML comment markers, chunk file contents.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 29)",
+      "the log of test/e2e/app-dir/app-validation/validation.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "cloudflare/vinext@1.4.9 README.md:907 (\"What's NOT supported\") (\"undocumented behavior\")"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/app-validation/validation.test.ts'",
+    "remediation": "Report beside the result, not as a missing feature: the test pins an internal of next build or its router.",
+    "result_after_remediation": "measured (suites that need the refused host left out): node: 0 of 7 pass",
+    "confidence": "high",
+    "experiments": {
+      "node": {
+        "failed -> failed": 7
+      }
+    }
+  },
+  {
+    "id": "V-B3",
+    "adapter": "vinext",
+    "letter": "B",
+    "classification": "NEXTJS_IMPLEMENTATION_SPECIFIC",
+    "execution_phase": "assertion",
+    "title": "The test pins what Next.js itself cannot do yet",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: > 0",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: 0",
+    "original_error": "Error: expect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   0",
+    "root_cause": "The suite documents a known limitation or an unimplemented stub of Next.js; vinext renders the boundary, or navigates, instead.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 45)",
+      "the log of test/e2e/app-dir/concurrent-router-queue/concurrent-router-queue.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "vercel/next.js@16.5.3 test/e2e/app-dir/explicit-parallel-route-children-known-limitations",
+      "vercel/next.js@16.5.3 test/e2e/app-dir/concurrent-router-queue"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/concurrent-router-queue/concurrent-router-queue.test.ts'",
+    "remediation": "Report beside the result, not as a missing feature: the test pins an internal of next build or its router.",
+    "result_after_remediation": "measured (suites that need the refused host left out): node: 0 of 12 pass",
+    "confidence": "high",
+    "experiments": {
+      "node": {
+        "failed -> failed": 12
+      }
+    }
+  },
+  {
+    "id": "V-C1",
+    "adapter": "vinext",
+    "letter": "C",
+    "classification": "NEXTJS_IMPLEMENTATION_SPECIFIC",
+    "execution_phase": "build-output-assertion",
+    "title": "The assertion reads the text of next build or of the Next.js server",
+    "expected": "differs by case (case-symptoms-vinext.jsonl); first case: \"cache handler - cjs module exports\"",
+    "actual": "differs by case (case-symptoms-vinext.jsonl); first case: \"BUILD_ID: 1b25c9fa-af70-49b6-93a5-12c4a55799d0",
+    "original_error": "TIMED OUT: success\n\nundefined\n\nError: expect(received).toContain(expected) // indexOf\n\nExpected substring: \"cache handler - cjs module exports\"\nReceived string:    \"BUILD_ID: 1b25c9fa-af70-49b6-93a5-12c4a55799d0\nDEPLOYMENT_ID: dpl_NBjWv7xMwdKmzzGgDniXp\nNEXT_SUPPORTS_IMMUTABLE_ASSETS: 0\nProgress: resolved 0, reused 1, downloaded 0, added 0\nProgress: resolved 0, reused 210, downloaded 92, added 0\nDownloading @cloudflare/workerd-linux-64@1.20261217.1: 0.00 B/50.91 MB\nProgress: resolved 0, reused 231, downloaded 94, added 0\nPackages are hard linked from the content-addressable store to the virtual store.\n  Content-addressable store is at: ~/pnpm/store/v11\n  Virtual store ",
+    "root_cause": "The test looks for a sentence of next build's or the server's log: deprecation notes, 'Compiled successfully', export warnings, page-size warnings, cache handler logs.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 58)",
+      "the log of test/e2e/app-dir/app-custom-cache-handler/index.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "cloudflare/vinext@1.4.9 scripts/e2e-deploy.sh (writes the page-size warnings itself)",
+      "cloudflare/vinext main after 1.4.9: 1fbc95e96 (#5456)",
+      "8c51f67fd (#5455)"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/app-custom-cache-handler/index.test.ts'",
+    "remediation": "Report beside the result: the test reads the log of next build.",
+    "result_after_remediation": "measured (suites that need the refused host left out): base: 0 of 2 pass, node: 0 of 1 pass, prerender: 1 of 2 pass",
+    "confidence": "high",
+    "experiments": {
+      "base": {
+        "failed -> failed": 2
+      },
+      "node": {
+        "failed -> failed": 1
+      },
+      "prerender": {
+        "failed -> failed": 1,
+        "failed -> passed": 1
+      }
+    }
+  },
+  {
+    "id": "V-A32",
+    "adapter": "vinext",
+    "letter": "A",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "Without --prerender a static page is rendered when it is first asked for",
+    "expected": "content made at build time, or x-nextjs-cache PRERENDER or HIT",
+    "actual": "the first request's content, MISS",
+    "original_error": "Error: expect(received).not.toBe(expected) // Object.is equality\n\nExpected: not \"1798185934339\"",
+    "root_cause": "vinext init renders nothing at build time unless --prerender is given, and vinext's documented commands for Cloudflare give --no-prerender. A test that wants a page made at build time (content or cache header) then sees the first request's.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 17)",
+      "the log of test/e2e/app-dir/app-rendering/rendering.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "cloudflare/vinext@1.4.9 docs/deploying/cloudflare.mdx:59-72 (--no-prerender)",
+      "cloudflare/vinext@1.4.9 docs/caching.mdx"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/app-rendering/rendering.test.ts'",
+    "remediation": "None in the harness: vinext serves build-time pages on Cloudflare only through its read-only Static Assets cache.",
+    "result_after_remediation": "measured (suites that need the refused host left out): base: 0 of 2 pass, node: 2 of 2 pass, prerender: 1 of 2 pass",
+    "confidence": "high",
+    "uncertainty": "vinext init says it itself: 'Pre-rendered routes are built, but Cloudflare deploys do not serve them' (packages/vinext/src/init-cloudflare.ts:340-345).",
+    "experiments": {
+      "base": {
+        "failed -> failed": 2
+      },
+      "node": {
+        "failed -> passed": 2
+      },
+      "prerender": {
+        "failed -> failed": 1,
+        "failed -> passed": 1
+      }
+    }
+  },
+  {
+    "id": "V-E11",
+    "adapter": "vinext",
+    "letter": "E",
+    "classification": "DOCUMENTED_UNSUPPORTED_FEATURE",
+    "execution_phase": "build",
+    "title": "The missing exports stop the build, and behind them the tested prefetching is missing too",
+    "expected": "static, runtime and shell prefetches of a segment",
+    "actual": "build error; behind it one whole-page RSC response",
+    "original_error": "Custom deploy script failed: Node.js v24.24.0 builds and serves the application\nbuild command: pnpm --config.enable-pre-post-scripts=true run build\nProgress: resolved 0, reused 1, downloaded 0, added 0\nPackages are hard linked from the content-addressable store to the virtual store.\n  Content-addressable store is at: ~/pnpm/store/v11\n  Virtual store is at:             node_modules/.pnpm\nPackages: +325\n++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++\nProgress: resolved 325, reused 330, downloaded 0, added 325, done\nIgnored build scripts: workerd@1.20261217.1.\nRun \"pnpm approve-builds\" to pick which dependencies should be allowed to run s",
+    "root_cause": "The build stops on `navigation` and `prefetch` as in V-A1. With both added as empty functions (a diagnosis, never a result) these cases fail on what they test: App Shells, runtime prefetches, static prefetches of prerendered params, resume.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 31)",
+      "the log of test/e2e/app-dir/cached-navigations-sync-io/cached-navigations-sync-io.partial-prefetching.test.ts in run 51748103096"
+    ],
+    "source_refs": [
+      "cloudflare/vinext@1.4.9 README.md:26-33 (\"Known gaps\") (\"prefetching ... do not yet match\")",
+      "cloudflare/vinext@1.4.9 packages/vinext/src/check.ts (appShells, varyParams)",
+      "cloudflare/vinext main after 1.4.9: de1d8c5b8 (#5458) for the exports"
+    ],
+    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/cached-navigations-sync-io/cached-navigations-sync-io.partial-prefetching.test.ts'",
+    "remediation": "None on our side: count it as unsupported, with the document that says so.",
+    "result_after_remediation": "base-shim: 91 of 91 still fail; measured (suites that need the refused host left out): base-shim: 0 of 91 pass, node: 0 of 5 pass",
+    "confidence": "high",
+    "uncertainty": "The empty functions stand for no real implementation, so a few of the 91 might pass with a real one.",
+    "experiments": {
+      "base-shim": {
+        "failed -> failed": 91
+      },
+      "node": {
+        "failed -> failed": 5
+      }
+    }
+  }
+]

@@ -1,0 +1,79 @@
+id,suite,case,nth,published,NEXT_ENABLE_ADAPTER=1 again,NEXT_ENABLE_ADAPTER=0
+68ac224129b1,test/e2e/app-dir/cache-components/cache-components.connection.test.ts,cache-components should be able to pass connection as a promise to another component and trigger an intermediate Suspense boundary,1,failed,failed,passed
+966c9efcd77c,test/e2e/app-dir/cache-components/cache-components.connection.test.ts,cache-components should partially prerender pages that use connection,1,failed,failed,passed
+99cb8b619351,test/e2e/app-dir/cache-components/cache-components.cookies.test.ts,cache-components should be able to access cookie properties,1,failed,failed,passed
+de200a737af0,test/e2e/app-dir/cache-components/cache-components.cookies.test.ts,cache-components should be able to pass cookies as a promise to another component and trigger an intermediate Suspense boundary,1,failed,failed,passed
+f1211868bfad,test/e2e/app-dir/cache-components/cache-components.cookies.test.ts,cache-components should partially prerender pages that use cookies,1,failed,failed,passed
+885e8f631bb3,test/e2e/app-dir/cache-components/cache-components.date.test.ts,cache-components should not have route specific errors,1,passed,passed,passed
+58b5837c7bda,test/e2e/app-dir/cache-components/cache-components.date.test.ts,cache-components should not prerender pages with uncached static Date instances like `new Date(0)`,1,failed,failed,passed
+38ce0f883294,test/e2e/app-dir/cache-components/cache-components.date.test.ts,cache-components should prerender pages with cached `Date()` calls,1,failed,failed,passed
+a3a23a15f418,test/e2e/app-dir/cache-components/cache-components.date.test.ts,cache-components should prerender pages with cached `Date.now()` calls,1,failed,failed,passed
+7c0a1fc39a66,test/e2e/app-dir/cache-components/cache-components.date.test.ts,cache-components should prerender pages with cached `new Date()` calls,1,failed,failed,passed
+d4f80fb88740,test/e2e/app-dir/cache-components/cache-components.date.test.ts,cache-components should prerender pages with cached static Date instances like `new Date(0)`,1,failed,failed,passed
+20fb256a253b,test/e2e/app-dir/cache-components/cache-components.draft-mode.test.ts,cache-components should fully prerender pages that use draftMode,1,failed,failed,passed
+d3d0fe4f8912,test/e2e/app-dir/cache-components/cache-components.draft-mode.test.ts,cache-components should stream Suspense fallbacks when draft mode is enabled,1,passed,passed,passed
+a715396541f9,test/e2e/app-dir/cache-components/cache-components.node-crypto.test.ts,cache-components should not have route specific errors,1,passed,passed,passed
+40555f4a601b,test/e2e/app-dir/cache-components/cache-components.node-crypto.test.ts,"cache-components should prerender pages with cached `require('node:crypto').generateKeyPairSync(type, options)` calls",1,failed,failed,passed
+09da1126865f,test/e2e/app-dir/cache-components/cache-components.node-crypto.test.ts,"cache-components should prerender pages with cached `require('node:crypto').generateKeySync(type, options)` calls",1,failed,failed,passed
+489e4c2f5c76,test/e2e/app-dir/cache-components/cache-components.node-crypto.test.ts,"cache-components should prerender pages with cached `require('node:crypto').generatePrimeSync(size, options)` calls",1,failed,failed,passed
+6fc861427549,test/e2e/app-dir/cache-components/cache-components.node-crypto.test.ts,cache-components should prerender pages with cached `require('node:crypto').getRandomValues(...)` calls,1,failed,failed,passed
+c64bcb84d844,test/e2e/app-dir/cache-components/cache-components.node-crypto.test.ts,cache-components should prerender pages with cached `require('node:crypto').randomBytes(size)` calls,1,failed,failed,passed
+d66e0551c8ae,test/e2e/app-dir/cache-components/cache-components.node-crypto.test.ts,cache-components should prerender pages with cached `require('node:crypto').randomFillSync(buffer)` calls,1,failed,failed,passed
+8d3ed34d141e,test/e2e/app-dir/cache-components/cache-components.node-crypto.test.ts,cache-components should prerender pages with cached `require('node:crypto').randomInt(max)` calls,1,failed,failed,passed
+936fa5cf387e,test/e2e/app-dir/cache-components/cache-components.node-crypto.test.ts,"cache-components should prerender pages with cached `require('node:crypto').randomInt(min, max)` calls",1,failed,failed,passed
+ef7a2c730522,test/e2e/app-dir/cache-components/cache-components.node-crypto.test.ts,cache-components should prerender pages with cached `require('node:crypto').randomUUID()` calls,1,failed,failed,passed
+dcf79b914086,test/e2e/app-dir/cache-components/cache-components.params.test.ts,"cache-components Param Shadowing should correctly allow param names like then, value, and status when awaiting params in a server component",1,failed,failed,passed
+9f80a559f33a,test/e2e/app-dir/cache-components/cache-components.params.test.ts,cache-components Params should fully prerender pages that check individual param keys after awaiting params in a server component,1,failed,failed,passed
+d984acf474ef,test/e2e/app-dir/cache-components/cache-components.params.test.ts,cache-components Params should partially prerender pages that await params in a server components,1,failed,failed,passed
+584ac504b0e0,test/e2e/app-dir/cache-components/cache-components.params.test.ts,cache-components Params should partially prerender pages that spread awaited params in a server component,1,failed,failed,passed
+0e874b12debc,test/e2e/app-dir/cache-components/cache-components.random.test.ts,cache-components should not have route specific errors,1,passed,passed,passed
+abfef22801b0,test/e2e/app-dir/cache-components/cache-components.random.test.ts,cache-components should prerender pages with cached Math.random() calls,1,failed,failed,passed
+e548156d2661,test/e2e/app-dir/cache-components/cache-components.routes.test.ts,cache-components should fill caches reached through immediates after another cache resolves,1,failed,failed,passed
+0743cf2dbc3c,test/e2e/app-dir/cache-components/cache-components.routes.test.ts,cache-components should not prerender GET route handlers that complete in a new Task,1,passed,passed,passed
+4c25b1f4e229,test/e2e/app-dir/cache-components/cache-components.routes.test.ts,cache-components should not prerender GET route handlers that have some uncached io (fetches),1,passed,passed,passed
+f22f83283741,test/e2e/app-dir/cache-components/cache-components.routes.test.ts,cache-components should not prerender GET route handlers that have some uncached io (unstable_cache),1,passed,passed,passed
+75950cf49fcf,test/e2e/app-dir/cache-components/cache-components.routes.test.ts,cache-components should not prerender GET route handlers that use dynamic APIs,1,passed,passed,passed
+f2d40098293e,test/e2e/app-dir/cache-components/cache-components.routes.test.ts,cache-components should not prerender request data accessed after an immediate,1,failed,failed,failed
+9608cc2e6865,test/e2e/app-dir/cache-components/cache-components.routes.test.ts,cache-components should prerender GET route handlers that await recursive immediates,1,failed,failed,passed
+263c3b8be17b,test/e2e/app-dir/cache-components/cache-components.routes.test.ts,cache-components should prerender GET route handlers that await setImmediate,1,failed,failed,passed
+e9b4d92547e3,test/e2e/app-dir/cache-components/cache-components.routes.test.ts,cache-components should prerender GET route handlers that complete synchronously or in a microtask,1,failed,failed,passed
+2a3e67612a82,test/e2e/app-dir/cache-components/cache-components.routes.test.ts,"cache-components should prerender GET route handlers that have entirely cached io (""use cache"")",1,failed,failed,passed
+adb49638aee7,test/e2e/app-dir/cache-components/cache-components.routes.test.ts,cache-components should prerender GET route handlers that have entirely cached io (fetches),1,failed,failed,passed
+e719eb6361a4,test/e2e/app-dir/cache-components/cache-components.routes.test.ts,cache-components should prerender GET route handlers that have entirely cached io (unstable_cache),1,failed,failed,passed
+23a5f0699211,test/e2e/app-dir/cache-components/cache-components.routes.test.ts,cache-components should prerender GET route handlers when accessing params,1,failed,failed,passed
+38b0c1f38937,test/e2e/app-dir/cache-components/cache-components.routes.test.ts,cache-components should prerender an in-memory Blob response body,1,failed,failed,passed
+2905725335d1,test/e2e/app-dir/cache-components/cache-components.routes.test.ts,cache-components should prerender response bodies that await immediates between chunks,1,failed,failed,passed
+1ae5fd3fad46,test/e2e/app-dir/cache-components/cache-components.search.test.ts,cache-components should partially prerender pages that `use` searchParams in a client component,1,failed,failed,passed
+bab05a1840d8,test/e2e/app-dir/cache-components/cache-components.search.test.ts,cache-components should partially prerender pages that `use` searchParams in a server component,1,failed,failed,passed
+4fd6987d7105,test/e2e/app-dir/cache-components/cache-components.search.test.ts,cache-components should partially prerender pages that await searchParams in a server component,1,failed,failed,passed
+d39d5d384473,test/e2e/app-dir/cache-components/cache-components.server-action.test.ts,cache-components should not fail decoding server action arguments,1,failed,failed,passed
+c076e8998814,test/e2e/app-dir/cache-components/cache-components.server-action.test.ts,cache-components should not have cache components errors when encoding bound args for inline server actions,1,failed,failed,passed
+d960d6f6729e,test/e2e/app-dir/cache-components/cache-components.server-action.test.ts,cache-components should prerender pages with inline server actions,1,failed,failed,passed
+9fd02b87f281,test/e2e/app-dir/cache-components/cache-components.test.ts,cache-components can prerender pages with parallel routes that are static,1,failed,failed,passed
+17a59774e898,test/e2e/app-dir/cache-components/cache-components.test.ts,cache-components can prerender pages with parallel routes that resolve in a microtask,1,failed,failed,passed
+6040a1e1f363,test/e2e/app-dir/cache-components/cache-components.test.ts,cache-components does not prerender pages with parallel routes that resolve in a task,1,failed,failed,passed
+50478e4b072d,test/e2e/app-dir/cache-components/cache-components.test.ts,cache-components does not prerender pages with parallel routes that uses a dynamic API,1,failed,failed,passed
+d35d81b4674d,test/e2e/app-dir/cache-components/cache-components.test.ts,cache-components should fully prerender pages that use `unstable_noStore()`,1,failed,failed,passed
+5e3df1f74957,test/e2e/app-dir/cache-components/cache-components.test.ts,cache-components should not have route specific errors,1,passed,passed,passed
+02b8ef58eea7,test/e2e/app-dir/cache-components/cache-components.test.ts,cache-components should not resume when client components are dynamic but the RSC render was static,1,failed,failed,passed
+c2401c46e320,test/e2e/app-dir/cache-components/cache-components.test.ts,cache-components should not warn about potential memory leak for even listeners on AbortSignal,1,passed,passed,passed
+4d02b4d00319,test/e2e/app-dir/cache-components/cache-components.test.ts,cache-components should partially prerender pages that do any uncached IO,1,failed,failed,passed
+bdb0f3fdb902,test/e2e/app-dir/cache-components/cache-components.test.ts,cache-components should partially prerender pages that do any uncached IO (use cache),1,failed,failed,passed
+242214793979,test/e2e/app-dir/cache-components/cache-components.test.ts,cache-components should partially prerender pages that take longer than a task to render,1,failed,failed,passed
+a953e45c318a,test/e2e/app-dir/cache-components/cache-components.test.ts,cache-components should partially prerender pages that use `cookies()`,1,failed,failed,passed
+739398f6ff6d,test/e2e/app-dir/cache-components/cache-components.test.ts,cache-components should partially prerender pages that use `headers()`,1,failed,failed,passed
+e3927e306e68,test/e2e/app-dir/cache-components/cache-components.test.ts,cache-components should partially prerender pages that use `searchParams` in Client Components,1,failed,failed,passed
+8e6f14933163,test/e2e/app-dir/cache-components/cache-components.test.ts,cache-components should partially prerender pages that use `searchParams` in Server Components,1,failed,failed,passed
+fe98badefb4f,test/e2e/app-dir/cache-components/cache-components.test.ts,cache-components should partially prerender pages that use at least one fetch without cache,1,failed,failed,passed
+269ce7c4b916,test/e2e/app-dir/cache-components/cache-components.test.ts,cache-components should prerender fully static pages,1,failed,failed,passed
+38d0e29d4149,test/e2e/app-dir/cache-components/cache-components.test.ts,cache-components should prerender pages that await an immediate scheduled after a nextTick,1,failed,failed,passed
+f673df7a1416,test/e2e/app-dir/cache-components/cache-components.test.ts,cache-components should prerender pages that cached the whole page,1,failed,failed,passed
+63f3e789797e,test/e2e/app-dir/cache-components/cache-components.test.ts,"cache-components should prerender pages that only use cached (""use cache"") IO",1,failed,failed,passed
+81a6d898cb6d,test/e2e/app-dir/cache-components/cache-components.test.ts,cache-components should prerender pages that only use cached (unstable_cache) IO,1,failed,failed,passed
+7026bd6e73c9,test/e2e/app-dir/cache-components/cache-components.test.ts,cache-components should prerender pages that only use cached fetches,1,failed,failed,passed
+5f58086d6fe6,test/e2e/app-dir/cache-components/cache-components.test.ts,cache-components should prerender pages that render in a microtask,1,failed,failed,passed
+fd04155e9c31,test/e2e/app-dir/cache-components/cache-components.test.ts,cache-components should prerender static not-found pages,1,failed,failed,passed
+ec32fb90c23f,test/e2e/app-dir/cache-components/cache-components.test.ts,cache-components should render not-found with Suspense in layout without connection errors,1,failed,failed,passed
+a900180ca43a,test/e2e/app-dir/cache-components/cache-components.web-crypto.test.ts,cache-components should not have route specific errors,1,passed,passed,passed
+59c59095cac7,test/e2e/app-dir/cache-components/cache-components.web-crypto.test.ts,cache-components should prerender pages with cached `crypto.getRandomValues(...)` calls,1,failed,failed,passed
+441b6d8b1dd2,test/e2e/app-dir/cache-components/cache-components.web-crypto.test.ts,cache-components should prerender pages with cached `crypto.randomUUID()` calls,1,failed,failed,passed

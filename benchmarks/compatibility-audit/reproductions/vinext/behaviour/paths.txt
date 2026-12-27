@@ -1,0 +1,7 @@
+/force-cache
+/file
+/status/plain
+/status/suspense
+/metadata
+/_next/image?url=%2Ftest.png&w=64&q=75
+/_next/static/missing.js

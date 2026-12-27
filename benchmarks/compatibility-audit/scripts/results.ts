@@ -157,7 +157,8 @@ const rows = ran.map((entry): Row => {
     if (cause !== undefined && group === undefined) {
       throw new Error(`results: ${adapter} files ${entry.id} under ${cause}, which is no group`);
     }
-    if (again.raw === 'failed' && group === undefined) {
+    // Refused by Jest because the body did what upstream marks a deployment as failing to: no failure.
+    if (again.raw === 'failed' && !again.refused && group === undefined) {
       missing.push([adapter, standing, entry.id, entry.suite, entry.name].join('\t'));
     }
     return {
@@ -380,9 +381,13 @@ writeJson(
         const own = rows.filter(({ entry }) => ids.has(entry.id));
         const failing = (when: 'after' | 'before'): string[] =>
           own.filter(({ adapters }) => adapters[adapter][when] === 'failed').map((r) => r.entry.id);
+        const [suite] = Object.keys(tally(own.map(({ entry }) => entry.suite)));
         return {
           ...group,
           adapter,
+          reproduction:
+            group['reproduction'] ??
+            `gh workflow run deploy-tests.yaml -f target=${TARGETS[adapter]} -f tests='${String(suite)}'`,
           affected_suites: tally(own.map(({ entry }) => entry.suite)),
           failed_in_the_original_run: failing('before').length,
           failed_in_the_corrected_run: failing('after').length,

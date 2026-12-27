@@ -1,0 +1,17 @@
+{
+  "name": "edge-route",
+  "private": true,
+  "scripts": {
+    "build": "next build",
+    "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview --ip 127.0.0.1 --port 8787"
+  },
+  "dependencies": {
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@opennextjs/cloudflare": "1.21.2",
+    "wrangler": "4.177.0"
+  }
+}

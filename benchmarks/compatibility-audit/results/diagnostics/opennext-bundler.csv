@@ -1,0 +1,316 @@
+id,suite,case,nth,published (Turbopack),Turbopack again,webpack
+f6d3f944c327,test/e2e/404-page-custom-error/404-page-custom-error.test.ts,Default 404 Page with custom _error should render error correctly,1,failed,failed,passed
+20f1a884379d,test/e2e/404-page-custom-error/404-page-custom-error.test.ts,Default 404 Page with custom _error should render index page normal,1,failed,failed,passed
+182a798af925,test/e2e/404-page-custom-error/404-page-custom-error.test.ts,Default 404 Page with custom _error should respond to 404 correctly,1,failed,failed,passed
+67eb8d575d0f,test/e2e/app-dir/actions-unrecognized/actions-unrecognized.test.ts,unrecognized server actions should error and log a warning when submitting a server action with an unrecognized ID - nodejs server action invoked from JS - with complex argument,1,passed,passed,failed
+b8a4e96bf4d2,test/e2e/app-dir/actions-unrecognized/actions-unrecognized.test.ts,unrecognized server actions should error and log a warning when submitting a server action with an unrecognized ID - nodejs server action invoked from JS - with simple argument,1,passed,passed,failed
+e5b6dec37c7f,test/e2e/app-dir/actions-unrecognized/actions-unrecognized.test.ts,unrecognized server actions should error and log a warning when submitting a server action with an unrecognized ID - nodejs server action invoked via form - js disabled,1,passed,passed,failed
+1d7da7d40fb9,test/e2e/app-dir/actions-unrecognized/actions-unrecognized.test.ts,unrecognized server actions should error and log a warning when submitting a server action with an unrecognized ID - nodejs server action invoked via form - js enabled,1,passed,passed,failed
+beec3069e408,test/e2e/app-dir/actions-unrecognized/actions-unrecognized.test.ts,unrecognized server actions should error and log a warning when submitting a server action with an unrecognized ID - nodejs should reject an MPA action with a malformed ID,1,passed,passed,failed
+08ac036e1f1d,test/e2e/app-dir/actions-unrecognized/actions-unrecognized.test.ts,unrecognized server actions should error and log a warning when submitting a server action with an unrecognized ID - nodejs should reject an MPA action with a plausible but missing ID,1,passed,passed,failed
+8fcabe67ca51,test/e2e/app-dir/actions-unrecognized/actions-unrecognized.test.ts,unrecognized server actions should error when POSTing a urlencoded action to a nonexistent page,1,passed,passed,failed
+abc6eb5fdeab,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling Edge SSR should handle calls to redirect() with a absolute URL in a single pass,1,passed,passed,failed
+9a3622269a1c,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling Edge SSR should handle calls to redirect() with a relative URL in a single pass,1,passed,passed,failed
+b2fd170d14db,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling Edge SSR should handle calls to redirect() with external URLs,1,passed,passed,failed
+531d44a050dd,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling Edge SSR should handle unicode search params,1,passed,passed,failed
+0997f717dcba,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling action discarding should trigger a refresh for a server action that gets discarded due to a navigation (with revalidation),1,passed,passed,failed
+7fab79463668,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling caching disabled by default should not override force-cache in server action,1,passed,passed,failed
+b5e23a03d332,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling caching disabled by default should not override revalidate in server action,1,passed,passed,failed
+98626f622262,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling caching disabled by default should use no-store as default for server action,1,passed,passed,failed
+6d3fd2d37f7f,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling encryption should be able to resolve other server actions and client components,1,passed,passed,failed
+77f6c0d4d43d,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling encryption should send encrypted values from the closed over closure,1,passed,passed,failed
+557abd1ee9e2,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling fetch actions should handle a fetch action initiated from a static page,1,passed,passed,failed
+cccb04f89284,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling fetch actions should handle calls to redirect() with a absolute URL in a single pass,1,passed,passed,failed
+d2496b16295c,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling fetch actions should handle calls to redirect() with a relative URL in a single pass,1,passed,passed,failed
+059fe5125088,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling fetch actions should handle calls to redirect() with external URLs,1,passed,passed,failed
+c107ee79f3e9,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling fetch actions should handle redirects to routes that provide an invalid RSC response,1,passed,passed,failed
+9d8f0806cf9d,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling fetch actions should handle revalidatePath,1,passed,passed,failed
+c286f6d1fa21,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling fetch actions should invalidate client cache on other routes when cookies.set is called,1,passed,passed,failed
+0f5eccd826de,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling fetch actions should revalidate when cookies.set is called,1,passed,passed,failed
+572c6a6f0901,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling fetch actions should revalidate when cookies.set is called in a client action,1,passed,passed,failed
+b2c127f1de17,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling redirects displays searchParams correctly when redirecting with SearchParams,1,passed,passed,failed
+80e7849a1be8,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling redirects merges cookies correctly when redirecting,1,passed,passed,failed
+12294554d1ab,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling redirects redirects properly when route handler redirects with a 307 status code,1,passed,passed,failed
+5e62ae8508bc,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling redirects redirects properly when route handler redirects with a 308 status code,1,passed,passed,failed
+7bb6ad4efa3c,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling redirects redirects properly when route handler uses `permanentRedirect`,1,passed,passed,failed
+13b084a7bd16,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling redirects redirects properly when route handler uses `redirect`,1,passed,passed,failed
+45c7be422f6b,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling redirects should not forward next-action header to a redirected RSC request,1,passed,passed,failed
+de7be35e0c7e,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling request body decoding should correctly decode multi-byte characters in the request body (node),1,passed,passed,failed
+22eb4529bd59,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling server actions render client components server component imported action should support importing client components from actions,1,passed,passed,failed
+173415d6136f,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should be possible to catch network errors,1,passed,passed,failed
+2afe5f7b7480,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should be possible to catch regular errors,1,passed,passed,failed
+f2e636917933,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should error if server action arguments list is too long,1,passed,passed,failed
+75a7c6c5c04f,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should forward action request to a worker that contains the action handler (edge),1,passed,passed,failed
+2aaf06aefe12,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should forward action request to a worker that contains the action handler (node),1,passed,passed,failed
+38c002274a05,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should handle action correctly with middleware rewrite,1,passed,passed,failed
+988199c945b7,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should handle actions executed in quick succession,1,passed,passed,failed
+8ce2befafa33,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should handle basic actions correctly,1,passed,passed,failed
+8431ce841e28,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should not block navigation events while a server action is in flight,1,passed,passed,failed
+ab950fd5bcf1,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should not block router.back() while a server action is in flight,1,passed,passed,failed
+56b439437a93,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should not error when a forwarded action triggers a redirect (edge),1,passed,passed,failed
+615b8e082248,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should not error when a forwarded action triggers a redirect (node),1,passed,passed,failed
+c1e066363ebc,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should not log errors for non-action form POSTs,1,passed,passed,failed
+2a0579a096c7,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should only submit action once when resubmitting an action after navigation,1,passed,passed,failed
+7c6870d6b618,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should propagate errors from a `text/plain` response to an error boundary,1,passed,passed,failed
+be777dfa77dc,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should push new route when redirecting,1,passed,passed,failed
+59c753794ce0,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should replace current route when redirecting with type set to replace,1,passed,passed,failed
+14128c9b7d02,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should report errors with bad inputs correctly,1,passed,passed,failed
+3079fbc0f169,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should reset the form state when the action redirects to a page that contains the same form,1,passed,passed,failed
+91b4010dfab1,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should support .bind,1,passed,passed,failed
+c8499094aef4,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should support chained .bind,1,passed,passed,failed
+e5a4391bc0d6,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should support formData and redirect,1,passed,passed,failed
+bc200d6646ab,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should support headers and cookies,1,passed,passed,failed
+8da9707f45d6,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should support headers in client imported actions,1,passed,passed,failed
+b49cfc445cf7,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should support hoc auth wrappers,1,passed,passed,failed
+4a3a5d89102b,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should support importing actions in client components,1,passed,passed,failed
+9074af4d5355,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should support next/dynamic with ssr: false,1,passed,passed,failed
+46b1b5d4ac85,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should support notFound,1,passed,passed,failed
+c3a2d750980d,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should support notFound (javascript disabled),1,passed,passed,failed
+9aec7d9b5f5b,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should support setting cookies in route handlers with the correct overrides,1,passed,passed,failed
+88a218de0f1c,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should support setting cookies when redirecting (no javascript),1,passed,passed,failed
+6448859ae3f6,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should support setting cookies when redirecting (with javascript),1,passed,passed,failed
+606b46fbe6ce,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should support uploading files,1,passed,passed,failed
+aa0c6cf2aeef,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should trigger a refresh for a server action that also dispatches a navigation event,1,passed,passed,failed
+8c0e04dd64e3,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should trigger an error boundary for action responses with an invalid content-type,1,passed,passed,failed
+018d5591a892,test/e2e/app-dir/actions/app-action-node-middleware.test.ts,app-dir action handling should work with interception routes,1,passed,passed,failed
+6cefd6349602,test/e2e/app-dir/actions/app-action-progressive-enhancement.test.ts,app-dir action progressive enhancement should support actions from client without JS,1,passed,passed,failed
+79e8f5f69a7a,test/e2e/app-dir/actions/app-action-progressive-enhancement.test.ts,app-dir action progressive enhancement should support formData and redirect without JS,1,passed,passed,failed
+a7f7d8355f77,test/e2e/app-dir/actions/app-action-progressive-enhancement.test.ts,app-dir action progressive enhancement should support headers and cookies without JS (runtime: node),1,passed,passed,failed
+b5f6ddcd1498,test/e2e/app-dir/actions/app-action-size-limit-invalid-node-middleware.test.ts,app-dir action size limit invalid config should respect the size set in serverActions.bodySizeLimit for multipart fetch actions should error for requests that exceed the size limit,1,passed,passed,failed
+97180e67b065,test/e2e/app-dir/actions/app-action-size-limit-invalid-node-middleware.test.ts,app-dir action size limit invalid config should respect the size set in serverActions.bodySizeLimit for multipart fetch actions should not error for requests that are at the size limit,1,passed,passed,failed
+d9d2ee44f0be,test/e2e/app-dir/actions/app-action-size-limit-invalid-node-middleware.test.ts,app-dir action size limit invalid config should respect the size set in serverActions.bodySizeLimit for multipart fetch actions should not error for requests that stay below the size limit,1,passed,passed,failed
+e2a3f6f2c0d0,test/e2e/app-dir/actions/app-action-size-limit-invalid-node-middleware.test.ts,app-dir action size limit invalid config should respect the size set in serverActions.bodySizeLimit for plaintext fetch actions should error for requests that exceed the size limit,1,passed,passed,failed
+5e9c2a943b11,test/e2e/app-dir/actions/app-action-size-limit-invalid-node-middleware.test.ts,app-dir action size limit invalid config should respect the size set in serverActions.bodySizeLimit for plaintext fetch actions should not error for requests that stay below the size limit,1,passed,passed,failed
+83b8bf8ae83f,test/e2e/app-dir/actions/app-action-size-limit-invalid.test.ts,app-dir action size limit invalid config should respect the size set in serverActions.bodySizeLimit for multipart fetch actions should error for requests that exceed the size limit,1,passed,passed,failed
+95a13f9f7588,test/e2e/app-dir/actions/app-action-size-limit-invalid.test.ts,app-dir action size limit invalid config should respect the size set in serverActions.bodySizeLimit for multipart fetch actions should not error for requests that are at the size limit,1,passed,passed,failed
+be6b7fc73b37,test/e2e/app-dir/actions/app-action-size-limit-invalid.test.ts,app-dir action size limit invalid config should respect the size set in serverActions.bodySizeLimit for multipart fetch actions should not error for requests that stay below the size limit,1,passed,passed,failed
+c61e03feb524,test/e2e/app-dir/actions/app-action-size-limit-invalid.test.ts,app-dir action size limit invalid config should respect the size set in serverActions.bodySizeLimit for plaintext fetch actions should error for requests that exceed the size limit,1,passed,passed,failed
+d1150d3c22b3,test/e2e/app-dir/actions/app-action-size-limit-invalid.test.ts,app-dir action size limit invalid config should respect the size set in serverActions.bodySizeLimit for plaintext fetch actions should not error for requests that stay below the size limit,1,passed,passed,failed
+4618b8329b19,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling Edge SSR should handle calls to redirect() with a absolute URL in a single pass,1,passed,passed,failed
+f524789119f4,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling Edge SSR should handle calls to redirect() with a relative URL in a single pass,1,passed,passed,failed
+c864e5f43b36,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling Edge SSR should handle calls to redirect() with external URLs,1,passed,passed,failed
+ec3ff23e132d,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling Edge SSR should handle unicode search params,1,passed,passed,failed
+22d45a76f316,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling action discarding should trigger a refresh for a server action that gets discarded due to a navigation (with revalidation),1,passed,passed,failed
+9c961204912c,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling caching disabled by default should not override force-cache in server action,1,passed,passed,failed
+69d27aaa0ab6,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling caching disabled by default should not override revalidate in server action,1,passed,passed,failed
+5e34ae66eefb,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling caching disabled by default should use no-store as default for server action,1,passed,passed,failed
+fab2cf39a441,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling encryption should be able to resolve other server actions and client components,1,passed,passed,failed
+41a25d598629,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling encryption should send encrypted values from the closed over closure,1,passed,passed,failed
+604f172ffdfc,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling fetch actions should handle a fetch action initiated from a static page,1,passed,passed,failed
+1af6f93e4920,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling fetch actions should handle calls to redirect() with a absolute URL in a single pass,1,passed,passed,failed
+8d3b8d3e093a,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling fetch actions should handle calls to redirect() with a relative URL in a single pass,1,passed,passed,failed
+6356fce3c1f7,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling fetch actions should handle calls to redirect() with external URLs,1,passed,passed,failed
+670275df4cff,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling fetch actions should handle redirects to routes that provide an invalid RSC response,1,passed,passed,failed
+650de3b5bd8d,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling fetch actions should handle revalidatePath,1,passed,passed,failed
+7cf62ded8fdd,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling fetch actions should invalidate client cache on other routes when cookies.set is called,1,passed,passed,failed
+c54b0702d39b,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling fetch actions should revalidate when cookies.set is called,1,passed,passed,failed
+cddbb396181f,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling fetch actions should revalidate when cookies.set is called in a client action,1,passed,passed,failed
+a989665f68c1,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling redirects displays searchParams correctly when redirecting with SearchParams,1,passed,passed,failed
+a61bf0f57642,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling redirects merges cookies correctly when redirecting,1,passed,passed,failed
+5919d52e1611,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling redirects redirects properly when route handler redirects with a 307 status code,1,passed,passed,failed
+d16b73c65a19,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling redirects redirects properly when route handler redirects with a 308 status code,1,passed,passed,failed
+69f1d2b27dc5,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling redirects redirects properly when route handler uses `permanentRedirect`,1,passed,passed,failed
+1e715f8fa2a3,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling redirects redirects properly when route handler uses `redirect`,1,passed,passed,failed
+1487169cf341,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling redirects should not forward next-action header to a redirected RSC request,1,passed,passed,failed
+be55af6281db,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling request body decoding should correctly decode multi-byte characters in the request body (node),1,passed,passed,failed
+d87b18819506,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling server actions render client components server component imported action should support importing client components from actions,1,passed,passed,failed
+cc0ac39f5d8e,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should be possible to catch network errors,1,passed,passed,failed
+bfec175e1531,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should be possible to catch regular errors,1,passed,passed,failed
+cc7ee202b7f7,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should error if server action arguments list is too long,1,passed,passed,failed
+bb7aefce4a97,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should forward action request to a worker that contains the action handler (edge),1,passed,passed,failed
+6fcb092369f3,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should forward action request to a worker that contains the action handler (node),1,passed,passed,failed
+0f5f11bee81b,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should handle action correctly with middleware rewrite,1,passed,passed,failed
+53b87752e985,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should handle actions executed in quick succession,1,passed,passed,failed
+0cc21934b748,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should handle basic actions correctly,1,passed,passed,failed
+4ced747c20e8,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should not block navigation events while a server action is in flight,1,passed,passed,failed
+4d7ba746b1c8,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should not block router.back() while a server action is in flight,1,passed,passed,failed
+8cfb0cc09b33,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should not error when a forwarded action triggers a redirect (edge),1,passed,passed,failed
+4d427129f5af,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should not error when a forwarded action triggers a redirect (node),1,passed,passed,failed
+83f9f3eae09c,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should not log errors for non-action form POSTs,1,passed,passed,failed
+e507ef4307b9,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should only submit action once when resubmitting an action after navigation,1,passed,passed,failed
+f26c91b862ff,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should propagate errors from a `text/plain` response to an error boundary,1,passed,passed,failed
+de608e11d879,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should push new route when redirecting,1,passed,passed,failed
+ae0b308ca2c3,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should replace current route when redirecting with type set to replace,1,passed,passed,failed
+7f7974c5b285,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should report errors with bad inputs correctly,1,passed,passed,failed
+d767d248b187,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should reset the form state when the action redirects to a page that contains the same form,1,passed,passed,failed
+2b78d2dd4b49,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should support .bind,1,passed,passed,failed
+a6c1939e0a43,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should support chained .bind,1,passed,passed,failed
+0a4d27d540a8,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should support formData and redirect,1,passed,passed,failed
+0c2265843834,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should support headers and cookies,1,passed,passed,failed
+4a1a07b14b53,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should support headers in client imported actions,1,passed,passed,failed
+c30e39f2ebad,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should support hoc auth wrappers,1,passed,passed,failed
+47746ad24f1d,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should support importing actions in client components,1,passed,passed,failed
+9d21d79015eb,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should support next/dynamic with ssr: false,1,passed,passed,failed
+31cfb2c1fedc,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should support notFound,1,passed,passed,failed
+54e057b72a88,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should support notFound (javascript disabled),1,passed,passed,failed
+c566cbd28980,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should support setting cookies in route handlers with the correct overrides,1,passed,passed,failed
+d24e9b6629b9,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should support setting cookies when redirecting (no javascript),1,passed,passed,failed
+891175169823,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should support setting cookies when redirecting (with javascript),1,passed,passed,failed
+b938ee464079,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should support uploading files,1,passed,passed,failed
+a4e26acd8247,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should trigger a refresh for a server action that also dispatches a navigation event,1,passed,passed,failed
+404c664256d9,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should trigger an error boundary for action responses with an invalid content-type,1,passed,passed,failed
+20a2e990748d,test/e2e/app-dir/actions/app-action.test.ts,app-dir action handling should work with interception routes,1,passed,passed,failed
+8b320c665e42,test/e2e/app-dir/app-routes-trailing-slash/app-routes-trailing-slash.test.ts,app-routes-trailing-slash should handle trailing slash for node runtime,1,passed,passed,failed
+f81e3b25c752,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes automatic implementations implements HEAD on routes with GET already implemented,1,passed,passed,failed
+a7551b0e29b7,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes automatic implementations implements OPTIONS on routes,1,passed,passed,failed
+41f00aeecde0,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes basic fetch request with a response abort via a DELETE request aborts without error on /basic/endpoint,1,passed,passed,failed
+a8b785e4a3a5,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes basic fetch request with a response abort via a DELETE request aborts without error on /basic/vercel/endpoint,1,passed,passed,failed
+42c6b8d23318,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes basic fetch request with a response abort via a GET request aborts without error on /basic/endpoint,1,passed,passed,failed
+83541b1cd768,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes basic fetch request with a response abort via a GET request aborts without error on /basic/vercel/endpoint,1,passed,passed,failed
+6020bcd2ba46,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes basic fetch request with a response abort via a PATCH request aborts without error on /basic/endpoint,1,passed,passed,failed
+acc3c5e3c5d5,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes basic fetch request with a response abort via a PATCH request aborts without error on /basic/vercel/endpoint,1,passed,passed,failed
+f8ec40ff2c4f,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes basic fetch request with a response abort via a POST request aborts without error on /basic/endpoint,1,passed,passed,failed
+dd9f14c8f6c8,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes basic fetch request with a response abort via a POST request aborts without error on /basic/vercel/endpoint,1,passed,passed,failed
+3ae246443a76,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes basic fetch request with a response abort via a PUT request aborts without error on /basic/endpoint,1,passed,passed,failed
+bfa9e3d67406,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes basic fetch request with a response abort via a PUT request aborts without error on /basic/vercel/endpoint,1,passed,passed,failed
+09e64f12e654,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes basic fetch request with a response made via a DELETE request responds correctly on /basic/endpoint,1,passed,passed,failed
+d250cb593dbc,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes basic fetch request with a response made via a DELETE request responds correctly on /basic/vercel/endpoint,1,passed,passed,failed
+5860fce51d0d,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes basic fetch request with a response made via a GET request responds correctly on /basic/endpoint,1,passed,passed,failed
+ff6c470c52a4,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes basic fetch request with a response made via a GET request responds correctly on /basic/vercel/endpoint,1,passed,passed,failed
+c57b35d7bf3e,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes basic fetch request with a response made via a PATCH request responds correctly on /basic/endpoint,1,passed,passed,failed
+2a407209edc5,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes basic fetch request with a response made via a PATCH request responds correctly on /basic/vercel/endpoint,1,passed,passed,failed
+28588fb897b4,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes basic fetch request with a response made via a POST request responds correctly on /basic/endpoint,1,passed,passed,failed
+de8fd879e8e9,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes basic fetch request with a response made via a POST request responds correctly on /basic/vercel/endpoint,1,passed,passed,failed
+99fe3168bc6e,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes basic fetch request with a response made via a PUT request responds correctly on /basic/endpoint,1,passed,passed,failed
+ff3fbb60ce46,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes basic fetch request with a response made via a PUT request responds correctly on /basic/vercel/endpoint,1,passed,passed,failed
+8493638afaaf,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes basic fetch request with a response request can read query parameters,1,passed,passed,failed
+3481b5b3c5dd,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes basic fetch request with a response response supports the NextResponse.json() helper,1,passed,passed,failed
+424e312dd7c7,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes basic fetch request with a response response supports the NextResponse.redirect() helper,1,passed,passed,failed
+790de51e8fa3,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes basic fetch request with a response route groups routes to the correct handler,1,passed,passed,failed
+95bdbb210681,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes body can read a JSON encoded body,1,passed,passed,failed
+3afc4939e7da,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes body can read a JSON encoded body for DELETE requests,1,passed,passed,failed
+9bc0d9b02f69,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes body can read the text body,1,passed,passed,failed
+73996166f230,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes context does not provide params to routes without dynamic parameters,1,passed,passed,failed
+ac29447a23f6,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes context provides params to routes with catch-all routes,1,passed,passed,failed
+d2c95eb50d7a,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes context provides params to routes with dynamic parameters,1,passed,passed,failed
+cc30a5b3a2d1,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes customized metadata routes should work if conflict with metadata routes convention,1,passed,passed,failed
+54b3e3d6c9d3,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,"app-custom-routes dynamic = ""force-static"" strips search, headers, and domain from request",1,passed,passed,failed
+eca9a4e75fae,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes error conditions responds with 405 (Method Not Allowed) when method is not implemented,1,passed,passed,failed
+fdee0096b0f4,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes error conditions responds with 500 (Internal Server Error) when the handler calls NextResponse.next(),1,passed,passed,failed
+f684b3da3054,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes error conditions responds with 500 (Internal Server Error) when the handler throws an error,1,passed,passed,failed
+b9179d29dbff,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes hooks (await cookies()).has() gets the correct values,1,passed,passed,failed
+de42f3bb72ae,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes hooks cookies gets the correct values,1,passed,passed,failed
+1f098c0a3bfb,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes hooks headers gets the correct values,1,passed,passed,failed
+e0c868d96972,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes hooks notFound can respond correctly in nodejs,1,passed,passed,failed
+3f8fb153c3cc,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes hooks permanentRedirect can respond correctly,1,passed,passed,failed
+f0b10cc9528f,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes hooks redirect can respond correctly,1,passed,passed,failed
+0f87fad0c3e1,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes hooks req.cookies gets the correct values,1,passed,passed,failed
+78b79924349b,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes no bundle error should not print bundling warning about React,1,passed,passed,failed
+f1e4e9c38615,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes top-level await handles route handlers that use top-level await,1,passed,passed,failed
+3427de3377f6,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes works with api prefix correctly does not statically generate with dynamic usage,1,passed,passed,failed
+d5c112a7b89b,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes works with api prefix correctly statically generates correctly with no dynamic usage,1,passed,passed,failed
+c2cc17c3f6e1,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes works with generateStaticParams correctly responds correctly on /static/first/data.json,1,passed,passed,failed
+dd3f69920768,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes works with generateStaticParams correctly responds correctly on /static/second/data.json,1,passed,passed,failed
+c27e5f400f8c,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes works with generateStaticParams correctly responds correctly on /static/three/data.json,1,passed,passed,failed
+a83395ebddb1,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes works with generateStaticParams correctly revalidates correctly on /revalidate-1/first/data.json,1,passed,passed,failed
+9216cd128df2,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes works with generateStaticParams correctly revalidates correctly on /revalidate-1/second/data.json,1,passed,passed,failed
+070e3deea79b,test/e2e/app-dir/app-routes/app-custom-routes.test.ts,app-custom-routes works with generateStaticParams correctly revalidates correctly on /revalidate-1/three/data.json,1,passed,passed,failed
+ba2d76f72029,test/e2e/app-dir/app-simple-routes/app-simple-routes.test.ts,app-simple-routes works with simple routes renders a node route,1,passed,passed,failed
+216b39e7c0fb,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should properly revalidate a route handler that triggers dynamic usage with force-static,1,absent,absent,failed
+cacf193b3146,test/e2e/app-dir/draft-mode/draft-mode.test.ts,app dir - draft mode in edge runtime should be disabled from api route handler,1,passed,passed,failed
+65bdd8e1d0fc,test/e2e/app-dir/draft-mode/draft-mode.test.ts,app dir - draft mode in edge runtime should be enabled from api route handler when draft mode enabled,1,passed,passed,failed
+3b1184c20ca8,test/e2e/app-dir/draft-mode/draft-mode.test.ts,app dir - draft mode in edge runtime should have set-cookie header on enable,1,passed,passed,failed
+c0856bf4cf5c,test/e2e/app-dir/draft-mode/draft-mode.test.ts,app dir - draft mode in edge runtime should have set-cookie header with redirect location,1,passed,passed,failed
+fc1705c9e1ef,test/e2e/app-dir/draft-mode/draft-mode.test.ts,app dir - draft mode in edge runtime should not perform full page navigation on router.refresh(),1,passed,passed,failed
+56c3ead2ebc7,test/e2e/app-dir/draft-mode/draft-mode.test.ts,app dir - draft mode in nodejs runtime should be disabled from api route handler,1,passed,passed,failed
+a0352c6ab363,test/e2e/app-dir/draft-mode/draft-mode.test.ts,app dir - draft mode in nodejs runtime should be enabled from api route handler when draft mode enabled,1,passed,passed,failed
+4c2b4061a53c,test/e2e/app-dir/draft-mode/draft-mode.test.ts,app dir - draft mode in nodejs runtime should generate rand when draft mode enabled,1,passed,passed,failed
+99baadbb9a14,test/e2e/app-dir/draft-mode/draft-mode.test.ts,app dir - draft mode in nodejs runtime should have set-cookie header on enable,1,passed,passed,failed
+514930de0424,test/e2e/app-dir/draft-mode/draft-mode.test.ts,app dir - draft mode in nodejs runtime should have set-cookie header with redirect location,1,passed,passed,failed
+07157f9935e4,test/e2e/app-dir/draft-mode/draft-mode.test.ts,app dir - draft mode in nodejs runtime should not generate rand when draft mode disabled during next start,1,passed,passed,failed
+373cdbbd0929,test/e2e/app-dir/draft-mode/draft-mode.test.ts,app dir - draft mode in nodejs runtime should not perform full page navigation on router.refresh(),1,passed,passed,failed
+916739ab50cd,test/e2e/app-dir/draft-mode/draft-mode.test.ts,app dir - draft mode in nodejs runtime should not read other cookies when draft mode disabled during next start,1,passed,passed,failed
+c12f26b89d9e,test/e2e/app-dir/draft-mode/draft-mode.test.ts,app dir - draft mode in nodejs runtime should read other cookies when draft mode enabled,1,passed,passed,failed
+1367d0699d14,test/e2e/app-dir/draft-mode/draft-mode.test.ts,app dir - draft mode in nodejs runtime should use initial rand when draft mode is disabled on /index,1,passed,passed,failed
+48119c3101a0,test/e2e/app-dir/draft-mode/draft-mode.test.ts,app dir - draft mode in nodejs runtime should use initial rand when draft mode is disabled on /with-cookies,1,passed,passed,failed
+25aead9d4ad8,test/e2e/app-dir/dynamic-css/index.test.ts,app dir - dynamic css should not throw with accessing to ALS in preload css,1,passed,passed,failed
+f9f636eaf9f3,test/e2e/app-dir/dynamic-css/index.test.ts,app dir - dynamic css should only apply corresponding css for page loaded that /another,1,passed,passed,failed
+2446196f716d,test/e2e/app-dir/dynamic-css/index.test.ts,app dir - dynamic css should only apply corresponding css for page loaded that /ssr,1,passed,passed,failed
+ce260a2aea69,test/e2e/app-dir/dynamic-css/index.test.ts,app dir - dynamic css should preload all chunks of dynamic component during SSR,1,passed,passed,failed
+8834279f9075,test/e2e/app-dir/dynamic/dynamic.test.ts,app dir - next/dynamic no SSR should not render client component imported through ssr: false in client components,1,passed,passed,failed
+26b93de4f09c,test/e2e/app-dir/dynamic/dynamic.test.ts,app dir - next/dynamic no SSR should support dynamic import with TLA in client components,1,passed,passed,failed
+ae2364b19e6d,test/e2e/app-dir/dynamic/dynamic.test.ts,app dir - next/dynamic no SSR should support dynamic import with accessing named exports from client component,1,passed,passed,failed
+a401310d1d58,test/e2e/app-dir/dynamic/dynamic.test.ts,app dir - next/dynamic should generate correct client manifest for dynamic chunks,1,passed,passed,failed
+b887e1416fa4,test/e2e/app-dir/dynamic/dynamic.test.ts,app dir - next/dynamic should handle next/dynamic in SSR correctly,1,passed,passed,failed
+044616f3afd4,test/e2e/app-dir/dynamic/dynamic.test.ts,app dir - next/dynamic should handle next/dynamic in hydration correctly,1,passed,passed,failed
+f62b8e389d93,test/e2e/app-dir/dynamic/dynamic.test.ts,app dir - next/dynamic should handle ssr: false in pages when appDir is enabled,1,passed,passed,failed
+b0722916f762,test/e2e/app-dir/dynamic/dynamic.test.ts,app dir - next/dynamic should ignore next/dynamic in routes,1,passed,passed,failed
+9dd53a8fa9a7,test/e2e/app-dir/dynamic/dynamic.test.ts,app dir - next/dynamic should ignore next/dynamic in sitemap,1,passed,passed,failed
+0a383b81f02c,test/e2e/app-dir/dynamic/dynamic.test.ts,app dir - next/dynamic should not render loading by default,1,passed,passed,failed
+69f82165b890,test/e2e/app-dir/dynamic/dynamic.test.ts,app dir - next/dynamic should only reference emitted chunks when the next/dynamic component has an async import on /dynamic/async-import,1,passed,passed,failed
+6051cbb4d37b,test/e2e/app-dir/dynamic/dynamic.test.ts,app dir - next/dynamic should only reference emitted chunks when the next/dynamic component has an async import on /legacy/async-import,1,passed,passed,failed
+f806f7d596a9,test/e2e/app-dir/dynamic/dynamic.test.ts,app dir - next/dynamic should render loading by default if loading is specified and loader is slow,1,passed,passed,failed
+87d50a5969cd,test/e2e/app-dir/import-meta-glob-monorepo/import-meta-glob-monorepo.test.ts,"import-meta-glob-monorepo should resolve a `/`-rooted pattern from the project directory, like a plain import",1,failed,failed,pending
+4ca8be934309,test/e2e/app-dir/metadata-streaming-edge-bots/metadata-streaming-edge-bots.test.ts,metadata-streaming-edge-bots Node runtime eventually includes the delayed metadata in the completed response,1,passed,passed,failed
+097a56d9f47e,test/e2e/app-dir/metadata-streaming-edge-bots/metadata-streaming-edge-bots.test.ts,metadata-streaming-edge-bots Node runtime respects metadata streaming policy for ChatGPT-User,1,passed,passed,failed
+3c8093c95d70,test/e2e/app-dir/metadata-streaming-edge-bots/metadata-streaming-edge-bots.test.ts,metadata-streaming-edge-bots Node runtime respects metadata streaming policy for ClaudeBot,1,passed,passed,failed
+635c7fd5beb9,test/e2e/app-dir/metadata-streaming-edge-bots/metadata-streaming-edge-bots.test.ts,metadata-streaming-edge-bots Node runtime respects metadata streaming policy for GPTBot,1,passed,passed,failed
+5ea8f09b34a1,test/e2e/app-dir/metadata-streaming-edge-bots/metadata-streaming-edge-bots.test.ts,metadata-streaming-edge-bots Node runtime respects metadata streaming policy for Mozilla/5.0,1,passed,passed,failed
+3dc946b66b56,test/e2e/app-dir/metadata-streaming-edge-bots/metadata-streaming-edge-bots.test.ts,metadata-streaming-edge-bots Node runtime respects metadata streaming policy for TelegramBot (like TwitterBot),1,passed,passed,failed
+89e901cf17cb,test/e2e/app-dir/metadata-streaming-edge-bots/metadata-streaming-edge-bots.test.ts,metadata-streaming-edge-bots Node runtime respects metadata streaming policy for Twitterbot,1,passed,passed,failed
+cb6b0bfa0888,test/e2e/app-dir/next-after-app-deploy/index.test.ts,after() in edge runtime triggers revalidate from middleware,1,passed,passed,failed
+d69adb49e098,test/e2e/app-dir/next-after-app-deploy/index.test.ts,after() in nodejs runtime triggers revalidate from a page,1,passed,passed,failed
+a93a2b12482e,test/e2e/app-dir/next-after-app-deploy/index.test.ts,after() in nodejs runtime triggers revalidate from a route handler,1,passed,passed,failed
+92818c62b68c,test/e2e/app-dir/next-after-app-deploy/index.test.ts,after() in nodejs runtime triggers revalidate from a server action,1,passed,passed,failed
+e735624a618c,test/e2e/app-dir/next-after-app-deploy/index.test.ts,after() in nodejs runtime triggers revalidate from middleware,1,passed,passed,failed
+ed592d158cf5,test/e2e/app-dir/next-font/next-font.test.ts,app dir - next/font app dir - next-font computed styles should have correct styles at /client,1,passed,passed,failed
+a5950c41987a,test/e2e/app-dir/next-font/next-font.test.ts,app dir - next/font app dir - next-font import values should have correct values at /client,1,passed,passed,failed
+c53500dd22fe,test/e2e/app-dir/next-font/next-font.test.ts,app dir - next/font app dir - next-font import values should transform code in node_modules,1,passed,passed,failed
+ef31f48bcb82,test/e2e/app-dir/next-font/next-font.test.ts,app dir - next/font app dir - next-font navigation should not have duplicate preload tags on navigation,1,passed,passed,failed
+4cb576f640a8,test/e2e/app-dir/next-font/next-font.test.ts,app dir - next/font app dir - next-font preconnect should add preconnect when preloading is disabled in component,1,passed,passed,failed
+d93dc0addc6f,test/e2e/app-dir/next-font/next-font.test.ts,app dir - next/font app dir - next-font preconnect should add preconnect when preloading is disabled in layout,1,passed,passed,failed
+9ba074e03b92,test/e2e/app-dir/next-font/next-font.test.ts,app dir - next/font app dir - next-font preconnect should add preconnect when preloading is disabled in page,1,passed,passed,failed
+c412d82dadd2,test/e2e/app-dir/next-font/next-font.test.ts,app dir - next/font app dir - next-font preconnect should add preconnect when preloading is disabled in template,1,passed,passed,failed
+960522447f1c,test/e2e/app-dir/next-font/next-font.test.ts,app dir - next/font app dir - next-font preconnect should not preconnect when css is used but no fonts,1,passed,passed,failed
+df3d991ae882,test/e2e/app-dir/next-font/next-font.test.ts,app dir - next/font app dir - next-font preload should preload correctly with client components,1,passed,passed,failed
+e3975335c65c,test/e2e/app-dir/next-font/next-font.test.ts,app dir - next/font app dir - next-font preload should preload correctly with layout using fonts,1,passed,passed,failed
+1841c7e03e07,test/e2e/app-dir/next-font/next-font.test.ts,app dir - next/font app dir - next-font preload should preload correctly with page using fonts,1,passed,passed,failed
+5b62e34e8716,test/e2e/app-dir/next-font/next-font.test.ts,app dir - next/font app dir - next-font preload should preload correctly with template using fonts,1,passed,passed,failed
+dd50cb6b663e,test/e2e/app-dir/next-image/next-image.test.ts,app dir - next-image browser content should render images nested under page dir on /nested route,1,passed,passed,failed
+143c215b27e8,test/e2e/app-dir/next-image/next-image.test.ts,app dir - next-image image content should render images nested under page dir on /nested route,1,passed,passed,failed
+b598d6a67e22,test/e2e/app-dir/next-image/next-image.test.ts,app dir - next-image image content should render images on /client route,1,passed,passed,failed
+15ecdfa0fc33,test/e2e/app-dir/next-image/next-image.test.ts,app dir - next-image image content should render legacy images under /legacy route,1,passed,passed,failed
+6039c7c1518d,test/e2e/app-dir/next-image/next-image.test.ts,app dir - next-image ssr content should render images nested under page dir on /nested route,1,passed,passed,failed
+3debaa7bfc05,test/e2e/app-dir/next-image/next-image.test.ts,app dir - next-image ssr content should render images on /client route,1,passed,passed,failed
+6dc2eff2b916,test/e2e/app-dir/preferred-region/preferred-region.test.ts,preferred-region should include preferredRegion in functions config manifest for nodejs runtime,1,passed,passed,failed
+a82bb1caaa70,test/e2e/app-dir/preferred-region/preferred-region.test.ts,preferred-region should return success from Node.js API route,1,passed,passed,failed
+8694c237d2e2,test/e2e/app-dir/segment-cache/cached-navigations/cached-navigations-root-params.test.ts,cached navigations - root params reuses the initial page's embedded prefetch when only a fallback param changes,1,failed,failed,passed
+f29a34438894,test/e2e/app-dir/segment-cache/cached-navigations/cached-navigations.test.ts,cached navigations reuses cached page segment across different fallback params after initial HTML load,1,failed,failed,passed
+e4bdcbb4e1d1,test/e2e/app-dir/segment-cache/cached-navigations/cached-navigations.test.ts,cached navigations reuses cached page segment across different fallback params after navigation,1,failed,failed,passed
+779d46d031e1,test/e2e/app-dir/segment-cache/prefetch-app-shell/prefetch-app-shell.test.ts,App Shell prefetching excludes cached content with a short stale time from a runtime App Shell,1,failed,failed,passed
+b6e77969ee77,test/e2e/app-dir/segment-cache/prefetch-inlining-no-cache-components/prefetch-inlining-no-cache-components.test.ts,prefetch inlining without cacheComponents dynamic page is fully prefetched with prefetch={true},1,passed,passed,failed
+e83018d66242,test/e2e/app-dir/segment-cache/prefetch-inlining-no-cache-components/prefetch-inlining-no-cache-components.test.ts,prefetch inlining without cacheComponents static page is prefetched with inlining,1,passed,passed,failed
+ffddcfb00550,test/e2e/app-dir/server-actions-redirect-middleware-rewrite/server-actions-redirect-middleware-rewrite.test.ts,app-dir - server-actions-redirect-middleware-rewrite.test should redirect correctly in nodejs runtime with middleware rewrite,1,passed,passed,failed
+e9777ac4b1ce,test/e2e/app-dir/service-worker-scopes/service-worker-scopes.test.ts,app dir - service worker (one worker per scope) serves one worker per scope at scope-derived file names,1,failed,failed,pending
+a7990035d0fa,test/e2e/app-dir/service-worker/service-worker-register.test.ts,app dir - service worker register (basePath) intercepts fetches within scope,1,failed,failed,pending
+704881d89e5b,test/e2e/app-dir/service-worker/service-worker-register.test.ts,app dir - service worker register (basePath) preserves the options object passed to register(),1,failed,failed,pending
+8f6bebc5fddb,test/e2e/app-dir/service-worker/service-worker-register.test.ts,app dir - service worker register (basePath) registers the service worker and controls the page,1,failed,failed,pending
+b9d8154b5e4f,test/e2e/app-dir/service-worker/service-worker-register.test.ts,"app dir - service worker register (basePath) serves the worker chunk as a revalidated, mutable asset",1,failed,failed,pending
+dbf5a3fcff16,test/e2e/app-dir/service-worker/service-worker-register.test.ts,app dir - service worker register intercepts fetches within scope,1,failed,failed,pending
+159d43c2b526,test/e2e/app-dir/service-worker/service-worker-register.test.ts,app dir - service worker register preserves the options object passed to register(),1,failed,failed,pending
+c8b0f90670ee,test/e2e/app-dir/service-worker/service-worker-register.test.ts,app dir - service worker register registers the service worker and controls the page,1,failed,failed,pending
+5750f4f18239,test/e2e/app-dir/service-worker/service-worker-register.test.ts,"app dir - service worker register serves the worker chunk as a revalidated, mutable asset",1,failed,failed,pending
+ae73ba0dc03b,test/e2e/app-dir/temporary-references/temporary-references.test.ts,temporary-references should return the same object that was sent to the action (node),1,passed,passed,failed
+a118403d19f3,test/e2e/app-dir/treeshake-client/treeshake-client.test.ts,treeshake-client builds a client re-export of a side-effect-free external barrel,1,failed,failed,passed
+caaf6e4002d0,test/e2e/app-dir/treeshake-mw/mw.test.ts,treeshake-mw builds and runs Node.js middleware importing via a star re-export,1,failed,failed,passed
+c8cd6ceb3f3c,test/e2e/app-dir/turbopack-additional-roots/turbopack-additional-roots.test.ts,turbopack additional roots handles absolute paths and an additional root in dependencies from a webpack loader,1,failed,failed,pending
+969baec7b5a7,test/e2e/app-dir/turbopack-additional-roots/turbopack-additional-roots.test.ts,turbopack additional roots passes the path of a file in an additional root to PostCSS,1,failed,failed,pending
+6714baa43843,test/e2e/app-dir/turbopack-additional-roots/turbopack-additional-roots.test.ts,turbopack additional roots reports initialization warnings when startup succeeds,1,failed,failed,pending
+1828000e1ec7,test/e2e/app-dir/turbopack-additional-roots/turbopack-additional-roots.test.ts,"turbopack additional roots resolves a linked package, sibling dependency, and next/dist",1,failed,failed,pending
+15206af3e2d0,test/e2e/app-dir/turbopack-additional-roots/turbopack-additional-roots.test.ts,turbopack additional roots runs a webpack loader on a file in an additional root,1,failed,failed,pending
+cd24959c1a4b,test/e2e/app-dir/turbopack-additional-roots/turbopack-additional-roots.test.ts,turbopack additional roots uses a placeholder for import.meta.url in an additional root,1,failed,failed,pending
+bedff74d1dd9,test/e2e/app-dir/turbopack-tree-shaking-chunkgroup/turbopack-tree-shaking-chunkgroup.test.ts,turbopack-tree-shaking-chunkgroup builds an app-router app with tree-shaking enabled and renders,1,failed,failed,passed
+e94c02f866f9,test/e2e/prerender.test.ts,Prerender should not error when rewriting to fallback dynamic SSG page,1,passed,failed,failed
+2ddd3062d93e,test/e2e/routing-server/router/app-i18n-contract/app-i18n-contract.test.ts,documented App locale routing pattern retains the locale and shared layout during client navigation and refresh,1,failed,passed,passed
+5ce16c726ce1,test/e2e/service-worker-pages/service-worker-pages.test.ts,pages dir - service worker register intercepts fetches within scope,1,failed,failed,pending
+4cce74507bca,test/e2e/service-worker-pages/service-worker-pages.test.ts,"pages dir - service worker register registers the service worker and controls the page at scope ""/""",1,failed,failed,pending
+02b19fec557c,test/e2e/service-worker-pages/service-worker-pages.test.ts,"pages dir - service worker register serves the worker chunk as a revalidated, mutable asset",1,failed,failed,pending
+159e1580e063,test/e2e/turbopack-tree-shaking-pages/turbopack-tree-shaking-pages.test.ts,turbopack-tree-shaking-pages builds and renders without a tree-shaking panic,1,failed,failed,passed
+890eb814f341,test/e2e/typescript/typescript.test.ts,TypeScript Features should render the angle bracket type assertions page,1,failed,failed,passed
+512da907ed10,test/e2e/typescript/typescript.test.ts,TypeScript Features should render the cookies page,1,failed,failed,passed
+0631a3ba97c5,test/e2e/typescript/typescript.test.ts,TypeScript Features should render the cookies page with cookies,1,failed,failed,passed
+bef8f223686b,test/e2e/typescript/typescript.test.ts,TypeScript Features should render the generics page,1,failed,failed,passed
+5ef8b0ff777d,test/e2e/typescript/typescript.test.ts,TypeScript Features should render the page,1,failed,failed,passed
+ca224923bed1,test/e2e/typescript/typescript.test.ts,TypeScript Features should resolve files in correct order,1,pending,pending,passed
+d5e1fcffa294,test/e2e/typescript/typescript.test.ts,TypeScript Features should respond to async API route correctly,1,failed,failed,passed
+88a7f8df8b66,test/e2e/typescript/typescript.test.ts,TypeScript Features should respond to sync API route correctly,1,failed,failed,passed

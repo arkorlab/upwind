@@ -1,0 +1,308 @@
+[
+  {
+    "id": "UPW-01-x-vercel-cache-matrix",
+    "adapter": "upwind",
+    "classification": "VERCEL_INFRASTRUCTURE_SPECIFIC",
+    "execution_phase": "assertion",
+    "title": "Prerender matrix: deploy mode asserts x-vercel-cache",
+    "expected": "x-vercel-cache HIT, PRERENDER or MISS",
+    "actual": "no such header (Received: null)",
+    "original_error": "expect(received).toBe(expected) // Object.is equality\n\nExpected: \"HIT\"\nReceived: null\n\n  563 |       const primed = await fetchDocument(basePathname)\n  564 |       if (isNextDeploy) {\n> 565 |         expect(primed.response.headers.get('x-vercel-cache')).toBe('HIT')\n      |                                                               ^\n  566 |       }\n  567 |\n  568 |       // A fresh mutated value on every attempt: if the param is wrongly\n\n  at toBe (e2e/app-dir/cache-components-prerender-matrix/cache-components-prerender-matrix.test.ts:565:63)\n  at retry (lib/next-test-utils.ts:942:14)\n  at e",
+    "root_cause": "The isNextDeploy branch reads a header only Vercel's CDN sends. N1. The body stops there, so the published run says nothing of what these cases check after it.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51968340983",
+      "cache-components-prerender-matrix.test.ts:564-579,640,694 (v16.5.3)",
+      "Local run of main (613f720) with only the x-vercel-cache assertions dropped: 60 of 60 cases of the suite pass, the 50 included. The control (`next build && next start` through the same hooks) fails the same 50 on the header.",
+      "https://github.com/arkorlab/upwind/actions/runs/52062062269 (next build && next start, no adapter): every case of the group fails there too"
+    ],
+    "source_refs": [
+      "next.js@v16.5.3:test/e2e/app-dir/cache-components-prerender-matrix/cache-components-prerender-matrix.test.ts",
+      "tools/deploy-tests/src/reviewed.ts"
+    ],
+    "reproduction": "benchmarks/compatibility-audit/reproductions/upwind/patch-tests.mjs vercel-cache",
+    "remediation": "Leave the 50 cases out for every adapter by the test's source, or run them for all with that assertion dropped.",
+    "result_after_remediation": "Local run of main (613f720) with only the x-vercel-cache assertions dropped: 60 of 60 cases of the suite pass, the 50 included. The control (`next build && next start` through the same hooks) fails the same 50 on the header.",
+    "confidence": "high",
+    "uncertainty": "The runs with the assertion dropped are of main (613f720), not of 0.9.0, and local."
+  },
+  {
+    "id": "UPW-02-x-vercel-cache-shell-upgrade",
+    "adapter": "upwind",
+    "classification": "VERCEL_INFRASTRUCTURE_SPECIFIC",
+    "execution_phase": "assertion",
+    "title": "Fallback shell upgrade: deploy mode asserts x-vercel-cache",
+    "expected": "x-vercel-cache: HIT",
+    "actual": "no such header",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: \"HIT\"\nReceived: null\n    at toBe (test/e2e/app-dir/partial-fallback-shell-upgrade/partial-fallback-shell-upgrade.test.ts:329:69)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at retry (test/lib/next-test-utils.ts:942:14)\n    at Object.<anonymous> (test/e2e/app-dir/partial-fallback-shell-upgrade/partial-fallback-shell-upgrade.test.ts:327:7)",
+    "root_cause": "As UPW-01. N1.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51968340983",
+      "Local run of main (613f720) with only the x-vercel-cache assertions dropped: the suite passes, the 3 cases included. The control (`next start`) fails the same 3 on the header.",
+      "https://github.com/arkorlab/upwind/actions/runs/52062062269 (next build && next start, no adapter): every case of the group fails there too"
+    ],
+    "source_refs": [
+      "next.js@v16.5.3:test/e2e/app-dir/partial-fallback-shell-upgrade/partial-fallback-shell-upgrade.test.ts"
+    ],
+    "reproduction": "benchmarks/compatibility-audit/reproductions/upwind/patch-tests.mjs vercel-cache",
+    "remediation": "As UPW-01.",
+    "result_after_remediation": "Local run of main (613f720) with only the x-vercel-cache assertions dropped: the suite passes, the 3 cases included. The control (`next start`) fails the same 3 on the header.",
+    "confidence": "high",
+    "uncertainty": "As UPW-01."
+  },
+  {
+    "id": "UPW-03-vercel-logs-otel-middleware",
+    "adapter": "upwind",
+    "classification": "VERCEL_INFRASTRUCTURE_SPECIFIC",
+    "execution_phase": "hook",
+    "title": "Middleware traces are read back with `vercel logs`",
+    "expected": "the spans of each request",
+    "actual": "getRuntimeLogs throws for every custom deploy script",
+    "original_error": "The spans of trace(s) 1f1b953d975cc07986b1ac993465d920, 7fa6d576057847ee3fef4d2dbabbfb5c weren't completely captured within 360000ms.\nMissing expected spans: [Middleware.execute, Next.request, BaseServer.handleRequest]\nSpans that haven't ended: []\nCaptured so far:\n(none)\nPolls:\npoll 1: reading failed: Error: Runtime logs are only available for deployments made or inspected with the Vercel CLI (not with NEXT_TEST_DEPLOY_SCRIPT_PATH).\npoll 2: reading failed: Error: Runtime logs are only available for deployments made or inspected with the Vercel CLI (not with NEXT_TEST_DEPLOY_SCRIPT_PATH).\npoll ",
+    "root_cause": "test/lib/next-modes/next-deploy.ts:1304 throws unless the deployment was made with the Vercel CLI. N1 as shipped, but the harness keeps the server's log and could give it.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51968340983",
+      "next-deploy.ts:1295-1308",
+      "Local run of main (613f720) with getRuntimeLogs reading the server's log: 25 of the 30 pass. 2 fail for a host this machine may not reach (example.vercel.sh, 502); 3 differ from the Vercel snapshot in where instrumentation is first loaded, which depends on which Function is cold.",
+      "https://github.com/arkorlab/upwind/actions/runs/52062062269 (next build && next start, no adapter): every case of the group fails there too"
+    ],
+    "source_refs": [
+      "next.js@v16.5.3:test/e2e/app-dir/otel-middleware-trace/otel-middleware-trace.test.ts",
+      "next.js@v16.5.3:test/e2e/../lib/next-modes/next-deploy.ts"
+    ],
+    "reproduction": "benchmarks/compatibility-audit/reproductions/upwind/patch-tests.mjs runtime-logs",
+    "remediation": "Give getRuntimeLogs the local server's log for every adapter, and count the outcome.",
+    "result_after_remediation": "Local run of main (613f720) with getRuntimeLogs reading the server's log: 25 of the 30 pass. 2 fail for a host this machine may not reach (example.vercel.sh, 502); 3 differ from the Vercel snapshot in where instrumentation is first loaded, which depends on which Function is cold.",
+    "confidence": "high",
+    "uncertainty": "The snapshots the suite compares with in deploy mode were taken on Vercel with its adapter, so a difference there is not a defect by itself."
+  },
+  {
+    "id": "UPW-04-vercel-logs-spans-and-errors",
+    "adapter": "upwind",
+    "classification": "VERCEL_INFRASTRUCTURE_SPECIFIC",
+    "execution_phase": "assertion",
+    "title": "Span-end metrics and onRequestError are read back with `vercel logs`",
+    "expected": "the expected lines in the runtime logs",
+    "actual": "getRuntimeLogs throws",
+    "original_error": "Error: Runtime logs are only available for deployments made or inspected with the Vercel CLI (not with NEXT_TEST_DEPLOY_SCRIPT_PATH).\n    at NextDeployInstance.getRuntimeLogs (test/lib/next-modes/next-deploy.ts:1305:13)\n    at getRuntimeLogs (test/e2e/app-dir/on-request-error-render-scope/on-request-error-render-scope.test.ts:31:52)\n    at fn (test/lib/next-test-utils.ts:942:20)\n    at test/e2e/app-dir/on-request-error-render-scope/on-reque",
+    "root_cause": "As UPW-03.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51968340983",
+      "Local run of main (613f720) with getRuntimeLogs reading the server's log: all 10 pass (otel-span-end 8 of 8, on-request-error-render-scope 4 of 4). Without it the control (`next start`) fails the same 10.",
+      "https://github.com/arkorlab/upwind/actions/runs/52062062269 (next build && next start, no adapter): every case of the group fails there too"
+    ],
+    "source_refs": [
+      "next.js@v16.5.3:test/e2e/app-dir/otel-span-end/otel-span-end.test.ts",
+      "next.js@v16.5.3:test/e2e/app-dir/on-request-error-render-scope/on-request-error-render-scope.test.ts"
+    ],
+    "reproduction": "benchmarks/compatibility-audit/reproductions/upwind/patch-tests.mjs runtime-logs",
+    "remediation": "As UPW-03.",
+    "result_after_remediation": "Local run of main (613f720) with getRuntimeLogs reading the server's log: all 10 pass (otel-span-end 8 of 8, on-request-error-render-scope 4 of 4). Without it the control (`next start`) fails the same 10.",
+    "confidence": "high",
+    "uncertainty": "Local runs of main (613f720)."
+  },
+  {
+    "id": "UPW-05-exif-local-images",
+    "adapter": "upwind",
+    "classification": "LOCAL_PREVIEW_LIMITATION",
+    "execution_phase": "assertion",
+    "title": "Images with cyclic EXIF: the local stand-in for Cloudflare Images does not answer within 5 s",
+    "expected": "an optimized image within 5 s",
+    "actual": "AbortSignal.timeout(5000)",
+    "original_error": "TimeoutError: The operation was aborted due to timeout",
+    "root_cause": "Miniflare's Images stand-in is slow or stuck on these files. N3. Which of the suite's 10 cases run out of time varies: that is the whole of 4,785/120 against 4,786/119.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51968340983",
+      "https://github.com/arkorlab/upwind/actions/runs/51758240320",
+      "The control (`next start`, sharp) passes 9 of the suite's 10 cases here and fails `optimizes avif with cyclic EXIF` on the content type.",
+      "https://github.com/arkorlab/upwind/actions/runs/52062062269 (next build && next start, no adapter): 8 of the 9 pass; the ninth (avif) fails there on the content type",
+      "https://developers.cloudflare.com/images/optimization/transformations/bindings/ calls the local simulator \"a low-fidelity offline version that supports only a subset of features\"; all three adapters time out on it alike"
+    ],
+    "source_refs": [
+      "next.js@v16.5.3:test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts",
+      "tools/deploy-tests/src/reviewed-images.ts"
+    ],
+    "reproduction": "run the suite for any adapter several times",
+    "remediation": "Leave the whole suite (10 cases) out for every adapter, or run it against Cloudflare Images.",
+    "result_after_remediation": "The control (`next start`, sharp) passes 9 of the suite's 10 cases here and fails `optimizes avif with cyclic EXIF` on the content type.",
+    "confidence": "medium",
+    "uncertainty": "Not measured with the real Images service: the account run binds none."
+  },
+  {
+    "id": "UPW-06-edge-compression",
+    "adapter": "upwind",
+    "classification": "LOCAL_PREVIEW_LIMITATION",
+    "execution_phase": "assertion",
+    "title": "Compression is done by Cloudflare's edge, not by the Worker",
+    "expected": "content-encoding: gzip",
+    "actual": "no content-encoding (OpenNext's preview says identity)",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: \"gzip\"\nReceived: null\n    at Object.toBe (test/e2e/compression/compression.test.ts:65:54)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)",
+    "root_cause": "N3. Cloudflare compresses in front of a Worker; workerd on this machine does not.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51968340983",
+      "https://github.com/arkorlab/upwind/actions/runs/51728524661 (the same suite on a real Cloudflare account, Upwind 0.8.1 at af294403): all 5 pass for Upwind and for OpenNext, 4 of 5 for vinext",
+      "https://github.com/arkorlab/upwind/actions/runs/52062062269 (next build && next start, no adapter): all 5 pass",
+      "https://developers.cloudflare.com/speed/optimization/content/compression/ : Cloudflare returns Gzip, Brotli or Zstandard to the visitor for these content types from 48/50 bytes up"
+    ],
+    "source_refs": [
+      "next.js@v16.5.3:test/e2e/compression/compression.test.ts",
+      "tools/deploy-tests/src/reviewed-16-5.ts:135-141"
+    ],
+    "reproduction": "the account run",
+    "remediation": "Leave the 5 cases out for every adapter whatever the header says. Today OpenNext's 5 are published as failures because its preview answers `identity` where the symptom wants `null`.",
+    "result_after_remediation": "Passes deployed (Upwind 5/5, OpenNext 5/5, vinext 4/5).",
+    "confidence": "high"
+  },
+  {
+    "id": "UPW-07-native-addons",
+    "adapter": "upwind",
+    "classification": "DOCUMENTED_UNSUPPORTED_FEATURE",
+    "execution_phase": "startup",
+    "title": "An application with a native addon cannot be served or deployed at all",
+    "expected": "the pages, two of them prerendered",
+    "actual": "the whole application is refused: \"requires a native Node Container\"",
+    "original_error": "Custom deploy script failed: Node.js v24.24.0 builds and serves the application\nProgress: resolved 0, reused 1, downloaded 0, added 0\nPackages are hard linked from the content-addressable store to the virtual store.\n  Content-addressable store is at: ~/pnpm/store/v11\n  Virtual store is at:             node_modules/.pnpm\nPackages: +31\n+++++++++++++++++++++++++++++++\nProgress: resolved 31, reused 32, downloaded 0, added 31, done\n.../node_modules/native-addon install$ node-gyp rebuild\n.../node_modules/native-addon install: gyp info it worked if it ends with ok\n.../node_mod",
+    "root_cause": "Upwind splits a route that loads an addon into a Node Container Function, which neither its local stack nor `upwind deploy` runs. workerd loads no addon, but only 2 of the 4 cases execute one at request time.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51968340983",
+      "packages/upwind/src/deploy/preflight.ts:42-49 refuses the deploy",
+      "web-site/src/content/docs/develop/runtimes.md:151-167 documents it",
+      "OpenNext passes 2 of the 4, locally and on the account",
+      "https://github.com/arkorlab/upwind/actions/runs/51728524661 (the same suite on a real Cloudflare account, Upwind 0.8.1 at af294403): all 4 fail for Upwind",
+      "https://github.com/arkorlab/upwind/actions/runs/52062062269 (next build && next start, no adapter): all 4 pass"
+    ],
+    "source_refs": [
+      "packages/upwind/src/deploy/preflight.ts",
+      "packages/local/src/functions.ts",
+      "next.js@v16.5.3:test/e2e/prerender-native-module.test.ts",
+      "next.js@v16.5.3:test/e2e/app-dir/turbopack-reports/turbopack-reports.test.ts"
+    ],
+    "reproduction": "run both suites with ADAPTER_TEST_TARGET=cloudflare and =opennext",
+    "remediation": "Count the 4 as failures of Upwind. The record's reading \"environment\" is wrong: the limit is Upwind's.",
+    "result_after_remediation": "still fails",
+    "confidence": "high"
+  },
+  {
+    "id": "UPW-08-edge-instrumentation-twice",
+    "adapter": "upwind",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "Injected instrumentation is registered twice on an Edge route",
+    "expected": "injected: ['first', 'second']",
+    "actual": "injected: ['first', 'second', 'first', 'second']",
+    "original_error": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 0\n+ Received  + 2\n\n  Object {\n    \"injected\": Array [\n      \"first\",\n      \"second\",\n+     \"first\",\n+     \"second\",\n    ],\n    \"instrumentation\": \"user\",\n  }\n    at Object.toEqual (test/e2e/app-dir/inject-instrumentation/inject-instrumentation.test.ts:146:67)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)",
+    "root_cause": "Node.js and Edge code share one global in one isolate, so both runtimes' register calls are seen. The test expects the same in every mode; nothing in it is Vercel's.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51968340983",
+      "The control (`next build && next start` through the same hooks, deploy mode) passes all 6 cases of the suite, these 3 included.",
+      "https://github.com/arkorlab/upwind/actions/runs/51728524661 (the same suite on a real Cloudflare account, Upwind 0.8.1 at af294403): all 3 fail for Upwind, OpenNext and vinext",
+      "https://github.com/arkorlab/upwind/actions/runs/52062062269 (next build && next start, no adapter): all 3 pass"
+    ],
+    "source_refs": [
+      "next.js@v16.5.3:test/e2e/app-dir/inject-instrumentation/inject-instrumentation.test.ts:117,146,177",
+      "tools/deploy-tests/src/reviewed-16-5.ts:123-134"
+    ],
+    "reproduction": "benchmarks/compatibility-audit/reproductions/upwind/reference/ (next start) against ADAPTER_TEST_TARGET=cloudflare",
+    "remediation": "Count the 3 as failures of Upwind and of OpenNext, as they already are of vinext. The reading \"vercel\" is wrong.",
+    "result_after_remediation": "still fails",
+    "confidence": "high",
+    "uncertainty": "Whether an application notices depends on whether its register() tolerates a second call."
+  },
+  {
+    "id": "UPW-09-html-404-subresource",
+    "adapter": "upwind",
+    "classification": "VERCEL_INFRASTRUCTURE_SPECIFIC",
+    "execution_phase": "assertion",
+    "title": "A missing subresource is answered with an HTML 404 on Vercel alone",
+    "expected": "text/html in deploy mode",
+    "actual": "text/plain, as self-hosted Next.js",
+    "original_error": "Error: expect(received).toContain(expected) // indexOf\n\nExpected substring: \"text/html\"\nReceived string:    \"text/plain; charset=utf-8\"\n    at Object.toContain (test/e2e/app-dir/not-found-non-document/not-found-non-document.test.ts:53:49)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)",
+    "root_cause": "N2. The isNextDeploy branch asserts what Vercel's CDN does and the other branch what Next.js does.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51968340983",
+      "The control (`next start`) fails the same 2 cases.",
+      "https://github.com/arkorlab/upwind/actions/runs/52062062269 (next build && next start, no adapter): every case of the group fails there too"
+    ],
+    "source_refs": [
+      "next.js@v16.5.3:test/e2e/app-dir/not-found-non-document/not-found-non-document.test.ts"
+    ],
+    "reproduction": "benchmarks/compatibility-audit/reproductions/upwind/reference/",
+    "remediation": "Leave the 2 cases out for every adapter. vinext passes them, for answering HTML everywhere.",
+    "result_after_remediation": "not applicable",
+    "confidence": "high"
+  },
+  {
+    "id": "UPW-10-svg-disguised-as-image",
+    "adapter": "upwind",
+    "classification": "VERCEL_INFRASTRUCTURE_SPECIFIC",
+    "execution_phase": "assertion",
+    "title": "What Vercel's image CDN does with an SVG that passes for another image",
+    "expected": "deploy mode: 200, or 400 with INVALID_IMAGE_OPTIMIZE_REQUEST",
+    "actual": "400 \"image type is not allowed\", as self-hosted Next.js",
+    "original_error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 200\nReceived: 400\n    at Object.toBe (test/e2e/app-dir/avif-svg-signature-confusion/avif-svg-signature-confusion.test.ts:34:26)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)",
+    "root_cause": "N2. The isNextDeploy branches name Vercel's image CDN and assert its answer; the other branch asserts the 400 Upwind gives.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51968340983",
+      "The control (`next start`) fails the same 2 cases.",
+      "https://github.com/arkorlab/upwind/actions/runs/52062062269 (next build && next start, no adapter): every case of the group fails there too"
+    ],
+    "source_refs": [
+      "next.js@v16.5.3:test/e2e/app-dir/avif-svg-signature-confusion/avif-svg-signature-confusion.test.ts:12-44"
+    ],
+    "reproduction": "benchmarks/compatibility-audit/reproductions/upwind/reference/",
+    "remediation": "Leave the 2 cases out for every adapter. OpenNext's 2 (404) and one of vinext's are published as failures for answering otherwise than Upwind.",
+    "result_after_remediation": "not applicable",
+    "confidence": "high"
+  },
+  {
+    "id": "UPW-11-wildcard-bot-prefetch",
+    "adapter": "upwind",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "With htmlLimitedBots: /.*/ a prefetched navigation asks the server again",
+    "expected": "no request on the click, the prefetch being complete",
+    "actual": "one RSC request on the click (x-arkor-edge: passthrough;reason=rsc-payload)",
+    "original_error": "Error: \nExpected no network requests to be initiated.\n\nURL: http://localhost:43055/dynamic-metadata/partial?_rsc=_9yj8xTOzWgbpm4Z\nHeaders: {\"content-type\":\"text/x-component\",\"cache-control\":\"private, no-cache, no-store, max-age=0, must-revalidate\",\"vary\":\"rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch\",\"x-arkor-edge\":\"passthrough;reason=rsc-payload\",\"x-nextjs-deployment-id\":\"dpl_M4tPyKrQGhDiPfMhaDoF1\",\"connection\":\"close\"}\n\nResponse:\n4:\"$Sreact.fragment\"\n6:\"/_next/static/immutable/chunks/0arw3khjv6kcl.js\"\n7:I[94128,[\"$6\"],\"OutletBoundary\"]\n9:\"ViewportBoundary\"\n",
+    "root_cause": "What Upwind answers to the segment prefetches does not satisfy the client, which asks again. Recorded as \"upstream\", a defect of Next.js, but Next.js itself passes.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51968340983",
+      "The control (`next build && next start` through the same hooks, deploy mode) passes all 3 cases of the suite, this one included.",
+      "OpenNext passes it, locally and on the account",
+      "https://github.com/arkorlab/upwind/actions/runs/51728524661 (the same suite on a real Cloudflare account, Upwind 0.8.1 at af294403): fails for Upwind",
+      "https://github.com/arkorlab/upwind/actions/runs/52062062269 (next build && next start, no adapter): it passes"
+    ],
+    "source_refs": [
+      "next.js@v16.5.3:test/e2e/app-dir/metadata-streaming-cache-components/metadata-streaming-cache-components-wildcard-bots.test.ts:80",
+      "tools/deploy-tests/src/reviewed-16-5.ts:142-159"
+    ],
+    "reproduction": "benchmarks/compatibility-audit/reproductions/upwind/reference/ against ADAPTER_TEST_TARGET=cloudflare",
+    "remediation": "Count it as a failure of Upwind and take the \"upstream\" reading out.",
+    "result_after_remediation": "still fails",
+    "confidence": "high",
+    "uncertainty": "Where in Upwind's edge the answer goes wrong was not traced."
+  },
+  {
+    "id": "UPW-12-pages-error-route",
+    "adapter": "upwind",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "execution_phase": "assertion",
+    "title": "NOT one of the 119: published as PASSED. A direct request for /_error is not answered with 404",
+    "expected": "404, which the test takes from the Next.js documentation",
+    "actual": "something other than 404 (what exactly: not captured in the published run)",
+    "original_error": "(none: Jest reports the case as passed, test.failing)",
+    "root_cause": "The case is a deploy gate (`@gate !(deploy && adapter)`, Jest test.failing): Jest says \"passed\" when the body FAILS. For the 10 gates listed as deploy-gate, a failing body counts as a failure; this one is not listed, so Upwind's failing body counts as a pass, while OpenNext and vinext, whose body passes, are published as failed.",
+    "evidence": [
+      "https://github.com/arkorlab/upwind/actions/runs/51968340983 : the case is `passed`, that is, its body failed",
+      "https://github.com/arkorlab/upwind/actions/runs/52062062269 (next build && next start, no adapter): body passes",
+      "OpenNext and vinext: \"Failing test passed even though it was supposed to fail\"",
+      "A local run with the gate taken off was still waiting for the machine when this was written."
+    ],
+    "source_refs": [
+      "next.js@v16.5.3:test/e2e/routing-server/router/docs-route-selection/docs-route-selection.test.ts:72-79",
+      "tools/deploy-tests/src/judge.ts:127-140"
+    ],
+    "reproduction": "benchmarks/compatibility-audit/reproductions/upwind/patch-tests.mjs error-gate, then ADAPTER_TEST_TARGET=cloudflare",
+    "remediation": "Leave every gate out for everyone, or judge all 11 by the body. By the body this case is 1 failure for Upwind and a pass for OpenNext and vinext.",
+    "result_after_remediation": "not fixed",
+    "confidence": "medium"
+  }
+]
