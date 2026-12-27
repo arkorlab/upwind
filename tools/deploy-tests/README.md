@@ -22,6 +22,7 @@ deployment it is.
 | `cloudflare`         | Cloudflare's runtime, on this machine: the local stack `upwind preview` serves on — the edge, the runtime cache, the prefetch Worker and the Functions, on workerd                 |
 | `node`               | Node.js, on this machine: the native server `upwind start` runs                                                                                                                    |
 | `account`            | Cloudflare itself: a Worker per application on an account, deployed by `upwind deploy`, by OpenNext's command or by vinext's ([On a Cloudflare account](#on-a-cloudflare-account)) |
+| `next`               | Node.js's runtime, on this machine, by `next start` with no adapter: what the others are read against ([To compare with](#to-compare-with))                                        |
 | `opennext`, `vinext` | Cloudflare's runtime, on this machine, by the preview of the adapter named, which builds the application too ([To compare with](#to-compare-with))                                 |
 
 `cloudflare` and `node`, on this machine, need no credential and no project. For `cloudflare`, the build is the one
@@ -190,6 +191,10 @@ inspector, whose one port two previews at once would both take, and the `type` t
 writes to `package.json` is taken out after the build, so that Next.js's harness can still read the
 application's `next.config.js`. Images are transformed by the local stand-in for
 Cloudflare Images, as `cloudflare`'s are.
+
+`next` serves each application with no adapter: its own `next build`, and `next start` on Node.js. It
+is what the others are read against. A case that Next.js's own server fails too asks for more than
+Next.js, and that is known without a look at any adapter's result.
 
 They are dispatched by hand alone, one at a time: no pull request and no night's run takes them.
 

@@ -12,6 +12,7 @@ import {
   type Built,
 } from './adapter.ts';
 import { relayClient, relayUrl } from './client.ts';
+import { buildNext } from './next.ts';
 import { opennext } from './opennext.ts';
 import { served } from './served.ts';
 import { upwind } from './upwind.ts';
@@ -36,13 +37,13 @@ export const MARKERS_FILE = '.adapter-build-markers.log';
 /** How long a route may take to be there: longer than any took to be, and far inside the hook. */
 const SERVED_MS = 300_000;
 
-/** Install and build an application, for the adapters whose build is not the hook's own. */
+/** Install and build an application, for what does not take the hook's own build: `next` is no adapter. */
 export async function buildWith(
-  name: AdapterName,
+  name: AdapterName | 'next',
   appDir: string,
   options: BuildOptions,
 ): Promise<void> {
-  const { build } = ADAPTERS[name];
+  const build = name === 'next' ? buildNext : ADAPTERS[name].build;
   if (build === undefined) {
     throw new Error(`${name} is built by the hook itself`);
   }
@@ -50,7 +51,7 @@ export async function buildWith(
   if (buildId === '') {
     throw new Error('the build names no build id');
   }
-  // Neither adapter puts its assets below the content-addressed path the suite would look for.
+  // None of them puts its assets below the content-addressed path the suite would look for.
   writeFileSync(
     path.join(appDir, MARKERS_FILE),
     `BUILD_ID: ${buildId}\nDEPLOYMENT_ID: ${process.env['NEXT_DEPLOYMENT_ID'] ?? ''}\nNEXT_SUPPORTS_IMMUTABLE_ASSETS: 0\n`,

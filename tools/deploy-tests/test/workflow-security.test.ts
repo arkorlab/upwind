@@ -564,7 +564,7 @@ describe('workflow security', () => {
     expect(result.summary).toContain('cloudflare under Node.js 24 26');
   });
 
-  it.each(['opennext', 'vinext'])(
+  it.each(['opennext', 'vinext', 'next'])(
     'takes %s where a dispatch asks for it, and no night does',
     (name) => {
       const asked = plan('v16.4.3', { TARGET: name });
@@ -574,7 +574,7 @@ describe('workflow security', () => {
       expect(readFileSync(asked.output, 'utf8')).toContain(
         `matrix=${JSON.stringify({ include: lanes([name], ['24'], 1) })}\n`,
       );
-      expect(readFileSync(night.output, 'utf8')).not.toContain(name);
+      expect(readFileSync(night.output, 'utf8')).not.toContain(`"target":"${name}"`);
     },
   );
 

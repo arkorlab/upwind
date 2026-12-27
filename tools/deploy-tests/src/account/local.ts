@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import type { EnvEntry } from '../client.ts';
-import type { ComparedTarget } from '../target.ts';
+import type { PreviewedTarget } from '../target.ts';
 import { writeConfig } from './opennext.ts';
 import { nameOutput, viteConfig, withoutInspector } from './vinext.ts';
 
@@ -28,7 +28,7 @@ export interface Preview {
 
 /** Give the built application its variables. */
 export function configurePreview(
-  target: ComparedTarget,
+  target: PreviewedTarget,
   appDir: string,
   env: readonly EnvEntry[],
 ): void {
@@ -43,7 +43,7 @@ export function configurePreview(
 
 /** The adapter's preview command, on the ports given. */
 export function previewCommand(
-  target: ComparedTarget,
+  target: PreviewedTarget,
   appDir: string,
   ports: { readonly server: number; readonly inspector: number },
 ): Preview {

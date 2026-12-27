@@ -39,7 +39,7 @@ export type RunnerTarget = 'cloudflare' | 'node';
  * that asks what only Vercel does asks it of every adapter — and only where it fails the same way.
  */
 export function runsOn(target: LocalTarget): RunnerTarget {
-  return target === 'node' ? 'node' : 'cloudflare';
+  return target === 'node' || target === 'next' ? 'node' : 'cloudflare';
 }
 
 /** The Node.js versions a run builds and serves the applications under (its lanes), by major. */

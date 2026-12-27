@@ -15,12 +15,13 @@ tool_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # Where the application is served: a host (the default), a Cloudflare account, or this machine —
 # Cloudflare's runtime, by a local stack on workerd, or Node.js's, by the native server `upwind start`
-# runs; or Cloudflare's as OpenNext or vinext previews its own build there.
+# runs; or Cloudflare's as OpenNext or vinext previews its own build there; or Node.js's by `next
+# start`, with no adapter at all.
 target="${ADAPTER_TEST_TARGET:-host}"
 case "$target" in
-  host | account | cloudflare | node | opennext | vinext) ;;
+  host | account | cloudflare | node | opennext | vinext | next) ;;
   *)
-    echo 'ADAPTER_TEST_TARGET must be host, account, cloudflare, node, opennext or vinext when set' >&2
+    echo 'ADAPTER_TEST_TARGET must be host, account, cloudflare, node, opennext, vinext or next when set' >&2
     exit 1
     ;;
 esac
@@ -30,7 +31,7 @@ esac
 # adapter's below is not run for it.
 own_build=1
 case "$target" in
-  opennext | vinext) own_build=0 ;;
+  opennext | vinext | next) own_build=0 ;;
   account) if [ "${ADAPTER_TEST_ADAPTER:-}" != upwind ]; then own_build=0; fi ;;
 esac
 

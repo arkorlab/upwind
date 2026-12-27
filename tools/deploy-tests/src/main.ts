@@ -26,7 +26,7 @@ import { isCompared, isLocal, type LocalTarget, targetOf } from './target.ts';
  *
  * Where a deployment goes is `ADAPTER_TEST_TARGET`'s to say (`target.ts`): a host over its public API;
  * a Cloudflare account, by the adapter `ADAPTER_TEST_ADAPTER` names; or a server of this machine's, on
- * Cloudflare's runtime or on Node.js's, built by upwind or by another adapter to compare it with —
+ * Cloudflare's runtime or on Node.js's, built by upwind, by another adapter to compare it with or by Next.js alone —
  * which `deploy` starts, and `release` stops.
  *
  * The contract reserves standard output for the URL, so everything else this says goes to standard

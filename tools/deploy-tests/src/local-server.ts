@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
 
 import { configurePreview, PREVIEW_ENV, previewCommand } from './account/local.ts';
+import { startCommand } from './account/next.ts';
 import { bundleProject } from './bundle-project.ts';
 import { deploymentEnvironment } from './fixture-env.ts';
 import { withinHook } from './hook.ts';
@@ -16,7 +17,7 @@ import { isCompared, type LocalTarget } from './target.ts';
  * A fixture served on this machine, for the targets that need no host (`target.ts`): on Cloudflare's
  * runtime, by a local stack on workerd (`serve-cloudflare.ts`), or on Node.js's, by the native server
  * `upwind start` runs; or, built by another adapter, by that adapter's own preview
- * (`account/local.ts`). Each is a process of its own, started apart from the deploy hook so that it
+ * (`account/local.ts`), and with none by `next start` (`account/next.ts`). Each is a process of its own, started apart from the deploy hook so that it
  * outlives it — the suite's tests run after the hook has printed the URL and exited — and stopped by
  * the cleanup hook, through the file that names it.
  *
@@ -67,6 +68,7 @@ const SERVED_BY: Readonly<Record<LocalTarget, string>> = {
   node: 'Node.js, by `upwind start`',
   opennext: "Cloudflare's runtime, by OpenNext's preview",
   vinext: "Cloudflare's runtime, by vinext's preview",
+  next: 'Node.js, by `next start`',
 };
 
 /** How long the native server keeps an idle connection open, for the suites' clients. */
@@ -103,6 +105,9 @@ async function commandOf(
   projectDir: string,
   envFile: string,
 ): Promise<Command> {
+  if (target === 'next') {
+    return startCommand(projectDir, await freePort(), SUITE_KEEP_ALIVE_MS);
+  }
   if (isCompared(target)) {
     const ports = { server: await freePort(), inspector: await freePort() };
     return previewCommand(target, projectDir, ports);
@@ -158,6 +163,20 @@ export function serverEnvironment(
   }
   if (target === 'opennext') {
     return { ...base, ...PREVIEW_ENV };
+  }
+  if (target === 'next') {
+    // `next start` evaluates `next.config` again, with what the build had, and is the application's
+    // own process besides.
+    const deploymentId = process.env['NEXT_DEPLOYMENT_ID'];
+    const loader = process.env['__NEXT_NODE_NATIVE_TS_LOADER_ENABLED'];
+    return {
+      ...application,
+      ...base,
+      NEXT_TELEMETRY_DISABLED: '1',
+      NEXT_PRIVATE_TEST_MODE: 'e2e',
+      ...(deploymentId !== undefined && { NEXT_DEPLOYMENT_ID: deploymentId }),
+      ...(loader !== undefined && { __NEXT_NODE_NATIVE_TS_LOADER_ENABLED: loader }),
+    };
   }
   // The native server reads the application's environment as its own process's; the stack hands
   // its Functions the file's, and its own process needs none of it.
@@ -304,7 +323,7 @@ export async function serveLocally(input: LocalServeInput): Promise<string> {
     : await bundleProject(appDir, process.env['NEXT_DEPLOYMENT_ID'], target);
   const { entries, said } = await deploymentEnvironment(projectDir, process.env);
   input.log(`the environment: ${said}`);
-  if (isCompared(target)) {
+  if (target !== 'next' && isCompared(target)) {
     configurePreview(target, appDir, entries);
   }
   const application = Object.fromEntries(

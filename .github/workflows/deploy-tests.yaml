@@ -25,7 +25,8 @@ run-name: >-
 # `check:deploy-tests-local`), and a branch that wants the suite is dispatched.
 #
 # Dispatched by hand alone, `opennext` and `vinext` run the same suites on the runner, built and
-# previewed on workerd by those adapters, to compare with `cloudflare`. No night's run takes them, and
+# previewed on workerd by those adapters, to compare with `cloudflare`, and `next` runs them with no
+# adapter, under `next start`: what any of them is read against. No night's run takes them, and
 # their failures are results rather than failed shards; what they came to is in the run's artifacts.
 #
 # What follows of projects and queues is a host's: on the runner each application has a server of its
@@ -67,7 +68,7 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: 'Where each application is served: a host, or the runner on Cloudflare or Node.js — or, to compare, on Cloudflare by OpenNext or vinext'
+        description: 'Where each application is served: a host, or the runner on Cloudflare or Node.js — or, to compare, on Cloudflare by OpenNext or vinext, or on Node.js by `next start` with no adapter'
         default: 'host'
         type: choice
         options:
@@ -76,6 +77,7 @@ on:
           - node
           - opennext
           - vinext
+          - next
       nextjsRef:
         description: "Next.js release tag to test against (`v16.5.3`, `v16.6.0-canary.1`) — inside the adapter's supported range"
         default: 'v16.5.3'
@@ -262,8 +264,8 @@ jobs:
             exit 1
           fi
           case "$targets" in
-            host | cloudflare | node | opennext | vinext | 'cloudflare node') ;;
-            *) echo "target must be host, cloudflare, node, opennext or vinext, not '$targets'" >&2; exit 1 ;;
+            host | cloudflare | node | opennext | vinext | next | 'cloudflare node') ;;
+            *) echo "target must be host, cloudflare, node, opennext, vinext or next, not '$targets'" >&2; exit 1 ;;
           esac
           # The Node.js each application is built and served under. The harness itself runs on 24
           # (the job's own steps). A host builds and serves on its own runtime, so it takes 24 alone.
@@ -668,7 +670,7 @@ jobs:
           minutes=340
           if [ "$TARGET" != 'host' ]; then
             minutes=$((count * 2))
-            case "$TARGET" in opennext | vinext) minutes=$((count * 4)) ;; esac
+            case "$TARGET" in opennext | vinext | next) minutes=$((count * 4)) ;; esac
             if [ "$minutes" -lt 30 ]; then minutes=30; fi
             if [ "$minutes" -gt 340 ]; then minutes=340; fi
           fi
