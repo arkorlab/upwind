@@ -58,7 +58,7 @@ CLI です。[CLI リファレンス](/docs/reference/cli)を参照してくだ�
 
 | 項目         | 値                                                                                                                                                                 |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| エクスポート | `.`（`dist/index.js`。0.8.0 から型宣言あり）、`./project-config`（型宣言あり）                                                                                     |
+| エクスポート | `.`（`dist/index.js`）、`./project-config`。どちらも型宣言あり                                                                                                     |
 | 依存関係     | `@jridgewell/sourcemap-codec`, `@jridgewell/trace-mapping`, `@stayingupwind/core`, `@stayingupwind/runtime`, `jsonc-parser`, `oxc-parser`, `rolldown`, `smol-toml` |
 | ピア依存関係 | `next >=16.2.0 <17`。ビルド対応は 16.2〜16.5                                                                                                                       |
 | Node.js      | `>=24`                                                                                                                                                             |
@@ -136,6 +136,7 @@ Upwind のデフォルト設定を適用した Better Auth です。[認証リ�
 | `./paas/go-proxy`  | Go プロキシーのバインディング `UPWIND_GO_PROXY` と、それをホストする Function の判定                                 |
 | `./paas/python`    | Python Function のバインディング `UPWIND_PYTHON` と、リクエスト先の Function を指定するヘッダー                      |
 | `./source-archive` | コンパクトなソースマップと一緒に保存する元のソース                                                                   |
+| `./embedded-wasm`  | :badge[次のリリース]{tone="next"} パッケージのコードから取り出した WebAssembly の代わりに置くデータ                  |
 
 ## 非公開パッケージ
 

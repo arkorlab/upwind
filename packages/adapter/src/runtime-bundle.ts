@@ -27,7 +27,6 @@ export interface RuntimeBundleInput {
   /** The names this Function's code is uploaded under (`codeModules`). */
   readonly modules: { readonly app: string; readonly edge: string };
   readonly edge: boolean;
-  readonly wasm: boolean;
   readonly cacheHostModule: string | undefined;
   readonly requireBundleBlobReader?: boolean | undefined;
   /** What the build keeps from the one before (`build-cache.ts`); nothing, unless given. */
@@ -61,7 +60,6 @@ export async function bundleRuntimeModule(input: RuntimeBundleInput): Promise<vo
       generatedModulesPlugin({
         modules: input.modules,
         edge: input.edge,
-        wasm: input.wasm,
         cacheHostModule: input.cacheHostModule,
         requireBundleBlobReader: input.requireBundleBlobReader,
       }),

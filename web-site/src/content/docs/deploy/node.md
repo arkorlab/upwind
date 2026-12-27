@@ -257,17 +257,16 @@ A Node artifact cannot be deployed with `upwind deploy` (``this is a native Node
 
 ## Troubleshooting
 
-| Message                                                                                 | What to do                                                                                                                  |
-| --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| ``unknown command `start`; the commands are `dev` and `build` ``                        | The installed `upwind` predates `upwind start`. Update `upwind` and `@stayingupwind/adapter` together, to the same version. |
-| ``no native artifact was found; run `upwind build --target=node` first``                | Build for Node first. A Cloudflare build in `.arkor/` is not a Node artifact.                                               |
-| `unsupported native artifact format`                                                    | `.arkor/node/manifest.json` was written by another version of the adapter. Build again.                                     |
-| `` `--target` must be `cloudflare` or `node` ``                                         | Fix the flag.                                                                                                               |
-| `@stayingupwind/adapter: target … conflicts with UPWIND_BUILD_TARGET=…`                 | Your adapter's `target` disagrees with `--target` or `UPWIND_BUILD_TARGET`. Remove one.                                     |
-| `ECONNRESET` at your proxy or client                                                    | Set `--keepAliveTimeout` above the proxy's idle timeout.                                                                    |
-| A second server of the same build fails to start                                        | Its build's cache is open in the first one. Give each process its own `--cache-dir`.                                        |
-| `Error: … was compiled against a different Node.js version` or a missing native binding | A native addon was built on another platform or Node.js version. Build where you run.                                       |
-| Images are served at full size                                                          | `sharp` was not found beside `next` when you built. Install it in the project, and build again.                             |
+| Message                                                                                 | What to do                                                                                      |
+| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| ``no native artifact was found; run `upwind build --target=node` first``                | Build for Node first. A Cloudflare build in `.arkor/` is not a Node artifact.                   |
+| `unsupported native artifact format`                                                    | `.arkor/node/manifest.json` was written by another version of the adapter. Build again.         |
+| `` `--target` must be `cloudflare` or `node` ``                                         | Fix the flag.                                                                                   |
+| `@stayingupwind/adapter: target … conflicts with UPWIND_BUILD_TARGET=…`                 | Your adapter's `target` disagrees with `--target` or `UPWIND_BUILD_TARGET`. Remove one.         |
+| `ECONNRESET` at your proxy or client                                                    | Set `--keepAliveTimeout` above the proxy's idle timeout.                                        |
+| A second server of the same build fails to start                                        | Its build's cache is open in the first one. Give each process its own `--cache-dir`.            |
+| `Error: … was compiled against a different Node.js version` or a missing native binding | A native addon was built on another platform or Node.js version. Build where you run.           |
+| Images are served at full size                                                          | `sharp` was not found beside `next` when you built. Install it in the project, and build again. |
 
 ## Related
 

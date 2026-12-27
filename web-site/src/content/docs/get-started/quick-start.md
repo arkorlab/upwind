@@ -1,15 +1,15 @@
 ---
 title: Quick start
-description: Create a Next.js app wired to Upwind, run it behind the front door, and build its deployment bundle — in about two minutes.
+description: Create a Next.js app wired to Upwind, run it and build it in about two minutes, then put it on your own Cloudflare account.
 ---
 
-This guide creates a new Next.js 16 app with Upwind already wired in, runs it locally, and builds the deployment bundle that a host serves. To add Upwind to an app you already have, see [Add Upwind to an existing app](/docs/get-started/existing-app) instead.
+This guide creates a new Next.js 16 app with Upwind already wired in, runs and builds it on your machine, and puts it on Cloudflare. To add Upwind to an app you already have, see [Add Upwind to an existing app](/docs/get-started/existing-app) instead.
 
 ## Before you begin
 
 - **Node.js 24.10 or later.** Check with `node --version`. `upwind` declares `node >=24.10`.
 - **A package manager.** The commands below use pnpm; every command has an npm, Yarn and Bun form in the tabs. Pick one once and every tab on this site follows it.
-- **No account.** Creating, running and building an app needs no account and no credentials. `create-upwind` and `upwind` send [anonymous usage data](/docs/reference/environment-variables#telemetry) unless you turn it off, for example with `UPWIND_TELEMETRY_DISABLED=1`.
+- **No account**, until you deploy. Creating, running, building and previewing an app needs no account and no credentials. `create-upwind` and `upwind` send [anonymous usage data](/docs/reference/environment-variables#telemetry) unless you turn it off, for example with `UPWIND_TELEMETRY_DISABLED=1`.
 
 :::prompt{title="Create an Upwind app and check it works" description="Paste into a coding agent in the folder where the new app should go."}
 Create a new Next.js app wired to Upwind 0.9.0 and check that it works.
@@ -95,6 +95,22 @@ That directory is the whole deployment: it is what a host uploads and serves. [B
 The new app's `next.config.ts` sets `adapterPath`, so a `next build` started by anything that has never heard of Upwind — a CI step, a script — writes `.arkor/` too. `upwind build` sets the same adapter in the environment, so it needs nothing from that file. `upwind build` also names Upwind's runtime cache, which only matters once the bundle is served by `upwind preview` or `upwind deploy`.
 :::
 
+## Put it on Cloudflare
+
+See the build as a deployment first. [`upwind preview`](/docs/deploy/preview) serves `.arkor/` on your machine, on Cloudflare's own runtime, with the edge and the cache a deployment has:
+
+::pm{type="run" script="preview"}
+
+Then log in to your Cloudflare account, and deploy:
+
+```sh
+npx wrangler login
+```
+
+::pm{type="exec" cmd="upwind deploy"}
+
+The run ends with the address your app is live at. [Deploy to Cloudflare](/docs/deploy/cloudflare) says what the account needs, and goes through the first deploy step by step.
+
 ## What the app contains
 
 `create-upwind` writes the shape `create-next-app --empty` writes, with Tailwind CSS 4, and nothing else:
@@ -143,11 +159,11 @@ What the adapter does inside `next build`, and what serves the bundle afterwards
 A database, a key-value store and object storage, with nothing to configure.
 :::
 
-:::card{title="Preview the build" href="/docs/deploy/preview"}
-Serve `.arkor/` on your machine the way it is deployed: an edge in front, the cache behind.
+:::card{title="Sign users in" href="/docs/storage/auth"}
+Better Auth from one file, with a stand-in for the provider while you develop.
 :::
 
-:::card{title="Deploy" href="/docs/deploy/cloudflare"}
-Put the app on your own Cloudflare account with `upwind deploy`.
+:::card{title="Deploy from CI" href="/docs/deploy/ci"}
+Build, check and deploy from GitHub Actions, and roll back.
 :::
 ::::

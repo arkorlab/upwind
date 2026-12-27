@@ -18,7 +18,7 @@ Four names are looked for directly in the project directory, in this order. **Th
 | —     | a host's own names | Whatever the host passes as `hostConfigFiles` to `createAdapter` | every key        |
 | 4     | `vercel.json`      | Strict JSON                                                      | **`crons` only** |
 
-`vercel.json` is read only for `crons`. Everything else in it is Vercel's deployment configuration and is ignored, including its `functions`, which means something different there. A project that has both an `upwind.json` and a `vercel.json` gets only the `upwind.json`. From 0.9.0, when that file has no `crons` key and `vercel.json` has cron jobs, the build warns that they are not in the deployment. Copy them over, or write `crons: []` if they are not to run.
+`vercel.json` is read only for `crons`. Everything else in it is Vercel's deployment configuration and is ignored, including its `functions`, which means something different there. A project that has both an `upwind.json` and a `vercel.json` gets only the `upwind.json`. When that file has no `crons` key and `vercel.json` has cron jobs, the build warns that they are not in the deployment. Copy them over, or write `crons: []` if they are not to run.
 
 If no file exists, the configuration is empty: no cron jobs, no hints, and the defaults below.
 
@@ -43,7 +43,7 @@ export default async () => ({
 
 ### Type checking the file
 
-From 0.8.0, `@stayingupwind/adapter` declares `UpwindConfig` (the input shape of the schema below) and `DeployConfig` (the `deploy` block). Write `import type { UpwindConfig } from '@stayingupwind/adapter'`, and put `satisfies UpwindConfig` after the exported object: [Check the file with TypeScript](/docs/develop/configuration#check-the-file-with-typescript) has an example, and what `moduleResolution` it needs. On 0.7.0 and earlier the import fails with `TS7016` (no declaration file), so export a plain object, as above.
+`@stayingupwind/adapter` declares `UpwindConfig` (the input shape of the schema below) and `DeployConfig` (the `deploy` block). Write `import type { UpwindConfig } from '@stayingupwind/adapter'`, and put `satisfies UpwindConfig` after the exported object: [Check the file with TypeScript](/docs/develop/configuration#check-the-file-with-typescript) has an example, and what `moduleResolution` it needs.
 
 The build validates every key it reads either way, with the errors listed under [Validation errors](#validation-errors), so a mistake fails the build rather than the deployment.
 
@@ -81,11 +81,11 @@ For example:
 | Key                    | Type                                                  | Default       | Constraints                                                                                        |
 | ---------------------- | ----------------------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------- |
 | `crons`                | `{ path: string; schedule: string }[]`                | `[]`          | At most 100 jobs; see [`crons`](#crons)                                                            |
+| `deploy`               | object                                                | none          | See [`deploy`](#deploy)                                                                            |
 | `functions.split`      | `boolean \| { maxMiB?: number; maxCodeMiB?: number }` | host's choice | See [`functions.split`](#functionssplit)                                                           |
 | `rootRewriteHint`      | `string`                                              | none          | See [`rootRewriteHint`](#rootrewritehint)                                                          |
 | `documentRewriteHint`  | `{ fromPrefix: string; toPrefix: string }`            | none          | See [`documentRewriteHint`](#documentrewritehint)                                                  |
 | `documentRewriteHints` | `{ fromPrefix: string; toPrefix: string }[]`          | none          | 1–16 pairs, in place of `documentRewriteHint`; see [`documentRewriteHints`](#documentrewritehints) |
-| `deploy`               | object                                                | none          | See [`deploy`](#deploy)                                                                            |
 
 Only `crons` is read from `vercel.json`.
 
@@ -136,76 +136,6 @@ Errors read `invalid cron expression "<schedule>": <detail>`, where the detail i
 :::note
 `upwind deploy` turns these schedules into Cloudflare Cron Triggers, whose own day-of-week numbering starts at Sunday = 1. You still write Vercel's numbering, Sunday = 0; the translation is Upwind's job.
 :::
-
-## functions.split
-
-Controls whether a large app is split across several app Functions, each holding some of the routes. **A split happens only when the host asks for it** with `createAdapter({ functions: { split } })`. A project can turn it off or tighten the host's budgets, but never loosen them. See [Large apps](/docs/develop/large-apps).
-
-| Value                      | Effect                                                                            |
-| -------------------------- | --------------------------------------------------------------------------------- |
-| absent                     | The host decides. A host with `projects: 'opted-in'` does not split this project. |
-| `false`                    | Never split. This also keeps Rust and Go routes in the main app Function.         |
-| `true`                     | Split with the host's budgets. Needed when the host uses `projects: 'opted-in'`.  |
-| `{ maxMiB?, maxCodeMiB? }` | Split with budgets that are the smaller of yours and the host's.                  |
-
-| Field        | Type   | Constraints    | Description                                                              |
-| ------------ | ------ | -------------- | ------------------------------------------------------------------------ |
-| `maxMiB`     | number | greater than 0 | The most a Function should weigh, in MiB.                                |
-| `maxCodeMiB` | number | greater than 0 | The most code a Function should carry, in MiB (what its start compiles). |
-
-The object is strict: any other key is an error. `functions.split` is never read from `vercel.json`. Asking for a split when the host has no split budgets is a warning: `@stayingupwind/adapter: upwind.json asks for functions.split, but this host has no size-based split budgets`. The Upwind CLI configures no split budgets.
-
-```json title="upwind.json"
-{ "functions": { "split": { "maxCodeMiB": 8 } } }
-```
-
-## rootRewriteHint
-
-For an app whose middleware usually rewrites `/` to a partially prerendered page. Naming that page lets the edge start preparing it while the middleware runs. Middleware still decides each response, including redirects and rewrites to other pages.
-
-| Type   | Constraints                                                                                                                                                                                        |
-| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| string | At most 1024 characters. A concrete, non-root pathname, written exactly as published (including any base path or trailing slash). Error: `expected a concrete non-root pathname such as /welcome`. |
-
-A concrete page generated from a dynamic route qualifies. The hint is left out of the deployment if the build has no resumable page at that pathname.
-
-```json title="upwind.json"
-{ "rootRewriteHint": "/welcome" }
-```
-
-## documentRewriteHint
-
-For middleware that usually rewrites a whole group of pages, such as `/guides/*` to `/en/guides/*`. A browser opening `/guides/setup` can then start reading the generated document for `/en/guides/setup` while middleware runs.
-
-| Field        | Type   | Constraints                                                                       |
-| ------------ | ------ | --------------------------------------------------------------------------------- |
-| `fromPrefix` | string | A concrete, non-root path prefix in request-URL spelling, with no trailing slash. |
-| `toPrefix`   | string | The same rules. Must differ from `fromPrefix`.                                    |
-
-Errors: `expected a concrete non-root path prefix without a trailing slash`, `expected distinct path prefixes`.
-
-Prefixes match whole segments and keep the rest of the path. Only anonymous HTML `GET` navigations qualify. Prefetches are skipped, and so are requests that carry cookies, an `Authorization` header or a credential header the host defines. The destination must be a concrete, resumable page of the build.
-
-```json title="upwind.json"
-{ "documentRewriteHint": { "fromPrefix": "/guides", "toPrefix": "/en/guides" } }
-```
-
-## documentRewriteHints
-
-Several such rewrites: an array of 1 to 16 pairs, each under the rules of [`documentRewriteHint`](#documentrewritehint), with a different `fromPrefix` in each. Set one key or the other, not both.
-
-```json title="upwind.json"
-{
-  "documentRewriteHints": [
-    { "fromPrefix": "/guides", "toPrefix": "/en/guides" },
-    { "fromPrefix": "/guides/api", "toPrefix": "/reference" }
-  ]
-}
-```
-
-Only the longest prefix that matches is tried, so a request reads at most one document ahead. Above, `/guides/api/auth` is taken for `/reference/auth`, never for `/en/guides/api/auth`.
-
-Errors: `expected distinct source prefixes`, `choose either documentRewriteHint or documentRewriteHints`, and those of a single pair.
 
 ## deploy
 
@@ -305,6 +235,76 @@ export default {
   },
 };
 ```
+
+## functions.split
+
+Controls whether a large app is split across several app Functions, each holding some of the routes. **A split happens only when the host asks for it** with `createAdapter({ functions: { split } })`. A project can turn it off or tighten the host's budgets, but never loosen them. See [Large apps](/docs/develop/large-apps).
+
+| Value                      | Effect                                                                            |
+| -------------------------- | --------------------------------------------------------------------------------- |
+| absent                     | The host decides. A host with `projects: 'opted-in'` does not split this project. |
+| `false`                    | Never split. This also keeps Rust and Go routes in the main app Function.         |
+| `true`                     | Split with the host's budgets. Needed when the host uses `projects: 'opted-in'`.  |
+| `{ maxMiB?, maxCodeMiB? }` | Split with budgets that are the smaller of yours and the host's.                  |
+
+| Field        | Type   | Constraints    | Description                                                              |
+| ------------ | ------ | -------------- | ------------------------------------------------------------------------ |
+| `maxMiB`     | number | greater than 0 | The most a Function should weigh, in MiB.                                |
+| `maxCodeMiB` | number | greater than 0 | The most code a Function should carry, in MiB (what its start compiles). |
+
+The object is strict: any other key is an error. `functions.split` is never read from `vercel.json`. Asking for a split when the host has no split budgets is a warning: `@stayingupwind/adapter: upwind.json asks for functions.split, but this host has no size-based split budgets`. The Upwind CLI configures no split budgets.
+
+```json title="upwind.json"
+{ "functions": { "split": { "maxCodeMiB": 8 } } }
+```
+
+## rootRewriteHint
+
+For an app whose middleware usually rewrites `/` to a partially prerendered page. Naming that page lets the edge start preparing it while the middleware runs. Middleware still decides each response, including redirects and rewrites to other pages.
+
+| Type   | Constraints                                                                                                                                                                                        |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| string | At most 1024 characters. A concrete, non-root pathname, written exactly as published (including any base path or trailing slash). Error: `expected a concrete non-root pathname such as /welcome`. |
+
+A concrete page generated from a dynamic route qualifies. The hint is left out of the deployment if the build has no resumable page at that pathname.
+
+```json title="upwind.json"
+{ "rootRewriteHint": "/welcome" }
+```
+
+## documentRewriteHint
+
+For middleware that usually rewrites a whole group of pages, such as `/guides/*` to `/en/guides/*`. A browser opening `/guides/setup` can then start reading the generated document for `/en/guides/setup` while middleware runs.
+
+| Field        | Type   | Constraints                                                                       |
+| ------------ | ------ | --------------------------------------------------------------------------------- |
+| `fromPrefix` | string | A concrete, non-root path prefix in request-URL spelling, with no trailing slash. |
+| `toPrefix`   | string | The same rules. Must differ from `fromPrefix`.                                    |
+
+Errors: `expected a concrete non-root path prefix without a trailing slash`, `expected distinct path prefixes`.
+
+Prefixes match whole segments and keep the rest of the path. Only anonymous HTML `GET` navigations qualify. Prefetches are skipped, and so are requests that carry cookies, an `Authorization` header or a credential header the host defines. The destination must be a concrete, resumable page of the build.
+
+```json title="upwind.json"
+{ "documentRewriteHint": { "fromPrefix": "/guides", "toPrefix": "/en/guides" } }
+```
+
+## documentRewriteHints
+
+Several such rewrites: an array of 1 to 16 pairs, each under the rules of [`documentRewriteHint`](#documentrewritehint), with a different `fromPrefix` in each. Set one key or the other, not both.
+
+```json title="upwind.json"
+{
+  "documentRewriteHints": [
+    { "fromPrefix": "/guides", "toPrefix": "/en/guides" },
+    { "fromPrefix": "/guides/api", "toPrefix": "/reference" }
+  ]
+}
+```
+
+Only the longest prefix that matches is tried, so a request reads at most one document ahead. Above, `/guides/api/auth` is taken for `/reference/auth`, never for `/en/guides/api/auth`.
+
+Errors: `expected distinct source prefixes`, `choose either documentRewriteHint or documentRewriteHints`, and those of a single pair.
 
 ## Configuration that is not in the file
 

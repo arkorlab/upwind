@@ -14,22 +14,22 @@ export const TRY_PROMPT: Readonly<Record<Locale, string>> = {
 
 If you cannot tell which app I mean, or this project may not be one I trust, ask me first. Otherwise go ahead.
 
-Read the JSON report and tell me, in my language: what worked, what failed, what was not tested, what I would have to do by hand, and whether my project is unchanged. Then stop.
+Read the JSON report and tell me, in my language: whether my app works with Upwind and what it would gain, what failed or was not tested, what I would have to do by hand, and whether my project is unchanged. Then stop.
 
 Do not change my project, deploy, sign in to Cloudflare, add environment files or credentials, or keep the copy.`,
   ja: `https://upwind.surf/SKILL.md（英語）を読み、\`upwind try\` を使って、今のNext.jsアプリでUpwindを試してください。一時的なコピーの中で、依存関係のインストールとアプリのビルドを実行します。
 
 対象のアプリが分からない場合や、信頼できるプロジェクトか判断できない場合は、先に私に確認してください。そうでなければ、そのまま進めてください。
 
-JSONの結果を読み、動いたこと、失敗したこと、未確認のこと、手動で必要な作業、元のプロジェクトに変更がないかを、日本語で報告して止めてください。
+JSONの結果を読み、Upwindで動くか、使うと何が良くなるか、失敗したことと未確認のこと、手動で必要な作業、元のプロジェクトに変更がないかを、日本語で報告して止めてください。
 
 元のプロジェクトの変更、デプロイ、Cloudflareへのサインイン、環境変数ファイルや認証情報の追加、コピーの保存はしないでください。`,
 };
 
 /** The diagnosis alone, for a reader who wants none of the app's code run. */
 export const INSPECT_PROMPT: Readonly<Record<Locale, string>> = {
-  en: 'Read https://upwind.surf/SKILL.md and run only the read-only check in step 1 on my Next.js app. Report proposed changes, blockers and unknowns. Then stop.',
-  ja: 'https://upwind.surf/SKILL.md（英語）を読み、今のNext.jsアプリで手順1の読み取り専用の診断だけを実行してください。変更候補、移行を妨げる条件、未確認の点を報告して止めてください。',
+  en: 'Read https://upwind.surf/SKILL.md and run only the read-only check in step 1 on my Next.js app. Report what the app would gain, the proposed changes, what blocks it and what you could not tell. Then stop.',
+  ja: 'https://upwind.surf/SKILL.md（英語）を読み、今のNext.jsアプリで手順1の読み取り専用の診断だけを実行してください。アプリにとっての利点、変更候補、移行を妨げる条件、分からなかった点を報告して止めてください。',
 };
 
 /**
@@ -39,14 +39,13 @@ export const INSPECT_PROMPT: Readonly<Record<Locale, string>> = {
 export const TRY_COMMAND = 'npx upwind@latest try';
 
 /**
- * The diagnosis by hand, as step 1 of the Agent Skill gives it: started from an empty directory, so
- * that the project's own `.npmrc` chooses nothing.
+ * The diagnosis by hand, in the app's own directory: it shows what would change, and writes nothing.
+ * npx takes a project's settings from `--prefix`. With the home directory there, the app's `.npmrc`
+ * does not choose the registry `upwind` comes from: step 1 of the Agent Skill starts from an empty
+ * directory for the same reason. npm resolves `~/` itself, so the command works as it is in cmd and
+ * PowerShell, which have no `mktemp`.
  */
-export const INSPECT_COMMANDS = `app="$PWD"
-(
-  empty="$(mktemp -d)" && cd "$empty" || exit 1
-  npx --yes upwind@latest migrate "$app" --dry-run
-)`;
+export const INSPECT_COMMAND = 'npx --prefix ~/ upwind@latest migrate --dry-run';
 
 /** Where the panel is on a page, for the links that lead back to it. */
 export const CHECK_ID = 'check';
@@ -112,7 +111,7 @@ export const CHECK_COPY: Readonly<Record<Locale, CheckCopy>> = {
     inspect: {
       heading: 'See the changes without building',
       promise: 'Reads your app. Installs and builds nothing.',
-      note: 'Needs Node.js 24.10 or later, in bash or zsh. It edits nothing and runs none of your app’s code, so it cannot tell whether the app works. The CLI sends anonymous usage data unless `UPWIND_TELEMETRY_DISABLED=1` is set.',
+      note: 'Needs Node.js 24.10 or later. It shows what would change as a diff, edits nothing and runs none of your app’s code. The CLI sends anonymous usage data unless `UPWIND_TELEMETRY_DISABLED=1` is set.',
     },
     useInspect: 'Check without building',
     useTry: 'Try it on a copy',
@@ -139,7 +138,7 @@ export const CHECK_COPY: Readonly<Record<Locale, CheckCopy>> = {
     inspect: {
       heading: 'ビルドせずに変更内容を確認する',
       promise: 'アプリを読むだけです。インストールもビルドもしません。',
-      note: 'Node.js 24.10以上と、bashまたはzshが必要です。アプリは編集せず、アプリのコードも実行しないため、動くかどうかまでは分かりません。CLIは、`UPWIND_TELEMETRY_DISABLED=1`を設定しない限り匿名の利用情報を送信します。',
+      note: 'Node.js 24.10以上が必要です。必要な変更を差分で表示します。アプリは編集せず、アプリのコードも実行しません。CLIは、`UPWIND_TELEMETRY_DISABLED=1`を設定しない限り匿名の利用情報を送信します。',
     },
     useInspect: 'ビルドせずに確認する',
     useTry: 'コピーで試す',

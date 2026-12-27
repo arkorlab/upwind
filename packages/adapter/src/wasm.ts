@@ -2,8 +2,10 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { sha256Hex } from '@stayingupwind/core/artifact';
+import { EMBEDDED_WASM_GLOBAL } from '@stayingupwind/core/embedded-wasm';
 import { compareCodeUnits } from '@stayingupwind/core/util';
 
+import type { CompiledWasmModule } from './dependencies.ts';
 import type { EdgeEntry } from './edge.ts';
 import { webpackRustAssetDigest } from './rust-routes/webpack-assets.ts';
 
@@ -29,6 +31,9 @@ import { webpackRustAssetDigest } from './rust-routes/webpack-assets.ts';
  *   file off disk, and the `wasm-loader` patch turns that read into this global — and for a
  *   `?module` import the app bundler resolved itself (`@vercel/og`'s, for one).
  *
+ * WebAssembly a package carries in its own JavaScript is a module of the Function's all the same, and
+ * published by its digest for the runtime to answer with (`embedded-wasm.ts`).
+ *
  * The same bytes reached twice are one module with two names: the file is content-addressed, so
  * two outputs that bundle the same WebAssembly ship it once.
  */
@@ -44,6 +49,8 @@ export interface WasmModule {
   readonly bytes: Uint8Array;
   /** Every global the Function publishes the compiled module under, in the order they were asked. */
   readonly globals: readonly string[];
+  /** Taken out of the code of a package, whose stand-in names it by its digest. */
+  readonly embedded?: true | undefined;
 }
 
 /** The name `wasm.mjs` publishes a module under for the Node.js runtime and for `?module`. */
@@ -76,7 +83,7 @@ export interface WasmChunk {
  * read, never what a trace merely mentioned.
  */
 export class WasmCollector {
-  readonly #bySha = new Map<string, { bytes: Uint8Array; globals: string[] }>();
+  readonly #bySha = new Map<string, { bytes: Uint8Array; globals: string[]; embedded?: true }>();
   readonly #byFile = new Map<string, string>();
 
   /** Read `filePath` and remember its bytes; the digest names it everywhere from here on. */
@@ -96,16 +103,14 @@ export class WasmCollector {
   }
 
   /**
-   * Remember WebAssembly a chunk carries in its own source rather than as a file of its own — the
-   * Workflow SDK's QuickJS engine, which ships as base64 strings (`workflow.ts`). The digest names
-   * it as it would a file's, so the same module offered both ways is one module.
+   * Remember a module a package carried in its own code, and ship it: the code that has it compiled
+   * is in the bundle it was taken out of. The digest names it as it would a file's, so the same module
+   * reached both ways is one module.
    */
-  async offerBytes(bytes: Uint8Array): Promise<string> {
-    const sha256 = await sha256Hex(bytes);
-    if (!this.#bySha.has(sha256)) {
-      this.#bySha.set(sha256, { bytes, globals: [] });
-    }
-    return sha256;
+  embed(sha256: string, bytes: Uint8Array): void {
+    const entry = this.#bySha.get(sha256) ?? { bytes, globals: [] };
+    entry.embedded = true;
+    this.#bySha.set(sha256, entry);
   }
 
   /** Name a module the Function publishes: this is what makes it ship. */
@@ -124,18 +129,22 @@ export class WasmCollector {
     return this.#byFile.get(path.resolve(filePath));
   }
 
+  /** The module each file offered is, whether or not it ships. */
+  get files(): CompiledWasmModule[] {
+    return [...this.#byFile].map(([file, sha256]) => ({ file, module: wasmModuleName(sha256) }));
+  }
+
   /** The modules that ship: every one something reads, in a stable order. */
   get modules(): WasmModule[] {
     return [...this.#bySha]
-      .filter(([, entry]) => entry.globals.length > 0)
-      .map(([sha256, entry]) => ({ sha256, bytes: entry.bytes, globals: [...entry.globals] }))
+      .filter(([, entry]) => entry.globals.length > 0 || entry.embedded === true)
+      .map(([sha256, entry]) => ({ ...entry, sha256, globals: [...entry.globals] }))
       .toSorted((left, right) => compareCodeUnits(left.sha256, right.sha256));
   }
 
   /**
-   * Whether the build reached any WebAssembly at all. The runtime bundle is built alongside the
-   * app bundle, before a `?module` import has been resolved, so this — and not `modules` — is
-   * what decides whether the Function has a `wasm.mjs` to import.
+   * Whether the build reached any WebAssembly at all, asked before the app bundle has run: what a
+   * webpack build's Rust routes are told by that theirs is published already (`appBundleOptions`).
    */
   get hasCandidates(): boolean {
     return this.#bySha.size > 0;
@@ -147,6 +156,10 @@ export class WasmCollector {
  *
  * `??=` rather than `=` so that a module evaluated twice — which workerd does not do, but a test
  * harness might — does not replace a module a route already closed over.
+ *
+ * Every Function has one, with nothing in it where the build reached no WebAssembly: whether a package
+ * carries any is known once the code is bundled, and the runtime, which imports this, is bundled
+ * alongside.
  */
 export function wasmEntrySource(modules: readonly WasmModule[]): string {
   const lines = modules.flatMap((module, index) => {
@@ -154,6 +167,9 @@ export function wasmEntrySource(modules: readonly WasmModule[]): string {
     return [
       `import ${local} from './${wasmModuleName(module.sha256)}';`,
       ...module.globals.map((global) => `globalThis.${global} ??= ${local};`),
+      ...(module.embedded === true
+        ? [`(globalThis.${EMBEDDED_WASM_GLOBAL} ??= new Map()).set('${module.sha256}', ${local});`]
+        : []),
     ];
   });
   return [
@@ -161,7 +177,8 @@ export function wasmEntrySource(modules: readonly WasmModule[]): string {
     '//',
     '// Cloudflare compiled each of these when the Function was uploaded, so every name below is',
     "// already a `WebAssembly.Module`. `wasm_*` is what Turbopack's edge runtime reads;",
-    "// `__arkorWasm_*` is what the Node.js runtime's patched loader and a `?module` import read.",
+    "// `__arkorWasm_*` is what the Node.js runtime's patched loader and a `?module` import read;",
+    `// \`${EMBEDDED_WASM_GLOBAL}\` is what a package that carries its own is answered from.`,
     ...lines,
     '',
   ].join('\n');

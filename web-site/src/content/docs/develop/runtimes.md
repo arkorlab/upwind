@@ -46,7 +46,7 @@ The flag applies to the whole zone: every `fetch()` to any hostname on your zone
 
 - **No native addons.** A Worker cannot load a `.node` file through `process.dlopen`. See [Native Node.js addons](#native-nodejs-addons).
 - **No code generation from strings.** `eval()` and `new Function()` are refused by Workers, and `node:vm` does not work. The build refuses `vm` in a bundle; see [The build-time audits](#the-build-time-audits). It does not refuse the other two: a package that uses one as it loads, as `firebase-admin/firestore` does, builds, and its route answers 500. An MCP server made with `@next/mcp` works: `upwind build` gives its Function the MCP SDK's Workers validator, which checks the tools' schemas without `new Function()`.
-- **No compiling WebAssembly from bytes at request time.** Ship `.wasm` as an import instead; see [WebAssembly](#webassembly).
+- **No compiling WebAssembly from bytes at request time.** Ship `.wasm` as an import instead; see [WebAssembly](#webassembly). Prisma 7 has [a setting](/docs/storage/database#prisma) that does so. :badge[Next release]{tone="next"} [Packages with their own WebAssembly](#packages-with-their-own-webassembly) work as they are.
 - **No long-lived process.** An isolate serves many requests at once and can be discarded between them. Memory you keep in a module is per isolate, not shared. A connection belongs to the request that opened it; a [PostgreSQL client made at module scope](/docs/storage/database#postgresql) is served per request, so it works unchanged. :badge[Next release]{tone="next"} So is a [Redis client](/docs/storage/database#redis).
 - **No listening sockets.** Nothing in a Function can `listen()`.
 
@@ -148,6 +148,12 @@ declare module '*.wasm?module' {
 
 Do not ship `.wasm` bytes as data and call `WebAssembly.compile()` on them: Workers refuse to compile WebAssembly that was not uploaded as a module.
 
+### Packages with their own WebAssembly :badge[Next release]{tone="next"}
+
+Packages such as Prisma 7, shiki, hash-wasm, xxhash-wasm, yoga-layout and libsodium-wrappers carry WebAssembly in their JavaScript and compile it as they run. They work on Upwind as they are, with nothing to set up. The build takes the WebAssembly out of the package's code and ships it like an imported `.wasm`: compiled once, at upload, for the Node.js runtime and the edge runtime alike.
+
+With 0.9.0, add [one line to Prisma 7's schema](/docs/storage/database#prisma), and give shiki its [JavaScript engine](https://shiki.style/guide/regex-engines#javascript-regexp-engine).
+
 ## Native Node.js addons
 
 A native package that only build tooling uses (a CSS compiler, an image optimizer at build time) runs in the Node.js build process and needs nothing from Workers. A native package **retained in server code** is different: Workers cannot load a `.node` addon.
@@ -162,7 +168,7 @@ A Node Container artifact needs a host that runs Containers, and the `upwind` CL
 
 The classification is strict. It recognizes direct `.node` loads, `process.dlopen` with a known file, and the `bindings` and `node-gyp-build` loaders; an unknown dynamic load is refused. The artifact targets Linux x64 with glibc, and is limited to Next.js 16.4.3 to 16.4.6 and 16.5.0 to 16.5.3, and to the exact Node.js versions 24.22.1, 24.22.3, 24.24.0, 26.13.0, 26.13.1, 26.15.0 and 26.15.1 on the build machine. The full rules are in [native-functions.md](https://github.com/arkorlab/upwind/blob/main/docs/native-functions.md).
 
-**`sharp` in your own code is not recognized**, as it loads its addon through a `require` it makes itself. The build succeeds, and a route that imports it answers 500, with `Could not load the "sharp" module using the linuxnull-x64 runtime` in the log. From 0.9.0, [`upwind preview --check`](/docs/deploy/preview#check-a-build) fails on such a Route Handler.
+**`sharp` in your own code is not recognized**, as it loads its addon through a `require` it makes itself. The build succeeds, and a route that imports it answers 500, with `Could not load the "sharp" module using the linuxnull-x64 runtime` in the log. [`upwind preview --check`](/docs/deploy/preview#check-a-build) finds such a Route Handler, and fails.
 
 **For an app that depends on native addons today, use the Node.js target**: `upwind build --target=node` writes a plain Node.js server to `.arkor/node/`, and `upwind start` serves it. Native addons then need only match the server's operating system, architecture and Node.js ABI. See [Deploy on Node.js](/docs/deploy/node).
 
@@ -257,7 +263,7 @@ These must not survive bundling, because each one is a Function that fails to st
 | `require("vm")`, `require("node:vm")`, `runInNewContext` | `a use of node:vm survived bundling`     |
 | `require-in-the-middle`, `import-in-the-middle`          | `a module-loader hook survived bundling` |
 
-Only code counts. A page that names one of these in its text or in an example builds. 0.5.0 and earlier refuse it.
+Only code counts. A page that names one of these in its text or in an example builds.
 
 Loader hooks usually come from an APM or tracing SDK's Node.js auto-instrumentation. Use its manual or edge-compatible setup in `instrumentation.ts` instead; see [Logs and errors](/docs/develop/observability).
 

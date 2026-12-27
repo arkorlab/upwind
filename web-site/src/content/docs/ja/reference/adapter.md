@@ -41,10 +41,10 @@ export default createAdapter({
 
 ## パッケージ
 
-| エントリーポイント                      | 概要                                                                                                                                           | 型                             |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| `@stayingupwind/adapter`                | アダプターとヘルパー（`./dist/index.js`）                                                                                                      | 独立した `.d.ts`（0.8.0 から） |
-| `@stayingupwind/adapter/project-config` | `findProjectConfigFile`、`readProjectConfigFile`。[設定リファレンス](/docs/reference/configuration#reading-the-file-from-your-own-tools)を参照 | 独立した `.d.ts`               |
+| エントリーポイント                      | 概要                                                                                                                                           | 型               |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `@stayingupwind/adapter`                | アダプターとヘルパー（`./dist/index.js`）                                                                                                      | 独立した `.d.ts` |
+| `@stayingupwind/adapter/project-config` | `findProjectConfigFile`、`readProjectConfigFile`。[設定リファレンス](/docs/reference/configuration#reading-the-file-from-your-own-tools)を参照 | 独立した `.d.ts` |
 
 | 項目         | 値                                                                                                                                                                 |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -52,7 +52,7 @@ export default createAdapter({
 | Node.js      | `>=24`                                                                                                                                                             |
 | 依存関係     | `@jridgewell/sourcemap-codec`, `@jridgewell/trace-mapping`, `@stayingupwind/core`, `@stayingupwind/runtime`, `jsonc-parser`, `oxc-parser`, `rolldown`, `smol-toml` |
 
-メインエントリーは、`./project-config` と同じく `dist/index.js` と並べて独立した型宣言を同梱します。`createAdapter`、`AdapterOptions`、`UpwindConfig`、`DeployConfig` など、エクスポートするものすべてが対象です。0.7.0 までは JavaScript だけで、TypeScript モジュールから `createAdapter` をインポートしても型情報は得られません（`TS7016`）。どちらのエントリーも `exports` の `types` 条件から見つかるため、`moduleResolution` が `bundler`、`node16`、`nodenext` なら宣言を参照でき、`node10` では参照できません。
+メインエントリーは、`./project-config` と同じく `dist/index.js` と並べて独立した型宣言を同梱します。`createAdapter`、`AdapterOptions`、`UpwindConfig`、`DeployConfig` など、エクスポートするものすべてが対象です。どちらのエントリーも `exports` の `types` 条件から見つかるため、`moduleResolution` が `bundler`、`node16`、`nodenext` なら宣言を参照でき、`node10` では参照できません。
 
 ## エクスポート
 
@@ -307,7 +307,7 @@ Function のビルドでは、API 以外にも Next.js の出力とパッケー�
 | 機能                                                                           | ビルド方法                                                                                                                                                        | 制限                                                                                                                                                                                              |
 | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `runtime = 'edge'`, `middleware.ts`                                            | 2 つ目のバンドル `edge.cjs` を作り、`NEXT_RUNTIME` を `edge` に固定。各エントリーを初回使用時に評価                                                               | シェルの再開と ISR は非対応（レスポンスキャッシュは動作しない）。`cacheComponents` との併用は Next.js が拒否。ビルド時の警告は `@stayingupwind/adapter: on the deprecated edge runtime: <ids>. …` |
-| WebAssembly                                                                    | 各 `.wasm` を `CompiledWasm` モジュール `wasm/<sha256>.wasm` とし、`wasm.mjs` が `wasm_<hash>`（エッジ）と `__arkorWasm_<sha256>`（Node.js ランタイム）として公開 | Cloudflare は実行時の WebAssembly コンパイルを禁止                                                                                                                                                |
+| WebAssembly                                                                    | 各 `.wasm` を `CompiledWasm` モジュール `wasm/<sha256>.wasm` とし、`wasm.mjs` が `wasm_<hash>`（エッジ）と `__arkorWasm_<sha256>`（Node.js ランタイム）として公開 | Cloudflare は実行時の WebAssembly コンパイルを禁止。:badge[次のリリース]{tone="next"} パッケージが内蔵するものも同じ形で同梱し、そのまま動作                                                      |
 | Workflow SDK（`workflow` 5 以降）                                              | QuickJS 上で `/.well-known/workflow/v1/flow` を配信する 3 つ目の Function（未設定時は `WORKFLOW_VM=quickjs`）                                                     | `workflow` が 5 未満ならビルドが失敗。ホストは World（`workflowWorldModule`）と `VERCEL_URL` を提供する。World がないとビルド時に警告                                                             |
 | Webpack (`next build --webpack`)                                               | Node.js ランタイムの SSR ページと PPR ページ、静的エクスポートに対応                                                                                              | Cloudflare Workers では実験的                                                                                                                                                                     |
 | Python Functions（`api/**/*.py`）                                              | バンドルせず、CPython で実行するサーバーとともに `tar.gz` にまとめる。ファイルごとに 1 つのエントリーポイント                                                     | 実験的。配信できるのはコンテナーを実行できるホストだけで、`upwind deploy` と `upwind preview` はバンドルを拒否。[ランタイム](/docs/develop/runtimes#python-functions)を参照                       |

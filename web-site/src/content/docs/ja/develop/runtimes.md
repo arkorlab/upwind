@@ -46,7 +46,7 @@ Cloudflare にデプロイすると、アプリのサーバーコードは Node.
 
 - **ネイティブアドオン。** Worker は `.node` ファイルを `process.dlopen` で読み込めません。[Node.js のネイティブアドオン](#native-nodejs-addons)をご覧ください。
 - **文字列からのコード生成。** Workers は `eval()` と `new Function()` を拒否し、`node:vm` も動きません。バンドルに `vm` が残っているとビルドは失敗します。[ビルド時の検査](#the-build-time-audits)をご覧ください。`eval()` と `new Function()` はビルド時には拒否されません。`firebase-admin/firestore` のように読み込み時に使うパッケージでは、ビルドは成功し、ルートが 500 を返します。`@next/mcp` で作った MCP サーバーは動きます。`upwind build` が Function に MCP SDK の Workers 用バリデーターを組み込み、`new Function()` なしでツールのスキーマを検証するためです。
-- **リクエスト時のバイト列からの WebAssembly コンパイル。** `.wasm` をインポートして同梱してください。[WebAssembly](#webassembly) をご覧ください。
+- **リクエスト時のバイト列からの WebAssembly コンパイル。** `.wasm` をインポートして同梱してください。[WebAssembly](#webassembly) をご覧ください。Prisma 7 には、[そのための設定](/docs/storage/database#prisma)があります。:badge[次のリリース]{tone="next"} [WebAssembly を内蔵するパッケージ](#packages-with-their-own-webassembly)がそのまま動きます。
 - **常駐プロセス。** 1 つの isolate が同時に多数のリクエストを処理し、リクエストの合間に破棄されることもあります。モジュール内のメモリーは isolate ごとに独立しており、共有されません。接続は、それを開いたリクエストだけのものです。[モジュールスコープで作った PostgreSQL クライアント](/docs/storage/database#postgresql)はリクエストごとに用意されるため、そのまま動きます。:badge[次のリリース]{tone="next"} [Redis クライアント](/docs/storage/database#redis)も同じです。
 - **待ち受けソケット。** Function 内から `listen()` を呼び出すことはできません。
 
@@ -148,6 +148,12 @@ declare module '*.wasm?module' {
 
 `.wasm` のバイト列をデータとして同梱して `WebAssembly.compile()` を呼び出す方法は使えません。Workers はモジュールとしてアップロードされていない WebAssembly のコンパイルを拒否します。
 
+### WebAssembly を内蔵するパッケージ :badge[次のリリース]{tone="next"}
+
+Prisma 7、shiki、hash-wasm、xxhash-wasm、yoga-layout、libsodium-wrappers などのパッケージは、WebAssembly を JavaScript に内蔵し、実行中にコンパイルします。Upwind では、設定もコードの変更もなしで、そのまま動きます。ビルド時に WebAssembly をパッケージのコードから取り出し、インポートした `.wasm` と同じように同梱するためです。コンパイルはアップロード時の 1 回だけで、Node.js ランタイムでもエッジランタイムでも変わりません。
+
+0.9.0 では、Prisma 7 の[スキーマに 1 行](/docs/storage/database#prisma)を加え、shiki では [JavaScript エンジン](https://shiki.style/guide/regex-engines#javascript-regexp-engine)を使ってください。
+
 ## Node.js のネイティブアドオン
 
 ビルドツールだけが使うネイティブパッケージ（CSS コンパイラーやビルド時の画像最適化ツール）は、Node.js のビルドプロセスで動き、Workers 側の対応は不要です。注意が必要なのは、**サーバーコードに残る**ネイティブパッケージです。Workers は `.node` アドオンを読み込めません。
@@ -162,7 +168,7 @@ Node Container 用の成果物には Containers を実行できるホストが�
 
 判定は厳密です。`.node` の直接読み込み、既知のファイルを指定した `process.dlopen`、`bindings` と `node-gyp-build` のローダーを認識し、不明な動的読み込みは拒否します。成果物の対象は glibc を使う Linux x64 です。Next.js は 16.4.3〜16.4.6 と 16.5.0〜16.5.3、ビルドマシンの Node.js は 24.22.1、24.22.3、24.24.0、26.13.0、26.13.1、26.15.0、26.15.1 に限られます。詳細なルールは [native-functions.md](https://github.com/arkorlab/upwind/blob/main/docs/native-functions.md) をご覧ください。
 
-**アプリのコードで使う `sharp` は検出されません。** `sharp` は自身で作った `require` からアドオンを読み込むためです。ビルドは成功しますが、`sharp` をインポートするルートは 500 を返し、ログには `Could not load the "sharp" module using the linuxnull-x64 runtime` と表示されます。0.9.0 以降の [`upwind preview --check`](/docs/deploy/preview#check-a-build) は、このような Route Handler を失敗として報告します。
+**アプリのコードで使う `sharp` は検出されません。** `sharp` は自身で作った `require` からアドオンを読み込むためです。ビルドは成功しますが、`sharp` をインポートするルートは 500 を返し、ログには `Could not load the "sharp" module using the linuxnull-x64 runtime` と表示されます。[`upwind preview --check`](/docs/deploy/preview#check-a-build) は、このような Route Handler を失敗として報告します。
 
 **現時点でネイティブアドオンに依存するアプリには Node.js ターゲットを使ってください。** `upwind build --target=node` は通常の Node.js サーバーを `.arkor/node/` に書き出し、`upwind start` が配信します。この場合、ネイティブアドオンはサーバーの OS、アーキテクチャー、Node.js ABI に合わせるだけで使えます。[Node.js にデプロイする](/docs/deploy/node)をご覧ください。
 
@@ -257,7 +263,7 @@ class handler(BaseHTTPRequestHandler):
 | `require("vm")`, `require("node:vm")`, `runInNewContext` | `a use of node:vm survived bundling`     |
 | `require-in-the-middle`, `import-in-the-middle`          | `a module-loader hook survived bundling` |
 
-対象はコードだけです。本文や例の中でこれらの名前に言及するページはビルドできます。0.5.0 以前では拒否されます。
+対象はコードだけです。本文や例の中でこれらの名前に言及するページはビルドできます。
 
 ローダーフックの多くは APM やトレース SDK の Node.js 自動計測に由来します。`instrumentation.ts` で手動設定かエッジ対応の設定を使ってください。[ログとエラー](/docs/develop/observability)をご覧ください。
 

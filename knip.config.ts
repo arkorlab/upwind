@@ -19,16 +19,26 @@ const config: KnipConfig = {
       entry: ['tools/native-addon-next-ci.mts'],
     },
     // The native server and the Rust route's Webpack loader are loaded by generated paths.
-    // The PostgreSQL drivers and Redis clients `test/database-pools.test.ts` bundles are imported by
-    // the application it writes, not by a module of its own. `test/published-types.ts` is read by
-    // `tsc` alone: it holds the main entry's declarations to the sources.
+    // The PostgreSQL drivers and Redis clients in `test/database-pools.test.ts`, and shiki's engine
+    // in `test/embedded-wasm.test.ts`, are imported by the application each suite writes, not by a
+    // module of its own. `test/published-types.ts` is read by `tsc` alone: it holds the main entry's
+    // declarations to the sources.
     'packages/adapter': {
       entry: [
         'src/native/server.ts',
         'src/rust-routes/webpack-wasm-loader.mjs',
         'test/published-types.ts',
       ],
-      ignoreDependencies: ['arkor', 'drizzle-orm', 'pg', 'postgres', 'redis', 'redis-4', 'redis-5'],
+      ignoreDependencies: [
+        '@shikijs/engine-oniguruma',
+        'arkor',
+        'drizzle-orm',
+        'pg',
+        'postgres',
+        'redis',
+        'redis-4',
+        'redis-5',
+      ],
     },
     // Three entry points, and `exports` names the `dist` they are built into — the same arrangement
     // as the SDK below, and named here for the same reason.

@@ -50,8 +50,7 @@ import {
 } from './split.ts';
 import { inlineAssetFiles, type TracedFile, tracedFiles } from './traced-files.ts';
 import { wasmFunctionLayout, separateWasmRoutes } from './wasm-route-layout.ts';
-import { collectWasm, type WasmChunk, type WasmCollector } from './wasm.ts';
-import { offerEmbeddedWasm } from './workflow.ts';
+import { collectWasm, type WasmChunk } from './wasm.ts';
 
 /**
  * Building a deployment's Functions out of what the build collected: the app Function holding every
@@ -154,14 +153,12 @@ export interface FunctionsContext {
  * Each Function's chunk table names only what its entries can reach: the table is what Rolldown
  * bundles, so the middleware Function stays small and an app Function carries no other's routes.
  * A chunk whose code another chunk of the table has is loaded from that one's file, so the code is
- * bundled once (`same-chunks.ts`). The WebAssembly a chunk of the table embeds in its own source is
- * offered to the Function's `wasm`, for the patch that takes it out to read it from there
- * (`offerEmbeddedWasm`).
+ * bundled once (`same-chunks.ts`).
  */
 export async function patchFor(
   context: FunctionsContext,
   own: readonly string[],
-  wasm: { readonly collector: WasmCollector; readonly chunks: readonly WasmChunk[] },
+  wasm: readonly WasmChunk[],
 ): Promise<PatchContext> {
   const table = new Set(own);
   for (const chunk of context.hook.chunks) {
@@ -186,8 +183,7 @@ export async function patchFor(
     }),
     instrumentation: context.hook.file,
     cacheHandlers: context.cacheHandlers,
-    wasm: wasm.chunks,
-    embeddedWasm: await offerEmbeddedWasm(chunks, wasm.collector),
+    wasm,
   };
 }
 
@@ -318,7 +314,7 @@ export async function appFunctionInput(
     repoRoot: ctx.repoRoot,
     clientAssetPrefix: nextClientAssetPrefix(ctx.config),
     outDir: context.outDir,
-    patch: await patchFor(context, [...parts.chunks, ...middleware.chunks], wasm),
+    patch: await patchFor(context, [...parts.chunks, ...middleware.chunks], wasm.chunks),
     entries: [...parts.modules, ...middleware.node],
     entryTraces: [
       ...parts.routes,
@@ -380,7 +376,7 @@ export async function buildMiddlewareFunction(
     repoRoot: ctx.repoRoot,
     clientAssetPrefix: nextClientAssetPrefix(ctx.config),
     outDir: context.outDir,
-    patch: await patchFor(context, middleware.chunks, wasm),
+    patch: await patchFor(context, middleware.chunks, wasm.chunks),
     entries: middleware.node,
     entryTraces: [
       ...middlewareEntryTraces(middleware),

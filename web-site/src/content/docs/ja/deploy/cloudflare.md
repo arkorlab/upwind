@@ -1,65 +1,34 @@
 ---
 title: Cloudflare にデプロイする
-description: '`upwind deploy` で自分の Cloudflare アカウントにアプリをデプロイします。必要なトークン、`deploy` の設定、アカウントに作成されるリソース、公開の仕組み、シークレット、カスタムドメイン、すべてのエラーを説明します。'
+description: '`upwind deploy` で自分の Cloudflare アカウントにアプリをデプロイします。必要なもの、初めてのデプロイの手順、公開までの流れ、`deploy` の設定、シークレット、カスタムドメイン、ストレージ、すべてのエラーを説明します。'
 sidebar: Cloudflare
 ---
 
-`upwind deploy` はプロジェクトをビルドし、自分の Cloudflare アカウントにデプロイします。手前にエッジ Worker、その後ろにランタイムキャッシュを置き、デプロイごとの Function をそれぞれ独立した Worker として配置します。新しいデプロイからの応答でデプロイ ID を確認し、指定したチェックを通過してからエッジを切り替えるので、壊れたビルドにトラフィックが流れることはありません。ここでは、手元や CI から自分の Cloudflare アカウントに Upwind アプリを公開する方法を説明します。
+`upwind deploy` は、自分の Cloudflare アカウントにアプリをデプロイします。**公開中のバージョンの隣に新しいバージョンをアップロードし、指定したページが応答することを確かめてからトラフィックを切り替えます。** 確認に失敗したビルドが、動いているバージョンに取って代わることはありません。`upwind rollback` で前のデプロイに戻せます。
+
+```sh
+npx wrangler login             # または `cf auth login`、または CLOUDFLARE_API_TOKEN に API トークンを設定
+npx upwind deploy --dry-run    # アプリをビルドし、デプロイで作るものを表示する
+npx upwind deploy
+```
+
+アプリは独立した Worker として動き、その手前のエッジ Worker が、プリレンダリング済みのページとファイルをストレージから送ります。ランタイムキャッシュはデプロイ全体で 1 つです。アカウントもドメインもデータも、自分のもののままです。
 
 ## 始める前に
 
-- **Workers Paid プランの Cloudflare アカウント**。デプロイでは Workers Paid の上限（アカウントあたり Worker 500 個、Worker あたり変数 128 個）を前提に制限を設けています。Next.js アプリにはこの枠が必要です。Workers Free では上限が低く、それを超えるとアップロード時に Cloudflare が拒否します。
-- **アカウントで設定した `workers.dev` サブドメイン**。ビルドを公開前に配置するための Worker には `workers.dev` 経由でアクセスするため、サブドメインが未設定なら変更を加える前にデプロイを中止します。Cloudflare ダッシュボードの Workers の設定で選んでください。
-- [API トークンを作成する](#create-an-api-token) に記載の権限を持つ **API トークン**。手元のマシンでは、 `cf` または Wrangler のログインでも代わりになります（[cf または Wrangler のログインを使う](#use-a-cf-or-wrangler-login)）。
-- **Node.js 24.10 以降**と、`next.config` で `@stayingupwind/adapter` を指定しているプロジェクト（`create-upwind` で作成したアプリはすべて設定済みです）。`upwind` と `@stayingupwind/adapter` のバージョンはそろえてください。
-- **ビルドできるプロジェクト**。先に `upwind build` を一度実行してください。デプロイ時は同じビルドにいくつかの処理を追加して実行します。
+- **[Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) プランの Cloudflare アカウント**。アカウント全体で月 5 ドルからです。1 つのデプロイは複数の Worker で構成され、このプランの上限に合わせて作られています。
+- **アカウントでの R2 の有効化**。Cloudflare ダッシュボードで有効にします。デプロイのファイルを R2 に置くためで、R2 には[独自の無料枠](https://developers.cloudflare.com/r2/pricing/)があります。
+- **`workers.dev` サブドメイン**。ダッシュボードの Workers の設定で選びます。デプロイは、公開前の新しいバージョンをここで確認します。
+- **`wrangler` または `cf` のログイン**。手元のマシンで使います。CI では **API トークン**を使います。[認証情報](#credentials)をご覧ください。
+- **Node.js 24.10 以降**と、`next.config` で `@stayingupwind/adapter` を指定しているプロジェクト。バージョンは `upwind` とそろえます。`create-upwind` で作成したアプリは設定済みで、既存のアプリには[既存のアプリに Upwind を追加する](/docs/get-started/existing-app)の手順で追加できます。
 
-### API トークンを作成する
-
-Cloudflare ダッシュボードの **My Profile → API Tokens → Create Token** でカスタムトークンを作成します（[Cloudflare のガイド](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)）。デプロイ先アカウントに対し、次の **Account** 権限を付与します。
-
-| 権限                         | 用途                                                                                                                                                                         |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Workers Scripts: Edit**    | エッジ、キャッシュ用 Worker、デプロイエージェント、各デプロイの Function のアップロード。エッジのバージョンとデプロイの管理、Cron Triggers と `workers.dev` での公開の設定。 |
-| **Workers KV Storage: Edit** | エッジとランタイムキャッシュの KV 名前空間、および `deploy.storage` に指定した `kv` ストア。                                                                                 |
-| **Workers R2 Storage: Edit** | 全デプロイのファイルを保持するバケット、プロジェクトのロック（空の R2 バケット）、および `deploy.storage` に指定した `r2` ストア。                                           |
-| **D1: Edit**                 | `deploy.storage` に `d1` データベースを指定した場合のみ。                                                                                                                    |
-
-トークンは `CLOUDFLARE_API_TOKEN` から読み取ります。トークンで複数のアカウントにアクセスできる場合は `CLOUDFLARE_ACCOUNT_ID` も設定します。1 つなら自動で特定します。アカウント ID は Cloudflare ダッシュボードのアカウントのページに表示されます。
-
-:::caution
-トークンをプロジェクトにコミットするファイルに書いたり、フラグとして渡したりしないでください。`upwind deploy` にトークン用のフラグはありません。シェル、シークレットマネージャー、CI のシークレットから読み取ってください。
-:::
-
-### cf または Wrangler のログインを使う
-
-手元のマシンでは、トークンなしでもデプロイできます。`CLOUDFLARE_API_TOKEN` が未設定のとき、`upwind deploy`、`deployments`、`rollback`、`destroy` は `cf auth login` のログインを使い、それがなければ `wrangler login` のログインを使います。
-
-```sh
-cf auth login   # または: wrangler login
-upwind deploy
-```
-
-- **どのログインを使うか**。先に `cf` のログインを、次に Wrangler のログインを探し、最初に見つかったものを使います。どれを使ったかは `upwind: reaching the account with the cf login` のように表示します。ログインはあっても使えない場合（トークンの期限が切れて更新できない、OS のキーチェーンを読み取れない、など）は警告を表示し、代わりにもう一方の CLI のログインを使うことはしません。
-- **どのプロファイルか**。その CLI 自身がプロジェクトのディレクトリーで使うプロファイルです。`CLOUDFLARE_AUTH_PROFILE` で指定したもの、なければ `cf auth activate` や `wrangler auth activate` でディレクトリーに結び付けたもの、それもなければ既定のプロファイルを使います。
-- **トークン**。アプリのコードが動く前に、CLI が保存している場所（ファイルまたは OS のキーチェーン）から読み取ります。期限が切れれば、長いビルドの途中でも更新します。更新したトークンは CLI 自身と同じように保存し直すので、CLI はそのまま使い続けられます。
-- **権限とアカウント**。ログインのスコープで許されていないリクエストは Cloudflare に拒否され、実行はその応答を表示して止まります。`--scopes` でスコープを絞ってログインした場合は、指定せずにログインし直してください。ログインで複数のアカウントにアクセスできる場合は、トークンと同じく `CLOUDFLARE_ACCOUNT_ID` を設定します。
-
-`CLOUDFLARE_API_TOKEN` が設定されていれば、常にログインより優先します。`--build-only` はログインを探しません。CI ではトークンを使ってください。ログインにはブラウザーでの操作が必要です。
-
-## 認証情報の扱い
-
-`upwind deploy` は `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` を読み取ると、**`upwind.config.ts` やビルドの実行前に、自身の環境から両方を削除します**。`upwind preview`、`deployments`、`rollback`、`destroy` も同様です。意図せず残っていた認証情報がアプリのコードに渡ることを防ぐため、`CF_ACCOUNT_ID`、`CF_API_KEY`、`CF_API_TOKEN`、`CF_EMAIL`、`CLOUDFLARE_API_KEY`、`CLOUDFLARE_API_USER_SERVICE_KEY`、`CLOUDFLARE_EMAIL` も削除します。
-
-[`cf` または Wrangler のログイン](#use-a-cf-or-wrangler-login)は環境変数には入りません。CLI が保存している場所に置かれたままで、そこはあなたとして動くコードからも読み取れます。
-
-これでリスクは減りますが、完全には隔離できません。同じユーザーとして動くコードからは、OS を介してプロセス起動時の環境を読み取れるためです。トークンがある環境でビルドを絶対に実行させたくない場合は、処理を分けてください。トークンのない環境で `upwind deploy --build-only` を使ってビルドし、トークンのある環境で `upwind deploy --prebuilt` を使ってデプロイします。[CI からデプロイする](/docs/deploy/ci) で分け方を紹介しています。
+## 初めてデプロイする
 
 :::prompt{title="このアプリを初めて Cloudflare にデプロイする" description="環境変数 CLOUDFLARE_API_TOKEN を設定するか、手元のマシンで cf または Wrangler にログインしてから、プロジェクトで作業するコーディングエージェントに貼り付けてください。"}
 `upwind deploy` でこの Upwind アプリを私の Cloudflare アカウントにデプロイしてください。
 
-1. ツールを確認してください。プロジェクトの package.json のバージョン範囲ではなく、`node_modules` 以下にある `upwind` と `@stayingupwind/adapter` の各 `package.json` からインストール済みバージョンを読み、両者が同じであることを確認してください。`upwind deploy` は別バージョンのアダプターを拒否します。0.5.0 より古ければ、そこで止めて Upwind の更新を促してください。0.4.0 に `upwind deploy` はありません。
-2. 認証情報の値を表示せずに、`CLOUDFLARE_API_TOKEN` が設定済みか確認してください（例 `test -n "$CLOUDFLARE_API_TOKEN" && echo set`）。未設定でも `upwind` が 0.8.0 以降なら、`cf` または Wrangler のログインを代わりに使えます。そのまま進み、手順 5 のドライランで `upwind: reaching the account with the` に続けてログインの名前が表示されることを確認してください。表示されなければ止めて、トークンの設定かログインを私に依頼してください。`upwind` が 0.8.0 より古ければログインは使えないため、止めてトークンの設定を依頼してください。トークンやシークレットの値は決してファイルに書き込まないでください。
+1. ツールを確認してください。プロジェクトの package.json のバージョン範囲ではなく、`node_modules` 以下にある `upwind` と `@stayingupwind/adapter` の各 `package.json` からインストール済みバージョンを読み、両者が同じであることを確認してください。`upwind deploy` は別バージョンのアダプターを拒否します。
+2. 認証情報の値を表示せずに、`CLOUDFLARE_API_TOKEN` が設定済みか確認してください（例 `test -n "$CLOUDFLARE_API_TOKEN" && echo set`）。未設定でも、`cf` または Wrangler のログインを代わりに使えます。そのまま進み、手順 5 のドライランで `upwind: reaching the account with the` に続けてログインの名前が表示されることを確認してください。表示されなければ止めて、トークンの設定かログインを私に依頼してください。トークンやシークレットの値は決してファイルに書き込まないでください。
 3. `upwind.config.ts` を開いてください（なければプロジェクトルートに `export default { … };` の形で作成）。`deploy` セクションを追加し、アカウント上のプロジェクト名を `name` に設定してください。英字で始め、英小文字、数字、連続しないハイフンで 2～24 文字にします。すでに `upwind.jsonc` または `upwind.json` があれば、そちらを編集してください。`upwind.config.ts`、`upwind.jsonc`、`upwind.json` の順で最初に見つかったファイルだけが読み込まれます。既存の `crons` などのキーは残してください。これらのファイルがなく `vercel.json` に `crons` がある場合、その `crons` を作成するファイルにコピーしてください。Upwind の設定ファイルがあると `vercel.json` は読み込まれなくなります。
 4. サインイン機能や cron ジョブがある場合は、必要なシークレット（`AUTH_SECRET`、`CRON_SECRET` など）を私に確認し、名前を `deploy.secrets` に追加して、環境変数に値を設定するよう私に依頼してください。
 5. `upwind deploy --dry-run` を実行してください。プロジェクトがビルドされ、実行計画が表示されます。問題があればプロジェクト内で修正できるものを直して再実行してください。アカウント側の問題（workers.dev サブドメインがない、Worker 数が多すぎる、名前が使用済みなど）があれば止めて報告してください。
@@ -68,8 +37,6 @@ upwind deploy
 
 アプリのコードや `next.config` を含め、Upwind の設定以外のファイルは変更しないでください。選んだプロジェクト名、URL、デプロイ ID、デプロイ時に表示されたすべての警告を報告してください。
 :::
-
-## 初めてデプロイする
 
 :::steps
 1. プロジェクトに名前を付ける
@@ -86,11 +53,17 @@ upwind deploy
 
    名前は英小文字、数字、連続しないハイフンで 2～24 文字とし、英字で始め、英字か数字で終えます。後で変更すると、名前の変更にはならず、元のプロジェクトを残したまま**新しい**プロジェクトがデプロイされます。
 
-2. 認証情報を設定する
+2. ログインする
+
+   ```sh
+   wrangler login   # または: cf auth login
+   ```
+
+   API トークンを使う場合は、ログインの代わりに環境変数に設定します。どちらの場合も、複数のアカウントにアクセスできるときは `CLOUDFLARE_ACCOUNT_ID` も設定します。
 
    ```sh
    export CLOUDFLARE_API_TOKEN=… # 「API トークンを作成する」で取得したトークン
-   export CLOUDFLARE_ACCOUNT_ID=… # トークンが複数のアカウントにアクセスできる場合のみ
+   export CLOUDFLARE_ACCOUNT_ID=…
    ```
 
 3. 実行計画を確認する
@@ -158,20 +131,7 @@ upwind: the deploy stopped before building: nothing was built, nothing on the ac
   to see the plan without an account: upwind deploy --dry-run
 ```
 
-**実行計画**では、このデプロイの Function、全デプロイで共有する 5 個の Worker、このデプロイで作成するもの、ロールバック用に保持する以前のデプロイ、切り替え時にプロジェクトが保持する最大の Worker 数を分けて表示します。Function が 1 個のアプリを初めてデプロイする場合、作成する Worker は 12 個ではなく 6 個です。トークンもログインもない場合、アカウントに依存する数は推定値として示します。
-
-```console nocopy
-upwind: shop, deployment dpl_4fJq8ZrT2mKx9WbN3cYhV
-  this deployment: 1 Worker of its own — app as shop-b7kq2mx4ntz6vr3wy5pd2jhce-app
-  shared by every deployment: shop-edge, shop-cache, shop-cache-read, shop-prefetch, shop-agent
-  to create (an estimate, the account was not read): 6 Workers on the project's first deploy, 1 Worker on a later one
-  kept to roll back to: 5 earlier deployments, each with its Functions; with them, this project holds at most 12 Workers (500 is the most a deploy lets an account hold)
-  upwind's own storage: KV upwind:shop:edge-state, upwind:shop:cache-state; R2 shop-artifacts; the R2 bucket upwind--shop--deploy-lock only while a deploy runs
-  reached at: shop-edge on workers.dev
-  account: not read, so nothing about it was checked — what it holds, its limits and what is live there (set CLOUDFLARE_API_TOKEN, or log in with `cf auth login` or `wrangler login`, to check them)
-upwind: a dry run: nothing on the account was changed
-  next: `upwind deploy --prebuilt` deploys this same build; `upwind deploy` builds it again
-```
+**実行計画**では、このデプロイの Function、全デプロイで共有する 5 個の Worker、このデプロイで作成するもの、ロールバック用に保持する以前のデプロイ、切り替え時にプロジェクトが保持する最大の Worker 数を分けて表示します。Function が 1 個のアプリを初めてデプロイする場合、作成する Worker は 6 個です。トークンもログインもないドライランでは、アカウントに依存する数を推定値として示します。
 
 `--prebuilt` でデプロイできるのは、`upwind deploy --build-only` または `--dry-run` で作成し、それを識別する記録が付いたビルドだけです。`upwind build` によるビルドは対象外です。
 
@@ -196,6 +156,79 @@ upwind: summary of this failure, with no secrets, paths, account or log in it �
   upwind 0.9.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
   next: upwind deploy --dry-run
 ```
+
+## デプロイが公開されるまで
+
+安全のため、デプロイが応答するまではトラフィックを振り向けません。処理の順序は次のとおりです。
+
+1. プロジェクトを**ビルド**します。`upwind build` に先立ってデプロイ ID（`dpl_` に 21 文字を加えたもの）を決め、全アセットに付与します。全 Function にランタイムキャッシュのホストを組み込みます。開発用データベースの内容で公開ページを生成しないよう、**ページのプリレンダリング中はストレージを公開しません**。ビルドを識別する情報を `.arkor/upwind-deploy.json` に書き出します。
+2. アカウントにアクセスする前に**ビルドと設定をチェック**します（拒否される条件は [トラブルシューティング](#troubleshooting) を参照）。
+3. **プロジェクトのロックを取得**し、アカウント情報を読みます。同一プロジェクトでデプロイ、ロールバック、削除を同時に実行することはできません。
+4. **ストアを探し、なければ作成**して、変更のあったキャッシュ用 Worker をアップロードします。
+5. **公開の準備**として、バケットにファイルを、Workers に Function を 4 件ずつ並行してアップロードします。
+6. トラフィックをまだ受け取らない**エッジの新バージョンをアップロード**します。`--message`（既定では `upwind deploy <deployment>`）のメモを付けます。
+7. **チェックします**。バージョンを指定して `/__upwind/deployment` にリクエストを送り、新しいデプロイとして応答するまで最大 90 秒待ちます。続いて `deploy.checks` の各パスにアクセスします。5xx、エッジにデプロイがないことを示す応答、応答なしのいずれかで失敗します。リダイレクトはたどらず、3xx と 4xx は合格です。`{ path, expect }` の形で書いたチェックは、指定にないステータスでも失敗します（[チェック](/docs/reference/configuration#checks)）。
+8. **切り替えます**。すべて合格した場合に限り、トラフィックの 100% を新バージョンに振り向けます。1 つでも失敗した場合は公開中のバージョンを維持し、失敗内容を表示します。
+9. バージョンを指定せずにサイトにアクセスして、新しいデプロイとして応答することを最大 60 秒待って**確認**します。エッジの `workers.dev` での公開範囲を `workersDev` の指定に合わせて絞り込み、Cron Triggers を設定します。
+10. 新しいデプロイの公開を確認したら、`keep` の件数を超えた古いデプロイを**整理**し、残したものと削除したものを表示します（[デプロイの管理とロールバック](/docs/deploy/deployments) を参照）。
+
+**初回**のデプロイには保護すべき既存のデプロイがないため、アップロードと同時に公開し、後から確認します。チェックに失敗しても公開状態のままで、コマンドは失敗します。
+
+途中で停止したデプロイは再実行できます。書き込み済みのものはダイジェストかデプロイ ID で再び見つけられます。
+
+### 終了コード
+
+| コード | 意味                                                                                                                                                                                                                                                  |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`    | デプロイを公開し、そのデプロイとして応答することを確認済み。問題のないドライランと `--build-only` のビルドも同じです。                                                                                                                                |
+| `1`    | その他の失敗。アカウントの変更前に拒否された、チェックに失敗した（`failed its checks, and nothing was switched`）、初回デプロイが公開されたものの正常に動かない、実行中に別の操作でエッジが変更された、Cron Triggers を設定できなかった場合などです。 |
+| `3`    | 新しいデプロイにトラフィックを切り替えましたが、時間内にそのデプロイからの応答を確認できませんでした。反映中の可能性があります。`/__upwind/deployment` を開いて確認してください。                                                                     |
+| その他 | ビルドの失敗。`next build` の終了コードです。                                                                                                                                                                                                         |
+
+## 認証情報
+
+手元のマシンでは、Wrangler か `cf` で一度ログインします。CI では API トークンを設定します。`CLOUDFLARE_API_TOKEN` が設定されていれば、常にログインより優先します。
+
+### cf または Wrangler のログインを使う
+
+`CLOUDFLARE_API_TOKEN` が未設定のとき、`upwind deploy`、`deployments`、`rollback`、`destroy` は `cf auth login` のログインを使い、それがなければ `wrangler login` のログインを使います。
+
+```sh
+cf auth login   # または: wrangler login
+upwind deploy
+```
+
+- **どのログインを使うか**。先に `cf` のログインを、次に Wrangler のログインを探し、最初に見つかったものを使います。どれを使ったかは `upwind: reaching the account with the cf login` のように表示します。ログインはあっても使えない場合（トークンの期限が切れて更新できない、OS のキーチェーンを読み取れない、など）は警告を表示し、代わりにもう一方の CLI のログインを使うことはしません。
+- **どのプロファイルか**。その CLI 自身がプロジェクトのディレクトリーで使うプロファイルです。`CLOUDFLARE_AUTH_PROFILE` で指定したもの、なければ `cf auth activate` や `wrangler auth activate` でディレクトリーに結び付けたもの、それもなければ既定のプロファイルを使います。
+- **トークン**。アプリのコードが動く前に、CLI が保存している場所（ファイルまたは OS のキーチェーン）から読み取ります。期限が切れれば、長いビルドの途中でも更新します。更新したトークンは CLI 自身と同じように保存し直すので、CLI はそのまま使い続けられます。
+- **権限とアカウント**。ログインのスコープで許されていないリクエストは Cloudflare に拒否され、実行はその応答を表示して止まります。`--scopes` でスコープを絞ってログインした場合は、指定せずにログインし直してください。ログインで複数のアカウントにアクセスできる場合は、トークンと同じく `CLOUDFLARE_ACCOUNT_ID` を設定します。
+
+`--build-only` はログインを探しません。CI ではトークンを使ってください。ログインにはブラウザーでの操作が必要です。
+
+### API トークンを作成する
+
+Cloudflare ダッシュボードの **My Profile → API Tokens → Create Token** でカスタムトークンを作成します（[Cloudflare のガイド](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)）。デプロイ先アカウントに対し、次の **Account** 権限を付与します。
+
+| 権限                         | 用途                                                                                                                                                                         |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Workers Scripts: Edit**    | エッジ、キャッシュ用 Worker、デプロイエージェント、各デプロイの Function のアップロード。エッジのバージョンとデプロイの管理、Cron Triggers と `workers.dev` での公開の設定。 |
+| **Workers KV Storage: Edit** | エッジとランタイムキャッシュの KV 名前空間、および `deploy.storage` に指定した `kv` ストア。                                                                                 |
+| **Workers R2 Storage: Edit** | 全デプロイのファイルを保持するバケット、プロジェクトのロック（空の R2 バケット）、および `deploy.storage` に指定した `r2` ストア。                                           |
+| **D1: Edit**                 | `deploy.storage` に `d1` データベースを指定した場合のみ。                                                                                                                    |
+
+トークンは `CLOUDFLARE_API_TOKEN` から読み取ります。トークンで複数のアカウントにアクセスできる場合は `CLOUDFLARE_ACCOUNT_ID` も設定します。1 つなら自動で特定します。アカウント ID は Cloudflare ダッシュボードのアカウントのページに表示されます。
+
+:::caution
+トークンをプロジェクトにコミットするファイルに書いたり、フラグとして渡したりしないでください。`upwind deploy` にトークン用のフラグはありません。シェル、シークレットマネージャー、CI のシークレットから読み取ってください。
+:::
+
+### 認証情報の扱い
+
+`upwind deploy` は `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` を読み取ると、**`upwind.config.ts` やビルドの実行前に、自身の環境から両方を削除します**。`upwind preview`、`deployments`、`rollback`、`destroy` も同様です。意図せず残っていた認証情報がアプリのコードに渡ることを防ぐため、`CF_ACCOUNT_ID`、`CF_API_KEY`、`CF_API_TOKEN`、`CF_EMAIL`、`CLOUDFLARE_API_KEY`、`CLOUDFLARE_API_USER_SERVICE_KEY`、`CLOUDFLARE_EMAIL` も削除します。
+
+[`cf` または Wrangler のログイン](#use-a-cf-or-wrangler-login)は環境変数には入りません。CLI が保存している場所に置かれたままで、そこはあなたとして動くコードからも読み取れます。
+
+ビルドは、トークンのあるマシンで、あなたとして動きます。両方を分けるには、トークンのない環境で `upwind deploy --build-only` を使ってビルドし、トークンのある環境で `upwind deploy --prebuilt` を使ってデプロイします。[CI からデプロイする](/docs/deploy/ci) で分け方を紹介しています。
 
 ## `deploy` の設定
 
@@ -247,8 +280,8 @@ export default {
 
 設定ファイルが条件に合わないと `@stayingupwind/adapter: <file>: <where>: <what>` が表示され、処理が停止します。
 
-:::note[`UpwindConfig` 型について]
-アダプターはこのファイル用の `UpwindConfig` 型をエクスポートしており、0.8.0 から npm パッケージに型宣言が付属します。この型を使うと、書いた内容を TypeScript でチェックできます（[TypeScript でファイルをチェックする](/docs/develop/configuration#check-the-file-with-typescript)）。ここでの例は、どのバージョンでも動く通常のオブジェクトをエクスポートしています。
+:::tip
+アダプターがエクスポートする `UpwindConfig` 型を使うと、このファイルに書いた内容を TypeScript でチェックできます。[TypeScript でファイルをチェックする](/docs/develop/configuration#check-the-file-with-typescript)をご覧ください。
 :::
 
 ## デプロイで作成されるリソース
@@ -278,34 +311,6 @@ export default {
 
 - 古いデプロイを整理する前のピーク時に超える場合は、アカウントの不要な Worker を削除してください。
 - 整理した後でも超える場合は、`deploy.keep`（または `--keep`）を減らすか、アカウントの不要な Worker を削除してください。
-
-## デプロイが公開されるまで
-
-安全のため、デプロイが応答するまではトラフィックを振り向けません。処理の順序は次のとおりです。
-
-1. プロジェクトを**ビルド**します。`upwind build` に先立ってデプロイ ID（`dpl_` に 21 文字を加えたもの）を決め、全アセットに付与します。全 Function にランタイムキャッシュのホストを組み込みます。開発用データベースの内容で公開ページを生成しないよう、**ページのプリレンダリング中はストレージを公開しません**。ビルドを識別する情報を `.arkor/upwind-deploy.json` に書き出します。
-2. アカウントにアクセスする前に**ビルドと設定をチェック**します（拒否される条件は [トラブルシューティング](#troubleshooting) を参照）。
-3. **プロジェクトのロックを取得**し、アカウント情報を読みます。同一プロジェクトでデプロイ、ロールバック、削除を同時に実行することはできません。
-4. **ストアを探し、なければ作成**して、変更のあったキャッシュ用 Worker をアップロードします。
-5. **公開の準備**として、バケットにファイルを、Workers に Function を 4 件ずつ並行してアップロードします。
-6. トラフィックをまだ受け取らない**エッジの新バージョンをアップロード**します。`--message`（既定では `upwind deploy <deployment>`）のメモを付けます。
-7. **チェックします**。バージョンを指定して `/__upwind/deployment` にリクエストを送り、新しいデプロイとして応答するまで最大 90 秒待ちます。続いて `deploy.checks` の各パスにアクセスします。5xx、エッジにデプロイがないことを示す応答、応答なしのいずれかで失敗します。リダイレクトはたどらず、3xx と 4xx は合格です。`{ path, expect }` の形で書いたチェックは、指定にないステータスでも失敗します（[チェック](/docs/reference/configuration#checks)）。
-8. **切り替えます**。すべて合格した場合に限り、トラフィックの 100% を新バージョンに振り向けます。1 つでも失敗した場合は公開中のバージョンを維持し、失敗内容を表示します。
-9. バージョンを指定せずにサイトにアクセスして、新しいデプロイとして応答することを最大 60 秒待って**確認**します。エッジの `workers.dev` での公開範囲を `workersDev` の指定に合わせて絞り込み、Cron Triggers を設定します。
-10. 新しいデプロイの公開を確認したら、`keep` の件数を超えた古いデプロイを**整理**し、残したものと削除したものを表示します（[デプロイの管理とロールバック](/docs/deploy/deployments) を参照）。
-
-**初回**のデプロイには保護すべき既存のデプロイがないため、アップロードと同時に公開し、後から確認します。チェックに失敗しても公開状態のままで、コマンドは失敗します。
-
-途中で停止したデプロイは再実行できます。書き込み済みのものはダイジェストかデプロイ ID で再び見つけられます。
-
-### 終了コード
-
-| コード | 意味                                                                                                                                                                                                                                                  |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`    | デプロイを公開し、そのデプロイとして応答することを確認済み。問題のないドライランと `--build-only` のビルドも同じです。                                                                                                                                |
-| `1`    | その他の失敗。アカウントの変更前に拒否された、チェックに失敗した（`failed its checks, and nothing was switched`）、初回デプロイが公開されたものの正常に動かない、実行中に別の操作でエッジが変更された、Cron Triggers を設定できなかった場合などです。 |
-| `3`    | 新しいデプロイにトラフィックを切り替えましたが、時間内にそのデプロイからの応答を確認できませんでした。反映中の可能性があります。`/__upwind/deployment` を開いて確認してください。                                                                     |
-| その他 | ビルドの失敗。`next build` の終了コードです。                                                                                                                                                                                                         |
 
 ## フラグ
 
@@ -482,15 +487,41 @@ export default {
 | `secrets-store-secret` | `storeId`、`secretName`                   | `secrets_store_secret`。コードでは `await env.NAME.get()` を呼び出す                    |
 | `images`               | なし                                      | `images`。自分のコード用。エッジへの Images のバインドは引き続き `deploy.images` で行う |
 
-**変更前にチェックします**。ビルドの前に、ストレージ名、シークレット名、デプロイ自体がバインドする名前と重なるバインディング名を拒否します。Upwind がプロジェクト用に作成する Worker を指定した `service` や `durable-object` も拒否します。トークンがあれば、プロジェクトのロックを取得する前にアカウントの情報を読み、存在しない参照先を拒否します。対象は Worker、Hyperdrive の設定、ストアにないシークレットやスコープに Workers が含まれないシークレットです。読み取るのはメタデータだけで、シークレットの値は読みません。トークンで参照先を読み取れない場合は、チェックしなかったことを表示して続行します。その場合はアップロードを受け付ける際に Cloudflare がチェックします。
+### コードからバインディングを読む
+
+Function のバインディングは、Cloudflare の `cloudflare:workers` モジュールの `env` にあります。使う関数の中でインポートします。
+
+```ts title="lib/database-url.ts"
+/** デプロイ後は Hyperdrive のアドレス、手元では DATABASE_URL を返す。 */
+export async function databaseUrl(): Promise<string> {
+  if (process.env.DATABASE_URL !== undefined) return process.env.DATABASE_URL;
+  const { env } = await import(/* turbopackIgnore: true */ 'cloudflare:workers');
+  return env.DB.connectionString;
+}
+```
+
+```ts title="cloudflare.d.ts"
+declare module 'cloudflare:workers' {
+  /** このアプリが読む `deploy.bindings` のバインディング。 */
+  export const env: {
+    DB: { connectionString: string };
+  };
+}
+```
+
+`next build` と `upwind dev` は、コードを Node.js で読み込みます。Node.js にこのモジュールはないので、ファイルの先頭で `import` するとビルドが失敗します。開発中は、この例の `DATABASE_URL` のように別の方法で同じものにつなぎます。型の宣言は、アプリが読むバインディングを TypeScript に伝えるためのものです。
+
+### デプロイ前のチェック
+
+ビルドの前に、ストレージ名、シークレット名、デプロイ自体がバインドする名前と重なるバインディング名を拒否します。Upwind がプロジェクト用に作成する Worker を指定した `service` や `durable-object` も拒否します。トークンがあれば、プロジェクトのロックを取得する前にアカウントの情報を読み、存在しない参照先を拒否します。対象は Worker、Hyperdrive の設定、ストアにないシークレットやスコープに Workers が含まれないシークレットです。読み取るのはメタデータだけで、シークレットの値は読みません。トークンで参照先を読み取れない場合は、チェックしなかったことを表示して続行します。その場合はアップロードを受け付ける際に Cloudflare がチェックします。
 
 **プロジェクト自身のエッジ**。`<name>-edge` への `service` バインディングは、サイトへのすべてのリクエストが通る Worker につながります。プロジェクトの初回デプロイではエッジより先に Function をアップロードするため、初回デプロイではこのバインディングを拒否します。一度このバインディングなしでデプロイしてから追加してください。
 
 **権限**。Hyperdrive の設定をチェックするには **Hyperdrive: Read**、シークレットをチェックするには **Secrets Store: Read** が必要です。Cloudflare の [Secrets Store のドキュメント](https://developers.cloudflare.com/secrets-store/access-control/) によると、Secrets Store バインディングを持つ Worker をデプロイするトークンには **Account Secrets Store: Edit** が必要で、シークレットのスコープには Workers を含める必要があります。Upwind がシークレットを書き込むことはありません。
 
-**`upwind dev` と `upwind preview` では使えません**。どちらもアカウントにアクセスせず、代わりのものもバインドしません。プレビューでは、これらのバインディングはデプロイ後にしかバインドされないことを警告します。これらを読み取るコードは手元では何も見つけられないため、デプロイ先でテストしてください。
+**`upwind dev` と `upwind preview` ではバインドされません**。どちらもアカウントにアクセスしないためです。これらを読むコードは、ドメインを向ける前に、デプロイの `workers.dev` のアドレスでテストしてください。
 
-**まだ対応していないもの**。アプリ自身で定義する Durable Objects、Workflows、既存の KV 名前空間、R2 バケット、D1 データベース、キュー、その他の種類のバインディングです。`deploy.storage` は空のストアを新しく作成するもので、既存のストアは取り込みません。
+**そのほかは Worker を通して使います**。既存の KV 名前空間、R2 バケット、D1 データベース、キューは、それをバインドした Worker を用意し、`service` バインディングで呼び出します。アプリ自身のストアにしたい場合は、[`deploy.storage`](#storage) でストアを作り、[データをコピー](/docs/get-started/from-opennext#copy-your-data)してください。
 
 ## cron ジョブ
 
@@ -549,11 +580,11 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 
 プロジェクトのロックは、コマンドが保持している間 R2 バケットを 1 個使い、コマンドごとに管理 API リクエストを 2 回追加で消費します。[R2 の上限](https://developers.cloudflare.com/r2/platform/limits/) に含まれます。Workers、KV、R2、D1、Images の利用料は通常どおり自分のアカウントに請求されます。
 
-## デプロイでまだ対応していない機能
+## デプロイが拒否するビルド
 
 次の機能があると、アカウントを変更する前に各メッセージを表示してデプロイを中止します。
 
-- **独自の Durable Objects** の場合は `the build has Durable Objects of its own (…), which a self-hosted deployment does not bind yet`。別の Worker が所有する名前空間は `deploy.bindings`（`type: 'durable-object'` と `scriptName`）でバインドできます。`upwind deploy --dry-run` は、自分のクラスについて、それぞれを置く Worker と必要になる SQLite の初期化を案として表示します。これは事前確認だけのものです。名前空間の所有者やマイグレーションの状態は確認せず、実際のデプロイは引き続きこのビルドを拒否します。
+- **独自の Durable Objects** の場合は `the build has Durable Objects of its own (…), which a self-hosted deployment does not bind yet`。クラスを専用の Worker としてデプロイし、その名前空間を `deploy.bindings`（`type: 'durable-object'` と `scriptName`）でバインドしてください。`upwind deploy --dry-run` は、各クラスを置く Worker と、必要になる SQLite の初期化を案として表示します。
 - **Workflow SDK のワークフロー**の場合は `the build runs workflows, and a self-hosted deployment runs no workflow World yet`
 - **Cloudflare Workflows** の場合は `the build has Cloudflare Workflows, which require a host that provisions a scoped Workflow execution service`
 - **ルートゲート**の場合は ``the build declares route gates, which `upwind deploy` does not bind yet; deploy it with a host that binds those gates``
@@ -566,7 +597,6 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 
 | メッセージ                                                                                                                                                                                           | 対処法                                                                                                                                                                                                                                                                |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ``unknown command `deploy`; the commands are `dev` and `build` ``                                                                                                                                    | インストール済みの `upwind` は `upwind deploy` の導入前のバージョンです。`upwind` と `@stayingupwind/adapter` を一緒に同じバージョンに更新してください。                                                                                                              |
 | `CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used, and a deploy reaches your Cloudflare account with one of them`                                                           | 実行環境に `CLOUDFLARE_API_TOKEN` を設定するか、手元のマシンなら [`cf` または Wrangler](#use-a-cf-or-wrangler-login) でログインしてください。                                                                                                                         |
 | `the API token reaches no account; give it access to the one to deploy to`                                                                                                                           | Cloudflare でトークンのアカウントリソースを編集してください。                                                                                                                                                                                                         |
 | `the API token reaches N accounts; name one in CLOUDFLARE_ACCOUNT_ID`                                                                                                                                | `CLOUDFLARE_ACCOUNT_ID` を設定してください。                                                                                                                                                                                                                          |

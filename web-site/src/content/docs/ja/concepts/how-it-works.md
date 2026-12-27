@@ -203,23 +203,7 @@ export default createAdapter({
 
 このファイルを `NEXT_ADAPTER_PATH` に指定して、アプリの `next build` を実行します。
 
-| `createAdapter` のオプション                        | ホストが指定するもの                                                                                                           |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `cacheHostModule`                                   | ランタイムがキャッシュの読み書きに使うモジュール                                                                               |
-| `workflowWorldModule`                               | Workflow SDK が実行情報を保存する World                                                                                        |
-| `durableObjects`                                    | ホストが登録する Durable Object クラス。クラスごとに Function としてビルド                                                     |
-| `functions.split`                                   | 大規模アプリを複数の Function に分割する許可と上限                                                                             |
-| `instrumentationModules`                            | ホスト独自のモジュール。`register` と `onRequestError` はアプリの `instrumentation.ts` より先に実行                            |
-| `clientInstrumentationSource`                       | React のハイドレーション前にブラウザーで実行するソース                                                                         |
-| `hostConfigFiles`                                   | プロジェクト設定の読み込み元として、`upwind.*` の後、`vercel.json` の前に探す追加のファイル名                                  |
-| `sourceMaps`                                        | ソースマップを配信対象外の blob として保持（`true` または `'project'`）                                                        |
-| `unshippedOutputs`                                  | プリフェッチセグメントを独自のストレージから配信するホスト向けに、Function からそのデータをすべて除外（`'prefetch-segments'`） |
-| `unshippedPrerenderBodies`                          | 大きなプリレンダリング済みの本文を Function から除外                                                                           |
-| `target`                                            | Workers 向け（既定）またはネイティブ Node.js サーバー向けのビルド                                                              |
-| `cloudflareWorkflows`、`edgeInstrumentationModules` | Cloudflare Workflows のクラスと、エッジランタイム用の計測コード                                                                |
-| `classInstrumentationModules`                       | 各 Durable Object と Workflow Worker で、クラスより先に `register` が実行されるホスト独自のモジュール                          |
-
-各オプションの詳細は[アダプターリファレンス](/docs/reference/adapter)、エッジと Function 間の全ヘッダーは[プロトコルリファレンス](/docs/reference/protocol)にあります。ホストを構築する手順は[その他のホスト](/docs/deploy/other-hosts)をご覧ください。
+ホストを構築する手順は[その他のホスト](/docs/deploy/other-hosts)をご覧ください。`createAdapter` の全オプションは[アダプターリファレンス](/docs/reference/adapter)、エッジと Function 間の全ヘッダーは[プロトコルリファレンス](/docs/reference/protocol)にあります。
 
 ## 各コマンドの役割
 

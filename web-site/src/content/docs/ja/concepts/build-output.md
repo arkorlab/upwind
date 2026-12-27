@@ -225,7 +225,7 @@ Next.js 16.4 以降ではテーブルをまとめることがあります（`exp
 | `.pdf`, `.mp4`, `.webm`, `.mp3`                   | `application/pdf`, `video/mp4`, `video/webm`, `audio/mpeg`         |
 | その他                                            | `application/octet-stream`                                         |
 
-以下の拡張子には 0.8.0 から対応しています。0.7.0 までは `application/octet-stream` になります。
+文書、アーカイブ、3D モデル、メディアのファイルも、それぞれの種類で配信します。
 
 | 拡張子                           | `contentType`                                                |
 | -------------------------------- | ------------------------------------------------------------ |
@@ -343,7 +343,7 @@ gzip 圧縮後のサイズは `dependencies.json` に記録されますが、上
 | `patches`                            | Next.js のコードの書き換えごとの `{ patch, file, edits, notes }`                                                                                                                          |
 | `dynamicRequires`                    | バンドラーが追跡できなかった `require` や `import()` の呼び出し。エラー処理がない場合はビルドが失敗するが、Turbopack ランタイム自身の読み込みなどアダプターが安全と把握している一部は例外 |
 | `guardedRequires`                    | 上記のうち、`try` 内にあり `catch` で失敗を処理する読み込み。記録のみで拒否はしない                                                                                                       |
-| `wasmModules`、`compiledWasmModules` | バンドルがインポートした WebAssembly と、公開先のグローバル名またはモジュール名                                                                                                           |
+| `wasmModules`、`compiledWasmModules` | バンドルがインポートした WebAssembly と、公開先のグローバル名またはモジュール名。:badge[次のリリース]{tone="next"} パッケージが内蔵するものも記録                                         |
 | `unresolved`                         | ランタイムが遅延インポートするパッケージのうち、該当モジュールが見つからなかった指定子。記録のみで拒否はしない                                                                            |
 | `edge`                               | Function のエッジ向けバンドルについての同じ記録                                                                                                                                           |
 | `linked`                             | ES モジュールとしてリンクしたパッケージについての同じ記録                                                                                                                                 |

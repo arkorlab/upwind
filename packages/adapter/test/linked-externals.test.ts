@@ -15,6 +15,7 @@ import {
   linkedModuleBanner,
   linkedModuleName,
 } from '../src/linked-externals.ts';
+import { WasmCollector } from '../src/wasm.ts';
 
 const IDS = ['@scope/linked-one-1111111111111111', '@scope/linked-two-2222222222222222'];
 const roots: string[] = [];
@@ -34,6 +35,7 @@ async function carried(root: string, ids: readonly string[]) {
     workDir: root,
     kind: 'app',
     ids,
+    wasm: new WasmCollector(),
   });
   assert.ok(result !== undefined);
   const files = await Promise.all(
@@ -399,6 +401,7 @@ describe('a package the build links for the runtime to import', () => {
       workDir: path.join(dir, 'work'),
       kind: 'app',
       ids: [ID, 'unlinked-0123456789abcdef/entry'],
+      wasm: new WasmCollector(),
     });
 
     expect(linked?.modules.map((module) => module.name)).toStrictEqual([ID]);
@@ -436,6 +439,7 @@ export function Auth({ method, require = null, load }) {
       workDir: path.join(dir, 'work'),
       kind: 'app',
       ids: [ID],
+      wasm: new WasmCollector(),
     });
 
     // The one load it makes is still told.
@@ -461,6 +465,7 @@ export function load(file, name) {
       workDir: path.join(dir, 'work'),
       kind: 'app',
       ids: [ID],
+      wasm: new WasmCollector(),
     });
 
     expect(linked?.trace.dynamicLoads.map((load) => load.text)).toStrictEqual([
@@ -481,6 +486,7 @@ export function load(file, name) {
         workDir: path.join(dir, 'work'),
         kind: 'app',
         ids: ['unlinked-0123456789abcdef/entry'],
+        wasm: new WasmCollector(),
       }),
     ).resolves.toBeUndefined();
   });

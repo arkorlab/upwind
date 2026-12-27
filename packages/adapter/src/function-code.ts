@@ -11,7 +11,7 @@ import { type BlobStore, contentTypeFor } from './blobs.ts';
 import { buildPaths } from './build-paths.ts';
 import { apartFrom, assembled, type CompiledFile, FilesApart } from './compiled-files.ts';
 import { composedMap } from './composed-map.ts';
-import { bundled, type BundleTrace } from './dependencies.ts';
+import { bundled, type BundleTrace, compiledIn } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import { bundleEdge } from './edge.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
@@ -134,6 +134,7 @@ async function bundleApp(
       patches: sinks.patches,
       stubs: sinks.stubs,
       wasmModules: sinks.wasm,
+      ...compiledIn(sinks.embedded),
       dynamicLoads: [...apart.flatMap((file) => file.dynamicLoads), ...dynamicLoadsInChunk(chunk)],
       forbidden: [...forbidden],
     },
@@ -170,6 +171,7 @@ async function writeAppBundle(
     stubs: [],
     externals: new Set(),
     wasm: [],
+    embedded: [],
     linked: new Set(),
   };
   const pageRuntime: PageRuntimeRequire[] = [];
@@ -259,16 +261,11 @@ async function linkedModules(
 }
 
 /**
- * The WebAssembly the bundles read, as modules of the Function's: stored, and not kept in memory for
- * every Function of a build that splits its routes.
+ * The WebAssembly the bundles read, as modules of the Function's, after the one that publishes it
+ * (`wasmEntrySource`): stored, and not kept in memory for every Function of a build that splits its
+ * routes.
  */
 async function wasmModules(blobStore: BlobStore, wasm: WasmCollector): Promise<FunctionModule[]> {
-  // Whenever the runtime bundle was built with a `./wasm.mjs` to import — which is decided
-  // before the app bundle has resolved its `?module` imports — the module has to be there, even
-  // if in the end nothing read any of the WebAssembly the traces offered.
-  if (!wasm.hasCandidates) {
-    return [];
-  }
   const read = wasm.modules;
   const modules: FunctionModule[] = [
     {
@@ -327,6 +324,7 @@ async function bundleCode(input: FunctionCodeInput, workDir: string): Promise<Fu
           distDir,
           workDir,
           entries: input.edgeEntries,
+          wasm: input.wasm,
           instrumentation: input.edgeInstrumentation,
           ...(carriesMaps(input.sourceMaps) && { sourceMaps: true, keptMaps: input.keptMaps }),
         }),
@@ -341,6 +339,7 @@ async function bundleCode(input: FunctionCodeInput, workDir: string): Promise<Fu
     workDir,
     kind: name,
     ids: app.linked,
+    wasm: input.wasm,
   });
   const registered = async (
     module: string,

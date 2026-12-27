@@ -14,14 +14,13 @@ A workflow is work that takes longer than a request and must not be lost halfway
 | In the build         | A Function of its own, `functions.workflow`, on QuickJS         | A Function per class, `functions.cloudflareWorkflows`                             |
 | Who runs it deployed | A host that provides a World                                    | A host that provides Workflow execution                                           |
 
-Neither runs on a deployment made by `upwind deploy` yet; see [Where workflows run](#where-workflows-run).
+On your own Cloudflare account, keep a Cloudflare Workflow in [a Worker of its own](https://developers.cloudflare.com/workflows/get-started/guide/), deployed with Wrangler, and start its runs from your app over a [service binding](/docs/deploy/cloudflare#resources-already-on-your-account) in `deploy.bindings`.
 
 ## Before you begin
 
 - **`upwind` and `@stayingupwind/adapter`** from the same release, with the adapter set in `next.config` (`adapterPath`), as a new Upwind app has it.
 - **For the Workflow SDK:** `workflow` 5.0.0 or later. Earlier versions cannot run on Workers, and the build refuses them.
 - **For Cloudflare Workflows:** `@stayingupwind/sdk`, from the same release as `upwind`.
-- **A host** that runs the kind you use, to deploy.
 
 ## The Workflow SDK
 
@@ -285,7 +284,7 @@ Execution, the private Workflow bindings scoped to the project, adapters for the
 | `upwind deploy`                               | Refused: `the build runs workflows, and a self-hosted deployment runs no workflow World yet`                                                                                       | Refused: `the build has Cloudflare Workflows, which require a host that provisions a scoped Workflow execution service`        |
 | `upwind build --target=node`                  | A host World is refused: `@stayingupwind/adapter: native Node deployments do not support host instrumentation or a host Workflow World; project instrumentation remains supported` | Refused: `@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows` |
 
-`upwind deploy` refuses rather than deploying the app without its workflows.
+`upwind deploy` refuses a build with workflows of its own, rather than deploying the app without them.
 
 ## Troubleshooting
 

@@ -4,14 +4,15 @@ sidebar: Containers
 description: Durable Object の背後でコンテナーイメージを実行します。`container` の登録、コンテナーを起動して通信するクラス、`upwind dev` でのローカル Docker の利用、ホストが提供する機能を説明します。
 ---
 
-Container を使うと、別の言語で書いたサービス、ヘッドレスブラウザー、ネイティブの依存関係があるツールなど、独自の Linux イメージをアプリと並行して実行できます。コンテナーの起動とアクセスは [Durable Object](/docs/storage/durable-objects) が担います。オブジェクトごとに専用のコンテナーインスタンスを持ちます。ルートは通常どおりオブジェクトを呼び出し、オブジェクトがコンテナーを起動して処理を転送します。`upwind dev` と `upwind build` では Upwind が手元の Docker でイメージをビルドまたは取得し、デプロイ先では Containers に対応するホストが実行します。このページでは登録、クラス、ローカル開発、ホストの役割を説明します。
+Container を使うと、別の言語で書いたサービス、ヘッドレスブラウザー、ネイティブの依存関係があるツールなど、独自の Linux イメージをアプリと並行して実行できます。コンテナーの起動とアクセスは [Durable Object](/docs/storage/durable-objects) が担います。オブジェクトごとに専用のコンテナーインスタンスを持ちます。ルートは通常どおりオブジェクトを呼び出し、オブジェクトがコンテナーを起動して処理を転送します。`upwind dev` と `upwind build` では、Upwind が手元の Docker でイメージをビルドまたは取得します。
+
+**本番では、** Containers に対応するホストが動かします。自分の Cloudflare アカウントで動かすには、オブジェクトとコンテナーを[専用の Worker](https://developers.cloudflare.com/containers/get-started/) として Wrangler でデプロイし、`deploy.bindings` で[オブジェクトの名前空間をバインド](/docs/deploy/cloudflare#resources-already-on-your-account)します。
 
 ## 始める前に
 
 - **Durable Objects がローカルで動作すること。** Container は Durable Object の登録情報に含まれるため、先に [Durable Objects](/docs/storage/durable-objects) の手順で設定します。
 - **Docker。** `PATH` が通った Docker 互換の CLI と、その CLI が接続できる稼働中のエンジンが必要です。イメージのビルドと実行の対象は `linux/amd64` なので、エンジンが amd64 イメージを実行できる必要があります（Arm マシンではエミュレーションを使用）。
 - **初回はネットワーク接続が必要です。** Miniflare がコンテナーの外向き通信のルーティングに使うイメージと、Dockerfile で指定したベースイメージを取得するためです。
-- デプロイには **Containers を実行できるホスト** が必要です。`upwind deploy` は対応していません。[実行できる環境](#where-they-run)を参照してください。
 
 :::prompt{title="Durable Object の背後でコンテナーを実行する" description="`upwind dev` ですでにローカルの Durable Object を実行しているアプリでコーディングエージェントに貼り付けてください。小さな HTTP コンテナーと、そこにアクセスするルートを追加します。"}
 この Next.js アプリに Container を追加し、Upwind がローカルで実行する Durable Object から利用できるようにしてください。Docker が起動している必要があります。`docker info` が失敗したら作業を止めて知らせてください。
@@ -159,13 +160,13 @@ Native-dependent Functions require a Container-capable host. Automatic Container
 
 ## 実行できる環境
 
-| 環境                                | Containers                                                                                                                                                                                                                                                                             |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `upwind dev` と `upwind build`      | 手元の Docker でビルドまたは取得し、ローカルで実行します。                                                                                                                                                                                                                             |
-| Containers に対応したホスト         | ホストが実行します。                                                                                                                                                                                                                                                                   |
-| `upwind preview` と `upwind deploy` | ほかの Durable Object と同様、拒否されます。`… has Durable Objects of its own (JOBS) …` `upwind deploy --dry-run` は、ほかの Durable Object なら案を表示しますが、Container を使うものは拒否します。`Durable Object binding "JOBS" requires a Container; this preview is SQLite-only.` |
-| `upwind build --target=node`        | 拒否されます。`@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`                                                                                                                                                    |
-| Vercel                              | 利用できません。                                                                                                                                                                                                                                                                       |
+| 環境                                | Containers                                                                                                                                                                                                                                                  |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `upwind dev` と `upwind build`      | 手元の Docker でビルドまたは取得し、ローカルで実行します。                                                                                                                                                                                                  |
+| Containers に対応したホスト         | ホストが実行します。                                                                                                                                                                                                                                        |
+| `upwind preview` と `upwind deploy` | ビルド自体がオブジェクトを登録していると拒否します。`… has Durable Objects of its own (JOBS) …`。`upwind deploy` は、専用の Worker が動かすオブジェクトを [`deploy.bindings`](/docs/deploy/cloudflare#resources-already-on-your-account) でバインドします。 |
+| `upwind build --target=node`        | 拒否されます。`@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`                                                                                                                         |
+| Vercel                              | 利用できません。                                                                                                                                                                                                                                            |
 
 ## トラブルシューティング
 

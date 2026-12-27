@@ -4,7 +4,9 @@ sidebar: Private services
 description: Call a private service your host publishes to the app — `service(name)` from `@stayingupwind/sdk/service`, a native `Fetcher` reached without the public Internet.
 ---
 
-A private service is another application — an internal API, a backend in another language, a team's service — that your host connects to your app directly. Your app calls it with `fetch`, and the request goes over a service binding: it never leaves the platform, and the service needs no public hostname or token of its own. `@stayingupwind/sdk/service` gives you the binding by name. This page is for app developers whose host publishes services, and for hosts that do.
+A private service is another application — an internal API, a backend in another language, a team's service — that your host connects to your app directly. Your app calls it with `fetch`, and the request goes over a service binding: it never leaves the platform, and the service needs no public hostname or token of its own. `@stayingupwind/sdk/service` gives you the binding by name.
+
+**On your own Cloudflare account,** name the other Worker in `deploy.bindings`, with [`type: 'service'`](/docs/deploy/cloudflare#resources-already-on-your-account), and [read it from `env`](/docs/deploy/cloudflare#read-a-binding-in-your-code) in place of `service()`. The rest of this page is for a host that publishes services.
 
 ```ts title="app/api/orders/route.ts"
 import { service } from '@stayingupwind/sdk/service';
@@ -136,13 +138,13 @@ See [Storage and services](/docs/storage/overview) for what `published()` return
 
 ## Where services exist
 
-| Where                                       | Services                                                                                                                                                                                                                                         |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `upwind dev`, `upwind build`                | None. `service()` answers `undefined`.                                                                                                                                                                                                           |
-| `upwind preview`                            | None.                                                                                                                                                                                                                                            |
-| `upwind deploy`                             | None. It publishes only the D1, KV and R2 stores `deploy.storage` names. A `service` in [`deploy.bindings`](/docs/deploy/cloudflare#resources-already-on-your-account) binds another Worker to your Functions, but `service()` does not find it. |
-| A host that publishes services              | The services it publishes, under the names it gives them.                                                                                                                                                                                        |
-| A Node.js Container Function on such a host | The same names, as an object with only `fetch`, which accepts only `http:` and `https:` URLs (`invalid Node service URL` otherwise) and does not follow redirects.                                                                               |
+| Where                                       | Services                                                                                                                                                                                                                          |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `upwind dev`, `upwind build`                | None. `service()` answers `undefined`.                                                                                                                                                                                            |
+| `upwind preview`                            | None.                                                                                                                                                                                                                             |
+| `upwind deploy`                             | The Workers you name in [`deploy.bindings`](/docs/deploy/cloudflare#resources-already-on-your-account), which your code [reads from `env`](/docs/deploy/cloudflare#read-a-binding-in-your-code). `service()` answers `undefined`. |
+| A host that publishes services              | The services it publishes, under the names it gives them.                                                                                                                                                                         |
+| A Node.js Container Function on such a host | The same names, as an object with only `fetch`, which accepts only `http:` and `https:` URLs (`invalid Node service URL` otherwise) and does not follow redirects.                                                                |
 
 ## What a host does
 
@@ -150,12 +152,11 @@ A host publishes a service the way it publishes storage: an entry `{ type: 'serv
 
 ## Troubleshooting
 
-| You see                                           | Why                                                                                                                         | Fix                                                                        |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `service('ORDERS')` is `undefined`                | Nothing is published under that name here: local development, `upwind deploy`, a typo, or a host that has not published it. | Check the name with your host, and keep a fallback for where it is absent. |
-| `Cannot find module '@stayingupwind/sdk/service'` | The installed SDK is 0.4.0 or older, which has no `service()`.                                                              | Upgrade it, with `upwind` and the adapter, to the same current version.    |
-| `TypeError` about an invalid URL from `fetch`     | A relative URL was passed.                                                                                                  | Pass an absolute URL, such as `new URL('/path', request.url).href`.        |
-| `invalid Node service URL`                        | A non-HTTP URL in a Node.js Container Function.                                                                             | Use an `http:` or `https:` URL.                                            |
+| You see                                       | Why                                                                                                                         | Fix                                                                        |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `service('ORDERS')` is `undefined`            | Nothing is published under that name here: local development, `upwind deploy`, a typo, or a host that has not published it. | Check the name with your host, and keep a fallback for where it is absent. |
+| `TypeError` about an invalid URL from `fetch` | A relative URL was passed.                                                                                                  | Pass an absolute URL, such as `new URL('/path', request.url).href`.        |
+| `invalid Node service URL`                    | A non-HTTP URL in a Node.js Container Function.                                                                             | Use an `http:` or `https:` URL.                                            |
 
 ## Related
 
