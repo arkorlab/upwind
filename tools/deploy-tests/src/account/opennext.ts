@@ -19,7 +19,7 @@ import { applicationEnv, install, run, type Variables } from './run.ts';
  * revalidation queue and the tag cache.
  */
 
-const ASSETS = path.join('.open-next', 'assets');
+const ASSETS = { directory: path.join('.open-next', 'assets'), binding: 'ASSETS' };
 /** A date the Workers runtime has had for a while, so that a run a month from now is the same. */
 const COMPATIBILITY_DATE = '2026-12-01';
 
@@ -32,7 +32,7 @@ export function wranglerConfig(name: string, env: readonly EnvEntry[]): Record<s
     compatibility_flags: ['nodejs_compat', 'global_fetch_strictly_public'],
     workers_dev: false,
     preview_urls: false,
-    assets: { directory: ASSETS, binding: 'ASSETS' },
+    assets: { ...ASSETS },
     services: [{ binding: 'WORKER_SELF_REFERENCE', service: name }],
     r2_buckets: [{ binding: 'NEXT_INC_CACHE_R2_BUCKET', bucket_name: `${name}-cache` }],
     durable_objects: {
@@ -46,16 +46,26 @@ export function wranglerConfig(name: string, env: readonly EnvEntry[]): Record<s
   };
 }
 
-/** Written beside the application; with `images`, bound to Cloudflare Images as well. */
+/** Use the same asset routing in the local build and preview. */
 export function writeConfig(
   appDir: string,
   name: string,
   env: readonly EnvEntry[],
-  images = false,
+  localPreview = false,
 ): void {
   const config = {
     ...wranglerConfig(name, env),
-    ...(images && { images: { binding: 'IMAGES' } }),
+    // The default intercepts public files before middleware and next.config headers can run.
+    // https://opennext.js.org/cloudflare/howtos/assets. Leave billable account routing alone.
+    ...(localPreview && {
+      images: { binding: 'IMAGES' },
+      assets: {
+        ...ASSETS,
+        run_worker_first: true,
+        html_handling: 'none',
+        not_found_handling: 'none',
+      },
+    }),
   };
   writeFileSync(path.join(appDir, 'wrangler.jsonc'), `${JSON.stringify(config, undefined, 2)}\n`);
 }
@@ -88,6 +98,22 @@ export function cloudflareVariables(api: string): Variables {
   };
 }
 
+/** Keep adapter tooling out of the application's TypeScript program. */
+export function prepareOpenNextBuild(appDir: string, localPreview: boolean): string[] {
+  // An injected *.ts imports Worker globals into a fixture with skipLibCheck: false. OpenNext
+  // accepts this same configuration as JavaScript. Keep the fixture's own type checks intact.
+  const config = localPreview ? 'open-next.config.mjs' : 'open-next.config.ts';
+  copyFileSync(adapterFile('opennext', 'open-next.config.ts'), path.join(appDir, config));
+  writeConfig(appDir, 'dt', [], localPreview);
+  writeAssetHeaders(appDir);
+  return [
+    'exec',
+    'opennextjs-cloudflare',
+    'build',
+    ...(localPreview ? ['--openNextConfigPath', config] : []),
+  ];
+}
+
 async function build(
   appDir: string,
   { deadline, images }: BuildOptions,
@@ -98,18 +124,12 @@ async function build(
     depend(manifest, name, version);
   }
   writeManifest(appDir, manifest);
-  copyFileSync(
-    adapterFile('opennext', 'open-next.config.ts'),
-    path.join(appDir, 'open-next.config.ts'),
-  );
-  // Read by the build as well, for the date and the flags; the name is the deployment's to give.
-  writeConfig(appDir, 'dt', [], images);
-  writeAssetHeaders(appDir);
+  const command = prepareOpenNextBuild(appDir, images);
   const options = { cwd: appDir, env: applicationEnv(), deadline };
   await install(options);
   // It runs `pnpm build`: the script the harness wrote, and the application's own `prebuild` before
   // it, which `applicationEnv` sees to.
-  await run('pnpm', ['exec', 'opennextjs-cloudflare', 'build'], options);
+  await run('pnpm', command, options);
   // Where Next.js wrote it, which is where OpenNext reads it as well. Its own copy, among the assets,
   // is below the application's base path.
   return { buildId: readFileSync(path.join(appDir, '.next', 'BUILD_ID'), 'utf8').trim() };
@@ -119,8 +139,8 @@ async function deploy(deployment: Deployment): Promise<Deployed> {
   const { appDir, name, relay, deadline } = deployment;
   writeConfig(appDir, name, deployment.env);
   const marker = markerPath(name);
-  mkdirSync(path.join(appDir, ASSETS, path.dirname(marker)), { recursive: true });
-  writeFileSync(path.join(appDir, ASSETS, marker), name);
+  mkdirSync(path.join(appDir, ASSETS.directory, path.dirname(marker)), { recursive: true });
+  writeFileSync(path.join(appDir, ASSETS.directory, marker), name);
   // Made ahead of it: it makes the bucket itself only where the build left something to put in it.
   await relay.createBucket(`${name}-cache`);
   await run('pnpm', ['exec', 'opennextjs-cloudflare', 'deploy'], {

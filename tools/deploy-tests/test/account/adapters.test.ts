@@ -1,9 +1,52 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { pinned } from '../../src/account/manifest.ts';
-import { wranglerConfig } from '../../src/account/opennext.ts';
+import { prepareOpenNextBuild, wranglerConfig, writeConfig } from '../../src/account/opennext.ts';
 import { checkMetadata } from '../../src/account/upload.ts';
 import { aheadOfNext, namedOutput, vinextManifest } from '../../src/account/vinext.ts';
+
+describe('OpenNext application preparation', () => {
+  it('preserves strict type checking and serves assets behind middleware in local preview', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'opennext-'));
+    try {
+      const tsconfig = path.join(dir, 'tsconfig.json');
+      const strict = JSON.stringify({
+        compilerOptions: { skipLibCheck: false },
+        include: ['**/*.ts'],
+      });
+      writeFileSync(tsconfig, strict);
+      expect(prepareOpenNextBuild(dir, true)).toStrictEqual([
+        'exec',
+        'opennextjs-cloudflare',
+        'build',
+        '--openNextConfigPath',
+        'open-next.config.mjs',
+      ]);
+      expect(existsSync(path.join(dir, 'open-next.config.mjs'))).toBe(true);
+      expect(existsSync(path.join(dir, 'open-next.config.ts'))).toBe(false);
+      expect(readFileSync(tsconfig, 'utf8')).toBe(strict);
+      const config = (): unknown =>
+        JSON.parse(readFileSync(path.join(dir, 'wrangler.jsonc'), 'utf8'));
+      const assets = {
+        binding: 'ASSETS',
+        directory: '.open-next/assets',
+        run_worker_first: true,
+        html_handling: 'none',
+        not_found_handling: 'none',
+      };
+      expect(config()).toMatchObject({ assets });
+      writeConfig(dir, 'dt', ENV, true);
+      expect(config()).toMatchObject({ assets, vars: { FEATURE: 'on' } });
+      expect(wranglerConfig(NAME, ENV)).not.toHaveProperty('assets.run_worker_first');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 const NAME = 'dt-20123456789-6lrojz3cm';
 const ENV = [{ name: 'FEATURE', value: 'on', secret: false }] as const;

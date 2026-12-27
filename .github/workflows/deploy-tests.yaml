@@ -728,7 +728,7 @@ jobs:
           NEXT_TEST_CLEANUP_SCRIPT_PATH: ${{ github.workspace }}/adapter/tools/deploy-tests/scripts/e2e-cleanup.sh
           # Where each application is served: a host, or this runner (`tools/deploy-tests/src/target.ts`).
           ADAPTER_TEST_TARGET: ${{ matrix.target }}
-          # Where the deploy hook records how far each application got, for another adapter's.
+          # Where the deploy hook records how far each application got, for all local targets.
           ADAPTER_TEST_RECORDS_DIR: ${{ runner.temp }}/deploy-records
           # The Node.js each application is built and served under, where it is not the harness's 24.
           ADAPTER_TEST_NODE_DIR: ${{ steps.application-node.outputs.dir }}
