@@ -57,6 +57,10 @@ catalog:
   redis: 6.4.0
   sequelize-pool: 7.1.0
   tarn: 3.1.2
+  # The HTTP client the packages of Elasticsearch, Vercel Blob and Discord ask through, which asks
+  # with `fetch` in a Function (`undici-clients.ts` in `@stayingupwind/runtime`): the adapter's suite
+  # runs it in workerd. Tests only.
+  undici: 8.14.1
   # What `got` 12 to 15 asks through, which the adapter's suite loads in workerd
   # (`http2-wrapper.ts`). Tests only.
   http2-wrapper: 2.2.1

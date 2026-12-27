@@ -1,5 +1,14 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -21,6 +30,8 @@ export const dynamic = 'force-dynamic';
 export const { GET, POST } = toNextHandler(config);
 `;
 
+vi.mock(import('node:fs/promises'), { spy: true });
+
 /** The one file upwind writes into a project's source: which projects get it. */
 describe('the generated auth route', () => {
   let dir: string;
@@ -41,6 +52,10 @@ describe('the generated auth route', () => {
 
   function routeFile(name = 'route.ts'): string {
     return path.join(dir, 'app/%5F%5Fupwind/auth/[...all]', name);
+  }
+
+  function filesBesideRoute(): Promise<string[]> {
+    return readdir(path.dirname(routeFile()));
   }
 
   it.each([
@@ -86,16 +101,23 @@ describe('the generated auth route', () => {
     expect(existsSync(path.join(dir, 'app/%5F%5Fupwind'))).toBe(false);
   });
 
-  it("replaces an earlier release's, whose `dynamic` a project with `cacheComponents` does not build with", async () => {
-    await writeFile(path.join(dir, 'auth.ts'), "import '@stayingupwind/auth';");
-    await mkdir(path.dirname(routeFile()), { recursive: true });
-    await writeFile(routeFile(), EARLIER_ROUTE);
-    await prepareAuth(dir);
+  it.each([
+    ['as it was written', EARLIER_ROUTE],
+    ['as Git checks it out on Windows', EARLIER_ROUTE.replaceAll('\n', '\r\n')],
+  ])(
+    "replaces an earlier release's, whose `dynamic` a project with `cacheComponents` does not build with, %s",
+    async (_name, earlier) => {
+      await writeFile(path.join(dir, 'auth.ts'), "import '@stayingupwind/auth';");
+      await mkdir(path.dirname(routeFile()), { recursive: true });
+      await writeFile(routeFile(), earlier);
+      await prepareAuth(dir);
 
-    await expect(readFile(routeFile(), 'utf8')).resolves.toBe(
-      EARLIER_ROUTE.replace("export const dynamic = 'force-dynamic';\n\n", ''),
-    );
-  });
+      await expect(readFile(routeFile(), 'utf8')).resolves.toBe(
+        EARLIER_ROUTE.replace("export const dynamic = 'force-dynamic';\n\n", ''),
+      );
+      await expect(filesBesideRoute()).resolves.toStrictEqual(['route.ts']);
+    },
+  );
 
   it("goes with the config where it is an earlier release's", async () => {
     await mkdir(path.dirname(routeFile()), { recursive: true });
@@ -105,14 +127,32 @@ describe('the generated auth route', () => {
     expect(existsSync(path.join(dir, 'app/%5F%5Fupwind'))).toBe(false);
   });
 
-  it('is left as it is once somebody has changed it', async () => {
+  describe('once somebody has changed it', () => {
     const edited = `${EARLIER_ROUTE}export const maxDuration = 30;\n`;
-    await writeFile(path.join(dir, 'auth.ts'), "import '@stayingupwind/auth';");
-    await mkdir(path.dirname(routeFile()), { recursive: true });
-    await writeFile(routeFile(), edited);
-    await prepareAuth(dir);
 
-    await expect(readFile(routeFile(), 'utf8')).resolves.toBe(edited);
+    beforeEach(async () => {
+      await writeFile(path.join(dir, 'auth.ts'), "import '@stayingupwind/auth';");
+      await mkdir(path.dirname(routeFile()), { recursive: true });
+    });
+
+    it('is left as it is', async () => {
+      await writeFile(routeFile(), edited);
+      await prepareAuth(dir);
+
+      await expect(readFile(routeFile(), 'utf8')).resolves.toBe(edited);
+    });
+
+    it('is left as it is where the change is saved as it is being replaced', async () => {
+      await writeFile(routeFile(), EARLIER_ROUTE);
+      vi.mocked(rename).mockImplementationOnce(async (from, to) => {
+        await writeFile(from, edited);
+        await rename(from, to);
+      });
+      await prepareAuth(dir);
+
+      await expect(readFile(routeFile(), 'utf8')).resolves.toBe(edited);
+      await expect(filesBesideRoute()).resolves.toStrictEqual(['route.ts']);
+    });
   });
 
   it('is written for a config that has its instance from elsewhere, where the package is installed', async () => {

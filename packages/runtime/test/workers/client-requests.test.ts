@@ -98,17 +98,19 @@ describe('a request made with node:http', () => {
     ]);
   });
 
-  it('is told to go on where it asks before it sends its body', async () => {
-    const asked = serve(() => new Response('stored'));
-    const headers = { Expect: '100-continue' };
-    const request = http.request(URL_ASKED, { method: 'PUT', headers });
-    request.once('continue', () => {
-      request.end('a file');
-    });
+  it.each(['100-continue', '100-Continue'])(
+    'is told to go on where it asks before it sends its body, with %s',
+    async (expected) => {
+      const asked = serve(() => new Response('stored'));
+      const request = http.request(URL_ASKED, { method: 'PUT', headers: { Expect: expected } });
+      request.once('continue', () => {
+        request.end('a file');
+      });
 
-    await expect(text(await answerTo(request))).resolves.toBe('stored');
-    expect(asked).toMatchObject([{ method: 'PUT', body: 'a file' }]);
-  });
+      await expect(text(await answerTo(request))).resolves.toBe('stored');
+      expect(asked).toMatchObject([{ method: 'PUT', body: 'a file' }]);
+    },
+  );
 
   it('is not told to go on where it asked nothing', async () => {
     serve(() => new Response('stored'));
@@ -119,6 +121,19 @@ describe('a request made with node:http', () => {
     await answerTo(request);
 
     expect(told).not.toHaveBeenCalled();
+  });
+
+  it("goes past Next.js's data cache, and leaves the application's `fetch` as it was", async () => {
+    const application = vi.fn<typeof fetch>().mockResolvedValue(new Response('answered'));
+    vi.stubGlobal('fetch', application);
+    const request = http.get(URL_ASKED);
+
+    await expect(text(await answerTo(request))).resolves.toBe('answered');
+    expect(application).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ href: URL_ASKED }),
+      expect.objectContaining({ next: { internal: true } }),
+    );
+    expect(globalThis.fetch).toBe(application);
   });
 
   it('has the socket its listeners are given, each once', async () => {

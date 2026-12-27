@@ -81,7 +81,6 @@
     "next-16-5-2": "npm:next@16.5.2",
     "next-16-5-3": "npm:next@16.5.3",
     "nodemailer": "catalog:",
-    "nodemailer-9": "npm:nodemailer@9.1.1",
     "pg": "catalog:",
     "postgres": "catalog:",
     "postgres-4": "npm:postgres@4.3.0",
@@ -91,8 +90,12 @@
     "sequelize-pool": "catalog:",
     "tarn": "catalog:",
     "typescript": "catalog:",
+    "undici": "catalog:",
+    "undici-6": "npm:undici@6.29.2",
+    "undici-7": "npm:undici@7.30.5",
     "vitest": "catalog:",
-    "ws": "catalog:"
+    "ws": "catalog:",
+    "ws-7": "npm:ws@7.5.16"
   },
   "peerDependencies": {
     "next": ">=16.2.0 <17"

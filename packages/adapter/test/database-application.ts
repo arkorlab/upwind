@@ -58,16 +58,29 @@ export interface Answer {
 
 export interface RunningApplication {
   get(pathname: string): Promise<Answer>;
+  /** Asks for `pathname` for a visitor who leaves after so many milliseconds. */
+  leave(pathname: string, after: number): Promise<void>;
   close(): Promise<void>;
 }
 
 /** What the runtime has ready before any of the application is evaluated (`environment.ts`). */
-const ENVIRONMENT = `
-import { installBufferWrites } from ${JSON.stringify(runtimeModule('buffer-writes'))};
-import { installRequestContext } from ${JSON.stringify(REQUEST_CONTEXT)};
-installRequestContext();
-installBufferWrites();
-`;
+const INSTALLED: ReadonlyMap<string, string> = new Map([
+  ['builtin-arguments', 'installBuiltinArguments'],
+  ['client-requests', 'installClientRequests'],
+  ['connecting-sockets', 'installConnectingSockets'],
+  ['debug-lines', 'installDebugLines'],
+  ['event-handlers', 'installEventHandlers'],
+  ['named-hosts', 'installNamedHosts'],
+  ['request-context', 'installRequestContext'],
+  ['tls-connections', 'installTlsConnections'],
+]);
+
+const ENVIRONMENT = [...INSTALLED]
+  .map(
+    ([name, install]) =>
+      `import { ${install} } from ${JSON.stringify(runtimeModule(name))};\n${install}();\n`,
+  )
+  .join('');
 
 /** A request is served inside the runtime's request context, as a Function serves it. */
 const ENTRY = `
@@ -230,11 +243,26 @@ async function bundled(
     : await viaLinkedModules(root, entry, application);
 }
 
+/** The Worker an application is, by which it is bound to itself. */
+const NAME = 'databases';
+
+/** What a request says of a visitor who leaves: after how many milliseconds. */
+const LEAVES_AFTER = 'x-leaves-after';
+
 function mainModule({ path: application }: WorkerModule): WorkerModule {
   const contents = `
 import * as application from ${JSON.stringify(`./${path.posix.basename(application)}`)};
 const { handle } = application.default ?? application;
-export default { fetch: (request, env, ctx) => handle(request, ctx) };
+export default {
+  async fetch(request, env, ctx) {
+    const leaves = request.headers.get('${LEAVES_AFTER}');
+    if (leaves === null) return await handle(request, ctx);
+    // As the edge asks a Function, by its binding: what it asked ends with the visitor's request.
+    const signal = AbortSignal.timeout(Number(leaves));
+    const answer = env.FUNCTION.fetch(request.url, { signal });
+    return Response.json(await answer.then(() => 'answered', () => 'left'));
+  },
+};
 `;
   return { type: 'ESModule', path: '/bundle/main.mjs', contents };
 }
@@ -260,25 +288,32 @@ export async function startApplication(
     if (first === undefined) throw new Error('no application');
     const started = new Miniflare(
       convertV4MiniflareOptions({
-        name: 'databases',
+        name: NAME,
         compatibilityDate: FUNCTION_COMPATIBILITY_DATE,
         compatibilityFlags: [...FUNCTION_COMPATIBILITY_FLAGS],
         modulesRoot: '/bundle',
         modules: [mainModule(first), ...modules],
         bindings: { ...application.environment },
+        serviceBindings: { FUNCTION: NAME },
         cf: false,
         telemetry: { enabled: false },
         log: new Log(LogLevel.NONE),
       }),
     );
     runtime = started;
-    const get = async (pathname: string): Promise<Answer> => {
+    const ask = async (pathname: string, headers = {}): Promise<Answer> => {
       const response = await started.dispatchFetch(`https://app.test${pathname}`, {
+        headers,
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       return { status: response.status, body: await response.json() };
     };
-    return { get, close };
+    const leave = async (pathname: string, after: number): Promise<void> => {
+      const answer = await ask(pathname, { [LEAVES_AFTER]: String(after) });
+
+      expect(answer).toStrictEqual({ status: 200, body: 'left' });
+    };
+    return { get: (pathname) => ask(pathname), leave, close };
   } catch (error) {
     await close();
     throw error;

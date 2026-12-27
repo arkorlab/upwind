@@ -100,7 +100,9 @@ function redisClients() {
     selected,
     selecting: selected.select(2),
     '/ioredis-duplicate': listening(kept.duplicate()),
+    '/ioredis-moved': listening(new Redis(__REDIS_URL__)),
     lazy: listening(new Redis(__REDIS_URL__, { lazyConnect: true })),
+    closed: listening(new Redis(__REDIS_URL__, { lazyConnect: true })),
     '/ioredis-cluster': listening(new Cluster([{ host, port: Number(port) }])),
   };
 }
@@ -211,7 +213,7 @@ async function mongodbRoute(pathname, { client, heard, items }) {
 }
 
 async function redisRoute(pathname, clients) {
-  const { heard, kept, lazy, selected, selecting } = clients;
+  const { closed, heard, kept, lazy, selected, selecting } = clients;
   switch (pathname) {
     case '/ioredis': {
       const { status } = kept;
@@ -230,6 +232,16 @@ async function redisRoute(pathname, clients) {
       if (status === 'wait') await lazy.connect();
       return [status, await lazy.ping()];
     }
+    case '/ioredis-closed': {
+      await closed.connect();
+      try {
+        return await closed.ping();
+      } finally {
+        closed.disconnect();
+      }
+    }
+    case '/ioredis-moving':
+      return await clients['/ioredis-moved'].select(3);
     case '/ioredis-heard':
       return heard;
     default: {
@@ -345,6 +357,16 @@ describe(
     /** The connections that sent `command` to the Redis server. */
     function redisConnections(command: string): Set<number> {
       return connectionsOf(redis.commands, (sent) => sent.command.join(' ') === command);
+    }
+
+    /** Has requests ask for `pathname`, each of which reads its key in `database`. */
+    async function expectDatabase(pathname: string, database: number, body: string): Promise<void> {
+      await expectAnswers(pathname, body);
+      const connections = redisConnections(`GET ${pathname}`);
+      const there = redisConnections(`SELECT ${String(database)}`);
+
+      expect(connections.size).toBe(REQUESTS);
+      expect([...connections].filter((connection) => !there.has(connection))).toStrictEqual([]);
     }
 
     it("serves each request of mysql2's pool from a connection of its own, after() included", async () => {
@@ -481,12 +503,7 @@ describe(
     });
 
     it('serves an ioredis client as the application left it: on a database, a duplicate, not connected yet', async () => {
-      await expectAnswers('/ioredis-selected', '');
-      const asked = redisConnections('GET /ioredis-selected');
-
-      expect(asked.size).toBe(REQUESTS);
-      expect(redisConnections('SELECT 2')).toStrictEqual(expect.objectContaining(asked));
-
+      await expectDatabase('/ioredis-selected', 2, '');
       await expectAnswers('/ioredis-duplicate', 'its value');
 
       await expect(get('/ioredis-lazy')).resolves.toStrictEqual({
@@ -498,6 +515,19 @@ describe(
         status: 200,
         body: ['ready', 'PONG'],
       });
+    });
+
+    it('serves an ioredis client on the database a later request selected', async () => {
+      await expect(get('/ioredis-moving')).resolves.toStrictEqual({ status: 200, body: 'OK' });
+
+      await expectDatabase('/ioredis-moved', 3, 'its value');
+    });
+
+    it('serves an ioredis client that each request connects and then disconnects', async () => {
+      const before = redisConnections('PING').size;
+      await expectAnswers('/ioredis-closed', 'PONG');
+
+      expect(redisConnections('PING').size - before).toBe(REQUESTS);
     });
 
     it("serves ioredis's cluster", async () => {

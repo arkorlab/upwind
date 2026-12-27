@@ -404,6 +404,8 @@ nothing, so a change is seen once the project is built again, and it deploys not
   lockfile an upgrade rewrote — is served as it was built, and the files are named. So is a Function
   built without the runtime cache's host, by an older upwind or a plain `next build`: every cache
   read of it is a miss.
+- **A request that ends without an answer is printed with the reason.** Its visitor sees a 502 alone, and
+  the application may have logged nothing: one that waits for what never comes is ended by workerd.
 - **Cron jobs fire only with `--crons`.** Each job of the build is then a GET of its path on its
   schedule, in UTC, sent as a deployment's edge sends it — `user-agent: upwind-cron/1.0`, the
   schedule in `x-vercel-cron-schedule`, and `CRON_SECRET` as a bearer token where the secrets hold

@@ -1,15 +1,19 @@
 import { Buffer } from 'node:buffer';
 
 import { perRequest } from './per-request.ts';
+import { lastingAnswer } from './postgres-answers.ts';
 
 export { scopedIoredis } from './ioredis-clients.ts';
-export { scopedMailPool } from './mail-pools.ts';
+export { lastingMailer, scopedMailPool } from './mail-pools.ts';
 export { scopedMariadbPool } from './mariadb-pools.ts';
 export { bulkTopology, scopedMongoClient } from './mongo-clients.ts';
 export { scopedMysqlPool } from './mysql-pools.ts';
 export { scopedRedis } from './redis-clients.ts';
-export { scopedSequelizePool } from './sequelize-pools.ts';
+export { observedStream } from './observed-streams.ts';
+export { scopedCloudflareSocket } from './pg-sockets.ts';
+export { lastingConnections, scopedSequelizePool } from './sequelize-pools.ts';
 export { scopedTarnPool } from './tarn-pools.ts';
+export { fetchingUndiciClient, knownConnectors } from './undici-clients.ts';
 
 /**
  * The database clients an application creates once, at module scope, served one per request: those
@@ -110,7 +114,7 @@ function forwarding<T extends Callable>(current: () => T): T {
   // function's `prototype` is one), and is constructible, which an arrow function is not.
   const target = forwarded.bind(undefined) as unknown as T;
   return new Proxy(target, {
-    apply: (_target, self, args): unknown => Reflect.apply(current(), self, args),
+    apply: (_target, self, args): unknown => lastingAnswer(Reflect.apply(current(), self, args)),
     construct: (_target, args, derived): Record<PropertyKey, unknown> => {
       /** A class, as far as a Proxy over one constructs it. */
       type Constructible = new (...args: unknown[]) => Record<PropertyKey, unknown>;
@@ -287,6 +291,11 @@ function madeUp(own: PgPool): Partial<PgPool> {
   };
 }
 
+/** Whether a pool has a connection in use, waited for or being made. */
+function isInUse({ totalCount, idleCount, waitingCount }: PgPool): boolean {
+  return totalCount > idleCount || waitingCount > 0;
+}
+
 /**
  * `pg.Pool`, and the one of Neon's driver, which is made on it: served per request. A subclass, so
  * that `instanceof Pool` holds for a pool the application made (Drizzle's transactions ask), and so
@@ -302,11 +311,12 @@ export function scopedPgPool(RealPool: PgPoolClass): PgPoolClass {
     constructor(...args: unknown[]) {
       super(...args);
       const captured = capturedArgs(args);
-      this.#current = perRequest<PgPool>(this, () => {
+      const create = (): PgPool => {
         const pool = Object.assign(new RealPool(...captured), madeUp(this));
         pool.emit = (event, ...values) => this.emit(event, ...values);
         return pool;
-      });
+      };
+      this.#current = perRequest<PgPool>(this, create, isInUse);
     }
 
     /** The pool a call is served by; this one while `pg`'s constructor is still running. */

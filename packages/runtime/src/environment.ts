@@ -1,9 +1,11 @@
 import { installActionRedirects } from './action-redirects.ts';
 import { installBoundFunctions } from './bound-functions.ts';
-import { installBufferWrites } from './buffer-writes.ts';
+import { installBuiltinArguments } from './builtin-arguments.ts';
 import { installClientRequests } from './client-requests.ts';
+import { installConnectingSockets } from './connecting-sockets.ts';
 import { installDebugLines } from './debug-lines.ts';
 import { installEmbeddedWasm } from './embedded-wasm.ts';
+import { installEventHandlers } from './event-handlers.ts';
 import { installFetchCacheModes } from './fetch-cache-mode.ts';
 import { installFetchCacheWrites } from './fetch-cache-writes.ts';
 import { installHeadersIterator } from './headers-iterator.ts';
@@ -27,12 +29,14 @@ import { installWorkflowSdk } from './workflow.ts';
  * for every request to call (`bound-functions.ts`), the WebAssembly packages carry in their own code
  * (`embedded-wasm.ts`), what `node:http` tells of the requests the application makes with it
  * (`client-requests.ts`), the debug lines of its packages, which are to stay out of its logs
- * (`debug-lines.ts`), the writes a driver fills its packets with (`buffer-writes.ts`), the host it
- * connects to where it has looked up the address itself (`named-hosts.ts`) and the options it asks
- * for an encrypted connection with (`tls-connections.ts`), and, in a deployment that carries the
- * Workflow SDK, the engine its workflows run on (`workflow.ts`). Native Headers also keep Web IDL's
- * pair-iterator alias (`headers-iterator.ts`). Imported by `function.ts` for its effect alone, ahead
- * of everything but the deployment's own WebAssembly, which it hands out.
+ * (`debug-lines.ts`), the arguments Node.js does without (`builtin-arguments.ts`), the connections
+ * a driver gives up while they are made (`connecting-sockets.ts`), the host it connects to where it
+ * has looked up the address itself (`named-hosts.ts`), the options it asks for an encrypted
+ * connection with (`tls-connections.ts`), the event handlers of its classes (`event-handlers.ts`),
+ * and, in a deployment that carries the Workflow SDK, the engine its workflows run on
+ * (`workflow.ts`). Native Headers also keep Web IDL's pair-iterator alias (`headers-iterator.ts`).
+ * Imported by `function.ts` for its effect alone, ahead of everything but the deployment's own
+ * WebAssembly, which it hands out.
  */
 
 installHeadersIterator();
@@ -46,9 +50,11 @@ installRandomSafeContext();
 installEmbeddedWasm();
 installClientRequests();
 installDebugLines();
-installBufferWrites();
+installBuiltinArguments();
+installConnectingSockets();
 installNamedHosts();
 installTlsConnections();
+installEventHandlers();
 // A build without the Workflow SDK is bundled with this `false`, and carries none of it.
 if (__ARKOR_WORKFLOW_SDK__) {
   installWorkflowSdk();

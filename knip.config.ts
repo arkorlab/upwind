@@ -40,7 +40,6 @@ const config: KnipConfig = {
         'mariadb',
         'mysql2',
         'nodemailer',
-        'nodemailer-9',
         'pg',
         'postgres',
         'postgres-4',
@@ -49,6 +48,10 @@ const config: KnipConfig = {
         'redis-5',
         'sequelize-pool',
         'tarn',
+        'undici',
+        'undici-6',
+        'undici-7',
+        'ws-7',
       ],
     },
     // Three entry points, and `exports` names the `dist` they are built into — the same arrangement

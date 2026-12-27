@@ -33,6 +33,7 @@ const servedMariadb: Change = (code, scope) => {
 };
 
 const servedMailPool = serving(MODULE_EXPORTS, 'scopedMailPool');
+const lastingMailer = serving(MODULE_EXPORTS, 'lastingMailer');
 
 /**
  * Prisma's client for Workers (`runtime = "workerd"`) gathers the queries of a transaction, and
@@ -46,6 +47,18 @@ const promptPrisma: Change = (code) => {
   const timer = /setTimeout\((\(\)=>\{\w+\(\.\.\.\w+\)\}),0\)/u.exec(code.original);
   return timer === null ? code : code.replace(timer[0], `queueMicrotask(${String(timer[1])})`);
 };
+
+/** undici's client, given what is undici's own of what it is made of, which is in `core`. */
+function servedUndiciClient(core: string): Change {
+  const parts = ['errors', 'request', 'symbols'].map((name) => `require("${core}/${name}.js")`);
+  const args = [MODULE_EXPORTS, ...parts].join(',');
+  return (code, scope) =>
+    code.append(`\n${MODULE_EXPORTS}=require(${scope}).fetchingUndiciClient(${args});`);
+}
+
+/** undici's `fetch`, whose streams `node:stream` can be asked about on Workers, too. */
+const servedUndiciFetch: Change = (code, scope) =>
+  code.replace('new ReadableStream(', `require(${scope}).observedStream(`);
 
 const CHANGES: ReadonlyMap<string, Change> = new Map([
   ['ioredis/built/index.js', serving(MODULE_EXPORTS, 'scopedIoredis')],
@@ -69,11 +82,25 @@ const CHANGES: ReadonlyMap<string, Change> = new Map([
   ],
   ['mysql2/lib/pool.js', serving(MODULE_EXPORTS, 'scopedMysqlPool')],
   // As it is imported and required since release 10, and before.
+  ['nodemailer/dist/cjs/mailer/index.js', lastingMailer],
   ['nodemailer/dist/cjs/smtp-pool/index.js', servedMailPool],
+  ['nodemailer/dist/esm/mailer/index.js', servingDefault('Mail', 'lastingMailer')],
   ['nodemailer/dist/esm/smtp-pool/index.js', servingDefault('SMTPPool', 'scopedMailPool')],
+  ['nodemailer/lib/mailer/index.js', lastingMailer],
   ['nodemailer/lib/smtp-pool/index.js', servedMailPool],
+  ['pg-cloudflare/dist/index.js', serving('exports.CloudflareSocket', 'scopedCloudflareSocket')],
   ['sequelize-pool/lib/Pool.js', serving('exports.Pool', 'scopedSequelizePool')],
+  [
+    'sequelize/lib/dialects/abstract/connection-manager.js',
+    serving(MODULE_EXPORTS, 'lastingConnections'),
+  ],
   ['tarn/dist/Pool.js', serving('exports.Pool', 'scopedTarnPool')],
+  // undici's client and its `fetch` have been elsewhere since release 6.
+  ['undici/lib/client.js', servedUndiciClient('./core')],
+  ['undici/lib/core/connect.js', serving(MODULE_EXPORTS, 'knownConnectors')],
+  ['undici/lib/dispatcher/client.js', servedUndiciClient('../core')],
+  ['undici/lib/fetch/index.js', servedUndiciFetch],
+  ['undici/lib/web/fetch/index.js', servedUndiciFetch],
 ]);
 
 /** Prisma's client for Workers, as each release from 5 has it: one of these, or several. */
@@ -82,9 +109,11 @@ const PRISMA_CLIENT =
 
 /** What the files of `CHANGES` end in, and Prisma's: every other file is left out by its name. */
 export const CHANGED_FILES = [
-  /[\\/](?:built|smtp-pool)[\\/]index\.js$/u,
+  /[\\/](?:built|mailer|pg-cloudflare[\\/]dist|smtp-pool)[\\/]index\.js$/u,
   /[\\/]dist[\\/]Pool\.js$/u,
   /[\\/]lib[\\/](?:bulk[\\/]common|connection_config|mongo_client|[Pp]ool)\.js$/u,
+  /[\\/]abstract[\\/]connection-manager\.js$/u,
+  /[\\/]lib[\\/](?:core[\\/]connect|(?:dispatcher[\\/])?client|(?:web[\\/])?fetch[\\/]index)\.js$/u,
   PRISMA_CLIENT,
 ] as const;
 

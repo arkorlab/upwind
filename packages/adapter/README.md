@@ -983,6 +983,15 @@ function that asks for the request's client when it is called, since postgres.js
 as closures over the client they belong to, and constructs what that client's is, so a class hung on
 it (`sql.PostgresError`) is still one to `new` and to extend.
 
+A request lasts until what it has begun with its client is done (`per-request.ts`). In Node.js an
+answer ends none of it: a row that is being written is written, and a client that is connecting is
+connected for the requests after it. On workerd both would end with the request, and a promise of
+either that the application keeps at module scope (`const ready = client.connect()`) would never
+settle: every later request failed with "This promise was created by a request that has since ended,
+so it can never settle". So once a request is answered, or its visitor has left, the runtime looks at
+its client, and keeps the request going (`waitUntil`, for the 30 seconds Workers allow) while a
+connection of it is in use or being made. A request whose client is idle by then ends at once.
+
 postgres.js 4 keeps what it learns of the database's types in each client. The requests' clients
 share one set of them, made with the `Types` of the module next to its Workers build: it takes over
 the parsers an ORM sets on the application's client, and the first request that needs the database's
@@ -1057,6 +1066,10 @@ Mongoose, BullMQ, and Prisma's driver adapter for MySQL.
 | `tarn`           | `Pool`, where knex keeps its connections to any database                     | `tarn-pools.ts`      |
 | `nodemailer`     | `SMTPPool`, the transport of `pool: true`                                    | `mail-pools.ts`      |
 
+A request also lasts until `nodemailer` has sent the message it was given, whichever transport sends
+it, and until Sequelize has the connection it asks for: it learns a server's version first, on a
+connection that is in no pool, and keeps the answer for every request.
+
 `modifyConfig` leaves `ioredis`, `mariadb`, `mysql2` and `nodemailer` out of the server chunks as it
 does `postgres`; the rest are on Next.js's own list. Two more things are changed as they are loaded:
 
@@ -1074,16 +1087,23 @@ What these packages find different on Workers, the runtime answers:
   server once more as it turns a connection to TLS. Such a client is given the connection with
   workerd's check left in. It connects to a server whose certificate workerd takes, and to no other.
 - **Hosts a client has looked up itself** (`named-hosts.ts`), as `nodemailer` does since release 10. The
-  connection is made by the name, so that the certificate is checked for it.
-- **`Buffer`'s writes for one encoding** (`buffer-writes.ts`), which go to the end of the buffer where no
-  length is given, as on Node.js. `mariadb` signs in with one.
+  connection is made by the name, so that the certificate is checked for it. The service records behind a
+  `mongodb+srv` address name its servers as they do on Node.js, without the dot workerd leaves at the end.
+- **Arguments a call leaves out** (`builtin-arguments.ts`), as Node.js lets it. `mariadb` signs in with a
+  `buffer.utf8Write()` that names no length, and code that encrypts a text often names no encoding.
+- **A server that does not answer** (`connecting-sockets.ts`, and `pg-sockets.ts` for the socket `pg` has
+  for Workers). A client gives up a connection that takes longer to be made than its `connectTimeout`, and
+  waits to hear that it is closed. workerd says so once the attempt has ended, which with such a server is
+  never. It is said at once, with the error the connection was given up for, as on Node.js.
 
 A module of Workers, such as `cloudflare:sockets`, is `undefined` to a `require` at the compatibility
 date a Function is built for, and `app.cjs` is CommonJS. There `workersModulesPlugin` asks `process`
 for it instead, which postgres.js 4 makes its sockets with.
 
 `test/database-clients.test.ts` and `test/mail-pools.test.ts` run each package in workerd against a
-server of its protocol in the test process, for requests in turn and at once.
+server of its protocol in the test process, for requests in turn and at once,
+`test/unfinished-work.test.ts` for requests that are answered before their clients are done, and
+`test/silent-servers.test.ts` against a server that says nothing.
 
 ## MCP route handlers
 
@@ -1118,6 +1138,29 @@ so every route that imported `got` answered 500: "Cannot read properties of unde
 'constructor')". The Function's bundler, the app bundle's and the linked modules', has the package
 read the class only where it is (`http2-wrapper.ts`). A request through an HTTP/2 proxy is all that
 uses it. The adapter's suite loads the published package in workerd.
+
+## The npm package `undici`
+
+`undici` speaks HTTP over connections it opens and keeps itself. On Workers a connection belongs to the
+request that opened it, so a pool served the first request and no other; over HTTPS none was made at all;
+and Cloudflare [opens none to its own addresses](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/),
+where every site it proxies is.
+
+The Function's bundler has undici's `Client` ask with Workers' `fetch` instead (`driver-changes.ts`, and
+`undici-clients.ts` in the runtime). Everything undici has sends with that class: its agents and pools, its
+interceptors, its own `fetch` and its `WebSocket`. They are undici's own, and so are the errors, the events
+and the time allowed for the headers and for each part of the body. `modifyConfig` leaves `undici` out of
+the server chunks, as it does the clients of databases.
+
+- **What `fetch` cannot ask** goes over a connection of undici's, of the request that asks: a tunnel
+  (`CONNECT`), a request to a proxy, an upgrade to a protocol other than WebSocket, and whatever an
+  application opens itself with a `connect` function.
+- **Options of the connections** (`connections`, `pipelining`, `connect.timeout`, `connect.ca`) have nothing
+  to act on: Workers look after the connections of `fetch`.
+- **undici's own `fetch`** asks `node:stream` about the body of each answer, which does not know Workers' web
+  streams. It is given streams that answer (`observed-streams.ts`).
+
+`test/undici-clients.test.ts` runs releases 6, 7 and 8 in workerd against a server in the test process.
 
 ## Python Functions
 

@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { UPWIND_AUTH_BASE_PATH } from '@stayingupwind/core/paas';
@@ -94,10 +94,14 @@ function routeFile(appDir: string, typescript: boolean): string {
  * "nothing is there" is what allows a write, and a file that merely could not be *read* is still a
  * file somebody owns. Treating a permissions error as absence would mean overwriting it wherever the
  * directory happened to be writable.
+ *
+ * Its lines are read as ending in a line feed. Git checks a file out with a carriage return at the end
+ * of each on many a Windows machine (`core.autocrlf`), and that is no change of anybody's.
  */
 async function contentsOf(file: string): Promise<string | undefined> {
   try {
-    return await readFile(file, 'utf8');
+    const contents = await readFile(file, 'utf8');
+    return contents.replaceAll('\r\n', '\n');
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       return undefined;
@@ -156,6 +160,23 @@ async function removeGenerated(appDir: string): Promise<void> {
 }
 
 /**
+ * Make way for the route where an earlier release's is, and say whether there is room.
+ *
+ * It is looked at again once it is out of the way, so that what goes is what was looked at: an edit
+ * saved since the first look is a file somebody took over, and is put back.
+ */
+async function makeWay(file: string): Promise<boolean> {
+  const aside = `${file}.earlier`;
+  await rename(file, aside);
+  if ((await contentsOf(aside)) === EARLIER_SOURCE) {
+    await rm(aside);
+    return true;
+  }
+  await rename(aside, file);
+  return false;
+}
+
+/**
  * Make sure `/__upwind/auth` is served, or make sure nothing claims to serve it.
  *
  * Called before Next.js is started and before a build is spawned, because the route has to be on
@@ -207,10 +228,11 @@ export async function ensureAuthRoute(
   try {
     await mkdir(path.dirname(file), { recursive: true });
     // An earlier release's is replaced, because the build it stops is the reason for the upgrade.
-    // Exclusively otherwise: between the read above and this line, an editor or a second `upwind` run
-    // may have put a file here, and the whole rule is that a file this did not write is not this one's
+    if (existing !== undefined && !(await makeWay(file))) return;
+    // Exclusively: between the read above and this line, an editor or a second `upwind` run may
+    // have put a file here, and the whole rule is that a file this did not write is not this one's
     // to replace. `wx` is what makes the check and the write one decision instead of two.
-    await writeFile(file, SOURCE, { flag: existing === undefined ? 'wx' : 'w' });
+    await writeFile(file, SOURCE, { flag: 'wx' });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
       // Somebody got there in the interval, and whatever they put there is theirs.

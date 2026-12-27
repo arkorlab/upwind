@@ -173,6 +173,18 @@ servers' APIs count on each part:
   lowercase; **its `req`** and **its `socket`**, the request it answers, which `follow-redirects` reads
   at a redirect, and that request's socket; and **its `set-cookie`** as a list, which cookie jars take
   one by one.
+- **The way past Next.js's data cache** (`client-fetches.ts`). The global `fetch` is Next.js's own while a
+  route is served, and with `fetchCache` it kept what `axios` was answered as well.
+- **A WebSocket**, which `ws` asks for with a request of its own. `fetch` opens it, and the request is handed
+  a stream on which each message is a frame (`websocket-frames.ts`).
+
+## Event handlers of an application's classes
+
+`dispatchEvent` of workerd calls the listeners of an object, and besides them the function it has as
+`on<type>`. A class that extends `EventTarget` adds that function as a listener, as Node.js has it done, so
+workerd called it twice: the clients of MCP, which listen through the package `eventsource`, were given
+every message two times. The runtime has workerd pass over the property of a class that is not its own
+(`event-handlers.ts`).
 
 ## Debug lines of an application's packages
 

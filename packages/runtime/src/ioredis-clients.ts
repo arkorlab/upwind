@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 
-import { eachRequest, holdRequest, perRequest } from './per-request.ts';
+import { eachRequest, holdRequest } from './per-request.ts';
 import {
   type Instance,
   type InstanceClass,
@@ -37,6 +37,12 @@ interface IoredisClient extends Instance {
   listeners: (event: string | symbol) => unknown[];
 }
 
+/** Where a client keeps its commands until they are answered, and until it can send them. */
+interface IoredisQueues {
+  readonly commandQueue: { readonly length: number };
+  readonly offlineQueue: { readonly length: number };
+}
+
 /** What has the connection, or is worked out from it. */
 const MEMBERS = [
   'connect',
@@ -52,8 +58,10 @@ const MEMBERS = [
 ];
 const FIELDS = ['_autoPipelines', '_runningAutoPipelines', 'condition', 'slots', 'stream'];
 
+/** What a client is while it is connecting for the first time, or again after a while. */
+const ATTEMPTING: ReadonlySet<string> = new Set(['connect', 'connecting']);
 /** What a client is before it is ready, while nothing has failed. */
-const CONNECTING: ReadonlySet<string> = new Set(['connect', 'connecting', 'wait']);
+const CONNECTING: ReadonlySet<string> = new Set([...ATTEMPTING, 'wait']);
 
 /**
  * How long a request goes on, once answered, to learn whether Redis is there. An application may
@@ -72,6 +80,11 @@ function isOptions(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** Whether a client has commands to send, or some whose answer is yet to come. */
+function isAsking({ commandQueue, offlineQueue }: Partial<IoredisQueues>): boolean {
+  return [commandQueue, offlineQueue].some((queue) => (queue?.length ?? 0) > 0);
+}
+
 async function elapsed(ms: number): Promise<void> {
   await new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -87,11 +100,6 @@ async function connected(client: IoredisClient): Promise<void> {
   }
 }
 
-/** Whether a request is the one the application made its client in: no other is. */
-function afterwards(): boolean {
-  return false;
-}
-
 /** The arguments a client is made with, but that it waits to be connected. */
 function waiting(args: readonly unknown[]): unknown[] {
   const given = args.filter((arg) => arg !== null && arg !== undefined && !isOptions(arg));
@@ -102,14 +110,14 @@ function waiting(args: readonly unknown[]): unknown[] {
 class Session {
   readonly #own: IoredisClient;
   readonly #duplicate: Method;
-  /** Whether the application has had its client connect: in whichever request. */
+  /** Whether a client connects by itself. One that waits does once it is told to, or has a command. */
   #opened = false;
   /** Whether Redis was there when a client last connected, or lost its connection. */
   #up: boolean | undefined;
-  /** Whether the request being served is the one the application made its client in. */
-  readonly #beginning = perRequest(true, afterwards);
-  /** The database the application selected there, where it did. */
+  /** The database the application selected last, in whichever request: the next go on from there. */
   #selected: Readonly<Record<string, unknown>> = {};
+  /** The client of the request the application's was made in. */
+  #first: IoredisClient | undefined;
 
   constructor(own: IoredisClient, duplicate: Method) {
     this.#own = own;
@@ -156,8 +164,7 @@ class Session {
   }
 
   #heard(client: IoredisClient, [event, value]: readonly unknown[]): void {
-    if (event === 'connecting') this.#opened = true;
-    if (event === 'select' && this.#beginning()) this.#selected = { db: value };
+    if (event === 'select') this.#selected = { db: value };
     if (event !== 'ready' && event !== 'close') return;
     this.#up = event === 'ready';
     // The application did not ask for this connection, and could not wait for it. From here on,
@@ -179,16 +186,34 @@ class Session {
     return this.#up === true && CONNECTING.has(status) ? 'ready' : status;
   }
 
+  /**
+   * Whether `client` has a command under way, or, where the application made its own in this
+   * request, is connecting: what is built on it, as a queue of BullMQ is, may wait for that once,
+   * for every request to come.
+   */
+  #isInUse(client: IoredisClient): boolean {
+    const nodes = client.isCluster === true ? (client['nodes'] as () => IoredisClient[])() : [];
+    return (
+      [client, ...nodes].some((each) => isAsking(each as Partial<IoredisQueues>)) ||
+      (client === this.#first && ATTEMPTING.has(client.status))
+    );
+  }
+
   /** Has requests served by clients of their own from here on: connected, or not `opened` yet. */
   begin(opened: boolean): void {
     const own = this.#own;
     this.#opened = opened;
-    const current = eachRequest(own, () => this.#create());
+    const current = eachRequest(
+      own,
+      () => this.#create(),
+      (client) => this.#isInUse(client),
+    );
     serve(own, current);
     for (const name of FIELDS) serveField(own, name);
     serveField(own, 'status', { read: (client) => this.#status(client as IoredisClient) });
+    this.#first = current();
     // As it does in Node.js, where the application did not ask it to wait.
-    if (opened && current() === own) this.#open(own);
+    if (opened && this.#first === own) this.#open(own);
   }
 }
 

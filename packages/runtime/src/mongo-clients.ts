@@ -34,6 +34,19 @@ const WATCHING = new Set<unknown>([
 /** The topology a client had last, in whichever request. */
 const LAST = new WeakMap<Instance, unknown>();
 
+/** What an operation is sent in: one of its own, where the application gives it none. */
+interface MongoSession {
+  readonly explicit?: boolean;
+  inTransaction(): boolean;
+}
+
+/** Whether a client is connecting, or has an operation or a transaction under way. */
+function isInUse({ connectionLock, activeSessions }: Instance): boolean {
+  if (connectionLock !== undefined) return true;
+  const sessions = [...((activeSessions ?? []) as Iterable<MongoSession>)];
+  return sessions.some((session) => session.explicit !== true || session.inTransaction());
+}
+
 /** What a bulk operation reads of the client of a collection, in every release from 4. */
 interface MongoCollection {
   readonly client?: Instance;
@@ -62,8 +75,10 @@ export function scopedMongoClient(RealClient: InstanceClass): InstanceClass {
       // Not every release counts both.
       const opened = OPENED.filter((name) => state[name] instanceof Set);
       // A request keeps its own of these, and nothing in them at first.
-      const current = eachRequest<Instance>(this, () =>
-        Object.fromEntries(opened.map((name) => [name, new Set()])),
+      const current = eachRequest<Instance>(
+        this,
+        () => Object.fromEntries(opened.map((name) => [name, new Set()])),
+        isInUse,
       );
       serve(this, current);
       serve(state, () => (current() === this ? state : current()));

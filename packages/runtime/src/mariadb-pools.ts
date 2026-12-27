@@ -55,6 +55,11 @@ function mariadbPool(RealPool: InstanceClass, own: Instance): Instance {
   return pool;
 }
 
+/** Whether a pool has a connection in use, or asked for. */
+function isInUse(pool: Instance): boolean {
+  return ['activeConnections', 'taskQueueSize'].some((name) => (pool[name] as () => number)() > 0);
+}
+
 /**
  * `mariadb`'s `Pool`, which its promise API, its callback API and its clusters are made on, and
  * Prisma's driver adapter for MySQL: served one per request (`database-pools.ts`, which says why).
@@ -66,7 +71,7 @@ export function scopedMariadbPool(RealPool: InstanceClass): InstanceClass {
       super(...args);
       serve(
         this,
-        perRequest<Instance>(this, () => mariadbPool(Unhurried, this)),
+        perRequest<Instance>(this, () => mariadbPool(Unhurried, this), isInUse),
       );
     }
   };
