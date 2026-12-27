@@ -481,6 +481,7 @@ describe('workflow security', () => {
       says: 'bundler must be turbopack or webpack',
     },
     { target: 'vinext', bundler: 'webpack', says: 'vinext builds with Vite' },
+    { target: 'compare', bundler: 'webpack', says: 'vinext builds with Vite' },
   ])('refuses to build with $bundler for $target', ({ target, bundler, says }) => {
     const result = plan('v16.4.3', { TARGET: target, BUNDLER: bundler });
 
@@ -577,6 +578,17 @@ describe('workflow security', () => {
       expect(readFileSync(night.output, 'utf8')).not.toContain(`"target":"${name}"`);
     },
   );
+
+  it('runs everything a comparison is of in one run, where a dispatch asks for it', () => {
+    const result = plan('v16.4.3', { TARGET: 'compare', SHARDS: '64' });
+    const targets = ['cloudflare', 'opennext', 'vinext', 'next'];
+
+    expect(result.status).toBe(0);
+    expect(readFileSync(result.output, 'utf8')).toContain(
+      `matrix=${JSON.stringify({ include: lanes(targets, ['24'], 64) })}\n`,
+    );
+    expect(result.summary).toContain('cloudflare opennext vinext next under Node.js 24');
+  });
 
   it.each(['22', '26 24', '24\nmatrix={}', 'latest'])(
     'refuses a Node.js the lanes do not have: %j',

@@ -196,10 +196,10 @@ Cloudflare Images, as `cloudflare`'s are.
 is what the others are read against. A case that Next.js's own server fails too asks for more than
 Next.js, and that is known without a look at any adapter's result.
 
-They are dispatched by hand alone, one at a time: no pull request and no night's run takes them.
+They are dispatched by hand alone: no pull request and no night's run takes them.
 
 ```console
-$ gh workflow run deploy-tests.yaml --ref <branch> -f target=opennext -f tests=all
+$ gh workflow run deploy-tests.yaml --ref <branch> -f target=compare -f tests=all
 ```
 
 `-f bundler=webpack` builds every application with webpack instead of Turbopack, which Next.js 16
@@ -208,7 +208,8 @@ cases, so its results are compared by case and never added to a run with Turbopa
 end-to-end applications are built with webpack first and with Turbopack second. vinext builds with
 Vite, and takes no bundler.
 
-To compare, dispatch `cloudflare` on the same commit with the same `nextjsRef`. Every run is read
+To compare, dispatch `compare`: `cloudflare`, `opennext`, `vinext` and `next` in one run, from one
+commit, with one `nextjsRef`. Every run is read
 against the same [`REVIEWED.md`](REVIEWED.md), so a case that asks what only Vercel does is set apart
 for each adapter alike, and only where it fails the way recorded. A failure of theirs is a result and
 does not fail the shard; a suite that left no result, or none that can be read, does. The verdict also names the suites whose

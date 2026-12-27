@@ -68,7 +68,7 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: 'Where each application is served: a host, or the runner on Cloudflare or Node.js — or, to compare, on Cloudflare by OpenNext or vinext, or on Node.js by `next start` with no adapter'
+        description: 'Where each application is served: a host, or the runner on Cloudflare or Node.js — or, to compare, on Cloudflare by OpenNext or vinext, or on Node.js by `next start` with no adapter, or `compare` for `cloudflare` and those three in one run'
         default: 'host'
         type: choice
         options:
@@ -78,6 +78,7 @@ on:
           - opennext
           - vinext
           - next
+          - compare
       nextjsRef:
         description: "Next.js release tag to test against (`v16.5.3`, `v16.6.0-canary.1`) — inside the adapter's supported range"
         default: 'v16.5.3'
@@ -246,6 +247,11 @@ jobs:
             esac
           else
             targets="$TARGET"
+            # Everything a comparison is of, from one commit and in one run: what each came to is then of
+            # the same harness, the same suites and the same day.
+            if [ "$TARGET" = 'compare' ]; then
+              targets='cloudflare opennext vinext next'
+            fi
             nodes="${NODE:-24}"
             nextjs="$NEXTJS_REF"
             population="${POPULATION:-upstream}"
@@ -264,8 +270,8 @@ jobs:
             exit 1
           fi
           case "$targets" in
-            host | cloudflare | node | opennext | vinext | next | 'cloudflare node') ;;
-            *) echo "target must be host, cloudflare, node, opennext, vinext or next, not '$targets'" >&2; exit 1 ;;
+            host | cloudflare | node | opennext | vinext | next | 'cloudflare node' | 'cloudflare opennext vinext next') ;;
+            *) echo "target must be host, cloudflare, node, opennext, vinext, next or compare, not '$targets'" >&2; exit 1 ;;
           esac
           # The Node.js each application is built and served under. The harness itself runs on 24
           # (the job's own steps). A host builds and serves on its own runtime, so it takes 24 alone.
@@ -289,10 +295,12 @@ jobs:
           case "$bundler" in
             turbopack) ;;
             webpack)
-              if [ "$targets" = 'vinext' ]; then
-                echo 'vinext builds with Vite: bundler must be turbopack there, the default' >&2
-                exit 1
-              fi
+              case " $targets " in
+                *' vinext '*)
+                  echo 'vinext builds with Vite: bundler must be turbopack there, the default' >&2
+                  exit 1
+                  ;;
+              esac
               ;;
             *) echo "bundler must be turbopack or webpack, not '$bundler'" >&2; exit 1 ;;
           esac
