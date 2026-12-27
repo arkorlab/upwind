@@ -184,9 +184,14 @@ export function namedOutput(
   };
 }
 
+/** The built Worker's configuration. */
+export function outputConfig(appDir: string): string {
+  return path.join(appDir, OUTPUT, 'worker.config.json');
+}
+
 /** Rewrite the built Worker's configuration in place (`namedOutput`). */
 export function nameOutput(appDir: string, name: string, env: readonly EnvEntry[]): void {
-  const file = path.join(appDir, OUTPUT, 'worker.config.json');
+  const file = outputConfig(appDir);
   const config = JSON.parse(readFileSync(file, 'utf8')) as Readonly<Record<string, unknown>>;
   writeFileSync(file, JSON.stringify(namedOutput(config, name, env)));
 }

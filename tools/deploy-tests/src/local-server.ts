@@ -8,6 +8,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { configurePreview, PREVIEW_ENV, previewCommand } from './account/local.ts';
 import { startCommand } from './account/next.ts';
 import { bundleProject } from './bundle-project.ts';
+import type { EnvEntry } from './client.ts';
 import { deploymentEnvironment } from './fixture-env.ts';
 import { withinHook } from './hook.ts';
 import { CLOUDFLARE_SERVING, NODE_LISTENING } from './local-protocol.ts';
@@ -104,12 +105,14 @@ async function commandOf(
   target: LocalTarget,
   projectDir: string,
   envFile: string,
+  entries: readonly EnvEntry[],
 ): Promise<Command> {
   if (target === 'next') {
     return startCommand(projectDir, await freePort(), SUITE_KEEP_ALIVE_MS);
   }
   if (isCompared(target)) {
     const ports = { server: await freePort(), inspector: await freePort() };
+    configurePreview(target, projectDir, entries, ports.server);
     return previewCommand(target, projectDir, ports);
   }
   const file = process.execPath;
@@ -323,15 +326,12 @@ export async function serveLocally(input: LocalServeInput): Promise<string> {
     : await bundleProject(appDir, process.env['NEXT_DEPLOYMENT_ID'], target);
   const { entries, said } = await deploymentEnvironment(projectDir, process.env);
   input.log(`the environment: ${said}`);
-  if (target !== 'next' && isCompared(target)) {
-    configurePreview(target, appDir, entries);
-  }
   const application = Object.fromEntries(
     entries.flatMap(({ name, value }) => (value === null ? [] : [[name, value] as const])),
   );
   const end = withinHook(Date.now() + START_MS, input.deadline);
   for (let attempt = 0; attempt < START_ATTEMPTS; attempt += 1) {
-    const bound = await startServer(input, projectDir, application, end);
+    const bound = await startServer(input, projectDir, entries, application, end);
     if (!(await servedBeside(bound))) {
       const url = handedOut(bound);
       input.log(`served at ${url}`);
@@ -347,13 +347,14 @@ export async function serveLocally(input: LocalServeInput): Promise<string> {
 async function startServer(
   input: LocalServeInput,
   projectDir: string,
+  entries: readonly EnvEntry[],
   application: Readonly<Record<string, string>>,
   end: number,
 ): Promise<string> {
   const { appDir, target } = input;
   const envFile = path.join(appDir, ENV_FILE);
   writeFileSync(envFile, JSON.stringify(application), { mode: PRIVATE_FILE_MODE });
-  const { file, args, ready } = await commandOf(target, projectDir, envFile);
+  const { file, args, ready } = await commandOf(target, projectDir, envFile, entries);
   const logFile = path.join(appDir, RUNTIME_LOG);
   // Each server's own log, begun afresh: a server started again in the same directory would otherwise
   // find the address an earlier one said, and wait on a port nothing serves any more (greptile).
