@@ -1,0 +1,252 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createServer, type Server, type Socket } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { createServer as createSecureServer, TLSSocket } from 'node:tls';
+import { fileURLToPath } from 'node:url';
+
+import type { Miniflare } from 'miniflare';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { type Certificate, selfSigned } from './certificate.ts';
+import { bundleInlineWorker } from './inline-worker.ts';
+
+// The suite starts workerd, which a loaded machine can take longer than the default to have ready.
+vi.setConfig({ testTimeout: 60_000 });
+
+const RUNTIME_SOURCES = fileURLToPath(new URL('../src/', import.meta.url));
+
+/**
+ * Has workerd refuse a name given to a connection that is turned to TLS, as Cloudflare does
+ * wherever it has rolled this change of workerd's out.
+ */
+const REFUSED_NAMES = 'workerd-autogate-starttls-reject-expected-server-hostname';
+
+/**
+ * The Worker connects to a server as the clients of databases and mail servers do, and answers what
+ * came of it. Its name server knows one name, as an address of this machine.
+ */
+const WORKER = `
+import dns from 'node:dns';
+import net from 'node:net';
+import tls from 'node:tls';
+import { installNamedHosts } from './named-hosts.ts';
+import { installTlsConnections } from './tls-connections.ts';
+
+installNamedHosts();
+installTlsConnections();
+
+globalThis.fetch = async () =>
+  Response.json({
+    Status: 0,
+    Question: [{ name: 'localhost', type: 1 }],
+    Answer: [{ name: 'localhost', type: 1, TTL: 60, data: '127.0.0.1' }],
+  });
+
+/** What the server says first, and what is told of its certificate; or why it says nothing. */
+async function outcome(connect) {
+  try {
+    const socket = connect();
+    return await new Promise((resolve, reject) => {
+      socket.on('error', reject);
+      socket.on('data', (said) => {
+        resolve({ said: String(said), certificate: socket.getPeerCertificate() });
+      });
+    });
+  } catch (error) {
+    return { refused: error.message };
+  }
+}
+
+/** Turns the connection to TLS once the server has said that it does. */
+async function turned(port, options, host = 'localhost') {
+  const { servername } = options;
+  const socket = net.connect({ host, port, servername });
+  return await new Promise((resolve) => {
+    socket.once('data', () => resolve(outcome(() => tls.connect({ ...options, socket }))));
+  });
+}
+
+/** The address the application is told for the server, where it looks the name up itself. */
+async function lookedUp() {
+  const [address] = await new Promise((resolve, reject) => {
+    dns.resolve4('localhost', (error, addresses) => (error ? reject(error) : resolve(addresses)));
+  });
+  return address;
+}
+
+const checkServerIdentity = () => undefined;
+
+const ROUTES = {
+  /** As \`mysql2\` and many a connection string have it: any certificate, for any name. */
+  '/unchecked': (port) =>
+    outcome(() =>
+      tls.connect({ host: 'localhost', port, rejectUnauthorized: false, checkServerIdentity }),
+    ),
+  '/positional': (port) => outcome(() => tls.connect(port, 'localhost', { rejectUnauthorized: false })),
+  /** A check of the application's own, of the one certificate it takes. */
+  '/pinned': (port) =>
+    outcome(() =>
+      tls.connect({
+        host: 'localhost',
+        port,
+        checkServerIdentity: (_host, { fingerprint256 }) =>
+          fingerprint256 === 'AB:CD' ? undefined : new Error('another certificate'),
+      }),
+    ),
+  '/turned': (port) =>
+    turned(port, { servername: 'localhost', rejectUnauthorized: false, checkServerIdentity }),
+  '/turned-unnamed': (port) => turned(port, {}),
+  /** As nodemailer does, whichever way the server of the mail encrypts. */
+  '/looked-up': async (port) => {
+    const host = await lookedUp();
+    return await outcome(() => tls.connect({ host, port, servername: 'localhost' }));
+  },
+  '/turned-looked-up': async (port) =>
+    await turned(port, { servername: 'localhost' }, await lookedUp()),
+  /** One server of many, whichever name it shows a certificate for. */
+  '/another-address': (port) =>
+    outcome(() => tls.connect({ host: '127.0.0.2', port, servername: 'localhost' })),
+};
+
+export default {
+  fetch: async (request) => {
+    const { pathname, searchParams } = new URL(request.url);
+    return Response.json(await ROUTES[pathname](Number(searchParams.get('port'))));
+  },
+};
+`;
+
+/** What the Worker answers of a server it is connected to, and of one it is not. */
+const CONNECTED = {
+  said: 'hello',
+  certificate: { subject: { CN: 'localhost' }, subjectaltname: 'DNS:localhost' },
+};
+const REFUSED = { refused: expect.any(String) as string };
+
+/** Listens on a port of its own, on any address of this machine. */
+async function listening(server: Server): Promise<number> {
+  await new Promise<void>((resolve) => {
+    server.listen(0, resolve);
+  });
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('no port');
+  return address.port;
+}
+
+function greet(socket: Socket): void {
+  socket.on('error', () => {
+    // A client that did not take the certificate: the suite says which ones are to.
+  });
+  socket.write('hello');
+}
+
+describe('a TLS connection made with node:tls', () => {
+  let directory: string | undefined;
+  let runtime: Miniflare | undefined;
+  const servers: Server[] = [];
+
+  async function serve({ cert, key }: Certificate): Promise<number> {
+    const server = createSecureServer({ cert, key }, greet);
+    server.on('tlsClientError', () => {
+      // As above.
+    });
+    servers.push(server);
+    return await listening(server);
+  }
+
+  /** A server that says it is there before it encrypts what it says, as those of mail do. */
+  async function serveTurning({ cert, key }: Certificate): Promise<number> {
+    const server = createServer((socket) => {
+      socket.write('220 ready');
+      greet(new TLSSocket(socket, { isServer: true, cert, key }));
+    });
+    servers.push(server);
+    return await listening(server);
+  }
+
+  let ports: Readonly<Record<'trusted' | 'turning' | 'turningUntrusted' | 'untrusted', number>>;
+
+  beforeAll(async () => {
+    const trusted = selfSigned('localhost');
+    const untrusted = selfSigned('localhost');
+    ports = {
+      trusted: await serve(trusted),
+      turning: await serveTurning(trusted),
+      turningUntrusted: await serveTurning(untrusted),
+      untrusted: await serve(untrusted),
+    };
+    const { outputFiles } = await bundleInlineWorker({
+      stdin: { contents: WORKER, sourcefile: 'tls-worker.ts', resolveDir: RUNTIME_SOURCES },
+      bundle: true,
+      write: false,
+      format: 'esm',
+      platform: 'browser',
+      target: 'es2024',
+      external: ['node:*'],
+    });
+    vi.stubEnv('MINIFLARE_WORKERD_AUTOGATES', REFUSED_NAMES);
+    // Miniflare reads which certificates it is to trust besides the public ones as it is loaded.
+    directory = await mkdtemp(path.join(tmpdir(), 'upwind-tls-'));
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- A directory of the suite's own.
+    await writeFile(path.join(directory, 'trusted.pem'), trusted.cert);
+    vi.stubEnv('NODE_EXTRA_CA_CERTS', path.join(directory, 'trusted.pem'));
+    const miniflare = await import('miniflare');
+    runtime = new miniflare.Miniflare(
+      miniflare.convertV4MiniflareOptions({
+        name: 'tls-connections',
+        compatibilityDate: '2026-09-15',
+        compatibilityFlags: ['nodejs_compat'],
+        modules: true,
+        script: outputFiles.map(({ text }) => text).join(''),
+        cf: false,
+        telemetry: { enabled: false },
+        log: new miniflare.Log(miniflare.LogLevel.NONE),
+      }),
+    );
+  });
+
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    try {
+      await runtime?.dispose();
+    } finally {
+      for (const server of servers) server.close();
+      if (directory !== undefined) await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  /** What comes of a connection to the server given, as the Worker makes it on \`pathname\`. */
+  async function outcome(pathname: string, server: keyof typeof ports): Promise<unknown> {
+    if (runtime === undefined) throw new Error('no runtime');
+    const url = `http://app.test${pathname}?port=${String(ports[server])}`;
+    const response = await runtime.dispatchFetch(url);
+    return await response.json();
+  }
+
+  it.each(['/unchecked', '/positional', '/looked-up'])(
+    'is made to a server with a certificate that is taken, and to no other: %s',
+    async (pathname) => {
+      await expect(outcome(pathname, 'trusted')).resolves.toStrictEqual(CONNECTED);
+      await expect(outcome(pathname, 'untrusted')).resolves.toStrictEqual(REFUSED);
+    },
+  );
+
+  it.each(['/turned', '/turned-unnamed', '/turned-looked-up'])(
+    'is made of a connection to such a server, and of no other: %s',
+    async (pathname) => {
+      await expect(outcome(pathname, 'turning')).resolves.toStrictEqual(CONNECTED);
+      await expect(outcome(pathname, 'turningUntrusted')).resolves.toStrictEqual(REFUSED);
+    },
+  );
+
+  it('is refused where the application has a check of its own, which it could not be asked', async () => {
+    await expect(outcome('/pinned', 'trusted')).resolves.toStrictEqual({
+      refused: 'The options.checkServerIdentity option is not implemented',
+    });
+  });
+
+  it('is made to an address by its name only where the name was looked up', async () => {
+    await expect(outcome('/another-address', 'trusted')).resolves.toStrictEqual(REFUSED);
+  });
+});
