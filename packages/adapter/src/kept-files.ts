@@ -87,6 +87,12 @@ export interface CompiledWith {
 /** Asks the bundle for a module, as the file that is being looked up would. */
 export type Ask = (asked: Pick<Asked, 'kind' | 'specifier'>, file: string) => Promise<Resolution>;
 
+interface Lookup {
+  readonly file: string;
+  readonly name: string;
+  readonly ask: Ask;
+}
+
 const QUESTION = 'compiled-file';
 const NOTHING: Recalled<KeptFile> = { answer: undefined };
 
@@ -94,14 +100,18 @@ export class KeptFiles {
   readonly #cache: BuildCache;
   readonly #with: CompiledWith;
   /** Settled once the lookup asked for last is over. */
-  #last: Promise<void> = Promise.resolve();
+  #last: Promise<unknown> = Promise.resolve();
 
   constructor(cache: BuildCache, compiledWith: CompiledWith) {
     this.#cache = cache;
     this.#with = compiledWith;
   }
 
-  async #lookUp(file: string, name: string, ask: Ask): Promise<Recalled<KeptFile>> {
+  async #lookUp(
+    before: Promise<unknown>,
+    { file, name, ask }: Lookup,
+  ): Promise<Recalled<KeptFile>> {
+    await before;
     let source: string;
     try {
       source = await readFile(file, 'utf8');
@@ -142,15 +152,9 @@ export class KeptFiles {
    * time.
    */
   async lookUp(file: string, name: string, ask: Ask): Promise<Recalled<KeptFile>> {
-    const before = this.#last;
-    const { promise, resolve } = Promise.withResolvers<undefined>();
-    this.#last = promise;
-    await before;
-    try {
-      return await this.#lookUp(file, name, ask);
-    } finally {
-      resolve(undefined);
-    }
+    const answer = this.#lookUp(this.#last, { file, name, ask });
+    this.#last = Promise.allSettled([answer]);
+    return await answer;
   }
 }
 
