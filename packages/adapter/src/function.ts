@@ -196,6 +196,7 @@ async function bundleRuntime(input: BuildFunctionInput, workDir: string): Promis
     cacheHostModule: input.cacheHostModule,
     requireBundleBlobReader: input.requireBundleBlobReader,
     cache: buildCache(input.patch.distDir),
+    distDir: input.patch.distDir,
   });
   return outFile;
 }

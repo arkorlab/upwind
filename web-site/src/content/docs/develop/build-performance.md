@@ -22,11 +22,11 @@ Do not change application code or `next.config`. Report the files you changed, t
 
 `upwind build` runs your project's own `next build`, then makes `.arkor/` out of what that wrote. Each half keeps what it compiled under `.next/cache`, and the next build compiles what has changed since. There is nothing to turn on.
 
-| What is kept                                                                     | Where                      | Who keeps it                                             |
-| -------------------------------------------------------------------------------- | -------------------------- | -------------------------------------------------------- |
-| Your source, as Turbopack compiled it                                            | `.next/cache/turbopack`    | Next.js, from 16.3                                       |
-| What TypeScript knew, for a check of what has changed                            | `.next/cache/.tsbuildinfo` | Next.js, where `tsconfig.json` turns `incremental` on    |
-| The server files, as compiled for the Function :badge[Next release]{tone="next"} | `.next/cache/upwind`       | Upwind. In 0.9.0 it holds React's and Next.js's own code |
+| What is kept                                                                                                                           | Where                      | Who keeps it                                             |
+| -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | -------------------------------------------------------- |
+| Your source, as Turbopack compiled it                                                                                                  | `.next/cache/turbopack`    | Next.js, from 16.3                                       |
+| What TypeScript knew, for a check of what has changed                                                                                  | `.next/cache/.tsbuildinfo` | Next.js, where `tsconfig.json` turns `incremental` on    |
+| The server files, and the runtimes of Next.js and Upwind that run them, as compiled for the Function :badge[Next release]{tone="next"} | `.next/cache/upwind`       | Upwind. In 0.9.0 it holds React's and Next.js's own code |
 
 Nothing else is carried over. Every build checks the types, prerenders the pages and audits the finished Function, and a build that reused its cache writes the same code as a build from nothing, byte for byte.
 
@@ -40,6 +40,8 @@ Nothing else is carried over. Every build checks the types, prerenders the pages
 - the version of Upwind, of its bundler or of Node.js.
 
 A file that loads a native addon is compiled by every build, because what it becomes depends on the binaries beside it.
+
+The runtimes are the same in every build, and are compiled again when you update Next.js or Upwind.
 
 An entry that cannot be read, because the disk was full or the build was stopped, is compiled again too. A cache that cannot be written costs time and never the build. To start from nothing, delete `.next/cache`.
 

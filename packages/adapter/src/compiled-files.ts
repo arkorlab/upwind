@@ -11,12 +11,15 @@ import {
   RolldownMagicString,
 } from 'rolldown';
 
+import type { Recalled } from './build-cache.ts';
 import { jsLiteral } from './codegen.ts';
 import { bundled, type DependencyInput } from './dependencies.ts';
 import { type DynamicLoad, dynamicLoadsInChunk } from './dynamic-loads.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
+import { isUnder } from './fs.ts';
 import type { Ask, Asked, KeptFile, KeptFiles, Reported, Resolution } from './kept-files.ts';
 import type { PatchContext } from './patches/index.ts';
+import { ROUTE_RUNTIME } from './route-runtimes.ts';
 import { GLOBAL_NAME, throwingGlobals } from './throwing-globals.ts';
 
 /**
@@ -164,7 +167,8 @@ export class FilesApart {
     options: CompileOptions,
   ): Promise<FilesApart> {
     const real = await realDirectory(distDir);
-    const names = files.map((file) => path.relative(distDir, file));
+    // A runtime of Next.js's is elsewhere, and named as the bundler names it already.
+    const names = files.map((file) => path.relative(isUnder(distDir, file) ? distDir : real, file));
     return new FilesApart(
       new Map(names.map((name, place) => [path.join(real, name), { place, name }])),
       options,
@@ -176,6 +180,8 @@ export class FilesApart {
   readonly #options: CompileOptions;
   readonly #compiled = new Map<number, CompiledFile>();
   readonly #queue: Waiting[] = [];
+  /** What is being compiled before the bundle has asked for it. */
+  readonly #begun = new Map<string, Promise<void>>();
   #working = false;
 
   private constructor(files: ReadonlyMap<string, FileApart>, options: CompileOptions) {
@@ -186,6 +192,7 @@ export class FilesApart {
   /** What a file compiles to: as an earlier build found it, or as this one does, and keeps it. */
   async #compiledFrom(file: string, name: string, ask: Ask): Promise<CompiledFile | undefined> {
     const { kept, reports } = this.#options;
+    await this.#begun.get(file);
     const { answer, keep } = await kept.lookUp(file, name, ask);
     if (answer !== undefined) {
       reports.again(file, answer.reported);
@@ -196,6 +203,23 @@ export class FilesApart {
       keep?.(asKept(compiled, reports.of(file)));
     }
     return compiled;
+  }
+
+  async #compileAhead(files: readonly string[], options: CompileOptions): Promise<void> {
+    const { kept, reports } = options;
+    const missing = new Map<string, Recalled<KeptFile>['keep']>();
+    for (const file of files) {
+      const { answer, keep } = await kept.find(file, this.#files.get(file)?.name ?? '');
+      if (answer === undefined) missing.set(file, keep);
+    }
+    if (missing.size === 0) return;
+    // One that does not compile is left for the bundle to ask for, and to say what is wrong with it.
+    const compiled = await compileEach([...missing.keys()], options);
+    for (const [file, own] of compiled) {
+      const answer = asKept(own, reports.of(file));
+      kept.have(file, answer);
+      if (reports.isWhole(file)) missing.get(file)?.(answer);
+    }
   }
 
   async #compile(file: string): Promise<CompiledFile | undefined> {
@@ -214,7 +238,8 @@ export class FilesApart {
   async #work(): Promise<void> {
     this.#working = true;
     for (let batch = this.#nextBatch(); batch.length > 0; batch = this.#nextBatch()) {
-      const compiled = await this.#compileBatch(batch.map(({ file }) => file));
+      const files = batch.map(({ file }) => file);
+      const compiled = await compileEach(files, this.#options);
       for (const { file, answer } of batch) {
         const own = compiled.get(file);
         if (own === undefined) this.#options.reports.forget(file);
@@ -235,23 +260,19 @@ export class FilesApart {
   }
 
   /**
-   * What the files of a batch compile to. Where one does not compile, it alone is left to the bundle,
-   * which says what is wrong with it as it always has: the rest are compiled one by one, for which of
-   * them it is, and so what the module is written as, not to depend on what waited with it.
+   * Begins with these, which the bundle is expected to ask for, where no earlier build has kept them:
+   * it asks for a file only once it has come to what requires it. They are compiled as in a build
+   * before this one, and kept so, and nothing of a file that is never asked for is reported: `ahead`
+   * is what they are compiled with, and what is reported of them there.
    */
-  async #compileBatch(files: readonly string[]): Promise<ReadonlyMap<string, CompiledFile>> {
-    try {
-      return await compileFiles(files, this.#options);
-    } catch {
-      const compiled = new Map<string, CompiledFile>();
-      if (files.length === 1) return compiled;
-      for (const file of files) this.#options.reports.forget(file);
-      for (const file of files) {
-        const own = (await this.#compileBatch([file])).get(file);
-        if (own !== undefined) compiled.set(file, own);
-      }
-      return compiled;
-    }
+  async startWith(
+    files: readonly string[],
+    ahead: Pick<CompileOptions, 'input' | 'reports'>,
+  ): Promise<void> {
+    const known = files.filter((file) => this.#files.has(file));
+    const begun = this.#compileAhead(known, { ...this.#options, ...ahead });
+    for (const file of known) this.#begun.set(file, begun);
+    await begun;
   }
 
   /** What the bundle written as `chunk` asks for of the files, in the order the module lists them. */
@@ -280,7 +301,7 @@ export class FilesApart {
     return {
       name: 'upwind-files-apart',
       load: {
-        filter: { id: SERVER_FILE },
+        filter: { id: [SERVER_FILE, ROUTE_RUNTIME] },
         handler(id) {
           return load(id, async ({ kind, specifier }, file) =>
             // eslint-disable-next-line unicorn/no-this-outside-of-class -- the plugin API hands the context as `this`
@@ -486,6 +507,29 @@ async function compileFiles(
     });
   }
   return compiled;
+}
+
+/**
+ * What the files of a batch compile to. Where one does not compile, it alone is left to the bundle,
+ * which says what is wrong with it as it always has: the rest are compiled one by one, for which of
+ * them it is, and so what the module is written as, not to depend on what waited with it.
+ */
+async function compileEach(
+  files: readonly string[],
+  options: CompileOptions,
+): Promise<ReadonlyMap<string, CompiledFile>> {
+  try {
+    return await compileFiles(files, options);
+  } catch {
+    const compiled = new Map<string, CompiledFile>();
+    if (files.length === 1) return compiled;
+    for (const file of files) options.reports.forget(file);
+    for (const file of files) {
+      const own = (await compileEach([file], options)).get(file);
+      if (own !== undefined) compiled.set(file, own);
+    }
+    return compiled;
+  }
 }
 
 /** A piece of the module as it is written, and the map of it, where it has one. */
