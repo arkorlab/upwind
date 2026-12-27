@@ -10,10 +10,10 @@ either run.
 
 | Cause                                                       | Classification                       | Published | Corrected | Comparable | Cause is                | What                                                                                                               |
 | ----------------------------------------------------------- | ------------------------------------ | --------: | --------: | ---------: | ----------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| [ON-EDGE-BUILD-COLLATERAL](#on-edge-build-collateral)       | DOCUMENTED_UNSUPPORTED_FEATURE       |       389 |       389 |        389 | shown                   | Suites about something else whose fixture has one Edge route: no case of the suite ran                             |
+| [ON-EDGE-BUILD-COLLATERAL](#on-edge-build-collateral)       | DOCUMENTED_UNSUPPORTED_FEATURE       |       371 |       371 |        371 | shown                   | Suites about something else whose fixture has one Edge route: no case of the suite ran                             |
 | [ON-CC-HANG](#on-cc-hang)                                   | CONFIRMED_BEHAVIORAL_INCOMPATIBILITY |       144 |       144 |        144 | shown                   | Cache Components: a prerender at run time is cut short by the order in which workerd runs tasks                    |
+| [ON-EDGE-BUILD](#on-edge-build)                             | DOCUMENTED_UNSUPPORTED_FEATURE       |        78 |        78 |         78 | shown                   | Cases of the Edge runtime: OpenNext stops while bundling                                                           |
 | [ON-EDGE-SERVE](#on-edge-serve)                             | DOCUMENTED_UNSUPPORTED_FEATURE       |        72 |        72 |         72 | shown                   | An Edge route in an application that OpenNext did build: 500 at run time                                           |
-| [ON-EDGE-BUILD](#on-edge-build)                             | DOCUMENTED_UNSUPPORTED_FEATURE       |        60 |        60 |         60 | shown                   | Cases of the Edge runtime: OpenNext stops while bundling                                                           |
 | [ON-CC-POSTPONED](#on-cc-postponed)                         | CONFIRMED_ADAPTER_BUG                |        31 |        31 |         31 | shown                   | Cache Components: the postponed state of a partially prerendered page is not read                                  |
 | [ON-PAGES-FALLBACK](#on-pages-fallback)                     | CONFIRMED_ADAPTER_BUG                |        27 |        28 |         28 | shown                   | Pages Router getStaticPaths fallback: true answers 500 on the first visit of a path                                |
 | [ON-EDGE-BUILD-BESIDE](#on-edge-build-beside)               | DOCUMENTED_UNSUPPORTED_FEATURE       |        23 |        23 |         23 | shown                   | Cases of the Node.js runtime in suites about the Edge runtime: the same build stops                                |
@@ -73,19 +73,19 @@ either run.
 
 **Suites about something else whose fixture has one Edge route: no case of the suite ran**
 
-DOCUMENTED_UNSUPPORTED_FEATURE · fails at: build · cause: shown · failed cases: 389 published, 389 corrected, 389 of them comparable
+DOCUMENTED_UNSUPPORTED_FEATURE · fails at: build · cause: shown · failed cases: 371 published, 371 corrected, 371 of them comparable
 
-- **Suites:** `e2e/app-dir/app/index.test.ts` (103), `e2e/app-dir/app-static/app-static.test.ts` (91), `e2e/middleware-general/test/node-runtime.test.ts` (68), `e2e/middleware-general/test/index.test.ts` (66), `e2e/app-dir/app-middleware/app-middleware.test.ts` (23), 9 more
+- **Suites:** `e2e/app-dir/app/index.test.ts` (102), `e2e/app-dir/app-static/app-static.test.ts` (89), `e2e/middleware-general/test/node-runtime.test.ts` (66), `e2e/middleware-general/test/index.test.ts` (64), `e2e/app-dir/app-middleware/app-middleware.test.ts` (20), 9 more
 - **Expected:** The case is about routing, caching, middleware, streaming...
 - **Actual:** The whole application is not built, so every case fails with the same build error
 - **Error:** `✘ [ERROR] Could not resolve "/tmp/next-test-1798178433549-982/.open-next/server-functions/default/.next/server/edge/chunks/[root-of-the-server]__0qh30p3jm08li._.js"`
 - **Root cause:** Same cause as ON-EDGE-BUILD. The behaviour the case names was never exercised with OpenNext, so these cases say nothing about it.
-- **Evidence:** 389 case(s): {'failed': 389}; 14 suite(s): app-dir/app/index.test.ts (103), app-dir/app-static/app-static.test.ts (91), middleware-general/test/node-runtime.test.ts (68), middleware-general/test/index.test.ts (66), app-dir/app-middleware/app-middleware.test.ts (23), app-dir/app-middleware-proxy/app-middleware-proxy.test.ts (17), react-version/react-version.test.ts (5), streaming-ssr/index.test.ts (5), instrumentation-hook/instrumentation-hook.test.ts (4), react-current-version/react-current-version.test.ts (3), app-dir/app/useReportWebVitals.test.ts (1), app-dir/rsc-basic/rsc-basic-blocking-ssr.test.ts (1); middleware-general: the only Edge file is pages/api/edge-search-params.js, 134 cases; app-dir/app 104; app-static 91
+- **Evidence:** 371 case(s) in 14 suite(s): app-dir/app/index.test.ts (102), app-dir/app-static/app-static.test.ts (89), middleware-general/test/node-runtime.test.ts (66), middleware-general/test/index.test.ts (64), app-dir/app-middleware/app-middleware.test.ts (20), app-dir/app-middleware-proxy/app-middleware-proxy.test.ts (14), react-version/react-version.test.ts (4), streaming-ssr/index.test.ts (4), react-current-version/react-current-version.test.ts (3), app-dir/app/useReportWebVitals.test.ts (1), app-dir/rsc-basic/rsc-basic-blocking-ssr.test.ts (1), app-dir/rsc-basic/rsc-basic-external-browser-runtime.test.ts (1), app-dir/rsc-basic/rsc-basic-react-experimental.test.ts (1), instrumentation-hook/instrumentation-hook.test.ts (1); `next start` passes every one of them with the Edge routes written as Node.js ones (run 52083679298), so none of them asks for the Edge runtime
 - **Sources:** @opennextjs/aws@4.3.1 packages/open-next/src/build/copyTracedFiles.ts:195-210; opennext.js.org/cloudflare (Overview: Edge runtime not supported; get-started step 9: remove any `export const runtime = "edge"`)
 - **Reproduce:** `benchmarks/compatibility-audit/reproductions/opennext/edge-route`
 - **Remedy:** Report as "blocked by an Edge route in the same fixture"; a diagnostic lane that removes the Edge declarations shows what the other cases do
-- **After it:** With the Edge routes written as Node.js ones (run 52083671900, results/diagnostics/opennext-edge-routes.csv) 293 of the 389 pass. 96 fail for a further reason, 68 of them in middleware-general/test/node-runtime.test.ts, where the middleware on the Node.js runtime answers 500.
-- **What remains uncertain:** One obstacle, met first. What is behind it was looked at for the 68, and not for the other 28.
+- **After it:** With the Edge routes written as Node.js ones (run 52083671900, results/diagnostics/opennext-edge-routes.csv) 293 of the 371 pass. 78 fail for a further reason, 66 of them in middleware-general/test/node-runtime.test.ts, where the middleware on the Node.js runtime answers 500. `next start` passes all 371 so (run 52083679298).
+- **What remains uncertain:** One obstacle, met first. What is behind it was looked at for the 66, and not for the other 12.
 
 ### ON-CC-HANG
 
@@ -105,6 +105,23 @@ CONFIRMED_BEHAVIORAL_INCOMPATIBILITY · fails at: assertion · cause: shown · f
 - **After it:** DIAGNOSIS ONLY, the built Worker patched with the task scheduler of Upwind, with maxPostponedStateSize 25mb and NEXT_ENABLE_ADAPTER=0: 140 of the 144 pass, and no log has the hang any more. With NEXT_ENABLE_ADAPTER=0 and 25mb and no patch, the 85 of them that were tried all fail
 - **What remains uncertain:** 4 cases (non-ascii-cache-tags) are here by the error in their log alone: their application reads a host at build that the diagnosis could not reach. Each case was run once with the patch
 
+### ON-EDGE-BUILD
+
+**Cases of the Edge runtime: OpenNext stops while bundling**
+
+DOCUMENTED_UNSUPPORTED_FEATURE · fails at: build · cause: shown · failed cases: 78 published, 78 corrected, 78 of them comparable
+
+- **Suites:** `e2e/edge-pages-support/index.test.ts` (8), `e2e/module-layer/module-layer.test.ts` (7), `e2e/import-conditions/import-conditions.test.ts` (6), `e2e/streaming-ssr-edge/streaming-ssr-edge.test.ts` (5), `e2e/edge-compiler-can-import-blob-assets/index.test.ts` (5), 21 more
+- **Expected:** An Edge runtime page or API route is built and served
+- **Actual:** `opennextjs-cloudflare build` stops: "<page> cannot use the edge runtime" or "Could not resolve .next/server/edge/chunks/..."
+- **Error:** `✘ [ERROR] Could not resolve "/tmp/next-test-1798177943034-279/.open-next/server-functions/default/.next/server/edge/chunks/[root-of-the-server]__06j_r1yfn6whk._.js"`
+- **Root cause:** The fixture declares runtime edge/experimental-edge. OpenNext for Cloudflare supports the Node.js runtime only and says so.
+- **Evidence:** 78 cases in 26 suites. 60 are in suites about the Edge runtime. 18 stand among others in the suites of ON-EDGE-BUILD-COLLATERAL, and `next start` fails them as well once the route is written for Node.js (run 52083679298), so it is the Edge runtime that they ask for; every fixture checked by grep: each has a file with runtime edge (edge-can-use-wasm-files declares it in the test file)
+- **Sources:** @opennextjs/aws@4.3.1 packages/open-next/src/build/copyTracedFiles.ts:195-210; opennext.js.org/cloudflare (Overview: Edge runtime not supported; get-started step 9: remove any `export const runtime = "edge"`)
+- **Reproduce:** `benchmarks/compatibility-audit/reproductions/opennext/edge-route`
+- **Remedy:** None inside a fair lane: count as unsupported by design and show it apart from defects
+- **After it:** edge-runtime-pages-api-route with webpack: 2 of 2 still fail; the minimal application with webpack: build stops
+
 ### ON-EDGE-SERVE
 
 **An Edge route in an application that OpenNext did build: 500 at run time**
@@ -122,23 +139,6 @@ DOCUMENTED_UNSUPPORTED_FEATURE · fails at: assertion · cause: shown · failed 
 - **Remedy:** As ON-EDGE-BUILD. An adapter that refused at build time would be clearer.
 - **After it:** with webpack the build stops instead: app-simple-routes went from 1 failed of 2 to 2 of 2, so the 281 cases that pass beside the 72 in these 31 suites would be lost
 - **What remains uncertain:** assigned by the error in the log of the suite together with an Edge file in its fixture, not case by case
-
-### ON-EDGE-BUILD
-
-**Cases of the Edge runtime: OpenNext stops while bundling**
-
-DOCUMENTED_UNSUPPORTED_FEATURE · fails at: build · cause: shown · failed cases: 60 published, 60 corrected, 60 of them comparable
-
-- **Suites:** `e2e/edge-pages-support/index.test.ts` (8), `e2e/module-layer/module-layer.test.ts` (7), `e2e/import-conditions/import-conditions.test.ts` (6), `e2e/streaming-ssr-edge/streaming-ssr-edge.test.ts` (5), `e2e/edge-compiler-can-import-blob-assets/index.test.ts` (5), 12 more
-- **Expected:** An Edge runtime page or API route is built and served
-- **Actual:** `opennextjs-cloudflare build` stops: "<page> cannot use the edge runtime" or "Could not resolve .next/server/edge/chunks/..."
-- **Error:** `✘ [ERROR] Could not resolve "/tmp/next-test-1798177943034-279/.open-next/server-functions/default/.next/server/edge/chunks/[root-of-the-server]__06j_r1yfn6whk._.js"`
-- **Root cause:** The fixture declares runtime edge/experimental-edge. OpenNext for Cloudflare supports the Node.js runtime only and says so.
-- **Evidence:** 60 cases in 17 suites; every fixture checked by grep: each has a file with runtime edge (edge-can-use-wasm-files declares it in the test file)
-- **Sources:** @opennextjs/aws@4.3.1 packages/open-next/src/build/copyTracedFiles.ts:195-210; opennext.js.org/cloudflare (Overview: Edge runtime not supported; get-started step 9: remove any `export const runtime = "edge"`)
-- **Reproduce:** `benchmarks/compatibility-audit/reproductions/opennext/edge-route`
-- **Remedy:** None inside a fair lane: count as unsupported by design and show it apart from defects
-- **After it:** edge-runtime-pages-api-route with webpack: 2 of 2 still fail; the minimal application with webpack: build stops
 
 ### ON-CC-POSTPONED
 

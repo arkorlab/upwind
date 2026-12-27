@@ -223,10 +223,10 @@
         "NEXTJS_IMPLEMENTATION_SPECIFIC": 13
       },
       "failuresOfBByGroup": {
-        "ON-EDGE-BUILD-COLLATERAL": 389,
+        "ON-EDGE-BUILD-COLLATERAL": 371,
         "ON-CC-HANG": 144,
+        "ON-EDGE-BUILD": 78,
         "ON-EDGE-SERVE": 72,
-        "ON-EDGE-BUILD": 60,
         "ON-CC-POSTPONED": 31,
         "ON-PAGES-FALLBACK": 28,
         "ON-EDGE-BUILD-BESIDE": 23,

@@ -32,7 +32,7 @@ Judged by one rule that looks at no adapter's result, and run again after our ow
   958 files with OpenNext, and in 639 with vinext. The 161 cases between them hang on a few large files: with the
   files drawn again at random, the difference lies anywhere from 200 the other way to 470 ([how](METHODOLOGY.md)).
 - **About half of OpenNext's failures meet one obstacle first:** it does not support the Edge runtime, says so, and one Edge
-  route stops the build of a whole application. 412 of those cases are about something else.
+  route stops the build of a whole application. 394 of those cases are about something else.
 - **Nothing here was deployed.** All of it ran in each tool's local preview. The one time all three were run on a
   Cloudflare account, with Upwind 0.8.1 and the harness as it was then, Upwind failed 307 cases, OpenNext 1,338 and vinext
   1,307. That was never published.
@@ -92,26 +92,26 @@ number of three. [METHODOLOGY.md](METHODOLOGY.md) has what each review sampled a
 
 ## 4. OpenNext: what is OpenNext's
 
-| Cases | Files | Cause                                                                                  | Kind                      |
-| ----: | ----: | -------------------------------------------------------------------------------------- | ------------------------- |
-|   389 |    14 | One Edge route stops the build of an application that tests something else             | Documented as unsupported |
-|   144 |    29 | Cache Components: a prerender at run time is cut short by the order of workerd's tasks | Behaves otherwise         |
-|    72 |    31 | An Edge route answers 500                                                              | Documented as unsupported |
-|    60 |    17 | Tests of the Edge runtime: the build stops                                             | Documented as unsupported |
-|    31 |     8 | Cache Components: a page's resume data is not read                                     | Bug                       |
-|    28 |    10 | `fallback: true` answers 500 on the first visit of a path                              | Bug                       |
-|    23 |     7 | Tests of the Node.js runtime that share an application with those                      | Documented as unsupported |
-|    21 |     8 | Cache Components: both of these                                                        | Behaves otherwise         |
-|    21 |     1 | One application of image and metadata routes does not run                              | Behaves otherwise         |
-|    16 |     4 | Cache Components: the task order, and something behind it                              | Not resolved              |
-|    13 |     2 | `renderToString` of `react-dom/server` is missing                                      | Bug                       |
-|    12 |     4 | `locale: false` rules do not match the default locale                                  | Bug                       |
-|   118 |       | 28 other causes                                                                        |                           |
+| Cases | Files | Cause                                                                                          | Kind                      |
+| ----: | ----: | ---------------------------------------------------------------------------------------------- | ------------------------- |
+|   371 |    14 | One Edge route stops the build of an application that tests something else                     | Documented as unsupported |
+|   144 |    29 | Cache Components: a prerender at run time is cut short by the order of workerd's tasks         | Behaves otherwise         |
+|    78 |    26 | Tests of the Edge runtime: the build stops                                                     | Documented as unsupported |
+|    72 |    31 | An Edge route answers 500                                                                      | Documented as unsupported |
+|    31 |     8 | Cache Components: a page's resume data is not read                                             | Bug                       |
+|    28 |    10 | `fallback: true` answers 500 on the first visit of a path                                      | Bug                       |
+|    23 |     7 | Tests of the Node.js runtime in the application of a test of the Edge runtime: the build stops | Documented as unsupported |
+|    21 |     8 | Cache Components: both of these                                                                | Behaves otherwise         |
+|    21 |     1 | One application of image and metadata routes does not run                                      | Behaves otherwise         |
+|    16 |     4 | Cache Components: the task order, and something behind it                                      | Not resolved              |
+|    13 |     2 | `renderToString` of `react-dom/server` is missing                                              | Bug                       |
+|    12 |     4 | `locale: false` rules do not match the default locale                                          | Bug                       |
+|   118 |       | 28 other causes                                                                                |                           |
 
 - **The Edge runtime** is documented as [not supported yet](https://opennext.js.org/cloudflare/get-started).
-  412 of these cases are about something else, and 389 of those are in 14 files that test routing, caching or middleware in an application where one route
-  among many is an Edge route. With the routes of those files written as Node.js ones, as OpenNext's guide says to, 293 of them pass. 68 of the other 96 are one file about
-  middleware on the Node.js runtime, for which OpenNext has experimental support: it answered 500 there.
+  394 of these cases are about something else, and 371 of those are in 14 files that test routing, caching or middleware in an application where one route
+  among many is an Edge route. With the routes of those files written as Node.js ones, as OpenNext's guide says to, 293 of them pass, and `next start` passes them all.
+  66 of the other 78 are one file about middleware on the Node.js runtime, for which OpenNext has experimental support: it answered 500 there.
 - **Cache Components.** Two causes explain 182 of the 203 failing cases that could be tried again with both removed. workerd runs
   `process.nextTick` earlier than Node.js does, which cuts a prerender at run time short. And `node:zlib` of workerd
   refuses the 500 MiB limit with which Next.js reads a page's resume data, which
@@ -363,7 +363,7 @@ applications.
   smallest: gzipped, it is the largest of the three (1.72 MiB; OpenNext 1.61, vinext 1.20).
 - That OpenNext leads vinext by 161 cases. By test files it leads; by cases that is not certain.
 - That the numbers are of Cloudflare's network. They are of a local preview.
-- That a failed case is a broken feature. 389 of OpenNext's say only that one Edge route was in the application, and 293 of those pass once it is written for Node.js.
+- That a failed case is a broken feature. 371 of OpenNext's say only that one Edge route was in the application, and 293 of those pass once it is written for Node.js.
 
 ## 15. The table and the words for the site
 

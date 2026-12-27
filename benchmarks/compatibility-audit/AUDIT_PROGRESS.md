@@ -68,7 +68,8 @@ A new run's artifacts may be on another `productionresultssaN` host, which has t
   gives the same result for every case.
 - Every failure of it is filed, and none is still filed as ours. Five causes were split or filed again, since the corrected
   set-up showed what had been behind the old one: `/.well-known` and the immutable service worker for OpenNext.
-- With OpenNext's Edge routes written as Node.js ones (52083671900), 293 of the 389 cases behind a stopped build pass.
+- With OpenNext's Edge routes written as Node.js ones (52083671900), 293 of the 371 cases behind a stopped build pass, and `next start` passes
+  all 371 so (52083679298). 18 more, filed with them until then, fail there with `next start` as well, and are filed as cases of the Edge runtime.
 - The site, the READMEs and the Agent Skill say the new numbers, in a commit of their own.
 - A second rebuttal review counted the headline again with code of its own, got the same, and had 15 points about what was
   said around it. Each was checked before anything was changed:
@@ -89,12 +90,12 @@ A new run's artifacts may be on another `productionresultssaN` host, which has t
 | 52083657030                                                 | `next`, every suite: the reference a second time                        | Read   |
 | 52083664485                                                 | `compare`, 25 suites, `nextAdapter=0`: what is asked of an adapter only | Read   |
 | 52083671900                                                 | `opennext`, 14 suites, `edgeRoutes=nodejs`: diagnosis                   | Read   |
-| 52083679298                                                 | `next`, the same 14 suites, `edgeRoutes=nodejs`: its reference          | Queued |
+| 52083679298                                                 | `next`, the same 14 suites, `edgeRoutes=nodejs`: its reference          | Read   |
 | 52099145498 52099155179 52099166961 52099176363 52099185563 | `compare`, the 7 suites of the cases that moved: five repeats           | Queued |
 
 ## Next
 
-1. Read the repeats and the reference of the Edge diagnosis, and put them into the report.
+1. Read the repeats, and put them into the report.
 
 ## Earlier runs and agents
 

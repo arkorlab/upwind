@@ -10,8 +10,8 @@
     "original_error": "✘ [ERROR] Could not resolve \"/tmp/next-test-1798178433549-982/.open-next/server-functions/default/.next/server/edge/chunks/[root-of-the-server]__0qh30p3jm08li._.js\"",
     "root_cause": "Same cause as ON-EDGE-BUILD. The behaviour the case names was never exercised with OpenNext, so these cases say nothing about it.",
     "evidence": [
-      "389 case(s): {'failed': 389}; 14 suite(s): app-dir/app/index.test.ts (103), app-dir/app-static/app-static.test.ts (91), middleware-general/test/node-runtime.test.ts (68), middleware-general/test/index.test.ts (66), app-dir/app-middleware/app-middleware.test.ts (23), app-dir/app-middleware-proxy/app-middleware-proxy.test.ts (17), react-version/react-version.test.ts (5), streaming-ssr/index.test.ts (5), instrumentation-hook/instrumentation-hook.test.ts (4), react-current-version/react-current-version.test.ts (3), app-dir/app/useReportWebVitals.test.ts (1), app-dir/rsc-basic/rsc-basic-blocking-ssr.test.ts (1)",
-      "middleware-general: the only Edge file is pages/api/edge-search-params.js, 134 cases; app-dir/app 104; app-static 91"
+      "371 case(s) in 14 suite(s): app-dir/app/index.test.ts (102), app-dir/app-static/app-static.test.ts (89), middleware-general/test/node-runtime.test.ts (66), middleware-general/test/index.test.ts (64), app-dir/app-middleware/app-middleware.test.ts (20), app-dir/app-middleware-proxy/app-middleware-proxy.test.ts (14), react-version/react-version.test.ts (4), streaming-ssr/index.test.ts (4), react-current-version/react-current-version.test.ts (3), app-dir/app/useReportWebVitals.test.ts (1), app-dir/rsc-basic/rsc-basic-blocking-ssr.test.ts (1), app-dir/rsc-basic/rsc-basic-external-browser-runtime.test.ts (1), app-dir/rsc-basic/rsc-basic-react-experimental.test.ts (1), instrumentation-hook/instrumentation-hook.test.ts (1)",
+      "`next start` passes every one of them with the Edge routes written as Node.js ones (run 52083679298), so none of them asks for the Edge runtime"
     ],
     "source_refs": [
       "@opennextjs/aws@4.3.1 packages/open-next/src/build/copyTracedFiles.ts:195-210",
@@ -19,9 +19,9 @@
     ],
     "reproduction": "benchmarks/compatibility-audit/reproductions/opennext/edge-route",
     "remediation": "Report as \"blocked by an Edge route in the same fixture\"; a diagnostic lane that removes the Edge declarations shows what the other cases do",
-    "result_after_remediation": "With the Edge routes written as Node.js ones (run 52083671900, results/diagnostics/opennext-edge-routes.csv) 293 of the 389 pass. 96 fail for a further reason, 68 of them in middleware-general/test/node-runtime.test.ts, where the middleware on the Node.js runtime answers 500.",
+    "result_after_remediation": "With the Edge routes written as Node.js ones (run 52083671900, results/diagnostics/opennext-edge-routes.csv) 293 of the 371 pass. 78 fail for a further reason, 66 of them in middleware-general/test/node-runtime.test.ts, where the middleware on the Node.js runtime answers 500. `next start` passes all 371 so (run 52083679298).",
     "confidence": "high",
-    "uncertainty": "One obstacle, met first. What is behind it was looked at for the 68, and not for the other 28.",
+    "uncertainty": "One obstacle, met first. What is behind it was looked at for the 66, and not for the other 12.",
     "cause": "shown",
     "counted_with": "ON-EDGE-BUILD"
   },
@@ -92,7 +92,7 @@
     "original_error": "✘ [ERROR] Could not resolve \"/tmp/next-test-1798177943034-279/.open-next/server-functions/default/.next/server/edge/chunks/[root-of-the-server]__06j_r1yfn6whk._.js\"",
     "root_cause": "The fixture declares runtime edge/experimental-edge. OpenNext for Cloudflare supports the Node.js runtime only and says so.",
     "evidence": [
-      "60 cases in 17 suites",
+      "78 cases in 26 suites. 60 are in suites about the Edge runtime. 18 stand among others in the suites of ON-EDGE-BUILD-COLLATERAL, and `next start` fails them as well once the route is written for Node.js (run 52083679298), so it is the Edge runtime that they ask for",
       "every fixture checked by grep: each has a file with runtime edge (edge-can-use-wasm-files declares it in the test file)"
     ],
     "source_refs": [

@@ -45,6 +45,11 @@ Upstream asks some cases only of a deployment that an adapter of Next.js made (`
 OpenNext and vinext are not adapters in that sense, and neither is `next start`, which passes them. They count
 in the headline, and the headline is given without them as well: it is Upwind that they favour.
 
+The suite itself is told 1 in every lane, so that all four are asked the same question, and only the _build_ of
+OpenNext and vinext is told 0. Told 0, the suite expects Vercel's own error page in some cases, and `next start`
+fails 17 that it passes with 1 (run [52083664485](https://github.com/arkorlab/upwind/actions/runs/52083664485);
+its Upwind lane is red for the same reason).
+
 The published comparison did this otherwise. It left a case out where its error matched a pattern in a list
 that had been written from Upwind's failures. [FINDINGS.md](FINDINGS.md) has what that did to the numbers.
 
@@ -80,9 +85,10 @@ Cases are a poor unit. One line of configuration can fail a hundred of them, and
 case of its file. So each count is also given by test file and by cause.
 
 The clearest instance is OpenNext's. It supports no Edge route, as its documentation says, and one such route
-stops the build of an application. 412 of its failed cases are about something else: 23 stand beside cases of
-the Edge runtime, and 389 are in 14 files that have an Edge route among many. A run apart writes the routes of those 14 as ones of Node.js, as OpenNext's guide says
-to, for OpenNext and for the reference (`edgeRoutes=nodejs`), and says what those files come to then.
+stops the build of an application. 394 of its failed cases are about something else: 23 stand beside cases of
+the Edge runtime, and 371 are in 14 files that have an Edge route among many. A run apart writes the routes of those 14 as ones of Node.js, as OpenNext's guide says
+to, for OpenNext and for the reference (`edgeRoutes=nodejs`), and says what those files come to then. That is also how the 371 are told from 18 others in the same files, which
+`next start` fails as well without an Edge route: those ask for the Edge runtime.
 
 ## How far a difference can be trusted
 
@@ -129,7 +135,8 @@ same numbers. Of the causes it drew at random, 10 of 15 held for OpenNext and 13
 20 failures: 13 held, and for the 7 of pictures the cause was likely and not shown. What did not hold was filed
 again or tried: the 23 cases above were listed as ones of the Edge runtime, 15 of vinext's about the names in its
 router's payload as ones of prefetching, and the pictures have [an experiment](reproductions/shared/images-exif)
-now. Three cases of the 389 still answer 500 once the Edge route is gone.
+now. Three cases it drew still answer 500 once the Edge route is gone, as 78 of the 371 fail for a
+further reason.
 
 ## Setting each tool up
 

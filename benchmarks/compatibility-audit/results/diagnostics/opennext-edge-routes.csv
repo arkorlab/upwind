@@ -1,390 +1,390 @@
-id,suite,case,opennext as compared,opennext with Node.js routes,next start as compared
-acfd84ffe66f,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy Mutate request headers for Edge Functions Adds new headers,failed,failed,passed
-2154d5613e43,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy Mutate request headers for Edge Functions Deletes headers,failed,failed,passed
-808f24d5050d,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy Mutate request headers for Edge Functions Updates headers,failed,failed,passed
-1e18c861b316,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy Mutate request headers for next/headers Adds new headers,failed,passed,passed
-8da57cb71aa5,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy Mutate request headers for next/headers Deletes headers,failed,passed,passed
-09e3affc3f5c,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy Mutate request headers for next/headers Updates headers,failed,passed,passed
-18d58a563946,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy Mutate request headers for Serverless Functions Adds new headers,failed,passed,passed
-2e171f518f76,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy Mutate request headers for Serverless Functions Deletes headers,failed,passed,passed
-17de623ebfc1,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy Mutate request headers for Serverless Functions Updates headers,failed,passed,passed
-cbdfd644f3da,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy retains a link response header from the proxy,failed,passed,passed
-29377566c70c,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy should be possible to modify cookies & read them in an RSC in a single request,failed,passed,passed
-98b5632bd174,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy should be possible to read cookies that are set during the proxy handling of a server action,failed,passed,passed
-4694d555d8db,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy should filter correctly after proxy rewrite,failed,passed,passed
-90e838ac6e66,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy should ignore x-middleware-set-cookie as a request header,failed,passed,passed
-71277145af6a,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy should omit internal headers for proxy cookies,failed,passed,passed
-c3c14753d84a,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy should respect cookie options of merged proxy cookies,failed,passed,passed
-74aa03cc8767,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy should support unstable_cache in proxy,failed,passed,passed
-8ff632bef761,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware Mutate request headers for Edge Functions Adds new headers,failed,failed,passed
-67fc6b982d6d,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware Mutate request headers for Edge Functions Deletes headers,failed,failed,passed
-e33c5aa376d8,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware Mutate request headers for Edge Functions Supports draft mode,failed,failed,passed
-279c930a0e12,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware Mutate request headers for Edge Functions Updates headers,failed,failed,passed
-59749a6fefd7,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware Mutate request headers for next/headers Adds new headers,failed,passed,passed
-2df56765acbd,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware Mutate request headers for next/headers Deletes headers,failed,passed,passed
-743b65447b5a,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware Mutate request headers for next/headers Supports draft mode,failed,failed,passed
-17d80fcaa57a,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware Mutate request headers for next/headers Updates headers,failed,passed,passed
-3866ebe6da09,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware Mutate request headers for Serverless Functions Adds new headers,failed,passed,passed
-174eb7258bbd,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware Mutate request headers for Serverless Functions Deletes headers,failed,passed,passed
-2b0050251306,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware Mutate request headers for Serverless Functions Supports draft mode,failed,failed,passed
-1059fc24f504,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware Mutate request headers for Serverless Functions Updates headers,failed,passed,passed
-39a853706c14,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware retains a link response header from the middleware,failed,passed,passed
-35e184887fa3,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware should be possible to modify cookies & read them in an RSC in a single request,failed,passed,passed
-94b6a706fb4a,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware should be possible to read cookies that are set during the middleware handling of a server action,failed,passed,passed
-d96144ba4a8d,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware should filter correctly after middleware rewrite,failed,passed,passed
-c838ee734185,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware should ignore x-middleware-set-cookie as a request header,failed,passed,passed
-56c77d396a7e,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware should omit internal headers for middleware cookies,failed,passed,passed
-060181a95d08,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware should prefer middleware cookies over request cookies in /rsc-cookies,failed,passed,passed
-98bf3ece9c1a,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware should prefer middleware cookies over request cookies in /rsc-cookies-edge,failed,passed,passed
-1367709177e1,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware should respect cookie options of merged middleware cookies,failed,passed,passed
-baf06d6b17b2,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware should support unstable_cache in middleware,failed,passed,passed
-a0b5b1b22574,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware should warn when deprecated middleware file is used,failed,passed,passed
-ddbcaf56ed3e,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling it should revalidate correctly with edge route handler,failed,passed,passed
-bc1e3c9a2357,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling it should revalidate correctly with node route handler,failed,passed,passed
-b6a57dfd4c6f,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling it should revalidate tag correctly with edge route handler,failed,passed,passed
-056a9940e3a6,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling it should revalidate tag correctly with node route handler,failed,passed,passed
-8e95da4c8e62,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling new tags have been specified on subsequent fetch should not fetch from memory cache after revalidateTag is used,failed,passed,passed
-9af8eaf3549a,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should allow dynamic routes to access cookies,failed,passed,passed
-14940c4b39f6,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should build dynamic param with edge runtime correctly,failed,passed,passed
-b785721a8345,test/e2e/app-dir/app-static/app-static.test.ts,"app-dir static/dynamic handling should cache correctly for cache: ""force-cache"" and ""revalidate""",failed,passed,passed
-97a87ec1df06,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should cache correctly for cache: no-store,failed,passed,passed
-5f0aafea6990,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should cache correctly for fetchCache = default-cache,failed,passed,passed
-bd65ec52e76c,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should cache correctly for fetchCache = force-cache,failed,passed,passed
-7475b3dedd6b,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should cache correctly handle JSON body,failed,passed,passed
-e1021bd147d8,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should cache correctly when accessing search params opts into dynamic rendering,failed,passed,passed
-6c2554228c3e,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should cache correctly with authorization header and revalidate,failed,passed,passed
-67d60a609b54,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should cache correctly with cookie header and revalidate,failed,passed,passed
-d8b388af8bde,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should cache correctly with post method and revalidate,failed,passed,passed
-cbcc8e34c11b,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should cache correctly with POST method and revalidate,failed,passed,passed
-c6ffd25436d5,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should cache correctly with post method and revalidate edge,failed,passed,passed
-887bafe47059,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should cache correctly with utf8 encoding,failed,passed,passed
-c949f4375459,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should cache correctly with utf8 encoding edge,failed,passed,passed
-b4d55621aa4d,test/e2e/app-dir/app-static/app-static.test.ts,"app-dir static/dynamic handling should correctly handle ""default"" cache statuses",failed,passed,passed
-79d34b678a14,test/e2e/app-dir/app-static/app-static.test.ts,"app-dir static/dynamic handling should correctly handle fetchCache = ""force-no-store""",failed,passed,passed
-d1c9e29cc0ea,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should correctly handle statusCode with notFound + ISR,failed,passed,passed
-fdcebf9be436,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should correctly include headers instance in cache key,failed,passed,passed
-a6c8a8b93e78,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should correctly skip caching POST fetch for POST handler,failed,passed,passed
-a79e59f9b2b5,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should force SSR correctly for headers usage,failed,passed,passed
-2e5ae249f378,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should handle dynamicParams: false correctly,failed,passed,passed
-4b3c9a3ab175,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should handle dynamicParams: true correctly,failed,passed,passed
-a6b76a73f64e,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should handle partial-gen-params with default dynamicParams correctly,failed,passed,passed
-4d9d4427b10e,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should handle partial-gen-params with layout dynamicParams = false correctly,failed,passed,passed
-b8989d968d51,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should handle partial-gen-params with page dynamicParams = false correctly,failed,passed,passed
-d72cfd74f105,test/e2e/app-dir/app-static/app-static.test.ts,"app-dir static/dynamic handling should honor dynamic = ""force-static"" correctly",failed,passed,passed
-9efce3a8508e,test/e2e/app-dir/app-static/app-static.test.ts,"app-dir static/dynamic handling should honor dynamic = ""force-static"" correctly (lazy)",failed,passed,passed
-dbc72623e7bf,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should honor fetch cache correctly,failed,passed,passed
-c6cf2d650bdf,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should honor fetch cache correctly (edge),failed,passed,passed
-fe32930039ee,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should honor fetch cache in generateStaticParams,failed,passed,passed
-cc1e7d44bec2,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should keep querystring on static page,failed,passed,passed
-4eb3869fdd22,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should navigate to static path correctly,failed,passed,passed
-ef446836f0c2,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should not cache correctly with POST method request init,failed,passed,passed
-54716160e1a2,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should not cache non-ok statusCode,failed,passed,passed
-6260f97cb1d4,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should not cache similar iterable request bodies,failed,passed,passed
-0e4bf8ac0123,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should not error with dynamic server usage with force-static,failed,passed,passed
-ffda135c900c,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should not error with force-dynamic and catch-all routes,failed,passed,passed
-e0ec2cb27e3d,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should not error with generateStaticParams and authed data on revalidate,failed,passed,passed
-9e9493149793,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should not error with generateStaticParams and dynamic data,failed,passed,passed
-fe4e87147467,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should not filter out catch-all params with repeated segments in generateStaticParams,failed,passed,passed
-ed67db3314e7,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should not have cache tags header for non-minimal mode,failed,passed,passed
-7a9f0bc914ab,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should not revalidate / when revalidate is not used,failed,passed,passed
-e33c110592d3,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should not revalidate suite-unique routes when revalidate is not used,failed,passed,passed
-9f45c6a16a3d,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should not throw Dynamic Server Usage error when using generateStaticParams with draftMode,failed,passed,passed
-27e5530f8bfe,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should produce response with url from fetch,failed,passed,passed
-e2ad3cf01a6b,test/e2e/app-dir/app-static/app-static.test.ts,"app-dir static/dynamic handling should properly error when dynamic = ""error"" page uses dynamic",failed,passed,passed
-1add63fa8d52,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should render not found pages correctly and fallback to the default one,failed,passed,passed
-826b7fa7b0fb,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should respond correctly for dynamic route with dynamicParams false in layout,failed,passed,passed
-dee6cf71b3b4,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should respond correctly for partially dynamic route with dynamicParams false in layout,failed,passed,passed
-28ceed7db15f,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should revalidate all fetches during on-demand revalidate,failed,passed,passed
-4ac35cc6806d,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should revalidate correctly with config and fetch revalidate,failed,passed,passed
-5d99458db1a3,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should serve Flight and HTML for a static fallback first requested via RSC,failed,passed,passed
-21b54b38a49e,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should skip cache in draft mode,failed,passed,passed
-2556dae619eb,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should skip fetch cache when accessing request properties,failed,passed,passed
-fdacedc22575,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should skip fetch cache when an authorization header is present after dynamic usage,failed,passed,passed
-834da257807f,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should ssr dynamically when detected automatically with fetch cache option,failed,passed,passed
-7ec5b6c1fd28,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should ssr dynamically when forced via config,failed,passed,passed
-4d82cad04d48,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should still cache even though the W3C trace context headers `traceparent` and `tracestate` were different,failed,passed,passed
-b3cd78b0f593,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should stream properly for /stale-cache-serving-edge/app-page,failed,failed,passed
-80adc5ba0779,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should stream properly for /stale-cache-serving-edge/route-handler,failed,passed,passed
-f09cfd94b922,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should stream properly for /stale-cache-serving/app-page,failed,passed,passed
-0aa61e36e794,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should stream properly for /stale-cache-serving/route-handler,failed,passed,passed
-09177249149f,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should use auto no cache when no fetch config,failed,passed,passed
-f9a023d7a500,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should work with dynamic path no generateStaticParams,failed,passed,passed
-4b14dde35eae,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should work with forced dynamic path,failed,passed,passed
-9f45296fa5df,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling unstable_cache should be able to read the draft mode status,failed,passed,passed
-a46077a25c38,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling unstable_cache should bypass cache in draft mode,failed,passed,passed
-abf06d2a263e,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling unstable_cache should not cache new result in draft mode,failed,passed,passed
-887af53749b4,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling unstable_cache should not error when calling a fetch no-cache,failed,passed,passed
-e9a1c14b43ab,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling unstable_cache should not error when calling a fetch no-store,failed,passed,passed
-ee3231e922bd,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling unstable_cache should not error when retrieving the value undefined,failed,passed,passed
-bdfff40144ab,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling unstable_cache should retrieve the same value on second request,failed,passed,passed
-b38939e3b5de,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling unstable_noStore should not opt-out of static optimization when used in next/cache,failed,passed,passed
-c96ee3a5b922,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling unstable_noStore should opt-out of static optimization,failed,passed,passed
-ef4ee3dbed43,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling unstable-cache should work in pages/api/unstable-cache-edge,failed,failed,passed
-b9793243e22b,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling unstable-cache should work in pages/api/unstable-cache-node,failed,passed,passed
-d59aa44177bc,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling unstable-cache should work in pages/unstable-cache-edge,failed,passed,passed
-77668d8dd8b1,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling unstable-cache should work in pages/unstable-cache-node,failed,passed,passed
-1471eac3a785,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling updateTag/revalidateTag revalidateTag work with max profile in server actions,failed,passed,passed
-669ede108a2d,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling updateTag/revalidateTag should successfully update tag when called from server action,failed,passed,passed
-66c790bcd1e5,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling updateTag/revalidateTag should throw error when updateTag is called in route handler,failed,passed,passed
-1530e9ca24d7,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling usePathname should have the correct values,failed,passed,passed
-2bf5e50cd4f2,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling usePathname should have values from canonical url on rewrite,failed,passed,passed
-1dab6cd18f5e,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling useSearchParams client should bailout to client rendering - with suspense boundary,failed,passed,passed
-6e87925d1a20,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling useSearchParams server response should bailout to client rendering - with suspense boundary,failed,passed,passed
-0b996a4d83fd,test/e2e/app-dir/app/index.test.ts,app dir - basic <Link /> should allow linking from app page to pages page,failed,passed,passed
-f35f0c32248f,test/e2e/app-dir/app/index.test.ts,app dir - basic <Link /> should be soft for back navigation,failed,passed,passed
-8ac5281c96b4,test/e2e/app-dir/app/index.test.ts,app dir - basic <Link /> should be soft for forward navigation,failed,passed,passed
-3335f74f344d,test/e2e/app-dir/app/index.test.ts,app dir - basic <Link /> should hard push,failed,passed,passed
-8f06f836568a,test/e2e/app-dir/app/index.test.ts,app dir - basic <Link /> should hard replace,failed,passed,passed
-c725d0398e64,test/e2e/app-dir/app/index.test.ts,app dir - basic <Link /> should navigate to pages dynamic route from pages page if it overlaps with an app page,failed,passed,passed
-13037702a7f1,test/e2e/app-dir/app/index.test.ts,app dir - basic <Link /> should push to external url,failed,passed,passed
-79298b1a8e38,test/e2e/app-dir/app/index.test.ts,app dir - basic <Link /> should replace to external url,failed,passed,passed
-65cce095cd23,test/e2e/app-dir/app/index.test.ts,app dir - basic <Link /> should soft push,failed,passed,passed
-0a67523a9b38,test/e2e/app-dir/app/index.test.ts,app dir - basic <Link /> should soft replace,failed,passed,passed
-642cfda92c23,test/e2e/app-dir/app/index.test.ts,"app dir - basic bootstrap scripts should only bootstrap with one script, prinitializing the rest",failed,passed,passed
-dad74cd65a2a,test/e2e/app-dir/app/index.test.ts,app dir - basic bootstrap scripts should successfully bootstrap even when using CSP,failed,passed,passed
-1205d6572acd,test/e2e/app-dir/app/index.test.ts,app dir - basic data fetch with response over 16KB with chunked encoding should load page when fetching a large amount of data,failed,passed,passed
-9ea117cb02f8,test/e2e/app-dir/app/index.test.ts,app dir - basic known bugs should handle as on next/link,failed,passed,passed
-c32d98776b22,test/e2e/app-dir/app/index.test.ts,app dir - basic known bugs should handle next/link back to initially loaded page,failed,passed,passed
-e9620f14ca58,test/e2e/app-dir/app/index.test.ts,app dir - basic known bugs should handle router.refresh without resetting state,failed,passed,passed
-f217769c4477,test/e2e/app-dir/app/index.test.ts,app dir - basic known bugs should not do additional pushState when already on the page,failed,passed,passed
-d2f10c0c58c7,test/e2e/app-dir/app/index.test.ts,app dir - basic known bugs should not share flight data between requests,failed,passed,passed
-13eae8cafe5f,test/e2e/app-dir/app/index.test.ts,app dir - basic known bugs should support React cache client component,failed,passed,passed
-4617d0b4c1b5,test/e2e/app-dir/app/index.test.ts,app dir - basic known bugs should support React cache client component client-navigation,failed,passed,passed
-85aafd06d25a,test/e2e/app-dir/app/index.test.ts,app dir - basic known bugs should support React cache middleware overriding headers,failed,passed,passed
-adc68dde80bb,test/e2e/app-dir/app/index.test.ts,app dir - basic known bugs should support React cache server component,failed,passed,passed
-fb90be47be0d,test/e2e/app-dir/app/index.test.ts,app dir - basic known bugs should support React cache server component client-navigation,failed,passed,passed
-a1d45b468aa2,test/e2e/app-dir/app/index.test.ts,app dir - basic known bugs should support React fetch instrumentation server component,failed,passed,passed
-f35de15389cf,test/e2e/app-dir/app/index.test.ts,app dir - basic known bugs should support React fetch instrumentation server component client-navigation,failed,passed,passed
-c7edf75f9b49,test/e2e/app-dir/app/index.test.ts,app dir - basic next/script should insert preload tags for beforeInteractive and afterInteractive scripts,failed,passed,passed
-abfe2326a21b,test/e2e/app-dir/app/index.test.ts,app dir - basic next/script should load stylesheets for next/scripts,failed,passed,passed
-33d0f6bd4a57,test/e2e/app-dir/app/index.test.ts,app dir - basic next/script should pass `nonce`,failed,passed,passed
-7aec72fc4746,test/e2e/app-dir/app/index.test.ts,app dir - basic next/script should pass manual `nonce`,failed,passed,passed
-f0f150d16e6c,test/e2e/app-dir/app/index.test.ts,app dir - basic next/script should pass manual `nonce` pages,failed,passed,passed
-8311f3ed097f,test/e2e/app-dir/app/index.test.ts,app dir - basic next/script should pass nonce when using next/font,failed,passed,passed
-4c2c3a937d71,test/e2e/app-dir/app/index.test.ts,app dir - basic rewrites should support rewrites on client-side navigation,failed,failed,passed
-8324a5f3a812,test/e2e/app-dir/app/index.test.ts,app dir - basic rewrites should support rewrites on client-side navigation from pages to app with existing pages path,failed,passed,passed
-4cdde3765030,test/e2e/app-dir/app/index.test.ts,app dir - basic rewrites should support rewrites on initial load,failed,failed,passed
-1e50d440f66d,test/e2e/app-dir/app/index.test.ts,app dir - basic searchParams prop client component should have the correct search params,failed,passed,passed
-0c3a219ca91a,test/e2e/app-dir/app/index.test.ts,app dir - basic searchParams prop client component should have the correct search params on middleware rewrite,failed,passed,passed
-fce368a462b4,test/e2e/app-dir/app/index.test.ts,app dir - basic searchParams prop client component should have the correct search params on rewrite,failed,failed,passed
-b94bf083f4c1,test/e2e/app-dir/app/index.test.ts,app dir - basic searchParams prop server component should have the correct search params,failed,passed,passed
-bfc04c4cdd38,test/e2e/app-dir/app/index.test.ts,app dir - basic searchParams prop server component should have the correct search params on middleware rewrite,failed,passed,passed
-2db125441354,test/e2e/app-dir/app/index.test.ts,app dir - basic searchParams prop server component should have the correct search params on rewrite,failed,failed,passed
-9ff8c3269eb7,test/e2e/app-dir/app/index.test.ts,app dir - basic server components catch-all routes should handle catch-all segments link,failed,passed,passed
-c1e825b802d8,test/e2e/app-dir/app/index.test.ts,app dir - basic server components catch-all routes should handle optional catch-all segments link,failed,passed,passed
-8c7611ef410c,test/e2e/app-dir/app/index.test.ts,app dir - basic server components catch-all routes should handle optional segments,failed,passed,passed
-8d608f6cd68f,test/e2e/app-dir/app/index.test.ts,app dir - basic server components catch-all routes should handle optional segments root,failed,passed,passed
-fb350c3efb5d,test/e2e/app-dir/app/index.test.ts,app dir - basic server components catch-all routes should handle required segments,failed,passed,passed
-5535448da68c,test/e2e/app-dir/app/index.test.ts,app dir - basic server components catch-all routes should handle required segments root as not found,failed,passed,passed
-9c6b449c3628,test/e2e/app-dir/app/index.test.ts,app dir - basic server components dynamic routes should only pass params that apply to the layout,failed,passed,passed
-16d808a496df,test/e2e/app-dir/app/index.test.ts,app dir - basic server components Loading should render loading.js in browser for slow layout,failed,passed,passed
-460981376651,test/e2e/app-dir/app/index.test.ts,app dir - basic server components Loading should render loading.js in browser for slow layout and page,failed,passed,passed
-9e96511ec09a,test/e2e/app-dir/app/index.test.ts,app dir - basic server components Loading should render loading.js in browser for slow page,failed,passed,passed
-993f7b389cd2,test/e2e/app-dir/app/index.test.ts,app dir - basic server components Loading should render loading.js in initial html for slow layout,failed,passed,passed
-042210f36b8d,test/e2e/app-dir/app/index.test.ts,app dir - basic server components Loading should render loading.js in initial html for slow layout and page,failed,passed,passed
-06a0a5a0b822,test/e2e/app-dir/app/index.test.ts,app dir - basic server components Loading should render loading.js in initial html for slow page,failed,passed,passed
-94dc64f0c9ab,test/e2e/app-dir/app/index.test.ts,app dir - basic server components middleware should strip internal query parameters from requests to middleware for redirect,failed,passed,passed
-4cc7e4309b2d,test/e2e/app-dir/app/index.test.ts,app dir - basic server components middleware should strip internal query parameters from requests to middleware for rewrite,failed,passed,passed
-df07b0b1657a,test/e2e/app-dir/app/index.test.ts,app dir - basic server components next/router should support router.back and router.forward,failed,passed,passed
-de375d5892e6,test/e2e/app-dir/app/index.test.ts,app dir - basic server components should include client component layout with server component route should include it client-side,failed,passed,passed
-5f1d4dff0e50,test/e2e/app-dir/app/index.test.ts,app dir - basic server components should include client component layout with server component route should include it server-side,failed,passed,passed
-cbcbaa48d2ce,test/e2e/app-dir/app/index.test.ts,app dir - basic server components should not serve .client.js as a path,failed,passed,passed
-915ca9d647d8,test/e2e/app-dir/app/index.test.ts,app dir - basic server components should not serve .server.js as a path,failed,passed,passed
-b40252b98ca3,test/e2e/app-dir/app/index.test.ts,app dir - basic server components should serve client component should serve client-side,failed,passed,passed
-5e696bf3d4de,test/e2e/app-dir/app/index.test.ts,app dir - basic server components should serve client component should serve server-side,failed,passed,passed
-0fca02bd607b,test/e2e/app-dir/app/index.test.ts,app dir - basic server components should serve shared component,failed,passed,passed
-9f7d81213fa0,test/e2e/app-dir/app/index.test.ts,app dir - basic should encode chunk path correctly,failed,passed,passed
-c397f98097d8,test/e2e/app-dir/app/index.test.ts,app dir - basic should ensure the </body></html> suffix is at the end of the stream,failed,passed,passed
-7577f1971900,test/e2e/app-dir/app/index.test.ts,app dir - basic should expose app source page on window.next.__internal_src_page for /dashboard,failed,passed,passed
-f1a1ecd55f93,test/e2e/app-dir/app/index.test.ts,app dir - basic should expose app source page on window.next.__internal_src_page for /dashboard/another,failed,passed,passed
-623dc9fbfe58,test/e2e/app-dir/app/index.test.ts,app dir - basic should expose app source page on window.next.__internal_src_page for /dynamic/category-1/id-2,failed,passed,passed
-808b68441066,test/e2e/app-dir/app/index.test.ts,app dir - basic should handle hash in initial url,failed,passed,passed
-cc455d72dc31,test/e2e/app-dir/app/index.test.ts,app dir - basic should have correct searchParams and params (client),failed,passed,passed
-a127be3c3abc,test/e2e/app-dir/app/index.test.ts,app dir - basic should have correct searchParams and params (server),failed,passed,passed
-a325f93dd5a1,test/e2e/app-dir/app/index.test.ts,app dir - basic should include document html and body,failed,passed,passed
-c08f768d2a0f,test/e2e/app-dir/app/index.test.ts,app dir - basic should include layouts when no direct parent layout,failed,passed,passed
-71d501a9833e,test/e2e/app-dir/app/index.test.ts,app dir - basic should include parent document when no direct parent layout,failed,passed,passed
-f8ca1822f61b,test/e2e/app-dir/app/index.test.ts,app dir - basic should match redirects in pages correctly $path,failed,passed,passed
-39df2a4e4ac6,test/e2e/app-dir/app/index.test.ts,app dir - basic should match redirects in pages correctly $path,failed,passed,passed
-46b2fd04f806,test/e2e/app-dir/app/index.test.ts,app dir - basic should match redirects in pages correctly $path,failed,passed,passed
-241c2c9a045b,test/e2e/app-dir/app/index.test.ts,app dir - basic should match redirects in pages correctly $path,failed,passed,passed
-9a4affe67bd1,test/e2e/app-dir/app/index.test.ts,app dir - basic should match redirects in pages correctly $path,failed,passed,passed
-ea4814297348,test/e2e/app-dir/app/index.test.ts,app dir - basic should match redirects in pages correctly $path,failed,passed,passed
-5dba3e9786a1,test/e2e/app-dir/app/index.test.ts,app dir - basic should not apply client router filter on shallow,failed,passed,passed
-a2b8464cdc88,test/e2e/app-dir/app/index.test.ts,app dir - basic should not create new root layout when nested (optional),failed,passed,passed
-0ef78491a3c5,test/e2e/app-dir/app/index.test.ts,app dir - basic should not include parent when not in parent directory,failed,passed,passed
-04268eaf741a,test/e2e/app-dir/app/index.test.ts,app dir - basic should not rerender layout when navigating between routes in the same layout,failed,passed,passed
-7dfc4e8202d5,test/e2e/app-dir/app/index.test.ts,app dir - basic should not serve when layout is provided but no folder index,failed,passed,passed
-7d6c74c3ebcc,test/e2e/app-dir/app/index.test.ts,app dir - basic should pass props from getServerSideProps in root layout,failed,passed,passed
-af6bf86247d7,test/e2e/app-dir/app/index.test.ts,app dir - basic should return normalized dynamic route params for catch-all edge page,failed,passed,passed
-e71820035557,test/e2e/app-dir/app/index.test.ts,app dir - basic should return the `vary` header from edge runtime,failed,failed,passed
-5629abb103bd,test/e2e/app-dir/app/index.test.ts,app dir - basic should return the `vary` header from pages for flight requests,failed,passed,passed
-32b2e2a29669,test/e2e/app-dir/app/index.test.ts,app dir - basic should serve dynamic parameter,failed,failed,passed
-3945aaac5012,test/e2e/app-dir/app/index.test.ts,app dir - basic should serve dynamic route from pages,failed,passed,passed
-68e3a3705bb0,test/e2e/app-dir/app/index.test.ts,app dir - basic should serve from app,failed,passed,passed
-afcc010aafcb,test/e2e/app-dir/app/index.test.ts,app dir - basic should serve from pages,failed,passed,passed
-788a205c531f,test/e2e/app-dir/app/index.test.ts,app dir - basic should serve from public,failed,passed,passed
-c276dc906528,test/e2e/app-dir/app/index.test.ts,app dir - basic should serve nested parent,failed,failed,passed
-4e1de8e95279,test/e2e/app-dir/app/index.test.ts,app dir - basic should successfully detect app route during prefetch,failed,passed,passed
-956bc4e23cf7,test/e2e/app-dir/app/index.test.ts,app dir - basic should update window.next.__internal_src_page on app router transitions,failed,passed,passed
-50ee8bba33ec,test/e2e/app-dir/app/index.test.ts,app dir - basic should use new root layout when provided,failed,passed,passed
-ff2acda533b3,test/e2e/app-dir/app/index.test.ts,app dir - basic should use text/x-component for flight,failed,passed,passed
-f7caf3fd7de6,test/e2e/app-dir/app/index.test.ts,app dir - basic should use text/x-component for flight with edge runtime,failed,passed,passed
-dc4617d7afef,test/e2e/app-dir/app/index.test.ts,app dir - basic should work for catch-all edge page,failed,passed,passed
-9eb46ffba432,test/e2e/app-dir/app/index.test.ts,app dir - basic template component should render the template that holds state in a client component and reset on navigation,failed,passed,passed
-83fe2d85e955,test/e2e/app-dir/app/index.test.ts,app dir - basic template component should render the template that is a server component and rerender on navigation,failed,passed,passed
-dcc1913c474c,test/e2e/app-dir/app/useReportWebVitals.test.ts,useReportWebVitals hook should send web-vitals,failed,passed,passed
-6840591a46d7,test/e2e/app-dir/rsc-basic/rsc-basic-blocking-ssr.test.ts,react@experimental - blockingSSR should opt into the react@experimental channel when blockingSSR is enabled,failed,passed,passed
-9adbb858ca2b,test/e2e/app-dir/rsc-basic/rsc-basic-external-browser-runtime.test.ts,react@experimental - externalBrowserRuntime should opt into the react@experimental channel when externalBrowserRuntime is enabled,failed,passed,passed
-dfbacccecc96,test/e2e/app-dir/rsc-basic/rsc-basic-react-experimental.test.ts,react@experimental should opt into the react@experimental when enabling $flag,failed,passed,passed
-13b3f844dbd6,test/e2e/instrumentation-hook/instrumentation-hook.test.ts,Instrumentation Hook with-async-edge-page with-async-edge-page should run the instrumentation hook,failed,failed,passed
-a8e2f5b049a5,test/e2e/instrumentation-hook/instrumentation-hook.test.ts,Instrumentation Hook with-edge-api with-edge-api should run the instrumentation hook,failed,failed,passed
-f376de1a39c0,test/e2e/instrumentation-hook/instrumentation-hook.test.ts,Instrumentation Hook with-edge-page with-edge-page should run the instrumentation hook,failed,failed,passed
-2bb6c2d1836f,test/e2e/instrumentation-hook/instrumentation-hook.test.ts,Instrumentation Hook with-node-middleware with-node-middleware should run the instrumentation hook,failed,failed,passed
-c873cf6c83cf,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n allows shallow linking with middleware,failed,passed,passed
-178ada0cc1b0,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n allows to access env variables,failed,passed,passed
-efd06728c6f1,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n hard-navigates when the data request failed,failed,passed,passed
-015647625a4a,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n passes search params with rewrites,failed,failed,passed
-8afccf1e8ec7,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should add a rewrite header on data requests for rewrites,failed,passed,passed
-6b8c7dd8e599,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should allow to abort a fetch request,failed,passed,passed
-a9ec713ea9ae,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should be able to rewrite on _next/static/chunks/pages/ 404,failed,passed,passed
-4bcb0602e3eb,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should contain `globalThis`,failed,passed,passed
-23ec538b23fe,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should contain crypto APIs,failed,passed,passed
-fe62eed65128,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should handle 404 on fallback: false route correctly,failed,passed,passed
-1927c35d5211,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should have correct dynamic route params for middleware rewrite to dynamic route,failed,passed,passed
-fd50187ae779,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should have correct dynamic route params on client-transition to dynamic route,failed,passed,passed
-2b7d43c2b3b8,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should have correct query values for rewrite to ssg page,failed,passed,passed
-cffcf9741eb1,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should have correct route params for chained rewrite from middleware to config rewrite,failed,passed,passed
-84134d101d48,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should have correct route params for rewrite from config dynamic route,failed,passed,passed
-3c103f14fd0b,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should have correct route params for rewrite from config non-dynamic route,failed,passed,passed
-ced91270e0b5,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should have init header for NextResponse.redirect,failed,passed,passed
-2941b0a4c465,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should keep non data requests in their original shape,failed,passed,passed
-144c8dcf1c96,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should normalize data requests into page requests,failed,passed,passed
-470e17e7d230,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should not treat as _next/data request with just header,failed,passed,passed
-993d5193df59,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should redirect the same for direct visit and client-transition,failed,passed,passed
-769027b98771,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should respond with 400 on decode failure,failed,failed,passed
-d06c6ff07a26,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should rewrite correctly for non-SSG/SSP page,failed,passed,passed
-79742a9b2b3a,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should rewrite the same for direct visit and client-transition,failed,passed,passed
-5e30b732a84c,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should throw when using NextRequest with a relative URL,failed,passed,passed
-76b6cf9db9fc,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should throw when using NextResponse.rewrite with a relative URL,failed,passed,passed
-26a6fa837958,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should throw when using URL with a relative URL,failed,passed,passed
-d4fc5240dbe3,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should trigger middleware for data requests,failed,passed,passed
-213bc0cdaffe,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should validate & parse request url from a dynamic route with params,failed,passed,passed
-8760668f66b5,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should validate & parse request url from a dynamic route with params and no query,failed,passed,passed
-6895c209ad7f,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should validate & parse request url from a dynamic route with params and query,failed,passed,passed
-d6f53dc9a608,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should validate & parse request url from any route,failed,passed,passed
-9c7702d8b99f,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should warn when using NextResponse.redirect with a relative URL,failed,passed,passed
-7bb0d4e9020a,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should work with notFound: true correctly,failed,passed,passed
-bf83b71e8b31,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n allows shallow linking with middleware,failed,passed,passed
-3a13c94e1d81,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n allows to access env variables,failed,passed,passed
-584e50dfb0cd,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n hard-navigates when the data request failed,failed,passed,passed
-9457458960e8,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n passes search params with rewrites,failed,failed,passed
-87310624cdd5,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should add a rewrite header on data requests for rewrites,failed,passed,passed
-15daf93ab651,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should allow to abort a fetch request,failed,passed,passed
-8bfa8d55799e,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should be able to rewrite on _next/static/chunks/pages/ 404,failed,passed,passed
-e4793e17f3d7,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should contain `globalThis`,failed,passed,passed
-03c52f4d6dd4,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should contain crypto APIs,failed,passed,passed
-2604b23adeb8,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should handle 404 on fallback: false route correctly,failed,passed,passed
-19503b1f1249,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should have correct dynamic route params for middleware rewrite to dynamic route,failed,passed,passed
-7dc26e6426d2,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should have correct dynamic route params on client-transition to dynamic route,failed,passed,passed
-a42c33c9b23f,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should have correct query values for rewrite to ssg page,failed,passed,passed
-d2661c1ad162,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should have correct route params for chained rewrite from middleware to config rewrite,failed,passed,passed
-8db87a0a0d53,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should have correct route params for rewrite from config dynamic route,failed,passed,passed
-89acbdb41c49,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should have correct route params for rewrite from config non-dynamic route,failed,passed,passed
-549a5bb135ee,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should have init header for NextResponse.redirect,failed,passed,passed
-cd1b4b3dd328,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should keep non data requests in their original shape,failed,passed,passed
-95d6b2f7d0f7,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should normalize data requests into page requests,failed,passed,passed
-d3c431c7b488,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should not treat as _next/data request with just header,failed,passed,passed
-1685b8b4956a,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should redirect the same for direct visit and client-transition,failed,passed,passed
-6f93572223f6,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should respond with 400 on decode failure,failed,failed,passed
-ca888b3831ac,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should rewrite correctly for non-SSG/SSP page,failed,passed,passed
-f1efc4d902a6,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should rewrite the same for direct visit and client-transition,failed,passed,passed
-1332339255aa,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should throw when using NextRequest with a relative URL,failed,passed,passed
-ed6a857d8fcc,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should throw when using NextResponse.rewrite with a relative URL,failed,passed,passed
-21daa484372b,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should throw when using URL with a relative URL,failed,passed,passed
-d528ea8e6ea2,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should trigger middleware for data requests,failed,passed,passed
-be793f393313,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should validate & parse request url from a dynamic route with params and query,failed,passed,passed
-904f73c8f5af,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should validate & parse request url from any route,failed,passed,passed
-d8e0a4467eca,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should warn when using NextResponse.redirect with a relative URL,failed,passed,passed
-522f6c0f4831,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should work with notFound: true correctly,failed,passed,passed
-d27297d1c37d,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n allows shallow linking with middleware,failed,failed,passed
-6ecae9ed12cc,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n allows to access env variables,failed,failed,passed
-3acc58c5f6ce,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n hard-navigates when the data request failed,failed,failed,passed
-71054cc26b05,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n passes search params with rewrites,failed,failed,passed
-b6c73dfa7baa,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should add a rewrite header on data requests for rewrites,failed,failed,passed
-a194cd6a4204,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should allow to abort a fetch request,failed,failed,passed
-80ed3c43e7ef,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should be able to rewrite on _next/static/chunks/pages/ 404,failed,failed,passed
-cc37fa5e2050,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should be able to use node builtins with node runtime,failed,failed,passed
-032ff49079c5,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should contain `globalThis`,failed,failed,passed
-62744f0e836e,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should contain crypto APIs,failed,failed,passed
-67ed362f7df3,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should handle 404 on fallback: false route correctly,failed,failed,passed
-b445cdc7b872,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should have correct dynamic route params for middleware rewrite to dynamic route,failed,failed,passed
-b45649bb5d1d,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should have correct dynamic route params on client-transition to dynamic route,failed,failed,passed
-465ea1a2689b,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should have correct query values for rewrite to ssg page,failed,failed,passed
-6af9a2d598c3,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should have correct route params for chained rewrite from middleware to config rewrite,failed,failed,passed
-0d0544d1bf43,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should have correct route params for rewrite from config dynamic route,failed,failed,passed
-da3e5e7eb066,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should have correct route params for rewrite from config non-dynamic route,failed,failed,passed
-dda42b0384df,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should have init header for NextResponse.redirect,failed,failed,passed
-ba9fec5d3e89,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should keep non data requests in their original shape,failed,failed,passed
-b97374995801,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should normalize data requests into page requests,failed,failed,passed
-e1e175cf5fdc,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should not treat as _next/data request with just header,failed,failed,passed
-416ad99681ad,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should redirect the same for direct visit and client-transition,failed,failed,passed
-b45b8892770a,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should respond with 400 on decode failure,failed,failed,passed
-9fc08a229249,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should rewrite correctly for non-SSG/SSP page,failed,failed,passed
-a5a5fa053dc7,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should rewrite the same for direct visit and client-transition,failed,failed,passed
-127aae514351,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should throw when using NextRequest with a relative URL,failed,failed,passed
-b5a9b42a287a,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should throw when using NextResponse.rewrite with a relative URL,failed,failed,passed
-46f070f0e501,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should throw when using URL with a relative URL,failed,failed,passed
-0ecfb526edad,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should trigger middleware for data requests,failed,failed,passed
-b052fe9b17da,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should validate & parse request url from a dynamic route with params,failed,failed,passed
-3944316232d4,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should validate & parse request url from a dynamic route with params and no query,failed,failed,passed
-8c1b31059a1f,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should validate & parse request url from a dynamic route with params and query,failed,failed,passed
-2f0a47b41285,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should validate & parse request url from any route,failed,failed,passed
-1d807516d169,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should warn when using NextResponse.redirect with a relative URL,failed,failed,passed
-dd2b3b09efee,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should work with notFound: true correctly,failed,failed,passed
-c08ef320416f,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n allows shallow linking with middleware,failed,failed,passed
-81522dea41c0,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n allows to access env variables,failed,failed,passed
-bf819c252e7e,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n hard-navigates when the data request failed,failed,failed,passed
-192cdb9901e6,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n passes search params with rewrites,failed,failed,passed
-e5fa5327c534,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should add a rewrite header on data requests for rewrites,failed,failed,passed
-59dee0578cae,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should allow to abort a fetch request,failed,failed,passed
-46db1e1f40d4,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should be able to rewrite on _next/static/chunks/pages/ 404,failed,failed,passed
-a01ab0d42df6,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should be able to use node builtins with node runtime,failed,failed,passed
-10e42f765fab,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should contain `globalThis`,failed,failed,passed
-2140ec405221,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should contain crypto APIs,failed,failed,passed
-8b984d724681,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should handle 404 on fallback: false route correctly,failed,failed,passed
-e39787e7a5db,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should have correct dynamic route params for middleware rewrite to dynamic route,failed,failed,passed
-4d4dc12b6c7b,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should have correct dynamic route params on client-transition to dynamic route,failed,failed,passed
-c015a08d69f7,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should have correct query values for rewrite to ssg page,failed,failed,passed
-7fedd7ec803d,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should have correct route params for chained rewrite from middleware to config rewrite,failed,failed,passed
-7614c2ebf0c1,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should have correct route params for rewrite from config dynamic route,failed,failed,passed
-27a5c9c9c43e,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should have correct route params for rewrite from config non-dynamic route,failed,failed,passed
-a1d1ee439a9e,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should have init header for NextResponse.redirect,failed,failed,passed
-a52c975ae5c2,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should keep non data requests in their original shape,failed,failed,passed
-9451cdae2d89,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should normalize data requests into page requests,failed,failed,passed
-11bacac9d689,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should not treat as _next/data request with just header,failed,failed,passed
-2a9450a7a746,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should redirect the same for direct visit and client-transition,failed,failed,passed
-cab5948afab4,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should respond with 400 on decode failure,failed,failed,passed
-966b56d293f4,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should rewrite correctly for non-SSG/SSP page,failed,failed,passed
-8187982c69d9,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should rewrite the same for direct visit and client-transition,failed,failed,passed
-9ffdde2ddd8f,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should throw when using NextRequest with a relative URL,failed,failed,passed
-bba91c7ad444,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should throw when using NextResponse.rewrite with a relative URL,failed,failed,passed
-2648a202b3e2,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should throw when using URL with a relative URL,failed,failed,passed
-bc3d77c4e90c,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should trigger middleware for data requests,failed,failed,passed
-e730c844b1c5,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should validate & parse request url from a dynamic route with params and query,failed,failed,passed
-39a2eb69a83a,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should validate & parse request url from any route,failed,failed,passed
-9a5ee6f4045d,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should warn when using NextResponse.redirect with a relative URL,failed,failed,passed
-c97ffea00114,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should work with notFound: true correctly,failed,failed,passed
-2da7711851b8,test/e2e/react-current-version/react-current-version.test.ts,react-current-version Concurrent mode in the experimental-edge runtime <RouteAnnouncer /> should not have the initial route announced,failed,passed,passed
-a1f607b35cfa,test/e2e/react-current-version/react-current-version.test.ts,react-current-version Concurrent mode in the experimental-edge runtime flushes styled-jsx styles as the page renders,failed,passed,passed
-3443a4b05d63,test/e2e/react-current-version/react-current-version.test.ts,react-current-version Concurrent mode in the experimental-edge runtime should not have invalid config warning,failed,passed,passed
-ec198c86e9d7,test/e2e/react-version/react-version.test.ts,react version should use default react condition for pages router apis,failed,failed,passed
-97aeb2176c71,test/e2e/react-version/react-version.test.ts,react version should use default react condition for pages router pages,failed,passed,passed
-b0bbc3ca5900,test/e2e/react-version/react-version.test.ts,react version should use react-server condition for app router client components pages,failed,passed,passed
-a4e053efc7da,test/e2e/react-version/react-version.test.ts,react version should use react-server condition for app router custom routes,failed,passed,passed
-f5b1c5a3383e,test/e2e/react-version/react-version.test.ts,react version should use react-server condition for app router server components pages,failed,passed,passed
-069ea08f8e5e,test/e2e/streaming-ssr/index.test.ts,streaming SSR with custom next configs should match more specific route along with dynamic routes,failed,failed,passed
-7599b65d53c7,test/e2e/streaming-ssr/index.test.ts,streaming SSR with custom next configs should redirect paths without trailing-slash and render when slash is appended,failed,passed,passed
-7402b19e4d88,test/e2e/streaming-ssr/index.test.ts,streaming SSR with custom next configs should render multi-byte characters correctly in streaming,failed,passed,passed
-3d72532ad8dd,test/e2e/streaming-ssr/index.test.ts,streaming SSR with custom next configs should render next/router correctly in edge runtime,failed,passed,passed
-14273859d5a3,test/e2e/streaming-ssr/index.test.ts,streaming SSR with custom next configs should render styled-jsx styles in streaming,failed,passed,passed
+id,cause,suite,case,opennext as compared,opennext with Node.js routes,next start as compared,next start with Node.js routes
+acfd84ffe66f,ON-EDGE-BUILD,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy Mutate request headers for Edge Functions Adds new headers,failed,failed,passed,failed
+2154d5613e43,ON-EDGE-BUILD,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy Mutate request headers for Edge Functions Deletes headers,failed,failed,passed,failed
+808f24d5050d,ON-EDGE-BUILD,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy Mutate request headers for Edge Functions Updates headers,failed,failed,passed,failed
+1e18c861b316,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy Mutate request headers for next/headers Adds new headers,failed,passed,passed,passed
+8da57cb71aa5,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy Mutate request headers for next/headers Deletes headers,failed,passed,passed,passed
+09e3affc3f5c,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy Mutate request headers for next/headers Updates headers,failed,passed,passed,passed
+18d58a563946,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy Mutate request headers for Serverless Functions Adds new headers,failed,passed,passed,passed
+2e171f518f76,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy Mutate request headers for Serverless Functions Deletes headers,failed,passed,passed,passed
+17de623ebfc1,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy Mutate request headers for Serverless Functions Updates headers,failed,passed,passed,passed
+cbdfd644f3da,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy retains a link response header from the proxy,failed,passed,passed,passed
+29377566c70c,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy should be possible to modify cookies & read them in an RSC in a single request,failed,passed,passed,passed
+98b5632bd174,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy should be possible to read cookies that are set during the proxy handling of a server action,failed,passed,passed,passed
+4694d555d8db,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy should filter correctly after proxy rewrite,failed,passed,passed,passed
+90e838ac6e66,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy should ignore x-middleware-set-cookie as a request header,failed,passed,passed,passed
+71277145af6a,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy should omit internal headers for proxy cookies,failed,passed,passed,passed
+c3c14753d84a,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy should respect cookie options of merged proxy cookies,failed,passed,passed,passed
+74aa03cc8767,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts,app-dir with proxy should support unstable_cache in proxy,failed,passed,passed,passed
+8ff632bef761,ON-EDGE-BUILD,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware Mutate request headers for Edge Functions Adds new headers,failed,failed,passed,failed
+67fc6b982d6d,ON-EDGE-BUILD,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware Mutate request headers for Edge Functions Deletes headers,failed,failed,passed,failed
+e33c5aa376d8,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware Mutate request headers for Edge Functions Supports draft mode,failed,failed,passed,passed
+279c930a0e12,ON-EDGE-BUILD,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware Mutate request headers for Edge Functions Updates headers,failed,failed,passed,failed
+59749a6fefd7,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware Mutate request headers for next/headers Adds new headers,failed,passed,passed,passed
+2df56765acbd,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware Mutate request headers for next/headers Deletes headers,failed,passed,passed,passed
+743b65447b5a,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware Mutate request headers for next/headers Supports draft mode,failed,failed,passed,passed
+17d80fcaa57a,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware Mutate request headers for next/headers Updates headers,failed,passed,passed,passed
+3866ebe6da09,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware Mutate request headers for Serverless Functions Adds new headers,failed,passed,passed,passed
+174eb7258bbd,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware Mutate request headers for Serverless Functions Deletes headers,failed,passed,passed,passed
+2b0050251306,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware Mutate request headers for Serverless Functions Supports draft mode,failed,failed,passed,passed
+1059fc24f504,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware Mutate request headers for Serverless Functions Updates headers,failed,passed,passed,passed
+39a853706c14,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware retains a link response header from the middleware,failed,passed,passed,passed
+35e184887fa3,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware should be possible to modify cookies & read them in an RSC in a single request,failed,passed,passed,passed
+94b6a706fb4a,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware should be possible to read cookies that are set during the middleware handling of a server action,failed,passed,passed,passed
+d96144ba4a8d,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware should filter correctly after middleware rewrite,failed,passed,passed,passed
+c838ee734185,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware should ignore x-middleware-set-cookie as a request header,failed,passed,passed,passed
+56c77d396a7e,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware should omit internal headers for middleware cookies,failed,passed,passed,passed
+060181a95d08,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware should prefer middleware cookies over request cookies in /rsc-cookies,failed,passed,passed,passed
+98bf3ece9c1a,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware should prefer middleware cookies over request cookies in /rsc-cookies-edge,failed,passed,passed,passed
+1367709177e1,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware should respect cookie options of merged middleware cookies,failed,passed,passed,passed
+baf06d6b17b2,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware should support unstable_cache in middleware,failed,passed,passed,passed
+a0b5b1b22574,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-middleware/app-middleware.test.ts,app-dir with middleware should warn when deprecated middleware file is used,failed,passed,passed,passed
+ddbcaf56ed3e,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling it should revalidate correctly with edge route handler,failed,passed,passed,passed
+bc1e3c9a2357,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling it should revalidate correctly with node route handler,failed,passed,passed,passed
+b6a57dfd4c6f,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling it should revalidate tag correctly with edge route handler,failed,passed,passed,passed
+056a9940e3a6,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling it should revalidate tag correctly with node route handler,failed,passed,passed,passed
+8e95da4c8e62,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling new tags have been specified on subsequent fetch should not fetch from memory cache after revalidateTag is used,failed,passed,passed,passed
+9af8eaf3549a,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should allow dynamic routes to access cookies,failed,passed,passed,passed
+14940c4b39f6,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should build dynamic param with edge runtime correctly,failed,passed,passed,passed
+b785721a8345,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,"app-dir static/dynamic handling should cache correctly for cache: ""force-cache"" and ""revalidate""",failed,passed,passed,passed
+97a87ec1df06,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should cache correctly for cache: no-store,failed,passed,passed,passed
+5f0aafea6990,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should cache correctly for fetchCache = default-cache,failed,passed,passed,passed
+bd65ec52e76c,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should cache correctly for fetchCache = force-cache,failed,passed,passed,passed
+7475b3dedd6b,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should cache correctly handle JSON body,failed,passed,passed,passed
+e1021bd147d8,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should cache correctly when accessing search params opts into dynamic rendering,failed,passed,passed,passed
+6c2554228c3e,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should cache correctly with authorization header and revalidate,failed,passed,passed,passed
+67d60a609b54,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should cache correctly with cookie header and revalidate,failed,passed,passed,passed
+d8b388af8bde,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should cache correctly with post method and revalidate,failed,passed,passed,passed
+cbcc8e34c11b,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should cache correctly with POST method and revalidate,failed,passed,passed,passed
+c6ffd25436d5,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should cache correctly with post method and revalidate edge,failed,passed,passed,passed
+887bafe47059,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should cache correctly with utf8 encoding,failed,passed,passed,passed
+c949f4375459,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should cache correctly with utf8 encoding edge,failed,passed,passed,passed
+b4d55621aa4d,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,"app-dir static/dynamic handling should correctly handle ""default"" cache statuses",failed,passed,passed,passed
+79d34b678a14,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,"app-dir static/dynamic handling should correctly handle fetchCache = ""force-no-store""",failed,passed,passed,passed
+d1c9e29cc0ea,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should correctly handle statusCode with notFound + ISR,failed,passed,passed,passed
+fdcebf9be436,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should correctly include headers instance in cache key,failed,passed,passed,passed
+a6c8a8b93e78,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should correctly skip caching POST fetch for POST handler,failed,passed,passed,passed
+a79e59f9b2b5,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should force SSR correctly for headers usage,failed,passed,passed,passed
+2e5ae249f378,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should handle dynamicParams: false correctly,failed,passed,passed,passed
+4b3c9a3ab175,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should handle dynamicParams: true correctly,failed,passed,passed,passed
+a6b76a73f64e,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should handle partial-gen-params with default dynamicParams correctly,failed,passed,passed,passed
+4d9d4427b10e,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should handle partial-gen-params with layout dynamicParams = false correctly,failed,passed,passed,passed
+b8989d968d51,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should handle partial-gen-params with page dynamicParams = false correctly,failed,passed,passed,passed
+d72cfd74f105,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,"app-dir static/dynamic handling should honor dynamic = ""force-static"" correctly",failed,passed,passed,passed
+9efce3a8508e,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,"app-dir static/dynamic handling should honor dynamic = ""force-static"" correctly (lazy)",failed,passed,passed,passed
+dbc72623e7bf,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should honor fetch cache correctly,failed,passed,passed,passed
+c6cf2d650bdf,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should honor fetch cache correctly (edge),failed,passed,passed,passed
+fe32930039ee,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should honor fetch cache in generateStaticParams,failed,passed,passed,passed
+cc1e7d44bec2,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should keep querystring on static page,failed,passed,passed,passed
+4eb3869fdd22,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should navigate to static path correctly,failed,passed,passed,passed
+ef446836f0c2,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should not cache correctly with POST method request init,failed,passed,passed,passed
+54716160e1a2,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should not cache non-ok statusCode,failed,passed,passed,passed
+6260f97cb1d4,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should not cache similar iterable request bodies,failed,passed,passed,passed
+0e4bf8ac0123,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should not error with dynamic server usage with force-static,failed,passed,passed,passed
+ffda135c900c,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should not error with force-dynamic and catch-all routes,failed,passed,passed,passed
+e0ec2cb27e3d,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should not error with generateStaticParams and authed data on revalidate,failed,passed,passed,passed
+9e9493149793,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should not error with generateStaticParams and dynamic data,failed,passed,passed,passed
+fe4e87147467,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should not filter out catch-all params with repeated segments in generateStaticParams,failed,passed,passed,passed
+ed67db3314e7,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should not have cache tags header for non-minimal mode,failed,passed,passed,passed
+7a9f0bc914ab,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should not revalidate / when revalidate is not used,failed,passed,passed,passed
+e33c110592d3,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should not revalidate suite-unique routes when revalidate is not used,failed,passed,passed,passed
+9f45c6a16a3d,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should not throw Dynamic Server Usage error when using generateStaticParams with draftMode,failed,passed,passed,passed
+27e5530f8bfe,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should produce response with url from fetch,failed,passed,passed,passed
+e2ad3cf01a6b,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,"app-dir static/dynamic handling should properly error when dynamic = ""error"" page uses dynamic",failed,passed,passed,passed
+1add63fa8d52,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should render not found pages correctly and fallback to the default one,failed,passed,passed,passed
+826b7fa7b0fb,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should respond correctly for dynamic route with dynamicParams false in layout,failed,passed,passed,passed
+dee6cf71b3b4,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should respond correctly for partially dynamic route with dynamicParams false in layout,failed,passed,passed,passed
+28ceed7db15f,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should revalidate all fetches during on-demand revalidate,failed,passed,passed,passed
+4ac35cc6806d,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should revalidate correctly with config and fetch revalidate,failed,passed,passed,passed
+5d99458db1a3,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should serve Flight and HTML for a static fallback first requested via RSC,failed,passed,passed,passed
+21b54b38a49e,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should skip cache in draft mode,failed,passed,passed,passed
+2556dae619eb,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should skip fetch cache when accessing request properties,failed,passed,passed,passed
+fdacedc22575,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should skip fetch cache when an authorization header is present after dynamic usage,failed,passed,passed,passed
+834da257807f,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should ssr dynamically when detected automatically with fetch cache option,failed,passed,passed,passed
+7ec5b6c1fd28,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should ssr dynamically when forced via config,failed,passed,passed,passed
+4d82cad04d48,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should still cache even though the W3C trace context headers `traceparent` and `tracestate` were different,failed,passed,passed,passed
+b3cd78b0f593,ON-EDGE-BUILD,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should stream properly for /stale-cache-serving-edge/app-page,failed,failed,passed,failed
+80adc5ba0779,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should stream properly for /stale-cache-serving-edge/route-handler,failed,passed,passed,passed
+f09cfd94b922,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should stream properly for /stale-cache-serving/app-page,failed,passed,passed,passed
+0aa61e36e794,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should stream properly for /stale-cache-serving/route-handler,failed,passed,passed,passed
+09177249149f,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should use auto no cache when no fetch config,failed,passed,passed,passed
+f9a023d7a500,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should work with dynamic path no generateStaticParams,failed,passed,passed,passed
+4b14dde35eae,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling should work with forced dynamic path,failed,passed,passed,passed
+9f45296fa5df,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling unstable_cache should be able to read the draft mode status,failed,passed,passed,passed
+a46077a25c38,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling unstable_cache should bypass cache in draft mode,failed,passed,passed,passed
+abf06d2a263e,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling unstable_cache should not cache new result in draft mode,failed,passed,passed,passed
+887af53749b4,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling unstable_cache should not error when calling a fetch no-cache,failed,passed,passed,passed
+e9a1c14b43ab,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling unstable_cache should not error when calling a fetch no-store,failed,passed,passed,passed
+ee3231e922bd,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling unstable_cache should not error when retrieving the value undefined,failed,passed,passed,passed
+bdfff40144ab,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling unstable_cache should retrieve the same value on second request,failed,passed,passed,passed
+b38939e3b5de,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling unstable_noStore should not opt-out of static optimization when used in next/cache,failed,passed,passed,passed
+c96ee3a5b922,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling unstable_noStore should opt-out of static optimization,failed,passed,passed,passed
+ef4ee3dbed43,ON-EDGE-BUILD,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling unstable-cache should work in pages/api/unstable-cache-edge,failed,failed,passed,failed
+b9793243e22b,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling unstable-cache should work in pages/api/unstable-cache-node,failed,passed,passed,passed
+d59aa44177bc,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling unstable-cache should work in pages/unstable-cache-edge,failed,passed,passed,passed
+77668d8dd8b1,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling unstable-cache should work in pages/unstable-cache-node,failed,passed,passed,passed
+1471eac3a785,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling updateTag/revalidateTag revalidateTag work with max profile in server actions,failed,passed,passed,passed
+669ede108a2d,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling updateTag/revalidateTag should successfully update tag when called from server action,failed,passed,passed,passed
+66c790bcd1e5,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling updateTag/revalidateTag should throw error when updateTag is called in route handler,failed,passed,passed,passed
+1530e9ca24d7,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling usePathname should have the correct values,failed,passed,passed,passed
+2bf5e50cd4f2,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling usePathname should have values from canonical url on rewrite,failed,passed,passed,passed
+1dab6cd18f5e,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling useSearchParams client should bailout to client rendering - with suspense boundary,failed,passed,passed,passed
+6e87925d1a20,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app-static/app-static.test.ts,app-dir static/dynamic handling useSearchParams server response should bailout to client rendering - with suspense boundary,failed,passed,passed,passed
+0b996a4d83fd,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic <Link /> should allow linking from app page to pages page,failed,passed,passed,passed
+f35f0c32248f,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic <Link /> should be soft for back navigation,failed,passed,passed,passed
+8ac5281c96b4,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic <Link /> should be soft for forward navigation,failed,passed,passed,passed
+3335f74f344d,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic <Link /> should hard push,failed,passed,passed,passed
+8f06f836568a,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic <Link /> should hard replace,failed,passed,passed,passed
+c725d0398e64,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic <Link /> should navigate to pages dynamic route from pages page if it overlaps with an app page,failed,passed,passed,passed
+13037702a7f1,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic <Link /> should push to external url,failed,passed,passed,passed
+79298b1a8e38,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic <Link /> should replace to external url,failed,passed,passed,passed
+65cce095cd23,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic <Link /> should soft push,failed,passed,passed,passed
+0a67523a9b38,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic <Link /> should soft replace,failed,passed,passed,passed
+642cfda92c23,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,"app dir - basic bootstrap scripts should only bootstrap with one script, prinitializing the rest",failed,passed,passed,passed
+dad74cd65a2a,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic bootstrap scripts should successfully bootstrap even when using CSP,failed,passed,passed,passed
+1205d6572acd,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic data fetch with response over 16KB with chunked encoding should load page when fetching a large amount of data,failed,passed,passed,passed
+9ea117cb02f8,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic known bugs should handle as on next/link,failed,passed,passed,passed
+c32d98776b22,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic known bugs should handle next/link back to initially loaded page,failed,passed,passed,passed
+e9620f14ca58,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic known bugs should handle router.refresh without resetting state,failed,passed,passed,passed
+f217769c4477,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic known bugs should not do additional pushState when already on the page,failed,passed,passed,passed
+d2f10c0c58c7,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic known bugs should not share flight data between requests,failed,passed,passed,passed
+13eae8cafe5f,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic known bugs should support React cache client component,failed,passed,passed,passed
+4617d0b4c1b5,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic known bugs should support React cache client component client-navigation,failed,passed,passed,passed
+85aafd06d25a,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic known bugs should support React cache middleware overriding headers,failed,passed,passed,passed
+adc68dde80bb,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic known bugs should support React cache server component,failed,passed,passed,passed
+fb90be47be0d,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic known bugs should support React cache server component client-navigation,failed,passed,passed,passed
+a1d45b468aa2,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic known bugs should support React fetch instrumentation server component,failed,passed,passed,passed
+f35de15389cf,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic known bugs should support React fetch instrumentation server component client-navigation,failed,passed,passed,passed
+c7edf75f9b49,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic next/script should insert preload tags for beforeInteractive and afterInteractive scripts,failed,passed,passed,passed
+abfe2326a21b,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic next/script should load stylesheets for next/scripts,failed,passed,passed,passed
+33d0f6bd4a57,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic next/script should pass `nonce`,failed,passed,passed,passed
+7aec72fc4746,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic next/script should pass manual `nonce`,failed,passed,passed,passed
+f0f150d16e6c,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic next/script should pass manual `nonce` pages,failed,passed,passed,passed
+8311f3ed097f,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic next/script should pass nonce when using next/font,failed,passed,passed,passed
+4c2c3a937d71,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic rewrites should support rewrites on client-side navigation,failed,failed,passed,passed
+8324a5f3a812,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic rewrites should support rewrites on client-side navigation from pages to app with existing pages path,failed,passed,passed,passed
+4cdde3765030,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic rewrites should support rewrites on initial load,failed,failed,passed,passed
+1e50d440f66d,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic searchParams prop client component should have the correct search params,failed,passed,passed,passed
+0c3a219ca91a,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic searchParams prop client component should have the correct search params on middleware rewrite,failed,passed,passed,passed
+fce368a462b4,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic searchParams prop client component should have the correct search params on rewrite,failed,failed,passed,passed
+b94bf083f4c1,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic searchParams prop server component should have the correct search params,failed,passed,passed,passed
+bfc04c4cdd38,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic searchParams prop server component should have the correct search params on middleware rewrite,failed,passed,passed,passed
+2db125441354,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic searchParams prop server component should have the correct search params on rewrite,failed,failed,passed,passed
+9ff8c3269eb7,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic server components catch-all routes should handle catch-all segments link,failed,passed,passed,passed
+c1e825b802d8,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic server components catch-all routes should handle optional catch-all segments link,failed,passed,passed,passed
+8c7611ef410c,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic server components catch-all routes should handle optional segments,failed,passed,passed,passed
+8d608f6cd68f,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic server components catch-all routes should handle optional segments root,failed,passed,passed,passed
+fb350c3efb5d,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic server components catch-all routes should handle required segments,failed,passed,passed,passed
+5535448da68c,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic server components catch-all routes should handle required segments root as not found,failed,passed,passed,passed
+9c6b449c3628,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic server components dynamic routes should only pass params that apply to the layout,failed,passed,passed,passed
+16d808a496df,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic server components Loading should render loading.js in browser for slow layout,failed,passed,passed,passed
+460981376651,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic server components Loading should render loading.js in browser for slow layout and page,failed,passed,passed,passed
+9e96511ec09a,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic server components Loading should render loading.js in browser for slow page,failed,passed,passed,passed
+993f7b389cd2,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic server components Loading should render loading.js in initial html for slow layout,failed,passed,passed,passed
+042210f36b8d,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic server components Loading should render loading.js in initial html for slow layout and page,failed,passed,passed,passed
+06a0a5a0b822,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic server components Loading should render loading.js in initial html for slow page,failed,passed,passed,passed
+94dc64f0c9ab,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic server components middleware should strip internal query parameters from requests to middleware for redirect,failed,passed,passed,passed
+4cc7e4309b2d,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic server components middleware should strip internal query parameters from requests to middleware for rewrite,failed,passed,passed,passed
+df07b0b1657a,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic server components next/router should support router.back and router.forward,failed,passed,passed,passed
+de375d5892e6,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic server components should include client component layout with server component route should include it client-side,failed,passed,passed,passed
+5f1d4dff0e50,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic server components should include client component layout with server component route should include it server-side,failed,passed,passed,passed
+cbcbaa48d2ce,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic server components should not serve .client.js as a path,failed,passed,passed,passed
+915ca9d647d8,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic server components should not serve .server.js as a path,failed,passed,passed,passed
+b40252b98ca3,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic server components should serve client component should serve client-side,failed,passed,passed,passed
+5e696bf3d4de,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic server components should serve client component should serve server-side,failed,passed,passed,passed
+0fca02bd607b,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic server components should serve shared component,failed,passed,passed,passed
+9f7d81213fa0,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should encode chunk path correctly,failed,passed,passed,passed
+c397f98097d8,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should ensure the </body></html> suffix is at the end of the stream,failed,passed,passed,passed
+7577f1971900,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should expose app source page on window.next.__internal_src_page for /dashboard,failed,passed,passed,passed
+f1a1ecd55f93,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should expose app source page on window.next.__internal_src_page for /dashboard/another,failed,passed,passed,passed
+623dc9fbfe58,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should expose app source page on window.next.__internal_src_page for /dynamic/category-1/id-2,failed,passed,passed,passed
+808b68441066,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should handle hash in initial url,failed,passed,passed,passed
+cc455d72dc31,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should have correct searchParams and params (client),failed,passed,passed,passed
+a127be3c3abc,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should have correct searchParams and params (server),failed,passed,passed,passed
+a325f93dd5a1,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should include document html and body,failed,passed,passed,passed
+c08f768d2a0f,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should include layouts when no direct parent layout,failed,passed,passed,passed
+71d501a9833e,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should include parent document when no direct parent layout,failed,passed,passed,passed
+f8ca1822f61b,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should match redirects in pages correctly $path,failed,passed,passed,passed
+39df2a4e4ac6,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should match redirects in pages correctly $path,failed,passed,passed,passed
+46b2fd04f806,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should match redirects in pages correctly $path,failed,passed,passed,passed
+241c2c9a045b,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should match redirects in pages correctly $path,failed,passed,passed,passed
+9a4affe67bd1,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should match redirects in pages correctly $path,failed,passed,passed,passed
+ea4814297348,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should match redirects in pages correctly $path,failed,passed,passed,passed
+5dba3e9786a1,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should not apply client router filter on shallow,failed,passed,passed,passed
+a2b8464cdc88,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should not create new root layout when nested (optional),failed,passed,passed,passed
+0ef78491a3c5,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should not include parent when not in parent directory,failed,passed,passed,passed
+04268eaf741a,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should not rerender layout when navigating between routes in the same layout,failed,passed,passed,passed
+7dfc4e8202d5,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should not serve when layout is provided but no folder index,failed,passed,passed,passed
+7d6c74c3ebcc,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should pass props from getServerSideProps in root layout,failed,passed,passed,passed
+af6bf86247d7,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should return normalized dynamic route params for catch-all edge page,failed,passed,passed,passed
+e71820035557,ON-EDGE-BUILD,test/e2e/app-dir/app/index.test.ts,app dir - basic should return the `vary` header from edge runtime,failed,failed,passed,failed
+5629abb103bd,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should return the `vary` header from pages for flight requests,failed,passed,passed,passed
+32b2e2a29669,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should serve dynamic parameter,failed,failed,passed,passed
+3945aaac5012,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should serve dynamic route from pages,failed,passed,passed,passed
+68e3a3705bb0,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should serve from app,failed,passed,passed,passed
+afcc010aafcb,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should serve from pages,failed,passed,passed,passed
+788a205c531f,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should serve from public,failed,passed,passed,passed
+c276dc906528,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should serve nested parent,failed,failed,passed,passed
+4e1de8e95279,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should successfully detect app route during prefetch,failed,passed,passed,passed
+956bc4e23cf7,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should update window.next.__internal_src_page on app router transitions,failed,passed,passed,passed
+50ee8bba33ec,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should use new root layout when provided,failed,passed,passed,passed
+ff2acda533b3,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should use text/x-component for flight,failed,passed,passed,passed
+f7caf3fd7de6,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should use text/x-component for flight with edge runtime,failed,passed,passed,passed
+dc4617d7afef,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic should work for catch-all edge page,failed,passed,passed,passed
+9eb46ffba432,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic template component should render the template that holds state in a client component and reset on navigation,failed,passed,passed,passed
+83fe2d85e955,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/index.test.ts,app dir - basic template component should render the template that is a server component and rerender on navigation,failed,passed,passed,passed
+dcc1913c474c,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/app/useReportWebVitals.test.ts,useReportWebVitals hook should send web-vitals,failed,passed,passed,passed
+6840591a46d7,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/rsc-basic/rsc-basic-blocking-ssr.test.ts,react@experimental - blockingSSR should opt into the react@experimental channel when blockingSSR is enabled,failed,passed,passed,passed
+9adbb858ca2b,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/rsc-basic/rsc-basic-external-browser-runtime.test.ts,react@experimental - externalBrowserRuntime should opt into the react@experimental channel when externalBrowserRuntime is enabled,failed,passed,passed,passed
+dfbacccecc96,ON-EDGE-BUILD-COLLATERAL,test/e2e/app-dir/rsc-basic/rsc-basic-react-experimental.test.ts,react@experimental should opt into the react@experimental when enabling $flag,failed,passed,passed,passed
+13b3f844dbd6,ON-EDGE-BUILD,test/e2e/instrumentation-hook/instrumentation-hook.test.ts,Instrumentation Hook with-async-edge-page with-async-edge-page should run the instrumentation hook,failed,failed,passed,failed
+a8e2f5b049a5,ON-EDGE-BUILD,test/e2e/instrumentation-hook/instrumentation-hook.test.ts,Instrumentation Hook with-edge-api with-edge-api should run the instrumentation hook,failed,failed,passed,failed
+f376de1a39c0,ON-EDGE-BUILD,test/e2e/instrumentation-hook/instrumentation-hook.test.ts,Instrumentation Hook with-edge-page with-edge-page should run the instrumentation hook,failed,failed,passed,failed
+2bb6c2d1836f,ON-EDGE-BUILD-COLLATERAL,test/e2e/instrumentation-hook/instrumentation-hook.test.ts,Instrumentation Hook with-node-middleware with-node-middleware should run the instrumentation hook,failed,failed,passed,passed
+c873cf6c83cf,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n allows shallow linking with middleware,failed,passed,passed,passed
+178ada0cc1b0,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n allows to access env variables,failed,passed,passed,passed
+efd06728c6f1,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n hard-navigates when the data request failed,failed,passed,passed,passed
+015647625a4a,ON-EDGE-BUILD,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n passes search params with rewrites,failed,failed,passed,failed
+8afccf1e8ec7,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should add a rewrite header on data requests for rewrites,failed,passed,passed,passed
+6b8c7dd8e599,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should allow to abort a fetch request,failed,passed,passed,passed
+a9ec713ea9ae,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should be able to rewrite on _next/static/chunks/pages/ 404,failed,passed,passed,passed
+4bcb0602e3eb,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should contain `globalThis`,failed,passed,passed,passed
+23ec538b23fe,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should contain crypto APIs,failed,passed,passed,passed
+fe62eed65128,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should handle 404 on fallback: false route correctly,failed,passed,passed,passed
+1927c35d5211,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should have correct dynamic route params for middleware rewrite to dynamic route,failed,passed,passed,passed
+fd50187ae779,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should have correct dynamic route params on client-transition to dynamic route,failed,passed,passed,passed
+2b7d43c2b3b8,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should have correct query values for rewrite to ssg page,failed,passed,passed,passed
+cffcf9741eb1,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should have correct route params for chained rewrite from middleware to config rewrite,failed,passed,passed,passed
+84134d101d48,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should have correct route params for rewrite from config dynamic route,failed,passed,passed,passed
+3c103f14fd0b,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should have correct route params for rewrite from config non-dynamic route,failed,passed,passed,passed
+ced91270e0b5,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should have init header for NextResponse.redirect,failed,passed,passed,passed
+2941b0a4c465,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should keep non data requests in their original shape,failed,passed,passed,passed
+144c8dcf1c96,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should normalize data requests into page requests,failed,passed,passed,passed
+470e17e7d230,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should not treat as _next/data request with just header,failed,passed,passed,passed
+993d5193df59,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should redirect the same for direct visit and client-transition,failed,passed,passed,passed
+769027b98771,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should respond with 400 on decode failure,failed,failed,passed,passed
+d06c6ff07a26,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should rewrite correctly for non-SSG/SSP page,failed,passed,passed,passed
+79742a9b2b3a,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should rewrite the same for direct visit and client-transition,failed,passed,passed,passed
+5e30b732a84c,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should throw when using NextRequest with a relative URL,failed,passed,passed,passed
+76b6cf9db9fc,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should throw when using NextResponse.rewrite with a relative URL,failed,passed,passed,passed
+26a6fa837958,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should throw when using URL with a relative URL,failed,passed,passed,passed
+d4fc5240dbe3,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should trigger middleware for data requests,failed,passed,passed,passed
+213bc0cdaffe,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should validate & parse request url from a dynamic route with params,failed,passed,passed,passed
+8760668f66b5,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should validate & parse request url from a dynamic route with params and no query,failed,passed,passed,passed
+6895c209ad7f,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should validate & parse request url from a dynamic route with params and query,failed,passed,passed,passed
+d6f53dc9a608,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should validate & parse request url from any route,failed,passed,passed,passed
+9c7702d8b99f,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should warn when using NextResponse.redirect with a relative URL,failed,passed,passed,passed
+7bb0d4e9020a,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime with i18n should work with notFound: true correctly,failed,passed,passed,passed
+bf83b71e8b31,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n allows shallow linking with middleware,failed,passed,passed,passed
+3a13c94e1d81,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n allows to access env variables,failed,passed,passed,passed
+584e50dfb0cd,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n hard-navigates when the data request failed,failed,passed,passed,passed
+9457458960e8,ON-EDGE-BUILD,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n passes search params with rewrites,failed,failed,passed,failed
+87310624cdd5,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should add a rewrite header on data requests for rewrites,failed,passed,passed,passed
+15daf93ab651,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should allow to abort a fetch request,failed,passed,passed,passed
+8bfa8d55799e,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should be able to rewrite on _next/static/chunks/pages/ 404,failed,passed,passed,passed
+e4793e17f3d7,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should contain `globalThis`,failed,passed,passed,passed
+03c52f4d6dd4,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should contain crypto APIs,failed,passed,passed,passed
+2604b23adeb8,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should handle 404 on fallback: false route correctly,failed,passed,passed,passed
+19503b1f1249,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should have correct dynamic route params for middleware rewrite to dynamic route,failed,passed,passed,passed
+7dc26e6426d2,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should have correct dynamic route params on client-transition to dynamic route,failed,passed,passed,passed
+a42c33c9b23f,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should have correct query values for rewrite to ssg page,failed,passed,passed,passed
+d2661c1ad162,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should have correct route params for chained rewrite from middleware to config rewrite,failed,passed,passed,passed
+8db87a0a0d53,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should have correct route params for rewrite from config dynamic route,failed,passed,passed,passed
+89acbdb41c49,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should have correct route params for rewrite from config non-dynamic route,failed,passed,passed,passed
+549a5bb135ee,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should have init header for NextResponse.redirect,failed,passed,passed,passed
+cd1b4b3dd328,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should keep non data requests in their original shape,failed,passed,passed,passed
+95d6b2f7d0f7,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should normalize data requests into page requests,failed,passed,passed,passed
+d3c431c7b488,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should not treat as _next/data request with just header,failed,passed,passed,passed
+1685b8b4956a,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should redirect the same for direct visit and client-transition,failed,passed,passed,passed
+6f93572223f6,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should respond with 400 on decode failure,failed,failed,passed,passed
+ca888b3831ac,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should rewrite correctly for non-SSG/SSP page,failed,passed,passed,passed
+f1efc4d902a6,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should rewrite the same for direct visit and client-transition,failed,passed,passed,passed
+1332339255aa,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should throw when using NextRequest with a relative URL,failed,passed,passed,passed
+ed6a857d8fcc,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should throw when using NextResponse.rewrite with a relative URL,failed,passed,passed,passed
+21daa484372b,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should throw when using URL with a relative URL,failed,passed,passed,passed
+d528ea8e6ea2,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should trigger middleware for data requests,failed,passed,passed,passed
+be793f393313,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should validate & parse request url from a dynamic route with params and query,failed,passed,passed,passed
+904f73c8f5af,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should validate & parse request url from any route,failed,passed,passed,passed
+d8e0a4467eca,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should warn when using NextResponse.redirect with a relative URL,failed,passed,passed,passed
+522f6c0f4831,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/index.test.ts,Middleware Runtime without i18n should work with notFound: true correctly,failed,passed,passed,passed
+d27297d1c37d,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n allows shallow linking with middleware,failed,failed,passed,passed
+6ecae9ed12cc,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n allows to access env variables,failed,failed,passed,passed
+3acc58c5f6ce,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n hard-navigates when the data request failed,failed,failed,passed,passed
+71054cc26b05,ON-EDGE-BUILD,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n passes search params with rewrites,failed,failed,passed,failed
+b6c73dfa7baa,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should add a rewrite header on data requests for rewrites,failed,failed,passed,passed
+a194cd6a4204,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should allow to abort a fetch request,failed,failed,passed,passed
+80ed3c43e7ef,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should be able to rewrite on _next/static/chunks/pages/ 404,failed,failed,passed,passed
+cc37fa5e2050,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should be able to use node builtins with node runtime,failed,failed,passed,passed
+032ff49079c5,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should contain `globalThis`,failed,failed,passed,passed
+62744f0e836e,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should contain crypto APIs,failed,failed,passed,passed
+67ed362f7df3,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should handle 404 on fallback: false route correctly,failed,failed,passed,passed
+b445cdc7b872,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should have correct dynamic route params for middleware rewrite to dynamic route,failed,failed,passed,passed
+b45649bb5d1d,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should have correct dynamic route params on client-transition to dynamic route,failed,failed,passed,passed
+465ea1a2689b,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should have correct query values for rewrite to ssg page,failed,failed,passed,passed
+6af9a2d598c3,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should have correct route params for chained rewrite from middleware to config rewrite,failed,failed,passed,passed
+0d0544d1bf43,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should have correct route params for rewrite from config dynamic route,failed,failed,passed,passed
+da3e5e7eb066,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should have correct route params for rewrite from config non-dynamic route,failed,failed,passed,passed
+dda42b0384df,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should have init header for NextResponse.redirect,failed,failed,passed,passed
+ba9fec5d3e89,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should keep non data requests in their original shape,failed,failed,passed,passed
+b97374995801,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should normalize data requests into page requests,failed,failed,passed,passed
+e1e175cf5fdc,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should not treat as _next/data request with just header,failed,failed,passed,passed
+416ad99681ad,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should redirect the same for direct visit and client-transition,failed,failed,passed,passed
+b45b8892770a,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should respond with 400 on decode failure,failed,failed,passed,passed
+9fc08a229249,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should rewrite correctly for non-SSG/SSP page,failed,failed,passed,passed
+a5a5fa053dc7,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should rewrite the same for direct visit and client-transition,failed,failed,passed,passed
+127aae514351,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should throw when using NextRequest with a relative URL,failed,failed,passed,passed
+b5a9b42a287a,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should throw when using NextResponse.rewrite with a relative URL,failed,failed,passed,passed
+46f070f0e501,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should throw when using URL with a relative URL,failed,failed,passed,passed
+0ecfb526edad,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should trigger middleware for data requests,failed,failed,passed,passed
+b052fe9b17da,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should validate & parse request url from a dynamic route with params,failed,failed,passed,passed
+3944316232d4,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should validate & parse request url from a dynamic route with params and no query,failed,failed,passed,passed
+8c1b31059a1f,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should validate & parse request url from a dynamic route with params and query,failed,failed,passed,passed
+2f0a47b41285,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should validate & parse request url from any route,failed,failed,passed,passed
+1d807516d169,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should warn when using NextResponse.redirect with a relative URL,failed,failed,passed,passed
+dd2b3b09efee,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime with i18n should work with notFound: true correctly,failed,failed,passed,passed
+c08ef320416f,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n allows shallow linking with middleware,failed,failed,passed,passed
+81522dea41c0,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n allows to access env variables,failed,failed,passed,passed
+bf819c252e7e,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n hard-navigates when the data request failed,failed,failed,passed,passed
+192cdb9901e6,ON-EDGE-BUILD,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n passes search params with rewrites,failed,failed,passed,failed
+e5fa5327c534,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should add a rewrite header on data requests for rewrites,failed,failed,passed,passed
+59dee0578cae,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should allow to abort a fetch request,failed,failed,passed,passed
+46db1e1f40d4,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should be able to rewrite on _next/static/chunks/pages/ 404,failed,failed,passed,passed
+a01ab0d42df6,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should be able to use node builtins with node runtime,failed,failed,passed,passed
+10e42f765fab,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should contain `globalThis`,failed,failed,passed,passed
+2140ec405221,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should contain crypto APIs,failed,failed,passed,passed
+8b984d724681,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should handle 404 on fallback: false route correctly,failed,failed,passed,passed
+e39787e7a5db,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should have correct dynamic route params for middleware rewrite to dynamic route,failed,failed,passed,passed
+4d4dc12b6c7b,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should have correct dynamic route params on client-transition to dynamic route,failed,failed,passed,passed
+c015a08d69f7,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should have correct query values for rewrite to ssg page,failed,failed,passed,passed
+7fedd7ec803d,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should have correct route params for chained rewrite from middleware to config rewrite,failed,failed,passed,passed
+7614c2ebf0c1,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should have correct route params for rewrite from config dynamic route,failed,failed,passed,passed
+27a5c9c9c43e,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should have correct route params for rewrite from config non-dynamic route,failed,failed,passed,passed
+a1d1ee439a9e,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should have init header for NextResponse.redirect,failed,failed,passed,passed
+a52c975ae5c2,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should keep non data requests in their original shape,failed,failed,passed,passed
+9451cdae2d89,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should normalize data requests into page requests,failed,failed,passed,passed
+11bacac9d689,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should not treat as _next/data request with just header,failed,failed,passed,passed
+2a9450a7a746,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should redirect the same for direct visit and client-transition,failed,failed,passed,passed
+cab5948afab4,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should respond with 400 on decode failure,failed,failed,passed,passed
+966b56d293f4,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should rewrite correctly for non-SSG/SSP page,failed,failed,passed,passed
+8187982c69d9,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should rewrite the same for direct visit and client-transition,failed,failed,passed,passed
+9ffdde2ddd8f,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should throw when using NextRequest with a relative URL,failed,failed,passed,passed
+bba91c7ad444,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should throw when using NextResponse.rewrite with a relative URL,failed,failed,passed,passed
+2648a202b3e2,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should throw when using URL with a relative URL,failed,failed,passed,passed
+bc3d77c4e90c,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should trigger middleware for data requests,failed,failed,passed,passed
+e730c844b1c5,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should validate & parse request url from a dynamic route with params and query,failed,failed,passed,passed
+39a2eb69a83a,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should validate & parse request url from any route,failed,failed,passed,passed
+9a5ee6f4045d,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should warn when using NextResponse.redirect with a relative URL,failed,failed,passed,passed
+c97ffea00114,ON-EDGE-BUILD-COLLATERAL,test/e2e/middleware-general/test/node-runtime.test.ts,Middleware Runtime without i18n should work with notFound: true correctly,failed,failed,passed,passed
+2da7711851b8,ON-EDGE-BUILD-COLLATERAL,test/e2e/react-current-version/react-current-version.test.ts,react-current-version Concurrent mode in the experimental-edge runtime <RouteAnnouncer /> should not have the initial route announced,failed,passed,passed,passed
+a1f607b35cfa,ON-EDGE-BUILD-COLLATERAL,test/e2e/react-current-version/react-current-version.test.ts,react-current-version Concurrent mode in the experimental-edge runtime flushes styled-jsx styles as the page renders,failed,passed,passed,passed
+3443a4b05d63,ON-EDGE-BUILD-COLLATERAL,test/e2e/react-current-version/react-current-version.test.ts,react-current-version Concurrent mode in the experimental-edge runtime should not have invalid config warning,failed,passed,passed,passed
+ec198c86e9d7,ON-EDGE-BUILD,test/e2e/react-version/react-version.test.ts,react version should use default react condition for pages router apis,failed,failed,passed,failed
+97aeb2176c71,ON-EDGE-BUILD-COLLATERAL,test/e2e/react-version/react-version.test.ts,react version should use default react condition for pages router pages,failed,passed,passed,passed
+b0bbc3ca5900,ON-EDGE-BUILD-COLLATERAL,test/e2e/react-version/react-version.test.ts,react version should use react-server condition for app router client components pages,failed,passed,passed,passed
+a4e053efc7da,ON-EDGE-BUILD-COLLATERAL,test/e2e/react-version/react-version.test.ts,react version should use react-server condition for app router custom routes,failed,passed,passed,passed
+f5b1c5a3383e,ON-EDGE-BUILD-COLLATERAL,test/e2e/react-version/react-version.test.ts,react version should use react-server condition for app router server components pages,failed,passed,passed,passed
+069ea08f8e5e,ON-EDGE-BUILD,test/e2e/streaming-ssr/index.test.ts,streaming SSR with custom next configs should match more specific route along with dynamic routes,failed,failed,passed,failed
+7599b65d53c7,ON-EDGE-BUILD-COLLATERAL,test/e2e/streaming-ssr/index.test.ts,streaming SSR with custom next configs should redirect paths without trailing-slash and render when slash is appended,failed,passed,passed,passed
+7402b19e4d88,ON-EDGE-BUILD-COLLATERAL,test/e2e/streaming-ssr/index.test.ts,streaming SSR with custom next configs should render multi-byte characters correctly in streaming,failed,passed,passed,passed
+3d72532ad8dd,ON-EDGE-BUILD-COLLATERAL,test/e2e/streaming-ssr/index.test.ts,streaming SSR with custom next configs should render next/router correctly in edge runtime,failed,passed,passed,passed
+14273859d5a3,ON-EDGE-BUILD-COLLATERAL,test/e2e/streaming-ssr/index.test.ts,streaming SSR with custom next configs should render styled-jsx styles in streaming,failed,passed,passed,passed
