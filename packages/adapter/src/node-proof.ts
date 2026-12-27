@@ -79,6 +79,7 @@ import {
 export { assertNodeProofFiles } from './node-original-load-mode-archive.ts';
 export { isNodeProofCompilerModule } from './node-bundle-closure.ts';
 import type { AppliedPatch } from './patches/rolldown.ts';
+import { ssh2AddonsPlugin } from './ssh2.ts';
 
 const BYTES_PER_MEBIBYTE = 1_048_576;
 const MAX_SOURCE_MEBIBYTES = 128;
@@ -321,13 +322,14 @@ async function originalNodeGraph(input: NodeProofInput) {
     exports: new Map(),
   };
   const hostLoaders = originalHostLoadersPlugin(graph.sources);
+  const analyses = [hostLoaders.plugin, ssh2AddonsPlugin(), native.plugin];
   await using bundle = await rolldown({
     cwd: input.projectDir,
     input: entryFile,
     platform: 'node',
     treeshake: { annotations: false, commonjs: false },
     resolve: { conditionNames: ['node', 'default'] },
-    plugins: [originalNodeGraphPlugin(input, graph), hostLoaders.plugin, native.plugin],
+    plugins: [originalNodeGraphPlugin(input, graph), ...analyses],
     external(specifier) {
       if (!isBuiltin(specifier)) return false;
       graph.externals.add(specifier);

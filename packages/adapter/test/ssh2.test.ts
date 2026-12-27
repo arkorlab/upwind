@@ -13,6 +13,7 @@ import { BlobStore } from '../src/blobs.ts';
 import { type FunctionCode, functionCode } from '../src/function-code.ts';
 import { FUNCTION_COMPATIBILITY_DATE, FUNCTION_COMPATIBILITY_FLAGS } from '../src/function.ts';
 import { createAdapter } from '../src/index.ts';
+import { selectNodeNativeLoads } from '../src/node-proof.ts';
 import { bundleRuntimeModule } from '../src/runtime-bundle.ts';
 import { codeModules } from '../src/source-maps.ts';
 import { externalizeSsh2 } from '../src/ssh2.ts';
@@ -115,7 +116,14 @@ async function install(root: string, release: Release, addons: Addons): Promise<
   // Nothing here loads an addon: a Function's code is bundled, and its trace names the file.
   if (addons.sshcrypto) await write(root, SSHCRYPTO, 'an addon');
   if (addons.cpuFeatures === 'compiled') await write(root, CPU_FEATURES, 'an addon');
-  if (addons.another === true) await write(root, ANOTHER, 'an addon');
+  if (addons.another === true) {
+    await write(root, ANOTHER, 'an addon');
+    await write(
+      root,
+      'node_modules/another/index.js',
+      "module.exports = require('./build/Release/another.node');\n",
+    );
+  }
   await mkdir(path.join(root, '.next/node_modules'), { recursive: true });
   await symlink(path.join(packages, 'ssh2'), path.join(root, '.next/node_modules', LINKED), 'dir');
 }
@@ -128,6 +136,7 @@ function traced(root: string): Record<string, string> {
     ANOTHER,
     'node_modules/ssh2/lib/protocol/crypto.js',
     'node_modules/cpu-features/lib/index.js',
+    'node_modules/another/index.js',
   ].filter((file) => existsSync(path.join(root, file)));
   return Object.fromEntries(files.map((file) => [file, path.join(root, file)]));
 }
@@ -138,16 +147,16 @@ interface Route {
   readonly code: string;
 }
 
-/** The app Function's code for `routes`, each traced to every addon the install has. */
-async function functionOf(
+/** The app Function of `routes`, each traced to every addon the install has. */
+async function functionInput(
   root: string,
   routes: Readonly<Record<string, Route>>,
-): Promise<FunctionCode> {
-  const [distDir, outDir, workDir] = ['.next', '.arkor', 'work'].map((name) =>
-    path.join(root, name),
-  ) as [string, string, string];
+): Promise<Parameters<typeof functionCode>[0]> {
+  const [distDir, outDir] = ['.next', '.arkor'].map((name) => path.join(root, name)) as [
+    string,
+    string,
+  ];
   await write(root, 'package.json', '{"name":"ssh2-fixture"}');
-  await mkdir(workDir, { recursive: true });
   const entries = await Promise.all(
     Object.entries(routes).map(async ([id, { file, code }]) => {
       return {
@@ -158,25 +167,32 @@ async function functionOf(
   );
   const blobStore = new BlobStore(outDir);
   await blobStore.init();
-  return functionCode(
-    {
-      kind: 'app',
-      projectDir: root,
-      outDir,
-      patch: { projectDir: root, distDir, chunks: [], instrumentation: undefined, wasm: [] },
-      entries,
-      edgeEntries: [],
-      entryTraces: entries.map(({ id }) => ({ id, assets: traced(root) })),
-      wasm: new WasmCollector(),
-      manifests: [],
-      runtimeManifest: '{}',
-      cacheHostModule: undefined,
-      blobs: [],
-      files: [],
-      blobStore,
-    },
-    workDir,
-  );
+  return {
+    kind: 'app',
+    projectDir: root,
+    outDir,
+    patch: { projectDir: root, distDir, chunks: [], instrumentation: undefined, wasm: [] },
+    entries,
+    edgeEntries: [],
+    entryTraces: entries.map(({ id }) => ({ id, assets: traced(root) })),
+    wasm: new WasmCollector(),
+    manifests: [],
+    runtimeManifest: '{}',
+    cacheHostModule: undefined,
+    blobs: [],
+    files: [],
+    blobStore,
+  };
+}
+
+/** The code of that Function, as a Worker's build makes it. */
+async function functionOf(
+  root: string,
+  routes: Readonly<Record<string, Route>>,
+): Promise<FunctionCode> {
+  const workDir = path.join(root, 'work');
+  await mkdir(workDir, { recursive: true });
+  return functionCode(await functionInput(root, routes), workDir);
 }
 
 /** What each route sends the server, for the command to answer: 380 KB, a dozen packets of them. */
@@ -297,6 +313,25 @@ describe('ssh2Plugin', { timeout: 60_000 }, () => {
             .flatMap((bundle) => bundle?.trace.inputs ?? [])
             .filter(({ file }) => file.includes('cpu-features')),
         ).toStrictEqual([]);
+      },
+    );
+
+    // A route goes to a Container for the addon of another package, and takes ssh2 along: published
+    // files, which that build reads for itself.
+    it.each(Object.keys(RELEASES) as Release[])(
+      'asks nothing of a Container for ssh2 %s, beside an addon that a route needs',
+      async (release) => {
+        await install(root, release, { ...addons, another: true });
+        const both = {
+          file: 'app/both/route.js',
+          code: "exports.answer = () => [require('ssh2'), require('another')];\n",
+        };
+        const needed = [{ kind: 'direct', binary: path.join(root, ANOTHER) }];
+        const input = await functionInput(root, { '/both': both });
+        const code = await functionOf(root, { '/both': both });
+
+        expect(code.native).toMatchObject(needed);
+        await expect(selectNodeNativeLoads(input)).resolves.toMatchObject({ native: needed });
       },
     );
   });

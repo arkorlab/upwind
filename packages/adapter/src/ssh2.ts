@@ -95,10 +95,11 @@ function withWorkersZlib(source: string): Edit[] {
 }
 
 /** What is rewritten in each of ssh2's files, by its path in the package; and what the record says. */
-const REWRITES: ReadonlyMap<
+type Rewrites = ReadonlyMap<
   string,
   { readonly note: string; readonly edits: (source: string) => Edit[] }
-> = new Map([
+>;
+const WITHOUT_ADDONS: Rewrites = new Map([
   [
     'lib/protocol/constants.js',
     {
@@ -113,15 +114,13 @@ const REWRITES: ReadonlyMap<
       edits: (source: string) => withoutAddon(source, './crypto/build/Release/sshcrypto.node'),
     },
   ],
+]);
+const FOR_WORKERS: Rewrites = new Map([
+  ...WITHOUT_ADDONS,
   ['lib/protocol/zlib.js', { note: "compressing with workerd's zlib", edits: withWorkersZlib }],
 ]);
 
-/**
- * Rewrite ssh2 as this module describes, in an app Function's bundle and in the bundle of the ES
- * modules its chunks link (`linked-externals.ts`). `onApplied` is told of each file rewritten, for
- * the dependency record.
- */
-export function ssh2Plugin(onApplied: (applied: AppliedPatch) => void): Plugin {
+function rewriting(rewrites: Rewrites, onApplied?: (applied: AppliedPatch) => void): Plugin {
   const packages = new Map<string, OwningPackage | undefined>();
   return {
     name: 'upwind-ssh2',
@@ -130,12 +129,12 @@ export function ssh2Plugin(onApplied: (applied: AppliedPatch) => void): Plugin {
       async handler(source, id) {
         const owner = await owningPackage(id, packages);
         if (owner?.name !== SSH2 || !knownRelease(owner.version)) return null;
-        const rewrite = REWRITES.get(path.relative(owner.directory, id).split(path.sep).join('/'));
+        const rewrite = rewrites.get(path.relative(owner.directory, id).split(path.sep).join('/'));
         const edits = rewrite?.edits(source) ?? [];
         if (rewrite === undefined || edits.length === 0) return null;
         const code = new RolldownMagicString(source);
         for (const { start, end, text } of edits) code.overwrite(start, end, text);
-        onApplied({
+        onApplied?.({
           patch: SSH2,
           file: id,
           result: { contents: code.toString(), edits: edits.length, notes: [rewrite.note] },
@@ -144,6 +143,25 @@ export function ssh2Plugin(onApplied: (applied: AppliedPatch) => void): Plugin {
       },
     },
   };
+}
+
+/**
+ * Rewrite ssh2 as this module describes, in an app Function's bundle and in the bundle of the ES
+ * modules its chunks link (`linked-externals.ts`). `onApplied` is told of each file rewritten, for
+ * the dependency record.
+ */
+export function ssh2Plugin(onApplied: (applied: AppliedPatch) => void): Plugin {
+  return rewriting(FOR_WORKERS, onApplied);
+}
+
+/**
+ * The two loads alone, in the graph that says which addons a Node Container has to have
+ * (`node-proof.ts`), where a route goes for the addon of another package and takes ssh2 along. It has
+ * to have neither of ssh2's. That graph is only read: the Container carries ssh2 as it is published,
+ * and with each addon the install compiled, which ssh2 loads there.
+ */
+export function ssh2AddonsPlugin(): Plugin {
+  return rewriting(WITHOUT_ADDONS);
 }
 
 /** Leave ssh2 out of the server chunks, for the Function's bundler to load its files as above. */
