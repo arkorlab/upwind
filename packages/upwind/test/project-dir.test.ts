@@ -6,12 +6,14 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
+import { ensureIdentity, statePath } from '@stayingupwind/telemetry';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { directoryAsked } from '../src/asked.ts';
@@ -176,6 +178,44 @@ describe('a directory that is not there', () => {
     expect(readdirSync(dir, { recursive: true })).toStrictEqual(before);
   });
 
+  // What the link leads to is what telemetry made, which made a directory of the link.
+  it('is what a link to nothing is, with telemetry kept in what the link leads to', async () => {
+    const dir = await project();
+    symlinkSync('gone', path.join(dir, 'linked'), 'dir');
+    const before = readdirSync(dir, { recursive: true });
+    const result = run(dir, ['build', 'linked'], {
+      ...PRINTED_TELEMETRY,
+      UPWIND_TELEMETRY_CONFIG_DIR: path.join('gone', '.telemetry'),
+    });
+
+    expect(result).toStrictEqual({
+      status: 1,
+      stdout: '',
+      stderr: refused('build', `there is no directory at ${path.join(dir, 'linked')}`),
+    });
+    expect(readdirSync(dir, { recursive: true })).toStrictEqual(before);
+  });
+
+  // Telemetry reads the `..` as it is written, so its state is in the directory that is not there;
+  // the system would read it after the link, and find the state in `real`.
+  it('is said with telemetry kept past a `..` that follows a link, too', async () => {
+    const dir = await project();
+    mkdirSync(path.join(dir, 'real', 'child'), { recursive: true });
+    symlinkSync(path.join('real', 'child'), path.join(dir, 'linked'), 'dir');
+    const before = readdirSync(dir, { recursive: true });
+    const result = run(dir, ['build', MISSING], {
+      ...PRINTED_TELEMETRY,
+      UPWIND_TELEMETRY_CONFIG_DIR: ['linked', '..', MISSING, '.telemetry'].join(path.sep),
+    });
+
+    expect(result).toStrictEqual({
+      status: 1,
+      stdout: '',
+      stderr: refused('build', `there is no directory at ${path.join(dir, MISSING)}`),
+    });
+    expect(readdirSync(dir, { recursive: true })).toStrictEqual(before);
+  });
+
   it('is said before a build for Node.js starts one, too', async () => {
     const dir = await project();
     const result = run(dir, ['build', MISSING, '--target=node']);
@@ -221,6 +261,23 @@ describe('a directory that is not there', () => {
       stdout: '',
       stderr: refused('build', `${path.join(dir, 'package.json')} is not a directory`),
     });
+  });
+
+  // Nothing is made beneath a file, so telemetry told to keep its state there is started all the
+  // same: it has nowhere to keep an ID, and the run is one more refused run.
+  it('is not what a file is: its run is counted with telemetry kept beneath the file, too', async () => {
+    const dir = await project();
+    const result = run(dir, ['build', 'package.json'], {
+      ...PRINTED_TELEMETRY,
+      UPWIND_TELEMETRY_CONFIG_DIR: path.join('package.json', '.telemetry'),
+    });
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      refused('build', `${path.join(dir, 'package.json')} is not a directory`),
+    );
+    expect(result.stderr).toContain('[upwind telemetry] command completed');
+    expect(result.stderr).toContain('"usage_error": true');
   });
 });
 
@@ -283,6 +340,197 @@ describe('inItsDirectory', () => {
   });
 });
 
+/**
+ * A place for `wouldMake` to be asked of: the directories and the links (`[what it says, where]`)
+ * that are there, then what telemetry is told to keep its state in and the directory a command was
+ * given. Each path is within the test's own directory, and a link that says `/…` says a whole path.
+ */
+interface Place {
+  readonly made: boolean;
+  readonly name: string;
+  readonly dirs?: readonly string[];
+  readonly files?: readonly string[];
+  readonly links?: readonly (readonly [says: string, at: string])[];
+  readonly kept: string;
+  readonly projectDir: string;
+}
+
+const PLACES: readonly Place[] = [
+  { made: true, name: 'what is kept is the directory', kept: 'app', projectDir: 'app' },
+  { made: true, name: 'it is beneath the directory', kept: 'app/a/b', projectDir: 'app' },
+  { made: false, name: 'it is above the directory', kept: '.telemetry', projectDir: 'app' },
+  { made: false, name: 'it is beside the directory', kept: 'app-state', projectDir: 'app' },
+  { made: false, name: 'the directory is there', dirs: ['app'], kept: 'app/a', projectDir: 'app' },
+  { made: false, name: 'a file is there', files: ['app'], kept: 'app/a', projectDir: 'app' },
+  { made: false, name: 'it is beneath a file', files: ['f'], kept: 'f/app/a', projectDir: 'f/app' },
+  {
+    made: true,
+    name: 'the directory is spelt through a link',
+    dirs: ['real'],
+    links: [['/real', 'linked']],
+    kept: 'real/app/a',
+    projectDir: 'linked/app',
+  },
+  {
+    made: true,
+    name: 'what is kept is spelt through a link',
+    dirs: ['real'],
+    links: [['/real', 'linked']],
+    kept: 'linked/app/a',
+    projectDir: 'real/app',
+  },
+  {
+    made: true,
+    name: 'the directory is a link to nothing, and what is kept is in what it leads to',
+    links: [['/gone', 'linked']],
+    kept: 'gone/a',
+    projectDir: 'linked',
+  },
+  {
+    made: true,
+    name: 'a link to nothing says a name beside it',
+    links: [['gone', 'linked']],
+    kept: 'gone/a',
+    projectDir: 'linked',
+  },
+  {
+    made: true,
+    name: 'one link to nothing leads to the next',
+    links: [
+      ['second', 'linked'],
+      ['/gone', 'second'],
+    ],
+    kept: 'gone/a',
+    projectDir: 'linked',
+  },
+  {
+    made: true,
+    name: 'the directory is beneath a link to nothing',
+    links: [['/gone', 'linked']],
+    kept: 'gone/app/a',
+    projectDir: 'linked/app',
+  },
+  {
+    made: false,
+    name: 'what is kept is beside what a link to nothing leads to',
+    links: [['/gone', 'linked']],
+    kept: 'other/a',
+    projectDir: 'linked',
+  },
+  {
+    made: false,
+    name: 'it is in what the link leads to, and the directory is beneath that elsewhere',
+    links: [['/gone', 'linked']],
+    kept: 'gone/a',
+    projectDir: 'linked/app',
+  },
+  {
+    made: true,
+    name: 'a link to nothing says `..` in a directory that is reached by a link',
+    dirs: ['deep/real'],
+    links: [
+      ['/deep/real', 'short'],
+      ['../gone', 'deep/real/linked'],
+    ],
+    kept: 'deep/gone/a',
+    projectDir: 'short/linked',
+  },
+  {
+    made: true,
+    name: 'a link to nothing says `..` after a link',
+    dirs: ['far/child'],
+    links: [
+      ['/far/child', 'near'],
+      ['near/../gone', 'linked'],
+    ],
+    kept: 'far/gone/a',
+    projectDir: 'linked',
+  },
+  {
+    made: false,
+    name: 'that link is read as one path, which is not where it leads',
+    dirs: ['far/child'],
+    links: [
+      ['/far/child', 'near'],
+      ['near/../gone', 'linked'],
+    ],
+    kept: 'gone/a',
+    projectDir: 'linked',
+  },
+  {
+    made: true,
+    name: 'what is kept says `..` after a link, which telemetry reads as it is written',
+    dirs: ['real/child'],
+    links: [['/real/child', 'linked']],
+    kept: 'linked/../app/a',
+    projectDir: 'app',
+  },
+  {
+    made: false,
+    name: 'that `..` is read after the link, as the system would',
+    dirs: ['real/child'],
+    links: [['/real/child', 'linked']],
+    kept: 'linked/../app/a',
+    projectDir: 'real/app',
+  },
+  {
+    made: false,
+    name: 'what is kept is spelt through a link to nothing, which nothing is made through',
+    links: [['/app', 'linked']],
+    kept: 'linked/a',
+    projectDir: 'app',
+  },
+  {
+    made: false,
+    name: 'the directory is a link to itself',
+    links: [['/loop', 'loop']],
+    kept: 'loop/a',
+    projectDir: 'loop',
+  },
+];
+
+/** A path of a place as this system writes it, with every `..` left as it is written. */
+function written(parts: string): string {
+  return parts.split('/').join(path.sep);
+}
+
+function within(dir: string, parts: string): string {
+  return `${dir}${path.sep}${written(parts)}`;
+}
+
+/** Lay a place out in a directory of its own, and return that directory. */
+function laidOut({ dirs = [], files = [], links = [] }: Place): string {
+  const dir = emptyDirectory();
+  for (const made of dirs) {
+    mkdirSync(within(dir, made), { recursive: true });
+  }
+  for (const file of files) {
+    writeFileSync(within(dir, file), '');
+  }
+  for (const [says, at] of links) {
+    const whole = says.startsWith('/') ? within(dir, says.slice(1)) : written(says);
+    // Each is a link to a directory, which Windows has to be told of one that leads to nothing.
+    symlinkSync(whole, within(dir, at), 'dir');
+  }
+  return dir;
+}
+
+function isDirectory(target: string): boolean {
+  try {
+    return statSync(target).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** Whether telemetry, started with its state kept in `kept`, made a directory of `projectDir`. */
+function madeByTelemetry(kept: string, projectDir: string): boolean {
+  const was = isDirectory(projectDir);
+  // What a run does to the disk where it starts telemetry: the state's directory, then the state.
+  ensureIdentity(statePath(kept));
+  return !was && isDirectory(projectDir);
+}
+
 describe('wouldMake', () => {
   afterEach(() => {
     for (const root of roots.splice(0)) {
@@ -290,39 +538,22 @@ describe('wouldMake', () => {
     }
   });
 
-  it('holds where nothing is at the directory, and what is kept is that path or beneath it', async () => {
-    const projectDir = path.join(emptyDirectory(), MISSING);
+  it.each(PLACES)('is $made, as telemetry then does, where $name', async (place) => {
+    const dir = laidOut(place);
+    const kept = within(dir, place.kept);
+    const projectDir = within(dir, place.projectDir);
+    const said = await wouldMake(kept, projectDir);
 
-    await expect(wouldMake(projectDir, projectDir)).resolves.toBe(true);
-    await expect(wouldMake(path.join(projectDir, '.telemetry'), projectDir)).resolves.toBe(true);
-    await expect(wouldMake(path.join(projectDir, 'a', 'b'), projectDir)).resolves.toBe(true);
+    expect({ said, done: madeByTelemetry(kept, projectDir) }).toStrictEqual({
+      said: place.made,
+      done: place.made,
+    });
   });
 
-  it('holds by where the two lead, whichever was spelt through a link', async () => {
-    const dir = emptyDirectory();
-    mkdirSync(path.join(dir, 'real'));
-    symlinkSync(path.join(dir, 'real'), path.join(dir, 'linked'));
-    const real = path.join(dir, 'real', MISSING);
-    const linked = path.join(dir, 'linked', MISSING);
+  it('is false for a command that takes no directory', async () => {
+    const kept = path.join(emptyDirectory(), MISSING);
 
-    await expect(wouldMake(path.join(linked, '.telemetry'), real)).resolves.toBe(true);
-    await expect(wouldMake(path.join(real, '.telemetry'), linked)).resolves.toBe(true);
-  });
-
-  it('does not hold for what is kept above the directory or beside it', async () => {
-    const dir = emptyDirectory();
-    const projectDir = path.join(dir, MISSING);
-
-    await expect(wouldMake(dir, projectDir)).resolves.toBe(false);
-    await expect(wouldMake(`${projectDir}-state`, projectDir)).resolves.toBe(false);
-    await expect(wouldMake(path.join(dir, 'config', 'upwind'), projectDir)).resolves.toBe(false);
-  });
-
-  it('does not hold where the directory is there, or the command takes none', async () => {
-    const dir = emptyDirectory();
-
-    await expect(wouldMake(path.join(dir, '.telemetry'), dir)).resolves.toBe(false);
-    await expect(wouldMake(path.join(dir, '.telemetry'), undefined)).resolves.toBe(false);
+    await expect(wouldMake(kept, undefined)).resolves.toBe(false);
   });
 });
 
