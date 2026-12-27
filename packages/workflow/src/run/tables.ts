@@ -2,6 +2,7 @@ import type { Event, Hook, Step, Wait, WorkflowRun } from '@workflow/world';
 
 import { decode, encode } from '../codec.ts';
 import { hasEnded, payloadOf, slotOf } from '../events.ts';
+import { WITHOUT_RUN_RETENTION_MS } from '../limits.ts';
 import type { Sql } from '../schema-on-demand.ts';
 import { dateOf, msOf } from '../time.ts';
 import { EVENT_SIZE, type Page, PAGE_BYTES, pageLength } from './pages.ts';
@@ -34,12 +35,25 @@ export interface KeptRun extends Kept<WorkflowRun> {
   readonly purgeAt?: number | undefined;
 }
 
+/**
+ * Why no run is ever made of a start that asked for a hook (`writer.ts`): another run's holds the
+ * token, or the start was cancelled.
+ */
+export type TurnedDown = 'cancelled' | { readonly heldBy: string };
+
+/** What came of a start so far, in an object that holds no run. */
+export interface UnmadeStart {
+  /** The deployment its first turn was let onto, which a `run_started` may make the run on. */
+  readonly startOn?: string | undefined;
+  /** The token of the hook it asks for. */
+  readonly token?: string | undefined;
+  readonly turnedDown?: TurnedDown | undefined;
+}
+
 /** What an object that holds no run is kept for: which run's it would be, and until when. */
-export interface Unmade {
+export interface Unmade extends UnmadeStart {
   readonly runId: string;
   readonly purgeAt: number;
-  /** The deployment a start's first turn was let onto, which a `run_started` may make the run on. */
-  readonly startOn?: string | undefined;
 }
 
 /** A resume written under an id (`resumeId`): the event it made, and what it was given. */
@@ -131,14 +145,14 @@ export class RunTables {
     );
   }
 
-  /** An event's payload, and the bytes it came to in its row. */
-  #payload(slot: number): { readonly value: unknown; readonly bytes: number } {
+  /** What the event in that place carried that is an entity's `field`, and its row's bytes. */
+  #payload(slot: number, field: string): { readonly value: unknown; readonly bytes: number } {
     const row = this.#eventRow(slot);
     if (row === undefined) {
       return { value: undefined, bytes: 0 };
     }
     return {
-      value: payloadOf(decode(row.json, row.blob) as Event),
+      value: payloadOf(decode(row.json, row.blob) as Event, field),
       bytes: row.json.length + (row.blob?.byteLength ?? 0),
     };
   }
@@ -158,7 +172,7 @@ export class RunTables {
       // What an entity ended in is kept for a caller that asked for no payloads, as every World of
       // the SDK's keeps it.
       if (resolveData !== 'none' || field === 'error') {
-        const payload = this.#payload(slot);
+        const payload = this.#payload(slot, field);
         payloads[field] = payload.value;
         bytes += payload.bytes;
       }
@@ -248,9 +262,12 @@ export class RunTables {
     return run !== undefined && hasEnded(run.entity);
   }
 
-  /** Whether the run's data was deleted: what is still written of it is kept without any. */
+  /**
+   * Whether the run's data was deleted, or none is kept from the start, as no run is ever made here:
+   * what is still written of it is kept without any.
+   */
   erased(): boolean {
-    return this.run()?.entity.expiredAt !== undefined;
+    return this.run()?.entity.expiredAt !== undefined || this.turnedDown() !== undefined;
   }
 
   unmade(): Unmade | undefined {
@@ -258,8 +275,15 @@ export class RunTables {
     return row === undefined ? undefined : (decode(row.json, null) as Unmade);
   }
 
-  putUnmade(unmade: Unmade): void {
-    this.#put(UNMADE, unmade);
+  /** Keep the object though it holds no run, for `start`, or for a stream that came before one. */
+  keepUnmade(runId: string, now: number, start: UnmadeStart): void {
+    const purgeAt = now + WITHOUT_RUN_RETENTION_MS;
+    this.#put(UNMADE, { runId, purgeAt, ...start } satisfies Unmade);
+  }
+
+  /** Why no run is ever made here; nothing where one is, or still may be. */
+  turnedDown(): TurnedDown | undefined {
+    return this.run() === undefined ? this.unmade()?.turnedDown : undefined;
   }
 
   /** An entity as the SDK reads one, its payloads read back from the log. */
@@ -294,12 +318,12 @@ export class RunTables {
 
   /**
    * Whether the hook holds `token`: `held`; `gone` for good — the hook holds another, was disposed
-   * of, or was let go with the run, which takes no hook again once it is over — or `unknown`: no such
-   * hook here, which is what one still being written looks like as well.
+   * of, or was let go with the run, which takes no hook again once it is over; or its run is never
+   * made — or `unknown`: no such hook here, which is what one still being written looks like as well.
    */
   hookState(hookId: string, token: string, now: number): 'held' | 'gone' | 'unknown' {
     if (!this.hadHook(hookId)) {
-      return this.over() ? 'gone' : 'unknown';
+      return this.over() || this.turnedDown() !== undefined ? 'gone' : 'unknown';
     }
     return this.hook(hookId, now)?.entity.token === token ? 'held' : 'gone';
   }
@@ -381,7 +405,7 @@ export class RunTables {
     this.#put(`${ATTRIBUTES}${correlationId}`, {});
   }
 
-  /** Whether the stream was closed, or its run's data went: it takes nothing more. */
+  /** Whether the stream was closed, or ended with its run's data: it takes nothing more. */
   streamEnded(name: string): boolean {
     return this.#entity(`${STREAM}${name}`) !== undefined;
   }

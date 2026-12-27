@@ -19,8 +19,18 @@ export const MAX_PAYLOAD_BYTES = 7_900_000;
 export const RUN_RETENTION_DAYS = 30;
 export const RUN_RETENTION_MS = RUN_RETENTION_DAYS * DAY_MS + MINUTE_MS;
 
-/** How long an object that never came to hold a run is kept: a health check's, or a lost start's. */
-export const WITHOUT_RUN_RETENTION_MS = DAY_MS;
+/**
+ * How old a run's id may be for a start with a hook to make the run still: a day, as the SDK has it.
+ * Its start is answered the same until then, however often it is sent.
+ */
+export const START_MAX_AGE_MS = DAY_MS;
+
+/**
+ * How long an object that never came to hold a run is kept: a health check's, a lost start's, or a
+ * refused one's, for which it has to last past the last time that start may be sent again. Hence the
+ * minute, for an id given by a clock that is ahead of the World's.
+ */
+export const WITHOUT_RUN_RETENTION_MS = START_MAX_AGE_MS + MINUTE_MS;
 
 /** How long a run may stand made with nothing queued to start it. */
 export const START_GRACE_MS = HOUR_MS;

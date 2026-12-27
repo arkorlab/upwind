@@ -3,9 +3,9 @@ import type { AnyEventRequest } from '@workflow/world';
 import { requireAttributeChanges, requireAttributeEventSize } from './attributes.ts';
 import { encode, encodedSize } from './codec.ts';
 import { type EventData, eventDataOf } from './events.ts';
-import { worldError } from './failures.ts';
+import { startRejected, worldError } from './failures.ts';
 import { MAX_PAYLOAD_BYTES, RUN_RETENTION_DAYS, RUN_RETENTION_MS } from './limits.ts';
-import { requireName, requireNameIfGiven } from './names.ts';
+import { holdableToken, requireName, requireNameIfGiven } from './names.ts';
 import { msOf, SECOND_MS } from './time.ts';
 
 /**
@@ -135,14 +135,26 @@ function requireChanges(eventData: EventData): void {
   });
 }
 
-/** Until when a hook asks to be kept (`minRetention`): no longer than its run is, once it has ended. */
-function requireRetention(eventData: EventData): void {
-  const until = eventData['tokenRetentionUntil'];
-  if (until !== undefined && momentOf(until) > Date.now() + RUN_RETENTION_MS) {
-    throw refused(
-      `A hook is kept for ${String(RUN_RETENTION_DAYS)} days at most (\`minRetention\`)`,
-      'RETENTION_TOO_LONG',
-    );
+const TOO_LONG = `A hook is kept for ${String(RUN_RETENTION_DAYS)} days at most (\`minRetention\`)`;
+
+/** Whether a hook may ask to be kept until then: no longer than its run is, once it has ended. */
+function mayBeKept(hook: EventData): boolean {
+  const until = hook['tokenRetentionUntil'];
+  return until === undefined || momentOf(until) <= Date.now() + RUN_RETENTION_MS;
+}
+
+/**
+ * The hook a start asks for with its run (`start-hook.ts`), refused under a code of its own: the one
+ * that has the SDK give up on the start for good, and on the copy of it in the queue.
+ */
+function requireStartHook(startHook: unknown): void {
+  const hook = isRecord(startHook) ? startHook : {};
+  const { token } = hook;
+  if (typeof token !== 'string' || !holdableToken(token)) {
+    throw startRejected('A start’s hook names its token, a string of 1 to 255 bytes', 'invalid');
+  }
+  if (!mayBeKept(hook)) {
+    throw startRejected(TOO_LONG, 'invalid');
   }
 }
 
@@ -162,7 +174,12 @@ function requireEventData(eventType: string, requirement: Requirement, eventData
   if (eventType === 'wait_created' && eventData['resumeAt'] === undefined) {
     throw refused('A wait names when it is over (`resumeAt`)', 'DATE_OUT_OF_RANGE');
   }
-  requireRetention(eventData);
+  if (!mayBeKept(eventData)) {
+    throw refused(TOO_LONG, 'RETENTION_TOO_LONG');
+  }
+  if (eventData['startHook'] !== undefined) {
+    requireStartHook(eventData['startHook']);
+  }
 }
 
 /**

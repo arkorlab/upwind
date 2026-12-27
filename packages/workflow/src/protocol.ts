@@ -103,6 +103,10 @@ export interface WorldFailure {
   readonly retryAfter?: number | undefined;
   readonly runId?: string | undefined;
   readonly token?: string | undefined;
+  /** For a hook's token held by another run: that run. */
+  readonly conflictingRunId?: string | undefined;
+  /** Why a refusal has its `code`, where that alone does not say. */
+  readonly reason?: string | undefined;
 }
 
 /**
@@ -184,6 +188,8 @@ export interface RunCalls {
   deleteData(runId: string): Promise<WorldOutcome<unknown>>;
   /** The hook its token's object says holds the token (`HookTokenCalls.owner`). */
   hookByToken(runId: string, hookId: string, token: string): Promise<WorldOutcome<unknown>>;
+  /** The hook the run was started with, whose id is made of the run's (`start-hook.ts`). */
+  startHook(runId: string, resolveData?: string): Promise<WorldOutcome<unknown>>;
   listHooks(runId: string, query: EntityQuery): Promise<WorldOutcome<unknown>>;
   enqueue(
     runId: string,

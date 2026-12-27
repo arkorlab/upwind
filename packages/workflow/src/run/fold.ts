@@ -5,11 +5,13 @@ import {
   type EventData,
   eventDataOf,
   keepsNothingOnceEnded,
-  payloadFieldOf,
+  payloadOf,
   slotOf,
+  startHookOf,
 } from '../events.ts';
 import { RUN_RETENTION_MS } from '../limits.ts';
 import { WORKFLOW_ENVIRONMENT } from '../protocol.ts';
+import { namedStartHook, startHookId } from '../start-hook.ts';
 import { dateOf, eventDate } from '../time.ts';
 import type { Kept, KeptRun, RunTables } from './tables.ts';
 
@@ -116,12 +118,12 @@ type Fold = (folding: Folding) => void;
 
 /** `payloads` with the event's own under `field`, where it carries one. */
 function carried(
-  { event, data }: Folding,
+  { event }: Folding,
   field: string,
   payloads: Readonly<Record<string, number>> = {},
 ): Readonly<Record<string, number>> {
   const slot = slotOf(event.eventId);
-  return slot === undefined || data[payloadFieldOf(event.eventType) ?? ''] === undefined
+  return slot === undefined || payloadOf(event, field) === undefined
     ? payloads
     : { ...payloads, [field]: slot };
 }
@@ -143,11 +145,37 @@ function resumeContextOf(run: WorkflowRun): HookResumeContext {
   };
 }
 
+function hookCreated(folding: Folding): void {
+  const { draft, event, id, data, at } = folding;
+  const { project, runId } = draft.context;
+  const { run } = draft;
+  draft.putHook({
+    entity: {
+      runId,
+      hookId: id,
+      token: data['token'] as string,
+      ownerId: project,
+      projectId: project,
+      environment: WORKFLOW_ENVIRONMENT,
+      createdAt: at,
+      specVersion: event.specVersion,
+      isWebhook: data['isWebhook'] === true,
+      isSystem: data['isSystem'] === true,
+      tokenRetentionUntil: eventDate(data['tokenRetentionUntil']),
+      ...(run !== undefined && { resumeContext: resumeContextOf(run.entity) }),
+    },
+    payloads: carried(folding, 'metadata'),
+  });
+}
+
+/** Make the run, and the hook it starts with, where its start asks for one. */
 function runCreated(folding: Folding): void {
   const { draft, event, data, at } = folding;
+  const { runId } = draft.context;
+  const startHook = startHookOf(event);
   draft.run = {
     entity: {
-      runId: draft.context.runId,
+      runId,
       deploymentId: data['deploymentId'] as string,
       workflowName: data['workflowName'] as string,
       status: 'pending',
@@ -155,6 +183,7 @@ function runCreated(folding: Folding): void {
       executionContext: data['executionContext'] as Record<string, unknown> | undefined,
       attributes: (data['attributes'] as Record<string, string> | undefined) ?? {},
       encryptionPublicKey: data['encryptionPublicKey'] as string | undefined,
+      ...(startHook !== undefined && { startHook: namedStartHook(startHook) }),
       createdAt: at,
       updatedAt: at,
     },
@@ -162,6 +191,9 @@ function runCreated(folding: Folding): void {
     changes: 0,
     told: 0,
   };
+  if (startHook !== undefined) {
+    hookCreated({ ...folding, id: startHookId(runId), data: startHook });
+  }
 }
 
 /** An event's change to the run, which it is read for and put back after. */
@@ -264,29 +296,6 @@ function stepMoved(
       });
     }
   };
-}
-
-function hookCreated(folding: Folding): void {
-  const { draft, event, id, data, at } = folding;
-  const { project, runId } = draft.context;
-  const { run } = draft;
-  draft.putHook({
-    entity: {
-      runId,
-      hookId: id,
-      token: data['token'] as string,
-      ownerId: project,
-      projectId: project,
-      environment: WORKFLOW_ENVIRONMENT,
-      createdAt: at,
-      specVersion: event.specVersion,
-      isWebhook: data['isWebhook'] === true,
-      isSystem: data['isSystem'] === true,
-      tokenRetentionUntil: eventDate(data['tokenRetentionUntil']),
-      ...(run !== undefined && { resumeContext: resumeContextOf(run.entity) }),
-    },
-    payloads: carried(folding, 'metadata'),
-  });
 }
 
 function waitCreated({ draft, event, id, data, at }: Folding): void {

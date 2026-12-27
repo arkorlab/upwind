@@ -111,10 +111,19 @@ export function payloadFieldOf(eventType: string): string | undefined {
   return PAYLOAD_FIELDS.get(eventType);
 }
 
-/** An event's payload; nothing for one that has none, or whose run's data was deleted. */
-export function payloadOf(event: Event): unknown {
-  const field = payloadFieldOf(event.eventType);
-  return field === undefined ? undefined : eventDataOf(event)?.[field];
+/** The hook a run's start asks to have made with the run (`start-hook.ts`). */
+export function startHookOf(event: { readonly eventData?: unknown }): EventData | undefined {
+  return eventDataOf(event)?.['startHook'] as EventData | undefined;
+}
+
+/**
+ * What an event carried that is an entity's `field`: its payload, or the metadata of the hook that a
+ * `run_created` makes beside its run. Nothing where it carried none, or its run's data was deleted.
+ */
+export function payloadOf(event: Event, field: string): unknown {
+  return field === 'metadata' && event.eventType === 'run_created'
+    ? startHookOf(event)?.[field]
+    : eventDataOf(event)?.[payloadFieldOf(event.eventType) ?? ''];
 }
 
 /** The event without its payload, and without `eventData` at all where that was all it held. */

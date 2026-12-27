@@ -1,7 +1,7 @@
 import { runInDurableObject } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { MAX_STREAMS_PER_RUN } from '../../src/limits.ts';
+import { MAX_STREAMS_PER_RUN, WITHOUT_RUN_RETENTION_MS } from '../../src/limits.ts';
 import { DAY_MS } from '../../src/time.ts';
 import {
   bytes,
@@ -220,7 +220,7 @@ describe('a run’s stream', () => {
     stopClock();
     const runId = nextRunId();
     await world.streams.write(runId, 'in', 'first');
-    passTime(DAY_MS);
+    passTime(WITHOUT_RUN_RETENTION_MS);
     await runAlarm(runId);
 
     await expect(tablesOf(runId)).resolves.toStrictEqual([]);

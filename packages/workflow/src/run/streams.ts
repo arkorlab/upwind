@@ -148,8 +148,8 @@ export class Streams {
     requireRoom(this.#sql);
     this.#open(name);
     if (this.#tables.erased()) {
-      // First written by a step that outlived the run, once the run's data was gone: nothing of it
-      // is kept, and whoever reads it is told that nothing more comes.
+      // First written by a step that outlived the run, once the run's data was gone, or by a start
+      // that was turned down: nothing of it is kept, and whoever reads it is told that no more comes.
       this.#tables.endStream(name);
       return;
     }
@@ -279,7 +279,7 @@ export class StreamWaiters {
     this.wakeAll();
   }
 
-  /** The run's data was deleted, and every stream ended with it. */
+  /** The run's data was deleted, or none is ever kept of it, and every stream ended with that. */
   wakeAll(): void {
     for (const name of this.#waiting.keys()) {
       this.wake(name);

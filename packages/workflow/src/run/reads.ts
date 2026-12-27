@@ -3,6 +3,7 @@ import type { Event, Hook, Step } from '@workflow/world';
 import { shownEvent, slotOf } from '../events.ts';
 import { hookNotFound, worldError } from '../failures.ts';
 import type { ChunkQuery, EntityQuery, EventQuery, Pagination } from '../protocol.ts';
+import { startHookId } from '../start-hook.ts';
 import type { StreamChunk } from './chunk-rows.ts';
 import { cursorOf, limitOf, MAX_LIMIT, type Page, slotOfCursor } from './pages.ts';
 import type { Streams } from './streams.ts';
@@ -80,6 +81,22 @@ export function hookByTokenOf(tables: RunTables, hookId: string, token: string):
     throw hookNotFound(token);
   }
   return tables.whole(hook);
+}
+
+/** The hook the run was started with: the one that is found by its id alone, which is its run's. */
+export function startHookOfRun(tables: RunTables, runId: string, resolveData?: string): Hook {
+  const hookId = startHookId(runId);
+  if (!tables.hadHook(hookId)) {
+    throw worldError(
+      'A hook is found by its token here, or among its run’s, and not by its id alone',
+      { status: BAD_REQUEST },
+    );
+  }
+  const hook = tables.hook(hookId, Date.now());
+  if (hook === undefined) {
+    throw hookNotFound(hookId);
+  }
+  return tables.whole(hook, resolveData);
 }
 
 export interface ChunkPage extends Page<StreamChunk> {

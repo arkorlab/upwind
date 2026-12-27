@@ -30,6 +30,7 @@ import {
   type WorkflowNamespaces,
   type WorldFailure,
 } from '../protocol.ts';
+import { runOfStartHook } from '../start-hook.ts';
 import { inBatches } from './batches.ts';
 import { Calls, refusalOf, refused } from './calls.ts';
 import { deleteRunsData } from './delete-data.ts';
@@ -216,6 +217,8 @@ export function createWorldOver(connect: () => WorkflowNamespaces): World {
       hookResumeDedup: true,
       // A hook that asks to be kept past its run (`minRetention`) keeps its token until then.
       hookRetention: { active: true },
+      // A run is made with the hook its start asks for, or not at all (`start-hook.ts`).
+      atomicStartHook: { active: true },
     },
     getEnvironment: () => WORKFLOW_ENVIRONMENT,
     getRuntimeDeadline: () => Promise.resolve(deliveryDeadline()),
@@ -287,10 +290,10 @@ export function createWorldOver(connect: () => WorkflowNamespaces): World {
       },
     },
     hooks: {
-      get: () => {
-        const why =
-          'A hook is found by its token here, or among its run’s, and not by its id alone';
-        return Promise.reject(refused(why, BAD_REQUEST));
+      get: async (hookId: string, params?: Resolving) => {
+        // A run is asked for the hook it was started with; no other's id says whose it is.
+        const runId = runOfStartHook(hookId);
+        return calls.run(runId, (run) => run.startHook(runId, params?.resolveData));
       },
       getByToken: async (token: string) => {
         const owner = holdableToken(token)

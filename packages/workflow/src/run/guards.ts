@@ -1,4 +1,4 @@
-import type { AnyEventRequest, Step, WorkflowRun } from '@workflow/world';
+import type { AnyEventRequest, DeleteRunDataResult, Step, WorkflowRun } from '@workflow/world';
 
 import {
   endsRun,
@@ -18,7 +18,7 @@ import {
 } from '../failures.ts';
 import { msOf, SECOND_MS } from '../time.ts';
 import type { WriteContext } from './fold.ts';
-import type { Kept } from './tables.ts';
+import type { Kept, RunTables } from './tables.ts';
 
 /**
  * What a write of the SDK's is refused for, as the SDK's World contract says (`machine.ts` for the
@@ -199,4 +199,19 @@ export function refuseConflicts(
     throw entityConflict(`Attributes "${subject}" already set`);
   }
   CONFLICTS.get(data.eventType)?.(context, subject, run);
+}
+
+/**
+ * What a deletion of the run's data comes to (`runs.deleteDataMany`): that of a run which has ended
+ * goes, and that of one cancelled before it was made has gone already, as it was.
+ */
+export function deletionOf(tables: RunTables, runId: string): DeleteRunDataResult {
+  const run = tables.run()?.entity;
+  if (run === undefined) {
+    return { runId, outcome: tables.turnedDown() === 'cancelled' ? 'not_created' : 'not_found' };
+  }
+  if (!hasEnded(run)) {
+    return { runId, outcome: 'skipped', reason: 'run_not_terminal', status: run.status };
+  }
+  return { runId, outcome: tables.erased() ? 'already_deleted' : 'deleted' };
 }

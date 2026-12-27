@@ -1,4 +1,4 @@
-import { abortAllDurableObjects, runInDurableObject } from 'cloudflare:test';
+import { abortAllDurableObjects } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { RUN_RETENTION_MS, START_GRACE_MS } from '../../src/limits.ts';
@@ -12,6 +12,7 @@ import {
   type Deployment,
   deployed,
   eventually,
+  listed,
   nextRunId,
   passTime,
   projectObject,
@@ -26,15 +27,6 @@ import {
   world,
   write,
 } from './helpers.ts';
-
-/** What the project's list has of one run, read past what its page leaves out. */
-async function listed(runId: string): Promise<Record<string, SqlStorageValue> | undefined> {
-  return runInDurableObject(projectObject(), (_instance, state) => {
-    return state.storage.sql
-      .exec('SELECT status, deployment_id, active FROM runs WHERE run_id = ?', runId)
-      .toArray()[0];
-  });
-}
 
 async function retire(deployment: Deployment): Promise<DeploymentStanding> {
   return projectObject().retire(deployment.id);

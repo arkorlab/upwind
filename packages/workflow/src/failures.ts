@@ -17,6 +17,7 @@ export class WorldRefusalError extends Error {
   }
 }
 
+const BAD_REQUEST = 400;
 const GONE = 410;
 const CONFLICT = 409;
 const TOO_EARLY = 425;
@@ -50,11 +51,44 @@ export function hookNotFound(hookIdOrToken: string): WorldRefusalError {
   });
 }
 
+/** A hook's token asked for with a run that was to start with it, and held by another run's hook. */
+export function hookConflict(token: string, conflictingRunId: string): WorldRefusalError {
+  return new WorldRefusalError({
+    name: 'HookConflictError',
+    message: `Hook token "${token}" is already in use by another workflow (run "${conflictingRunId}")`,
+    token,
+    conflictingRunId,
+  });
+}
+
 export function worldError(
   message: string,
-  options: { readonly status: number; readonly code?: string },
+  options: { readonly status: number; readonly code?: string; readonly reason?: string },
 ): WorldRefusalError {
   return new WorldRefusalError({ name: 'WorkflowWorldError', message, ...options });
+}
+
+/**
+ * Why no run is ever made of a start that asks for a hook with it: the SDK's own reasons, and none
+ * for one that was cancelled, which it has no word for.
+ */
+type StartRejection = 'expired' | 'invalid' | 'ordinary_run' | 'token_mismatch';
+
+/** A start with a hook that is refused for good: the copy of it in the queue is not tried again. */
+export function startRejected(message: string, reason?: StartRejection): WorldRefusalError {
+  return worldError(message, {
+    status: BAD_REQUEST,
+    code: 'START_HOOK_ADMISSION_REJECTED',
+    ...(reason !== undefined && { reason }),
+  });
+}
+
+/** What cancelling a start that has made no run yet is answered with: none comes of it any more. */
+export function startCancelled(runId: string): WorldRefusalError {
+  return worldError(`Workflow run "${runId}" was cancelled before it was made`, {
+    status: CONFLICT,
+    code: 'START_HOOK_CANDIDATE_CANCELLED',
+  });
 }
 
 /** A start, or a message, for a deployment that takes none: never registered, or taken down. */

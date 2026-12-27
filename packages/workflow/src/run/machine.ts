@@ -10,10 +10,11 @@ import {
   setsAttributesOnce,
   shownEvent,
   slotOf,
+  startHookOf,
   startsNewStep,
   withoutPayload,
 } from '../events.ts';
-import { entityConflict, runNotFound, worldError } from '../failures.ts';
+import { entityConflict, runNotFound, startRejected, worldError } from '../failures.ts';
 import { EVENTS_PAST_CEILING, MAX_EVENTS_PER_RUN } from '../limits.ts';
 import { type CreateEventOptions, WORKFLOW_SPEC_VERSION } from '../protocol.ts';
 import { dateOf } from '../time.ts';
@@ -183,8 +184,35 @@ function makeMissingRun(write: Write): void {
       attributes: start['attributes'],
       allowReservedAttributes: start['allowReservedAttributes'],
       encryptionPublicKey: start['encryptionPublicKey'],
+      startHook: start['startHook'],
     },
   } as unknown as AnyEventRequest);
+}
+
+/**
+ * A start with a hook that made its run already is answered that run, where any other `run_created`
+ * for one that is there is a conflict: `start()` sends it again until it is told whether it has it,
+ * and the first turn it queued may have made the run before.
+ */
+function madeAlready(write: Write): WriteResult | undefined {
+  const { context, data } = write;
+  const { run } = write.draft;
+  const startHook = startHookOf(data);
+  if (startHook === undefined || run === undefined || data.eventType !== 'run_created') {
+    return undefined;
+  }
+  if (run.entity.startHook?.token !== startHook['token']) {
+    throw startRejected(
+      `Workflow run "${context.runId}" is there, and was not started with this hook`,
+      'ordinary_run',
+    );
+  }
+  const event = context.tables.event(1);
+  return {
+    ...(event !== undefined && { event: shownEvent(event, resolveOwn(write)) }),
+    run: context.tables.whole(run),
+    maxEvents: MAX_EVENTS_PER_RUN,
+  };
 }
 
 /** A cancelled run cancelled again: answered as the first time, and put in the log again. */
@@ -357,18 +385,18 @@ function resultOf(write: Write): WriteResult {
     throw runNotFound(context.runId);
   }
   if (run !== undefined && hasEnded(run)) {
-    const again = cancelledAgain(write, run);
-    if (again !== undefined) {
-      return again;
+    const cancelled = cancelledAgain(write, run);
+    if (cancelled !== undefined) {
+      return cancelled;
     }
     refuseOnEndedRun(run, data);
   }
   if (run !== undefined && movesStep(data.eventType)) {
     requireStep(context, data, run, startsNewStep(data));
   }
-  const resumed = resumedAlready(write);
-  if (resumed !== undefined) {
-    return resumed;
+  const again = madeAlready(write) ?? resumedAlready(write);
+  if (again !== undefined) {
+    return again;
   }
   requireHook(context, data, run);
   const settled = startedAlready(write) ?? tokenTaken(write);

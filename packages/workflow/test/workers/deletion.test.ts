@@ -1,5 +1,4 @@
 import type { Event, World } from '@workflow/world';
-import { runInDurableObject } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { MINUTE_MS } from '../../src/time.ts';
@@ -11,8 +10,8 @@ import {
   nextRunId,
   passTime,
   queueTurn,
+  rowsOf,
   runAlarm,
-  runObject,
   startOf,
   stopClock,
   tablesOf,
@@ -89,19 +88,6 @@ async function runWithData(
 
 async function completed(runId: string): Promise<void> {
   await write(runId, { eventType: 'run_completed', eventData: { output: secret('run output') } });
-}
-
-/** Every value the run's object holds in a row, as text. */
-async function rowsOf(runId: string): Promise<string> {
-  return runInDurableObject(runObject(runId), (_instance, state) => {
-    const { sql } = state.storage;
-    const tables = ['events', 'entities', 'messages', 'stream_chunks'];
-    return tables
-      .flatMap((table) => sql.exec(`SELECT * FROM ${table}`).toArray())
-      .flatMap((row) => Object.values(row))
-      .map((value) => (value instanceof ArrayBuffer ? new TextDecoder().decode(value) : value))
-      .join('\n');
-  });
 }
 
 function typesOf(events: readonly Event[]): string[] {

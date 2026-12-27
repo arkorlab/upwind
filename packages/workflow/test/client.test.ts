@@ -88,6 +88,7 @@ describe('the World of a deployment', () => {
 
     expect({ capabilities, queueAuthMode, specVersion }).toStrictEqual({
       capabilities: {
+        atomicStartHook: { active: true },
         deploymentAffinity: true,
         hookResumeDedup: true,
         hookRetention: { active: true },

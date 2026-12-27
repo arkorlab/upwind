@@ -1,12 +1,12 @@
-import type { AnyEventRequest, DeleteRunDataResult } from '@workflow/world';
+import type { DeleteRunDataResult } from '@workflow/world';
 import { DurableObject } from 'cloudflare:workers';
 
 import { encodedSize } from '../codec.ts';
 import type { RunObject, RunStanding, WorkflowEnv } from '../env.ts';
 import { eventRequestOf, requireDelay } from '../event-request.ts';
-import { type EventData, eventDataOf, hasEnded } from '../events.ts';
+import { type EventData, hasEnded, startHookOf } from '../events.ts';
 import { outcomeOf, runNotFound } from '../failures.ts';
-import { START_GRACE_MS, WITHOUT_RUN_RETENTION_MS } from '../limits.ts';
+import { START_GRACE_MS } from '../limits.ts';
 import { createLogger, detailOf, type Logger } from '../logger.ts';
 import { isHealthCheck, queuedPayload, runInputOf } from '../messages.ts';
 import {
@@ -28,7 +28,7 @@ import {
   type WorldOutcome,
 } from '../protocol.ts';
 import type { SchemaOnDemand } from '../schema-on-demand.ts';
-import { projectStub, tokenStub } from '../stubs.ts';
+import { projectStub } from '../stubs.ts';
 import { msOf, SECOND_MS } from '../time.ts';
 import { Admission, startOf } from './admission.ts';
 import { ObjectAlarm, type Wake } from './alarm.ts';
@@ -36,6 +36,7 @@ import { Books } from './books.ts';
 import { Deliveries } from './deliveries.ts';
 import { runFailed, START_NOT_QUEUED } from './delivery.ts';
 import { EndWaiters } from './end-waiters.ts';
+import { deletionOf } from './guards.ts';
 import { createEvent, type Written } from './machine.ts';
 import { type Delivery, RunQueue } from './queue.ts';
 import {
@@ -44,13 +45,14 @@ import {
   eventsPage,
   hookByTokenOf,
   hooksPage,
+  startHookOfRun,
   stepOf,
   stepsPage,
 } from './reads.ts';
 import { runDatabase, streamDatabase } from './schema.ts';
 import { chunkBytes, liveStream, Streams, StreamWaiters } from './streams.ts';
-import { type KeptRun, RunTables } from './tables.ts';
-import { claimToken } from './tokens.ts';
+import { type KeptRun, RunTables, type TurnedDown, type UnmadeStart } from './tables.ts';
+import { type Append, EventWriter } from './writer.ts';
 
 /** How long a run is left running before the project is told: most that end soon, end first. */
 const RUNNING_FOR_SECONDS = 2;
@@ -72,6 +74,7 @@ export class WorkflowRun extends DurableObject<WorkflowEnv> implements RunObject
   readonly #streams: Streams;
   readonly #books: Books;
   readonly #admission: Admission;
+  readonly #writer: EventWriter;
   readonly #deliveries: Deliveries;
   readonly #alarm: ObjectAlarm;
   readonly #endWaiters = new EndWaiters();
@@ -88,6 +91,12 @@ export class WorkflowRun extends DurableObject<WorkflowEnv> implements RunObject
     this.#streams = new Streams(this.#streamDatabase, this.#tables);
     this.#books = new Books(env, this.#tables);
     this.#admission = new Admission(env, this.#tables);
+    this.#writer = new EventWriter(env, this.#tables, this.#admission, {
+      append: (runId, write) => this.#append(runId, write),
+      turnDown: (runId, token, why) => {
+        this.#turnDown(runId, token, why);
+      },
+    });
     this.#deliveries = new Deliveries(env, this.#tables, this.#queue, (errorCode) => {
       this.#failRun(errorCode);
     });
@@ -146,14 +155,7 @@ export class WorkflowRun extends DurableObject<WorkflowEnv> implements RunObject
     this.#streams.erase();
   }
 
-  #append(
-    runId: string,
-    write: {
-      readonly data: AnyEventRequest;
-      readonly options: CreateEventOptions;
-      readonly tokenHolder?: string | undefined;
-    },
-  ): Written {
+  #append(runId: string, write: Append): Written {
     const project = this.env[WORKFLOW_PROJECT_NAME_BINDING];
     const written = this.#write((now) => {
       const context = { tables: this.#tables, runId, project, now };
@@ -179,6 +181,27 @@ export class WorkflowRun extends DurableObject<WorkflowEnv> implements RunObject
       }
     }
     return written;
+  }
+
+  /** Note why no run is ever made of a start, and keep nothing else of it. */
+  #turnDown(runId: string, token: string, turnedDown: TurnedDown): void {
+    this.#write((now) => {
+      this.#tables.keepUnmade(runId, now, { token, turnedDown });
+      this.#queue.drop(now);
+      this.#streams.erase();
+    });
+    this.#streamWaiters.wakeAll();
+    this.ctx.waitUntil(this.#unlist(runId));
+  }
+
+  /** Take a run that is never made off the project's list, where its start was let in. */
+  async #unlist(runId: string): Promise<void> {
+    try {
+      await projectStub(this.env).forget(runId);
+    } catch (error) {
+      // Seen to again as this object is deleted, in a day.
+      this.#logger.warn('a run that is never made stays listed', { detail: detailOf(error) });
+    }
   }
 
   async #seeToBooks(): Promise<void> {
@@ -237,70 +260,24 @@ export class WorkflowRun extends DurableObject<WorkflowEnv> implements RunObject
   }
 
   /** Keep an object that holds no run, for as long as one may still come, or its stream be read. */
-  #keepWithoutRun(now: number, runId: string, startOn?: string): void {
+  #keepWithoutRun(now: number, runId: string, start: UnmadeStart = {}): void {
     const unmade = this.#tables.unmade();
     if (
       this.#tables.run() === undefined &&
-      (unmade === undefined || (startOn !== undefined && unmade.startOn !== startOn))
+      (unmade === undefined || (start.startOn !== undefined && unmade.startOn !== start.startOn))
     ) {
-      this.#tables.putUnmade({
-        runId,
-        purgeAt: unmade?.purgeAt ?? now + WITHOUT_RUN_RETENTION_MS,
-        startOn: startOn ?? unmade?.startOn,
-      });
+      this.#tables.keepUnmade(runId, now, start);
     }
-  }
-
-  async #createHook(
-    runId: string,
-    data: AnyEventRequest & { readonly eventType: 'hook_created' },
-    options: CreateEventOptions,
-  ): Promise<Written> {
-    const hookId = data.correlationId;
-    const { token } = data.eventData;
-    const claim = await claimToken(this.env, this.#tables, { runId, hookId, token });
-    try {
-      return this.#append(runId, { data, options, tokenHolder: claim.holder });
-    } catch (error) {
-      // Refused: the token taken for it goes back. Not one the hook has all the same, where this is
-      // a write that went through before and whose answer was lost.
-      if (claim.taken && this.#tables.hookState(hookId, token, Date.now()) !== 'held') {
-        await tokenStub(this.env, token).release({ runId, hookId });
-      }
-      throw error;
-    }
-  }
-
-  async #createEvent(
-    runId: string,
-    data: AnyEventRequest,
-    options: CreateEventOptions,
-  ): Promise<Written> {
-    if (data.eventType === 'hook_created') {
-      return this.#createHook(runId, data, options);
-    }
-    if (data.eventType === 'run_created') {
-      await this.#admission.require(runId, startOf(eventDataOf(data)));
-    }
-    // A run made by its `run_started` is made only where that start's first turn was let in, and on
-    // the deployment it was let in on.
-    if (
-      data.eventType === 'run_started' &&
-      this.#tables.run() === undefined &&
-      this.#tables.unmade()?.startOn !== eventDataOf(data)?.['deploymentId']
-    ) {
-      throw runNotFound(runId);
-    }
-    return this.#append(runId, { data, options });
   }
 
   #enqueue(runId: string, request: QueueRequest, start: EventData | undefined): string {
-    if (this.#tables.over()) {
-      // Taken, and moot: the SDK's handler does nothing for a run that has ended.
+    if (this.#tables.over() || this.#tables.turnedDown() !== undefined) {
+      // Taken, and moot: the SDK's handler does nothing for a run that has ended, or is never made.
       return `msg_${crypto.randomUUID()}`;
     }
     const { callerDeploymentId, idempotencyKey, message, queueName } = request;
     const startOn = start === undefined ? undefined : startOf(start).deploymentId;
+    const token = startHookOf({ eventData: start })?.['token'] as string | undefined;
     const deploymentId =
       this.#tables.run()?.entity.deploymentId ??
       startOn ??
@@ -309,7 +286,7 @@ export class WorkflowRun extends DurableObject<WorkflowEnv> implements RunObject
     const payload = queuedPayload({ queueName, message, deploymentId });
     return this.#write((now) => {
       const dueAt = now + requireDelay(request.delaySeconds, now);
-      this.#keepWithoutRun(now, runId, startOn);
+      this.#keepWithoutRun(now, runId, { startOn, token });
       return (
         this.#queue.existing(idempotencyKey, now) ??
         this.#queue.add({ payload, bytes: encodedSize(payload), dueAt, idempotencyKey, now })
@@ -390,11 +367,15 @@ export class WorkflowRun extends DurableObject<WorkflowEnv> implements RunObject
       const request = eventRequestOf(data);
       requireNameIfGiven('A resume’s id', options.resumeId);
       requireNameIfGiven('A resume’s digest', options.resumePayloadDigest);
-      const written = await this.#createEvent(runId, request, options);
-      // After every write, a repeat's as well: one whose alarm failed to be set after it was kept,
-      // its caller told of a fault and trying again, has it set then.
-      await this.#schedule();
-      return written.result;
+      try {
+        const written = await this.#writer.write(runId, request, options);
+        return written.result;
+      } finally {
+        // After every write, a repeat's as well: one whose alarm failed to be set after it was kept,
+        // its caller told of a fault and trying again, has it set then. And after one refused, which
+        // may be kept too (`#turnDown`).
+        await this.#schedule();
+      }
     });
   }
 
@@ -439,6 +420,10 @@ export class WorkflowRun extends DurableObject<WorkflowEnv> implements RunObject
     return this.#read(runId, () => hookByTokenOf(this.#tables, hookId, token));
   }
 
+  startHook(runId: string, resolveData?: string): Promise<WorldOutcome<unknown>> {
+    return this.#read(runId, () => startHookOfRun(this.#tables, runId, resolveData));
+  }
+
   listHooks(runId: string, query: EntityQuery): Promise<WorldOutcome<unknown>> {
     return this.#read(runId, () => hooksPage(this.#tables, query));
   }
@@ -455,21 +440,14 @@ export class WorkflowRun extends DurableObject<WorkflowEnv> implements RunObject
   deleteData(runId: string): Promise<WorldOutcome<DeleteRunDataResult>> {
     return outcomeOf(() => {
       this.#check(runId);
-      const run = this.#tables.run()?.entity;
-      if (run === undefined) {
-        return { runId, outcome: 'not_found' };
+      const result = deletionOf(this.#tables, runId);
+      if (result.outcome === 'deleted') {
+        this.#write((now) => {
+          this.#erase(now);
+        });
+        this.#streamWaiters.wakeAll();
       }
-      if (!hasEnded(run)) {
-        return { runId, outcome: 'skipped', reason: 'run_not_terminal', status: run.status };
-      }
-      if (this.#tables.erased()) {
-        return { runId, outcome: 'already_deleted' };
-      }
-      this.#write((now) => {
-        this.#erase(now);
-      });
-      this.#streamWaiters.wakeAll();
-      return { runId, outcome: 'deleted' };
+      return result;
     });
   }
 
@@ -555,7 +533,14 @@ export class WorkflowRun extends DurableObject<WorkflowEnv> implements RunObject
         this.#run(runId);
       }
       const repeated = this.#queue.existing(request.idempotencyKey, Date.now());
-      if (repeated === undefined && start !== undefined) {
+      if (
+        repeated === undefined &&
+        start !== undefined &&
+        this.#tables.turnedDown() === undefined
+      ) {
+        // Held to what the start's own event is: a turn of it that was taken where that is refused
+        // would be delivered again and again, and never make the run.
+        eventRequestOf({ eventType: 'run_created', eventData: start });
         await this.#admission.require(runId, startOf(start));
       }
       const messageId = repeated ?? this.#enqueue(runId, request, start);

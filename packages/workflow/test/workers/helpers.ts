@@ -41,6 +41,25 @@ export function nextRunId(): string {
   return unique('wrun');
 }
 
+/** A ULID's digits, and how many of them are its time and how many are chance. */
+const ULID_DIGITS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const TIME_DIGITS = 10;
+const CHANCE_DIGITS = 16;
+
+/** A run's id with a moment in it, as `start()` makes one: what a start with a hook is held to. */
+export function datedRunId(madeAt: number = Date.now()): string {
+  let left = madeAt;
+  let time = '';
+  while (time.length < TIME_DIGITS) {
+    time = `${ULID_DIGITS.charAt(left % ULID_DIGITS.length)}${time}`;
+    left = Math.floor(left / ULID_DIGITS.length);
+  }
+  const chance = Array.from(crypto.getRandomValues(new Uint8Array(CHANCE_DIGITS)), (value) =>
+    ULID_DIGITS.charAt(value % ULID_DIGITS.length),
+  );
+  return `wrun_${time}${chance.join('')}`;
+}
+
 export function runObject(runId: string): DurableObjectStub<WorkflowRun> {
   const namespace = env[WORKFLOW_RUN_BINDING];
   return namespace.get(namespace.idFromName(runId));
@@ -83,8 +102,10 @@ export interface Deployment {
  * A deployment of the project as a deploy leaves it: registered, and its workflow Function bound to
  * the dispatcher, which hands what it is sent to `handler` through the client's own queue handler.
  */
-export async function deployed(handler: Handler = taken): Promise<Deployment> {
-  const id = unique('dpl');
+export async function deployed(
+  handler: Handler = taken,
+  id: string = unique('dpl'),
+): Promise<Deployment> {
   const deliveries: Delivered[] = [];
   bindFunction(
     id,
@@ -210,6 +231,15 @@ export async function eventually<T>(check: () => T | Promise<T>): Promise<T> {
   }
 }
 
+/** What the project's list has of one run, read past what its page leaves out. */
+export async function listed(runId: string): Promise<Record<string, SqlStorageValue> | undefined> {
+  return runInDurableObject(projectObject(), (_instance, state) => {
+    return state.storage.sql
+      .exec('SELECT status, deployment_id, active FROM runs WHERE run_id = ?', runId)
+      .toArray()[0];
+  });
+}
+
 /** The tables the run's object holds, workerd's own (`_cf_`) aside. */
 export async function tablesOf(runId: string): Promise<string[]> {
   return runInDurableObject(runObject(runId), (_instance, state) => {
@@ -217,6 +247,19 @@ export async function tablesOf(runId: string): Promise<string[]> {
       "SELECT name FROM sqlite_master WHERE type = 'table' AND substr(name, 1, 4) != '_cf_' ORDER BY name",
     );
     return Array.from(tables, ({ name }) => name);
+  });
+}
+
+/** Every value the run's object holds in a row, as text: for one that has been streamed to. */
+export async function rowsOf(runId: string): Promise<string> {
+  return runInDurableObject(runObject(runId), (_instance, state) => {
+    const { sql } = state.storage;
+    const tables = ['events', 'entities', 'messages', 'stream_chunks'];
+    return tables
+      .flatMap((table) => sql.exec(`SELECT * FROM ${table}`).toArray())
+      .flatMap((row) => Object.values(row))
+      .map((value) => (value instanceof ArrayBuffer ? new TextDecoder().decode(value) : value))
+      .join('\n');
   });
 }
 
