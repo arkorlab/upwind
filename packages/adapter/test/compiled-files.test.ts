@@ -232,6 +232,22 @@ describe('the files of a build compiled apart from their bundle', () => {
     expect(code.app.trace.externals).toStrictEqual(['node:path']);
   });
 
+  it('have a module of Workers itself from the bundle, which asks `process` for it', async () => {
+    const asked = "exports.named = () => typeof require('cloudflare:sockets').connect;";
+    const { load, text, code } = await built({ 'a.js': asked, 'b.js': `${asked} exports.b = 1;` });
+    const connect = vi.fn();
+    const builtIn = vi.spyOn(process, 'getBuiltinModule').mockReturnValue({ connect });
+    const [a, b] = ['a.js', 'b.js'].map((name) => load(name) as { named: () => string });
+
+    // `require` answers it with nothing in a CommonJS module of a Function (`workersModulesPlugin`).
+    expect([a?.named(), b?.named()]).toStrictEqual(['function', 'function']);
+    expect(builtIn.mock.calls).toStrictEqual([['cloudflare:sockets']]);
+    expect(text).not.toContain('require("cloudflare:sockets")');
+    expect(code.app.trace.externals).toStrictEqual(['cloudflare:sockets']);
+
+    builtIn.mockRestore();
+  });
+
   it('meet a module nobody installed where they ask for it, and one they need is reported', async () => {
     const { load, code } = await built({
       'optional.js': `let found = 'found';
