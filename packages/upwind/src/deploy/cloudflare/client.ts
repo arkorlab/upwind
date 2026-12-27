@@ -1,4 +1,4 @@
-import { delivered, deployFetch, UndeliveredError } from '../deploy-fetch.ts';
+import { announcer, delivered, deployFetch, UndeliveredError } from '../deploy-fetch.ts';
 
 /**
  * Cloudflare's API, as a deploy calls it: requests to `api.cloudflare.com/client/v4`, a token in a
@@ -227,7 +227,7 @@ export function createCloudflareClient(options: CloudflareClientOptions): Cloudf
   const sleep = options.sleep ?? waitFor;
   const random = options.random ?? Math.random;
   const { apiToken, now } = options;
-  const patience = { sleep, now };
+  const patience = { sleep, now, again: announcer(now) };
 
   /**
    * The token for an attempt about to be made. A failure to give one ends the request there: as one
@@ -310,7 +310,7 @@ export function createCloudflareClient(options: CloudflareClientOptions): Cloudf
           throw failure;
         }
         earlier = 0;
-        console.warn(`upwind: ${failure.message}; trying again`);
+        patience.again(failure.message);
         await sleep(waitBefore(attempt, undefined));
         continue;
       }

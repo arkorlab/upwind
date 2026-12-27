@@ -335,11 +335,7 @@ describe('a call the deploy agent does not answer', () => {
     expect(waits).toStrictEqual([...Array.from({ length: 5 }, () => AGAIN_MS), 500, 1000, 2000]);
     expect(vi.mocked(console.warn).mock.calls.flat()).toStrictEqual([
       `upwind: ${gone.message}; trying again`,
-      ...Array.from(
-        { length: 3 },
-        () =>
-          `upwind: the deploy agent did not answer PUT ${AGENT_PATHS.blob}: ${lost.message}; trying again`,
-      ),
+      `upwind: the deploy agent did not answer PUT ${AGENT_PATHS.blob}: ${lost.message}; trying again`,
     ]);
   });
 

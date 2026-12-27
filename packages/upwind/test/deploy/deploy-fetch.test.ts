@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   AGAIN_MS,
+  announcer,
   createDeployFetch,
   delivered,
   deployFetch,
@@ -174,6 +175,39 @@ describe("a deploy's requests", () => {
     await expect(response.text()).resolves.toBe('more than is taken');
   });
 
+  it('say how far they are until they are answered, where they are large', async () => {
+    const said = vi.spyOn(console, 'log').mockImplementation(() => {
+      // Read below.
+    });
+    const { origin } = await served((request, response) => {
+      request.resume().once('end', () => {
+        setTimeout(() => response.end(), 100);
+      });
+    });
+    const send = (bytes: number): Promise<Response> => {
+      return createDeployFetch({ sayingMs: 30 })(origin, {
+        method: 'PUT',
+        headers: CREDENTIAL,
+        body: LARGE.subarray(0, bytes),
+      });
+    };
+
+    await send(200_000);
+
+    expect(said).not.toHaveBeenCalled();
+
+    await send(6_000_000);
+
+    expect(said).toHaveBeenLastCalledWith(`upwind: sent 6.0 of 6.0 MB to ${new URL(origin).host}`);
+
+    const { length } = said.mock.calls;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 60);
+    });
+
+    expect(said).toHaveBeenCalledTimes(length);
+  });
+
   it('follow a redirect only where they carry no credential: those ask the site', async () => {
     const { origin } = await served((request, response) => {
       if (request.url === '/old') response.writeHead(307, { location: '/new' });
@@ -268,7 +302,7 @@ describe('a request that is not delivered', () => {
     vi.restoreAllMocks();
   });
 
-  it('is made again until it is, and each reason is said once', async () => {
+  it('is made again until it is, and what it goes on failing with is said once', async () => {
     const warned = vi.spyOn(console, 'warn').mockImplementation(() => {
       // Read below.
     });
@@ -283,6 +317,22 @@ describe('a request that is not delivered', () => {
       [`upwind: ${GONE.message}; trying again`],
       [`upwind: ${CUT.message}; trying again`],
     ]);
+  });
+
+  it('is said for the first alone of those that break off together', async () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {
+      // Read below.
+    });
+    const again = announcer(() => 0);
+
+    await Promise.all(
+      [CUT, GONE, CUT].map(async (failure) => {
+        const { attempt, patience } = attempts([failure]);
+        await delivered(attempt, { ...patience, again });
+      }),
+    );
+
+    expect(warned.mock.calls).toStrictEqual([[`upwind: ${CUT.message}; trying again`]]);
   });
 
   it('is given up once a network has been gone for two minutes', async () => {

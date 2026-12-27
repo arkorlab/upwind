@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { delivered, deployFetch, UndeliveredError } from './deploy-fetch.ts';
+import { announcer, delivered, deployFetch, UndeliveredError } from './deploy-fetch.ts';
 import { ProjectWriteUncertainError } from './project-lock.ts';
 import { AGENT_CALL_HEADER, AGENT_HEADER, AGENT_PATHS } from './workers/protocol.ts';
 
@@ -169,6 +169,7 @@ export function agentClient(options: AgentClientOptions): AgentClient {
   const send = options.fetch ?? deployFetch;
   const sleep = options.sleep ?? waitFor;
   const now = options.now ?? Date.now;
+  const again = announcer(now);
   /** One attempt of a call: what the agent answered, or nothing where no answer came back. */
   const attempt = async (
     id: string,
@@ -188,7 +189,9 @@ export function agentClient(options: AgentClientOptions): AgentClient {
       });
     };
     try {
-      const response = await (options.waits === false ? once() : delivered(once, { sleep, now }));
+      const response = await (options.waits === false
+        ? once()
+        : delivered(once, { sleep, now, again }));
       return { response, error: undefined };
     } catch (error) {
       return { response: undefined, error };
@@ -230,7 +233,7 @@ export function agentClient(options: AgentClientOptions): AgentClient {
       throw new Error(said, { cause: error });
     }
     if (options.waits !== false) {
-      console.warn(`upwind: ${said}; trying again`);
+      again(said);
     }
   };
   return {

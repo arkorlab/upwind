@@ -4,7 +4,8 @@ import path from 'node:path';
 import { publishDeployment, stageDeployment } from '@stayingupwind/deploy/deploy';
 import { DEFAULT_DELIVERY_POLICY } from '@stayingupwind/host/delivery';
 import { recoveryScriptCspSource } from '@stayingupwind/host/splice';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { blobObjectKey } from '@stayingupwind/host/storage';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { agentClient } from '../../../src/deploy/agent-client.ts';
 import { appRuntimeOf } from '../../../src/deploy/names.ts';
@@ -99,6 +100,47 @@ describe('staging and publishing through the deploy agent', () => {
       'did not say which blobs the bucket lacks',
     );
     expect(sent).toStrictEqual(['POST /v1/blobs/missing']);
+  });
+
+  it('says how far it is for as long as sending the files takes', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const said = vi.spyOn(console, 'log').mockImplementation(() => {
+      // Read below.
+    });
+    onTestFinished(() => {
+      vi.useRealTimers();
+      said.mockRestore();
+    });
+    const dir = projectDir();
+    const bundle = bundleOf(deployableFunction(dir), {
+      staticFiles: ['a', 'b'].map((name) => {
+        const { blob } = moduleOf(dir, `${name}.txt`, 'text', name.repeat(400_000));
+        return { pathname: `/${name}.txt`, blob, immutable: false };
+      }),
+    });
+    const last = Promise.withResolvers<Response>();
+    // What the agent answers in turn: that it lacks both, that it has the first, and later the second.
+    const answers = [
+      Response.json({ missing: bundle.staticFiles.map(({ blob }) => blobObjectKey(blob.sha256)) }),
+      new Response(null, { status: 204 }),
+      last.promise,
+    ];
+    const agent = agentClient({
+      url: new URL('https://agent.example/'),
+      key: AGENT_KEY,
+      fetch: () => Promise.resolve(answers.shift() ?? Response.error()),
+    });
+
+    const uploaded = uploadBuildBlobs(agent, path.dirname(path.join(dir, BUNDLE_PATH)), bundle);
+    await vi.waitFor(() => {
+      vi.advanceTimersByTime(30_000);
+
+      expect(said).toHaveBeenLastCalledWith('upwind: sent 1 of 2 files, 0.4 of 0.8 MB');
+    });
+    last.resolve(new Response(null, { status: 204 }));
+
+    await expect(uploaded).resolves.toStrictEqual({ uploaded: 2, held: 0 });
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('stops a run whose key another run has replaced', async () => {

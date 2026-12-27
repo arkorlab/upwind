@@ -15,6 +15,7 @@ import type {
 import { blobObjectKey } from '@stayingupwind/host/storage';
 
 import type { AgentClient } from './agent-client.ts';
+import { progress, sentOf } from './deploy-fetch.ts';
 import { AGENT_PATHS, METADATA_HEADER, MISSING_BATCH } from './workers/protocol.ts';
 
 /**
@@ -138,6 +139,10 @@ export async function blobsMissing(
   return digests.filter((sha256) => missing.has(blobObjectKey(sha256)));
 }
 
+function totalOf(refs: readonly BlobRef[]): number {
+  return refs.reduce((total, ref) => total + ref.byteLength, 0);
+}
+
 /**
  * Put every blob staging will read in the bucket, where it is not already: the digest of each
  * checked against the build's own, so what goes up is what the build named.
@@ -152,7 +157,13 @@ export async function uploadBuildBlobs(
     agent,
     refs.map((ref) => blobObjectKey(ref.sha256)),
   );
-  const queue = refs.filter((ref) => missing.has(blobObjectKey(ref.sha256)));
+  const lacked = refs.filter((ref) => missing.has(blobObjectKey(ref.sha256)));
+  const queue = [...lacked];
+  const sent: BlobRef[] = [];
+  const stopTelling = progress(() => {
+    const much = sentOf(totalOf(sent), totalOf(lacked));
+    return `sent ${String(sent.length)} of ${String(lacked.length)} files, ${much}`;
+  });
   const send = async (): Promise<void> => {
     for (let ref = queue.shift(); ref !== undefined; ref = queue.shift()) {
       try {
@@ -166,6 +177,7 @@ export async function uploadBuildBlobs(
           headers: { 'content-type': ref.contentType },
           body: bodyOf(bytes),
         });
+        sent.push(ref);
       } catch (error) {
         queue.length = 0;
         throw error;
@@ -175,6 +187,7 @@ export async function uploadBuildBlobs(
   const uploaded = missing.size;
   // A rejected upload must not leave sibling writes running after the project lock is released.
   const settled = await Promise.allSettled(Array.from({ length: UPLOAD_CONCURRENCY }, send));
+  stopTelling();
   const failed = settled.find((result) => result.status === 'rejected');
   if (failed !== undefined) {
     throw failed.reason;
