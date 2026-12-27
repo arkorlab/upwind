@@ -41,7 +41,7 @@ upwind destroy [directory] --yes [options]
 upwind telemetry [status | enable | disable]
 ```
 
-- **`directory`** はプロジェクトの場所です。デフォルトは現在のディレクトリーで、絶対パスに解決します。各コマンドで最大 1 つ指定でき（`telemetry` では指定不可）、2 つ以上指定すると ``upwind: `upwind dev` takes at most one directory, and was given 2`` などのエラーが出ます。
+- **`directory`** はプロジェクトの場所です。デフォルトは現在のディレクトリーで、絶対パスに解決します。各コマンドで最大 1 つ指定でき（`telemetry` では指定不可）、2 つ以上指定すると ``upwind: `upwind dev` takes at most one directory, and was given 2`` などのエラーが出ます。:badge[次のリリース]{tone="next"} 存在しないディレクトリーを指定した場合もエラーになり、`upwind: there is no directory at <path>` と表示して、何も書き込まず、ログイン情報も探しません。0.9.0 以前では、`upwind build` はそのディレクトリーを作成し、ほかのコマンドはビルドなど、その中に見つからなかったものを報告します。
 - **`--`** はオプションの終端です。それ以降は `--help` でもディレクトリーとして扱います。
 - **オプションは厳密に検証します。** 未知のオプションや別のコマンド用のオプションはエラーになります。CLI は `upwind: <message>` とどのコマンドのヘルプを見ればよいかを表示し、`1` で終了します。近いオプションがあれば、意図した可能性が最も高いものを示します（``upwind: `upwind deploy` does not take --dryrun. Did you mean --dry-run?``）。未知のオプションに渡された値は表示し返しません。
 

@@ -732,7 +732,8 @@ and asks nothing.
 | `-h`, `--help`, `--help-all`, `-v`, `--version`                                       | all                                                             |
 | `--`                                                                                  | all but `telemetry`                                             |
 
-`--` ends the options: everything after it is the directory, even `--help`.
+`--` ends the options: everything after it is the directory, even `--help`. A directory that is not
+there is refused by its path, before anything is written or a login is looked for.
 
 `upwind try` finds out whether an existing app works with upwind, on a copy of its current commit: it
 makes `migrate`'s changes there, installs, builds, checks and reports, and deletes the copy. The

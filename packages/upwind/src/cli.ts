@@ -19,6 +19,7 @@ import { helpText, unknownCommandMessage, usageErrorMessage } from './help.ts';
 import { ownVersion } from './manifest.ts';
 import { unsupportedNode } from './node-version.ts';
 import { finishJson, setJson, startJsonOutput, toJson } from './output.ts';
+import { inItsDirectory, type ProjectRequest } from './project-dir.ts';
 import { stopWithRunner } from './runner.ts';
 import { argumentProperties, noteProject, runTelemetryCommand } from './telemetry.ts';
 
@@ -61,10 +62,17 @@ async function answer(what: Answer, command?: string): Promise<void> {
   console.log((await ownVersion()) ?? 'unknown');
 }
 
-/** What a command understood of its own arguments, or what was wrong and an end if it did not. */
-async function orFail<T>(command: string, parse: () => T, args: readonly string[]): Promise<T> {
+/**
+ * What a command understood of its own arguments, or what was wrong and an end if it did not. A
+ * directory that is not there is one of the things wrong (`project-dir.ts`).
+ */
+async function orFail<T extends ProjectRequest>(
+  command: string,
+  parse: () => T,
+  args: readonly string[],
+): Promise<T> {
   try {
-    return parse();
+    return await inItsDirectory(parse());
   } catch (error) {
     const message = error instanceof Error ? usageErrorMessage(command, error) : String(error);
     if (asksForJson(command, args)) {
