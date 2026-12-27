@@ -242,7 +242,7 @@ When the app's routes are split across several Functions, and into what sizes. *
 | `true`                             | Split as soon as the app is over 40 MiB, or has over 20 MiB of code.                                                       |
 | `{ "maxMiB": n, "maxCodeMiB": n }` | The same with sizes of your own, each a positive number of MiB. Both fields are optional; any other field fails the build. |
 
-In 0.9.0, `upwind deploy` never splits an app by its size, whatever this key says. On a host that builds with an adapter configuration of its own, [the host sets the sizes](/docs/develop/large-apps#splitting-on-another-host), and yours can only make them smaller. Where it splits as `upwind deploy` does (`projects: 'over-limit'`), the table above applies, with the host's sizes in place of 40 and 20 :badge[Next release]{tone="next"}.
+In 0.9.0, `upwind deploy` never splits an app by its size, whatever this key says. On a host that builds with an adapter configuration of its own, [the host sets the sizes](/docs/develop/large-apps#splitting-on-another-host), and yours can only make them smaller, unless the host splits as `upwind deploy` does (`projects: 'over-limit'`): then the table above applies, with the host's sizes in place of 40 and 20 :badge[Next release]{tone="next"}.
 
 ::::tabs{sync="config-format"}
 :::tab[upwind.jsonc]

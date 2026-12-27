@@ -17,8 +17,8 @@ description: 1 つの Cloudflare Worker に収まらないアプリは、設定�
 :::prompt{title="app Function が大きい原因を調べる" description="Upwind プロジェクトのコーディングエージェントに貼り付けてください。アプリをビルドしてサイズの記録を確認し、Function が大きい原因と対策を報告します。変更は加えません。"}
 このアプリの Upwind の各 Function のサイズと、大きくなっている原因を調べてください。
 
-1. プロジェクトで使っているパッケージマネージャーで、アプリを `upwind build` でビルドしてください。`build` スクリプトが `upwind build` を実行するならそのスクリプトを、そうでなければ `upwind build` を直接実行します（`next build` だけでは、サイズによる分割は行われません）。`@stayingupwind/adapter:` で始まるエラーで失敗した場合は、大きすぎるものの名前が書かれているので、エラーを最後の行まで報告に含めてください。失敗したビルドは `.arkor/dependencies.json` を書き出さないため、続けて手順 4 に進んでください。
-2. それ以外の場合は `.arkor/dependencies.json` を開いてください。各 Function（`app`、`middleware`、あれば `app-2` 以降も）について、非圧縮サイズと gzip 圧縮後のサイズを MiB で示し、バイト数が大きいパッケージとファイルを上位 10 件ずつ報告してください。
+1. プロジェクトで使っているパッケージマネージャーで、アプリを `upwind build` でビルドしてください。`build` スクリプトが `upwind build` を実行するならそのスクリプトを、そうでなければ `upwind build` を直接実行します（`next build` だけでは、サイズによる分割は行われません）。ビルドが失敗した場合は、エラーを報告に含めてください。`@stayingupwind/adapter:` で始まるエラーには大きすぎるものの名前が書かれているので、最後の行まで含めます。失敗したビルドは `.arkor/dependencies.json` を書き出さないため、続けて手順 4 に進んでください。
+2. ビルドが成功した場合は `.arkor/dependencies.json` を開いてください。各 Function（`app`、`middleware`、あれば `app-2` 以降も）について、非圧縮サイズと gzip 圧縮後のサイズを MiB で示し、バイト数が大きいパッケージとファイルを上位 10 件ずつ報告してください。
 3. バンドルが分割されている場合（app Function が複数ある場合）は、各 Function が持つルートと想定サイズ（MiB）を示す `plan` セクションを転記してください。
 4. すべての Function に含まれる `proxy.ts`/`middleware.ts` と `instrumentation.ts`、そのインポート先を確認し、大きいパッケージを列挙してください。
 5. 最大の Function を小さくする具体策を提案してください。ミドルウェアや計測処理がインポートする大きなパッケージ、ヘルパー 1 つのために読み込むライブラリー、大きなプリレンダリング済みページ、`node:fs` で読むデータファイルなどを調べてください。
