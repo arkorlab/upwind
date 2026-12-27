@@ -90,10 +90,25 @@ export type ExistingBindingsConfig = Readonly<
   Record<string, Readonly<Record<string, unknown>> & { readonly type: string }>
 >;
 
-/** The bindings, by name, in the order the configuration lists them. */
+/**
+ * R2's word for no jurisdiction: what its API answers of a bucket made in none, and takes for one. A
+ * Worker's binding has no word for it, and leaves the jurisdiction out.
+ */
+const NO_JURISDICTION = 'default';
+
+/**
+ * The bindings, by name, in the order the configuration lists them. A bucket said to be in R2's
+ * `default` is one in no jurisdiction, and is that to all that follows: what tells it from the
+ * project's own, what looks for it on the account and what binds it.
+ */
 export function existingBindingsOf(config: ExistingBindingsConfig | undefined): ExistingBinding[] {
   return Object.entries(config ?? {}).map(
-    ([name, binding]) => ({ name, ...binding }) as ExistingBinding,
+    ([name, { jurisdiction, ...binding }]) =>
+      ({
+        name,
+        ...binding,
+        ...(jurisdiction !== undefined && jurisdiction !== NO_JURISDICTION && { jurisdiction }),
+      }) as ExistingBinding,
   );
 }
 
