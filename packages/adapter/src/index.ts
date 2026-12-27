@@ -52,6 +52,12 @@ import {
 import type { EdgeEntry } from './edge.ts';
 import { ensureStaticRoutes } from './ensure-static.ts';
 import { environmentOptions } from './environment-options.ts';
+import {
+  buildSplitBudget,
+  checkSplitOptions,
+  type FunctionRoutingOptions,
+  isolateWasmRoutes,
+} from './function-options.ts';
 import { dependencyRecord } from './function-report.ts';
 import { middlewareManifest } from './function.ts';
 import { declaredGates } from './gates.ts';
@@ -78,12 +84,6 @@ import { rustStatusFilesOf } from './rust-routes/status-files.ts';
 import { securityNotice } from './security-notice.ts';
 import { serverBundler } from './server-bundler.ts';
 import { carriesMaps, type SourceMapsOption } from './source-maps.ts';
-import {
-  buildSplitBudget,
-  checkSplitOptions,
-  type FunctionRoutingOptions,
-  isolateWasmRoutes,
-} from './split.ts';
 import { staticBlobsOf } from './static-blobs.ts';
 import { collectStaticFiles, rewriteTargetFiles } from './static-files.ts';
 import { staticPagesRuntimeFields } from './static-pages.ts';

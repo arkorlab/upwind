@@ -5,22 +5,20 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { RouteCode, ShippedBlob } from '../src/collect.ts';
+import { checkSplitOptions, isolateWasmRoutes, splitBudget } from '../src/function-options.ts';
 import type { BuiltFunction } from '../src/function.ts';
 import { linkedModuleName } from '../src/linked-externals.ts';
 import type { TextModule } from '../src/manifests.ts';
 import type { PlannedFunction } from '../src/plan.ts';
 import {
   carriesBlob,
-  checkSplitOptions,
   everyFunction,
-  isolateWasmRoutes,
   manifestsOf,
   placedEntrypoints,
   placementsOf,
   planSplit,
   routesOf,
   type SplitInput,
-  splitBudget,
 } from '../src/split.ts';
 import { wasmModuleName } from '../src/wasm.ts';
 
