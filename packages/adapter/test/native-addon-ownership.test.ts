@@ -13,7 +13,6 @@ import { BlobStore } from '../src/blobs.ts';
 import type { BuildContext, RouteCode } from '../src/collect.ts';
 import { AuditError } from '../src/dependencies.ts';
 import { buildFunction, type BuildFunctionInput } from '../src/function.ts';
-import { nativeAddonAuditError } from '../src/native-addons.ts';
 
 /** Hold assembly at its existing bundler boundary: these assertions concern owned inputs alone. */
 vi.mock(import('../src/function.ts'), async (importOriginal) => {
@@ -147,7 +146,7 @@ function tracesWithoutHook(
     : [{ id: MIDDLEWARE, assets: MIDDLEWARE_ASSETS }];
 }
 
-describe('native diagnostic trace ownership during Function assembly', () => {
+describe('the traces a Function is assembled with', () => {
   beforeEach(() => {
     vi.mocked(buildFunction).mockReset().mockRejectedValue(REFUSAL);
   });
@@ -237,20 +236,6 @@ describe('native diagnostic trace ownership during Function assembly', () => {
         middlewareHook: HOOK_FILE,
         middlewareTraces: [{ id: MIDDLEWARE, assets: {} }, hook],
       });
-
-      const appFailure = nativeAddonAuditError(REFUSAL, app.entryTraces ?? []);
-      const middlewareFailure = nativeAddonAuditError(REFUSAL, middlewareInput.entryTraces ?? []);
-      const tracedHook = '"instrumentation": "node_modules/instrumentation/addon.node"';
-
-      expect({ app: appFailure.cause, middleware: middlewareFailure.cause }).toStrictEqual({
-        app: REFUSAL,
-        middleware: REFUSAL,
-      });
-
-      expect({
-        app: appFailure.message.includes(tracedHook),
-        middleware: middlewareFailure.message.includes(tracedHook),
-      }).toStrictEqual({ app: true, middleware: true });
     },
   );
 
@@ -268,12 +253,7 @@ describe('native diagnostic trace ownership during Function assembly', () => {
       const traces = tracesWithoutHook(context, kind);
 
       expect(input.patch.instrumentation).toBeUndefined();
-
       expect(input.entryTraces).toStrictEqual(traces);
-
-      expect(nativeAddonAuditError(REFUSAL, input.entryTraces ?? []).message).not.toContain(
-        'node_modules/instrumentation/addon.node',
-      );
     },
   );
 });

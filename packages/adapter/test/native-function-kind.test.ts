@@ -79,14 +79,14 @@ describe('native capability dispatch by Function kind', () => {
   }
 
   it.each(['middleware', 'workflow'] as const)(
-    'refuses native requirements in %s with an explicit unsupported-runtime audit',
+    'refuses an addon in the %s Function, which only a Worker is made of',
     async (kind) => {
       const error = await failureOf(input(kind));
       assert.instanceOf(error, Error, 'The Function build did not throw an Error');
 
       expect(error).toBeInstanceOf(AuditError);
       expect(error.message).toContain(
-        `Native Node.js addons are unsupported in the ${kind} Function`,
+        `the ${kind} Function loads native Node.js addons, which Workers cannot run`,
       );
     },
   );
@@ -100,15 +100,16 @@ describe('native capability dispatch by Function kind', () => {
     });
   });
 
-  it('preserves an unrelated graph-audit refusal before native runtime dispatch', async () => {
+  it('refuses the addon where no Node.js server would take on what else the app loads', async () => {
     await writeFile(
       entry,
       "exports.native=require('./addon.node'); exports.other=(name)=>require(name);\n",
     );
-    const error = await failureOf(input('middleware'));
-    assert.instanceOf(error, Error, 'The Function build did not throw an Error');
+    const error = await failureOf(input('app'));
+    assert.instanceOf(error, AuditError, 'The Function build did not refuse the addon');
 
-    expect(error).toBeInstanceOf(AuditError);
-    expect(error.message).toContain('bundler could not follow');
+    expect(error.message).toContain('the app Function loads native Node.js addons');
+    expect(error.cause).toBeInstanceOf(AuditError);
+    expect(String(error.cause)).toContain('bundler could not follow');
   });
 });

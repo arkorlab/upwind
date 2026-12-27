@@ -28,6 +28,7 @@ import {
   renderInOneProcessForStorage,
 } from './build-config.ts';
 import { assertBuildPaths } from './build-paths.ts';
+import { reportWarnings } from './build-warnings.ts';
 import { bundleConfig } from './bundle-config.ts';
 import { bundleFunctions } from './bundle-functions.ts';
 import { bundleRouting } from './bundle-routing.ts';
@@ -53,6 +54,12 @@ import {
 import type { EdgeEntry } from './edge.ts';
 import { ensureStaticRoutes } from './ensure-static.ts';
 import { environmentOptions } from './environment-options.ts';
+import {
+  buildSplitBudget,
+  checkSplitOptions,
+  type FunctionRoutingOptions,
+  functionsHost,
+} from './function-options.ts';
 import { dependencyRecord } from './function-report.ts';
 import { middlewareManifest } from './function.ts';
 import { declaredGates } from './gates.ts';
@@ -71,6 +78,7 @@ import { posixOutputNames } from './output-names.ts';
 import { emptied, leaveOwnDirectoriesOut } from './own-directories.ts';
 import { checkPageBodyHost, type UnshippedPrerenderBodies } from './page-bodies.ts';
 import { collectPageBodies } from './page-body-layout.ts';
+import { prerenderedEntries } from './prerendered-entries.ts';
 import { readProjectConfig } from './project-config.ts';
 import { projectDirOf } from './project-dir.ts';
 import { proxyRegistration } from './proxy-registration.ts';
@@ -80,12 +88,6 @@ import { rustStatusFilesOf } from './rust-routes/status-files.ts';
 import { securityNotice } from './security-notice.ts';
 import { serverBundler } from './server-bundler.ts';
 import { carriesMaps, type SourceMapsOption } from './source-maps.ts';
-import {
-  buildSplitBudget,
-  checkSplitOptions,
-  type FunctionRoutingOptions,
-  isolateWasmRoutes,
-} from './split.ts';
 import { staticBlobsOf } from './static-blobs.ts';
 import { collectStaticFiles, rewriteTargetFiles } from './static-files.ts';
 import { staticPagesRuntimeFields } from './static-pages.ts';
@@ -310,7 +312,8 @@ async function onBuildComplete(
     hasGoProxy,
     pythonRoutes: python !== undefined,
     ...collected,
-    isolateWasmRoutes: isolateWasmRoutes(options.functions, projectConfig.split),
+    prerendered: await prerenderedEntries(collected.routes, prerenders, ctx.distDir),
+    ...functionsHost(options.functions, projectConfig.split),
     // What the app Functions carry of the prerendered bodies, and whether a body may be missing
     // from them, as the host's `unshippedPrerenderBodies` says (`collectPageBodies`).
     ...pageBodies,
@@ -420,6 +423,7 @@ async function onBuildComplete(
   );
   reportWhatTravels(bundle, edgeEntries, ctx.nextVersion, exported);
   reportSplit(functions.built);
+  reportWarnings(dependencies, `${OUT_DIR_NAME}/${DEPENDENCIES_FILE}`);
   warnOfNoWorld(workflow, options.workflowWorldModule);
   warnOfCronsNotRead(projectConfig, 'workers');
 }

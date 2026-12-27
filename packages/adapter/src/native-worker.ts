@@ -4,7 +4,6 @@ import type { NativeAddonEntryTrace } from './native-addons.ts';
 import { identifier, type NativeBindings, required, stringOf, workerModule } from './native-ast.ts';
 import type { NativeEdit } from './native-operations.ts';
 import { ownedNativeFiles } from './native-ownership.ts';
-import { workerScalarNamespaceArray } from './native-worker-array-scalars.ts';
 import {
   nativeWorkerMemberKey as memberKey,
   nativeWorkerValues,
@@ -12,7 +11,6 @@ import {
   scalarNamespaceSelection,
   scalarWorkerBinding,
   workerNodeMayExecute,
-  workerSelectionWasMutated,
 } from './native-worker-branches.ts';
 import {
   exportedWorkerCapability,
@@ -29,14 +27,7 @@ interface WorkerContext {
   readonly bindings: NativeBindings;
   readonly imports: ReadonlyMap<Node, WorkerOrigin>;
   readonly requires?: ReadonlySet<Node> | undefined;
-  readonly nodeTarget?: boolean | undefined;
   readonly tree?: readonly Node[] | undefined;
-}
-type WorkerReading = Omit<WorkerContext, 'imports' | 'tree'>;
-
-interface RetainedWorkerOptions {
-  readonly nodeTarget: boolean;
-  readonly guards?: ReadonlyMap<number, 'plain' | 'ambiguous'> | undefined;
 }
 
 /** Turbopack's runtime takes just the data sent to this thread. No Worker constructor escapes. */
@@ -353,71 +344,8 @@ function returnedCapability(node: Node, context: WorkerContext): Node | undefine
   let value: Node | undefined;
   if (node.type === 'ReturnStatement') value = node.argument ?? undefined;
   if (node.type === 'ArrowFunctionExpression' && node.expression) value = node.body;
-  if (value === undefined) return undefined;
-  const origin = workerOrigin(value, context);
-  if (origin === undefined) return undefined;
-  // A Worker-only namespace is workerd's stub. This never relaxes the strict Node closure.
-  if (
-    context.nodeTarget === false &&
-    isNamespace(origin) &&
-    context.tree !== undefined &&
-    unmodifiedWorkerSource(value, context) &&
-    !workerSelectionWasMutated(context.tree, (candidate) => workerOrigin(candidate, context))
-  )
-    return undefined;
+  if (value === undefined || workerOrigin(value, context) === undefined) return undefined;
   return capabilityReceiver(value, context);
-}
-
-function unmodifiedWorkerBinding(
-  value: Node,
-  context: WorkerContext,
-): { readonly kind: 'import' } | { readonly kind: 'initializer'; readonly node: Node } | undefined {
-  if (value.type !== 'Identifier' || !context.bindings.unmodified(value, value.name, true))
-    return undefined;
-  const declared = context.bindings.lookup(value, value.name);
-  if (declared === undefined || declared === null) return undefined;
-  if (context.imports.has(declared)) return { kind: 'import' };
-  if (declared.type !== 'VariableDeclarator' || declared.init === null) return undefined;
-  const selection = { ...context, origin: (node: Node) => workerOrigin(node, context) };
-  const source =
-    declared.id.type === 'Identifier' || selection.origin(declared.init) !== undefined
-      ? declared.init
-      : selectedWorkerBindingValue(declared, value.name, selection);
-  return source === undefined ? undefined : { kind: 'initializer', node: source };
-}
-
-function unmodifiedWorkerSource(node: Node, context: WorkerContext): boolean {
-  const seen = new Set<Node>();
-  let value = node;
-  while (!seen.has(value)) {
-    seen.add(value);
-    if (value.type === 'MemberExpression' || value.type === 'AwaitExpression') {
-      value = value.type === 'MemberExpression' ? value.object : value.argument;
-      continue;
-    }
-    if (value.type === 'ImportExpression') return WORKER_MODULES.has(stringOf(value.source) ?? '');
-    if (workerRequire(value, context)) return true;
-    const declared = unmodifiedWorkerBinding(value, context);
-    if (declared === undefined) return false;
-    if (declared.kind === 'import') return true;
-    value = declared.node;
-  }
-  return false;
-}
-
-function handledWorkerConstructor(
-  node: Node,
-  context: WorkerContext,
-  tree: readonly Node[],
-  guards: ReadonlyMap<number, 'plain' | 'ambiguous'> | undefined,
-): boolean {
-  return (
-    guards?.get(node.start) === 'plain' &&
-    (node.type === 'NewExpression' || node.type === 'CallExpression') &&
-    workerOrigin(node.callee, context) === 'constructor' &&
-    unmodifiedWorkerSource(node.callee, context) &&
-    !workerSelectionWasMutated(tree, (value) => workerOrigin(value, context))
-  );
 }
 
 /** Inspect only the tree-shaken chunk; exports receive no eager source marker. */
@@ -434,14 +362,12 @@ export function retainedWorkerCapabilityNodes(
   tree: readonly Node[],
   bindings: NativeBindings,
   requires?: ReadonlySet<Node>,
-  options?: RetainedWorkerOptions,
 ): readonly Node[] {
   const context = {
     bindings,
     imports: workerImports(tree),
     requires,
     tree,
-    nodeTarget: options?.nodeTarget,
   };
   return retainedWorkerNodes(tree).filter((node) => {
     if (
@@ -450,22 +376,6 @@ export function retainedWorkerCapabilityNodes(
       ['ambiguous', 'constructor'].includes(workerOrigin(node.superClass, context) ?? '')
     )
       return true;
-    if (
-      options?.nodeTarget === false &&
-      workerScalarNamespaceArray(node, {
-        tree,
-        bindings,
-        namespace: (value) =>
-          isNamespace(workerOrigin(value, context)) && unmodifiedWorkerSource(value, context),
-      }) &&
-      !workerSelectionWasMutated(tree, (value) => workerOrigin(value, context))
-    )
-      return false;
-    if (
-      options?.nodeTarget === false &&
-      handledWorkerConstructor(node, context, tree, options.guards)
-    )
-      return false;
     if (
       returnedCapability(node, context) !== undefined ||
       exportedWorkerCapability(
@@ -482,15 +392,6 @@ export function retainedWorkerCapabilityNodes(
   });
 }
 
-/**
- * Whether anything in `tree` writes to the module, or to what was taken from it: the one thing by
- * which code makes a capability site, as they are told above, of code it does not enclose.
- */
-export function writesToWorkerModule(tree: readonly Node[], read: WorkerReading): boolean {
-  const context = { ...read, imports: workerImports(tree), tree };
-  return workerSelectionWasMutated(tree, (value) => workerOrigin(value, context));
-}
-
 export interface NativeWorkerSite {
   readonly kind: 'call' | 'constructor' | 'return';
   readonly start: number;
@@ -505,8 +406,6 @@ export async function nativeWorkerEdit(
     readonly traces: readonly NativeAddonEntryTrace[];
     readonly tree: readonly Node[];
     readonly bindings: NativeBindings;
-    readonly nodeTarget: boolean;
-    readonly guards: ReadonlyMap<number, 'plain' | 'ambiguous'>;
     markChild(binaries: readonly string[], site: NativeWorkerSite): string;
   },
 ): Promise<NativeEdit | undefined> {
@@ -515,13 +414,7 @@ export async function nativeWorkerEdit(
     bindings: context.bindings,
     imports: workerImports(context.tree),
     tree: context.tree,
-    nodeTarget: context.nodeTarget,
   };
-  if (
-    !context.nodeTarget &&
-    handledWorkerConstructor(node, capability, context.tree, context.guards)
-  )
-    return undefined;
   let target = returnedCapability(node, capability);
   if (target === undefined && (node.type === 'CallExpression' || node.type === 'NewExpression'))
     target = invokedCapability(node, capability);

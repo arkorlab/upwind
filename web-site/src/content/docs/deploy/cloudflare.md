@@ -629,7 +629,7 @@ These stop a deploy before the account is changed, each with its own message:
 - **Workflows** with the Workflow SDK: `the build runs workflows, and a self-hosted deployment runs no workflow World yet`.
 - **Cloudflare Workflows:** `the build has Cloudflare Workflows, which require a host that provisions a scoped Workflow execution service`.
 - **Route gates:** ``the build declares route gates, which `upwind deploy` does not bind yet; deploy it with a host that binds those gates``.
-- **Functions that need a Container** (native dependencies): `Native-dependent Functions require a Container-capable host. Automatic Container image construction and deployment are not supported by this CLI yet.`
+- **Functions that need a Container** (native dependencies): `Native-dependent Functions require a Container-capable host. Automatic Container image construction and deployment are not supported by this CLI yet.` :badge[Next release]{tone="next"} The build stops first, and names [what to use in place of the addon](/docs/develop/npm-packages#native-addons).
 - **A native Node.js build** (`upwind build --target=node`): ``this is a native Node artifact; use `upwind start`, or rebuild for Cloudflare before deploying``. See [Deploy on Node.js](/docs/deploy/node).
 
 ## Troubleshooting

@@ -1,6 +1,6 @@
 {
   "name": "@stayingupwind/auth",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Better Auth for Next.js apps on Upwind, with nothing to configure: sign-in works on your machine before you have a client id, a secret or a database.",
   "keywords": [
     "auth",

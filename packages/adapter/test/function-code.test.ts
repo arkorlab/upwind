@@ -149,8 +149,8 @@ describe('the code of a Function', () => {
     // store holds, and no bytes: WebAssembly that sixteen Functions read is not in memory for each.
     const [kept] = await Promise.all(bundled.values());
 
-    expect(kept?.wasm).toStrictEqual(
-      first.spec.modules.filter(({ name }) => name.startsWith('wasm')),
+    expect(kept?.wasm.map(({ module }) => module)).toStrictEqual(
+      first.spec.modules.filter(({ type }) => type === 'wasm'),
     );
     expect(holdsBytes(kept)).toBe(false);
   });

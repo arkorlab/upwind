@@ -315,7 +315,15 @@ describe('the plugins of a bundle', () => {
         sourceMaps: true,
         pageRuntime: [],
       },
-      { patches: [], stubs: [], externals: new Set(), wasm: [], embedded: [], linked: new Set() },
+      {
+        patches: [],
+        stubs: [],
+        externals: new Map(),
+        unresolved: new Map(),
+        wasm: [],
+        embedded: [],
+        linked: new Set(),
+      },
     );
 
     expect(plugins.map((plugin) => plugin.name)).toStrictEqual([
@@ -327,6 +335,8 @@ describe('the plugins of a bundle', () => {
       'arkor-patches',
       'arkor-source-maps',
       'upwind-embedded-wasm',
+      'upwind-package-paths',
+      'upwind-bundled-loads',
       'arkor-const-export-setters',
       'arkor-stubs',
       'arkor-wasm-modules',
