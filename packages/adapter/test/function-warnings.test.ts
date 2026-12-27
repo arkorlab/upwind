@@ -151,6 +151,22 @@ describe('a Function with a package that needs a native addon', () => {
     );
   });
 
+  it('goes into a Container for a part of a package its route may not use, or tells of it', async () => {
+    const files = {
+      ...FILES,
+      [ROUTE]: "exports.GET = () => require('toolkit').text();",
+      'node_modules/toolkit/index.js': `exports.text = () => 'text';
+      exports.hash = (text) => require('bcrypt').hash(text);`,
+    };
+    await using project = await projectWith(files);
+    const built = await functionOf(project, files, { nodeContainers: false });
+
+    await expect(functionOf(project, files)).rejects.toThrow('requires a native Node.js runtime');
+    expect(built.dependencies.warnings).toMatchObject([
+      { package: 'bcrypt', what: 'its native addon, which toolkit loads', entries: ['/route'] },
+    ]);
+  });
+
   it('is built without a word where the route was made as the application was built', async () => {
     await using project = await projectWith(FILES);
     const built = await functionOf(project, FILES, {

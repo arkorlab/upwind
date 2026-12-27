@@ -1,14 +1,22 @@
-import type { Program } from '@oxc-project/types';
+import type { Node, Program } from '@oxc-project/types';
 import { parseAst } from 'rolldown/parseAst';
 
 import { mayHoldDynamicLoad } from './dynamic-load-scan.ts';
-import { inGuardedBlock, runsLater, usesIn, withRequire } from './dynamic-loads.ts';
+import {
+  hasRejectionHandler,
+  inGuardedBlock,
+  runsLater,
+  usesIn,
+  withRequire,
+} from './dynamic-loads.ts';
 import { pushChildren, type Visit } from './load-visits.ts';
+import { required, stringOf } from './native-ast.ts';
 
 /** What catches the failure of an operation that a Worker does not have: a `try` around it. */
 
-function nativeGuard(visit: Visit): 'plain' | 'ambiguous' | undefined {
-  if (visit.node.type !== 'CallExpression' && visit.node.type !== 'NewExpression') return undefined;
+type Guard = 'ambiguous' | 'plain';
+
+function guardAround(visit: Visit): Guard | undefined {
   if (inGuardedBlock(visit)) return 'plain';
   for (let at = visit; at.up !== undefined; at = at.up) {
     if (runsLater(at.up, at.key)) break;
@@ -18,18 +26,54 @@ function nativeGuard(visit: Visit): 'plain' | 'ambiguous' | undefined {
   return undefined;
 }
 
-/** Reuse the existing optional-operation proof for native capability classification. */
-export function nativeOperationGuards(
-  program: Program,
-): ReadonlyMap<number, 'plain' | 'ambiguous'> {
-  const guarded = new Map<number, 'plain' | 'ambiguous'>();
+function* visitsIn(program: Program): Generator<Visit> {
   const pending: Visit[] = [{ node: program, up: undefined, key: undefined, statement: program }];
   for (let visit = pending.pop(); visit !== undefined; visit = pending.pop()) {
-    const guard = nativeGuard(visit);
-    if (guard !== undefined) guarded.set(visit.node.start, guard);
+    yield visit;
     pushChildren(visit, pending);
   }
+}
+
+/** Reuse the existing optional-operation proof for native capability classification. */
+export function nativeOperationGuards(program: Program): ReadonlyMap<number, Guard> {
+  const guarded = new Map<number, Guard>();
+  for (const visit of visitsIn(program)) {
+    const { type, start } = visit.node;
+    if (type !== 'CallExpression' && type !== 'NewExpression') continue;
+    const guard = guardAround(visit);
+    if (guard !== undefined) guarded.set(start, guard);
+  }
   return guarded;
+}
+
+/** The module that `node` loads by its name. */
+function moduleLoaded(node: Node): string | undefined {
+  // eslint-disable-next-line @typescript-eslint/switch-exhaustiveness-check -- nothing else loads one, but a call of `require`
+  switch (node.type) {
+    case 'ExportAllDeclaration':
+    case 'ImportDeclaration':
+    case 'ImportExpression': {
+      return stringOf(node.source);
+    }
+    case 'ExportNamedDeclaration': {
+      return stringOf(node.source ?? undefined);
+    }
+    default: {
+      return required(node);
+    }
+  }
+}
+
+/** The names of the modules that `program` loads with nothing to catch the failure of the load. */
+export function uncaughtLoads(program: Program): string[] {
+  const names: string[] = [];
+  for (const visit of visitsIn(program)) {
+    const name = moduleLoaded(visit.node);
+    if (name === undefined || guardAround(visit) !== undefined) continue;
+    const isHandled = visit.node.type === 'ImportExpression' && hasRejectionHandler(visit);
+    if (!isHandled) names.push(name);
+  }
+  return names;
 }
 
 /**

@@ -320,7 +320,7 @@ export async function bundleLinkedExternals(input: {
     sourcemap: false,
   });
   const chunks = output.filter((item): item is OutputChunk => item.type === 'chunk');
-  const native = await addons.use(chunks);
+  const native = addons.use();
   return {
     named: packagesNamed(chunks.map((chunk) => chunk.code).join('\n')),
     native,

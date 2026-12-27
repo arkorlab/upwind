@@ -190,11 +190,6 @@ export function nativeLoadsPlugin(
   options: NativeLoadsOptions = {},
 ): {
   readonly plugin: Plugin;
-  /**
-   * The modules it left a marker in, whether or not the bundle kept them, each with the addon it
-   * loads, where that can be told.
-   */
-  marked(): ReadonlyMap<string, string | undefined>;
   /** The loads a chunk kept. */
   sites(chunk: OutputChunk): Promise<readonly NativeSite[]>;
   /** The same for a Node.js target, which is refused where one of them cannot be told. */
@@ -323,13 +318,6 @@ export function nativeLoadsPlugin(
         if (edits.length === 0) return null;
         return { code: applyEdits(analysis.code, edits), moduleType: 'js' };
       },
-    },
-    marked: () => {
-      const binaries = new Map<string, string | undefined>();
-      for (const { importer, load } of loads.values()) {
-        binaries.set(importer, load instanceof Error ? undefined : load.binary);
-      }
-      return binaries;
     },
     // Markers are written by the transform above, which runs only when some trace offers a
     // binary. Where none does, a marker in the chunk is one the application spelled itself, and

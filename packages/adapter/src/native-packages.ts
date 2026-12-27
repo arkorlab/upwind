@@ -8,7 +8,7 @@ import { parseChunk } from './chunk-ast.ts';
 import { packageOf, packageRootOf } from './dependencies.ts';
 import type { NativeAddonEntryTrace } from './native-addons.ts';
 import { required, stringOf, walk } from './native-ast.ts';
-import { failsToLoad, nativeOperationGuards } from './native-guards.ts';
+import { failsToLoad, nativeOperationGuards, uncaughtLoads } from './native-guards.ts';
 import {
   type NativeLoad,
   nativeLoadsPlugin,
@@ -115,19 +115,12 @@ function namesModule(specifier: string, importer: string, file: string): boolean
   return owner !== undefined && (specifier === owner || specifier.startsWith(`${owner}/`));
 }
 
-/** Whether `importer` loads `file` with nothing around the load to catch its failure. */
+/** Whether `importer` loads `file` with nothing to catch the failure of the load. */
 function loadsUncaught(modules: BundledModules, importer: string, file: string): boolean {
   // The application's own code, as the build wrote it, names its packages in ways of the bundler's.
   if (packageRootOf(importer) === undefined) return true;
-  const program = parseChunk(modules.codeOf(importer));
-  const guards = nativeOperationGuards(program);
-  return walk(program).some((node) => {
-    const isImport = node.type === 'ImportDeclaration' || node.type === 'ExportAllDeclaration';
-    const specifier = isImport ? stringOf(node.source) : required(node);
-    return (
-      specifier !== undefined && !guards.has(node.start) && namesModule(specifier, importer, file)
-    );
-  });
+  const names = uncaughtLoads(parseChunk(modules.codeOf(importer)));
+  return names.some((name) => namesModule(name, importer, file));
 }
 
 /** What a chain of calls and properties begins with: `require('bindings')`, in what follows it. */
@@ -187,8 +180,8 @@ function optionalDependencies(root: string): readonly string[] {
 
 interface NativePackagesInput {
   readonly modules: BundledModules;
-  /** The modules the analysis found a load of an addon in, each with the addon (`native-loads.ts`). */
-  readonly marked: ReadonlyMap<string, string | undefined>;
+  /** The loads of addons the chunks kept (`native-loads.ts`). */
+  readonly sites: readonly NativeSite[];
   readonly traces: readonly NativeAddonEntryTrace[];
 }
 
@@ -284,13 +277,16 @@ function loadsByName(file: string, code: string, addonOf: (root: string) => Addo
 }
 
 /** The modules that load an addon and have nothing else to go on with, each once. */
-function loadingModules({ modules, marked, traces }: NativePackagesInput): Iterable<Loading> {
-  const { rendered } = modules;
+function loadingModules({ modules, sites, traces }: NativePackagesInput): Iterable<Loading> {
   const addonOf = tracedAddons(traces);
-  const found: Loading[] = [...marked]
-    .filter(([file]) => rendered.has(file))
-    .map(([file, addon]) => ({ file, fails: true, addon }));
-  for (const [file, code] of rendered) {
+  const found = sites.map(({ importer, load }): Loading => {
+    return {
+      file: importer,
+      fails: true,
+      addon: load instanceof Error ? undefined : load.binary,
+    };
+  });
+  for (const [file, code] of modules.rendered) {
     const name = packageOf(file) ?? '';
     if (file.endsWith('.node')) found.push(...loadersOf(modules, file));
     else if (ADDON_LOADERS.has(name)) found.push(...callersOf(modules, file, name));
@@ -425,7 +421,13 @@ export function possibleFailures(
   });
 }
 
-/** The loads of `packages` a Node Container can take on: all of them, or none where one is not known. */
+/**
+ * The loads of addons a Node Container can take on, `packages` being those that fail some route on
+ * Workers: all there are, or none where one is not known.
+ *
+ * Also where `packages` is empty. An addon the Function may come to load, for a part of a package that
+ * a route seldom uses, loads in a Container, and on Workers fails whoever uses that part.
+ */
 export function placeableLoads(
   { sites }: NativeUse,
   packages: readonly NativePackage[],
@@ -464,34 +466,38 @@ export function nativeRefusal(kind: string, packages: readonly NativePackage[]):
   ].join('\n');
 }
 
-/** Finds the addons in a Worker's bundle: `plugins` go into it first, and `use` reads what is made. */
+/** Finds the addons in a Worker's bundle: `plugins` go into it first, and `use` says what is in it. */
 export function nativeAddons(
   traces: readonly NativeAddonEntryTrace[],
   projectDir: string,
 ): {
   readonly plugins: readonly Plugin[];
-  use(chunks: readonly OutputChunk[]): Promise<NativeUse>;
+  /** What the bundle has, once it is made; the last one, where it is made more than once. */
+  use(): NativeUse;
 } {
   const analysis = nativeLoadsPlugin(traces, { projectDir });
-  let packages: readonly NativePackage[] = [];
+  let found: NativeUse = { packages: [], sites: new Map() };
   return {
     plugins: [
       analysis.plugin,
       nativeStubsPlugin(),
       {
         name: 'upwind-native-packages',
-        generateBundle(_options, output) {
+        async generateBundle(_options, output) {
           // eslint-disable-next-line unicorn/no-this-outside-of-class -- the plugin API hands the context as `this`
           const modules = bundledModules(output, this);
-          packages = nativePackagesIn({ modules, marked: analysis.marked(), traces });
+          const sites = new Map<string, readonly NativeSite[]>();
+          for (const item of Object.values(output)) {
+            if (item.type === 'chunk') sites.set(item.fileName, await analysis.sites(item));
+          }
+          // Of the loads the chunks kept, not of all that were found: one behind a condition the
+          // build decides is gone from them, and with it any reason to say that its module fails.
+          const kept = [...sites.values()].flat();
+          found = { packages: nativePackagesIn({ modules, sites: kept, traces }), sites };
         },
       },
     ],
-    async use(chunks) {
-      const sites = new Map<string, readonly NativeSite[]>();
-      for (const chunk of chunks) sites.set(chunk.fileName, await analysis.sites(chunk));
-      return { packages, sites };
-    },
+    use: () => found,
   };
 }
 

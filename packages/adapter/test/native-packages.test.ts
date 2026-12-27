@@ -27,6 +27,15 @@ const GYP_BUILD: Files = {
   module.exports = load;`,
 };
 
+/** A package whose module `addon.js` is its addon. */
+const BOUND: Files = {
+  ...GYP_BUILD,
+  'node_modules/package/package.json': '{"name":"package","type":"module","main":"index.js"}',
+  'node_modules/package/addon.js': `import load from 'node-gyp-build';
+  export const { hash } = load(import.meta.dirname);`,
+  'node_modules/package/prebuilds/linux-x64/package.node': ADDON,
+};
+
 /** Where `node-gyp` builds the addon of a package. */
 function addonOf(name: string): string {
   return `node_modules/${name}/build/Release/a.node`;
@@ -58,7 +67,7 @@ async function nativeUseOf(
   const traces: NativeAddonEntryTrace[] = routes.map((id) => ({ id, assets }));
   const addons = nativeAddons(traces, project.root);
   const { chunk, file } = await project.chunk(APPLICATION, addons.plugins);
-  const use = await addons.use([chunk]);
+  const use = addons.use();
   await appendFile(path.join(project.root, file), nativeStandIns(use, chunk.fileName));
   return { use, answer: answerOf(project.load(file)) };
 }
@@ -136,6 +145,21 @@ describe('the packages that need a native addon', () => {
         'node_modules/@package/a-linux-x64-gnu/a.linux-x64-gnu.node': ADDON,
       },
     ],
+    [
+      'has the names of another module of its own',
+      {
+        ...BOUND,
+        'node_modules/package/index.js': "export { hash } from './addon.js';",
+      },
+    ],
+    [
+      'has an `import()` of one of its own that nothing catches',
+      {
+        ...BOUND,
+        'node_modules/package/index.js':
+          "export const hash = async () => (await import('./addon.js')).hash();",
+      },
+    ],
   ])('finds one that %s', async (_title, files) => {
     const { use } = await nativeUseOf(files, "exports.answer = () => require('package');");
 
@@ -200,6 +224,31 @@ describe('the packages that need a native addon', () => {
         exports.mask = mask;`,
         'node_modules/faster/index.js': "module.exports = require('node-gyp-build')(__dirname);",
         'node_modules/faster/prebuilds/linux-x64/faster.node': ADDON,
+      },
+    ],
+    [
+      'loads one behind a condition the build decides',
+      {
+        'node_modules/package/index.js': `if (false) exports.addon = require('./build/Release/a.node');
+        exports.hash = () => 1;`,
+        'node_modules/package/build/Release/a.node': ADDON,
+      },
+    ],
+    [
+      'awaits an `import()` where its failure is caught',
+      {
+        ...BOUND,
+        'node_modules/package/index.js': `export async function hash() {
+          try { return (await import('./addon.js')).hash(); } catch { return 1; }
+        }`,
+      },
+    ],
+    [
+      'gives an `import()` what takes its failure',
+      {
+        ...BOUND,
+        'node_modules/package/index.js': `const fallback = () => ({ hash: () => 1 });
+        export const hash = async () => (await import('./addon.js').catch(fallback)).hash();`,
       },
     ],
   ])('says nothing of a package that %s', async (_title, files) => {

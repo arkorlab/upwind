@@ -572,6 +572,16 @@ function rejectionHandlerOf(call: Node): Node | undefined {
   return name === 'then' ? call.arguments[1] : undefined;
 }
 
+/** Whether the code hands what `visit` makes, a promise, anything that takes its rejection. */
+export function hasRejectionHandler(visit: Visit): boolean {
+  for (let at = chainedFrom(visit); at !== undefined; at = chainedFrom(at)) {
+    if (rejectionHandlerOf(at.node) !== undefined) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * The callback `call` — a promise's `then`, or its `finally` — runs once the promise has fulfilled,
  * if any. What else it is handed, past the callbacks it calls, is evaluated and then let be.

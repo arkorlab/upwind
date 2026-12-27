@@ -124,7 +124,7 @@ async function bundleApp(
           reactOnly: false,
           native: addons.plugins,
         });
-  const native = await addons.use([chunk]);
+  const native = addons.use();
   await appendFile(outFile, nativeStandIns(native, chunk.fileName));
   return {
     outFile,
