@@ -2,7 +2,6 @@ import {
   CloudflareApiError,
   type CloudflareClient,
   type RequestOptions,
-  TokenUnavailableError,
 } from './cloudflare/client.ts';
 import type { AccountScope } from './cloudflare/workers.ts';
 import { deployFetch, UndeliveredError } from './deploy-fetch.ts';
@@ -80,14 +79,8 @@ function staged(method: string, pathname: string): boolean {
   return method === 'PUT' || SEEDS.has(pathname);
 }
 
-/** Whether a request was not made: nothing of it can still be running. */
-function neverMade(error: unknown): boolean {
-  // One the credentials gave no token for was not sent, and one that broke off not wholly.
-  return error instanceof TokenUnavailableError || error instanceof UndeliveredError;
-}
-
 function unknownOutcome(error: unknown): boolean {
-  if (neverMade(error)) {
+  if (error instanceof UndeliveredError) {
     return false;
   }
   return (
@@ -162,7 +155,7 @@ function guardedProject(
     try {
       response = await send(request);
     } catch (error) {
-      if (neverMade(error)) {
+      if (error instanceof UndeliveredError) {
         throw error;
       }
       if (again) {
@@ -211,7 +204,7 @@ export async function withProjectLock<T>(
       repeatable: false,
     });
   } catch (error) {
-    if (neverMade(error)) {
+    if (error instanceof UndeliveredError) {
       // So no bucket was, and none is anyone's to delete.
       throw error;
     }

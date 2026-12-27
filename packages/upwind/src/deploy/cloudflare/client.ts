@@ -69,18 +69,6 @@ export class CloudflareApiError extends Error {
   }
 }
 
-/**
- * A request that was never made: the credentials gave no token for it, as a login whose token
- * expired and could not be renewed gives none (`login.ts`). Nothing reached Cloudflare, so whatever
- * the request would have changed is as it was.
- */
-export class TokenUnavailableError extends Error {
-  constructor(message: string, options?: ErrorOptions) {
-    super(message, options);
-    this.name = 'TokenUnavailableError';
-  }
-}
-
 /** The page a listed answer was, as Cloudflare numbers it. */
 export interface ResultInfo {
   readonly page?: number | undefined;
@@ -190,6 +178,10 @@ function retryAfter(response: Response): number | undefined {
   return Number.isNaN(at) ? undefined : Math.max(0, at - Date.now());
 }
 
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 function describe(
   method: string,
   path: string,
@@ -206,7 +198,7 @@ function describe(
  * (`UndeliveredError`), unless an attempt before that one may have been.
  */
 function unanswered(what: string, error: unknown, earlier: number | undefined): Error {
-  const why = `${what} failed: ${error instanceof Error ? error.message : String(error)}`;
+  const why = `${what} failed: ${messageOf(error)}`;
   return earlier === undefined && error instanceof UndeliveredError
     ? new UndeliveredError(why, { cause: error })
     : new CloudflareApiError(why, { cause: error, status: 0, codes: [] });
@@ -230,33 +222,18 @@ export function createCloudflareClient(options: CloudflareClientOptions): Cloudf
   const patience = { sleep, now, again: announcer(now) };
 
   /**
-   * The token for an attempt about to be made. A failure to give one ends the request there: as one
-   * never sent where this is its first attempt, and as what the last attempt came to where it is
-   * not — `earlier`, its status, or 0 where it got no answer — since that one was sent.
+   * The token for an attempt about to be made. One that cannot be had leaves that attempt undelivered,
+   * to be made again like any other: a login is renewed over the network that may be gone, and read
+   * anew each time, as another run of its CLI or a new login leaves it (`login.ts`).
    */
-  async function tokenFor(
-    method: string,
-    path: string,
-    earlier: number | undefined,
-  ): Promise<string> {
+  async function tokenNow(): Promise<string> {
     if (typeof apiToken === 'string') {
       return apiToken;
     }
     try {
       return await apiToken();
     } catch (error) {
-      const why = error instanceof Error ? error.message : String(error);
-      if (earlier === undefined) {
-        throw new TokenUnavailableError(`${method} ${path} was not sent: ${why}`, {
-          cause: error,
-        });
-      }
-      const answered =
-        earlier === 0 ? 'an attempt Cloudflare did not answer' : `Cloudflare answered ${earlier}`;
-      throw new CloudflareApiError(
-        `${method} ${path} could not be made again after ${answered}: ${why}`,
-        { cause: error, status: earlier, codes: [] },
-      );
+      throw new UndeliveredError(messageOf(error), { cause: error });
     }
   }
 
@@ -280,28 +257,26 @@ export function createCloudflareClient(options: CloudflareClientOptions): Cloudf
     path: string,
     request: RequestOptions,
   ): Promise<Response> {
+    const url = urlOf(base, path, request.query);
     const { body, type } = bodyOf(request.body);
     const reads = method === 'GET' || method === 'HEAD';
     const repeatable = request.repeatable ?? reads;
     const timeoutMs = request.timeoutMs ?? (reads ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS);
-    // What the attempt before this one came to: its status, or 0 where it got no answer.
-    let earlier: number | undefined;
-    for (let attempt = 1; ; attempt += 1) {
+    const sendOnce = async (): Promise<Response> => {
       const headers = new Headers(request.headers);
-      headers.set('authorization', `Bearer ${await tokenFor(method, path, earlier)}`);
+      headers.set('authorization', `Bearer ${await tokenNow()}`);
       if (type !== undefined) {
         headers.set('content-type', type);
       }
+      const signal = AbortSignal.timeout(timeoutMs);
+      return send(url, { method, headers, body: body ?? null, signal });
+    };
+    // What the attempt before this one came to: its status, or 0 where it got no answer.
+    let earlier: number | undefined;
+    for (let attempt = 1; ; attempt += 1) {
       let response: Response;
       try {
-        response = await delivered(() => {
-          return send(urlOf(base, path, request.query), {
-            method,
-            headers,
-            body: body ?? null,
-            signal: AbortSignal.timeout(timeoutMs),
-          });
-        }, patience);
+        response = await delivered(sendOnce, patience);
       } catch (error) {
         const failure = unanswered(`${method} ${path}`, error, earlier);
         // One that failed on the way, or passed its deadline, is made again where it may be; one that
