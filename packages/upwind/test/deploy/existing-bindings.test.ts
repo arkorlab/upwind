@@ -216,6 +216,16 @@ describe('a binding to a resource on the account', () => {
     );
   });
 
+  it('is uploaded with no jurisdiction for a bucket in R2’s `default`, which is none', () => {
+    const bindings = existingBindingsOf({
+      MEDIA: { type: 'r2', bucket: 'media', jurisdiction: 'default' },
+    });
+
+    expect(bindings.map((binding) => uploadBindingOf(binding))).toStrictEqual([
+      { type: 'r2_bucket', name: 'MEDIA', bucket_name: 'media' },
+    ]);
+  });
+
   it('is refused under a name the deployment binds itself, or for a Worker upwind makes', () => {
     const bindings: ExistingBinding[] = [
       { name: 'NEXT_DEPLOYMENT_ID', type: 'images' },
@@ -319,12 +329,21 @@ describe('a binding to a store upwind made', () => {
   });
 
   it('is told from a bucket of its name in a jurisdiction, where upwind makes none', () => {
-    const bindings: ExistingBinding[] = [
-      { name: 'B', type: 'r2', bucket: 'shop-r2-uploads', jurisdiction: 'eu' },
-      { name: 'E', type: 'r2', bucket: NAMES.artifactsBucket, jurisdiction: 'eu' },
-    ];
+    const inJurisdiction = (jurisdiction: string): ExistingBinding[] => {
+      return existingBindingsOf({
+        B: { type: 'r2', bucket: 'shop-r2-uploads', jurisdiction },
+        E: { type: 'r2', bucket: NAMES.artifactsBucket, jurisdiction },
+      });
+    };
 
-    expect(ownStoreProblems(bindings, NAMES, made)).toStrictEqual([]);
+    expect(ownStoreProblems(inJurisdiction('eu'), NAMES, made)).toStrictEqual([]);
+    // R2's word for none, which is where the project's own are.
+    expect(ownStoreProblems(inJurisdiction('default'), NAMES, made)).toStrictEqual([
+      expect.stringMatching(
+        /deploy\.bindings\.B refers to R2 bucket shop-r2-uploads, which upwind/u,
+      ),
+      expect.stringMatching(/deploy\.bindings\.E refers to R2 bucket shop-artifacts, which holds/u),
+    ]);
   });
 });
 
