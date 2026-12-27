@@ -384,6 +384,8 @@ describe('externalizeDatabaseDrivers', () => {
   it('leaves the drivers out of the server chunks, whichever copy the project resolves', () => {
     const drivers = [
       '@neondatabase/serverless',
+      'bluebird',
+      'es6-promise',
       'ioredis',
       'mariadb',
       'mysql2',
@@ -391,6 +393,7 @@ describe('externalizeDatabaseDrivers', () => {
       'postgres',
       'redis',
       '@redis/client',
+      'rsvp',
       'sequelize',
       'undici',
     ];

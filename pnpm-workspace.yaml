@@ -61,6 +61,12 @@ catalog:
   # with `fetch` in a Function (`undici-clients.ts` in `@stayingupwind/runtime`): the adapter's suite
   # runs it in workerd. Tests only.
   undici: 8.14.1
+  # What packages made their promises with before Node.js and browsers had all of it. Each keeps the
+  # callbacks of its promises in one queue (`driver-changes.ts` in `@stayingupwind/adapter`): the
+  # adapter's suite runs them in workerd. Tests only.
+  bluebird: 3.7.2
+  es6-promise: 4.2.8
+  rsvp: 4.8.5
   # What `got` 12 to 15 asks through, which the adapter's suite loads in workerd
   # (`http2-wrapper.ts`). Tests only.
   http2-wrapper: 2.2.1

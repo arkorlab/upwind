@@ -1072,7 +1072,7 @@ until Sequelize has the connection it asks for: it learns a server's version fir
 that is in no pool, and keeps the answer for every request.
 
 `modifyConfig` leaves `ioredis`, `mariadb`, `mysql2`, `nodemailer` and `sequelize` out of the server
-chunks as it does `postgres`; `mongodb` is on Next.js's own list. Two more things are changed as they
+chunks as it does `postgres`; `mongodb` is on Next.js's own list. Three more things are changed as they
 are loaded:
 
 - **`mysql2` has its `disableEval` option on.** It reads rows with code it makes from strings
@@ -1081,6 +1081,13 @@ are loaded:
   timer, which belongs to the request that set it: the queries of other requests went out from there,
   and their transactions waited for them without end. That client is what a schema with
   `runtime = "workerd"` generates.
+- **Bluebird, `es6-promise` and `rsvp` run the callbacks of a promise in the request that is being
+  served.** `ioredis` before release 4, Sequelize 5 and `unzipper` make their promises with the first.
+  Each of the three keeps the callbacks of all its promises in one queue, which a timer emptied. The
+  callbacks of other requests ran in the one that had set the timer, and none ran any more once that one
+  had ended ahead of it. A request has a queue of Bluebird's of its own (`bluebird-queue.ts` in the
+  runtime), and the other two have `process.nextTick` empty theirs, as on Node.js. `modifyConfig` leaves
+  them out of the server chunks as well. `test/promise-packages.test.ts` runs them.
 
 What these packages find different on Workers, the runtime answers:
 

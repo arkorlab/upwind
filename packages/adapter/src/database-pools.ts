@@ -15,8 +15,8 @@ import { CHANGED_FILES, changeOf } from './driver-changes.ts';
  *   `mongoose` already are by Next.js's own list, so that the bundler sees the package being
  *   imported: each chunk then names it to the runtime, and the Function bundles it
  *   (`linked-externals.ts`). So is `@redis/client`, which `redis` is made on and other packages
- *   (`@keyv/redis`) import themselves; and `sequelize`, whose pool is a package of its own that it
- *   would take into the chunks with it (`sequelize-pool`).
+ *   (`@keyv/redis`) import themselves; `sequelize`, whose pool is a package of its own that it would
+ *   take into the chunks with it (`sequelize-pool`); and what else is changed by `driver-changes.ts`.
  * - Where the Function's bundler resolves `postgres` (postgres.js), `pg`, `@neondatabase/serverless`
  *   or `@redis/client` to its entry, it resolves a module of its own instead, which hands the
  *   application the driver with its clients served per request. Of the others, the file that has the
@@ -30,9 +30,10 @@ import { CHANGED_FILES, changeOf } from './driver-changes.ts';
  *   for the web, as its `workerd` export is: the one for Node.js loads a native addon as it starts,
  *   for a database in a file, whichever database it is then given. Only these: the `workerd`
  *   condition for every package would change what everything else resolves to.
- * - That build's polyfills in release 3 are its own but for `process`, `net` and `tls`, which the
- *   runtime gives it (`postgresPolyfills`): the environment it reads libpq's variables from, and a
- *   socket that goes on without TLS where the server declines it and the client prefers it.
+ * - The polyfills of that build of postgres.js 3 are its own but for `process`, `net` and `tls`,
+ *   which the runtime gives it (`postgresPolyfills`): the environment it reads libpq's variables
+ *   from, and a socket that goes on without TLS where the server declines it and the client prefers
+ *   it.
  *
  * Only for the Cloudflare target, and only in the Function's bundle: `next build` prerenders on
  * Node.js with the drivers as they are, and a Node.js server keeps its connections across requests.
@@ -314,6 +315,8 @@ export interface ExternalPackagesConfig {
 /** What Next.js's own list does not leave out of the server chunks. */
 const EXTERNALIZED = [
   '@neondatabase/serverless',
+  'bluebird',
+  'es6-promise',
   'ioredis',
   'mariadb',
   'mysql2',
@@ -321,6 +324,7 @@ const EXTERNALIZED = [
   'postgres',
   'redis',
   '@redis/client',
+  'rsvp',
   'sequelize',
   'undici',
 ];
