@@ -278,9 +278,13 @@ async function writeAppBundle(
 
 /**
  * What of the build's context the patches of a server file read, beside the file: the WebAssembly
- * its loader may be asked for. It is in the name a compiled file is kept under (`compiledFor`).
+ * its loader may be asked for, and the engine a workflow Function carries. It is in the name a
+ * compiled file is kept under (`compiledFor`).
  */
-const READ_BY_CHUNK_PATCHES = ['wasm'] as const satisfies readonly (keyof PatchContext)[];
+const READ_BY_CHUNK_PATCHES = [
+  'wasm',
+  'workflowEngine',
+] as const satisfies readonly (keyof PatchContext)[];
 
 /** What, beside the bundler's own options, the server files of a Function are compiled for. */
 function compiledFor({ kind, patch, previewData }: FunctionCodeInput): unknown {
