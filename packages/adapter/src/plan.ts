@@ -58,9 +58,28 @@ export interface PlanInput {
   /** What every Function carries whatever routes it holds: the runtime, the manifests, the error pages. */
   readonly base: { readonly bytes: number; readonly codeBytes: number };
   readonly budget: PlanBudget;
+  /**
+   * The most a Function may weigh to be uploaded at all, in bytes, where the budgets are less. It is
+   * what the plan falls back on wherever it cannot hold to them; unlimited where absent.
+   */
+  readonly limitBytes?: number | undefined;
+  /**
+   * Whether the budgets are only what to aim for: those of a build split because one Function would
+   * not take it, whose project named none. They are raised where what the routes share would leave
+   * them too little room (`Planner.#raised`).
+   */
+  readonly aims?: boolean | undefined;
   /** Internal slots held for separately placed native Functions; absent for Worker-only builds. */
   readonly reservedFunctions?: number | undefined;
 }
+
+/**
+ * How much of what a Function may weigh at all (`PlanInput.limitBytes`) a plan fills where it goes
+ * by that rather than by a budget. What a plan weighs is an estimate, within 2% of what was built of
+ * the applications of 74 and 126 MiB it was measured on, and a Function a little past the limit is a
+ * failed build where one route fewer would have been none.
+ */
+const FILLED = 0.95;
 
 /** The Worker planner cannot consume slots already held by another backend. */
 export function appFunctionLimit(reservedFunctions = 0): number {
@@ -233,22 +252,56 @@ class Planner {
    * two units share a Function, and the plan would be a Function per route: the one plan certain to
    * be worse than not splitting at all. It is dropped instead, and the plan made on the other.
    *
+   * A size budget dropped so leaves what a Function may weigh at all (`limitBytes`), or an application
+   * whose every Function carries more than the budget would be put in one, and refused for its size,
+   * though several within the limit could hold it. Only a base that is itself at the limit drops that
+   * as well: no plan brings such an application within it.
+   *
    * A unit past a budget that others can meet keeps it: that unit stands in a Function of its own,
    * as small as it can be, and the rest share as the budget allows. The Function's own limit is not
    * this one, and is checked on what is built.
    */
   #effectiveBudget(): PlanBudget {
-    const { base, budget } = this.#input;
+    const { base, aims, limitBytes = Infinity } = this.#input;
+    const budget = aims === true ? this.#raised() : this.#input.budget;
+    const sizes = [budget.maxBytes, limitBytes * FILLED, limitBytes];
     let bytes = Infinity;
     let codeBytes = Infinity;
     for (const cluster of this.#clusters) {
       bytes = Math.min(bytes, cluster?.bytes ?? Infinity);
       codeBytes = Math.min(codeBytes, cluster?.codeBytes ?? Infinity);
     }
+    const least = base.bytes + bytes;
     return {
-      maxBytes: base.bytes + bytes > budget.maxBytes ? Infinity : budget.maxBytes,
+      maxBytes: sizes.find((most) => least <= most) ?? Infinity,
       maxCodeBytes:
         base.codeBytes + codeBytes > budget.maxCodeBytes ? Infinity : budget.maxCodeBytes,
+    };
+  }
+
+  /**
+   * The budgets of a plan that may choose its own (`PlanInput.aims`): the ones it was given, raised
+   * until at least half of each is left beside what a Function that holds one ordinary route weighs.
+   *
+   * What most routes share is in every Function that holds any of them. Where that alone comes close
+   * to a budget, little else fits beside it, and the plan is a copy of the shared code for every
+   * route or two: an application of 70 MiB whose routes share 33 came to 32 Functions of 40 MiB, and
+   * comes to four of 49 at most with the budgets raised. The middle route by weight stands for the
+   * others, since a few that share nothing, or that are large by themselves, do not move it.
+   */
+  #raised(): PlanBudget {
+    const { base, budget, limitBytes = Infinity } = this.#input;
+    const clusters = this.#left();
+    const middle = (weights: readonly number[]): number =>
+      weights.toSorted((a, b) => a - b)[Math.floor((weights.length - 1) / 2)] ?? 0;
+    const bytes = base.bytes + middle(clusters.map((cluster) => cluster.bytes));
+    const codeBytes = base.codeBytes + middle(clusters.map((cluster) => cluster.codeBytes));
+    return {
+      maxBytes: Math.min(
+        limitBytes * FILLED,
+        Math.max(budget.maxBytes, bytes + budget.maxBytes / 2),
+      ),
+      maxCodeBytes: Math.max(budget.maxCodeBytes, codeBytes + budget.maxCodeBytes / 2),
     };
   }
 
@@ -359,10 +412,15 @@ class Planner {
     }
   }
 
+  /** The clusters no other has absorbed. */
+  #left(): Cluster[] {
+    return this.#clusters.filter((cluster) => cluster !== undefined);
+  }
+
   /** Merge while a merge is possible, or — `limit` — while there are more clusters than that. */
   #mergeWhile(limit: number): void {
     this.#best = this.#clusters.map((_, at) => this.#bestFor(at));
-    let alive = this.#clusters.filter((cluster) => cluster !== undefined).length;
+    let alive = this.#left().length;
     for (
       let chosen = this.#chosen();
       chosen !== undefined && alive > limit;
@@ -377,12 +435,16 @@ class Planner {
   run(): Cluster[] {
     this.#mergeWhile(1);
     // Leave reserved backend slots available: past the remaining cap, the cheapest merges go on
-    // whatever the budgets say, since a plan the bundle cannot carry is no plan.
-    if (this.#clusters.filter((cluster) => cluster !== undefined).length > this.#maxFunctions) {
-      this.#budget = { maxBytes: Infinity, maxCodeBytes: Infinity };
-      this.#mergeWhile(this.#maxFunctions);
+    // whatever the budgets say, since a plan the bundle cannot carry is no plan — within what a
+    // Function may weigh at all while that does it, and only then past that as well.
+    const { limitBytes = Infinity } = this.#input;
+    for (const maxBytes of [limitBytes * FILLED, Infinity]) {
+      if (this.#left().length > this.#maxFunctions) {
+        this.#budget = { maxBytes, maxCodeBytes: Infinity };
+        this.#mergeWhile(this.#maxFunctions);
+      }
     }
-    return this.#clusters.filter((cluster): cluster is Cluster => cluster !== undefined);
+    return this.#left();
   }
 }
 

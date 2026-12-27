@@ -6,9 +6,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  UPWIND_BUILD_SPLIT_BY_SIZE_ENV,
   UPWIND_BUILD_SPLIT_ROUTING_ENV,
   UPWIND_CACHE_HOST_MODULE_ENV,
-  UPWIND_DEPLOY_FUNCTION_SPLIT_ENV,
   UPWIND_LOCAL_RESOURCES_ENV,
 } from '@stayingupwind/core/paas';
 import { note } from '@stayingupwind/telemetry';
@@ -256,6 +256,45 @@ export async function cacheHostEnv(
   };
 }
 
+/**
+ * Whether the adapter a run names is the project's own, by the file each resolves to: a package
+ * manager's store, a workspace or a link gives one file more than one path.
+ */
+function isOwnAdapter(projectDir: string, adapter: string): boolean {
+  const own = resolveFromProject(projectDir, ADAPTER_PACKAGE);
+  return own !== undefined && resolveFromProject(projectDir, adapter) === own;
+}
+
+/**
+ * What the project's own adapter may do with the routes of a build, as this command serves it: its
+ * deploy and its preview both send a request to the app Function that holds the route
+ * (`UPWIND_BUILD_SPLIT_ROUTING_ENV`), so Go and Rust handlers can have Workers of their own.
+ *
+ * And routes may be split by size (`UPWIND_BUILD_SPLIT_BY_SIZE_ENV`) in a build that is this
+ * command's to serve: any of `upwind deploy`, whichever way the adapter was named, and one of
+ * `upwind build` that names no cache host but this command's own (`cacheHost`), which `upwind
+ * preview` runs. A host that runs `upwind build` with an adapter or a cache host of its own serves
+ * the bundle itself, and says in `functions.split` what it takes.
+ */
+function splitEnv(
+  projectDir: string,
+  adapter: string,
+  run: BuildRun,
+  cacheHost: Readonly<Record<string, string>>,
+): Record<string, string> {
+  const named = run.extraEnv?.[ADAPTER_PATH_ENV];
+  const own =
+    run.forDeploy === true
+      ? isOwnAdapter(projectDir, named ?? adapter)
+      : named === undefined && (process.env[ADAPTER_PATH_ENV] ?? '') === '';
+  if (!own) return {};
+  const serves = run.forDeploy === true || cacheHost[UPWIND_CACHE_HOST_MODULE_ENV] !== undefined;
+  return {
+    [UPWIND_BUILD_SPLIT_ROUTING_ENV]: '1',
+    ...(serves && { [UPWIND_BUILD_SPLIT_BY_SIZE_ENV]: '1' }),
+  };
+}
+
 async function buildAdapterEnv(
   projectDir: string,
   adapter: string | undefined,
@@ -264,22 +303,12 @@ async function buildAdapterEnv(
 ): Promise<Record<string, string>> {
   if (adapter === undefined) return { [ADAPTER_PATH_ENV]: '' };
   if (native) return { [ADAPTER_PATH_ENV]: adapter };
-  // The CLI's Workers deploy and preview both route to the owning app Function.
-  const own =
-    (process.env[ADAPTER_PATH_ENV] ?? '') === '' && run.extraEnv?.[ADAPTER_PATH_ENV] === undefined;
-  // Node resolves a linked adapter entry before loading it. Compare the resolved entries too.
-  const stockAdapter =
-    run.forDeploy === true ? resolveFromProject(projectDir, ADAPTER_PACKAGE) : undefined;
-  const selected = run.extraEnv?.[ADAPTER_PATH_ENV] ?? adapter;
-  const deploySplit =
-    stockAdapter !== undefined &&
-    (own || resolveFromProject(projectDir, selected) === stockAdapter);
+  const cacheHost = await cacheHostEnv(projectDir, adapter, run);
   return {
     [ADAPTER_PATH_ENV]: adapter,
-    ...((own || deploySplit) && { [UPWIND_BUILD_SPLIT_ROUTING_ENV]: '1' }),
-    ...(deploySplit && { [UPWIND_DEPLOY_FUNCTION_SPLIT_ENV]: '1' }),
+    ...splitEnv(projectDir, adapter, run, cacheHost),
     ...(run.forDeploy !== true && storageEnv(projectDir)),
-    ...(await cacheHostEnv(projectDir, adapter, run)),
+    ...cacheHost,
   };
 }
 
@@ -388,6 +417,9 @@ async function runNextBuild(
     cwd: options.projectDir,
     env: {
       ...inherited,
+      // Said of this build or of none: one started from within another's, of a second application in
+      // the repository say, would otherwise inherit what was said of the first.
+      [UPWIND_BUILD_SPLIT_BY_SIZE_ENV]: '',
       ...adapterEnv,
       ...authEnv,
       ...run.extraEnv,

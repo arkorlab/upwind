@@ -1,5 +1,5 @@
 import type { FunctionModule } from '@stayingupwind/core/bundle';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type AppFunctions, appFunctionsOf, type FunctionsContext } from '../src/app-functions.ts';
 import { BlobStore } from '../src/blobs.ts';
@@ -106,7 +106,12 @@ function functionsContext(
   layout: Partial<
     Pick<
       FunctionsContext,
-      'routes' | 'shipped' | 'requireBundleBlobReader' | 'shippedOverLimit' | 'limitBytes'
+      | 'routes'
+      | 'shipped'
+      | 'requireBundleBlobReader'
+      | 'shippedOverLimit'
+      | 'limitBytes'
+      | 'unsplit'
     >
   >,
 ): FunctionsContext {
@@ -180,7 +185,7 @@ describe('app Functions with large page bodies left to the limit', () => {
     vi.mocked(buildFunction).mockReset().mockImplementation(weighedWith(CODE_BYTES));
   });
 
-  it('builds a build with nothing left to the limit once, audited as it is made', async () => {
+  it('builds a build with nothing left to the limit once, and holds it to the limit', async () => {
     const built = appFunctionsOf(
       functionsContext({ requireBundleBlobReader: false }),
       MANIFEST,
@@ -192,7 +197,7 @@ describe('app Functions with large page bodies left to the limit', () => {
       /the app server bundle is 66\.5 MiB, over the 64\.0 MiB limit/u,
     );
     expect(builds()).toStrictEqual([
-      { name: 'app', blobs: digests(EVERY), reader: false, deferred: false },
+      { name: 'app', blobs: digests(EVERY), reader: false, deferred: true },
     ]);
   });
 
@@ -232,7 +237,7 @@ describe('app Functions with large page bodies left to the limit', () => {
 
     expect(builds()).toStrictEqual([
       { name: 'app', blobs: digests(EVERY), reader: false, deferred: true },
-      { name: 'app', blobs: [SMALL.sha256], reader: true, deferred: false },
+      { name: 'app', blobs: [SMALL.sha256], reader: true, deferred: true },
     ]);
     expect(functions.built.map(({ name }) => name)).toStrictEqual(['app']);
     expect(functions.built[0]?.built.dependencies.size.bytes).toBe(
@@ -360,12 +365,9 @@ describe('split app Functions with large page bodies left to the limit', () => {
       { name: 'app', blobs: [first.sha256], reader: false, deferred: true },
       { name: 'app-2', blobs: [second.sha256], reader: false, deferred: true },
     ]);
-    // Without the option, each Function of the plan is held to the limit as it is made.
-    expect(builds()).toStrictEqual([
-      { name: 'app', blobs: digests([first, second]), reader: false, deferred: true },
-      { name: 'app', blobs: [first.sha256], reader: false, deferred: false },
-      { name: 'app-2', blobs: [second.sha256], reader: false, deferred: false },
-    ]);
+    // Without the option as well, where each Function of the plan is held to the limit once it is
+    // made, by the layout that knows which routes are in it.
+    expect(builds()).toStrictEqual(weighedOnly.builds);
     expect(sizes(functions)).toStrictEqual([
       ['app', 41 * MIB],
       ['app-2', 41 * MIB],
@@ -402,8 +404,8 @@ describe('split app Functions with large page bodies left to the limit', () => {
         reader: true,
         deferred: true,
       },
-      { name: 'app', blobs: [onA.sha256], reader: true, deferred: false },
-      { name: 'app-2', blobs: digests([onBig, ...large.slice(2)]), reader: true, deferred: false },
+      { name: 'app', blobs: [onA.sha256], reader: true, deferred: true },
+      { name: 'app-2', blobs: digests([onBig, ...large.slice(2)]), reader: true, deferred: true },
     ]);
     expect(weights()).toStrictEqual([
       ['app', 136 * MIB],
@@ -494,22 +496,237 @@ describe('split app Functions with large page bodies left to the limit', () => {
       ['app', false, true],
       ['app-2', false, true],
       ['app', true, true],
-      ['app', true, false],
-      ['app-2', true, false],
+      ['app', true, true],
+      ['app-2', true, true],
     ]);
-    // The last Function built, `app-2` at 71 MiB, is refused as it is made, so none is answered.
+    // The last Function built is `app-2`, at 71 MiB, which the layout then refuses.
     expect(weights()).toStrictEqual([
       ['app', 136 * MIB],
       ['app', 41 * MIB],
       ['app-2', 96 * MIB],
       ['app', 111 * MIB],
       ['app', 41 * MIB],
+      ['app-2', 71 * MIB],
     ]);
     expect(log).toHaveBeenCalledExactlyOnceWith(
       expect.stringContaining('1 completed page body (25.0 MiB) left in bundle storage'),
     );
 
     log.mockRestore();
+  });
+});
+
+/** The targets of a build whose project asks for no split, on a host that splits what it must. */
+const AIMS = { maxBytes: 40 * MIB, maxCodeBytes: 20 * MIB, onlyOverLimit: true } as const;
+/** The code every Function below carries: past what a Function of a split aims for by itself. */
+const HEAVY_CODE_BYTES = 24 * MIB;
+
+/** `/a` and `/b`, with a body each, of an application that weighs `bytes` in one Function. */
+function weighing(bytes: number): Pick<FunctionsContext, 'routes' | 'shipped'> {
+  const onA = shippedBlob('1', 15 * MIB, '/a');
+  const onB = shippedBlob('2', bytes - HEAVY_CODE_BYTES - onA.bytes.byteLength, '/b');
+  return { routes: [page('/a'), page('/b')], shipped: [onA, onB] };
+}
+
+/** A project that says nothing of how its routes are spread: one Function wherever one will do. */
+describe('app Functions split only where one would be past the limit', () => {
+  beforeEach(() => {
+    vi.mocked(buildFunction).mockReset().mockImplementation(weighedWith(HEAVY_CODE_BYTES));
+    vi.spyOn(console, 'log').mockReset().mockImplementation(vi.fn());
+    vi.spyOn(console, 'warn').mockReset().mockImplementation(vi.fn());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    {
+      whose: "the platform's limit",
+      limitBytes: undefined,
+      limit: 64 * MIB,
+      said: '64.0 MiB, over the 64.0 MiB limit',
+    },
+    {
+      whose: "a host's own",
+      limitBytes: 50 * MIB,
+      limit: 50 * MIB,
+      said: '50.0 MiB, over the 50.0 MiB limit the host set (limitBytes)',
+    },
+  ])(
+    'are one, past the targets as it is, up to $whose and split a byte past it',
+    async ({ limitBytes, limit, said }) => {
+      const at = functionsContext({ ...weighing(limit), limitBytes });
+      const past = functionsContext({ ...weighing(limit + 1), limitBytes });
+      const whole = await appFunctionsOf(at, MANIFEST, AIMS);
+
+      expect(sizes(whole)).toStrictEqual([['app', limit]]);
+      expect(whole.plan).toBeUndefined();
+      expect(builds()).toHaveLength(1);
+      expect(console.log).not.toHaveBeenCalled();
+
+      const split = await appFunctionsOf(past, MANIFEST, AIMS);
+
+      expect(sizes(split)).toStrictEqual([
+        ['app', 39 * MIB],
+        ['app-2', limit + 1 - 15 * MIB],
+      ]);
+      expect(console.log).toHaveBeenCalledExactlyOnceWith(
+        `@stayingupwind/adapter: with every route in it, the app server bundle would be ${said}. Building 2 app Functions instead, each with some of the routes (functions.split).`,
+      );
+      expect(console.warn).not.toHaveBeenCalled();
+    },
+  );
+
+  it('are one where leaving page bodies out is enough, as many as it takes', async () => {
+    const { routes, shipped } = weighing(63 * MIB);
+    const large = ['3', '4', '5'].map((digit) => shippedBlob(digit, 2 * MIB, '/b'));
+    const functions = await appFunctionsOf(
+      functionsContext({
+        routes,
+        shipped: [...shipped, ...large],
+        requireBundleBlobReader: false,
+        shippedOverLimit: () => Promise.resolve(shipped),
+      }),
+      MANIFEST,
+      AIMS,
+    );
+
+    expect(sizes(functions)).toStrictEqual([['app', 63 * MIB]]);
+    expect(functions.plan).toBeUndefined();
+    expect(functions.bodiesLeftOut).toStrictEqual({ count: 3, bytes: 6 * MIB });
+    // Bundled for each layout and never for a Function that a plan would have made.
+    expect(builds().map(({ name, blobs }) => [name, blobs.length])).toStrictEqual([
+      ['app', 5],
+      ['app', 2],
+    ]);
+  });
+
+  it('are split with every body in place where leaving bodies out is not enough', async () => {
+    const { routes, shipped } = weighing(70 * MIB);
+    const body = shippedBlob('3', 2 * MIB, '/b');
+    const functions = await appFunctionsOf(
+      functionsContext({
+        routes,
+        shipped: [...shipped, body],
+        requireBundleBlobReader: false,
+        shippedOverLimit: () => Promise.resolve(shipped),
+      }),
+      MANIFEST,
+      AIMS,
+    );
+
+    expect(sizes(functions)).toStrictEqual([
+      ['app', 39 * MIB],
+      ['app-2', 57 * MIB],
+    ]);
+    expect(functions).not.toHaveProperty('bodiesLeftOut');
+    expect(builds()).toHaveLength(3);
+  });
+
+  it('are split again without the bodies that keep one of them past the limit', async () => {
+    const onA = shippedBlob('1', 20 * MIB, '/a');
+    const onBig = shippedBlob('2', 30 * MIB, '/big');
+    const large = shippedBlob('3', 20 * MIB, '/big');
+    const functions = await appFunctionsOf(
+      functionsContext({
+        routes: [page('/a'), page('/big')],
+        shipped: [onA, onBig, large],
+        requireBundleBlobReader: false,
+        shippedOverLimit: () => Promise.resolve([onA, onBig]),
+      }),
+      MANIFEST,
+      AIMS,
+    );
+
+    // 94 MiB in one, 74 of it without the body that may go: `/big` alone is past the limit with it.
+    expect(sizes(functions)).toStrictEqual([
+      ['app', 44 * MIB],
+      ['app-2', 54 * MIB],
+    ]);
+    expect(functions.bodiesLeftOut).toStrictEqual({ count: 1, bytes: 20 * MIB });
+    expect(functions.plan).toMatchObject({ asOne: { sizeMiB: 74, codeMiB: 24 } });
+  });
+});
+
+/** The same where no plan would do, which the error says the reason for. */
+describe('app Functions that no split brings within the limit', () => {
+  beforeEach(() => {
+    vi.mocked(buildFunction).mockReset().mockImplementation(weighedWith(HEAVY_CODE_BYTES));
+    vi.spyOn(console, 'log').mockReset().mockImplementation(vi.fn());
+    vi.spyOn(console, 'warn').mockReset().mockImplementation(vi.fn());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    {
+      as: 'the one route there is',
+      routes: [page('/big')],
+      shipped: [shippedBlob('1', 45 * MIB, '/big')],
+      said: /^@stayingupwind\/adapter: the app server bundle is 69\.0 MiB, over the 64\.0 MiB limit; .*\nIt holds \/big alone, and a route is not divided between Workers\. About 45\.0 MiB is what that route needs, the largest of it the prerendered pages of \/big \(45\.0 MiB\)\. About 24\.0 MiB is in every Worker of this application/u,
+    },
+    {
+      as: 'one route of several',
+      routes: [page('/a'), page('/big')],
+      shipped: [shippedBlob('1', MIB, '/a'), shippedBlob('2', 45 * MIB, '/big')],
+      said: /^@stayingupwind\/adapter: the app-2 server bundle is 69\.0 MiB, .*\nIt holds \/big alone, and a route is not divided between Workers\./u,
+    },
+    {
+      as: 'the Pages Router',
+      routes: [
+        { ...page('/'), kind: 'pages' as const },
+        { ...page('/about'), kind: 'pages' as const },
+        { ...page('/api/revalidate'), kind: 'pages-api' as const },
+      ],
+      shipped: [shippedBlob('1', 25 * MIB, '/'), shippedBlob('2', 25 * MIB, '/about')],
+      said: /\nIt holds the Pages Router \(\/, \/about, \/api\/revalidate\), which stays in one Worker because res\.revalidate\(\) renders any of its pages in the Worker that calls it\. About 50\.0 MiB is what those routes need/u,
+    },
+  ])('are refused for $as by name', async ({ routes, shipped, said }) => {
+    const built = appFunctionsOf(functionsContext({ routes, shipped }), MANIFEST, AIMS);
+
+    await expect(built).rejects.toBeInstanceOf(AuditError);
+    await expect(built).rejects.toThrow(said);
+    await expect(built).rejects.toThrow('https://upwind.surf/docs/develop/large-apps');
+  });
+
+  it('are refused for what every Function would carry', async () => {
+    vi.mocked(buildFunction).mockImplementation(weighedWith(70 * MIB));
+    const built = appFunctionsOf(functionsContext(weighing(100 * MIB)), MANIFEST, AIMS);
+
+    await expect(built).rejects.toBeInstanceOf(AuditError);
+    await expect(built).rejects.toThrow(
+      /It holds 2 routes \(\/a, \/b\)\..* About 70\.0 MiB is in every Worker of this application, whatever routes it holds/u,
+    );
+  });
+
+  it('are refused with the setting that keeps every route in one, where one does', async () => {
+    const context = functionsContext({
+      ...weighing(80 * MIB),
+      unsplit: 'functions.split is false',
+    });
+    const built = appFunctionsOf(context, MANIFEST, undefined);
+
+    await expect(built).rejects.toBeInstanceOf(AuditError);
+    await expect(built).rejects.toThrow(
+      /the app server bundle is 80\.0 MiB, over the 64\.0 MiB limit; .*\nfunctions\.split is false\nHow to make/u,
+    );
+  });
+
+  it('are left to a host whose own limit is the only one they are past', async () => {
+    const context = functionsContext({
+      routes: [page('/big')],
+      shipped: [shippedBlob('1', 30 * MIB, '/big')],
+      limitBytes: 50 * MIB,
+    });
+    const functions = await appFunctionsOf(context, MANIFEST, AIMS);
+
+    expect(sizes(functions)).toStrictEqual([['app', 54 * MIB]]);
+    expect(console.warn).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('the app server bundle is 54.0 MiB, over the 50.0 MiB'),
+    );
   });
 });
 

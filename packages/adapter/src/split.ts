@@ -8,10 +8,8 @@ import {
 } from '@stayingupwind/core/bundle';
 
 import type { RouteCode, ShippedBlob } from './collect.ts';
-import { MAX_FUNCTION_BYTES } from './dependencies.ts';
 import type { EdgeEntry } from './edge.ts';
 import type { BuiltFunction } from './function.ts';
-import type { AdapterOptions } from './index.ts';
 import { linkedImportsIn, linkedModuleName } from './linked-externals.ts';
 import type { TextModule } from './manifests.ts';
 import {
@@ -21,110 +19,22 @@ import {
   planFunctions,
   type PlanUnit,
 } from './plan.ts';
-import type { ProjectConfig, ProjectSplit } from './project-config.ts';
 import { codeModules } from './source-maps.ts';
+import type { SplitBudget } from './split-budget.ts';
 import { tracedFiles } from './traced-files.ts';
 
 /**
- * Splitting an application's routes across app Functions: when to, on what budgets, and what each
- * Function of a plan is given.
+ * Splitting an application's routes across app Functions: what the Functions of a plan are weighed
+ * by, and what each is given. (When a build is split, and on what budgets, is `split-budget.ts`.)
  *
- * A host has to be able to send each request to the Function its route is in, and to follow a
- * Function that answers that the route is another's (`MISDIRECTED_STATUS`), so nothing here happens
- * unless the host asks for it (`AdapterOptions.functions`). Then the application is first built as
- * one Function, exactly as it would be otherwise, and weighed: within the budgets, that Function is
- * the build, byte for byte. Past them, the routes are planned into few Functions within the budgets
- * (`plan.ts`), weighed with what that one build measured, and each Function is built with its own
- * routes and what every Function needs.
+ * The application is first built as one Function, exactly as it would be otherwise, and weighed. The
+ * routes of one that is too large are planned into few Functions within the budgets (`plan.ts`),
+ * weighed with what that one build measured, and each Function is built with its own routes and what
+ * every Function needs.
  */
 
 const KIB = 1024;
 const MIB = KIB * KIB;
-
-/** What a host that can run an application as several app Functions configures the split with. */
-export interface SplitOptions {
-  /** The most a Function should weigh, in MiB: past it, the routes are split. At most 64. */
-  readonly maxMiB: number;
-  /** The most code a Function should carry, in MiB: what its start is spent compiling. */
-  readonly maxCodeMiB: number;
-  /**
-   * Which applications: every one that is past the budgets (`all`, the default), or only those
-   * whose own configuration asks for it (`opted-in`) — for a host bringing the split in gradually.
-   */
-  readonly projects?: 'all' | 'opted-in' | undefined;
-}
-
-/** Routing support for hosts with or without JS size budgets. */
-export interface FunctionRoutingOptions {
-  readonly splitRouting?: boolean | undefined;
-  readonly split?: SplitOptions | undefined;
-}
-
-export function isolateWasmRoutes(
-  host: FunctionRoutingOptions | undefined,
-  project: ProjectSplit | undefined,
-): boolean {
-  return project !== false && (host?.split !== undefined || host?.splitRouting === true);
-}
-
-/**
- * The host's options, refused at configuration rather than at the end of a build. `limitBytes` is the
- * most the host takes a Function at, where it names less than the platform's limit
- * (`UnshippedPrerenderBodies`): a budget past it would put routes together in a Function of a size
- * the same host says it does not take.
- */
-export function checkSplitOptions(
-  options: SplitOptions | undefined,
-  limitBytes = MAX_FUNCTION_BYTES,
-): void {
-  if (options === undefined) {
-    return;
-  }
-  const { maxMiB, maxCodeMiB } = options;
-  // Checked as much as the numbers, since configuration need not be typed: a misspelt `opted-in`
-  // would split every application past the budgets, the one thing a host bringing the split in
-  // gradually asked not to happen.
-  const projects: unknown = options.projects;
-  if (projects !== undefined && projects !== 'all' && projects !== 'opted-in') {
-    throw new RangeError(
-      `@stayingupwind/adapter: functions.split.projects must be 'all' or 'opted-in', got ${JSON.stringify(projects)}`,
-    );
-  }
-  if (!Number.isFinite(maxMiB) || maxMiB <= 0 || maxMiB * MIB > limitBytes) {
-    const whose = limitBytes < MAX_FUNCTION_BYTES ? " (the host's limitBytes)" : '';
-    throw new RangeError(
-      `@stayingupwind/adapter: functions.split.maxMiB must be more than 0 and at most ${String(limitBytes / MIB)}${whose}, got ${String(maxMiB)}`,
-    );
-  }
-  if (!Number.isFinite(maxCodeMiB) || maxCodeMiB <= 0) {
-    throw new RangeError(
-      `@stayingupwind/adapter: functions.split.maxCodeMiB must be more than 0, got ${String(maxCodeMiB)}`,
-    );
-  }
-}
-
-/**
- * The budgets this build splits on, or `undefined` when it keeps every route in one Function: the
- * host's, tightened by the project's own where it wrote any, and none at all where the host does
- * not split, the project said `false`, or the host splits only projects that ask and this one did
- * not.
- */
-export function splitBudget(
-  host: SplitOptions | undefined,
-  project: ProjectSplit | undefined,
-): PlanBudget | undefined {
-  if (host === undefined || project === false) {
-    return undefined;
-  }
-  if (project === undefined && host.projects === 'opted-in') {
-    return undefined;
-  }
-  const asked = typeof project === 'object' ? project : {};
-  return {
-    maxBytes: Math.min(host.maxMiB, asked.maxMiB ?? host.maxMiB) * MIB,
-    maxCodeBytes: Math.min(host.maxCodeMiB, asked.maxCodeMiB ?? host.maxCodeMiB) * MIB,
-  };
-}
 
 /** The module types a Function compiles when it starts. */
 const CODE: ReadonlySet<FunctionModuleType> = new Set(['commonjs', 'esm', 'wasm']);
@@ -175,7 +85,7 @@ export function everyFunction(
 }
 
 /** The Pages Router's kinds: its pages travel together (`unitsOf`). */
-const PAGES_ROUTER: ReadonlySet<Entrypoint['kind']> = new Set(['pages', 'pages-api']);
+export const PAGES_ROUTER: ReadonlySet<Entrypoint['kind']> = new Set(['pages', 'pages-api']);
 
 /** Code every Function carries besides its routes': the middleware's, the hook's. */
 export interface BasePart {
@@ -207,8 +117,19 @@ export interface SplitInput {
   readonly projectDir: string;
   readonly repoRoot?: string | undefined;
   readonly distDir: string;
-  readonly budget: PlanBudget;
+  readonly budget: SplitBudget;
+  /** The most a Function may weigh at all, for where the budgets cannot be held to (`PlanInput`). */
+  readonly limitBytes?: number | undefined;
   readonly reservedFunctions?: number | undefined;
+}
+
+/** What a plan was made from: what each unit is made of, and what everything weighs. */
+export interface SplitAccount {
+  readonly input: SplitInput;
+  readonly units: readonly PlanUnit[];
+  readonly items: ReadonlyMap<string, PlanItem>;
+  /** The pieces known to be in every Function: the middleware's, the hook's, the error pages'. */
+  readonly base: ReadonlySet<string>;
 }
 
 /** A file's size, or nothing for one that is not there to weigh. */
@@ -523,20 +444,26 @@ function baseWeight(
 }
 
 /** Plan the Functions this application is split into, weighed on what its one Function measured. */
-export async function planSplit(input: SplitInput): Promise<PlannedFunction[]> {
+export async function planSplit(
+  input: SplitInput,
+): Promise<{ readonly functions: readonly PlannedFunction[]; readonly account: SplitAccount }> {
   const weights = weightsOf(input);
   const base = await basePieces(input, weights);
   const units: PlanUnit[] = [];
   for (const unit of unitsOf(input.routes, input.every)) {
     units.push(await planUnit(unit, input, weights, base));
   }
-  return planFunctions({
+  const { items } = weights;
+  const functions = planFunctions({
     units,
-    items: weights.items,
-    base: baseWeight(input, units, weights.items),
+    items,
+    base: baseWeight(input, units, items),
     budget: input.budget,
+    aims: input.budget.onlyOverLimit,
+    limitBytes: input.limitBytes,
     reservedFunctions: input.reservedFunctions,
   });
+  return { functions, account: { input, units, items, base } };
 }
 
 /** Where each planned route is, by entrypoint id, for the routes outside the first Function. */
@@ -651,34 +578,27 @@ export function manifestsOf(
   });
 }
 
-/** The plan as the build's record keeps it: per Function, its routes, and what it was expected to weigh. */
+/**
+ * The plan as the build's record keeps it: what the application weighed in one Function, the budgets
+ * it was split on, and per Function its routes and what it was expected to weigh.
+ */
 export function planRecord(
   plan: readonly PlannedFunction[],
   budget: PlanBudget,
+  single: BuiltFunction,
 ): Record<string, unknown> {
+  const inMiB = (bytes: number): number => Number((bytes / MIB).toFixed(2));
+  const { bytes, codeBytes } = weighs(single);
   return {
+    asOne: { sizeMiB: inMiB(bytes), codeMiB: inMiB(codeBytes) },
     budget: { maxMiB: budget.maxBytes / MIB, maxCodeMiB: budget.maxCodeBytes / MIB },
     functions: plan.map((planned) => {
       return {
         name: planned.name,
         routes: planned.ids,
-        expectedMiB: Number((planned.bytes / MIB).toFixed(2)),
-        expectedCodeMiB: Number((planned.codeBytes / MIB).toFixed(2)),
+        expectedMiB: inMiB(planned.bytes),
+        expectedCodeMiB: inMiB(planned.codeBytes),
       };
     }),
   };
-}
-
-/** The budgets this build splits on, and a word to a project that asked a host that does not split. */
-export function buildSplitBudget(
-  options: AdapterOptions,
-  project: ProjectConfig,
-): PlanBudget | undefined {
-  const asked = project.split !== undefined && project.split !== false;
-  if (asked && options.functions?.split === undefined) {
-    console.warn(
-      `@stayingupwind/adapter: ${project.file ?? 'the project'} asks for functions.split, but this host has no size-based split budgets`,
-    );
-  }
-  return splitBudget(options.functions?.split, project.split);
 }

@@ -179,7 +179,7 @@ export function packageOf(file: string): string | undefined {
  * A file as the record names it: from the project for its own, from the package for a
  * dependency's; a module that is not a file (a stub) by its id.
  */
-function displayPath(projectDir: string, file: string): string {
+export function displayPath(projectDir: string, file: string): string {
   if (!path.isAbsolute(file)) {
     // A bundler's own module is marked with a leading NUL, the convention for a virtual one.
     return file.replace(/^\0/u, '');
@@ -227,8 +227,9 @@ export const MAX_FUNCTION_BYTES = RAW_LIMIT_MIB * MIB;
 const MIB_DIGITS = 1;
 /** Enough to show where the room went without printing the whole record. */
 const HEAVIEST_MODULES = 5;
+const LARGE_APPS_DOC = 'https://upwind.surf/docs/develop/large-apps';
 
-function mib(bytes: number): string {
+export function mib(bytes: number): string {
   return `${(bytes / MIB).toFixed(MIB_DIGITS)} MiB`;
 }
 
@@ -585,9 +586,15 @@ export function auditTracedFiles(
  *
  * The message carries the heaviest modules rather than pointing at `dependencies.json`: the
  * build throws here, before that file is written, so in exactly the case where the breakdown is
- * wanted there would be none to read.
+ * wanted there would be none to read. Where the routes were planned into Functions, `holds` says
+ * which are in this one and why they were not divided further (`AppPlan.holds`): the largest module
+ * of an application is all of its code, whose name says nothing of the route to look at.
  */
-export function auditFunctionSize(kind: string, upload: FunctionUpload, deferred = false): void {
+export function auditFunctionSize(
+  kind: string,
+  upload: FunctionUpload & { readonly holds?: string | undefined },
+  deferred = false,
+): void {
   // A Function the caller is still weighing (`deferSizeAudit`) is held to the limit once it is final.
   const over = deferred ? undefined : overLimit(upload.size);
   if (over === undefined) {
@@ -598,7 +605,11 @@ export function auditFunctionSize(kind: string, upload: FunctionUpload, deferred
     .slice(0, HEAVIEST_MODULES)
     .map((module) => `${module.name} (${mib(module.blob.byteLength)})`);
   throw new AuditError(
-    `@stayingupwind/adapter: the ${kind} server bundle is ${over}; its largest modules are ${heaviest.join(', ')}`,
+    [
+      `@stayingupwind/adapter: the ${kind} server bundle is ${over}; its largest modules are ${heaviest.join(', ')}`,
+      ...(upload.holds === undefined ? [] : [upload.holds]),
+      `How to make a Function smaller, and when its routes can be split: ${LARGE_APPS_DOC}`,
+    ].join('\n'),
   );
 }
 
