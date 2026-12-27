@@ -12,7 +12,12 @@ import { type DeploySettings, readDeploySettings } from './config.ts';
 import { type CloudflareCredentials, credentialsName } from './credentials.ts';
 import { type DeployOutcome, deployToAccount, took } from './deploy-run.ts';
 import { readSecrets, reservedNames } from './env.ts';
-import { type BindingCheck, bindingProblems, checkBindings } from './existing-bindings.ts';
+import {
+  type BindingCheck,
+  bindingProblems,
+  checkBindings,
+  ownStoreProblems,
+} from './existing-bindings.ts';
 import { projectNames } from './names.ts';
 import { capacityProblems, describePlan, planJson } from './plan-view.ts';
 import { type Preflight, preflight } from './preflight.ts';
@@ -26,6 +31,7 @@ import {
   unusableBinding,
   unusableSecrets,
 } from './readiness.ts';
+import { recordedStores } from './stores.ts';
 
 /**
  * `upwind deploy`: check what can be checked before building, build for a deploy, check the build
@@ -284,6 +290,24 @@ function preflightForDeploy(
   });
 }
 
+/**
+ * The bindings of `deploy.bindings` to a store of the project's own, which are refused. By all that
+ * the project's mark records (`recordedStores`): a store that a stopped deploy made and did not
+ * record is one that a destroy finds and deletes with the rest.
+ */
+async function ownStoresBound(
+  scope: AccountScope,
+  { bindings, project }: DeploySettings,
+  account: AccountView,
+): Promise<string[]> {
+  if (bindings.length === 0) {
+    return [];
+  }
+  const names = projectNames(project);
+  const made = account.owner === undefined ? {} : await recordedStores(scope, names, account.owner);
+  return ownStoreProblems(bindings, names, made);
+}
+
 /** What `upwind deploy` exits with. */
 export async function runDeploy(
   options: DeployOptions,
@@ -336,7 +360,10 @@ export async function runDeploy(
     scope === undefined || settings.bindings.length === 0
       ? undefined
       : await checkBindings(scope, settings.bindings, projectNames(settings.project));
-  const inspect = (account: AccountView | undefined): number | undefined => {
+  const inspect = (
+    account: AccountView | undefined,
+    own: readonly string[] = [],
+  ): number | undefined => {
     describePlan({
       plan,
       settings,
@@ -366,7 +393,7 @@ export async function runDeploy(
       ...(bound?.problems ?? []),
       ...(account === undefined
         ? []
-        : [...account.problems, ...capacityProblems(plan, settings, account)]),
+        : [...account.problems, ...own, ...capacityProblems(plan, settings, account)]),
     ];
     if (account !== undefined) {
       note({
@@ -383,9 +410,15 @@ export async function runDeploy(
     }
     return options.dryRun ? endDryRun(options, plan) : undefined;
   };
-  if (scope === undefined || options.dryRun) {
-    const account = scope === undefined ? undefined : await readAccount(scope, names, settings);
-    return inspect(account) ?? 0;
+  if (scope === undefined) {
+    return inspect(undefined) ?? 0;
+  }
+  const inspectAccount = async (
+    account: AccountView,
+    from: AccountScope,
+  ): Promise<number | undefined> => inspect(account, await ownStoresBound(from, settings, account));
+  if (options.dryRun) {
+    return (await inspectAccount(await readAccount(scope, names, settings), scope)) ?? 0;
   }
   if ((bound?.problems.length ?? 0) > 0) {
     // Refused before the lock, which is the first thing a deploy writes.
@@ -415,7 +448,7 @@ export async function runDeploy(
         io.observe?.(outcome);
       },
     },
-    inspect,
+    inspectAccount,
   );
   note({
     deploy_ms: Date.now() - deployStartedAt,

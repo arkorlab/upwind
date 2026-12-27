@@ -305,6 +305,9 @@ A page can read the project's own storage while it prerenders — `generateStati
 slugs out of D1 is the case this is for — and `upwind build` is what makes that possible: it hands
 the process that renders a runtime bound to `.upwind/`, the same one `upwind dev` uses, and tells the
 adapter to render in one process because a directory of storage belongs to one runtime at a time.
+Either binds a store under each name the project's `deploy.storage` and `deploy.bindings` give one, so
+`kv('SESSIONS')` finds here what it finds deployed; a kind the project names no store of has one all
+the same, `UPWIND_D1`, `UPWIND_KV` or `UPWIND_R2`.
 
 Two consequences worth knowing before you meet them.
 
@@ -389,10 +392,11 @@ nothing, so a change is seen once the project is built again, and it deploys not
   that asks its own site by one of them reaches this preview rather than the deployment; and each of
   `deploy.checks` is asked once the preview serves. The Functions are given those secrets and
   nothing else of this machine's environment: no `.env` file is read for them.
-- **The storage `deploy.storage` names is bound under the same names**, each a D1 database, KV
-  namespace or R2 bucket of the preview's own: empty as it starts, as a new deployment's is, and gone
-  when it stops. Nothing of `.upwind/`, which `upwind dev` keeps, is read. A PostgreSQL server the
-  Functions connect to is reached over the network from this machine, on `localhost` too.
+- **The stores `deploy.storage` and `deploy.bindings` name are bound under the same names**, each a D1
+  database, KV namespace or R2 bucket of the preview's own: empty as it starts, as a new deployment's
+  is, and gone when it stops. Nothing of `.upwind/`, which `upwind dev` keeps, is read, and nothing of
+  the account. A PostgreSQL server the Functions connect to is reached over the network from this
+  machine, on `localhost` too.
 - **`deploy.images` has the edge transform images** as Cloudflare Images does for a deployment, here
   by Miniflare's Images binding: the same widths and formats, in bytes of its own encoder. Without
   it, each image is answered as it is.
@@ -473,11 +477,13 @@ proposal and remain untouched.
   `--env-file` adds a file's variables to those secrets. Nothing is guessed from the code: storage
   a project does not name is not made.
 - **Resources already on the account are bound, never owned.** `deploy.bindings` binds every
-  Function to a Hyperdrive configuration, another Worker (with an entrypoint), a Durable Object
-  namespace another Worker owns, a Secrets Store secret or Images, by the identifiers Cloudflare's
-  API takes. Each is checked before anything changes where the token can read it — one it cannot
-  is said to be unchecked, and Cloudflare checks it at upload — and none is made, changed or
-  deleted by a deploy, a rollback or a destroy. A preview binds none of them.
+  Function to a KV namespace, an R2 bucket or a D1 database with the data it holds, a Hyperdrive
+  configuration, another Worker (with an entrypoint), a Durable Object namespace another Worker
+  owns, a Secrets Store secret or Images, by the identifiers Cloudflare's API takes. The SDK finds
+  the stores, the Workers and the Durable Objects by the names given here. Each is checked before
+  anything changes where the token can read it — one it cannot is said to be unchecked, and
+  Cloudflare checks it at upload — and none is made, changed or deleted by a deploy, a rollback or a
+  destroy. On this machine each store has a local one in its place, and the others have nothing.
 - **What would be wrong is refused before the account is changed**: a Function built without the
   runtime cache, more Workers than the account can hold beside the ones it has, an account with no
   `workers.dev` subdomain to reach. Each is said, and the run ends. A project that signs users in
@@ -767,8 +773,9 @@ Workflow or account credential is needed. Source changes restart the local runti
 
 `upwind build` also stores these classes in the deployment bundle. `upwind preview` runs the built
 classes in the local Miniflare stack, including native steps, event waits and instance controls.
-Workflow previews bind the KV, R2 and D1 stores declared in `deploy.storage`; those stores and
-Workflow instance state last until the preview stops. Rebuild to preview changed Workflow code.
+Workflow previews bind the KV, R2 and D1 stores that `deploy.storage` and `deploy.bindings` name; those
+stores and Workflow instance state last until the preview stops. Rebuild to preview changed Workflow
+code.
 
 Application code uses `workflow('JOBS')` from `@stayingupwind/sdk` or the sole accessor from
 `@stayingupwind/sdk/workflow`, with the same scoped bridge protocol used by a supporting host.

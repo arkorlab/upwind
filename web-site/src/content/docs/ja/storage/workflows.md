@@ -165,7 +165,7 @@ export class Approval extends WorkflowEntrypoint<Env, Params> {
 - **`step.sleep(name, duration)`** と **`step.sleepUntil(name, date)`** はリソースを占有せずに実行を一時停止します。
 - **`step.waitForEvent(name, { type, timeout? })`** は、アプリがその種類のイベントをインスタンスに送るまで実行を一時停止します。
 - **`event.payload`** は実行の作成時に渡した `params` で、`event.instanceId` はその ID です。
-- **`this.env`** にはホストがバインドしたものが入ります。ローカルではプロジェクトのストレージ（`UPWIND_D1`、`UPWIND_KV`、`UPWIND_R2`）、Durable Objects、宣言した AI バインディング、ほかの登録済み Workflow です。
+- **`this.env`** にはホストがバインドしたものが入ります。ローカルではプロジェクトのストレージ（`UPWIND_D1`、`UPWIND_KV`、`UPWIND_R2`）、Durable Objects、宣言した AI バインディング、ほかの登録済み Workflow です。:badge[次のリリース]{tone="next"} 設定ファイルに書いたストアは、[その名前](/docs/storage/overview#two-databases-in-one-project)で入ります。
 - **クラスは Durable Object と同様に単独でバンドルされます。** アプリ側ではクラス自体をインポートしません。型が必要な場合に限り `import type` を使ってください。
 
 ### 登録する
@@ -268,7 +268,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
 ### `upwind preview` での動作
 
-`upwind preview` はビルド済みのクラスをローカル環境で実行し、ネイティブのステップ、イベント待機、インスタンス操作に対応します。クラスには `deploy.storage` で宣言した D1、KV、R2 のストレージがバインドされます。プレビュー用に新規作成され、各インスタンスの状態とともにプレビューを停止するまで維持されます。Workflow のコードを変更したら再ビルドしてプレビューしてください。[ビルド結果をプレビューする](/docs/deploy/preview)を参照してください。
+`upwind preview` はビルド済みのクラスをローカル環境で実行し、ネイティブのステップ、イベント待機、インスタンス操作に対応します。クラスには、設定ファイルに書いた D1、KV、R2 のストアがバインドされます。プレビュー用に新規作成され、各インスタンスの状態とともにプレビューを停止するまで維持されます。Workflow のコードを変更したら再ビルドしてプレビューしてください。[ビルド結果をプレビューする](/docs/deploy/preview)を参照してください。
 
 ### ホストが提供するもの
 

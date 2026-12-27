@@ -1,6 +1,6 @@
 import { execFile as execFileCallback } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -140,6 +140,10 @@ describe("a project's deploy settings", () => {
           secretName: 'stripe_key',
         },
         IMAGES: { type: 'images' },
+        SESSIONS: { type: 'kv', id: '00112233445566778899aabbccddeeff' },
+        UPLOADS: { type: 'r2', bucket: 'uploads' },
+        MEDIA: { type: 'r2', bucket: 'media-eu', jurisdiction: 'eu' },
+        ORDERS: { type: 'd1', id: '0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d' },
       },
     };
 
@@ -162,6 +166,15 @@ describe("a project's deploy settings", () => {
       { type: 'images', name: 'IMAGES' },
       { type: 'kv_namespace', id: 'x' },
       { binding: 'DB', type: 'd1' },
+      // A store by its title or name, which Cloudflare binds by its id.
+      { type: 'kv', id: 'sessions' },
+      { type: 'd1', id: 'orders' },
+      { type: 'd1', id: '0123456789abcdef0123456789abcdef' },
+      // And a bucket by what no bucket is called, or in a jurisdiction that is no word.
+      { type: 'r2', bucket: 'My Bucket' },
+      { type: 'r2', bucket: 'ab' },
+      { type: 'r2', bucket: 'uploads', jurisdiction: 'EU' },
+      { type: 'r2', id: 'uploads' },
     ]) {
       await expect(
         readProjectConfig(projectWith('upwind.json', { deploy: { bindings: { X: binding } } })),
@@ -235,6 +248,27 @@ async function projectDir(files: Record<string, string>): Promise<string> {
 const CRON = { path: '/api/cron', schedule: '0 5 * * *' };
 /** What a host called the file before the adapter had a name of its own, and still answers to. */
 const EARLIER = ['host.config.ts', 'host.jsonc', 'host.json'];
+
+/**
+ * A project's configuration, read by Node itself rather than by the test runner's transform, and
+ * what is said on the way.
+ *
+ * `next build` loads this adapter in Node, and it is Node's own type stripping that has to read an
+ * `upwind.config.ts` — a transform that is more forgiving than Node's would let a config through
+ * here and fail the build.
+ */
+async function readByNode(
+  dir: string,
+): Promise<{ readonly config: unknown; readonly said: string }> {
+  const loader = path.join(import.meta.dirname, '../src/project-config.ts');
+  const { stdout, stderr } = await execFile(process.execPath, [
+    '--input-type=module',
+    '-e',
+    `const { readProjectConfig } = await import(${JSON.stringify(pathToFileURL(loader).href)});
+     process.stdout.write(JSON.stringify(await readProjectConfig(${JSON.stringify(dir)})));`,
+  ]);
+  return { config: JSON.parse(stdout), said: stderr };
+}
 
 describe('readProjectConfig', () => {
   afterEach(cleanup);
@@ -435,13 +469,6 @@ export default { crons: [{ path: '/api/cron', schedule }] } satisfies {
     });
   });
 
-  /**
-   * The same, run by Node itself rather than by the test runner's transform.
-   *
-   * `next build` loads this adapter in Node, and it is Node's own type stripping that has to read
-   * an `upwind.config.ts` — a transform that is more forgiving than Node's would let a config
-   * through here and fail the build.
-   */
   it('is read by Node itself, whose type stripping is what a build has', async () => {
     const dir = await projectDir({
       'upwind.config.ts': `interface Job { path: string; schedule: string }
@@ -449,15 +476,109 @@ const crons: Job[] = [{ path: '/api/cron', schedule: '0 5 * * *' }];
 export default { crons };
 `,
     });
-    const loader = path.join(import.meta.dirname, '../src/project-config.ts');
-    const { stdout } = await execFile(process.execPath, [
-      '--input-type=module',
-      '-e',
-      `const { readProjectConfig } = await import(${JSON.stringify(pathToFileURL(loader).href)});
-       process.stdout.write(JSON.stringify(await readProjectConfig(${JSON.stringify(dir)})));`,
-    ]);
 
-    expect(JSON.parse(stdout)).toStrictEqual({ file: 'upwind.config.ts', crons: [CRON] });
+    await expect(readByNode(dir)).resolves.toStrictEqual({
+      config: { file: 'upwind.config.ts', crons: [CRON] },
+      said: '',
+    });
+  });
+
+  it.each([
+    ['names no type', '{"name":"shop"}'],
+    ['says it is CommonJS', '{"name":"shop","type":"commonjs"}'],
+    ['says it is ES modules', '{"name":"shop","type":"module"}'],
+  ])(
+    'is an ES module by its default export where the package %s, and nothing is said of it',
+    async (_, manifest) => {
+      const dir = await projectDir({
+        'package.json': manifest,
+        'upwind.config.ts': `const path: string = '/api/cron';
+export default { crons: [{ path, schedule: '0 5 * * *' }] };
+`,
+      });
+
+      await expect(readByNode(dir)).resolves.toStrictEqual({
+        config: { file: 'upwind.config.ts', crons: [CRON] },
+        said: '',
+      });
+    },
+  );
+
+  it('is an ES module for a project that is reached through a link', async () => {
+    const dir = await projectDir({
+      'package.json': '{"name":"shop","type":"commonjs"}',
+      'upwind.config.ts': `const path: string = '/api/cron';
+export default { crons: [{ path, schedule: '0 5 * * *' }] };
+`,
+    });
+    const link = path.join(await projectDir({}), 'app');
+    await symlink(dir, link, 'dir');
+
+    await expect(readByNode(link)).resolves.toStrictEqual({
+      config: { file: 'upwind.config.ts', crons: [CRON] },
+      said: '',
+    });
+  });
+
+  it.each([
+    [
+      'has a comment above it',
+      `/**
+ * What \`upwind deploy\` reads. Not \`module.exports\`:
+ */
+export default { crons: [{ path: '/api/cron' as string, schedule: '0 5 * * *' }] };
+`,
+    ],
+    [
+      'is an export list’s',
+      `const config = { crons: [{ path: '/api/cron' as string, schedule: '0 5 * * *' }] };
+export { config as default };
+`,
+    ],
+  ])('is an ES module where its default export %s', async (_, source) => {
+    for (const manifest of ['{"name":"shop"}', '{"name":"shop","type":"commonjs"}']) {
+      const dir = await projectDir({ 'package.json': manifest, 'upwind.config.ts': source });
+
+      await expect(readByNode(dir)).resolves.toStrictEqual({
+        config: { file: 'upwind.config.ts', crons: [CRON] },
+        said: '',
+      });
+    }
+  });
+
+  it.each([
+    [
+      'it is written as CommonJS',
+      `const path: string = '/api/cron';
+module.exports = { crons: [{ path, schedule: '0 5 * * *' }] };
+`,
+    ],
+    [
+      'only a comment of it has a default export',
+      `/*
+export default { crons: [] };
+*/
+module.exports = { crons: [{ path: '/api/cron' as string, schedule: '0 5 * * *' }] };
+`,
+    ],
+    [
+      'only a text of it has a default export',
+      `const example: string = \`
+export default { crons: [] };
+\`;
+module.exports = { crons: example === '' ? [] : [{ path: '/api/cron', schedule: '0 5 * * *' }] };
+`,
+    ],
+  ])('is read as CommonJS where %s', async (_, source) => {
+    const dir = await projectDir({
+      'package.json': '{"name":"shop"}',
+      'upwind.config.ts': source,
+    });
+
+    await expect(readByNode(dir)).resolves.toStrictEqual({
+      config: { file: 'upwind.config.ts', crons: [CRON] },
+      said: '',
+    });
   });
 
   it('fails the build with the file’s name when the config’s own code throws', async () => {

@@ -8,7 +8,7 @@ const METADATA: WorkerMetadata = {
   compatibility_flags: ['nodejs_compat'],
   bindings: [
     { type: 'secret_text', name: 'TOKEN', text: 'secret' },
-    { type: 'd1', name: 'DB', id: 'database-uuid' },
+    { type: 'd1', name: 'DB', database_id: 'database-uuid' },
     {
       type: 'service',
       name: 'ARKOR_PREFETCH',

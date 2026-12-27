@@ -85,6 +85,13 @@ export interface AdapterConfig {
 
 type ReadProjectConfig = (projectDir: string) => Promise<AdapterConfig>;
 
+/**
+ * The adapter's reader of a configuration, by an entry of its own. The adapter whole is some 70 ms
+ * to load, and each render worker of a build asks for its reader alone (`named-stores.ts`): loaded
+ * whole there, it made every `upwind build` of a project with a configuration 150 ms longer.
+ */
+const ADAPTER_READER = `${ADAPTER_PACKAGE}/project-config`;
+
 /** The project's adapter's reader of its configuration, refused if it is not this command's version. */
 export async function adapterReader(projectDir: string): Promise<ReadProjectConfig> {
   const adapter = resolveFromProject(projectDir, ADAPTER_PACKAGE);
@@ -99,15 +106,16 @@ export async function adapterReader(projectDir: string): Promise<ReadProjectConf
       `${ADAPTER_PACKAGE} ${adapterVersion ?? '(unknown version)'} is installed in ${projectDir}, and this is upwind ${version ?? '(unknown version)'} — install the same version of both`,
     );
   }
-  const module = (await import(pathToFileURL(adapter).href)) as {
-    readProjectConfig?: ReadProjectConfig;
-  };
-  if (module.readProjectConfig === undefined) {
+  const entry = resolveFromProject(projectDir, ADAPTER_READER);
+  const { readProjectConfig } = (
+    entry === undefined ? {} : await import(pathToFileURL(entry).href)
+  ) as { readonly readProjectConfig?: ReadProjectConfig };
+  if (readProjectConfig === undefined) {
     throw new Error(
       `the ${ADAPTER_PACKAGE} installed in ${projectDir} cannot read a deploy configuration; install matching upwind packages`,
     );
   }
-  return module.readProjectConfig;
+  return readProjectConfig;
 }
 
 /** The project's own name, from its `package.json`. */

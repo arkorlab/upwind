@@ -191,13 +191,16 @@ deploy.secrets names STRIPE_KEY, which neither the environment nor an --env-file
 
 `bindings` の各項目は、アカウントにすでにあるリソースを参照します。デプロイはそのリソースをすべての Function にバインドしますが、作成、変更、削除は一切行いません。種類ごとに、Cloudflare の Workers API がその種類で受け付ける識別子だけを指定でき、それ以外のキーはエラーになります。そのため、Wrangler の設定項目をそのまま渡すことはできません。
 
-| `type`                 | フィールド                                                                          |
-| ---------------------- | ----------------------------------------------------------------------------------- |
-| `hyperdrive`           | `id`: 小文字の 16 進数 32 桁                                                        |
-| `service`              | `service`: Worker 名、`entrypoint`: エクスポート名（省略可）                        |
-| `durable-object`       | `className`: 別の Worker がエクスポートするクラス、`scriptName`: その Worker の名前 |
-| `secrets-store-secret` | `storeId`: 小文字の 16 進数 32 桁、`secretName`: 英字、数字、`_`、`-`               |
-| `images`               | なし                                                                                |
+| `type`                                 | フィールド                                                                          |
+| -------------------------------------- | ----------------------------------------------------------------------------------- |
+| `kv` :badge[次のリリース]{tone="next"} | `id`: 小文字の 16 進数 32 桁                                                        |
+| `r2` :badge[次のリリース]{tone="next"} | `bucket`: バケット名、`jurisdiction`: `eu` など、バケットを作った管轄区域（省略可） |
+| `d1` :badge[次のリリース]{tone="next"} | `id`: 小文字の UUID                                                                 |
+| `hyperdrive`                           | `id`: 小文字の 16 進数 32 桁                                                        |
+| `service`                              | `service`: Worker 名、`entrypoint`: エクスポート名（省略可）                        |
+| `durable-object`                       | `className`: 別の Worker がエクスポートするクラス、`scriptName`: その Worker の名前 |
+| `secrets-store-secret`                 | `storeId`: 小文字の 16 進数 32 桁、`secretName`: 英字、数字、`_`、`-`               |
+| `images`                               | なし                                                                                |
 
 デプロイが確認する内容、必要な権限、まだ対応していないものは [Cloudflare へのデプロイ](/docs/deploy/cloudflare#resources-already-on-your-account)で説明しています。
 
