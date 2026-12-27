@@ -1125,6 +1125,18 @@ async function run(origin) {
         }),
       );
     }
+
+    // 20: the middleware passes over a path with a dot in it, and a Function drew a card for each. The
+    // first way to stop that also took the English cards from the build's files, and they said 500.
+    await check('a card is a picture in both languages, and in no other', async () => {
+      for (const card of ['/opengraph-image', '/community/opengraph-image']) {
+        for (const pathname of [card, `/ja${card}`]) {
+          const { status, headers } = await fetch(`${origin}${pathname}`);
+          assert.deepEqual([status, headers.get('content-type')], [200, 'image/png'], pathname);
+        }
+        assert.equal((await fetch(`${origin}/x.1${card}`)).status, 404, `/x.1${card}`);
+      }
+    });
   } finally {
     await browser.close();
   }

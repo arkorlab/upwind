@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 
 import { COMMUNITY_COPY, PEOPLE, type Person } from '@/content/community.ts';
 import { locales } from '@/i18n/locales.ts';
-import { frameLocale } from '@/i18n/resolve-locale.ts';
+import { resolveLocale } from '@/i18n/resolve-locale.ts';
 import { avatarOf } from '@/lib/avatar.ts';
 import { identicon } from '@/lib/identicon.ts';
 import { shareCard } from '@/lib/share-card.ts';
@@ -58,6 +58,6 @@ async function faceOf(person: Person): Promise<string> {
 export default async function Image(props: {
   readonly params: Promise<{ readonly locale: string }>;
 }): Promise<ImageResponse> {
-  const { title } = COMMUNITY_COPY[frameLocale((await props.params).locale)];
+  const { title } = COMMUNITY_COPY[resolveLocale((await props.params).locale)];
   return shareCard({ title, faces: await Promise.all(PEOPLE.map((person) => faceOf(person))) });
 }

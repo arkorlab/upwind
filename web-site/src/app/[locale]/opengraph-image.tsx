@@ -3,7 +3,7 @@ import type { ImageResponse } from 'next/og';
 import { dictionary } from '@/content/dictionary.ts';
 import { en } from '@/content/en.ts';
 import { locales } from '@/i18n/locales.ts';
-import { frameLocale } from '@/i18n/resolve-locale.ts';
+import { resolveLocale } from '@/i18n/resolve-locale.ts';
 import { shareCard, SHARE_CARD_SIZE } from '@/lib/share-card.ts';
 
 /**
@@ -36,6 +36,6 @@ export function generateStaticParams(): { locale: string }[] {
 export default async function Image(props: {
   readonly params: Promise<{ readonly locale: string }>;
 }): Promise<ImageResponse> {
-  const { hero } = dictionary(frameLocale((await props.params).locale));
+  const { hero } = dictionary(resolveLocale((await props.params).locale));
   return shareCard({ title: hero.title });
 }
