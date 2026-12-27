@@ -1,5 +1,6 @@
 import { type Blocker, blockersOf, type RunCommand } from './blockers.ts';
-import { type EditPlan, lineDiff, planEdits } from './edits.ts';
+import { type EditPlan, planEdits } from './edits.ts';
+import { lineDiff } from './line-diff.ts';
 import { pnpmBuildsStep } from './pnpm.ts';
 import type { ProjectFacts } from './project.ts';
 import { remaining } from './steps.ts';

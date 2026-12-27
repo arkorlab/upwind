@@ -245,6 +245,8 @@ function moduleKindOf(facts: ProjectFacts, file: string, text: string): 'esm' | 
 
 /** The module `createRequire` is imported from, as either name of it is written. */
 const NODE_MODULE = new Set(['module', 'node:module']);
+/** Where the Workflow SDK's `withWorkflow` is imported from. */
+const WORKFLOW_NEXT = new Set(['workflow/next']);
 
 /** The parsed program of a config, as rolldown's parser gives it. */
 type Program = ReturnType<typeof parseAst>;
@@ -290,24 +292,23 @@ function parsedConfig(
 }
 
 /**
- * Whether the config imports `createRequire` from `node:module` under its own name, as it runs: an
+ * Whether the config imports `name` from one of these modules under its own name, as it runs: an
  * import declaration of the module itself, parsed — not text that reads like one, in a string or a
  * comment — and of a value, not of a type alone.
  */
-function importsCreateRequire(program: Program): boolean {
+function imports(program: Program, name: string, modules: ReadonlySet<string>): boolean {
   return program.body.some((node) => {
     return (
       node.type === 'ImportDeclaration' &&
       node.importKind !== 'type' &&
-      NODE_MODULE.has(node.source.value) &&
+      modules.has(node.source.value) &&
       node.specifiers.some((specifier) => {
         return (
           specifier.type === 'ImportSpecifier' &&
           specifier.importKind !== 'type' &&
-          specifier.local.name === 'createRequire' &&
+          specifier.local.name === name &&
           // `createRequire`, or `'createRequire'` written as a string.
-          (field(specifier.imported, 'name') ?? field(specifier.imported, 'value')) ===
-            'createRequire'
+          (field(specifier.imported, 'name') ?? field(specifier.imported, 'value')) === name
         );
       })
     );
@@ -321,7 +322,7 @@ function importsCreateRequire(program: Program): boolean {
  * call could reach another, or none.
  */
 function createRequireIn(program: Program, text: string): 'imported' | 'add' | 'unclear' {
-  if (importsCreateRequire(program)) {
+  if (imports(program, 'createRequire', NODE_MODULE)) {
     return 'imported';
   }
   return /\bcreateRequire\b/u.test(text) ? 'unclear' : 'add';
@@ -371,11 +372,35 @@ function constantAt(program: Program, name: unknown): unknown {
   return undefined;
 }
 
+/** A value at the top of the program: itself, or what the `const` it names is declared as there. */
+function valueOf(program: Program, value: unknown): unknown {
+  const at = unwrapped(value);
+  return field(at, 'type') === 'Identifier'
+    ? unwrapped(constantAt(program, field(at, 'name')))
+    : at;
+}
+
+/**
+ * The config a value is, or, where it is the Workflow SDK's `withWorkflow(…)`, the one that is given:
+ * every app of that SDK's exports its config so, and it hands on all that is in it. No other wrapper
+ * is looked into, since it may make a config of its own from the one it is given.
+ */
+function configIn(program: Program, value: unknown): unknown {
+  const callee = field(value, 'callee');
+  const given = field(value, 'arguments');
+  return field(callee, 'name') === 'withWorkflow' &&
+    imports(program, 'withWorkflow', WORKFLOW_NEXT) &&
+    Array.isArray(given)
+    ? valueOf(program, given[0])
+    : value;
+}
+
 /**
  * The object the config exports, from the top of the program alone: the one `export default …` or
- * `module.exports = …` there is, an object itself or a `const` declared there as one. Nothing where it
- * is not that plain — two exports, a config a function wraps or makes, a name declared with `let` —
- * since a line added to another object would do nothing, or reach a binding of another scope.
+ * `module.exports = …` there is, an object itself or a `const` declared there as one, as it is or in
+ * the Workflow SDK's `withWorkflow(…)`. Nothing where it is not that plain — two exports, a config
+ * another function wraps or makes, a name declared with `let` — since a line added to another object
+ * would do nothing, or reach a binding of another scope.
  */
 function exportedObject(program: Program): AstNode | undefined {
   const exported = program.body.flatMap((statement) => {
@@ -386,11 +411,8 @@ function exportedObject(program: Program): AstNode | undefined {
       ? [field(statement.expression, 'right')]
       : [];
   });
-  const value = unwrapped(exported.length === 1 ? exported[0] : undefined);
-  const object =
-    field(value, 'type') === 'Identifier'
-      ? unwrapped(constantAt(program, field(value, 'name')))
-      : value;
+  const value = valueOf(program, exported.length === 1 ? exported[0] : undefined);
+  const object = configIn(program, value);
   return isAstNode(object) && object.type === 'ObjectExpression' ? object : undefined;
 }
 
@@ -539,99 +561,4 @@ export function planEdits(facts: ProjectFacts, version: string): EditPlan {
     gitignoreEdit(facts),
   ].filter((edit): edit is FileEdit => edit !== undefined);
   return { edits, manual };
-}
-
-/** How long a common run of lines is from each pair of places on: a longest common subsequence. */
-function commonLengths(
-  a: readonly string[],
-  b: readonly string[],
-): (i: number, j: number) => number {
-  const columns = b.length + 1;
-  const lengths = new Int32Array((a.length + 1) * columns);
-  const at = (i: number, j: number): number => lengths[i * columns + j] ?? 0;
-  for (let i = a.length - 1; i >= 0; i -= 1) {
-    for (let j = b.length - 1; j >= 0; j -= 1) {
-      lengths[i * columns + j] =
-        a[i] === b[j] ? at(i + 1, j + 1) + 1 : Math.max(at(i + 1, j), at(i, j + 1));
-    }
-  }
-  return at;
-}
-
-interface DiffLine {
-  readonly mark: ' ' | '+' | '-';
-  readonly text: string;
-}
-
-/** Every line of both texts, marked kept, taken out or put in; what goes said before what comes. */
-function compared(a: readonly string[], b: readonly string[]): DiffLine[] {
-  const length = commonLengths(a, b);
-  const out: DiffLine[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < a.length || j < b.length) {
-    const left = a[i];
-    const right = b[j];
-    if (left !== undefined && left === right) {
-      out.push({ mark: ' ', text: left });
-      i += 1;
-      j += 1;
-    } else if (
-      left !== undefined &&
-      (right === undefined || length(i + 1, j) >= length(i, j + 1))
-    ) {
-      out.push({ mark: '-', text: left });
-      i += 1;
-    } else {
-      out.push({ mark: '+', text: right ?? '' });
-      j += 1;
-    }
-  }
-  return out;
-}
-
-/**
- * The same, with only what is between the lines both begin and end with compared: that takes memory
- * by the lines of one times the lines of the other, and a file may be long and its change short.
- */
-function marked(a: readonly string[], b: readonly string[]): DiffLine[] {
-  const shorter = Math.min(a.length, b.length);
-  let start = 0;
-  while (start < shorter && a[start] === b[start]) {
-    start += 1;
-  }
-  let end = 0;
-  while (end < shorter - start && a.at(-1 - end) === b.at(-1 - end)) {
-    end += 1;
-  }
-  const kept = (text: string): DiffLine => ({ mark: ' ', text });
-  return [
-    ...a.slice(0, start).map((text) => kept(text)),
-    ...compared(a.slice(start, a.length - end), b.slice(start, b.length - end)),
-    ...a.slice(a.length - end).map((text) => kept(text)),
-  ];
-}
-
-/**
- * The lines that differ between two texts, with a line of context either side and `…` where lines
- * are left out: `-` taken out, `+` put in.
- */
-export function lineDiff(before: string | undefined, after: string): string[] {
-  const a = before === undefined ? [] : before.replace(/\n$/u, '').split('\n');
-  const out = marked(a, after.replace(/\n$/u, '').split('\n'));
-  const near = (index: number): boolean =>
-    out.slice(Math.max(0, index - 1), index + 2).some((line) => line.mark !== ' ');
-  const shown: string[] = [];
-  let last = -1;
-  for (const [index, line] of out.entries()) {
-    if (!near(index)) {
-      continue;
-    }
-    if (last !== -1 && index > last + 1) {
-      shown.push('  …');
-    }
-    shown.push(`${line.mark} ${line.text}`);
-    last = index;
-  }
-  return shown;
 }
