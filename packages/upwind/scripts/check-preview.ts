@@ -57,6 +57,9 @@ const SERVING = /^upwind: serving \S+ at (\S+)/mu;
 const NO_CACHE_HOST = "built without the runtime cache's host";
 const OK = 200;
 const SERVER_ERROR = 500;
+const KIB = 1024;
+/** What each of the routes added to the copy weighs, in KiB. */
+const HEAVY_KIB = 1536;
 /** How much of what the project weighs in one Function a Worker may hold when it has to be split. */
 const TIGHT = 0.9;
 /** The Functions the routes are in, among all of a build's. */
@@ -79,6 +82,23 @@ async function withStorageAndImages(dir: string): Promise<void> {
   };
   const deploy = { ...config.deploy, storage: { UPWIND_D1: 'd1' }, images: true };
   await writeFile(file, `${JSON.stringify({ ...config, deploy }, undefined, 2)}\n`);
+}
+
+/**
+ * The copy given two routes of a megabyte and a half each. Nearly all the fixture weighs is Next.js,
+ * which every Worker carries, and with nothing else to divide no limit below that whole would leave
+ * room for its heaviest route.
+ */
+async function withHeavyRoutes(dir: string): Promise<void> {
+  for (const name of ['heavy-a', 'heavy-b']) {
+    const text = name.repeat((HEAVY_KIB * KIB) / name.length);
+    const file = path.join(dir, 'app', 'api', name, 'route.js');
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(
+      file,
+      `export function GET(request) {\n  return new Response(\`\${request.url} ${text}\`);\n}\n`,
+    );
+  }
 }
 
 /** Ask the build once: it has to pass, and say nothing of a missing cache host. */
@@ -316,6 +336,7 @@ async function main(): Promise<void> {
   await packAll(out);
   const dir = await copyFixture(out, VERSION);
   await withStorageAndImages(dir);
+  await withHeavyRoutes(dir);
   say('installing and building');
   succeed('npm', ['install', '--no-audit', '--no-fund'], dir);
   succeed(process.execPath, [cliOf(dir), 'build', dir], dir);

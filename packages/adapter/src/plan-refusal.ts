@@ -47,10 +47,10 @@ function sizedAs(label: string, bytes: number): Part {
 /**
  * What a plan is refused with, and what has to be built first to know that it is right.
  *
- * The plan goes by what each route's trace names, and a trace may name more than the route reaches.
- * That of a route that imports WebAssembly names every file of `node_modules`: beside four packages
- * of 23 MiB, each of them another route's, such a route was taken for one of 94 MiB where it is one
- * of 2, and an application that five Workers hold was refused.
+ * The plan goes by what each route's trace names, and a trace may name more than the route reaches
+ * (`swept-traces.ts` tells of the one kind it knows). A route of 2 MiB whose trace named four
+ * packages of other routes was taken for one of 94 MiB, and an application that five Workers hold
+ * was refused.
  */
 export interface Refusal {
   readonly error: AuditError;

@@ -1,0 +1,268 @@
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import type { RouteCode } from '../src/collect.ts';
+import type { BuiltFunction } from '../src/function.ts';
+import { planSplit } from '../src/split.ts';
+import { reachedFiles } from '../src/swept-traces.ts';
+import { tracedFiles } from '../src/traced-files.ts';
+
+/**
+ * What is made of the trace Next.js writes for an output that imports a `.wasm`, which names every
+ * file of every installed package. The installations here are laid out on disk as a package manager
+ * lays them, since what a package requires is found there.
+ */
+
+const MIB = 1024 * 1024;
+/** What Turbopack links a package it left out of the chunks under. */
+const LINK = '.next/node_modules/pg-587764f78a6c7a9c';
+const NEXT_COMMAND = 'node_modules/next/dist/bin/next';
+
+/** A project on disk, and all that was written into it as the trace of such an output lists it. */
+interface Application {
+  readonly project: string;
+  readonly distDir: string;
+  readonly trace: Record<string, string>;
+}
+
+/** Every directory a case made, removed once the case has run, however it ended. */
+const roots: string[] = [];
+
+async function place(app: Application, name: string): Promise<string> {
+  const file = path.join(app.project, ...name.split('/'));
+  await mkdir(path.dirname(file), { recursive: true });
+  app.trace[name] = file;
+  return file;
+}
+
+async function write(app: Application, name: string, contents = ''): Promise<string> {
+  const file = await place(app, name);
+  await writeFile(file, contents);
+  return file;
+}
+
+async function link(app: Application, name: string, target: string): Promise<void> {
+  const file = await place(app, name);
+  await symlink(path.join(app.project, ...target.split('/')), file, 'dir');
+}
+
+/** A package at `at`, with its manifest, its code, and the files named. */
+async function install(
+  app: Application,
+  at: string,
+  manifest: Readonly<Record<string, unknown>> = {},
+  files: readonly string[] = [],
+): Promise<void> {
+  await write(app, `${at}/package.json`, JSON.stringify({ version: '1.0.0', ...manifest }));
+  await write(app, `${at}/index.js`);
+  for (const file of files) await write(app, `${at}/${file}`);
+}
+
+/** Next.js, as every application has it, and the build's own code for one route. */
+async function application(): Promise<Application> {
+  const directory = await mkdtemp(path.join(tmpdir(), 'swept-traces-'));
+  const project = await realpath(directory);
+  roots.push(project);
+  const app = { project, distDir: path.join(project, '.next'), trace: {} };
+  await install(app, 'node_modules/next', {}, ['dist/bin/next']);
+  await write(app, '.next/server/chunks/route.js');
+  return app;
+}
+
+/** The packages whose code is among `files`, by the directory each is in. */
+function packagesIn({ project }: Application, files: readonly string[]): string[] {
+  return files
+    .filter((file) => file.endsWith('index.js') && file.includes('node_modules'))
+    .map((file) => path.relative(project, path.dirname(file)).split(path.sep).join('/'))
+    .toSorted((a, b) => a.localeCompare(b, 'en'));
+}
+
+function reached(
+  { distDir }: Application,
+  assets: Readonly<Record<string, string>>,
+  wasm: readonly string[] = [],
+): Promise<readonly string[]> {
+  return reachedFiles({ assets, wasm }, distDir, new Map());
+}
+
+/** The names of the files a Function carries for the application to read. */
+function carried(
+  { project, distDir }: Application,
+  assets: Readonly<Record<string, string>>,
+): string[] {
+  return tracedFiles([{ assets }], project, distDir).map(({ name }) => name);
+}
+
+function codeOf({ project }: Application, name: string): string {
+  return path.join(project, 'node_modules', name, 'index.js');
+}
+
+/** The application built as one Function: a MiB of Next.js, and 35 for each package. */
+function builtWith(app: Application, packages: readonly string[]): BuiltFunction {
+  const inputs = [
+    { file: codeOf(app, 'next'), bytes: MIB },
+    ...packages.map((name) => ({ file: codeOf(app, name), bytes: 35 * MIB })),
+  ];
+  const byteLength = inputs.reduce((total, { bytes }) => total + bytes, 0);
+  const blob = { sha256: 'a'.repeat(64), byteLength, contentType: 'text/javascript' };
+  return {
+    spec: {
+      mainModule: 'index.mjs',
+      modules: [{ name: 'app.cjs', type: 'commonjs', blob }],
+      compatibilityDate: '2026-09-15',
+      compatibilityFlags: ['nodejs_compat'],
+    },
+    dependencies: {} as BuiltFunction['dependencies'],
+    sourceMaps: [],
+    inputs,
+    wasm: [],
+  };
+}
+
+function route(id: string, assets: Record<string, string>): RouteCode {
+  return {
+    id,
+    kind: 'app-route',
+    module: undefined,
+    edge: undefined,
+    chunks: [],
+    wasm: [],
+    assets,
+  };
+}
+
+describe('a trace that names all of node_modules', () => {
+  afterEach(async () => {
+    await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  });
+
+  it('reaches the packages its chunks are linked to, and what each of those requires', async () => {
+    const app = await application();
+    await install(app, 'node_modules/pg', {
+      dependencies: { 'pg-types': '2', '@pg/pool': '1' },
+      optionalDependencies: { 'pg-cloudflare': '1', 'pg-native-that-is-not-here': '1' },
+      peerDependencies: { 'pg-host': '1' },
+    });
+    await install(app, 'node_modules/pg/node_modules/pg-types');
+    await install(app, 'node_modules/pg-types');
+    await install(app, 'node_modules/@pg/pool');
+    await install(app, 'node_modules/@pg/other');
+    await install(app, 'node_modules/pg-cloudflare');
+    await install(app, 'node_modules/pg-host');
+    await install(app, 'node_modules/heavy');
+    await write(app, 'node_modules/.prisma/client/index.js');
+    await write(app, 'node_modules/with-no-manifest/index.js');
+    await link(app, LINK, 'node_modules/pg');
+    await link(app, '.next/node_modules/none-0123456789abcdef', 'node_modules/with-no-manifest');
+    const files = await reached(app, app.trace);
+
+    expect(packagesIn(app, files)).toStrictEqual([
+      'node_modules/.prisma/client',
+      'node_modules/@pg/pool',
+      'node_modules/pg',
+      'node_modules/pg-cloudflare',
+      'node_modules/pg-host',
+      'node_modules/pg/node_modules/pg-types',
+      'node_modules/with-no-manifest',
+    ]);
+  });
+
+  it('reaches the code and the WebAssembly of the build, and none of a package it does not', async () => {
+    const app = await application();
+    const theirs = await write(app, 'node_modules/heavy/engine.wasm');
+    const own = await write(app, '.next/server/chunks/add.wasm');
+    const files = await reached(app, app.trace, [theirs, own]);
+
+    expect(files).toContain(app.trace['.next/server/chunks/route.js']);
+    expect(files).toContain(own);
+    expect(files).not.toContain(theirs);
+  });
+
+  it('reaches them through the links of a store that keeps every package apart', async () => {
+    const app = await application();
+    const pg = 'node_modules/.pnpm/pg@1.0.0/node_modules/pg';
+    const types = 'node_modules/.pnpm/pg-types@2.0.0/node_modules/pg-types';
+    const heavy = 'node_modules/.pnpm/heavy@1.0.0/node_modules/heavy';
+    await install(app, pg, { dependencies: { 'pg-types': '2' } });
+    await install(app, types);
+    await install(app, heavy);
+    await link(app, 'node_modules/.pnpm/pg@1.0.0/node_modules/pg-types', types);
+    await link(app, 'node_modules/pg', pg);
+    await link(app, 'node_modules/heavy', heavy);
+    await link(app, LINK, pg);
+    const files = await reached(app, app.trace);
+
+    expect(packagesIn(app, files)).toStrictEqual([types, pg]);
+  });
+
+  it('has a Function carry what the application reads of its own, and no declaration', async () => {
+    const app = await application();
+    // An npm alias, `"zod3": "npm:zod@3"`: taken for a file to carry, it failed the build.
+    await install(app, 'node_modules/zod3', { name: 'zod' }, ['index.d.cts']);
+    await install(app, 'node_modules/ai', { name: 'ai' }, ['index.d.mts']);
+    await write(app, 'data/terms.txt');
+
+    expect(carried(app, app.trace)).toStrictEqual(['data/terms.txt']);
+  });
+
+  it('has it carry every declaration where the application asks for some to be traced', async () => {
+    const app = await application();
+    await install(app, 'node_modules/ai', { name: 'ai' }, ['index.d.mts']);
+    await install(app, 'node_modules/zod', { name: 'zod' }, ['index.d.ts']);
+
+    expect(carried(app, app.trace)).toStrictEqual([
+      'node_modules/ai/index.d.mts',
+      'node_modules/zod/index.d.ts',
+    ]);
+  });
+
+  it('leaves each package to the route that imports it where it is what every Function has', async () => {
+    const app = await application();
+    await install(app, 'node_modules/one');
+    await install(app, 'node_modules/two');
+    const { functions, account } = await planSplit({
+      routes: [
+        route('/_not-found', app.trace),
+        route('/one', { one: codeOf(app, 'one') }),
+        route('/two', { two: codeOf(app, 'two') }),
+      ],
+      shipped: [],
+      staticDigests: new Set(),
+      manifests: [],
+      single: builtWith(app, ['one', 'two']),
+      every: new Set(['/_not-found']),
+      base: [],
+      projectDir: app.project,
+      distDir: app.distDir,
+      budget: { maxBytes: 40 * MIB, maxCodeBytes: 40 * MIB },
+    });
+
+    expect(account.base).toStrictEqual({ bytes: MIB, codeBytes: MIB });
+    expect(functions.map(({ ids, bytes }) => [ids, bytes])).toStrictEqual([
+      [['/one'], 36 * MIB],
+      [['/two'], 36 * MIB],
+    ]);
+  });
+});
+
+describe('any other trace', () => {
+  afterEach(async () => {
+    await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  });
+
+  it('is taken at its word, for it names only what it was found to read', async () => {
+    const app = await application();
+    await install(app, 'node_modules/ai', { name: 'ai' }, ['index.d.mts']);
+    const assets = Object.fromEntries(
+      Object.entries(app.trace).filter(([name]) => name !== NEXT_COMMAND),
+    );
+    const files = await reached(app, assets);
+
+    expect(app.trace).toHaveProperty([NEXT_COMMAND]);
+    expect(files).toStrictEqual(Object.values(assets));
+    expect(carried(app, assets)).toStrictEqual(['node_modules/ai/index.d.mts']);
+  });
+});

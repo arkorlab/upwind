@@ -16,6 +16,7 @@ import {
   PACKAGES_DIR,
   storedIn,
 } from './package-links.ts';
+import { dataEntries } from './swept-traces.ts';
 
 /**
  * The files an application reads through `node:fs` while it serves a request, as the build traced
@@ -329,7 +330,7 @@ export function tracedFiles(
   const listed = new Map<string, string>();
   for (const output of outputs) {
     if (output.runtime === 'edge' || output.runtime === 'go') continue;
-    for (const [given, filePath] of Object.entries(output.assets)) {
+    for (const [given, filePath] of dataEntries(output.assets)) {
       const logical = logicalName(given);
       if (listed.get(logical) === filePath) continue;
       listed.set(logical, filePath);

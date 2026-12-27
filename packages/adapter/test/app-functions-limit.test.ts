@@ -651,7 +651,7 @@ function packageFile(name: string): string {
   return `/project/node_modules/${name}/index.js`;
 }
 
-/** A page whose trace names those packages: that of one that imports WebAssembly names them all. */
+/** A page whose trace names those packages, whether or not it imports them. */
 function tracing(id: string, packages: readonly string[]): RouteCode {
   return {
     ...page(id),

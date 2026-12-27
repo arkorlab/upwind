@@ -12,6 +12,7 @@ import type { EdgeEntry } from './edge.ts';
 import type { BuiltFunction } from './function.ts';
 import { linkedImportsIn, linkedModuleName } from './linked-externals.ts';
 import type { TextModule } from './manifests.ts';
+import type { RequiredPackages } from './package-closure.ts';
 import {
   type PlanBudget,
   type PlanItem,
@@ -21,6 +22,7 @@ import {
 } from './plan.ts';
 import { codeModules } from './source-maps.ts';
 import type { SplitBudget } from './split-budget.ts';
+import { ownFiles, reachedFiles } from './swept-traces.ts';
 import { tracedFiles } from './traced-files.ts';
 
 /**
@@ -165,6 +167,8 @@ interface Weights {
   readonly modules: ReadonlyMap<string, number>;
   /** The linked packages each server chunk imports, as read so far. */
   readonly linkedIn: Map<string, readonly string[]>;
+  /** What each package requires, as read so far (`reachedFiles`). */
+  readonly required: RequiredPackages;
 }
 
 /**
@@ -230,7 +234,7 @@ function weightsOf(input: SplitInput): Weights {
       .filter((module) => module.type === 'esm' || module.type === 'wasm')
       .map((module) => [module.name, module.blob.byteLength]),
   );
-  return { code, items, blobsOf, manifests, modules, linkedIn: new Map() };
+  return { code, items, blobsOf, manifests, modules, linkedIn: new Map(), required: new Map() };
 }
 
 const SERVER_CHUNKS_SEGMENT = `${path.sep}server${path.sep}chunks${path.sep}`;
@@ -268,24 +272,22 @@ async function linkedOf(files: readonly string[], weights: Weights): Promise<str
 }
 
 /**
- * Every file of a route's code its trace names, by the bundle it went into: what the one
- * Function's code was weighed by. A route on the edge runtime is built into `edge.cjs`.
+ * Every file of a route's code its trace names, its WebAssembly among them, by the bundle it went
+ * into: what the one Function's code was weighed by. A route on the edge runtime is built into
+ * `edge.cjs`. A trace that names all of `node_modules` is read for what of it the route's code can
+ * reach (`swept-traces.ts`).
  */
-function codeFilesOf(route: RouteCode): { readonly app: string[]; readonly edge: string[] } {
-  const app = Object.values(route.assets);
-  if (route.module !== undefined) {
-    app.push(route.module.filePath);
-  }
-  return { app, edge: route.edge === undefined ? [] : [...route.edge.files] };
-}
-
-/** The WebAssembly a route reaches, on either runtime. */
-function wasmOf(route: RouteCode): string[] {
-  const files = [...route.wasm];
-  if (route.edge !== undefined) {
-    files.push(...route.edge.wasm.map((asset) => asset.filePath));
-  }
-  return files;
+async function codeFilesOf(
+  route: RouteCode,
+  input: SplitInput,
+  weights: Weights,
+): Promise<{ readonly app: readonly string[]; readonly edge: readonly string[] }> {
+  const app = await reachedFiles(route, input.distDir, weights.required);
+  const edge =
+    route.edge === undefined
+      ? []
+      : [...route.edge.files, ...route.edge.wasm.map((asset) => asset.filePath)];
+  return { app: route.module === undefined ? app : [...app, route.module.filePath], edge };
 }
 
 /**
@@ -296,7 +298,7 @@ function wasmOf(route: RouteCode): string[] {
  */
 async function piecesOf(route: RouteCode, input: SplitInput, weights: Weights): Promise<string[]> {
   const pieces: string[] = [];
-  const files = codeFilesOf(route);
+  const files = await codeFilesOf(route, input, weights);
   const linked = await linkedOf(files.app, weights);
   for (const id of linked) {
     // Weighed under the module it is carried as: a package imported whole is not its own name.
@@ -320,9 +322,7 @@ async function piecesOf(route: RouteCode, input: SplitInput, weights: Weights): 
   }
   // One module, whether a route has the file of it or has it in its code, and none where nothing
   // reads the file: a trace names more WebAssembly than the Function carries (`WasmCollector`).
-  const reached = new Set(
-    [...files.app, ...files.edge, ...wasmOf(route)].map((file) => path.resolve(file)),
-  );
+  const reached = new Set([...files.app, ...files.edge].map((file) => path.resolve(file)));
   for (const { file, module } of input.single.wasm) {
     const bytes = weights.modules.get(module);
     if (bytes !== undefined && reached.has(path.resolve(file))) {
@@ -341,7 +341,7 @@ async function piecesOf(route: RouteCode, input: SplitInput, weights: Weights): 
     pieces.push(name);
     weights.items.set(name, { bytes: await sizeOf(file.filePath), code: false });
   }
-  for (const file of Object.values(route.assets)) {
+  for (const file of files.app) {
     const name = weights.manifests.get(path.resolve(file));
     if (name !== undefined) {
       pieces.push(name);
@@ -551,7 +551,7 @@ interface Traced {
 function routeFilesNamed(outputs: readonly Traced[], routeFiles: ReadonlySet<string>): Set<string> {
   const named = new Set<string>();
   for (const output of outputs) {
-    for (const file of Object.values(output.assets)) {
+    for (const file of ownFiles(output.assets)) {
       const resolved = path.resolve(file);
       if (routeFiles.has(resolved)) {
         named.add(resolved);
