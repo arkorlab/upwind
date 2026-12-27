@@ -1,0 +1,29 @@
+{
+  "source": "web-site/src/content/docs/resources/comparison.md, as of 2026-12-26",
+  "suites": 1288,
+  "runs": {
+    "upwind": {
+      "passed": 4786,
+      "failed": 0,
+      "notCounted": 119,
+      "total": 4905,
+      "gates": 10
+    },
+    "opennext": {
+      "passed": 3715,
+      "failed": 1109,
+      "notCounted": 81,
+      "total": 4905,
+      "gates": 6,
+      "suitesNotBuiltOrServed": 108
+    },
+    "vinext": {
+      "passed": 3674,
+      "failed": 1147,
+      "notCounted": 84,
+      "total": 4905,
+      "gates": 7,
+      "suitesNotBuiltOrServed": 38
+    }
+  }
+}

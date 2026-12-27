@@ -1,0 +1,433 @@
+{
+  "runs": [
+    {
+      "name": "upwind",
+      "began": "2026-12-26T15:29:33.5890075Z",
+      "ended": "2026-12-26T15:55:21.1203437Z",
+      "shards": 64,
+      "job": {
+        "runner image": {
+          "ubuntu26%2F20261214.36": 64
+        },
+        "runner version": {
+          "2.338.2": 64
+        },
+        "cloud": {
+          "Azure": 54,
+          "AWS": 10
+        },
+        "Node.js of the job": {
+          "v24.24.0": 64
+        },
+        "branch or tag": {
+          "v0.9.0": 64
+        },
+        "Next.js checked out": {
+          "refs/tags/v16.5.3": 64
+        },
+        "pnpm made the default": {
+          "pnpm@12.9.1": 64
+        },
+        "Chromium": {
+          "149.0.7827.55": 64
+        },
+        "suites at once": {
+          "2": 64
+        },
+        "TARGET": {
+          "cloudflare": 64
+        },
+        "NEXT_ENABLE_ADAPTER": {
+          "1": 64
+        },
+        "IS_TURBOPACK_TEST": {
+          "1": 64
+        },
+        "limit of a hook": {
+          "1200000": 64
+        },
+        "upstream tests patched": {
+          "node adapter/tools/deploy-tests/src/prepare-upstream.ts nextjs": 64
+        },
+        "commit of the results": {
+          "fd7aef262fa5370133a86a15c667fbd394aa3853": 64
+        },
+        "Node.js of the applications": {
+          "v24.24.0": 17
+        }
+      },
+      "packages": {
+        "next": {
+          "16.5.3": 20
+        },
+        "react": {
+          "19.3.1": 20
+        },
+        "react-dom": {
+          "19.3.1": 20
+        },
+        "typescript": {
+          "6.0.3": 20
+        }
+      }
+    },
+    {
+      "name": "upwind-earlier",
+      "began": "2026-12-25T08:52:35.9656875Z",
+      "ended": "2026-12-25T09:42:28.5806599Z",
+      "shards": 64,
+      "job": {
+        "runner image": {
+          "ubuntu26%2F20261214.36": 64
+        },
+        "runner version": {
+          "2.338.2": 64
+        },
+        "cloud": {
+          "Azure": 58,
+          "AWS": 6
+        },
+        "Node.js of the job": {
+          "v24.24.0": 64
+        },
+        "branch or tag": {
+          "claude/project-thread-c7odxp": 64
+        },
+        "Next.js checked out": {
+          "refs/tags/v16.5.3": 64
+        },
+        "pnpm made the default": {
+          "pnpm@12.9.1": 64
+        },
+        "Chromium": {
+          "149.0.7827.55": 64
+        },
+        "suites at once": {
+          "2": 64
+        },
+        "TARGET": {
+          "cloudflare": 64
+        },
+        "NEXT_ENABLE_ADAPTER": {
+          "1": 64
+        },
+        "IS_TURBOPACK_TEST": {
+          "1": 64
+        },
+        "limit of a hook": {
+          "1200000": 64
+        },
+        "upstream tests patched": {
+          "node adapter/tools/deploy-tests/src/prepare-upstream.ts nextjs": 64
+        },
+        "commit of the results": {
+          "655cb8e3b21b2462b7a6060ce9de1d9aeb88a064": 64
+        },
+        "Node.js of the applications": {
+          "v24.24.0": 16
+        }
+      },
+      "packages": {
+        "next": {
+          "16.5.3": 19
+        },
+        "react": {
+          "19.3.1": 19
+        },
+        "react-dom": {
+          "19.3.1": 19
+        },
+        "typescript": {
+          "6.0.3": 19
+        }
+      }
+    },
+    {
+      "name": "opennext",
+      "began": "2026-12-25T05:46:10.8782457Z",
+      "ended": "2026-12-25T06:45:25.0347233Z",
+      "shards": 64,
+      "job": {
+        "runner image": {
+          "ubuntu26%2F20261214.36": 64
+        },
+        "runner version": {
+          "2.338.2": 64
+        },
+        "cloud": {
+          "Azure": 53,
+          "AWS": 11
+        },
+        "Node.js of the job": {
+          "v24.24.0": 64
+        },
+        "Node.js of the applications": {
+          "v24.24.0": 63
+        },
+        "branch or tag": {
+          "main": 64
+        },
+        "Next.js checked out": {
+          "refs/tags/v16.5.3": 64
+        },
+        "pnpm made the default": {
+          "pnpm@12.9.1": 64
+        },
+        "Chromium": {
+          "149.0.7827.55": 64
+        },
+        "suites at once": {
+          "2": 64
+        },
+        "TARGET": {
+          "opennext": 64
+        },
+        "NEXT_ENABLE_ADAPTER": {
+          "1": 64
+        },
+        "IS_TURBOPACK_TEST": {
+          "1": 64
+        },
+        "limit of a hook": {
+          "1200000": 64
+        },
+        "upstream tests patched": {
+          "node adapter/tools/deploy-tests/src/prepare-upstream.ts nextjs": 64
+        },
+        "commit of the results": {
+          "2e6d63a5013a98c535808f3e344534731f7df2cc": 64
+        }
+      },
+      "packages": {
+        "workerd": {
+          "1.20261217.1": 210
+        },
+        "next": {
+          "16.5.3": 210
+        },
+        "react": {
+          "19.3.1": 206,
+          "19.3.0-canary-fef12a01-20260413": 2,
+          "19.3.0-canary-da9325b5-20260417": 1,
+          "19.0.0": 1
+        },
+        "react-dom": {
+          "19.3.1": 206,
+          "19.3.0-canary-fef12a01-20260413": 2,
+          "19.3.0-canary-da9325b5-20260417": 1,
+          "19.0.0": 1
+        },
+        "typescript": {
+          "6.0.3": 208,
+          "5.9.2": 1,
+          "5.7.3": 1
+        },
+        "@opennextjs/cloudflare": {
+          "1.21.2": 210
+        },
+        "wrangler": {
+          "4.177.0": 210
+        },
+        "@opennextjs/aws": {
+          "4.3.1": 210
+        }
+      }
+    },
+    {
+      "name": "vinext",
+      "began": "2026-12-25T07:33:40.9510347Z",
+      "ended": "2026-12-25T08:22:41.5903116Z",
+      "shards": 64,
+      "job": {
+        "runner image": {
+          "ubuntu26%2F20261214.36": 64
+        },
+        "runner version": {
+          "2.338.2": 64
+        },
+        "cloud": {
+          "Azure": 57,
+          "AWS": 7
+        },
+        "Node.js of the job": {
+          "v24.24.0": 64
+        },
+        "Node.js of the applications": {
+          "v24.24.0": 64
+        },
+        "branch or tag": {
+          "main": 64
+        },
+        "Next.js checked out": {
+          "refs/tags/v16.5.3": 64
+        },
+        "pnpm made the default": {
+          "pnpm@12.9.1": 64
+        },
+        "Chromium": {
+          "149.0.7827.55": 64
+        },
+        "suites at once": {
+          "2": 64
+        },
+        "TARGET": {
+          "vinext": 64
+        },
+        "NEXT_ENABLE_ADAPTER": {
+          "1": 64
+        },
+        "IS_TURBOPACK_TEST": {
+          "1": 64
+        },
+        "limit of a hook": {
+          "1200000": 64
+        },
+        "upstream tests patched": {
+          "node adapter/tools/deploy-tests/src/prepare-upstream.ts nextjs": 64
+        },
+        "commit of the results": {
+          "96e79f1cb3f75361ffb1d42488d5fca17c69abf6": 64
+        }
+      },
+      "packages": {
+        "workerd": {
+          "1.20261217.1": 335
+        },
+        "next": {
+          "16.5.3": 335
+        },
+        "react": {
+          "19.3.1": 332,
+          "19.3.0-canary-fef12a01-20260413": 2,
+          "19.0.0": 1
+        },
+        "react-dom": {
+          "19.3.1": 332,
+          "19.3.0-canary-fef12a01-20260413": 2,
+          "19.0.0": 1
+        },
+        "typescript": {
+          "6.0.3": 333,
+          "5.9.2": 1,
+          "5.7.3": 1
+        },
+        "@cloudflare/vite-plugin": {
+          "2.2.3": 335
+        },
+        "@vinext/cloudflare": {
+          "1.5.1": 335
+        },
+        "@vitejs/plugin-react": {
+          "6.4.0": 335
+        },
+        "@vitejs/plugin-rsc": {
+          "0.5.41": 335
+        },
+        "cf": {
+          "1.3.0": 335
+        },
+        "vinext": {
+          "1.4.9": 335
+        },
+        "vite": {
+          "8.4.5": 335
+        }
+      }
+    },
+    {
+      "name": "vinext-rerun",
+      "began": "2026-12-25T08:51:16.9985172Z",
+      "ended": "2026-12-25T09:31:09.2489436Z",
+      "shards": 1,
+      "job": {
+        "runner image": {
+          "ubuntu26%2F20261214.36": 1
+        },
+        "runner version": {
+          "2.338.2": 1
+        },
+        "cloud": {
+          "Azure": 1
+        },
+        "Node.js of the job": {
+          "v24.24.0": 1
+        },
+        "Node.js of the applications": {
+          "v24.24.0": 1
+        },
+        "branch or tag": {
+          "claude/project-thread-c7odxp": 1
+        },
+        "Next.js checked out": {
+          "refs/tags/v16.5.3": 1
+        },
+        "pnpm made the default": {
+          "pnpm@12.9.1": 1
+        },
+        "Chromium": {
+          "149.0.7827.55": 1
+        },
+        "suites at once": {
+          "2": 1
+        },
+        "TARGET": {
+          "vinext": 1
+        },
+        "NEXT_ENABLE_ADAPTER": {
+          "1": 1
+        },
+        "IS_TURBOPACK_TEST": {
+          "1": 1
+        },
+        "limit of a hook": {
+          "1200000": 1
+        },
+        "upstream tests patched": {
+          "node adapter/tools/deploy-tests/src/prepare-upstream.ts nextjs": 1
+        },
+        "commit of the results": {
+          "655cb8e3b21b2462b7a6060ce9de1d9aeb88a064": 1
+        }
+      },
+      "packages": {
+        "workerd": {
+          "1.20261217.1": 1
+        },
+        "next": {
+          "16.5.3": 1
+        },
+        "react": {
+          "19.3.1": 1
+        },
+        "react-dom": {
+          "19.3.1": 1
+        },
+        "typescript": {
+          "6.0.3": 1
+        },
+        "@cloudflare/vite-plugin": {
+          "2.2.3": 1
+        },
+        "@vinext/cloudflare": {
+          "1.5.1": 1
+        },
+        "@vitejs/plugin-react": {
+          "6.4.0": 1
+        },
+        "@vitejs/plugin-rsc": {
+          "0.5.41": 1
+        },
+        "cf": {
+          "1.3.0": 1
+        },
+        "vinext": {
+          "1.4.9": 1
+        },
+        "vite": {
+          "8.4.5": 1
+        }
+      }
+    }
+  ],
+  "differ": ["cloud", "branch or tag", "TARGET", "commit of the results"]
+}

@@ -1,0 +1,148 @@
+{
+  "ran": 4905,
+  "controls": {
+    "refuse": {
+      "cases": 4905,
+      "passed": 66
+    },
+    "empty": {
+      "cases": 4905,
+      "passed": 304
+    }
+  },
+  "kinds": {
+    "asks the application and asserts nothing": {
+      "cases": 10,
+      "suites": 8,
+      "passed": {
+        "upwind": 10,
+        "opennext": 9,
+        "vinext": 9
+      },
+      "gate": {
+        "upwind": 0,
+        "opennext": 0,
+        "vinext": 0
+      },
+      "failed": {
+        "upwind": 0,
+        "opennext": 1,
+        "vinext": 1
+      }
+    },
+    "asks the application nothing": {
+      "cases": 43,
+      "suites": 25,
+      "passed": {
+        "upwind": 43,
+        "opennext": 43,
+        "vinext": 43
+      },
+      "gate": {
+        "upwind": 0,
+        "opennext": 0,
+        "vinext": 0
+      },
+      "failed": {
+        "upwind": 0,
+        "opennext": 0,
+        "vinext": 0
+      }
+    },
+    "does nothing": {
+      "cases": 55,
+      "suites": 37,
+      "passed": {
+        "upwind": 55,
+        "opennext": 55,
+        "vinext": 53
+      },
+      "gate": {
+        "upwind": 0,
+        "opennext": 0,
+        "vinext": 0
+      },
+      "failed": {
+        "upwind": 0,
+        "opennext": 0,
+        "vinext": 2
+      }
+    },
+    "expected to fail": {
+      "cases": 13,
+      "suites": 9,
+      "passed": {
+        "upwind": 3,
+        "opennext": 3,
+        "vinext": 2
+      },
+      "gate": {
+        "upwind": 10,
+        "opennext": 6,
+        "vinext": 7
+      },
+      "failed": {
+        "upwind": 0,
+        "opennext": 4,
+        "vinext": 4
+      }
+    },
+    "holds for an empty 404": {
+      "cases": 155,
+      "suites": 68,
+      "passed": {
+        "upwind": 153,
+        "opennext": 142,
+        "vinext": 142
+      },
+      "gate": {
+        "upwind": 0,
+        "opennext": 0,
+        "vinext": 0
+      },
+      "failed": {
+        "upwind": 0,
+        "opennext": 11,
+        "vinext": 13
+      }
+    },
+    "needs an adapter": {
+      "cases": 4601,
+      "suites": 913,
+      "passed": {
+        "upwind": 4484,
+        "opennext": 3429,
+        "vinext": 3390
+      },
+      "gate": {
+        "upwind": 0,
+        "opennext": 0,
+        "vinext": 0
+      },
+      "failed": {
+        "upwind": 0,
+        "opennext": 1093,
+        "vinext": 1127
+      }
+    },
+    "passed by its gate, not run": {
+      "cases": 28,
+      "suites": 4,
+      "passed": {
+        "upwind": 28,
+        "opennext": 28,
+        "vinext": 28
+      },
+      "gate": {
+        "upwind": 0,
+        "opennext": 0,
+        "vinext": 0
+      },
+      "failed": {
+        "upwind": 0,
+        "opennext": 0,
+        "vinext": 0
+      }
+    }
+  }
+}

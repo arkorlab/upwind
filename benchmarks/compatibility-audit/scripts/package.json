@@ -1,0 +1,10 @@
+{
+  "name": "compatibility-audit-scripts",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Counts runs of the deploy tests again from their artifacts, apart from the code that judged them.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  }
+}

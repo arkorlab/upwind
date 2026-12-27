@@ -1,0 +1,701 @@
+{
+  "runs": {
+    "upwind": {
+      "identity": {
+        "target": "cloudflare",
+        "cache": "none",
+        "next": {
+          "version": "16.5.3",
+          "commit": "975316f40fa35190800c810527eeeeba42f09310"
+        },
+        "adapterCommit": "fd7aef262fa5370133a86a15c667fbd394aa3853",
+        "run": {
+          "id": 51968340983,
+          "attempt": 1,
+          "startedAt": "2026-12-26T15:29:33Z",
+          "finishedAt": "2026-12-26T15:54:57Z",
+          "selection": "all",
+          "shards": 64
+        }
+      },
+      "suites": {
+        "listed": 1288,
+        "withAResult": 1288,
+        "byOutcome": {
+          "no case failed": 966,
+          "no case ran": 322
+        }
+      },
+      "counts": {
+        "cases": 11066,
+        "notRun": 6161,
+        "ran": 4905,
+        "rawPassed": 4776,
+        "rawFailed": 129,
+        "refused": 10,
+        "passed": 4776,
+        "gate": 10,
+        "failed": 0,
+        "read": 119,
+        "passedButFailed": 0
+      },
+      "readings": {
+        "read:environment:compression-at-cloudflares-edge": 5,
+        "read:environment:cyclic-exif-in-miniflares-images": 9,
+        "read:environment:native-addons-on-cloudflare": 4,
+        "read:upstream:prefetches-under-a-wildcard-bot-list": 1,
+        "read:vercel:an-html-404-for-a-subresource": 2,
+        "read:vercel:instrumentation-in-one-global": 3,
+        "read:vercel:runtime-logs-read-with-vercels-cli": 40,
+        "read:vercel:svg-rejection-by-the-image-optimizer": 2,
+        "read:vercel:x-vercel-cache": 53
+      },
+      "totalsInTheVerdicts": {
+        "passed": 4776,
+        "gates": 10,
+        "skipped": 6161,
+        "failed": 0,
+        "reviewed.vercel": 100,
+        "reviewed.upstream": 1,
+        "reviewed.environment": 18
+      },
+      "applicationsNotBuiltOrServed": {
+        "suites": 0,
+        "byStage": {},
+        "withNoFailedCase": 0,
+        "failedCases": 0
+      },
+      "runnerExitCodes": {
+        "0": 47,
+        "1": 17
+      },
+      "endedByTheWatchdog": [
+        "test/e2e/app-dir/next-config-ts-native-ts/type-error/next-config-ts-type-error-esm.test.ts"
+      ],
+      "integrity": {
+        "whole": true,
+        "byKind": {
+          "note: ended-by-the-watchdog": 1,
+          "note: exit-code-and-results-disagree": 1,
+          "note: runner-and-result-disagree": 1,
+          "note: same-name-cases": 7
+        },
+        "errors": [],
+        "notes": [
+          {
+            "kind": "ended-by-the-watchdog",
+            "where": "test/e2e/app-dir/next-config-ts-native-ts/type-error/next-config-ts-type-error-esm.test.ts",
+            "detail": "its Jest process did not exit after its result",
+            "severity": "note"
+          },
+          {
+            "kind": "exit-code-and-results-disagree",
+            "where": "shard 56",
+            "detail": "the runner exited with 1, and no suite failed",
+            "severity": "note"
+          },
+          {
+            "kind": "runner-and-result-disagree",
+            "where": "test/e2e/app-dir/next-config-ts-native-ts/type-error/next-config-ts-type-error-esm.test.ts",
+            "detail": "the runner says it failed, and its result is passed",
+            "severity": "note"
+          }
+        ]
+      }
+    },
+    "opennext": {
+      "identity": {
+        "target": "opennext",
+        "cache": "none",
+        "next": {
+          "version": "16.5.3",
+          "commit": "975316f40fa35190800c810527eeeeba42f09310"
+        },
+        "adapterCommit": "2e6d63a5013a98c535808f3e344534731f7df2cc",
+        "run": {
+          "id": 51734164043,
+          "attempt": 1,
+          "startedAt": "2026-12-25T05:46:11Z",
+          "finishedAt": "2026-12-25T06:32:04Z",
+          "selection": "all",
+          "shards": 64
+        }
+      },
+      "suites": {
+        "listed": 1288,
+        "withAResult": 1288,
+        "byOutcome": {
+          "every case failed": 91,
+          "no case failed": 763,
+          "no case ran": 322,
+          "some cases failed": 112
+        }
+      },
+      "counts": {
+        "cases": 11066,
+        "notRun": 6161,
+        "ran": 4905,
+        "rawPassed": 3713,
+        "rawFailed": 1192,
+        "refused": 7,
+        "passed": 3709,
+        "gate": 6,
+        "failed": 1109,
+        "read": 81,
+        "passedButFailed": 4
+      },
+      "readings": {
+        "read:environment:cyclic-exif-in-miniflares-images": 8,
+        "read:vercel:an-html-404-for-a-subresource": 2,
+        "read:vercel:instrumentation-in-one-global": 3,
+        "read:vercel:runtime-logs-read-with-vercels-cli": 34,
+        "read:vercel:x-vercel-cache": 34
+      },
+      "totalsInTheVerdicts": {
+        "passed": 3709,
+        "gates": 6,
+        "skipped": 6161,
+        "failed": 1109,
+        "reviewed.vercel": 73,
+        "reviewed.upstream": 0,
+        "reviewed.environment": 8
+      },
+      "applicationsNotBuiltOrServed": {
+        "suites": 108,
+        "byStage": {
+          "build": 108
+        },
+        "withNoFailedCase": 55,
+        "failedCases": 559
+      },
+      "runnerExitCodes": {
+        "0": 1,
+        "1": 63
+      },
+      "endedByTheWatchdog": [],
+      "integrity": {
+        "whole": true,
+        "byKind": {
+          "note: same-name-cases": 7
+        },
+        "errors": [],
+        "notes": []
+      }
+    },
+    "vinext": {
+      "identity": {
+        "target": "vinext",
+        "cache": "none",
+        "next": {
+          "version": "16.5.3",
+          "commit": "975316f40fa35190800c810527eeeeba42f09310"
+        },
+        "adapterCommit": "96e79f1cb3f75361ffb1d42488d5fca17c69abf6",
+        "run": {
+          "id": 51748103096,
+          "attempt": 1,
+          "startedAt": "2026-12-25T07:33:41Z",
+          "finishedAt": "2026-12-25T08:22:18Z",
+          "selection": "all",
+          "shards": 64
+        }
+      },
+      "suites": {
+        "listed": 1288,
+        "withAResult": 1288,
+        "byOutcome": {
+          "every case failed": 175,
+          "no case failed": 637,
+          "no case ran": 322,
+          "some cases failed": 154
+        }
+      },
+      "counts": {
+        "cases": 11066,
+        "notRun": 6161,
+        "ran": 4905,
+        "rawPassed": 3670,
+        "rawFailed": 1235,
+        "refused": 8,
+        "passed": 3667,
+        "gate": 7,
+        "failed": 1147,
+        "read": 84,
+        "passedButFailed": 3
+      },
+      "readings": {
+        "read:environment:compression-at-cloudflares-edge": 5,
+        "read:environment:cyclic-exif-in-miniflares-images": 10,
+        "read:vercel:runtime-logs-read-with-vercels-cli": 40,
+        "read:vercel:svg-rejection-by-the-image-optimizer": 1,
+        "read:vercel:x-vercel-cache": 28
+      },
+      "totalsInTheVerdicts": {
+        "passed": 3667,
+        "gates": 7,
+        "skipped": 6161,
+        "failed": 1147,
+        "reviewed.vercel": 69,
+        "reviewed.upstream": 0,
+        "reviewed.environment": 15
+      },
+      "applicationsNotBuiltOrServed": {
+        "suites": 39,
+        "byStage": {
+          "build": 37,
+          "deploy": 2
+        },
+        "withNoFailedCase": 3,
+        "failedCases": 183
+      },
+      "runnerExitCodes": {
+        "1": 64
+      },
+      "endedByTheWatchdog": [],
+      "integrity": {
+        "whole": true,
+        "byKind": {
+          "note: same-name-cases": 7
+        },
+        "errors": [],
+        "notes": []
+      }
+    }
+  },
+  "caseSets": {
+    "upwind and opennext": {
+      "cases": {
+        "upwind": 11066,
+        "opennext": 11066,
+        "identical": true,
+        "only upwind": {
+          "count": 0,
+          "ids": []
+        },
+        "only opennext": {
+          "count": 0,
+          "ids": []
+        }
+      },
+      "casesThatRan": {
+        "upwind": 4905,
+        "opennext": 4905,
+        "identical": true,
+        "only upwind": {
+          "count": 0,
+          "ids": []
+        },
+        "only opennext": {
+          "count": 0,
+          "ids": []
+        }
+      }
+    },
+    "upwind and vinext": {
+      "cases": {
+        "upwind": 11066,
+        "vinext": 11066,
+        "identical": true,
+        "only upwind": {
+          "count": 0,
+          "ids": []
+        },
+        "only vinext": {
+          "count": 0,
+          "ids": []
+        }
+      },
+      "casesThatRan": {
+        "upwind": 4905,
+        "vinext": 4905,
+        "identical": true,
+        "only upwind": {
+          "count": 0,
+          "ids": []
+        },
+        "only vinext": {
+          "count": 0,
+          "ids": []
+        }
+      }
+    },
+    "opennext and vinext": {
+      "cases": {
+        "opennext": 11066,
+        "vinext": 11066,
+        "identical": true,
+        "only opennext": {
+          "count": 0,
+          "ids": []
+        },
+        "only vinext": {
+          "count": 0,
+          "ids": []
+        }
+      },
+      "casesThatRan": {
+        "opennext": 4905,
+        "vinext": 4905,
+        "identical": true,
+        "only opennext": {
+          "count": 0,
+          "ids": []
+        },
+        "only vinext": {
+          "count": 0,
+          "ids": []
+        }
+      }
+    }
+  },
+  "combinations": [
+    {
+      "verdicts": "passed / passed / passed",
+      "cases": 3006
+    },
+    {
+      "verdicts": "passed / passed / failed",
+      "cases": 698
+    },
+    {
+      "verdicts": "passed / failed / passed",
+      "cases": 659
+    },
+    {
+      "verdicts": "passed / failed / failed",
+      "cases": 412
+    },
+    {
+      "verdicts": "read / read / read",
+      "cases": 65
+    },
+    {
+      "verdicts": "read / failed / failed",
+      "cases": 17
+    },
+    {
+      "verdicts": "read / failed / read",
+      "cases": 17
+    },
+    {
+      "verdicts": "read / read / failed",
+      "cases": 14
+    },
+    {
+      "verdicts": "gate / failed / gate",
+      "cases": 4
+    },
+    {
+      "verdicts": "gate / gate / failed",
+      "cases": 3
+    },
+    {
+      "verdicts": "gate / gate / gate",
+      "cases": 3
+    },
+    {
+      "verdicts": "read / passed / failed",
+      "cases": 3
+    },
+    {
+      "verdicts": "read / read / passed",
+      "cases": 2
+    },
+    {
+      "verdicts": "passed / passed / read",
+      "cases": 1
+    },
+    {
+      "verdicts": "read / passed / read",
+      "cases": 1
+    }
+  ],
+  "partial": {
+    "vinext-rerun": {
+      "identity": {
+        "target": "vinext",
+        "cache": "none",
+        "next": {
+          "version": "16.5.3",
+          "commit": "975316f40fa35190800c810527eeeeba42f09310"
+        },
+        "adapterCommit": "655cb8e3b21b2462b7a6060ce9de1d9aeb88a064",
+        "run": {
+          "id": 51758237948,
+          "attempt": 1,
+          "startedAt": "2026-12-25T08:51:17Z",
+          "finishedAt": "2026-12-25T08:54:53Z",
+          "selection": [
+            "test/e2e/app-dir/segment-cache/deployment-skew/deployment-skew.test.ts",
+            "test/e2e/app-dir/worker/worker.test.ts"
+          ],
+          "shards": 1
+        }
+      },
+      "suites": {
+        "listed": 2,
+        "withAResult": 2,
+        "byOutcome": {
+          "every case failed": 1,
+          "no case failed": 1
+        }
+      },
+      "counts": {
+        "cases": 9,
+        "notRun": 0,
+        "ran": 9,
+        "rawPassed": 1,
+        "rawFailed": 8,
+        "refused": 0,
+        "passed": 1,
+        "gate": 0,
+        "failed": 8,
+        "read": 0,
+        "passedButFailed": 0
+      },
+      "readings": {},
+      "totalsInTheVerdicts": {
+        "passed": 1,
+        "gates": 0,
+        "skipped": 0,
+        "failed": 8,
+        "reviewed.vercel": 0,
+        "reviewed.upstream": 0,
+        "reviewed.environment": 0
+      },
+      "applicationsNotBuiltOrServed": {
+        "suites": 0,
+        "byStage": {},
+        "withNoFailedCase": 0,
+        "failedCases": 0
+      },
+      "runnerExitCodes": {
+        "1": 1
+      },
+      "endedByTheWatchdog": [],
+      "integrity": {
+        "whole": true,
+        "byKind": {},
+        "errors": [],
+        "notes": []
+      },
+      "against": "vinext",
+      "cases": [
+        {
+          "id": "482662252f5c",
+          "suite": "test/e2e/app-dir/segment-cache/deployment-skew/deployment-skew.test.ts",
+          "name": "segment cache (deployment skew) header with deployment id header is set on RSC responses",
+          "before": "failed",
+          "after": "passed",
+          "changed": true
+        },
+        {
+          "id": "0edb1308842e",
+          "suite": "test/e2e/app-dir/worker/worker.test.ts",
+          "name": "app dir - workers should support web workers with dynamic imports",
+          "before": "failed",
+          "after": "failed",
+          "changed": false
+        },
+        {
+          "id": "986711e1653a",
+          "suite": "test/e2e/app-dir/worker/worker.test.ts",
+          "name": "app dir - workers should support module web workers with dynamic imports",
+          "before": "failed",
+          "after": "failed",
+          "changed": false
+        },
+        {
+          "id": "56d2bf76282c",
+          "suite": "test/e2e/app-dir/worker/worker.test.ts",
+          "name": "app dir - workers should not bundle web workers with string specifiers",
+          "before": "failed",
+          "after": "failed",
+          "changed": false
+        },
+        {
+          "id": "612c7e791fdc",
+          "suite": "test/e2e/app-dir/worker/worker.test.ts",
+          "name": "app dir - workers should have access to NEXT_DEPLOYMENT_ID in web worker",
+          "before": "failed",
+          "after": "failed",
+          "changed": false
+        },
+        {
+          "id": "35db98859f6d",
+          "suite": "test/e2e/app-dir/worker/worker.test.ts",
+          "name": "app dir - workers should support loading WASM files in workers",
+          "before": "failed",
+          "after": "failed",
+          "changed": false
+        },
+        {
+          "id": "810e468b0895",
+          "suite": "test/e2e/app-dir/worker/worker.test.ts",
+          "name": "app dir - workers should support rendering an SVG with a WASM package in a worker",
+          "before": "failed",
+          "after": "failed",
+          "changed": false
+        },
+        {
+          "id": "87c773655bd5",
+          "suite": "test/e2e/app-dir/worker/worker.test.ts",
+          "name": "app dir - workers should support shared workers",
+          "before": "failed",
+          "after": "failed",
+          "changed": false
+        },
+        {
+          "id": "c6162aaca555",
+          "suite": "test/e2e/app-dir/worker/worker.test.ts",
+          "name": "app dir - workers should support loading PNG files in web workers",
+          "before": "failed",
+          "after": "failed",
+          "changed": false
+        }
+      ]
+    }
+  },
+  "published": [
+    {
+      "run": "upwind",
+      "what": "suites",
+      "published": 1288,
+      "counted": 1288,
+      "same": true
+    },
+    {
+      "run": "upwind",
+      "what": "passed",
+      "published": 4786,
+      "counted": 4786,
+      "same": true
+    },
+    {
+      "run": "upwind",
+      "what": "failed",
+      "published": 0,
+      "counted": 0,
+      "same": true
+    },
+    {
+      "run": "upwind",
+      "what": "notCounted",
+      "published": 119,
+      "counted": 119,
+      "same": true
+    },
+    {
+      "run": "upwind",
+      "what": "total",
+      "published": 4905,
+      "counted": 4905,
+      "same": true
+    },
+    {
+      "run": "upwind",
+      "what": "gates",
+      "published": 10,
+      "counted": 10,
+      "same": true
+    },
+    {
+      "run": "opennext",
+      "what": "suites",
+      "published": 1288,
+      "counted": 1288,
+      "same": true
+    },
+    {
+      "run": "opennext",
+      "what": "passed",
+      "published": 3715,
+      "counted": 3715,
+      "same": true
+    },
+    {
+      "run": "opennext",
+      "what": "failed",
+      "published": 1109,
+      "counted": 1109,
+      "same": true
+    },
+    {
+      "run": "opennext",
+      "what": "notCounted",
+      "published": 81,
+      "counted": 81,
+      "same": true
+    },
+    {
+      "run": "opennext",
+      "what": "total",
+      "published": 4905,
+      "counted": 4905,
+      "same": true
+    },
+    {
+      "run": "opennext",
+      "what": "gates",
+      "published": 6,
+      "counted": 6,
+      "same": true
+    },
+    {
+      "run": "opennext",
+      "what": "suitesNotBuiltOrServed",
+      "published": 108,
+      "counted": 108,
+      "same": true
+    },
+    {
+      "run": "vinext",
+      "what": "suites",
+      "published": 1288,
+      "counted": 1288,
+      "same": true
+    },
+    {
+      "run": "vinext",
+      "what": "passed",
+      "published": 3674,
+      "counted": 3674,
+      "same": true
+    },
+    {
+      "run": "vinext",
+      "what": "failed",
+      "published": 1147,
+      "counted": 1147,
+      "same": true
+    },
+    {
+      "run": "vinext",
+      "what": "notCounted",
+      "published": 84,
+      "counted": 84,
+      "same": true
+    },
+    {
+      "run": "vinext",
+      "what": "total",
+      "published": 4905,
+      "counted": 4905,
+      "same": true
+    },
+    {
+      "run": "vinext",
+      "what": "gates",
+      "published": 7,
+      "counted": 7,
+      "same": true
+    },
+    {
+      "run": "vinext",
+      "what": "suitesNotBuiltOrServed",
+      "published": 38,
+      "counted": 39,
+      "same": false
+    }
+  ]
+}

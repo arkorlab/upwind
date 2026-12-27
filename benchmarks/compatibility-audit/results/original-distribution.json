@@ -1,0 +1,247 @@
+{
+  "upwind": {
+    "failedCases": 0,
+    "suitesWithACaseThatRan": 966,
+    "suites": {
+      "everyCaseThatRanPassed": 953,
+      "noneFailedAndSomeRead": 13,
+      "someFailed": 0,
+      "everyCaseThatRanFailed": 0
+    },
+    "failedCasesInASuite": {
+      "suites": 0,
+      "median": 0,
+      "p90": 0,
+      "most": 0,
+      "suitesWithOne": 0,
+      "suitesThatHoldHalf": 0
+    },
+    "top10": {
+      "failedCases": 0,
+      "share": 0,
+      "suites": []
+    },
+    "byWhatRan": {
+      "inSuitesWithoutAnApplication": {
+        "suites": 0,
+        "cases": 0
+      },
+      "inSuitesWithOne": {
+        "suites": 0,
+        "cases": 0
+      }
+    },
+    "passRate": {
+      "byCases": 1,
+      "bySuitesFullyPassed": 1,
+      "meanOfTheSuitesOwn": 1
+    }
+  },
+  "opennext": {
+    "failedCases": 1109,
+    "suitesWithACaseThatRan": 966,
+    "suites": {
+      "everyCaseThatRanPassed": 759,
+      "noneFailedAndSomeRead": 4,
+      "someFailed": 112,
+      "everyCaseThatRanFailed": 91
+    },
+    "failedCasesInASuite": {
+      "suites": 203,
+      "median": 2,
+      "p90": 9,
+      "most": 103,
+      "suitesWithOne": 76,
+      "suitesThatHoldHalf": 18
+    },
+    "top10": {
+      "failedCases": 449,
+      "share": 0.405,
+      "suites": [
+        {
+          "suite": "test/e2e/app-dir/app/index.test.ts",
+          "failed": 103,
+          "ran": 103,
+          "stopped": "build"
+        },
+        {
+          "suite": "test/e2e/app-dir/app-static/app-static.test.ts",
+          "failed": 91,
+          "ran": 91,
+          "stopped": "build"
+        },
+        {
+          "suite": "test/e2e/middleware-general/test/node-runtime.test.ts",
+          "failed": 68,
+          "ran": 68,
+          "stopped": "build"
+        },
+        {
+          "suite": "test/e2e/middleware-general/test/index.test.ts",
+          "failed": 66,
+          "ran": 66,
+          "stopped": "build"
+        },
+        {
+          "suite": "test/e2e/app-dir/app-middleware/app-middleware.test.ts",
+          "failed": 23,
+          "ran": 23,
+          "stopped": "build"
+        },
+        {
+          "suite": "test/e2e/app-dir/cache-components/cache-components.test.ts",
+          "failed": 23,
+          "ran": 25
+        },
+        {
+          "suite": "test/e2e/app-dir/metadata-dynamic-routes/index.test.ts",
+          "failed": 21,
+          "ran": 21,
+          "stopped": "build"
+        },
+        {
+          "suite": "test/e2e/app-dir/param-matching-routing/param-matching-routing.test.ts",
+          "failed": 19,
+          "ran": 46
+        },
+        {
+          "suite": "test/e2e/app-dir/segment-cache/prefetch-static-shell/prefetch-static-shell.test.ts",
+          "failed": 18,
+          "ran": 48
+        },
+        {
+          "suite": "test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts",
+          "failed": 17,
+          "ran": 17,
+          "stopped": "build"
+        }
+      ]
+    },
+    "byWhatRan": {
+      "inSuitesWithoutAnApplication": {
+        "suites": 53,
+        "cases": 559
+      },
+      "inSuitesWithOne": {
+        "suites": 150,
+        "cases": 550
+      }
+    },
+    "passRate": {
+      "byCases": 0.77,
+      "bySuitesFullyPassed": 0.79,
+      "meanOfTheSuitesOwn": 0.859
+    }
+  },
+  "vinext": {
+    "failedCases": 1147,
+    "suitesWithACaseThatRan": 966,
+    "suites": {
+      "everyCaseThatRanPassed": 632,
+      "noneFailedAndSomeRead": 5,
+      "someFailed": 154,
+      "everyCaseThatRanFailed": 175
+    },
+    "failedCasesInASuite": {
+      "suites": 329,
+      "median": 1,
+      "p90": 8,
+      "most": 68,
+      "suitesWithOne": 165,
+      "suitesThatHoldHalf": 35
+    },
+    "top10": {
+      "failedCases": 307,
+      "share": 0.268,
+      "suites": [
+        {
+          "suite": "test/e2e/middleware-general/test/node-runtime.test.ts",
+          "failed": 68,
+          "ran": 68
+        },
+        {
+          "suite": "test/e2e/app-dir/segment-cache/prefetch-static-shell/prefetch-static-shell.test.ts",
+          "failed": 48,
+          "ran": 48,
+          "stopped": "build"
+        },
+        {
+          "suite": "test/e2e/prerendered-http-status-codes/index.test.ts",
+          "failed": 37,
+          "ran": 57
+        },
+        {
+          "suite": "test/e2e/app-dir/cache-components-prerender-matrix/cache-components-prerender-matrix.test.ts",
+          "failed": 28,
+          "ran": 60
+        },
+        {
+          "suite": "test/e2e/app-dir/segment-cache/prefetch-app-shell/prefetch-app-shell.test.ts",
+          "failed": 24,
+          "ran": 24,
+          "stopped": "build"
+        },
+        {
+          "suite": "test/e2e/app-dir/cache-components/cache-components.test.ts",
+          "failed": 22,
+          "ran": 25
+        },
+        {
+          "suite": "test/e2e/app-dir/instant-navigation-testing-api/instant-navigation-testing-api.test.ts",
+          "failed": 22,
+          "ran": 36
+        },
+        {
+          "suite": "test/e2e/app-dir/param-matching-routing/param-matching-routing.test.ts",
+          "failed": 20,
+          "ran": 46
+        },
+        {
+          "suite": "test/e2e/app-dir/prepare-navigation/prepare-navigation.test.ts",
+          "failed": 20,
+          "ran": 20
+        },
+        {
+          "suite": "test/e2e/app-dir/metadata-options/metadata-options.test.ts",
+          "failed": 18,
+          "ran": 80
+        }
+      ]
+    },
+    "byWhatRan": {
+      "inSuitesWithoutAnApplication": {
+        "suites": 36,
+        "cases": 183
+      },
+      "inSuitesWithOne": {
+        "suites": 293,
+        "cases": 964
+      }
+    },
+    "passRate": {
+      "byCases": 0.762,
+      "bySuitesFullyPassed": 0.658,
+      "meanOfTheSuitesOwn": 0.753
+    }
+  },
+  "between": {
+    "upwind over opennext": {
+      "morePassedCases": 1071,
+      "morePassedCases95": [752, 1454],
+      "moreSuitesWithoutAFailure": 203,
+      "moreSuitesWithoutAFailure95": [179, 229]
+    },
+    "upwind over vinext": {
+      "morePassedCases": 1112,
+      "morePassedCases95": [896, 1358],
+      "moreSuitesWithoutAFailure": 329,
+      "moreSuitesWithoutAFailure95": [301, 357]
+    },
+    "opennext over vinext": {
+      "morePassedCases": 41,
+      "morePassedCases95": [-316, 342],
+      "moreSuitesWithoutAFailure": 126,
+      "moreSuitesWithoutAFailure95": [94, 157]
+    }
+  }
+}

@@ -1,0 +1,719 @@
+{
+  "runs": {
+    "upwind": {
+      "failedCases": 129,
+      "casesBySignal": {
+        "an assertion, and no sign of time": 86,
+        "any other wait ran out": 30,
+        "a request aborted at its time limit": 9,
+        "no application: the deploy hook failed": 4
+      },
+      "suitesBySignal": {
+        "an assertion, and no sign of time": 15,
+        "any other wait ran out": 1,
+        "a request aborted at its time limit": 1,
+        "no application: the deploy hook failed": 2
+      },
+      "inTheOutputOfFailedSuites": {
+        "workerd: the Worker's code had hung": [],
+        "out of memory": [],
+        "a port already in use": [],
+        "a package that would not download": [],
+        "a disk or handle limit": [],
+        "a process ended by a signal": []
+      },
+      "endedByTheWatchdog": [
+        "test/e2e/app-dir/next-config-ts-native-ts/type-error/next-config-ts-type-error-esm.test.ts"
+      ],
+      "toRunAgain": {
+        "countedFailures": 0,
+        "suites": [
+          "test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts",
+          "test/e2e/app-dir/next-config-ts-native-ts/type-error/next-config-ts-type-error-esm.test.ts",
+          "test/e2e/app-dir/otel-middleware-trace/otel-middleware-trace.test.ts"
+        ]
+      },
+      "shardMinutes": {
+        "median": 4.9,
+        "slowest": [
+          {
+            "shard": 64,
+            "minutes": 15.5
+          },
+          {
+            "shard": 56,
+            "minutes": 11.9
+          },
+          {
+            "shard": 2,
+            "minutes": 8.6
+          },
+          {
+            "shard": 58,
+            "minutes": 6.9
+          },
+          {
+            "shard": 23,
+            "minutes": 6.4
+          }
+        ]
+      },
+      "suiteSeconds": {
+        "sum": 18686.6,
+        "slowest": [
+          {
+            "suite": "test/e2e/app-dir/otel-middleware-trace/otel-middleware-trace.test.ts",
+            "seconds": 731.954,
+            "failed": true
+          },
+          {
+            "suite": "test/e2e/app-dir/otel-span-end/otel-span-end.test.ts",
+            "seconds": 344.919,
+            "failed": true
+          },
+          {
+            "suite": "test/e2e/app-dir/on-request-error-render-scope/on-request-error-render-scope.test.ts",
+            "seconds": 218.822,
+            "failed": true
+          },
+          {
+            "suite": "test/e2e/app-dir/segment-cache/vary-params-base-dynamic/vary-params-base-dynamic.test.ts",
+            "seconds": 131.651,
+            "failed": false
+          },
+          {
+            "suite": "test/e2e/app-dir/app-static/app-static.test.ts",
+            "seconds": 104.357,
+            "failed": false
+          },
+          {
+            "suite": "test/e2e/app-dir/cache-components-prerender-matrix/cache-components-prerender-matrix.test.ts",
+            "seconds": 100.137,
+            "failed": true
+          },
+          {
+            "suite": "test/e2e/app-dir/actions/app-action.test.ts",
+            "seconds": 97.183,
+            "failed": false
+          },
+          {
+            "suite": "test/e2e/app-dir/app/index.test.ts",
+            "seconds": 94.81,
+            "failed": false
+          },
+          {
+            "suite": "test/e2e/app-dir/app-root-params-getters/use-cache.test.ts",
+            "seconds": 90.347,
+            "failed": false
+          },
+          {
+            "suite": "test/e2e/app-dir/navigation/navigation.test.ts",
+            "seconds": 88.397,
+            "failed": false
+          },
+          {
+            "suite": "test/e2e/app-dir/parallel-routes-and-interception/parallel-routes-and-interception.test.ts",
+            "seconds": 87.107,
+            "failed": false
+          },
+          {
+            "suite": "test/e2e/prerender-native-module.test.ts",
+            "seconds": 86.401,
+            "failed": true
+          }
+        ]
+      }
+    },
+    "opennext": {
+      "failedCases": 1192,
+      "casesBySignal": {
+        "no application: the deploy hook failed": 557,
+        "an assertion, and no sign of time": 473,
+        "a page waited for an element to its limit": 102,
+        "any other wait ran out": 38,
+        "a request aborted at its time limit": 8,
+        "Jest ended the case or a hook at its limit": 7,
+        "a browser that closed or crashed": 5,
+        "its report did not reach the log whole": 1,
+        "a connection lost or refused": 1
+      },
+      "suitesBySignal": {
+        "no application: the deploy hook failed": 52,
+        "an assertion, and no sign of time": 132,
+        "a page waited for an element to its limit": 40,
+        "any other wait ran out": 6,
+        "a request aborted at its time limit": 1,
+        "Jest ended the case or a hook at its limit": 2,
+        "a browser that closed or crashed": 1,
+        "its report did not reach the log whole": 1,
+        "a connection lost or refused": 1
+      },
+      "inTheOutputOfFailedSuites": {
+        "workerd: the Worker's code had hung": [
+          {
+            "suite": "test/e2e/app-dir/segment-cache/metadata/segment-cache-metadata.test.ts",
+            "lines": 2
+          },
+          {
+            "suite": "test/e2e/app-dir/cache-components-prerender-matrix/cache-components-prerender-matrix.test.ts",
+            "lines": 60
+          },
+          {
+            "suite": "test/e2e/app-dir/segment-cache/prefetch-app-shell/prefetch-app-shell.test.ts",
+            "lines": 3
+          },
+          {
+            "suite": "test/e2e/app-dir/cache-components/cache-components.connection.test.ts",
+            "lines": 12
+          },
+          {
+            "suite": "test/e2e/app-dir/cache-components/cache-components.cookies.test.ts",
+            "lines": 18
+          },
+          {
+            "suite": "test/e2e/app-dir/segment-cache/prefetch-fallback-static/prefetch-fallback-static.test.ts",
+            "lines": 12
+          },
+          {
+            "suite": "test/e2e/app-dir/app-root-params-getters/generate-static-params.test.ts",
+            "lines": 6
+          },
+          {
+            "suite": "test/e2e/app-dir/cache-components/cache-components.date.test.ts",
+            "lines": 30
+          },
+          {
+            "suite": "test/e2e/app-dir/cache-components/cache-components.draft-mode.test.ts",
+            "lines": 6
+          },
+          {
+            "suite": "test/e2e/app-dir/cache-components/cache-components.node-crypto.test.ts",
+            "lines": 54
+          },
+          {
+            "suite": "test/e2e/app-dir/cache-components/cache-components.params.test.ts",
+            "lines": 30
+          },
+          {
+            "suite": "test/e2e/app-dir/cache-components/cache-components.random.test.ts",
+            "lines": 6
+          },
+          {
+            "suite": "test/e2e/app-dir/segment-cache/prefetch-static-shell/prefetch-static-shell.test.ts",
+            "lines": 16
+          },
+          {
+            "suite": "test/e2e/app-dir/cache-components/cache-components.search.test.ts",
+            "lines": 18
+          },
+          {
+            "suite": "test/e2e/app-dir/cache-components/cache-components.server-action.test.ts",
+            "lines": 12
+          },
+          {
+            "suite": "test/e2e/app-dir/cache-components/cache-components.test.ts",
+            "lines": 115
+          },
+          {
+            "suite": "test/e2e/app-dir/cache-components/cache-components.web-crypto.test.ts",
+            "lines": 12
+          },
+          {
+            "suite": "test/e2e/app-dir/metadata-streaming-cache-components/metadata-streaming-cache-components-custom-bots.test.ts",
+            "lines": 24
+          },
+          {
+            "suite": "test/e2e/app-dir/metadata-streaming-cache-components/metadata-streaming-cache-components-default-bots.test.ts",
+            "lines": 16
+          },
+          {
+            "suite": "test/e2e/app-dir/ensure-static-navigation-runtime/ensure-static-navigation-runtime.partial-prefetching.test.ts",
+            "lines": 10
+          },
+          {
+            "suite": "test/e2e/app-dir/ensure-static-navigation-runtime/ensure-static-navigation-runtime.test.ts",
+            "lines": 10
+          },
+          {
+            "suite": "test/e2e/app-dir/segment-cache/vary-params-base-dynamic/vary-params-base-dynamic.test.ts",
+            "lines": 3
+          },
+          {
+            "suite": "test/e2e/app-dir/param-matching-ensure-static/param-matching-ensure-static.partial-prefetching.test.ts",
+            "lines": 42
+          },
+          {
+            "suite": "test/e2e/app-dir/use-cache-caught-error/use-cache-caught-error.test.ts",
+            "lines": 6
+          },
+          {
+            "suite": "test/e2e/app-dir/param-matching-ensure-static/param-matching-ensure-static.test.ts",
+            "lines": 42
+          },
+          {
+            "suite": "test/e2e/app-dir/adapter-route-navigation/adapter-route-navigation.test.ts",
+            "lines": 24
+          },
+          {
+            "suite": "test/e2e/app-dir/param-matching-generators/param-matching-generators.test.ts",
+            "lines": 12
+          },
+          {
+            "suite": "test/e2e/app-dir/param-matching-root-params/param-matching-root-params.test.ts",
+            "lines": 10
+          },
+          {
+            "suite": "test/e2e/app-dir/use-cache-fallback-root-params/use-cache-fallback-root-params.test.ts",
+            "lines": 12
+          },
+          {
+            "suite": "test/e2e/app-dir/param-matching-routing/param-matching-routing.test.ts",
+            "lines": 17
+          },
+          {
+            "suite": "test/e2e/app-dir/fallback-shells/fallback-shells.test.ts",
+            "lines": 36
+          },
+          {
+            "suite": "test/e2e/app-dir/partial-fallback-shell-upgrade/partial-fallback-shell-upgrade.test.ts",
+            "lines": 26
+          },
+          {
+            "suite": "test/e2e/app-dir/mpa-server-action-html/mpa-server-action-html.test.ts",
+            "lines": 6
+          },
+          {
+            "suite": "test/e2e/app-dir/segment-cache/cached-navigations/cached-navigations.test.ts",
+            "lines": 5
+          },
+          {
+            "suite": "test/e2e/app-dir/static-fallback-csp-nonce/static-fallback-csp-nonce.test.ts",
+            "lines": 18
+          }
+        ],
+        "out of memory": [],
+        "a port already in use": [],
+        "a package that would not download": [],
+        "a disk or handle limit": [],
+        "a process ended by a signal": []
+      },
+      "endedByTheWatchdog": [],
+      "toRunAgain": {
+        "countedFailures": 339,
+        "suites": [
+          "test/e2e/app-dir/actions-unrecognized/actions-unrecognized.test.ts",
+          "test/e2e/app-dir/actions/app-action-node-middleware.test.ts",
+          "test/e2e/app-dir/actions/app-action-progressive-enhancement.test.ts",
+          "test/e2e/app-dir/actions/app-action-size-limit-invalid-node-middleware.test.ts",
+          "test/e2e/app-dir/actions/app-action-size-limit-invalid.test.ts",
+          "test/e2e/app-dir/actions/app-action.test.ts",
+          "test/e2e/app-dir/adapter-route-navigation/adapter-route-navigation.test.ts",
+          "test/e2e/app-dir/app-root-params-getters/generate-static-params.test.ts",
+          "test/e2e/app-dir/cache-components-allow-otel-spans/cache-components-allow-otel-spans.test.ts",
+          "test/e2e/app-dir/cache-components-prerender-matrix/cache-components-prerender-matrix.test.ts",
+          "test/e2e/app-dir/cache-components/cache-components.connection.test.ts",
+          "test/e2e/app-dir/cache-components/cache-components.cookies.test.ts",
+          "test/e2e/app-dir/cache-components/cache-components.date.test.ts",
+          "test/e2e/app-dir/cache-components/cache-components.draft-mode.test.ts",
+          "test/e2e/app-dir/cache-components/cache-components.node-crypto.test.ts",
+          "test/e2e/app-dir/cache-components/cache-components.params.test.ts",
+          "test/e2e/app-dir/cache-components/cache-components.random.test.ts",
+          "test/e2e/app-dir/cache-components/cache-components.search.test.ts",
+          "test/e2e/app-dir/cache-components/cache-components.server-action.test.ts",
+          "test/e2e/app-dir/cache-components/cache-components.test.ts",
+          "test/e2e/app-dir/cache-components/cache-components.web-crypto.test.ts",
+          "test/e2e/app-dir/dynamic/dynamic.test.ts",
+          "test/e2e/app-dir/ensure-static-navigation-runtime/ensure-static-navigation-runtime.partial-prefetching.test.ts",
+          "test/e2e/app-dir/ensure-static-navigation-runtime/ensure-static-navigation-runtime.test.ts",
+          "test/e2e/app-dir/fallback-shells/fallback-shells.test.ts",
+          "test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts",
+          "test/e2e/app-dir/instant-navigation-testing-api/instant-navigation-testing-api.test.ts",
+          "test/e2e/app-dir/interception-route-prefetch-cache/interception-route-prefetch-cache.test.ts",
+          "test/e2e/app-dir/metadata-streaming-cache-components/metadata-streaming-cache-components-custom-bots.test.ts",
+          "test/e2e/app-dir/metadata-streaming-cache-components/metadata-streaming-cache-components-default-bots.test.ts",
+          "test/e2e/app-dir/mpa-server-action-html/mpa-server-action-html.test.ts",
+          "test/e2e/app-dir/next-after-app-deploy/index.test.ts",
+          "test/e2e/app-dir/next-image/next-image.test.ts",
+          "test/e2e/app-dir/non-ascii-cache-tags/non-ascii-cache-tags.test.ts",
+          "test/e2e/app-dir/not-found/conflict-route/index.test.ts",
+          "test/e2e/app-dir/not-found/group-route/index.test.ts",
+          "test/e2e/app-dir/otel-middleware-trace/otel-middleware-trace.test.ts",
+          "test/e2e/app-dir/parallel-routes-and-interception-from-root/parallel-routes-and-interception-from-root.test.ts",
+          "test/e2e/app-dir/param-matching-ensure-static/param-matching-ensure-static.partial-prefetching.test.ts",
+          "test/e2e/app-dir/param-matching-ensure-static/param-matching-ensure-static.test.ts",
+          "test/e2e/app-dir/param-matching-generators/param-matching-generators.test.ts",
+          "test/e2e/app-dir/param-matching-root-params/param-matching-root-params.test.ts",
+          "test/e2e/app-dir/param-matching-routing/param-matching-routing.test.ts",
+          "test/e2e/app-dir/partial-fallback-shell-upgrade/partial-fallback-shell-upgrade.test.ts",
+          "test/e2e/app-dir/segment-cache/cached-navigations/cached-navigations-global-runtime.test.ts",
+          "test/e2e/app-dir/segment-cache/cached-navigations/cached-navigations-partial-prefetching.test.ts",
+          "test/e2e/app-dir/segment-cache/cached-navigations/cached-navigations-root-params.test.ts",
+          "test/e2e/app-dir/segment-cache/cached-navigations/cached-navigations.test.ts",
+          "test/e2e/app-dir/segment-cache/metadata/segment-cache-metadata.test.ts",
+          "test/e2e/app-dir/segment-cache/optimistic-routing-redirect-prefetch-loop-regression/optimistic-routing-redirect-prefetch-loop-regression.test.ts",
+          "test/e2e/app-dir/segment-cache/prefetch-app-shell/prefetch-app-shell.test.ts",
+          "test/e2e/app-dir/segment-cache/prefetch-fallback-static/prefetch-fallback-static.test.ts",
+          "test/e2e/app-dir/segment-cache/prefetch-static-shell/prefetch-static-shell.test.ts",
+          "test/e2e/app-dir/segment-cache/vary-params-base-dynamic/vary-params-base-dynamic.test.ts",
+          "test/e2e/app-dir/server-actions-redirect-middleware-rewrite/server-actions-redirect-middleware-rewrite.test.ts",
+          "test/e2e/app-dir/service-worker/service-worker-register.test.ts",
+          "test/e2e/app-dir/static-fallback-csp-nonce/static-fallback-csp-nonce.test.ts",
+          "test/e2e/app-dir/temporary-references/temporary-references.test.ts",
+          "test/e2e/app-dir/use-cache-caught-error/use-cache-caught-error.test.ts",
+          "test/e2e/app-dir/use-cache-fallback-root-params/use-cache-fallback-root-params.test.ts",
+          "test/e2e/dynamic-optional-routing-root-fallback/dynamic-optional-routing-root-fallback.test.ts",
+          "test/e2e/fallback-route-params/fallback-route-params.test.ts",
+          "test/e2e/getserversideprops/test/index.test.ts",
+          "test/e2e/gssp-redirect-base-path/gssp-redirect-base-path.test.ts",
+          "test/e2e/gssp-redirect/gssp-redirect.test.ts",
+          "test/e2e/i18n-data-fetching-redirect/redirect-from-context.test.ts",
+          "test/e2e/i18n-data-fetching-redirect/redirect.test.ts",
+          "test/e2e/i18n-ignore-redirect-source-locale/redirects-with-basepath.test.ts",
+          "test/e2e/i18n-ignore-redirect-source-locale/redirects.test.ts",
+          "test/e2e/prerender-native-module.test.ts",
+          "test/e2e/prerender.test.ts",
+          "test/e2e/preview-fallback/preview-fallback.test.ts",
+          "test/e2e/routing-server/router/app-i18n-contract/app-i18n-contract.test.ts"
+        ]
+      },
+      "shardMinutes": {
+        "median": 6.2,
+        "slowest": [
+          {
+            "shard": 64,
+            "minutes": 15.4
+          },
+          {
+            "shard": 34,
+            "minutes": 10.6
+          },
+          {
+            "shard": 8,
+            "minutes": 9.4
+          },
+          {
+            "shard": 25,
+            "minutes": 8.2
+          },
+          {
+            "shard": 16,
+            "minutes": 8.1
+          }
+        ]
+      },
+      "suiteSeconds": {
+        "sum": 27794.3,
+        "slowest": [
+          {
+            "suite": "test/e2e/app-dir/otel-middleware-trace/otel-middleware-trace.test.ts",
+            "seconds": 743.966,
+            "failed": true
+          },
+          {
+            "suite": "test/e2e/i18n-ignore-redirect-source-locale/redirects.test.ts",
+            "seconds": 259.816,
+            "failed": true
+          },
+          {
+            "suite": "test/e2e/app-dir/on-request-error-render-scope/on-request-error-render-scope.test.ts",
+            "seconds": 232.274,
+            "failed": true
+          },
+          {
+            "suite": "test/e2e/app-dir/mpa-server-action-html/mpa-server-action-html.test.ts",
+            "seconds": 205.925,
+            "failed": true
+          },
+          {
+            "suite": "test/e2e/app-dir/otel-span-end/otel-span-end.test.ts",
+            "seconds": 181.887,
+            "failed": true
+          },
+          {
+            "suite": "test/e2e/instrumentation-hook/instrumentation-hook.test.ts",
+            "seconds": 164.754,
+            "failed": true
+          },
+          {
+            "suite": "test/e2e/app-dir/instant-navigation-testing-api/instant-navigation-testing-api.test.ts",
+            "seconds": 162.306,
+            "failed": true
+          },
+          {
+            "suite": "test/e2e/app-dir/actions/app-action-node-middleware.test.ts",
+            "seconds": 144.332,
+            "failed": true
+          },
+          {
+            "suite": "test/e2e/app-dir/pages-to-app-routing/pages-to-app-routing.test.ts",
+            "seconds": 136.69,
+            "failed": false
+          },
+          {
+            "suite": "test/e2e/app-dir/inject-instrumentation/inject-instrumentation.test.ts",
+            "seconds": 129.575,
+            "failed": true
+          },
+          {
+            "suite": "test/e2e/app-dir/segment-cache/prefetch-static-shell/prefetch-static-shell.test.ts",
+            "seconds": 119.444,
+            "failed": true
+          },
+          {
+            "suite": "test/e2e/app-dir/actions/app-action.test.ts",
+            "seconds": 114.764,
+            "failed": true
+          }
+        ]
+      }
+    },
+    "vinext": {
+      "failedCases": 1235,
+      "casesBySignal": {
+        "an assertion, and no sign of time": 887,
+        "no application: the deploy hook failed": 175,
+        "a page waited for an element to its limit": 77,
+        "any other wait ran out": 76,
+        "a request aborted at its time limit": 10,
+        "a browser that closed or crashed": 8,
+        "Jest ended the case or a hook at its limit": 1,
+        "its report did not reach the log whole": 1
+      },
+      "suitesBySignal": {
+        "an assertion, and no sign of time": 278,
+        "no application: the deploy hook failed": 29,
+        "a page waited for an element to its limit": 31,
+        "any other wait ran out": 13,
+        "a request aborted at its time limit": 1,
+        "a browser that closed or crashed": 1,
+        "Jest ended the case or a hook at its limit": 1,
+        "its report did not reach the log whole": 1
+      },
+      "inTheOutputOfFailedSuites": {
+        "workerd: the Worker's code had hung": [
+          {
+            "suite": "test/e2e/app-dir/metadata-streaming-cache-components/metadata-streaming-cache-components-custom-bots.test.ts",
+            "lines": 3
+          },
+          {
+            "suite": "test/e2e/app-dir/metadata-streaming-cache-components/metadata-streaming-cache-components-default-bots.test.ts",
+            "lines": 1
+          },
+          {
+            "suite": "test/e2e/app-dir/metadata-streaming-cache-components/metadata-streaming-cache-components-wildcard-bots.test.ts",
+            "lines": 2
+          },
+          {
+            "suite": "test/e2e/app-dir/metadata-streaming-parallel-routes/metadata-streaming-parallel-routes.test.ts",
+            "lines": 1
+          },
+          {
+            "suite": "test/e2e/app-dir/revalidation-sync-io/revalidation-sync-io.test.ts",
+            "lines": 23
+          }
+        ],
+        "out of memory": [],
+        "a port already in use": [],
+        "a package that would not download": [],
+        "a disk or handle limit": [],
+        "a process ended by a signal": []
+      },
+      "endedByTheWatchdog": [],
+      "toRunAgain": {
+        "countedFailures": 295,
+        "suites": [
+          "test/e2e/app-dir/action-forward-loop/action-forward-loop.test.ts",
+          "test/e2e/app-dir/actions/app-action-node-middleware.test.ts",
+          "test/e2e/app-dir/actions/app-action.test.ts",
+          "test/e2e/app-dir/app-custom-cache-handler/index.test.ts",
+          "test/e2e/app-dir/back-before-hydration/back-before-hydration.test.ts",
+          "test/e2e/app-dir/emotion-js/index.test.ts",
+          "test/e2e/app-dir/explicit-parallel-route-children-detection/explicit-parallel-route-children-detection.test.ts",
+          "test/e2e/app-dir/explicit-parallel-route-children-known-limitations/explicit-parallel-route-children-known-limitations.test.ts",
+          "test/e2e/app-dir/explicit-parallel-route-children-legacy/explicit-parallel-route-children-legacy.test.ts",
+          "test/e2e/app-dir/explicit-parallel-route-children-viewport-known-limitation/explicit-parallel-route-children-viewport-known-limitation.test.ts",
+          "test/e2e/app-dir/fallback-shell-revalidation/fallback-shell-revalidation.test.ts",
+          "test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts",
+          "test/e2e/app-dir/instant-navigation-testing-api/instant-navigation-testing-api.test.ts",
+          "test/e2e/app-dir/metadata-streaming-cache-components/metadata-streaming-cache-components-custom-bots.test.ts",
+          "test/e2e/app-dir/metadata-streaming-cache-components/metadata-streaming-cache-components-default-bots.test.ts",
+          "test/e2e/app-dir/metadata-streaming-cache-components/metadata-streaming-cache-components-wildcard-bots.test.ts",
+          "test/e2e/app-dir/metadata-streaming-parallel-routes/metadata-streaming-parallel-routes.test.ts",
+          "test/e2e/app-dir/otel-middleware-trace/otel-middleware-trace.test.ts",
+          "test/e2e/app-dir/parallel-routes-and-interception/parallel-routes-and-interception.test.ts",
+          "test/e2e/app-dir/parallel-routes-pruned-matchers/parallel-routes-pruned-matchers.test.ts",
+          "test/e2e/app-dir/param-matching-routing/param-matching-routing.test.ts",
+          "test/e2e/app-dir/partial-prefetching-config/partial-prefetching-config.test.ts",
+          "test/e2e/app-dir/prepare-navigation/prepare-navigation.test.ts",
+          "test/e2e/app-dir/revalidate-path-with-rewrites/revalidate-path-with-rewrites.test.ts",
+          "test/e2e/app-dir/revalidation-sync-io/revalidation-sync-io.test.ts",
+          "test/e2e/app-dir/segment-cache/basic/segment-cache-basic.test.ts",
+          "test/e2e/app-dir/segment-cache/cached-navigations/cached-navigations-global-runtime.test.ts",
+          "test/e2e/app-dir/segment-cache/cached-navigations/cached-navigations-root-params.test.ts",
+          "test/e2e/app-dir/segment-cache/cached-navigations/cached-navigations.test.ts",
+          "test/e2e/app-dir/segment-cache/loading-boundary-prefetch-in-flight/loading-boundary-prefetch-in-flight.test.ts",
+          "test/e2e/app-dir/taint/process-taint.test.ts",
+          "test/e2e/app-dir/use-offline/use-offline.test.ts",
+          "test/e2e/app-dir/worker/worker.test.ts",
+          "test/e2e/config-schema-check/index.test.ts",
+          "test/e2e/getserversideprops/test/index.test.ts",
+          "test/e2e/i18n-data-fetching-redirect/redirect-from-context.test.ts",
+          "test/e2e/instrumentation-client-hook/instrumentation-client-hook.test.ts",
+          "test/e2e/middleware-general/test/node-runtime.test.ts",
+          "test/e2e/next-form/default/app-dir.test.ts",
+          "test/e2e/next-image-legacy/image-from-node-modules/image-from-node-modules.test.ts",
+          "test/e2e/next-image-legacy/unicode/unicode.test.ts",
+          "test/e2e/next-image-new/app-dir-image-from-node-modules/app-dir-image-from-node-modules.test.ts",
+          "test/e2e/next-image-new/image-from-node-modules/image-from-node-modules.test.ts",
+          "test/e2e/next-image-svgo-webpack/svgo-webpack.test.ts",
+          "test/e2e/prerender-native-module.test.ts",
+          "test/e2e/prerender.test.ts",
+          "test/e2e/prerendered-http-status-codes/index.test.ts",
+          "test/e2e/repeated-forward-slashes-error/repeated-forward-slashes-error.test.ts"
+        ]
+      },
+      "shardMinutes": {
+        "median": 5.1,
+        "slowest": [
+          {
+            "shard": 5,
+            "minutes": 23.7
+          },
+          {
+            "shard": 64,
+            "minutes": 15.3
+          },
+          {
+            "shard": 44,
+            "minutes": 12.4
+          },
+          {
+            "shard": 27,
+            "minutes": 10.8
+          },
+          {
+            "shard": 2,
+            "minutes": 9.2
+          }
+        ]
+      },
+      "suiteSeconds": {
+        "sum": 19288.7,
+        "slowest": [
+          {
+            "suite": "test/e2e/app-dir/otel-middleware-trace/otel-middleware-trace.test.ts",
+            "seconds": 725.667,
+            "failed": true
+          },
+          {
+            "suite": "test/e2e/app-dir/instant-navigation-testing-api/instant-navigation-testing-api.test.ts",
+            "seconds": 491.775,
+            "failed": true
+          },
+          {
+            "suite": "test/e2e/middleware-general/test/node-runtime.test.ts",
+            "seconds": 434.798,
+            "failed": true
+          },
+          {
+            "suite": "test/e2e/app-dir/otel-span-end/otel-span-end.test.ts",
+            "seconds": 342.397,
+            "failed": true
+          },
+          {
+            "suite": "test/e2e/app-dir/on-request-error-render-scope/on-request-error-render-scope.test.ts",
+            "seconds": 217.068,
+            "failed": true
+          },
+          {
+            "suite": "test/e2e/app-dir/app-custom-cache-handler/index.test.ts",
+            "seconds": 157.689,
+            "failed": true
+          },
+          {
+            "suite": "test/e2e/app-dir/parallel-routes-and-interception/parallel-routes-and-interception.test.ts",
+            "seconds": 132.787,
+            "failed": true
+          },
+          {
+            "suite": "test/e2e/instrumentation-hook/instrumentation-hook.test.ts",
+            "seconds": 111.793,
+            "failed": true
+          },
+          {
+            "suite": "test/e2e/app-dir/cache-components-prerender-matrix/cache-components-prerender-matrix.test.ts",
+            "seconds": 104.094,
+            "failed": true
+          },
+          {
+            "suite": "test/e2e/prerender.test.ts",
+            "seconds": 97.86,
+            "failed": true
+          },
+          {
+            "suite": "test/e2e/app-dir/actions/app-action-node-middleware.test.ts",
+            "seconds": 96.277,
+            "failed": true
+          },
+          {
+            "suite": "test/e2e/app-dir/app-static/app-static.test.ts",
+            "seconds": 93.796,
+            "failed": true
+          }
+        ]
+      }
+    }
+  },
+  "again": [
+    {
+      "run": "upwind",
+      "first": {
+        "id": 51968340983,
+        "commit": "fd7aef262fa5370133a86a15c667fbd394aa3853"
+      },
+      "second": {
+        "id": 51758240320,
+        "commit": "655cb8e3b21b2462b7a6060ce9de1d9aeb88a064"
+      },
+      "casesThatRanInBoth": 4905,
+      "changed": [
+        {
+          "id": "537963bbdd3f",
+          "suite": "test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts",
+          "case": "image-optimizer-sanitize-exif does not invent orientation from a truncated value array",
+          "first": "passed",
+          "second": "failed"
+        }
+      ]
+    },
+    {
+      "run": "vinext",
+      "first": {
+        "id": 51748103096,
+        "commit": "96e79f1cb3f75361ffb1d42488d5fca17c69abf6"
+      },
+      "second": {
+        "id": 51758237948,
+        "commit": "655cb8e3b21b2462b7a6060ce9de1d9aeb88a064"
+      },
+      "casesThatRanInBoth": 9,
+      "changed": [
+        {
+          "id": "482662252f5c",
+          "suite": "test/e2e/app-dir/segment-cache/deployment-skew/deployment-skew.test.ts",
+          "case": "segment cache (deployment skew) header with deployment id header is set on RSC responses",
+          "first": "failed",
+          "second": "passed"
+        }
+      ]
+    }
+  ],
+  "flakeRateNotExcludedAt95": {
+    "2": 0.776,
+    "3": 0.632,
+    "5": 0.451,
+    "10": 0.259,
+    "20": 0.139,
+    "30": 0.095
+  }
+}
