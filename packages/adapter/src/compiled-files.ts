@@ -37,9 +37,9 @@ import { GLOBAL_NAME, throwingGlobals } from './throwing-globals.ts';
  * texts are put beside it as the module is written (`assembled`), and Rolldown never holds more of
  * them than it is compiling: the same Function takes 1.7 GiB, and one of 422 MiB takes 2.0.
  *
- * A file that cannot be compiled so — an ES module, or one Rolldown gives a helper of its own — is
- * left to the bundle, as is one that does not compile: the bundle then fails as it always did, with
- * its own message.
+ * A file that cannot be compiled so — an ES module, one Rolldown gives a helper of its own, or one
+ * that begins with a hashbang — is left to the bundle, as is one that does not compile: the bundle
+ * then fails as it always did, with its own message.
  */
 
 /**
@@ -365,6 +365,8 @@ async function compileFiles(
     // of its own: the bundle has those too, and no text can reach them.
     const isWhole = others.length === 0 && chunk.imports.every((name) => !names.has(name));
     if (!isWhole || asked === undefined || own?.[0] !== file) continue;
+    // Kept where a file is written by itself, and nothing a function's body may begin with.
+    if (chunk.code.startsWith('#!')) continue;
     compiled.set(file, {
       file,
       code: chunk.code.trimEnd(),
@@ -393,7 +395,8 @@ export interface Piece {
  *
  * In pieces, for whoever writes them: together they are the size of the application. The parentheses
  * around each text's function are the ones Rolldown puts around a module's: V8 then compiles the
- * function as it reads it, rather than reading it again when it is first called.
+ * function as it reads it, rather than reading it again when it is first called. That function ends
+ * on a line of its own: Rolldown keeps a `// #__PURE__`, and a text may end in one.
  */
 export function* assembled(compiled: readonly PlacedFile[], bundle: Piece): Generator<Piece> {
   if (compiled.length === 0) {
@@ -408,7 +411,7 @@ export function* assembled(compiled: readonly PlacedFile[], bundle: Piece): Gene
     const parameters = requests.length === 0 ? 'exports,module' : `exports,module,${REQUESTS}`;
     yield { text: `${empty}(function(${parameters}){` };
     yield { text: code, map };
-    yield { text: '}),' };
+    yield { text: '\n}),' };
     next = place + 1;
   }
   yield { text: '];(()=>{' };

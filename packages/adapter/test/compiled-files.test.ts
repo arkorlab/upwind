@@ -180,6 +180,9 @@ describe('the files of a build compiled apart from their bundle', () => {
       `const read = (value) => { try { return decodeURIComponent(value); } catch { return 'malformed'; } }; exports.read = [read('%41'), read('%')]; exports.point = String.fromCodePoint(128_512);`,
     ],
     ['characters outside ASCII', "exports.text = '日本語 \\u{1F600} ' + `é`;"],
+    ['a comment last that the bundler keeps', 'exports.last = 1\n// #__PURE__'],
+    ['a map named last', 'exports.last = 1\n//# sourceMappingURL=one.js.map'],
+    ['a hashbang first', '#!/usr/bin/env node\nexports.first = 1;'],
     ['nothing at all', ''],
   ])('are each a module of their own, with %s', async (_what, code) => {
     const { load, text } = await built({ 'one.js': code, 'other.js': 'exports.other = true;' });

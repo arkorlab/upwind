@@ -503,8 +503,8 @@ file is CommonJS, and shares with the rest of the Function only what it requires
 into `app.cjs` as a function, in a list at the head of the module, and the bundle after the list
 holds in its place a module that calls it, with a function for each module the file asks for:
 Next.js's and React's files and the packages are bundled once for them all, as they were. An ES
-module, a file Rolldown gives a helper to and one that does not compile are left to the bundle. So
-are the middleware's Function and the edge bundle, whole.
+module, a file Rolldown gives a helper to, one that begins with a hashbang and one that does not
+compile are left to the bundle. So are the middleware's Function and the edge bundle, whole.
 
 The runtime module (`index.mjs`) is Rolldown's as well, for the `workerd` and
 `worker` conditions, and so is the edge bundle (`edge.cjs`), where a build produced one. An import
