@@ -252,9 +252,11 @@ describe('the type declarations a trace lists', () => {
     'are modules of a Function by what its own code says, in its %s',
     async (where) => {
       const assets = await traced([...OWN, ...STRAYS]);
+      // As Turbopack's runtime has it, which is in every Function: no comment is in the code.
+      const mentions = '/// <reference path="./runtime-types.d.ts" />\nmodule.exports = 1;';
       const opens = `module.exports = require('node:fs').readFileSync('node_modules/zod/index.d.cts');`;
 
-      await expect(carriedBy('module.exports = 1;', assets, where)).resolves.toStrictEqual(OWN);
+      await expect(carriedBy(mentions, assets, where)).resolves.toStrictEqual(OWN);
       await expect(carriedBy(opens, assets, where)).resolves.toStrictEqual([
         'content/terms.md',
         ...STRAYS,

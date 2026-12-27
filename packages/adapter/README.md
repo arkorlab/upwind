@@ -556,7 +556,7 @@ what it says of it.
 And the copies of the OpenTelemetry API that Turbopack bundled into the chunks, each layer's own
 beside Next.js's, which Next.js's tracer requires in its `try` and its `catch`, become externals of
 `next/dist/compiled/@opentelemetry/api`, and so the one copy Next.js's server is bundled with
-(`otel-chunks.ts`). Which modules those are is read off the tracer before anything is bundled: its
+(`otel-chunks.ts`). Which modules those are is read off the tracer before any is rewritten: its
 `try` and its `catch`, each the require of one module by its id, then the six members it takes of
 what it got. A module is rewritten where a chunk's table installs it under that id alone and it
 carries the key the API keeps its state under; a build whose tracer reads otherwise keeps its
