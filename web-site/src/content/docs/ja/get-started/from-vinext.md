@@ -104,6 +104,8 @@ npx upwind@latest try
 | `VINEXT_KV_CACHE`                  | 不要です。[ランタイムキャッシュ](/docs/concepts/caching)がすべてのデプロイに含まれます                                            |
 | `imagesOptimizer()`                | [`deploy.images: true`](/docs/deploy/cloudflare)                                                                                  |
 
+同じ種類のストアが複数ある場合は、`import { kv } from '@stayingupwind/sdk/kv'` を使い、`kv('HITS')` のように名前で指定します。:badge[次のリリース]{tone="next"} どの環境でも同じように動きます。0.9.0 で動くのはデプロイ先と `upwind preview` で、`upwind dev` と `upwind build` が用意するストアは種類ごとに 1 つです。移行する前に [1 つのプロジェクトで 2 つのデータベースを使う](/docs/storage/overview#two-databases-in-one-project)を確認してください。
+
 ## データ
 
 :badge[次のリリース]{tone="next"} [今ある KV 名前空間、R2 バケット、D1 データベース](/docs/deploy/cloudflare#stores-you-already-have)をバインドすれば、両方のデプロイが同じデータを使います。0.9.0 では、最初の `upwind deploy` が作るストアに[データをコピーします](/docs/get-started/from-opennext#copy-your-data)。
