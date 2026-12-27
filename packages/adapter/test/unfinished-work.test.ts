@@ -24,6 +24,25 @@ import nodemailer from 'nodemailer';
 import pg from 'pg';
 import postgres from 'postgres';
 import { createClient } from 'redis';
+import tarn from 'tarn';
+
+/** knex's way with the pool it keeps its connections in, whichever database they are to. */
+function knexPool() {
+  const pool = new tarn.Pool({
+    create: () => mysql.createConnection(__MYSQL_URL__),
+    destroy: (connection) => connection.destroy(),
+    min: 0,
+    max: 5,
+  });
+  return async (statement) => {
+    const connection = await pool.acquire().promise;
+    try {
+      return await connection.query(statement);
+    } finally {
+      pool.release(connection);
+    }
+  };
+}
 
 /** Each made once, for every request there is, and connected ahead of the first to need it. */
 function clients() {
@@ -36,6 +55,7 @@ function clients() {
   const ioredis = new Redis(__REDIS_URL__);
   const redis = createClient({ url: __REDIS_URL__ });
   redis.on('error', () => {});
+  const knex = knexPool();
   return {
     ioredis: { ready: ioredis.ping(), write: (what) => ioredis.set(what, 'written') },
     mariadb: { ready: mariadbPool.query('select 1 as one'), write: (what) => mariadbPool.query(what) },
@@ -44,6 +64,7 @@ function clients() {
     pg: { ready: pool.query('select 1 as one'), write: (what) => pool.query(what) },
     postgres: { ready: sql\`select 1 as one\`.execute(), write: (what) => sql.unsafe(what).execute() },
     redis: { ready: redis.connect(), write: (what) => redis.set(what, 'written') },
+    tarn: { ready: knex('select 1 as one'), write: knex },
   };
 }
 
@@ -151,6 +172,7 @@ describe('what a request has begun with a client as it answers', { timeout: 60_0
         pg: 'pg',
         postgres: 'postgres',
         redis: 'redis',
+        tarn: 'tarn',
       },
       servers: {
         __MONGODB_URL__: `mongodb://${await ahead(mongodb)}/app`,
@@ -181,7 +203,7 @@ describe('what a request has begun with a client as it answers', { timeout: 60_0
     ];
   }
 
-  const CLIENTS = ['ioredis', 'mariadb', 'mongodb', 'mysql2', 'pg', 'postgres', 'redis'];
+  const CLIENTS = ['ioredis', 'mariadb', 'mongodb', 'mysql2', 'pg', 'postgres', 'redis', 'tarn'];
 
   it.each(CLIENTS)('has %s connected for the requests after it', async (name) => {
     await expect(application.get(`/connected/${name}`)).resolves.toStrictEqual({

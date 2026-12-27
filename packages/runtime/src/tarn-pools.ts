@@ -29,6 +29,12 @@ function listenersOf(own: Instance): Listeners {
   };
 }
 
+/** Whether a pool has a connection in use, waited for, or being made. */
+function isInUse(pool: Instance): boolean {
+  const counts = ['numUsed', 'numPendingAcquires', 'numPendingValidations', 'numPendingCreates'];
+  return counts.some((name) => (pool[name] as () => number)() > 0);
+}
+
 /**
  * `tarn`'s `Pool`, in which knex keeps the connections it opens, whichever database they are to:
  * served one per request (`database-pools.ts`, which says why).
@@ -39,11 +45,15 @@ export function scopedTarnPool(RealPool: InstanceClass): InstanceClass {
       super(...args);
       serve(
         this,
-        perRequest<Instance>(this, () => {
-          const pool = new RealPool(...args);
-          pool['emitter'] = listenersOf(this);
-          return pool;
-        }),
+        perRequest<Instance>(
+          this,
+          () => {
+            const pool = new RealPool(...args);
+            pool['emitter'] = listenersOf(this);
+            return pool;
+          },
+          isInUse,
+        ),
       );
     }
   };
