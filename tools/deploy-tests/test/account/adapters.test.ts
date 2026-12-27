@@ -9,7 +9,10 @@ import { prepareOpenNextBuild, wranglerConfig, writeConfig } from '../../src/acc
 import { checkMetadata } from '../../src/account/upload.ts';
 import { aheadOfNext, namedOutput, vinextManifest } from '../../src/account/vinext.ts';
 
-describe('OpenNext application preparation', () => {
+const NAME = 'dt-20123456789-6lrojz3cm';
+const ENV = [{ name: 'FEATURE', value: 'on', secret: false }] as const;
+
+describe('preparing an OpenNext application', () => {
   it('preserves strict type checking and serves assets behind middleware in local preview', () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'opennext-'));
     try {
@@ -19,6 +22,7 @@ describe('OpenNext application preparation', () => {
         include: ['**/*.ts'],
       });
       writeFileSync(tsconfig, strict);
+
       expect(prepareOpenNextBuild(dir, true)).toStrictEqual([
         'exec',
         'opennextjs-cloudflare',
@@ -29,6 +33,7 @@ describe('OpenNext application preparation', () => {
       expect(existsSync(path.join(dir, 'open-next.config.mjs'))).toBe(true);
       expect(existsSync(path.join(dir, 'open-next.config.ts'))).toBe(false);
       expect(readFileSync(tsconfig, 'utf8')).toBe(strict);
+
       const config = (): unknown =>
         JSON.parse(readFileSync(path.join(dir, 'wrangler.jsonc'), 'utf8'));
       const assets = {
@@ -38,8 +43,11 @@ describe('OpenNext application preparation', () => {
         html_handling: 'none',
         not_found_handling: 'none',
       };
+
       expect(config()).toMatchObject({ assets });
+
       writeConfig(dir, 'dt', ENV, true);
+
       expect(config()).toMatchObject({ assets, vars: { FEATURE: 'on' } });
       expect(wranglerConfig(NAME, ENV)).not.toHaveProperty('assets.run_worker_first');
     } finally {
@@ -47,9 +55,6 @@ describe('OpenNext application preparation', () => {
     }
   });
 });
-
-const NAME = 'dt-20123456789-6lrojz3cm';
-const ENV = [{ name: 'FEATURE', value: 'on', secret: false }] as const;
 
 describe("a test application's packages for vinext", () => {
   const react = pinned('vinext')['react'];

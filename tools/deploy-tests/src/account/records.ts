@@ -39,15 +39,14 @@ export function readRecords(directory: string, suites: ReadonlySet<string>): Rec
   const names = existsSync(directory) ? readdirSync(directory) : [];
   for (const name of names) {
     const { suite, stage } = recordIn(path.join(directory, name));
-    if (typeof suite === 'string' && suites.has(suite)) {
-      if (stage !== 'build' && stage !== 'deploy' && stage !== 'served') continue;
-      const counts = (attempts[suite] ??= { build: 0, deploy: 0, served: 0 });
-      counts[stage] += 1;
-      deployments += 1;
-      // An application that was not built is the reason of a suite whose next one was not deployed.
-      if (stage === 'build' || (stage === 'deploy' && stopped[suite] === undefined)) {
-        stopped[suite] = stage;
-      }
+    if (typeof suite !== 'string' || !suites.has(suite)) continue;
+    if (stage !== 'build' && stage !== 'deploy' && stage !== 'served') continue;
+    attempts[suite] ??= { build: 0, deploy: 0, served: 0 };
+    attempts[suite][stage] += 1;
+    deployments += 1;
+    // Keep build priority for readers of the legacy summary. Preserve every attempt above.
+    if (stage === 'build' || (stage === 'deploy' && stopped[suite] === undefined)) {
+      stopped[suite] = stage;
     }
   }
   return { deployments, stopped, attempts };

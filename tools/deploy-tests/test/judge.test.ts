@@ -1029,10 +1029,14 @@ describe('the readings of 16.5', () => {
 
     expect(readingsOf('16.5.3')).not.toHaveLength(0);
     expect(readingsOf('16.5.3').slice(0, -1)).toStrictEqual(readingsOf('16.5.2'));
+
     const gate = at1653.at(-1)!;
+
     expect(gate.record).toBe('reserved-pages-error-route');
+
     for (const target of ['cloudflare', 'opennext', 'vinext'] as const) {
       const lane = { target, next: RELEASE_16_5_3 };
+
       expect(gateVerdict(gate, lane).cases.gates).toBe(1);
       expect(gateVerdict(gate, lane, 'passed', []).cases.failed).toBe(1);
       expect(gateVerdict(gate, lane, 'failed', ['unrelated']).cases.failed).toBe(1);
