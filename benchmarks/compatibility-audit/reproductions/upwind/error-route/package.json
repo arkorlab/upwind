@@ -1,0 +1,13 @@
+{
+  "name": "error-route",
+  "private": true,
+  "scripts": {
+    "build": "next build",
+    "start": "next start --port 4803"
+  },
+  "dependencies": {
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

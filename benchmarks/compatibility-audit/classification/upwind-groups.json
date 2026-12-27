@@ -287,22 +287,24 @@
     "execution_phase": "assertion",
     "title": "NOT one of the 119: published as PASSED. A direct request for /_error is not answered with 404",
     "expected": "404, which the test takes from the Next.js documentation",
-    "actual": "something other than 404 (what exactly: not captured in the published run)",
+    "actual": "200, with a page titled '200: An unexpected error has occurred'",
     "original_error": "(none: Jest reports the case as passed, test.failing)",
     "root_cause": "The case is a deploy gate (`@gate !(deploy && adapter)`, Jest test.failing): Jest says \"passed\" when the body FAILS. For the 10 gates listed as deploy-gate, a failing body counts as a failure; this one is not listed, so Upwind's failing body counts as a pass, while OpenNext and vinext, whose body passes, are published as failed.",
     "evidence": [
       "https://github.com/arkorlab/upwind/actions/runs/51968340983 : the case is `passed`, that is, its body failed",
       "https://github.com/arkorlab/upwind/actions/runs/52062062269 (next build && next start, no adapter): body passes",
       "OpenNext and vinext: \"Failing test passed even though it was supposed to fail\"",
-      "A local run with the gate taken off was still waiting for the machine when this was written."
+      "A local run with the gate taken off was still waiting for the machine when this was written.",
+      "reproductions/upwind/error-route: next start 404, Upwind 0.9.0 200 (2026-12-27)"
     ],
     "source_refs": [
       "next.js@v16.5.3:test/e2e/routing-server/router/docs-route-selection/docs-route-selection.test.ts:72-79",
       "tools/deploy-tests/src/judge.ts:127-140"
     ],
-    "reproduction": "benchmarks/compatibility-audit/reproductions/upwind/patch-tests.mjs error-gate, then ADAPTER_TEST_TARGET=cloudflare",
+    "reproduction": "benchmarks/compatibility-audit/reproductions/upwind/error-route",
     "remediation": "Leave every gate out for everyone, or judge all 11 by the body. By the body this case is 1 failure for Upwind and a pass for OpenNext and vinext.",
     "result_after_remediation": "not fixed",
-    "confidence": "medium"
+    "confidence": "high",
+    "uncertainty": "Vercel with the adapter answers 200 as well, by a comment upstream; Next.js documents 404"
   }
 ]
