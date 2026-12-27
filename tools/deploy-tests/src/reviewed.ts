@@ -578,6 +578,18 @@ export const REVIEWED: readonly ReviewedCase[] = [
   ...entriesOf(NEXT_16_5_1, AT_16_5),
   // And for 16.5.2, but for the suites it rewrites.
   ...entriesOf(NEXT_16_5_2, AT_16_5_2),
-  // 16.5.3 changes none of the suites read.
-  ...entriesOf(NEXT_16_5_3, AT_16_5_2),
+  // The adapter gate in docs-route-selection was invisible until a different adapter
+  // satisfied the documented 404. Upstream then reported the successful body as failed.
+  ...entriesOf(NEXT_16_5_3, [
+    ...AT_16_5_2,
+    {
+      reading: 'deploy-gate',
+      record: 'reserved-pages-error-route',
+      cases: {
+        'test/e2e/routing-server/router/docs-route-selection/docs-route-selection.test.ts': [
+          'documented route selection boundaries keeps the reserved Pages error route inaccessible',
+        ],
+      },
+    },
+  ]),
 ];
