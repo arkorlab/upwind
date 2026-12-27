@@ -3,6 +3,7 @@ import { parseAst } from 'rolldown/parseAst';
 
 import { mayHoldDynamicLoad } from './dynamic-load-scan.ts';
 import {
+  awaitOf,
   hasRejectionHandler,
   inGuardedBlock,
   runsLater,
@@ -20,11 +21,15 @@ import { required, stringOf } from './native-ast.ts';
 
 type Guard = 'ambiguous' | 'plain';
 
-/** The statements that leave a block with no error. */
-const WAYS_OUT: ReadonlySet<string> = new Set([
-  'BreakStatement',
-  'ContinueStatement',
-  'ReturnStatement',
+/** What the code is to run on. */
+type Target = 'node' | 'worker';
+
+const LOOPS: ReadonlySet<string> = new Set([
+  'DoWhileStatement',
+  'ForInStatement',
+  'ForOfStatement',
+  'ForStatement',
+  'WhileStatement',
 ]);
 
 function* visitsIn(root: Node, into: (node: Node) => boolean = () => true): Generator<Visit> {
@@ -35,10 +40,34 @@ function* visitsIn(root: Node, into: (node: Node) => boolean = () => true): Gene
   }
 }
 
+/** Whether `jump` goes to the end of `around` or to its next turn: what its label names, or the closest. */
+function goesTo(
+  jump: Extract<Node, { type: 'BreakStatement' | 'ContinueStatement' }>,
+  around: Node,
+): boolean {
+  if (jump.label !== null)
+    return around.type === 'LabeledStatement' && around.label.name === jump.label.name;
+  const isSwitch = around.type === 'SwitchStatement' && jump.type === 'BreakStatement';
+  return isSwitch || LOOPS.has(around.type);
+}
+
+/** Whether what is at `visit` goes on, with no error, outside of all that is walked. */
+function leaves({ node, up }: Visit): boolean {
+  if (node.type === 'ReturnStatement') return true;
+  if (node.type !== 'BreakStatement' && node.type !== 'ContinueStatement') return false;
+  for (let at = up; at !== undefined; at = at.up) {
+    if (goesTo(node, at.node)) return false;
+  }
+  return true;
+}
+
 /** Whether `statement` may leave the block it is in with no error. A function in it leaves itself. */
 function mayLeave(statement: Node): boolean {
-  const visits = [...visitsIn(statement, ({ type }) => !FUNCTION_TYPES.has(type))];
-  return visits.some(({ node }) => WAYS_OUT.has(node.type));
+  const visits = visitsIn(statement, ({ type }) => !FUNCTION_TYPES.has(type));
+  for (const visit of visits) {
+    if (leaves(visit)) return true;
+  }
+  return false;
 }
 
 /** Whether `statement` ends in an error whichever way it goes. */
@@ -55,31 +84,36 @@ function alwaysThrows(statement: Node): boolean {
 
 /**
  * Whether `node` is a `try` a failure in its block may end in: its `catch` does not throw whatever
- * comes, or its `finally` returns, which is the end of any error.
+ * comes, or its `finally` returns, which is the end of any error. The second is no guard for Node.js,
+ * where one stands for a choice between an addon and something else: what a `finally` returns is the
+ * same whether the addon has loaded or not.
  */
-function mayCatch(node: Node): boolean {
+function mayCatch(node: Node, target: Target): boolean {
   if (node.type !== 'TryStatement') return false;
   const { handler, finalizer } = node;
   const isHandled = handler !== null && !alwaysThrows(handler.body);
-  return isHandled || (finalizer !== null && mayLeave(finalizer));
+  return isHandled || (target === 'worker' && finalizer !== null && mayLeave(finalizer));
 }
 
-function guardAround(visit: Visit): Guard | undefined {
+function guardAround(visit: Visit, target: Target = 'worker'): Guard | undefined {
   if (inGuardedBlock(visit)) return 'plain';
   for (let at = visit; at.up !== undefined; at = at.up) {
     if (runsLater(at.up, at.key)) break;
-    if (at.key === 'block' && mayCatch(at.up.node)) return 'ambiguous';
+    if (at.key === 'block' && mayCatch(at.up.node, target)) return 'ambiguous';
   }
   return undefined;
 }
 
 /** Reuse the existing optional-operation proof for native capability classification. */
-export function nativeOperationGuards(program: Program): ReadonlyMap<number, Guard> {
+export function nativeOperationGuards(
+  program: Program,
+  target?: Target,
+): ReadonlyMap<number, Guard> {
   const guarded = new Map<number, Guard>();
   for (const visit of visitsIn(program)) {
     const { type, start } = visit.node;
     if (type !== 'CallExpression' && type !== 'NewExpression') continue;
-    const guard = guardAround(visit);
+    const guard = guardAround(visit, target);
     if (guard !== undefined) guarded.set(start, guard);
   }
   return guarded;
@@ -103,14 +137,20 @@ function moduleLoaded(node: Node): string | undefined {
   }
 }
 
+/** Whether nothing catches the failure of the load at `visit`. A `try` sees an `import()`'s only where it is awaited. */
+function isUncaught(visit: Visit): boolean {
+  if (visit.node.type !== 'ImportExpression') return guardAround(visit) === undefined;
+  const awaited = awaitOf(visit);
+  const isAwaited = awaited !== undefined && guardAround(awaited) !== undefined;
+  return !isAwaited && !hasRejectionHandler(visit);
+}
+
 /** The names of the modules that `program` loads with nothing to catch the failure of the load. */
 export function uncaughtLoads(program: Program): string[] {
   const names: string[] = [];
   for (const visit of visitsIn(program)) {
     const name = moduleLoaded(visit.node);
-    if (name === undefined || guardAround(visit) !== undefined) continue;
-    const isHandled = visit.node.type === 'ImportExpression' && hasRejectionHandler(visit);
-    if (!isHandled) names.push(name);
+    if (name !== undefined && isUncaught(visit)) names.push(name);
   }
   return names;
 }
@@ -123,8 +163,10 @@ export function failsToLoad(file: string, code: string): boolean | undefined {
   const source = withRequire(code);
   if (!mayHoldDynamicLoad(source)) return undefined;
   const program = parseAst(source, { lang: 'js' }, file);
-  const uses = usesIn(program);
-  if (uses.length === 0) return undefined;
-  const guards = nativeOperationGuards(program);
-  return uses.some(({ node }) => !guards.has(node.start));
+  const uses = new Set(usesIn(program).map(({ node }) => node));
+  if (uses.size === 0) return undefined;
+  for (const visit of visitsIn(program)) {
+    if (uses.has(visit.node) && isUncaught(visit)) return true;
+  }
+  return false;
 }

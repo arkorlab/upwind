@@ -235,6 +235,19 @@ describe('retained native capability proof', () => {
     ).rejects.toThrow('guarded native load');
   });
 
+  it.each([
+    ['a `catch` throws on', 'catch (error) { throw error; }'],
+    ['a `finally` returns over', 'finally { return 1; }'],
+  ])('takes an addon for Node.js whose failure %s, which is no fallback', async (_title, end) => {
+    const { loads } = await bundled(
+      `module.exports=()=>{ try { return require('./addon.node'); } ${end} };\n`,
+      undefined,
+      { nodeTarget: true },
+    );
+
+    expect(loads).toStrictEqual([{ kind: 'direct', importer: entry, binary, owners: ['/native'] }]);
+  });
+
   it('preserves the precise plain process.dlopen fallback on the existing Worker audit path', async () => {
     const { chunk, loads } = await bundled(
       "const path=require('node:path'); try { process.dlopen(module,path.join(__dirname,'addon.node')); } catch {} module.exports={wasm:true};\n",

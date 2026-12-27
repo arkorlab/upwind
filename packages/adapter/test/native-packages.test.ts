@@ -161,6 +161,15 @@ describe('the packages that need a native addon', () => {
       },
     ],
     [
+      'hands an `import()` out of a `try`, which does not see it fail',
+      {
+        ...BOUND,
+        'node_modules/package/index.js': `export function load() {
+          try { return import('./addon.js'); } catch { return { hash: () => 1 }; }
+        }`,
+      },
+    ],
+    [
       'tries two builds of its addon, and throws what the second one failed with', // kerberos
       {
         'node_modules/package/index.js': `function load() {
@@ -184,6 +193,32 @@ describe('the packages that need a native addon', () => {
         };
         module.exports = load('./a.' + process.platform + '.node');`,
         'node_modules/package/a.linux.node': ADDON,
+      },
+    ],
+    [
+      'says what it tried before it throws its addon’s failure on',
+      {
+        'node_modules/package/index.js': `const tried = ['Release', 'Debug'];
+        try { module.exports = require('./build/Release/a.node'); }
+        catch (error) {
+          for (const each of tried) { if (each === 'Debug') continue; error.message += each; }
+          switch (error.code) { case 'ERR_DLOPEN_FAILED': error.message += '!'; break; }
+          throw error;
+        }`,
+        'node_modules/package/build/Release/a.node': ADDON,
+      },
+    ],
+    [
+      'cleans up whether its addon has loaded or not',
+      {
+        'node_modules/package/index.js': `const opened = [1, 2];
+        try { module.exports = require('./build/Release/a.node'); }
+        finally {
+          switch (opened.length) { case 2: opened.pop(); break; default: }
+          files: for (const each of opened) { for (;;) { if (each) continue files; break; } }
+          opened.forEach((each) => { return each; });
+        }`,
+        'node_modules/package/build/Release/a.node': ADDON,
       },
     ],
     [
@@ -287,6 +322,26 @@ describe('the packages that need a native addon', () => {
       },
     ],
     [
+      'goes on with the next of its addons, and throws the failure of the last one alone',
+      {
+        'node_modules/package/index.js': `for (const isLast of [false]) {
+          try { module.exports = require('./build/Release/a.node'); }
+          catch (error) { if (!isLast) continue; throw error; }
+        }`,
+        'node_modules/package/build/Release/a.node': ADDON,
+      },
+    ],
+    [
+      'leaves a loop by its `finally`, whatever came of its addon',
+      {
+        'node_modules/package/index.js': `tries: for (;;) {
+          try { module.exports = require('./build/Release/a.node'); }
+          finally { for (;;) break tries; }
+        }`,
+        'node_modules/package/build/Release/a.node': ADDON,
+      },
+    ],
+    [
       'returns at its top level once its addon has loaded',
       {
         'node_modules/package/index.js': `try { module.exports = require('./build/Release/a.node'); return; }
@@ -330,6 +385,28 @@ describe('the packages that need a native addon', () => {
         'node_modules/package/index.js': `export async function hash() {
           try { return (await import('./addon.js')).hash(); } catch { return 1; }
         }`,
+      },
+    ],
+    [
+      'awaits an `import()` of each file its addon may be in',
+      {
+        'node_modules/package/index.js': `export async function load(files) {
+          for (const file of files) {
+            try { return await import(file); } catch (error) { console.log(error); }
+          }
+          return { hash: () => 1 };
+        }`,
+        'node_modules/package/build/Release/a.node': ADDON,
+      },
+    ],
+    [
+      'keeps the loader where the failure of what it loads is caught',
+      {
+        'node_modules/package/index.js': `try {
+          const load = typeof __non_webpack_require__ === 'function' ? __non_webpack_require__ : require;
+          module.exports = load(__dirname + '/build/Release/' + process.platform + '.node');
+        } catch { module.exports = 1; }`,
+        'node_modules/package/build/Release/linux.node': ADDON,
       },
     ],
     [

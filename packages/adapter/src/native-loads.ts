@@ -284,9 +284,8 @@ export function nativeLoadsPlugin(
         if (!isLoweredBeforeAnalysis(importer) && !mayHoldNativeOperation(source)) return null;
         if (Buffer.byteLength(source) > MAX_SOURCE_BYTES)
           throw new AuditError('native analysis source exceeds its limit');
-        const analysis = nativeSourceAnalysis(source, importer, {
-          target: options.nodeTarget === true ? 'node' : 'worker',
-        });
+        const target = options.nodeTarget === true ? 'node' : 'worker';
+        const analysis = nativeSourceAnalysis(source, importer, { target });
         const program = analysis.program;
         const tree = walk(program);
         assertMarkerIdentifiers(tree);
@@ -300,7 +299,7 @@ export function nativeLoadsPlugin(
           importer,
           traces,
           bindings,
-          guards: nativeOperationGuards(program),
+          guards: nativeOperationGuards(program, target),
           nodeTarget: options.nodeTarget === true,
           mark,
         };

@@ -662,7 +662,7 @@ function handledInChain(visit: Visit): boolean {
  * only when it reaches it — one past a `break`, or past an earlier one's rejection, rejects with
  * nothing to see it.
  */
-function awaitOf(visit: Visit): Visit | undefined {
+export function awaitOf(visit: Visit): Visit | undefined {
   let at: Visit | undefined = visit;
   while (at !== undefined && at.up?.node.type !== 'AwaitExpression') {
     at = chainedFrom(at);
