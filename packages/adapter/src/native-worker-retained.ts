@@ -63,7 +63,12 @@ export function renderedBundle({ code, modules }: OutputChunk): RenderedText {
 
 /** A file compiled apart, of which there may be thousands: its tree is let go once it is asked. */
 export function renderedFile(code: string): RenderedText {
-  return { code, modules: {}, parsed: () => parsedText(code) };
+  return { code, modules: {}, parsed: () => parsedText(asProgram(code)) };
+}
+
+/** A text as the module has it, which is as a function's body: it may return, and no program may. */
+function asProgram(code: string): string {
+  return `(function(exports,module){${code}\n})();`;
 }
 
 function parsedText(code: string): ParsedText {
@@ -105,7 +110,7 @@ export async function assertRetainedNativeWorkerCapability(
 }
 
 function together(texts: readonly RenderedText[], modules: OutputChunk['modules']): RenderedText {
-  const code = texts.map((text) => `(()=>{${text.code}\n})();`).join('\n');
+  const code = texts.map((text) => asProgram(text.code)).join('\n');
   return { code, modules, parsed: () => parsedText(code) };
 }
 

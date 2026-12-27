@@ -23,6 +23,7 @@
 import type { CaptureResult } from 'posthog-js';
 
 import { DOCS_ORDER } from '../docs/nav.ts';
+import { COMMUNITY_PATH } from '../site.ts';
 import { siteContext } from './context.ts';
 import type { AnalyticsEventName, AnalyticsEvents } from './events.ts';
 
@@ -289,8 +290,8 @@ export function knownPath(pathname: string): string {
   if (pathname === SKILL_PATH) {
     return SKILL_PATH;
   }
-  if (rest === '/docs') {
-    return `${prefix}/docs`;
+  if (rest === '/docs' || rest === COMMUNITY_PATH) {
+    return `${prefix}${rest}`;
   }
   if (!rest.startsWith('/docs/')) {
     return `${prefix}/${UNKNOWN_PATH}`;

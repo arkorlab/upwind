@@ -17,9 +17,9 @@ import type { Logger } from '../logger.ts';
 import { artifactIdsFor, referenceBuildArtifacts } from './artifacts.ts';
 import {
   type EntryIdentity,
-  findEntry,
   identifyEntry,
   insertEntry,
+  markSeeded,
   publishEntry,
   requireEntry,
   retireEntries,
@@ -44,7 +44,14 @@ import {
   type SeedLocationProofs,
   type SeedRepairVerification,
 } from './seed-repair.ts';
-import { isRefusal, readScope, type Refusal, refuse, requireActiveScope } from './state.ts';
+import {
+  isRefusal,
+  ownedBy,
+  readScope,
+  type Refusal,
+  refuse,
+  requireActiveScope,
+} from './state.ts';
 import {
   condemnationOf,
   weighInvalidations,
@@ -76,6 +83,13 @@ export function applySeedScope(input: TxInput, seed: SeedScopeInput): SeedScopeR
   const { scope } = seed;
   const existing = readScope(sql);
   if (existing !== undefined) {
+    // Before anything of the scope is answered with. Its id and the build's are the bundle's own
+    // word, which another project's bundle can carry: taken for the same deployment seeded again,
+    // it would be handed the token to a cache that is not its own.
+    if (!ownedBy(existing, scope)) {
+      const reason = 'the scope belongs to another organization or project, or to production';
+      return { kind: 'conflict', reason };
+    }
     // Retirement is for good: a seed that finds the scope retired, retention about to erase it
     // maybe, answers so rather than that it found the scope seeded.
     if (existing.status === 'retired') {
@@ -299,7 +313,7 @@ function seedOne(input: TxInput, plan: SeedPlan, events: EventInput[]): void {
   const { generation } = plan.entry;
   const entry = insertEntry(sql, {
     identity: plan.identity,
-    groupInstanceId: plan.entry.groupInstanceId,
+    seed: { groupInstanceId: plan.entry.groupInstanceId },
     revision,
     now,
   });
@@ -466,7 +480,7 @@ function applySeedEntries(
       return false;
     }
     planned.add(entryId);
-    if (findEntry(sql, entryId) !== undefined) {
+    if (markSeeded(sql, entryId)) {
       retries.push(plan);
       return false;
     }

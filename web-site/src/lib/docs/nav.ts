@@ -77,6 +77,7 @@ const GROUPS = [
     pages: [
       'storage/overview',
       'storage/database',
+      'storage/external-databases',
       'storage/kv',
       'storage/blob',
       'storage/auth',

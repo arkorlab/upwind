@@ -9,7 +9,6 @@ import {
   deriveEntry,
   IMPLICIT_TAG_PREFIX,
   implicitTagsFor,
-  MAX_TAG_LENGTH,
   normalizeRoutePathname,
   type RouteEntryDescriptor,
   sharedShellTagOf,
@@ -62,13 +61,10 @@ interface RevalidateInput {
  */
 function pathTags(store: Store, pathname: string): string[] {
   const tags = [`${IMPLICIT_TAG_PREFIX}${pathname}`];
-  const slashed = `${IMPLICIT_TAG_PREFIX}${pathname}/`;
   if (pathname === '/') {
     tags.push(`${IMPLICIT_TAG_PREFIX}/index`);
-  } else if (store.manifest.config.trailingSlash && slashed.length <= MAX_TAG_LENGTH) {
-    // Within the host's bound alone: past it, the host would refuse the call with the page's
-    // other tags in it, which a page in another Function sends whatever their length.
-    tags.push(slashed);
+  } else if (store.manifest.config.trailingSlash) {
+    tags.push(`${IMPLICIT_TAG_PREFIX}${pathname}/`);
   }
   return tags;
 }
@@ -201,7 +197,7 @@ async function invalidateOwnEntry(
     spellings
       .filter((spelling) => spelling !== shell.pathname)
       .flatMap((spelling) => pathTags(store, spelling))
-      .filter((tag) => tag.length <= MAX_TAG_LENGTH && !carried.has(tag)),
+      .filter((tag) => !carried.has(tag)),
   );
   if (own.size > 0) {
     await invalidateNow(runtime, [...own]);
@@ -231,11 +227,7 @@ export async function platformRevalidate(input: RevalidateInput): Promise<void> 
   const shell = findShell(store, descriptor.route, pathname);
   const shared = shell !== undefined && sharedPathname(store, shell) === descriptor.pathname;
   const tags = async (): Promise<string[]> => {
-    // A shared class can hold a long resolved prefix. Its bounded identity is sufficient even
-    // when the visitor's legacy pathname tag would exceed the cache host's tag-length limit.
-    const values = pathTags(store, pathname).filter(
-      (tag) => !shared || tag.length <= MAX_TAG_LENGTH,
-    );
+    const values = pathTags(store, pathname);
     if (shared) {
       const { entryId } = await deriveEntry(runtime.scopeId, descriptor);
       values.push(sharedShellTagOf(entryId));

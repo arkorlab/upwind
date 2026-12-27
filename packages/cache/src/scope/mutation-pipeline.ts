@@ -20,6 +20,7 @@ import { nextRetentionAt } from './retention-run.ts';
 import { ownRecordsOf, type OwnRecords, type SettleDeps, type SettleRun } from './settle.ts';
 import { readRevision, readScope } from './state.ts';
 import type { Apply, TxInput } from './tx.ts';
+import { nextRoomAt } from './wanted-room.ts';
 
 export const LEASE_SWEEP_GRACE_MS = 1000;
 export const RETENTION_INTERVAL_MS = 3_600_000;
@@ -166,8 +167,10 @@ export class MutationPipeline {
     // what the host's history owes for it — is owed to this alarm, or to an earlier one, should the
     // object be reset before the run is over. Erasure may have come between: what is gone is not
     // asked for. An answer read from its own transaction is not taken back for it (`#armOrLog`).
-    if (this.#host.tables() && readScope(this.#host.storage.sql) !== undefined) {
-      const at = now + RETENTION_INTERVAL_MS;
+    // Sooner than the hour's retention where the change found the scope full, or left it so.
+    const { sql } = this.#host.storage;
+    if (this.#host.tables() && readScope(sql) !== undefined) {
+      const at = Math.min(now + RETENTION_INTERVAL_MS, nextRoomAt(sql, now) ?? Infinity);
       await this.#host.armAnswered(at, answers.atOnce === true);
     }
     timing?.lap('alarm');
@@ -209,7 +212,7 @@ export class MutationPipeline {
     );
   }
 
-  /** One alarm is shared by repairs, leases, durable metadata cleanup and ordinary retention. */
+  /** One alarm is shared by repairs, leases, durable metadata cleanup, retention and a full scope. */
   async rearm(now: number): Promise<void> {
     const host = this.#host.mutationHost();
     const sql = host.storage.sql;
@@ -223,6 +226,8 @@ export class MutationPipeline {
     if (garbageAt !== undefined) await this.#host.arm(Math.max(now, garbageAt));
     const lease = nextLeaseExpiry(sql);
     if (lease !== undefined) await this.#host.arm(Math.max(now, lease) + LEASE_SWEEP_GRACE_MS);
-    await this.#host.arm(nextRetentionAt(sql, now, RETENTION_INTERVAL_MS));
+    await this.#host.arm(
+      Math.min(nextRetentionAt(sql, now, RETENTION_INTERVAL_MS), nextRoomAt(sql, now) ?? Infinity),
+    );
   }
 }

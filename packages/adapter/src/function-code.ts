@@ -18,9 +18,10 @@ import {
   type Reports,
 } from './compiled-files.ts';
 import { composedMap } from './composed-map.ts';
-import { bundled, compiledIn, type RecordedTrace } from './dependencies.ts';
+import { bundled, type RecordedTrace } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import { bundleEdge } from './edge.ts';
+import { carried } from './embedded-wasm.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
 import { uncompressedBytes } from './function-size.ts';
 import type { BuildFunctionInput } from './function.ts';
@@ -40,6 +41,7 @@ import {
   SOURCE_MAP_SUFFIX,
   sourcemapOutput,
 } from './source-maps.ts';
+import { namesDeclaration } from './stray-declarations.ts';
 import { WASM_ENTRY_MODULE, type WasmCollector, wasmEntrySource, wasmModuleName } from './wasm.ts';
 
 /**
@@ -61,6 +63,8 @@ type FunctionCodeInput = Omit<BuildFunctionInput, (typeof BESIDE_THE_CODE)[numbe
 interface CodeBundle {
   readonly modules: readonly FunctionModule[];
   readonly trace: RecordedTrace;
+  /** Whether it names a declaration file, which the strays of a trace are for (`carriedFiles`). */
+  readonly namesDeclarations: boolean;
 }
 
 /** A Function's code as it was bundled, whatever data goes beside it. */
@@ -104,6 +108,7 @@ async function bundleApp(
 ): Promise<{
   outFile: string;
   trace: RecordedTrace;
+  namesDeclarations: boolean;
   linked: ReadonlySet<string>;
   native: readonly NativeLoad[];
 }> {
@@ -139,10 +144,11 @@ async function bundleApp(
       patches: sinks.patches,
       stubs: sinks.stubs,
       wasmModules: sinks.wasm,
-      ...compiledIn(sinks.embedded),
+      ...carried(input.wasm, sinks.embedded),
       dynamicLoads: [...apart.flatMap((file) => file.dynamicLoads), ...dynamicLoadsInChunk(chunk)],
       forbidden: [...forbidden],
     },
+    namesDeclarations: namesDeclaration(chunk.code) || apart.some((file) => file.namesDeclarations),
     linked: sinks.linked,
     native: await native.retained(
       chunk,
@@ -236,7 +242,7 @@ async function writeAppBundle(
     {
       input: bundleOptions,
       output: { ...written, dir: path.dirname(outFile) },
-      reports: reportsIn(sinks, byFile, input.wasm, native.analysed),
+      reports: reportsIn(sinks, byFile, native.analysed),
       kept,
     },
   );
@@ -285,7 +291,6 @@ function compiledFor({ kind, patch, previewData }: FunctionCodeInput): unknown {
 function reportsIn(
   sinks: AppBundleSinks,
   byFile: ReportedByFile,
-  wasm: WasmCollector,
   analysed: ReadonlySet<string>,
 ): Reports {
   const inTheKey: ReadonlySet<string> = new Set(READ_BY_CHUNK_PATCHES);
@@ -294,10 +299,8 @@ function reportsIn(
     return [...new Set(own.map(({ id }) => id))];
   };
   const embeddedIn = (file: string): Reported['embedded'] => {
-    const own = sinks.embedded.filter((each) => each.file === file).map(({ module }) => module);
-    if (own.length === 0) return [];
-    return wasm.modules
-      .filter(({ sha256 }) => own.includes(wasmModuleName(sha256)))
+    return sinks.embedded
+      .filter((each) => each.file === file)
       .map(({ sha256, bytes }) => ({ sha256, base64: Buffer.from(bytes).toString('base64') }));
   };
   return {
@@ -319,8 +322,7 @@ function reportsIn(
     again(file, { patches, embedded, linked, unresolved }) {
       for (const { patch, ...result } of patches) sinks.patches.push({ patch, file, result });
       for (const { sha256, base64 } of embedded) {
-        wasm.embed(sha256, new Uint8Array(Buffer.from(base64, 'base64')));
-        sinks.embedded.push({ file, module: wasmModuleName(sha256) });
+        sinks.embedded.push({ file, sha256, bytes: new Uint8Array(Buffer.from(base64, 'base64')) });
       }
       for (const id of linked) sinks.linked.add(id);
       for (const id of unresolved) sinks.externals.add(id);
@@ -427,18 +429,15 @@ async function bundleCode(input: FunctionCodeInput, workDir: string): Promise<Fu
   });
   const registered = async (
     module: string,
-    bundle: { readonly outFile: string; readonly trace: RecordedTrace },
+    { outFile, trace, namesDeclarations }: Omit<CodeBundle, 'modules'> & { outFile: string },
   ): Promise<CodeBundle> => {
-    const blob = await blobStore.putFile(bundle.outFile, contentTypeFor(bundle.outFile));
-    return { modules: [{ name: module, type: 'commonjs', blob }], trace: bundle.trace };
+    const blob = await blobStore.putFile(outFile, contentTypeFor(outFile));
+    return { modules: [{ name: module, type: 'commonjs', blob }], trace, namesDeclarations };
   };
   return {
     app: await registered(names.app, app),
     edge: edge === undefined ? undefined : await registered(names.edge, edge),
-    linked:
-      linked === undefined
-        ? undefined
-        : { modules: await linkedModules(blobStore, linked), trace: linked.trace },
+    linked: linked && { ...linked, modules: await linkedModules(blobStore, linked) },
     native: app.native,
     wasm: await wasmModules(blobStore, input.wasm),
     // A Function whose routes go to a Container instead is uploaded nowhere, and has no use for maps.
@@ -465,8 +464,8 @@ const NOT_IN_THE_KEY: ReadonlySet<string> = new Set([BESIDE_THE_CODE, SAID_BY_TH
 /**
  * What tells the code of one Function of a build from another's: its routes, by the ids of their
  * traces, and every field of its input that is not named above, so that one added later is in it.
- * What JSON leaves out, a `Map` and a `Set` of the patches' context, is read out of the chunks, which
- * it does not.
+ * What JSON leaves out says no more: a `Map` and a `Set` of the patches' context are read out of the
+ * chunks, which it does not, and the strays (`FilesRead`) are data, whatever the code is.
  */
 function codeKey(input: BuildFunctionInput): string {
   const fields = Object.entries(input).filter(([field]) => !NOT_IN_THE_KEY.has(field));

@@ -96,6 +96,7 @@ async function workerFor(file: string): Promise<MiddlewareWorker> {
     TextDecoder,
     AbortController,
     AbortSignal,
+    EventTarget,
     fetch,
     crypto,
     performance,

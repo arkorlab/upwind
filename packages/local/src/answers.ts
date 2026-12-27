@@ -1,5 +1,6 @@
 import { kvGenerationKey } from '@stayingupwind/core/cache';
 import {
+  matcherLocalesOfConfig,
   MIDDLEWARE_ONLY_HEADER,
   middlewareApplies,
   type MiddlewareResult,
@@ -250,7 +251,12 @@ export function middlewareCovers(
   return (
     matchers !== undefined &&
     stack.app.middlewareScriptName !== undefined &&
-    middlewareApplies(matchers, url, middlewareReads(stack.manifest, url, headers))
+    middlewareApplies(
+      matchers,
+      url,
+      middlewareReads(stack.manifest, url, headers),
+      matcherLocalesOfConfig(stack.bundle.config),
+    )
   );
 }
 

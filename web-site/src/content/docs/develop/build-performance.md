@@ -10,7 +10,7 @@ Make the repeated builds of this Upwind project reuse what the build before them
 
 1. Run the project's `build` script twice with the package manager this project already uses, changing nothing in between, and report how long each took. The second should be several times faster. If it is not, look for what removes `.next/cache` (a `clean` step in the script, a new container for each build) or turns the cache off (`experimental.turbopackFileSystemCacheForBuild: false` in `next.config`), and report it.
 2. Find the CI workflows that run `upwind build` or `upwind deploy`. Where the build is given no secrets, add a step before it that restores and saves `.next/cache/turbopack`, `.next/cache/upwind` and `.next/cache/.tsbuildinfo` of the app, in the app's own directory if this is a monorepo. On GitHub Actions use `actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0` with the key and `restore-keys` from the page.
-3. Where the build is given a secret, by its step, its job or the whole workflow, leave `.next/cache/turbopack` out of those paths, and tell me which secret it is. What a build is given can end up in what Next.js keeps, and other people may be able to read a CI's cache.
+3. Where the build is given a secret, by its step, its job or the whole workflow, leave `.next/cache/turbopack` and `.next/cache/upwind` out of those paths, and tell me which secret it is. What a build is given can end up in what it keeps, and other people may be able to read a CI's cache.
 4. If a workflow already caches the whole of `.next/cache`, narrow it to the same paths, and tell me: the rest holds the data that earlier builds fetched.
 5. Do not cache `.arkor/`, `.next/server` or any environment file, and do not skip type checking or any other step of the build to save time.
 6. Check that the YAML is valid.
@@ -109,7 +109,7 @@ Next.js's own recipe restores all of it, `fetch-cache/` too: what `fetch` return
 
 **Give no secrets to a build that saves its cache.** What a build is given can end up in what Next.js keeps, and a CI lets others read it: on GitHub, [a pull request can restore the caches of the branch it is opened against](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache), from a fork too. The build job of [Deploy from CI](/docs/deploy/ci#build-without-credentials-deploy-with-them) is given none, and the job that holds them builds nothing.
 
-**If your build needs a secret**, as one that reads a database while it prerenders does, leave `.next/cache/turbopack` out of the paths. Upwind's part holds your compiled server code, and of the environment only what the build writes into that code: the value of a `NEXT_PUBLIC_` variable, and of `env` in `next.config`.
+**If your build needs a secret**, as one that reads a database while it prerenders does, leave `.next/cache/turbopack` and `.next/cache/upwind` out of the paths. Upwind's part holds your compiled server code, and with it every value that the build writes into that code, as `env` and `compiler.defineServer` in `next.config` have it do. Keep that part only if you are sure that no secret is among them.
 
 **Restore only what a branch you trust has saved**, because what a build restores ends up in what it deploys. On GitHub that is how the step above works: a cache saved by a pull request can be restored by that pull request alone, and `main` restores what `main` saved. On a CI that shares one cache between all branches, give pull requests a prefix of their own.
 

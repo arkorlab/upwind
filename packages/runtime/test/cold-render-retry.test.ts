@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { MAX_TAG_LENGTH, policyFromBuild } from '@stayingupwind/core/cache';
+import { MAX_TAGS_PER_ENTRY, policyFromBuild } from '@stayingupwind/core/cache';
 import { CACHE_ROUTE_HEADER } from '@stayingupwind/core/paas';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -297,12 +297,10 @@ describe('a failed render with no published generation', () => {
       expectedKind: 'accepted',
       renderCalls: 1,
       arrange: () => {
+        const tags = Array.from({ length: MAX_TAGS_PER_ENTRY + 1 }, (_, index) => `t${index}`);
         vi.mocked(invokeNodeHandler).mockResolvedValue(
           new Response('ready', {
-            headers: {
-              'cache-control': 's-maxage=60',
-              'x-next-cache-tags': 't'.repeat(MAX_TAG_LENGTH + 1),
-            },
+            headers: { 'cache-control': 's-maxage=60', 'x-next-cache-tags': tags.join(',') },
           }),
         );
       },

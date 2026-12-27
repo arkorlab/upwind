@@ -54,6 +54,17 @@ export const HERO_FIELD = {
   height: 100,
 } as const;
 
+/**
+ * Under a field as wide as the page, where it goes on down the left side only: the arc comes in from
+ * the right, a flat stretch follows, and the 45° run takes the edge out again to the foot. So two
+ * things stand side by side, one on the black and one on the paper. 100 units wide.
+ */
+export const BESIDE_FIELD = {
+  path: 'M0 0H100C76 2.5 55 12 52 34V39L60 47H0Z',
+  width: 100,
+  height: 47,
+} as const;
+
 /** A card, a banner, a panel: the field on the left, 1200 × 630. */
 export const CARD_FIELD = {
   path: 'M0 0H640L865 225C700 245 590 390 590 630H0Z',

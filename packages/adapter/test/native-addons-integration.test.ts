@@ -73,7 +73,7 @@ async function contextOf(directory: string, native: boolean): Promise<FunctionsC
     routes: [route],
     shipped: [],
     staticBlobs: [],
-    files: { app: [], middleware: [] },
+    files: { app: { files: [] }, middleware: { files: [] } },
     workflowSdk: false,
     previewData: false,
   };

@@ -89,12 +89,18 @@ Run `upwind build`, then `upwind preview --check`. It serves the build in the Wo
 
 ### Can I connect my existing KV namespace, R2 bucket or D1 database?
 
-There are two ways to keep the data you have:
+:badge[Next release]{tone="next"} Yes. Name it in `deploy.bindings`, by its ID or its bucket name, and your app reads and writes it with the data it holds. The Workers that use it today go on using it. See [Stores you already have](/docs/deploy/cloudflare#stores-you-already-have).
+
+With 0.9.0, there are two ways to keep the data you have:
 
 - **Copy it in.** `upwind deploy` makes the stores that `deploy.storage` names, and every later deployment of the project uses the same ones. [Copy your data](/docs/get-started/from-opennext#copy-your-data) has the commands for D1, KV and R2.
 - **Leave it where it is.** A Worker that has the store bound can answer your app over a service binding, which you name in [`deploy.bindings`](/docs/deploy/cloudflare#resources-already-on-your-account).
 
 `deploy.storage` takes a name and a kind, not the ID of a store you already have. If the account holds a store of the same name that this project did not make, the deploy stops and leaves it as it is.
+
+### Can I keep my PostgreSQL, MySQL, MongoDB or Redis?
+
+Yes, with the driver your app uses now. [PostgreSQL, MySQL, MongoDB and Redis](/docs/storage/external-databases) says which clients work as they are, and how to connect with each.
 
 ### Can I keep my Hyperdrive connection and service bindings?
 
