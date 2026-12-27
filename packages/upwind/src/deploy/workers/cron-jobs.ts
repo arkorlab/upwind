@@ -1,4 +1,4 @@
-import { CRON_SCHEDULE_HEADER, CRON_USER_AGENT, type CronRun } from './protocol.ts';
+import { CRON_SCHEDULE_HEADER, CRON_USER_AGENT, type CronRun, onSite } from './protocol.ts';
 
 /**
  * The cron jobs a trigger fires, as the edge runs them (`edge.ts`'s `scheduled`): each a GET of its
@@ -63,9 +63,7 @@ async function fire(firing: CronFiring, job: CronRun): Promise<number> {
   if (firing.secret !== undefined && firing.secret !== '') {
     headers.set('authorization', `Bearer ${firing.secret}`);
   }
-  const response = await firing.send(
-    new Request(new URL(job.path, `https://${host}`), { headers }),
-  );
+  const response = await firing.send(new Request(onSite(`https://${host}`, job.path), { headers }));
   // Into a sink that keeps nothing: the answer is read to its end, and held nowhere.
   await response.body?.pipeTo(new WritableStream());
   return response.status;

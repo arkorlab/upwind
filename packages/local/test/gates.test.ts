@@ -24,7 +24,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { gateForwarder, gateServices } from '../src/gates.ts';
 import { runWorkers } from '../src/miniflare.ts';
-import { type LocalStack, startStack } from '../src/stack.ts';
+import { type ServedStack, startStack } from '../src/stack.ts';
 import { GATE_UNREACHABLE_HEADER } from '../src/workers/protocol.ts';
 
 /**
@@ -476,7 +476,7 @@ describe('configured gate names', () => {
     async () => {
       const dir = await mkdtemp(path.join(tmpdir(), 'upwind-local-gate-name-'));
       await writeBundle(dir);
-      let stack: LocalStack | undefined;
+      let stack: ServedStack | undefined;
       try {
         const starting = async (): Promise<void> => {
           stack = await startStack({
@@ -498,9 +498,9 @@ describe('configured gate names', () => {
 });
 
 describe('a stack whose build declares a gate', () => {
-  const state: { dir?: string; gate?: Gate; stack?: LocalStack } = {};
+  const state: { dir?: string; gate?: Gate; stack?: ServedStack } = {};
 
-  function started(): { readonly gate: Gate; readonly stack: LocalStack } {
+  function started(): { readonly gate: Gate; readonly stack: ServedStack } {
     if (state.gate === undefined || state.stack === undefined) {
       throw new Error('the stack did not start');
     }
@@ -626,9 +626,9 @@ describe('a stack whose build declares a gate', () => {
 });
 
 describe('a stack whose gate cannot be reached', () => {
-  const state: { dir?: string; stack?: LocalStack } = {};
+  const state: { dir?: string; stack?: ServedStack } = {};
 
-  function started(): LocalStack {
+  function started(): ServedStack {
     if (state.stack === undefined) {
       throw new Error('the stack did not start');
     }

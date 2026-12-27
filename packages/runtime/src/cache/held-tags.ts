@@ -7,7 +7,8 @@ import { recordValidity, type TagState } from './tags.ts';
 /**
  * What a regeneration's render held of each of its tags, for its commit to say
  * (`CommitRequest.heldTagRevisions`): what a host may excuse an invalidation recorded after the
- * lease by, as one the render's reads were judged against.
+ * lease by, as one the render's reads were judged against, and what it finds one by that they missed
+ * though it was recorded before.
  *
  * The revision the view of the tags was brought up to before the render (`observedTagRevision`) does
  * not say it of a tag the render read the data cache under. The view keeps so many tags
@@ -82,20 +83,24 @@ export class HeldTags {
   /**
    * What the commit says the render held of `value`, never past `observed`, the revision the view
    * was brought up to before the render: of a tag a read was judged under, the least revision it
-   * was held through as one was; of one none was, `observed` itself. 0 — nothing — of a tag it held
-   * nothing of: one the view knew no part of as it was read, or one not noted once more were judged
-   * under than are kept.
+   * was held through as one was; of one none was, `observed` itself. 0 of a tag it held nothing of:
+   * one the view knew no part of as it was read, or one not noted once more were judged under than
+   * are kept.
    */
   revisionOf(value: string, observed: number): number {
     return Math.min(this.#known.get(value) ?? (this.#full ? 0 : observed), observed);
   }
 
-  /** What the commit says of each of `values`, the generation's tags (`revisionOf`). */
+  /**
+   * What the commit says of each of `values`, the generation's tags (`revisionOf`): of a tag a read
+   * was judged under, 0 as well, which says that the read knew of no invalidation of it; and nothing
+   * of one not noted once more were judged under than are kept, of which nothing is known.
+   */
   of(values: readonly string[], observed: number): Readonly<Record<string, number>> {
     const held: [string, number][] = [];
     for (const value of values) {
       const revision = this.revisionOf(value, observed);
-      if (revision > 0) {
+      if (revision > 0 || this.#known.has(value)) {
         held.push([value, revision]);
       }
     }

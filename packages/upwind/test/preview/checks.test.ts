@@ -31,6 +31,23 @@ describe('the paths a deploy asks, asked of a preview', () => {
     ).resolves.toStrictEqual([]);
   });
 
+  it('are asked of the site alone, whatever host a path goes on to name', async () => {
+    const asked: string[] = [];
+    const fetchImpl: typeof fetch = (input) => {
+      asked.push(input instanceof Request ? input.url : String(input));
+      return Promise.resolve(new Response('home'));
+    };
+    await failedChecks(SITE, [String.raw`/\other.example/x`, '//other.example/x', '/a?b=c'], {
+      fetchImpl,
+    });
+
+    expect(asked).toStrictEqual([
+      'http://localhost:3000//other.example/x',
+      'http://localhost:3000//other.example/x',
+      'http://localhost:3000/a?b=c',
+    ]);
+  });
+
   it('stop being asked once stopped, failing none for it', async () => {
     const stop = new AbortController();
     const asked: string[] = [];

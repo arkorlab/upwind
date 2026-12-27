@@ -17,8 +17,9 @@ import {
   buildGenerationIdFor,
   deriveEntry,
   generationResponseHeaders,
+  hostTagOf,
   implicitTagsFor,
-  MAX_TAG_LENGTH,
+  isLongTag,
   MAX_TAGS_PER_ENTRY,
   parseCacheTagsHeader,
   policyFromBuild,
@@ -184,14 +185,25 @@ function seededTagsOf(
 }
 
 /**
+ * `tags` by the names the host keeps them under: one longer than the host takes by its digest
+ * (`hostTagOf`), as the Function's own regenerations and invalidations name it. By itself it had the
+ * host refuse the page's seed, and the manifest leave its tags out: a page with a long path was
+ * served as the build wrote it for as long as the deployment was, past its lifetime and past any
+ * `revalidatePath` of it.
+ */
+async function hostTagsOf(tags: GenerationTag[]): Promise<GenerationTag[]> {
+  return tags.some(({ value }) => isLongTag(value))
+    ? Promise.all(tags.map(async ({ kind, value }) => ({ kind, value: await hostTagOf(value) })))
+    : tags;
+}
+
+/**
  * A seed outside the authority's per-entry quota is still submitted for that entry's refusal,
  * without stopping the deployment. Its manifest must not truncate the membership or reject the
  * whole build: leave it unknown, as it was before build tags were recorded.
  */
 function manifestTagsOf(tags: GenerationTag[]): GenerationTag[] | undefined {
-  return tags.length > MAX_TAGS_PER_ENTRY || tags.some((tag) => tag.value.length > MAX_TAG_LENGTH)
-    ? undefined
-    : tags;
+  return tags.length > MAX_TAGS_PER_ENTRY ? undefined : tags;
 }
 
 /** When the build ran, in unix milliseconds: the origin every seeded lifetime is measured from. */
@@ -367,6 +379,7 @@ export async function seedRouteFor(
       headers['cache-control'] = 'no-transform';
     }
   }
+  const tags = await hostTagsOf(seededTagsOf(bundle, prerender, kind, derived.entryId));
   const input: SeedEntryInput = {
     descriptor,
     // Never a terminal shell's, whose regeneration names none: they say nothing of what varies.
@@ -385,12 +398,12 @@ export async function seedRouteFor(
       }),
       status: prerender.initialStatus ?? HTTP_OK,
       headers,
-      tags: seededTagsOf(bundle, prerender, kind, derived.entryId),
+      tags,
       outputs: outputsOf(bundle, kind, prerender),
       dependencyCoverage: 'complete',
     },
   };
-  const buildTags = manifestTagsOf(input.generation.tags);
+  const buildTags = manifestTagsOf(tags);
   return {
     input,
     cache:

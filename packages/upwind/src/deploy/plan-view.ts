@@ -1,5 +1,5 @@
 import { type JsonValue, toJson } from '../output.ts';
-import type { AccountView } from './account.ts';
+import type { AccountView, LiveShare } from './account.ts';
 import type { DeploySettings } from './config.ts';
 import { NO_CREDENTIALS } from './credentials.ts';
 import { cronTableOf, triggersOf } from './crons.ts';
@@ -148,6 +148,11 @@ function ownStorageThere(settings: DeploySettings, account: AccountView): Set<st
   return there;
 }
 
+/** The versions the edge gives any traffic to; one that is only being checked has none. */
+function liveNow(account: AccountView): readonly LiveShare[] {
+  return account.live?.versions.filter((share) => share.percentage > 0) ?? [];
+}
+
 /** What the plan says, as a `--json` result carries it. */
 export function planJson(input: {
   readonly plan: Preflight;
@@ -161,8 +166,14 @@ export function planJson(input: {
   const storage = ownStorage(settings);
   return {
     project: settings.project,
+    package: settings.packageName,
     deploymentId: plan.bundle.deploymentId,
     accountRead: account !== undefined,
+    // What this deploy would replace, and whose; `null` where the account does not say whose.
+    ...(account !== undefined && {
+      live: toJson(liveNow(account)),
+      lastDeployedBy: account.owner?.package ?? null,
+    }),
     functions: plan.functions.map((script) => ({ name: script.name, worker: script.scriptName })),
     projectWorkers: ownWorkers(settings),
     keep: settings.keep,
@@ -287,14 +298,22 @@ function describeAccount(plan: Preflight, settings: DeploySettings, account: Acc
   line(
     `account ${account.accountId}: ${account.workers} Workers, ${account.projectWorkers.length} of them this project's; with this project's at most, ${Math.max(peak, steady)} of ${MAX_ACCOUNT_WORKERS}`,
   );
-  const shares = account.live?.versions.map(
-    (share) => `${share.version_id} at ${String(share.percentage)}%`,
-  );
+  // Which deployment, by its id: what is live is what this deploy replaces, and a person whose
+  // package shares its name with another's sees there that something of the project is.
+  const live = liveNow(account).map((share) => {
+    const version = `version ${share.versionId} at ${String(share.percentage)}%`;
+    return share.deploymentId === undefined
+      ? `${version}, which no upwind deploy tagged`
+      : `${share.deploymentId} (${version})`;
+  });
   line(
-    shares === undefined
+    live.length === 0
       ? 'live: nothing yet; this would be the first deployment'
-      : `live: ${shares.join(', ')}`,
+      : `live: ${live.join('; ')}`,
   );
+  if (account.takenOver !== undefined) {
+    line(account.takenOver);
+  }
 }
 
 /** Print the plan: what this deployment would make, keep and reach. */

@@ -82,6 +82,11 @@ export function budgetPatterns(current?: () => PatternBudget | undefined): void 
   budget.tooShort ??= createShortPatternCheck(budget, costs);
 }
 
+/** Whether every test made here is held to what it may cost (`budgetPatterns`). */
+export function testsBounded(): boolean {
+  return budget.on;
+}
+
 function costFor(pattern: RegExp, lineFree: boolean): PatternCost | null {
   let known = costs.get(pattern);
   if (known === undefined) {

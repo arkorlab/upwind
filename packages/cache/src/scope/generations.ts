@@ -186,6 +186,29 @@ export function presentGenerations(sql: SqlStorage, limit: number): GenerationRo
     .toArray();
 }
 
+/** How far back an entry's generations are looked through for those whose bytes are present. */
+const NEWEST_HELD = 64;
+
+/**
+ * An entry's generations whose bytes are present, newest first. Looked for among its newest rows:
+ * the bytes go from the oldest on, and a page regenerated every minute leaves thousands of pruned
+ * rows behind them for as long as its history is kept.
+ */
+export function heldGenerations(sql: SqlStorage, entryId: string): GenerationRow[] {
+  return sql
+    .exec<GenerationRow>(
+      `SELECT * FROM generations WHERE generation_id IN (
+         SELECT generation_id FROM (
+           SELECT generation_id, storage FROM generations
+           WHERE entry_id = ? ORDER BY seq DESC LIMIT ?
+         ) WHERE storage = 'present'
+       ) ORDER BY seq DESC`,
+      entryId,
+      NEWEST_HELD,
+    )
+    .toArray();
+}
+
 /** Pruned generations past the history retention: their metadata goes too. */
 export function deletePrunedBefore(sql: SqlStorage, before: number, limit: number): string[] {
   return Array.from(

@@ -981,6 +981,11 @@ class Request(http.server.BaseHTTPRequestHandler):
             "wsgi.run_once": False,
         }
         for name, value in self.public_headers(url):
+            if "_" in name:
+                # An environ has one name for `X-Forwarded-For` and `X_Forwarded_For`, so a visitor's
+                # own header would be read as the one it imitates: a host's, or the length or the type
+                # of the body. Left out, as gunicorn, waitress and Django's own server leave it out.
+                continue
             key = name.upper().replace("-", "_")
             if key == "CONTENT_TYPE":
                 environ["CONTENT_TYPE"] = value
