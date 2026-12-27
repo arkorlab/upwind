@@ -105,8 +105,7 @@ describe('wasmCollector', () => {
     const sha = await collector.offer(read);
     await collector.offer(traced);
 
-    // Both were offered — the build reached WebAssembly, so the Worker needs a `wasm.mjs` —
-    // but only the one with a name to publish it under travels.
+    // Both were offered, and only the one with a name to publish it under travels.
     expect(collector.hasCandidates).toBe(true);
     expect(collector.modules).toStrictEqual([]);
 
@@ -131,6 +130,25 @@ describe('wasmCollector', () => {
     expect(one).toBe(two);
     expect(collector.modules).toHaveLength(1);
     expect(collector.modules[0]?.globals).toStrictEqual(['wasm_57e7', arkorWasmGlobal(ADD_SHA)]);
+  });
+
+  it('ships a module a package carried in its code, as one with a file of the same bytes', async () => {
+    const collector = new WasmCollector();
+    const read = await collector.offer(await file('read.wasm', ADD));
+    collector.publish(read, 'wasm_57e7');
+
+    collector.embed(read, ADD);
+    collector.embed('of other bytes', OTHER);
+
+    expect(
+      collector.modules.map(({ bytes, globals, embedded }) => ({ bytes, globals, embedded })),
+    ).toStrictEqual(
+      expect.arrayContaining([
+        { bytes: ADD, globals: ['wasm_57e7'], embedded: true },
+        { bytes: OTHER, globals: [], embedded: true },
+      ]),
+    );
+    expect(collector.modules).toHaveLength(2);
   });
 
   it('knows a file it was offered, and says nothing of one it was not', async () => {
@@ -168,9 +186,20 @@ describe('wasmEntrySource', () => {
     expect(source).not.toContain('export');
   });
 
+  it('publishes a module taken out of a package’s code by its digest, for the runtime to answer', () => {
+    const source = wasmEntrySource([
+      { sha256: 'aa', bytes: ADD, globals: [], embedded: true },
+      { sha256: 'bb', bytes: OTHER, globals: ['__arkorWasm_bb'] },
+    ]);
+
+    expect(source).toContain("import wasm0 from './wasm/aa.wasm';");
+    expect(source).toContain("(globalThis.__arkorEmbeddedWasm ??= new Map()).set('aa', wasm0);");
+    // The other is read by its name alone.
+    expect(source).not.toContain("'bb'");
+  });
+
   it('is a module with nothing in it when nothing was published', () => {
-    // The runtime bundle may still import it: whether there is a `wasm.mjs` is decided before
-    // the app bundle has resolved a `?module` import, so an empty one has to be a valid module.
+    // The runtime imports it in every Function, those that reach no WebAssembly among them.
     const source = wasmEntrySource([]);
 
     expect(source).not.toMatch(/^import /mu);

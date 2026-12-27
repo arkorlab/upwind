@@ -1,40 +1,14 @@
 # @stayingupwind/adapter
 
-## Native Node deployments
+The Next.js deployment adapter behind [Upwind](https://upwind.surf): it turns the output of your own
+`next build` into a deployment for Cloudflare Workers or for Node.js, through Next.js's official
+Adapter API. [Next.js's own deployment tests](https://upwind.surf/docs/resources/comparison) pass on it
+without a failure.
 
-`upwind build --target=node` selects a native Node.js deployment instead of the default Cloudflare
-deployment. A project can also export `createAdapter({ target: 'node' })` from its adapter module.
-An explicit adapter target that conflicts with `UPWIND_BUILD_TARGET` fails the build.
-
-The resulting `.arkor/node/` directory contains `server.mjs`, a dedicated `manifest.json`, the
-shared routing/runtime code, build outputs and traced Node dependencies. Run it with `upwind start`
-or `node .arkor/node/server.mjs`. The directory can be moved independently of the application's
-source and installed packages, on the same operating system and architecture as its native addons.
-It requires neither Cloudflare bindings nor a Workers emulator. Environment files are not copied;
-give secrets to the server at runtime.
-
-The native build retains Node's module loader and native addons. It does not apply Workers-only
-module stubs, task-scheduler rewrites or upload-size limits. Static files still pass through the
-shared router and middleware. PPR, RSC, Server Actions and revalidation use the same runtime
-contracts as the Cloudflare build. `/_next/image` resizes and re-encodes with the `sharp` installed
-beside the project's Next.js, which the build copies into the artifact; without one, an image is
-served as its source is. Answers are compressed as `next start` compresses them — with `gzip` or
-`deflate`, whichever the client's `Accept-Encoding` prefers — unless `next.config` sets
-`compress: false`.
-
-Native deployments use one process and a persistent local cache. Cloudflare Durable Objects,
-Containers, Workflows and storage bindings, host route gates, scheduled jobs and edge CSP nonces
-are not emulated. A build that requires those capabilities fails with a diagnostic. Host-added
-instrumentation and a host Workflow World are currently unsupported; the application's own
-Next.js instrumentation is preserved.
-`cacheHostModule` is rejected for the native target, whose persistent local cache is configured by
-the server's cache-directory option. Function split budgets apply to Cloudflare deployments;
-every native route runs in the same process.
-
-Bundles declare `aiInference: 1` at the top level when their runtime supports publishing inference-only
-AI service bindings. The marker is independent of the bundle version and resource manifest version.
-A host must require it before publishing an AI-enabled deployment, including an uploaded bundle.
-The marker itself does not bind AI or include a host's AI service code in application Functions.
+**To run an app, start with [`upwind`](https://www.npmjs.com/package/upwind).** `npx upwind@latest try`
+tries your app on a copy, and `npx upwind@latest migrate` adds this package and names it for you. This
+page is for a host that builds applications, and for whoever wants to know what the adapter reads and
+writes.
 
 `next build` calls this adapter with a description of the application, and it writes a deployment
 bundle under `<projectDir>/.arkor/` — `bundle.json`, the blobs it names, and the Functions (`app`,
@@ -58,29 +32,14 @@ or by environment, which is how a host builds an application without touching it
 NEXT_ADAPTER_PATH=$(node -e "console.log(require.resolve('@stayingupwind/adapter'))") next build
 ```
 
-With the adapter configured, run `next build --webpack` to build for Cloudflare Workers. The
-Webpack matrix covers SSR and PPR pages using Next.js's default Node.js route runtime, including
-serving a prerendered shell and resuming its dynamic content. Static exports also accept Webpack.
-If you customize Webpack's server `output.chunkFilename`, use a canonical relative `.js` path under
+The adapter is built for Turbopack, Next.js's default bundler, and takes `next build --webpack` as
+well. The webpack matrix covers SSR and PPR pages using Next.js's default Node.js route runtime, including
+serving a prerendered shell and resuming its dynamic content. Static exports also accept webpack.
+If you customize webpack's server `output.chunkFilename`, use a canonical relative `.js` path under
 Next.js's `server/chunks` directory, for example `lazy/[name].js`. The adapter rejects emitted chunk
 names containing `.` or `..` path segments because the Worker's lookup table uses the traced filenames.
 
-## WebSocket route handlers
-
-A dynamic App Router `GET` can return a native Cloudflare `Response` with status `101` and a
-`webSocket`, either from `WebSocketPair` or a Durable Object's `fetch()`. The runtime preserves the
-socket through Next.js's cookie merge, routing headers and the Node HTTP bridge. Middleware and
-rewrites run before the route accepts the connection; a normal HTTP response rejects the handshake.
-Upgrade requests invoke the route directly rather than reading a prerender or response generation.
-Application data caching and revalidation retain their existing semantics.
-
-Make the route dynamic by reading its request headers or using `await connection()`. An upgrade
-cannot be prerendered or cached as an HTTP response. Native Workers manage the accepted connection;
-there is no Node server `upgrade` event or TCP socket exposed by this integration. For opt-in `ws`
-and Socket.IO compatibility, see the [SDK WebSocket helper](../sdk/README.md#websockets-in-route-handlers).
-
-`upwind dev` provides the same route transport locally. Direct `next dev` needs the explicit
-development preload described in the [CLI documentation](../upwind/README.md#websocket-development).
+## How it reads a build
 
 The adapter uses the stable [Next.js Adapter API](https://nextjs.org/docs/app/api-reference/adapters)
 (`modifyConfig`, `onBuildComplete`), whose shape changes only in a major release. This file is
@@ -129,6 +88,59 @@ The host must verify each generation before sharing; a runtime proof retains the
 Function's existing private delivery policy.
 The [core contract](../core/README.md#complete-static-pages-documents) defines the host's remaining
 identity, privacy and request checks.
+
+Bundles declare `aiInference: 1` at the top level when their runtime supports publishing inference-only
+AI service bindings. The marker is independent of the bundle version and resource manifest version.
+A host must require it before publishing an AI-enabled deployment, including an uploaded bundle.
+The marker itself does not bind AI or include a host's AI service code in application Functions.
+
+## Native Node.js deployments
+
+`upwind build --target=node` selects a native Node.js deployment instead of the default Cloudflare
+deployment. A project can also export `createAdapter({ target: 'node' })` from its adapter module.
+An explicit adapter target that conflicts with `UPWIND_BUILD_TARGET` fails the build.
+
+The resulting `.arkor/node/` directory contains `server.mjs`, a dedicated `manifest.json`, the
+shared routing/runtime code, build outputs and traced Node dependencies. Run it with `upwind start`
+or `node .arkor/node/server.mjs`. The directory can be moved independently of the application's
+source and installed packages, on the same operating system and architecture as its native addons.
+It requires neither Cloudflare bindings nor a Workers emulator. Environment files are not copied;
+give secrets to the server at runtime.
+
+The native build retains Node's module loader and native addons. It does not apply Workers-only
+module stubs, task-scheduler rewrites or upload-size limits. Static files still pass through the
+shared router and middleware. PPR, RSC, Server Actions and revalidation use the same runtime
+contracts as the Cloudflare build. `/_next/image` resizes and re-encodes with the `sharp` installed
+beside the project's Next.js, which the build copies into the artifact; without one, an image is
+served as its source is. Answers are compressed as `next start` compresses them — with `gzip` or
+`deflate`, whichever the client's `Accept-Encoding` prefers — unless `next.config` sets
+`compress: false`.
+
+Native deployments use one process and a persistent local cache. Cloudflare Durable Objects,
+Containers, Workflows and storage bindings, host route gates, scheduled jobs and edge CSP nonces
+are not emulated. A build that requires those capabilities fails with a diagnostic. Host-added
+instrumentation and a host Workflow World are currently unsupported; the application's own
+Next.js instrumentation is preserved.
+`cacheHostModule` is rejected for the native target, whose persistent local cache is configured by
+the server's cache-directory option. Function split budgets apply to Cloudflare deployments;
+every native route runs in the same process.
+
+## WebSocket route handlers
+
+A dynamic App Router `GET` can return a native Cloudflare `Response` with status `101` and a
+`webSocket`, either from `WebSocketPair` or a Durable Object's `fetch()`. The runtime preserves the
+socket through Next.js's cookie merge, routing headers and the Node HTTP bridge. Middleware and
+rewrites run before the route accepts the connection; a normal HTTP response rejects the handshake.
+Upgrade requests invoke the route directly rather than reading a prerender or response generation.
+Application data caching and revalidation retain their existing semantics.
+
+Make the route dynamic by reading its request headers or using `await connection()`. An upgrade
+cannot be prerendered or cached as an HTTP response. Native Workers manage the accepted connection;
+there is no Node server `upgrade` event or TCP socket exposed by this integration. For opt-in `ws`
+and Socket.IO compatibility, see the [SDK WebSocket helper](../sdk/README.md#websockets-in-route-handlers).
+
+`upwind dev` provides the same route transport locally. Direct `next dev` needs the explicit
+development preload described in the [CLI documentation](../upwind/README.md#websocket-development).
 
 ## What the adapter reads
 
@@ -546,9 +558,10 @@ something other than one module's name, a method of the loader called or kept (`
 see — shown as the assignment that keeps it, or as the whole statement where it is part of none,
 a minified module being one comma expression per statement — a module object's own loader
 (`module.require`, which the object a module gets in the bundle does not have) — found in each
-module as Rolldown rendered it into the bundle, once it had followed what it could, so a binding
-a module itself calls `require`, which Rolldown renames, is not taken for the loader, and a call
-in code the bundle left out is not reported — of those, under `guardedRequires`, the ones whose
+module as Rolldown rendered it into the bundle, once it had followed what it could, so a call
+in code the bundle left out is not reported, and neither is a binding a module itself calls
+`require`, which Rolldown renames in a CommonJS bundle and an ES module keeps
+(`require-bindings.ts`) — of those, under `guardedRequires`, the ones whose
 failure the code handles itself, a call that loads in the block of a `try` whose `catch` and
 `finally` are plain code — no `throw`, `await`, `yield` or `try` of their own, no pattern taking
 the error apart, nothing made and run where it stands, no `Promise.reject(…)` or `eval`, and calls
@@ -557,7 +570,7 @@ only of what they name, which are taken not to throw — with nothing between th
 constructor, unless the class is constructed where it is made (an `import()` too, where it, or a
 promise chained from it, is awaited there, or where a `catch` of its own chain hands its rejection
 to a function made there whose body is plain, and what the chain calls past that is plain as well,
-unless such a `catch` further on takes what it throws) — the `.wasm` the bundler resolved itself, each with the global the Function publishes it under — and the Function's
+unless such a `catch` further on takes what it throws) — the `.wasm` the bundler resolved itself, each with the global the Function publishes it under, and what was taken out of the code, each with the file it was in — and the Function's
 modules, with what they weigh together before and after gzip. The audit (`auditFunction`), which
 each of a Function's bundles goes through, fails the build on a `require("vm")` or
 `runInNewContext` that survived in its code — not in its text, so a page may say either — a built-in
@@ -849,18 +862,41 @@ evaluated — which imports each module once and publishes it under every name t
   Turbopack's file read into a read of this global — and for a `?module` import the app bundler
   resolved itself, as `@vercel/og`'s edge build writes them.
 
-A deployment whose build reached no WebAssembly at all has no `wasm.mjs` and no `wasm/*` module;
-its Function is byte for byte what it was before. Where a trace merely mentioned a `.wasm` — and
-`@vercel/og` puts 1.4 MiB of it in the trace of every page that imports anything of Next.js's
-metadata — the module itself does not travel unless something was found to read it; the (then
-empty) `wasm.mjs` still does, because what the runtime bundle imports is settled before the app
-bundle has resolved its `?module` imports.
+Where a trace merely mentioned a `.wasm` — and `@vercel/og` puts 1.4 MiB of it in the trace of every
+page that imports anything of Next.js's metadata — the module itself does not travel unless
+something was found to read it. `wasm.mjs` is in every Function, with nothing in it where the build
+reached no WebAssembly: the runtime, which imports it, is bundled alongside the app bundle, and what
+a package carries in its own code is known once that is done.
 
 What this is checked against is Next.js's own `test/e2e/edge-can-use-wasm-files`, whose shape
 `fixtures/next-edge` repeats: `import wasm from './add.wasm?module'` in a middleware and in a
 route with `runtime = 'edge'`, called twice. `fixtures/next-minimal` does the same on the Node.js
 runtime, in both of the forms Turbopack compiles — `?module`, which compiles, and the plain
 import, which instantiates.
+
+### In a package's own code
+
+A package that has to run wherever it is installed often carries its WebAssembly in its JavaScript,
+and has the bytes compiled as it runs: Prisma 7's query compiler, shiki's regular expression engine,
+hash-wasm, xxhash-wasm, yoga-layout, libsodium-wrappers, the Workflow SDK's QuickJS. workerd refuses
+that ("Wasm code generation disallowed by embedder"), so each such module is taken out of the code
+and carried as any other `.wasm` is, and the package runs as it was published:
+
+- **The Function's bundler** (`embedded-wasm.ts`) finds each module written whole in the code, in the
+  build's own chunks and in the packages they leave to the runtime: a string of base64, bare or as a
+  data URI, plain or gzipped; a string with a character for each byte; or a list of numbers. It gives
+  the module to `wasm.mjs`, which publishes it by its sha256, and leaves a stand-in in its place: a
+  small valid module whose one section holds that sha256. A module for browsers is served from
+  `public/`; a route that sent one out of its own code would send the stand-in, which says so.
+- **The runtime** (`@stayingupwind/runtime`) answers `new WebAssembly.Module`, `WebAssembly.compile`
+  and `WebAssembly.instantiate` for a stand-in with the module it names, compiled already. The
+  package decodes the stand-in with the decoder it brought, and gets its own module back.
+- **shiki decompresses its engine as its module is evaluated**, with a `DecompressionStream`, and
+  workerd allows no I/O outside a request. That one expression decompresses with `node:zlib` instead,
+  which is none.
+
+`.arkor/dependencies.json` names each module and the file it was in, under the Function's
+`compiledWasmModules`. A Function for Node.js is left as it is: Node.js compiles what it is handed.
 
 ## PostgreSQL clients
 
@@ -921,6 +957,51 @@ drivers as they are. A project that uses neither driver gets the same bundle as 
 `test/database-pools.test.ts` runs both drivers, with Drizzle over each, in workerd against a
 PostgreSQL wire server in the test process, bundled both ways a build carries them: into the
 app bundle, and as the linked ES modules a Turbopack chunk imports.
+
+## Redis clients
+
+`redis` (node-redis) documents one client for the process, made at module scope and connected once.
+In a Function, its second request fails as a pooled PostgreSQL connection's does. What
+`createClient` and `createClientPool` make is served one per request as well, by the same means:
+
+- **`modifyConfig`** adds `redis` and `@redis/client` to `serverExternalPackages`, each where the
+  project neither lists it already nor transpiles it. `redis` is made on `@redis/client`, which
+  other packages (`@keyv/redis`) import themselves.
+- **The Function's bundler** resolves the entry of `@redis/client` to a module of its own, which
+  hands whatever imports it the package with those two functions replaced (`scopedRedis`).
+
+`packages/runtime/src/redis-clients.ts` serves them. A request's client is a duplicate of the
+application's, made the first time the request uses it. What one request does to the client, the
+next ones find done:
+
+- **Connected or closed.** Where the application has connected its client, in whichever request, a
+  request's own is connected as it is made. Closed in one, it is closed in the next ones, until the
+  application connects it again.
+- **On another database**, once the application has selected one.
+- **With what the application added**, such as a method of its own.
+- **Listened to.** What a request's client emits, the application's emits, since the listeners are
+  on that one. Each is called on the client the application holds.
+
+A view of a client (`withTypeMapping()`, `legacy()`, `v4`, …), a module's commands (`client.json`), a
+`duplicate()` and a `createPool()` are served the same way.
+
+The application did not ask for a request's connection, and cannot wait for it. So what is sent
+first waits, even under `disableOfflineQueue`, and `isReady` is true from the start. While Redis is
+down, both are what they would be on a server: `isReady` is false, and commands are refused under
+`disableOfflineQueue`. The request that finds Redis gone has what waits refused too, where the
+application relied on either. A request that is answered without Redis goes on for a second at most,
+to learn whether it is back.
+
+Two options are not as the application's client has them. Client-side caching is off in a request's
+client: what makes an entry stale is told to the connection that read it, which ends with the
+request. And maintenance notifications are off unless the application turns them on: release 6 looks
+the server's name up over DNS before it asks for them, and does not connect where that fails.
+
+This holds from `redis` 4.1, the first release made on `@redis/client`. `createCluster` and
+`createSentinel` are left as they are. As with `postgres`, webpack bundles a copy that the project
+directory does not resolve into the chunks, where it is served as it is: the one `@keyv/redis`
+brings, under pnpm, unless the project depends on `@redis/client` as well. The same suite runs 4.7,
+5.12 and 6.4 in workerd against a Redis wire server in the test process.
 
 ## MCP route handlers
 
@@ -1149,18 +1230,16 @@ The webhook route the SDK generates stays an application route.
 
 - **The engine is QuickJS.** workerd's `node:vm` is a stub that throws, and 4.x of the SDK runs
   workflows on nothing else, so a build with `workflow` older than 5 fails, saying so. The runtime
-  sets `WORKFLOW_VM=quickjs` (a project's own value wins), and the engine's WebAssembly ships as
-  compiled modules of its own, as every other `.wasm` does: Cloudflare forbids compiling
-  WebAssembly at run time. 5.x holds that WebAssembly in two shapes, with a patch for each. Up to
-  5.11 it is base64 in a chunk, and `workflow-quickjs-wasm` replaces each string with its module.
-  From 5.12 the chunk has only the files' names and digests, and the SDK reads the files unless a
-  host has given it compiled modules: the build finds them in the installed `quickjs-wasi`, holds
-  each to its digest, and `workflow-quickjs-modules` has the SDK start out with their modules, as
-  its `setPrecompiledQuickJSModules()` would leave it. A Function that neither patch reached has no
-  engine, and would start and fail every run, so the build fails instead. In the workflow Function,
-  the `node:vm` its chunks import — and never call, on that engine — resolves to a module that
-  throws if it ever is; the application's and the middleware's Functions still refuse it at build
-  time.
+  sets `WORKFLOW_VM=quickjs` (a project's own value wins), and the engine's WebAssembly is carried
+  compiled. Up to 5.11 the SDK has it in its own code, and it is taken out of there as
+  [any package's own](#in-a-packages-own-code) is. From 5.12 the SDK's code has only the files' names
+  and digests, and reads the files unless a host has given it compiled modules: the build finds them
+  in the installed `quickjs-wasi`, holds each to its digest, and `workflow-quickjs-modules` has the
+  SDK start out with their modules, as its `setPrecompiledQuickJSModules()` would leave it. A build
+  that finds no engine for the workflow Function fails, saying so: no workflow would run there. In
+  that Function, the `node:vm` its chunks import — and never call, on that engine — resolves to a
+  module that throws if it ever is; the application's and the middleware's Functions still refuse it
+  at build time.
 - **The SDK's own Worlds stay out.** `@workflow/world-local` keeps its state on a file system and
   `@workflow/world-vercel` reaches Vercel; neither can run in a Function, so `modifyConfig` aliases
   both to modules that refuse (`turbopack.resolveAlias`), which keeps about a megabyte out of every
@@ -1183,14 +1262,14 @@ it, and holds the catalog's own pin to being inside it, since that pin is the ve
 below use when they are given no other. Two checks hold the range itself to Next.js rather than
 leaving it a number somebody wrote once:
 
-| Check                                             | What it answers                                                                                                                                                                                                                                                                                                                                                                                          |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm check:patches` (`scripts/check-patches.ts`) | the eighteen rewrites that reach Next.js's own package still find what they insist on. A patch is a pure function of a file's source, so this needs no build: the files come out of the published package. With no flags, the installed Next.js — seconds, no network, and what every pull request runs. With `--range`, every release the range admits                                                  |
-| `pnpm check:matrix` (`tools/next-matrix`)         | the other eight, and the eighteen again, against a real `next build` of the applications under `fixtures/`. `turbopack-runtime`, `webpack-runtime`, `turbopack-root`, `wasm-loader`, `runtime-wasm-loader`, `vercel-og`, `workflow-quickjs-wasm` and `workflow-quickjs-modules` rewrite what the build _writes_ rather than what Next.js ships, and no reading of a package produces a Turbopack runtime |
+| Check                                             | What it answers                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm check:patches` (`scripts/check-patches.ts`) | the eighteen rewrites that reach Next.js's own package still find what they insist on. A patch is a pure function of a file's source, so this needs no build: the files come out of the published package. With no flags, the installed Next.js — seconds, no network, and what every pull request runs. With `--range`, every release the range admits                         |
+| `pnpm check:matrix` (`tools/next-matrix`)         | the other seven, and the eighteen again, against a real `next build` of the applications under `fixtures/`. `turbopack-runtime`, `webpack-runtime`, `turbopack-root`, `wasm-loader`, `runtime-wasm-loader`, `vercel-og` and `workflow-quickjs-modules` rewrite what the build _writes_ rather than what Next.js ships, and no reading of a package produces a Turbopack runtime |
 
-**The first check cannot speak for all twenty-six, and it does not claim to.** It names the eight
+**The first check cannot speak for all twenty-five, and it does not claim to.** It names the seven
 it cannot reach and requires every other patch to fire, so one whose target stopped matching is a
-failure rather than a patch quietly reclassified. The eight are the matrix's, and what the build
+failure rather than a patch quietly reclassified. The seven are the matrix's, and what the build
 writes is where most of what moves has moved: of the five differences reaching down to 16.2 turned
 up, four were invisible to a package read — the WebAssembly loader's move, the leftover
 `turbopack-runtime` was reading, a chunk where a minifier had renamed `scheduleOnNextTick`, and a

@@ -21,7 +21,6 @@ async function runtimeCode(dir: string, pythonRoutes: boolean): Promise<string> 
     pythonRoutes,
     modules: { app: 'app.cjs', edge: 'edge.cjs' },
     edge: false,
-    wasm: false,
     cacheHostModule: undefined,
   });
   return readFile(outFile, 'utf8');

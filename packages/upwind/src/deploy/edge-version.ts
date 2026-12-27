@@ -17,7 +17,14 @@ import { cronTableParts } from './crons.ts';
 import type { ProjectNames } from './names.ts';
 import type { WorkerScript } from './shipped.ts';
 import type { ProjectStores } from './stores.ts';
-import { COMPATIBILITY_DATE, ensureWorker, holdReach, shippedForm } from './uploads.ts';
+import {
+  COMPATIBILITY_DATE,
+  deploymentAfterUpload,
+  ensureWorker,
+  holdReach,
+  type ListedWait,
+  shippedForm,
+} from './uploads.ts';
 import { CRON_SECRET, CRONS_BINDING, type CronTable, partBindingName } from './workers/protocol.ts';
 
 /**
@@ -62,7 +69,7 @@ const EDGE_COMPATIBILITY_FLAGS = [
   'global_fetch_strictly_public',
 ] as const;
 
-export interface EdgeVersionInput {
+export interface EdgeVersionInput extends ListedWait {
   readonly scope: AccountScope;
   readonly names: ProjectNames;
   readonly stores: Pick<ProjectStores, 'bucket' | 'cacheState' | 'edgeState'>;
@@ -197,7 +204,7 @@ export async function uploadEdgeVersion(input: EdgeVersionInput): Promise<EdgeVe
   await ensureWorker(scope, names.edge, input.reach, input.existing);
   await putScript(scope, names.edge, form);
   await holdReach(scope, names.edge, input.reach);
-  const [live] = (await listDeployments(scope, names.edge)) ?? [];
+  const live = await deploymentAfterUpload(scope, names.edge, input);
   const versionId = live?.versions[0]?.version_id;
   if (versionId === undefined) {
     throw new Error(`${names.edge} was uploaded, and Cloudflare names no version of it live`);

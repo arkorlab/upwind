@@ -81,11 +81,11 @@ pnpm build
 | `packages/host/`, `deploy/`, `cache/`, `edge/`, `local/` | The edge, the runtime cache, deploying, and serving a build on one machine. Private: not published to npm yet                 |
 | `fixtures/`                                              | Apps built against every supported Next.js, one per feature — see [Examples](/docs/resources/examples#fixtures)               |
 | `examples/`                                              | Apps written to be read and run                                                                                               |
-| `web-site/`                                              | www.stayingupwind.com, including these docs                                                                                   |
+| `web-site/`                                              | [upwind.surf](https://upwind.surf), including these docs                                                                      |
 | `tools/`                                                 | The Next.js matrix, the deploy tests, the vocabulary check, the benchmark, and scripts CI runs                                |
 | `docs/`                                                  | Notes that belong to no one package, such as [Node.js 26](#nodejs-26)                                                         |
 
-`fixtures/`, `examples/` and `web-site/` are deliberately outside the pnpm workspace. The fixtures must be buildable with Next.js versions other than the workspace's one; the site depends on the **published** packages, so that what serves stayingupwind.com is a release. Each has its own install.
+`fixtures/`, `examples/` and `web-site/` are deliberately outside the pnpm workspace. The fixtures must be buildable with Next.js versions other than the workspace's one; the site depends on the **published** packages, so that what serves upwind.surf is a release. Each has its own install.
 
 ## Run the checks
 

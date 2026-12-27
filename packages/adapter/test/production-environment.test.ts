@@ -91,7 +91,6 @@ describe('the environment of a Function', () => {
       workflowSdk: false,
       modules: { app: 'app.cjs', edge: 'edge.cjs' },
       edge: false,
-      wasm: false,
       cacheHostModule: undefined,
     });
     const runtime = running(
@@ -102,6 +101,8 @@ describe('the environment of a Function', () => {
           contents: await readFile(outFile, 'utf8'),
         },
         { type: 'CommonJS', path: '/bundle/app.cjs', contents: APP },
+        // Every Function has one: this carries no WebAssembly for it to publish.
+        { type: 'ESModule', path: '/bundle/wasm.mjs', contents: '' },
         {
           type: 'Text',
           path: '/bundle/runtime.json',

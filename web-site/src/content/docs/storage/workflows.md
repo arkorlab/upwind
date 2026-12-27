@@ -14,14 +14,13 @@ A workflow is work that takes longer than a request and must not be lost halfway
 | In the build         | A Function of its own, `functions.workflow`, on QuickJS         | A Function per class, `functions.cloudflareWorkflows`                             |
 | Who runs it deployed | A host that provides a World                                    | A host that provides Workflow execution                                           |
 
-Neither runs on a deployment made by `upwind deploy` yet; see [Where workflows run](#where-workflows-run).
+On your own Cloudflare account, keep a Cloudflare Workflow in [a Worker of its own](https://developers.cloudflare.com/workflows/get-started/guide/), deployed with Wrangler, and start its runs from your app over a [service binding](/docs/deploy/cloudflare#resources-already-on-your-account) in `deploy.bindings`.
 
 ## Before you begin
 
 - **`upwind` and `@stayingupwind/adapter`** from the same release, with the adapter set in `next.config` (`adapterPath`), as a new Upwind app has it.
-- **For the Workflow SDK:** `workflow` 5.0.0 or later. Earlier versions cannot run on Workers, and the build refuses them. With Upwind 0.8.0, stay on 5.11 (`workflow@~5.11.0`): from 5.12 on the SDK reads its engine from files, which 0.8.0 does not ship, so the build passes and every run fails. :badge[Next release]{tone="next"} After 0.8.0, `workflow` 5.12 and later run too.
+- **For the Workflow SDK:** `workflow` 5.0.0 or later. Earlier versions cannot run on Workers, and the build refuses them. With Upwind 0.9.0, stay on 5.11 (`workflow@~5.11.0`): from 5.12 on the SDK reads its engine from files, which 0.9.0 does not ship, so the build passes and every run fails. :badge[Next release]{tone="next"} After 0.9.0, `workflow` 5.12 and later run too.
 - **For Cloudflare Workflows:** `@stayingupwind/sdk`, from the same release as `upwind`.
-- **A host** that runs the kind you use, to deploy.
 
 ## The Workflow SDK
 
@@ -30,7 +29,7 @@ Vercel's Workflow SDK ([`workflow` on npm](https://www.npmjs.com/package/workflo
 :::prompt{title="Add a Workflow SDK workflow" description="Paste into a coding agent in an Upwind app. It adds a workflow with two steps and a sleep, a route that starts it, and checks that the build gives the workflow a Function of its own."}
 Add a workflow written with Vercel's Workflow SDK to this Upwind (Next.js) app.
 
-1. Install `workflow` with this project's package manager: `workflow@~5.11.0` if the installed `upwind` is 0.8.0 or older, and the latest 5.x otherwise.
+1. Install `workflow` with this project's package manager: `workflow@~5.11.0` if the installed `upwind` is 0.9.0 or older, and the latest 5.x otherwise.
 2. In `next.config.ts`, wrap the existing config with `withWorkflow` from `workflow/next` (`export default withWorkflow(config)`), keeping `adapterPath` and every other setting as it is.
 3. Create `workflows/greet.ts`: a step function `shout(name: string)` that begins with the directive `'use step'` and returns `HELLO ${name.toUpperCase()}`, and an exported `greet(name: string)` that begins with `'use workflow'`, awaits `shout(name)`, awaits `sleep('1s')` from `workflow`, and returns `shout` of the first result.
 4. Create `app/api/greet/route.ts` with a `POST` that calls `start(greet, ['upwind'])` from `workflow/api` and returns `Response.json({ runId: run.runId })`. Anyone who can reach the route can start runs, so if the app has sign-in (`auth.ts` beside `app`, exporting `auth`), the `POST` first answers 401 when `await auth.api.getSession({ headers: request.headers })` is `null`; if it has none, write the route without the check and tell me it needs one before it is deployed.
@@ -95,7 +94,7 @@ The adapter changes nothing about the Workflow SDK in development: the SDK runs 
 
 A build whose app uses the SDK gets a Function of its own for it:
 
-- **The flow route is taken out of your app.** The route `withWorkflow` generates, `/.well-known/workflow/v1/flow` under your `basePath`, where SDK 5 runs both workflows and steps, is built into `functions.workflow` alone, and the bundle records it as `workflow: { route, sdk }`. Your app's Function has no such route, so nothing a visitor sends reaches it: the host calls it, delivering the SDK's queue. A delivery goes through none of your redirects, rewrites or header rules. The webhook route the SDK generates stays one of your app's routes. :badge[Next release]{tone="next"} All of this holds under the SDK's `workflows.experimentalRoutePrefix` too: `route` is then the prefixed path. Version 0.8.0 fails such a build, naming `node:vm`.
+- **The flow route is taken out of your app.** The route `withWorkflow` generates, `/.well-known/workflow/v1/flow` under your `basePath`, where SDK 5 runs both workflows and steps, is built into `functions.workflow` alone, and the bundle records it as `workflow: { route, sdk }`. Your app's Function has no such route, so nothing a visitor sends reaches it: the host calls it, delivering the SDK's queue. A delivery goes through none of your redirects, rewrites or header rules. The webhook route the SDK generates stays one of your app's routes. :badge[Next release]{tone="next"} All of this holds under the SDK's `workflows.experimentalRoutePrefix` too: `route` is then the prefixed path. Version 0.9.0 fails such a build, naming `node:vm`.
 - **The engine is QuickJS.** Workers have no working `node:vm`, which SDK 4 runs every workflow on. The runtime sets `WORKFLOW_VM=quickjs` (your own value wins), and the engine's WebAssembly ships as compiled modules, because Cloudflare does not compile WebAssembly at run time. :badge[Next release]{tone="next"} That holds for `workflow` 5.12 and later too, whose engine is files of an installed package rather than part of your bundle. In the workflow Function, `node:vm` resolves to a module that throws if it is ever called; your app's Functions still refuse `node:vm` at build time.
 - **The SDK's own Worlds are left out.** `@workflow/world-local` keeps state on a file system and `@workflow/world-vercel` reaches Vercel; neither can run in a Function. The build aliases both to modules that refuse, which keeps about a megabyte out of every Function. An alias you set yourself for either is kept.
 - **`workflow` older than 5 fails the build:** ``@stayingupwind/adapter: `workflow` 4.x.y runs workflows on `node:vm`, which workerd does not implement; 5.0.0 is the first release with an engine that runs there (QuickJS). Upgrade `workflow` and build again.``
@@ -286,14 +285,14 @@ Execution, the private Workflow bindings scoped to the project, adapters for the
 | `upwind deploy`                               | Refused: `the build runs workflows, and a self-hosted deployment runs no workflow World yet`                                                                                       | Refused: `the build has Cloudflare Workflows, which require a host that provisions a scoped Workflow execution service`        |
 | `upwind build --target=node`                  | A host World is refused: `@stayingupwind/adapter: native Node deployments do not support host instrumentation or a host Workflow World; project instrumentation remains supported` | Refused: `@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows` |
 
-`upwind deploy` refuses rather than deploying the app without its workflows.
+`upwind deploy` refuses a build with workflows of its own, rather than deploying the app without them.
 
 ## Troubleshooting
 
 | You see                                                                                                                     | Why                                                       | Fix                                                                                                   |
 | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | ``@stayingupwind/adapter: `workflow` … runs workflows on `node:vm`, …``                                                     | `workflow` is older than 5.                               | Upgrade `workflow` to 5 or later.                                                                     |
-| `QuickJS engine startup failed: Could not load QuickJS from the flow route …` at run time                                   | `workflow` 5.12 or later, with Upwind 0.8.0.              | Install `workflow@~5.11.0`.                                                                           |
+| `QuickJS engine startup failed: Could not load QuickJS from the flow route …` at run time                                   | `workflow` 5.12 or later, with Upwind 0.9.0.              | Install `workflow@~5.11.0`.                                                                           |
 | ``@stayingupwind/adapter: could not read the engine `workflow` runs workflows on: …``                                       | An installed package is missing, or has changed.          | Install the project's packages again, and build again.                                                |
 | `` `workflow` … loads the engine it runs workflows on in a way this release of Upwind does not know, … ``                   | `workflow` is newer than this Upwind can run.             | Install an earlier 5.x of `workflow`, or a later Upwind.                                              |
 | `@stayingupwind/adapter: this build has more than one flow route of the Workflow SDK, …`                                    | An earlier build under another prefix left its routes.    | Delete each `.well-known/workflow` directory under `app/`, and build again. The SDK writes its own.   |

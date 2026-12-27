@@ -4,10 +4,7 @@ import type { AdapterOutput } from 'next';
 import { type FunctionsContext, patchFor, runtimeManifestJson } from './app-functions.ts';
 import { type BuildContext, collectEntrypoints, RSC_SUFFIX } from './collect.ts';
 import { buildFunction, type BuiltFunction } from './function.ts';
-import {
-  workflowQuickjsModulesPatch,
-  workflowQuickjsWasmPatch,
-} from './patches/workflow-quickjs.ts';
+import { workflowQuickjsModulesPatch } from './patches/workflow-quickjs.ts';
 import { carriesMaps } from './source-maps.ts';
 import type { FilesRead } from './stray-declarations.ts';
 import { collectWasm } from './wasm.ts';
@@ -15,6 +12,7 @@ import {
   carryEngine,
   flowRouteOf,
   isEngineCopy,
+  type WorkflowEngine,
   workflowSdkVersion,
   writeWorldRegistration,
 } from './workflow.ts';
@@ -133,18 +131,25 @@ const DELIVERY_ROUTING = {
   shouldNormalizeNextData: false,
 } as const;
 
-/** The patches that hand the SDK its engine, one per shape it has shipped it in (`patches/workflow-quickjs.ts`). */
-const ENGINE_PATCHES: ReadonlySet<string> = new Set([
-  workflowQuickjsModulesPatch.name,
-  workflowQuickjsWasmPatch.name,
-]);
-
 /**
  * Held to the Function as it was bundled: one that was handed no engine builds, uploads and answers,
  * and every run delivered to it fails on the first thing it does.
+ *
+ * An SDK that reads its engine from files is handed it by a patch, which has to have applied. Any
+ * other carries it in its own code, where the bundle takes it from (`embedded-wasm.ts`). One
+ * generator writes all of that engine's modules, so a release that carries them some way this build
+ * does not read has none that is found; `tools/next-matrix` asks for each of them by name.
  */
-function auditEngine(sdk: string | undefined, built: BuiltFunction): BuiltFunction {
-  if (built.dependencies.patches.some(({ patch }) => ENGINE_PATCHES.has(patch))) {
+function auditEngine(
+  sdk: string | undefined,
+  engine: WorkflowEngine | undefined,
+  built: BuiltFunction,
+): BuiltFunction {
+  const handed =
+    engine === undefined
+      ? built.spec.modules.some((module) => module.type === 'wasm')
+      : built.dependencies.patches.some(({ patch }) => patch === workflowQuickjsModulesPatch.name);
+  if (handed) {
     return built;
   }
   throw new Error(
@@ -194,7 +199,7 @@ export async function buildWorkflowFunction(
     staticFiles: [],
   };
   const wasm = await collectWasm(ctx.distDir, [...entry.wasm, ...context.hook.wasm], []);
-  const patch = await patchFor(context, entry.chunks, wasm);
+  const patch = await patchFor(context, entry.chunks, wasm.chunks);
   // Asked of the route's own modules besides its chunks, where Webpack leaves what one route uses.
   const engine = await carryEngine(
     ctx.projectDir,
@@ -225,5 +230,5 @@ export async function buildWorkflowFunction(
     // so no preview data to verify, whatever routes the build has.
     previewData: false,
   });
-  return auditEngine(build.sdk, built);
+  return auditEngine(build.sdk, engine, built);
 }

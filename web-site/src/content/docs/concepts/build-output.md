@@ -168,7 +168,7 @@ Every file the edge serves as it is: `/_next/static/…`, the files in `public/`
 | `blob`      | The bytes, as a blob reference                                                                                |
 | `immutable` | `true` when Next.js named the file by its content, so it can be cached forever and shared between deployments |
 
-A file in `public/` whose own name starts with a dot, such as `public/.env` or `public/.DS_Store`, is not one of them :badge[Next release]{tone="next"}. `next start` answers an error for such a file, so a deployment does not serve it either, and the build says which ones it found. The name of a directory does not matter: `public/.well-known/security.txt` is served. Version 0.8.0 serves every file in `public/`.
+A file in `public/` whose own name starts with a dot, such as `public/.env` or `public/.DS_Store`, is not one of them :badge[Next release]{tone="next"}. `next start` answers an error for such a file, so a deployment does not serve it either, and the build says which ones it found. The name of a directory does not matter: `public/.well-known/security.txt` is served. Version 0.9.0 serves every file in `public/`.
 
 The output named `/index` (the Pages Router's home page) is offered under `/` as well. The edge serves every static file from storage. The `app` Function also carries `/404` and `/500`, to answer its own misses, and any other file outside `/_next/` of at most 256 KiB, because a middleware rewrite can land on one. :badge[Next release]{tone="next"} A larger file that a rewrite of `next.config` may lead to is not in the Function, which reads it from storage when a request asks for it, up to 32 MiB.
 
@@ -227,7 +227,7 @@ The adapter takes the content type from the file name. A metadata file the build
 | `.pdf`, `.mp4`, `.webm`, `.mp3`                   | `application/pdf`, `video/mp4`, `video/webm`, `audio/mpeg`         |
 | anything else                                     | `application/octet-stream`                                         |
 
-These extensions are known from 0.8.0. Up to 0.7.0 they are `application/octet-stream`:
+Documents, archives, models and media have their own types too:
 
 | Extension                        | `contentType`                                                |
 | -------------------------------- | ------------------------------------------------------------ |
@@ -345,7 +345,7 @@ What each Function is made of, for review. It is keyed by Function: `app`, `app-
 | `patches`                            | `{ patch, file, edits, notes }` for each rewrite of Next.js's code                                                                                                                   |
 | `dynamicRequires`                    | `require` or `import()` calls the bundler could not follow. An unguarded one fails the build, except the few the adapter knows to be safe, such as the Turbopack runtime's own loads |
 | `guardedRequires`                    | Of those, the loads inside a `try` whose `catch` handles the failure. Recorded, not refused                                                                                          |
-| `wasmModules`, `compiledWasmModules` | WebAssembly the bundle imported, and the global or module name it is published under                                                                                                 |
+| `wasmModules`, `compiledWasmModules` | WebAssembly the bundle imported, and the global or module name it is published under. :badge[Next release]{tone="next"} Also what packages carry in their code                       |
 | `unresolved`                         | Specifiers no module was found for, among packages the runtime imports lazily. Recorded, not refused                                                                                 |
 | `edge`                               | The same record for the Function's edge bundle                                                                                                                                       |
 | `linked`                             | The same record for the packages linked as ES modules                                                                                                                                |

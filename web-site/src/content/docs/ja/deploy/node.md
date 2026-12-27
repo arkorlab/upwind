@@ -193,7 +193,7 @@ server {
 
 不正な形式のリクエストには短い理由をプレーンテキストで添えて `400` を返し、予期しない障害には `500 Internal Server Error` を返します。
 
-:badge[次のリリース]{tone="next"} タイマーで発生した例外や処理されない Promise の拒否など、リクエストの外で起きたエラーはログに記録し、`next start` と同じくサーバーは動作を続けます。0.8.0 まではページまたはルートハンドラーを一度読み込んだ後に限られ、その前にこうしたエラーが起きるとプロセスが終了します。
+:badge[次のリリース]{tone="next"} タイマーで発生した例外や処理されない Promise の拒否など、リクエストの外で起きたエラーはログに記録し、`next start` と同じくサーバーは動作を続けます。0.9.0 まではページまたはルートハンドラーを一度読み込んだ後に限られ、その前にこうしたエラーが起きるとプロセスが終了します。
 
 ## シャットダウン
 
@@ -270,17 +270,16 @@ Node 用の成果物は `upwind deploy` ではデプロイできず（``this is 
 
 ## トラブルシューティング
 
-| メッセージ                                                                                               | 対処法                                                                                                                                                  |
-| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ``unknown command `start`; the commands are `dev` and `build` ``                                         | インストール済みの `upwind` は `upwind start` の導入前のバージョンです。`upwind` と `@stayingupwind/adapter` を一緒に同じバージョンに更新してください。 |
-| ``no native artifact was found; run `upwind build --target=node` first``                                 | 先に Node 向けにビルドしてください。`.arkor/` に Cloudflare 用ビルドがあっても Node 用の成果物としては使えません。                                      |
-| `unsupported native artifact format`                                                                     | 別バージョンのアダプターが `.arkor/node/manifest.json` を書き出しています。再ビルドしてください。                                                       |
-| `` `--target` must be `cloudflare` or `node` ``                                                          | フラグを修正してください。                                                                                                                              |
-| `@stayingupwind/adapter: target … conflicts with UPWIND_BUILD_TARGET=…`                                  | アダプターの `target` と `--target` または `UPWIND_BUILD_TARGET` が一致しません。片方を削除してください。                                               |
-| プロキシーやクライアントで `ECONNRESET`                                                                  | `--keepAliveTimeout` をプロキシーのアイドルタイムアウトより長くしてください。                                                                           |
-| 同じビルドで 2 台目のサーバーが起動しない                                                                | 1 台目がそのビルドのキャッシュを開いています。プロセスごとに別の `--cache-dir` を指定してください。                                                     |
-| `Error: … was compiled against a different Node.js version` またはネイティブバインディングが見つからない | ネイティブアドオンを別のプラットフォームや Node.js バージョンでビルドしています。実行先でビルドしてください。                                           |
-| 画像が原寸で配信される                                                                                   | ビルド時に `next` と同じ場所に `sharp` が見つかりませんでした。プロジェクトにインストールして再ビルドしてください。                                     |
+| メッセージ                                                                                               | 対処法                                                                                                              |
+| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| ``no native artifact was found; run `upwind build --target=node` first``                                 | 先に Node 向けにビルドしてください。`.arkor/` に Cloudflare 用ビルドがあっても Node 用の成果物としては使えません。  |
+| `unsupported native artifact format`                                                                     | 別バージョンのアダプターが `.arkor/node/manifest.json` を書き出しています。再ビルドしてください。                   |
+| `` `--target` must be `cloudflare` or `node` ``                                                          | フラグを修正してください。                                                                                          |
+| `@stayingupwind/adapter: target … conflicts with UPWIND_BUILD_TARGET=…`                                  | アダプターの `target` と `--target` または `UPWIND_BUILD_TARGET` が一致しません。片方を削除してください。           |
+| プロキシーやクライアントで `ECONNRESET`                                                                  | `--keepAliveTimeout` をプロキシーのアイドルタイムアウトより長くしてください。                                       |
+| 同じビルドで 2 台目のサーバーが起動しない                                                                | 1 台目がそのビルドのキャッシュを開いています。プロセスごとに別の `--cache-dir` を指定してください。                 |
+| `Error: … was compiled against a different Node.js version` またはネイティブバインディングが見つからない | ネイティブアドオンを別のプラットフォームや Node.js バージョンでビルドしています。実行先でビルドしてください。       |
+| 画像が原寸で配信される                                                                                   | ビルド時に `next` と同じ場所に `sharp` が見つかりませんでした。プロジェクトにインストールして再ビルドしてください。 |
 
 ## 関連ページ
 

@@ -6,19 +6,11 @@ description: Better Auth と `@stayingupwind/auth` を使ってサインイン�
 
 `@stayingupwind/auth` は、初期設定が済んだ [Better Auth](https://better-auth.com) です。アプリと同じ階層に `auth.ts` を 1 ファイル書くだけで、`upwind dev` でサインインできるようになります。クライアント ID、クライアントシークレット、`AUTH_SECRET` は不要で、データベースの作成やルートのマウントも必要ありません。実際の OAuth 認証情報を用意するまでは、手元のマシンで Upwind がプロバイダーの代わりをするので、好きなメールアドレスを入力してサインインできます。ほかの部分はすべて Better Auth のドキュメントどおりに動作します。このページでは設定方法、自動で補われる項目と条件、代替プロバイダー、データベース、本番運用前の準備を説明します。
 
-```ts title="auth.ts"
-import { defineAuth } from '@stayingupwind/auth';
-
-export const auth = defineAuth({
-  socialProviders: { github: {} },
-});
-```
-
 ## 始める前に
 
 - **Next.js 16.2 以降と App Router。** `pages/` しかないプロジェクトではルートは自動生成されません。
 - **Node.js 24.10 以降。** Upwind のほかの機能と同じ要件です。
-- **`@stayingupwind/auth` と、バージョン 1.7.16 以降の `better-auth`。** `better-auth` はピア依存関係です。自分でインストールしたものを Upwind が使います。1.7 系のそれより前のリリースには[既知の脆弱性](https://better-auth.com/blog/security-release-2026-11-03)があります。0.8.0 は受け入れますが、次のリリースでは対象外です。
+- **`@stayingupwind/auth` と、バージョン 1.7.16 以降の `better-auth`。** `better-auth` はピア依存関係です。自分でインストールしたものを Upwind が使います。1.7 系のそれより前のリリースには[既知の脆弱性](https://better-auth.com/blog/security-release-2026-11-03)があります。0.9.0 は受け入れますが、次のリリースでは対象外です。
 
   ::pm{type="install" pkg="@stayingupwind/auth better-auth"}
 
@@ -181,7 +173,7 @@ export const { GET, POST } = toNextHandler(config);
 | 本番環境で署名鍵がない                                        | `500`。`@stayingupwind/auth: this is a production run with no signing key, so /__upwind/auth cannot answer. Set AUTH_SECRET in the deployment's environment — the value upwind keeps in .upwind/ is this machine's own and is deliberately not read here.` |
 | その他                                                        | Better Auth 自身の応答。開発時には先にテーブルが作成されます（[データベース](#the-database)を参照）。                                                                                                                                                      |
 
-ルートが評価されるのは `/__upwind/auth` への最初のリクエストだけです。認証に関わらないリクエストで Better Auth が読み込まれることはありません。ただし、アプリの Function のサイズは増えます。`better-auth` 1.7.29 を使うバージョン 0.4.0 の最小プロジェクトでは Better Auth とその依存関係で約 1.1 MB、ページからも `auth.ts` をインポートするとさらにほぼ同じだけ増えます。増えるのはダウンロードと解析の負荷で、リクエスト時の処理ではありません。
+ルートが評価されるのは `/__upwind/auth` への最初のリクエストだけです。認証に関わらないリクエストで Better Auth が読み込まれることはありません。ただし、アプリの Function のサイズは増えます。新しいアプリでは、Better Auth 1.7.32 とその依存関係で 1.1 MB、ページからも `auth.ts` をインポートするとさらに 0.85 MB です。増えるのはダウンロードと解析の負荷で、リクエスト時の処理ではありません。
 
 プロジェクトに `pages/` しかない場合は、代わりに ``upwind: <path to auth.ts> is an auth config, but this project has no `app` directory — mount it yourself, …`` という警告が表示されます。もう一方のルートにある `auth.ts`（`app` が `src/` 配下ならプロジェクトルート、その逆なら src ディレクトリー）はどこからも読み込まれず、`upwind dev` がその旨を通知します。
 
@@ -323,7 +315,7 @@ export const auth = defineAuth({
 });
 ```
 
-0.8.0 では、Cloudflare へのデプロイでこの 3 つがどれも働きません。**有効になった最初のデプロイで、全員が一度サインアウトします。** セッション Cookie の名前が変わるためです。`https` のベース URL（`baseURL`、または環境変数 `BETTER_AUTH_URL`）をすでに設定しているプロジェクトは除きます。以前の名前とセッションを保つには、接頭辞を無効にして `Secure` だけを残します。
+0.9.0 では、Cloudflare へのデプロイでこの 3 つがどれも働きません。**有効になった最初のデプロイで、全員が一度サインアウトします。** セッション Cookie の名前が変わるためです。`https` のベース URL（`baseURL`、または環境変数 `BETTER_AUTH_URL`）をすでに設定しているプロジェクトは除きます。以前の名前とセッションを保つには、接頭辞を無効にして `Secure` だけを残します。
 
 ```ts title="auth.ts"
 import { defineAuth } from '@stayingupwind/auth';

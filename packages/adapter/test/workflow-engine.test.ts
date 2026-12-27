@@ -293,8 +293,10 @@ function workflowOf(ctx: BuildContext) {
 async function built(
   ctx: BuildContext,
   patches: readonly string[],
+  modules: readonly string[] = [],
 ): Promise<BuiltFunction | undefined> {
   vi.mocked(buildFunction).mockResolvedValue({
+    spec: { modules: modules.map((type) => ({ type })) },
     dependencies: { patches: patches.map((patch) => ({ patch })) },
   } as unknown as BuiltFunction);
   const context = {
@@ -348,14 +350,22 @@ describe('the workflow Function', () => {
   it('is handed none where its chunks embed one', async () => {
     const ctx = await flowBuild(project, { 'state.js': STATE });
 
-    await expect(built(ctx, ['workflow-quickjs-wasm'])).resolves.toBeDefined();
+    await expect(built(ctx, [], ['esm', 'wasm'])).resolves.toBeDefined();
     expect(vi.mocked(buildFunction).mock.calls[0]?.[0].patch.workflowEngine).toBeUndefined();
   });
 
-  it('fails the build when it was bundled without an engine', async () => {
-    const ctx = await flowBuild(project, { 'state.js': 'module.exports={}' });
+  it.each([
+    ['embeds one that was not found', { 'state.js': 'module.exports={}' }, ['esm']],
+    // The files are in the Function all the same, with the SDK never told of them.
+    [
+      'has nowhere to be handed the one it reads from files',
+      { 'digests.js': DIGESTS_CHUNK },
+      ['esm', 'wasm'],
+    ],
+  ])('fails the build where its SDK %s', async (_what, chunks, modules) => {
+    const ctx = await flowBuild(project, chunks);
 
-    await expect(built(ctx, ['instrumentation'])).rejects.toThrow(
+    await expect(built(ctx, ['instrumentation'], modules)).rejects.toThrow(
       '`workflow` 5.13.2 loads the engine it runs workflows on in a way this release of Upwind does not know',
     );
   });

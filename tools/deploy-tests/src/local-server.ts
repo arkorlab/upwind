@@ -136,7 +136,7 @@ async function commandOf(
 }
 
 /** The environment a server process starts with: what it needs to run, and the application's own. */
-function serverEnvironment(
+export function serverEnvironment(
   target: LocalTarget,
   application: Readonly<Record<string, string>>,
 ): NodeJS.ProcessEnv {
@@ -145,7 +145,18 @@ function serverEnvironment(
     ...(process.env['PATH'] !== undefined && { PATH: process.env['PATH'] }),
     ...(process.env['HOME'] !== undefined && { HOME: process.env['HOME'] }),
   };
-  if (isCompared(target)) {
+  if (target === 'vinext') {
+    // Its preview evaluates the application's `next.config` again, which may refuse to load without
+    // what the build had: `deployment-skew`'s throws when it finds no deployment id.
+    const deploymentId = process.env['NEXT_DEPLOYMENT_ID'];
+    return {
+      ...application,
+      ...base,
+      ...PREVIEW_ENV,
+      ...(deploymentId !== undefined && { NEXT_DEPLOYMENT_ID: deploymentId }),
+    };
+  }
+  if (target === 'opennext') {
     return { ...base, ...PREVIEW_ENV };
   }
   // The native server reads the application's environment as its own process's; the stack hands

@@ -96,6 +96,7 @@ function worker(input: BuildFunctionInput): Promise<BuiltFunction> {
     dependencies: dependencies(size),
     sourceMaps: [],
     inputs: [],
+    wasm: [],
   });
 }
 

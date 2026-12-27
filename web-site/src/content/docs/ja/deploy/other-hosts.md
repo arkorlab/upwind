@@ -95,7 +95,7 @@ Upwind のストレージ SDK からは、ホストがデプロイの Function �
 
 ## ホストが実装するもの
 
-ここからはプラットフォーム開発者向けです。ホストとの契約は [`@stayingupwind/core`](https://github.com/arkorlab/upwind/tree/main/packages/core) で定義されています。バンドルのフィールド、マニフェスト、`x-arkor-*` プロトコルは契約の一部なので、変更はまず Issue で議論します（[コントリビューション](/docs/resources/contributing) を参照）。ヘッダーの一覧は [プロトコルリファレンス](/docs/reference/protocol) にあります。
+ここからはプラットフォーム開発者向けです。必要な作業の全体像を先に知りたい場合は、[自社のホスティング基盤で Next.js を提供する](/docs/deploy/hosting-providers)をご覧ください。ホストとの契約は [`@stayingupwind/core`](https://github.com/arkorlab/upwind/tree/main/packages/core) で定義されています。バンドルのフィールド、マニフェスト、`x-arkor-*` プロトコルは契約の一部なので、変更はまず Issue で議論します（[コントリビューション](/docs/resources/contributing) を参照）。ヘッダーの一覧は [プロトコルリファレンス](/docs/reference/protocol) にあります。
 
 ### バンドルを読み取る
 
@@ -110,7 +110,7 @@ Upwind のストレージ SDK からは、ホストがデプロイの Function �
 ホストは、自身がビルドしていないバンドルを検証します。検証にかかる負荷を制限してください。
 
 - **受け付ける `bundle.json` のサイズを制限します**。プリレンダリング結果とリライトが多いバンドルほど、検証に時間がかかることがあります。
-- :badge[次のリリース]{tone="next"} **ルーティングパターンの実行負荷が高すぎるバンドルは拒否されます**。スキーマはルートゲートを宣言したビルドで、`stageDeployment` はすべてのビルドで、バンドルのパターンを実行します。どちらも処理量に上限があり、上限を超えるバンドルは `the build exceeds the routing pattern execution budget` というメッセージで拒否します。パターンを実行する `@stayingupwind/core/bundle` の関数は、`BuildPatternBudgetExceededError` をスローします。0.8.0 以前では、一部の検証がパターンを上限なしで実行します。
+- :badge[次のリリース]{tone="next"} **ルーティングパターンの実行負荷が高すぎるバンドルは拒否されます**。スキーマはルートゲートを宣言したビルドで、`stageDeployment` はすべてのビルドで、バンドルのパターンを実行します。どちらも処理量に上限があり、上限を超えるバンドルは `the build exceeds the routing pattern execution budget` というメッセージで拒否します。パターンを実行する `@stayingupwind/core/bundle` の関数は、`BuildPatternBudgetExceededError` をスローします。0.9.0 以前では、一部の検証がパターンを上限なしで実行します。
 
 ### デプロイ ID を発行する
 

@@ -15,6 +15,7 @@ import {
   linkedModuleBanner,
   linkedModuleName,
 } from '../src/linked-externals.ts';
+import { WasmCollector } from '../src/wasm.ts';
 
 const IDS = ['@scope/linked-one-1111111111111111', '@scope/linked-two-2222222222222222'];
 const roots: string[] = [];
@@ -34,6 +35,7 @@ async function carried(root: string, ids: readonly string[]) {
     workDir: root,
     kind: 'app',
     ids,
+    wasm: new WasmCollector(),
   });
   assert.ok(result !== undefined);
   const files = await Promise.all(
@@ -399,6 +401,7 @@ describe('a package the build links for the runtime to import', () => {
       workDir: path.join(dir, 'work'),
       kind: 'app',
       ids: [ID, 'unlinked-0123456789abcdef/entry'],
+      wasm: new WasmCollector(),
     });
 
     expect(linked?.modules.map((module) => module.name)).toStrictEqual([ID]);
@@ -415,6 +418,63 @@ describe('a package the build links for the runtime to import', () => {
     expect(linked?.trace.unresolved).toStrictEqual(['fail']);
   });
 
+  it('loads nothing by a parameter of its own called `require`', async () => {
+    const dir = await project();
+    // As `postgres` 4.3 is written: the word names a list, and what is called on it splits it.
+    await writeFile(
+      path.join(dir, 'node_modules', 'esm-package2', 'correct.js'),
+      `function refuse(require, method) {
+  const list = require.split(',');
+  return list.includes('!' + method) || !list.includes(method);
+}
+export function Auth({ method, require = null, load }) {
+  return () => (require && refuse(require, method) ? load(require) : import(method));
+}
+`,
+    );
+    const linked = await bundleLinkedExternals({
+      projectDir: dir,
+      files: [],
+      distDir: path.join(dir, '.next'),
+      workDir: path.join(dir, 'work'),
+      kind: 'app',
+      ids: [ID],
+      wasm: new WasmCollector(),
+    });
+
+    // The one load it makes is still told.
+    expect(linked?.trace.dynamicLoads.map((load) => load.text)).toStrictEqual(['import(method)']);
+  });
+
+  /** Rolldown writes `createRequire` by its own name, whatever the module imports it as. */
+  it('loads by a `require` it makes with `createRequire`, imported under another name', async () => {
+    const dir = await project();
+    await writeFile(
+      path.join(dir, 'node_modules', 'esm-package2', 'correct.js'),
+      `import { createRequire as make } from 'node:module';
+export function load(file, name) {
+  const require = make(file);
+  return [require.resolve(name), require(name)];
+}
+`,
+    );
+    const linked = await bundleLinkedExternals({
+      projectDir: dir,
+      files: [],
+      distDir: path.join(dir, '.next'),
+      workDir: path.join(dir, 'work'),
+      kind: 'app',
+      ids: [ID],
+      wasm: new WasmCollector(),
+    });
+
+    expect(linked?.trace.dynamicLoads.map((load) => load.text)).toStrictEqual([
+      'const require = createRequire(file);',
+      'require.resolve(name)',
+      'require(name)',
+    ]);
+  });
+
   it('is nothing to carry when no name is linked', async () => {
     const dir = await project();
 
@@ -426,6 +486,7 @@ describe('a package the build links for the runtime to import', () => {
         workDir: path.join(dir, 'work'),
         kind: 'app',
         ids: ['unlinked-0123456789abcdef/entry'],
+        wasm: new WasmCollector(),
       }),
     ).resolves.toBeUndefined();
   });

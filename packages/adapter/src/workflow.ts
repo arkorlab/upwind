@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -28,13 +27,12 @@ import { arkorWasmGlobal, type WasmCollector } from './wasm.ts';
  *   with `ERR_METHOD_NOT_IMPLEMENTED`: evaluating code at run time is what workerd refuses. The SDK
  *   ships an engine for exactly such a platform (`WORKFLOW_VM=quickjs`, which the runtime sets),
  *   and that is the first SDK release to: so nothing before 5 is accepted.
- * - **That engine compiles its WebAssembly at run time,** which workerd refuses as well (`Wasm code
- *   generation disallowed by embedder`). So each of its modules becomes a module the Function
- *   carries, compiled when it is uploaded like any other (`wasm.ts`). Where they are found is the
- *   SDK release's: up to 5.11 the SDK embeds them in a chunk as base64, and each literal becomes a
- *   read of the global its module is published under (the `workflow-quickjs-wasm` patch); from 5.12
- *   it reads them from files, unless its host provided them compiled, and the Function does (the
- *   `workflow-quickjs-modules` patch).
+ * - **That engine compiles its WebAssembly as it starts,** which workerd refuses as well (`Wasm code
+ *   generation disallowed by embedder`). So it is uploaded compiled. Where it is found is the SDK
+ *   release's: up to 5.11 the SDK carries it in its own code as base64, and it is taken out of there
+ *   as any package's is (`embedded-wasm.ts`); from 5.12 the SDK reads it from files, unless its host
+ *   provided it compiled, and the Function does (`carryEngine`, and the `workflow-quickjs-modules`
+ *   patch).
  *
  * What the SDK stores and queues is its World's business, and a host's: the World a deployment
  * talks to is the host's own module (`workflowWorldModule`), registered where the SDK looks for
@@ -61,29 +59,6 @@ const SDK_PACKAGE = 'workflow';
 /** The SDK's runtime, and the package it takes its engine from. */
 const CORE_PACKAGE = '@workflow/core';
 const ENGINE_PACKAGE = 'quickjs-wasi';
-
-/**
- * A WebAssembly module embedded in a chunk: a call of the decoder on a base64 literal that starts
- * with the module's magic number and version 1 (`\0asm\1\0\0\0`). Whatever the minifier named the
- * decoder, it is one identifier called with one string literal, which is the shape matched.
- */
-export const EMBEDDED_WASM_CALL =
-  /(?<![\w$])[\w$]+\((?<quote>["'`])(?<base64>AGFzbQEAAAA[\d+/A-Za-z]*={0,2})\k<quote>\)/gu;
-
-/**
- * Whether a chunk is the SDK's QuickJS asset module: it names the init function of the engine's
- * `structured-clone` extension, which nothing but that module does, and it embeds WebAssembly.
- */
-export function isQuickjsAssetsChunk(source: string): boolean {
-  return source.includes('qjs_ext_structured_clone_init') && source.includes('AGFzbQEAAAA');
-}
-
-/** The base64 of every module a chunk embeds, in the order it embeds them. */
-export function embeddedWasmLiterals(source: string): string[] {
-  return [...source.matchAll(EMBEDDED_WASM_CALL)].flatMap((match) =>
-    match.groups?.['base64'] === undefined ? [] : [match.groups['base64']],
-  );
-}
 
 type AppRouteOutput = AdapterOutput['APP_ROUTE'];
 
@@ -179,33 +154,6 @@ export async function workflowSdkVersion(projectDir: string): Promise<string> {
   return version;
 }
 
-/**
- * Offer the WebAssembly the SDK's engine embeds in `chunks` to `collector`, published under the
- * names the `workflow-quickjs-wasm` patch reads it by, and answer the digests offered.
- *
- * Every Function's chunks are asked, not only the workflow Function's: a chunk the patch rewrites
- * has to find each of its modules published, wherever it was bundled. It is the flow route that
- * reaches the engine, so in practice only that Function finds any.
- */
-export async function offerEmbeddedWasm(
-  chunks: readonly string[],
-  collector: WasmCollector,
-): Promise<ReadonlySet<string>> {
-  const offered = new Set<string>();
-  for (const chunk of chunks) {
-    const source = readFileSync(chunk, 'utf8');
-    if (!isQuickjsAssetsChunk(source)) {
-      continue;
-    }
-    for (const base64 of embeddedWasmLiterals(source)) {
-      const sha256 = await collector.offerBytes(new Uint8Array(Buffer.from(base64, 'base64')));
-      collector.publish(sha256, arkorWasmGlobal(sha256));
-      offered.add(sha256);
-    }
-  }
-  return offered;
-}
-
 /** The engine as a Function carries it: the global each of its modules is published under. */
 export interface WorkflowEngine {
   /** The interpreter. */
@@ -274,7 +222,7 @@ function engineFiles(projectDir: string): (file: string) => string {
 /**
  * Give `collector` the engine that `files` — the flow route's own modules — read from files at run
  * time, and answer where the Function publishes each module of it. `undefined` when they read none:
- * an SDK that embeds its engine (`offerEmbeddedWasm`), or one that finds it some way unknown here.
+ * an SDK that embeds its engine (`embedded-wasm.ts`), or one that finds it some way unknown here.
  *
  * The SDK's build copies these files beside the flow route, for the route to read there. They are
  * read here from where it copied them, since the copies are in the route's trace only at its usual

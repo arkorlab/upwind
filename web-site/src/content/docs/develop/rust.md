@@ -33,7 +33,7 @@ cargo install --locked --version 0.2.130 wasm-bindgen-cli
 :::prompt{title="Add a Rust Route Handler" description="Paste into a coding agent at the root of a Next.js app that uses Upwind."}
 Add a Rust Route Handler to this Next.js app, served by Upwind.
 
-1. Check that the adapter this app builds with supports Rust routes: the file `src/rust-routes/compiler.ts` must exist in it — in `node_modules/@stayingupwind/adapter/`, or in the Upwind checkout that `adapterPath` in `next.config` (or `NEXT_ADAPTER_PATH`) points into. If it does not, stop and tell me: the adapter is too old to have Rust support.
+1. Check that the version in `node_modules/@stayingupwind/adapter/package.json` is 0.9.0 or later. If it is older, stop and tell me to upgrade Upwind.
 2. Check the toolchain and stop with what is missing if any check fails: `rustc --version` prints 1.85 or later; `rustup target list --installed` lists `wasm32-unknown-unknown` (add it with `rustup target add wasm32-unknown-unknown`); `wasm-bindgen --version` prints 0.2.130 (install it with `cargo install --locked --version 0.2.130 wasm-bindgen-cli`, which needs Rust 1.88 or later).
 3. Create `app/api/hello/[name]/route.rs` — under `src/app` instead if the project has `src/app` and no `app` directory — with exactly this content, and no `Cargo.toml` beside it:
 
@@ -206,7 +206,7 @@ Return a `Response` built on a `ReadableStream`, and its chunks go out as they a
 
 Rust does not unwind on this target: a panic stops the Wasm instance where it stands, with every lock it held still taken. It ends the request it happens in. Next.js answers 500, or the body is cut off where the answer had begun.
 
-- **The next request gets a new instance.** :badge[Next release]{tone="next"} Rust globals start over in it. Requests and response bodies the old instance was serving finish there, unless they need a lock the panic held. In 0.8.0 the instance stays in use: requests that need such a lock fail for as long as the isolate lives, and an `async` handler that panics does not answer until the platform cancels the request.
+- **The next request gets a new instance.** :badge[Next release]{tone="next"} Rust globals start over in it. Requests and response bodies the old instance was serving finish there, unless they need a lock the panic held. In 0.9.0 the instance stays in use: requests that need such a lock fail for as long as the isolate lives, and an `async` handler that panics does not answer until the platform cancels the request.
 - **A JavaScript exception that passes through Rust does the same**: one from `throw_str`, or from an imported function declared without `catch`. An `Err` does not. By then the handler has returned, so its instance stays.
 - **Log Rust's message with a hook.** Without one, the log says only `RuntimeError: unreachable`. A `start` function runs for each instance:
 

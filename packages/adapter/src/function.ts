@@ -24,6 +24,7 @@ import {
   functionDependencies,
   type FunctionWeight,
   outputNameOf,
+  type CompiledWasmModule,
 } from './dependencies.ts';
 import type { EdgeInstrumentation } from './edge-instrumentation.ts';
 import type { EdgeEntry } from './edge.ts';
@@ -189,7 +190,6 @@ async function bundleRuntime(input: BuildFunctionInput, workDir: string): Promis
     goProxy: input.goProxy === true,
     modules: codeModules(nameOf(input)),
     edge: input.edgeEntries.length > 0,
-    wasm: input.wasm.hasCandidates,
     cacheHostModule: input.cacheHostModule,
     requireBundleBlobReader: input.requireBundleBlobReader,
     cache: buildCache(input.patch.distDir),
@@ -213,6 +213,11 @@ export interface BuiltFunction {
     /** Bundled into `edge.cjs` rather than `app.cjs`: a file both bundle is in each, weighed twice. */
     readonly edge?: true | undefined;
   }[];
+  /**
+   * The WebAssembly each file is, or has in its code: those files, the packages linked beside them,
+   * and each `.wasm` a trace names. One that nothing reads is here, and no module of the Function.
+   */
+  readonly wasm: readonly CompiledWasmModule[];
 }
 
 /**
@@ -397,6 +402,10 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
       ...(edge === undefined
         ? []
         : edge.trace.inputs.map((each) => ({ ...each, edge: true as const }))),
+    ],
+    wasm: [
+      ...input.wasm.files,
+      ...[app, edge, linked].flatMap((bundle) => bundle?.trace.compiledWasmModules ?? []),
     ],
   };
 }

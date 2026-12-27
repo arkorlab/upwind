@@ -20,7 +20,7 @@ import { compileDocsPage, docsFile } from './compile.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const CONTENT = path.join(ROOT, 'src/content/docs');
-const SITE_URL = 'https://www.stayingupwind.com';
+const SITE_URL = 'https://upwind.surf';
 
 async function walk(directory) {
   const entries = await readdir(directory, { withFileTypes: true });

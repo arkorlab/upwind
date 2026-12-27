@@ -68,7 +68,7 @@ NEXT_ADAPTER_PATH=$(node -e "console.log(require.resolve('@stayingupwind/adapter
 
 - **内容で識別するアセット。** `supportsImmutableAssets` を設定し、Next.js が無期限にキャッシュできる `/_next/static/immutable/*` のファイルを書き出すようにします。Next.js 16.2 ではこの設定は無視されます。[Next.js の対応状況](/docs/concepts/nextjs-support#what-a-build-before-163-does-not-carry)をご覧ください。
 - **ストレージをバインドする場合はレンダリングを 1 プロセスに制限。** `upwind build` がプロジェクトのローカルストレージをバインドし（`UPWIND_LOCAL_RESOURCES=1` を設定）、`experimental.cpus` を明示的に指定していない場合、アダプターは `experimental.cpus` を `1` に設定し、その旨を表示します。ローカルストレージのディレクトリーを同時に使えるランタイムは 1 つだけなので、プリレンダリング中にストレージを読むページは 1 つを除くすべてのプロセスで失敗するためです。別の値を使うには `experimental.cpus` を明示的に指定します。Bun では、指定した値にかかわらず常に 1 プロセスです。
-- **サーバーのチャンクに含めないパッケージ。** Cloudflare ターゲットでは、`postgres` と `@modelcontextprotocol/server` を `serverExternalPackages` に追加します。すでにそこか `transpilePackages` に指定してあるものは追加しません。これにより Function のバンドラーがそれぞれのインポートを認識でき、[リクエストごとに動作する PostgreSQL クライアント](/docs/storage/database#postgresql)と、コードを生成せずにスキーマを検証する MCP サーバーが使えるようになります。
+- **サーバーのチャンクに含めないパッケージ。** Cloudflare ターゲットでは、`postgres` と `@modelcontextprotocol/server` を `serverExternalPackages` に追加します。すでにそこか `transpilePackages` に指定してあるものは追加しません。これにより Function のバンドラーがそれぞれのインポートを認識でき、[リクエストごとに動作する PostgreSQL クライアント](/docs/storage/database#postgresql)と、コードを生成せずにスキーマを検証する MCP サーバーが使えるようになります。:badge[次のリリース]{tone="next"} [リクエストごとに動作する Redis クライアント](/docs/storage/database#redis)のために、`redis` と `@redis/client` も追加します。
 - **ソースマップ。** ホストが要求した場合、`productionBrowserSourceMaps` と `experimental.serverSourceMaps` を有効にします。デプロイ時にソースが公開されないよう、後で `.map` ファイルをすべて静的ファイルから除外します。
 - **クライアントの計測コード。** ホストが渡した場合、ビルド成果物に書き込み、Next.js の `instrumentationClientInject` で指定します（Next.js 16.3 以降）。
 - **Workflow SDK の World。** アプリが SDK を使う場合、組み込みの World をエイリアスで差し替えます。Function ではファイルシステムも Vercel のキューも使えないためです。
@@ -203,23 +203,7 @@ export default createAdapter({
 
 このファイルを `NEXT_ADAPTER_PATH` に指定して、アプリの `next build` を実行します。
 
-| `createAdapter` のオプション                        | ホストが指定するもの                                                                                                           |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `cacheHostModule`                                   | ランタイムがキャッシュの読み書きに使うモジュール                                                                               |
-| `workflowWorldModule`                               | Workflow SDK が実行情報を保存する World                                                                                        |
-| `durableObjects`                                    | ホストが登録する Durable Object クラス。クラスごとに Function としてビルド                                                     |
-| `functions.split`                                   | 大規模アプリを複数の Function に分割する許可と上限                                                                             |
-| `instrumentationModules`                            | ホスト独自のモジュール。`register` と `onRequestError` はアプリの `instrumentation.ts` より先に実行                            |
-| `clientInstrumentationSource`                       | React のハイドレーション前にブラウザーで実行するソース                                                                         |
-| `hostConfigFiles`                                   | プロジェクト設定の読み込み元として、`upwind.*` の後、`vercel.json` の前に探す追加のファイル名                                  |
-| `sourceMaps`                                        | ソースマップを配信対象外の blob として保持（`true` または `'project'`）                                                        |
-| `unshippedOutputs`                                  | プリフェッチセグメントを独自のストレージから配信するホスト向けに、Function からそのデータをすべて除外（`'prefetch-segments'`） |
-| `unshippedPrerenderBodies`                          | 大きなプリレンダリング済みの本文を Function から除外                                                                           |
-| `target`                                            | Workers 向け（既定）またはネイティブ Node.js サーバー向けのビルド                                                              |
-| `cloudflareWorkflows`、`edgeInstrumentationModules` | Cloudflare Workflows のクラスと、エッジランタイム用の計測コード                                                                |
-| `classInstrumentationModules`                       | 各 Durable Object と Workflow Worker で、クラスより先に `register` が実行されるホスト独自のモジュール                          |
-
-各オプションの詳細は[アダプターリファレンス](/docs/reference/adapter)、エッジと Function 間の全ヘッダーは[プロトコルリファレンス](/docs/reference/protocol)にあります。ホストを構築する手順は[その他のホスト](/docs/deploy/other-hosts)をご覧ください。
+ホストを構築する手順は[その他のホスト](/docs/deploy/other-hosts)をご覧ください。`createAdapter` の全オプションは[アダプターリファレンス](/docs/reference/adapter)、エッジと Function 間の全ヘッダーは[プロトコルリファレンス](/docs/reference/protocol)にあります。
 
 ## 各コマンドの役割
 

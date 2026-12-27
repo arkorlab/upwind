@@ -26,7 +26,8 @@ import { AGENT_CALL_HEADER, AGENT_HEADER, AGENT_PATHS } from './workers/protocol
  *
  * The agent's own 404 is nothing there, to a read; it answers no write with one. Its own 500 says
  * that a store or the cache failed it, as those made moments before it do until they too are
- * everywhere. That is waited out for less long.
+ * everywhere. That is waited out for as long: given up on, a first deploy leaves the project lock for
+ * someone to delete by hand.
  */
 
 const MAX_ATTEMPTS = 4;
@@ -34,8 +35,12 @@ const MAX_SAID = 500;
 const FIRST_WAIT_MS = 500;
 /** How long an agent just uploaded, or its new key, may take to reach everywhere on `workers.dev`. */
 export const KEY_WAIT_MS = 120_000;
-/** How long what the agent is bound to may fail it, made as late as the agent itself. */
-export const FAILED_WAIT_MS = 30_000;
+/**
+ * How long what the agent is bound to may fail it, made as late as the agent itself. Thirty seconds
+ * was too short on an account: after it, `seed-scope` was still answered with an `internal error` in 2
+ * of the 61 first deploys of https://github.com/arkorlab/upwind/actions/runs/51728524661's second shard.
+ */
+export const FAILED_WAIT_MS = 120_000;
 /** How often the agent is asked again meanwhile. */
 export const KEY_POLL_MS = 2000;
 const SECOND_MS = 1000;

@@ -50,8 +50,8 @@ upwind/
 ├── examples/      # applications written to be read and run: Cache Components, Route Handlers in Go and in Rust
 ├── AGENTS.md      # what a coding agent working on this repository needs first; CLAUDE.md imports it
 ├── skills/        # the Agent Skill a coding agent follows to try Upwind on someone's app: shipped in
-│                   #   the CLI, and served at www.stayingupwind.com/SKILL.md
-├── web-site/      # www.stayingupwind.com — the project's own site, in English and Japanese,
+│                   #   the CLI, and served at upwind.surf/SKILL.md
+├── web-site/      # upwind.surf — the project's own site, in English and Japanese,
 │                   #   written by create-upwind and built by the released upwind
 ├── tools/
 │   ├── agent-eval/    # applications a coding agent is asked to try upwind on, and what it left changed
@@ -94,7 +94,7 @@ and the fixtures are deliberately outside the pnpm workspace, since a workspace 
 pinned to the catalog's single Next.js, which is the one thing the matrix exists to look past.
 
 The site is outside it for a reason of its own: it depends on the _published_ `upwind` and
-`@stayingupwind/adapter`, so what serves stayingupwind.com is a release rather than whatever is
+`@stayingupwind/adapter`, so what serves upwind.surf is a release rather than whatever is
 uncommitted beside it. It has its own lockfile and its own install, `pnpm lint`, `pnpm knip` and
 `pnpm typecheck` do not reach it, and `pnpm format` does. Its own readme says the rest.
 
@@ -234,9 +234,10 @@ Once the bump and signer are on `main`:
 
 ```bash
 git switch main && git pull
-# The name is `v` and the version every package now says — nothing else is accepted.
-git -c gpg.format=openpgp tag -s v0.8.1 -m v0.8.1
-git push origin v0.8.1
+# The name is `v` and the version every package now says — nothing else is accepted. Tag the bump's
+# own commit: its merge also carries whatever landed on `main` while the bump was in review.
+git -c gpg.format=openpgp tag -s v0.9.0 -m v0.9.0 <the bump's commit>
+git push origin v0.9.0
 ```
 
 Pushing the tag is the whole of a release, for every release that publishes no new name. `verify`

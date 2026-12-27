@@ -6,19 +6,11 @@ description: Sign users in with Better Auth and `@stayingupwind/auth` — an `au
 
 `@stayingupwind/auth` is [Better Auth](https://better-auth.com) with its setup done for you. You write one file, `auth.ts`, beside your app, and `upwind dev` serves a working sign-in: no client ID, no client secret, no `AUTH_SECRET`, no database to create and no route to mount. Until you have real OAuth credentials, Upwind stands in for the provider on your machine, so you can sign in as any address you type. Everything else is Better Auth exactly as its documentation describes it. This page covers setting it up, what is filled in for you and when, the stand-in, the database, and what to do before production.
 
-```ts title="auth.ts"
-import { defineAuth } from '@stayingupwind/auth';
-
-export const auth = defineAuth({
-  socialProviders: { github: {} },
-});
-```
-
 ## Before you begin
 
 - **Next.js 16.2 or later, with the App Router.** A project with only `pages/` gets no route written for it.
 - **Node.js 24.10 or later**, as for the rest of Upwind.
-- **`@stayingupwind/auth` and `better-auth` 1.7.16 or later.** `better-auth` is a peer dependency: you install it, and Upwind uses your copy. The 1.7 releases before it have [known vulnerabilities](https://better-auth.com/blog/security-release-2026-11-03). 0.8.0 accepts them; the next release does not.
+- **`@stayingupwind/auth` and `better-auth` 1.7.16 or later.** `better-auth` is a peer dependency: you install it, and Upwind uses your copy. The 1.7 releases before it have [known vulnerabilities](https://better-auth.com/blog/security-release-2026-11-03). 0.9.0 accepts them; the next release does not.
 
   ::pm{type="install" pkg="@stayingupwind/auth better-auth"}
 
@@ -181,7 +173,7 @@ export const { GET, POST } = toNextHandler(config);
 | A production run with no signing key              | `500`: `@stayingupwind/auth: this is a production run with no signing key, so /__upwind/auth cannot answer. Set AUTH_SECRET in the deployment's environment — the value upwind keeps in .upwind/ is this machine's own and is deliberately not read here.` |
 | Otherwise                                         | Better Auth's own answer. In development, the tables are created first (see [The database](#the-database)).                                                                                                                                                |
 
-The route is evaluated by the first request to `/__upwind/auth` and by no other: a request that never touches authentication never loads Better Auth. It does add to the app Function's size — about 1.1 MB for Better Auth and its dependencies in a minimal 0.4.0 project with `better-auth` 1.7.29, and nearly as much again once a page imports `auth.ts` too — which is download and parse, not work at request time.
+The route is evaluated by the first request to `/__upwind/auth` and by no other: a request that never touches authentication never loads Better Auth. It does add to the app Function's size: 1.1 MB in a new app, for Better Auth 1.7.32 and its dependencies, and 0.85 MB more once a page imports `auth.ts` too. That is download and parse, not work at request time.
 
 A project with only `pages/` gets a warning instead: ``upwind: <path to auth.ts> is an auth config, but this project has no `app` directory — mount it yourself, …``. An `auth.ts` in the other root (the project root when `app` is under `src/`, or the reverse) is read by nothing, and `upwind dev` says so.
 
@@ -323,7 +315,7 @@ export const auth = defineAuth({
 });
 ```
 
-In 0.8.0 a deployment on Cloudflare has none of the three. **The first deploy with them signs everyone out once**, because the session cookie gets a new name, unless the project already sets an `https` base URL (`baseURL`, or `BETTER_AUTH_URL` in the environment). To keep the old name and the sessions, turn the prefix off and keep `Secure`:
+In 0.9.0 a deployment on Cloudflare has none of the three. **The first deploy with them signs everyone out once**, because the session cookie gets a new name, unless the project already sets an `https` base URL (`baseURL`, or `BETTER_AUTH_URL` in the environment). To keep the old name and the sessions, turn the prefix off and keep `Secure`:
 
 ```ts title="auth.ts"
 import { defineAuth } from '@stayingupwind/auth';

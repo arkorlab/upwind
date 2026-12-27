@@ -286,7 +286,7 @@ describe('the plugins of a bundle', () => {
         sourceMaps: true,
         pageRuntime: [],
       },
-      { patches: [], stubs: [], externals: new Set(), wasm: [], linked: new Set() },
+      { patches: [], stubs: [], externals: new Set(), wasm: [], embedded: [], linked: new Set() },
     );
 
     expect(plugins.map((plugin) => plugin.name)).toStrictEqual([
@@ -296,6 +296,7 @@ describe('the plugins of a bundle', () => {
       'arkor-page-runtime-react',
       'arkor-patches',
       'arkor-source-maps',
+      'upwind-embedded-wasm',
       'arkor-const-export-setters',
       'arkor-stubs',
       'arkor-wasm-modules',

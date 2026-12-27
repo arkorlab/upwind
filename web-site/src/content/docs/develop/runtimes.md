@@ -41,14 +41,14 @@ The flag applies to the whole zone: every `fetch()` to any hostname on your zone
 - **`process.env`**, filled from the Function's text and secret bindings. See [Environment variables](/docs/develop/environment-variables#at-request-time-on-cloudflare).
 - **`globalThis.AsyncLocalStorage`**, set from `node:async_hooks` before any Next.js module runs, because Next.js reads it from the global and `workerd` keeps it only in the module.
 - **A file system at `/bundle`**, which is also `process.cwd()`. It holds the files your server code reads through `node:fs`, as `next build` traced them (below), and nothing else. It is read-only data, not a disk.
-- **Strict code where a module says so.** :badge[Next release]{tone="next"} A CommonJS module that opens with `"use strict"` runs as strict code, as under `next start`. In 0.8.0, Next.js's own modules and the packages the build leaves out of the server chunks run as sloppy code: a write to a frozen object is ignored, and an assignment to an undeclared name makes a global. An ES module bundled with them still does.
+- **Strict code where a module says so.** :badge[Next release]{tone="next"} A CommonJS module that opens with `"use strict"` runs as strict code, as under `next start`. In 0.9.0, Next.js's own modules and the packages the build leaves out of the server chunks run as sloppy code: a write to a frozen object is ignored, and an assignment to an undeclared name makes a global. An ES module bundled with them still does.
 
 ### What it does not provide
 
 - **No native addons.** A Worker cannot load a `.node` file through `process.dlopen`. See [Native Node.js addons](#native-nodejs-addons).
-- **No code generation from strings.** `eval()` and `new Function()` are refused by Workers, and `node:vm` does not work. The build refuses `vm` in a bundle; see [The build-time audits](#the-build-time-audits). An MCP server made with `@next/mcp` works: `upwind build` gives its Function the MCP SDK's Workers validator, which checks the tools' schemas without `new Function()`.
-- **No compiling WebAssembly from bytes at request time.** Ship `.wasm` as an import instead; see [WebAssembly](#webassembly).
-- **No long-lived process.** An isolate serves many requests at once and can be discarded between them. Memory you keep in a module is per isolate, not shared. A connection belongs to the request that opened it; a [PostgreSQL client made at module scope](/docs/storage/database#postgresql) is served per request, so it works unchanged.
+- **No code generation from strings.** `eval()` and `new Function()` are refused by Workers, and `node:vm` does not work. The build refuses `vm` in a bundle; see [The build-time audits](#the-build-time-audits). It does not refuse the other two: a package that uses one as it loads, as `firebase-admin/firestore` does, builds, and its route answers 500. An MCP server made with `@next/mcp` works: `upwind build` gives its Function the MCP SDK's Workers validator, which checks the tools' schemas without `new Function()`.
+- **No compiling WebAssembly from bytes at request time.** Ship `.wasm` as an import instead; see [WebAssembly](#webassembly). Prisma 7 has [a setting](/docs/storage/database#prisma) that does so. :badge[Next release]{tone="next"} [Packages with their own WebAssembly](#packages-with-their-own-webassembly) work as they are.
+- **No long-lived process.** An isolate serves many requests at once and can be discarded between them. Memory you keep in a module is per isolate, not shared. A connection belongs to the request that opened it; a [PostgreSQL client made at module scope](/docs/storage/database#postgresql) is served per request, so it works unchanged. :badge[Next release]{tone="next"} So is a [Redis client](/docs/storage/database#redis).
 - **No listening sockets.** Nothing in a Function can `listen()`.
 
 ### What libraries find on the global
@@ -97,7 +97,7 @@ const config: NextConfig = {
 
 - **pnpm's links are followed.** A package pnpm keeps in its store and links into `node_modules` is held at `node_modules/<name>`, and its dependencies where TypeScript's upward walk finds them.
 - **Only what the trace lists is held.** Nothing is added that the trace did not name.
-- **A package's `.d.mts` and `.d.cts` files are held only if something may read them.** :badge[Next release]{tone="next"} Next.js also lists them for routes that never open one, and for a Node.js route that imports a `.wasm` file, or one written in Rust, it lists those of every installed package. They are held when one of your patterns reaches them, or when your server code names a declaration file, such as `index.d.cts`. Version 0.8.0 holds them all, and an npm alias among them (`"zod-v3": "npm:zod@^3"`) fails the build.
+- **A package's `.d.mts` and `.d.cts` files are held only if something may read them.** :badge[Next release]{tone="next"} Next.js also lists them for routes that never open one, and for a Node.js route that imports a `.wasm` file, or one written in Rust, it lists those of every installed package. They are held when one of your patterns reaches them, or when your server code names a declaration file, such as `index.d.cts`. Version 0.9.0 holds them all, and an npm alias among them (`"zod-v3": "npm:zod@^3"`) fails the build.
 - **Not handled, by decision:** npm installs keep packages under their own path (so a nested app's own `node_modules` is not reached from `/bundle`); npm aliases installed with pnpm, and links out of the repository; a held package that imports `typescript` itself; `/// <reference types>`, which resolves from the project's type roots; relative references out of a relocated package (`../shared/types.d.ts`). The [adapter's README](https://github.com/arkorlab/upwind/blob/main/packages/adapter/README.md) lists all fifteen cases.
 
 ## The edge runtime
@@ -150,6 +150,12 @@ declare module '*.wasm?module' {
 
 Do not ship `.wasm` bytes as data and call `WebAssembly.compile()` on them: Workers refuse to compile WebAssembly that was not uploaded as a module.
 
+### Packages with their own WebAssembly :badge[Next release]{tone="next"}
+
+Packages such as Prisma 7, shiki, hash-wasm, xxhash-wasm, yoga-layout and libsodium-wrappers carry WebAssembly in their JavaScript and compile it as they run. They work on Upwind as they are, with nothing to set up. The build takes the WebAssembly out of the package's code and ships it like an imported `.wasm`: compiled once, at upload, for the Node.js runtime and the edge runtime alike.
+
+With 0.9.0, add [one line to Prisma 7's schema](/docs/storage/database#prisma), and give shiki its [JavaScript engine](https://shiki.style/guide/regex-engines#javascript-regexp-engine).
+
 ## Native Node.js addons
 
 A native package that only build tooling uses (a CSS compiler, an image optimizer at build time) runs in the Node.js build process and needs nothing from Workers. A native package **retained in server code** is different: Workers cannot load a `.node` addon.
@@ -163,6 +169,8 @@ A Node Container artifact needs a host that runs Containers, and the `upwind` CL
 - A native addon in `proxy.ts` or `middleware.ts` fails the build: `Native Node.js addons are unsupported in the middleware Function; automatic Container placement is limited to app Functions`.
 
 The classification is strict. It recognizes direct `.node` loads, `process.dlopen` with a known file, and the `bindings` and `node-gyp-build` loaders; an unknown dynamic load is refused. The artifact targets Linux x64 with glibc, and is limited to Next.js 16.4.3 to 16.4.6 and 16.5.0 to 16.5.3, and to the exact Node.js versions 24.22.1, 24.22.3, 24.24.0, 26.13.0, 26.13.1, 26.15.0 and 26.15.1 on the build machine. The full rules are in [native-functions.md](https://github.com/arkorlab/upwind/blob/main/docs/native-functions.md).
+
+**`sharp` in your own code is not recognized**, as it loads its addon through a `require` it makes itself. The build succeeds, and a route that imports it answers 500, with `Could not load the "sharp" module using the linuxnull-x64 runtime` in the log. [`upwind preview --check`](/docs/deploy/preview#check-a-build) finds such a Route Handler, and fails.
 
 **For an app that depends on native addons today, use the Node.js target**: `upwind build --target=node` writes a plain Node.js server to `.arkor/node/`, and `upwind start` serves it. Native addons then need only match the server's operating system, architecture and Node.js ABI. See [Deploy on Node.js](/docs/deploy/node).
 
@@ -241,6 +249,7 @@ A bundle well under the limit can still be worth shrinking: every byte of code i
 A module left external — imported at run time rather than bundled — must be one the runtime is known to provide:
 
 - **Node.js built-ins**, with or without `node:`: `assert`, `assert/strict`, `async_hooks`, `buffer`, `child_process`, `console`, `constants`, `crypto`, `dgram`, `diagnostics_channel`, `dns`, `events`, `fs`, `fs/promises`, `http`, `http2`, `https`, `inspector`, `module`, `net`, `os`, `path`, `path/posix`, `perf_hooks`, `punycode`, `querystring`, `readline`, `sqlite`, `stream`, `stream/promises`, `stream/web`, `string_decoder`, `timers`, `timers/promises`, `tls`, `tty`, `url`, `util`, `util/types`, `worker_threads`, `zlib`.
+- :badge[Next release]{tone="next"} **More Node.js built-ins**: `cluster`, `dns/promises`, `domain`, `path/win32`, `stream/consumers`, `v8`. Up to 0.9.0, a build fails on them, and so on the packages that import one: `redis` 5.9 and later, `superagent`, `formidable`, `rate-limiter-flexible` and `prom-client` among them.
 - **Cloudflare modules**: `cloudflare:email`, `cloudflare:node`, `cloudflare:sockets`, `cloudflare:workers`, `cloudflare:workflows`.
 
 Anything else fails with `X is imported but not known to be provided by the deployment runtime`. The list is what is known to work where it is reached; a new entry is a question asked at build time rather than by a failing request.
@@ -256,7 +265,7 @@ These must not survive bundling, because each one is a Function that fails to st
 | `require("vm")`, `require("node:vm")`, `runInNewContext` | `a use of node:vm survived bundling`     |
 | `require-in-the-middle`, `import-in-the-middle`          | `a module-loader hook survived bundling` |
 
-Only code counts. A page that names one of these in its text or in an example builds. 0.5.0 and earlier refuse it.
+Only code counts. A page that names one of these in its text or in an example builds.
 
 Loader hooks usually come from an APM or tracing SDK's Node.js auto-instrumentation. Use its manual or edge-compatible setup in `instrumentation.ts` instead; see [Logs and errors](/docs/develop/observability).
 

@@ -30,6 +30,7 @@ import { useCacheConcurrencyHolds } from './use-cache-concurrency.ts';
 import { webpackHolds } from './webpack.ts';
 import { websocketHolds } from './websocket.ts';
 import { workerApp } from './worker-function.ts';
+import { engineHolds } from './workflow-engine.ts';
 import { workflowRuns } from './workflow-run.ts';
 
 /**
@@ -37,11 +38,11 @@ import { workflowRuns } from './workflow-run.ts';
  * says it does.
  *
  * `packages/adapter/scripts/check-patches.ts` answers most of the same question far more cheaply,
- * by applying each rewrite to the files of a published package. Eight patches are out of its reach
+ * by applying each rewrite to the files of a published package. Seven patches are out of its reach
  * because they rewrite what `next build` *writes* rather than what Next.js ships —
  * `turbopack-runtime`, `webpack-runtime`, `turbopack-root`, `wasm-loader`, `runtime-wasm-loader`,
- * `vercel-og`, `workflow-quickjs-wasm`, `workflow-quickjs-modules` — and no amount of reading a
- * tarball produces a Turbopack runtime. Those need a build, which is this.
+ * `vercel-og`, `workflow-quickjs-modules` — and no amount of reading a tarball produces a Turbopack
+ * runtime. Those need a build, which is this.
  *
  * It is also the only thing that checks the other half of the claim: that each patch still finds
  * its file *in a bundle*. A rewrite can apply perfectly to a module no build ever loads, and the
@@ -109,6 +110,8 @@ type Dependencies = Readonly<
     {
       readonly patches: readonly AppliedPatch[];
       readonly stubs?: readonly string[];
+      /** The WebAssembly the Function was given out of its code, each module with the file it was in. */
+      readonly compiledWasmModules?: readonly unknown[];
       readonly edge?: { readonly patches: readonly AppliedPatch[] };
     }
   >
@@ -205,8 +208,8 @@ const VISITOR_ROUTING = [
   'fallback',
 ] as const;
 const NODE_VM = /^(?:node:)?vm$/u;
-/** How the names of the patches that hand the SDK its engine start (`patches/workflow-quickjs.ts`). */
-const ENGINE_PATCHES = 'workflow-quickjs-';
+/** The patch that hands the SDK an engine it reads from files (`patches/workflow-quickjs.ts`). */
+const ENGINE_PATCH = 'workflow-quickjs-modules';
 
 interface FunctionManifest {
   readonly entrypoints?: readonly { readonly pathname?: string }[];
@@ -257,8 +260,12 @@ async function workflowHolds(
   if (bundle.entrypoints.some((one) => one.id.includes(FLOW_ROUTE))) {
     problems.push("the flow route is among the application's entrypoints");
   }
-  const app = dependencies['app']?.patches ?? [];
-  if (app.some((applied) => applied.patch.startsWith(ENGINE_PATCHES))) {
+  // The engine is all the WebAssembly there is in the application, wherever the SDK has it.
+  const app = dependencies['app'];
+  if (
+    app?.compiledWasmModules !== undefined ||
+    app?.patches.some((applied) => applied.patch === ENGINE_PATCH) === true
+  ) {
     problems.push("the app Function carries the SDK's engine");
   }
   // The audit still refuses `node:vm` in every Function but the workflow one.
@@ -275,6 +282,19 @@ async function workflowHolds(
     ...problems,
     ...(await workflowManifestHolds(out, bundle.functions.workflow)),
     ...(await workflowRuns(bundle.functions.workflow, out)),
+  ];
+}
+
+/** The same of a release of the SDK that has its engine in its own code, as the fixture's own is. */
+async function embeddedWorkflowHolds(
+  bundle: DeploymentBundle,
+  dependencies: Dependencies,
+  out: string,
+): Promise<string[]> {
+  const { workflow } = bundle.functions;
+  return [
+    ...(await workflowHolds(bundle, dependencies, out)),
+    ...(workflow === undefined ? [] : await engineHolds(out, workflow)),
   ];
 }
 
@@ -297,7 +317,7 @@ const HOLDS: Readonly<Record<FixtureName, Holds>> = {
   'next-large-prerender-bodies': largePrerenderHolds,
   'next-minimal': minimalHolds,
   'next-edge': edgeHolds,
-  'next-workflow': workflowHolds,
+  'next-workflow': embeddedWorkflowHolds,
   'next-workflow-latest': workflowHolds,
   'next-use-cache-concurrency': useCacheConcurrencyHolds,
   'next-prerender-on-demand': prerenderOnDemandHolds,

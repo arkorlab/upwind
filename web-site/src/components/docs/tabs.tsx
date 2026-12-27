@@ -123,7 +123,7 @@ export function DocsTabs({
       className={cx(
         'my-6 min-w-0',
         packageManager &&
-          'overflow-hidden rounded-ui border-ui border-line [&_[data-code-bar]]:hidden [&_[data-code-block]]:my-0 [&_[data-code-block]]:rounded-none [&_[data-code-block]]:border-0',
+          'overflow-hidden rounded-ui border-ui border-frame [&_[data-code-bar]]:hidden [&_[data-code-block]]:my-0 [&_[data-code-block]]:border-0',
       )}
     >
       <div

@@ -1,18 +1,18 @@
 ---
 title: クイックスタート
-description: Upwind を設定済みの Next.js アプリを作成し、フロントドアの後ろで起動してデプロイ用バンドルをビルドするまで、約 2 分で試せます。
+description: Upwind を設定済みの Next.js アプリを作成し、起動とビルドまでを約 2 分で試します。続けて、自分の Cloudflare アカウントにデプロイします。
 ---
 
-このガイドでは Upwind を設定済みの Next.js 16 アプリを新しく作り、ローカルで実行して、ホストが配信するデプロイ用バンドルをビルドします。すでにアプリがある場合は、[既存のアプリに Upwind を追加する](/docs/get-started/existing-app)をご覧ください。
+このガイドでは Upwind を設定済みの Next.js 16 アプリを新しく作り、手元で実行とビルドを行って、Cloudflare にデプロイします。すでにアプリがある場合は、[既存のアプリに Upwind を追加する](/docs/get-started/existing-app)をご覧ください。
 
 ## 始める前に
 
 - **Node.js 24.10 以降。** `node --version` で確認できます。`upwind` は動作要件に `node >=24.10` を指定しています。
 - **パッケージマネージャー。** 以下の例は pnpm を使います。各コマンドのタブで npm、Yarn、Bun も選べます。一度選ぶとサイト全体のタブに反映されます。
-- **アカウントは不要です。** アプリの作成、実行、ビルドにアカウントや認証情報は要りません。`create-upwind` と `upwind` は[匿名の利用状況データ](/docs/reference/environment-variables#telemetry)を送信します。送信を止めるには、`UPWIND_TELEMETRY_DISABLED=1` を設定するなどの方法があります。
+- **デプロイするまで、アカウントは不要です。** アプリの作成、実行、ビルド、プレビューにアカウントや認証情報は要りません。`create-upwind` と `upwind` は[匿名の利用状況データ](/docs/reference/environment-variables#telemetry)を送信します。送信を止めるには、`UPWIND_TELEMETRY_DISABLED=1` を設定するなどの方法があります。
 
 :::prompt{title="Upwind アプリを作成して動作を確認する" description="新しいアプリの作成先フォルダーでコーディングエージェントに貼り付けてください。"}
-Upwind 0.8.0 を設定した Next.js アプリを新しく作成し、動作を確認してください。
+Upwind 0.9.0 を設定した Next.js アプリを新しく作成し、動作を確認してください。
 
 1. `pnpm create upwind my-app` を実行してください（別のパッケージマネージャーを使っている環境では `npm create upwind@latest my-app`、`yarn create upwind my-app`、`bun create upwind my-app` のいずれか）。Node.js は 24.10 以降が必要です。条件を満たさない場合は作業を止めて知らせてください。
 2. `dev` スクリプトで開発サーバーをバックグラウンドで起動し、`http://localhost:3000/__upwind/health` が 200 を返すまで待ってください。次に `http://localhost:3000/` にアクセスして 200 が返ることを確認し、開発サーバーを停止してください。
@@ -37,7 +37,7 @@ Upwind 0.8.0 を設定した Next.js アプリを新しく作成し、動作を�
    ```
 
    ```console nocopy
-     upwind 0.8.0 dev
+     upwind 0.9.0 dev
      - Local:     http://127.0.0.1:3000
      - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -95,6 +95,22 @@ pnpm build
 作成したアプリの `next.config.ts` には `adapterPath` が設定されています。Upwind を意識せずに CI のステップやスクリプトから `next build` を実行しても `.arkor/` が生成されます。`upwind build` は環境変数で同じアダプターを指定するため、このファイルの設定は不要です。`upwind build` は Upwind のランタイムキャッシュも指定します。この設定が効くのは `upwind preview` や `upwind deploy` でバンドルを配信するときです。
 :::
 
+## Cloudflare にデプロイする
+
+まず、ビルドをデプロイ後と同じ形で確かめます。[`upwind preview`](/docs/deploy/preview) は、デプロイ先と同じエッジとキャッシュを備えた Cloudflare 自身のランタイムで、`.arkor/` を手元で配信します。
+
+::pm{type="run" script="preview"}
+
+次に、Cloudflare アカウントにログインしてデプロイします。
+
+```sh
+npx wrangler login
+```
+
+::pm{type="exec" cmd="upwind deploy"}
+
+最後に、アプリを公開した URL が表示されます。アカウントに必要なものと、初回のデプロイの手順は [Cloudflare へのデプロイ](/docs/deploy/cloudflare)で順に説明しています。
+
 ## アプリの構成
 
 `create-upwind` は、`create-next-app --empty` と同じ構成に Tailwind CSS 4 だけを加えたアプリを作ります。
@@ -115,8 +131,8 @@ my-app
 └── README.md
 ```
 
-- `next`、`react`、`react-dom` はアプリの依存関係です。`create-upwind` のリリース時のバージョンを起点に `^` で範囲を指定します。たとえば 0.8.0 では `next` は `^16.5.3` です。
-- `upwind` と `@stayingupwind/adapter` は `create-upwind` と同じバージョン（`^0.8.0`）の開発依存関係です。プロジェクトの作成と実行を同じリリースで始められます。
+- `next`、`react`、`react-dom` はアプリの依存関係です。`create-upwind` のリリース時のバージョンを起点に `^` で範囲を指定します。たとえば 0.9.0 では `next` は `^16.5.3` です。
+- `upwind` と `@stayingupwind/adapter` は `create-upwind` と同じバージョン（`^0.9.0`）の開発依存関係です。プロジェクトの作成と実行を同じリリースで始められます。
 - ESLint、`src/` ディレクトリー、コンポーネントライブラリーは含まれません。
 - Cloudflare へのデプロイでは自分でサーバーを用意する必要がないため、`start` スクリプトは意図的に省いています。[start スクリプトがないのはなぜですか？](/docs/resources/faq#why-is-there-no-start-script)
 
@@ -143,11 +159,11 @@ my-app
 データベース、キーバリューストア、オブジェクトストレージを設定なしで使えます。
 :::
 
-:::card{title="ビルド結果のプレビュー" href="/docs/deploy/preview"}
-前段にエッジ、後段にキャッシュを置いたデプロイ先と同じ構成で、`.arkor/` を手元で配信します。
+:::card{title="サインイン" href="/docs/storage/auth"}
+1 つのファイルで Better Auth を使えます。開発中は、Upwind がプロバイダーの代わりをします。
 :::
 
-:::card{title="デプロイ" href="/docs/deploy/cloudflare"}
-`upwind deploy` で自分の Cloudflare アカウントにアプリをデプロイします。
+:::card{title="CI からデプロイする" href="/docs/deploy/ci"}
+GitHub Actions でビルド、確認、デプロイ、ロールバックを行います。
 :::
 ::::

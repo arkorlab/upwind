@@ -33,7 +33,7 @@ cargo install --locked --version 0.2.130 wasm-bindgen-cli
 :::prompt{title="Rust の Route Handler を追加する" description="Upwind を使っている Next.js アプリのルートで、コーディングエージェントに貼り付けてください。"}
 この Next.js アプリに Rust の Route Handler を追加し、Upwind で配信できるようにしてください。
 
-1. このアプリのビルドで使うアダプターが Rust ルートに対応しているか確認してください。`node_modules/@stayingupwind/adapter/`、または `next.config` の `adapterPath` か `NEXT_ADAPTER_PATH` が指す Upwind のチェックアウトに `src/rust-routes/compiler.ts` が必要です。なければ Rust 対応前の古いアダプターなので、作業を止めて報告してください。
+1. `node_modules/@stayingupwind/adapter/package.json` のバージョンが 0.9.0 以降か確認してください。それより古ければ作業を止め、Upwind を更新するよう私に知らせてください。
 2. ツールチェーンを確認し、条件を満たさないものがあれば作業を止めて不足点を報告してください。`rustc --version` が 1.85 以降を表示すること。`rustup target list --installed` に `wasm32-unknown-unknown` が含まれること（`rustup target add wasm32-unknown-unknown` で追加）。`wasm-bindgen --version` が 0.2.130 を表示すること（Rust 1.88 以降を使って `cargo install --locked --version 0.2.130 wasm-bindgen-cli` でインストール）。
 3. `app/api/hello/[name]/route.rs` を次の内容どおりに作り、隣に `Cargo.toml` は置かないでください。`app` ディレクトリーがなく `src/app` がある場合は、`src/app` 配下に置いてください。
 
@@ -206,7 +206,7 @@ pub async fn post(request: web_sys::Request, params: js_sys::Object) -> Result<w
 
 このターゲットの Rust はスタックを巻き戻しません。パニックが起きると Wasm インスタンスはその場で止まり、取得していたロックは解放されずに残ります。パニックが起きたリクエストはそこで終わります。Next.js が 500 を返すか、レスポンスの送信が始まっていればボディーが途中で切れます。
 
-- **次のリクエストは新しいインスタンスで処理します。** :badge[次のリリース]{tone="next"} Rust のグローバル変数は初期状態に戻ります。元のインスタンスが処理していたリクエストやレスポンスボディーは、パニック時に取得されていたロックを必要としない限り、そのまま最後まで続きます。0.8.0 では同じインスタンスを使い続けるため、そのロックを必要とするリクエストは isolate が存続する間ずっと失敗し、パニックした `async` ハンドラーはプラットフォームがリクエストを打ち切るまで応答しません。
+- **次のリクエストは新しいインスタンスで処理します。** :badge[次のリリース]{tone="next"} Rust のグローバル変数は初期状態に戻ります。元のインスタンスが処理していたリクエストやレスポンスボディーは、パニック時に取得されていたロックを必要としない限り、そのまま最後まで続きます。0.9.0 では同じインスタンスを使い続けるため、そのロックを必要とするリクエストは isolate が存続する間ずっと失敗し、パニックした `async` ハンドラーはプラットフォームがリクエストを打ち切るまで応答しません。
 - **Rust を通り抜ける JavaScript の例外も同じ扱いです。** `throw_str` や、`catch` を付けずに宣言したインポート関数が投げる例外が該当します。`Err` は該当しません。その時点でハンドラーは値を返し終えているので、インスタンスはそのまま使われます。
 - **Rust のメッセージはフックでログに出します。** フックがなければ、ログには `RuntimeError: unreachable` としか出ません。`start` 関数はインスタンスごとに実行されます。
 

@@ -34,6 +34,7 @@ import type { EdgeMetric } from '../observability/metrics.ts';
 import { inEdgeSpan } from '../observability/spans.ts';
 import { stripEdgeHeaders } from '../request-context.ts';
 import type { EdgeContext } from '../strategies/context.ts';
+import { layOwnCookiesLast } from './answer-cookies.ts';
 import {
   functionAnswerLinkLaying,
   laterHeaderRules,
@@ -513,7 +514,8 @@ function takeResponseInvalidation(input: PassthroughInput, response: Response): 
  * them, as Next.js's router collects the two ahead of the route. Fields the Function's later
  * routing phases set keep their precedence over both (`HEADER_RULES_AFTER_HEADER`), and so do the
  * ones another origin named on an answer the Function proxied (`standingOnProxied`), as Next.js
- * sends that origin's whatever its router collected.
+ * sends that origin's whatever its router collected. The answer's own cookies go beside both, after
+ * them (`layOwnCookiesLast`).
  */
 function layAfterMiddleware(
   headers: Headers,
@@ -534,6 +536,8 @@ function layAfterMiddleware(
     ? takeLaterRuleCookies(headers, answer, judgedRules, later)
     : undefined;
   const proxied = standingOnProxied(answer, headers, later);
+  // The answer's own cookies are first until every layer is laid, and go last then.
+  let ownCookies = headers.getSetCookie().length;
   if (deferred) {
     layConfiguredOver(headers, judgedRules, answer, {
       forwarding: input.forwarding,
@@ -541,19 +545,20 @@ function layAfterMiddleware(
       standing: proxied ?? standingOverRules(later, middleware.responseHeaders),
       proxied: proxied !== undefined,
     });
+    // A rule's cookie goes after them, and a rule's Connection may take every one off.
+    ownCookies = Math.min(ownCookies, headers.getSetCookie().length);
     // A missing path here means the configured Connection options removed it. Keep that
     // removal rather than restoring a value the forwarding rules rejected.
     if (!headers.has(REWRITTEN_PATH_HEADER)) rewrittenPath = null;
   }
-  // After the Worker's own, which may repeat the middleware's cookies as Next.js writes them back
-  // (`splice/cookies.ts`): a browser keeps the last of a cookie set twice, and the middleware's is
-  // the one it meant — a `Max-Age=0` that the copy before it lost, say.
   if (proxied === undefined) {
     const added = scopedMiddlewareHeaders(middleware.responseHeaders, scope, later);
     mergeMiddlewareResponseHeaders(headers, added, functionAnswerLinkLaying(deferred, judgedRules));
   } else {
     layMiddlewareOverProxied(headers, middleware.responseHeaders, scope, proxied);
   }
+  const own = { answer, count: ownCookies, middleware, proxied: proxied !== undefined };
+  layOwnCookiesLast(headers, own, input);
   if (laterCookies !== undefined) {
     for (const cookie of laterCookies) headers.append('set-cookie', cookie);
   }

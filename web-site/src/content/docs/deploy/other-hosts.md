@@ -95,7 +95,7 @@ Upwind's storage SDK reaches whatever storage the host binds and lists for the d
 
 ## What a host implements
 
-This section is for platform builders. The contract is specified in [`@stayingupwind/core`](https://github.com/arkorlab/upwind/tree/main/packages/core); the bundle fields, the manifest and the `x-arkor-*` protocol are contracts, and changes to them are discussed in an issue first (see [Contributing](/docs/resources/contributing)). The [protocol reference](/docs/reference/protocol) lists the headers.
+This section is for platform builders. To see what the work comes to first, start with [Offer Next.js on your hosting platform](/docs/deploy/hosting-providers). The contract is specified in [`@stayingupwind/core`](https://github.com/arkorlab/upwind/tree/main/packages/core); the bundle fields, the manifest and the `x-arkor-*` protocol are contracts, and changes to them are discussed in an issue first (see [Contributing](/docs/resources/contributing)). The [protocol reference](/docs/reference/protocol) lists the headers.
 
 ### Read the bundle
 
@@ -110,7 +110,7 @@ This section is for platform builders. The contract is specified in [`@stayingup
 A host checks bundles it did not build, so limit what checking one can take:
 
 - **Limit the size of the `bundle.json` you accept.** The more prerenders and rewrites a bundle has, the longer it may take to check.
-- :badge[Next release]{tone="next"} **Expect a refusal where a bundle's routing patterns cost too much to run.** The schema runs them for a build with route gates, and `stageDeployment` for any build. Both limit how much work that may be, and refuse a bundle that needs more, with `the build exceeds the routing pattern execution budget`. The functions of `@stayingupwind/core/bundle` that run these patterns throw a `BuildPatternBudgetExceededError`. Up to 0.8.0, some of these checks run the patterns with no limit.
+- :badge[Next release]{tone="next"} **Expect a refusal where a bundle's routing patterns cost too much to run.** The schema runs them for a build with route gates, and `stageDeployment` for any build. Both limit how much work that may be, and refuse a bundle that needs more, with `the build exceeds the routing pattern execution budget`. The functions of `@stayingupwind/core/bundle` that run these patterns throw a `BuildPatternBudgetExceededError`. Up to 0.9.0, some of these checks run the patterns with no limit.
 
 ### Issue the deployment's id
 

@@ -31,7 +31,7 @@ A gate is not a substitute for checks inside the route's own code. What the Func
 :::prompt{title="Declare route gates" description="Paste into a coding agent at the root of a Next.js app that uses Upwind."}
 Declare a route gate for this Next.js app, which is built with Upwind.
 
-1. Check the prerequisites and stop with what is missing: `src/gates.ts` exists in the adapter this app builds with — `node_modules/@stayingupwind/adapter/`, or the Upwind checkout that `adapterPath` in `next.config` (or `NEXT_ADAPTER_PATH`) points into (otherwise the adapter has no route gates); there is no `proxy.ts`, `proxy.js`, `middleware.ts`, `middleware.js` or `proxy.go` at the project root or in `src/`; `next.config` sets no `i18n`.
+1. Check the prerequisites and stop with what is missing: the version in `node_modules/@stayingupwind/adapter/package.json` is 0.9.0 or later; there is no `proxy.ts`, `proxy.js`, `middleware.ts`, `middleware.js` or `proxy.go` at the project root or in `src/`; `next.config` sets no `i18n`.
 2. Build once with the project's build script, and list the `pathname` of every entry in `.arkor/bundle.json`'s `entrypoints` array. These are the only names a gate can be declared for.
 3. Ask me which of those routes to gate and under which gate names, unless I already said. A gate name is a lowercase letter followed by lowercase letters, digits or hyphens.
 4. Build again with the environment variable `UPWIND_ROUTE_GATES` set to a JSON object of each route to its gate's name, for example `UPWIND_ROUTE_GATES='{"/dashboard/[team]":"members"}'`. If the build fails, report each line of the error that mentions `gates` and stop.

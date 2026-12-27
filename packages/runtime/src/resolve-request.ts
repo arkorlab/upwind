@@ -1,5 +1,5 @@
 import { resolveRoutes, type ResolveRoutesResult } from '@next/routing';
-import { CACHE_OUTCOME_HEADER } from '@stayingupwind/core/paas';
+import { CACHE_OUTCOME_HEADER, MIDDLEWARE_SET_COOKIE_HEADER } from '@stayingupwind/core/paas';
 import { releaseStream } from '@stayingupwind/core/util';
 
 import { afterBody } from './after-body.ts';
@@ -11,7 +11,11 @@ import { answeredItself, middlewareInvoker, type MiddlewareTrace } from './middl
 import { namesClass } from './name-spellings.ts';
 import { withRequestQueryPassed, withRequestQuerySent } from './redirect-query.ts';
 import { settleRewrittenPath } from './rewritten-path.ts';
-import { withRoutingHeaders, withRoutingHeadersOverProxied } from './routing-headers.ts';
+import {
+  giveWayToMiddleware,
+  withRoutingHeaders,
+  withRoutingHeadersOverProxied,
+} from './routing-headers.ts';
 import {
   noteLaterHeaderRules,
   parametersDecode,
@@ -105,6 +109,8 @@ export async function routingOf(
     rewrittenFrom: rewrittenFromOf(input.request),
   });
   const { url, i18n } = handed;
+  // What a middleware the edge ran set, where the rules ahead of it are judged here all the same.
+  const cookies = asked.skipHeaderRules ? null : headers.get(MIDDLEWARE_SET_COOKIE_HEADER);
   const routed = await resolveRoutes({
     url,
     buildId,
@@ -116,6 +122,7 @@ export async function routingOf(
     routes: handed.routes,
     invokeMiddleware: middlewareInvoker(input, store, trace, handed),
   });
+  giveWayToMiddleware(routed.resolvedHeaders, cookies);
   if (trace.response !== undefined) {
     return answeredItself(trace, routed);
   }
