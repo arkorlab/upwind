@@ -119,7 +119,7 @@ describe('OpenNext’s configuration', () => {
 
     expect(config).toContain('const cloudflare = defineCloudflareConfig({');
     expect(config).toContain(
-      'export default { ...cloudflare, ...{"appPath":"apps/next","buildOutputPath":"dist/apps/next","packageJsonPath":"."} };',
+      'export default { ...cloudflare, ...{"appPath":"apps/next","buildOutputPath":"dist/apps/next","packageJsonPath":".","buildCommand":"exit 0"} };',
     );
   });
 });

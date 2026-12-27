@@ -73,6 +73,7 @@ const metadata = {
   shard: whole('SHARD'),
   ...(population !== 'upstream' && { population }),
   ...(process.env['BUNDLER'] === 'webpack' && { bundler: 'webpack' }),
+  ...(process.env['TARGET'] === 'vinext' && { vinextCache: required('VINEXT_CACHE') }),
 };
 mkdirSync(output, { recursive: true });
 writeFileSync(path.join(output, 'metadata.json'), `${JSON.stringify(metadata, undefined, 2)}\n`);

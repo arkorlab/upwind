@@ -30,7 +30,7 @@ import { applicationEnv, install, NO_NEXT_ADAPTER, run } from './run.ts';
 
 /**
  * vinext, as `vinext init --platform=cloudflare` sets a project up: the application built by Vite,
- * one Worker with static assets, and KV for its data cache.
+ * one Worker with static assets, and one of its caches (`cacheFlags`).
  *
  * What an application needs before that — one release of React for every part of it, a Sass that
  * Vite can use, a loader for a TypeScript configuration — is what vinext's own script for this suite
@@ -48,6 +48,40 @@ const SASS_MINOR = 70;
 const JITI = '2.7.0';
 const TYPESCRIPT_CONFIG = /^(?:(?:next|postcss|tailwind|vite)\.config|\.postcssrc)\.[cm]?ts$/u;
 
+/** What Workers Response Store is served by, which no other cache of vinext's asks for. */
+const RESPONSE_STORE = '@cloudflare/workers-response-store';
+
+/**
+ * The cache an application is set up with. `kv` holds responses and data in Workers KV alone;
+ * `response-store` is Workers Response Store as `vinext init` sets it up by default, in a Worker beside
+ * the application's, which vinext's documentation recommends
+ * (https://github.com/cloudflare/vinext/blob/vinext%401.4.9/docs/caching.mdx).
+ */
+export type VinextCache = 'kv' | 'response-store';
+
+/** The cache a run is of (`ADAPTER_TEST_VINEXT_CACHE`). */
+export function cacheOf(value = process.env['ADAPTER_TEST_VINEXT_CACHE']): VinextCache {
+  if (value === undefined || value === '' || value === 'kv') {
+    return 'kv';
+  }
+  if (value === 'response-store') {
+    return value;
+  }
+  throw new Error(`ADAPTER_TEST_VINEXT_CACHE must be kv or response-store, not '${value}'`);
+}
+
+/** What `vinext init` is told of a cache. */
+export function cacheFlags(cache: VinextCache): readonly string[] {
+  return cache === 'kv'
+    ? ['--cdn-cache=data-cache', '--data-cache=kv']
+    : [
+        '--cdn-cache=response-store',
+        '--response-store-mode=service-binding',
+        '--data-cache=none',
+        '--no-warm-cache',
+      ];
+}
+
 const OUTPUT = path.join('.cloudflare', 'output', 'v1', 'workers', 'default');
 
 /** Whether an application asks for a Sass older than Vite takes. */
@@ -60,7 +94,11 @@ function oldSass(spec = ''): boolean {
 }
 
 /** What an application's `package.json` is for vinext, given what else is beside it. */
-export function vinextManifest(manifest: Manifest, files: readonly string[]): Manifest {
+export function vinextManifest(
+  manifest: Manifest,
+  files: readonly string[],
+  cache: VinextCache = 'kv',
+): Manifest {
   const changed: Manifest = structuredClone(manifest);
   // pnpm refuses to run in an application that names another package manager.
   if (changed.packageManager?.startsWith('pnpm@') === false) {
@@ -69,7 +107,9 @@ export function vinextManifest(manifest: Manifest, files: readonly string[]): Ma
   const appRouter = files.includes('app') || files.includes('src/app');
   const packages = Object.entries(pinned('vinext'));
   for (const [name, version] of packages) {
-    if (appRouter || !APP_ROUTER_ONLY.has(name)) {
+    if (
+      name === RESPONSE_STORE ? cache === 'response-store' : appRouter || !APP_ROUTER_ONLY.has(name)
+    ) {
       depend(changed, name, version);
     }
   }
@@ -132,7 +172,8 @@ async function build(
   writeFileSync(path.join(appDir, '.next', 'trace'), '');
   const own = readManifest(appDir);
   const { type } = own;
-  writeManifest(appDir, vinextManifest(own, filesOf(appDir)));
+  const cache = cacheOf();
+  writeManifest(appDir, vinextManifest(own, filesOf(appDir), cache));
   const options = {
     cwd: appDir,
     env: applicationEnv({
@@ -147,6 +188,8 @@ async function build(
   if (appDir !== root && !existsSync(path.join(root, 'pnpm-workspace.yaml'))) {
     await install(options);
   }
+  // Ahead of `vinext init`, which reads a `next.config` that may name what this writes.
+  await run('pnpm', ['run', '--if-present', 'prebuild'], options);
   await run(
     'pnpm',
     [
@@ -154,8 +197,10 @@ async function build(
       'vinext',
       'init',
       '--platform=cloudflare',
-      '--cdn-cache=data-cache',
-      '--data-cache=kv',
+      ...cacheFlags(cache),
+      // As both commands of its guide for Cloudflare have it: a deployment there does not serve what
+      // `--prerender` makes, with either of these caches.
+      '--no-prerender',
       // The Images binding reaches every image an account keeps, so no application is given it there.
       `--image-optimization=${images ? 'cloudflare-images' : 'none'}`,
       '--no-install',
@@ -174,7 +219,6 @@ async function build(
   writeManifest(appDir, manifest);
   // Vite is started itself, and not by the application's `build`: so what the application does ahead
   // of `next build` is done here. After it the harness prints markers, which the hook has of its own.
-  await run('pnpm', ['run', '--if-present', 'prebuild'], options);
   const ahead = aheadOfNext(manifest.scripts?.['build']);
   if (ahead !== undefined) {
     await run('pnpm', ['exec', 'sh', '-c', ahead], options);

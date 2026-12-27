@@ -490,6 +490,17 @@ describe('workflow security', () => {
     expect(existsSync(result.output)).toBe(false);
   });
 
+  it("has vinext's cache as a dispatch asks for it, and no other than the two it knows", () => {
+    const asked = plan('v16.4.3', { TARGET: 'vinext', VINEXT_CACHE: 'response-store' });
+    const unsaid = plan('v16.4.3', { TARGET: 'vinext' });
+    const unknown = plan('v16.4.3', { TARGET: 'vinext', VINEXT_CACHE: 'kv\ntotal=9' });
+
+    expect(readFileSync(asked.output, 'utf8')).toContain('vinext-cache=response-store\n');
+    expect(readFileSync(unsaid.output, 'utf8')).toContain('vinext-cache=kv\n');
+    expect(unknown.status).not.toBe(0);
+    expect(existsSync(unknown.output)).toBe(false);
+  });
+
   it('tells the listing and the run of the suites the same bundler', () => {
     const workflow = deployTestsWorkflow();
     const told = (name: string) =>

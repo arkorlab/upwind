@@ -117,15 +117,22 @@ export function cloudflareVariables(api: string): Variables {
 
 /**
  * The configuration of a workspace whose application is no package of its own: the same, told where the
- * application is, where its build leaves its output and where the `package.json` is, which are the
- * settings its documentation has for one.
+ * application is, where its build leaves its output and where the `package.json` is, and that it is
+ * built already, as its guide for Nx has them (https://opennext.js.org/aws/config/nx). OpenNext keeps
+ * files of its own beside that output while it has the application built, and `nx-handling`'s build
+ * begins by deleting the directory.
  */
 export function workspaceConfig(config: string, app: string, output: string): string {
   const [head, tail, ...rest] = config.split('export default defineCloudflareConfig(');
   if (head === undefined || tail === undefined || rest.length > 0) {
     throw new Error(`${CONFIG} of the harness has another shape than this reads`);
   }
-  const where = { appPath: app, buildOutputPath: output, packageJsonPath: '.' };
+  const where = {
+    appPath: app,
+    buildOutputPath: output,
+    packageJsonPath: '.',
+    buildCommand: 'exit 0',
+  };
   return `${head}const cloudflare = defineCloudflareConfig(${tail}
 export default { ...cloudflare, ...${JSON.stringify(where)} };
 `;
@@ -153,7 +160,7 @@ async function build(
   { deadline, images }: BuildOptions,
 ): Promise<{ buildId: string }> {
   const base = packageOf(appDir);
-  const { app, output } = projectOf(appDir);
+  const { app, output, isPackage } = projectOf(appDir);
   const manifest = readManifest(base);
   const packages = Object.entries(pinned('opennext'));
   for (const [name, version] of packages) {
@@ -166,6 +173,15 @@ async function build(
   writeAssetHeaders(path.join(appDir, app));
   const options = { cwd: base, env: applicationEnv(NO_NEXT_ADAPTER), deadline };
   await install({ ...options, cwd: appDir });
+  if (!isPackage) {
+    // With what OpenNext sets for the build it starts itself.
+    const env = {
+      ...options.env,
+      NEXT_PRIVATE_STANDALONE: 'true',
+      NEXT_PRIVATE_OUTPUT_TRACE_ROOT: appDir,
+    };
+    await run('pnpm', ['run', 'build'], { ...options, env });
+  }
   // It runs `pnpm build`: the script the harness wrote, and the application's own `prebuild` before
   // it, which `applicationEnv` sees to.
   await run('pnpm', ['exec', 'opennextjs-cloudflare', 'build', ...config], options);

@@ -131,6 +131,13 @@ on:
         options:
           - turbopack
           - webpack
+      vinextCache:
+        description: 'For `vinext`: the cache its applications are set up with, KV or the Workers Response Store its documentation recommends'
+        default: 'kv'
+        type: choice
+        options:
+          - kv
+          - response-store
 
 permissions: {}
 
@@ -182,6 +189,7 @@ jobs:
       started-at: ${{ steps.plan.outputs.started-at }}
       population: ${{ steps.plan.outputs.population }}
       bundler: ${{ steps.plan.outputs.bundler }}
+      vinext-cache: ${{ steps.plan.outputs.vinext-cache }}
     steps:
       - name: Work out the shards
         id: plan
@@ -198,6 +206,7 @@ jobs:
           NODE: ${{ inputs.node }}
           POPULATION: ${{ inputs.population }}
           BUNDLER: ${{ inputs.bundler }}
+          VINEXT_CACHE: ${{ inputs.vinextCache }}
           # Counted, never printed: the count is not a project anybody can name, the ids are.
           PROJECT_IDS: ${{ secrets.ADAPTER_TEST_PROJECT_IDS }}
           PROJECT_ID: ${{ secrets.ADAPTER_TEST_PROJECT_ID }}
@@ -303,6 +312,12 @@ jobs:
               esac
               ;;
             *) echo "bundler must be turbopack or webpack, not '$bundler'" >&2; exit 1 ;;
+          esac
+          # Which of its caches vinext's applications are set up with.
+          vinext_cache="${VINEXT_CACHE:-kv}"
+          case "$vinext_cache" in
+            kv | response-store) ;;
+            *) echo "vinextCache must be kv or response-store, not '$vinext_cache'" >&2; exit 1 ;;
           esac
           selection="$(printf '%s' "$TESTS" | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//')"
           if [ -z "$selection" ]; then
@@ -471,6 +486,7 @@ jobs:
             echo "started-at=$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
             echo "population=$population"
             echo "bundler=$bundler"
+            echo "vinext-cache=$vinext_cache"
           } >>"$GITHUB_OUTPUT"
           # One shard asked for by name is one job: nothing of the rest of the split runs, so nothing
           # about how many could have run at once is true of it.
@@ -776,6 +792,8 @@ jobs:
           ADAPTER_TEST_NODE_DIR: ${{ steps.application-node.outputs.dir }}
           # The runtime cache a host's builds are given, as the plan read it (`e2e-deploy.sh`).
           ADAPTER_TEST_CACHE: ${{ needs.plan.outputs.cache }}
+          # Which of its caches vinext's applications are set up with (`src/account/vinext.ts`).
+          ADAPTER_TEST_VINEXT_CACHE: ${{ needs.plan.outputs.vinext-cache }}
           # The host to deploy to, and nothing on the runner's targets. Secrets rather than anything
           # written down here: which host runs this suite is whoever dispatched it, and a project id in a
           # log is a project somebody can name. The token itself is not among them — it is in the file
@@ -860,6 +878,7 @@ jobs:
           TOTAL: ${{ needs.plan.outputs.total }}
           POPULATION: ${{ needs.plan.outputs.population }}
           BUNDLER: ${{ needs.plan.outputs.bundler }}
+          VINEXT_CACHE: ${{ needs.plan.outputs.vinext-cache }}
         run: |
           set -euo pipefail
           NEXT_COMMIT="$(git -C nextjs rev-parse HEAD)" FINISHED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \

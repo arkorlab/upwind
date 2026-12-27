@@ -3,6 +3,7 @@
   "description": "What vinext adds to a test application. Pinned: a run is of these versions, and says so.",
   "devDependencies": {
     "@cloudflare/vite-plugin": "2.2.3",
+    "@cloudflare/workers-response-store": "1.2.1",
     "@mdx-js/react": "3.1.1",
     "@mdx-js/rollup": "3.1.1",
     "@vinext/cloudflare": "1.5.1",
