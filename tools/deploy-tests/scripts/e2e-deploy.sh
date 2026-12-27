@@ -141,19 +141,19 @@ export NEXT_PRIVATE_TEST_MODE=e2e
 # the runtime cache's host in every Function — this checkout's own, as `upwind build` names it from its
 # sources — the prefetch segments left out of them, for the prefetch Worker to serve, and the routes
 # split across several where one would be over its size limit. For Node.js, the native target, which
-# writes `.arkor/node/` instead of Workers. A host builds with the adapter alone, unless the run asks for the
-# runtime cache a host serves behind its own edge (`ADAPTER_TEST_CACHE=hosted`): then its host goes
-# into every Function without the beacon a standalone cache's Functions keep, so that where the scope
-# stands is what the host's edge says, and the prefetch segments stay out of them for that edge to
-# answer — as they are for a deployment the host builds itself.
+# writes `.arkor/node/` instead of Workers. A host builds with the adapter alone, unless the run asks
+# for the runtime cache a host serves behind its own edge (`ADAPTER_TEST_CACHE=hosted`): then its host
+# goes into every Function without the beacon a standalone cache's Functions keep, so that where the
+# scope stands is what the host's edge says, and the prefetch segments stay out of them for that edge
+# to answer — as they are for a deployment the host builds itself.
 #
 # A host that takes a Function at less than the platform's 64 MiB names that size, in bytes
 # (`ADAPTER_TEST_FUNCTION_LIMIT_BYTES`), and its build is told it: where it leaves page bodies to the
 # hosted cache's storage, it leaves them out until every app Function fits the host's size rather
 # than the platform's, or the host refuses the upload after the whole build. The adapter reads it only
-# beside a cache host, and a value that is not a size fails the build. For Cloudflare's runtime a run
-# may name one as well, to have an application split that is far smaller than 64 MiB, as those of the
-# suite are.
+# beside a cache host or where it splits routes by size, and a value that is not a size fails the
+# build. For Cloudflare's runtime a run may name one as well, to have an application split that is far
+# smaller than 64 MiB, as those of the suite are.
 case "$target" in
   host)
     if [ -n "${ADAPTER_TEST_FUNCTION_LIMIT_BYTES:-}" ]; then

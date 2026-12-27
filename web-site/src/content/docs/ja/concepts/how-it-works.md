@@ -68,12 +68,12 @@ NEXT_ADAPTER_PATH=$(node -e "console.log(require.resolve('@stayingupwind/adapter
 
 - **内容で識別するアセット。** `supportsImmutableAssets` を設定し、Next.js が無期限にキャッシュできる `/_next/static/immutable/*` のファイルを書き出すようにします。Next.js 16.2 ではこの設定は無視されます。[Next.js の対応状況](/docs/concepts/nextjs-support#what-a-build-before-163-does-not-carry)をご覧ください。
 - **ストレージをバインドする場合はレンダリングを 1 プロセスに制限。** `upwind build` がプロジェクトのローカルストレージをバインドし（`UPWIND_LOCAL_RESOURCES=1` を設定）、`experimental.cpus` を明示的に指定していない場合、アダプターは `experimental.cpus` を `1` に設定し、その旨を表示します。ローカルストレージのディレクトリーを同時に使えるランタイムは 1 つだけなので、プリレンダリング中にストレージを読むページは 1 つを除くすべてのプロセスで失敗するためです。別の値を使うには `experimental.cpus` を明示的に指定します。Bun では、指定した値にかかわらず常に 1 プロセスです。
-- **サーバーのチャンクに含めないパッケージ。** Cloudflare ターゲットでは、`postgres` と `@modelcontextprotocol/server` を `serverExternalPackages` に追加します。すでにそこか `transpilePackages` に指定してあるものは追加しません。これにより Function のバンドラーがそれぞれのインポートを認識でき、[リクエストごとに動作する PostgreSQL クライアント](/docs/storage/database#postgresql)と、コードを生成せずにスキーマを検証する MCP サーバーが使えるようになります。:badge[次のリリース]{tone="next"} [リクエストごとに動作する Redis クライアント](/docs/storage/database#redis)のために、`redis` と `@redis/client` も追加します。
+- **サーバーのチャンクに含めないパッケージ。** Cloudflare ターゲットでは、`postgres` と `@modelcontextprotocol/server` を `serverExternalPackages` に追加します。すでにそこか `transpilePackages` に指定してあるものは追加しません。これにより Function のバンドラーがそれぞれのインポートを認識でき、[リクエストごとに動作する PostgreSQL クライアント](/docs/storage/external-databases)と、コードを生成せずにスキーマを検証する MCP サーバーが使えるようになります。:badge[次のリリース]{tone="next"} `@neondatabase/serverless`、`ioredis`、`mariadb`、`mysql2`、`nodemailer`、`redis`、`@redis/client`、`sequelize`、`undici` も追加し、[これらのクライアント](/docs/storage/external-databases#what-works)もリクエストごとに動作するようにします。
 - **ソースマップ。** ホストが要求した場合、`productionBrowserSourceMaps` と `experimental.serverSourceMaps` を有効にします。デプロイ時にソースが公開されないよう、後で `.map` ファイルをすべて静的ファイルから除外します。
 - **クライアントの計測コード。** ホストが渡した場合、ビルド成果物に書き込み、Next.js の `instrumentationClientInject` で指定します（Next.js 16.3 以降）。
 - **Workflow SDK の World。** アプリが SDK を使う場合、組み込みの World をエイリアスで差し替えます。Function ではファイルシステムも Vercel のキューも使えないためです。
 
-また、`distDir` が `public/` の中にある場合は、ビルドを始める前に失敗させます。`public/` のファイルはすべて配信されるためです。
+また、`distDir` が `public/` の中にある場合は、ビルドを始める前に失敗させます。`public/` のファイルは配信されるためです。
 
 `phase-development-server` では、`upwind dev` が前段にあるときに、開発サーバーのルーティングで `/__upwind` を予約します。[フロントドアと /\_\_upwind](/docs/concepts/front-door#the-prefix-is-reserved-twice)をご覧ください。[Rust のルートハンドラー](/docs/develop/rust)があるアプリでは、どちらのフェーズでもバンドラーをそのために設定します。
 
@@ -151,7 +151,7 @@ Function の実体は Worker です。エントリーモジュールとそこか
 
 リクエストが最初に届くのがエッジです。バンドルのルーティングテーブルを読み、リクエストごとにストレージから応答できるか、Function を起動する必要があるかを判断します。
 
-- **静的ファイル**（`/_next/static/` と `public/` の全ファイル、Next.js が出力する小さなファイル）は `staticFiles` に記載された blob をストレージから取得して配信します。
+- **静的ファイル**（`/_next/static/` と [`public/`](/docs/concepts/build-output#staticfiles) のファイル、Next.js が出力する小さなファイル）は `staticFiles` に記載された blob をストレージから取得して配信します。
 - **プリレンダリング済みページ**はストレージから配信します。Partial Prerendering では、エッジが静的シェルをすぐに送信し、Function がストリーミングで返す続きの部分を順次差し込みます。
 - **ミドルウェア**はリクエストがマッチャーに一致すると、ほかのどの処理よりも先に `middleware` Function で実行されます。
 - **`/_next/image`** ではバンドルの `images` 設定に従い、エッジで画像を最適化します。
@@ -168,13 +168,13 @@ Upwind が提供するエッジは `@stayingupwind/edge` です。単体では�
 
 データの保存先はアプリの実行環境によって異なります。
 
-| 実行環境                              | ストレージ                                                                                                                                    |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `upwind dev`                          | Miniflare 経由で使う手元の `.upwind/` 配下のストレージ                                                                                        |
-| `upwind build`                        | 開発時と同じ `.upwind/` のストレージ。ページのプリレンダリング中にも読み込み可能（例として、`generateStaticParams` で D1 からスラッグを取得） |
-| `upwind preview`                      | `deploy.storage` で指定した名前の、プレビュー専用の空のストレージ。停止時に破棄                                                               |
-| `upwind deploy`                       | 自分の Cloudflare アカウント上で `deploy.storage` に指定した D1 データベース、KV 名前空間、R2 バケット                                        |
-| 通常の `next dev` または `next build` | バインドなし。SDK を使うと例外が発生                                                                                                          |
+| 実行環境                              | ストレージ                                                                                                                                                                     |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `upwind dev`                          | Miniflare 経由で使う手元の `.upwind/` 配下のストレージ                                                                                                                         |
+| `upwind build`                        | 開発時と同じ `.upwind/` のストレージ。ページのプリレンダリング中にも読み込み可能（例として、`generateStaticParams` で D1 からスラッグを取得）                                  |
+| `upwind preview`                      | 設定ファイルに書いた名前の、プレビュー専用の空のストレージ。停止時に破棄                                                                                                       |
+| `upwind deploy`                       | 自分の Cloudflare アカウントにある D1 データベース、KV 名前空間、R2 バケットのうち、`deploy.storage` :badge[次のリリース]{tone="next"} または `deploy.bindings` に指定したもの |
+| 通常の `next dev` または `next build` | バインドなし。SDK を使うと例外が発生                                                                                                                                           |
 
 ## ランタイムキャッシュ
 

@@ -1,43 +1,30 @@
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
-import { isBuiltin } from 'node:module';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
 
-import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
 import { rolldown } from 'rolldown';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { appBundleOptions, type AppBundleSinks } from '../src/app-bundle.ts';
 import {
   databasePoolsPlugin,
   externalizeDatabaseDrivers,
   workerdTarget,
 } from '../src/database-pools.ts';
-import { FUNCTION_COMPATIBILITY_DATE, FUNCTION_COMPATIBILITY_FLAGS } from '../src/function.ts';
 import {
-  bundleLinkedExternals,
-  linkedModuleBanner,
-  linkedModuleName,
-} from '../src/linked-externals.ts';
-import { FUNCTION_BANNER } from '../src/patches/banner.ts';
-import { WasmCollector } from '../src/wasm.ts';
+  type Answer,
+  PIPELINES,
+  REQUEST_CONTEXT,
+  REQUEST_TIMEOUT_MS,
+  type RunningApplication,
+  startApplication,
+  wait,
+} from './database-application.ts';
 import { type PostgresWire, startPostgresWire } from './postgres-wire.ts';
 import { type RedisWire, startRedisWire } from './redis-wire.ts';
 
-const ADAPTER_MODULES = fileURLToPath(new URL('../node_modules', import.meta.url));
-const REQUEST_CONTEXT = fileURLToPath(
-  new URL('../../runtime/src/request-context.ts', import.meta.url),
-);
-const REQUEST_TIMEOUT_MS = 10_000;
-const WAIT_STEP_MS = 20;
-const WAIT_ATTEMPTS = 250;
-
 /**
  * An application as one written for Node.js has it: each driver's client made once, at module
- * scope, and Drizzle over each of PostgreSQL's. A request is served inside the runtime's request
- * context, as a Function serves it, and `afterResponse` is what `after()` reaches.
+ * scope, and Drizzle over each of PostgreSQL's.
  */
 const APPLICATION = `
 import { promisify } from 'node:util';
@@ -49,9 +36,8 @@ import { drizzle as drizzlePg } from 'drizzle-orm/node-postgres';
 import redis from 'redis';
 import redis4 from 'redis-4';
 import redis5 from 'redis-5';
-import { afterResponse, installRequestContext, withRequestContext } from ${JSON.stringify(REQUEST_CONTEXT)};
+import { afterResponse } from ${JSON.stringify(REQUEST_CONTEXT)};
 
-installRequestContext();
 const sql = postgres(__DATABASE_URL__, { max: 2 });
 // A method kept apart from the client it was read from.
 const { unsafe } = sql;
@@ -298,7 +284,7 @@ async function redisRoute(pathname) {
   }
 }
 
-async function route(pathname) {
+export async function route(pathname) {
   switch (pathname) {
     case '/postgres': {
       const rows = await postgresDb.execute(query\`select 1 as one\`);
@@ -355,193 +341,16 @@ async function route(pathname) {
       return await redisRoute(pathname);
   }
 }
-
-export async function handle(request, ctx) {
-  const context = {
-    headers: {},
-    url: request.url,
-    afterResponse,
-    waitUntil: (pending) => ctx.waitUntil(pending),
-  };
-  try {
-    return await withRequestContext(context, async () =>
-      Response.json(await route(new URL(request.url).pathname)),
-    );
-  } catch (error) {
-    return Response.json({ error: String(error?.stack ?? error) }, { status: 500 });
-  }
-}
 `;
 
-/** How a Function's bundle reaches the drivers: either way the build has it carry them. */
-type Pipeline = 'app bundle' | 'linked modules';
-
-/** The names Turbopack links the drivers under in `.next/node_modules`, as a chunk imports them. */
-const LINKED: Readonly<Record<string, string>> = {
-  postgres: 'postgres-0123456789abcdef',
-  pg: 'pg-0123456789abcdef',
-  redis: 'redis-0123456789abcdef',
-  'redis-4': 'redis-4-0123456789abcdef',
-  'redis-5': 'redis-5-0123456789abcdef',
+/** The drivers it imports, releases 4 and 5 of `redis` by names of their own. */
+const DRIVERS = {
+  pg: 'pg',
+  postgres: 'postgres',
+  redis: 'redis',
+  'redis-4': 'redis-4',
+  'redis-5': 'redis-5',
 };
-
-/** Where the servers are, as the application has it: `__DATABASE_URL__`, `__REDIS_URL__`. */
-type Servers = Readonly<Record<`__${string}_URL__`, string>>;
-
-interface WorkerModule {
-  readonly type: 'ESModule' | 'CommonJS';
-  readonly path: string;
-  readonly contents: string;
-}
-
-function emptySinks(): AppBundleSinks {
-  return {
-    patches: [],
-    stubs: [],
-    externals: new Set(),
-    wasm: [],
-    embedded: [],
-    linked: new Set(),
-  };
-}
-
-/**
- * The application with the drivers bundled into it, as `app.cjs` is bundled — with the app
- * bundle's own options — where a chunk requires them (a webpack build, a CommonJS dependency).
- */
-async function viaAppBundle(
-  root: string,
-  entry: string,
-  servers: Servers,
-): Promise<WorkerModule[]> {
-  const options = appBundleOptions(
-    root,
-    entry,
-    {
-      patch: {
-        projectDir: root,
-        distDir: path.join(root, '.next'),
-        chunks: [],
-        instrumentation: undefined,
-        wasm: [],
-      },
-      wasm: new WasmCollector(),
-    },
-    emptySinks(),
-  );
-  await using bundle = await rolldown({
-    ...options,
-    transform: {
-      ...options.transform,
-      define: { ...options.transform?.define, ...servers },
-    },
-  });
-  const { output } = await bundle.generate({
-    format: 'cjs',
-    codeSplitting: false,
-    banner: FUNCTION_BANNER,
-  });
-  return [
-    {
-      type: 'CommonJS',
-      path: '/bundle/application.cjs',
-      contents: output[0].code,
-    },
-  ];
-}
-
-/**
- * The drivers as a Turbopack build links them — ES modules the chunks import by their linked names,
- * bundled by the Function's linked-module bundler — and the application importing them so.
- */
-async function viaLinkedModules(
-  root: string,
-  entry: string,
-  servers: Servers,
-): Promise<WorkerModule[]> {
-  const distDir = path.join(root, '.next');
-  await mkdir(path.join(distDir, 'server', 'chunks'), { recursive: true });
-  await mkdir(path.join(distDir, 'node_modules'), { recursive: true });
-  for (const [name, linked] of Object.entries(LINKED)) {
-    await symlink(path.join(ADAPTER_MODULES, name), path.join(distDir, 'node_modules', linked));
-  }
-  const drivers = await bundleLinkedExternals({
-    projectDir: root,
-    files: [],
-    distDir,
-    workDir: path.join(root, 'work'),
-    kind: 'app',
-    ids: Object.values(LINKED),
-    wasm: new WasmCollector(),
-  });
-  if (drivers === undefined) throw new Error('nothing linked');
-
-  // Nothing the Function would refuse: built-ins, and Workers' own `cloudflare:sockets`.
-  expect(drivers.trace.externals.filter((name) => !isBuiltin(name))).toStrictEqual([]);
-  expect(drivers.trace.unresolved).toStrictEqual([]);
-
-  await using bundle = await rolldown({
-    cwd: root,
-    input: entry,
-    platform: 'node',
-    external: [/^node:/u, ...Object.keys(LINKED)],
-    transform: { define: { ...servers } },
-  });
-  const { output } = await bundle.generate({
-    format: 'esm',
-    codeSplitting: false,
-    paths: (id) => {
-      const linked = LINKED[id];
-      return linked === undefined ? id : `./${linkedModuleName(linked)}`;
-    },
-  });
-  const modules = await Promise.all(
-    drivers.modules.map(async (module): Promise<WorkerModule> => {
-      return {
-        type: 'ESModule',
-        path: path.posix.join('/bundle', module.name),
-        contents: await readFile(module.file, 'utf8'),
-      };
-    }),
-  );
-  const application = `${linkedModuleBanner('application.mjs')}\n${output[0].code}`;
-  return [
-    {
-      type: 'ESModule',
-      path: '/bundle/application.mjs',
-      contents: application,
-    },
-    ...modules,
-  ];
-}
-
-async function bundled(
-  root: string,
-  pipeline: Pipeline,
-  servers: Servers,
-): Promise<WorkerModule[]> {
-  const entry = path.join(root, 'application.mjs');
-  await writeFile(entry, APPLICATION);
-  return pipeline === 'app bundle'
-    ? await viaAppBundle(root, entry, servers)
-    : await viaLinkedModules(root, entry, servers);
-}
-
-function mainModule(application: string): string {
-  return `
-import * as application from ${JSON.stringify(application)};
-const { handle } = application.default ?? application;
-export default { fetch: (request, env, ctx) => handle(request, ctx) };
-`;
-}
-
-async function wait(condition: () => boolean, what: string): Promise<void> {
-  for (let attempt = 0; attempt < WAIT_ATTEMPTS; attempt += 1) {
-    if (condition()) return;
-    await sleep(WAIT_STEP_MS);
-  }
-  throw new Error(`timed out waiting for ${what}`);
-}
 
 describe('workerdTarget', () => {
   it("takes a package's workerd export over the other conditions, by how it is imported", () => {
@@ -573,7 +382,18 @@ describe('workerdTarget', () => {
 
 describe('externalizeDatabaseDrivers', () => {
   it('leaves the drivers out of the server chunks, whichever copy the project resolves', () => {
-    const drivers = ['postgres', 'redis', '@redis/client'];
+    const drivers = [
+      '@neondatabase/serverless',
+      'ioredis',
+      'mariadb',
+      'mysql2',
+      'nodemailer',
+      'postgres',
+      'redis',
+      '@redis/client',
+      'sequelize',
+      'undici',
+    ];
     // Nothing installed where the project is: a workspace package's copy is still linked.
     const config: {
       serverExternalPackages?: string[];
@@ -598,51 +418,57 @@ describe('externalizeDatabaseDrivers', () => {
 
     expect(transpiled).toStrictEqual({
       transpilePackages: ['postgres', 'redis'],
-      serverExternalPackages: ['@redis/client'],
+      serverExternalPackages: drivers.filter((name) => name !== 'postgres' && name !== 'redis'),
     });
   });
 });
 
+async function writeFiles(
+  directory: string,
+  files: Readonly<Record<string, string>>,
+): Promise<void> {
+  for (const [file, contents] of Object.entries(files)) {
+    await mkdir(path.dirname(path.join(directory, file)), { recursive: true });
+    await writeFile(path.join(directory, file), contents);
+  }
+}
+
+function saying(marker: string): string {
+  return `export default function postgres() { return '${marker}'; }\n`;
+}
+
 /** postgres.js of the release given, installed at `owner`: each build says which it is. */
 async function installRelease(owner: string, version: string): Promise<void> {
-  for (const [file, marker] of [
-    ['src/index.js', `the Node.js build of ${version}`],
-    ['cf/src/index.js', `the Workers build of ${version}`],
-  ] as const) {
-    await mkdir(path.dirname(path.join(owner, file)), { recursive: true });
-    await writeFile(
-      path.join(owner, file),
-      `export default function postgres() { return ${JSON.stringify(marker)}; }\n`,
-    );
-  }
-  await writeFile(
-    path.join(owner, 'package.json'),
-    JSON.stringify({
+  // Where the release has the build it publishes for Workers, and what is there besides in 4.x.
+  const workers = version.startsWith('3.') ? 'cf/src/index.js' : 'src/cf.js';
+  const files = {
+    'src/index.js': saying(`the Node.js build of ${version}`),
+    'src/types.js': 'export function Types() {}\n',
+    [workers]: saying(`the Workers build of ${version}`),
+    'package.json': JSON.stringify({
       name: 'postgres',
       version,
       type: 'module',
-      exports: { '.': { workerd: './cf/src/index.js', default: './src/index.js' } },
+      exports: { '.': { workerd: `./${workers}`, default: './src/index.js' } },
     }),
-  );
+  };
+  await writeFiles(owner, files);
 }
 
 /**
- * What `entry.js` bundles to, with postgres.js installed at each directory given (relative to the
- * project) in the release given there, and the files given written.
+ * What `entry.js` bundles to, with the files given written, and with postgres.js installed at each
+ * directory given (relative to the project) in the release given there.
  */
-async function bundledReleases(
-  releases: Readonly<Record<string, string>>,
+async function bundled(
   files: Readonly<Record<string, string>>,
+  releases: Readonly<Record<string, string>> = {},
 ): Promise<string> {
   const directory = await mkdtemp(path.join(tmpdir(), 'upwind-database-release-'));
   try {
     for (const [at, version] of Object.entries(releases)) {
       await installRelease(path.join(directory, at, 'node_modules', 'postgres'), version);
     }
-    for (const [file, contents] of Object.entries(files)) {
-      await mkdir(path.dirname(path.join(directory, file)), { recursive: true });
-      await writeFile(path.join(directory, file), contents);
-    }
+    await writeFiles(directory, files);
     await using bundle = await rolldown({
       input: path.join(directory, 'entry.js'),
       cwd: directory,
@@ -659,23 +485,26 @@ async function bundledReleases(
 const IMPORT_POSTGRES = "import postgres from 'postgres';\nexport default postgres;\n";
 
 describe('databasePoolsPlugin', () => {
-  it('serves postgres.js 3.x per request, through its Workers build', async () => {
-    const code = await bundledReleases({ '.': '3.4.9' }, { 'entry.js': IMPORT_POSTGRES });
+  it.each(['3.4.9', '4.3.0'])(
+    'serves postgres.js %s per request, through its Workers build',
+    async (version) => {
+      const code = await bundled({ 'entry.js': IMPORT_POSTGRES }, { '.': version });
 
-    expect(code).toContain('scopedPostgres');
-    expect(code).toContain('the Workers build of 3.4.9');
-  });
+      expect(code).toContain('scopedPostgres');
+      expect(code).toContain(`the Workers build of ${version}`);
+      expect(code).not.toContain('the Node.js build');
+    },
+  );
 
-  it('resolves postgres.js 4.x as it would without the plugin', async () => {
-    const code = await bundledReleases({ '.': '4.2.0' }, { 'entry.js': IMPORT_POSTGRES });
+  it('resolves a later postgres.js as it would without the plugin', async () => {
+    const code = await bundled({ 'entry.js': IMPORT_POSTGRES }, { '.': '5.0.0' });
 
     expect(code).not.toContain('scopedPostgres');
-    expect(code).toContain('the Node.js build of 4.2.0');
+    expect(code).toContain('the Node.js build of 5.0.0');
   });
 
-  it("serves a workspace package's own 3.x per request, beside the project's 4.x", async () => {
-    const code = await bundledReleases(
-      { '.': '4.2.0', 'packages/db': '3.4.9' },
+  it("serves a workspace package's own release per request, beside the project's", async () => {
+    const code = await bundled(
       {
         'packages/db/index.js': IMPORT_POSTGRES,
         'entry.js': [
@@ -685,81 +514,122 @@ describe('databasePoolsPlugin', () => {
           '',
         ].join('\n'),
       },
+      { '.': '4.3.0', 'packages/db': '3.4.9' },
     );
 
-    expect(code).toContain('scopedPostgres');
     expect(code).toContain('the Workers build of 3.4.9');
-    expect(code).toContain('the Node.js build of 4.2.0');
-    expect(code).not.toContain('the Workers build of 4.2.0');
+    expect(code).toContain('the Workers build of 4.3.0');
+    expect(code).not.toContain('the Node.js build');
   });
 });
 
-describe.each<Pipeline>(['app bundle', 'linked modules'])(
+describe('a file of a driver that no suite has installed', () => {
+  it.each([
+    // Where the earlier releases of these have it.
+    ['mariadb', 'lib/pool.js', 'scopedMariadbPool'],
+    ['nodemailer', 'lib/mailer/index.js', 'lastingMailer'],
+    ['nodemailer', 'lib/smtp-pool/index.js', 'scopedMailPool'],
+    ['sequelize', 'lib/dialects/abstract/connection-manager.js', 'lastingConnections'],
+    ['undici', 'lib/client.js', 'fetchingUndiciClient'],
+    ['undici', 'lib/fetch/index.js', 'observedStream'],
+  ])('is changed as it is loaded: %s/%s', async (name, file, scoped) => {
+    const directory = `node_modules/${name}`;
+    const code = await bundled({
+      [`${directory}/package.json`]: JSON.stringify({ name }),
+      [`${directory}/${file}`]: 'module.exports = () => new ReadableStream({});\n',
+      // What undici's client is given of undici's own.
+      [`${directory}/lib/core/errors.js`]: 'exports.errors = true;\n',
+      [`${directory}/lib/core/request.js`]: 'exports.request = true;\n',
+      [`${directory}/lib/core/symbols.js`]: 'exports.symbols = true;\n',
+      'entry.js': `export { default } from '${name}/${file}';\n`,
+    });
+
+    expect(code).toContain(scoped);
+  });
+
+  it('is left as it is where an earlier release exports something else: mongodb 3', async () => {
+    const file = 'lib/mongo_client.js';
+    const code = await bundled({
+      'node_modules/mongodb/package.json': '{"name":"mongodb"}',
+      [`node_modules/mongodb/${file}`]: 'module.exports = function MongoClient() {};\n',
+      'entry.js': `export { default } from 'mongodb/${file}';\n`,
+    });
+
+    expect(code).toContain('function MongoClient() {}');
+    expect(code).not.toContain('scopedMongoClient');
+  });
+});
+
+/**
+ * As the clients for Workers of `@prisma/client` have it, minified, in place of `process.nextTick`:
+ * what sends the queries of a transaction, and those asked for at the same time.
+ */
+const PRISMA_TICK = 'export var b={nextTick:(t,...e)=>{setTimeout(()=>{t(...e)},0)},env:{}};\n';
+
+describe('the client Prisma has for Workers', () => {
+  it.each(['wasm-compiler-edge.mjs', 'wasm-engine-edge.mjs', 'edge-esm.js'])(
+    'sends the queries of a request before those of another are asked for: %s',
+    async (file) => {
+      const code = await bundled({
+        [`node_modules/@prisma/client/runtime/${file}`]: PRISMA_TICK,
+        'node_modules/@prisma/client/package.json': '{"name":"@prisma/client","type":"module"}',
+        'entry.js': `export { b as client } from '@prisma/client/runtime/${file}';`,
+      });
+      const { client } = (await import(`data:text/javascript,${encodeURIComponent(code)}`)) as {
+        readonly client: { nextTick(send: (what: string) => void, what: string): void };
+      };
+      const sent: string[] = [];
+      const send = (what: string): void => {
+        sent.push(what);
+      };
+      const next = new Promise((resolve) => {
+        setTimeout(() => {
+          send('what the next request asked for');
+          resolve(undefined);
+        }, 0);
+      });
+      client.nextTick(send, 'what this one asked for');
+      await next;
+
+      expect(sent).toStrictEqual(['what this one asked for', 'what the next request asked for']);
+    },
+  );
+});
+
+describe.each(PIPELINES)(
   'module-scope database clients in workerd, through the %s',
   { timeout: 60_000 },
   (pipeline) => {
-    let root: string | undefined;
     let wire: PostgresWire | undefined;
     let redis: RedisWire | undefined;
     /** One that goes away and comes back. */
     let optionalRedis: RedisWire | undefined;
-    let runtime: Miniflare | undefined;
+    let application: RunningApplication | undefined;
 
     beforeAll(async () => {
-      const directory = await mkdtemp(path.join(tmpdir(), 'upwind-database-pools-'));
-      root = directory;
-      await symlink(ADAPTER_MODULES, path.join(directory, 'node_modules'), 'dir');
-      const started = await startPostgresWire();
-      wire = started;
+      wire = await startPostgresWire();
       redis = await startRedisWire();
       optionalRedis = await startRedisWire();
-      const modules = await bundled(directory, pipeline, {
-        __DATABASE_URL__: JSON.stringify(`postgres://app@127.0.0.1:${String(started.port)}/app`),
-        // By name, which `redis` would look up over DNS to hear of its server's maintenance.
-        __REDIS_URL__: JSON.stringify(`redis://localhost:${String(redis.port)}`),
-        __OPTIONAL_REDIS_URL__: JSON.stringify(`redis://127.0.0.1:${String(optionalRedis.port)}`),
+      const port = String(wire.port);
+      application = await startApplication(pipeline, {
+        source: APPLICATION,
+        drivers: DRIVERS,
+        servers: {
+          __DATABASE_URL__: `postgres://app@127.0.0.1:${port}/app`,
+          // By name, which `redis` would look up over DNS to hear of its server's maintenance.
+          __REDIS_URL__: `redis://localhost:${String(redis.port)}`,
+          __OPTIONAL_REDIS_URL__: `redis://127.0.0.1:${String(optionalRedis.port)}`,
+        },
+        environment: { PGHOST: '127.0.0.1', PGPORT: port, PGUSER: 'app', PGDATABASE: 'app' },
       });
-      const [application] = modules;
-      if (application === undefined) throw new Error('no application');
-      const main = mainModule(`./${path.posix.basename(application.path)}`);
-      runtime = new Miniflare(
-        convertV4MiniflareOptions({
-          name: 'database-pools',
-          compatibilityDate: FUNCTION_COMPATIBILITY_DATE,
-          compatibilityFlags: [...FUNCTION_COMPATIBILITY_FLAGS],
-          modulesRoot: '/bundle',
-          modules: [
-            {
-              type: 'ESModule',
-              path: '/bundle/main.mjs',
-              contents: main,
-            },
-            ...modules,
-          ],
-          bindings: {
-            PGHOST: '127.0.0.1',
-            PGPORT: String(started.port),
-            PGUSER: 'app',
-            PGDATABASE: 'app',
-          },
-          cf: false,
-          telemetry: { enabled: false },
-          log: new Log(LogLevel.NONE),
-        }),
-      );
     });
 
-    // Whatever of the setup was made, even where a step of it failed, and each whatever the
-    // others did.
+    // Whatever of the setup was made, even where a step of it failed.
     afterAll(async () => {
       try {
-        await runtime?.dispose();
+        await application?.close();
       } finally {
-        try {
-          await Promise.all([wire?.close(), redis?.close(), optionalRedis?.close()]);
-        } finally {
-          if (root !== undefined) await rm(root, { recursive: true, force: true });
-        }
+        await Promise.all([wire?.close(), redis?.close(), optionalRedis?.close()]);
       }
     });
 
@@ -796,12 +666,9 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
         .map(({ connection }) => connection);
     }
 
-    async function get(pathname: string): Promise<{ status: number; body: unknown }> {
-      if (runtime === undefined) throw new Error('no runtime');
-      const response = await runtime.dispatchFetch(`https://app.test${pathname}`, {
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      return { status: response.status, body: await response.json() };
+    async function get(pathname: string): Promise<Answer> {
+      if (application === undefined) throw new Error('no application');
+      return await application.get(pathname);
     }
 
     it('serves every request from connections of its own, a transaction and after() included', async () => {

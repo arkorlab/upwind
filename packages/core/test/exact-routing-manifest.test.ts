@@ -79,6 +79,21 @@ describe('split exact path storage', () => {
     }
   });
 
+  /**
+   * Which Function a path goes to is read as widely as any router reads one: a Function handed a path
+   * that is none of its own says whose it is, and one built before its router told the spellings of a
+   * page apart answers each of them.
+   */
+  it('names the Function of a page by any path that decodes to its name', () => {
+    for (const manifest of [site(), { ...site(), spelledSegments: [] }]) {
+      for (const path of ['/owner-only', '/%6Fwner-only', '/%6fwner%2Donly']) {
+        const url = new URL(path, 'https://example.test');
+
+        expect(functionFor(manifest, url, new Headers())).toBe('app-2');
+      }
+    }
+  });
+
   it('leaves disabled, disjoint and non-winning maps in their own format', () => {
     expect(compactManifestForStorage(site())).toBeUndefined();
     expect(

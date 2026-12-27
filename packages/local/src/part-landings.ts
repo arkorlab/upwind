@@ -1,8 +1,8 @@
-import { pageOfPagesData } from '@stayingupwind/core/bundle';
 import {
   findRouteEntry,
   isExactPathname,
   matchDynamicRoute,
+  propsPageAt,
   type RouteEntry,
 } from '@stayingupwind/core/manifest';
 
@@ -13,7 +13,7 @@ import { classifiedReads } from './routing-reads.ts';
 
 /**
  * The route of the build a router's request at `sent` asks a part of, as the edge finds it
- * (`classifyRequest`): props by their URL (`pageOfPagesData`), where the page has props; a segment
+ * (`classifyRequest`): props by their URL (`propsPageAt`), where the page has props; a segment
  * or the whole payload by the page's pathname — or, but for one Next.js resolves exactly, a class's
  * member — and whether that is the route's own.
  */
@@ -25,11 +25,7 @@ export function routeAskedAt(
   const { manifest } = stack;
   const { pathname } = sent.url;
   if (kind === 'data') {
-    const prefix = manifest.pagesDataPrefix;
-    const basePath = manifest.pagesDataBasePath ?? '';
-    const trailingSlash = manifest.trailingSlash === true;
-    const page =
-      prefix === undefined ? undefined : pageOfPagesData(prefix, basePath, pathname, trailingSlash);
+    const page = propsPageAt(manifest, pathname);
     const route =
       page !== undefined && Object.hasOwn(manifest.routes, page)
         ? manifest.routes[page]

@@ -28,7 +28,7 @@ export function projectWith(input: {
       name: '@stayingupwind/adapter',
       version: input.adapterVersion,
       type: 'module',
-      exports: { '.': './index.js' },
+      exports: { '.': './index.js', './project-config': './index.js' },
     }),
   );
   const config = JSON.stringify(input.config ?? { file: undefined, crons: [] });

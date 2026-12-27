@@ -447,6 +447,30 @@ export function Auth({ method, require = null, load }) {
     expect(linked?.trace.dynamicLoads.map((load) => load.text)).toStrictEqual(['import(method)']);
   });
 
+  it('says whether it names a declaration file, for the Function to carry them', async () => {
+    const dir = await project();
+    const linked = async () => {
+      return bundleLinkedExternals({
+        projectDir: dir,
+        files: [],
+        distDir: path.join(dir, '.next'),
+        workDir: path.join(dir, 'work'),
+        kind: 'app',
+        ids: [ID],
+        wasm: new WasmCollector(),
+      });
+    };
+
+    await expect(linked()).resolves.toHaveProperty('namesDeclarations', false);
+
+    await writeFile(
+      path.join(dir, 'node_modules', 'esm-package2', 'correct.js'),
+      "export const isDeclaration = (name) => name.endsWith('.d.mts');\n",
+    );
+
+    await expect(linked()).resolves.toHaveProperty('namesDeclarations', true);
+  });
+
   /** Rolldown writes `createRequire` by its own name, whatever the module imports it as. */
   it('loads by a `require` it makes with `createRequire`, imported under another name', async () => {
     const dir = await project();
@@ -522,7 +546,7 @@ describe('the names a chunk imports linked packages by', () => {
   });
 
   it('are read in a moment off a chunk that holds a long word, an image written as text', () => {
-    // Every character of the word began another search of the rest of it: 35 seconds for this one,
+    // Every character of the word began another search of the rest of it: 19 seconds for this one,
     // of a plan that reads every chunk of an application too large for one Function.
     const image = 'ab01'.repeat(50_000);
 

@@ -55,6 +55,9 @@ export interface DeployConfig {
 
 /** A resource already on the account that every Function is bound to; a deploy never changes it. */
 type ResourceBinding =
+  | { type: 'kv'; id: string }
+  | { type: 'r2'; bucket: string; jurisdiction?: string | undefined }
+  | { type: 'd1'; id: string }
   | { type: 'hyperdrive'; id: string }
   | { type: 'service'; service: string; entrypoint?: string | undefined }
   // eslint-disable-next-line unicorn/no-keyword-prefix -- Cloudflare's and Wrangler's own name for it.

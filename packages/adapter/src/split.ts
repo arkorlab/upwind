@@ -22,8 +22,9 @@ import {
 } from './plan.ts';
 import { codeModules } from './source-maps.ts';
 import type { SplitBudget } from './split-budget.ts';
-import { ownFiles, reachedFiles, type TracedBuild } from './swept-traces.ts';
-import { filesReadBy, inlineAssetFiles } from './traced-files.ts';
+import { type Build, filesReadBy } from './stray-declarations.ts';
+import { ownFiles, reachedFiles } from './swept-traces.ts';
+import { inlineAssetFiles } from './traced-files.ts';
 
 /**
  * Splitting an application's routes across app Functions: what the Functions of a plan are weighed
@@ -102,7 +103,7 @@ export interface BasePart {
 }
 
 /** What the planner is handed, beyond the routes and the budgets. */
-export interface SplitInput extends TracedBuild {
+export interface SplitInput extends Build {
   readonly routes: readonly RouteCode[];
   readonly shipped: readonly ShippedBlob[];
   /**
@@ -329,7 +330,7 @@ async function piecesOf(route: RouteCode, input: SplitInput, weights: Weights): 
   }
   const read =
     route.edge === undefined
-      ? filesReadBy([route], input)
+      ? filesReadBy([route], input).files
       : inlineAssetFiles([route.edge], input.projectDir, input.distDir);
   for (const file of read) {
     const name = `f:${file.name}`;

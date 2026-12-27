@@ -94,6 +94,8 @@ export interface FakeCloudflare {
   readonly kv: Map<string, { id: string; title: string }>;
   readonly buckets: Map<string, Map<string, { bytes: Uint8Array; contentType: string }>>;
   readonly d1: Map<string, { uuid: string; name: string }>;
+  /** The jurisdiction of each bucket made in one, by its name: the account has it nowhere else. */
+  readonly jurisdictions: Map<string, string>;
   /** Hyperdrive configurations, by id: what a deploy binds and never makes. */
   readonly hyperdrive: Map<string, { id: string; name: string }>;
   /** Secrets Stores, by id, and the names of the secrets each holds: never their values. */
@@ -182,6 +184,20 @@ export function bindingText(version: FakeVersion, name: string): string | undefi
   return bindings.find((binding) => binding.name === name)?.text;
 }
 
+/** Every variable a version was uploaded with, by its name; no secret, which no listing shows. */
+export function textBindings(version: FakeVersion): Record<string, string> {
+  const bindings = (version.metadata['bindings'] ?? []) as readonly {
+    readonly type?: string;
+    readonly name?: string;
+    readonly text?: string;
+  }[];
+  return Object.fromEntries(
+    bindings.flatMap(({ type, name, text }) =>
+      type === 'plain_text' && name !== undefined && text !== undefined ? [[name, text]] : [],
+    ),
+  );
+}
+
 /** A version as a listing of versions shows it. */
 function summaryOf(version: FakeVersion): Record<string, unknown> {
   return {
@@ -258,6 +274,7 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
   const kv = new Map<string, { id: string; title: string }>();
   const buckets = new Map<string, Map<string, { bytes: Uint8Array; contentType: string }>>();
   const d1 = new Map<string, { uuid: string; name: string }>();
+  const jurisdictions = new Map<string, string>();
   const hyperdrive = new Map<string, { id: string; name: string }>();
   const secretsStores = new Map<string, Set<string>>();
   const secretScopes = new Map<string, readonly string[]>();
@@ -269,6 +286,11 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
     checkBindings: false,
   };
 
+  /** Whether the account holds the bucket in that jurisdiction, or in none where none is asked for. */
+  function holdsBucket(name: string, jurisdiction: string | null | undefined): boolean {
+    return buckets.has(name) && jurisdictions.get(name) === (jurisdiction ?? undefined);
+  }
+
   /** A store an upload binds that the account does not hold; nothing where it holds them all. */
   function unheld(metadata: Record<string, unknown>): string | undefined {
     const bindings = (metadata['bindings'] ?? []) as readonly {
@@ -276,6 +298,8 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
       readonly name: string;
       readonly namespace_id?: string;
       readonly bucket_name?: string;
+      readonly jurisdiction?: string;
+      readonly database_id?: string;
       readonly id?: string;
       readonly service?: string;
       readonly script_name?: string;
@@ -288,10 +312,10 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
           return !kv.has(binding.namespace_id ?? '');
         }
         case 'r2_bucket': {
-          return !buckets.has(binding.bucket_name ?? '');
+          return !holdsBucket(binding.bucket_name ?? '', binding.jurisdiction);
         }
         case 'd1': {
-          return !d1.has(binding.id ?? '');
+          return !d1.has(binding.database_id ?? '');
         }
         case 'hyperdrive': {
           return !hyperdrive.has(binding.id ?? '');
@@ -387,6 +411,20 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
         }
         scripts.set(body.name, created);
         return envelope({ id: body.name, name: body.name });
+      },
+    },
+    {
+      method: 'GET',
+      path: /^\/workers\/workers\/([^/]+)$/u,
+      answer: (_, match) => {
+        const target = scriptOr(match);
+        if (target instanceof Response) {
+          return target;
+        }
+        // As Cloudflare dates a Worker's last deployment: null for one never deployed.
+        const deployedOn =
+          target.deployments.length > 0 ? new Date(UPLOADS_FROM).toISOString() : null;
+        return envelope({ id: target.name, name: target.name, deployed_on: deployedOn });
       },
     },
     {
@@ -637,6 +675,14 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
       },
     },
     {
+      method: 'GET',
+      path: /^\/storage\/kv\/namespaces\/([^/]+)$/u,
+      answer: (_, match) => {
+        const namespace = kv.get(match[1] ?? '');
+        return namespace === undefined ? notFound('namespace') : envelope(namespace);
+      },
+    },
+    {
       method: 'DELETE',
       path: /^\/storage\/kv\/namespaces\/([^/]+)$/u,
       answer: (_, match) => (kv.delete(match[1] ?? '') ? envelope(null) : notFound('namespace')),
@@ -656,9 +702,11 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
     {
       method: 'GET',
       path: /^\/r2\/buckets\/([^/]+)$/u,
-      answer: (_, match) => {
+      answer: (request, match) => {
         const name = match[1] ?? '';
-        return buckets.has(name) ? envelope({ name }) : notFound('bucket');
+        return holdsBucket(name, request.headers.get('cf-r2-jurisdiction'))
+          ? envelope({ name })
+          : notFound('bucket');
       },
     },
     {
@@ -756,6 +804,14 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
       },
     },
     {
+      method: 'GET',
+      path: /^\/d1\/database\/([^/]+)$/u,
+      answer: (_, match) => {
+        const database = d1.get(match[1] ?? '');
+        return database === undefined ? notFound('database') : envelope(database);
+      },
+    },
+    {
       method: 'DELETE',
       path: /^\/d1\/database\/([^/]+)$/u,
       answer: (_, match) => (d1.delete(match[1] ?? '') ? envelope(null) : notFound('database')),
@@ -831,6 +887,7 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
     kv,
     buckets,
     d1,
+    jurisdictions,
     hyperdrive,
     secretsStores,
     secretScopes,

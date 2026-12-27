@@ -40,13 +40,13 @@ description: 1 つの Cloudflare Worker に収まらないアプリは、設定�
 分割したビルドは、理由、Function の数、それぞれのサイズを表示します。
 
 ```text nocopy
-@stayingupwind/adapter: with every route in it, the app server bundle would be 69.2 MiB, over the 64.0 MiB limit. Building 4 app Functions instead, each with some of the routes (functions.split).
+@stayingupwind/adapter: with every route in it, the app server bundle would be 69.3 MiB, over the 64.0 MiB limit. Building 4 app Functions instead, each with some of the routes (functions.split).
 …
 @stayingupwind/adapter: the routes are split across 4 app Functions
-  app: 19.3 MiB, 19.1 MiB of it code
-  app-2: 19.3 MiB, 19.2 MiB of it code
-  app-3: 19.6 MiB, 19.4 MiB of it code
-  app-4: 19.1 MiB, 19.0 MiB of it code
+  app: 19.3 MiB, 19.2 MiB of it code
+  app-2: 19.4 MiB, 19.2 MiB of it code
+  app-3: 19.6 MiB, 19.5 MiB of it code
+  app-4: 19.2 MiB, 19.0 MiB of it code
 ```
 
 `upwind deploy` が表示する計画にも、同じ Worker が名前とサイズ付きで並びます。`upwind deploy --dry-run` なら、デプロイする前に確認できます。
@@ -86,6 +86,22 @@ description: 1 つの Cloudflare Worker に収まらないアプリは、設定�
 数値は、2026 年 12 月 27 日のビルドをそれぞれ 5 回起動した中央値です。Cloudflare のマシンでは数値は変わりますが、傾向は同じです。
 
 64 MiB 以内のアプリでも、Cloudflare が起動に許す 1 秒を超えることがあります。その場合、Cloudflare は `Script startup exceeded CPU time limit` でデプロイを拒否します。[`functions.split` を `true`](#choosing-the-sizes-yourself) にすると、各 Worker がコンパイルするコードが減ります :badge[次のリリース]{tone="next"}。0.9.0 では、[Function を小さくしてください](#making-a-function-smaller)。
+
+## ビルドに必要なメモリ
+
+まず `next build` がアプリをコンパイルし、続いて Upwind がそのサーバーコードをバンドルします。順番に実行されるため、必要なメモリは 2 つのうち大きいほうです。
+
+| サーバーコード | `next build` | Upwind 0.9.0 | Upwind :badge[次のリリース]{tone="next"} |
+| -------------- | ------------ | ------------ | ---------------------------------------- |
+| 33 MiB         | 1.9 GiB      | 3.4 GiB      | 1.6 GiB                                  |
+| 64 MiB         | 3.4 GiB      | 6.0 GiB      | 1.6 GiB                                  |
+| 126 MiB        | 6.1 GiB      | 10.5 GiB     | 1.7 GiB                                  |
+
+0.9.0 では、大規模なアプリの場合、Function のサイズがわかる前に Upwind の処理でメモリ不足になることがあります。次のリリースではコードを数 MB ずつコンパイルするため、大規模なビルドで使うメモリの大半は `next build` のものになります。ただし 1 つのファイルは分けずにコンパイルするため、全ルートで共有するコードなどが非常に大きな 1 ファイルになっていると、必要なメモリは増えます。
+
+アプリを分割しても、必要なメモリは増えません。Function を 1 つずつバンドルするためです。ただし、時間は長くかかります。126 MiB のアプリでは、1 つの Function に収まらないとわかるまでに 15 秒、分割まで終えるのに 40 秒かかりました。
+
+この表は、式や関数がコードのほとんどを占める生成アプリを、Next.js 16.5 と Turbopack でビルドして測った値です。長い文字列が多いコードなら、必要なメモリはこれより少なくなります。測定に使ったマシン、測定ごとのばらつき、再現方法は[レポート](https://github.com/arkorlab/upwind/blob/main/benchmarks/large-app/REPORT.md)にあります。
 
 ## サイズを自分で決める
 
@@ -135,6 +151,8 @@ How to make a Function smaller, and when its routes can be split: https://upwind
 | `the routes of this application do not fit in 32 Workers`                                 | 大きいルートから小さくします。エラーにはルートがサイズ順に並びます。                                                                                                                                                                                  |
 | `the <function> server bundle is … MiB` に続く `It holds <routes>`                        | 計画では収まる見込みだった Function が、実際には上限を超えました。エラーに表示されたファイルから見直してください。                                                                                                                                    |
 | `functions.split is false in <file>`                                                      | この設定を削除すると、ルートが分割されます。                                                                                                                                                                                                          |
+
+Function 1 個についてのエラーには、大きいモジュールの上位 5 個が表示されます。:badge[次のリリース]{tone="next"} アプリのコードは `app.cjs` など 1 つか少数のモジュールにまとめられるため、そのコードに入っているビルド済みファイルとパッケージも大きい順に 5 つ表示します。小さなモジュールの合計がどのモジュールよりも大きいときは、その個数と合計サイズも表示します。[プリレンダリング済みページ](#large-prerendered-pages)と `public/` の小さなファイルの合計や、同じ名前のファイルの合計です。
 
 ## 大きなプリレンダリング済みページ
 

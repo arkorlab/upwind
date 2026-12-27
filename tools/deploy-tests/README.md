@@ -137,10 +137,10 @@ That size limit is the host's where it takes a Function at less than the platfor
 size, rather than until it fits 64 MiB and the host refuses the upload. The workflow sets it from
 `HOST_FUNCTION_LIMIT_BYTES`, the most the host its runs deploy to takes a Worker at (62914560 bytes,
 60 MiB), for a host's shards alone. Unset or empty, the build is told nothing, and the limit is 64
-MiB. The adapter reads it only beside a cache host, so a build with the adapter alone is the same
-with it or without; a value that is not a whole number of bytes from 1 to 64 MiB fails the build.
-For `account` and `cloudflare` it is what has an application [split](#an-application-split-across-functions);
-`node`, which has no such limit, is not told it.
+MiB. The adapter reads it only beside a cache host or where it splits routes by size, so a host's
+build with the adapter alone is the same with it or without; a value that is not a whole number of
+bytes from 1 to 64 MiB fails the build. For `account` and `cloudflare` it is what has an application
+[split](#an-application-split-across-functions); `node`, which has no such limit, is not told it.
 
 ### What a host's run keeps
 

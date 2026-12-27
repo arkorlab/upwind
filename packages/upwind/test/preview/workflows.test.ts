@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { CLOUDFLARE_WORKFLOW_BUNDLE_VERSION } from '@stayingupwind/core/bundle';
-import { bundleWorker, type LocalStack } from '@stayingupwind/local';
+import { bundleWorker, type ServedStack } from '@stayingupwind/local';
 import { describe, expect, it } from 'vitest';
 
 import { ownVersion } from '../../src/manifest.ts';
@@ -84,7 +84,7 @@ interface Status {
   readonly output?: unknown;
 }
 
-async function ask(stack: LocalStack, operation: string, binding = 'JOBS'): Promise<unknown> {
+async function ask(stack: ServedStack, operation: string, binding = 'JOBS'): Promise<unknown> {
   const url = new URL(operation, stack.url);
   url.searchParams.set('binding', binding);
   url.searchParams.set('id', 'same-id');
@@ -95,7 +95,7 @@ async function ask(stack: LocalStack, operation: string, binding = 'JOBS'): Prom
   return response.json();
 }
 
-async function status(stack: LocalStack, binding = 'JOBS'): Promise<Status> {
+async function status(stack: ServedStack, binding = 'JOBS'): Promise<Status> {
   return (await ask(stack, '/status', binding)) as Status;
 }
 
@@ -104,14 +104,14 @@ async function endedBeforeServing(running: Promise<number>): Promise<never> {
   throw new Error('preview stopped before serving');
 }
 
-async function duplicateCreateFails(stack: LocalStack): Promise<void> {
+async function duplicateCreateFails(stack: ServedStack): Promise<void> {
   const duplicate = await fetch(new URL('/create?id=same-id&binding=JOBS', stack.url));
 
   expect(duplicate.status).toBe(400);
   await expect(duplicate.text()).resolves.toMatch(/already exists/iu);
 }
 
-async function batchesAndDeletion(stack: LocalStack): Promise<void> {
+async function batchesAndDeletion(stack: ServedStack): Promise<void> {
   await expect(ask(stack, '/batch', 'OTHER')).resolves.toStrictEqual([{ id: 'legacy-batch' }]);
   await expect(ask(stack, '/batchObject', 'OTHER')).resolves.toStrictEqual({
     created: [{ id: 'object-batch' }],
@@ -128,7 +128,7 @@ async function batchesAndDeletion(stack: LocalStack): Promise<void> {
 describe('built native Workflows in upwind preview', () => {
   it('runs native controls, steps, events and explicit local stores through the public SDK', async () => {
     const dir = await builtProject();
-    const served = Promise.withResolvers<LocalStack>();
+    const served = Promise.withResolvers<ServedStack>();
     const stopped = Promise.withResolvers<undefined>();
     const running = runPreview(
       {

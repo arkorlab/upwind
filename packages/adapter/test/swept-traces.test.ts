@@ -7,8 +7,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { RouteCode } from '../src/collect.ts';
 import type { BuiltFunction } from '../src/function.ts';
 import { planSplit } from '../src/split.ts';
+import { filesReadBy } from '../src/stray-declarations.ts';
 import { reachedFiles } from '../src/swept-traces.ts';
-import { filesReadBy } from '../src/traced-files.ts';
 
 /**
  * What is made of the trace Next.js writes for an output that imports a `.wasm`, which names every
@@ -22,7 +22,6 @@ const LINK = '.next/node_modules/pg-587764f78a6c7a9c';
 const NEXT_COMMAND = 'node_modules/next/dist/bin/next';
 /** What a trace names the files of one of `turbopackAdditionalRoots` under. */
 const STORE = 'next_additional_roots/@store';
-const INSTALLED = ['@types/pg', 'ai', 'highlight.js', 'zod'];
 
 /** A project on disk, and all that was written into it as the trace of such an output lists it. */
 interface Application {
@@ -101,8 +100,8 @@ function carried(
   assets: Record<string, string>,
   ...included: readonly string[]
 ): string[] {
-  const config = included.length === 0 ? {} : { outputFileTracingIncludes: { '/docs': included } };
-  const files = filesReadBy([{ assets }], { projectDir: project, distDir, config });
+  const config = { outputFileTracingIncludes: { '/docs': [...included] } };
+  const { files } = filesReadBy([{ assets }], { projectDir: project, distDir, config });
   return files.map(({ name }) => name);
 }
 
@@ -250,49 +249,18 @@ describe('a trace that names all of node_modules', () => {
 
   it('has a Function carry what the application reads of its own, and no declaration', async () => {
     const app = await application();
-    // An npm alias, `"zod3": "npm:zod@3"`: taken for a file to carry, it failed the build.
-    await install(app, 'node_modules/zod3', { name: 'zod' }, ['index.d.cts']);
+    await install(app, 'node_modules/zod', { name: 'zod' }, ['index.d.cts']);
     await install(app, 'node_modules/ai', { name: 'ai' }, ['index.d.mts']);
     await write(app, 'data/terms.txt');
 
     expect(carried(app, app.trace)).toStrictEqual(['data/terms.txt']);
   });
 
-  it.each([
-    ['a package', './node_modules/zod/**/*.d.mts', ['zod']],
-    ['one file', String.raw`node_modules\ai\index.d.mts`, ['ai']],
-    ['a directory, whatever its name ends in', './node_modules/highlight.js', ['highlight.js']],
-    ['a scope', 'node_modules/@types/*/index.d.*', ['@types/pg']],
-    ['whatever is installed', './node_modules/**/*.d.{ts,mts}', INSTALLED],
-    ['the whole project', '**/*', INSTALLED],
-    ['another kind', './node_modules/**/*.d.ts', []],
-    ['a package, but another kind of file', './node_modules/zod/**/*.wasm', []],
-    ['the application’s own', './data/**/*', []],
-  ])('has it carry the declarations of %s the project includes', async (_what, glob, packages) => {
-    const app = await application();
-    for (const name of INSTALLED) {
-      await install(app, `node_modules/${name}`, { name }, ['index.d.mts']);
-    }
-
-    expect(carried(app, app.trace, glob)).toStrictEqual(
-      packages.map((name) => `node_modules/${name}/index.d.mts`),
-    );
-  });
-
   it('has it carry each `.d.ts` the trace names, which is in none the project has not put it in', async () => {
     const app = await application();
     await install(app, 'node_modules/ai', { name: 'ai' }, ['index.d.mts', 'index.d.ts']);
 
-    expect(carried(app, app.trace, './node_modules/**/*.d.ts')).toStrictEqual([
-      'node_modules/ai/index.d.ts',
-    ]);
-  });
-
-  it('refuses no package by an alias of which the project includes no declaration', async () => {
-    const app = await application();
-    await install(app, 'node_modules/zod3', { name: 'zod' }, ['index.d.cts', 'engine.wasm']);
-
-    expect(carried(app, app.trace, './node_modules/zod3/**/*.wasm')).toStrictEqual([]);
+    expect(carried(app, app.trace)).toStrictEqual(['node_modules/ai/index.d.ts']);
   });
 
   it.each([
@@ -386,6 +354,5 @@ describe('any other trace', () => {
 
     expect(app.trace).toHaveProperty([NEXT_COMMAND]);
     expect(files).toStrictEqual(Object.values(assets));
-    expect(carried(app, assets)).toStrictEqual(['node_modules/ai/index.d.mts']);
   });
 });

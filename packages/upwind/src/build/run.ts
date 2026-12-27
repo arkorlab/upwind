@@ -24,6 +24,7 @@ import { localResourcesEntry, PROJECT_DIR_ENV } from '../resources/entry-path.ts
 import { noteBuildOutput } from '../telemetry.ts';
 import type { BuildOptions } from './args.ts';
 import { noteFailedBuild } from './failed.ts';
+import { isVercelsOwnBuild } from './vercel.ts';
 
 /**
  * `upwind build` — the project's own `next build`, with the adapter named.
@@ -145,30 +146,6 @@ function bunPreload(adapterEnv: Readonly<Record<string, string>>): string[] {
     return [];
   }
   return ['--preload', fileURLToPath(localResourcesEntry())];
-}
-
-/**
- * A build on Vercel, where the one thing this command adds is the one thing not to do.
- *
- * Vercel sets `VERCEL` on every build it runs, and a build there is Vercel's. An adapter named in it
- * takes the deployment over: `next build` writes a bundle under `.arkor/`, which Vercel does not
- * read — and on the Next.js this repository builds against, 16.3, it stops writing the file traces
- * Vercel's own build does (`next-server.js.nft.json` and `next-minimal-server.js.nft.json` are
- * absent from `.next/` when an adapter is named, and written when none is). So on Vercel this
- * command is the project's own `next build` and nothing else: no adapter, and no storage published
- * for one (`storageEnv`).
- *
- * `NEXT_ADAPTER_PATH` still wins, for the build that means it. A job that runs on Vercel to produce
- * a bundle rather than a Vercel deployment names the adapter in the environment and gets one, which
- * is the same sentence this command has always honoured.
- */
-function isVercelsOwnBuild(): boolean {
-  const named = process.env[ADAPTER_PATH_ENV];
-  if (named !== undefined && named !== '') {
-    return false;
-  }
-  const vercel = process.env['VERCEL'];
-  return vercel !== undefined && vercel !== '';
 }
 
 /**

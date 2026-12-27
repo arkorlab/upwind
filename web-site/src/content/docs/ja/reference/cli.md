@@ -58,7 +58,7 @@ upwind telemetry [status | enable | disable]
 | 不正なオプション                | 標準エラー出力に `upwind: <message>` と、そのコマンドのヘルプの参照方法を表示                                                                                                                                                                                                          | `1`        |
 | その他の未捕捉エラー            | 標準エラー出力に `upwind: <message>` と、次に説明する要約を表示                                                                                                                                                                                                                        | `1`        |
 
-24.10 より古い Node.js では、`telemetry` 以外のどのコマンドも、プロジェクトを読む前に停止し、必要な Node.js と、npx がその実行用に用意する Node.js で同じコマンドを実行する方法を表示します。終了コードは `1`、stage は `unsupported-node` で、`--json` のオブジェクトにも同じ内容が入ります。[Node.js が古い](/docs/resources/troubleshooting#nodejs-is-too-old)をご覧ください。
+24.10 より古い Node.js では、`telemetry` 以外のどのコマンドも、プロジェクトを読む前に停止し、必要な Node.js と、npx がその実行用に用意する Node.js で同じコマンドを実行する方法を表示します。終了コードは `1`、stage は `unsupported-node` で、`--json` のオブジェクトにも同じ内容が入ります。:badge[次のリリース]{tone="next"} [Vercel での](#on-vercel) `upwind build` は、古い Node.js でもそのまま動きます。[Node.js が古い](/docs/resources/troubleshooting#nodejs-is-too-old)をご覧ください。
 
 **失敗時の要約。** `preview`、`inspect`、`try`、`migrate`、`deploy`、`deployments`、`rollback`、`destroy` は、失敗した実行の最後に、Issue にそのまま貼り付けられる要約を表示します。ほかのコマンドも、未捕捉のエラーの後に表示します。内容は、upwind と Node.js のバージョン、OS、コマンド、どの段階まで進んだか、エラーの識別子、次に実行するコマンドです。エラーメッセージ自体は含みません。未知のコマンドや、使えない引数のエラーでは表示しません。
 
@@ -364,7 +364,7 @@ upwind preview [directory] [-p <port>] [--env-file <file>]... [--check [--json] 
 - プロジェクトのファイルがビルドより新しい（`the build is older than N files of the project (…)`）
 - ランタイムキャッシュホストなしでビルドされた Function があり、キャッシュの読み取りが常にミスになる
 - `deploy.storage` にストレージの指定がある（プレビューは起動時に空で停止時に消える独自のストレージをバインド）
-- `deploy.bindings` にリソースの指定がある（バインドされるのはデプロイ後だけで、プレビューは代わりのものを用意しない）
+- `deploy.bindings` にリソースの指定がある（バインドされるのはデプロイ後だけで、プレビューは代わりのものを用意しない。:badge[次のリリース]{tone="next"} KV 名前空間、R2 バケット、D1 データベースの代わりには空のものをバインドし、そのことを警告する）
 - ビルドで cron ジョブを宣言しているのに `--crons` が未指定
 - `--crons` を指定したのにジョブがない
 - ログイン機能があるのに `AUTH_SECRET`、`BETTER_AUTH_SECRET`、`BETTER_AUTH_SECRETS` のいずれにも値がない
@@ -372,7 +372,7 @@ upwind preview [directory] [-p <port>] [--env-file <file>]... [--check [--json] 
 
 **`--check`。** 実行中は、現在の段階と経過時間を標準エラー出力に表示します。最後に、判定した数、合格した数、失敗した数、判定しなかった数と、`deploy.checks` の各項目のステータスを表示します。チェックの対象、出力、`--json` のフィールドは[ビルドをチェックする](/docs/deploy/preview#check-a-build)を参照してください。
 
-**cron ジョブ。** `--crons` を指定すると、ジョブごとに対象パスへ `GET` リクエストを送ります。`user-agent: upwind-cron/1.0` と `x-vercel-cron-schedule` ヘッダーを付け、`CRON_SECRET` が設定されていれば `Authorization: Bearer <CRON_SECRET>` も付けます。スケジュールは UTC です。
+**cron ジョブ。** `--crons` を指定すると、ジョブごとに対象パスへ `GET` リクエストを送ります。`user-agent: upwind-cron/1.0` と `x-vercel-cron-schedule` ヘッダーを付け、`CRON_SECRET` が設定されていれば `Authorization: Bearer <CRON_SECRET>` も付けます。スケジュールは UTC です。:badge[次のリリース]{tone="next"} `CRON_SECRET` の値がヘッダーでそのまま送れない場合は、配信を始めずに停止します（[スケジュール実行](/docs/storage/scheduled-work#cron_secret)）。
 
 **終了コード。** 手動停止またはチェック成功時は `0` です。チェックの失敗や未完了、バンドルの欠落、ポートの使用中、その他のエラーでは `1` です。起動中にシグナルを受けると `128 + n` で即座に終了します。配信開始後は最初の Ctrl-C で正常に停止し、2 回目で即座に終了します。
 
@@ -440,7 +440,7 @@ upwind deploy [directory] [--dry-run] [--build-only | --prebuilt] [--env-file <f
 - `--message is N characters, over the 200 kept`
 - `--prebuilt deploys a build and --build-only stops before deploying; give one`
 
-**認証情報。** `deploy` は `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` の前後の空白を取り除いて読み込み、プロジェクトのコードを実行する前に Cloudflare の認証情報を含む環境変数をすべて削除します。対象は `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_API_KEY`、`CLOUDFLARE_API_USER_SERVICE_KEY`、`CLOUDFLARE_EMAIL`、`CF_ACCOUNT_ID`、`CF_API_KEY`、`CF_API_TOKEN`、`CF_EMAIL` です。アカウント ID を指定しない場合、トークンでアクセスできるアカウントは 1 つに限られている必要があります。それ以外では `the API token reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID` または `the API token reaches no account; give it access to the one to deploy to` と表示してデプロイを停止します。トークンには **Workers Scripts Edit**、**Workers KV Storage Edit**、**Workers R2 Storage Edit** が必要で、`deploy.storage` にデータベースを指定した場合は **D1 Edit** も必要です。`CLOUDFLARE_API_TOKEN` がない場合、`deploy`（`--build-only` を除く）、`deployments`、`rollback`、`destroy` は、その CLI がプロジェクトのディレクトリーで使うプロファイルについて、`cf auth login` のログイン、なければ `wrangler login` のログインを使い、`upwind: reaching the account with the cf login` と表示します。このときアカウントに関するメッセージではログインを名指しします（`the cf login reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`）。[cf または Wrangler のログインを使う](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login) を参照してください。
+**認証情報。** `deploy` は `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` の前後の空白を取り除いて読み込み、プロジェクトのコードを実行する前に Cloudflare の認証情報を含む環境変数をすべて削除します。対象は `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_API_KEY`、`CLOUDFLARE_API_USER_SERVICE_KEY`、`CLOUDFLARE_EMAIL`、`CF_ACCOUNT_ID`、`CF_API_KEY`、`CF_API_TOKEN`、`CF_EMAIL` です。:badge[次のリリース]{tone="next"} `CF_PAGES_UPLOAD_JWT`、`CLOUDFLARE_ACCESS_CLIENT_ID`、`CLOUDFLARE_ACCESS_CLIENT_SECRET`、`CLOUDFLARE_API_HEADERS`、`CLOUDFLARE_CUSTOM_HEADERS`、`TUNNEL_MANAGEMENT_TOKEN`、`TUNNEL_TOKEN`、`WRANGLER_BASIN_SQL_AUTH_TOKEN`、`WRANGLER_CF_AUTHORIZATION_TOKEN` も削除します。アカウント ID を指定しない場合、トークンでアクセスできるアカウントは 1 つに限られている必要があります。それ以外では `the API token reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID` または `the API token reaches no account; give it access to the one to deploy to` と表示してデプロイを停止します。トークンには **Workers Scripts Edit**、**Workers KV Storage Edit**、**Workers R2 Storage Edit** が必要で、`deploy.storage` にデータベースを指定した場合は **D1 Edit** も必要です。`CLOUDFLARE_API_TOKEN` がない場合、`deploy`（`--build-only` を除く）、`deployments`、`rollback`、`destroy` は、その CLI がプロジェクトのディレクトリーで使うプロファイルについて、`cf auth login` のログイン、なければ `wrangler login` のログインを使い、`upwind: reaching the account with the cf login` と表示します。このときアカウントに関するメッセージではログインを名指しします（`the cf login reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`）。[cf または Wrangler のログインを使う](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login) を参照してください。
 
 **シークレット。** `deploy.secrets` の各名前に対応する値をこのプロセスの環境から読み取ります。環境変数は env ファイルに優先します。記載した名前の値がどこにもなければデプロイを停止します。次のシークレットは拒否されます。
 
@@ -496,7 +496,7 @@ upwind: 2 things stop this deployment:
 
 **結果。** 成功した実行では、最初に URL を、続けてかかった時間、各チェックのステータス、整理の内容を表示します。失敗した実行は[失敗時の要約](#global-behaviour)で終わります。[デプロイ時の表示](/docs/deploy/cloudflare#what-a-deploy-prints)を参照してください。
 
-**`--json`。** 成否にかかわらず標準出力に JSON オブジェクトを 1 つ出力し、ビルドの出力を含め、それ以外はすべて標準エラー出力に出力します。このオブジェクトには常に `command`、`ok`、`exitCode` が含まれます。`mode`（`dry-run`、`build-only`、`deploy` のいずれか）、`prebuilt`、`project`、`deploymentId`、`stage`、`plan`、`outcome`、`warnings`、`problems`、`durationMs`、`took`、`diagnostics`、`error` は、実行がその段階まで進んだ場合や、その形で失敗した場合にだけ含まれます。たとえば、ビルドの前に拒否された実行には `plan` も `outcome` もなく、成功した実行には `problems` がありません。`plan.functions` は、このデプロイの Function を `{ name, worker, bytes }` の形で列挙します。`bytes` は非圧縮サイズです :badge[次のリリース]{tone="next"}。使えない引数で停止したときも JSON オブジェクトを 1 つ出力します。
+**`--json`。** 成否にかかわらず標準出力に JSON オブジェクトを 1 つ出力し、ビルドの出力を含め、それ以外はすべて標準エラー出力に出力します。このオブジェクトには常に `command`、`ok`、`exitCode` が含まれます。`mode`（`dry-run`、`build-only`、`deploy` のいずれか）、`prebuilt`、`project`、`deploymentId`、`stage`、`plan`、`outcome`、`warnings`、`problems`、`durationMs`、`took`、`diagnostics`、`error` は、実行がその段階まで進んだ場合や、その形で失敗した場合にだけ含まれます。たとえば、ビルドの前に拒否された実行には `plan` も `outcome` もなく、成功した実行には `problems` がありません。`plan.functions` は、このデプロイの Function を `{ name, worker, bytes }` の形で列挙します。`bytes` は非圧縮サイズです :badge[次のリリース]{tone="next"}。使えない引数で停止したときも JSON オブジェクトを 1 つ出力します。:badge[次のリリース]{tone="next"} アカウントを読み取った場合、`plan.live` にはエッジが配信しているもの（`deploymentId`、`versionId`、`percentage`。初回デプロイの前は `[]`）、`plan.lastDeployedBy` にはプロジェクトを最後にデプロイしたパッケージ（アカウントに記録がなければ `null`）、`plan.package` にはこのパッケージが入ります。
 
 **デプロイで作成するもの。** プロジェクト名が `shop` の場合を示します。
 
@@ -509,7 +509,7 @@ upwind: 2 things stop this deployment:
 
 `deploy.bindings` で指定するリソースは、すでにアカウントにあるものです。デプロイはバインドするだけで、作成、変更、削除はしません。[アカウントにある既存のリソース](/docs/deploy/cloudflare#resources-already-on-your-account)を参照してください。
 
-プロジェクト名には `deploy.name` または規則に合わせたパッケージ名（スコープを外して小文字にし、連続する英数字以外の文字をハイフン 1 つに置換して 24 文字に制限）を使います。どちらも使えない場合は ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.config.ts — 2 to 24 lowercase letters, digits and single hyphens, from a letter`` と表示してデプロイを停止します。[設定リファレンス](/docs/reference/configuration#deploy)を参照してください。
+プロジェクト名には `deploy.name` または規則に合わせたパッケージ名（スコープを外して小文字にし、連続する英数字以外の文字をハイフン 1 つに置換して 24 文字に制限）を使います。どちらも使えない場合は ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.config.ts — 2 to 24 lowercase letters, digits and single hyphens, from a letter`` と表示してデプロイを停止します。:badge[次のリリース]{tone="next"} `deploy.name` がなく、最後にデプロイしたのが別のパッケージである場合（たとえば `@acme/web` と `@other/web` はどちらも `web` になります）、`deploy`、`rollback`、`destroy` は両方のパッケージ名を表示し、何も変更せずに停止します。[設定リファレンス](/docs/reference/configuration#the-project-name)を参照してください。
 
 **デプロイの成功後に、GitHub のスターについて 1 回だけ尋ねます。** 新しいデプロイを公開した後、`upwind deploy` が次のように 1 回だけ尋ねることがあります。
 

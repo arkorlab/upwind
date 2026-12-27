@@ -149,11 +149,11 @@ function functionRouting(): FunctionRoutingOptions | undefined {
 
 /**
  * The CLI declares what the adapter may do with a build's routes (`functionRouting`). Independently,
- * a named cache host can serve prefetch segments and completed
- * page bodies from bundle storage. Its `createBundleBlobReader` handles bodies that would put a
- * Function over its size limit, or over the host's own (`UPWIND_FUNCTION_LIMIT_BYTES_ENV`). Hosts
- * without a reader set `UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV` to `none`. Without a cache host, what
- * is left out is not read at all, nor is the host's limit unless the routes are split by size.
+ * a named cache host can serve prefetch segments and completed page bodies from bundle storage. Its
+ * `createBundleBlobReader` handles bodies that would put a Function over its size limit, or over the
+ * host's own (`UPWIND_FUNCTION_LIMIT_BYTES_ENV`). Hosts without a reader set
+ * `UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV` to `none`. Without a cache host, what is left out is not
+ * read at all, nor is the host's limit unless the routes are split by size.
  */
 export function environmentOptions(): EnvironmentOptions {
   const functions = functionRouting();

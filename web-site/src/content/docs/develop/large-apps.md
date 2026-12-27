@@ -40,13 +40,13 @@ The app is always built as one Function first, exactly as it would be otherwise,
 A build that splits says why, how many Functions it makes, and what each came to:
 
 ```text nocopy
-@stayingupwind/adapter: with every route in it, the app server bundle would be 69.2 MiB, over the 64.0 MiB limit. Building 4 app Functions instead, each with some of the routes (functions.split).
+@stayingupwind/adapter: with every route in it, the app server bundle would be 69.3 MiB, over the 64.0 MiB limit. Building 4 app Functions instead, each with some of the routes (functions.split).
 …
 @stayingupwind/adapter: the routes are split across 4 app Functions
-  app: 19.3 MiB, 19.1 MiB of it code
-  app-2: 19.3 MiB, 19.2 MiB of it code
-  app-3: 19.6 MiB, 19.4 MiB of it code
-  app-4: 19.1 MiB, 19.0 MiB of it code
+  app: 19.3 MiB, 19.2 MiB of it code
+  app-2: 19.4 MiB, 19.2 MiB of it code
+  app-3: 19.6 MiB, 19.5 MiB of it code
+  app-4: 19.2 MiB, 19.0 MiB of it code
 ```
 
 The plan `upwind deploy` prints, and `upwind deploy --dry-run` before anything is deployed, lists the same Workers with their names and sizes.
@@ -86,6 +86,22 @@ A build writes `.arkor/dependencies.json`, which records each Function's size un
 Each number is the median of five starts, with builds made on 2026-12-27. Cloudflare's machines give other numbers, in the same direction.
 
 An app within 64 MiB can still need more than the second Cloudflare gives a start. Cloudflare then refuses the deploy with `Script startup exceeded CPU time limit`, and [`functions.split: true`](#choosing-the-sizes-yourself) gives each Worker less to compile :badge[Next release]{tone="next"}. In 0.9.0, [make the Function smaller](#making-a-function-smaller) instead.
+
+## How much memory does a build take?
+
+`next build` compiles your app, and Upwind then bundles the server code it wrote. The two follow each other, so a build needs as much memory as the larger of them takes:
+
+| Server code | `next build` | Upwind 0.9.0 | Upwind :badge[Next release]{tone="next"} |
+| ----------- | ------------ | ------------ | ---------------------------------------- |
+| 33 MiB      | 1.9 GiB      | 3.4 GiB      | 1.6 GiB                                  |
+| 64 MiB      | 3.4 GiB      | 6.0 GiB      | 1.6 GiB                                  |
+| 126 MiB     | 6.1 GiB      | 10.5 GiB     | 1.7 GiB                                  |
+
+In 0.9.0, a large app can run out of memory in Upwind's part, before the build knows what its Functions weigh. The next release compiles the code a few megabytes at a time, and most of what a large build takes is then `next build`'s own. A single file is still compiled whole, so one very large file, such as code that every route shares, takes more.
+
+Splitting the app takes time, but no more memory, because its Functions are bundled one at a time. For the app of 126 MiB, Upwind's part of the build took 40 seconds, where it took 15 to find that the app was too large for one.
+
+These were measured with generated apps, built with Next.js 16.5 and Turbopack, whose code is nearly all functions and expressions. Code with many long strings takes less. [The report](https://github.com/arkorlab/upwind/blob/main/benchmarks/large-app/REPORT.md) has the machine, how far apart the runs were, and how to repeat them.
 
 ## Choosing the sizes yourself
 
@@ -135,6 +151,8 @@ How to make a Function smaller, and when its routes can be split: https://upwind
 | `the routes of this application do not fit in 32 Workers`                             | Make the largest routes smaller. The error lists them by size.                                                                                                                                                     |
 | `the <function> server bundle is … MiB`, then `It holds <routes>`                     | The plan expected that Function to fit, and it came out over the limit. Start with the files the error names.                                                                                                      |
 | `functions.split is false in <file>`                                                  | Remove the setting, and the routes are split.                                                                                                                                                                      |
+
+An error about one Function names its five heaviest modules. :badge[Next release]{tone="next"} Your app's code is bundled into one or a few of those, such as `app.cjs`, so the error also names the five heaviest of the built files and packages in that code. Where many small modules weigh more together than any one of these, it says how many and how much: your [prerendered pages](#large-prerendered-pages) and the small files of `public/`, or the files of one name.
 
 ## Large prerendered pages
 

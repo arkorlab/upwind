@@ -47,7 +47,8 @@ import {
   planRecord,
   routesOf,
 } from './split.ts';
-import { filesReadBy, inlineAssetFiles, type TracedFile } from './traced-files.ts';
+import { type FilesRead, filesReadBy, withFiles } from './stray-declarations.ts';
+import { inlineAssetFiles } from './traced-files.ts';
 import { wasmFunctionLayout, separateWasmRoutes } from './wasm-route-layout.ts';
 import { collectWasm, type WasmChunk } from './wasm.ts';
 
@@ -137,10 +138,7 @@ export interface FunctionsContext {
   readonly unsplit?: string | undefined;
   readonly staticBlobs: readonly { readonly sha256: string; readonly bytes: Uint8Array }[];
   /** What the entries read through `node:fs`, for the Function holding every route and the middleware's. */
-  readonly files: {
-    readonly app: readonly TracedFile[];
-    readonly middleware: readonly TracedFile[];
-  };
+  readonly files: { readonly app: FilesRead; readonly middleware: FilesRead };
   /** Whether the build carries the Workflow SDK, which every one of its Functions is told. */
   readonly workflowSdk: boolean;
   /**
@@ -197,7 +195,7 @@ export interface HeldRoutes {
   readonly routes: ReadonlySet<string>;
 }
 
-/** The runtime a route's code is built for, as `tracedFiles` asks it. */
+/** The runtime a route's code is built for, as `filesReadBy` asks it. */
 function runtimeOf(route: RouteCode): 'edge' | 'nodejs' {
   return route.edge === undefined ? 'nodejs' : 'edge';
 }
@@ -229,7 +227,7 @@ export function partsOf(
   chunks: readonly string[];
   wasm: readonly string[];
   blobs: readonly { readonly sha256: string; readonly bytes: Uint8Array }[];
-  files: readonly TracedFile[];
+  files: FilesRead;
   manifests: readonly TextModule[];
 } {
   if (held === undefined) {
@@ -335,7 +333,7 @@ export async function appFunctionInput(
       keptMaps: context.keptMaps,
     }),
     blobs: parts.blobs,
-    files: [...parts.files, ...inlineAssetFiles(edgeEntries, ctx.projectDir, ctx.distDir)],
+    ...withFiles(parts.files, inlineAssetFiles(edgeEntries, ctx.projectDir, ctx.distDir)),
     blobStore: context.blobs,
     deferSizeAudit,
     workflowSdk: context.workflowSdk,
@@ -396,10 +394,10 @@ export async function buildMiddlewareFunction(
       keptMaps: context.keptMaps,
     }),
     blobs: [],
-    files: [
-      ...context.files.middleware,
-      ...inlineAssetFiles(middleware.edge, ctx.projectDir, ctx.distDir),
-    ],
+    ...withFiles(
+      context.files.middleware,
+      inlineAssetFiles(middleware.edge, ctx.projectDir, ctx.distDir),
+    ),
     blobStore: context.blobs,
     workflowSdk: context.workflowSdk,
     previewData: context.previewData,
@@ -440,8 +438,12 @@ export function runtimeManifestJson(
 }
 
 /** A Function the build will upload as it is: held to Cloudflare's limit, which nothing raises. */
-function finalSize(name: string, built: BuiltFunction, holds?: string): void {
-  auditFunctionSize(name, { modules: built.spec.modules, size: built.dependencies.size, holds });
+function finalSize(
+  name: string,
+  { spec: { modules }, dependencies }: BuiltFunction,
+  holds?: string,
+): void {
+  auditFunctionSize(name, { modules, size: dependencies.size, contents: dependencies, holds });
 }
 
 /**

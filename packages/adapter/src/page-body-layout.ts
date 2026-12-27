@@ -5,6 +5,7 @@ import { blobModuleName } from './blobs.ts';
 import { collectPrerenders, type PrerenderCollection, type ShippedBlob } from './collect.ts';
 import {
   auditFunctionSize,
+  type CodeContents,
   type FunctionUpload,
   MAX_FUNCTION_BYTES,
   overLimit,
@@ -121,7 +122,7 @@ interface LaidOut {
       readonly spec:
         | { readonly modules: FunctionUpload['modules']; readonly runtime?: undefined }
         | { readonly runtime: 'node-container' };
-      readonly dependencies: { readonly size: FunctionUpload['size'] };
+      readonly dependencies: CodeContents & { readonly size: FunctionUpload['size'] };
     };
   }[];
   readonly bodiesLeftOut?: BodiesLeftOut | undefined;
@@ -151,6 +152,8 @@ interface Weighed {
   readonly size: FunctionUpload['size'];
   readonly over: string | undefined;
   readonly holds: string | undefined;
+  /** What its code is made of, which no body left out changes. */
+  readonly contents: CodeContents;
   /** The modules left in it, by name, and what they weigh. */
   readonly modules: Map<string, FunctionModule>;
   bytes: number;
@@ -170,8 +173,10 @@ function weighedFunctions(laidOut: LaidOut, limit: number): Weighed[] {
     // The archive has its own Node artifact limit; Worker module limits cannot weigh it.
     if (built.spec.runtime === 'node-container') return [];
     const modules = new Map(built.spec.modules.map((module) => [module.name, module]));
-    const { size } = built.dependencies;
-    return [{ name, size, over: pastLimit(size, limit), holds, modules, bytes: size.bytes }];
+    const contents = built.dependencies;
+    const { size } = contents;
+    const over = pastLimit(size, limit);
+    return [{ name, size, over, holds, contents, modules, bytes: size.bytes }];
   });
 }
 
@@ -304,13 +309,14 @@ function tally(left: readonly ShippedBlob[]): { leftOut: BodiesLeftOut; said: st
  * whose largest modules are then what there is to make smaller.
  */
 function refuse(tooLarge: Weighed, left: readonly ShippedBlob[]): void {
-  const { name, size, over, holds, modules, bytes } = tooLarge;
+  const { name, size, over, holds, contents, modules, bytes } = tooLarge;
   if (over !== undefined && left.length > 0) {
     console.log(
       `@stayingupwind/adapter: with every page body in it, the ${name} server bundle is ${over}. Leaving ${tally(left).said} in bundle storage, all that unshippedPrerenderBodies allows past the limit (when: 'over-limit'), does not bring it under.`,
     );
   }
-  auditFunctionSize(name, { modules: [...modules.values()], size: { ...size, bytes }, holds });
+  const kept = { modules: [...modules.values()], size: { ...size, bytes } };
+  auditFunctionSize(name, { ...kept, contents, holds });
 }
 
 /** Says of which Function the host is left to judge, uploaded past its own limit (`limitBytes`). */

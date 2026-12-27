@@ -53,6 +53,8 @@ upwind/
 │                   # create-upwind — `pnpm create upwind`, and the application it writes
 ├── fixtures/      # applications built against each supported Next.js, one per feature
 ├── examples/      # applications written to be read and run: Cache Components, Route Handlers in Go and in Rust
+├── benchmarks/    # builds measured by hand, on one machine: beside other adapters', and of very large
+│                   #   applications
 ├── AGENTS.md      # what a coding agent working on this repository needs first; CLAUDE.md imports it
 ├── skills/        # the Agent Skill a coding agent follows to try Upwind on someone's app: shipped in
 │                   #   the CLI, and served at upwind.surf/SKILL.md
@@ -94,9 +96,9 @@ upwind/
 The packages under `packages/` are what a release publishes, and all of them move together — all
 but a package whose manifest says `private`, which a release leaves out until it is ready to be
 published for the first time.
-The workspace root, `tools/`, `docs/`, `fixtures/`, `examples/` and `web-site/` are not —
-and the fixtures are deliberately outside the pnpm workspace, since a workspace package would be
-pinned to the catalog's single Next.js, which is the one thing the matrix exists to look past.
+The workspace root, `tools/`, `docs/`, `fixtures/`, `examples/`, `benchmarks/` and `web-site/` are
+not — and the fixtures are deliberately outside the pnpm workspace, since a workspace package would
+be pinned to the catalog's single Next.js, which is the one thing the matrix exists to look past.
 
 The site is outside it for a reason of its own: it depends on the _published_ `upwind` and
 `@stayingupwind/adapter`, so what serves upwind.surf is a release rather than whatever is
@@ -175,7 +177,7 @@ because text goes stale silently:
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pnpm check:patches`     | applies the rewrites that reach Next.js's published package to the installed Next.js. No network, a second or two, and part of CI. `--range` does it for every release the supported range admits                                                                            |
 | `pnpm check:agent-rules` | has the installed Next.js write its own agent files into an empty directory, then compares their names and bytes with the files `create-upwind` writes. Instant, and part of CI                                                                                              |
-| `pnpm check:matrix`      | builds `fixtures/` with several Next.js versions and checks the bundle that came out — including the seven rewrites aimed at what `next build` _writes_, which no reading of a package can reach. Minutes and a package download per version, so it runs on its own schedule |
+| `pnpm check:matrix`      | builds `fixtures/` with several Next.js versions and checks the bundle that came out — including the eight rewrites aimed at what `next build` _writes_, which no reading of a package can reach. Minutes and a package download per version, so it runs on its own schedule |
 
 None of them is in your way on a normal change: the first two are the fast ones, and `check:matrix`
 only matters if you touched `packages/adapter/src/patches/`. (CI does build some of the fixtures

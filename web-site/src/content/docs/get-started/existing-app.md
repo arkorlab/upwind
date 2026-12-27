@@ -179,7 +179,7 @@ From a new empty directory outside this project, so that npm does not read the p
    /.upwind/
    ```
 
-   `.arkor/` is rewritten by every build. `.upwind/` holds your local D1, KV and R2 data and a development auth secret; no deployment reads it. Neither belongs in git.
+   `.arkor/` is rewritten by every build. `.upwind/` holds your local D1, KV and R2 data and a development auth secret; no deployment reads it. Neither belongs in git, and Tailwind CSS would [take the words in them for class names](/docs/resources/troubleshooting#the-stylesheet-has-classes-that-nothing-uses).
 
 5. Run the dev server
 
@@ -423,6 +423,10 @@ You can then also remove `.arkor/` and `.upwind/` from `.gitignore`.
 ::::cards
 :::card{title="The dev server" href="/docs/develop/dev-server"}
 Everything `upwind dev` does, every flag, and what it does differently from `next dev`.
+:::
+
+:::card{title="PostgreSQL, MySQL, MongoDB and Redis" href="/docs/storage/external-databases"}
+Connect to the database your app already has, with the driver it uses now.
 :::
 
 :::card{title="Build output" href="/docs/concepts/build-output"}

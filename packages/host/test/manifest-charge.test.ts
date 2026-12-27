@@ -38,6 +38,17 @@ describe('the memory held by complete route-body mappings', () => {
   });
 });
 
+describe('the memory held by the segments an application’s routes write out themselves', () => {
+  it('charges the list and each segment beside JSON, and nothing where there is none', () => {
+    const plain = manifestOf([]);
+    const charged = (spelledSegments: string[]) =>
+      manifestCharge({ ...plain, spelledSegments }, 0) - manifestCharge(plain, 0);
+
+    expect(charged(['@team', "it's"])).toBe(3 * 80);
+    expect(charged([])).toBe(80);
+  });
+});
+
 function manifestOf(
   dynamicRoutes: readonly DynamicRoute[],
   options: {
@@ -593,6 +604,25 @@ describe('the header sets stored on files', () => {
     delete unsaid.staticFileHeaders;
 
     expect(manifestCharge(unsaid, JSON_BYTES) - plain).toBe(0);
+  });
+});
+
+describe('what a manifest says of its application’s i18n', () => {
+  it('charges the record, its lists and each domain of it', () => {
+    const plain = manifestOf([]);
+    const i18n = { basePath: '', locales: ['en', 'fr'], defaultLocale: 'en' };
+    const domains = [
+      { domain: 'example.fr', defaultLocale: 'fr' },
+      { domain: 'example.com', defaultLocale: 'en' },
+    ];
+    const base = manifestCharge(plain, JSON_BYTES);
+
+    expect(manifestCharge({ ...plain, i18n }, JSON_BYTES) - base).toBeGreaterThanOrEqual(
+      2 * ENTRY_BYTES,
+    );
+    expect(manifestCharge({ ...plain, i18n: { ...i18n, domains } }, JSON_BYTES)).toBe(
+      manifestCharge({ ...plain, i18n }, JSON_BYTES) + (1 + domains.length) * ENTRY_BYTES,
+    );
   });
 });
 

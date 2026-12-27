@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -25,7 +25,8 @@ import {
  *   edge has to answer it, and the paths `deploy.checks` names;
  * - `upwind preview`, served on a free port, asked over HTTP for the home page, each of those
  *   paths and an image the edge has to transform, then stopped with SIGINT: it has to end on its
- *   own, and its port with it.
+ *   own, and its port with it;
+ * - `upwind build` as Vercel runs it, on a Node.js older than upwind's.
  *
  * Then the same project is built where a Worker may hold less than it weighs, as an application past
  * the platform's limit is built, and `upwind preview --check` asks all of it again: the split nobody
@@ -201,25 +202,31 @@ function migrateDryRun(dir: string): void {
 /** A Node.js older than any upwind runs on, that npm can bring for one run. */
 const OLD_NODE = 'node@22';
 
+/** The packed command on that Node.js. */
+function runOnOldNode(
+  dir: string,
+  args: readonly string[],
+  env: Readonly<Record<string, string>> = {},
+): SpawnSyncReturns<string> {
+  const result = spawnSync('npx', ['--yes', '-p', OLD_NODE, 'node', cliOf(dir), ...args], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { ...process.env, ...env },
+    timeout: START_MS,
+  });
+  if (result.error !== undefined) {
+    throw result.error;
+  }
+  process.stderr.write(result.stderr);
+  return result;
+}
+
 /**
  * The packed command on a Node.js too old for it, which npm and npx run it on with a warning: it has
  * to say which one it needs and what to run, in its one JSON object too, rather than fail to parse.
  */
 function refuseOldNode(dir: string): void {
-  const run = (args: readonly string[]): SpawnSyncReturns<string> => {
-    const result = spawnSync('npx', ['--yes', '-p', OLD_NODE, 'node', cliOf(dir), ...args], {
-      cwd: dir,
-      encoding: 'utf8',
-      env: process.env,
-      timeout: START_MS,
-    });
-    if (result.error !== undefined) {
-      throw result.error;
-    }
-    process.stderr.write(result.stderr);
-    return result;
-  };
-  const refused = run(['deploy', dir, '--dry-run', '--json']);
+  const refused = runOnOldNode(dir, ['deploy', dir, '--dry-run', '--json']);
   assert.equal(refused.status, 1, `upwind on ${OLD_NODE} exited ${String(refused.status)}`);
   const report = JSON.parse(refused.stdout) as {
     readonly diagnostics?: { readonly stage?: string; readonly next?: string };
@@ -228,8 +235,31 @@ function refuseOldNode(dir: string): void {
   // Never `upwind deploy` without the `--dry-run` it was given.
   assert.match(report.diagnostics.next ?? '', /^npx --yes .* upwind <the command and arguments/u);
   for (const args of [['--version'], ['migrate', '--version'], ['migrate', '--help']]) {
-    assert.equal(run(args).status, 0, `upwind ${args.join(' ')} answers on ${OLD_NODE}`);
+    assert.equal(
+      runOnOldNode(dir, args).status,
+      0,
+      `upwind ${args.join(' ')} answers on ${OLD_NODE}`,
+    );
   }
+}
+
+/** A file trace Vercel reads, which `next build` writes where no adapter is named. */
+const VERCEL_TRACE = path.join('.next', 'next-server.js.nft.json');
+
+/**
+ * `upwind build` as Vercel runs it for a project on that Node.js: the project's own `next build`,
+ * which runs there. Everything the command loads on the way has to run there with it. It replaces
+ * the build in `.next`, so it comes after what reads that one.
+ */
+async function buildOnVercel(dir: string): Promise<void> {
+  const result = runOnOldNode(dir, ['build', dir], { VERCEL: '1' });
+  process.stdout.write(result.stdout);
+  assert.equal(
+    result.status,
+    0,
+    `upwind build on Vercel with ${OLD_NODE} exited ${String(result.status)}`,
+  );
+  await access(path.join(dir, VERCEL_TRACE));
 }
 
 /** Serve the build, ask it, and stop it with SIGINT: it ends, and its port is let go. */
@@ -367,6 +397,8 @@ async function main(): Promise<void> {
   refuseOldNode(dir);
   say('serving it');
   await serveAndStop(dir);
+  say(`building as on Vercel, on ${OLD_NODE}`);
+  await buildOnVercel(dir);
   say('building it where a Worker may hold less, and checking that build');
   await splitOnceTooLarge(dir);
 }

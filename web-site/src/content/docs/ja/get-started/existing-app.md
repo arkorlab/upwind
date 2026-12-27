@@ -179,7 +179,7 @@ npm がプロジェクトの `.npmrc` を読み取らないように、プロジ
    /.upwind/
    ```
 
-   `.arkor/` はビルドごとに書き換わります。`.upwind/` にはローカルの D1、KV、R2 のデータと開発用の認証シークレットが入り、デプロイ先からは参照されません。どちらも Git には含めません。
+   `.arkor/` はビルドごとに書き換わります。`.upwind/` にはローカルの D1、KV、R2 のデータと開発用の認証シークレットが入り、デプロイ先からは参照されません。どちらも Git には含めません。除外しないと、Tailwind CSS が[中の単語をクラス名として扱います](/docs/resources/troubleshooting#the-stylesheet-has-classes-that-nothing-uses)。
 
 5. 開発サーバーを起動する
 
@@ -423,6 +423,10 @@ Upwind は自分で追加した行以外にソースを変更しません。導�
 ::::cards
 :::card{title="開発サーバー" href="/docs/develop/dev-server"}
 `upwind dev` の全機能とフラグ、`next dev` との違いを紹介します。
+:::
+
+:::card{title="PostgreSQL、MySQL、MongoDB、Redis" href="/docs/storage/external-databases"}
+アプリが使っているデータベースに、今のドライバーのまま接続する方法を説明します。
 :::
 
 :::card{title="ビルド出力" href="/docs/concepts/build-output"}

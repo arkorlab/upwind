@@ -1,7 +1,9 @@
 import { type Locale, htmlLang, locales } from '@/i18n/locales.ts';
 
 import { docsPageUrl } from './docs/paths.ts';
+import { localePath } from './routes.ts';
 import {
+  COMMUNITY_PATH,
   LICENSE_APACHE_URL,
   LICENSE_MIT_URL,
   MAKER_GITHUB_URL,
@@ -71,6 +73,26 @@ export function landingStructuredData(input: {
       author: { '@id': MAKER_ID },
     },
   );
+}
+
+/** The community page: a page of this site about the people who build the software. */
+export function communityStructuredData(input: {
+  readonly locale: Locale;
+  readonly name: string;
+  readonly description: string;
+}): JsonLdDocument {
+  const url = new URL(localePath(input.locale, COMMUNITY_PATH), SITE_URL).href;
+  return graph(maker, {
+    '@type': 'WebPage',
+    '@id': `${url}#page`,
+    name: input.name,
+    description: input.description,
+    url,
+    inLanguage: htmlLang[input.locale],
+    isPartOf: { '@id': SITE_ID },
+    about: { '@id': SOFTWARE_ID },
+    publisher: { '@id': MAKER_ID },
+  });
 }
 
 /** A documentation page, and where it sits: the documentation's front page, then this one. */

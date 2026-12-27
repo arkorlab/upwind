@@ -1,8 +1,3 @@
-import type { MiddlewareMatcher } from '../manifest/schema.ts';
-import { compiledRules, patternOf } from '../request/compiled-patterns.ts';
-import { matcherConditionsHold } from '../request/conditions.ts';
-import { matcherHolds } from './payload-matcher.ts';
-
 /**
  * The middleware protocol as Next.js speaks it over HTTP, for the edge to read a middleware Function's
  * answer without a Node runtime. The same reading `@next/routing` makes inside the application's
@@ -238,56 +233,6 @@ export function readMiddlewareResponse(
     responseHeaders,
     setCookie,
   };
-}
-
-function matchesAny(
-  matchers: readonly MiddlewareMatcher[],
-  pathname: string,
-  url: URL,
-  headers: Headers,
-): boolean {
-  // Case-insensitive, as Next.js matches them, and without the unicode flag, as it compiled them;
-  // compiled once for the list rather than on every request (`compiledRules`).
-  return compiledRules(matchers, 'i').some((compiled) => {
-    if (!matcherHolds(patternOf(compiled), pathname)) {
-      return false;
-    }
-    return matcherConditionsHold(compiled.rule, url, headers);
-  });
-}
-
-/** The pathname with its escapes decoded; `undefined` when it has none, or one that does not decode. */
-function decodedPathname(pathname: string): string | undefined {
-  if (!pathname.includes('%')) {
-    return undefined;
-  }
-  try {
-    return decodeURIComponent(pathname);
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Whether the application's middleware would run for this request: any matcher whose pattern the
- * pathname matches, and whose `has` conditions all hold and `missing` conditions all fail, a query
- * key the request repeats read by every value of it (`matcherConditionsHold`). The patterns are the
- * ones Next.js compiled for its own router, matched as it matches them.
- *
- * A matcher is written as a path reads (`/vercel copy.svg`), and a request carries it escaped
- * (`/vercel%20copy.svg`), so a pathname that matches none as it came is tried again decoded, as
- * `@next/routing` tries it (`shouldInvokeMiddlewareForRequest`). One that does not decode is not.
- */
-export function middlewareApplies(
-  matchers: readonly MiddlewareMatcher[],
-  url: URL,
-  headers: Headers,
-): boolean {
-  if (matchesAny(matchers, url.pathname, url, headers)) {
-    return true;
-  }
-  const decoded = decodedPathname(url.pathname);
-  return decoded !== undefined && matchesAny(matchers, decoded, url, headers);
 }
 
 /**
